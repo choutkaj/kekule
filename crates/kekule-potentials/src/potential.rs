@@ -456,16 +456,11 @@ impl Evaluation {
 
     /// The gradient of one atom in kJ/(mol nm), or `None` if `structure` does not
     /// share this evaluation's topology layout or has no atom `atom`.
-    pub fn gradient_for(
-        &self,
-        structure: StructureView<'_>,
-        atom: AtomIndex,
-    ) -> Option<Vector3> {
+    pub fn gradient_for(&self, structure: StructureView<'_>, atom: AtomIndex) -> Option<Vector3> {
         if !self.topology.shares_layout(structure.topology()) {
             return None;
         }
-        let index = structure.topology().atom_index(atom)?;
-        self.gradient.get(index.index()).copied()
+        self.gradient.get(atom.index()).copied()
     }
 
     /// The largest per-atom gradient norm in kJ/(mol nm), the usual

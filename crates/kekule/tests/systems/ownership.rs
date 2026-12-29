@@ -3,9 +3,7 @@ use kekule::diagnostics::IndexOutOfRange;
 use std::error::Error;
 
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element, Molecule};
-use kekule::topology::TopologyEditor;
-use kekule::topology::{AtomIndex, BondIndex};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{
     PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef,
 };
@@ -13,11 +11,11 @@ use kekule::smiles;
 use kekule::structure::{
     DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSetError,
 };
-use kekule::topology::{AtomIndex, MoleculeInstanceId, AtomIndex};
+use kekule::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule::units::Length;
 
-fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomIndex, AtomIndex, BondIndex) {
-    let mut graph = kekule::molecule::TopologyEditor::new();
+fn two_atom_small(distance: f64) -> (Topology, Positions, AtomIndex, AtomIndex, BondIndex) {
+    let mut graph = TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = graph
         .add_atom(Atom::new(carbon))
@@ -32,9 +30,7 @@ fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomIndex, AtomIndex, 
     let bond = graph.add_bond(a, b, BondOrder::Single).unwrap();
     let positions =
         Positions::from_angstrom([Point3::origin(), Point3::new(distance, 0.0, 0.0)]).unwrap();
-    let (molecule, ids) = graph
-        .finish_with_correspondence()
-        .expect("connected test molecule");
+    let (molecule, ids) = graph.finish().expect("valid test molecule");
     // Publication drops the deleted slot and renumbers later atoms densely.
     assert_eq!(ids.atom(tombstone), None);
     (
@@ -189,23 +185,18 @@ fn borrowed_document_conversion_keeps_source_and_consuming_interpretation_moves_
     let first = document
         .interpret(Default::default())
         .unwrap()
-        .into_molecules();
+        .into_topology();
     let second = document
         .interpret(Default::default())
         .unwrap()
-        .into_molecules();
+        .into_topology();
     assert_eq!(first, second);
     assert_eq!(document.source(), "CC");
 
     let interpretation = document.interpret(Default::default()).unwrap();
-    let id = interpretation
-        .molecule()
-        .unwrap()
-        .atom_ids()
-        .next()
-        .unwrap();
-    let atom_storage = interpretation.molecule().unwrap().atom(id).unwrap() as *const _;
-    let molecule = interpretation.into_molecule().unwrap();
+    let id = interpretation.topology().atom_ids().next().unwrap();
+    let atom_storage = interpretation.topology().atom(id).unwrap() as *const _;
+    let molecule = interpretation.into_topology();
     assert_eq!(molecule.atom(id).unwrap() as *const _, atom_storage);
     let editor = molecule.into_editor();
     assert_eq!(editor.atom(id).unwrap() as *const _, atom_storage);
@@ -213,10 +204,10 @@ fn borrowed_document_conversion_keeps_source_and_consuming_interpretation_moves_
 
 #[test]
 fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
-    let molecule = smiles::to_molecules("CC").unwrap().pop().unwrap();
-    let source = Structure::from_molecule(
-        molecule.clone(),
-        &Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.5, 0.0, 0.0)]).unwrap(),
+    let molecule = smiles::to_topology("CC").unwrap();
+    let source = Structure::new(
+        molecule,
+        Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.5, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
     let view = source.as_structure_view();
@@ -231,7 +222,7 @@ fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
         owned.positions().values().as_ptr(),
         source.positions().values().as_ptr()
     );
-    let atom = source.topology().atom_ids()[0];
+    let atom = source.topology().atom_ids().next().unwrap();
     owned
         .set_position(
             atom,
@@ -251,42 +242,57 @@ fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
 
 #[test]
 fn failed_publication_returns_the_editor_by_ownership_transfer() {
-    let failed = TopologyEditor::new().try_finish().unwrap_err();
-    let mut editor = failed.into_draft();
-    editor
-        .append_molecule(&smiles::to_molecules("C").unwrap().pop().unwrap())
+    // A neutral chlorine with three oxo double bonds is not publishable.
+    let mut editor = TopologyEditor::new();
+    let chlorine = editor
+        .add_atom(Atom::new(Element::from_symbol("Cl").unwrap()))
         .unwrap();
-    assert_eq!(editor.finish().unwrap().atom_count(), 1);
+    for order in [
+        BondOrder::Single,
+        BondOrder::Double,
+        BondOrder::Double,
+        BondOrder::Double,
+    ] {
+        let oxygen = editor
+            .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+            .unwrap();
+        editor.add_bond(chlorine, oxygen, order).unwrap();
+    }
+    let failed = editor.finish().unwrap_err();
+    let mut editor = failed.into_draft();
+    assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
+    editor.append(&smiles::to_topology("C").unwrap()).unwrap();
+    assert_eq!(editor.finish().unwrap().0.atom_count(), 6);
 }
 
 #[test]
 fn positions_convert_source_units_before_structure_construction() {
-    let mut graph = kekule::molecule::TopologyEditor::new();
+    let mut graph = TopologyEditor::new();
     let atom = graph
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .expect("atom identifier capacity");
     let source = [Point3::new(0.15, 0.0, 0.0)];
     let positions = Positions::from_nm(source).unwrap();
-    let small = graph.finish().unwrap();
+    let (small, map) = graph.finish().unwrap();
 
-    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let qualified = AtomIndex::new(MoleculeInstanceId::new(0), atom);
-    assert_eq!(structure.position(qualified).unwrap().x, 0.15);
+    let structure = Structure::new(small, positions).unwrap();
+    let atom = map.atom(atom).unwrap();
+    assert_eq!(structure.position(atom).unwrap().x, 0.15);
     assert_eq!(source[0].x, 0.15);
 }
 
 #[test]
 fn topology_allocation_is_shared_only_by_structure_clones() {
     let (small, positions, _, b, _) = two_atom_small(1.5);
-    let structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let structure = Structure::new(small.clone(), positions.clone()).unwrap();
     let mut cloned = structure.clone();
     cloned
         .set_position(
-            AtomIndex::new(MoleculeInstanceId::new(0), b),
+            b,
             (Point3::new(2.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
-    let rebuilt = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let rebuilt = Structure::new(small.clone(), positions).unwrap();
 
     assert!(std::sync::Arc::ptr_eq(
         &structure.shared_topology(),
@@ -296,17 +302,22 @@ fn topology_allocation_is_shared_only_by_structure_clones() {
         &structure.shared_topology(),
         &rebuilt.shared_topology()
     ));
-    assert!(structure.topology().same_layout(rebuilt.topology()));
+    // A topology clone keeps its layout, so equal positions on a clone of
+    // the topology make an equal structure; moved positions do not.
+    assert!(structure.topology().shares_layout(rebuilt.topology()));
     assert_ne!(structure, cloned);
-    assert_ne!(structure, rebuilt);
+    assert_eq!(structure, rebuilt);
+    let other_layout = Structure::new(two_atom_small(1.5).0, rebuilt.positions().clone()).unwrap();
+    assert!(!structure.topology().shares_layout(other_layout.topology()));
+    assert_ne!(structure, other_layout);
 }
 
 #[test]
 fn construction_copies_positions_and_preserves_sources() {
     let (small, positions, _a, _, _) = two_atom_small(1.0);
     let source = small.clone();
-    let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
-    let atom = AtomIndex::new(MoleculeInstanceId::new(0), AtomIndex::new(0));
+    let mut structure = Structure::new(small.clone(), positions.clone()).unwrap();
+    let atom = AtomIndex::new(0);
     structure
         .set_position(
             atom,
@@ -315,5 +326,5 @@ fn construction_copies_positions_and_preserves_sources() {
         .unwrap();
     assert_eq!(small, source);
     assert_eq!(positions.get(0).unwrap(), Point3::new(0.0, 0.0, 0.0));
-    assert_eq!(structure.topology().definition_count(), 1);
+    assert_eq!(structure.topology().unique_molecules().len(), 1);
 }

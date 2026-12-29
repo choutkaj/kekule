@@ -666,7 +666,8 @@ fn dssp_plan_rejects_structures_of_another_layout() {
     let plan = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
     // An independently read copy has equal contents but not the same layout.
     let copy = adenylate_kinase_structure();
-    assert!(copy.topology().same_layout(structure.topology()));
+    assert_eq!(copy.topology(), structure.topology());
+    assert!(!copy.topology().shares_layout(structure.topology()));
     for other in [copy, crambin_structure()] {
         assert_eq!(
             plan.assign(&other),

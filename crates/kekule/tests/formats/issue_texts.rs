@@ -49,15 +49,13 @@ fn star(symbols: &[&str]) -> String {
     v2000(&atoms, &bonds, false)
 }
 
-/// The issues of every molecule of a Molfile record, in order.
+/// The issues of a Molfile record, in order.
 fn molfile_issues(text: &str) -> Vec<Issue> {
     let interpretation = kekule::molfile::parse_str(text, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap_or_else(|error| panic!("{error}\n{text}"));
-    (interpretation.reports().iter())
-        .flat_map(|report| report.issues().iter().cloned())
-        .collect()
+    interpretation.report().issues().to_vec()
 }
 
 /// The issues of one XYZ frame.
@@ -306,12 +304,11 @@ fn unsupported_coordinate_valence_names_the_atom_by_its_line() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    assert!(interpretation.reports()[0].issues().is_empty());
-    let report = &interpretation.reports()[1];
+    let report = interpretation.report();
     let [issue] = report.issues() else {
         panic!("{:?}", report.issues());
     };
-    let oxygen = report.atom_mappings()[2];
+    let oxygen = report.atom_mappings()[3];
     assert_eq!(oxygen.location(), SourceLocation::at_line(11));
     assert_eq!(issue.location(), Some(oxygen.location()));
     assert_eq!(issue.severity(), Severity::Warning);

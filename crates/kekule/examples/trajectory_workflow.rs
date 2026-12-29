@@ -51,7 +51,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!("Frames: {}", trajectory.len());
     println!("Atoms: {}", topology.atom_count());
-    println!("Molecules: {}", topology.instance_count());
+    println!("Molecules: {}", topology.molecule_count());
     println!("Chains: {}", topology.chains().count());
     println!("Residues: {}", topology.residues().count());
     println!(

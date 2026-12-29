@@ -1,12 +1,13 @@
 //! The maximal chain of cumulated double bonds through a double bond.
 
-use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::stereo::{CumulatedChain, CumulatedChainCenter};
+use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, BondIndex};
-use kekule::stereo::{CumulatedChain, CumulatedChainCenter};
 
 /// Carbon atoms joined by `bonds`, each stored in the direction given.
-fn carbons(count: usize, bonds: &[(usize, usize, BondOrder)]) -> (Molecule, Vec<AtomIndex>) {
+fn carbons(count: usize, bonds: &[(usize, usize, BondOrder)]) -> (Topology, Vec<AtomIndex>) {
     let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let atoms: Vec<_> = (0..count)
@@ -15,14 +16,14 @@ fn carbons(count: usize, bonds: &[(usize, usize, BondOrder)]) -> (Molecule, Vec<
     for &(a, b, order) in bonds {
         editor.add_bond(atoms[a], atoms[b], order).unwrap();
     }
-    (editor.finish().unwrap(), atoms)
+    (editor.finish().unwrap().0, atoms)
 }
 
-fn chain(molecule: &Molecule, a: AtomIndex, b: AtomIndex) -> Option<CumulatedChain> {
+fn chain(molecule: &Topology, a: AtomIndex, b: AtomIndex) -> Option<CumulatedChain> {
     molecule.cumulated_chain(molecule.bond_between(a, b).unwrap())
 }
 
-fn double_bonds(molecule: &Molecule) -> Vec<BondIndex> {
+fn double_bonds(molecule: &Topology) -> Vec<BondIndex> {
     molecule
         .bonds()
         .filter(|(_, bond)| bond.order() == BondOrder::Double)
@@ -128,9 +129,7 @@ fn a_chain_closed_into_a_ring_is_absent() {
 
     // A ring of double bonds closed at an atom with a substituent, where
     // both ends of the chain would be that atom.
-    let sulfur = kekule::smiles::to_molecules("CS1(C)=C=C=C=1")
-        .unwrap()
-        .remove(0);
+    let sulfur = kekule::smiles::to_topology("CS1(C)=C=C=C=1").unwrap();
     let doubles = double_bonds(&sulfur);
     assert_eq!(doubles.len(), 4);
     for bond in doubles {
@@ -141,9 +140,7 @@ fn a_chain_closed_into_a_ring_is_absent() {
 #[test]
 fn a_chain_inside_a_larger_ring_has_its_ends() {
     // Cycloocta-1,2-diene.
-    let molecule = kekule::smiles::to_molecules("C1=C=CCCCCC1")
-        .unwrap()
-        .remove(0);
+    let molecule = kekule::smiles::to_topology("C1=C=CCCCCC1").unwrap();
     let atoms: Vec<_> = molecule.atom_ids().collect();
     let chain = chain(&molecule, atoms[0], atoms[1]).unwrap();
     assert_eq!(chain.center(), CumulatedChainCenter::Atom(atoms[1]));

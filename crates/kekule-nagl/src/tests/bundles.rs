@@ -63,12 +63,12 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     let bundled = NaglModel::ash().unwrap();
     assert_eq!(loaded.identity(), bundled.identity());
     assert_eq!(loaded.lookup_entry_count(), bundled.lookup_entry_count());
-    let mut ethanol = kekule::smiles::to_molecules("CCO").unwrap().remove(0);
+    let mut ethanol = kekule::smiles::to_topology("CCO").unwrap();
     ethanol.perceive().unwrap();
     ethanol.add_hydrogens(Default::default()).unwrap();
     assert_eq!(
-        loaded.infer_charges(&ethanol).unwrap(),
-        bundled.infer_charges(&ethanol).unwrap()
+        loaded.infer_charges(ethanol.molecule(0).unwrap()).unwrap(),
+        bundled.infer_charges(ethanol.molecule(0).unwrap()).unwrap()
     );
 
     let cases = [
@@ -122,13 +122,11 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     let entries = changed["lookup_tables"]["am1bcc_charges"]
         .as_array_mut()
         .unwrap();
+    let mut methane = kekule::smiles::to_topology("C").unwrap();
+    methane.perceive().unwrap();
+    methane.add_hydrogens(Default::default()).unwrap();
     let methane = bundled
-        .lookup_key(&{
-            let mut methane = kekule::smiles::to_molecules("C").unwrap().remove(0);
-            methane.perceive().unwrap();
-            methane.add_hydrogens(Default::default()).unwrap();
-            methane
-        })
+        .lookup_key(methane.molecule(0).unwrap())
         .unwrap()
         .unwrap();
     let entry = entries
@@ -138,10 +136,12 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     entry["charges"].as_array_mut().unwrap().push(json!(0.0));
     scratch.write(&changed, &weights);
     let broken = NaglModel::load(&scratch.0).unwrap();
-    let mut molecule = kekule::smiles::to_molecules("C").unwrap().remove(0);
+    let mut molecule = kekule::smiles::to_topology("C").unwrap();
     molecule.perceive().unwrap();
     molecule.add_hydrogens(Default::default()).unwrap();
-    let error = broken.assign_charges(&molecule).unwrap_err();
+    let error = broken
+        .assign_charges(molecule.molecule(0).unwrap())
+        .unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Model);
 
     // Lookup entries have no identifier size limit; selection computes none.

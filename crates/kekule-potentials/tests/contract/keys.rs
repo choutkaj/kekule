@@ -1,6 +1,7 @@
 //! Component and term keys, energy components, and component evaluations.
 
 use kekule::math::Vector3;
+use kekule::topology::AtomIndex;
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError, KeyError,
@@ -229,8 +230,7 @@ fn custom_keys_round_trip_and_display_quoted() {
 
 #[test]
 fn messages_name_custom_keys() {
-    let structure = start();
-    let atom = structure.topology().atom_ids()[1];
+    let atom = AtomIndex::new(1);
     let error = EvaluationError::InvalidGeometry {
         term: TermKey::new("test.wall").unwrap(),
         atoms: vec![atom],
@@ -326,7 +326,7 @@ fn component_evaluations_are_validated() {
     assert_eq!(
         new(energy(1.0), gradient(infinite)),
         Err(EvaluationError::NonFiniteGradient {
-            atom: structure.topology().atom_ids()[2]
+            atom: AtomIndex::new(2)
         })
     );
 }

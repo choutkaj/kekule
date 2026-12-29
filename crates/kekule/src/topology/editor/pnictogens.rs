@@ -4,7 +4,7 @@
 //! `MolOps.cpp`; see LICENSE-RDKit.
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::*;
-use crate::topology::{TopologyEditError, TopologyEditor};
+use crate::topology::TopologyEditor;
 
 /// Whether [`TopologyEditor::normalize_pnictogens`] separates the N≡N of a
 /// nitrogen whose N=O it has just separated. `O=N#N` is the smallest
@@ -43,9 +43,9 @@ impl TopologyEditor {
     /// use kekule::topology::RepeatedSeparation;
     /// use kekule::smiles;
     ///
-    /// let mut editor = smiles::to_molecules("CN(=O)=O")?.remove(0).to_editor();
+    /// let mut editor = smiles::to_topology("CN(=O)=O")?.into_editor();
     /// let nitrogens = editor.normalize_pnictogens(RepeatedSeparation::Skip);
-    /// let nitromethane = editor.finish()?;
+    /// let (nitromethane, _) = editor.finish()?;
     /// assert_eq!(nitrogens.len(), 1);
     /// let charges: Vec<_> = nitromethane.atoms().map(|(_, atom)| atom.formal_charge()).collect();
     /// assert_eq!(charges, [0, 1, -1, 0]);

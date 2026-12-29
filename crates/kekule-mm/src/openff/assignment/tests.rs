@@ -4,7 +4,7 @@ use kekule::smiles;
 
 #[test]
 fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
-    let molecule = smiles::to_molecules("CCCC").unwrap().remove(0);
+    let molecule = smiles::to_topology("CCCC").unwrap();
     let query = kekule::smarts::parse_str("[#6:1]~[#6:2]", Default::default()).unwrap();
     let cause = TaggedQuery::new(&query)
         .unwrap()
@@ -52,10 +52,10 @@ impl ChargeModel for Unreachable {
         kekule::charges::ChargeModelName::from_static("test.unreachable")
     }
 
-    fn compute(
+    fn charge(
         &self,
-        _: kekule::charges::ChargeSystem<'_>,
-    ) -> std::result::Result<kekule::charges::ComputedCharges, kekule::charges::ChargeError> {
+        _: Molecule<'_>,
+    ) -> std::result::Result<kekule::charges::MoleculeCharges, kekule::charges::ChargeError> {
         panic!("library charges must not invoke the model")
     }
 }
@@ -63,17 +63,17 @@ impl ChargeModel for Unreachable {
 #[test]
 fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
     let ff = ForceField::rosemary().unwrap();
-    let ion = smiles::to_molecules("[Na+]").unwrap().remove(0);
-    let assigned = ff.assign(&ion).unwrap();
+    let ion = smiles::to_topology("[Na+]").unwrap();
+    let ion = ion.molecule(0).unwrap();
+    let assigned = ff.assign(ion).unwrap();
     let charges = ff
-        .definition_charges(ChargeMethod::Model(&Unreachable), &ion, &assigned)
+        .molecule_charges(ChargeMethod::Model(&Unreachable), ion, &assigned)
         .unwrap()
         .unwrap();
     assert_eq!(charges.charges, [1.0]);
     assert_eq!(charges.origin.model().as_str(), "openff.library");
-    let methanol = smiles::to_molecules("[H]C([H])([H])O[H]")
-        .unwrap()
-        .remove(0);
+    let methanol = smiles::to_topology("[H]C([H])([H])O[H]").unwrap();
+    let methanol = methanol.molecule(0).unwrap();
     let mut modified = ff;
     let h = crate::openff::offxml::LibraryCharge {
         source: ParameterIdentity {
@@ -86,13 +86,13 @@ fn complete_library_charges_precede_the_model_partial_coverage_falls_back() {
         query: kekule::smarts::parse_str(&h.source.smirks, Default::default()).unwrap(),
         parameter: h,
     });
-    let assigned = modified.assign(&methanol).unwrap();
+    let assigned = modified.assign(methanol).unwrap();
     assert!(modified
         .library_charges(&assigned.molecule)
         .unwrap()
         .is_none());
     let error = modified
-        .definition_charges(ChargeMethod::LibraryOnly, &methanol, &assigned)
+        .molecule_charges(ChargeMethod::LibraryOnly, methanol, &assigned)
         .unwrap_err();
     assert_eq!(error.kind(), OpenffErrorKind::Charges);
 }

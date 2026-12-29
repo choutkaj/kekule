@@ -1,6 +1,5 @@
 use kekule::{
     charges::{ChargeError, ChargeOrigin, PartialCharges},
-    topology::AtomIndex,
     topology::{AtomIndex, Topology},
     units::{Angle, Length, MolarEnergy},
 };
@@ -168,8 +167,8 @@ impl ConstraintParameter {
         self.distance
     }
 }
-/// One force-field term: a parameter assigned to atoms qualified by an
-/// instance in the owning topology.
+/// One force-field term: a parameter assigned to atoms of the owning
+/// topology.
 ///
 /// Terms assigned by the same rule share one parameter allocation, so rule
 /// identities are not copied for every term of a large system.
@@ -199,7 +198,7 @@ pub struct PairException {
 }
 
 impl PairException {
-    /// The two atoms of one molecule instance, lower molecule-local atom ID first.
+    /// The two atoms of one molecule, lower atom index first.
     pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
@@ -403,7 +402,7 @@ impl ParameterizedTopology {
         &self.charges
     }
 
-    /// One origin per molecule instance, in topology instance order: named
+    /// One origin per molecule, in molecule order: named
     /// `openff.library` for library charges, with
     /// [`LibraryCharges`](crate::openff::LibraryCharges) as its detail, and
     /// otherwise the charge model's or the supplied charges' origin.
@@ -412,7 +411,7 @@ impl ParameterizedTopology {
     }
 
     /// The charges as Kekule [`PartialCharges`], checked against the charge
-    /// contract: one finite charge per atom, each instance summing to its
+    /// contract: one finite charge per atom, each molecule summing to its
     /// formal charge within
     /// [`CHARGE_SUM_TOLERANCE`](kekule::charges::CHARGE_SUM_TOLERANCE), with
     /// [`Self::charge_origins`].
@@ -432,19 +431,19 @@ impl ParameterizedTopology {
     ///
     /// # Errors
     ///
-    /// [`ChargeError::Sum`] only if summing an instance's library charges in
+    /// [`ChargeError::Sum`] only if summing a molecule's library charges in
     /// topology order rounds them just past the tolerance, which
-    /// parameterization's own 1e-6 e check of the definition allowed;
+    /// parameterization's own 1e-6 e check of its unique molecule allowed;
     /// parameterization already checks every other rule.
     pub fn to_partial_charges(&self) -> Result<PartialCharges, ChargeError> {
-        PartialCharges::from_instances(
+        PartialCharges::from_molecules(
             Arc::clone(&self.topology),
             self.charges.clone(),
             self.charge_origins.clone(),
         )
     }
 
-    /// Scaled nonbonded pairs at graph distance 1, 2 or 3 within each instance;
+    /// Scaled nonbonded pairs at graph distance 1, 2 or 3 within each molecule;
     /// every other pair uses the full 1-5 interaction.
     pub fn pair_exceptions(&self) -> &[PairException] {
         &self.exceptions
@@ -456,7 +455,8 @@ impl ParameterizedTopology {
     }
 }
 
-/// Rule labels before numerical assignment; keys use molecule-local identities.
+/// Rule labels before numerical assignment; keys are the molecule's topology
+/// atom indices.
 /// Improper keys retain the center in position 1 and sort the three outer atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoleculeLabels {

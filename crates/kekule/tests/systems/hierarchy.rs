@@ -1,8 +1,7 @@
 use kekule::molecule::{Atom, Element};
-use kekule::topology::TopologyEditor;
 use kekule::topology::{
-    edit::TopologyEditor, AtomSiteId, AtomSiteMetadata, AtomSiteView, ChainIndex, ChainView,
-    HierarchyIdKind, AtomIndex, MoleculeClass, ResidueIndex, ResidueView, AtomIndex,
+    AtomIndex, ChainIndex, ChainView, HierarchyIdKind, MoleculeClass, ResidueIndex, ResidueView,
+    TopologyEditor,
 };
 
 fn atom(symbol: &str) -> Atom {
@@ -12,120 +11,108 @@ fn atom(symbol: &str) -> Atom {
 #[test]
 fn hierarchy_views_read_what_the_editor_staged() {
     let mut editor = TopologyEditor::new();
-    let atom = editor
-        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
-        .unwrap();
-    let molecule = editor.finish().unwrap();
-
-    let mut editor = TopologyEditor::new();
-    let added = editor.add_molecule(molecule).unwrap();
+    let carbon = editor.add_atom(atom("C")).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
         .add_residue(chain, "GLY", Some(1), None, None)
         .unwrap();
-    editor
-        .add_atom_site(residue, added.atoms()[&atom], AtomSiteMetadata::default())
-        .unwrap();
+    editor.set_atom_residue(carbon, Some(residue)).unwrap();
     assert_eq!(
         (
-            editor.chains().len(),
-            editor.residues().len(),
-            editor.atom_sites().len()
+            editor.chain_indices().count(),
+            editor.residue_indices().count(),
+            editor.residue_atoms(residue),
         ),
-        (1, 1, 1)
+        (1, 1, vec![carbon])
     );
-    let (topology, ids) = editor.finish_with_correspondence().unwrap();
-    let instance = ids.atom(added.atoms()[&atom]).unwrap().0.instance();
-    let chain: ChainIndex = topology.chains().next().unwrap().id();
-    let residue: ResidueIndex = topology.residues().next().unwrap().id();
-    let site: AtomSiteId = topology.atom_sites().next().unwrap().id();
+    assert_eq!(editor.atom_residue(carbon), Some(residue));
+    let (topology, map) = editor.finish().unwrap();
+    let carbon = map.atom(carbon).unwrap();
+    let chain: ChainIndex = map.chain(chain).unwrap();
+    let residue: ResidueIndex = map.residue(residue).unwrap();
+    assert_eq!(topology.chains().next().unwrap().index(), chain);
+    assert_eq!(topology.residues().next().unwrap().index(), residue);
 
     let chain_view: ChainView<'_> = topology.chain(chain).unwrap();
     let residue_view: ResidueView<'_> = topology.residue(residue).unwrap();
-    let site_view: AtomSiteView<'_> = topology.atom_site(site).unwrap();
     assert_eq!(
-        chain_view.residues().map(|r| r.id()).collect::<Vec<_>>(),
+        chain_view.residues().map(|r| r.index()).collect::<Vec<_>>(),
         [residue]
     );
-    assert_eq!(
-        residue_view
-            .atom_sites()
-            .map(|s| s.id())
-            .collect::<Vec<_>>(),
-        [site]
-    );
-    assert_eq!(site_view.atom().id(), AtomIndex::new(instance, atom));
-    assert_eq!(site_view.residue().chain().id(), chain);
+    assert_eq!(residue_view.atoms(), [carbon]);
+    assert_eq!(topology.residue_of(carbon).unwrap().index(), residue);
+    assert_eq!(topology.chain_of(carbon).unwrap().index(), chain);
+    assert_eq!(residue_view.chain().index(), chain);
     // Every hierarchy iterator knows its length.
     assert_eq!(topology.chains().len(), 1);
     assert_eq!(topology.residues().len(), 1);
-    assert_eq!(topology.atom_sites().len(), 1);
-    let occurrence = topology.instance(instance).unwrap();
-    assert_eq!(
-        (
-            occurrence.chains().len(),
-            occurrence.residues().len(),
-            occurrence.atom_sites().len()
-        ),
-        (1, 1, 1)
-    );
+    assert_eq!((topology.chain_count(), topology.residue_count()), (1, 1));
 
     assert!(topology.chain(ChainIndex::new(99)).is_none());
-    assert_eq!(HierarchyIdKind::AtomSite.to_string(), "atom site");
+    assert!(topology.residue_of(AtomIndex::new(99)).is_none());
+    assert_eq!(HierarchyIdKind::Atom.to_string(), "atom");
 }
 
 #[test]
-fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_site_edits() {
-    let mut editor = TopologyEditor::from_topology(kekule::smiles::to_topology("O").unwrap());
+fn editor_hierarchy_membership_stays_aligned_during_bulk_assembly_and_membership_edits() {
+    let mut editor = kekule::smiles::to_topology("O").unwrap().into_editor();
     editor.clear();
     let chain = editor.add_chain("A", None).unwrap();
     let mut residues = Vec::new();
-    let mut sites = Vec::new();
+    let mut atoms = Vec::new();
     for _ in 0..512 {
-        let atom = editor.add_atom(atom("O")).unwrap();
+        let oxygen = editor.add_atom(atom("O")).unwrap();
         let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
-        sites.push(
-            editor
-                .add_atom_site(residue, atom, AtomSiteMetadata::default())
-                .unwrap(),
-        );
+        editor.set_atom_residue(oxygen, Some(residue)).unwrap();
+        atoms.push(oxygen);
         residues.push(residue);
     }
-    editor.set_atom_site_residue(sites[0], residues[1]).unwrap();
-    assert!(editor.residue(residues[0]).is_none());
-    editor.delete_atom_site(sites[1]).unwrap();
-    assert!(editor.residue(residues[1]).is_some());
-    for &site in sites.iter().skip(2).step_by(2) {
-        editor.delete_atom_site(site).unwrap();
+    // Moving the only atom out of a residue leaves it empty until `finish`
+    // removes it.
+    editor
+        .set_atom_residue(atoms[0], Some(residues[1]))
+        .unwrap();
+    assert!(editor.residue_atoms(residues[0]).is_empty());
+    editor.set_atom_residue(atoms[1], None).unwrap();
+    assert_eq!(editor.residue_atoms(residues[1]), [atoms[0]]);
+    for &atom in atoms.iter().skip(2).step_by(2) {
+        editor.set_atom_residue(atom, None).unwrap();
     }
     editor.validate().unwrap();
     let mut cleared = editor.clone();
-    let topology = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    assert_eq!(map.residue(residues[0]), None);
+    assert!(map.residue(residues[1]).is_some());
     assert_eq!(topology.atom_count(), 512);
-    assert_eq!(topology.atom_sites().len(), 256);
+    let placed = |topology: &kekule::topology::Topology| {
+        topology
+            .atom_ids()
+            .filter(|&atom| topology.residue_of(atom).is_some())
+            .count()
+    };
+    assert_eq!(placed(&topology), 256);
     assert_eq!(topology.residues().count(), 256);
     assert_eq!(
         topology
-            .instances()
+            .molecules()
             .filter(|m| m.class() == MoleculeClass::Water)
             .count(),
         256
     );
-    let mut imported = topology.to_editor();
-    let site = imported.atom_sites().next().unwrap().0;
-    imported.delete_atom_site(site).unwrap();
-    assert_eq!(imported.finish().unwrap().atom_sites().len(), 255);
+    let mut imported = topology.edit();
+    let first_placed = topology
+        .atom_ids()
+        .find(|&atom| topology.residue_of(atom).is_some())
+        .unwrap();
+    imported.set_atom_residue(first_placed, None).unwrap();
+    let (imported, _) = imported.finish().unwrap();
+    assert_eq!(placed(&imported), 255);
+    assert_eq!(imported.residues().count(), 255);
     cleared.clear();
     cleared.add_atom(atom("C")).unwrap();
-    let cleared = cleared.finish().unwrap();
-    assert_eq!(
-        (
-            cleared.chains().len(),
-            cleared.residues().len(),
-            cleared.atom_sites().len()
-        ),
-        (0, 0, 0)
-    );
+    let (cleared, _) = cleared.finish().unwrap();
+    assert_eq!((cleared.chains().len(), cleared.residues().len()), (0, 0));
+    assert_eq!(placed(&cleared), 0);
 }
 
 #[test]
@@ -134,17 +121,19 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
     // 256 copies of 1AKE with its waters and ligands: 973,824 atoms in
     // 206,848 residues.
     let text = std::fs::read_to_string(super::support::fixture("mmcif/1AKE.cif")).unwrap();
-    let mut structure = kekule::mmcif::parse_str(&text, Default::default())
+    let mut topology = kekule::mmcif::parse_str(&text, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
-        .into_structure();
+        .into_structure()
+        .topology()
+        .clone();
     for _ in 0..8 {
-        let mut editor = structure.to_editor();
-        editor.append_structure(&structure).unwrap();
-        structure = editor.finish().unwrap();
+        let mut editor = topology.edit();
+        editor.append(&topology).unwrap();
+        topology = editor.finish().unwrap().0;
     }
-    let topology = structure.topology();
+    let topology = &topology;
     let time = |run: &dyn Fn() -> usize| {
         let mut best = std::time::Duration::MAX;
         let mut count = 0;
@@ -155,42 +144,34 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         }
         (best, count)
     };
-    let walks: [(&str, &dyn Fn() -> usize); 7] = [
-        ("residues of every molecule", &|| {
-            topology.instances().map(|i| i.residues().len()).sum()
+    let walks: [(&str, &dyn Fn() -> usize); 6] = [
+        ("atoms of every molecule", &|| {
+            topology.molecules().map(|m| m.atom_count()).sum()
         }),
-        ("atom sites of every molecule", &|| {
-            topology.instances().map(|i| i.atom_sites().len()).sum()
+        ("atoms of every residue", &|| {
+            topology.residues().map(|r| r.atoms().len()).sum()
         }),
-        ("chains of every molecule", &|| {
-            topology.instances().map(|i| i.chains().len()).sum()
+        ("atoms with a residue", &|| {
+            topology
+                .atom_ids()
+                .filter(|&atom| topology.residue_of(atom).is_some())
+                .count()
         }),
-        ("atoms of every residue's sites", &|| {
+        ("residue of every residue's atoms", &|| {
             topology
                 .residues()
-                .flat_map(ResidueView::atom_sites)
-                .map(|site| site.atom().index().index())
-                .sum()
-        }),
-        ("dense indices of every residue's sites", &|| {
-            topology
-                .residues()
-                .flat_map(ResidueView::atom_sites)
-                .map(|site| site.atom_index().index())
+                .map(|r| r.atoms().len() * r.index().index())
                 .sum()
         }),
         ("residue of every atom", &|| {
             topology
-                .atoms()
-                .filter_map(|atom| atom.residue())
-                .map(|residue| residue.id().index())
+                .atom_ids()
+                .filter_map(|atom| topology.residue_of(atom))
+                .map(|residue| residue.index().index())
                 .sum()
         }),
-        ("residue of every dense index", &|| {
-            (0..topology.atom_count())
-                .filter_map(|index| topology.atom_site_at(AtomIndex::new(index as u32)))
-                .map(|site| site.residue().id().index())
-                .sum()
+        ("chain of every residue", &|| {
+            topology.residues().map(|r| r.chain().index().index()).sum()
         }),
     ];
     eprintln!("{} atoms", topology.atom_count());
@@ -199,9 +180,10 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         eprintln!("{name}: {best:?} ({count})");
         (best, count)
     });
-    // Views and dense-index lookups walk the same hierarchy.
+    // Residue views and per-atom lookups walk the same hierarchy.
+    assert_eq!(results[0].1, topology.atom_count());
+    assert_eq!(results[1].1, results[2].1);
     assert_eq!(results[3].1, results[4].1);
-    assert_eq!(results[5].1, results[6].1);
     if !cfg!(debug_assertions) {
         for (best, _) in &results {
             assert!(
@@ -211,7 +193,7 @@ fn hierarchy_walks_over_a_million_atoms_cost_what_they_return() {
         }
     }
     let (best, _) = time(&|| {
-        let rebuilt = topology.to_editor().finish().unwrap();
+        let (rebuilt, _) = topology.edit().finish().unwrap();
         rebuilt.atom_count()
     });
     eprintln!("republication: {best:?}");

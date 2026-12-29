@@ -1,4 +1,4 @@
-//! UFF interactions of one molecule definition, in definition-local atom IDs
+//! UFF interactions of one unique molecule, in its local atom indices
 //! and Kekule's fixed units (nm, kJ/mol, rad).
 //!
 //! Term selection follows `Code/GraphMol/ForceFieldHelpers/UFF/Builder.cpp`
@@ -6,10 +6,9 @@
 //! Release_2026_03_3; see THIRD_PARTY.md.
 use std::collections::BTreeSet;
 
-use kekule::molecule::{BondOrder, Molecule};
-use kekule::topology::{AtomIndex, BondIndex};
+use kekule::molecule::BondOrder;
 use kekule::perception::hybridization::Hybridization;
-use kekule::topology::MoleculeDefinitionId;
+use kekule::topology::{AtomIndex, BondIndex, Topology};
 
 use crate::uff::atom_types::{lookup, nearest, AtomicParameters, KCAL, NM_PER_ANGSTROM};
 use crate::uff::coordination::{geometry, Geometry};
@@ -64,14 +63,15 @@ pub(crate) struct Inversion {
     pub(crate) coefficients: [f64; 3],
 }
 
-/// Everything about one definition that does not depend on coordinates.
-/// Angles at centers with opposite neighbors do; they are built per instance
-/// from [`Self::bipyramids`] and [`Self::oriented`].
+/// Everything about one unique molecule that does not depend on
+/// coordinates, in the molecule's local atom indices. Angles at centers with
+/// opposite neighbors do; they are built per member from
+/// [`Self::bipyramids`] and [`Self::oriented`].
 #[derive(Debug)]
-pub(crate) struct DefinitionTerms {
+pub(crate) struct MoleculeTerms {
     pub(crate) types: Vec<&'static AtomicParameters>,
     /// Bonded atoms whose label has no row, typed by a row of their element,
-    /// in ID order.
+    /// in index order.
     pub(crate) approximated: Vec<AtomIndex>,
     pub(crate) bonds: Vec<Bond>,
     pub(crate) angles: Vec<Angle>,
@@ -82,18 +82,20 @@ pub(crate) struct DefinitionTerms {
     pub(crate) torsions: Vec<Torsion>,
     pub(crate) inversions: Vec<Inversion>,
     pub(crate) excluded: Vec<[AtomIndex; 2]>,
-    /// Bond orders as UFF reads them, by bond ID.
+    /// Bond orders as UFF reads them, by bond index.
     orders: Vec<f64>,
-    molecule: Molecule,
+    molecule: Topology,
 }
 
-impl DefinitionTerms {
-    pub(crate) fn new(
-        prepared: Prepared,
-        definition: MoleculeDefinitionId,
-    ) -> Result<Self, UffError> {
+impl MoleculeTerms {
+    pub(crate) fn new(prepared: Prepared) -> Result<Self, UffError> {
         let chemistry = AtomChemistry::new(&prepared);
-        let molecule = prepared.molecule;
+        let Prepared {
+            molecule,
+            atoms: names,
+            index,
+            ..
+        } = prepared;
         let mut types = Vec::with_capacity(molecule.atom_count());
         let mut approximated = Vec::new();
         let mut untyped = Vec::new();
@@ -110,7 +112,7 @@ impl DefinitionTerms {
                 // parameters, which every row of an element shares.
                 let bonded = molecule
                     .neighbors(atom)
-                    .expect("atom IDs come from this molecule")
+                    .expect("atom indices come from this topology")
                     .next()
                     .is_some();
                 if bonded {
@@ -118,25 +120,24 @@ impl DefinitionTerms {
                 }
             } else {
                 untyped.push(UntypedAtom {
-                    atom,
+                    atom: names[atom.index()],
                     label: label.as_str().into(),
                 });
             }
         }
         if !untyped.is_empty() {
             return Err(UffError::UntypedAtoms {
-                definition,
+                molecule: index,
                 atoms: untyped.into_boxed_slice(),
             });
         }
-        let aromaticity = molecule
-            .perception()
-            .aromaticity()
-            .expect("prepared molecules have perceived aromaticity");
         let orders = molecule
             .bonds()
             .map(|(id, bond)| {
-                if aromaticity.bond_is_aromatic(id) {
+                let aromatic = molecule
+                    .bond_is_aromatic(id)
+                    .expect("prepared molecules have perceived aromaticity");
+                if aromatic {
                     1.5
                 } else {
                     match bond.order() {
@@ -171,7 +172,7 @@ impl DefinitionTerms {
         Ok(terms)
     }
 
-    /// The definition's atom IDs, in the order of [`Self::types`].
+    /// The molecule's local atom indices, in the order of [`Self::types`].
     pub(crate) fn atom_ids(&self) -> impl Iterator<Item = AtomIndex> + '_ {
         self.molecule.atom_ids()
     }
@@ -187,14 +188,14 @@ impl DefinitionTerms {
     fn neighbors(&self, atom: AtomIndex) -> Vec<AtomIndex> {
         self.molecule
             .neighbors(atom)
-            .expect("atom IDs come from this molecule")
+            .expect("atom indices come from this topology")
             .collect()
     }
 
     fn atomic_number(&self, atom: AtomIndex) -> u8 {
         self.molecule
             .atom(atom)
-            .expect("atom IDs come from this molecule")
+            .expect("atom indices come from this topology")
             .element()
             .atomic_number()
     }
@@ -321,7 +322,7 @@ impl DefinitionTerms {
         let bonds: Vec<(BondIndex, AtomIndex)> = self
             .molecule
             .incident_bonds(center)
-            .expect("atom IDs come from this molecule")
+            .expect("atom indices come from this topology")
             .map(|(id, bond)| {
                 let (a, b) = bond.endpoints();
                 (id, if a == center { b } else { a })
@@ -429,7 +430,7 @@ impl DefinitionTerms {
         let in_triple_bond = |atom: AtomIndex| {
             self.molecule
                 .incident_bonds(atom)
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
                 .any(|(_, bond)| bond.order() == BondOrder::Triple)
         };
         let planar_or_tetrahedral = |atom: AtomIndex| {

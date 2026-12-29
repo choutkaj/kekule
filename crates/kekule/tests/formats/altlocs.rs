@@ -72,9 +72,9 @@ fn mmcif_altloc_default_keeps_residue_coherent_and_shared_atoms() {
     assert_eq!(choices(&result), [vec!["A"]]);
     let atoms = result
         .provenance()
-        .instances()
+        .atoms()
         .iter()
-        .flat_map(|instance| instance.atoms())
+        .flatten()
         .collect::<Vec<_>>();
     assert_eq!(
         atoms
@@ -361,9 +361,9 @@ fn mmcif_altloc_microheterogeneity_selects_one_component() {
     assert_eq!(result.structure().atom_count(), 2);
     assert!(result
         .provenance()
-        .instances()
+        .atoms()
         .iter()
-        .flat_map(|instance| instance.atoms())
+        .flatten()
         .all(|atom| atom.component_id() == "ALA"));
     // The decision names the selected component.
     let component = |result: &StructureInterpretation| {
@@ -667,10 +667,10 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
     {
         assert_eq!(block.payload(), document.payload());
     }
-    assert!(block
-        .structure_set()
-        .topology()
-        .same_layout(result.structure_set().topology()));
+    assert_eq!(
+        block.structure_set().topology(),
+        result.structure_set().topology()
+    );
     assert!(matches!(
         error_detail(StructureSetInterpretOptions::default().with_conformations(Some(Vec::new()))),
         Some(FormatErrorDetail::EmptyConformationSelection)

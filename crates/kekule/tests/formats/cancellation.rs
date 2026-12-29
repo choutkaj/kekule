@@ -24,11 +24,11 @@ fn requested_after(after: usize) -> (Cancellation, Arc<AtomicUsize>) {
 }
 
 /// Whether two independently interpreted structures are equal: every
-/// structure is published with its own layout identity, so the layouts are
+/// structure is published with its own layout token, so the topologies are
 /// compared by content.
 fn same_structure(left: &Structure, right: &Structure) -> bool {
     let (left_view, right_view) = (left.as_structure_view(), right.as_structure_view());
-    left.topology().same_layout(right.topology())
+    left.topology() == right.topology()
         && left_view.positions() == right_view.positions()
         && left_view.cell() == right_view.cell()
         && left_view.occupancies() == right_view.occupancies()
@@ -44,7 +44,7 @@ fn same_structure_set(
     right: &StructureSetInterpretation,
 ) -> bool {
     left.reports() == right.reports()
-        && left.topology().same_layout(right.topology())
+        && left.topology() == right.topology()
         && left.structure_set().len() == right.structure_set().len()
         && left
             .structure_set()

@@ -13,7 +13,7 @@ pub(crate) trait FixedId: Copy + Ord {
         self.raw() as usize
     }
     /// The ID at a position its owner already holds; allocation checked it
-    /// with [`checked_id`] or [`checked_len`].
+    /// with [`checked_id`].
     fn from_index(index: usize) -> Self {
         Self::new(u32::try_from(index).expect("held positions fit their identifier width"))
     }
@@ -71,24 +71,6 @@ pub(crate) fn checked_id<T: FixedId>(index: usize, kind: Countable) -> Result<T,
     u32::try_from(index)
         .map(T::new)
         .map_err(|_| CapacityExceeded::new(kind))
-}
-
-/// Whether every item of a collection of `len` items has an ID.
-pub(crate) fn ids_fit(len: usize) -> bool {
-    len.checked_sub(1)
-        .is_none_or(|last| u32::try_from(last).is_ok())
-}
-
-/// Checks that `additional` more items after `current` still all have IDs.
-pub(crate) fn checked_len(
-    current: usize,
-    additional: usize,
-    kind: Countable,
-) -> Result<(), CapacityExceeded> {
-    match current.checked_add(additional) {
-        Some(len) if ids_fit(len) => Ok(()),
-        _ => Err(CapacityExceeded::new(kind)),
-    }
 }
 
 #[cfg(all(test, target_pointer_width = "64"))]

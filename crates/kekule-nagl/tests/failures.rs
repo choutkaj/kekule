@@ -28,15 +28,27 @@ fn a_missing_bundle_names_its_file() {
 mod ash {
     use kekule::charges::{self, ChargeError};
     use kekule::diagnostics::ErrorChain;
-    use kekule::molecule::{Element, Molecule};
-    use kekule::topology::AtomIndex;
+    use kekule::molecule::Element;
     use kekule::smiles;
-    use kekule::topology::{MoleculeInstanceId, Topology};
+    use kekule::topology::{AtomIndex, Topology, TopologyEditor};
     use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglOrigin, NaglSource};
-    use std::sync::Arc;
 
-    fn molecule(text: &str) -> Molecule {
-        smiles::to_molecules(text).unwrap().remove(0)
+    fn molecule(text: &str) -> Topology {
+        smiles::to_topology(text).unwrap()
+    }
+
+    /// Charges the only molecule of `topology`.
+    fn assign(ash: &NaglModel, topology: &Topology) -> Result<kekule_nagl::NaglCharges, NaglError> {
+        ash.assign_charges(topology.molecule(0).unwrap())
+    }
+
+    /// The molecules of `parts`, one after another.
+    fn combined(parts: &[&Topology]) -> Topology {
+        let mut editor = TopologyEditor::new();
+        for part in parts {
+            editor.append(part).unwrap();
+        }
+        editor.finish().unwrap().0
     }
 
     fn ids(indices: &[u32]) -> Vec<AtomIndex> {
@@ -48,9 +60,7 @@ mod ash {
         let ash = NaglModel::ash().unwrap();
         let magnesium = Element::from_symbol("Mg").unwrap();
         // H0 Mg1 O2 Mg3 H4
-        let error = ash
-            .assign_charges(&molecule("[H][Mg]O[Mg][H]"))
-            .unwrap_err();
+        let error = assign(&ash, &molecule("[H][Mg]O[Mg][H]")).unwrap_err();
         assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
         assert_eq!(error.atoms(), ids(&[1, 3]));
         assert_eq!(
@@ -75,7 +85,7 @@ mod ash {
     fn implicit_hydrogens_name_their_atoms() {
         let ash = NaglModel::ash().unwrap();
         // C0 O1 C2: both carbons have implicit hydrogens.
-        let error = ash.assign_charges(&molecule("COC")).unwrap_err();
+        let error = assign(&ash, &molecule("COC")).unwrap_err();
         assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
         assert_eq!(error.atoms(), ids(&[0, 2]));
         assert_eq!(
@@ -91,18 +101,18 @@ mod ash {
     fn radicals_are_refused_but_bare_metal_ions_are_none() {
         let ash = NaglModel::ash().unwrap();
         // H0 C1 H2 H3: the carbon is a radical.
-        let error = ash.assign_charges(&molecule("[H][C]([H])[H]")).unwrap_err();
+        let error = assign(&ash, &molecule("[H][C]([H])[H]")).unwrap_err();
         assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
         assert_eq!(error.atoms(), ids(&[1]));
         assert_eq!(error.to_string(), "Atom 1 is a radical.");
         // The unpaired electrons of a bare metal ion make no radical, so the
         // ion reaches the model's element domain.
-        let error = ash.assign_charges(&molecule("[Cu+2]")).unwrap_err();
+        let error = assign(&ash, &molecule("[Cu+2]")).unwrap_err();
         assert_eq!(
             error.to_string(),
             "The NAGL model does not support element Cu of atom 0."
         );
-        let error = ash.assign_charges(&molecule("[Cl]")).unwrap_err();
+        let error = assign(&ash, &molecule("[Cl]")).unwrap_err();
         assert_eq!(error.kind(), NaglErrorKind::UnsupportedMolecule);
     }
 
@@ -110,7 +120,7 @@ mod ash {
     fn a_nitrogen_that_rdkit_separates_twice_is_refused() {
         // RDKit makes O=N#N [O-][N+]=[N-], which has a net charge.
         let ash = NaglModel::ash().unwrap();
-        let error = ash.assign_charges(&molecule("O=N#N")).unwrap_err();
+        let error = assign(&ash, &molecule("O=N#N")).unwrap_err();
         assert_eq!(error.kind(), NaglErrorKind::Chemistry);
         assert_eq!(
             ErrorChain::new(&error).to_string(),
@@ -120,7 +130,7 @@ mod ash {
     }
 
     #[test]
-    fn the_charge_model_charges_each_definition_once_and_names_failures() {
+    fn the_charge_model_charges_each_unique_molecule_once_and_names_failures() {
         let ash = NaglModel::ash().unwrap();
         let explicit = |text: &str| {
             let mut molecule = molecule(text);
@@ -128,12 +138,10 @@ mod ash {
             molecule.add_hydrogens(Default::default()).unwrap();
             molecule
         };
-        let water = Arc::new(explicit("O"));
-        let topology =
-            Topology::from_molecules([Arc::clone(&water), Arc::new(explicit("CCO")), water])
-                .unwrap();
-        let assigned = charges::assign(&ash, topology.clone()).unwrap();
-        let direct = ash.assign_charges(&explicit("O")).unwrap();
+        let water = explicit("O");
+        let topology = combined(&[&water, &explicit("CCO"), &water]);
+        let assigned = charges::assign(&ash, topology).unwrap();
+        let direct = assign(&ash, &explicit("O")).unwrap();
         assert_eq!(&assigned.charges()[..3], direct.charges());
         assert_eq!(&assigned.charges()[12..], direct.charges());
         assert_eq!(assigned.origins().len(), 3);
@@ -144,35 +152,33 @@ mod ash {
             assert!(matches!(detail.source(), NaglSource::Lookup { .. }));
             assert_eq!(detail.model(), ash.identity());
         }
-        // Both water instances carry the origin of water charged alone.
+        // Both water molecules carry the origin of water charged alone.
         for water in [0, 2] {
             let detail = assigned.origins()[water].detail::<NaglOrigin>();
             assert_eq!(detail, Some(&direct.origin()));
         }
 
-        let topology = Topology::from_molecules([explicit("O"), molecule("[H][Mg][H]")]).unwrap();
-        let magnesium = topology
-            .instance(MoleculeInstanceId::new(1))
-            .unwrap()
-            .definition_id();
+        // Water is atoms 0 to 2, and H3 Mg4 H5 the second molecule.
+        let topology = combined(&[&explicit("O"), &molecule("[H][Mg][H]")]);
         let error = charges::assign(&ash, topology).unwrap_err();
         let ChargeError::Model {
-            definition: Some(definition),
+            molecule: Some(molecule),
             ..
         } = &error
         else {
             panic!("{error}");
         };
-        assert_eq!(*definition, magnesium);
+        assert_eq!(*molecule, 1);
         let source = std::error::Error::source(&error)
             .unwrap()
             .downcast_ref::<NaglError>()
             .unwrap();
-        assert_eq!(source.atoms(), ids(&[1]));
+        // Failures name atoms by their topology indices.
+        assert_eq!(source.atoms(), ids(&[4]));
         assert_eq!(
             ErrorChain::new(&error).to_string(),
-            "Cannot assign charges to definition 1. \
-             The NAGL model does not support element Mg of atom 1."
+            "Cannot assign charges to molecule 1. \
+             The NAGL model does not support element Mg of atom 4."
         );
     }
 }

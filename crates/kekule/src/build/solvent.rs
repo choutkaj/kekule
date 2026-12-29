@@ -494,7 +494,7 @@ impl From<StructureError> for SystemBuildError {
 /// system writes to both formats and reads back as written.
 ///
 /// Publication is atomic. Existing entity IDs/order and annotations survive;
-/// topology/structure owner annotations are cleared as for an ordinary append.
+/// solvation clears topology and structure owner annotations and reports them.
 /// The new topology invalidates reuse of old snapshot-bound selections and
 /// parameterizations. The returned report is optional to inspect.
 ///

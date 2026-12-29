@@ -156,8 +156,8 @@ impl UffInversion {
 /// interacts through the Lennard-Jones potential
 /// `D * ((x / r)^12 - 2 (x / r)^6)`, where `x` and `D` are the geometric means
 /// of the two atom types' [distances](UffAtomType::vdw_distance) and
-/// [depths](UffAtomType::vdw_depth). Pairs in different molecule instances
-/// interact too. As in RDKit, a pair farther apart than `10 x` contributes
+/// [depths](UffAtomType::vdw_depth). Pairs in different molecules interact
+/// too. As in RDKit, a pair farther apart than `10 x` contributes
 /// nothing, so the energy steps by about `2e-6 D` at that distance. UFF here
 /// has no electrostatics.
 #[derive(Debug, Clone)]
@@ -224,8 +224,8 @@ impl UffParameters {
     }
 
     /// The atom pairs without a van der Waals interaction: bonded pairs and
-    /// pairs bonded to a common atom, each with its lower molecule-local atom
-    /// ID first, ordered by instance and then by atom IDs.
+    /// pairs bonded to a common atom, each with its lower atom index first,
+    /// ordered by molecule and then by atom.
     pub fn excluded_pairs(&self) -> &[[AtomIndex; 2]] {
         &self.excluded
     }

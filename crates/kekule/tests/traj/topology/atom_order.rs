@@ -12,7 +12,7 @@ use kekule::traj::io::{read_structure_set, write_structure_set};
 use crate::support::{time_ordered, Frame};
 
 // A covalent link joins the first and third atom-site rows into one molecule,
-// so instance-major numbering would move the water between the carbons.
+// so molecule-major numbering would move the water between the carbons.
 const LINKED_ROWS: &str = r#"
 data_linked_rows
 loop_
@@ -76,18 +76,17 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
         .interpret(Default::default())
         .unwrap();
     let topology = interpretation.structure().shared_topology();
-    assert_eq!(topology.instance_count(), 2);
-    let instances = topology
+    assert_eq!(topology.molecule_count(), 2);
+    let molecules = topology
         .atom_ids()
-        .iter()
-        .map(|atom| atom.instance())
+        .map(|atom| topology.molecule_of(atom).unwrap().index())
         .collect::<Vec<_>>();
-    assert_eq!(instances[0], instances[2]);
-    assert_ne!(instances[0], instances[1]);
+    assert_eq!(molecules[0], molecules[2]);
+    assert_ne!(molecules[0], molecules[1]);
     assert_eq!(
         topology
             .atoms()
-            .map(|atom| atom.element().symbol())
+            .map(|(_, atom)| atom.element().symbol())
             .collect::<Vec<_>>(),
         ROW_ELEMENTS
     );
@@ -115,9 +114,9 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
     let loaded = read_structure_set(&path.0, Arc::clone(&topology), Default::default()).unwrap();
     let frame = loaded.get(0).unwrap().as_structure_view();
     assert_eq!(row_x(frame.positions().values()), ROW_X);
-    for (atom, element) in topology.atom_ids().iter().zip(ROW_ELEMENTS) {
+    for (atom, element) in topology.atom_ids().zip(ROW_ELEMENTS) {
         assert_eq!(
-            frame.topology().atom(*atom).unwrap().element().symbol(),
+            frame.topology().atom(atom).unwrap().element().symbol(),
             element
         );
     }

@@ -1,100 +1,66 @@
-//! Topology publication: consuming editors, and subset errors.
+//! Topology publication: consuming editors, subset errors, and per-class
+//! values.
+
+use std::error::Error;
 
 use kekule::diagnostics::TopologyMismatch;
-use std::error::Error;
-use std::sync::Arc;
-
-use kekule::molecule::{Atom, Element, Molecule};
-use kekule::topology::{TopologyEditor, TopologyEditError};
+use kekule::molecule::{Atom, Element};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::topology::TopologySubsetError;
-use kekule::topology::{SelectionError, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditError, TopologyEditor};
 
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
 }
 
-fn oxygen() -> Molecule {
+fn oxygen() -> Topology {
     let mut editor = TopologyEditor::new();
     editor.add_atom(atom("O")).unwrap();
-    editor.finish().unwrap()
+    editor.finish().unwrap().0
 }
 
 #[test]
-fn consuming_publication_moves_unique_source_definitions_and_modified_drafts() {
-    let molecule = oxygen();
-    let local = molecule.atom_ids().next().unwrap();
-    let source = Topology::from_molecule(molecule.clone()).unwrap();
-    let original_pointer = source
-        .instances()
-        .next()
-        .unwrap()
-        .molecule()
-        .atom(local)
-        .unwrap() as *const Atom;
-    let mut editor = source.into_editor();
-    editor.add_atom(atom("C")).unwrap();
-    let result = editor.finish().unwrap();
-    assert_eq!(
-        result
-            .instances()
-            .next()
-            .unwrap()
-            .molecule()
-            .atom(local)
-            .unwrap() as *const Atom,
-        original_pointer
-    );
+fn consuming_publication_keeps_sources_and_edits_leave_the_original_unchanged() {
+    let source = oxygen();
+    let oxygen_atom = AtomIndex::new(0);
+    let mut editor = source.clone().into_editor();
+    let carbon = editor.add_atom(atom("C")).unwrap();
+    let (result, map) = editor.finish().unwrap();
+    assert_eq!(map.atom(oxygen_atom), Some(oxygen_atom));
+    assert_eq!(map.atom(carbon), Some(AtomIndex::new(1)));
+    assert_eq!(result.atom(oxygen_atom), source.atom(oxygen_atom));
 
-    let mut editor = result.to_editor();
-    let handle = editor.atom_ids().next().unwrap();
-    editor.replace_atom(handle, atom("N")).unwrap();
-    let draft_pointer = editor.atom(handle).unwrap() as *const Atom;
+    let mut editor = result.edit();
+    editor.replace_atom(oxygen_atom, atom("N")).unwrap();
     editor.validate().unwrap();
-    assert_eq!(editor.atom(handle).unwrap() as *const Atom, draft_pointer);
-    let edited = editor.finish().unwrap();
+    let (edited, _) = editor.finish().unwrap();
     assert_eq!(
-        edited
-            .instances()
-            .next()
-            .unwrap()
-            .molecule()
-            .atom(local)
-            .unwrap() as *const Atom,
-        draft_pointer
+        edited.atom(oxygen_atom).unwrap().element(),
+        Element::from_symbol("N").unwrap()
     );
     assert_eq!(
-        result
-            .instances()
-            .next()
-            .unwrap()
-            .molecule()
-            .atom(local)
-            .unwrap()
-            .element(),
+        result.atom(oxygen_atom).unwrap().element(),
         Element::from_symbol("O").unwrap()
     );
 }
 
 #[test]
-fn consuming_publication_moves_added_molecules_and_preserves_owner_annotations() {
-    let mut editor = Topology::from_molecule(oxygen().clone())
-        .unwrap()
-        .into_editor();
+fn cleared_editors_publish_added_atoms_and_preserve_owner_annotations() {
+    let mut editor = oxygen().into_editor();
     editor.clear();
-    editor.add_molecule(oxygen().clone()).unwrap();
-    let atom = editor.atom_ids().next().unwrap();
-    let pointer = editor.atom(atom).unwrap() as *const Atom;
+    let map = editor.append(&oxygen()).unwrap();
+    let added = map.atom(AtomIndex::new(0)).unwrap();
     let key = PropertyKey::new("label").unwrap();
     editor
         .properties_mut()
         .owner_mut()
         .insert(key.clone(), PropertyValue::String("draft".into()))
         .unwrap();
-    let topology = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    assert_eq!(topology.atom_count(), 1);
+    assert_eq!(map.atom(added), Some(AtomIndex::new(0)));
     assert_eq!(
-        topology.atoms().next().unwrap().atom() as *const Atom,
-        pointer
+        topology.atom(AtomIndex::new(0)).unwrap().element(),
+        Element::from_symbol("O").unwrap()
     );
     assert_eq!(
         topology.properties().owner().get(&key),
@@ -104,41 +70,42 @@ fn consuming_publication_moves_added_molecules_and_preserves_owner_annotations()
 
 #[test]
 fn topology_subset_errors_expose_wrapped_causes() {
-    // A selection error is shown as it is, without an outer sentence.
-    let error = TopologySubsetError::Selection(SelectionError::TopologyMismatch(
-        TopologyMismatch::Selection,
-    ));
+    // A selection of another layout is shown as the mismatch, without an
+    // outer sentence.
+    let topology = oxygen();
+    let other = AtomSelection::all(oxygen());
+    let error = topology.subset(&other).unwrap_err();
     assert_eq!(
-        error.to_string(),
-        SelectionError::TopologyMismatch(TopologyMismatch::Selection).to_string()
+        error,
+        TopologyEditError::TopologyMismatch(TopologyMismatch::Selection)
     );
+    assert_eq!(error.to_string(), TopologyMismatch::Selection.to_string());
     assert!(error.source().is_none());
-    let error = TopologySubsetError::Publication(TopologyEditError::EmptyGraph);
-    assert!(error.source().unwrap().is::<TopologyEditError>());
-    assert!(TopologySubsetError::EmptySelection.source().is_none());
+
+    // An empty selection is a valid, empty subset.
+    let (empty, map) = topology
+        .subset(&AtomSelection::empty(topology.clone()))
+        .unwrap();
+    assert_eq!(empty.atom_count(), 0);
+    assert_eq!(map.atom(AtomIndex::new(0)), None);
 }
 
 #[test]
-fn per_definition_values_expand_to_every_atom_in_dense_order() {
-    // Water, sodium, water again: two definitions, three instances.
-    let molecule = |text| kekule::smiles::to_molecules(text).unwrap().remove(0);
-    let water = Arc::new(molecule("[H]O[H]"));
-    let sodium = Arc::new(molecule("[Na+]"));
-    let topology = Topology::from_molecules([Arc::clone(&water), sodium, water]).unwrap();
-    assert_eq!(topology.definition_count(), 2);
+fn per_class_values_expand_to_every_atom_in_atom_order() {
+    // Water, sodium, water again: two unique molecules, three molecules.
+    let topology = kekule::smiles::to_topology("[H]O[H].[Na+].[H]O[H]").unwrap();
+    let unique = topology.unique_molecules();
+    assert_eq!(unique.len(), 2);
     let values = [vec![1, 2, 3], vec![4]];
     assert_eq!(
-        topology.expand_definition_values(&values).unwrap(),
+        unique.expand_atom_values(&topology, &values).unwrap(),
         [1, 2, 3, 4, 1, 2, 3]
     );
 
     let short = [vec![1, 2], vec![4]];
-    let error = topology.expand_definition_values(&short).unwrap_err();
+    let error = unique.expand_atom_values(&topology, &short).unwrap_err();
     assert_eq!(error.to_string(), "There are 2 values instead of 3.");
     let missing = [vec![1, 2, 3]];
-    let error = topology.expand_definition_values(&missing).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "There is 1 molecule definition instead of 2."
-    );
+    let error = unique.expand_atom_values(&topology, &missing).unwrap_err();
+    assert_eq!(error.to_string(), "There is 1 molecule instead of 2.");
 }

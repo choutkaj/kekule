@@ -126,9 +126,9 @@ fn a_sulfate_at_the_place_of_a_more_occupied_inhibitor_is_left_out() {
     assert_eq!(sulfate.omitted_source_lines().len(), 5);
     let labels = result
         .provenance()
-        .instances()
+        .atoms()
         .iter()
-        .flat_map(|instance| instance.atoms())
+        .flatten()
         .filter(|atom| atom.component_id() == "BZB")
         .map(|atom| atom.selected_alternate_location())
         .collect::<Vec<_>>();

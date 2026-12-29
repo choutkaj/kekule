@@ -9,8 +9,8 @@ use crate::{Error, ErrorKind, Result};
 
 use kekule::diagnostics::{LimitExceeded, Resource};
 
-use kekule::molecule::*;
 use kekule::stereo::{StereoCarrier, StereoElementKind};
+use kekule::topology::{AtomIndex, Topology};
 use std::collections::{BTreeMap, HashMap};
 
 fn error(detail: impl std::fmt::Display) -> Error {
@@ -21,7 +21,7 @@ fn error(detail: impl std::fmt::Display) -> Error {
 /// identical graphs.
 type Signature = (i64, Vec<(u8, usize)>);
 
-fn signature(molecule: &Molecule) -> Result<Signature> {
+fn signature(molecule: &Topology) -> Result<Signature> {
     let mut atoms = molecule
         .atoms()
         .map(|(id, atom)| {
@@ -29,7 +29,7 @@ fn signature(molecule: &Molecule) -> Result<Signature> {
                 atom.element().atomic_number(),
                 molecule
                     .neighbors(id)
-                    .expect("atom IDs come from this molecule")
+                    .expect("atom indices come from this topology")
                     .count(),
             ))
         })
@@ -41,12 +41,12 @@ fn signature(molecule: &Molecule) -> Result<Signature> {
 /// Prepared lookup entry graphs, indexed for exact selection.
 #[derive(Debug, Default)]
 pub(crate) struct LookupIndex {
-    entries: HashMap<Signature, Vec<(Molecule, usize)>>,
+    entries: HashMap<Signature, Vec<(Topology, usize)>>,
 }
 
 impl LookupIndex {
     /// Entry graphs with their table positions; the first of identical graphs wins.
-    pub(crate) fn new(entries: impl IntoIterator<Item = (Molecule, usize)>) -> Result<Self> {
+    pub(crate) fn new(entries: impl IntoIterator<Item = (Topology, usize)>) -> Result<Self> {
         let mut index = Self::default();
         for (graph, position) in entries {
             index
@@ -59,7 +59,7 @@ impl LookupIndex {
     }
 
     /// The table position of the entry whose molecule the prepared input is.
-    pub(crate) fn select(&self, molecule: &Molecule) -> Result<Option<usize>> {
+    pub(crate) fn select(&self, molecule: &Topology) -> Result<Option<usize>> {
         let Some(bucket) = self.entries.get(&signature(molecule)?) else {
             return Ok(None);
         };
@@ -75,7 +75,7 @@ impl LookupIndex {
 /// The input-to-entry atom correspondence for a lookup hit, with upstream's
 /// relaxations: exact, then without charges and bond orders, then also
 /// without stereo.
-pub(crate) fn mapping(query: &Molecule, entry: &Molecule) -> Result<Vec<AtomIndex>> {
+pub(crate) fn mapping(query: &Topology, entry: &Topology) -> Result<Vec<AtomIndex>> {
     if query.atom_count() != entry.atom_count() || query.bond_count() != entry.bond_count() {
         return Err(error(
             "The lookup entry has a different number of atoms or bonds than the molecule.",
@@ -90,7 +90,7 @@ pub(crate) fn mapping(query: &Molecule, entry: &Molecule) -> Result<Vec<AtomInde
 }
 
 /// The first correspondence for one relaxation mode, in query atom order.
-fn find(query: &Molecule, entry: &Molecule, mode: u8) -> Result<Option<Vec<AtomIndex>>> {
+fn find(query: &Topology, entry: &Topology, mode: u8) -> Result<Option<Vec<AtomIndex>>> {
     if query.atom_count() != entry.atom_count() || query.bond_count() != entry.bond_count() {
         return Ok(None);
     }
@@ -98,30 +98,23 @@ fn find(query: &Molecule, entry: &Molecule, mode: u8) -> Result<Option<Vec<AtomI
     let targets: Vec<_> = entry.atom_ids().collect();
     let mut candidates = Vec::new();
     for &a in &ids {
-        let qa = query.atom(a).expect("atom IDs come from this molecule");
+        let qa = query.atom(a).expect("atom indices come from this topology");
         let degree = query
             .neighbors(a)
-            .expect("atom IDs come from this molecule")
+            .expect("atom indices come from this topology")
             .count();
         let mut row = Vec::new();
         for &b in &targets {
-            let eb = entry.atom(b).expect("atom IDs come from this molecule");
+            let eb = entry.atom(b).expect("atom indices come from this topology");
             if qa.element() == eb.element()
                 && qa.isotope() == eb.isotope()
                 && degree
                     == entry
                         .neighbors(b)
-                        .expect("atom IDs come from this molecule")
+                        .expect("atom indices come from this topology")
                         .count()
                 && (mode > 0 || qa.formal_charge() == eb.formal_charge())
-                && query
-                    .perception()
-                    .aromaticity()
-                    .map(|aromaticity| aromaticity.atom_is_aromatic(a))
-                    == entry
-                        .perception()
-                        .aromaticity()
-                        .map(|aromaticity| aromaticity.atom_is_aromatic(b))
+                && query.atom_is_aromatic(a) == entry.atom_is_aromatic(b)
             {
                 row.push(b);
             }
@@ -134,7 +127,7 @@ fn find(query: &Molecule, entry: &Molecule, mode: u8) -> Result<Option<Vec<AtomI
             candidates[i].len(),
             std::cmp::Reverse(
                 (query.neighbors(ids[i]))
-                    .expect("atom IDs come from this molecule")
+                    .expect("atom indices come from this topology")
                     .count(),
             ),
             i,
@@ -156,8 +149,8 @@ fn find(query: &Molecule, entry: &Molecule, mode: u8) -> Result<Option<Vec<AtomI
         .then(|| ids.iter().map(|id| assigned[id]).collect()))
 }
 struct Search<'a> {
-    query: &'a Molecule,
-    entry: &'a Molecule,
+    query: &'a Topology,
+    entry: &'a Topology,
     ids: &'a [AtomIndex],
     order: &'a [usize],
     candidates: &'a [Vec<AtomIndex>],
@@ -199,17 +192,7 @@ impl Search<'_> {
                 match (qb, eb) {
                     (None, None) => {}
                     (Some(q), Some(e)) => {
-                        if self
-                            .query
-                            .perception()
-                            .aromaticity()
-                            .map(|aromaticity| aromaticity.bond_is_aromatic(q))
-                            != self
-                                .entry
-                                .perception()
-                                .aromaticity()
-                                .map(|aromaticity| aromaticity.bond_is_aromatic(e))
-                        {
+                        if self.query.bond_is_aromatic(q) != self.entry.bond_is_aromatic(e) {
                             compatible = false;
                             break;
                         }
@@ -217,12 +200,12 @@ impl Search<'_> {
                             && self
                                 .query
                                 .bond(q)
-                                .expect("bond IDs come from this molecule")
+                                .expect("bond indices come from this topology")
                                 .order()
                                 != self
                                     .entry
                                     .bond(e)
-                                    .expect("bond IDs come from this molecule")
+                                    .expect("bond indices come from this topology")
                                     .order()
                         {
                             compatible = false;
@@ -246,7 +229,11 @@ impl Search<'_> {
         Ok(false)
     }
 }
-fn stereo_matches(query: &Molecule, entry: &Molecule, map: &BTreeMap<AtomIndex, AtomIndex>) -> bool {
+fn stereo_matches(
+    query: &Topology,
+    entry: &Topology,
+    map: &BTreeMap<AtomIndex, AtomIndex>,
+) -> bool {
     if query.stereo_elements().count() != entry.stereo_elements().count() {
         return false;
     }

@@ -18,9 +18,10 @@
 //!
 //! Every other center follows RDKit; [`geometry`] returns `None` for it.
 
-use kekule::molecule::{BondOrder, Molecule};
-use kekule::topology::AtomIndex;
+use kekule::molecule::BondOrder;
 use kekule::perception::hybridization::Hybridization;
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
 
 use crate::uff::atom_types::{lookup, AtomicParameters};
 
@@ -46,7 +47,7 @@ const OCTAHEDRON: Geometry = Geometry::Opposite(3);
 
 /// The geometry of `center`, or `None` where RDKit's rules apply.
 pub(crate) fn geometry(
-    molecule: &Molecule,
+    molecule: &Topology,
     center: AtomIndex,
     hybridization: Hybridization,
     row: &AtomicParameters,
@@ -54,7 +55,7 @@ pub(crate) fn geometry(
     let number = atomic_number(molecule, center);
     let neighbors = molecule
         .neighbors(center)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .count();
     // RDKit's fourfold angles, right for six neighbors and for the plane that
     // a macrocycle enforces.
@@ -89,10 +90,10 @@ pub(crate) fn geometry(
     }
 }
 
-fn atomic_number(molecule: &Molecule, atom: AtomIndex) -> u8 {
+fn atomic_number(molecule: &Topology, atom: AtomIndex) -> u8 {
     molecule
         .atom(atom)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .element()
         .atomic_number()
 }
@@ -130,7 +131,7 @@ fn halonium_angle(number: u8) -> f64 {
 /// Whether four neighbors of a metal are donors of one macrocycle around it,
 /// as in a porphyrin: small chelate rings join each to two others. The
 /// macrocycle, not the metal, then keeps them in a plane with it.
-fn is_in_macrocycle(molecule: &Molecule, center: AtomIndex) -> bool {
+fn is_in_macrocycle(molecule: &Topology, center: AtomIndex) -> bool {
     let Some(rings) = molecule
         .perception()
         .rings()
@@ -140,7 +141,7 @@ fn is_in_macrocycle(molecule: &Molecule, center: AtomIndex) -> bool {
     };
     let neighbors: Vec<AtomIndex> = molecule
         .neighbors(center)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .collect();
     let joined = |donor: AtomIndex| {
         rings
@@ -162,7 +163,7 @@ fn is_in_macrocycle(molecule: &Molecule, center: AtomIndex) -> bool {
 /// Whether a four-coordinate metal is square planar rather than tetrahedral:
 /// if it has eight d electrons, or if UFF's only type of the element is square
 /// planar (nickel, palladium, platinum, gold), unless the d shell is full.
-fn is_square_planar(molecule: &Molecule, center: AtomIndex, row: &AtomicParameters) -> bool {
+fn is_square_planar(molecule: &Topology, center: AtomIndex, row: &AtomicParameters) -> bool {
     match d_electrons(molecule, center) {
         Some(8) => true,
         Some(10..) => false,
@@ -173,10 +174,10 @@ fn is_square_planar(molecule: &Molecule, center: AtomIndex, row: &AtomicParamete
 /// The d electrons left by the formal oxidation state: the group number less
 /// the charge and one per covalent bond to a nonmetal. A dative bond's
 /// electrons are the donor's. `None` for lanthanides and actinides.
-fn d_electrons(molecule: &Molecule, center: AtomIndex) -> Option<i32> {
+fn d_electrons(molecule: &Topology, center: AtomIndex) -> Option<i32> {
     let atom = molecule
         .atom(center)
-        .expect("atom IDs come from this molecule");
+        .expect("atom indices come from this topology");
     let group = match i32::from(atom.element().atomic_number()) {
         number @ 21..=30 => number - 18,
         number @ 39..=48 => number - 36,
@@ -185,7 +186,7 @@ fn d_electrons(molecule: &Molecule, center: AtomIndex) -> Option<i32> {
     };
     let covalent: i32 = molecule
         .incident_bonds(center)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .filter(|(_, bond)| {
             let (a, b) = bond.endpoints();
             let other = if a == center { b } else { a };

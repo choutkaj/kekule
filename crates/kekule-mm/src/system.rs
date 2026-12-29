@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::descriptors::atomic_mass;
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
-use kekule::topology::{Topology, AtomIndex};
+use kekule::topology::{AtomIndex, Topology};
 
 use crate::error::{finite, non_negative, positive, MmParameter, MmSystemError};
 use crate::{
@@ -42,7 +42,7 @@ struct LennardJones {
 ///
 /// Every atom pair that is neither [excluded](Self::exclusions) nor
 /// [scaled](Self::scaled_pairs) interacts at full strength, including pairs
-/// in different molecule instances: Lennard-Jones 12-6 when the system has
+/// in different molecules: Lennard-Jones 12-6 when the system has
 /// [Lennard-Jones parameters](Self::sigma), and Coulomb when it has
 /// [charges](Self::charges). By default no cutoff ends either and the
 /// charges interact as in vacuum; [`Self::with_vdw_cutoff`],
@@ -623,7 +623,7 @@ fn checked_charges(n: usize, charges: Vec<f64>) -> Result<Vec<f64>, MmSystemErro
 fn topology_masses(topology: &Topology) -> Option<Vec<f64>> {
     topology
         .atoms()
-        .map(|atom| atomic_mass(atom.element(), atom.isotope().map(NonZeroU16::get)))
+        .map(|(_, atom)| atomic_mass(atom.element(), atom.isotope().map(NonZeroU16::get)))
         .collect()
 }
 
@@ -643,10 +643,7 @@ fn check_index(atom: AtomIndex, n: usize) -> Result<(), MmSystemError> {
     }
 }
 
-fn check_atoms<const N: usize>(
-    atoms: [AtomIndex; N],
-    n: usize,
-) -> Result<(), MmSystemError> {
+fn check_atoms<const N: usize>(atoms: [AtomIndex; N], n: usize) -> Result<(), MmSystemError> {
     for (k, &atom) in atoms.iter().enumerate() {
         check_index(atom, n)?;
         if atoms[..k].contains(&atom) {

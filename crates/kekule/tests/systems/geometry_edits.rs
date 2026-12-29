@@ -3,13 +3,13 @@
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element, Molecule};
-use kekule::topology::TopologyEditor;
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Positions, Structure, StructureError, StructureSet, StructureSetError,
 };
-use kekule::topology::AtomIndex;
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Area;
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
@@ -29,11 +29,11 @@ fn carbon_monoxide() -> Structure {
         .unwrap();
     editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
-    Structure::from_molecule(editor.finish().unwrap(), &positions).unwrap()
+    Structure::new(editor.finish().unwrap().0, positions).unwrap()
 }
 
 /// Two bonded carbons, 1 Å apart.
-fn ethane_skeleton() -> (Molecule, Positions) {
+fn ethane_skeleton() -> (Topology, Positions) {
     let mut editor = TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = editor.add_atom(Atom::new(carbon)).unwrap();
@@ -41,7 +41,7 @@ fn ethane_skeleton() -> (Molecule, Positions) {
     editor.add_bond(a, b, BondOrder::Single).unwrap();
     let positions =
         Positions::from_angstrom([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
-    (editor.finish().unwrap(), positions)
+    (editor.finish().unwrap().0, positions)
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
 #[test]
 fn position_updates_are_complete_finite_and_transactional() {
     let (small, positions) = ethane_skeleton();
-    let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let mut structure = Structure::new(small, positions).unwrap();
     let original = structure.positions().values().to_vec();
     assert!(matches!(
         structure

@@ -160,7 +160,7 @@ impl Placement<'_> {
                 order: target.order,
             });
         }
-        if shared_by_two_rings(&self.topology, ends)? {
+        if shared_by_two_rings(self.topology, ends)? {
             return Err(PlacementError::SharedFusionBond { bond });
         }
 

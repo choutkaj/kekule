@@ -8,32 +8,32 @@ force field requires. `kekule-mm`'s OpenFF parameterization takes it, as it
 takes any charge model, where a force field's LibraryCharges take precedence.
 
 ```rust
-use kekule::{charges, smiles, topology::Topology};
+use kekule::{charges, smiles};
 use kekule_nagl::{NaglModel, NaglSource};
 
-let mut molecule = smiles::to_molecules("CCO")?.remove(0);
-molecule.perceive()?;
-molecule.add_hydrogens(Default::default())?;
+let mut topology = smiles::to_topology("CCO")?;
+topology.perceive()?;
+topology.add_hydrogens(Default::default())?;
 let model = NaglModel::ash()?;
-let assigned = model.assign_charges(&molecule)?;
+let assigned = model.assign_charges(topology.molecule(0).unwrap())?;
 assert!(matches!(assigned.source(), NaglSource::Lookup { .. }));
 assert_eq!(assigned.model(), model.identity());
 
-// Through Kekule's charge contract, each definition is charged once.
-let checked = charges::assign(&model, Topology::from_molecule(molecule)?)?;
+// Through Kekule's charge contract, each unique molecule is charged once.
+let checked = charges::assign(&model, topology)?;
 assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 `NaglModel` is `Send + Sync`, so one loaded model can serve concurrent
 assignments. It implements `kekule::charges::ChargeModel` as `openff.nagl`:
-`kekule::charges::assign` charges each molecule definition of a topology
-once, gives each instance an origin whose detail is its definition's
+`kekule::charges::assign` charges each unique molecule of a topology once,
+gives each molecule an origin whose detail is its unique molecule's
 `NaglOrigin` (the `ModelIdentity` and the `NaglSource`), and checks the
-per-instance sums. Every origin named `openff.nagl` carries a `NaglOrigin`, and
+per-molecule sums. Every origin named `openff.nagl` carries a `NaglOrigin`, and
 the model's file name without `.pt` as its model ID, also in OpenFF
-parameterizations. A definition the model cannot
-charge fails as `ChargeError::Model` naming the definition, with the
+parameterizations. A molecule the model cannot
+charge fails as `ChargeError::Model` naming the molecule, with the
 `NaglError` as its source.
 
 ## Errors
@@ -42,8 +42,8 @@ Every failure is a `kekule_nagl::NaglError`. `NaglError::kind()` returns a
 stable `NaglErrorKind` for programmatic handling. The display text is one or
 two sentences: the file that failed to load, then the detail. File failures
 name the file through `NaglError::path()`. Failures caused by particular atoms
-name every such atom through `NaglError::atoms()`, as IDs of the molecule
-passed in: all atoms with implicit hydrogens or radicals (a metal ion without
+name every such atom through `NaglError::atoms()`, by its index in the
+topology of the molecule passed in: all atoms with implicit hydrogens or radicals (a metal ion without
 bonds is no radical), all atoms of
 elements outside the model's domain, all atoms a forbidden domain pattern
 matches, and the atoms whose element, connectivity, or delocalized bonds the

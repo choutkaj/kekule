@@ -5,43 +5,45 @@
 //! see THIRD_PARTY.md. Hybridization is
 //! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
 //! its acceptor, as preparation requires.
-use kekule::molecule::{BondOrder, Molecule};
-use kekule::topology::AtomIndex;
+use kekule::molecule::BondOrder;
 use kekule::perception::hybridization::{
     atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
 };
 use kekule::perception::{prepare, PreparationPolicy};
-use kekule::topology::MoleculeDefinitionId;
+use kekule::topology::{AtomIndex, Molecule, Topology};
 
 use crate::uff::error::{UffError, UnsupportedBond};
 
-/// A perceived copy whose atom and bond IDs match the source molecule's, and
-/// the acceptor of each dative bond.
+/// A perceived copy of one molecule, whose atom and bond `k` are the
+/// molecule's atom and bond `k`, and the acceptor of each dative bond.
 #[derive(Debug)]
 pub(crate) struct Prepared {
-    pub(crate) molecule: Molecule,
-    /// For each bond ID, the acceptor atom when the bond is dative.
+    pub(crate) molecule: Topology,
+    /// For each copy bond, the acceptor atom when the bond is dative.
     pub(crate) acceptors: Vec<Option<AtomIndex>>,
+    /// The source topology's atom for each copy atom, which failures name.
+    pub(crate) atoms: Vec<AtomIndex>,
+    /// The source molecule's position in its topology.
+    pub(crate) index: usize,
 }
 
 impl Prepared {
     /// The copy of `source` that typing reads, prepared with
     /// [`kekule::perception::prepare`] as RDKit's sanitization normalizes
     /// it, except that a nitrogen is charge-separated once.
-    pub(crate) fn new(
-        source: &Molecule,
-        definition: MoleculeDefinitionId,
-    ) -> Result<Self, UffError> {
-        let acceptors = dative_acceptors(source, definition)?;
+    pub(crate) fn new(source: Molecule<'_>) -> Result<Self, UffError> {
+        let acceptors = dative_acceptors(source)?;
         let molecule = prepare(source, PreparationPolicy::default()).map_err(|error| {
             UffError::Preparation {
-                definition,
+                molecule: source.index(),
                 source: Box::new(error),
             }
         })?;
         Ok(Self {
             molecule,
             acceptors,
+            atoms: source.atoms().to_vec(),
+            index: source.index(),
         })
     }
 }
@@ -49,35 +51,43 @@ impl Prepared {
 /// Rejects zero-order bonds, dative bonds that do not join exactly one metal
 /// and bond orders this crate does not know, and names the metal acceptor of
 /// each dative bond.
-fn dative_acceptors(
-    molecule: &Molecule,
-    definition: MoleculeDefinitionId,
-) -> Result<Vec<Option<AtomIndex>>, UffError> {
-    let mut acceptors = vec![None; molecule.bond_ids().len()];
-    for (id, bond) in molecule.bonds() {
+fn dative_acceptors(source: Molecule<'_>) -> Result<Vec<Option<AtomIndex>>, UffError> {
+    let topology = source.topology();
+    let molecule = source.index();
+    let local = |atom| {
+        let index = source
+            .local_index(atom)
+            .expect("bond endpoints are atoms of the molecule");
+        AtomIndex::new(u32::try_from(index).expect("molecule atoms fit the atom index width"))
+    };
+    let mut acceptors = vec![None; source.bond_count()];
+    for (k, &id) in source.bonds().iter().enumerate() {
+        let bond = topology
+            .bond(id)
+            .expect("molecule bonds belong to its topology");
         let (a, b) = bond.endpoints();
         match bond.order() {
             BondOrder::Zero => {
                 return Err(UffError::UnsupportedBond {
-                    definition,
+                    molecule,
                     atoms: [a, b],
                     reason: UnsupportedBond::ZeroOrder,
                 })
             }
             BondOrder::Dative => {
                 let metal = |atom| {
-                    molecule
+                    topology
                         .atom(atom)
                         .expect("bond endpoints are atoms of the molecule")
                         .element()
                         .is_metal()
                 };
-                acceptors[id.index()] = match (metal(a), metal(b)) {
-                    (true, false) => Some(a),
-                    (false, true) => Some(b),
+                acceptors[k] = match (metal(a), metal(b)) {
+                    (true, false) => Some(local(a)),
+                    (false, true) => Some(local(b)),
                     _ => {
                         return Err(UffError::UnsupportedBond {
-                            definition,
+                            molecule,
                             atoms: [a, b],
                             reason: UnsupportedBond::DativeWithoutMetal,
                         })
@@ -87,7 +97,7 @@ fn dative_acceptors(
             BondOrder::Single | BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple => {}
             _ => {
                 return Err(UffError::UnsupportedBond {
-                    definition,
+                    molecule,
                     atoms: [a, b],
                     reason: UnsupportedBond::UnknownOrder,
                 })
@@ -101,13 +111,13 @@ fn dative_acceptors(
 /// `calcExplicitValence` counts it: a bond counts its order, and a dative
 /// bond one at its acceptor and zero at its donor.
 pub(crate) fn bond_valence(
-    molecule: &Molecule,
+    molecule: &Topology,
     acceptors: &[Option<AtomIndex>],
     atom: AtomIndex,
 ) -> usize {
     let bonds: usize = molecule
         .incident_bonds(atom)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .map(|(id, bond)| match bond.order() {
             BondOrder::Dative => usize::from(acceptors[id.index()] == Some(atom)),
             order => usize::from(order.valence()),
@@ -115,7 +125,7 @@ pub(crate) fn bond_valence(
         .sum();
     let declared = molecule
         .atom(atom)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .hydrogens()
         .fixed_count()
         .map_or(0, usize::from);
@@ -139,7 +149,7 @@ pub(crate) const fn digit(hybridization: Hybridization) -> i32 {
     }
 }
 
-/// The per-atom chemistry typing reads, indexed by atom ID.
+/// The per-atom chemistry typing reads, indexed by copy atom.
 #[derive(Debug)]
 pub(crate) struct AtomChemistry {
     pub(crate) hybridization: AtomHybridizations,
@@ -164,10 +174,10 @@ impl AtomChemistry {
     }
 }
 
-fn atomic_number(molecule: &Molecule, atom: AtomIndex) -> u8 {
+fn atomic_number(molecule: &Topology, atom: AtomIndex) -> u8 {
     molecule
         .atom(atom)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .element()
         .atomic_number()
 }
@@ -178,14 +188,14 @@ fn total_valence(prepared: &Prepared, atom: AtomIndex) -> i32 {
         .expect("an atom's valence fits in i32")
 }
 
-fn has_conjugated_bond(molecule: &Molecule, atom: AtomIndex) -> bool {
+fn has_conjugated_bond(molecule: &Topology, atom: AtomIndex) -> bool {
     let conjugation = molecule
         .perception()
         .conjugation()
         .expect("prepared molecules have perceived conjugation");
     molecule
         .incident_bonds(atom)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .any(|(bond, _)| conjugation.bond_is_conjugated(bond))
 }
 
@@ -196,7 +206,7 @@ fn label(prepared: &Prepared, atom: AtomIndex, hybridization: Hybridization) -> 
     let number = atomic_number(molecule, atom);
     let element = molecule
         .atom(atom)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .element();
     let mut key = element.symbol().to_owned();
     if key.len() == 1 {
@@ -216,10 +226,8 @@ fn label(prepared: &Prepared, atom: AtomIndex, hybridization: Hybridization) -> 
                 Hybridization::Sp => key.push('1'),
                 Hybridization::Sp2 => {
                     let aromatic = molecule
-                        .perception()
-                        .aromaticity()
-                        .expect("prepared molecules have perceived aromaticity")
-                        .atom_is_aromatic(atom);
+                        .atom_is_aromatic(atom)
+                        .expect("prepared molecules have perceived aromaticity");
                     if (aromatic || has_conjugated_bond(molecule, atom))
                         && matches!(number, 6 | 7 | 8 | 16)
                     {

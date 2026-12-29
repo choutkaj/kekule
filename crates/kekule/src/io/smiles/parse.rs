@@ -47,6 +47,7 @@ impl SmilesDocument {
     }
 
     /// Tokens of the base SMILES. Record metadata has separate source spans.
+    #[cfg(test)]
     pub(crate) fn tokens(&self) -> &[SmilesDocumentToken] {
         &self.tokens
     }
@@ -95,6 +96,7 @@ impl SmilesDocument {
 
     /// Dot-delimited source fragments as index ranges into [`Self::tokens`],
     /// excluding the separators; ring closures may connect fragments.
+    #[cfg(test)]
     pub(crate) fn fragment_token_ranges(&self) -> &[Range<usize>] {
         &self.fragments
     }
@@ -217,6 +219,7 @@ pub(crate) struct SmilesDocumentToken {
 
 impl SmilesDocumentToken {
     /// Byte range of the token in [`SmilesDocument::source`].
+    #[cfg(test)]
     pub(crate) fn span(&self) -> Range<usize> {
         self.span.clone()
     }

@@ -2,7 +2,7 @@
 
 use kekule::diagnostics::DiagnosticKind;
 use kekule::smiles::{self, SmilesWriteOptions};
-use kekule::topology::Topology;
+use kekule::topology::{Topology, TopologyEditor};
 
 use crate::contract;
 use crate::corpus::{assert_invariant, molecules, regression_mixtures};
@@ -139,13 +139,16 @@ fn canonical_topology_smiles_is_invariant_under_component_order() {
         for component in &mut components {
             component.perceive().unwrap();
         }
-        let canonical = |molecules: Vec<_>| {
-            smiles::write(
-                &Topology::from_molecules(molecules).unwrap(),
-                SmilesWriteOptions::canonical(),
-            )
-            .map(|(text, _)| text)
-            .unwrap()
+        let canonical = |molecules: Vec<Topology>| {
+            let mut editor = TopologyEditor::new();
+            for molecule in &molecules {
+                editor.append(molecule).unwrap();
+            }
+            let (mut topology, _) = editor.finish().unwrap();
+            topology.perceive().unwrap();
+            smiles::write(&topology, SmilesWriteOptions::canonical())
+                .map(|(text, _)| text)
+                .unwrap()
         };
         let expected = canonical(components.clone());
         components.reverse();

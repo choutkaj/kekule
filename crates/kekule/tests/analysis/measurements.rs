@@ -10,7 +10,7 @@ use kekule::{
         measure::{self, ConnectivityCheck},
         CoordinateError, Positions, Structure,
     },
-    topology::{AtomSelection, AtomIndex, Topology, AtomIndex},
+    topology::{AtomIndex, AtomSelection},
 };
 
 /// Reads four points in one length unit.
@@ -18,8 +18,11 @@ type Reader = fn([Point3; 4]) -> Result<Positions, DenseArrayError>;
 
 /// The molecule CCCC at `points`, read by `positions` in its unit.
 fn structure(points: [Point3; 4], positions: Reader) -> Structure {
-    let molecule = smiles::to_molecules("CCCC").unwrap().pop().unwrap();
-    Structure::from_molecule(molecule.clone(), &positions(points).unwrap()).unwrap()
+    Structure::new(
+        smiles::to_topology("CCCC").unwrap(),
+        positions(points).unwrap(),
+    )
+    .unwrap()
 }
 
 fn right_angle() -> [Point3; 4] {
@@ -44,7 +47,8 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
             positions,
         );
         let [a, b, c, d] =
-            <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+            <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>())
+                .unwrap();
         close(
             measure::distance(
                 structure.as_structure_view(),
@@ -97,7 +101,7 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
         right_angle().map(|p| Point3::new(p.x, p.y, -p.z)),
         Positions::from_angstrom,
     );
-    let a = reflected.topology().atom_ids();
+    let a = reflected.topology().atom_ids().collect::<Vec<_>>();
     close(
         measure::dihedral(
             reflected.as_structure_view(),
@@ -116,13 +120,13 @@ fn named_measurements_have_units_and_a_defined_dihedral_sign() {
 #[test]
 fn consecutive_bonds_preserve_measurements_in_both_directions() {
     // Include single, double, and triple bonds: order does not affect adjacency.
-    let molecule = smiles::to_molecules("C=CC#N").unwrap().pop().unwrap();
-    let structure = Structure::from_molecule(
-        molecule.clone(),
-        &Positions::from_angstrom(right_angle()).unwrap(),
+    let structure = Structure::new(
+        smiles::to_topology("C=CC#N").unwrap(),
+        Positions::from_angstrom(right_angle()).unwrap(),
     )
     .unwrap();
-    let ids = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+    let ids =
+        <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
     let mut reversed = ids;
     reversed.reverse();
     for [a, b, c, d] in [ids, reversed] {
@@ -180,7 +184,8 @@ fn consecutive_bonds_preserve_measurements_in_both_directions() {
 #[test]
 fn optional_connectivity_reports_each_missing_consecutive_pair() {
     let structure = structure(right_angle(), Positions::from_nm);
-    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+    let [a, b, c, d] =
+        <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
     assert_eq!(
         ConnectivityCheck::default(),
         ConnectivityCheck::Unrestricted
@@ -293,12 +298,13 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
 }
 
 #[test]
-fn reused_definitions_do_not_create_bonds_between_instances() {
-    let molecule = smiles::to_molecules("CC").unwrap().pop().unwrap();
-    let topology = Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap();
+fn identical_molecules_do_not_create_bonds_between_each_other() {
+    let topology = smiles::to_topology("CC.CC").unwrap();
+    assert_eq!(topology.unique_molecules().len(), 1);
     let positions = Positions::from_nm(right_angle()).unwrap();
     let structure = Structure::new(topology, positions).unwrap();
-    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
+    let [a, b, c, d] =
+        <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
     let missing = CoordinateError::MissingBond { a: b, b: c };
     assert_eq!(
         measure::distance(
@@ -359,11 +365,9 @@ fn reused_definitions_do_not_create_bonds_between_instances() {
 #[test]
 fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
     let structure = structure(right_angle(), Positions::from_nm);
-    let [a, b, c, _] = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
-    for invalid in [
-        AtomIndex::new(a.instance(), kekule::topology::AtomIndex::new(99)),
-        AtomIndex::new(kekule::topology::MoleculeInstanceId::new(99), a.atom()),
-    ] {
+    let [a, b, c, _] =
+        <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
+    for invalid in [AtomIndex::new(99)] {
         let error = CoordinateError::InvalidAtomId(invalid);
         assert_eq!(
             measure::distance(
@@ -409,7 +413,8 @@ fn bonded_geometry_is_still_checked_independently() {
         ],
         Positions::from_nm,
     );
-    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(line.topology().atom_ids()).unwrap();
+    let [a, b, c, d] =
+        <[AtomIndex; 4]>::try_from(line.topology().atom_ids().collect::<Vec<_>>()).unwrap();
     close(
         measure::angle(
             line.as_structure_view(),
@@ -447,7 +452,8 @@ fn bonded_geometry_is_still_checked_independently() {
         0.0,
     );
     let coincident = structure([Point3::origin(); 4], Positions::from_nm);
-    let [a, b, c, d] = <[AtomIndex; 4]>::try_from(coincident.topology().atom_ids()).unwrap();
+    let [a, b, c, d] =
+        <[AtomIndex; 4]>::try_from(coincident.topology().atom_ids().collect::<Vec<_>>()).unwrap();
     assert_eq!(
         measure::distance(
             coincident.as_structure_view(),
@@ -488,7 +494,7 @@ fn tiny_finite_geometry_normalizes_without_reciprocal_overflow() {
         right_angle().map(|p| Point3::new(p.x * 1e-310, p.y * 1e-310, p.z * 1e-310)),
         Positions::from_nm,
     );
-    let a = tiny.topology().atom_ids();
+    let a = tiny.topology().atom_ids().collect::<Vec<_>>();
     close(
         measure::angle(
             tiny.as_structure_view(),
@@ -527,7 +533,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         ],
         Positions::from_nm,
     );
-    let a = line.topology().atom_ids();
+    let a = line.topology().atom_ids().collect::<Vec<_>>();
     close(
         measure::angle(
             line.as_structure_view(),
@@ -561,7 +567,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         ),
         Err(CoordinateError::DegenerateGeometry)
     );
-    let invalid = AtomIndex::new(a[0].instance(), kekule::topology::AtomIndex::new(99));
+    let invalid = AtomIndex::new(99);
     assert!(matches!(
         measure::distance(
             line.as_structure_view(),
@@ -580,7 +586,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         ],
         Positions::from_nm,
     );
-    let a = huge.topology().atom_ids();
+    let a = huge.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(
         measure::distance(
             huge.as_structure_view(),
@@ -599,7 +605,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         ],
         Positions::from_nm,
     );
-    let a = large.topology().atom_ids();
+    let a = large.topology().atom_ids().collect::<Vec<_>>();
     close(
         measure::angle(
             large.as_structure_view(),
@@ -618,7 +624,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
 fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
     let mut structure = structure(right_angle(), Positions::from_nm);
     let top = structure.shared_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let all = AtomSelection::all(top.clone());
     let reference = AtomSelection::from_atoms(top.clone(), [ids[1]]).unwrap();
     // Test exact inclusion in nm, separately from conversion:
@@ -630,10 +636,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
         Length::from_nm(1.0),
     )
     .unwrap();
-    assert_eq!(
-        selected.atom_ids().collect::<Vec<_>>(),
-        [ids[0], ids[1], ids[2]]
-    );
+    assert_eq!(selected.indices(), [ids[0], ids[1], ids[2]]);
     assert_eq!(
         measure::within(
             structure.as_structure_view(),
@@ -737,7 +740,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
     structure
         .set_position(ids[0], Point3::new(10.0, 0.0, 0.0))
         .unwrap();
-    assert_eq!(selected.atom_ids().len(), 3); // The earlier atom set stays fixed.
+    assert_eq!(selected.len(), 3); // The earlier atom set stays fixed.
     assert_eq!(
         measure::within(
             structure.as_structure_view(),
@@ -746,8 +749,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             Length::from_nm(1.0)
         )
         .unwrap()
-        .atom_ids()
-        .collect::<Vec<_>>(),
+        .indices(),
         [ids[1], ids[2]]
     );
     structure.geometry_mut().set_cell(Some(
@@ -779,10 +781,7 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
             .wrapping_add(1_442_695_040_888_963_407);
         (state >> 11) as f64 / (1u64 << 53) as f64
     };
-    let molecule = smiles::to_molecules(&"C".repeat(count))
-        .unwrap()
-        .pop()
-        .unwrap();
+    let molecule = Arc::new(smiles::to_topology(&"C".repeat(count)).unwrap());
     for (spread, cutoff) in [
         (3.0, 0.0),
         (3.0, 0.25),
@@ -806,11 +805,13 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
             };
             points.push(point);
         }
-        let structure =
-            Structure::from_molecule(molecule.clone(), &Positions::from_nm(&points[..]).unwrap())
-                .unwrap();
+        let structure = Structure::new(
+            Arc::clone(&molecule),
+            Positions::from_nm(&points[..]).unwrap(),
+        )
+        .unwrap();
         let top = structure.shared_topology();
-        let ids = top.atom_ids();
+        let ids = top.atom_ids().collect::<Vec<_>>();
         let candidates = AtomSelection::from_atoms(
             top.clone(),
             ids.iter()
@@ -823,11 +824,14 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
             AtomSelection::from_atoms(top.clone(), ids.iter().copied().skip(1).step_by(3)).unwrap();
         let index = |atom: AtomIndex| ids.iter().position(|id| *id == atom).unwrap();
         let expected = candidates
-            .atom_ids()
+            .indices()
+            .iter()
+            .copied()
             .filter(|&atom| {
                 reference
-                    .atom_ids()
-                    .any(|other| (points[index(atom)] - points[index(other)]).norm() <= cutoff)
+                    .indices()
+                    .iter()
+                    .any(|&other| (points[index(atom)] - points[index(other)]).norm() <= cutoff)
             })
             .collect::<Vec<_>>();
         assert!(!expected.is_empty());
@@ -838,11 +842,7 @@ fn spatial_selection_of_many_atoms_matches_every_pair() {
             Length::from_nm(cutoff),
         )
         .unwrap();
-        assert_eq!(
-            selected.atom_ids().collect::<Vec<_>>(),
-            expected,
-            "{spread} {cutoff}"
-        );
+        assert_eq!(selected.indices(), expected, "{spread} {cutoff}");
     }
 }
 
@@ -918,7 +918,7 @@ fn neighbor_searches_match_every_pair() {
         );
 
         // A selection indexes its atoms only.
-        let odd = AtomSelection::from_indices(
+        let odd = AtomSelection::from_atoms(
             structure.shared_topology(),
             (1..count as u32).step_by(2).map(AtomIndex::new),
         )

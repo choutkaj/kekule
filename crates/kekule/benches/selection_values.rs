@@ -49,11 +49,11 @@ impl SelectionResolver for Objects {
 fn main() -> Result<(), Box<dyn Error>> {
     let topology = topology()?;
     println!(
-        "informational only; target={}-{}; atoms={}; instances={}; runs={RUNS}; median of 3 to {PASSES} passes within {BUDGET:?}",
+        "informational only; target={}-{}; atoms={}; molecules={}; runs={RUNS}; median of 3 to {PASSES} passes within {BUDGET:?}",
         std::env::consts::OS,
         std::env::consts::ARCH,
         topology.atom_count(),
-        topology.instance_count(),
+        topology.molecule_count(),
     );
     // Runs of 100 atoms, 200 apart.
     let step = ATOMS / RUNS;
@@ -110,11 +110,11 @@ fn topology() -> Result<Arc<Topology>, Box<dyn Error>> {
     let kras = mmcif::parse_str(&std::fs::read_to_string(path)?, Default::default())?
         .interpret(Default::default())?
         .into_structure();
-    let mut editor = kras.to_editor();
+    let mut editor = kras.topology().edit();
     for _ in 1..ATOMS.div_ceil(kras.atom_count()) {
-        editor.append_structure(&kras)?;
+        editor.append(kras.topology())?;
     }
-    Ok(editor.finish()?.shared_topology())
+    Ok(Arc::new(editor.finish()?.0))
 }
 
 fn median(mut pass: impl FnMut() -> Duration) -> Duration {

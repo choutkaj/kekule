@@ -36,7 +36,7 @@ impl Topology {
     /// use kekule::{smiles, topology::AtomSelection};
     ///
     /// let topology = smiles::to_topology("CCO.[OH2]")?;
-    /// let water = AtomSelection::from_indices(topology.clone(), [3])?;
+    /// let water = AtomSelection::from_atoms(topology.clone(), [kekule::topology::AtomIndex::new(3)])?;
     /// let (subset, map) = topology.subset(&water)?;
     /// assert_eq!(subset.atom_count(), 1);
     /// assert_eq!(map.atom(kekule::topology::AtomIndex::new(3)).map(|atom| atom.index()), Some(0));
@@ -73,6 +73,7 @@ impl Topology {
         let selected = |atom: AtomIndex| atom_map[atom.index()].is_some();
         let mut editor = TopologyEditor::unsettled();
         editor.check_room(atoms.len(), 0)?;
+        let mut cuts = false;
         for &atom in atoms {
             let mut value = self.require_atom(atom)?.clone();
             let mut before = 0;
@@ -84,6 +85,7 @@ impl Topology {
                 }
             }
             if before != after {
+                cuts = true;
                 let settled = settle(&value, 0, before, after)
                     .map_err(|count| TopologyEditError::HydrogenCountOverflow { atom, count })?;
                 if let Some(settled) = settled {
@@ -149,7 +151,15 @@ impl Topology {
                 })?;
             }
         }
-        let (mut topology, _) = editor.publish()?;
+        // A copy that cuts no bond holds chemistry this topology already
+        // holds, so it needs no publication checks. Crate projections of
+        // drafts that would fail them, such as the stereo recheck's, copy
+        // their molecules too.
+        let (mut topology, _) = if cuts {
+            editor.publish()?
+        } else {
+            editor.publish_copy()
+        };
 
         let mut residue_map = vec![None; self.residue_count()];
         let mut chain_map = vec![None; self.chain_count()];

@@ -1,7 +1,7 @@
 //! Shared by deterministic regressions and the SMILES fuzz target.
 use std::collections::BTreeMap;
 
-use kekule::{molecule::Molecule, smiles};
+use kekule::{smiles, topology::Topology};
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct AtomIdentity {
@@ -15,7 +15,7 @@ struct AtomIdentity {
 // Independent of canonical labeling and atom numbering. Graph and non-graph
 // ordinary hydrogens contribute to the same entry; isotope/map/spin information
 // remains distinct. Aromatic syntax and fixed/inferred H storage may change.
-fn composition(molecule: &Molecule) -> BTreeMap<AtomIdentity, usize> {
+fn composition(molecule: &Topology) -> BTreeMap<AtomIdentity, usize> {
     let mut result = BTreeMap::new();
     for (id, atom) in molecule.atoms() {
         *result
@@ -45,14 +45,17 @@ fn composition(molecule: &Molecule) -> BTreeMap<AtomIdentity, usize> {
     result
 }
 
-pub(crate) fn assert_output(source: &Molecule, written: &str, canonical: Option<&str>) {
+pub(crate) fn assert_output(source: &Topology, written: &str, canonical: Option<&str>) {
     let document = smiles::parse_str(written, Default::default())
         .expect("successful writer output must parse");
     let mut restored = document
         .interpret(Default::default())
         .expect("writer output must interpret")
-        .into_molecule()
-        .expect("one molecule must remain one component");
+        .into_topology();
+    assert!(
+        restored.is_connected(),
+        "one molecule must remain one component"
+    );
     restored
         .perceive()
         .expect("writer output must remain perceivable");
@@ -72,7 +75,7 @@ pub(crate) fn assert_output(source: &Molecule, written: &str, canonical: Option<
     }
 }
 
-pub(crate) fn check_molecule(source: &Molecule) -> usize {
+pub(crate) fn check_molecule(source: &Topology) -> usize {
     let canonical =
         smiles::write(source, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text);
     let mut checked = 0;

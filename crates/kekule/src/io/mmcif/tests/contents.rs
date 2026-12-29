@@ -111,13 +111,27 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     let mut conflicting = MmcifEntityClassifications::new();
     conflicting.insert(0, EntityKind::Polymer).unwrap();
     conflicting.insert(1, EntityKind::NonPolymer).unwrap();
-    assert!(matches!(
-        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(interpreted.structure()).with_classifications(&conflicting)], MmcifWriteOptions::default()).map(|(text, _)| text)),
-        Some(MmcifWriteErrorKind::ConflictingAsymEntityClassifications {
-            asym_id,
-            ..
-        }) if asym_id == "A"
-    ));
+    // Without provenance nothing says the two residues were read as one asym,
+    // so molecules stated as different kinds become asyms of their own.
+    let split_written = mmcif::write(
+        [mmcif::MmcifBlockSource::structure(interpreted.structure())
+            .with_classifications(&conflicting)],
+        MmcifWriteOptions::default(),
+    )
+    .map(|(text, _)| text)
+    .expect("classifications without provenance split the chain's asyms");
+    let split_round_trip = (parse(&split_written))
+        .interpret(Default::default())
+        .unwrap();
+    let kinds = split_round_trip
+        .topology()
+        .molecules()
+        .map(|molecule| split_round_trip.provenance().entity_kinds(molecule))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        [vec![EntityKind::Polymer], vec![EntityKind::NonPolymer]]
+    );
 
     let mut contradictory = interpreted.provenance().clone();
     // The atom of the second molecule.

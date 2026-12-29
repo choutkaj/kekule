@@ -112,7 +112,7 @@ fn a_neutral_atom_readers_would_charge_states_its_zero() {
             .atoms()
             .next()
             .unwrap()
-            .atom()
+            .1
             .formal_charge()
     };
     assert_eq!(charge(&source), 0);
@@ -130,7 +130,7 @@ fn a_cluster_without_a_template_writes_the_hydrogen_counts_readers_fix() {
     let fixed = |read: &StructureInterpretation| {
         let atoms = read.structure().topology().atoms();
         atoms
-            .filter(|atom| atom.atom().hydrogens() == ImplicitHydrogens::Fixed(0))
+            .filter(|(_, atom)| atom.hydrogens() == ImplicitHydrogens::Fixed(0))
             .count()
     };
     assert_eq!(fixed(&source), 10);
@@ -144,11 +144,12 @@ fn a_cluster_without_a_template_writes_the_hydrogen_counts_readers_fix() {
     assert_eq!(fixed(&read(&written)), 10, "{written}");
 
     // A count no reader gives an atom is still refused.
-    let mut editor = source.structure().to_editor();
-    let (iron, atom) = editor.topology().atoms().next().unwrap();
+    let mut editor = source.structure().topology().edit();
+    let (iron, atom) = editor.atoms().next().unwrap();
     let hydride = atom.clone().with_hydrogens(ImplicitHydrogens::Fixed(1));
     editor.replace_atom(iron, hydride).unwrap();
-    let edited = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let edited = source.structure().edited(topology, &map, &[]).unwrap();
     assert!(mmcif::write([&edited], Default::default()).is_err());
     assert!(pdb::write(&edited, Default::default()).is_err());
 }

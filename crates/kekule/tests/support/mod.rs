@@ -7,12 +7,10 @@ use std::sync::Arc;
 
 use kekule::{
     math::Point3,
-    structure::{Positions, StructureSet},
-    topology::{edit::TopologyEditor, MoleculeClass, Topology},
-};
-use kekule::{
-    molecule::{Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, TopologyEditor},
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup},
+    structure::{Positions, StructureSet},
+    topology::{AtomIndex, Topology, TopologyEditor},
 };
 use kekule::{sdf, smiles, stereo};
 
@@ -32,41 +30,45 @@ pub(crate) fn corpus(relative: &str) -> PathBuf {
 /// Interprets one connected molecule from SMILES or from the first record of
 /// an SDF file, written as `sdf:<path>` relative to `directory`. Perception is
 /// not run.
-pub(crate) fn read_molecule(input: &str, directory: &Path) -> Molecule {
-    let mut molecules = match input.strip_prefix("sdf:") {
+pub(crate) fn read_molecule(input: &str, directory: &Path) -> Topology {
+    let topology = match input.strip_prefix("sdf:") {
         Some(file) => {
             let text = std::fs::read_to_string(directory.join(file))
                 .unwrap_or_else(|error| panic!("{file}: {error}"));
             let document = sdf::parse_str(&text, Default::default())
                 .unwrap_or_else(|error| panic!("{file}: {error}"));
-            document.records()[0]
+            let topology = document.records()[0]
                 .interpret(Default::default())
                 .unwrap_or_else(|error| panic!("{file}: {error}"))
-                .into_molecules()
+                .into_topology();
+            Arc::unwrap_or_clone(topology)
         }
-        None => smiles::to_molecules(input).unwrap_or_else(|error| panic!("{input}: {error}")),
+        None => smiles::to_topology(input).unwrap_or_else(|error| panic!("{input}: {error}")),
     };
-    assert_eq!(molecules.len(), 1, "{input} must be one connected molecule");
-    molecules.pop().unwrap()
+    assert!(
+        topology.is_connected(),
+        "{input} must be one connected molecule"
+    );
+    topology
 }
 
 /// Parses and interprets one SMILES record as one molecule. Perception is
 /// not run.
-pub(crate) fn read_smiles(input: &str) -> Result<Molecule, Box<dyn std::error::Error>> {
+pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
     let document = smiles::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_molecule()?)
+    Ok(document.interpret(Default::default())?.into_topology())
 }
 
 /// Like [`read_smiles`], with the interpretation report.
 pub(crate) fn read_smiles_with_report(
     input: &str,
-) -> Result<(Molecule, smiles::SmilesInterpretationReport), Box<dyn std::error::Error>> {
+) -> Result<(Topology, smiles::SmilesInterpretationReport), Box<dyn std::error::Error>> {
     let document = smiles::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_parts()?)
+    Ok(document.interpret(Default::default())?.into_parts())
 }
 
 /// The perceived molecule of one SMILES record.
-pub(crate) fn perceived_smiles(source: &str) -> Molecule {
+pub(crate) fn perceived_smiles(source: &str) -> Topology {
     let mut molecule =
         read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"));
     molecule.perceive().unwrap();
@@ -78,53 +80,110 @@ pub(crate) fn positions(points: Vec<Point3>) -> Positions {
     Positions::from_angstrom(points).expect("finite test positions")
 }
 
-/// A topology of one instance of each of `molecules`, in that order, with
-/// its atoms in dense `order`: pairs of an index into `molecules` and a
-/// local atom index. Instances of one shared `Arc` share a definition.
-///
-/// Each atom stands in a residue of its own in chain `ORDER`, placed after
-/// the residue of the atom before it, so that publication puts it there.
-/// The topology keeps that hierarchy: deleting it in a later edit would
-/// keep the atoms in place but give each instance a definition of its own.
-pub(crate) fn ordered_topology(molecules: &[Arc<Molecule>], order: &[(usize, u32)]) -> Topology {
-    let mut editor = TopologyEditor::new();
-    let added = molecules
+/// A topology of a copy of each of `molecules` whose atoms take indices in
+/// `order`: pairs of an index into `molecules` and an atom index of that
+/// molecule. Bonds follow in molecule order, then stereo elements and groups.
+/// No hierarchy or perception is copied.
+pub(crate) fn ordered_topology(molecules: &[Arc<Topology>], order: &[(usize, u32)]) -> Topology {
+    let order = order
         .iter()
-        .map(|molecule| editor.add_molecule(Arc::clone(molecule)).unwrap())
+        .map(|&(molecule, atom)| (molecule, AtomIndex::new(atom)))
         .collect::<Vec<_>>();
-    let chain = editor.add_chain("ORDER", None).unwrap();
-    let mut residue = None;
-    for &(instance, atom) in order {
-        residue = Some(
-            match residue {
-                None => editor.add_residue(chain, "UNK", None, None, None),
-                Some(previous) => editor.add_residue_after(previous, "UNK", None, None, None),
-            }
-            .unwrap(),
-        );
-        let atom = added[instance].atoms()[&AtomIndex::new(atom)];
-        editor
-            .add_atom_site(residue.unwrap(), atom, Default::default())
-            .unwrap();
+    let sources = molecules
+        .iter()
+        .map(|molecule| &**molecule)
+        .collect::<Vec<_>>();
+    let mut editor = TopologyEditor::new();
+    let maps = copy_atoms(&mut editor, &sources, &order);
+    for (source, atoms) in sources.iter().zip(&maps) {
+        copy_bonds_and_stereo(&mut editor, source, atoms, false);
     }
-    editor.finish().unwrap()
+    editor.finish().unwrap().0
 }
 
-/// A topology of `count` instances of `molecule` that share one definition
-/// with the explicit `class`: instances added from one `Arc` with the same
-/// class publish as one definition.
-pub(crate) fn classed_instances(
-    molecule: Arc<Molecule>,
-    class: MoleculeClass,
-    count: usize,
-) -> Topology {
-    let mut editor = TopologyEditor::new();
-    for _ in 0..count {
-        let added = editor.add_molecule(Arc::clone(&molecule)).unwrap();
-        let atom = *added.atoms().values().next().unwrap();
-        editor.set_molecule_class(atom, class).unwrap();
+/// Adds the atoms of `sources` to `editor` in `order` and returns, for each
+/// source, the map from its atoms to the editor's.
+fn copy_atoms(
+    editor: &mut TopologyEditor,
+    sources: &[&Topology],
+    order: &[(usize, AtomIndex)],
+) -> Vec<BTreeMap<AtomIndex, AtomIndex>> {
+    let mut maps = vec![BTreeMap::new(); sources.len()];
+    for &(source, atom) in order {
+        let new = editor
+            .add_atom(sources[source].atom(atom).unwrap().clone())
+            .unwrap();
+        maps[source].insert(atom, new);
     }
-    editor.finish().unwrap()
+    for (source, map) in sources.iter().zip(&maps) {
+        assert_eq!(
+            map.len(),
+            source.atom_count(),
+            "order names every atom once"
+        );
+    }
+    maps
+}
+
+/// Copies the bonds, stereo elements, and stereo groups of `source` into
+/// `editor` through the atom map `atoms`, with bonds in reverse order and
+/// swapped endpoints when `shuffle` is set.
+fn copy_bonds_and_stereo(
+    editor: &mut TopologyEditor,
+    source: &Topology,
+    atoms: &BTreeMap<AtomIndex, AtomIndex>,
+    shuffle: bool,
+) {
+    let mut bonds = BTreeMap::new();
+    let mut source_bonds = source.bonds().collect::<Vec<_>>();
+    if shuffle {
+        source_bonds.reverse();
+    }
+    for (old, bond) in source_bonds {
+        let (a, b) = if shuffle {
+            (bond.b(), bond.a())
+        } else {
+            (bond.a(), bond.b())
+        };
+        let new = editor.add_bond(atoms[&a], atoms[&b], bond.order()).unwrap();
+        bonds.insert(old, new);
+    }
+    let carrier = |carrier: StereoCarrier| match carrier {
+        StereoCarrier::Atom(id) => StereoCarrier::Atom(atoms[&id]),
+        other => other,
+    };
+    let mut elements = BTreeMap::new();
+    for (old, element) in source.stereo_elements() {
+        let mut kind = element.kind.clone();
+        match &mut kind {
+            StereoElementKind::Tetrahedral(value) => {
+                value.center = atoms[&value.center];
+                value.carriers = value.carriers.map(carrier);
+            }
+            StereoElementKind::DoubleBond(value) => {
+                value.bond = bonds[&value.bond];
+                value.left = atoms[&value.left];
+                value.right = atoms[&value.right];
+                value.left_carrier = carrier(value.left_carrier);
+                value.right_carrier = carrier(value.right_carrier);
+            }
+            StereoElementKind::Axis(value) => {
+                value.axis = bonds[&value.axis];
+                value.carriers = value.carriers.map(carrier);
+            }
+            other => unimplemented!("support cannot remap {other:?}"),
+        }
+        let new = editor.add_stereo_element(StereoElement::new(kind)).unwrap();
+        elements.insert(old, new);
+    }
+    for (_, group) in source.stereo_groups() {
+        editor
+            .add_stereo_group(StereoGroup::new(
+                group.kind,
+                group.members.iter().map(|id| elements[id]).collect(),
+            ))
+            .unwrap();
+    }
 }
 
 /// The CIP descriptors of the perceived `source` in the validation suite's
@@ -179,7 +238,7 @@ pub(crate) struct AromaticityCase {
 }
 
 impl AromaticityCase {
-    pub(crate) fn molecule(&self) -> Molecule {
+    pub(crate) fn molecule(&self) -> Topology {
         read_molecule(&self.input, &fixture("perception"))
     }
 }
@@ -233,11 +292,14 @@ fn index_pairs(field: &str) -> Vec<(usize, usize)> {
 
 /// Rebuilds `molecule` with a seeded atom permutation, reversed bond order and
 /// swapped bond endpoints, remapping every stereo element and group. Odd seeds
-/// also leave deleted draft slots behind so sparse storage cannot leak into
+/// also leave deleted draft atoms behind so tombstones cannot leak into
 /// numbering-dependent results. Returns the copy and, for every source atom
 /// index, the corresponding atom of the copy. Perception is not copied.
-pub(crate) fn renumbered(molecule: &Molecule, seed: u64) -> (Molecule, Vec<AtomIndex>) {
-    let mut order = molecule.atom_ids().collect::<Vec<_>>();
+pub(crate) fn renumbered(molecule: &Topology, seed: u64) -> (Topology, Vec<AtomIndex>) {
+    let mut order = molecule
+        .atom_ids()
+        .map(|atom| (0, atom))
+        .collect::<Vec<_>>();
     let mut state = seed;
     for index in (1..order.len()).rev() {
         state = state
@@ -254,60 +316,12 @@ pub(crate) fn renumbered(molecule: &Molecule, seed: u64) -> (Molecule, Vec<AtomI
         editor.delete_atom(left).unwrap();
         editor.delete_atom(right).unwrap();
     }
-    let mut atoms = BTreeMap::new();
-    for old in order {
-        let new = editor
-            .add_atom(molecule.atom(old).unwrap().clone())
-            .unwrap();
-        atoms.insert(old, new);
-    }
-    let mut bonds = BTreeMap::new();
-    for (old, bond) in molecule.bonds().collect::<Vec<_>>().into_iter().rev() {
-        let new = editor
-            .add_bond(atoms[&bond.b()], atoms[&bond.a()], bond.order())
-            .unwrap();
-        bonds.insert(old, new);
-    }
-    let carrier = |carrier: StereoCarrier| match carrier {
-        StereoCarrier::Atom(id) => StereoCarrier::Atom(atoms[&id]),
-        other => other,
-    };
-    let mut elements = BTreeMap::new();
-    for (old, element) in molecule.stereo_elements() {
-        let mut kind = element.kind.clone();
-        match &mut kind {
-            StereoElementKind::Tetrahedral(value) => {
-                value.center = atoms[&value.center];
-                value.carriers = value.carriers.map(carrier);
-            }
-            StereoElementKind::DoubleBond(value) => {
-                value.bond = bonds[&value.bond];
-                value.left = atoms[&value.left];
-                value.right = atoms[&value.right];
-                value.left_carrier = carrier(value.left_carrier);
-                value.right_carrier = carrier(value.right_carrier);
-            }
-            StereoElementKind::Axis(value) => {
-                value.axis = bonds[&value.axis];
-                value.carriers = value.carriers.map(carrier);
-            }
-            other => unimplemented!("support cannot remap {other:?}"),
-        }
-        let new = editor.add_stereo_element(StereoElement::new(kind)).unwrap();
-        elements.insert(old, new);
-    }
-    for (_, group) in molecule.stereo_groups() {
-        editor
-            .add_stereo_group(StereoGroup::new(
-                group.kind,
-                group.members.iter().map(|id| elements[id]).collect(),
-            ))
-            .unwrap();
-    }
-    let (copy, published) = editor.finish_with_correspondence().unwrap();
+    let maps = copy_atoms(&mut editor, &[molecule], &order);
+    copy_bonds_and_stereo(&mut editor, molecule, &maps[0], true);
+    let (copy, published) = editor.finish().unwrap();
     let mapping = molecule
         .atom_ids()
-        .map(|old| published.atom(atoms[&old]).unwrap())
+        .map(|old| published.atom(maps[0][&old]).unwrap())
         .collect();
     (copy, mapping)
 }
@@ -339,13 +353,13 @@ impl StereoFocus {
 }
 
 /// Assigns CIP descriptors to a perceived molecule and keys them by focus.
-pub(crate) fn cip_labels(molecule: &mut Molecule) -> BTreeMap<StereoFocus, String> {
+pub(crate) fn cip_labels(molecule: &mut Topology) -> BTreeMap<StereoFocus, String> {
     try_cip_labels(molecule).unwrap_or_else(|error| panic!("CIP assignment failed: {error}"))
 }
 
 /// Like [`cip_labels`], but reports a failed assignment instead of panicking.
 pub(crate) fn try_cip_labels(
-    molecule: &mut Molecule,
+    molecule: &mut Topology,
 ) -> Result<BTreeMap<StereoFocus, String>, String> {
     let report = stereo::cip::assign_cip_descriptors(molecule, Default::default())
         .map_err(|error| format!("{error:?}"))?;
@@ -391,40 +405,41 @@ pub(crate) struct ResidueRecord {
     pub(crate) label_seq_id: Option<i32>,
     pub(crate) author_seq_id: Option<String>,
     pub(crate) insertion_code: Option<String>,
-    pub(crate) atom_sites: Vec<kekule::topology::AtomSiteId>,
+    pub(crate) atoms: Vec<AtomIndex>,
 }
 
-/// One atom site as its topology view reports it.
+/// One atom's place in the hierarchy: its residue and its label and author
+/// names.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct AtomSiteRecord {
-    pub(crate) id: kekule::topology::AtomSiteId,
-    pub(crate) residue: kekule::topology::ResidueIndex,
-    pub(crate) atom: kekule::topology::AtomIndex,
-    pub(crate) metadata: kekule::topology::AtomSiteMetadata,
+pub(crate) struct AtomRecord {
+    pub(crate) atom: AtomIndex,
+    pub(crate) residue: Option<kekule::topology::ResidueIndex>,
+    pub(crate) label_name: Option<String>,
+    pub(crate) author_name: Option<String>,
 }
 
-/// Every chain, residue, and atom site of a topology, for comparing the
+/// Every chain, residue, and atom name of a topology, for comparing the
 /// hierarchies of two topologies.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct HierarchyRecord {
     pub(crate) chains: Vec<ChainRecord>,
     pub(crate) residues: Vec<ResidueRecord>,
-    pub(crate) atom_sites: Vec<AtomSiteRecord>,
+    pub(crate) atoms: Vec<AtomRecord>,
 }
 
 pub(crate) fn chain_record(chain: kekule::topology::ChainView<'_>) -> ChainRecord {
     ChainRecord {
-        id: chain.id(),
+        id: chain.index(),
         label_id: chain.label_id().to_owned(),
         author_id: chain.author_id().map(str::to_owned),
-        residues: chain.residues().map(|residue| residue.id()).collect(),
+        residues: chain.residues().map(|residue| residue.index()).collect(),
     }
 }
 
 pub(crate) fn residue_record(residue: kekule::topology::ResidueView<'_>) -> ResidueRecord {
     ResidueRecord {
-        id: residue.id(),
-        chain: residue.chain().id(),
+        id: residue.index(),
+        chain: residue.chain().index(),
         name: residue.name().to_owned(),
         class: residue.class(),
         label_comp_id: residue.label_comp_id().map(str::to_owned),
@@ -432,24 +447,27 @@ pub(crate) fn residue_record(residue: kekule::topology::ResidueView<'_>) -> Resi
         label_seq_id: residue.label_seq_id(),
         author_seq_id: residue.author_seq_id().map(str::to_owned),
         insertion_code: residue.insertion_code().map(str::to_owned),
-        atom_sites: residue.atom_sites().map(|site| site.id()).collect(),
+        atoms: residue.atoms().to_vec(),
     }
 }
 
-pub(crate) fn atom_site_record(site: kekule::topology::AtomSiteView<'_>) -> AtomSiteRecord {
-    AtomSiteRecord {
-        id: site.id(),
-        residue: site.residue().id(),
-        atom: site.atom().id(),
-        metadata: site.metadata().clone(),
+pub(crate) fn atom_record(topology: &Topology, atom: AtomIndex) -> AtomRecord {
+    AtomRecord {
+        atom,
+        residue: topology.residue_of(atom).map(|residue| residue.index()),
+        label_name: topology.label_atom_name(atom).map(str::to_owned),
+        author_name: topology.author_atom_name(atom).map(str::to_owned),
     }
 }
 
-pub(crate) fn hierarchy_record(topology: &kekule::topology::Topology) -> HierarchyRecord {
+pub(crate) fn hierarchy_record(topology: &Topology) -> HierarchyRecord {
     HierarchyRecord {
         chains: topology.chains().map(chain_record).collect(),
         residues: topology.residues().map(residue_record).collect(),
-        atom_sites: topology.atom_sites().map(atom_site_record).collect(),
+        atoms: topology
+            .atom_ids()
+            .map(|atom| atom_record(topology, atom))
+            .collect(),
     }
 }
 
@@ -502,11 +520,11 @@ pub(crate) fn geometry_atoms(set: &StructureSet) -> Vec<Vec<(&'static str, [f64;
     let angstroms = |nanometers: f64| (nanometers * 1.0e10).round() / 1.0e9;
     set.iter()
         .map(|geometry| {
-            geometry
-                .as_structure_view()
+            let view = geometry.as_structure_view();
+            view.topology()
                 .atoms()
-                .map(|atom| {
-                    let position = atom.position();
+                .map(|(id, atom)| {
+                    let position = view.position(id).unwrap();
                     (
                         atom.element().symbol(),
                         [position.x, position.y, position.z].map(angstroms),
@@ -687,7 +705,7 @@ pub(crate) fn coordinate_case(name: &str) -> CoordinateCase {
 /// The canonical SMILES of a molecule without its hydrogen atoms and with
 /// every hydrogen count stated, so that a molecule read from SMILES and one
 /// assigned from coordinates compare by their chemistry alone.
-pub(crate) fn stated_hydrogen_smiles(molecule: &Molecule) -> String {
+pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     let mut molecule = molecule.clone();
     molecule.perceive().unwrap();
     molecule.remove_hydrogens().unwrap();
@@ -696,14 +714,14 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Molecule) -> String {
         .atoms()
         .map(|(id, _)| (id, molecule.implicit_hydrogens(id).unwrap()))
         .collect::<Vec<_>>();
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     for (id, count) in counts {
         editor
             .atom_mut(id)
             .unwrap()
             .set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(count).unwrap()));
     }
-    let mut molecule = editor.finish().unwrap();
+    let mut molecule = editor.finish().unwrap().0;
     molecule.perceive().unwrap();
     smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)

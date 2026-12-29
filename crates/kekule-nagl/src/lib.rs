@@ -14,16 +14,15 @@ use kekule::charges;
 use kekule::smiles;
 use kekule_nagl::{NaglModel, NaglSource};
 
-let mut molecule = smiles::to_molecules("CCO")?.remove(0);
-molecule.perceive()?;
-molecule.add_hydrogens(Default::default())?;
+let mut topology = smiles::to_topology("CCO")?;
+topology.perceive()?;
+topology.add_hydrogens(Default::default())?;
 let model = NaglModel::ash()?;
-let assigned = model.assign_charges(&molecule)?;
-assert_eq!(assigned.charges().len(), molecule.atom_count());
+let assigned = model.assign_charges(topology.molecule(0).unwrap())?;
+assert_eq!(assigned.charges().len(), topology.atom_count());
 assert!(matches!(assigned.source(), NaglSource::Lookup { .. }));
 
 // The same model through Kekule's charge-model contract.
-let topology = kekule::topology::Topology::from_molecule(molecule)?;
 let checked = charges::assign(&model, topology)?;
 assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -32,8 +31,8 @@ assert_eq!(checked.origins()[0].model().as_str(), "openff.nagl");
 )]
 //!
 //! [`NaglModel`] implements [`kekule::charges::ChargeModel`], so
-//! [`kekule::charges::assign`] charges each molecule definition of a
-//! topology once and checks the result. `kekule-mm`'s OpenFF
+//! [`kekule::charges::assign`] charges each unique molecule of a topology
+//! once and checks the result. `kekule-mm`'s OpenFF
 //! parameterization takes it, as it takes any charge model, after a force
 //! field's library charges.
 //!

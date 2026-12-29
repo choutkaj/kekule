@@ -162,8 +162,8 @@ impl NaglError {
 
     /// Every atom the failure concerns, in ascending order: for example all
     /// atoms of elements outside the model's domain, or the atoms with
-    /// implicit hydrogens. The IDs belong to the molecule passed to
-    /// [`crate::NaglModel::assign_charges`]. Empty for failures that concern
+    /// implicit hydrogens. The indices are those of the topology holding
+    /// the molecule passed to [`crate::NaglModel::assign_charges`]. Empty for failures that concern
     /// no particular atom, such as file or model failures.
     pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms

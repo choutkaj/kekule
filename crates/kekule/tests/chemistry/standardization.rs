@@ -1,14 +1,14 @@
 //! Standard forms of records. The parity with RDKit is measured on external
 //! molecules by `tools/tautomer-reference`.
-use kekule::molecule::Molecule;
-use kekule::topology::AtomIndex;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{
     standardize, NormalizationRule, Standardization, StandardizationChange, StandardizationOptions,
     StandardizationStep,
 };
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
 
-fn canonical(molecule: &Molecule) -> String {
+fn canonical(molecule: &Topology) -> String {
     let mut molecule = molecule.clone();
     molecule.perceive().unwrap();
     smiles::write(&molecule, SmilesWriteOptions::canonical())
@@ -17,20 +17,20 @@ fn canonical(molecule: &Molecule) -> String {
 }
 
 fn text(source: &str) -> String {
-    let mut parts = (smiles::to_molecules(source).unwrap().iter())
-        .map(canonical)
+    let mut parts = (smiles::to_topology(source).unwrap().molecules())
+        .map(|part| canonical(&part.to_topology().0))
         .collect::<Vec<_>>();
     parts.sort();
     parts.join(".")
 }
 
 fn run(source: &str, options: &StandardizationOptions) -> Standardization {
-    standardize(&smiles::to_molecules(source).unwrap(), options).unwrap()
+    standardize(&smiles::to_topology(source).unwrap(), options).unwrap()
 }
 
 fn written(result: &Standardization) -> String {
-    let mut parts = (result.molecules().iter())
-        .map(|part| canonical(part.molecule()))
+    let mut parts = (result.topology().molecules())
+        .map(|part| canonical(&part.to_topology().0))
         .collect::<Vec<_>>();
     parts.sort();
     parts.join(".")
@@ -96,30 +96,27 @@ fn a_change_names_the_input_atoms_it_touched() {
     let [StandardizationChange::Normalized { atoms, .. }] = result.changes() else {
         panic!("one rule applies");
     };
-    let atoms = (atoms.iter())
-        .map(|atom| (atom.molecule(), atom.atom().index()))
-        .collect::<Vec<_>>();
-    assert_eq!(atoms[0], (1, 4));
-    assert!(atoms.contains(&(1, 5)) && atoms.contains(&(1, 6)));
+    // The water is atom 0, so the nitro group's atoms are 5, 6 and 7.
+    let atoms = atoms.iter().map(|atom| atom.index()).collect::<Vec<_>>();
+    assert_eq!(atoms[0], 5);
+    assert!(atoms.contains(&6) && atoms.contains(&7));
 }
 
 #[test]
 fn a_standard_record_comes_back_unchanged() {
-    let mut input = smiles::to_molecules("CC(=O)Nc1ccc(O)cc1").unwrap();
-    input[0].perceive().unwrap();
+    let mut input = smiles::to_topology("CC(=O)Nc1ccc(O)cc1").unwrap();
+    input.perceive().unwrap();
     let result = standardize(&input, &StandardizationOptions::default()).unwrap();
     assert!(result.changes().is_empty());
-    assert_eq!(result.molecules()[0].molecule(), &input[0]);
+    assert_eq!(result.topology(), &input);
+    assert!(result.topology().shares_layout(&input));
 }
 
 #[test]
 fn sulfoxide_stereo_survives_normalization() {
     let result = run("CC[S@](C)=O", &only(StandardizationStep::Normalize));
     assert_eq!(result.changes().len(), 1);
-    assert_eq!(
-        result.molecules()[0].molecule().stereo_elements().count(),
-        1
-    );
+    assert_eq!(result.topology().stereo_elements().count(), 1);
 }
 
 #[test]
@@ -144,8 +141,8 @@ fn protons_leave_the_strongest_acids() {
     else {
         panic!("one proton moves");
     };
-    assert_eq!((from.molecule(), from.atom().index()), (0, 3));
-    assert_eq!((to.molecule(), to.atom().index()), (1, 2));
+    // The acid's hydroxyl oxygen is atom 3; the ethoxide oxygen is atom 6.
+    assert_eq!((from.index(), to.index()), (3, 6));
     assert_eq!(
         (*from_group, *to_group),
         ("-CO2H", "-OH (aliphatic alcohol)")
@@ -208,7 +205,13 @@ fn salts_solvents_and_smaller_components_are_removed() {
     let salts = only(StandardizationStep::RemoveSaltsAndSolvents);
     let result = run("CCCCCCN.Cl.O.c1ccncc1", &salts);
     assert_eq!(written(&result), text("CCCCCCN"));
-    assert_eq!(result.molecules()[0].source(), 0);
+    // The kept molecule's atoms are the first input molecule's.
+    let input = smiles::to_topology("CCCCCCN.Cl.O.c1ccncc1").unwrap();
+    assert!(result.source_atoms().iter().all(|atom| input
+        .molecule_of(atom.unwrap())
+        .unwrap()
+        .index()
+        == 0));
     let names = (result.changes().iter())
         .map(|change| match change {
             StandardizationChange::Removed { molecule, name } => (*molecule, name.unwrap()),
@@ -267,22 +270,18 @@ fn dimethyl_sulfoxide_is_a_solvent_in_either_form() {
 fn hydrogen_atoms_are_added_and_removed_as_atoms() {
     let neutralize = only(StandardizationStep::Neutralize);
     let result = run("[H]C([H])([H])[N+]([H])([H])[H]", &neutralize);
-    let [amine] = result.molecules() else {
-        panic!("one component");
-    };
-    assert_eq!(amine.molecule().atom_count(), 7);
-    assert_eq!(amine.atom_map().iter().flatten().count(), 7);
+    assert_eq!(result.topology().molecule_count(), 1);
+    assert_eq!(result.topology().atom_count(), 7);
+    assert_eq!(result.source_atoms().iter().flatten().count(), 7);
     // The highest numbered hydrogen went.
-    assert!(!amine.atom_map().contains(&Some(AtomIndex::new(7))));
+    assert!(!result.source_atoms().contains(&Some(AtomIndex::new(7))));
 
     let result = run("[H]C([H])([H])[O-]", &neutralize);
-    let [alcohol] = result.molecules() else {
-        panic!("one component");
-    };
-    assert_eq!(alcohol.molecule().atom_count(), 6);
+    assert_eq!(result.topology().molecule_count(), 1);
+    assert_eq!(result.topology().atom_count(), 6);
     assert_eq!(
-        alcohol
-            .atom_map()
+        result
+            .source_atoms()
             .iter()
             .filter(|atom| atom.is_none())
             .count(),

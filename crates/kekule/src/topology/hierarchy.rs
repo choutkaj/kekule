@@ -94,16 +94,13 @@ pub(crate) struct AtomNames {
 }
 
 impl AtomNames {
-    fn is_empty(&self) -> bool {
-        self.label.is_none() && self.author.is_none()
-    }
 }
 
 /// The hierarchy of a published topology.
 ///
 /// Chains hold residues and residues hold atoms. Residues are numbered in
-/// chain order, so chain `c` holds residues `chain_starts[c]..chain_starts[c
-/// + 1]`. Every atom has a row in `atom_residues` and `atom_names`; the atoms
+/// chain order, so chain `c` holds residues
+/// `chain_starts[c]..chain_starts[c + 1]`. Every atom has a row in `atom_residues` and `atom_names`; the atoms
 /// of each residue, in atom order, are derived from them.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Hierarchy {
@@ -245,23 +242,6 @@ impl Hierarchy {
         self.atom_names.get(atom.index())
     }
 
-    /// Whether no chain exists and no atom is named.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.chains.is_empty() && self.atom_names.iter().all(AtomNames::is_empty)
-    }
-
-    /// The hierarchy keeping every chain and residue, with the residue and
-    /// name rows of the atoms `rows`, in that order.
-    pub(crate) fn with_atom_rows(&self, rows: &[AtomIndex]) -> Self {
-        Self::new(
-            self.chains.clone(),
-            self.residues.clone(),
-            rows.iter().map(|&atom| self.atom_residue(atom)).collect(),
-            rows.iter()
-                .map(|&atom| self.atom_names[atom.index()].clone())
-                .collect(),
-        )
-    }
 }
 
 /// The kinds of hierarchy node a lookup finds.

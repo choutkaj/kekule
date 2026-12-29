@@ -88,7 +88,7 @@
 //! - Lawrencium's row is labelled `Lr6+3`, by its symbol. RDKit's table
 //!   keeps the old symbol, `Lw6+3`, so RDKit never types lawrencium.
 //! - Every pair of atoms that is not bonded or bonded to a common atom has a
-//!   van der Waals interaction, also across molecule instances. As in RDKit's
+//!   van der Waals interaction, also across molecules. As in RDKit's
 //!   evaluation, a pair contributes only while it is within ten times its
 //!   minimum-energy distance. RDKit by default also leaves out pairs in
 //!   different fragments, and pairs that are beyond that distance when it

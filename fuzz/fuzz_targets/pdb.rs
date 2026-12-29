@@ -21,8 +21,8 @@ fuzz_target!(|data: &[u8]| {
     let options = StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
     if let Ok(interpreted) = document.interpret(options.clone()) {
         for atom in interpreted.structure().topology().atom_ids() {
-            let _ = interpreted.structure().topology().atom(*atom);
-            let _ = interpreted.structure().position(*atom);
+            let _ = interpreted.structure().topology().atom(atom);
+            let _ = interpreted.structure().position(atom);
         }
         // Whatever the writer accepts reads back with the same atoms.
         if let Ok(written) =
@@ -44,8 +44,8 @@ fuzz_target!(|data: &[u8]| {
             .map(|geometry| geometry.as_structure_view())
         {
             for atom in view.topology().atom_ids() {
-                let _ = view.topology().atom(*atom);
-                let _ = view.position(*atom);
+                let _ = view.topology().atom(atom);
+                let _ = view.position(atom);
             }
         }
     }

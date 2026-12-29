@@ -117,8 +117,8 @@ fn chunk_summaries_count_every_chunk_of_a_tag() {
             .unwrap()
             .first_offset()
     };
-    assert_eq!(first("MOLE"), 13, "the first chunk follows the header");
-    assert!(first("MOLE") < first("TOPO") && first("TOPO") < first("SSET"));
+    assert_eq!(first("TOPO"), 13, "the first chunk follows the header");
+    assert!(first("TOPO") < first("SSET"));
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn unknown_chunks_are_listed_with_their_class() {
 
 #[test]
 fn a_newer_version_and_an_unknown_kind_are_inspected() {
-    let mut newer = bytes("molecule");
+    let mut newer = bytes("topology");
     newer[8..12].copy_from_slice(&(NATIVE_FORMAT_VERSION + 1).to_le_bytes());
     newer[12] = 200;
     let newer = resealed(newer);
@@ -164,7 +164,7 @@ fn a_newer_version_and_an_unknown_kind_are_inspected() {
 
 #[test]
 fn a_changed_byte_is_a_checksum_mismatch() {
-    let mut damaged = bytes("molecule");
+    let mut damaged = bytes("topology");
     let middle = damaged.len() / 2;
     damaged[middle] ^= 0x01;
     let inspection = inspected(&damaged);
@@ -196,7 +196,7 @@ fn truncated_input_lists_the_chunks_before_the_damage() {
 
 #[test]
 fn a_tag_that_is_not_letters_is_damage_at_its_offset() {
-    let mut damaged = bytes("molecule");
+    let mut damaged = bytes("topology");
     damaged[13] = b'1';
     let inspection = inspected(&damaged);
     assert_eq!(
@@ -225,7 +225,7 @@ fn input_not_in_the_format_is_refused() {
         Some(&kekule::native::NativeReadErrorKind::Magic)
     );
 
-    let error = native::inspect(&bytes("molecule")[..10]).unwrap_err();
+    let error = native::inspect(&bytes("topology")[..10]).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Syntax);
     assert!(
         error.to_string().ends_with("The input ends early."),
@@ -238,7 +238,7 @@ fn the_display_names_the_header_chunks_and_checksum() {
     let text = inspected(&bytes("structure")).to_string();
     let lines = text.lines().collect::<Vec<_>>();
     assert!(
-        lines[0].starts_with("Kekule native format version 1, a structure (kind 3), "),
+        lines[0].starts_with("Kekule native format version 2, a structure (kind 2), "),
         "{text}"
     );
     assert!(
@@ -246,7 +246,7 @@ fn the_display_names_the_header_chunks_and_checksum() {
         "{text}"
     );
     assert!(
-        lines.iter().any(|line| line.starts_with("MOLE  critical ")),
+        lines.iter().any(|line| line.starts_with("GEOM  critical ")),
         "{text}"
     );
     let last = lines.last().unwrap();
@@ -258,13 +258,13 @@ fn the_display_names_the_header_chunks_and_checksum() {
 
 #[test]
 fn inspection_reads_exactly_one_object() {
-    let one = bytes("molecule");
+    let one = bytes("topology");
     let mut two = one.clone();
-    two.extend_from_slice(&bytes("topology"));
+    two.extend_from_slice(&bytes("structure"));
     let mut reader = two.as_slice();
     let first = native::inspect(&mut reader).unwrap();
     assert_eq!(first.bytes(), one.len() as u64);
     let second = native::inspect(&mut reader).unwrap();
-    assert_eq!(second.kind(), Some(NativeKind::Topology));
+    assert_eq!(second.kind(), Some(NativeKind::Structure));
     assert!(reader.is_empty());
 }

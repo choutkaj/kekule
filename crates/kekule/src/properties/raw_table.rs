@@ -341,20 +341,21 @@ impl RawPropertyTable {
         Ok(())
     }
 
-    /// Whether [`Self::copy_rows_from`] takes every value of `source`. It runs
-    /// the check that storing a value in an existing column runs, so the two
-    /// cannot disagree.
-    pub(crate) fn accepts_rows_of(&self, source: &Self) -> bool {
-        source.columns.iter().all(|(key, column)| {
+    /// Fails as [`Self::copy_rows_from`] would on a value of `source`: it
+    /// runs the check that storing a value in an existing column runs, so
+    /// the two cannot disagree.
+    pub(crate) fn check_rows_of(&self, source: &Self) -> Result<(), PropertyError> {
+        for (key, column) in &source.columns {
             let Some(own) = self.columns.get(key) else {
-                return true;
+                continue;
             };
-            (0..column.len()).all(|index| match column.value_ref(index) {
-                Ok(Some(value)) => value_for_column(own, key, index, value).is_ok(),
-                Ok(None) => true,
-                Err(_) => false,
-            })
-        })
+            for index in 0..column.len() {
+                if let Some(value) = column.value_ref(index)? {
+                    value_for_column(own, key, index, value)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn clear_index(&mut self, index: usize) {

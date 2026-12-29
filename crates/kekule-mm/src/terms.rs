@@ -20,11 +20,7 @@ impl HarmonicBond {
     /// # Errors
     ///
     /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
-    pub fn new(
-        atoms: [AtomIndex; 2],
-        k: f64,
-        length: Length,
-    ) -> Result<Self, MmSystemError> {
+    pub fn new(atoms: [AtomIndex; 2], k: f64, length: Length) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
             k: finite(MmParameter::BondK, k)?,

@@ -5,11 +5,11 @@ use kekule::alignment::RmsfAccumulator;
 use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Geometry, LogWeightError, ObservationError, Positions, StructureSet};
-use kekule::topology::{AtomSelection, AtomIndex, SelectionError, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, SelectionError, Topology};
 use kekule::units::Length;
 
 fn linear_carbon_topology() -> Arc<Topology> {
-    kekule::smiles::to_topology("CCC").unwrap()
+    Arc::new(kekule::smiles::to_topology("CCC").unwrap())
 }
 
 fn positions(points: [Point3; 3]) -> Positions {
@@ -70,7 +70,7 @@ fn expected_weighted_rmsf() -> [f64; 3] {
 #[test]
 fn weighted_accumulators_match_hand_computation() {
     let top = linear_carbon_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let structures =
         StructureSet::from_geometries(top.clone(), weighted_structures().map(Geometry::new))
             .unwrap();
@@ -103,7 +103,7 @@ fn weighted_accumulators_match_hand_computation() {
 #[test]
 fn weighted_statistics_observe_the_sample_probabilities() {
     let top = linear_carbon_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let (ensemble, weights) = weighted(&top, weighted_structures(), ln([10.0, 20.0, 10.0]));
 
     let rmsf = ensemble
@@ -162,7 +162,7 @@ fn weighted_statistics_observe_the_sample_probabilities() {
 #[test]
 fn equal_weights_reproduce_frame_counting() {
     let top = linear_carbon_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let all = AtomSelection::all(top.clone());
     let cutoff = Length::from_nm(2.0);
@@ -222,7 +222,7 @@ fn equal_weights_reproduce_frame_counting() {
 #[test]
 fn trajectory_statistics_agree_with_independent_computation() {
     let top = linear_carbon_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let all = AtomSelection::all(Arc::clone(&top));
     // Large common translation exposes cancellation in E[x²] - E[x]².
@@ -284,7 +284,7 @@ fn trajectory_statistics_agree_with_independent_computation() {
 #[test]
 fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
     let top = linear_carbon_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let good = trajectory(&top, &[[0.0, 1.0, 0.0]]);
     // RMSF can fail after updating the first pending atom; contact calculation
@@ -361,7 +361,7 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
 #[test]
 fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() {
     let top = linear_carbon_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let all = AtomSelection::all(Arc::clone(&top));
     let empty = AtomSelection::from_atoms(Arc::clone(&top), []).unwrap();
     let cutoff = Length::from_nm(1.0);
@@ -391,12 +391,10 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
         ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1]), (ids[1], ids[0])], cutoff),
         Err(ObservationError::DuplicatePair { pair: 1 })
     ));
-    let invalid = AtomIndex::new(ids[0].instance(), kekule::topology::AtomIndex::new(99));
+    let invalid = AtomIndex::new(99);
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], invalid)], cutoff),
-        Err(ObservationError::Selection(SelectionError::InvalidAtomId(
-            _
-        )))
+        Err(ObservationError::Selection(SelectionError::InvalidAtom(_)))
     ));
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
@@ -433,7 +431,7 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
 #[test]
 fn stored_coordinate_statistics_do_not_implicitly_image_or_align_periodic_frames() {
     let top = linear_carbon_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let mut t = trajectory(&top, &[[0.0, 9.0, 2.0], [1.0, 10.0, 3.0]]);
     let cell = PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap();
     for index in 0..t.len() {
@@ -457,11 +455,11 @@ fn stored_coordinate_statistics_do_not_implicitly_image_or_align_periodic_frames
 
 /// A chain of `atoms` carbons, whose topology ignores geometry.
 fn carbon_chain(atoms: usize) -> Arc<Topology> {
-    kekule::smiles::to_topology(&"C".repeat(atoms)).unwrap()
+    Arc::new(kekule::smiles::to_topology(&"C".repeat(atoms)).unwrap())
 }
 
 fn group(top: &Arc<Topology>, members: impl IntoIterator<Item = usize>) -> AtomSelection {
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     AtomSelection::from_atoms(Arc::clone(top), members.into_iter().map(|atom| ids[atom])).unwrap()
 }
 
@@ -579,7 +577,7 @@ fn group_contacts_keep_contacts_exactly_at_the_cutoff() {
     // the atom pair's occupancy, and the first atom is apart from the second
     // group.
     let top = carbon_chain(40);
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     for cutoff in [0.1, 0.125, 0.25, 1.0 / 3.0, 2.0] {
         let mut points = (0..40)
             .map(|atom| Point3::new(atom as f64 * cutoff * 1.5, 0.3, -0.7))
@@ -714,10 +712,10 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
         contacts.observe(1, &bad.get(0).unwrap(), 1.0),
         Err(ObservationError::NumericalFailure {
             index: 1,
-            atom: top.atom_ids()[0]
+            atom: AtomIndex::new(0)
         })
     );
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     assert!(matches!(
         bad.contact_occupancy([(ids[0], ids[1])], cutoff, None),
         Err(ObservationError::NumericalFailure { index: 0, .. })

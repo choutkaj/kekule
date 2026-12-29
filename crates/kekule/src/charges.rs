@@ -51,7 +51,7 @@ pub use error::{ChargeError, ChargeModelError};
 pub use formal::FormalCharges;
 pub use gasteiger::{gasteiger_charges, Gasteiger, GasteigerCharges, GasteigerOptions};
 pub use model::{ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
-pub use partial::{assign, PartialCharges, CHARGE_SUM_TOLERANCE};
+pub use partial::{assign, assign_molecule, PartialCharges, CHARGE_SUM_TOLERANCE};
 
 #[cfg(test)]
 mod tests;

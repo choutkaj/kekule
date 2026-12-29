@@ -25,8 +25,8 @@ use kekule::bond_orders::{assign_bond_orders, BondOrderError, BondOrderIssue, Bo
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlock};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule::topology::TopologyEditor;
 use kekule::structure::Positions;
+use kekule::topology::TopologyEditor;
 use serde_json::{json, Value};
 
 /// A mode: its name, whether it reads ideal coordinates, whether hydrogens
@@ -244,10 +244,10 @@ fn fits(cache: &mut ValenceCache, element: Element, charge: i8, valence: u8) -> 
                     let hydrogen = editor.add_atom(Atom::new(Element::H)).ok()?;
                     editor.add_bond(atom, hydrogen, BondOrder::Single).ok()?;
                 }
-                let mut molecule = editor.finish().ok()?;
-                molecule.perceive().ok()?;
-                let atom = molecule.atom_ids().next()?;
-                molecule.implicit_hydrogens(atom)
+                let (mut topology, _) = editor.finish().ok()?;
+                topology.perceive().ok()?;
+                let atom = topology.atom_ids().next()?;
+                topology.implicit_hydrogens(atom)
             };
             probe() == Some(0)
         })

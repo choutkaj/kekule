@@ -6,6 +6,7 @@ use kekule::diagnostics::{Cancellation, Issue, Severity};
 use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::Run;
+use kekule::topology::AtomIndex;
 use kekule::units::Length;
 use kekule::{mmcif, pdb};
 
@@ -78,8 +79,8 @@ fn assert_copies_are_placed(
         built.atom_count(),
         "the count matches the build"
     );
-    let source = structure.topology().atom_ids();
-    let copies = built.topology().atom_ids();
+    let source = structure.topology().atom_ids().collect::<Vec<_>>();
+    let copies = built.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(correspondence.copies().len(), operations.len());
     for (index, operation) in operations.iter().enumerate() {
         let rotation = operation.rotation();
@@ -166,9 +167,9 @@ fn copies_keep_identity_chains_and_name_the_others_by_operation() {
     }
     assert!(built.cell().is_none(), "copies are not a lattice");
     assert_eq!(
-        built.topology().definition_count(),
-        structure.topology().definition_count(),
-        "copies share their molecules' definitions"
+        built.topology().unique_molecules().len(),
+        structure.topology().unique_molecules().len(),
+        "copies are copies of the source's unique molecules"
     );
 }
 
@@ -383,8 +384,7 @@ fn products_place_one_copy_per_combination() {
         ]
     );
     // R after T: the atom at x = 1 Å moves to x = 11 Å, then turns onto y.
-    let atoms = built.topology().atom_ids();
-    let moved = angstroms(built.position(atoms[3]).unwrap());
+    let moved = angstroms(built.position(AtomIndex::new(3)).unwrap());
     assert!(moved.x.abs() < 1e-12 && (moved.y - 11.0).abs() < 1e-12);
 }
 
@@ -507,32 +507,39 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
     assert_eq!(correspondence.copy_indices().len(), target.atom_count());
 
     let mut held = vec![Vec::new(); correspondence.copies().len()];
-    for (index, &atom) in target.atom_ids().iter().enumerate() {
+    for (index, atom) in target.atom_ids().enumerate() {
         let (from, copy) = correspondence.atom(atom).unwrap();
         let dense = correspondence.source_atom_indices()[index];
-        assert_eq!(source.topology().atom_ids()[dense.index()], from);
+        assert_eq!(dense, from);
         let copy_index = correspondence.copy_indices()[index];
         assert_eq!(&correspondence.copies()[copy_index], copy);
         held[copy_index].push(dense);
 
-        let [here, there] = [
-            target.atom(atom).unwrap(),
-            source.topology().atom(from).unwrap(),
-        ];
-        assert_eq!(here.atom().element(), there.atom().element());
-        let [here_site, there_site] = [here.atom_site().unwrap(), there.atom_site().unwrap()];
+        let source_topology = source.topology();
         assert_eq!(
-            here_site.metadata().label_atom_id(),
-            there_site.metadata().label_atom_id()
+            target.atom(atom).unwrap().element(),
+            source_topology.atom(from).unwrap().element()
+        );
+        assert_eq!(
+            target.label_atom_name(atom),
+            source_topology.label_atom_name(from)
+        );
+        assert_eq!(
+            target.author_atom_name(atom),
+            source_topology.author_atom_name(from)
         );
         let operation = copy.operation();
-        let label = there_site.residue().chain().label_id().to_owned();
+        let label = source_topology
+            .chain_of(from)
+            .unwrap()
+            .label_id()
+            .to_owned();
         let named = if operation.is_identity() {
             label.clone()
         } else {
             format!("{label}-{}", operation.name())
         };
-        assert_eq!(here_site.residue().chain().label_id(), named);
+        assert_eq!(target.chain_of(atom).unwrap().label_id(), named);
         assert!(assembly.generators()[copy.generator()]
             .chains()
             .contains(&label));
@@ -550,14 +557,13 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
     for (copy, mut atoms) in correspondence.copies().iter().zip(held) {
         atoms.sort_unstable();
         let chains = assembly.generators()[copy.generator()].chains();
-        let expected = source
-            .topology()
-            .atoms()
-            .filter(|atom| {
-                let chain = atom.chain().unwrap();
+        let topology = source.topology();
+        let expected = topology
+            .atom_ids()
+            .filter(|&atom| {
+                let chain = topology.chain_of(atom).unwrap();
                 chains.iter().any(|label| label == chain.label_id())
             })
-            .map(|atom| atom.index())
             .collect::<Vec<_>>();
         assert_eq!(atoms, expected);
     }
@@ -584,9 +590,6 @@ fn every_assembly_atom_names_its_source_atom_and_copy() {
     // An atom the assembly lacks has no source.
     let assembly = &interpretation.provenance().assemblies()[0];
     let built = assembly.to_structure(interpretation.structure()).unwrap();
-    let beyond = kekule::topology::AtomIndex::new(
-        kekule::topology::MoleculeInstanceId::new(u32::MAX),
-        kekule::topology::AtomIndex::new(0),
-    );
+    let beyond = AtomIndex::new(u32::MAX);
     assert!(built.correspondence().atom(beyond).is_none());
 }

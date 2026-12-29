@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::{ChargeError, ChargeModel, ChargeOrigin};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
-use crate::topology::{AtomIndex, Topology};
+use crate::topology::{AtomIndex, Molecule, Topology};
 use crate::units::Charge;
 
 /// How far a molecule's charges may sum from its formal charge: 1e-6 e.
@@ -163,6 +163,65 @@ impl PartialCharges {
     }
 }
 
+/// Charges one molecule with `model` and checks the charges as
+/// [`PartialCharges`] does: one finite charge per atom, summing to the
+/// molecule's formal charge within [`CHARGE_SUM_TOLERANCE`]. For a caller
+/// that charges some molecules of a topology itself and leaves others to a
+/// model; [`assign`] charges a whole topology.
+///
+/// ```
+/// use kekule::charges::{self, FormalCharges};
+///
+/// let topology = kekule::smiles::to_topology("O.[Na+]")?;
+/// let sodium = topology.molecule(1).unwrap();
+/// let charged = charges::assign_molecule(&FormalCharges, sodium)?;
+/// assert_eq!(charged.charges(), &[1.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// - [`ChargeError::Model`] naming the molecule when the model fails on it,
+///   or with a [`LengthMismatch`] as the source when it does not return one
+///   charge per atom.
+/// - [`ChargeError::NonFinite`] naming the topology atom of a non-finite
+///   charge, and [`ChargeError::Sum`] when the charges do not sum to the
+///   formal charge.
+pub fn assign_molecule(
+    model: &dyn ChargeModel,
+    molecule: Molecule<'_>,
+) -> Result<super::MoleculeCharges, ChargeError> {
+    let index = molecule.index();
+    let charged = model
+        .charge(molecule)
+        .map_err(|error| error.in_molecule(index))?;
+    if charged.charges.len() != molecule.atom_count() {
+        let mismatch = LengthMismatch::new(
+            Countable::PartialCharge,
+            molecule.atom_count(),
+            charged.charges.len(),
+        );
+        return Err(ChargeError::Model {
+            molecule: Some(index),
+            source: Arc::new(mismatch),
+        });
+    }
+    if let Some(local) = charged.charges.iter().position(|q| !q.is_finite()) {
+        return Err(ChargeError::NonFinite(molecule.atoms()[local]));
+    }
+    let sum: f64 = charged.charges.iter().sum();
+    let formal = molecule.formal_charge();
+    let deviation = (sum - formal as f64).abs();
+    if deviation.is_nan() || deviation > CHARGE_SUM_TOLERANCE.as_e() {
+        return Err(ChargeError::Sum {
+            molecule: index,
+            sum: Charge::from_e(sum),
+            formal,
+        });
+    }
+    Ok(charged)
+}
+
 /// Assigns charges to `topology`'s atoms with `model`, and checks them.
 ///
 /// The model charges the representative of each unique molecule
@@ -196,20 +255,7 @@ pub fn assign(
     for class in unique.classes() {
         let index = class.representative();
         let molecule = topology.molecule(index).expect("a class names a molecule");
-        let charged = model
-            .charge(molecule)
-            .map_err(|error| error.in_molecule(index))?;
-        if charged.charges.len() != molecule.atom_count() {
-            let mismatch = LengthMismatch::new(
-                Countable::PartialCharge,
-                molecule.atom_count(),
-                charged.charges.len(),
-            );
-            return Err(ChargeError::Model {
-                molecule: Some(index),
-                source: Arc::new(mismatch),
-            });
-        }
+        let charged = assign_molecule(model, molecule)?;
         values.push(charged.charges);
         class_origins.push(charged.origin);
     }

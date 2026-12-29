@@ -51,17 +51,6 @@ impl Positions {
         Ok(())
     }
 
-    pub(crate) fn try_reserve(
-        &mut self,
-        additional: usize,
-    ) -> Result<(), std::collections::TryReserveError> {
-        Arc::make_mut(&mut self.values).try_reserve(additional)
-    }
-    pub(super) fn resize_canonical(&mut self, len: usize) {
-        if len != self.values.len() {
-            Arc::make_mut(&mut self.values).resize(len, Point3::origin());
-        }
-    }
     pub(crate) fn extend_canonical(&mut self, positions: &Positions) {
         if !positions.is_empty() {
             Arc::make_mut(&mut self.values).extend_from_slice(&positions.values);

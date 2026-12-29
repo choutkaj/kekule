@@ -1,5 +1,6 @@
 //! Structures edited after reading keep their hierarchy identifiers, atom
 //! order, and connection records consistent for the writers.
+use kekule::build::placement::{self, Placement};
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::formats::StructureInterpretation;
 use kekule::hydrogens::AddHydrogensOptions;
@@ -7,9 +8,8 @@ use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
 use kekule::properties::{PropertyColumn, PropertyKey};
-use kekule::structure::StructureEditor;
-use kekule::topology::edit::AtomIndex;
-use kekule::topology::AtomIndex;
+use kekule::structure::Structure;
+use kekule::topology::{polymer, AtomIndex, TopologyEditor};
 use kekule::units::Length;
 
 /// A `HETATM` record of atom `name` of residue `residue` `sequence` of chain
@@ -44,8 +44,33 @@ fn records<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
     text.lines().filter(|line| line.starts_with(name)).collect()
 }
 
-fn atom(editor: &StructureEditor, index: usize) -> AtomIndex {
-    editor.topology().atom_ids().nth(index).unwrap()
+fn atom(editor: &TopologyEditor, index: usize) -> AtomIndex {
+    editor.atom_ids().nth(index).unwrap()
+}
+
+/// `structure` with hydrogens added to `atoms`, with the map from its atoms.
+fn hydrogens_added(
+    structure: &Structure,
+    atoms: &[AtomIndex],
+) -> (Structure, kekule::topology::EditMap) {
+    let (mut editor, mut positions) = placement::start(structure);
+    let added = Placement::new(&mut editor, &mut positions)
+        .unwrap()
+        .add_hydrogens(atoms.iter().copied(), AddHydrogensOptions::default())
+        .unwrap();
+    assert!(!added.added().is_empty());
+    placement::finish(structure, editor, &positions).unwrap()
+}
+
+/// `structure` with its topology edited by `edit`, and the map of the edit.
+fn edited(
+    structure: &Structure,
+    edit: impl FnOnce(&mut TopologyEditor),
+) -> (Structure, kekule::topology::EditMap) {
+    let mut editor = structure.topology().edit();
+    edit(&mut editor);
+    let (topology, map) = editor.finish().unwrap();
+    (structure.edited(topology, &map, &[]).unwrap(), map)
 }
 
 fn omit_hydrogens() -> PdbWriteOptions {
@@ -59,12 +84,8 @@ fn added_hydrogens_join_their_residue_in_atom_order() {
         hetatm(2, "O", "HOH", 'A', 2, 3.0),
     ]))
     .into_structure();
-    let mut editor = source.to_editor();
-    let oxygen = atom(&editor, 0);
-    editor
-        .add_hydrogens([oxygen], AddHydrogensOptions::default())
-        .unwrap();
-    let edited = editor.finish().unwrap();
+    let oxygen = atom(&source.topology().edit(), 0);
+    let (edited, _) = hydrogens_added(&source, &[oxygen]);
     let (written, _) = pdb::write(&edited, omit_hydrogens()).unwrap();
     let residues = records(&written, "HETATM")
         .iter()
@@ -76,14 +97,17 @@ fn added_hydrogens_join_their_residue_in_atom_order() {
 #[test]
 fn a_renamed_chain_is_written_under_its_new_identifiers() {
     let source = read(&entry(&[hetatm(1, "O", "HOH", 'A', 1, 0.0)])).into_structure();
-    let mut editor = source.to_editor();
-    let (chain, _) = editor.topology().chains().next().unwrap();
-    editor
-        .set_chain_identifiers(chain, "B", Some("B".to_owned()))
-        .unwrap();
-    let edited = editor.finish().unwrap();
-    let site = edited.topology().atom_sites().next().unwrap();
-    assert_eq!(site.metadata().auth_asym_id(), Some("B"));
+    let chain = source.topology().chains().next().unwrap().index();
+    let (edited, _) = edited(&source, |editor| {
+        editor
+            .set_chain_identifiers(chain, "B", Some("B".to_owned()))
+            .unwrap();
+    });
+    let first = edited.topology().atom_ids().next().unwrap();
+    assert_eq!(
+        edited.topology().chain_of(first).unwrap().author_id(),
+        Some("B")
+    );
     let (written, _) = pdb::write(&edited, omit_hydrogens()).unwrap();
     assert_eq!(&records(&written, "HETATM")[0][21..22], "B");
 }
@@ -95,23 +119,16 @@ fn a_site_moved_to_another_chain_takes_its_identifiers() {
         hetatm(2, "CL", "CL", 'B', 1, 5.0),
     ]))
     .into_structure();
-    let mut editor = source.to_editor();
-    let sodium = editor
-        .topology()
-        .atom_site_for_atom(atom(&editor, 0))
-        .unwrap()
-        .unwrap();
-    let chloride = editor
-        .topology()
-        .atom_site_for_atom(atom(&editor, 1))
-        .unwrap()
-        .unwrap();
-    let target = editor.topology().atom_site(chloride).unwrap().residue();
-    editor.set_atom_site_residue(sodium, target).unwrap();
-    let edited = editor.finish().unwrap();
-    for site in edited.topology().atom_sites() {
-        assert_eq!(site.metadata().auth_asym_id(), Some("B"));
-        assert_eq!(site.residue().chain().label_id(), "B");
+    let (edited, _) = edited(&source, |editor| {
+        let (sodium, chloride) = (atom(editor, 0), atom(editor, 1));
+        let target = editor.atom_residue(chloride);
+        editor.set_atom_residue(sodium, target).unwrap();
+    });
+    let topology = edited.topology();
+    for atom in topology.atom_ids() {
+        let chain = topology.chain_of(atom).unwrap();
+        assert_eq!(chain.author_id(), Some("B"));
+        assert_eq!(chain.label_id(), "B");
     }
 }
 
@@ -136,12 +153,15 @@ fn zinc_entry() -> String {
 fn coordination_follows_its_atoms_through_edits() {
     let source = read(&zinc_entry());
     assert_eq!(source.provenance().coordination().len(), 2);
-    let mut editor = source.structure().to_editor();
-    let first = [atom(&editor, 0), atom(&editor, 1)];
-    editor.delete_atoms(first).unwrap();
-    let edited = editor.finish().unwrap();
+    let (edited, map) = edited(source.structure(), |editor| {
+        let first = [atom(editor, 0), atom(editor, 1)];
+        editor.delete_atoms(first).unwrap();
+    });
+    let followed = source
+        .provenance()
+        .follow_edit(source.topology(), edited.topology(), &map);
     let (written, _) = pdb::write(
-        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(source.provenance())),
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
         omit_hydrogens(),
     )
     .unwrap();
@@ -159,32 +179,48 @@ fn appending_a_chain_under_a_taken_identifier_is_reported() {
         hetatm(2, "CL", "CL", 'C', 2, 9.0),
     ]))
     .into_structure();
-    let mut editor = water.to_editor();
-    let appended = editor.append_structure(&ion).unwrap();
-    let colliding = appended.report().colliding_chains();
+    let mut editor = water.topology().edit();
+    let appended = editor.append(ion.topology()).unwrap();
+    let (topology, published) = editor.finish().unwrap();
+    // The appended chain keeps the identifier the draft already has.
+    let colliding = ion
+        .topology()
+        .chains()
+        .filter(|chain| {
+            let chain = published
+                .chain(appended.chain(chain.index()).unwrap())
+                .unwrap();
+            let label = topology.chain(chain).unwrap().label_id();
+            water
+                .topology()
+                .chains()
+                .any(|taken| taken.label_id() == label)
+        })
+        .map(|chain| chain.index())
+        .collect::<Vec<_>>();
     assert_eq!(colliding.len(), 1);
     let chain = ion.topology().chain(colliding[0]).unwrap();
     assert_eq!(chain.label_id(), "A");
 }
 
-fn two_waters() -> StructureEditor {
+fn two_waters() -> Structure {
     read(&entry(&[
         hetatm(1, "O", "HOH", 'A', 1, 0.0),
         hetatm(2, "O", "HOH", 'A', 2, 3.0),
     ]))
     .into_structure()
-    .to_editor()
 }
 
 #[test]
 fn a_column_in_editor_order_follows_its_atoms_through_publication() {
-    let mut editor = two_waters();
+    let source = two_waters();
+    let (mut editor, mut positions) = placement::start(&source);
     let oxygen = atom(&editor, 0);
-    editor
+    Placement::new(&mut editor, &mut positions)
+        .unwrap()
         .add_hydrogens([oxygen], AddHydrogensOptions::default())
         .unwrap();
     let numbers = editor
-        .topology()
         .atoms()
         .map(|(_, atom)| Some(i64::from(atom.element().atomic_number())))
         .collect::<Vec<_>>();
@@ -194,42 +230,50 @@ fn a_column_in_editor_order_follows_its_atoms_through_publication() {
         .atoms_mut()
         .insert(key.clone(), PropertyColumn::Int(numbers))
         .unwrap();
-    let edited = editor.finish().unwrap();
-    let column = edited.properties().atoms().get(&key).unwrap().clone();
+    let (edited, _) = placement::finish(&source, editor, &positions).unwrap();
+    let column = edited
+        .topology()
+        .properties()
+        .atoms()
+        .get(&key)
+        .unwrap()
+        .clone();
     let expected = edited
         .topology()
         .atoms()
-        .map(|atom| Some(i64::from(atom.atom().element().atomic_number())))
+        .map(|(_, atom)| Some(i64::from(atom.element().atomic_number())))
         .collect::<Vec<_>>();
     assert_eq!(column, PropertyColumn::Int(expected));
 }
 
 #[test]
 fn positions_keep_handle_order_when_an_added_atom_joins_a_residue() {
-    let mut editor = two_waters();
-    let positions = editor.positions();
-    let before = positions.values().to_vec();
+    let source = two_waters();
+    let (mut editor, mut positions) = placement::start(&source);
+    let before = positions.clone();
     let oxygen = atom(&editor, 0);
-    editor
+    Placement::new(&mut editor, &mut positions)
+        .unwrap()
         .add_hydrogens([oxygen], AddHydrogensOptions::default())
         .unwrap();
     let mut points = before.clone();
     points.extend([Point3::new(0.09, 0.0, 0.0), Point3::new(-0.02, 0.09, 0.0)]);
-    editor.set_positions(&points).unwrap();
+    assert_eq!(points.len(), positions.len());
     let second = atom(&editor, 1);
-    let at = editor.position(second).unwrap();
+    let (edited, map) = placement::finish(&source, editor, &points).unwrap();
+    let at = edited.position(map.atom(second).unwrap()).unwrap();
     assert_eq!(at, before[1]);
 }
 
 #[test]
 fn a_followed_report_keeps_coordination_through_a_chain_rename() {
     let source = read(&zinc_entry());
-    let mut editor = source.structure().to_editor();
-    let (chain, _) = editor.topology().chains().next().unwrap();
-    editor
-        .set_chain_identifiers(chain, "B", Some("B".to_owned()))
-        .unwrap();
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
+    let chain = source.topology().chains().next().unwrap().index();
+    let (edited, correspondence) = edited(source.structure(), |editor| {
+        editor
+            .set_chain_identifiers(chain, "B", Some("B".to_owned()))
+            .unwrap();
+    });
     let followed =
         source
             .provenance()
@@ -279,12 +323,13 @@ fn coordination_in_segments_that_share_residue_numbers_is_written() {
 fn a_report_follows_its_structure_through_an_append() {
     let water = read(&entry(&[hetatm(1, "O", "HOH", 'W', 1, 30.0)])).into_structure();
     let zinc = read(&zinc_entry());
-    let mut editor = water.to_editor();
-    let append = editor.append_structure(zinc.structure()).unwrap();
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
-    let followed = zinc
-        .provenance()
-        .follow_append(&append, edited.topology(), &correspondence);
+    let (mut editor, mut positions) = placement::start(&water);
+    let appended = editor.append(zinc.topology()).unwrap();
+    positions.extend(zinc.structure().positions().values());
+    let (edited, published) = placement::finish(&water, editor, &positions).unwrap();
+    let followed =
+        zinc.provenance()
+            .follow_append(zinc.topology(), edited.topology(), &appended, &published);
     let (written, _) = pdb::write(
         PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
         omit_hydrogens(),
@@ -299,45 +344,38 @@ type AtomKey = (String, String, String, String);
 /// Each atom's element, formal charge, hydrogen count, and bonded atoms.
 type AtomChemistry = (String, i8, Option<usize>, Vec<AtomKey>);
 
-fn atom_key(structure: &kekule::structure::Structure, atom: AtomIndex) -> AtomKey {
-    let site = structure
-        .topology()
-        .atom(atom)
-        .and_then(|atom| atom.atom_site())
-        .unwrap();
-    let residue = site.residue();
+fn atom_key(structure: &Structure, atom: AtomIndex) -> AtomKey {
+    let topology = structure.topology();
+    let residue = topology.residue_of(atom).unwrap();
     let chain = residue.chain();
     (
         chain.author_id().unwrap_or(chain.label_id()).to_owned(),
         residue.name().to_owned(),
         residue.author_seq_id().unwrap_or_default().to_owned(),
-        site.metadata()
-            .label_atom_id()
-            .or(site.metadata().auth_atom_id())
+        polymer::atom_name(topology, atom)
             .unwrap_or_default()
             .to_owned(),
     )
 }
 
 /// The chemistry of every atom by its key.
-fn atom_chemistry(
-    structure: &kekule::structure::Structure,
-) -> std::collections::BTreeMap<AtomKey, AtomChemistry> {
-    structure
-        .topology()
+fn atom_chemistry(structure: &Structure) -> std::collections::BTreeMap<AtomKey, AtomChemistry> {
+    let topology = structure.topology();
+    topology
         .atoms()
-        .map(|atom| {
-            let mut neighbors = atom
-                .neighbors()
-                .map(|neighbor| atom_key(structure, neighbor.id()))
+        .map(|(index, atom)| {
+            let mut neighbors = topology
+                .neighbors(index)
+                .unwrap()
+                .map(|neighbor| atom_key(structure, neighbor))
                 .collect::<Vec<_>>();
             neighbors.sort();
             (
-                atom_key(structure, atom.id()),
+                atom_key(structure, index),
                 (
-                    atom.atom().element().symbol().to_owned(),
-                    atom.atom().formal_charge(),
-                    atom.total_hydrogens(),
+                    atom.element().symbol().to_owned(),
+                    atom.formal_charge(),
+                    topology.total_hydrogens(index),
                     neighbors,
                 ),
             )
@@ -348,8 +386,8 @@ fn atom_chemistry(
 /// The keys of the atoms whose chemistry differs between `left` and `right`,
 /// with both sides.
 fn chemistry_changes(
-    left: &kekule::structure::Structure,
-    right: &kekule::structure::Structure,
+    left: &Structure,
+    right: &Structure,
 ) -> Vec<(AtomKey, Option<AtomChemistry>, Option<AtomChemistry>)> {
     let (left, right) = (atom_chemistry(left), atom_chemistry(right));
     left.keys()
@@ -372,17 +410,9 @@ fn pdb_fixture(text: &str) -> StructureInterpretation {
 /// through the edit.
 fn with_hydrogens(
     source: &StructureInterpretation,
-) -> (
-    kekule::structure::Structure,
-    kekule::provenance::StructureProvenance,
-) {
-    let mut editor = source.structure().to_editor();
-    let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
-    let added = editor
-        .add_hydrogens(atoms, AddHydrogensOptions::default())
-        .unwrap();
-    assert!(!added.added().is_empty());
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
+) -> (Structure, kekule::provenance::StructureProvenance) {
+    let atoms = source.topology().atom_ids().collect::<Vec<_>>();
+    let (edited, correspondence) = hydrogens_added(source.structure(), &atoms);
     let followed =
         source
             .provenance()
@@ -443,21 +473,16 @@ fn added_hydrogens_keep_their_bonds_through_mmcif() {
 #[test]
 fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy() {
     let source = read(&zinc_entry());
-    let mut editor = source.structure().to_editor();
-    let mut sodium = kekule::molecule::TopologyEditor::new();
-    sodium
+    let (mut editor, mut positions) = placement::start(source.structure());
+    editor
         .add_atom(
             kekule::molecule::Atom::new(kekule::molecule::Element::from_symbol("Na").unwrap())
                 .with_formal_charge(1),
         )
         .unwrap();
-    editor
-        .add_molecule(
-            sodium.finish().unwrap(),
-            &kekule::structure::Positions::zeros(1),
-        )
-        .unwrap();
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
+    positions.push(Point3::origin());
+    let (edited, correspondence) =
+        placement::finish(source.structure(), editor, &positions).unwrap();
     let followed =
         source
             .provenance()
@@ -506,38 +531,32 @@ fn hydrogen_beyond_template_bond(message: &str) -> Option<(String, String)> {
     Some((atom_name.to_owned(), anchor.to_owned()))
 }
 
+/// Gives `atom` the label and author name `name`.
+fn rename(editor: &mut TopologyEditor, atom: AtomIndex, name: &str) {
+    editor.set_label_atom_name(atom, Some(name)).unwrap();
+    editor.set_author_atom_name(atom, Some(name)).unwrap();
+}
+
 fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
     let (edited, _) = with_hydrogens(&pdb_fixture(include_str!("../fixtures/pdb/1IRO.pdb")));
-    let mut editor = edited.to_editor();
-    let (site, hydrogen, residue, metadata) = editor
-        .topology()
-        .atom_sites()
-        .filter(|(_, site)| site.metadata().auth_atom_id() == Some("HA"))
-        .map(|(id, site)| (id, site.atom(), site.residue(), site.metadata().clone()))
+    let (mut editor, mut positions) = placement::start(&edited);
+    let (hydrogen, residue) = editor
+        .atom_ids()
+        .filter(|&atom| editor.author_atom_name(atom) == Some("HA"))
+        .map(|atom| (atom, editor.atom_residue(atom)))
         .nth(1)
         .unwrap();
-    editor
-        .set_atom_site_metadata(
-            site,
-            metadata
-                .with_label_atom_id(Some("H2".to_owned()))
-                .with_auth_atom_id(Some("H2".to_owned())),
-        )
-        .unwrap();
+    rename(&mut editor, hydrogen, "H2");
     if between {
-        let point = |editor: &StructureEditor, name: &str| {
+        let point = |editor: &TopologyEditor, name: &str| {
             let atom = editor
-                .topology()
-                .atom_sites()
-                .find(|(_, site)| {
-                    site.residue() == residue && site.metadata().auth_atom_id() == Some(name)
+                .atom_ids()
+                .find(|&atom| {
+                    editor.atom_residue(atom) == residue
+                        && editor.author_atom_name(atom) == Some(name)
                 })
-                .map(|(_, site)| site.atom())
                 .unwrap();
-            editor
-                .position(atom)
-                .unwrap()
-                .scaled(Length::from_nm(1.0).as_angstrom())
+            positions[atom.index()].scaled(Length::from_nm(1.0).as_angstrom())
         };
         let (nitrogen, carbon, at) = (
             point(&editor, "N"),
@@ -564,15 +583,10 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
         let half = dot(axis, axis).sqrt() / 2.0;
         let reach = (1.0 - half * half).sqrt();
         let moved = [0, 1, 2].map(|index| middle[index] + off[index] / length * reach);
-        editor
-            .set_position(
-                hydrogen,
-                (Point3::new(moved[0], moved[1], moved[2]))
-                    .scaled(Length::from_angstrom(1.0).as_nm()),
-            )
-            .unwrap();
+        positions[hydrogen.index()] =
+            (Point3::new(moved[0], moved[1], moved[2])).scaled(Length::from_angstrom(1.0).as_nm());
     }
-    let renamed = editor.finish().unwrap();
+    let (renamed, _) = placement::finish(&edited, editor, &positions).unwrap();
     let (written, _) = mmcif::write([&renamed], Default::default()).unwrap();
     let reread = reread(&written);
     let issues = reread
@@ -636,41 +650,33 @@ fn a_hydrogen_added_beside_one_under_an_older_name_takes_the_other_name() {
     // A leucine's CB carries `1HB`, the older name of `HB2`; the hydrogen
     // added beside it is `HB3`, so the two read back as two template atoms.
     let (edited, _) = with_hydrogens(&pdb_fixture(include_str!("../fixtures/pdb/1AKE.pdb")));
-    let mut editor = edited.to_editor();
-    let leucine = |editor: &StructureEditor, name: &str| {
+    let (mut editor, mut positions) = placement::start(&edited);
+    let leucine = |editor: &TopologyEditor, name: &str| {
         let residue = editor
-            .topology()
-            .atom_sites()
-            .find(|(_, site)| editor.topology().residue(site.residue()).unwrap().name() == "LEU")
-            .map(|(_, site)| site.residue())
+            .atom_ids()
+            .filter_map(|atom| editor.atom_residue(atom))
+            .find(|&residue| editor.residue_name(residue) == Some("LEU"))
             .unwrap();
         editor
-            .topology()
-            .atom_sites()
-            .find(|(_, site)| {
-                site.residue() == residue && site.metadata().auth_atom_id() == Some(name)
+            .atom_ids()
+            .find(|&atom| {
+                editor.atom_residue(atom) == Some(residue)
+                    && editor.author_atom_name(atom) == Some(name)
             })
-            .map(|(id, site)| (id, site.atom(), site.metadata().clone()))
             .unwrap()
     };
-    let (site, _, metadata) = leucine(&editor, "HB2");
-    editor
-        .set_atom_site_metadata(
-            site,
-            metadata
-                .with_label_atom_id(Some("1HB".to_owned()))
-                .with_auth_atom_id(Some("1HB".to_owned())),
-        )
-        .unwrap();
-    let (_, hydrogen, _) = leucine(&editor, "HB3");
+    let hydrogen = leucine(&editor, "HB2");
+    rename(&mut editor, hydrogen, "1HB");
+    let hydrogen = leucine(&editor, "HB3");
     editor.delete_atoms([hydrogen]).unwrap();
-    let (_, carbon, _) = leucine(&editor, "CB");
-    editor
+    let carbon = leucine(&editor, "CB");
+    Placement::new(&mut editor, &mut positions)
+        .unwrap()
         .add_hydrogens([carbon], AddHydrogensOptions::default())
         .unwrap();
     // The new hydrogen is `HB3`.
     leucine(&editor, "HB3");
-    let renamed = editor.finish().unwrap();
+    let (renamed, _) = placement::finish(&edited, editor, &positions).unwrap();
     let (written, _) = mmcif::write([&renamed], Default::default()).unwrap();
     let changes = chemistry_changes(&renamed, reread(&written).structure());
     assert!(
@@ -685,25 +691,15 @@ fn a_hydrogen_far_from_the_atom_its_name_places_it_on_keeps_its_place() {
     // An isoleucine's `HG12` renamed `H2`, which its template bonds to `N`
     // 3.9 Å away, stays on `CG1`, and `N` keeps its charge.
     let (edited, _) = with_hydrogens(&pdb_fixture(include_str!("../fixtures/pdb/1AKE.pdb")));
-    let mut editor = edited.to_editor();
-    let (site, metadata) = editor
-        .topology()
-        .atom_sites()
-        .find(|(_, site)| {
-            editor.topology().residue(site.residue()).unwrap().name() == "ILE"
-                && site.metadata().auth_atom_id() == Some("HG12")
+    let topology = edited.topology();
+    let hydrogen = topology
+        .atom_ids()
+        .find(|&atom| {
+            topology.residue_of(atom).unwrap().name() == "ILE"
+                && topology.author_atom_name(atom) == Some("HG12")
         })
-        .map(|(id, site)| (id, site.metadata().clone()))
         .unwrap();
-    editor
-        .set_atom_site_metadata(
-            site,
-            metadata
-                .with_label_atom_id(Some("H2".to_owned()))
-                .with_auth_atom_id(Some("H2".to_owned())),
-        )
-        .unwrap();
-    let renamed = editor.finish().unwrap();
+    let (renamed, _) = self::edited(&edited, |editor| rename(editor, hydrogen, "H2"));
     let (written, _) = mmcif::write([&renamed], Default::default()).unwrap();
     let reread = reread(&written);
     let changes = chemistry_changes(&renamed, reread.structure());
@@ -724,36 +720,29 @@ fn a_hydrogen_far_from_the_atom_its_name_places_it_on_keeps_its_place() {
 /// Crambin without the peptide bond from residue 10 to 11 and the
 /// disulfide between cysteines 3 and 40; the atoms stay where they were,
 /// within bonding distance.
-fn crambin_with_links_deleted() -> kekule::structure::Structure {
+fn crambin_with_links_deleted() -> Structure {
     let source = pdb_fixture(include_str!("../fixtures/pdb/1CRN.pdb"));
-    let mut editor = source.structure().to_editor();
-    let find = |editor: &StructureEditor, sequence: &str, name: &str| {
-        editor
-            .topology()
-            .atom_sites()
-            .find(|(_, site)| {
-                let residue = editor.topology().residue(site.residue()).unwrap();
+    let topology = source.topology();
+    let find = |sequence: &str, name: &str| {
+        topology
+            .atom_ids()
+            .find(|&atom| {
+                let residue = topology.residue_of(atom).unwrap();
                 residue.author_seq_id().map(str::trim) == Some(sequence)
-                    && site.metadata().auth_atom_id() == Some(name)
+                    && topology.author_atom_name(atom) == Some(name)
             })
-            .map(|(_, site)| site.atom())
             .unwrap()
     };
-    for [(left, left_name), (right, right_name)] in
-        [[("10", "C"), ("11", "N")], [("3", "SG"), ("40", "SG")]]
-    {
-        let (left, right) = (
-            find(&editor, left, left_name),
-            find(&editor, right, right_name),
-        );
-        let bond = editor
-            .topology()
-            .bond_between(left, right)
-            .unwrap()
-            .unwrap();
-        editor.delete_bond(bond).unwrap();
-    }
-    editor.finish().unwrap()
+    edited(source.structure(), |editor| {
+        for [(left, left_name), (right, right_name)] in
+            [[("10", "C"), ("11", "N")], [("3", "SG"), ("40", "SG")]]
+        {
+            let (left, right) = (find(left, left_name), find(right, right_name));
+            let bond = editor.bond_between(left, right).unwrap();
+            editor.delete_bond(bond).unwrap();
+        }
+    })
+    .0
 }
 
 #[test]
@@ -801,7 +790,7 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
         key("CYS", "3", "SG"),
         key("CYS", "40", "SG"),
     ];
-    let changed = |reread: &kekule::structure::Structure| {
+    let changed = |reread: &Structure| {
         let mut keys = chemistry_changes(&edited, reread)
             .into_iter()
             .map(|(key, _, _)| key)

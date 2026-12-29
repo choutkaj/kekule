@@ -7,22 +7,22 @@
 use std::path::Path;
 
 use kekule::structure::Structure;
-use kekule::{molecule::Molecule, stereo::StereoElementKind};
 use kekule::{molfile, sdf, smiles};
+use kekule::{stereo::StereoElementKind, topology::Topology};
 
 use crate::support::{aromaticity_cases, corpus, fixture};
 
 /// One connected molecule, interpreted but not perceived.
 pub(crate) struct Sample {
     pub label: String,
-    pub molecule: Molecule,
+    pub molecule: Topology,
     /// The source structure when the molecule came from a single-component
     /// Molfile or SDF record, retaining its drawing or 3D coordinates.
     pub structure: Option<Structure>,
 }
 
 impl Sample {
-    pub(crate) fn perceived(&self) -> Molecule {
+    pub(crate) fn perceived(&self) -> Topology {
         let mut molecule = self.molecule.clone();
         molecule
             .perceive()
@@ -125,11 +125,9 @@ pub(crate) fn molecules() -> Vec<Sample> {
     }
     for path in files(&corpus("smoke/data/pubchem_smiles"), "txt") {
         let text = std::fs::read_to_string(&path).unwrap();
-        for (index, molecule) in smiles::to_molecules(text.trim())
-            .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
-            .into_iter()
-            .enumerate()
-        {
+        let topology = smiles::to_topology(text.trim())
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        for (index, molecule) in components(&topology).into_iter().enumerate() {
             samples.push(Sample {
                 label: format!("smoke:{}#{index}", name(&path)),
                 molecule,
@@ -155,11 +153,7 @@ pub(crate) fn molecules() -> Vec<Sample> {
             }
             let structure =
                 read_structure(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
-            let molecules = structure
-                .topology()
-                .instances()
-                .map(|instance| instance.molecule().clone())
-                .collect::<Vec<_>>();
+            let molecules = components(structure.topology());
             let single = molecules.len() == 1;
             for (index, molecule) in molecules.into_iter().enumerate() {
                 samples.push(Sample {
@@ -174,7 +168,7 @@ pub(crate) fn molecules() -> Vec<Sample> {
 }
 
 /// Multi-component regression records, interpreted component by component.
-pub(crate) fn regression_mixtures() -> Vec<(String, Vec<Molecule>)> {
+pub(crate) fn regression_mixtures() -> Vec<(String, Vec<Topology>)> {
     let path = fixture("perception/regressions.smi");
     std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
@@ -182,9 +176,9 @@ pub(crate) fn regression_mixtures() -> Vec<(String, Vec<Molecule>)> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| {
             let (label, input) = line.split_once('\t').expect("label<TAB>SMILES");
-            let molecules =
-                smiles::to_molecules(input).unwrap_or_else(|error| panic!("{label}: {error}"));
-            (label.to_owned(), molecules)
+            let topology =
+                smiles::to_topology(input).unwrap_or_else(|error| panic!("{label}: {error}"));
+            (label.to_owned(), components(&topology))
         })
         .collect()
 }
@@ -206,6 +200,14 @@ pub(crate) fn read_structure(path: &Path) -> Result<Structure, String> {
             .map(|interpretation| interpretation.into_structure())
             .map_err(|error| error.to_string())
     }
+}
+
+/// Each molecule of `topology` copied out as a topology of its own.
+pub(crate) fn components(topology: &Topology) -> Vec<Topology> {
+    topology
+        .molecules()
+        .map(|molecule| molecule.to_topology().0)
+        .collect()
 }
 
 fn files(directory: &Path, extension: &str) -> Vec<std::path::PathBuf> {

@@ -7,10 +7,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::TopologyEditor;
 use kekule::structure::{Geometry, OrderPlace};
 use kekule::topology::Topology;
-use kekule::traj::io::{open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenOptions};
+use kekule::topology::TopologyEditor;
+use kekule::traj::io::{
+    open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
+    TrajectoryOpenOptions,
+};
 use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 use libfuzzer_sys::fuzz_target;
 
@@ -36,8 +39,8 @@ fn topology(symbols: &[&str]) -> Arc<Topology> {
         }
         previous = Some(atom);
     }
-    let molecule = graph.finish().expect("molecule");
-    Arc::new(Topology::from_molecule(molecule).expect("topology"))
+    let (topology, _) = graph.finish().expect("topology");
+    Arc::new(topology)
 }
 
 fn cases() -> &'static [Case] {

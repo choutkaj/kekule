@@ -9,8 +9,9 @@
 //! - `CRYST1` for a representable cell;
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set, none
 //!   for a single structure;
-//! - `ATOM` and `HETATM` in atom order, with a `TER` after the last
-//!   polymer residue of each chain holding amino acids or nucleotides;
+//! - `ATOM` and `HETATM`, each residue's atoms together in atom order and
+//!   the residues in the order of their first atom, with a `TER` after the
+//!   last polymer residue of each chain holding amino acids or nucleotides;
 //! - `CONECT` for the bonds a reader cannot derive from the Chemical
 //!   Component Dictionary;
 //! - `END`.
@@ -624,18 +625,40 @@ impl AtomRecord {
     }
 }
 
-/// The residues readers find in `records` at `positions`, and each record's.
+/// The residues readers find in `records`, by dense index, written in
+/// `order` at `positions`, and each atom's residue by dense index.
 fn read_records(
     records: &[AtomRecord],
+    order: &[usize],
     positions: &[Option<Point3>],
     templates: TemplateSources<'_>,
 ) -> (Vec<PdbResidue>, Vec<usize>) {
-    let sites = records
+    let sites = order
         .iter()
-        .zip(positions)
-        .map(|(record, &point)| record.site(point));
-    let Ok(read) = read_residues(sites, templates, |_| Ok::<_, Infallible>(()));
-    read
+        .map(|&index| records[index].site(positions[index]));
+    let Ok((read, read_of)) = read_residues(sites, templates, |_| Ok::<_, Infallible>(()));
+    let mut by_atom = vec![0; records.len()];
+    for (&index, residue) in order.iter().zip(read_of) {
+        by_atom[index] = residue;
+    }
+    (read, by_atom)
+}
+
+/// The order of the atom records, by dense index: each residue's atoms
+/// together in atom order, and the residues in the order of their first
+/// atom. A reader groups consecutive records into residues, so a residue
+/// whose atoms other atoms interleave stays one.
+fn record_order(residues: &[AtomResidue]) -> Vec<usize> {
+    let mut groups = Vec::<Vec<usize>>::new();
+    let mut group_of = BTreeMap::<&ResidueKey, usize>::new();
+    for (index, residue) in residues.iter().enumerate() {
+        let group = *group_of.entry(&residue.key).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[group].push(index);
+    }
+    groups.concat()
 }
 
 /// The per-structure columns of one atom record.
@@ -683,10 +706,18 @@ type RecordIdentities<'a> = HashMap<(&'a str, &'a str, &'a str), Vec<usize>>;
 
 /// Everything about the entry that every structure shares: atom records and
 /// `CONECT` listings.
+///
+/// A dense index is an atom's index in the topology, never its record's
+/// place in the entry: `records`, `residues`, and every listing and pair
+/// below are by dense index, and `order` gives the records' order.
 #[derive(Debug)]
 struct Plan<'o> {
+    /// Each atom's record, by dense index.
     records: Vec<AtomRecord>,
-    /// Each record's residue.
+    /// The dense indices of the records in the order they are written (see
+    /// [`record_order`]).
+    order: Vec<usize>,
+    /// Each atom's residue, by dense index.
     residues: Vec<AtomResidue>,
     /// For each atom with listed bonds, its partners by dense index, each
     /// listed once per step of bond order.
@@ -900,6 +931,7 @@ impl<'o> Plan<'o> {
                         | ResidueClass::DnaNucleotide
                         | ResidueClass::RnaNucleotide
                 );
+            debug_assert_eq!(atom_id.index(), records.len(), "records are by dense index");
             records.push(AtomRecord {
                 atom: atom_id,
                 hetatm: !standard,
@@ -918,25 +950,12 @@ impl<'o> Plan<'o> {
             residues.push(identity.residue);
         }
 
-        // A reader groups consecutive records into residues, so each
-        // residue's atoms must be consecutive.
-        let mut left = BTreeSet::new();
-        for index in 1..residues.len() {
-            let (previous, current) = (&residues[index - 1].key, &residues[index].key);
-            if previous != current {
-                left.insert(previous.clone());
-                if left.contains(current) {
-                    return Err(fail(PdbWriteErrorKind::NonContiguousResidue {
-                        atom: records[index].atom,
-                    }));
-                }
-            }
-        }
+        let order = record_order(&residues);
 
         // `TER` follows the last polymer residue of each chain and takes the
         // next serial number.
-        let (read, read_of) = read_records(&records, &positions[0], sources);
-        let last_polymer_atom = polymer_ends(topology, &records, &residues, |index| {
+        let (read, read_of) = read_records(&records, &order, &positions[0], sources);
+        let last_polymer_atom = polymer_ends(topology, &records, &order, &residues, |index| {
             read[read_of[index]].is_polymer_before_ter()
         });
         for &index in &last_polymer_atom {
@@ -947,7 +966,8 @@ impl<'o> Plan<'o> {
             return Err(fail(PdbWriteErrorKind::TooManyAtoms { serials }));
         }
         let mut serial = 0;
-        for record in &mut records {
+        for &index in &order {
+            let record = &mut records[index];
             serial += 1;
             record.serial = serial;
             if record.ter {
@@ -980,6 +1000,7 @@ impl<'o> Plan<'o> {
         drop(templates);
         Ok(Self {
             records,
+            order,
             residues,
             conect,
             polymer_links,
@@ -1198,9 +1219,6 @@ impl<'o> Plan<'o> {
                 conect.entry(right).or_default().push(left);
             }
         }
-        for partners in conect.values_mut() {
-            partners.sort_unstable();
-        }
         Ok(ConectPlan {
             listings: conect,
             polymer_links,
@@ -1214,7 +1232,8 @@ impl<'o> Plan<'o> {
         let optional = |value: Option<f64>| {
             value.map_or_else(|| "      ".to_owned(), |value| format!("{value:>6.2}"))
         };
-        for (record, values) in self.records.iter().zip(values) {
+        for &index in &self.order {
+            let (record, values) = (&self.records[index], &values[index]);
             let line = format!(
                 "{:<6}{:>5} {} {:>3} {}{:>4}{}   {:>8.3}{:>8.3}{:>8.3}{}{}      {:<4}{:>2}{:<2}",
                 if record.hetatm { "HETATM" } else { "ATOM" },
@@ -1394,10 +1413,15 @@ impl<'o> Plan<'o> {
         writeln!(writer, "{}", line.trim_end())
     }
 
+    /// `CONECT` records in serial order, each atom's partners in serial order.
     fn write_conect(&self, writer: &mut impl Write) -> std::io::Result<()> {
-        let serial =
-            |index: usize| hybrid36(self.records[index].serial, 5).expect("validated serial range");
-        for (&atom, partners) in &self.conect {
+        let serial_of = |index: usize| self.records[index].serial;
+        let serial = |index: usize| hybrid36(serial_of(index), 5).expect("validated serial range");
+        let mut listings = self.conect.iter().collect::<Vec<_>>();
+        listings.sort_unstable_by_key(|&(&atom, _)| serial_of(atom));
+        for (&atom, partners) in listings {
+            let mut partners = partners.clone();
+            partners.sort_by_key(|&partner| serial_of(partner));
             for chunk in partners.chunks(4) {
                 write!(writer, "CONECT{:>5}", serial(atom))?;
                 for &partner in chunk {
@@ -1420,10 +1444,13 @@ impl<'o> Plan<'o> {
 /// `TER` of its own, so chains that share an identifier stay apart. Another
 /// chain continues the chain before it with its identifier, as a reader
 /// joins it to that chain, and has no `TER` without one. `reader_polymer`
-/// tells whether readers take a record's residue as polymer before a `TER`.
+/// tells whether readers take an atom's residue as polymer before a `TER`.
+/// `records` and `residues` are by dense index and written in `order`; the
+/// ends are dense indices.
 fn polymer_ends(
     topology: &Topology,
     records: &[AtomRecord],
+    order: &[usize],
     residues: &[AtomResidue],
     reader_polymer: impl Fn(usize) -> bool,
 ) -> Vec<usize> {
@@ -1445,14 +1472,16 @@ fn polymer_ends(
     let mut ends = BTreeMap::new();
     // By chain: the linking atoms that end its polymer so far.
     let mut tails = BTreeMap::<Option<ChainIndex>, Vec<usize>>::new();
+    // `start..end` are the places in `order` of one residue's records.
     let mut start = 0;
-    while start < records.len() {
-        let key = &residues[start].key;
-        let end = (start..records.len())
-            .find(|&index| residues[index].key != *key)
-            .unwrap_or(records.len());
-        let residue = &residues[start];
-        let letter = (records[start].chain, records[start].segment.as_str());
+    while start < order.len() {
+        let first = order[start];
+        let key = &residues[first].key;
+        let end = (start..order.len())
+            .find(|&place| residues[order[place]].key != *key)
+            .unwrap_or(order.len());
+        let residue = &residues[first];
+        let letter = (records[first].chain, records[first].segment.as_str());
         let chain = if polymer_chains.contains(&residue.chain) {
             last_polymer_chain.insert(letter, residue.chain);
             residue.chain
@@ -1463,7 +1492,9 @@ fn polymer_ends(
             continue;
         };
         let named = |names: &[&str]| {
-            (start..end)
+            order[start..end]
+                .iter()
+                .copied()
                 .filter(|&index| names.contains(&records[index].name.trim()))
                 .collect::<Vec<_>>()
         };
@@ -1474,11 +1505,11 @@ fn polymer_ends(
                 .any(|head| previous.iter().any(|&tail| bonded(topology, head, tail)))
         };
         if residue.polymer
-            && (!records[start].hetatm
+            && (!records[first].hetatm
                 || linked()
-                || (residue.place.is_some() && reader_polymer(start)))
+                || (residue.place.is_some() && reader_polymer(first)))
         {
-            ends.insert(chain, end - 1);
+            ends.insert(chain, order[end - 1]);
             tails.insert(chain, named(&["C", "O3'", "O3*"]));
         }
         start = end;
@@ -1730,7 +1761,7 @@ fn seqres_names(
 /// A residue readers place along a polymer chain.
 struct PolymerMember<'a> {
     key: &'a ResidueKey,
-    /// Its first record.
+    /// The dense index of its first record.
     first: usize,
     /// Its position in record order.
     position: i32,
@@ -1868,15 +1899,16 @@ impl<'o> Plan<'o> {
         };
         let hydrogen = |index: usize| atom(index).element.atomic_number() == 1;
         let positions = &structures[0];
-        let (read_residues, read_of) = read_records(&self.records, positions, templates);
+        let (read_residues, read_of) =
+            read_records(&self.records, &self.order, positions, templates);
         let mut chains = BTreeMap::<&str, Vec<PolymerMember<'_>>>::new();
         // The hierarchy chains whose polymer residues come before the last
         // `TER` of each reader's chain. Readers would join the `SEQRES`
         // records of chains that share a letter.
         let mut sharing = BTreeMap::<&str, BTreeSet<_>>::new();
         let mut before_ter = BTreeSet::new();
-        for (index, (record, residue)) in self.records.iter().zip(&self.residues).enumerate().rev()
-        {
+        for &index in self.order.iter().rev() {
+            let (record, residue) = (&self.records[index], &self.residues[index]);
             let read = &read_residues[read_of[index]];
             let chain = read.asym_id.as_str();
             if record.ter {
@@ -1886,7 +1918,8 @@ impl<'o> Plan<'o> {
                 sharing.entry(chain).or_default().insert(residue.chain);
             }
         }
-        for (index, residue) in self.residues.iter().enumerate() {
+        for &index in &self.order {
+            let residue = &self.residues[index];
             let read = &read_residues[read_of[index]];
             let Some(position) = read.polymer_position else {
                 continue;
@@ -1905,8 +1938,9 @@ impl<'o> Plan<'o> {
             .flatten()
             .map(|member| member.key)
             .collect::<BTreeSet<_>>();
-        let unobserved = unobserved_hydrogens((0..self.records.len()).map(|index| {
-            let occupancy = view.occupancy(AtomIndex::from_index(index));
+        let unobserved = unobserved_hydrogens(self.records.iter().map(|record| {
+            let index = record.atom.index();
+            let occupancy = view.occupancy(record.atom);
             (
                 &self.residues[index].key,
                 atom(index).element,
@@ -2173,9 +2207,6 @@ impl<'o> Plan<'o> {
         }
         omissions.record(WriteOmission::Bonds { bonds: unstated });
         conect.retain(|_, partners| !partners.is_empty());
-        for partners in conect.values_mut() {
-            partners.sort_unstable();
-        }
 
         // Fixed hydrogen counts have no PDB field; those a reader fixes
         // again are written as they are.
@@ -2338,10 +2369,16 @@ impl<'o> Plan<'o> {
         templates: TemplateSources<'_>,
     ) -> [BTreeSet<[usize; 2]>; 2] {
         let key = |index: usize| &self.residues[index].key;
+        let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
+        for (index, residue) in self.residues.iter().enumerate() {
+            members.entry(&residue.key).or_default().push(index);
+        }
         let named = |start: usize| {
+            let members = &members[key(start)];
             move |name: &str| {
-                (start..self.records.len())
-                    .take_while(|&index| key(index) == key(start))
+                members
+                    .iter()
+                    .copied()
                     .find(|&index| self.records[index].name.trim() == name)
             }
         };
@@ -2407,23 +2444,36 @@ impl<'o> Plan<'o> {
         };
         let mut inferred = BTreeSet::new();
         for positions in structures {
+            // Readers break ties in record order, so each atom's order is
+            // its record's place.
             let atoms = self
-                .records
+                .order
                 .iter()
                 .enumerate()
-                .filter(|&(index, _)| !unobserved[index])
-                .filter_map(|(index, record)| {
+                .filter(|&(_, &index)| !unobserved[index])
+                .filter_map(|(place, &index)| {
+                    let record = &self.records[index];
                     Some(DisulfideAtom {
                         residue: key(index),
                         component: &record.residue_name,
                         name: record.name.trim(),
                         element: element_of(topology, index),
-                        order: index,
+                        order: place,
                         point: positions[index]?,
                     })
                 });
-            let Ok(pairs) = find_disulfides(atoms, joined, || Ok::<_, Infallible>(()));
-            inferred.extend(pairs.into_iter().filter(|&[a, b]| !bonded(topology, a, b)));
+            let Ok(pairs) = find_disulfides(
+                atoms,
+                |place| joined(self.order[place]),
+                || Ok::<_, Infallible>(()),
+            );
+            inferred.extend(
+                pairs
+                    .into_iter()
+                    .map(|places| places.map(|place| self.order[place]))
+                    .filter(|&[a, b]| !bonded(topology, a, b))
+                    .map(|[a, b]| [a.min(b), a.max(b)]),
+            );
         }
         inferred
     }
@@ -2543,18 +2593,18 @@ fn adjacent(
     }
 }
 
-/// One structure's coordinates, occupancies, and B factors in dense order,
+/// One structure's coordinates, occupancies, and B factors by dense index,
 /// each checked against its columns after rounding.
 fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValues>, FormatError> {
     let fits = |value: f64, low: f64, high: f64, places: i32| {
         (low..=high).contains(&rounded(value, places))
     };
     let mut rows = Vec::with_capacity(plan.records.len());
-    for (index, record) in plan.records.iter().enumerate() {
-        let dense = AtomIndex::from_index(index);
+    for record in &plan.records {
+        let dense = record.atom;
         let position = view
             .positions()
-            .get(index)
+            .get(dense.index())
             .expect("a structure has one position per topology atom")
             .scaled(ANGSTROM_PER_NM);
         if ![position.x, position.y, position.z]

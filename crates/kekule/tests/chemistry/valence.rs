@@ -1,26 +1,27 @@
 //! Valence perception failures and their violations.
-use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens, Molecule};
-use kekule::topology::TopologyEditor;
-use kekule::topology::{AtomIndex, BondIndex};
+use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::valence::{
     self as valence_api, ValenceModel, ValenceOptions, ValenceValidation, ValenceViolation,
 };
 use kekule::perception::Perception;
 use kekule::stereo::{StereoElement, StereoElementId, StereoGroup, StereoGroupId};
+use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, BondIndex};
 
 fn isolated_valence_state(
     symbol: &str,
     formal_charge: i8,
     radical: Option<AtomRadical>,
     hydrogens: ImplicitHydrogens,
-) -> (Molecule, AtomIndex) {
+) -> (Topology, AtomIndex) {
     let mut editor = TopologyEditor::new();
     let atom = Atom::new(Element::from_symbol(symbol).unwrap())
         .with_formal_charge(formal_charge)
         .with_radical(radical)
         .with_hydrogens(hydrogens);
     let id = editor.add_atom(atom).unwrap();
-    (editor.finish().unwrap(), id)
+    (editor.finish().unwrap().0, id)
 }
 
 /// Builds an inference-enabled center whose hydrogens are `graph_hydrogens`
@@ -30,7 +31,7 @@ fn valence_state_with_graph_hydrogens(
     formal_charge: i8,
     radical: Option<AtomRadical>,
     graph_hydrogens: usize,
-) -> (Molecule, AtomIndex) {
+) -> (Topology, AtomIndex) {
     let mut editor = TopologyEditor::new();
     let atom = Atom::new(Element::from_symbol(symbol).unwrap())
         .with_formal_charge(formal_charge)
@@ -42,7 +43,7 @@ fn valence_state_with_graph_hydrogens(
             .unwrap();
         editor.add_bond(id, hydrogen, BondOrder::Single).unwrap();
     }
-    (editor.finish().unwrap(), id)
+    (editor.finish().unwrap().0, id)
 }
 
 /// Complete primary molecule state, excluding only `Perception`.
@@ -55,7 +56,7 @@ struct RepresentedMoleculeSnapshot {
     stereo_groups: Vec<(StereoGroupId, StereoGroup)>,
 }
 
-fn represented_molecule_snapshot(molecule: &Molecule) -> RepresentedMoleculeSnapshot {
+fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedMoleculeSnapshot {
     RepresentedMoleculeSnapshot {
         atoms: molecule
             .atoms()

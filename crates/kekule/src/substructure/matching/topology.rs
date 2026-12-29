@@ -51,19 +51,38 @@ impl TopologyQueryMatch {
 }
 
 /// Prepared target over every molecule of a topology, giving matches bound
-/// to the topology.
+/// to the topology. A query that can only match within one molecule is
+/// searched once per unique molecule ([`Topology::unique_molecules`]), on its
+/// representative, and each match is copied to every member.
 #[derive(Debug)]
 pub struct PreparedTopologyTarget<'a> {
     topology: &'a Arc<Topology>,
     data: engine::TargetData<'a>,
+    /// Per unique molecule: the representative's target and every member's
+    /// atoms in molecule order.
+    classes: Vec<(engine::TargetData<'a>, Vec<Vec<AtomIndex>>)>,
 }
 impl<'a> PreparedTopologyTarget<'a> {
     /// Prepares every molecule of `topology` for repeated queries. No
     /// perception is run.
     pub fn new(topology: &'a Arc<Topology>) -> Self {
+        let unique = topology.unique_molecules();
+        let classes = unique
+            .classes()
+            .iter()
+            .map(|class| {
+                let members = class
+                    .members()
+                    .iter()
+                    .map(|member| member.atoms().to_vec())
+                    .collect::<Vec<_>>();
+                (engine::TargetData::of_atoms(topology, &members[0]), members)
+            })
+            .collect();
         Self {
             topology,
             data: engine::TargetData::new(topology),
+            classes,
         }
     }
     /// The first match in search order, if any.
@@ -111,6 +130,9 @@ impl<'a> PreparedTopologyTarget<'a> {
         options: SubstructureMatchOptions,
         mut visitor: impl FnMut(&TopologyQueryMatch) -> ControlFlow<()>,
     ) -> Result<MatchCompletion, SubstructureMatchError> {
+        if query.is_component_local() {
+            return self.visit_per_molecule(query, options, &mut visitor);
+        }
         engine::visit(&self.data, query, options, true, &mut |indices| {
             visitor(&TopologyQueryMatch {
                 topology: self.topology.clone(),
@@ -119,6 +141,71 @@ impl<'a> PreparedTopologyTarget<'a> {
             .is_continue()
         })
     }
+    /// Searches each unique molecule's representative once and copies its
+    /// matches to every member. The search bounds count per unique molecule;
+    /// the match cap counts every copied match.
+    fn visit_per_molecule(
+        &self,
+        query: &QueryGraph,
+        options: SubstructureMatchOptions,
+        visitor: &mut impl FnMut(&TopologyQueryMatch) -> ControlFlow<()>,
+    ) -> Result<MatchCompletion, SubstructureMatchError> {
+        let mut count = 0usize;
+        let mut work =
+            SubstructureMatchWork::started(query.atom_count(), self.topology.atom_count());
+        for (data, members) in &self.classes {
+            let representative = &members[0];
+            let completion = engine::visit_with_work(
+                data,
+                query,
+                options
+                    .with_max_matches(usize::MAX)
+                    .expect("usize::MAX is a positive match bound"),
+                true,
+                &mut |indices| {
+                    for member in members {
+                        count = count.saturating_add(1);
+                        if count > options.max_matches {
+                            return false;
+                        }
+                        // Representative atom `data.atoms[i].local` is at the
+                        // same molecule position as the member's atom.
+                        let matched = TopologyQueryMatch {
+                            topology: self.topology.clone(),
+                            atoms: indices
+                                .iter()
+                                .map(|&i| member[i])
+                                .collect(),
+                        };
+                        debug_assert!(indices
+                            .iter()
+                            .all(|&i| representative[i] == data.atoms[i].local));
+                        if visitor(&matched).is_break() {
+                            return false;
+                        }
+                    }
+                    true
+                },
+                &mut work,
+            )?;
+            if count > options.max_matches {
+                work.matches = count;
+                return Err(SubstructureMatchError::LimitExceeded {
+                    limit: crate::failure::LimitExceeded::new(
+                        crate::failure::Resource::Matches,
+                        options.max_matches,
+                        count,
+                    ),
+                    work,
+                });
+            }
+            if completion == MatchCompletion::Stopped {
+                return Ok(completion);
+            }
+        }
+        Ok(MatchCompletion::Complete)
+    }
+
     /// Every match; exceeding the match cap is an error, never a partial list.
     ///
     /// # Errors

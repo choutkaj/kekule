@@ -89,16 +89,6 @@ impl Issue {
         self
     }
 
-    /// Moves every atom by `offset` dense positions, for an issue found in
-    /// one component of a topology that holds several.
-    #[must_use]
-    pub(crate) fn offset_atoms(mut self, offset: u32) -> Self {
-        for atom in &mut self.atoms {
-            *atom = AtomIndex::new(atom.raw() + offset);
-        }
-        self
-    }
-
     /// How much the issue changes the meaning of what the reader returns.
     pub const fn severity(&self) -> Severity {
         self.severity

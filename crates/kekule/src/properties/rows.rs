@@ -56,12 +56,6 @@ impl std::fmt::Debug for LiveRows<'_> {
 }
 
 impl LiveRows<'_> {
-    pub(crate) fn handle_slot(self, position: u64) -> Option<usize> {
-        match self {
-            Self::Handles(handles) => handles.slot(position),
-            Self::All | Self::Slots(_) => None,
-        }
-    }
 
     pub(super) fn check(self, row: usize) -> Result<(), PropertyError> {
         match self {

@@ -6,6 +6,7 @@ use std::fmt;
 use kekule::diagnostics::{Countable, LengthMismatch};
 use kekule::math::Vector3;
 use kekule::structure::StructureView;
+use kekule::topology::AtomIndex;
 
 use crate::potential::{max_norm, EvaluationError};
 
@@ -177,7 +178,9 @@ pub(crate) fn check_gradient(
     }
     if let Some(index) = gradient.iter().position(|g| !g.is_finite()) {
         return Err(EvaluationError::NonFiniteGradient {
-            atom: structure.topology().atom_ids()[index],
+            atom: AtomIndex::new(
+                u32::try_from(index).expect("atom positions fit the atom index width"),
+            ),
         });
     }
     Ok(())

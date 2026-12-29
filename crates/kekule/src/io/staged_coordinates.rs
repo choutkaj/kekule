@@ -29,10 +29,6 @@ impl StagedCoordinates {
         Ok(Self { positions, unit })
     }
 
-    pub(crate) const fn unit(&self) -> LengthUnit {
-        self.unit
-    }
-
     /// Stages `point`, in [`Self::unit`], as the position of `atom`.
     pub(crate) fn set_position(
         &mut self,

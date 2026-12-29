@@ -303,6 +303,7 @@ impl TopologyEditor {
             self.declare_transformed_hydrogens(atom, ImplicitHydrogens::Fixed(0))?;
         }
         self.hydrogen_deficits.remove(&atom);
+        self.hydrogen_credits.remove(&atom);
         Ok(new)
     }
 

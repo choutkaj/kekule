@@ -8,11 +8,11 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     // External one-record seed files include a trailing line ending.
-    let Ok(molecules) = smiles::to_molecules(input.trim()) else {
+    let Ok(topology) = smiles::to_topology(input.trim()) else {
         return;
     };
     let mask = data.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) & 31;
-    for mut mol in molecules {
+    for (mut mol, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
         if mol.atom_count() > 32 || mol.bond_count() > 48 || mol.perceive().is_err() {
             continue;
         }
@@ -28,7 +28,7 @@ fuzz_target!(|data: &[u8]| {
         if let Ok(forms) = enumerate_resonance(&mol, options) {
             for i in 0..forms.contributors().len() {
                 let form = forms
-                    .to_molecule(i)
+                    .to_topology(i)
                     .expect("validated assignments materialize");
                 assert_eq!(
                     form.atom_ids().collect::<Vec<_>>(),

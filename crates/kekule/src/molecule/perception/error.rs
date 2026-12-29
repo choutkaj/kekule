@@ -247,8 +247,15 @@ impl PerceptionError {
     }
 
     /// The same failure with its atoms and bonds renamed: this failure's
-    /// atom `k` is `atoms[k]` and its bond `k` is `bonds[k]`.
-    pub(crate) fn mapped(mut self, atoms: &[AtomIndex], bonds: &[BondIndex]) -> Self {
+    /// atom `k` is `atoms[k]` and its bond `k` is `bonds[k]`. A caller that
+    /// perceives a copy, such as one from
+    /// [`Molecule::to_topology`](crate::topology::Molecule::to_topology),
+    /// renames its failures to the source's atoms with it.
+    ///
+    /// # Panics
+    ///
+    /// When the failure names an atom or bond beyond `atoms` or `bonds`.
+    pub fn mapped(mut self, atoms: &[AtomIndex], bonds: &[BondIndex]) -> Self {
         self.detail = match self.detail {
             Detail::Violations(violations) => Detail::Violations(
                 violations

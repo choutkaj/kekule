@@ -78,10 +78,7 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     let name = |atom| {
         result
             .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|candidate| candidate.atom() == atom)
+            .atom(atom)
             .unwrap()
             .atom_name()
             .to_owned()
@@ -92,11 +89,11 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
         .iter()
         .map(|bond| {
             let [a, b] = bond.atoms();
-            let molecule = result.topology().instance(a.instance()).unwrap().molecule();
-            let id = molecule.bond_between(a.atom(), b.atom()).unwrap();
+            let topology = result.topology();
+            let id = topology.bond_between(a, b).unwrap();
             let (a, b) = (name(a), name(b));
             let (a, b) = if a <= b { (a, b) } else { (b, a) };
-            let order = molecule.bond(id).unwrap().order();
+            let order = topology.bond(id).unwrap().order();
             (a, b, order, bond.evidence().clone())
         })
         .collect::<Vec<_>>();
@@ -111,21 +108,15 @@ fn orders(result: &StructureInterpretation) -> Vec<(String, String, BondOrder)> 
         .collect()
 }
 
-/// Nonzero formal charges by atom name, in instance order.
+/// Nonzero formal charges by atom name, in atom order.
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
     result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .filter_map(|atom| {
-            let molecule = result
-                .topology()
-                .instance(atom.atom().instance())
-                .unwrap()
-                .molecule();
-            let charge = molecule.atom(atom.atom().atom()).unwrap().formal_charge();
-            (charge != 0).then(|| (atom.atom_name().to_owned(), charge))
+        .topology()
+        .atoms()
+        .filter_map(|(atom, chemistry)| {
+            let charge = chemistry.formal_charge();
+            let source = result.provenance().atom(atom).unwrap();
+            (charge != 0).then(|| (source.atom_name().to_owned(), charge))
         })
         .collect()
 }
@@ -470,20 +461,14 @@ fn struct_conn_rows_without_orders_leave_onium_centres_neutral() {
          read as single. Its onium centres took no charge. Atom \"S\" took 1 hydrogen."
     );
     // The issue names the residue and its onium centre.
-    let residue = unstated.topology().residues().next().unwrap().id();
+    let residue = unstated.topology().residues().next().unwrap().index();
     assert_eq!(issue.residues(), [residue]);
     let sulfur = unstated
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| atom.atom_name() == "S")
-        .unwrap()
-        .atom();
-    assert_eq!(
-        issue.atoms(),
-        [unstated.topology().atom_index(sulfur).unwrap()]
-    );
+        .topology()
+        .atom_ids()
+        .find(|&atom| unstated.provenance().atom(atom).unwrap().atom_name() == "S")
+        .unwrap();
+    assert_eq!(issue.atoms(), [sulfur]);
 
     let stated = read("sing");
     assert_eq!(charges(&stated), [("S".to_owned(), 1)]);
@@ -578,12 +563,12 @@ fn only_polymer_residues_take_positions_along_a_pdb_chain() {
     );
     let read = read_pdb(&lines);
     assert_eq!(polymer_links(&read), [("C".to_owned(), "N".to_owned())]);
-    assert_eq!(read.topology().instance_count(), 2);
+    assert_eq!(read.topology().molecule_count(), 2);
     // So is one with an atom named like a linking atom, far from the chain.
     lines[4] = atom("HETATM", 20, " N  ", "LIG", 900, [20.0, 0.0, 0.0], "N");
     let read = read_pdb(&lines);
     assert_eq!(polymer_links(&read), [("C".to_owned(), "N".to_owned())]);
-    assert_eq!(read.topology().instance_count(), 2);
+    assert_eq!(read.topology().molecule_count(), 2);
 
     // A modified residue in HETATM records is: its template is a peptide's.
     let mut lines = glycine_records(3);
@@ -608,7 +593,7 @@ fn only_polymer_residues_take_positions_along_a_pdb_chain() {
     }
     let read = read_pdb(&lines);
     assert_eq!(polymer_links(&read).len(), 2);
-    assert_eq!(read.topology().instance_count(), 1);
+    assert_eq!(read.topology().molecule_count(), 1);
 }
 
 #[test]
@@ -639,7 +624,7 @@ fn absent_linking_atoms_break_the_chain() {
     let residues = read
         .topology()
         .residues()
-        .map(|residue| residue.id())
+        .map(|residue| residue.index())
         .collect::<Vec<_>>();
     assert_eq!(read.report().issues()[0].residues(), residues);
 }
@@ -668,7 +653,7 @@ fn charmm_atom_names_under_dictionary_names_read_with_charmm_templates() {
     let read = read_pdb(&lines);
     assert!(orders(&read).contains(&pair("CD", "CG1", BondOrder::Single)));
     assert!(orders(&read).contains(&pair("C", "OT1", BondOrder::Double)));
-    assert_eq!(read.topology().instance_count(), 1);
+    assert_eq!(read.topology().molecule_count(), 1);
     assert_eq!(issues(&read), [charmm_template(&author(1), "ILE")]);
     assert_eq!(
         read.report().issues()[0].to_string(),
@@ -741,7 +726,7 @@ fn residues_bonded_to_a_chain_through_linking_atoms_are_part_of_it() {
     .collect::<Vec<_>>();
     let read = read_pdb(&lines);
     assert_eq!(polymer_links(&read), [("O3'".to_owned(), "P".to_owned())]);
-    assert_eq!(read.topology().instance_count(), 1);
+    assert_eq!(read.topology().molecule_count(), 1);
 
     // An alanine between OpenMM's AMBER caps, ACE and NME, as HETATM
     // records. AMBER's ACE derives from acetate, no polymer residue.
@@ -788,7 +773,7 @@ fn residues_bonded_to_a_chain_through_linking_atoms_are_part_of_it() {
             ("C".to_owned(), "N".to_owned())
         ]
     );
-    assert_eq!(read.topology().instance_count(), 1);
+    assert_eq!(read.topology().molecule_count(), 1);
 }
 
 #[test]

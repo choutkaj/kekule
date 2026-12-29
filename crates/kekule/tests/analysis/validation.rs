@@ -4,14 +4,14 @@
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule::topology::TopologyEditor;
 use kekule::smiles;
 use kekule::structure::validation::{
     validate, ValidationError, ValidationIssue, ValidationIssueKind, ValidationOption,
     ValidationOptions,
 };
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, AtomIndex};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::units::{Angle, Length};
 
 fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
@@ -220,7 +220,7 @@ fn valences_and_charges_outside_the_builder_table_are_reported() {
     editor.add_bond(a, b, BondOrder::Single).unwrap();
     let positions =
         Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.54, 0.0, 0.0)]).unwrap();
-    let ethyl = Structure::from_molecule(editor.finish().unwrap(), &positions).unwrap();
+    let ethyl = Structure::new(editor.finish().unwrap().0, positions).unwrap();
     assert_eq!(
         issues(&ethyl, None),
         [ValidationIssue::Valence {
@@ -240,11 +240,8 @@ fn issues_touching_validated_atoms_are_reported() {
     let both = structure("C([H])([H])([H])[H].C", &points);
     let topology = both.shared_topology();
     let select = |atoms: &[u32]| {
-        AtomSelection::from_indices(
-            topology.clone(),
-            atoms.iter().map(|i| AtomIndex::new(*i)),
-        )
-        .unwrap()
+        AtomSelection::from_atoms(topology.clone(), atoms.iter().map(|i| AtomIndex::new(*i)))
+            .unwrap()
     };
     // The second carbon clashes with the first, worst, and with three of
     // its hydrogens.
@@ -311,7 +308,7 @@ fn crystal_structures_stay_quiet() {
     );
     for issue in &found {
         for &atom in issue.atoms() {
-            let residue = adenylate_kinase.topology().atom_at(atom).unwrap().residue();
+            let residue = adenylate_kinase.topology().residue_of(atom);
             assert_eq!(residue.unwrap().name(), "AP5");
         }
     }
@@ -380,9 +377,8 @@ fn open_valences(structure: &Structure) -> Vec<(String, String, usize, Vec<u8>)>
             else {
                 panic!("a valence issue: {issue:?}");
             };
-            let atom = structure.topology().atom_at(*atom).unwrap();
-            let residue = atom.residue().unwrap();
-            let name = atom.atom_site().unwrap().metadata().auth_atom_id();
+            let residue = structure.topology().residue_of(*atom).unwrap();
+            let name = structure.topology().author_atom_name(*atom);
             (
                 format!("{} {}", residue.name(), residue.author_seq_id().unwrap()),
                 name.unwrap().to_owned(),
@@ -659,18 +655,19 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
     let topology = zinc_finger.topology();
     let element = |atom: usize| {
         topology
-            .atom_at(AtomIndex::new(atom as u32))
+            .atom(AtomIndex::new(atom as u32))
             .unwrap()
             .element()
     };
     let polar = |atom: usize| {
-        let atom = topology
-            .atom_at(AtomIndex::new(atom as u32))
-            .unwrap();
-        match atom.element() {
-            Element::H => atom
-                .neighbors()
-                .any(|neighbor| matches!(neighbor.element(), Element::N | Element::O | Element::S)),
+        let atom = AtomIndex::new(atom as u32);
+        match topology.atom(atom).unwrap().element() {
+            Element::H => topology.neighbors(atom).unwrap().any(|neighbor| {
+                matches!(
+                    topology.atom(neighbor).unwrap().element(),
+                    Element::N | Element::O | Element::S
+                )
+            }),
             other => matches!(other, Element::N | Element::O | Element::S),
         }
     };

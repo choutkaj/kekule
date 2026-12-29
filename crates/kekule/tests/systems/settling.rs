@@ -1,16 +1,63 @@
-//! Builder chemistry on structure drafts: builder valences, settling an
+//! Builder chemistry on placement drafts: builder valences, settling an
 //! atom's hydrogens and angle after an edit, ideal bond lengths, and
 //! multiple bonds attached in place of hydrogens.
 use kekule::build::fragment;
+use kekule::build::placement::{
+    self, builder_charges, builder_hydrogen_count, builder_valences, ideal_bond_length, AtomShape,
+    AttachmentSite, BuilderValenceError, Placement, PlacementError, SettledAtomsReport,
+};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule::structure::placement::{
-    builder_charges, builder_hydrogen_count, builder_valences, ideal_bond_length, AtomShape,
-    AttachmentSite, BuilderValenceError, PlacementError, SettledAtomsReport,
-};
-use kekule::structure::StructureEditor;
-use kekule::topology::edit::{AtomIndex, BondIndex};
+use kekule::structure::{Positions, Structure};
+use kekule::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule::units::Length;
+
+/// A placement draft: a draft of the topology of `source`, the positions of
+/// its atom slots in nm, and the structure it started from.
+#[derive(Debug, Clone)]
+pub(crate) struct Draft {
+    source: Structure,
+    pub(crate) topology: TopologyEditor,
+    pub(crate) positions: Vec<Point3>,
+}
+
+impl Draft {
+    /// A draft of nothing.
+    pub(crate) fn new() -> Self {
+        Self::of(&Structure::new(Topology::default(), Positions::zeros(0)).unwrap())
+    }
+
+    /// A draft of `structure`.
+    pub(crate) fn of(structure: &Structure) -> Self {
+        let (topology, positions) = placement::start(structure);
+        Self {
+            source: structure.clone(),
+            topology,
+            positions,
+        }
+    }
+
+    pub(crate) fn placement(&mut self) -> Placement<'_> {
+        Placement::new(&mut self.topology, &mut self.positions).unwrap()
+    }
+
+    pub(crate) fn topology(&self) -> &TopologyEditor {
+        &self.topology
+    }
+
+    /// The position of a live atom, in nm.
+    pub(crate) fn position(&self, atom: AtomIndex) -> Option<Point3> {
+        self.topology.atom(atom)?;
+        self.positions.get(atom.index()).copied()
+    }
+
+    /// The structure the draft publishes.
+    pub(crate) fn finish(self) -> Structure {
+        placement::finish(&self.source, self.topology, &self.positions)
+            .unwrap()
+            .0
+    }
+}
 
 const TETRAHEDRAL: f64 = 109.471_220_634_490_7;
 /// Lengths agree with the ideal ones within this, in Å.
@@ -22,18 +69,18 @@ fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).unwrap()
 }
 
-fn point(editor: &StructureEditor, atom: AtomIndex) -> Point3 {
+fn point(editor: &Draft, atom: AtomIndex) -> Point3 {
     editor
         .position(atom)
         .unwrap()
         .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
-fn distance(editor: &StructureEditor, a: AtomIndex, b: AtomIndex) -> f64 {
+fn distance(editor: &Draft, a: AtomIndex, b: AtomIndex) -> f64 {
     (point(editor, a) - point(editor, b)).norm()
 }
 
-fn angle(editor: &StructureEditor, a: AtomIndex, center: AtomIndex, b: AtomIndex) -> f64 {
+fn angle(editor: &Draft, a: AtomIndex, center: AtomIndex, b: AtomIndex) -> f64 {
     let u = point(editor, a) - point(editor, center);
     let v = point(editor, b) - point(editor, center);
     u.cross(v).norm().atan2(u.dot(v)).to_degrees()
@@ -43,15 +90,15 @@ fn ideal(a: Element, b: Element, order: BondOrder) -> f64 {
     ideal_bond_length(a, b, order).unwrap().as_angstrom()
 }
 
-fn atom_of(editor: &StructureEditor, atom: AtomIndex) -> Atom {
+fn atom_of(editor: &Draft, atom: AtomIndex) -> Atom {
     editor.topology().atom(atom).unwrap().clone()
 }
 
-fn is_hydrogen(editor: &StructureEditor, atom: AtomIndex) -> bool {
+fn is_hydrogen(editor: &Draft, atom: AtomIndex) -> bool {
     atom_of(editor, atom).element() == Element::H
 }
 
-fn hydrogens(editor: &StructureEditor, atom: AtomIndex) -> Vec<AtomIndex> {
+fn hydrogens(editor: &Draft, atom: AtomIndex) -> Vec<AtomIndex> {
     editor
         .topology()
         .neighbors(atom)
@@ -60,7 +107,7 @@ fn hydrogens(editor: &StructureEditor, atom: AtomIndex) -> Vec<AtomIndex> {
         .collect()
 }
 
-fn heavy_neighbors(editor: &StructureEditor, atom: AtomIndex) -> Vec<AtomIndex> {
+fn heavy_neighbors(editor: &Draft, atom: AtomIndex) -> Vec<AtomIndex> {
     editor
         .topology()
         .neighbors(atom)
@@ -69,28 +116,30 @@ fn heavy_neighbors(editor: &StructureEditor, atom: AtomIndex) -> Vec<AtomIndex> 
         .collect()
 }
 
-fn bond(editor: &StructureEditor, a: AtomIndex, b: AtomIndex) -> BondIndex {
-    editor.topology().bond_between(a, b).unwrap().unwrap()
+fn bond(editor: &Draft, a: AtomIndex, b: AtomIndex) -> BondIndex {
+    editor.topology().bond_between(a, b).unwrap()
 }
 
 /// A lone atom of `symbol` at the origin, settled with its hydrogens.
-fn built(symbol: &str) -> (StructureEditor, AtomIndex) {
-    let mut editor = StructureEditor::new();
+fn built(symbol: &str) -> (Draft, AtomIndex) {
+    let mut editor = Draft::new();
     let atom = editor
+        .placement()
         .place_atom(
             Atom::new(element(symbol)),
             Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
-    editor.settle_atoms([atom]).unwrap();
+    editor.placement().settle_atoms([atom]).unwrap();
     (editor, atom)
 }
 
 /// Attaches a single-bonded `symbol` in place of the first hydrogen of
 /// `parent` and settles both, as a builder does.
-fn grow(editor: &mut StructureEditor, parent: AtomIndex, symbol: &str) -> AtomIndex {
+fn grow(editor: &mut Draft, parent: AtomIndex, symbol: &str) -> AtomIndex {
     let hydrogen = hydrogens(editor, parent)[0];
     let atom = editor
+        .placement()
         .attach_atom(
             parent,
             Atom::new(element(symbol)),
@@ -99,34 +148,34 @@ fn grow(editor: &mut StructureEditor, parent: AtomIndex, symbol: &str) -> AtomIn
         )
         .unwrap()
         .atom();
-    editor.settle_atoms([parent, atom]).unwrap();
+    editor.placement().settle_atoms([parent, atom]).unwrap();
     atom
 }
 
 /// Changes the bond between `a` and `b` to `order` and settles it and both
 /// atoms, as a builder does.
-fn reorder(editor: &mut StructureEditor, a: AtomIndex, b: AtomIndex, order: BondOrder) {
+fn reorder(editor: &mut Draft, a: AtomIndex, b: AtomIndex, order: BondOrder) {
     let id = bond(editor, a, b);
-    editor.set_bond_order(id, order).unwrap();
-    editor.settle_bonds([id]).unwrap();
-    editor.settle_atoms([a, b]).unwrap();
+    editor.topology.set_bond_order(id, order).unwrap();
+    editor.placement().settle_bonds([id]).unwrap();
+    editor.placement().settle_atoms([a, b]).unwrap();
 }
 
-fn charge(editor: &mut StructureEditor, atom: AtomIndex, formal_charge: i8) -> SettledAtomsReport {
+fn charge(editor: &mut Draft, atom: AtomIndex, formal_charge: i8) -> SettledAtomsReport {
     let value = atom_of(editor, atom).with_formal_charge(formal_charge);
-    editor.replace_atom(atom, value).unwrap();
-    editor.settle_atoms([atom]).unwrap()
+    editor.topology.replace_atom(atom, value).unwrap();
+    editor.placement().settle_atoms([atom]).unwrap()
 }
 
-fn change_element(editor: &mut StructureEditor, atom: AtomIndex, symbol: &str) {
+fn change_element(editor: &mut Draft, atom: AtomIndex, symbol: &str) {
     let value = atom_of(editor, atom).with_element(element(symbol));
-    editor.replace_atom(atom, value).unwrap();
-    editor.settle_atoms([atom]).unwrap();
+    editor.topology.replace_atom(atom, value).unwrap();
+    editor.placement().settle_atoms([atom]).unwrap();
 }
 
 /// Asserts that `atom` has `count` hydrogens at the ideal length and that
 /// every angle between its neighbors is near one of `angles`.
-fn assert_settled(editor: &StructureEditor, atom: AtomIndex, count: usize, angles: &[f64]) {
+fn assert_settled(editor: &Draft, atom: AtomIndex, count: usize, angles: &[f64]) {
     let own = hydrogens(editor, atom);
     let symbol = atom_of(editor, atom).element().symbol();
     assert_eq!(own.len(), count, "{symbol} hydrogens");
@@ -162,7 +211,7 @@ fn assert_settled(editor: &StructureEditor, atom: AtomIndex, count: usize, angle
     );
 }
 
-fn assert_planar(editor: &StructureEditor, atom: AtomIndex) {
+fn assert_planar(editor: &Draft, atom: AtomIndex) {
     let neighbors = editor
         .topology()
         .neighbors(atom)
@@ -180,7 +229,7 @@ fn assert_planar(editor: &StructureEditor, atom: AtomIndex) {
     assert!((sum - 360.0).abs() < ANGLE, "angles sum to {sum}");
 }
 
-fn assert_length(editor: &StructureEditor, a: AtomIndex, b: AtomIndex, order: BondOrder) {
+fn assert_length(editor: &Draft, a: AtomIndex, b: AtomIndex, order: BondOrder) {
     let expected = ideal(
         atom_of(editor, a).element(),
         atom_of(editor, b).element(),
@@ -300,28 +349,33 @@ fn methane_charged_and_back_keeps_its_shape() {
     assert_settled(&editor, carbon, 4, &[TETRAHEDRAL]);
 
     // Settling again changes nothing.
-    let report = editor.settle_atoms([carbon]).unwrap();
+    let report = editor.placement().settle_atoms([carbon]).unwrap();
     let entry = &report.atoms()[0];
     assert!(entry.added_hydrogens().is_empty() && entry.removed_hydrogens().is_empty());
     assert!(entry.moved_hydrogens().is_empty());
     // A carbon with four explicit hydrogens has no free position, and one
     // that lost a hydrogen gains it back.
     assert!(editor
+        .placement()
         .free_directions(carbon, BondOrder::Single)
         .unwrap()
         .is_empty());
-    editor.delete_atom(hydrogens(&editor, carbon)[0]).unwrap();
-    let report = editor.settle_atoms([carbon]).unwrap();
+    editor
+        .topology
+        .delete_atom(hydrogens(&editor, carbon)[0])
+        .unwrap();
+    let report = editor.placement().settle_atoms([carbon]).unwrap();
     assert_eq!(report.added_count(), 1);
     assert_settled(&editor, carbon, 4, &[TETRAHEDRAL]);
-    let structure = editor.finish().unwrap();
+    let structure = editor.finish();
     assert_eq!(structure.atom_count(), 5);
 }
 
 #[test]
 fn ring_atoms_report_angles_they_cannot_take() {
-    let mut editor = StructureEditor::new();
+    let mut editor = Draft::new();
     let placed = editor
+        .placement()
         .place_fragment(
             fragment("benzene").unwrap(),
             Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
@@ -346,7 +400,7 @@ fn ring_atoms_report_angles_they_cannot_take() {
     // Pyridine's nitrogen takes no hydrogen.
     change_element(&mut editor, carbon, "N");
     assert_settled(&editor, carbon, 0, &[120.0]);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -366,7 +420,7 @@ fn ions_take_the_shapes_of_their_lone_pairs() {
         let (mut editor, atom) = built(symbol);
         charge(&mut editor, atom, formal_charge);
         assert_settled(&editor, atom, count, &[angle]);
-        editor.finish().unwrap();
+        editor.finish();
     }
     let (editor, boron) = built("B");
     assert_planar(&editor, boron);
@@ -383,10 +437,10 @@ fn oxygen_takes_only_builder_charges() {
     charge(&mut editor, oxygen, 0);
     assert_settled(&editor, oxygen, 2, &[TETRAHEDRAL]);
 
-    let before = editor.positions();
+    let before = editor.positions.clone();
     let value = atom_of(&editor, oxygen).with_formal_charge(2);
-    editor.replace_atom(oxygen, value).unwrap();
-    let error = editor.settle_atoms([oxygen]).unwrap_err();
+    editor.topology.replace_atom(oxygen, value).unwrap();
+    let error = editor.placement().settle_atoms([oxygen]).unwrap_err();
     assert!(matches!(
         &error,
         PlacementError::BuilderValence {
@@ -398,12 +452,12 @@ fn oxygen_takes_only_builder_charges() {
         .to_string()
         .ends_with("is O with charge +2. O takes charge -1, 0 or +1."));
     // Nothing changed.
-    assert_eq!(editor.positions(), before);
+    assert_eq!(editor.positions.clone(), before);
     assert_eq!(hydrogens(&editor, oxygen).len(), 2);
 }
 
 /// Dimethyl sulfide, built from hydrogen sulfide.
-fn dimethyl_sulfide() -> (StructureEditor, AtomIndex, [AtomIndex; 2]) {
+fn dimethyl_sulfide() -> (Draft, AtomIndex, [AtomIndex; 2]) {
     let (mut editor, sulfur) = built("S");
     assert_settled(&editor, sulfur, 2, &[TETRAHEDRAL]);
     let first = grow(&mut editor, sulfur, "C");
@@ -424,14 +478,14 @@ fn sulfide_charged_and_back_is_a_sulfide() {
     charge(&mut editor, sulfur, 2);
     assert_settled(&editor, sulfur, 2, &[TETRAHEDRAL]);
     let value = atom_of(&editor, sulfur).with_formal_charge(3);
-    editor.replace_atom(sulfur, value).unwrap();
-    assert!(editor.settle_atoms([sulfur]).is_err());
+    editor.topology.replace_atom(sulfur, value).unwrap();
+    assert!(editor.placement().settle_atoms([sulfur]).is_err());
     charge(&mut editor, sulfur, 0);
     assert_settled(&editor, sulfur, 0, &[TETRAHEDRAL]);
     let value = atom_of(&editor, sulfur).with_formal_charge(-1);
-    editor.replace_atom(sulfur, value).unwrap();
+    editor.topology.replace_atom(sulfur, value).unwrap();
     assert!(matches!(
-        editor.settle_atoms([sulfur]),
+        editor.placement().settle_atoms([sulfur]),
         Err(PlacementError::BuilderValence {
             error: BuilderValenceError::ExcessValence { valence: 2, .. },
             ..
@@ -443,16 +497,21 @@ fn sulfide_charged_and_back_is_a_sulfide() {
 fn sulfoxide_and_sulfone_grow_from_a_sulfide() {
     let (mut editor, sulfur, carbons) = dimethyl_sulfide();
     for oxygens in 1..=2 {
-        let directions = editor.free_directions(sulfur, BondOrder::Double).unwrap();
+        let directions = editor
+            .placement()
+            .free_directions(sulfur, BondOrder::Double)
+            .unwrap();
         assert_eq!(directions.len(), 1);
         assert!(
             editor
+                .placement()
                 .free_directions(sulfur, BondOrder::Single)
                 .unwrap()
                 .len()
                 == 1
         );
         let attached = editor
+            .placement()
             .attach_atom(
                 sulfur,
                 Atom::new(Element::O),
@@ -462,7 +521,7 @@ fn sulfoxide_and_sulfone_grow_from_a_sulfide() {
             .unwrap();
         assert!(attached.replaced_hydrogens().is_empty());
         let oxygen = attached.atom();
-        editor.settle_atoms([sulfur, oxygen]).unwrap();
+        editor.placement().settle_atoms([sulfur, oxygen]).unwrap();
         assert_settled(&editor, sulfur, 0, &[TETRAHEDRAL]);
         assert_settled(&editor, oxygen, 0, &[]);
         assert_length(&editor, sulfur, oxygen, BondOrder::Double);
@@ -473,11 +532,12 @@ fn sulfoxide_and_sulfone_grow_from_a_sulfide() {
     }
     // A sulfone has no room for another oxygen.
     assert!(editor
+        .placement()
         .free_directions(sulfur, BondOrder::Double)
         .unwrap()
         .is_empty());
     assert!(matches!(
-        editor.attach_atom(
+        editor.placement().attach_atom(
             sulfur,
             Atom::new(Element::O),
             BondOrder::Double,
@@ -485,7 +545,7 @@ fn sulfoxide_and_sulfone_grow_from_a_sulfide() {
         ),
         Err(PlacementError::NoFreePosition { atom }) if atom == sulfur
     ));
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -510,16 +570,16 @@ fn a_charge_separated_sulfone_has_a_sulfur_dication() {
     }
     // A cation's valence is 3, short of the four bonds.
     let value = atom_of(&editor, sulfur).with_formal_charge(1);
-    editor.replace_atom(sulfur, value).unwrap();
+    editor.topology.replace_atom(sulfur, value).unwrap();
     assert!(matches!(
-        editor.settle_atoms([sulfur]),
+        editor.placement().settle_atoms([sulfur]),
         Err(PlacementError::BuilderValence {
             error: BuilderValenceError::ExcessValence { valence: 4, .. },
             ..
         })
     ));
     charge(&mut editor, sulfur, 2);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -527,6 +587,7 @@ fn a_double_bond_in_place_of_a_hydrogen_takes_two() {
     let (mut editor, carbon) = built("C");
     let hydrogen = hydrogens(&editor, carbon)[0];
     let attached = editor
+        .placement()
         .attach_atom(
             carbon,
             Atom::new(Element::O),
@@ -537,7 +598,7 @@ fn a_double_bond_in_place_of_a_hydrogen_takes_two() {
     assert_eq!(attached.replaced_hydrogens().len(), 2);
     assert_eq!(attached.replaced_hydrogens()[0], hydrogen);
     let oxygen = attached.atom();
-    editor.settle_atoms([carbon, oxygen]).unwrap();
+    editor.placement().settle_atoms([carbon, oxygen]).unwrap();
     assert_settled(&editor, carbon, 2, &[120.0]);
     assert_planar(&editor, carbon);
     assert_settled(&editor, oxygen, 0, &[]);
@@ -547,6 +608,7 @@ fn a_double_bond_in_place_of_a_hydrogen_takes_two() {
     let (mut editor, carbon) = built("C");
     let hydrogen = hydrogens(&editor, carbon)[0];
     let attached = editor
+        .placement()
         .attach_atom(
             carbon,
             Atom::new(Element::N),
@@ -556,10 +618,10 @@ fn a_double_bond_in_place_of_a_hydrogen_takes_two() {
         .unwrap();
     assert_eq!(attached.replaced_hydrogens().len(), 3);
     let nitrogen = attached.atom();
-    editor.settle_atoms([carbon, nitrogen]).unwrap();
+    editor.placement().settle_atoms([carbon, nitrogen]).unwrap();
     assert_settled(&editor, carbon, 1, &[180.0]);
     assert_settled(&editor, nitrogen, 0, &[]);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -567,8 +629,9 @@ fn a_multiple_bond_past_the_valence_has_no_position() {
     let (mut editor, carbon) = built("C");
     let oxygen = grow(&mut editor, carbon, "O");
     let hydrogen = hydrogens(&editor, oxygen)[0];
-    let before = editor.positions();
+    let before = editor.positions.clone();
     let error = editor
+        .placement()
         .attach_atom(
             oxygen,
             Atom::new(Element::C),
@@ -577,7 +640,7 @@ fn a_multiple_bond_past_the_valence_has_no_position() {
         )
         .unwrap_err();
     assert!(matches!(error, PlacementError::NoFreePosition { atom } if atom == oxygen));
-    assert_eq!(editor.positions(), before);
+    assert_eq!(editor.positions.clone(), before);
 }
 
 #[test]
@@ -592,13 +655,8 @@ fn pyramids_keep_their_face_and_lone_atoms_their_frame() {
     let normal = normal / normal.norm();
     let offset = point(&editor, hydrogen) - center;
     let mirrored = center + (offset - normal * (2.0 * offset.dot(normal)));
-    editor
-        .set_position(
-            hydrogen,
-            mirrored.scaled(Length::from_angstrom(1.0).as_nm()),
-        )
-        .unwrap();
-    let report = editor.settle_atoms([nitrogen]).unwrap();
+    editor.positions[hydrogen.index()] = mirrored.scaled(Length::from_angstrom(1.0).as_nm());
+    let report = editor.placement().settle_atoms([nitrogen]).unwrap();
     assert!(report.atoms()[0].moved_hydrogens().is_empty());
     assert!((point(&editor, hydrogen) - mirrored).norm() < 1e-6);
 
@@ -642,7 +700,7 @@ fn ethane_to_ethyne_and_back() {
             }
         }
     }
-    let structure = editor.finish().unwrap();
+    let structure = editor.finish();
     assert_eq!(structure.atom_count(), 8);
 }
 
@@ -678,7 +736,7 @@ fn propyne_bends_and_straightens_at_its_middle_carbon() {
     assert!((angle(&editor, methyl, middle, end) - 180.0).abs() < ANGLE);
     assert!((angle(&editor, middle, end, further) - 180.0).abs() < ANGLE);
     assert_settled(&editor, further, 3, &[TETRAHEDRAL]);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -698,7 +756,7 @@ fn element_changes_give_each_element_its_hydrogens() {
         change_element(&mut editor, atom, symbol);
         assert_settled(&editor, atom, count, &[angle]);
     }
-    let structure = editor.finish().unwrap();
+    let structure = editor.finish();
     assert_eq!(structure.atom_count(), 5);
 }
 
@@ -711,16 +769,15 @@ fn element_changes_in_a_carbonyl_settle_its_bond() {
     assert_settled(&editor, oxygen, 0, &[]);
     for symbol in ["S", "N"] {
         let value = atom_of(&editor, oxygen).with_element(element(symbol));
-        editor.replace_atom(oxygen, value).unwrap();
-        editor
-            .settle_bonds([bond(&editor, carbon, oxygen)])
-            .unwrap();
-        editor.settle_atoms([carbon, oxygen]).unwrap();
+        editor.topology.replace_atom(oxygen, value).unwrap();
+        let id = bond(&editor, carbon, oxygen);
+        editor.placement().settle_bonds([id]).unwrap();
+        editor.placement().settle_atoms([carbon, oxygen]).unwrap();
         assert_length(&editor, carbon, oxygen, BondOrder::Double);
     }
     // An imine: the nitrogen takes one hydrogen, bent.
     assert_settled(&editor, oxygen, 1, &[120.0]);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -728,18 +785,19 @@ fn a_cap_hydrogen_takes_the_angle_of_its_atom() {
     let (mut editor, sulfur, [first, second]) = dimethyl_sulfide();
     let mut methyl = hydrogens(&editor, second);
     methyl.push(second);
-    editor.delete_atoms(methyl).unwrap();
-    let report = editor.settle_atoms([sulfur]).unwrap();
+    editor.topology.delete_atoms(methyl).unwrap();
+    let report = editor.placement().settle_atoms([sulfur]).unwrap();
     assert_eq!(report.added_count(), 1);
     assert_settled(&editor, sulfur, 1, &[TETRAHEDRAL]);
     assert_settled(&editor, first, 3, &[TETRAHEDRAL]);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
 fn opening_a_ring_settles_both_atoms() {
-    let mut editor = StructureEditor::new();
+    let mut editor = Draft::new();
     let placed = editor
+        .placement()
         .place_fragment(
             fragment("benzene").unwrap(),
             Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
@@ -758,27 +816,32 @@ fn opening_a_ring_settles_both_atoms() {
             editor
                 .topology()
                 .bond_between(*a, *b)
-                .unwrap()
                 .and_then(|id| editor.topology().bond(id))
-                .is_some_and(|bond| bond.order == BondOrder::Single)
+                .is_some_and(|bond| bond.order() == BondOrder::Single)
         })
         .unwrap();
 
     // A ring bond keeps its length and says so.
     let ring_bond = bond(&editor, a, b);
-    editor.set_bond_order(ring_bond, BondOrder::Double).unwrap();
-    let report = editor.settle_bonds([ring_bond]).unwrap();
+    editor
+        .topology
+        .set_bond_order(ring_bond, BondOrder::Double)
+        .unwrap();
+    let report = editor.placement().settle_bonds([ring_bond]).unwrap();
     assert!(report.bonds()[0].in_ring());
     assert!(report.bonds()[0].moved_atoms().is_empty());
-    editor.set_bond_order(ring_bond, BondOrder::Single).unwrap();
+    editor
+        .topology
+        .set_bond_order(ring_bond, BondOrder::Single)
+        .unwrap();
 
-    editor.delete_bond(ring_bond).unwrap();
-    editor.settle_atoms([a, b]).unwrap();
+    editor.topology.delete_bond(ring_bond).unwrap();
+    editor.placement().settle_atoms([a, b]).unwrap();
     for atom in [a, b] {
         assert_settled(&editor, atom, 2, &[120.0]);
         assert_planar(&editor, atom);
     }
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -788,8 +851,11 @@ fn bonds_settle_by_moving_their_smaller_side() {
     let third = grow(&mut editor, second, "C");
     let before = point(&editor, first);
     let id = bond(&editor, first, second);
-    editor.set_bond_order(id, BondOrder::Double).unwrap();
-    let report = editor.settle_bonds([id]).unwrap();
+    editor
+        .topology
+        .set_bond_order(id, BondOrder::Double)
+        .unwrap();
+    let report = editor.placement().settle_bonds([id]).unwrap();
     let settled = &report.bonds()[0];
     assert_eq!(settled.bond(), id);
     assert!(!settled.in_ring());
@@ -800,7 +866,7 @@ fn bonds_settle_by_moving_their_smaller_side() {
     assert!((point(&editor, first) - before).norm() > 0.1);
     assert_length(&editor, first, second, BondOrder::Double);
     // An ideal bond does not move.
-    let report = editor.settle_bonds([id]).unwrap();
+    let report = editor.placement().settle_bonds([id]).unwrap();
     assert!(report.bonds()[0].moved_atoms().is_empty());
 }
 
@@ -811,17 +877,19 @@ fn settling_in_place_bonds_two_molecules_where_they_stand() {
     let (mut editor, first) = built("C");
     let middle = grow(&mut editor, first, "C");
     grow(&mut editor, middle, "C");
+    let at = (point(&editor, middle) + Vector3::new(0.4, 0.3, 2.6))
+        .scaled(Length::from_angstrom(1.0).as_nm());
     let other = editor
-        .place_atom(
-            Atom::new(Element::C),
-            (point(&editor, middle) + Vector3::new(0.4, 0.3, 2.6))
-                .scaled(Length::from_angstrom(1.0).as_nm()),
-        )
+        .placement()
+        .place_atom(Atom::new(Element::C), at)
         .unwrap();
-    editor.settle_atoms([other]).unwrap();
+    editor.placement().settle_atoms([other]).unwrap();
     grow(&mut editor, other, "C");
-    let id = editor.add_bond(middle, other, BondOrder::Single).unwrap();
-    let heavy = |editor: &StructureEditor| {
+    let id = editor
+        .topology
+        .add_bond(middle, other, BondOrder::Single)
+        .unwrap();
+    let heavy = |editor: &Draft| {
         editor
             .topology()
             .atom_ids()
@@ -834,13 +902,16 @@ fn settling_in_place_bonds_two_molecules_where_they_stand() {
 
     // Settling as a builder would turn a side to the shape's angles.
     let mut turning = editor.clone();
-    let report = turning.settle_atoms([middle, other]).unwrap();
+    let report = turning.placement().settle_atoms([middle, other]).unwrap();
     assert!(report
         .atoms()
         .iter()
         .any(|atom| !atom.turned_atoms().is_empty()));
 
-    let report = editor.settle_atoms_in_place([middle, other]).unwrap();
+    let report = editor
+        .placement()
+        .settle_atoms_in_place([middle, other])
+        .unwrap();
     assert!(report
         .atoms()
         .iter()
@@ -864,16 +935,20 @@ fn settling_in_place_bonds_two_molecules_where_they_stand() {
             }
         }
     }
-    assert_eq!(editor.topology().bond(id).unwrap().order, BondOrder::Single);
-    editor.finish().unwrap();
+    assert_eq!(
+        editor.topology().bond(id).unwrap().order(),
+        BondOrder::Single
+    );
+    editor.finish();
 }
 
 #[test]
 fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
     // A ring carbon joins a chain larger than its ring at 60° to a ring
     // bond: the ring's own angle is fine, so no ring holds an angle off.
-    let mut editor = StructureEditor::new();
+    let mut editor = Draft::new();
     let placed = editor
+        .placement()
         .place_fragment(
             fragment("cyclohexane").unwrap(),
             Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
@@ -890,23 +965,28 @@ fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
     let along = along / along.norm();
     let across = along.cross(Vector3::new(0.0, 0.0, 1.0));
     let across = across / across.norm();
+    let at = (point(&editor, carbon) + (along * 0.5 + across * 0.75_f64.sqrt()) * 1.6)
+        .scaled(Length::from_angstrom(1.0).as_nm());
     let start = editor
-        .place_atom(
-            Atom::new(Element::C),
-            (point(&editor, carbon) + (along * 0.5 + across * 0.75_f64.sqrt()) * 1.6)
-                .scaled(Length::from_angstrom(1.0).as_nm()),
-        )
+        .placement()
+        .place_atom(Atom::new(Element::C), at)
         .unwrap();
-    editor.settle_atoms([start]).unwrap();
+    editor.placement().settle_atoms([start]).unwrap();
     let mut end = start;
     for _ in 0..11 {
         end = grow(&mut editor, end, "C");
     }
-    editor.add_bond(carbon, start, BondOrder::Single).unwrap();
-    let report = editor.settle_atoms_in_place([carbon, start]).unwrap();
+    editor
+        .topology
+        .add_bond(carbon, start, BondOrder::Single)
+        .unwrap();
+    let report = editor
+        .placement()
+        .settle_atoms_in_place([carbon, start])
+        .unwrap();
     assert!(report.atoms().iter().all(|atom| !atom.angle_in_ring()));
     assert_eq!(hydrogens(&editor, carbon).len(), 1);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -914,18 +994,20 @@ fn settling_rejects_states_outside_the_builder_and_changes_nothing() {
     let (mut editor, carbon) = built("C");
     let other = grow(&mut editor, carbon, "C");
     // Five units of bond valence on a carbon.
-    let extra = editor
-        .add_atom(
-            Atom::new(Element::C),
-            (Point3::new(0.0, 0.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm()),
-        )
-        .unwrap();
+    let extra = editor.topology.add_atom(Atom::new(Element::C)).unwrap();
     editor
+        .positions
+        .push(Point3::new(0.0, 0.0, 3.0).scaled(Length::from_angstrom(1.0).as_nm()));
+    editor
+        .topology
         .add_bond(carbon, extra, BondOrder::Quadruple)
         .unwrap();
-    let before = editor.positions();
+    let before = editor.positions.clone();
     let count = editor.topology().atom_count();
-    let error = editor.settle_atoms([other, carbon]).unwrap_err();
+    let error = editor
+        .placement()
+        .settle_atoms([other, carbon])
+        .unwrap_err();
     assert!(matches!(
         &error,
         PlacementError::BuilderValence {
@@ -936,7 +1018,7 @@ fn settling_rejects_states_outside_the_builder_and_changes_nothing() {
     assert!(error
         .to_string()
         .ends_with("has valence 5. C takes valence 4."));
-    assert_eq!(editor.positions(), before);
+    assert_eq!(editor.positions.clone(), before);
     assert_eq!(editor.topology().atom_count(), count);
 }
 
@@ -950,9 +1032,13 @@ fn elements_outside_the_builder_follow_the_valence_model() {
 
 /// Attaches a single-bonded `symbol` to `parent` at its first free
 /// position and settles both, as a builder does.
-fn grow_free(editor: &mut StructureEditor, parent: AtomIndex, symbol: &str) -> AtomIndex {
-    let direction = editor.free_directions(parent, BondOrder::Single).unwrap()[0];
+fn grow_free(editor: &mut Draft, parent: AtomIndex, symbol: &str) -> AtomIndex {
+    let direction = editor
+        .placement()
+        .free_directions(parent, BondOrder::Single)
+        .unwrap()[0];
     let atom = editor
+        .placement()
         .attach_atom(
             parent,
             Atom::new(element(symbol)),
@@ -961,12 +1047,12 @@ fn grow_free(editor: &mut StructureEditor, parent: AtomIndex, symbol: &str) -> A
         )
         .unwrap()
         .atom();
-    editor.settle_atoms([parent, atom]).unwrap();
+    editor.placement().settle_atoms([parent, atom]).unwrap();
     atom
 }
 
 /// The angles between the neighbors of `atom`, in degrees, ascending.
-fn neighbor_angles(editor: &StructureEditor, atom: AtomIndex) -> Vec<f64> {
+fn neighbor_angles(editor: &Draft, atom: AtomIndex) -> Vec<f64> {
     let neighbors = editor
         .topology()
         .neighbors(atom)
@@ -987,7 +1073,7 @@ fn neighbor_angles(editor: &StructureEditor, atom: AtomIndex) -> Vec<f64> {
 
 /// Asserts that the angles at `atom` are, within [`ANGLE`], `count` each of
 /// 90°, 120°, and 180°.
-fn assert_hypervalent(editor: &StructureEditor, atom: AtomIndex, counts: [usize; 3]) {
+fn assert_hypervalent(editor: &Draft, atom: AtomIndex, counts: [usize; 3]) {
     let angles = neighbor_angles(editor, atom);
     let found = [90.0, 120.0, 180.0].map(|ideal| {
         angles
@@ -999,7 +1085,7 @@ fn assert_hypervalent(editor: &StructureEditor, atom: AtomIndex, counts: [usize;
 }
 
 /// Methanesulfenic acid, CH3–S–OH, built from hydrogen sulfide.
-fn methanesulfenic_acid() -> (StructureEditor, AtomIndex) {
+fn methanesulfenic_acid() -> (Draft, AtomIndex) {
     let (mut editor, sulfur) = built("S");
     grow(&mut editor, sulfur, "C");
     grow(&mut editor, sulfur, "O");
@@ -1018,7 +1104,7 @@ fn a_third_neighbor_makes_a_seesaw_with_its_lone_pair_equatorial() {
     assert_hypervalent(&editor, sulfur, [4, 1, 1]);
     assert!(neighbor_angles(&editor, sulfur)[0] > 85.0);
     assert_length(&editor, sulfur, chlorine, BondOrder::Single);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -1032,7 +1118,7 @@ fn a_fourth_neighbor_makes_phosphorus_a_trigonal_bipyramid() {
     for carbon in carbons {
         assert_settled(&editor, carbon, 3, &[TETRAHEDRAL]);
     }
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -1046,8 +1132,12 @@ fn sulfur_four_to_six_settles_octahedral() {
     assert_hypervalent(&editor, sulfur, [4, 1, 1]);
     // A fifth makes sulfur(VI), which takes a hydrogen.
     let report = {
-        let direction = editor.free_directions(sulfur, BondOrder::Single).unwrap()[0];
+        let direction = editor
+            .placement()
+            .free_directions(sulfur, BondOrder::Single)
+            .unwrap()[0];
         let fluorine = editor
+            .placement()
             .attach_atom(
                 sulfur,
                 Atom::new(Element::F),
@@ -1056,19 +1146,20 @@ fn sulfur_four_to_six_settles_octahedral() {
             )
             .unwrap()
             .atom();
-        editor.settle_atoms([sulfur, fluorine]).unwrap()
+        editor.placement().settle_atoms([sulfur, fluorine]).unwrap()
     };
     assert_eq!(report.added_count(), 1);
     assert!(!report.atoms()[0].turned_atoms().is_empty());
     assert_settled(&editor, sulfur, 1, &[90.0, 180.0]);
     assert_hypervalent(&editor, sulfur, [12, 0, 3]);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
 fn a_ring_holds_a_hypervalent_angle_and_says_so() {
-    let mut editor = StructureEditor::new();
+    let mut editor = Draft::new();
     let placed = editor
+        .placement()
         .place_fragment(
             fragment("cyclopentane").unwrap(),
             Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
@@ -1086,8 +1177,12 @@ fn a_ring_holds_a_hypervalent_angle_and_says_so() {
         .iter()
         .map(|neighbor| point(&editor, *neighbor))
         .collect::<Vec<_>>();
-    let direction = editor.free_directions(atom, BondOrder::Single).unwrap()[0];
+    let direction = editor
+        .placement()
+        .free_directions(atom, BondOrder::Single)
+        .unwrap()[0];
     let chlorine = editor
+        .placement()
         .attach_atom(
             atom,
             Atom::new(element("Cl")),
@@ -1096,7 +1191,7 @@ fn a_ring_holds_a_hypervalent_angle_and_says_so() {
         )
         .unwrap()
         .atom();
-    let report = editor.settle_atoms([atom, chlorine]).unwrap();
+    let report = editor.placement().settle_atoms([atom, chlorine]).unwrap();
     // The ring's angle at sulfur, near the pentagon's 108°, is far from the
     // seesaw's equatorial 120° and axial 90°; the ring stays, and the
     // chlorine turns.
@@ -1107,7 +1202,7 @@ fn a_ring_holds_a_hypervalent_angle_and_says_so() {
     for (neighbor, before) in ring.iter().zip(&positions) {
         assert!((point(&editor, *neighbor) - *before).norm() < 1e-9);
     }
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 /// Seeded xorshift.
@@ -1125,7 +1220,7 @@ impl Random {
 /// One random builder edit of `editor` and its settling; `false` when the
 /// edit was refused or leaves a state outside the builder, which the caller
 /// undoes.
-fn random_edit(editor: &mut StructureEditor, random: &mut Random) -> bool {
+fn random_edit(editor: &mut Draft, random: &mut Random) -> bool {
     const ELEMENTS: [&str; 8] = ["C", "N", "O", "S", "P", "Se", "Cl", "F"];
     let heavy = editor
         .topology()
@@ -1142,7 +1237,7 @@ fn random_edit(editor: &mut StructureEditor, random: &mut Random) -> bool {
             let site = if !own.is_empty() && random.below(2) == 0 {
                 AttachmentSite::Hydrogen(own[random.below(own.len())])
             } else {
-                match editor.free_directions(atom, order) {
+                match editor.placement().free_directions(atom, order) {
                     Ok(directions) if !directions.is_empty() => {
                         AttachmentSite::Toward(directions[random.below(directions.len())])
                     }
@@ -1150,31 +1245,35 @@ fn random_edit(editor: &mut StructureEditor, random: &mut Random) -> bool {
                 }
             };
             let symbol = ELEMENTS[random.below(ELEMENTS.len())];
-            let Ok(attached) = editor.attach_atom(atom, Atom::new(element(symbol)), order, site)
+            let Ok(attached) =
+                editor
+                    .placement()
+                    .attach_atom(atom, Atom::new(element(symbol)), order, site)
             else {
                 return false;
             };
-            editor.settle_atoms([atom, attached.atom()])
+            editor.placement().settle_atoms([atom, attached.atom()])
         }
         3 => {
             let symbol = ELEMENTS[random.below(ELEMENTS.len())];
             let value = atom_of(editor, atom).with_element(element(symbol));
-            editor.replace_atom(atom, value).unwrap();
+            editor.topology.replace_atom(atom, value).unwrap();
             let bonds = heavy_neighbors(editor, atom)
                 .into_iter()
                 .map(|neighbor| bond(editor, atom, neighbor))
                 .collect::<Vec<_>>();
-            editor.settle_bonds(bonds).unwrap();
-            editor.settle_atoms([atom])
+            editor.placement().settle_bonds(bonds).unwrap();
+            editor.placement().settle_atoms([atom])
         }
         4 => {
             let value = atom_of(editor, atom);
             let charges = builder_charges(value.element()).unwrap();
             let charge = charges[random.below(charges.len())];
             editor
+                .topology
                 .replace_atom(atom, value.with_formal_charge(charge))
                 .unwrap();
-            editor.settle_atoms([atom])
+            editor.placement().settle_atoms([atom])
         }
         _ => {
             let neighbors = heavy_neighbors(editor, atom);
@@ -1184,9 +1283,9 @@ fn random_edit(editor: &mut StructureEditor, random: &mut Random) -> bool {
             let other = neighbors[random.below(neighbors.len())];
             let order = [BondOrder::Single, BondOrder::Double, BondOrder::Triple][random.below(3)];
             let id = bond(editor, atom, other);
-            editor.set_bond_order(id, order).unwrap();
-            editor.settle_bonds([id]).unwrap();
-            editor.settle_atoms([atom, other])
+            editor.topology.set_bond_order(id, order).unwrap();
+            editor.placement().settle_bonds([id]).unwrap();
+            editor.placement().settle_atoms([atom, other])
         }
     };
     match settled {
@@ -1221,13 +1320,13 @@ fn random_edits_keep_every_angle_of_a_tree_open() {
                 );
             }
         }
-        editor.finish().unwrap();
+        editor.finish();
     }
 }
 
 /// The smallest angle at `atom` between one of its hydrogens and another
 /// neighbor, in degrees; 180° without hydrogens.
-fn hydrogen_clearance(editor: &StructureEditor, atom: AtomIndex) -> f64 {
+fn hydrogen_clearance(editor: &Draft, atom: AtomIndex) -> f64 {
     let neighbors = editor
         .topology()
         .neighbors(atom)
@@ -1245,9 +1344,10 @@ fn hydrogen_clearance(editor: &StructureEditor, atom: AtomIndex) -> f64 {
 }
 
 /// A benzene ring placed alone, and its carbons.
-fn benzene() -> (StructureEditor, Vec<AtomIndex>) {
-    let mut editor = StructureEditor::new();
+fn benzene() -> (Draft, Vec<AtomIndex>) {
+    let mut editor = Draft::new();
     let placed = editor
+        .placement()
         .place_fragment(
             fragment("benzene").unwrap(),
             Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
@@ -1272,13 +1372,14 @@ fn a_hydrogen_on_held_planar_neighbors_stands_normal_to_them() {
     let nitrogen = grow(&mut editor, carbon, "N");
     let hydrogen = hydrogens(&editor, nitrogen)[0];
     editor
+        .placement()
         .attach_fragment(
             nitrogen,
             fragment("phenyl").unwrap(),
             AttachmentSite::Hydrogen(hydrogen),
         )
         .unwrap();
-    editor.settle_atoms([nitrogen]).unwrap();
+    editor.placement().settle_atoms([nitrogen]).unwrap();
     let neighbor = heavy_neighbors(&editor, carbon)
         .into_iter()
         .find(|other| {
@@ -1287,19 +1388,22 @@ fn a_hydrogen_on_held_planar_neighbors_stands_normal_to_them() {
                     .topology()
                     .bond(bond(&editor, carbon, *other))
                     .unwrap()
-                    .order
+                    .order()
                     != BondOrder::Single
         })
         .unwrap();
     let id = bond(&editor, carbon, neighbor);
-    editor.set_bond_order(id, BondOrder::Single).unwrap();
-    editor.settle_bonds([id]).unwrap();
-    let report = editor.settle_atoms([carbon, neighbor]).unwrap();
+    editor
+        .topology
+        .set_bond_order(id, BondOrder::Single)
+        .unwrap();
+    editor.placement().settle_bonds([id]).unwrap();
+    let report = editor.placement().settle_atoms([carbon, neighbor]).unwrap();
     assert!(report.atoms()[0].angle_in_ring());
     assert_eq!(hydrogens(&editor, carbon).len(), 1);
     // The clearest site, 90° from each of the three.
     assert!((hydrogen_clearance(&editor, carbon) - 90.0).abs() < ANGLE);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -1311,9 +1415,15 @@ fn two_hydrogens_on_a_held_planar_carbon_straddle_its_plane() {
     let ring = heavy_neighbors(&editor, carbon);
     for other in &ring {
         let id = bond(&editor, carbon, *other);
-        editor.set_bond_order(id, BondOrder::Single).unwrap();
+        editor
+            .topology
+            .set_bond_order(id, BondOrder::Single)
+            .unwrap();
     }
-    editor.settle_atoms([carbon, ring[0], ring[1]]).unwrap();
+    editor
+        .placement()
+        .settle_atoms([carbon, ring[0], ring[1]])
+        .unwrap();
     let own = hydrogens(&editor, carbon);
     assert_eq!(own.len(), 2);
     let center = point(&editor, carbon);
@@ -1326,7 +1436,7 @@ fn two_hydrogens_on_a_held_planar_carbon_straddle_its_plane() {
     assert!((first + second).abs() < 1e-6, "{first} {second}");
     assert!(first.abs() > 0.5);
     assert!(hydrogen_clearance(&editor, carbon) > 100.0);
-    editor.finish().unwrap();
+    editor.finish();
 }
 
 #[test]
@@ -1334,8 +1444,9 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     for sequence in 0..300 {
         let name = ["benzene", "cyclohexane"][sequence % 2];
-        let mut editor = StructureEditor::new();
+        let mut editor = Draft::new();
         editor
+            .placement()
             .place_fragment(
                 fragment(name).unwrap(),
                 Point3::origin().scaled(Length::from_angstrom(1.0).as_nm()),
@@ -1347,10 +1458,11 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
                 editor = before;
                 continue;
             }
-            for atom in editor.topology().atom_ids() {
+            let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
+            for atom in atoms {
                 // Two ring neighbors at 120° leave four more domains of an
                 // octahedron at most about 83° apart.
-                let floor = match editor.atom_domains(atom).unwrap().shape() {
+                let floor = match editor.placement().atom_domains(atom).unwrap().shape() {
                     Some(AtomShape::Octahedral) => 79.5,
                     _ => 85.0,
                 };
@@ -1362,13 +1474,13 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
                 );
             }
         }
-        editor.finish().unwrap();
+        editor.finish();
     }
 }
 
 /// The signed volume, in Å³, of the first three neighbors of `center` about
 /// it, in handle order: its sign is the handedness they settle to.
-fn handedness(editor: &StructureEditor, center: AtomIndex) -> f64 {
+fn handedness(editor: &Draft, center: AtomIndex) -> f64 {
     let neighbors = editor
         .topology()
         .neighbors(center)
@@ -1385,13 +1497,13 @@ fn settling_a_flat_center_realizes_its_stored_stereo() {
     for hydrogen in [false, true] {
         let mut sides = Vec::new();
         for wedge in [1, 6] {
-            let mut editor = crate::placement::flat_chfclbr(wedge, hydrogen);
+            let mut editor = Draft::of(&crate::placement::flat_chfclbr(wedge, hydrogen));
             let center = editor.topology().atom_ids().next().unwrap();
-            editor.settle_atoms([center]).unwrap();
+            editor.placement().settle_atoms([center]).unwrap();
             let volume = handedness(&editor, center);
             assert!(volume.abs() > 0.5, "wedge {wedge}: {volume:.2} Å³");
             sides.push(volume.signum());
-            let structure = editor.finish().unwrap();
+            let structure = editor.finish();
             assert_eq!(
                 crate::placement::coordinate_disagreements(&structure),
                 0,

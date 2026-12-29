@@ -66,13 +66,19 @@ impl TopologyEditor {
         Ok(self.publish_validated())
     }
 
+    /// Publishes chemistry copied whole from a topology, which passed the
+    /// checks already: canonicalizes stored stereo and renumbers densely.
+    pub(crate) fn publish_copy(self) -> (Topology, EditMap) {
+        self.publish_validated()
+    }
+
     /// Applies Kekule's canonical oxohalogen representation (the RDKit halogen
     /// cleanup): each neutral Cl, Br, or I with only oxygen neighbors and
     /// explicit valence 3, 5, or 7 becomes `[X+n]` with its `n` oxo double
     /// bonds rewritten as single bonds to `[O-]`. Returns the rewritten
-    /// halogens; a rewrite clears perception and owner annotations, like any
-    /// chemistry edit. Publication rejects unnormalized oxohalogens instead of
-    /// rewriting them silently.
+    /// halogens; a rewrite clears perception, like any chemistry edit.
+    /// Publication rejects unnormalized oxohalogens instead of rewriting them
+    /// silently.
     ///
     /// ```
     /// use kekule::molecule::{Atom, BondOrder, Element};
@@ -155,8 +161,17 @@ impl Draft for TopologyEditor {
         Ok(())
     }
 
-    fn attempt(mut self) -> Result<(Topology, EditMap), DraftError<Self, TopologyEditError>> {
-        self.prune_ineligible_stereo();
+    fn attempt(self) -> Result<(Topology, EditMap), DraftError<Self, TopologyEditError>> {
+        // Pruning changes the draft, so a failed attempt prunes a copy and
+        // returns the draft as it was, its pending recheck included.
+        if self.has_pending_stereo_recheck() {
+            let mut pruned = self.clone();
+            pruned.prune_ineligible_stereo();
+            return match pruned.check() {
+                Ok(()) => Ok(pruned.publish_validated()),
+                Err(error) => Err(DraftError::new(error, self)),
+            };
+        }
         match self.check() {
             Ok(()) => Ok(self.publish_validated()),
             Err(error) => Err(DraftError::new(error, self)),

@@ -13,7 +13,7 @@ use crate::traj_support::{linear_carbon_topology, time_ordered, Frame};
 #[test]
 fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {
     let top = linear_carbon_topology(3);
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let all = AtomSelection::all(Arc::clone(&top));
     let cutoff = Length::from_nm(2.0);

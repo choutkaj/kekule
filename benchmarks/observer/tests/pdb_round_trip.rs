@@ -20,7 +20,7 @@ use kekule::formats::{
 use kekule::mmcif;
 use kekule::pdb::{self, PdbWriteErrorKind};
 use kekule::structure::{Structure, StructureView};
-use kekule::topology::{Topology, AtomIndex};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Length;
 
 fn curated_bio() -> Vec<PathBuf> {
@@ -43,29 +43,24 @@ fn read_gzip(path: &Path) -> String {
 }
 
 /// The identity columns a PDB record carries for one atom.
-fn identity(topology: &Topology, index: usize) -> (String, Option<String>, String, String, String) {
-    let atom = topology
-        .atom_at(AtomIndex::new(index as u32))
-        .expect("dense atom");
-    let site = atom.atom_site().expect("interpreted atoms have sites");
-    let residue = atom.residue().expect("interpreted atoms have residues");
-    let chain = atom.chain().expect("interpreted atoms have chains");
-    let name = site
-        .metadata()
-        .auth_atom_id()
-        .or(site.metadata().label_atom_id())
+fn identity(
+    topology: &Topology,
+    atom: AtomIndex,
+) -> (String, Option<String>, String, String, String) {
+    let residue = topology
+        .residue_of(atom)
+        .expect("interpreted atoms have residues");
+    let chain = residue.chain();
+    let name = topology
+        .author_atom_name(atom)
+        .or(topology.label_atom_name(atom))
         .unwrap_or_default()
         .to_owned();
     let residue_name = residue
         .author_comp_id()
         .unwrap_or(residue.name())
         .to_owned();
-    let chain_id = site
-        .metadata()
-        .auth_asym_id()
-        .or(chain.author_id())
-        .unwrap_or(chain.label_id())
-        .to_owned();
+    let chain_id = chain.author_id().unwrap_or(chain.label_id()).to_owned();
     let sequence = residue
         .author_seq_id()
         .map(str::to_owned)
@@ -87,8 +82,8 @@ fn identity(topology: &Topology, index: usize) -> (String, Option<String>, Strin
 fn bonds(topology: &Topology) -> BTreeSet<(usize, usize, String)> {
     topology
         .bonds()
-        .map(|bond| {
-            let [left, right] = bond.atoms().map(|atom| atom.index().index());
+        .map(|(_, bond)| {
+            let [left, right] = [bond.a().index(), bond.b().index()];
             (
                 left.min(right),
                 left.max(right),
@@ -106,22 +101,18 @@ fn close(left: f64, right: f64, tolerance: f64) -> bool {
 fn assert_same_structure(reread: StructureView<'_>, source: StructureView<'_>, label: &str) {
     let (left, right) = (reread.topology(), source.topology());
     assert_eq!(left.atom_count(), right.atom_count(), "{label}: atom count");
-    for index in 0..left.atom_count() {
-        let dense = AtomIndex::new(index as u32);
-        let (a, b) = (left.atom_at(dense).unwrap(), right.atom_at(dense).unwrap());
+    for (dense, a) in left.atoms() {
+        let index = dense.index();
+        let b = right.atom(dense).unwrap();
+        assert_eq!(a.element(), b.element(), "{label}: element {index}");
         assert_eq!(
-            a.atom().element(),
-            b.atom().element(),
-            "{label}: element {index}"
-        );
-        assert_eq!(
-            a.atom().formal_charge(),
-            b.atom().formal_charge(),
+            a.formal_charge(),
+            b.formal_charge(),
             "{label}: charge {index}"
         );
         assert_eq!(
-            identity(left, index),
-            identity(right, index),
+            identity(left, dense),
+            identity(right, dense),
             "{label}: identity {index}"
         );
         let p = reread
@@ -157,8 +148,8 @@ fn assert_same_structure(reread: StructureView<'_>, source: StructureView<'_>, l
         "{label}: bonds gained {gained:?}, lost {lost:?}"
     );
     assert_eq!(
-        left.instance_count(),
-        right.instance_count(),
+        left.molecule_count(),
+        right.molecule_count(),
         "{label}: molecules"
     );
 }

@@ -44,20 +44,12 @@ fn options(coordinates: ComponentCoordinatePreference) -> ComponentInterpretOpti
 fn descriptors(
     interpretation: &ComponentInterpretation,
 ) -> BTreeMap<Vec<String>, StereoDescriptor> {
-    let topology = interpretation.topology();
-    let instance = topology.instances().next().expect("one molecule");
-    let names = topology
-        .atom_sites()
-        .map(|site| {
-            let atom = site.atom().id();
-            assert_eq!(atom.instance(), instance.id());
-            (
-                atom.atom(),
-                site.metadata().label_atom_id().unwrap().to_owned(),
-            )
-        })
+    let mut molecule = interpretation.topology().clone();
+    assert_eq!(molecule.molecule_count(), 1, "one molecule");
+    let names = molecule
+        .atom_ids()
+        .map(|atom| (atom, molecule.label_atom_name(atom).unwrap().to_owned()))
         .collect::<BTreeMap<_, _>>();
-    let mut molecule = instance.molecule().clone();
     molecule.perceive().unwrap();
     cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
     let ranked = molecule.perception().cip().unwrap();
@@ -338,7 +330,7 @@ fn the_structure_is_one_residue_with_dictionary_names() {
     let interpretation = component.interpret(Default::default()).unwrap();
     let structure = interpretation.structure();
     let topology = structure.topology();
-    assert_eq!(topology.instances().len(), 1);
+    assert_eq!(topology.molecule_count(), 1);
     assert_eq!(structure.atom_count(), component.atoms().len());
     assert_eq!(topology.chains().len(), 1);
     let chain = topology.chains().next().unwrap();
@@ -347,16 +339,18 @@ fn the_structure_is_one_residue_with_dictionary_names() {
     let residue = chain.residues().next().unwrap();
     assert_eq!(residue.name(), "ATP");
     assert_eq!(residue.label_seq_id(), Some(1));
-    for (site, atom) in topology.atom_sites().zip(component.atoms()) {
-        assert_eq!(site.metadata().label_atom_id(), Some(atom.name()));
-        assert_eq!(site.metadata().auth_atom_id(), Some(atom.name()));
+    assert_eq!(residue.atoms().len(), component.atoms().len());
+    for (site, atom) in topology.atom_ids().zip(component.atoms()) {
+        assert_eq!(topology.residue_of(site).unwrap().index(), residue.index());
+        assert_eq!(topology.label_atom_name(site), Some(atom.name()));
+        assert_eq!(topology.author_atom_name(site), Some(atom.name()));
         assert_close(
-            structure.position(site.atom().id()),
+            structure.position(site),
             atom.position(ComponentCoordinates::Ideal),
         );
     }
     // Every hydrogen is listed, so none is implicit.
-    let mut molecule = topology.instances().next().unwrap().molecule().clone();
+    let mut molecule = topology.clone();
     let hydrogens = molecule
         .atoms()
         .filter(|(_, atom)| atom.element().atomic_number() == 1)
@@ -380,7 +374,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     let issues = seen(&atp, &model);
     assert_eq!(issues.len(), phosphorus.len());
     assert!(phosphorus.iter().all(|issue| issues.contains(issue)));
-    let first = model.topology().atom_sites().next().unwrap().atom().id();
+    let first = model.topology().atom_ids().next().unwrap();
     assert_close(
         model.structure().position(first),
         atp.atoms()[0].position(ComponentCoordinates::Model),
@@ -444,8 +438,8 @@ fn heme_is_one_molecule_with_dative_iron_bonds() {
     assert_eq!(heme.model_coordinates_source(), Some("3IA3"));
     let interpretation = heme.interpret(Default::default()).unwrap();
     let topology = interpretation.topology();
-    assert_eq!(topology.instances().len(), 1);
-    let molecule = topology.instances().next().unwrap().molecule();
+    assert_eq!(topology.molecule_count(), 1);
+    let molecule = topology;
     assert_eq!(molecule.atom_count(), 75);
     let atom_id = |name: &str| molecule.atom_ids().nth(heme.atom(name).unwrap().0).unwrap();
     for nitrogen in ["NA", "NB", "NC", "ND"] {
@@ -536,12 +530,8 @@ fn an_invalid_valence_leaves_the_structure_without_stereo() {
             vec!["N".to_owned()]
         )]
     );
-    let molecule = interpretation
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .molecule();
+    let molecule = interpretation.topology();
+    assert_eq!(molecule.molecule_count(), 1);
     assert_eq!(molecule.stereo_elements().count(), 0);
 }
 

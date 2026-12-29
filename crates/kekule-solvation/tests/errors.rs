@@ -5,9 +5,8 @@ use std::error::Error;
 use kekule::charges::{assign, FormalCharges};
 use kekule::diagnostics::ErrorChain;
 use kekule::molecule::Element;
-use kekule::topology::AtomIndex;
 use kekule::perception::PreparationError;
-use kekule::topology::{AtomIndex, MoleculeDefinitionId, MoleculeInstanceId};
+use kekule::topology::AtomIndex;
 use kekule_solvation::{AlpbParameters, GbsaPotential, SolvationError, SolvationErrorKind};
 
 /// The failure of a GBSA potential of a SMILES string's molecules.
@@ -18,48 +17,44 @@ fn gbsa_failure(smiles: &str) -> SolvationError {
 
 #[test]
 fn preparation_messages_name_what_failed() {
-    let instance = MoleculeInstanceId::new(1);
     for (kind, expected) in [
         (
             SolvationErrorKind::ChargeModel {
-                instance,
+                molecule: 1,
                 charges: "kekule.gasteiger".into(),
                 parameters: "openff-gnn-am1bcc-1.0.0".into(),
             },
-            "The charges of instance 1 come from \"kekule.gasteiger\", but the ALPB parameters \
+            "The charges of molecule 1 come from \"kekule.gasteiger\", but the ALPB parameters \
              are for \"openff-gnn-am1bcc-1.0.0\".",
         ),
         (
             SolvationErrorKind::MissingParameter {
-                atom: AtomIndex::new(instance, AtomIndex::new(4)),
+                atom: AtomIndex::new(4),
                 atom_type: "Si".into(),
             },
-            "The ALPB parameters have no values for atom 4 of instance 1, which has the type \
-             \"Si\".",
+            "The ALPB parameters have no values for atom 4, which has the type \"Si\".",
         ),
     ] {
         let error = SolvationError::from(kind);
         assert_eq!(error.to_string(), expected);
         assert!(error.source().is_none());
     }
-    // C0 and C1 of definition 1 have implicit hydrogens.
+    // C1 and C2 of molecule 1 have implicit hydrogens.
     let error = gbsa_failure("[Cl-].CC");
     assert_eq!(
         error.kind(),
-        &SolvationErrorKind::Preparation {
-            definition: MoleculeDefinitionId::new(1)
-        }
+        &SolvationErrorKind::Preparation { molecule: 1 }
     );
     let cause = error.preparation_error().unwrap();
     assert_eq!(
         cause,
-        &PreparationError::ImplicitHydrogens([AtomIndex::new(0), AtomIndex::new(1)].into())
+        &PreparationError::ImplicitHydrogens([AtomIndex::new(1), AtomIndex::new(2)].into())
     );
-    assert_eq!(error.to_string(), "Cannot prepare definition 1.");
+    assert_eq!(error.to_string(), "Cannot prepare molecule 1.");
     assert_eq!(error.source().unwrap().to_string(), cause.to_string());
     assert_eq!(
         ErrorChain::new(&error).to_string(),
-        "Cannot prepare definition 1. Atoms 0 and 1 have implicit hydrogens. Add them as \
+        "Cannot prepare molecule 1. Atoms 1 and 2 have implicit hydrogens. Add them as \
          explicit atoms."
     );
 }
@@ -110,18 +105,18 @@ fn parameter_messages_name_the_place_or_key() {
 
 #[test]
 fn gbsa_messages_name_the_atom() {
-    // C0 of definition 0 has implicit hydrogens.
+    // C0 of molecule 0 has implicit hydrogens.
     let error = gbsa_failure("C");
     assert_eq!(
         ErrorChain::new(&error).to_string(),
-        "Cannot prepare definition 0. Atom 0 has implicit hydrogens. Add them as explicit atoms."
+        "Cannot prepare molecule 0. Atom 0 has implicit hydrogens. Add them as explicit atoms."
     );
     let error = SolvationError::from(SolvationErrorKind::MissingRadius {
-        atom: AtomIndex::new(MoleculeInstanceId::new(1), AtomIndex::new(4)),
+        atom: AtomIndex::new(4),
         element: Element::from_symbol("Pm").unwrap(),
     });
     assert_eq!(
         error.to_string(),
-        "The GBSA model has no radius for atom 4 of instance 1, which has the element \"Pm\"."
+        "The GBSA model has no radius for atom 4, which has the element \"Pm\"."
     );
 }

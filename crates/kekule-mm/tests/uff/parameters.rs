@@ -10,11 +10,10 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{BondOrder, Molecule};
-use kekule::topology::AtomIndex;
+use kekule::molecule::BondOrder;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule_mm::uff::UffParameters;
 
 const KCAL: f64 = 4.184;
@@ -26,25 +25,26 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
-/// `instances` copies of a SMILES molecule with explicit hydrogens, with
+/// `copies` copies of a SMILES molecule with explicit hydrogens, with
 /// coordinates from `points` (one copy's worth, offset per copy) or at the
 /// origin.
-fn parameterize(text: &str, instances: usize, points: Option<&[[f64; 3]]>) -> UffParameters {
-    let molecule = smiles::to_molecules(text).unwrap().remove(0);
-    parameterize_molecule(molecule, instances, points)
+fn parameterize(text: &str, copies: usize, points: Option<&[[f64; 3]]>) -> UffParameters {
+    let molecule = smiles::to_topology(text).unwrap();
+    parameterize_molecule(molecule, copies, points)
 }
 
 fn parameterize_molecule(
-    mut molecule: Molecule,
-    instances: usize,
+    mut molecule: Topology,
+    copies: usize,
     points: Option<&[[f64; 3]]>,
 ) -> UffParameters {
     molecule.perceive().unwrap();
     molecule.add_hydrogens(Default::default()).unwrap();
-    let topology = Arc::new(
-        Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), instances)).unwrap(),
-    );
-    let per_copy = topology.atom_count() / instances;
+    let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
+        Arc::new(molecule),
+        copies,
+    )));
+    let per_copy = topology.atom_count() / copies;
     let points = (0..topology.atom_count())
         .map(|i| match points {
             Some(points) => {
@@ -58,8 +58,8 @@ fn parameterize_molecule(
     kekule_mm::uff::parameterize(structure.as_structure_view()).unwrap()
 }
 
-fn atom(instance: u32, local: u32) -> AtomIndex {
-    AtomIndex::new(MoleculeInstanceId::new(instance), AtomIndex::new(local))
+fn at(index: u32) -> AtomIndex {
+    AtomIndex::new(index)
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn bond_rest_lengths_and_force_constants_follow_uff() {
     // equal atoms; k = 2 * 332.06 * Z^2 / r0^3 with Z = 1.912.
     let p = parameterize("CC", 1, None);
     let bond = &p.bonds()[0];
-    assert_eq!(bond.atoms(), [atom(0, 0), atom(0, 1)]);
+    assert_eq!(bond.atoms(), [at(0), at(1)]);
     assert_eq!(bond.order(), 1.0);
     close(bond.length().as_nm(), 0.1514);
     let k = 2.0 * 332.06 * 1.912 * 1.912 / 1.514_f64.powi(3);
@@ -111,7 +111,7 @@ fn sp2_atoms_in_small_rings_use_fixed_angles() {
     let at = |atoms: [u32; 3]| {
         p.angles()
             .iter()
-            .find(|a| a.atoms() == atoms.map(|i| atom(0, i)))
+            .find(|a| a.atoms() == atoms.map(at))
             .unwrap()
     };
     let ring = at([1, 0, 2]);
@@ -141,7 +141,7 @@ fn trigonal_bipyramids_choose_their_axis_from_coordinates() {
         .filter(|a| a.periodicity() == Some(2))
         .collect::<Vec<_>>();
     assert_eq!(axial.len(), 1);
-    assert_eq!(axial[0].atoms(), [atom(0, 2), atom(0, 1), atom(0, 4)]);
+    assert_eq!(axial[0].atoms(), [at(2), at(1), at(4)]);
     let equatorial = p.angles().iter().filter(|a| a.periodicity() == Some(3));
     assert_eq!(equatorial.count(), 3);
     let crossing = p.angles().iter().filter(|a| a.periodicity().is_none());
@@ -170,7 +170,7 @@ fn torsion_barriers_follow_the_central_bonds_hybridization() {
         let torsion = p
             .torsions()
             .iter()
-            .find(|t| t.atoms() == atoms.map(|i| atom(0, i)))
+            .find(|t| t.atoms() == atoms.map(at))
             .unwrap_or_else(|| panic!("{text}: no torsion {atoms:?}"));
         close(torsion.k().as_kj_per_mol(), k * KCAL);
         assert_eq!(
@@ -191,7 +191,7 @@ fn inversions_hold_trigonal_centers_planar() {
     let center = |c: u32| {
         p.inversions()
             .iter()
-            .filter(move |i| i.atoms()[1] == atom(0, c))
+            .filter(move |i| i.atoms()[1] == at(c))
             .collect::<Vec<_>>()
     };
     let carbon = center(1);
@@ -223,7 +223,7 @@ fn inversions_hold_trigonal_centers_planar() {
 }
 
 #[test]
-fn instances_repeat_their_definitions_terms_and_exclusions() {
+fn copies_repeat_their_terms_and_exclusions() {
     let one = parameterize("CC", 1, None);
     let two = parameterize("CC", 2, None);
     // Ethane: 7 bonds, 12 angles, 9 torsions; 7 bonded and 12 1-3 pairs.
@@ -238,18 +238,20 @@ fn instances_repeat_their_definitions_terms_and_exclusions() {
     );
     assert_eq!(two.bonds().len(), 14);
     assert_eq!(two.excluded_pairs().len(), 38);
+    // Each copy of ethane has eight atoms.
+    let copy = |atom: AtomIndex| (atom.index() / 8, atom.index() % 8);
     assert!(two
         .excluded_pairs()
         .iter()
-        .all(|[a, b]| a.instance() == b.instance() && a.atom() < b.atom()));
+        .all(|&[a, b]| copy(a).0 == copy(b).0 && a < b));
     let second: Vec<_> = two.torsions()[9..]
         .iter()
-        .map(|t| t.atoms().map(|a| (a.instance().index(), a.atom())))
+        .map(|t| t.atoms().map(copy))
         .collect();
     let first: Vec<_> = one
         .torsions()
         .iter()
-        .map(|t| t.atoms().map(|a| (1, a.atom())))
+        .map(|t| t.atoms().map(|a| (1, a.index())))
         .collect();
     assert_eq!(second, first);
 }
@@ -276,7 +278,7 @@ fn approximated_atoms_keep_the_angle_form_of_their_hybridization() {
     let at_zinc: Vec<_> = p
         .angles()
         .iter()
-        .filter(|a| a.atoms()[1] == atom(0, 1))
+        .filter(|a| a.atoms()[1] == at(1))
         .collect();
     assert_eq!(at_zinc.len(), 1);
     assert_eq!(at_zinc[0].periodicity(), Some(1));
@@ -292,7 +294,7 @@ fn approximated_atoms_keep_the_angle_form_of_their_hybridization() {
 fn angles_at(p: &UffParameters, center: u32) -> Vec<(i64, Option<u8>, usize)> {
     let mut counts = std::collections::BTreeMap::new();
     for angle in p.angles() {
-        if angle.atoms()[1] == atom(0, center) {
+        if angle.atoms()[1] == at(center) {
             let degrees = angle.angle().as_radians().to_degrees().round() as i64;
             *counts.entry((degrees, angle.periodicity())).or_default() += 1;
         }
@@ -335,15 +337,15 @@ fn dative_bonds_leave_a_metal_its_d_electrons() {
         ("[Rh](Cl)(P)(P)P", vec![(90, None, 4), (180, Some(1), 2)]),
         ("[Pd](P)(P)(P)P", vec![(109, None, 6)]),
     ] {
-        let molecule = smiles::to_molecules(smiles).unwrap().remove(0);
-        let mut editor = molecule.to_editor();
+        let molecule = smiles::to_topology(smiles).unwrap();
+        let mut editor = molecule.edit();
         for (id, bond) in molecule.bonds() {
             let (_, ligand) = bond.endpoints();
             if molecule.atom(ligand).unwrap().element().symbol() == "P" {
-                editor.bond_mut(id).unwrap().set_order(BondOrder::Dative);
+                editor.set_bond_order(id, BondOrder::Dative).unwrap();
             }
         }
-        let p = parameterize_molecule(editor.finish().unwrap(), 1, None);
+        let p = parameterize_molecule(editor.finish().unwrap().0, 1, None);
         assert_eq!(angles_at(&p, 0), expected, "{smiles}");
     }
 }
@@ -383,7 +385,7 @@ fn coordinates_choose_opposite_neighbors() {
         p.angles()
             .iter()
             .filter(|a| a.periodicity() == Some(1))
-            .map(|a| a.atoms().map(|atom| atom.atom().index()))
+            .map(|a| a.atoms().map(|atom| atom.index()))
             .collect::<Vec<_>>()
     };
     let (e, n, w, s) = (
@@ -400,7 +402,7 @@ fn coordinates_choose_opposite_neighbors() {
     // axial: (dichloroiodo)methane, C0 I1 Cl2 Cl3.
     let p = parameterize("CI(Cl)Cl", 1, None);
     let axial = p.angles().iter().find(|a| a.periodicity() == Some(1));
-    assert_eq!(axial.unwrap().atoms(), [atom(0, 2), atom(0, 1), atom(0, 3)]);
+    assert_eq!(axial.unwrap().atoms(), [at(2), at(1), at(3)]);
 }
 
 #[test]

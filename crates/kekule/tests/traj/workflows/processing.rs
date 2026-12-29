@@ -47,9 +47,12 @@ fn source() -> StructureSet {
     for pair in chain.windows(2) {
         graph.add_bond(pair[0], pair[1], BondOrder::Single).unwrap();
     }
-    let molecule = graph.finish().unwrap();
-    let topology =
-        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap());
+    let (molecule, _) = graph.finish().unwrap();
+    let mut editor = TopologyEditor::new();
+    for _ in 0..2 {
+        editor.append(&molecule).unwrap();
+    }
+    let topology = Arc::new(editor.finish().unwrap().0);
     let mut frames = Vec::new();
     for index in 0..7 {
         let t = index as f64;
@@ -85,7 +88,7 @@ fn source() -> StructureSet {
 }
 
 fn atoms(set: &StructureSet, indices: &[u32]) -> AtomSelection {
-    AtomSelection::from_indices(
+    AtomSelection::from_atoms(
         set.shared_topology(),
         indices.iter().map(|&index| AtomIndex::new(index)),
     )

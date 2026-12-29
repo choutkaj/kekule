@@ -1,24 +1,26 @@
-//! Fusing ring fragments onto bonds of structure drafts.
+//! Fusing ring fragments onto bonds of placement drafts.
+use crate::settling::Draft;
+use kekule::build::placement::{ideal_bond_length, AttachmentSite, FragmentKind, PlacementError};
 use kekule::build::{fragment, fragments};
 use kekule::math::{Point3, Vector3};
-use kekule::molecule::{BondOrder, ImplicitHydrogens, Molecule};
+use kekule::molecule::{BondOrder, ImplicitHydrogens};
 use kekule::smiles::{self, SmilesWriteOptions};
-use kekule::structure::placement::{ideal_bond_length, FragmentKind, PlacementError};
-use kekule::structure::{Positions, Structure, StructureEditor};
-use kekule::topology::edit::{AtomIndex, BondIndex, PrunedStereo};
+use kekule::structure::{Positions, Structure};
+use kekule::topology::{AtomIndex, BondIndex, PrunedStereo, Topology};
 use kekule::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A draft holding the library fragment `name` alone, with its hydrogens.
-fn placed(name: &str) -> StructureEditor {
-    let mut editor = StructureEditor::new();
+fn placed(name: &str) -> Draft {
+    let mut editor = Draft::new();
     editor
+        .placement()
         .place_fragment(fragment(name).unwrap(), Point3::origin())
         .unwrap();
     editor
 }
 
-fn is_heavy(editor: &StructureEditor, atom: AtomIndex) -> bool {
+fn is_heavy(editor: &Draft, atom: AtomIndex) -> bool {
     editor
         .topology()
         .atom(atom)
@@ -29,7 +31,7 @@ fn is_heavy(editor: &StructureEditor, atom: AtomIndex) -> bool {
 }
 
 /// The draft's bonds between two heavy atoms, in handle order.
-fn heavy_bonds(editor: &StructureEditor) -> Vec<BondIndex> {
+fn heavy_bonds(editor: &Draft) -> Vec<BondIndex> {
     editor
         .topology()
         .bonds()
@@ -39,11 +41,11 @@ fn heavy_bonds(editor: &StructureEditor) -> Vec<BondIndex> {
 }
 
 /// The first bond between two heavy atoms.
-fn heavy_bond(editor: &StructureEditor) -> BondIndex {
+fn heavy_bond(editor: &Draft) -> BondIndex {
     heavy_bonds(editor)[0]
 }
 
-fn point(editor: &StructureEditor, atom: AtomIndex) -> Point3 {
+fn point(editor: &Draft, atom: AtomIndex) -> Point3 {
     editor
         .position(atom)
         .unwrap()
@@ -72,7 +74,7 @@ fn angstroms(structure: &Structure, index: usize) -> Point3 {
 /// The canonical SMILES of the one molecule of `structure`, with its
 /// hydrogens implicit.
 fn canonical(structure: &Structure) -> String {
-    assert_eq!(structure.topology().instance_count(), 1);
+    assert_eq!(structure.topology().molecule_count(), 1);
     let mut molecule = perceived_molecule(structure);
     molecule.remove_hydrogens().unwrap();
     molecule.perceive().unwrap();
@@ -82,19 +84,17 @@ fn canonical(structure: &Structure) -> String {
 }
 
 fn canonical_of(text: &str) -> String {
-    let mut molecule = smiles::to_molecules(text).unwrap().remove(0);
+    let mut molecule = smiles::to_topology(text).unwrap();
     molecule.perceive().unwrap();
     smiles::write(&molecule, SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }
 
-fn perceived_molecule(structure: &Structure) -> Molecule {
-    let mut structure = structure.clone();
-    structure.perceive().unwrap();
-    let topology = structure.topology();
-    let molecule = topology.definitions().next().unwrap().molecule().clone();
-    molecule
+/// The perceived topology of `structure`, whose one molecule it is.
+fn perceived_molecule(structure: &Structure) -> Topology {
+    assert_eq!(structure.topology().molecule_count(), 1);
+    structure.topology().perceived().unwrap()
 }
 
 /// The sizes of the perceived rings and the number of aromatic atoms.
@@ -128,10 +128,11 @@ fn assert_sensible_geometry(structure: &Structure, label: &str) {
         .map(|index| angstroms(structure, index))
         .collect::<Vec<_>>();
     let mut neighbors = BTreeMap::<usize, BTreeSet<usize>>::new();
-    for bond in topology.bonds() {
-        let [a, b] = bond.atoms().map(|atom| atom.index().index());
+    for (_, bond) in topology.bonds() {
+        let [a, b] = [bond.a(), bond.b()].map(|atom| atom.index());
         let length = (points[a] - points[b]).norm();
-        let [first, second] = bond.atoms().map(|atom| atom.element());
+        let [first, second] =
+            [bond.a(), bond.b()].map(|atom| topology.atom(atom).unwrap().element());
         let single = ideal_bond_length(first, second, BondOrder::Single)
             .unwrap()
             .as_angstrom();
@@ -145,7 +146,7 @@ fn assert_sensible_geometry(structure: &Structure, label: &str) {
     }
     let heavy = topology
         .atoms()
-        .map(|atom| atom.element().atomic_number() != 1)
+        .map(|(_, atom)| atom.element().atomic_number() != 1)
         .collect::<Vec<_>>();
     let near = |atom: usize| {
         let mut seen = BTreeSet::from([atom]);
@@ -179,8 +180,8 @@ fn heavy_atoms_off_plane(structure: &Structure) -> f64 {
     let points = structure
         .topology()
         .atoms()
-        .filter(|atom| atom.element().atomic_number() != 1)
-        .map(|atom| angstroms(structure, atom.index().index()))
+        .filter(|(_, atom)| atom.element().atomic_number() != 1)
+        .map(|(id, _)| angstroms(structure, id.index()))
         .collect::<Vec<_>>();
     let normal = (points[1] - points[0]).cross(points[2] - points[0]);
     let normal = normal / normal.norm();
@@ -200,50 +201,44 @@ type Snapshot = (
     Vec<PrunedStereo>,
 );
 
-fn snapshot(editor: StructureEditor) -> Snapshot {
-    let pruned = editor.topology().pruned_stereo().to_vec();
-    let structure = editor.finish().unwrap();
+fn snapshot(editor: Draft) -> Snapshot {
+    let pruned = editor.topology().pruned_stereo();
+    let structure = editor.finish();
     let topology = structure.topology();
     let atoms = topology
         .atoms()
-        .map(|atom| {
+        .map(|(id, atom)| {
             (
                 atom.element().atomic_number(),
-                format!("{:?}", atom.atom().hydrogens()),
-                angstroms(&structure, atom.index().index()),
-                atom.atom_site()
-                    .map(|site| site.metadata().label_atom_id().unwrap().to_owned()),
+                format!("{:?}", atom.hydrogens()),
+                angstroms(&structure, id.index()),
+                topology.label_atom_name(id).map(str::to_owned),
             )
         })
         .collect();
     let bonds = topology
         .bonds()
-        .map(|bond| {
-            let [a, b] = bond.atoms().map(|atom| atom.index().index());
-            (a, b, format!("{:?}", bond.order()))
+        .map(|(_, bond)| {
+            (
+                bond.a().index(),
+                bond.b().index(),
+                format!("{:?}", bond.order()),
+            )
         })
         .collect();
     let stereo = topology
-        .definitions()
-        .flat_map(|definition| {
-            definition
-                .molecule()
-                .stereo_elements()
-                .map(|(_, element)| format!("{element:?}"))
-                .collect::<Vec<_>>()
-        })
+        .stereo_elements()
+        .map(|(_, element)| format!("{element:?}"))
         .collect();
     (atoms, bonds, stereo, pruned)
 }
 
 /// A draft of the molecule `text` with its atoms at `points`, in nm, in
 /// SMILES order.
-fn drafted(text: &str, points: &[Point3]) -> StructureEditor {
+fn drafted(text: &str, points: &[Point3]) -> Draft {
     let topology = smiles::to_topology(text).unwrap();
     assert_eq!(topology.atom_count(), points.len());
-    Structure::new(topology, Positions::from_nm(points.to_vec()).unwrap())
-        .unwrap()
-        .into_editor()
+    Draft::of(&Structure::new(topology, Positions::from_nm(points.to_vec()).unwrap()).unwrap())
 }
 
 /// The point bonded to `c` at `length` with the angle `b`â€“`c`â€“new and the
@@ -261,7 +256,7 @@ fn bonded_point(a: Point3, b: Point3, c: Point3, length: f64, angle: f64, torsio
 
 /// The ethylene of 2-butene in the xy plane, its methyls on one side
 /// (`cis`) or opposite, in SMILES atom order.
-fn butene(cis: bool) -> StructureEditor {
+fn butene(cis: bool) -> Draft {
     let (text, y) = if cis {
         (r"C/C=C\C", 0.13)
     } else {
@@ -279,28 +274,19 @@ fn butene(cis: bool) -> StructureEditor {
 }
 
 /// The draft's double bond.
-fn double_bond(editor: &StructureEditor) -> BondIndex {
+fn double_bond(editor: &Draft) -> BondIndex {
     editor
         .topology()
         .bonds()
-        .find(|(_, bond)| bond.order == BondOrder::Double)
+        .find(|(_, bond)| bond.order() == BondOrder::Double)
         .unwrap()
         .0
 }
 
 /// The bond between the atoms named `first` and `second`.
-fn named_bond(editor: &StructureEditor, first: &str, second: &str) -> BondIndex {
+fn named_bond(editor: &Draft, first: &str, second: &str) -> BondIndex {
     let topology = editor.topology();
-    let name = |atom: AtomIndex| {
-        let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
-        topology
-            .atom_site(site)
-            .unwrap()
-            .metadata()
-            .label_atom_id()
-            .unwrap()
-            .to_owned()
-    };
+    let name = |atom: AtomIndex| topology.label_atom_name(atom).unwrap().to_owned();
     topology
         .bonds()
         .find(|(_, bond)| {
@@ -319,13 +305,13 @@ fn benzene_fused_on_any_benzene_bond_gives_naphthalene() {
     assert_eq!(bonds.len(), 6);
     let orders = bonds
         .iter()
-        .map(|bond| format!("{:?}", source.topology().bond(*bond).unwrap().order))
+        .map(|bond| format!("{:?}", source.topology().bond(*bond).unwrap().order()))
         .collect::<BTreeSet<_>>();
     // Both KekulĂ© orders of the target bond are covered.
     assert_eq!(orders.len(), 2);
     for bond in bonds {
         let mut editor = source.clone();
-        let fused = editor.fuse_fragment(bond, benzene).unwrap();
+        let fused = editor.placement().fuse_fragment(bond, benzene).unwrap();
         // Four carbons and their four hydrogens are new; each target carbon
         // gives up its hydrogen.
         assert_eq!(fused.atoms().len(), 8);
@@ -340,7 +326,7 @@ fn benzene_fused_on_any_benzene_bond_gives_naphthalene() {
         for hydrogen in fused.removed_hydrogens() {
             assert!(editor.topology().atom(*hydrogen).is_none());
         }
-        let structure = editor.finish().unwrap();
+        let structure = editor.finish();
         assert_eq!(structure.atom_count(), 18);
         assert_eq!(canonical(&structure), canonical_of("c1ccc2ccccc2c1"));
         assert_eq!(rings_and_aromatic_atoms(&structure), (vec![6, 6], 10));
@@ -355,19 +341,22 @@ fn cyclopentadiene_fused_on_any_benzene_bond_gives_indene() {
     let cyclopentadiene = fragment("cyclopentadiene").unwrap();
     // The fusion bond is the C1=C2 double bond, next to the CH2.
     let fusion = cyclopentadiene
-        .molecule()
+        .topology()
         .bond(cyclopentadiene.fusion_bond().unwrap())
         .unwrap();
     assert_eq!(fusion.order(), BondOrder::Double);
     let source = placed("benzene");
     for bond in heavy_bonds(&source) {
         let mut editor = source.clone();
-        let fused = editor.fuse_fragment(bond, cyclopentadiene).unwrap();
+        let fused = editor
+            .placement()
+            .fuse_fragment(bond, cyclopentadiene)
+            .unwrap();
         // Three carbons and their four hydrogens are new; each target carbon
         // gives up its hydrogen.
         assert_eq!(fused.atoms().len(), 7);
         assert_eq!(fused.removed_hydrogens().len(), 2);
-        let structure = editor.finish().unwrap();
+        let structure = editor.finish();
         assert_eq!(structure.atom_count(), 17);
         assert_eq!(canonical(&structure), canonical_of("C1C=Cc2ccccc21"));
         assert_eq!(rings_and_aromatic_atoms(&structure), (vec![5, 6], 6));
@@ -403,6 +392,7 @@ fn cyclohexane_fused_on_cyclohexane_gives_trans_decalin() {
     let mut editor = placed("cyclohexane");
     let bond = heavy_bond(&editor);
     let fused = editor
+        .placement()
         .fuse_fragment(bond, fragment("cyclohexane").unwrap())
         .unwrap();
     // Four carbons with eight hydrogens; each target carbon keeps one.
@@ -423,7 +413,7 @@ fn cyclohexane_fused_on_cyclohexane_gives_trans_decalin() {
         [hydrogen_on(first), first, second, hydrogen_on(second)].map(|atom| point(&editor, atom)),
     );
     assert!(torsion.abs() > 150.0, "{torsion:.1}");
-    let structure = editor.finish().unwrap();
+    let structure = editor.finish();
     assert_eq!(structure.atom_count(), 28);
     assert_eq!(canonical(&structure), canonical_of("C1CCC2CCCCC2C1"));
     assert_eq!(rings_and_aromatic_atoms(&structure), (vec![6, 6], 0));
@@ -441,8 +431,11 @@ fn five_membered_rings_fuse_on_benzene() {
     for (name, expected, rings, aromatic) in cases {
         let mut editor = placed("benzene");
         let bond = heavy_bond(&editor);
-        editor.fuse_fragment(bond, fragment(name).unwrap()).unwrap();
-        let structure = editor.finish().unwrap();
+        editor
+            .placement()
+            .fuse_fragment(bond, fragment(name).unwrap())
+            .unwrap();
+        let structure = editor.finish();
         assert_eq!(canonical(&structure), canonical_of(expected), "{name}");
         assert_eq!(
             rings_and_aromatic_atoms(&structure),
@@ -493,9 +486,10 @@ fn every_ring_fragment_fuses_on_benzene() {
             let mut editor = source.clone();
             let label = ring.name();
             editor
+                .placement()
                 .fuse_fragment(bond, ring)
                 .unwrap_or_else(|error| panic!("{label}: {error}"));
-            let structure = editor.finish().unwrap();
+            let structure = editor.finish();
             assert_eq!(
                 canonical(&structure),
                 canonical_of(expected[label]),
@@ -511,11 +505,12 @@ fn benzene_fused_on_cyclohexane_gives_tetralin() {
     let mut editor = placed("cyclohexane");
     let bond = heavy_bond(&editor);
     let fused = editor
+        .placement()
         .fuse_fragment(bond, fragment("benzene").unwrap())
         .unwrap();
     // Each target carbon gives up both its hydrogens to the aromatic ring.
     assert_eq!(fused.removed_hydrogens().len(), 4);
-    let structure = editor.finish().unwrap();
+    let structure = editor.finish();
     assert_eq!(canonical(&structure), canonical_of("c1ccc2c(c1)CCCC2"));
     assert_eq!(rings_and_aromatic_atoms(&structure), (vec![6, 6], 6));
     assert_sensible_geometry(&structure, "tetralin");
@@ -531,7 +526,7 @@ fn implicit_hydrogens_follow_the_fusion() {
             .atom_ids()
             .filter(|atom| is_heavy(&editor, *atom))
             .collect::<Vec<_>>();
-        editor.remove_hydrogens(heavy.clone()).unwrap();
+        editor.placement().remove_hydrogens(heavy.clone()).unwrap();
         assert_eq!(editor.topology().atom_count(), 6);
         if fixed {
             for atom in &heavy {
@@ -541,11 +536,15 @@ fn implicit_hydrogens_follow_the_fusion() {
                     .unwrap()
                     .clone()
                     .with_hydrogens(ImplicitHydrogens::Fixed(1));
-                editor.replace_atom(*atom, carbon).unwrap();
+                editor.topology.replace_atom(*atom, carbon).unwrap();
             }
         }
+        // Counts follow edits of atoms the draft starts with; those it adds
+        // keep the counts they were declared with.
+        let mut editor = Draft::of(&editor.finish());
         let bond = heavy_bond(&editor);
         let fused = editor
+            .placement()
             .fuse_fragment(bond, fragment("benzene").unwrap())
             .unwrap();
         assert!(fused.removed_hydrogens().is_empty());
@@ -557,7 +556,7 @@ fn implicit_hydrogens_follow_the_fusion() {
                 );
             }
         }
-        let structure = editor.finish().unwrap();
+        let structure = editor.finish();
         // Fixed counts write as bracket atoms, so compare inferred ones.
         if !fixed {
             assert_eq!(canonical(&structure), canonical_of("c1ccc2ccccc2c1"));
@@ -580,22 +579,22 @@ fn fused_atoms_join_the_target_residue_under_free_names() {
     let mut editor = placed("benzene");
     let bond = heavy_bond(&editor);
     let fused = editor
+        .placement()
         .fuse_fragment(bond, fragment("pyridine").unwrap())
         .unwrap();
     let topology = editor.topology();
-    let residue_of = |atom: AtomIndex| {
-        let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
-        topology.atom_site(site).unwrap().residue()
-    };
+    let residue_of = |atom: AtomIndex| topology.atom_residue(atom).unwrap();
     let residue = residue_of(editor.topology().bond(bond).unwrap().a());
     for (_, atom) in fused.atoms() {
         assert_eq!(residue_of(*atom), residue);
     }
-    let structure = editor.finish().unwrap();
-    let residue = structure.topology().residues().next().unwrap();
+    let structure = editor.finish();
+    let topology = structure.topology();
+    let residue = topology.residues().next().unwrap();
     let names = residue
-        .atom_sites()
-        .map(|site| site.metadata().label_atom_id().unwrap().to_owned())
+        .atoms()
+        .iter()
+        .map(|atom| topology.label_atom_name(*atom).unwrap().to_owned())
         .collect::<Vec<_>>();
     assert_eq!(names.len(), structure.atom_count());
     let unique = names.iter().collect::<BTreeSet<_>>();
@@ -607,9 +606,10 @@ fn fused_atoms_join_the_target_residue_under_free_names() {
 
 #[test]
 fn fusion_refusals_change_nothing() {
-    let refused = |editor: &StructureEditor, bond: BondIndex, name: &str| {
+    let refused = |editor: &Draft, bond: BondIndex, name: &str| {
         let mut trial = editor.clone();
         let error = trial
+            .placement()
             .fuse_fragment(bond, fragment(name).unwrap())
             .unwrap_err();
         assert_eq!(snapshot(trial), snapshot(editor.clone()));
@@ -643,7 +643,7 @@ fn fusion_refusals_change_nothing() {
     let acetylene = placed("ethynyl");
     let triple = heavy_bond(&acetylene);
     assert_eq!(
-        acetylene.topology().bond(triple).unwrap().order,
+        acetylene.topology().bond(triple).unwrap().order(),
         BondOrder::Triple
     );
     let error = refused(&acetylene, triple, "benzene");
@@ -698,10 +698,11 @@ fn fusion_refusals_change_nothing() {
         .find(|n| !is_heavy(&toluene, *n))
         .unwrap();
     toluene
+        .placement()
         .attach_fragment(
             ipso,
             fragment("methyl").unwrap(),
-            kekule::structure::placement::AttachmentSite::Hydrogen(hydrogen),
+            AttachmentSite::Hydrogen(hydrogen),
         )
         .unwrap();
     let error = refused(&toluene, ring_bond, "benzene");
@@ -715,7 +716,7 @@ fn fusion_refusals_change_nothing() {
     assert_eq!(
         error.to_string(),
         format!(
-            "Cannot fuse a ring onto {ring_bond}. E{} carries no hydrogen.",
+            "Cannot fuse a ring onto {ring_bond}. A{} carries no hydrogen.",
             &ipso.to_string()[1..]
         )
     );
@@ -729,19 +730,15 @@ fn a_cis_double_bond_fuses_and_its_stereo_is_dropped() {
     let bond = double_bond(&editor);
     assert!(editor.topology().pruned_stereo().is_empty());
     editor
+        .placement()
         .fuse_fragment(bond, fragment("benzene").unwrap())
         .unwrap();
     assert!(matches!(
-        editor.topology().pruned_stereo(),
+        editor.topology().pruned_stereo().as_slice(),
         [PrunedStereo::DoubleBond { .. }]
     ));
-    let structure = editor.finish().unwrap();
-    let stereo = structure
-        .topology()
-        .definitions()
-        .map(|definition| definition.molecule().stereo_elements().count())
-        .sum::<usize>();
-    assert_eq!(stereo, 0);
+    let structure = editor.finish();
+    assert_eq!(structure.topology().stereo_elements().count(), 0);
     assert_eq!(canonical(&structure), canonical_of("Cc1ccccc1C"));
     assert_sensible_geometry(&structure, "o-xylene");
     assert!(heavy_atoms_off_plane(&structure) < 0.05);
@@ -771,6 +768,7 @@ fn cyclopropane_on_cyclohexane_aligns_with_the_hydrogens_it_replaces() {
         axis.dot(reference.cross(v)).atan2(reference.dot(v))
     };
     let fused = editor
+        .placement()
         .fuse_fragment(bond, fragment("cyclopropane").unwrap())
         .unwrap();
     // The aligned turns lay the ring bond along a hydrogen's place or halfway
@@ -802,7 +800,7 @@ fn cyclopropane_on_cyclohexane_aligns_with_the_hydrogens_it_replaces() {
         })
         .fold(f64::INFINITY, f64::min);
     assert!(miss < 0.5, "{miss:.1} degrees from an aligned turn");
-    let structure = editor.finish().unwrap();
+    let structure = editor.finish();
     assert_eq!(canonical(&structure), canonical_of("C1CCC2CC2C1"));
     assert_eq!(rings_and_aromatic_atoms(&structure), (vec![3, 6], 0));
     assert_sensible_geometry(&structure, "norcarane");
@@ -818,7 +816,7 @@ fn pyrrole_on_cyclohexane_turns_the_bond_double() {
                 .atom_ids()
                 .filter(|atom| is_heavy(&editor, *atom))
                 .collect::<Vec<_>>();
-            editor.remove_hydrogens(heavy.clone()).unwrap();
+            editor.placement().remove_hydrogens(heavy.clone()).unwrap();
             for atom in &heavy {
                 let carbon = editor
                     .topology()
@@ -826,18 +824,22 @@ fn pyrrole_on_cyclohexane_turns_the_bond_double() {
                     .unwrap()
                     .clone()
                     .with_hydrogens(ImplicitHydrogens::Fixed(2));
-                editor.replace_atom(*atom, carbon).unwrap();
+                editor.topology.replace_atom(*atom, carbon).unwrap();
             }
+            // Counts follow edits of atoms the draft starts with; those it
+            // adds keep the counts they were declared with.
+            editor = Draft::of(&editor.finish());
         }
         let bond = heavy_bond(&editor);
         let fused = editor
+            .placement()
             .fuse_fragment(bond, fragment("pyrrole").unwrap())
             .unwrap();
         // Each bond atom gives up both hydrogens to the aromatic ring.
         let removed = if fixed { 0 } else { 4 };
         assert_eq!(fused.removed_hydrogens().len(), removed);
         assert_eq!(
-            editor.topology().bond(bond).unwrap().order,
+            editor.topology().bond(bond).unwrap().order(),
             BondOrder::Double
         );
         if fixed {
@@ -848,7 +850,7 @@ fn pyrrole_on_cyclohexane_turns_the_bond_double() {
                 );
             }
         }
-        let structure = editor.finish().unwrap();
+        let structure = editor.finish();
         // Fixed counts write as bracket atoms, so compare inferred ones.
         if !fixed {
             assert_eq!(canonical(&structure), canonical_of("c1cc2c([nH]1)CCCC2"));
@@ -891,6 +893,7 @@ fn a_ring_atom_takes_the_hydrogen_place_of_a_stereocenter() {
         let ids = editor.topology().atom_ids().collect::<Vec<_>>();
         if explicit {
             editor
+                .placement()
                 .add_hydrogens(ids.clone(), Default::default())
                 .unwrap();
         }
@@ -901,6 +904,7 @@ fn a_ring_atom_takes_the_hydrogen_place_of_a_stereocenter() {
             .unwrap()
             .0;
         let fused = editor
+            .placement()
             .fuse_fragment(bond, fragment("cyclohexane").unwrap())
             .unwrap();
         let removed = if explicit { 2 } else { 0 };
@@ -918,7 +922,7 @@ fn a_ring_atom_takes_the_hydrogen_place_of_a_stereocenter() {
             .acos()
             .to_degrees();
         assert!(angle < 15.0, "explicit: {explicit}, {angle:.1} degrees");
-        let structure = editor.finish().unwrap();
+        let structure = editor.finish();
         assert_eq!(canonical(&structure), expected, "explicit: {explicit}");
     }
 }
@@ -928,11 +932,12 @@ fn benzene_on_the_nh_bond_of_imidazole_gives_imidazopyridine() {
     let mut editor = placed("imidazole");
     let bond = named_bond(&editor, "N1", "C2");
     let fused = editor
+        .placement()
         .fuse_fragment(bond, fragment("benzene").unwrap())
         .unwrap();
     // The nitrogen and the carbon each give up their hydrogen.
     assert_eq!(fused.removed_hydrogens().len(), 2);
-    let structure = editor.finish().unwrap();
+    let structure = editor.finish();
     assert_eq!(canonical(&structure), canonical_of("c1ccn2ccnc2c1"));
     assert_eq!(rings_and_aromatic_atoms(&structure), (vec![5, 6], 9));
     assert_sensible_geometry(&structure, "imidazo[1,2-a]pyridine");
@@ -965,6 +970,7 @@ fn a_ring_fused_at_a_flat_center_takes_the_side_its_stereo_requires() {
             .unwrap()
             .0;
         let fused = editor
+            .placement()
             .fuse_fragment(bond, fragment("cyclohexane").unwrap())
             .unwrap();
         let ring = editor
@@ -976,7 +982,7 @@ fn a_ring_fused_at_a_flat_center_takes_the_side_its_stereo_requires() {
         let height = point(&editor, ring).z - point(&editor, ids[1]).z;
         assert!(height.abs() > 0.5, "{text}: {height:.2} Å");
         heights.push(height.signum());
-        let structure = editor.finish().unwrap();
+        let structure = editor.finish();
         assert_eq!(canonical(&structure), canonical_of(expected), "{text}");
         assert_eq!(
             crate::placement::coordinate_disagreements(&structure),
@@ -990,7 +996,7 @@ fn a_ring_fused_at_a_flat_center_takes_the_side_its_stereo_requires() {
 /// The sorted locants of the fusion bond's atoms of the fragment `name`.
 fn fusion_locants(name: &str) -> Option<[String; 2]> {
     let fragment = fragment(name).unwrap();
-    let bond = fragment.molecule().bond(fragment.fusion_bond()?).unwrap();
+    let bond = fragment.topology().bond(fragment.fusion_bond()?).unwrap();
     let mut locants = [bond.a(), bond.b()].map(|atom| fragment.locant(atom).unwrap().to_owned());
     locants.sort();
     Some(locants)

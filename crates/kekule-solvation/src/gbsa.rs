@@ -7,7 +7,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::perception::{prepare, PreparationPolicy};
 use kekule::structure::StructureView;
-use kekule::topology::{AtomIndex, Topology, AtomIndex};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
@@ -136,20 +136,22 @@ impl GbsaPotential {
     ///
     /// # Errors
     ///
-    /// - [`SolvationErrorKind::Preparation`] if a definition has implicit hydrogens.
+    /// - [`SolvationErrorKind::Preparation`] if a molecule has implicit hydrogens.
     /// - [`SolvationErrorKind::MissingRadius`] if an element has no radius.
     pub fn new(charges: &PartialCharges) -> Result<Self, SolvationError> {
         let topology = charges.shared_topology();
-        let mut definitions = Vec::new();
-        for definition in topology.definitions() {
+        let unique = topology.unique_molecules();
+        for class in unique.classes() {
+            let molecule = topology
+                .molecule(class.representative())
+                .expect("a class names a molecule");
             // Valences the valence model has no opinion on, such as those of
             // metal complexes, are accepted.
             let policy = PreparationPolicy::default()
                 .with_pnictogen_separation(None)
                 .with_permissive_valence(true);
-            prepare(definition.molecule(), policy)
-                .map_err(|error| SolvationError::preparation(definition.id(), error))?;
-            definitions.push(atoms::values(definition.molecule()));
+            prepare(molecule, policy)
+                .map_err(|error| SolvationError::preparation(molecule.index(), error))?;
         }
         let mut born = BornParameters {
             radius: Vec::with_capacity(topology.atom_count()),
@@ -159,17 +161,14 @@ impl GbsaPotential {
             scale: 1.0,
         };
         let mut approximated = Vec::new();
-        for &atom in topology.atom_ids() {
-            let definition = topology
-                .instance(atom.instance())
-                .expect("a topology's atoms belong to its instances")
-                .definition();
-            let index = atom.atom().index();
-            let values = definitions[definition.id().index()][index].ok_or_else(|| {
-                let data = definition.molecule().atom(atom.atom());
+        for (atom, values) in topology.atom_ids().zip(atoms::values(&topology)) {
+            let values = values.ok_or_else(|| {
+                let data = topology
+                    .atom(atom)
+                    .expect("the atom is one of the topology");
                 SolvationError::from(SolvationErrorKind::MissingRadius {
                     atom,
-                    element: data.expect("the atom is one of the definition").element(),
+                    element: data.element(),
                 })
             })?;
             let reduced = values.radius - OFFSET;
@@ -253,8 +252,7 @@ impl GbsaPotential {
         let x = structure.positions().values();
         let Scratch { state, adjoint } = scratch;
         let keep_pairs = !matches!(gradients, Gradients::None);
-        born::radii(x, &self.born, keep_pairs, state)
-            .map_err(|atoms| coincident(&self.topology, atoms))?;
+        born::radii(x, &self.born, keep_pairs, state).map_err(coincident)?;
         adjoint.clear();
         adjoint.resize(x.len(), 0.0);
         Ok(match gradients {

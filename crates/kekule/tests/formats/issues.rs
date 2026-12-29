@@ -47,7 +47,7 @@ fn rows_left_out_are_one_issue_each_naming_their_residues() {
     let [residue] = result
         .topology()
         .residues()
-        .map(|residue| residue.id())
+        .map(|residue| residue.index())
         .collect::<Vec<_>>()[..]
     else {
         panic!("one residue");
@@ -76,12 +76,9 @@ fn smiles_issues_name_atoms_of_the_whole_record() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let [first, second] = interpretation.components() else {
-        panic!("two components");
-    };
-    assert!(first.report().issues().is_empty());
-    let [issue] = second.report().issues() else {
-        panic!("one issue: {:?}", second.report().issues());
+    assert_eq!(interpretation.topology().molecule_count(), 2);
+    let [issue] = interpretation.report().issues() else {
+        panic!("one issue: {:?}", interpretation.report().issues());
     };
     assert_eq!(
         issue.message(),
@@ -92,7 +89,7 @@ fn smiles_issues_name_atoms_of_the_whole_record() {
     assert_eq!(issue.atoms(), [AtomIndex::new(4)]);
     assert!(issue.residues().is_empty());
     // In the record's topology, the marked atom bonds three carbons.
-    let topology = interpretation.into_topology().unwrap();
-    let marked = topology.atom_at(AtomIndex::new(4)).unwrap();
-    assert_eq!(marked.neighbors().count(), 3);
+    let topology = interpretation.into_topology();
+    let marked = topology.neighbors(AtomIndex::new(4)).unwrap();
+    assert_eq!(marked.count(), 3);
 }

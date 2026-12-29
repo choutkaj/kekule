@@ -11,7 +11,7 @@ use crate::traj_support::{time_ordered, Frame};
 
 #[test]
 fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry() {
-    let mut molecule = smiles::to_molecules("CC(C)C(C)C").unwrap().remove(0);
+    let mut molecule = smiles::to_topology("CC(C)C(C)C").unwrap();
     molecule.perceive().unwrap();
     let points = [
         Point3::new(1.0, 0.0, 0.0),
@@ -21,19 +21,18 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
         Point3::new(0.0, 1.0, 1.0),
         Point3::new(1.0, 1.0, 0.0),
     ];
-    let structure =
-        Structure::from_molecule(molecule.clone(), &Positions::from_nm(points).unwrap()).unwrap();
+    let structure = Structure::new(molecule, Positions::from_nm(points).unwrap()).unwrap();
     let topology = structure.shared_topology();
-    let axis = structure.topology().bond_ids()[2];
+    let axis = structure.topology().bond_ids().nth(2).unwrap();
     let definition = BondDihedral::new(topology.clone(), axis, Default::default()).unwrap();
     let atoms = definition.atoms().unwrap();
     assert_eq!(
         atoms,
         [
-            structure.topology().atom_ids()[0],
-            structure.topology().atom_ids()[1],
-            structure.topology().atom_ids()[3],
-            structure.topology().atom_ids()[4]
+            structure.topology().atom_ids().nth(0).unwrap(),
+            structure.topology().atom_ids().nth(1).unwrap(),
+            structure.topology().atom_ids().nth(3).unwrap(),
+            structure.topology().atom_ids().nth(4).unwrap()
         ]
     );
     let mut degenerate = points;

@@ -1,29 +1,29 @@
 //! Reads one small-molecule input into connected components keyed by source.
 
-use kekule::molecule::Molecule;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::AtomIndex;
+use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::Length;
 use kekule::{molfile, sdf, smiles};
 
 use crate::Failure;
 
-/// One connected molecule and the source position of each of its atoms.
+/// One connected molecule as a topology of its own, and the source position
+/// of each of its atoms.
 pub(crate) struct Component {
-    pub molecule: Molecule,
+    pub topology: Topology,
     /// Source atom index, by `AtomIndex::index()`.
     pub source: Vec<usize>,
-    /// Coordinates in molecule atom order, when the source has them.
+    /// Coordinates in component atom order, when the source has them.
     pub positions: Option<Positions>,
 }
 
 impl Component {
-    pub(crate) fn atom(&self, atom: kekule::topology::AtomIndex) -> usize {
+    pub(crate) fn atom(&self, atom: AtomIndex) -> usize {
         self.source[atom.index()]
     }
 }
 
-/// Every component of one input record, in topology instance order.
+/// Every component of one input record, in topology molecule order.
 pub(crate) fn read(format: &str, text: &str) -> Result<Vec<Component>, Failure> {
     match format {
         "smiles" => read_smiles(text),
@@ -56,6 +56,8 @@ pub(crate) fn read(format: &str, text: &str) -> Result<Vec<Component>, Failure> 
     }
 }
 
+/// SMILES interpretation keeps record atom order as the topology order, so a
+/// topology atom index is the source atom.
 fn read_smiles(text: &str) -> Result<Vec<Component>, Failure> {
     let line = text.lines().next().unwrap_or_default().trim();
     let document =
@@ -64,16 +66,13 @@ fn read_smiles(text: &str) -> Result<Vec<Component>, Failure> {
         .interpret(Default::default())
         .map_err(|e| Failure::new("parse", e))?;
     Ok(interpretation
-        .components()
-        .iter()
-        .map(|component| {
-            let molecule = component.molecule().clone();
-            let mut source = vec![0; molecule.atom_count()];
-            for mapping in component.report().atom_mappings() {
-                source[mapping.atom().index()] = mapping.source_index();
-            }
+        .topology()
+        .molecules()
+        .map(|molecule| {
+            let (topology, map) = molecule.to_topology();
+            let source = map.inverse_atoms().iter().map(|a| a.index()).collect();
             Component {
-                molecule,
+                topology,
                 source,
                 positions: None,
             }
@@ -81,36 +80,73 @@ fn read_smiles(text: &str) -> Result<Vec<Component>, Failure> {
         .collect())
 }
 
-/// Molfile and SDF interpretation keeps source atom-block order as the dense
-/// topology order, so a dense atom index is the source row.
+/// Molfile and SDF interpretation keeps source atom-block order as the
+/// topology order, so a topology atom index is the source row.
 fn from_structure(structure: &Structure) -> Result<Vec<Component>, Failure> {
-    let topology = structure.topology();
-    topology
-        .instances()
-        .map(|instance| {
-            let molecule = instance.molecule().clone();
-            let mut source = Vec::with_capacity(molecule.atom_count());
-            let mut points = Vec::with_capacity(molecule.atom_count());
-            for atom in molecule.atom_ids() {
-                let qualified = AtomIndex::new(instance.id(), atom);
-                let dense = topology
-                    .atom_index(qualified)
-                    .ok_or_else(|| Failure::new("parse", "atom missing from dense layout"))?;
-                source.push(dense.index());
-                let position = structure
-                    .position(qualified)
-                    .expect("atoms come from the structure topology");
-                points.push(position.scaled(Length::from_nm(1.0).as_angstrom()));
-            }
+    structure
+        .topology()
+        .molecules()
+        .map(|molecule| {
+            let (topology, map) = molecule.to_topology();
+            let sources = map.inverse_atoms();
+            let points = sources
+                .iter()
+                .map(|&atom| {
+                    structure
+                        .position(atom)
+                        .expect("atoms come from the structure topology")
+                        .scaled(Length::from_nm(1.0).as_angstrom())
+                })
+                .collect::<Vec<_>>();
             let positions =
                 Positions::from_angstrom(points).map_err(|e| Failure::new("parse", e))?;
             Ok(Component {
-                molecule,
-                source,
+                topology,
+                source: sources.iter().map(|a| a.index()).collect(),
                 positions: Some(positions),
             })
         })
         .collect()
+}
+/// Components appended into one topology, and the component and component
+/// atom of each of its atoms.
+pub(crate) struct Combined {
+    pub topology: Topology,
+    pub origins: Vec<(usize, AtomIndex)>,
+}
+
+impl Combined {
+    /// The source atom index of `atom` of the combined topology.
+    pub(crate) fn source(&self, components: &[Component], atom: AtomIndex) -> usize {
+        let (component, local) = self.origins[atom.index()];
+        components[component].atom(local)
+    }
+}
+
+/// Appends `components` in order into one perceived topology; failures are
+/// reported as `kind`.
+pub(crate) fn combine(components: &[Component], kind: &'static str) -> Result<Combined, Failure> {
+    let mut editor = TopologyEditor::new();
+    let appended = components
+        .iter()
+        .map(|component| editor.append(&component.topology))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| Failure::new(kind, e))?;
+    let (mut topology, published) = editor.finish().map_err(|e| Failure::new(kind, e))?;
+    topology
+        .perceive()
+        .map_err(|e| Failure::new("perception", e))?;
+    let mut origins = vec![(0, AtomIndex::new(0)); topology.atom_count()];
+    for (index, (component, map)) in components.iter().zip(&appended).enumerate() {
+        for local in component.topology.atom_ids() {
+            let atom = map
+                .atom(local)
+                .and_then(|draft| published.atom(draft))
+                .expect("appended atoms survive publication");
+            origins[atom.index()] = (index, local);
+        }
+    }
+    Ok(Combined { topology, origins })
 }
 
 #[cfg(test)]
@@ -126,7 +162,7 @@ mod tests {
             .iter()
             .map(|c| {
                 let symbols = c
-                    .molecule
+                    .topology
                     .atoms()
                     .map(|(id, atom)| (c.atom(id), atom.element().symbol()))
                     .collect::<Vec<_>>();

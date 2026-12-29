@@ -918,6 +918,51 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** The chemistry core is one flat `Topology` whose molecules
+  are derived. Atoms, bonds, stereo, and the hierarchy are flat columns
+  indexed by `AtomIndex`, `BondIndex`, `ResidueIndex`, and `ChainIndex`;
+  atom order is construction order, and readers keep the source's row order.
+  - `Topology::molecules()`, `molecule_of`, and `is_connected` derive the
+    connected components as `Molecule<'_>` views, and `Molecule::to_topology`
+    copies one out with its `EditMap`. `Topology::unique_molecules()` groups
+    molecules that are equal in molecule order, and perception, charges,
+    force fields, and the mmCIF entity writer work once per unique molecule
+    through it. It replaces `MoleculeDefinition`, `MoleculeInstance`,
+    `InstanceAtomId`, `AtomSiteId`, and definition sharing.
+  - `TopologyEditor` is the one editor: `topology.edit()` or `into_editor()`,
+    and `finish()` returns the topology with an `EditMap` (`None` for removed
+    entities). The owned `Molecule`, `MoleculeEditor`, `StructureEditor`, and
+    `StructureBuilder` are removed. A structure follows an edit through
+    `Structure::edited` or `Geometry::remap`, and builder placement is
+    `build::placement::Placement` on an editor and its positions.
+    `AtomMut` has setters only.
+  - The hierarchy holds label and author atom names. Residues and chains are
+    never empty: an edit that empties one removes it.
+  - `MoleculeClass` and `ResidueClass` are derived on request; class
+    overrides and `ClassAssignment` are removed.
+  - `PartialEq` on `Topology` compares content, and `shares_layout` is the
+    one layout test; `same_layout` is removed. `MoleculeProperties` is
+    removed: per-atom and per-bond values live in `TopologyProperties`.
+  - `charges::assign(model, topology)` charges each unique molecule once;
+    `ChargeModel::charge` takes a `Molecule<'_>`.
+  - SMILES, Molfile, SDF, and XYZ interpretations give one topology per
+    record (`into_topology`), and `smiles::to_topology` replaces
+    `to_molecules`. `StructureProvenance` keeps one record per atom.
+  - The selection language's `instance N` is the molecule at position `N`
+    and `definition N` the unique-molecule class `N`.
+  - Native files are format version 2, store no perception, definitions,
+    or molecule objects, and version 1 files are no longer read.
+  - Fixed implicit-hydrogen counts settle as edits change bond valence, and
+    a later change of an atom's charge, element, or radical settles the
+    hydrogens it gained again, so the order of a draft's edits does not
+    decide the count. A failed `finish` returns the draft exactly as it was.
+  - The PDB writer writes each residue's atoms as one run, residues in the
+    order of their first atom, so residues need not be contiguous in atom
+    order; `PdbWriteErrorKind::NonContiguousResidue` is removed.
+  - `charges::assign_molecule` charges and checks one molecule, and
+    `MoleculeCharges` has `charges`, `origin`, and `into_parts`.
+  - `StereoViolation::SplitCorrelatedStereoGroup` is removed.
+
 - **Breaking:** Physical values have fixed units, and the runtime unit
   system is gone. `Quantity`, `ScaleValue`, `Unit`, `Dimension`,
   `BaseDimension`, `UnitError`, the named and `CANONICAL_*` unit constants

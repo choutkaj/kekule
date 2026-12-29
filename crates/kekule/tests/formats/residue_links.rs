@@ -6,7 +6,6 @@ use kekule::formats::{
 };
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
-use kekule::topology::MoleculeInstanceId;
 
 fn interpret(text: &str) -> StructureInterpretation {
     mmcif::parse_str(text, Default::default())
@@ -142,8 +141,8 @@ fn singleton_connectivity_categories_are_syntax_independent() {
             .interpret(Default::default())
             .unwrap();
         assert_eq!(b.topology().bond_count(), bonds);
-        assert_eq!(b.topology().instance_count(), 1);
-        assert!(a.topology().same_layout(b.topology()));
+        assert_eq!(b.topology().molecule_count(), 1);
+        assert_eq!(a.topology(), b.topology());
         assert_eq!(a.structure().positions(), b.structure().positions());
     }
 }
@@ -154,27 +153,20 @@ fn component_templates_and_polymer_links_complete_peptide_graph() {
     let interpretation = document
         .interpret(Default::default())
         .expect("interpret peptide");
-    let graph = interpretation
-        .topology()
-        .instance(MoleculeInstanceId::new(0))
-        .expect("peptide instance")
-        .molecule();
+    let topology = interpretation.topology();
+    // The peptide is one connected molecule.
+    assert_eq!(topology.molecule_count(), 1);
+    let graph = topology.molecule(0).expect("peptide molecule");
     assert_eq!(graph.bond_count(), 7);
-    assert_eq!(
+    let order_count = |order| {
         graph
             .bonds()
-            .filter(|(_, bond)| bond.order() == BondOrder::Single)
-            .count(),
-        5
-    );
-    assert_eq!(
-        graph
-            .bonds()
-            .filter(|(_, bond)| bond.order() == BondOrder::Double)
-            .count(),
-        2
-    );
-    assert!(graph.to_editor().connected_components().len() == 1);
+            .iter()
+            .filter(|&&bond| topology.bond(bond).unwrap().order() == order)
+            .count()
+    };
+    assert_eq!(order_count(BondOrder::Single), 5);
+    assert_eq!(order_count(BondOrder::Double), 2);
 }
 
 #[test]
@@ -189,20 +181,8 @@ fn sequence_gap_is_not_bridged_by_a_fake_polymer_bond() {
     let interpretation = document
         .interpret(Default::default())
         .expect("interpret gapped peptide");
-    assert_eq!(interpretation.topology().instance_count(), 2);
-    assert!(interpretation
-        .topology()
-        .instances()
-        .map(|instance| instance.id())
-        .all(|instance| interpretation
-            .topology()
-            .instance(instance)
-            .expect("partitioned peptide instance")
-            .molecule()
-            .to_editor()
-            .connected_components()
-            .len()
-            == 1));
+    // Two molecules, each connected by construction.
+    assert_eq!(interpretation.topology().molecule_count(), 2);
 }
 
 #[test]
@@ -211,16 +191,15 @@ fn branch_link_connects_branched_macromolecule() {
     let interpretation = document
         .interpret(Default::default())
         .expect("interpret branch");
-    let graph = interpretation
-        .topology()
-        .instance(MoleculeInstanceId::new(0))
-        .expect("branch instance")
-        .molecule();
+    let topology = interpretation.topology();
+    // The branched macromolecule is one connected molecule.
+    assert_eq!(topology.molecule_count(), 1);
+    let graph = topology.molecule(0).expect("branch molecule");
     assert_eq!(graph.bond_count(), 3);
     assert!(graph
         .bonds()
-        .all(|(_, bond)| bond.order() == BondOrder::Single));
-    assert!(graph.to_editor().connected_components().len() == 1);
+        .iter()
+        .all(|&bond| topology.bond(bond).unwrap().order() == BondOrder::Single));
 }
 
 /// Two copies, B and C, of [`BRANCH`]'s NAG-GAL entity, which a covalent
@@ -300,10 +279,7 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
         let asym_of = |atom| {
             interpretation
                 .provenance()
-                .instances()
-                .iter()
-                .flat_map(|instance| instance.atoms())
-                .find(|candidate| candidate.atom() == atom)
+                .atom(atom)
                 .unwrap()
                 .asym_id()
                 .to_owned()

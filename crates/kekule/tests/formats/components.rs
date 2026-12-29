@@ -232,9 +232,10 @@ fn common_ions_take_their_bundled_charges_without_a_charge_column() {
         ));
         let mut structure = interpretation.into_structure();
         structure.perceive().unwrap();
-        let atom = structure.topology().atoms().next().unwrap();
+        let topology = structure.topology();
+        let (atom, chemistry) = topology.atoms().next().unwrap();
         assert_eq!(
-            (atom.formal_charge(), atom.total_hydrogens()),
+            (chemistry.formal_charge(), topology.total_hydrogens(atom)),
             (charge, Some(0)),
             "{name}"
         );

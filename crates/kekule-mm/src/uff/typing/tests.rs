@@ -1,12 +1,11 @@
-use kekule::molecule::{BondOrder, Element, Molecule};
+use kekule::molecule::{BondOrder, Element};
 use kekule::smiles;
-use kekule::topology::MoleculeDefinitionId;
 
 use super::*;
 
-/// A molecule read as written, without perception.
-fn read(text: &str) -> Molecule {
-    smiles::to_molecules(text).unwrap().remove(0)
+/// A topology read as written, without perception.
+fn read(text: &str) -> Topology {
+    smiles::to_topology(text).unwrap()
 }
 
 #[test]
@@ -16,10 +15,10 @@ fn dative_bonds_count_toward_their_metal_acceptor_only() {
     let bond = molecule
         .bond_between(AtomIndex::new(1), AtomIndex::new(4))
         .unwrap();
-    let mut editor = molecule.to_editor();
-    editor.bond_mut(bond).unwrap().set_order(BondOrder::Dative);
-    molecule = editor.finish().unwrap();
-    let prepared = Prepared::new(&molecule, MoleculeDefinitionId::new(0)).unwrap();
+    let mut editor = molecule.into_editor();
+    editor.set_bond_order(bond, BondOrder::Dative).unwrap();
+    molecule = editor.finish().unwrap().0;
+    let prepared = Prepared::new(molecule.molecule(0).unwrap()).unwrap();
     assert_eq!(prepared.acceptors[bond.index()], Some(AtomIndex::new(4)));
     assert_eq!(
         bond_valence(&prepared.molecule, &prepared.acceptors, AtomIndex::new(1)),

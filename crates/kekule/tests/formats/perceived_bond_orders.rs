@@ -61,8 +61,8 @@ fn interpret(text: &str, options: StructureInterpretOptions) -> StructureInterpr
 fn molecules(result: &StructureInterpretation) -> String {
     let mut parts = result
         .topology()
-        .instances()
-        .map(|instance| support::stated_hydrogen_smiles(instance.molecule()))
+        .molecules()
+        .map(|molecule| support::stated_hydrogen_smiles(&molecule.to_topology().0))
         .collect::<Vec<_>>();
     parts.sort();
     parts.join(".")
@@ -132,8 +132,7 @@ fn residues_without_a_template_keep_single_bonds_unless_perception_is_asked_for(
     let single = |result: &StructureInterpretation| {
         result
             .topology()
-            .instances()
-            .flat_map(|instance| instance.molecule().bonds())
+            .bonds()
             .filter(|(_, bond)| bond.order() == BondOrder::Single)
             .count()
     };
@@ -222,21 +221,22 @@ fn residues_with_a_template_are_left_alone() {
     let others = |result: &StructureInterpretation| {
         result
             .topology()
-            .instances()
-            .map(|instance| instance.molecule().clone())
+            .molecules()
             .filter(|molecule| molecule.atom_count() != 4)
+            .map(|molecule| molecule.to_topology().0)
             .collect::<Vec<_>>()
     };
     assert_eq!(others(&result), others(&unperceived));
     assert_eq!(others(&result).len(), 2);
     let ligand = result
         .topology()
-        .instances()
-        .map(|instance| instance.molecule())
+        .molecules()
         .find(|molecule| molecule.atom_count() == 4)
-        .unwrap();
+        .unwrap()
+        .to_topology()
+        .0;
     assert_eq!(
-        support::stated_hydrogen_smiles(ligand),
+        support::stated_hydrogen_smiles(&ligand),
         canonical("CC(C)=O")
     );
 }
@@ -321,15 +321,18 @@ fn an_order_that_a_record_states_outranks_the_coordinates() {
     };
     let carbonyl = |result: &StructureInterpretation| {
         let topology = result.topology();
-        let molecule = topology.instances().next().unwrap().molecule();
-        let (oxygen, _) = molecule
+        let molecule = topology.molecules().next().unwrap();
+        let oxygen = *molecule
             .atoms()
-            .find(|(_, atom)| atom.element() == Element::O)
+            .iter()
+            .find(|&&atom| topology.atom(atom).unwrap().element() == Element::O)
             .unwrap();
         molecule
             .bonds()
-            .find(|(_, bond)| bond.a() == oxygen || bond.b() == oxygen)
-            .map(|(_, bond)| bond.order())
+            .iter()
+            .map(|&bond| topology.bond(bond).unwrap())
+            .find(|bond| bond.a() == oxygen || bond.b() == oxygen)
+            .map(|bond| bond.order())
             .unwrap()
     };
 

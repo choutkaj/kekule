@@ -1,7 +1,8 @@
 //! Composition, library-only charging, parameter sharing and nonbonded settings of
 //! parameterized multi-molecule topologies.
 
-use kekule::{smiles, topology::Topology};
+use kekule::smiles;
+use kekule::topology::{AtomIndex, Topology};
 use kekule_mm::openff::{
     ChargeMethod, ElectrostaticsMethod, ForceField, LibraryCharges, OpenffErrorKind, VdwMethod,
 };
@@ -18,18 +19,18 @@ const WATER: &str = r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL
 <LibraryCharges version="0.3"><LibraryCharge smirks="[#8:1](-[#1:2])-[#1:3]" id="water-charge" charge1="-0.8*elementary_charge" charge2="0.4*elementary_charge" charge3="0.4*elementary_charge"/></LibraryCharges>
 </SMIRNOFF>"#;
 
-fn molecule(text: &str) -> kekule::molecule::Molecule {
-    let mut m = smiles::to_molecules(text).unwrap().remove(0);
+fn molecule(text: &str) -> Topology {
+    let mut m = smiles::to_topology(text).unwrap();
     m.perceive().unwrap();
     m.add_hydrogens(Default::default()).unwrap();
     m
 }
 
 #[test]
-fn library_only_repeated_definitions_retain_exact_binding_and_nonbonded_constraint() {
+fn library_only_repeated_molecules_retain_exact_binding_and_nonbonded_constraint() {
     let ff = ForceField::from_offxml(WATER).unwrap();
     let m = molecule("O");
-    let topology = Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(m), 2)).unwrap());
+    let topology = Arc::new(crate::combined_all(std::iter::repeat_n(Arc::new(m), 2)));
     let p = ff
         .parameterize(
             Arc::clone(&topology),
@@ -53,18 +54,25 @@ fn composition_is_ordered_and_keeps_rosemary_model_and_unrelated_parameters() {
     let mut ff = ForceField::rosemary().unwrap();
     let model = ff.charge_model().cloned();
     let organic = molecule("CC");
-    let original = ff.label_molecule(&organic).unwrap();
+    let original = ff.label_molecule(organic.molecule(0).unwrap()).unwrap();
     // Restrict the synthetic vdW rule to water so unrelated atoms are untouched.
     let xml = WATER.replace("[*:1]", "[$([#8X2H2]),$([#1]-[#8X2H2]):1]");
     let water = ForceField::from_offxml(&xml).unwrap();
     ff.append(&water).unwrap();
     assert_eq!(ff.charge_model(), model.as_ref());
     assert_eq!(
-        ff.label_molecule(&organic).unwrap().bonds(),
+        ff.label_molecule(organic.molecule(0).unwrap())
+            .unwrap()
+            .bonds(),
         original.bonds()
     );
-    assert_eq!(ff.label_molecule(&organic).unwrap().vdw(), original.vdw());
-    let topology = Arc::new(Topology::from_molecule((molecule("O")).clone()).unwrap());
+    assert_eq!(
+        ff.label_molecule(organic.molecule(0).unwrap())
+            .unwrap()
+            .vdw(),
+        original.vdw()
+    );
+    let topology = Arc::new(molecule("O"));
     let p = ff
         .parameterize(
             Arc::clone(&topology),
@@ -93,7 +101,7 @@ fn composition_is_ordered_and_keeps_rosemary_model_and_unrelated_parameters() {
     reversed.append(&ForceField::rosemary().unwrap()).unwrap();
     assert_eq!(reversed.charge_model(), model.as_ref());
     assert!(reversed
-        .label_molecule(&molecule("O"))
+        .label_molecule(molecule("O").molecule(0).unwrap())
         .unwrap()
         .bonds()
         .values()
@@ -125,10 +133,7 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
     let (p, unassigned) = ff
         .parameterize_partially(topology, ChargeMethod::LibraryOnly)
         .unwrap();
-    let dense = |atoms: &[_]| -> Vec<usize> {
-        let index = |&atom| p.topology().atom_index(atom).unwrap().index();
-        atoms.iter().map(index).collect()
-    };
+    let dense = |atoms: &[AtomIndex]| -> Vec<usize> { atoms.iter().map(|a| a.index()).collect() };
     let bonds: Vec<_> = unassigned.bonds().iter().map(|a| dense(a)).collect();
     // Both alcohols lack C-F and C-O, after the three atoms of water.
     assert_eq!(bonds, [[4, 6], [4, 7], [10, 12], [10, 13]]);
@@ -162,13 +167,16 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
         .parameterize_partially(p.shared_topology(), ChargeMethod::LibraryOnly)
         .unwrap_err();
     assert_eq!(error.kind(), OpenffErrorKind::Unparameterized);
-    assert_eq!(error.detail(), "The atom of atom 3 has no vdW parameter.");
+    // The fluorine of the first alcohol, after the three atoms of water.
+    assert_eq!(error.detail(), "The atom of atom 6 has no vdW parameter.");
 }
 
 #[test]
 fn failed_composition_is_atomic_for_settings_and_model_conflicts() {
     let mut ff = ForceField::rosemary().unwrap();
-    let original = ff.label_molecule(&molecule("O")).unwrap();
+    let original = ff
+        .label_molecule(molecule("O").molecule(0).unwrap())
+        .unwrap();
     let incompatible = ForceField::from_offxml(
         &WATER.replace("<vdW version", "<vdW cutoff=\"1.2*nanometer\" version"),
     )
@@ -190,7 +198,9 @@ fn failed_composition_is_atomic_for_settings_and_model_conflicts() {
     );
     assert!(error.to_string().contains("NAGL models"));
     assert_eq!(
-        ff.label_molecule(&molecule("O")).unwrap().bonds(),
+        ff.label_molecule(molecule("O").molecule(0).unwrap())
+            .unwrap()
+            .bonds(),
         original.bonds()
     );
     assert_eq!(
@@ -223,7 +233,7 @@ fn composition_accepts_length_unit_roundoff_but_rejects_changed_scales() {
 
 #[test]
 fn incomplete_or_nonconserving_charges_and_implicit_nonbonded_distances_fail() {
-    let topology = Arc::new(Topology::from_molecule((molecule("O")).clone()).unwrap());
+    let topology = Arc::new(molecule("O"));
     for xml in [
         WATER.replace(
             "charge1=\"-0.8*elementary_charge\"",
@@ -241,23 +251,23 @@ fn incomplete_or_nonconserving_charges_and_implicit_nonbonded_distances_fail() {
             .is_err());
     }
     let ff = ForceField::rosemary().unwrap();
-    let organic = Arc::new(Topology::from_molecule(molecule("CC")).unwrap());
+    let organic = Arc::new(molecule("CC"));
     let error = ff
         .parameterize(organic, kekule_mm::openff::ChargeMethod::LibraryOnly)
         .unwrap_err();
     assert_eq!(error.kind(), kekule_mm::openff::OpenffErrorKind::Charges);
-    // System failures name the molecule definition that failed.
-    assert_eq!(error.definition().map(|d| d.index()), Some(0));
+    // System failures name the molecule that failed.
+    assert_eq!(error.molecule(), Some(0));
     assert_eq!(
         error.to_string(),
-        "Cannot parameterize molecule definition 0. \
+        "Cannot parameterize molecule 0. \
          The library charges do not cover every atom of the molecule."
     );
 }
 
 fn two_waters() -> Arc<Topology> {
     let m = molecule("O");
-    Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(m), 2)).unwrap())
+    Arc::new(crate::combined_all(std::iter::repeat_n(Arc::new(m), 2)))
 }
 
 #[test]
@@ -266,6 +276,7 @@ fn interactions_from_one_rule_share_one_parameter_allocation() {
         .unwrap()
         .parameterize(two_waters(), kekule_mm::openff::ChargeMethod::LibraryOnly)
         .unwrap();
+    let molecule_of = |atom| p.topology().molecule_of(atom).unwrap().index();
     let first = &p.bonds()[0];
     assert!(p
         .bonds()
@@ -274,7 +285,7 @@ fn interactions_from_one_rule_share_one_parameter_allocation() {
     assert!(p
         .bonds()
         .iter()
-        .any(|b| b.atoms()[0].instance() != first.atoms()[0].instance()));
+        .any(|b| molecule_of(b.atoms()[0]) != molecule_of(first.atoms()[0])));
     assert!(p
         .angles()
         .iter()
@@ -339,7 +350,7 @@ fn nonbonded_methods_are_typed_and_keep_smirnoff_spelling() {
     );
 }
 
-/// Zero charges for every atom, counting the definitions it charges.
+/// Zero charges for every atom, counting the molecules it charges.
 #[derive(Default)]
 struct Zeros(std::sync::atomic::AtomicUsize);
 
@@ -348,19 +359,16 @@ impl kekule::charges::ChargeModel for Zeros {
         kekule::charges::ChargeModelName::from_static("test.zeros")
     }
 
-    fn compute(
+    fn charge(
         &self,
-        system: kekule::charges::ChargeSystem<'_>,
-    ) -> Result<kekule::charges::ComputedCharges, kekule::charges::ChargeError> {
-        use kekule::charges::{ChargeOrigin, ComputedCharges, DefinitionCharges};
-        ComputedCharges::per_definition(system.topology(), |definition| {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let atoms = definition.molecule().atom_count();
-            Ok::<_, std::convert::Infallible>(DefinitionCharges::new(
-                vec![0.0; atoms],
-                ChargeOrigin::new(self.name()),
-            ))
-        })
+        molecule: kekule::topology::Molecule<'_>,
+    ) -> Result<kekule::charges::MoleculeCharges, kekule::charges::ChargeError> {
+        use kekule::charges::{ChargeOrigin, MoleculeCharges};
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Ok(MoleculeCharges::new(
+            vec![0.0; molecule.atom_count()],
+            ChargeOrigin::new(self.name()),
+        ))
     }
 }
 
@@ -373,23 +381,23 @@ fn fourteen_scaling_uses_shortest_bond_distance() {
         .map(|(a, _)| a)
         .collect::<Vec<_>>();
     let ff = ForceField::rosemary().unwrap();
-    let p = ff
-        .parameterize_molecule(molecule, &Zeros::default())
-        .unwrap();
+    let p = ff.parameterize(molecule, &Zeros::default()).unwrap();
     let pair = p
         .pair_exceptions()
         .iter()
-        .find(|p| p.atoms().map(|a| a.atom()) == [carbons[0], carbons[3]])
+        .find(|p| p.atoms() == [carbons[0], carbons[3]])
         .unwrap();
     assert_eq!(pair.vdw_scale(), 0.5);
     assert_eq!(pair.electrostatics_scale(), 0.8333333333);
 }
 
 #[test]
-fn reused_definitions_snapshot_trefoils_constraints_and_exceptions() {
-    let molecule = smiles::to_molecules("[H]C([H])=O").unwrap().remove(0);
-    let topology =
-        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap());
+fn repeated_molecules_snapshot_trefoils_constraints_and_exceptions() {
+    let molecule = smiles::to_topology("[H]C([H])=O").unwrap();
+    let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
+        Arc::new(molecule),
+        2,
+    )));
     let ff = ForceField::rosemary().unwrap();
     let zeros = Zeros::default();
     let p = ff.parameterize(Arc::clone(&topology), &zeros).unwrap();
@@ -415,7 +423,7 @@ fn reused_definitions_snapshot_trefoils_constraints_and_exceptions() {
         assert_eq!(c.parameter().distance(), b.parameter().length());
     }
     // All six pairs within each four-atom star are at distance one or two;
-    // instance boundaries must never introduce exceptions.
+    // molecule boundaries must never introduce exceptions.
     assert_eq!(p.pair_exceptions().len(), 12);
     assert!(p
         .pair_exceptions()
@@ -428,7 +436,7 @@ fn supplied_charges_replace_library_charges_for_every_atom() {
     use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
 
     let ff = ForceField::from_offxml(WATER).unwrap();
-    let topology = smiles::to_topology("[H]O[H].[H]O[H]").unwrap();
+    let topology = Arc::new(smiles::to_topology("[H]O[H].[H]O[H]").unwrap());
     let origin = ChargeOrigin::new(ChargeModelName::from_static("test.supplied"));
     let values = vec![0.3, -0.6, 0.3, 0.35, -0.7, 0.35];
     let charges =

@@ -38,17 +38,20 @@ fn with_caps() -> ConnectivityOptions {
 fn states(result: StructureInterpretation, residue: &str) -> Vec<(String, i8, usize)> {
     let mut structure = result.into_structure();
     structure.perceive().unwrap();
-    structure
-        .topology()
-        .atom_sites()
-        .filter(|site| {
-            site.residue().name() == residue && site.atom().atom().element().atomic_number() != 1
+    let topology = structure.topology();
+    topology
+        .atoms()
+        .filter(|&(atom, chemistry)| {
+            topology
+                .residue_of(atom)
+                .is_some_and(|site| site.name() == residue)
+                && chemistry.element().atomic_number() != 1
         })
-        .map(|site| {
+        .map(|(atom, chemistry)| {
             (
-                name_of(site),
-                site.atom().atom().formal_charge(),
-                site.atom().total_hydrogens().unwrap(),
+                name_of(topology, atom),
+                chemistry.formal_charge(),
+                topology.total_hydrogens(atom).unwrap(),
             )
         })
         .collect()

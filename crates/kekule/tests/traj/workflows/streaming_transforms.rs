@@ -339,11 +339,11 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
         .unwrap(),
     )
     .unwrap();
-    let reference_ids = reference.topology().atom_ids();
+    let reference_ids = reference.topology().atom_ids().collect::<Vec<_>>();
     let fit = AtomCorrespondence::from_pairs(
         Arc::clone(&moving),
         reference.shared_topology(),
-        [(0, 1), (1, 3), (2, 0)].map(|(a, b)| (moving.atom_ids()[a], reference_ids[b])),
+        [(0, 1), (1, 3), (2, 0)].map(|(a, b)| (moving.atom_ids().nth(a).unwrap(), reference_ids[b])),
     )
     .unwrap();
     let options = AlignmentOptions::default().with_weighting(Weighting::Explicit(&[4.0, 1.0, 2.0]));

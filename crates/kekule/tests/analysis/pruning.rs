@@ -8,8 +8,8 @@ use kekule::alignment::{
 };
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::TopologyEditor;
 use kekule::structure::{Positions, Structure};
+use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Length;
 
@@ -26,7 +26,7 @@ fn chain(atoms: usize) -> Arc<Topology> {
         }
         previous = Some(atom);
     }
-    Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap())
+    Arc::new(editor.finish().unwrap().0)
 }
 
 /// `count` points on a helix of radius 2.3 Å rising 1.5 Å per point, in Å.
@@ -169,7 +169,7 @@ fn kept_pairs_are_fitted_with_their_weights() {
     let atoms = |indices: &[usize]| -> Vec<AtomIndex> {
         indices
             .iter()
-            .map(|&index| topology.atom_ids()[index])
+            .map(|&index| topology.atom_ids().nth(index).unwrap())
             .collect()
     };
     let ids = atoms(&kept);

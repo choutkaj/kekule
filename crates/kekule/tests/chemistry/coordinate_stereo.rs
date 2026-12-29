@@ -2,9 +2,6 @@
 //! with its enhanced stereo groups kept.
 
 use kekule::math::Point3;
-use kekule::molecule::Molecule;
-use kekule::topology::TopologyEditor;
-use kekule::topology::AtomIndex;
 use kekule::stereo::cleanup::detect_stereo_candidates;
 use kekule::stereo::coordinates::{
     infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
@@ -15,6 +12,9 @@ use kekule::stereo::{
     StereoError, StereoGroup, StereoGroupKind, TetrahedralOrientation,
 };
 use kekule::structure::Positions;
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 
 use crate::support::{self, positions, read_smiles};
 
@@ -41,7 +41,7 @@ fn scattered_family(atom_count: usize, seed: usize) -> Positions {
 
 /// The first scattered positions in which every center of `molecule` has a
 /// handedness the coordinates read.
-fn scattered(molecule: &Molecule) -> Positions {
+fn scattered(molecule: &Topology) -> Positions {
     (0..64)
         .map(|seed| scattered_family(molecule.atom_count(), seed))
         .find(|positions| {
@@ -54,7 +54,7 @@ fn scattered(molecule: &Molecule) -> Positions {
 
 /// The configurations the coordinates give the molecule's centers, by
 /// center atom order.
-fn coordinate_kinds(molecule: &Molecule, positions: &Positions) -> Vec<StereoElementKind> {
+fn coordinate_kinds(molecule: &Topology, positions: &Positions) -> Vec<StereoElementKind> {
     let inferred = infer_coordinate_stereo(molecule, positions, Default::default()).unwrap();
     assert!(inferred.disagreements().is_empty());
     let mut kinds = inferred
@@ -102,7 +102,7 @@ fn asserted(
     grouped: usize,
     group: StereoGroupKind,
 ) -> (TopologyEditor, Vec<StereoElementId>) {
-    let mut editor = read_smiles(BARE).unwrap().to_editor();
+    let mut editor = read_smiles(BARE).unwrap().edit();
     let ids = stored
         .iter()
         .map(|kind| {
@@ -355,9 +355,9 @@ fn coordinate_stereo_skips_overcoordinated_double_bond_endpoints() {
         Point3::new(1.0, 0.0, 0.0),
         Point3::new(1.0, -1.0, 0.0),
     ]);
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     materialize_coordinate_stereo(&mut editor, &placed, Default::default()).unwrap();
-    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
 }
 
 #[test]

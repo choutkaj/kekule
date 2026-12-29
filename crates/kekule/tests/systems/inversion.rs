@@ -1,17 +1,18 @@
 //! Inverting a stereocenter or a double bond by moving its smaller side.
 
-use kekule::molecule::{BondOrder, Molecule};
+use kekule::build::placement::PlacementError;
+use kekule::molecule::BondOrder;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::StereoDescriptor;
-use kekule::structure::placement::PlacementError;
-use kekule::structure::{Structure, StructureEditor};
-use kekule::topology::edit::AtomIndex;
+use kekule::structure::Structure;
+use kekule::topology::{AtomIndex, Topology};
 
 use crate::placement::coordinate_disagreements;
+use crate::settling::Draft;
 
 /// A molfile of `atoms` (symbol and x, y, z in Å) and single or double
-/// `bonds` between 1-based atom numbers, read as a structure editor.
-fn read(atoms: &[(&str, [f64; 3])], bonds: &[(usize, usize, u8)]) -> StructureEditor {
+/// `bonds` between 1-based atom numbers, read as a placement draft.
+fn read(atoms: &[(&str, [f64; 3])], bonds: &[(usize, usize, u8)]) -> Draft {
     let mut text = format!(
         "test\n  kekule  01012600003D\n\n{:3}{:3}  0  0  0  0  0  0  0  0999 V2000\n",
         atoms.len(),
@@ -26,27 +27,19 @@ fn read(atoms: &[(&str, [f64; 3])], bonds: &[(usize, usize, u8)]) -> StructureEd
         text.push_str(&format!("{a:3}{b:3}{order:3}  0\n"));
     }
     text.push_str("M  END\n$$$$\n");
-    kekule::sdf::parse_str(&text, Default::default())
+    let structure = kekule::sdf::parse_str(&text, Default::default())
         .unwrap()
         .records()[0]
         .interpret(Default::default())
         .unwrap()
-        .into_structure()
-        .into_editor()
+        .into_structure();
+    Draft::of(&structure)
 }
 
 /// The one molecule of `structure`, perceived.
-fn molecule(structure: &Structure) -> Molecule {
-    let mut molecule = structure
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .definition()
-        .molecule()
-        .clone();
-    molecule.perceive().unwrap();
-    molecule
+fn molecule(structure: &Structure) -> Topology {
+    assert_eq!(structure.topology().molecule_count(), 1);
+    structure.topology().perceived().unwrap()
 }
 
 /// The CIP descriptor of the one stereo element of `structure`.
@@ -57,13 +50,13 @@ fn descriptor(structure: &Structure) -> StereoDescriptor {
     report.assigned()[0].descriptor()
 }
 
-fn atom(editor: &StructureEditor, index: usize) -> AtomIndex {
+fn atom(editor: &Draft, index: usize) -> AtomIndex {
     editor.topology().atom_ids().nth(index).unwrap()
 }
 
 /// Bromochloro(methoxy)methane with its hydrogen, a stereocenter in 3D, its
 /// branches of different sizes.
-fn center() -> StructureEditor {
+fn center() -> Draft {
     read(
         &[
             ("C", [0.0, 0.0, 0.0]),
@@ -80,17 +73,17 @@ fn center() -> StructureEditor {
 #[test]
 fn inverting_a_center_swaps_its_two_smallest_branches() {
     let editor = center();
-    let before = editor.clone().finish().unwrap();
+    let before = editor.clone().finish();
     let original = descriptor(&before);
     assert_eq!(molecule(&before).stereo_elements().count(), 1);
 
     let mut inverted = editor.clone();
     let center = atom(&inverted, 0);
-    let moved = inverted.invert_stereocenter(center).unwrap();
+    let moved = inverted.placement().invert_stereocenter(center).unwrap();
     // The hydrogen and the chlorine are the two one-atom branches, the
     // earlier first; the methoxy and the bromine stay.
     assert_eq!(moved, [atom(&inverted, 1), atom(&inverted, 3)]);
-    let after = inverted.finish().unwrap();
+    let after = inverted.finish();
     assert_eq!(descriptor(&after), original.opposite());
     // The stored configuration follows the coordinates.
     assert_eq!(coordinate_disagreements(&after), 0);
@@ -105,13 +98,13 @@ fn inverting_a_center_swaps_its_two_smallest_branches() {
 
     // Inverting twice restores the configuration.
     let mut twice = editor.clone();
-    twice.invert_stereocenter(center).unwrap();
-    twice.invert_stereocenter(center).unwrap();
-    assert_eq!(descriptor(&twice.finish().unwrap()), original);
+    twice.placement().invert_stereocenter(center).unwrap();
+    twice.placement().invert_stereocenter(center).unwrap();
+    assert_eq!(descriptor(&twice.finish()), original);
 }
 
 /// Pent-2-ene in the plane, trans, with an ethyl at one end.
-fn alkene(ring: bool) -> StructureEditor {
+fn alkene(ring: bool) -> Draft {
     let mut atoms = vec![
         ("C", [-0.75, 1.25, 0.0]),
         ("C", [0.0, 0.0, 0.0]),
@@ -130,7 +123,7 @@ fn alkene(ring: bool) -> StructureEditor {
 #[test]
 fn flipping_a_double_bond_turns_its_smaller_side() {
     let editor = alkene(false);
-    let before = editor.clone().finish().unwrap();
+    let before = editor.clone().finish();
     let original = descriptor(&before);
     assert_eq!(original, StereoDescriptor::E);
 
@@ -138,11 +131,13 @@ fn flipping_a_double_bond_turns_its_smaller_side() {
     let bond = flipped
         .topology()
         .bond_between(atom(&flipped, 1), atom(&flipped, 2))
-        .unwrap()
         .unwrap();
     // The methyl side is the smaller.
-    assert_eq!(flipped.flip_double_bond(bond).unwrap(), [atom(&flipped, 0)]);
-    let after = flipped.finish().unwrap();
+    assert_eq!(
+        flipped.placement().flip_double_bond(bond).unwrap(),
+        [atom(&flipped, 0)]
+    );
+    let after = flipped.finish();
     assert_eq!(descriptor(&after), StereoDescriptor::Z);
     assert_eq!(coordinate_disagreements(&after), 0);
 }
@@ -150,23 +145,21 @@ fn flipping_a_double_bond_turns_its_smaller_side() {
 #[test]
 fn inversions_refuse_rings_and_other_bonds() {
     let mut editor = alkene(true);
-    let unchanged = editor.positions();
+    let unchanged = editor.positions.clone();
     let ring_bond = editor
         .topology()
         .bond_between(atom(&editor, 1), atom(&editor, 2))
-        .unwrap()
         .unwrap();
     assert!(matches!(
-        editor.flip_double_bond(ring_bond),
+        editor.placement().flip_double_bond(ring_bond),
         Err(PlacementError::RingBond { bond }) if bond == ring_bond
     ));
     let single = editor
         .topology()
         .bond_between(atom(&editor, 0), atom(&editor, 1))
-        .unwrap()
         .unwrap();
     assert!(matches!(
-        editor.flip_double_bond(single),
+        editor.placement().flip_double_bond(single),
         Err(PlacementError::NotDoubleBond {
             order: BondOrder::Single,
             ..
@@ -176,10 +169,10 @@ fn inversions_refuse_rings_and_other_bonds() {
     // the ring.
     let ring_atom = atom(&editor, 0);
     assert!(matches!(
-        editor.invert_stereocenter(ring_atom),
+        editor.placement().invert_stereocenter(ring_atom),
         Err(PlacementError::NoMovableBranches { atom }) if atom == ring_atom
     ));
-    assert_eq!(editor.positions(), unchanged);
+    assert_eq!(editor.positions, unchanged);
     assert_eq!(
         PlacementError::RingBond { bond: ring_bond }.to_string(),
         format!("Cannot flip {ring_bond}. It is in a ring.")

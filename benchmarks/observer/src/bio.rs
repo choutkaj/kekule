@@ -1,4 +1,4 @@
-//! Biomolecule tasks over mmCIF. Atom sites are keyed by `_atom_site.id`.
+//! Biomolecule tasks over mmCIF. Atoms are keyed by `_atom_site.id`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use kekule::dssp::{self, DsspHydrogenBond, DsspOptions};
 use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
 use kekule::molecule::BondOrder;
-use kekule::topology::{AtomSelection, AtomIndex, ResidueClass, ResidueIndex};
+use kekule::topology::{AtomIndex, AtomSelection, ResidueClass, ResidueIndex};
 use kekule::units::Length;
 use serde_json::{json, Value};
 
@@ -102,12 +102,14 @@ fn first_model(document: &MmcifDocument) -> Result<formats::StructureInterpretat
 
 /// Site identity for every atom an interpretation kept.
 fn site_ids(interpretation: &formats::StructureInterpretation) -> BTreeMap<AtomIndex, String> {
+    let provenance = interpretation.provenance();
     interpretation
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .map(|atom| (atom.atom(), atom.atom_site_id().unwrap_or("?").to_owned()))
+        .topology()
+        .atom_ids()
+        .filter_map(|atom| {
+            let source = provenance.atom(atom)?;
+            Some((atom, source.atom_site_id().unwrap_or("?").to_owned()))
+        })
         .collect()
 }
 
@@ -116,33 +118,36 @@ fn site_ids(interpretation: &formats::StructureInterpretation) -> BTreeMap<AtomI
 fn hierarchy(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = first_model(document)?;
     let structure = interpretation.structure();
+    let topology = structure.topology();
+    let provenance = interpretation.provenance();
     let mut facts = Facts::new();
-    for instance in interpretation.provenance().instances() {
-        for atom in instance.atoms() {
-            let view = structure
-                .atom(atom.atom())
-                .ok_or_else(|| Failure::new("interpret", "reported atom missing from structure"))?;
-            let point = view.position().scaled(Length::from_nm(1.0).as_angstrom());
-            let b_factor = view.b_factor().map(|b| b.as_angstrom2());
-            facts.push(json!([
-                "site",
-                atom.atom_site_id().unwrap_or("?"),
-                [
-                    atom.label_asym_id(),
-                    atom.auth_asym_id(),
-                    atom.label_sequence_id(),
-                    atom.author_sequence_id(),
-                    atom.insertion_code(),
-                    atom.label_component_id(),
-                    atom.label_atom_name(),
-                    view.atom().element().symbol().to_ascii_uppercase(),
-                    atom.selected_alternate_location(),
-                    view.occupancy(),
-                    b_factor,
-                    [point.x, point.y, point.z],
-                ]
-            ]));
-        }
+    for (atom, payload) in topology.atoms() {
+        let Some(source) = provenance.atom(atom) else {
+            continue;
+        };
+        let point = structure
+            .position(atom)
+            .ok_or_else(|| Failure::new("interpret", "reported atom missing from structure"))?
+            .scaled(Length::from_nm(1.0).as_angstrom());
+        let b_factor = structure.b_factor(atom).map(|b| b.as_angstrom2());
+        facts.push(json!([
+            "site",
+            source.atom_site_id().unwrap_or("?"),
+            [
+                source.label_asym_id(),
+                source.auth_asym_id(),
+                source.label_sequence_id(),
+                source.author_sequence_id(),
+                source.insertion_code(),
+                source.label_component_id(),
+                topology.label_atom_name(atom),
+                payload.element().symbol().to_ascii_uppercase(),
+                source.selected_alternate_location(),
+                structure.occupancy(atom),
+                b_factor,
+                [point.x, point.y, point.z],
+            ]
+        ]));
     }
     Ok(facts)
 }
@@ -153,10 +158,10 @@ fn connectivity(document: &MmcifDocument) -> Result<Facts, Failure> {
     let ids = site_ids(&interpretation);
     let topology = interpretation.topology();
     let mut facts = Facts::new();
-    for instance in topology.instances() {
-        let molecule = instance.molecule();
-        let id = |atom| ids[&AtomIndex::new(instance.id(), atom)].clone();
-        for (_, bond) in molecule.bonds() {
+    let id = |atom: AtomIndex| ids[&atom].clone();
+    for molecule in topology.molecules() {
+        for &bond in molecule.bonds() {
+            let bond = topology.bond(bond).expect("molecule bonds are live");
             // Biotite's coordination bonds have no direction, so every pair
             // is keyed in site order, dative ones included.
             let mut ends = [id(bond.a()), id(bond.b())];
@@ -172,7 +177,11 @@ fn connectivity(document: &MmcifDocument) -> Result<Facts, Failure> {
             };
             facts.push(json!(["bond", ends[0], ends[1], "order", order]));
         }
-        let mut sites = molecule.atom_ids().map(id).collect::<Vec<_>>();
+        let mut sites = molecule
+            .atoms()
+            .iter()
+            .map(|&atom| id(atom))
+            .collect::<Vec<_>>();
         sites.sort_by_key(|id| site_order(id));
         facts.push(json!(["molecule", sites[0], "sites", sites]));
     }
@@ -195,24 +204,24 @@ fn residue_class(class: ResidueClass) -> &'static str {
 /// author identifiers, which do not depend on which altloc rows were kept.
 fn classification(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = first_model(document)?;
-    let structure = interpretation.structure();
+    let topology = interpretation.topology();
+    let provenance = interpretation.provenance();
     let mut residues: BTreeMap<ResidueIndex, (String, &'static str)> = BTreeMap::new();
-    for instance in interpretation.provenance().instances() {
-        for atom in instance.atoms() {
-            let Some(residue) = structure.atom(atom.atom()).and_then(|view| view.residue()) else {
-                continue;
-            };
-            residues.entry(residue.id()).or_insert_with(|| {
-                let key = format!(
-                    "{}/{}{}/{}",
-                    atom.auth_asym_id().unwrap_or(atom.asym_id()),
-                    atom.author_sequence_id().unwrap_or("?"),
-                    atom.insertion_code().unwrap_or(""),
-                    atom.auth_component_id().unwrap_or(atom.component_id()),
-                );
-                (key, residue_class(residue.class()))
-            });
-        }
+    for atom in topology.atom_ids() {
+        let (Some(source), Some(residue)) = (provenance.atom(atom), topology.residue_of(atom))
+        else {
+            continue;
+        };
+        residues.entry(residue.index()).or_insert_with(|| {
+            let key = format!(
+                "{}/{}{}/{}",
+                source.auth_asym_id().unwrap_or(source.asym_id()),
+                source.author_sequence_id().unwrap_or("?"),
+                source.insertion_code().unwrap_or(""),
+                source.auth_component_id().unwrap_or(source.component_id()),
+            );
+            (key, residue_class(residue.class()))
+        });
     }
     let mut facts = residues
         .into_values()
@@ -308,17 +317,14 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
     let structures = interpretation.structure_set();
     let topology: Arc<_> = structures.shared_topology();
     let first = &interpretation.provenance()[0];
-    let alpha = first
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .filter(|atom| atom.label_atom_name() == Some("CA"))
-        .filter(|atom| {
-            topology
-                .atom(atom.atom())
-                .is_some_and(|view| view.atom().element().symbol() == "C")
+    let alpha = topology
+        .atoms()
+        .filter(|&(atom, payload)| {
+            first.atom(atom).is_some()
+                && topology.label_atom_name(atom) == Some("CA")
+                && payload.element().symbol() == "C"
         })
-        .map(|atom| atom.atom())
+        .map(|(atom, _)| atom)
         .collect::<Vec<_>>();
     let count = alpha.len();
     let selection = AtomSelection::from_atoms(Arc::clone(&topology), alpha)

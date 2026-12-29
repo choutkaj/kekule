@@ -83,7 +83,7 @@ states every such bond. The PDB writer lists every bond of `HETATM` residues
 that `CONECT` records can state in either case, and with a dictionary relies
 on it for the others, such as dative bonds.
 
-A `StructureEditor` takes a library, `set_components`: the hydrogens it adds
+Builder placement takes a library, `Placement::with_components`: the hydrogens it adds
 then take the names their residue's template has for them, and heavy atoms none
 that the template has for another atom. Load
 the components of the structure with `ComponentDictionary::library`. Without a

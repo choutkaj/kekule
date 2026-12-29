@@ -4,9 +4,7 @@ use kekule::descriptors::{
     MolecularDescriptorError, RotatableBondOptions,
 };
 use kekule::diagnostics::UnknownHydrogenCount;
-use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, Molecule};
-use kekule::topology::TopologyEditor;
-use kekule::topology::AtomIndex;
+use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::aromaticity::{self as aromaticity_api, AromaticityModel};
 use kekule::perception::rings::{self as rings_api, RingPerceptionOptions};
 use kekule::perception::valence::{
@@ -14,17 +12,20 @@ use kekule::perception::valence::{
 };
 use kekule::perception::PerceptionErrorKind;
 use kekule::smiles;
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 
 fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).expect("test element")
 }
 
-fn read_smiles(source: &str) -> Result<Molecule, Box<dyn std::error::Error>> {
-    let mut molecules = smiles::parse_str(source, Default::default())?
+fn read_smiles(source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    let topology = smiles::parse_str(source, Default::default())?
         .interpret(Default::default())?
-        .into_molecules();
-    assert_eq!(molecules.len(), 1, "{source}");
-    Ok(molecules.pop().unwrap())
+        .into_topology();
+    assert_eq!(topology.molecule_count(), 1, "{source}");
+    Ok(topology)
 }
 
 #[test]
@@ -63,7 +64,7 @@ fn fixed_counts_need_no_perception_and_inferred_ones_do() {
     graph
         .add_bond(fixed, inferred, BondOrder::Single)
         .expect("bond");
-    let mut molecule = graph.finish().expect("ethane");
+    let (mut molecule, _) = graph.finish().expect("ethane");
 
     assert_eq!(
         molecular_formula(&molecule),
@@ -83,14 +84,14 @@ fn fixed_counts_need_no_perception_and_inferred_ones_do() {
 #[test]
 fn no_carbon_formula_and_charge_are_reported_per_connected_entity() {
     let document = smiles::parse_str("[NH4+].[Cl-]", Default::default()).expect("salt parses");
-    let components = document
+    let salt = document
         .interpret(Default::default())
         .expect("salt interprets")
-        .into_molecules();
-    let formulas = components
-        .iter()
+        .into_topology();
+    let formulas = salt
+        .molecules()
         .map(|component| {
-            molecular_formula(component)
+            molecular_formula(&component.to_topology().0)
                 .expect("component formula")
                 .to_string()
         })

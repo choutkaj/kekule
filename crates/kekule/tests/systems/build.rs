@@ -10,13 +10,14 @@ use kekule::{
     molecule::{Element, VanDerWaalsRadiusSource},
     properties::{PropertyKey, PropertyValue},
     structure::{Positions, Structure},
-    topology::{AtomSiteMetadata, MoleculeClass, ResidueClass},
+    topology::{MoleculeClass, ResidueClass},
 };
 use std::sync::Arc;
 
 fn structure(smiles: &str) -> Structure {
-    let m = kekule::smiles::to_molecules(smiles).unwrap().remove(0);
-    Structure::from_molecule(m.clone(), &Positions::zeros(m.atom_count())).unwrap()
+    let topology = kekule::smiles::to_topology(smiles).unwrap();
+    let atoms = topology.atom_count();
+    Structure::new(topology, Positions::zeros(atoms)).unwrap()
 }
 fn boxed(smiles: &str) -> Structure {
     let mut m = structure(smiles);
@@ -36,7 +37,7 @@ fn key(name: &str) -> PropertyKey {
 #[test]
 fn box_shapes_units_padding_and_snapshot_identity() {
     let mut m = structure("CC");
-    let atoms = m.topology().atom_ids().to_vec();
+    let atoms = m.topology().atom_ids().collect::<Vec<_>>();
     m.set_atom_positions([
         (atoms[0], Point3::new(20.0, 30.0, 40.0)),
         (atoms[1], Point3::new(22.0, 30.0, 40.0)),
@@ -149,21 +150,21 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
         assert!(report.waters_added() > 100);
         assert_eq!(m.atom_count(), 1 + 3 * report.waters_added());
         assert_eq!(m.topology().bond_count(), 2 * report.waters_added());
-        assert_eq!(m.topology().definition_count(), 2);
+        assert_eq!(m.topology().unique_molecules().len(), 2);
         assert_eq!(m.cell(), old.cell());
         assert_eq!(points(&m)[0], points(&old)[0]);
         assert!(!Arc::ptr_eq(&m.shared_topology(), &old.shared_topology()));
         let geometry = Lattice::new(*m.cell().unwrap()).unwrap();
         let mut oxygens = vec![];
-        for water in m.topology().instances().skip(1) {
+        for water in m.topology().molecules().skip(1) {
             assert_eq!(water.class(), MoleculeClass::Water);
-            assert_eq!(water.molecule().atom_count(), 3);
-            assert_eq!(water.molecule().bond_count(), 2);
-            let atoms: Vec<_> = water.atoms().collect();
-            assert_eq!(atoms[0].element().symbol(), "O");
+            assert_eq!(water.atom_count(), 3);
+            assert_eq!(water.bond_count(), 2);
+            let atoms = water.atoms();
+            assert_eq!(m.topology().atom(atoms[0]).unwrap().element().symbol(), "O");
             let p: Vec<_> = atoms
                 .iter()
-                .map(|view| m.position(view.id()).unwrap())
+                .map(|&atom| m.position(atom).unwrap())
                 .collect();
             for h in &p[1..] {
                 assert!(((*h - p[0]).norm() - 0.09572).abs() < 0.0002);
@@ -189,7 +190,12 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
         for residue in m.topology().residues() {
             assert_eq!(residue.class(), ResidueClass::Water);
         }
-        assert_eq!(m.topology().atom_sites().count(), 3 * report.waters_added());
+        let in_residues = m
+            .topology()
+            .residues()
+            .map(|residue| residue.atoms().len())
+            .sum::<usize>();
+        assert_eq!(in_residues, 3 * report.waters_added());
     }
 }
 
@@ -221,16 +227,16 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
         assert_eq!(
             a.topology()
                 .atoms()
-                .map(|atom| i64::from(atom.formal_charge()))
+                .map(|(_, atom)| i64::from(atom.formal_charge()))
                 .sum::<i64>(),
             0
         );
         let geom = Lattice::new(*a.cell().unwrap()).unwrap();
         let ions: Vec<_> = a
             .topology()
-            .instances()
+            .molecules()
             .filter(|m| m.class() == MoleculeClass::Ion)
-            .map(|m| a.position(m.atoms().next().unwrap().id()).unwrap())
+            .map(|m| a.position(m.atoms()[0]).unwrap())
             .collect();
         for i in 0..ions.len() {
             for j in i + 1..ions.len() {
@@ -286,7 +292,7 @@ fn overrides_validate_topology_charge_and_ion_species() {
             report.negative_ions_added() + 2
         );
         assert_eq!(report.charge_basis(), SoluteChargeBasis::Override);
-        assert_eq!(m.topology().atoms().next().unwrap().formal_charge(), 0);
+        assert_eq!(m.topology().atoms().next().unwrap().1.formal_charge(), 0);
     }
 }
 
@@ -339,57 +345,53 @@ fn errors_leave_every_part_of_structure_unchanged() {
 #[test]
 fn original_entities_properties_and_existing_water_survive() {
     let source = structure("[H]O[H]");
-    let ids = source.topology().atom_ids().to_vec();
-    let mut editor = source.into_editor();
+    let ids = source.topology().atom_ids().collect::<Vec<_>>();
+    let mut editor = source.topology().edit();
     let chain = editor.add_chain("SOL1", None).unwrap();
     let residue = editor
         .add_residue(chain, "HOH", None, Some("123".into()), None)
         .unwrap();
-    for (i, id) in ids.iter().enumerate() {
-        let atom = editor.topology().atom_handle(*id).unwrap();
+    for (i, &atom) in ids.iter().enumerate() {
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
         editor
-            .add_atom_site(
-                residue,
-                atom,
-                AtomSiteMetadata::default().with_label_atom_id(Some(format!("old{i}"))),
-            )
+            .set_label_atom_name(atom, Some(&format!("old{i}")))
             .unwrap();
     }
     editor
-        .topology_mut()
         .properties_mut()
         .owner_mut()
         .insert(key("topology_note"), PropertyValue::Int(1))
         .unwrap();
-    let mut m = editor.finish().unwrap();
-    let chain = m.topology().chains().next().unwrap().id();
-    let residue = m.topology().residues().next().unwrap().id();
+    let (topology, map) = editor.finish().unwrap();
+    let mut m = source.edited(topology, &map, &[]).unwrap();
+    let chain = m.topology().chains().next().unwrap().index();
+    let residue = m.topology().residues().next().unwrap().index();
     m.geometry_mut()
         .properties_mut()
         .owner_mut()
         .insert(key("model_note"), PropertyValue::Int(2))
         .unwrap();
-    let row = m.topology().atom_index(ids[0]).unwrap();
     m.geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(key("atom_note"), row, Some(PropertyValue::Int(3)))
+        .set_value(key("atom_note"), ids[0], Some(PropertyValue::Int(3)))
         .unwrap();
     build::add_periodic_box(&mut m, &BoxSizing::Dimensions(Vector3::new(3.0, 3.0, 3.0))).unwrap();
     let before = m.clone();
     let report = build::solvate(&mut m, &options()).unwrap();
-    assert_eq!(&m.topology().atom_ids()[..ids.len()], ids);
+    assert_eq!(
+        m.topology().atom_ids().take(ids.len()).collect::<Vec<_>>(),
+        ids
+    );
     assert_eq!(&points(&m)[..ids.len()], points(&before));
-    assert_eq!(
-        m.atom(ids[0]).unwrap().geometry_property(&key("atom_note")),
-        Some(PropertyValue::Int(3))
-    );
-    assert_eq!(
-        m.atom(m.topology().atom_ids()[3])
+    let atom_note = |atom| {
+        m.properties()
+            .atoms()
+            .value(&key("atom_note"), atom)
             .unwrap()
-            .geometry_property(&key("atom_note")),
-        None
-    );
+    };
+    assert_eq!(atom_note(ids[0]), Some(PropertyValue::Int(3)));
+    assert_eq!(atom_note(m.topology().atom_ids().nth(3).unwrap()), None);
     assert_eq!(
         report.cleared_topology_properties(),
         vec![key("topology_note")]
@@ -407,7 +409,7 @@ fn original_entities_properties_and_existing_water_survive() {
         residue_record(before.topology().residue(residue).unwrap())
     );
     assert!(m.topology().chains().any(|c| c.label_id() == "SOL2"));
-    assert_eq!(before.topology().instance_count(), 1);
+    assert_eq!(before.topology().molecule_count(), 1);
 }
 
 #[test]
@@ -454,7 +456,7 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
         ],
     ] {
         let mut m = structure("C");
-        let atom = m.topology().atom_ids()[0];
+        let atom = m.topology().atom_ids().next().unwrap();
         let position = Point3::new(25.0, -11.0, 8.0);
         m.set_atom_positions([(atom, position)]).unwrap();
         let cell = PeriodicCell::new(vectors, [true; 3]).unwrap();
@@ -463,8 +465,8 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
         assert!(report.waters_added() > 100);
         assert_eq!(m.position(atom).unwrap(), position);
         let geometry = Lattice::new(cell).unwrap();
-        for water in m.topology().instances().skip(1) {
-            let oxygen = water.atoms().next().unwrap().id();
+        for water in m.topology().molecules().skip(1) {
+            let oxygen = water.atoms()[0];
             let f = geometry
                 .fractional(m.position(oxygen).unwrap() - position)
                 .unwrap();
@@ -546,7 +548,7 @@ fn all_candidate_waters_can_be_replaced_without_unused_definitions() {
     .unwrap();
     assert_eq!(report.waters_added(), 0);
     assert_eq!(report.negative_ions_added(), count);
-    assert_eq!(m.topology().definition_count(), 2);
+    assert_eq!(m.topology().unique_molecules().len(), 2);
     assert_eq!(m.atom_count(), 1 + count);
     assert_eq!(m.topology().bond_count(), 0);
 }
@@ -554,7 +556,7 @@ fn all_candidate_waters_can_be_replaced_without_unused_definitions() {
 #[test]
 fn translation_that_loses_water_geometry_is_rejected_atomically() {
     let mut m = boxed("C");
-    let id = m.topology().atom_ids()[0];
+    let id = m.topology().atom_ids().next().unwrap();
     m.set_atom_positions([(id, Point3::new(1e20, 0.0, 0.0))])
         .unwrap();
     let before = m.clone();
@@ -593,8 +595,8 @@ fn copies_of_one_seed_water_never_sit_one_distance_apart() {
     let oxygens = m
         .topology()
         .atoms()
-        .filter(|atom| atom.element().symbol() == "O")
-        .map(|atom| m.position(atom.id()).unwrap())
+        .filter(|(_, atom)| atom.element().symbol() == "O")
+        .map(|(atom, _)| m.position(atom).unwrap())
         .collect::<Vec<_>>();
     let mut distances = Vec::new();
     for (index, a) in oxygens.iter().enumerate() {

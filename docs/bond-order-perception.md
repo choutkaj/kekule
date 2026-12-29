@@ -13,9 +13,9 @@ so. Perception is the explicit step from there:
 
 | You hold | Call |
 | --- | --- |
-| A `Molecule` and its `Positions` | `infer_bond_orders` (no change) |
-| A `MoleculeEditor` and its `Positions` | `assign_bond_orders` |
-| A `StructureEditor` and the atoms of a ligand or residue | `assign_structure_bond_orders` |
+| A `Topology` and its `Positions` | `infer_bond_orders` (no change) |
+| A `TopologyEditor` and its `Positions` | `assign_bond_orders` |
+| A `TopologyEditor`, its `Positions`, and the atoms of a ligand or residue | `assign_listed_bond_orders` |
 | An XYZ document | `XyzInterpretOptions::with_bond_orders(Some(options))` |
 | An mmCIF or PDB entry with residues that have no template | `ConnectivityOptions::with_perceive_bond_orders(true)` |
 

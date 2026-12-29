@@ -50,6 +50,15 @@ pub(crate) struct DraftHierarchy {
     atom_names: Vec<AtomNames>,
 }
 
+/// A published hierarchy, the chain and residue slots it kept, and the map
+/// from draft chain and residue slots to published indices.
+pub(super) type PublishedHierarchy = (
+    Hierarchy,
+    Vec<usize>,
+    Vec<usize>,
+    (Vec<Option<ChainIndex>>, Vec<Option<ResidueIndex>>),
+);
+
 impl DraftHierarchy {
     pub(crate) fn from_hierarchy(hierarchy: Hierarchy) -> Self {
         let (chains, residues, atom_residues, atom_names) = hierarchy.into_columns();
@@ -136,15 +145,7 @@ impl DraftHierarchy {
     /// and residue maps: chains in slot order, then the residues of each
     /// chain in chain order. Residues without atoms, and then chains without
     /// residues, are removed.
-    pub(super) fn publish(
-        &self,
-        atoms: &[usize],
-    ) -> (
-        Hierarchy,
-        Vec<usize>,
-        Vec<usize>,
-        (Vec<Option<ChainIndex>>, Vec<Option<ResidueIndex>>),
-    ) {
+    pub(super) fn publish(&self, atoms: &[usize]) -> PublishedHierarchy {
         let mut chain_map = vec![None; self.chains.0.len()];
         let mut residue_map = vec![None; self.residues.0.len()];
         let mut chains = Vec::new();

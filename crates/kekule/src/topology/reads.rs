@@ -155,16 +155,12 @@ macro_rules! graph_reads {
             /// `None` when `bond` is absent or not double, and when the chain
             /// closes into a ring and so has no ends.
             ///
-            /// In a topology,
-            /// [`AtomIndex::new`]($crate::topology::AtomIndex::new)
-            /// qualifies the chain's atoms with the instance.
-            ///
             /// ```
             /// use kekule::smiles;
             /// use kekule::stereo::CumulatedChainCenter;
             ///
             /// // Penta-2,3-diene, an allene.
-            /// let molecule = smiles::to_molecules("CC=C=CC")?.remove(0);
+            /// let molecule = smiles::to_topology("CC=C=CC")?;
             /// let atoms: Vec<_> = molecule.atom_ids().collect();
             /// let bond = molecule.bond_between(atoms[1], atoms[2]).unwrap();
             ///

@@ -6,8 +6,6 @@
 
 use std::collections::BTreeMap;
 
-use kekule::molecule::Molecule;
-use kekule::topology::AtomIndex;
 use kekule::smiles;
 use kekule::stereo::cip::{
     assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignmentFailure,
@@ -17,12 +15,14 @@ use kekule::stereo::{
     StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
     TetrahedralOrientation, TetrahedralStereo,
 };
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
 
 use crate::support::{cip_labels, StereoFocus};
 
 /// Tetrahedral labels as `<one-based SMILES atom><descriptor>`.
 fn labels(source: &str) -> Vec<String> {
-    let mut molecule = smiles::to_molecules(source).unwrap().pop().unwrap();
+    let mut molecule = smiles::to_topology(source).unwrap();
     molecule.perceive().unwrap();
     cip_labels(&mut molecule)
         .into_iter()
@@ -189,13 +189,13 @@ fn exocyclic_carbonyl_duplicates_keep_oxygen() {
     ]);
 }
 
-fn perceived(source: &str) -> Molecule {
-    let mut molecule = smiles::to_molecules(source).unwrap().remove(0);
+fn perceived(source: &str) -> Topology {
+    let mut molecule = smiles::to_topology(source).unwrap();
     molecule.perceive().unwrap();
     molecule
 }
 
-fn installed(molecule: &Molecule) -> BTreeMap<StereoElementId, StereoDescriptor> {
+fn installed(molecule: &Topology) -> BTreeMap<StereoElementId, StereoDescriptor> {
     let cip = molecule.perception().cip().expect("installed");
     cip.cip_descriptors().collect()
 }
@@ -303,7 +303,7 @@ fn partial_assignments_agree_with_the_complete_one() {
 #[test]
 fn a_partial_assignment_still_needs_a_sound_molecule() {
     // Without valence perception no hydrogen count is known.
-    let mut molecule = smiles::to_molecules("F[C@H](Cl)C").unwrap().remove(0);
+    let mut molecule = smiles::to_topology("F[C@H](Cl)C").unwrap();
     let error = assign_rankable_cip_descriptors(&mut molecule, Default::default()).unwrap_err();
     assert!(!error.cip_failures().is_empty());
     for failure in error.cip_failures() {
@@ -316,10 +316,7 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     assert!(molecule.perception().cip().is_none());
 
     // A nonstereogenic element is skipped, not unranked.
-    let mut editor = smiles::to_molecules("FC(Cl)(C)C")
-        .unwrap()
-        .remove(0)
-        .into_editor();
+    let mut editor = smiles::to_topology("FC(Cl)(C)C").unwrap().into_editor();
     let carriers = [0, 2, 3, 4].map(|index| StereoCarrier::Atom(AtomIndex::new(index)));
     let center = TetrahedralStereo::new(
         AtomIndex::new(1),
@@ -329,7 +326,7 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     editor
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(center)))
         .unwrap();
-    let mut molecule = editor.finish().unwrap();
+    let (mut molecule, _) = editor.finish().unwrap();
     molecule.perceive().unwrap();
     let report = assign_rankable_cip_descriptors(&mut molecule, Default::default()).unwrap();
     assert!(report.unranked().is_empty());

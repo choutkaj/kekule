@@ -4,18 +4,31 @@ use super::*;
 fn lookup_preparation_drops_isotopes_without_mutating_input() {
     // PubChem CID 143783 from the locked pubchem-100k corpus. The OpenFF
     // Toolkit's charge representation retains no isotopic masses.
-    let mut input = kekule::smiles::to_molecules("[2H]C([2H])([2H])C([2H])([2H])SCC")
-        .unwrap()
-        .remove(0);
+    let mut input = kekule::smiles::to_topology("[2H]C([2H])([2H])C([2H])([2H])SCC").unwrap();
     input.perceive().unwrap();
     input.add_hydrogens(Default::default()).unwrap();
     let before = input.clone();
-    let prepared = lookup_molecule(&input).unwrap();
-    assert!(prepared.atoms().all(|(_, a)| a.isotope().is_none()));
+    let prepared = lookup_molecule(input.molecule(0).unwrap()).unwrap();
+    assert!(prepared
+        .topology
+        .atoms()
+        .all(|(_, a)| a.isotope().is_none()));
     assert_eq!(input, before);
+    assert_eq!(prepared.topology.atom_count(), input.atom_count());
+    assert_eq!(prepared.atoms, input.atom_ids().collect::<Vec<_>>());
+}
+
+#[test]
+fn lookup_preparation_names_the_input_atoms_of_an_isotope_free_copy() {
+    // Water is atoms 0 to 2; the deuterated methanol's carbon, atom 5, has
+    // implicit hydrogens.
+    let input = kekule::smiles::to_topology("[H]O[H].[2H]OC").unwrap();
+    let error = lookup_molecule(input.molecule(1).unwrap()).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::UnsupportedMolecule);
+    assert_eq!(error.atoms(), [AtomIndex::new(5)]);
     assert_eq!(
-        prepared.atom_ids().collect::<Vec<_>>(),
-        input.atom_ids().collect::<Vec<_>>()
+        error.to_string(),
+        "Atom 5 has implicit hydrogens. Add them as explicit atoms."
     );
 }
 
@@ -25,8 +38,11 @@ fn lookup_selects_exact_entry_molecules_ignoring_isotopes() {
     // Heavy water selects the same Ash entry as water, as upstream does.
     let model = NaglModel::ash().unwrap();
     let select = |smiles: &str| {
-        let m = kekule::smiles::to_molecules(smiles).unwrap().remove(0);
-        model.lookup_key(&m).unwrap().map(str::to_owned)
+        let m = kekule::smiles::to_topology(smiles).unwrap();
+        model
+            .lookup_key(m.molecule(0).unwrap())
+            .unwrap()
+            .map(str::to_owned)
     };
     assert_eq!(select("[H]O[H]").as_deref(), Some("InChI=1/H2O/h1H2"));
     assert_eq!(select("[2H]O[2H]"), select("[H]O[H]"));

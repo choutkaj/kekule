@@ -65,3 +65,6 @@ pub(crate) use stereo::{
     StereoElementKind, StereoFocus, StereoGroup, StereoGroupKind, StereoValidationError,
     StereoViolation, TetrahedralOrientation, TetrahedralStereo,
 };
+
+#[cfg(test)]
+mod tests;

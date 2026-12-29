@@ -6,32 +6,26 @@ use std::fmt;
 use std::sync::Arc;
 
 use kekule::charges::{
-    self, ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, ChargeSystem,
-    ComputedCharges, DefinitionCharges, FormalCharges, Gasteiger, GasteigerOptions, PartialCharges,
-    CHARGE_SUM_TOLERANCE,
+    self, ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, FormalCharges,
+    Gasteiger, GasteigerOptions, MoleculeCharges, PartialCharges, CHARGE_SUM_TOLERANCE,
 };
 use kekule::diagnostics::{Countable, LengthMismatch};
-use kekule::topology::AtomIndex;
 use kekule::smiles;
-use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology, AtomIndex};
+use kekule::topology::{AtomIndex, Molecule, Topology};
 
 use crate::support::ordered_topology;
 
 const TEST: ChargeModelName = ChargeModelName::from_static("test.model");
 
-/// Returns fixed charges and one detail-free origin per instance.
+/// Returns, for each atom of a molecule, the value at its topology index,
+/// with a detail-free origin.
 struct Fixed {
     charges: Vec<f64>,
-    origins: Option<usize>,
 }
 
 impl Fixed {
     fn new(values: Vec<f64>) -> Self {
-        Self {
-            charges: values,
-            origins: None,
-        }
+        Self { charges: values }
     }
 }
 
@@ -40,46 +34,45 @@ impl ChargeModel for Fixed {
         TEST
     }
 
-    fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        let origins = self
-            .origins
-            .unwrap_or_else(|| system.topology().instance_count());
-        Ok(ComputedCharges::new(
-            self.charges.clone(),
-            vec![ChargeOrigin::new(TEST); origins],
-        ))
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+        let charges = molecule
+            .atoms()
+            .iter()
+            .filter_map(|atom| self.charges.get(atom.index()).copied())
+            .collect();
+        Ok(MoleculeCharges::new(charges, ChargeOrigin::new(TEST)))
     }
 }
 
 fn water_and_ammonium() -> Arc<Topology> {
-    // Dense order H O H, then H N H H H.
-    smiles::to_topology("[H]O[H].[H][N+]([H])([H])[H]").unwrap()
+    // Atom order H O H, then H N H H H.
+    Arc::new(smiles::to_topology("[H]O[H].[H][N+]([H])([H])[H]").unwrap())
 }
 
 #[test]
-fn checked_charges_keep_the_topology_and_dense_order() {
+fn checked_charges_keep_the_topology_and_atom_order() {
     let topology = water_and_ammonium();
     let values = vec![0.4, -0.8, 0.4, 0.3, -0.2, 0.3, 0.3, 0.3];
     let charges = charges::assign(&Fixed::new(values.clone()), Arc::clone(&topology)).unwrap();
     assert!(Arc::ptr_eq(&charges.shared_topology(), &topology));
-    assert!(charges.topology().same_layout(&topology));
+    assert!(charges.topology().shares_layout(&topology));
     assert_eq!(charges.charges(), values.as_slice());
     assert_eq!(charges.charges().to_vec(), values);
-    let nitrogen = AtomIndex::new(MoleculeInstanceId::new(1), AtomIndex::new(1));
+    let nitrogen = AtomIndex::new(4);
     assert_eq!(charges.atom(nitrogen).unwrap().as_e(), -0.2);
-    assert_eq!(
-        charges.atom_at(AtomIndex::new(0)).unwrap().as_e(),
-        0.4
-    );
-    assert!(charges.atom_at(AtomIndex::new(8)).is_none());
+    assert_eq!(charges.atom(AtomIndex::new(0)).unwrap().as_e(), 0.4);
+    assert!(charges.atom(AtomIndex::new(8)).is_none());
     assert_eq!(charges.origins().len(), 2);
     assert_eq!(charges.origins()[1].model(), &TEST);
+    assert_eq!(charges.origin(nitrogen).unwrap().model(), &TEST);
 }
 
 #[test]
 fn charges_need_one_finite_value_per_atom() {
     let topology = water_and_ammonium();
-    let error = charges::assign(&Fixed::new(vec![0.0; 7]), Arc::clone(&topology)).unwrap_err();
+    let error =
+        PartialCharges::from_values(Arc::clone(&topology), vec![0.0; 7], ChargeOrigin::new(TEST))
+            .unwrap_err();
     assert!(matches!(
         error,
         ChargeError::Count(mismatch) if mismatch == LengthMismatch::new(Countable::PartialCharge, 8, 7)
@@ -88,24 +81,33 @@ fn charges_need_one_finite_value_per_atom() {
         error.to_string(),
         "There are 7 partial charges instead of 8."
     );
+    // A model that misses an atom of a molecule fails on that molecule.
+    let error = charges::assign(&Fixed::new(vec![0.0; 7]), Arc::clone(&topology)).unwrap_err();
+    assert!(matches!(
+        &error,
+        ChargeError::Model { molecule: Some(1), source }
+            if source.downcast_ref::<LengthMismatch>()
+                == Some(&LengthMismatch::new(Countable::PartialCharge, 5, 4))
+    ));
+    assert_eq!(
+        kekule::diagnostics::ErrorChain::new(&error).to_string(),
+        "Cannot assign charges to molecule 1. There are 4 partial charges instead of 5."
+    );
 
     let mut values = vec![0.0; 8];
     values[4] = f64::NAN;
     let error = charges::assign(&Fixed::new(values), Arc::clone(&topology)).unwrap_err();
     assert!(matches!(error, ChargeError::NonFinite(index) if index.index() == 4));
-    assert_eq!(
-        error.to_string(),
-        "The charge of atom index 4 is not finite."
-    );
+    assert_eq!(error.to_string(), "The charge of atom 4 is not finite.");
 
-    let mut model = Fixed::new(vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
-    model.origins = Some(1);
-    let error = charges::assign(&model, topology).unwrap_err();
+    let values = vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    let error = PartialCharges::from_molecules(topology, values, vec![ChargeOrigin::new(TEST)])
+        .unwrap_err();
     assert_eq!(error.to_string(), "There is 1 charge origin instead of 2.");
 }
 
 #[test]
-fn each_instance_sums_to_its_formal_charge_and_is_never_rescaled() {
+fn each_molecule_sums_to_its_formal_charge_and_is_never_rescaled() {
     let topology = water_and_ammonium();
     // Water sums to zero; ammonium to 1 + 5e-7, within the tolerance.
     let close = vec![0.4, -0.8, 0.4, 0.3, -0.2, 0.3, 0.3, 0.3 + 5e-7];
@@ -113,28 +115,28 @@ fn each_instance_sums_to_its_formal_charge_and_is_never_rescaled() {
     assert_eq!(charges.charges(), close.as_slice());
     assert_eq!(CHARGE_SUM_TOLERANCE.as_e(), 1e-6);
 
-    // Charges whose total is right but whose instances are not.
+    // Charges whose total is right but whose molecules are not.
     let shifted = vec![0.5, -0.8, 0.4, 0.3, -0.3, 0.3, 0.3, 0.3];
     let error = charges::assign(&Fixed::new(shifted), topology).unwrap_err();
     let ChargeError::Sum {
-        instance,
+        molecule,
         sum,
         formal,
     } = &error
     else {
         panic!("{error}");
     };
-    assert_eq!(instance.index(), 0);
+    assert_eq!(*molecule, 0);
     assert!((sum.as_e() - 0.1).abs() < 1e-12);
     assert_eq!(*formal, 0);
     assert_eq!(
         error.to_string(),
-        "The charges of instance 0 sum to 0.100000 e, not to its formal charge 0 e."
+        "The charges of molecule 0 sum to 0.100000 e, not to its formal charge 0 e."
     );
 }
 
 #[test]
-fn from_values_gives_every_instance_one_origin() {
+fn from_values_gives_every_molecule_one_origin() {
     let topology = water_and_ammonium();
     let values = vec![0.4, -0.8, 0.4, 0.3, -0.2, 0.3, 0.3, 0.3];
     let charges = PartialCharges::from_values(topology, values, ChargeOrigin::new(TEST)).unwrap();
@@ -147,7 +149,7 @@ fn from_values_gives_every_instance_one_origin() {
     let error =
         PartialCharges::from_values(water_and_ammonium(), vec![0.0; 8], ChargeOrigin::new(TEST))
             .unwrap_err();
-    assert!(matches!(error, ChargeError::Sum { instance, .. } if instance.index() == 1));
+    assert!(matches!(error, ChargeError::Sum { molecule: 1, .. }));
 }
 
 #[test]
@@ -164,43 +166,52 @@ fn an_origin_tells_apart_models_that_share_a_name() {
 }
 
 #[test]
-fn from_instances_keeps_each_instance_origin_and_checks_as_assign_does() {
+fn from_molecules_keeps_each_molecule_origin_and_checks_as_assign_does() {
     let other = ChargeModelName::from_static("test.other");
     let origins = || vec![ChargeOrigin::new(TEST), ChargeOrigin::new(other.clone())];
     let values = vec![0.4, -0.8, 0.4, 0.3, -0.2, 0.3, 0.3, 0.3];
     let charges =
-        PartialCharges::from_instances(water_and_ammonium(), values.clone(), origins()).unwrap();
+        PartialCharges::from_molecules(water_and_ammonium(), values.clone(), origins()).unwrap();
     assert_eq!(charges.charges(), values.as_slice());
     assert_eq!(charges.origins()[0].model(), &TEST);
     assert_eq!(charges.origins()[1].model(), &other);
 
-    // Every rejection is the one `assign` gives for the same values.
+    // A rejection of the values is the one `assign` gives for them.
     let cases = [
-        (values[..7].to_vec(), origins()),
-        (
-            {
-                let mut v = values.clone();
-                v[4] = f64::INFINITY;
-                v
-            },
-            origins(),
-        ),
-        (vec![0.0; 8], origins()),
-        (values.clone(), vec![ChargeOrigin::new(TEST)]),
+        {
+            let mut v = values.clone();
+            v[4] = f64::INFINITY;
+            v
+        },
+        vec![0.0; 8],
     ];
-    for (values, origins) in cases {
-        let model = Fixed {
-            charges: values.clone(),
-            origins: Some(origins.len()),
-        };
+    for values in cases {
+        let model = Fixed::new(values.clone());
         let direct =
-            PartialCharges::from_instances(water_and_ammonium(), values, origins).unwrap_err();
+            PartialCharges::from_molecules(water_and_ammonium(), values, origins()).unwrap_err();
         let assigned = charges::assign(&model, water_and_ammonium()).unwrap_err();
         assert_eq!(direct.to_string(), assigned.to_string());
     }
+    // Counts are checked against the topology: one charge per atom and one
+    // origin per molecule. A model charges one molecule, so `assign` cannot
+    // return the wrong number of origins.
+    let short =
+        PartialCharges::from_molecules(water_and_ammonium(), values[..7].to_vec(), origins())
+            .unwrap_err();
+    assert_eq!(
+        short.to_string(),
+        "There are 7 partial charges instead of 8."
+    );
+    let one = PartialCharges::from_molecules(
+        water_and_ammonium(),
+        values.clone(),
+        vec![ChargeOrigin::new(TEST)],
+    )
+    .unwrap_err();
+    assert_eq!(one.to_string(), "There is 1 charge origin instead of 2.");
 }
 
-/// Fails for the whole system, naming no definition.
+/// Fails without naming a molecule.
 struct Diverges;
 
 impl ChargeModel for Diverges {
@@ -208,74 +219,33 @@ impl ChargeModel for Diverges {
         TEST
     }
 
-    fn compute(&self, _system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
+    fn charge(&self, _molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
         Err(ChargeError::model(Refused))
     }
 }
 
 #[test]
-fn a_model_failure_without_a_definition_keeps_its_source() {
+fn a_model_failure_is_named_by_its_molecule_and_keeps_its_source() {
+    let unnamed = ChargeError::model(Refused);
+    assert!(matches!(unnamed, ChargeError::Model { molecule: None, .. }));
+    assert_eq!(unnamed.to_string(), "Cannot assign the charges.");
+    assert!(unnamed
+        .source()
+        .unwrap()
+        .downcast_ref::<Refused>()
+        .is_some());
+
+    // `assign` adds the molecule the model failed on.
     let error = charges::assign(&Diverges, water_and_ammonium()).unwrap_err();
     assert!(matches!(
         error,
         ChargeError::Model {
-            definition: None,
+            molecule: Some(0),
             ..
         }
     ));
-    assert_eq!(error.to_string(), "Cannot assign the charges.");
+    assert_eq!(error.to_string(), "Cannot assign charges to molecule 0.");
     assert!(error.source().unwrap().downcast_ref::<Refused>().is_some());
-}
-
-/// Reads coordinates: each atom's charge is its x coordinate in nm.
-struct FromPositions;
-
-impl ChargeModel for FromPositions {
-    fn name(&self) -> ChargeModelName {
-        ChargeModelName::from_static("test.positions")
-    }
-
-    fn requires_geometry(&self) -> bool {
-        true
-    }
-
-    fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        let structure = system.structure().expect("assigned for a structure");
-        assert!(structure.topology().same_layout(system.topology()));
-        let charges = (0..structure.atom_count())
-            .map(|index| {
-                let point = structure.positions().get(index).unwrap();
-                point.x
-            })
-            .collect();
-        Ok(ComputedCharges::new(
-            charges,
-            vec![ChargeOrigin::new(self.name()); system.topology().instance_count()],
-        ))
-    }
-}
-
-#[test]
-fn a_model_that_reads_coordinates_needs_a_structure() {
-    let topology = smiles::to_topology("[H][H]").unwrap();
-    let error = charges::assign(&FromPositions, topology.clone()).unwrap_err();
-    assert!(
-        matches!(&error, ChargeError::GeometryRequired(name) if name.as_str() == "test.positions")
-    );
-    assert_eq!(
-        error.to_string(),
-        "The charge model \"test.positions\" needs coordinates."
-    );
-
-    let points = vec![
-        kekule::math::Point3::new(0.25, 0.0, 0.0),
-        kekule::math::Point3::new(-0.25, 0.0, 0.0),
-    ];
-    let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
-    let charges =
-        charges::assign_for_structure(&FromPositions, structure.as_structure_view()).unwrap();
-    assert_eq!(charges.charges(), &[0.25, -0.25]);
-    assert!(charges.topology().same_layout(structure.topology()));
 }
 
 /// A detail a model records with each origin.
@@ -295,50 +265,49 @@ impl fmt::Display for Refused {
 
 impl Error for Refused {}
 
-/// Charges each definition on its own, counting its calls.
-struct PerDefinition {
+/// Charges each molecule on its own, counting its calls.
+struct PerMolecule {
     calls: std::cell::Cell<usize>,
 }
 
-impl ChargeModel for PerDefinition {
+impl ChargeModel for PerMolecule {
     fn name(&self) -> ChargeModelName {
         TEST
     }
 
-    fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        ComputedCharges::per_definition(system.topology(), |definition| {
-            self.calls.set(self.calls.get() + 1);
-            let molecule = definition.molecule();
-            if molecule
-                .atoms()
-                .any(|(_, atom)| atom.element().symbol() == "O")
-            {
-                return Err(Refused);
-            }
-            // Each atom's charge is its formal charge plus its ID / 1000,
-            // corrected so the definition is neutral.
-            let n = molecule.atom_count() as f64;
-            let mean = (0..molecule.atom_count()).map(|i| i as f64).sum::<f64>() / n / 1000.0;
-            let charges = molecule
-                .atoms()
-                .map(|(id, atom)| {
-                    f64::from(atom.formal_charge()) + id.index() as f64 / 1000.0 - mean
-                })
-                .collect();
-            Ok(DefinitionCharges::new(
-                charges,
-                ChargeOrigin::new(TEST).with_detail(Lookup("table")),
-            ))
-        })
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+        self.calls.set(self.calls.get() + 1);
+        let topology = molecule.topology();
+        let atoms = molecule
+            .atoms()
+            .iter()
+            .map(|&atom| topology.atom(atom).unwrap())
+            .collect::<Vec<_>>();
+        if atoms.iter().any(|atom| atom.element().symbol() == "O") {
+            return Err(ChargeError::model(Refused));
+        }
+        // Each atom's charge is its formal charge plus its position in the
+        // molecule / 1000, corrected so the molecule is neutral.
+        let n = atoms.len() as f64;
+        let mean = (0..atoms.len()).map(|i| i as f64).sum::<f64>() / n / 1000.0;
+        let charges = atoms
+            .iter()
+            .enumerate()
+            .map(|(local, atom)| f64::from(atom.formal_charge()) + local as f64 / 1000.0 - mean)
+            .collect();
+        Ok(MoleculeCharges::new(
+            charges,
+            ChargeOrigin::new(TEST).with_detail(Lookup("table")),
+        ))
     }
 }
 
 #[test]
-fn per_definition_charges_expand_to_interleaved_instances() {
-    // Two instances of methane and one of ammonia, with the instances'
-    // atoms interleaved in dense order.
-    let methane = Arc::new(smiles::to_molecules("[H]C([H])([H])[H]").unwrap().remove(0));
-    let ammonia = Arc::new(smiles::to_molecules("[H]N([H])[H]").unwrap().remove(0));
+fn unique_molecule_charges_expand_to_interleaved_molecules() {
+    // Two methanes and one ammonia, with the molecules' atoms interleaved
+    // in atom order.
+    let methane = Arc::new(smiles::to_topology("[H]C([H])([H])[H]").unwrap());
+    let ammonia = Arc::new(smiles::to_topology("[H]N([H])[H]").unwrap());
     let mut order = Vec::new();
     for atom in 0..5 {
         order.extend([(0, atom), (2, atom)]);
@@ -348,29 +317,27 @@ fn per_definition_charges_expand_to_interleaved_instances() {
     }
     let molecules = [Arc::clone(&methane), ammonia, methane];
     let topology = Arc::new(ordered_topology(&molecules, &order));
-    let order = order
-        .into_iter()
-        .map(|(instance, atom)| {
-            AtomIndex::new(MoleculeInstanceId::new(instance as u32), AtomIndex::new(atom))
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(topology.atom_ids(), order.as_slice());
+    assert_eq!(topology.molecule_count(), 3);
+    assert_eq!(topology.unique_molecules().len(), 2);
+    // Each source atom keeps its source position within its molecule.
+    for (index, &(_, atom)) in order.iter().enumerate() {
+        let atom_index = AtomIndex::new(index as u32);
+        let molecule = topology.molecule_of(atom_index).unwrap();
+        assert_eq!(molecule.local_index(atom_index), Some(atom as usize));
+    }
 
-    let model = PerDefinition {
+    let model = PerMolecule {
         calls: std::cell::Cell::new(0),
     };
     let charges = charges::assign(&model, Arc::clone(&topology)).unwrap();
     assert_eq!(model.calls.get(), 2);
-    for (index, atom) in topology.atom_ids().iter().enumerate() {
-        let size = topology
-            .instance(atom.instance())
-            .unwrap()
-            .molecule()
-            .atom_count();
+    for atom in topology.atom_ids() {
+        let molecule = topology.molecule_of(atom).unwrap();
+        let size = molecule.atom_count();
         let mean = (0..size).map(|i| i as f64).sum::<f64>() / size as f64 / 1000.0;
-        let expected = atom.atom().index() as f64 / 1000.0 - mean;
-        assert_eq!(charges.charges()[index], expected, "{atom}");
-        assert_eq!(charges.atom(*atom).unwrap().as_e(), expected);
+        let expected = molecule.local_index(atom).unwrap() as f64 / 1000.0 - mean;
+        assert_eq!(charges.charges()[atom.index()], expected, "{atom}");
+        assert_eq!(charges.atom(atom).unwrap().as_e(), expected);
     }
     assert_eq!(charges.origins().len(), 3);
     for origin in charges.origins() {
@@ -380,24 +347,27 @@ fn per_definition_charges_expand_to_interleaved_instances() {
 }
 
 #[test]
-fn a_definition_the_model_refuses_is_named() {
-    let model = PerDefinition {
+fn a_molecule_the_model_refuses_is_named() {
+    let model = PerMolecule {
         calls: std::cell::Cell::new(0),
     };
     let topology = smiles::to_topology("[H]C([H])([H])[H].[H]O[H]").unwrap();
     let error = charges::assign(&model, topology).unwrap_err();
     assert!(matches!(
         &error,
-        ChargeError::Model { definition: Some(definition), .. } if definition.index() == 1
+        ChargeError::Model {
+            molecule: Some(1),
+            ..
+        }
     ));
     assert!(error.source().unwrap().downcast_ref::<Refused>().is_some());
     assert_eq!(
         kekule::diagnostics::ErrorChain::new(&error).to_string(),
-        "Cannot assign charges to definition 1. The test model refuses oxygen."
+        "Cannot assign charges to molecule 1. The test model refuses oxygen."
     );
 }
 
-/// Returns three charges for every definition.
+/// Returns three charges for every molecule.
 struct Short;
 
 impl ChargeModel for Short {
@@ -405,29 +375,24 @@ impl ChargeModel for Short {
         TEST
     }
 
-    fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        ComputedCharges::per_definition(system.topology(), |_| {
-            Ok::<_, std::convert::Infallible>(DefinitionCharges::new(
-                vec![0.0; 3],
-                ChargeOrigin::new(TEST),
-            ))
-        })
+    fn charge(&self, _molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+        Ok(MoleculeCharges::new(vec![0.0; 3], ChargeOrigin::new(TEST)))
     }
 }
 
 #[test]
-fn per_definition_charges_need_one_per_definition_atom() {
+fn molecule_charges_need_one_per_molecule_atom() {
     let topology = smiles::to_topology("[H]C([H])([H])[H]").unwrap();
     let error = charges::assign(&Short, topology).unwrap_err();
     assert_eq!(
         kekule::diagnostics::ErrorChain::new(&error).to_string(),
-        "Cannot assign charges to definition 0. There are 3 partial charges instead of 5."
+        "Cannot assign charges to molecule 0. There are 3 partial charges instead of 5."
     );
 }
 
 #[test]
 fn kekule_models_record_their_names_and_options() {
-    let topology = smiles::to_topology("[H]O[H].[Na+]").unwrap();
+    let topology = Arc::new(smiles::to_topology("[H]O[H].[Na+]").unwrap());
     let formal = charges::assign(&FormalCharges, Arc::clone(&topology)).unwrap();
     assert_eq!(formal.charges(), &[0.0, 0.0, 0.0, 1.0]);
     assert!(formal

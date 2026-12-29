@@ -259,11 +259,6 @@ impl Geometry {
         }
     }
 
-    /// The data, moved out when only this geometry holds it.
-    pub(crate) fn into_data(self) -> GeometryData {
-        Arc::unwrap_or_clone(self.data)
-    }
-
     pub(crate) fn data(&self) -> &Arc<GeometryData> {
         &self.data
     }

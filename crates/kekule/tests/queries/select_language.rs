@@ -20,6 +20,7 @@ use kekule::select::{
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     AtomIndex, AtomSelection, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
+    TopologyEditor,
 };
 use kekule::{mmcif, smiles};
 
@@ -578,13 +579,13 @@ fn sam_with(records: &str) -> Structure {
     let charges = structure
         .topology()
         .atoms()
-        .map(|atom| Some(f64::from(atom.atom().formal_charge())))
+        .map(|(_, atom)| Some(f64::from(atom.formal_charge())))
         .collect();
     let labels = structure
         .topology()
         .atoms()
-        .map(|atom| {
-            let element = atom.atom().element();
+        .map(|(_, atom)| {
+            let element = atom.element();
             (element != Element::H).then(|| element.symbol().to_owned())
         })
         .collect();
@@ -1359,7 +1360,6 @@ fn properties_compare_in_their_units_and_scopes() {
     let mut topology = smiles::to_topology("CCO").unwrap();
     let key = |name: &str| PropertyKey::new(name).unwrap();
     {
-        let topology = Arc::make_mut(&mut topology);
         let mut properties = topology.properties_mut();
         let mut atoms = properties.atoms_mut();
         atoms
@@ -1917,7 +1917,7 @@ fn reference_point_failures_name_the_reference_and_its_span() {
     let aniline = |perceived: bool| {
         let mut topology = smiles::to_topology("c1ccccc1N").unwrap();
         if perceived {
-            topology = Arc::new(topology.perceived().unwrap());
+            topology = topology.perceived().unwrap();
         }
         let points = (0..7)
             .map(|index| Point3::new(1.4 * f64::from(index), 0.0, 0.0))
@@ -2146,25 +2146,20 @@ fn copies_in_one_structure(structure: &Structure, copies: usize, apart: bool) ->
         0.0
     };
     let side = (copies as f64).cbrt().ceil() as usize;
-    let mut editor = kekule::structure::StructureEditor::new();
+    let mut editor = TopologyEditor::new();
+    let mut moved = Vec::with_capacity(points.len() * copies);
     for copy in 0..copies {
         let [x, y, z] =
             [copy % side, copy / side % side, copy / side / side].map(|step| step as f64 * spacing);
-        let mut moved = structure.clone();
-        moved
-            .geometry_mut()
-            .set_positions(
-                &structure
-                    .positions()
-                    .values()
-                    .iter()
-                    .map(|p| Point3::new(p.x + x, p.y + y, p.z + z))
-                    .collect::<Vec<_>>(),
-            )
-            .unwrap();
-        editor.append_structure(&moved).unwrap();
+        editor.append(structure.topology()).unwrap();
+        moved.extend(
+            points
+                .iter()
+                .map(|p| Point3::new(p.x + x, p.y + y, p.z + z)),
+        );
     }
-    editor.finish().unwrap()
+    let (topology, _) = editor.finish().unwrap();
+    Structure::new(topology, Positions::from_angstrom(moved).unwrap()).unwrap()
 }
 
 /// A host that names every atom of the evaluated structure.

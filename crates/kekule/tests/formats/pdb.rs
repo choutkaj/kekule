@@ -7,6 +7,7 @@ use kekule::formats::{
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbParseOptions};
 use kekule::provenance::EntityKind;
+use kekule::topology::AtomIndex;
 use kekule::units::{Area, Length};
 
 /// One `ATOM` or `HETATM` record in the 80 fixed columns of the PDB format.
@@ -206,10 +207,7 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     let name = |atom| {
         result
             .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|candidate| candidate.atom() == atom)
+            .atom(atom)
             .unwrap()
             .atom_name()
             .to_owned()
@@ -220,14 +218,14 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
         .iter()
         .map(|bond| {
             let [a, b] = bond.atoms();
-            let molecule = result.topology().instance(a.instance()).unwrap().molecule();
-            let id = molecule.bond_between(a.atom(), b.atom()).unwrap();
+            let topology = result.topology();
+            let id = topology.bond_between(a, b).unwrap();
             let (a, b) = (name(a), name(b));
             let (a, b) = if a <= b { (a, b) } else { (b, a) };
             (
                 a,
                 b,
-                molecule.bond(id).unwrap().order(),
+                topology.bond(id).unwrap().order(),
                 bond.evidence().clone(),
             )
         })
@@ -236,18 +234,18 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     bonds
 }
 
+/// The first atom whose source name is `name`.
+fn atom_named(result: &StructureInterpretation, name: &str) -> AtomIndex {
+    result
+        .topology()
+        .atom_ids()
+        .find(|&atom| result.provenance().atom(atom).unwrap().atom_name() == name)
+        .unwrap()
+}
+
 /// Coordination records by their partners' atom names and connection type.
 fn coordination(result: &StructureInterpretation) -> Vec<(&str, &str, &str)> {
-    let name = |atom| {
-        result
-            .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|candidate| candidate.atom() == atom)
-            .unwrap()
-            .atom_name()
-    };
+    let name = |atom| result.provenance().atom(atom).unwrap().atom_name();
     result
         .provenance()
         .coordination()
@@ -325,19 +323,14 @@ fn attached_hydrogens(result: &StructureInterpretation) -> Vec<(String, String)>
 }
 
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
+    let provenance = result.provenance();
     result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .filter_map(|atom| {
-            let molecule = result
-                .topology()
-                .instance(atom.atom().instance())
-                .unwrap()
-                .molecule();
-            let charge = molecule.atom(atom.atom().atom()).unwrap().formal_charge();
-            (charge != 0).then(|| (atom.atom_name().to_owned(), charge))
+        .topology()
+        .atoms()
+        .filter_map(|(atom, chemistry)| {
+            let charge = chemistry.formal_charge();
+            let name = provenance.atom(atom).unwrap().atom_name();
+            (charge != 0).then(|| (name.to_owned(), charge))
         })
         .collect()
 }
@@ -469,26 +462,26 @@ fn ter_records_end_the_polymer_of_their_chain() {
     let unterminated = [glycine_dipeptide(), ligands.to_vec()].concat();
     for lines in [terminated, unterminated] {
         let interpreted = interpret(&entry(&lines));
-        let instances = interpreted
-            .provenance()
-            .instances()
-            .iter()
-            .map(|instance| (instance.atoms().len(), instance.entity_kinds().to_vec()))
+        let provenance = interpreted.provenance();
+        let molecules = interpreted
+            .topology()
+            .molecules()
+            .map(|molecule| (molecule.atom_count(), provenance.entity_kinds(molecule)))
             .collect::<Vec<_>>();
         assert_eq!(
-            instances,
+            molecules,
             [
                 (8, vec![EntityKind::Polymer]),
                 (1, vec![EntityKind::Water]),
                 (1, vec![EntityKind::NonPolymer]),
             ]
         );
-        let provenance = interpreted.provenance();
+        let topology = interpreted.topology();
         assert_eq!(
             (
-                provenance.macromolecules(),
-                provenance.small_molecules(),
-                provenance.solvent_molecules()
+                provenance.macromolecules(topology),
+                provenance.small_molecules(topology),
+                provenance.solvent_molecules(topology)
             ),
             (1, 2, 1)
         );
@@ -641,7 +634,7 @@ fn conect_records_list_bonds_that_templates_outrank() {
             expected_issues
         );
         assert_eq!(interpreted.report().applied_connections(), applied);
-        assert_eq!(interpreted.topology().instance_count(), 1);
+        assert_eq!(interpreted.topology().molecule_count(), 1);
     }
 }
 
@@ -748,7 +741,7 @@ fn link_and_ssbond_records_bond_their_partners() {
             .collect::<Vec<_>>();
         assert_eq!(connections, expected);
         assert_eq!(coordination(&interpreted), Vec::from_iter(coordinated));
-        assert_eq!(interpreted.topology().instance_count(), molecules);
+        assert_eq!(interpreted.topology().molecule_count(), molecules);
         assert_eq!(
             interpreted.report().applied_connections(),
             usize::from(linked.is_some() || coordinated.is_some())
@@ -777,28 +770,20 @@ fn dative_bonds_between_residues_write_as_coordination() {
         ]
         .concat(),
     ));
-    assert_eq!(interpreted.topology().instance_count(), 2);
-    let atom = |name: &str| {
-        interpreted
-            .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|atom| atom.atom_name() == name)
-            .unwrap()
-            .atom()
-    };
-    let mut editor = interpreted.structure().to_editor();
-    let [sulfur, ion] =
-        [atom("SG"), atom("ZN")].map(|atom| editor.topology().atom_handle(atom).unwrap());
+    assert_eq!(interpreted.topology().molecule_count(), 2);
+    let atom = |name: &str| atom_named(&interpreted, name);
+    let structure = interpreted.structure();
+    let mut editor = structure.topology().edit();
+    let [sulfur, ion] = [atom("SG"), atom("ZN")];
     editor.add_bond(sulfur, ion, BondOrder::Dative).unwrap();
     // Readers take the coordinated sulfur as a thiolate.
-    let thiolate = editor.topology().atom(sulfur).unwrap().clone();
+    let thiolate = editor.atom(sulfur).unwrap().clone();
     editor
         .replace_atom(sulfur, thiolate.with_formal_charge(-1))
         .unwrap();
-    let bonded = editor.finish().unwrap();
-    assert_eq!(bonded.topology().instance_count(), 1);
+    let (topology, map) = editor.finish().unwrap();
+    let bonded = structure.edited(topology, &map, &[]).unwrap();
+    assert_eq!(bonded.topology().molecule_count(), 1);
 
     // CONECT states the bond, which readers record as coordination, and the
     // report says so.
@@ -808,7 +793,7 @@ fn dative_bonds_between_residues_write_as_coordination() {
         [kekule::diagnostics::WriteOmission::CoordinationBonds { bonds: 1 }]
     );
     let reread = interpret(&text);
-    assert_eq!(reread.topology().instance_count(), 2);
+    assert_eq!(reread.topology().molecule_count(), 2);
     assert_eq!(coordination(&reread), [("SG", "ZN", "CONECT")]);
 }
 
@@ -933,9 +918,9 @@ fn recurring_numbers_and_alternate_locations_identify_residues() {
         assert_eq!(decision.selected_labels(), [label]);
         let mut residues = interpreted
             .provenance()
-            .instances()
+            .atoms()
             .iter()
-            .flat_map(|instance| instance.atoms())
+            .flatten()
             .map(|atom| (atom.author_sequence_id(), atom.occurrence()))
             .collect::<Vec<_>>();
         residues.sort();
@@ -1019,14 +1004,18 @@ fn a_ter_record_ends_the_residue_it_follows() {
     ];
     for (lines, kind, expected, peptide_bonds) in cases {
         let interpreted = interpret(&entry(&lines));
-        let instances = interpreted
-            .provenance()
-            .instances()
-            .iter()
-            .map(|instance| {
-                assert_eq!(instance.entity_kinds(), std::slice::from_ref(&kind));
+        let provenance = interpreted.provenance();
+        let molecules = interpreted
+            .topology()
+            .molecules()
+            .map(|molecule| {
+                assert_eq!(
+                    provenance.entity_kinds(molecule),
+                    std::slice::from_ref(&kind)
+                );
                 let mut residues: Residues = Vec::new();
-                for atom in instance.atoms() {
+                for &atom in molecule.atoms() {
+                    let atom = provenance.atom(atom).unwrap();
                     let sequence = atom.author_sequence_id().unwrap();
                     match residues.last_mut() {
                         Some((last, occurrence, lines))
@@ -1040,7 +1029,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
                 residues
             })
             .collect::<Vec<_>>();
-        assert_eq!(instances, expected);
+        assert_eq!(molecules, expected);
         let residues = interpreted
             .topology()
             .residues()
@@ -1048,7 +1037,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
                 (
                     residue.name().to_owned(),
                     residue.author_seq_id().map(str::to_owned),
-                    residue.atom_sites().len(),
+                    residue.atoms().len(),
                 )
             })
             .collect::<Vec<_>>();
@@ -1084,7 +1073,7 @@ fn a_ter_record_ends_the_residue_it_follows() {
         .unwrap();
     assert_eq!(set.structure_set().len(), 2);
     // Both models hold the two separate alpha carbons at x = 0 and 10 A.
-    assert_eq!(set.structure_set().topology().instance_count(), 2);
+    assert_eq!(set.structure_set().topology().molecule_count(), 2);
     for geometry in set.structure_set().iter() {
         let xs = (0..2)
             .map(|index| {
@@ -1106,9 +1095,9 @@ fn a_ter_record_ends_the_residue_it_follows() {
         .iter()
         .map(|provenance| {
             provenance
-                .instances()
+                .atoms()
                 .iter()
-                .flat_map(|instance| instance.atoms())
+                .flatten()
                 .map(|atom| (atom.source_line(), atom.occurrence()))
                 .collect::<Vec<_>>()
         })
@@ -1138,22 +1127,9 @@ fn atom_names_imply_elements_without_element_columns() {
     ]);
     let interpreted = interpret(&text);
     let elements = interpreted
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .map(|atom| {
-            let molecule = interpreted
-                .topology()
-                .instance(atom.atom().instance())
-                .unwrap()
-                .molecule();
-            molecule
-                .atom(atom.atom().atom())
-                .unwrap()
-                .element()
-                .symbol()
-        })
+        .topology()
+        .atoms()
+        .map(|(_, atom)| atom.element().symbol())
         .collect::<Vec<_>>();
     assert_eq!(elements, ["C", "Ca", "Zn"]);
     // Glycine's and the calcium ion's templates name both atoms, and the
@@ -1175,26 +1151,23 @@ fn atom_names_imply_elements_without_element_columns() {
         issues[0].location().map(|location| location.line()),
         Some(1)
     );
-    let glycine = topology.residues().next().unwrap().id();
+    let glycine = topology.residues().next().unwrap().index();
     assert_eq!(issues[1].residues(), [glycine]);
 }
 
-/// Atom names, element symbols, and mass numbers, in instance order.
+/// Atom names, element symbols, and mass numbers, in atom order.
 fn isotopes(result: &StructureInterpretation) -> Vec<(String, &'static str, Option<u16>)> {
     result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .map(|atom| {
-            let molecule = result
-                .topology()
-                .instance(atom.atom().instance())
-                .unwrap()
-                .molecule();
-            let element = molecule.atom(atom.atom().atom()).unwrap();
+        .topology()
+        .atoms()
+        .map(|(atom, element)| {
             (
-                atom.atom_name().to_owned(),
+                result
+                    .provenance()
+                    .atom(atom)
+                    .unwrap()
+                    .atom_name()
+                    .to_owned(),
                 element.element().symbol(),
                 element.isotope().map(std::num::NonZero::get),
             )
@@ -1315,9 +1288,9 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
     let residues = |result: &StructureInterpretation| {
         let mut atoms = result
             .provenance()
-            .instances()
+            .atoms()
             .iter()
-            .flat_map(|instance| instance.atoms())
+            .flatten()
             .collect::<Vec<_>>();
         atoms.sort_by_key(|atom| atom.source_line());
         let mut residues = atoms
@@ -1865,7 +1838,7 @@ fn force_field_termini_carry_their_charges() {
         assert_eq!(charges(&interpreted), expected_charges, "{lines:?}");
         assert_eq!(attached, expected_attached, "{lines:?}");
         assert_eq!(inferred_components(&interpreted), Vec::<String>::new());
-        assert_eq!(interpreted.topology().instance_count(), 1);
+        assert_eq!(interpreted.topology().molecule_count(), 1);
     }
 }
 
@@ -1904,8 +1877,8 @@ fn pdb_connectivity_matches_an_independent_reference() {
         let interpreted = interpret(text);
         let topology = interpreted.topology();
         let mut sizes = topology
-            .instances()
-            .map(|instance| instance.molecule().atom_count())
+            .molecules()
+            .map(|molecule| molecule.atom_count())
             .collect::<Vec<_>>();
         sizes.sort_unstable_by(|a, b| b.cmp(a));
         assert_eq!(topology.atom_count(), atoms, "{name}");
@@ -1979,7 +1952,7 @@ fn pdb_connectivity_matches_an_independent_reference() {
                 (
                     topology.atom_count(),
                     topology.bond_count(),
-                    topology.instance_count()
+                    topology.molecule_count()
                 ),
                 (atoms, bonds, molecules),
                 "{name}"
@@ -2011,7 +1984,7 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     // Two readings of one file: equal topologies, each published on its own.
     let first = read_structure(CRAMBIN);
     let mut second = read_structure(CRAMBIN);
-    assert!(first.topology().same_layout(second.topology()));
+    assert_eq!(first.topology(), second.topology());
     assert!(!first.topology().shares_layout(second.topology()));
     let topology = first.shared_topology();
 
@@ -2090,7 +2063,7 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     // Its rows read through the first reading's topology.
     let projected = second.to_structure();
     assert!(projected.topology().shares_layout(&topology));
-    assert_eq!(projected.atom_at(atom).unwrap().occupancy(), Some(0.25));
+    assert_eq!(projected.occupancy(atom), Some(0.25));
 
     // A different topology is refused.
     assert_eq!(
@@ -2233,8 +2206,8 @@ fn residues_with_unstated_bond_orders_keep_onium_centres_neutral() {
         structure.perceive().unwrap();
         let total = structure
             .topology()
-            .atoms()
-            .map(|atom| atom.total_hydrogens().unwrap())
+            .atom_ids()
+            .map(|atom| structure.topology().total_hydrogens(atom).unwrap())
             .sum::<usize>();
         assert_eq!(total, total_hydrogens, "{text}");
     }

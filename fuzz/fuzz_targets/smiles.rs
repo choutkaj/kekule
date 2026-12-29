@@ -14,7 +14,7 @@ fuzz_target!(|data: &[u8]| {
         let Ok(interpreted) = document.interpret(Default::default()) else {
             return;
         };
-        for molecule in interpreted.molecules() {
+        for molecule in interpreted.topology().molecules() {
             if let Ok((output, _)) = write(molecule, SmilesWriteOptions::ordinary()) {
                 let document =
                     parse_str(&output, Default::default()).expect("writer output must parse");
@@ -24,8 +24,8 @@ fuzz_target!(|data: &[u8]| {
             }
             // Bound repeated canonical searches independently of parser limits.
             // Larger records still exercise the parsing/plain-writing path above.
-            if molecule.atom_count() <= 32 && molecule.bond_count() <= 48 {
-                let mut perceived = molecule.clone();
+            if molecule.atom_count() <= 32 && molecule.bonds().len() <= 48 {
+                let (mut perceived, _) = molecule.to_topology();
                 if perceived.perceive().is_ok() {
                     contract::check_molecule(&perceived);
                 }

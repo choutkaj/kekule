@@ -272,12 +272,6 @@ pub enum StereoViolation {
         /// The group it belongs to.
         group: StereoGroupId,
     },
-    /// Splitting the molecule would separate the members of a correlated
-    /// (non-absolute) group across molecules.
-    SplitCorrelatedStereoGroup {
-        /// The group.
-        group: StereoGroupId,
-    },
 }
 
 impl fmt::Display for StereoViolation {
@@ -489,10 +483,6 @@ impl fmt::Display for StereoViolation {
                 f,
                 "{} already belongs to {group}.",
                 Capitalized(element)
-            ),
-            Self::SplitCorrelatedStereoGroup { group } => write!(
-                f,
-                "Splitting the molecule would separate the members of {group}."
             ),
         }
     }

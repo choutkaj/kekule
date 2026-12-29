@@ -817,31 +817,6 @@ impl SlotCompaction {
         self.atoms[draft.index()].expect("live draft atom")
     }
 
-    /// The published ID of live draft bond `draft`.
-    pub(crate) fn bond(&self, draft: BondIndex) -> BondIndex {
-        self.bonds[draft.index()].expect("live draft bond")
-    }
-
-    /// The draft ID of published stereo element `published`.
-    pub(crate) fn draft_stereo_element(&self, published: StereoElementId) -> StereoElementId {
-        StereoElementId::from_index(live_slots(&self.stereo_elements)[published.index()])
-    }
-
-    /// The draft ID of published stereo group `published`.
-    pub(crate) fn draft_stereo_group(&self, published: StereoGroupId) -> StereoGroupId {
-        StereoGroupId::from_index(live_slots(&self.stereo_groups)[published.index()])
-    }
-
-    /// Rewrites `element`'s atom and bond references from published IDs back
-    /// to draft IDs.
-    pub(crate) fn restore_draft_references(&self, element: &mut StereoElement) {
-        let atoms = self.live_atom_slots();
-        let bonds = self.live_bond_slots();
-        element.map_references(
-            |id| AtomIndex::from_index(atoms[id.index()]),
-            |id| BondIndex::from_index(bonds[id.index()]),
-        );
-    }
 }
 
 fn live_slots<Id>(slots: &[Option<Id>]) -> Vec<usize> {

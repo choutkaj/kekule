@@ -41,8 +41,8 @@ fuzz_target!(|data: &[u8]| {
             StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
         if let Ok(interpreted) = document.interpret(options) {
             for atom in interpreted.structure().topology().atom_ids() {
-                let _ = interpreted.structure().topology().atom(*atom);
-                let _ = interpreted.structure().position(*atom);
+                let _ = interpreted.structure().topology().atom(atom);
+                let _ = interpreted.structure().position(atom);
             }
         }
         if let Ok(interpreted) = document.interpret_structure_set(Default::default()) {
@@ -52,8 +52,8 @@ fuzz_target!(|data: &[u8]| {
                 .map(|geometry| geometry.as_structure_view())
             {
                 for atom in view.topology().atom_ids() {
-                    let _ = view.topology().atom(*atom);
-                    let _ = view.position(*atom);
+                    let _ = view.topology().atom(atom);
+                    let _ = view.position(atom);
                 }
             }
         }

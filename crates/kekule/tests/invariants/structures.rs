@@ -13,9 +13,9 @@ fn bonds(structure: &Structure) -> Vec<(usize, usize, String)> {
     let mut bonds = structure
         .topology()
         .bonds()
-        .map(|bond| {
-            let [a, b] = bond.atoms().map(|atom| atom.index().index());
-            (a.min(b), a.max(b), format!("{:?}", bond.bond().order()))
+        .map(|(_, bond)| {
+            let (a, b) = (bond.a().index(), bond.b().index());
+            (a.min(b), a.max(b), format!("{:?}", bond.order()))
         })
         .collect::<Vec<_>>();
     bonds.sort();
@@ -50,7 +50,8 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         .unwrap_or_else(|error| panic!("{entry}: {error}"));
         let (reread, reread_provenance) = interpret(&written);
         // The written block is a fixed point: the structure read from it writes
-        // the same text and reads back with the same layout.
+        // the same text and reads back with the same atoms, bonds, stereo and
+        // hierarchy.
         let rewritten = mmcif::write(
             [MmcifBlockSource::structure(&reread)
                 .with_provenance(std::slice::from_ref(&reread_provenance))],
@@ -60,19 +61,15 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         .0;
         assert_eq!(rewritten, written, "{entry}: rewritten");
         assert!(
-            interpret(&rewritten)
-                .0
-                .topology()
-                .same_layout(reread.topology()),
-            "{entry}: layout"
+            interpret(&rewritten).0.topology() == reread.topology(),
+            "{entry}: topology"
         );
 
         let atoms = |structure: &Structure| {
             structure
                 .topology()
                 .atom_ids()
-                .iter()
-                .map(|&id| {
+                .map(|id| {
                     let atom = structure.topology().atom(id).unwrap();
                     (atom.element().symbol(), atom.formal_charge())
                 })
@@ -255,7 +252,8 @@ fn tiled_round_trip(copies: u32) {
     .interpret(Default::default())
     .unwrap()
     .into_structure();
-    let mut editor = kras.to_editor();
+    let mut editor = kras.topology().edit();
+    let mut added = Vec::new();
     for copy in 1..copies {
         let offset = Vector3::new(
             f64::from(copy % 6) * 80.0,
@@ -273,19 +271,21 @@ fn tiled_round_trip(copies: u32) {
                 .unwrap(),
             )
             .unwrap();
-        let appended = editor.append_structure(&shifted).unwrap();
+        let appended = editor.append(kras.topology()).unwrap();
+        added.extend_from_slice(shifted.positions().values());
         // mmCIF names each chain once, so every copy's chains are renamed.
         for chain in kras.topology().chains() {
             editor
                 .set_chain_identifiers(
-                    appended.chain(chain.id()).unwrap(),
+                    appended.chain(chain.index()).unwrap(),
                     format!("{}{copy}", chain.label_id()),
                     chain.author_id().map(str::to_owned),
                 )
                 .unwrap();
         }
     }
-    let tiled = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let tiled = kras.edited(topology, &map, &added).unwrap();
     assert_eq!(tiled.atom_count(), copies as usize * kras.atom_count());
 
     let written = mmcif::write([&tiled], MmcifWriteOptions::default())
@@ -305,8 +305,8 @@ fn tiled_round_trip(copies: u32) {
         .into_structure();
     assert_eq!(reread.atom_count(), tiled.atom_count());
     assert_eq!(
-        reread.topology().instance_count(),
-        tiled.topology().instance_count()
+        reread.topology().molecule_count(),
+        tiled.topology().molecule_count()
     );
     assert_eq!(bonds(&reread), bonds(&tiled));
 }

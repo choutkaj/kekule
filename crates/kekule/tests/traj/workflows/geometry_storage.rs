@@ -202,7 +202,7 @@ fn analyses_read_a_set_over_a_file_and_edits_refuse_it() {
         debug(&set.rmsf(&all, None).unwrap()),
         debug(&loaded.rmsf(&all, None).unwrap())
     );
-    let [first, second, ..] = topology.atom_ids() else {
+    let [first, second, ..] = topology.atom_ids().collect::<Vec<_>>()[..] else {
         panic!("the fixture has atoms");
     };
     let cutoff = Length::from_nm(0.5);
@@ -790,9 +790,9 @@ fn a_processed_growing_file_reads_the_appended_geometries() {
     let set = open_indexed_trajectory(&path, Arc::clone(&topology), growing)
         .map(IndexedFileTrajectoryReader::into_structure_set)
         .unwrap();
-    let ids = topology.atom_ids();
     let middle =
-        AtomSelection::from_atoms(Arc::clone(&topology), ids[4..8].iter().copied()).unwrap();
+        AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_ids().skip(4).take(4))
+            .unwrap();
     let steps = ProcessingSteps::default()
         .with_wrap(middle.clone())
         .with_center(middle);

@@ -37,16 +37,22 @@ pub(super) struct TargetData<'a> {
 
 impl<'a> TargetData<'a> {
     pub(crate) fn new(target: &'a Topology) -> Self {
+        Self::of_atoms(target, &target.atom_ids().collect::<Vec<_>>())
+    }
+
+    /// The target of `atoms` of `target`, which must be closed under bonds,
+    /// such as the atoms of one molecule.
+    pub(crate) fn of_atoms(target: &'a Topology, selected: &[AtomIndex]) -> Self {
         let mut atoms = Vec::new();
         let mut facts_cache = BTreeMap::new();
         for molecule in [target] {
             let offset = atoms.len();
-            let indices: BTreeMap<_, _> = molecule
-                .atom_ids()
+            let indices: BTreeMap<_, _> = selected
+                .iter()
                 .enumerate()
-                .map(|(i, a)| (a, offset + i))
+                .map(|(i, &a)| (a, offset + i))
                 .collect();
-            for local in molecule.atom_ids() {
+            for &local in selected {
                 let facts = facts_cache
                     .entry((molecule as *const Topology as usize, local))
                     .or_insert_with(|| {

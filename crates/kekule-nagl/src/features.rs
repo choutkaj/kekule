@@ -1,15 +1,17 @@
 //! Configurable atom features using the versioned NAGL normalization/resonance profile.
 use crate::config::Feature;
 use crate::error::{atom_list, capitalized, counted};
+use crate::model::Prepared;
 use crate::{Error, ErrorKind, Result};
 
 use kekule::{
     diagnostics::{LimitExceeded, Resource},
-    molecule::{AtomIndex, BondOrder, Element, Molecule},
+    molecule::{Atom, BondOrder, Element},
     perception::rings::RingBasisModel,
     query::QueryGraph,
     smarts,
     substructure::{PreparedTarget, TaggedQuery, TupleMode},
+    topology::{AtomIndex, Topology, TopologyEditError, TopologyEditor},
 };
 use serde::Deserialize;
 use std::{
@@ -62,7 +64,7 @@ struct Normalization {
     data: NormalizationData,
 }
 static RULES: OnceLock<Result<Vec<Normalization>>> = OnceLock::new();
-pub(crate) fn normalize(input: &Molecule) -> Result<Molecule> {
+pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
     let rules = RULES
         .get_or_init(|| {
             serde_json::from_str::<Vec<NormalizationData>>(include_str!(
@@ -113,23 +115,33 @@ pub(crate) fn normalize(input: &Molecule) -> Result<Molecule> {
                 break;
             };
             let mapping: BTreeMap<_, _> = tags.iter().copied().zip(first.iter().copied()).collect();
-            let mut editor = molecule.to_editor();
+            let mut editor = molecule.edit();
             let mut changed = false;
+            // Each touched atom as the rule leaves it: its new charge and its
+            // declared hydrogens. Redeclaring it after the bond orders change
+            // keeps every hydrogen count as it was.
+            let mut touched = BTreeMap::<AtomIndex, Atom>::new();
+            let mut touch = |editor: &TopologyEditor, atom: AtomIndex| {
+                touched
+                    .entry(atom)
+                    .or_insert_with(|| {
+                        editor
+                            .atom(atom)
+                            .expect("matched atoms come from this topology")
+                            .clone()
+                    })
+                    .clone()
+            };
+            let mut finals = Vec::new();
             for (tag, charge) in &rule.data.charges {
                 let id = mapping[tag];
-                if editor
-                    .atom(id)
-                    .expect("atom IDs come from this molecule")
-                    .formal_charge()
-                    != *charge
-                {
-                    editor
-                        .atom_mut(id)
-                        .expect("atom IDs come from this molecule")
-                        .set_formal_charge(*charge);
+                let atom = touch(&editor, id);
+                if atom.formal_charge() != *charge {
                     changed = true;
                 }
+                finals.push((id, *charge));
             }
+            let mut orders = Vec::new();
             for &(a, b, order) in &rule.data.bonds {
                 let Some(order) = order else {
                     continue;
@@ -153,26 +165,42 @@ pub(crate) fn normalize(input: &Molecule) -> Result<Molecule> {
                         )))
                     }
                 };
+                touch(&editor, mapping[&a]);
+                touch(&editor, mapping[&b]);
                 if editor
                     .bond(id)
-                    .expect("bond IDs come from this molecule")
+                    .expect("bond indices come from this topology")
                     .order()
                     != order
                 {
-                    editor
-                        .bond_mut(id)
-                        .expect("bond IDs come from this molecule")
-                        .set_order(order);
+                    orders.push((id, order));
                     changed = true;
                 }
             }
+            for (id, charge) in finals {
+                let atom = touched.remove(&id).expect("charged atoms are touched");
+                touched.insert(id, atom.with_formal_charge(charge));
+            }
+            let apply =
+                |editor: &mut TopologyEditor| -> std::result::Result<(), TopologyEditError> {
+                    for (id, order) in orders {
+                        editor.set_bond_order(id, order)?;
+                    }
+                    for (id, atom) in touched {
+                        editor.replace_atom(id, atom)?;
+                    }
+                    Ok(())
+                };
+            apply(&mut editor)
+                .map_err(|e| Error::chemistry(format!("Cannot apply {pattern}."), e))?;
             if !changed {
                 converged = true;
                 break;
             }
             molecule = editor
                 .finish()
-                .map_err(|e| Error::chemistry(format!("Cannot apply {pattern}."), e))?;
+                .map_err(|e| Error::chemistry(format!("Cannot apply {pattern}."), e))?
+                .0;
             molecule
                 .perceive()
                 .map_err(|e| Error::chemistry("Cannot perceive the normalized molecule.", e))?;
@@ -319,18 +347,20 @@ impl ResonanceGraph {
 /// There is no molecule size limit: fragments are processed independently,
 /// and the bounds guard only the combinatorial enumeration within one
 /// fragment.
-pub(crate) fn average_charges(input: &Molecule) -> Result<Vec<f32>> {
-    let molecule = normalize(input)?;
+pub(crate) fn average_charges(input: &Prepared) -> Result<Vec<f32>> {
+    let molecule = normalize(&input.topology)?;
     let ids: Vec<_> = molecule.atom_ids().collect();
     let indices: BTreeMap<_, _> = ids.iter().enumerate().map(|(i, &a)| (a, i)).collect();
     let mut elements = Vec::with_capacity(ids.len());
     let mut charges = Vec::with_capacity(ids.len());
     for &id in &ids {
-        let atom = molecule.atom(id).expect("atom IDs come from this molecule");
+        let atom = molecule
+            .atom(id)
+            .expect("atom indices come from this topology");
         elements.push(atom.element().atomic_number());
         charges.push(atom.formal_charge());
     }
-    let delocalized: Vec<_> = molecule
+    let delocalized = molecule
         .bonds()
         .filter(|(_, b)| {
             !matches!(
@@ -339,9 +369,8 @@ pub(crate) fn average_charges(input: &Molecule) -> Result<Vec<f32>> {
             )
         })
         .flat_map(|(_, b)| [b.a(), b.b()])
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+        .collect::<BTreeSet<_>>();
+    let delocalized = input.named(delocalized);
     if !delocalized.is_empty() {
         return Err(Error::new(
             ErrorKind::UnsupportedMolecule,
@@ -364,8 +393,8 @@ pub(crate) fn average_charges(input: &Molecule) -> Result<Vec<f32>> {
                     ErrorKind::UnsupportedMolecule,
                     format!(
                         "The bond between {} and {} is not a single, double or triple bond.",
-                        b.a(),
-                        b.b()
+                        input.atoms[b.a().index()],
+                        input.atoms[b.b().index()]
                     ),
                 ))
             }
@@ -516,7 +545,8 @@ pub(super) fn encodes_element(specifications: &[Feature], element: Element) -> b
 
 /// Fails naming every atom whose element or connectivity has no feature
 /// category.
-fn check_categories(molecule: &Molecule, specifications: &[Feature]) -> Result<()> {
+fn check_categories(prepared: &Prepared, specifications: &[Feature]) -> Result<()> {
+    let molecule = &prepared.topology;
     let elements: Vec<_> = molecule
         .atoms()
         .filter(|(_, atom)| !encodes_element(specifications, atom.element()))
@@ -529,7 +559,7 @@ fn check_categories(molecule: &Molecule, specifications: &[Feature]) -> Result<(
             .into_iter()
             .map(Element::symbol)
             .collect::<Vec<_>>();
-        let atoms: Vec<_> = elements.iter().map(|(id, _)| *id).collect();
+        let atoms = prepared.named(elements.iter().map(|(id, _)| *id));
         return Err(Error::new(
             ErrorKind::UnsupportedMolecule,
             match symbols.as_slice() {
@@ -554,14 +584,15 @@ fn check_categories(molecule: &Molecule, specifications: &[Feature]) -> Result<(
         let degree = |id| {
             molecule
                 .neighbors(id)
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
                 .count()
         };
-        let atoms: Vec<_> = molecule
+        let local: Vec<_> = molecule
             .atom_ids()
             .filter(|&id| !categories.contains(&degree(id)))
             .collect();
-        if let Some(&first) = atoms.first() {
+        let atoms = prepared.named(local.iter().copied());
+        if let Some(&first) = local.first() {
             return Err(Error::new(
                 ErrorKind::UnsupportedMolecule,
                 match atoms.as_slice() {
@@ -585,9 +616,10 @@ fn check_categories(molecule: &Molecule, specifications: &[Feature]) -> Result<(
 }
 
 pub(super) fn features(
-    molecule: &Molecule,
+    prepared: &Prepared,
     specifications: &[Feature],
 ) -> Result<ndarray::Array2<f32>> {
+    let molecule = &prepared.topology;
     let basis = molecule
         .perception()
         .rings()
@@ -599,12 +631,12 @@ pub(super) fn features(
             "Ring perception did not select the SSSR ring basis the NAGL model needs.",
         ));
     }
-    check_categories(molecule, specifications)?;
+    check_categories(prepared, specifications)?;
     let averages = if specifications
         .iter()
         .any(|f| matches!(f, Feature::AverageFormalCharge))
     {
-        average_charges(molecule)?
+        average_charges(prepared)?
     } else {
         Vec::new()
     };
@@ -645,8 +677,9 @@ pub(super) fn features(
                             Error::new(
                                 ErrorKind::UnsupportedMolecule,
                                 format!(
-                                    "The NAGL model has no element feature for {} of {id}.",
-                                    atom.element()
+                                    "The NAGL model has no element feature for {} of {}.",
+                                    atom.element(),
+                                    prepared.atoms[id.index()]
                                 ),
                             )
                         })?;
@@ -655,7 +688,7 @@ pub(super) fn features(
                 Feature::Connectivity { categories } => {
                     let degree = molecule
                         .neighbors(id)
-                        .expect("atom IDs come from this molecule")
+                        .expect("atom indices come from this topology")
                         .count();
                     let column = categories
                         .iter()
@@ -665,7 +698,7 @@ pub(super) fn features(
                                 ErrorKind::UnsupportedMolecule,
                                 format!(
                                     "{} has {}. The NAGL model has no feature for that.",
-                                    capitalized(&id.to_string()),
+                                    capitalized(&prepared.atoms[id.index()].to_string()),
                                     counted(degree, "bonded neighbor", "bonded neighbors")
                                 ),
                             )
@@ -686,7 +719,7 @@ pub(super) fn features(
     Ok(result)
 }
 
-pub(crate) fn adjacency(molecule: &Molecule) -> Result<Vec<Vec<usize>>> {
+pub(crate) fn adjacency(molecule: &Topology) -> Result<Vec<Vec<usize>>> {
     let ids: BTreeMap<AtomIndex, usize> = molecule
         .atom_ids()
         .enumerate()
@@ -697,7 +730,7 @@ pub(crate) fn adjacency(molecule: &Molecule) -> Result<Vec<Vec<usize>>> {
         .map(|a| {
             Ok(molecule
                 .neighbors(a)
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
                 .map(|b| ids[&b])
                 .collect())
         })

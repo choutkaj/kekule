@@ -12,7 +12,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::molecule::Element;
 use kekule::parallel::{Executor, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{AtomSelection, Topology, AtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 use kekule_mm::{
     CoulombCutoff, Dielectric, HarmonicBond, MmParameter, MmPotential, MmSystem, MmSystemError,
@@ -135,7 +135,7 @@ fn geometric_mixing_reproduces_uffs_lennard_jones_form() {
 #[test]
 fn coincident_atoms_fail_only_when_they_interact() {
     let structure = helium(&[[0.1; 3], [0.1; 3], [0.5, 0.0, 0.0]]);
-    let atoms = structure.topology().atom_ids()[..2].to_vec();
+    let atoms = (0..2).map(AtomIndex::new).collect::<Vec<_>>();
     let builder = MmSystem::builder(structure.shared_topology()).with_lennard_jones(
         vec![0.3; 3],
         vec![0.1; 3],
@@ -294,8 +294,14 @@ fn parameterized(structure: &Structure) -> MmSystem {
     let topology = structure.topology();
     let x = structure.positions().values();
     let neighbors: Vec<Vec<usize>> = topology
-        .atoms()
-        .map(|atom| atom.neighbors().map(|b| b.index().index()).collect())
+        .atom_ids()
+        .map(|atom| {
+            topology
+                .neighbors(atom)
+                .unwrap()
+                .map(|b| b.index())
+                .collect()
+        })
         .collect();
     let (mut bonds, mut exclusions, mut scaled) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..neighbors.len() {
@@ -324,8 +330,8 @@ fn parameterized(structure: &Structure) -> MmSystem {
         }
     }
     let (mut sigma, mut epsilon, mut charge) = (Vec::new(), Vec::new(), Vec::new());
-    for (i, atom) in topology.atoms().enumerate() {
-        let (s, e, q) = match atom.atom().element() {
+    for (i, (_, atom)) in topology.atoms().enumerate() {
+        let (s, e, q) = match atom.element() {
             Element::C => (0.34, 0.45, 0.2),
             Element::N => (0.325, 0.71, -0.4),
             Element::O => (0.3, 0.8, -0.5),
@@ -796,7 +802,7 @@ fn fixed_atoms_leave_out_a_constant() {
     let topology = structure.shared_topology();
     let fixed: Vec<_> = (0..structure.atom_count()).filter(|i| i % 3 != 0).collect();
     let selection =
-        AtomSelection::from_indices(Arc::clone(&topology), fixed.iter().map(|&i| at(i))).unwrap();
+        AtomSelection::from_atoms(Arc::clone(&topology), fixed.iter().map(|&i| at(i))).unwrap();
     let system = parameterized(&structure);
     for system in [with_cutoffs(system.clone(), 0.8), system] {
         let whole = MmPotential::new(system);
@@ -832,7 +838,7 @@ fn fixed_atoms_leave_out_a_constant() {
         let scale = 1.0 + differences[0].abs();
         assert!((differences[0] - differences[1]).abs() < 1e-8 * scale);
         // An empty selection leaves out nothing again.
-        let none = AtomSelection::from_indices(Arc::clone(&topology), []).unwrap();
+        let none = AtomSelection::from_atoms(Arc::clone(&topology), []).unwrap();
         let view = structure.as_structure_view();
         let again = partial.with_fixed_atoms(&none).unwrap().evaluate(view);
         assert_eq!(again, whole.evaluate(view));
@@ -859,7 +865,7 @@ fn threads_name_the_first_coincident_pair() {
         let potential = MmPotential::new(system);
         let view = broken.as_structure_view();
         let expected = potential.evaluate(view).unwrap_err();
-        let atoms = [40, n - 1].map(|i| structure.topology().atom_ids()[i]);
+        let atoms = [40, n - 1].map(|i| AtomIndex::new(u32::try_from(i).unwrap()));
         assert_eq!(
             expected,
             EvaluationError::InvalidGeometry {

@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 
 use kekule::components::ComponentLibrary;
 use kekule::math::Point3;
-use kekule::molecule::{BondOrder, Molecule};
-use kekule::topology::AtomIndex;
+use kekule::molecule::BondOrder;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::{cleanup_stereo, detect_stereo_candidates, StereoCandidate};
 use kekule::stereo::coordinates::{
@@ -16,7 +15,7 @@ use kekule::stereo::{
     StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use kekule::structure::Positions;
-use kekule::topology::AtomIndex;
+use kekule::topology::{AtomIndex, Topology};
 
 type V = [f64; 3];
 
@@ -48,10 +47,9 @@ fn unit(a: V) -> V {
     scale(a, 1.0 / dot(a, a).sqrt())
 }
 
-fn smiles(text: &str) -> Molecule {
-    let mut molecule = kekule::smiles::to_molecules(text)
-        .unwrap_or_else(|error| panic!("{text}: {error}"))
-        .remove(0);
+fn smiles(text: &str) -> Topology {
+    let mut molecule =
+        kekule::smiles::to_topology(text).unwrap_or_else(|error| panic!("{text}: {error}"));
     molecule.perceive().unwrap();
     molecule
 }
@@ -67,23 +65,23 @@ fn positions(points: &[V]) -> Positions {
 }
 
 /// The molecule with the stereo its coordinates give it.
-fn from_coordinates(molecule: &Molecule, points: &[V]) -> Molecule {
+fn from_coordinates(molecule: &Topology, points: &[V]) -> Topology {
     from_coordinates_with(molecule, points, CoordinateStereoOptions::default())
 }
 
 fn from_coordinates_with(
-    molecule: &Molecule,
+    molecule: &Topology,
     points: &[V],
     options: CoordinateStereoOptions,
-) -> Molecule {
-    let mut editor = molecule.to_editor();
+) -> Topology {
+    let mut editor = molecule.edit();
     materialize_coordinate_stereo(&mut editor, &positions(points), options).unwrap();
-    let mut out = editor.finish().unwrap();
+    let (mut out, _) = editor.finish().unwrap();
     out.perceive().unwrap();
     out
 }
 
-fn focus(molecule: &Molecule, kind: &StereoElementKind) -> String {
+fn focus(molecule: &Topology, kind: &StereoElementKind) -> String {
     match kind {
         StereoElementKind::Tetrahedral(stereo) => stereo.center.index().to_string(),
         StereoElementKind::DoubleBond(stereo) => {
@@ -99,7 +97,7 @@ fn focus(molecule: &Molecule, kind: &StereoElementKind) -> String {
 }
 
 /// CIP labels by focus; `-` for an element CIP leaves unlabelled.
-fn labels(molecule: &Molecule) -> BTreeMap<String, String> {
+fn labels(molecule: &Topology) -> BTreeMap<String, String> {
     let mut ranked = molecule.clone();
     let report = assign_cip_descriptors(&mut ranked, Default::default()).unwrap();
     ranked
@@ -116,7 +114,7 @@ fn labels(molecule: &Molecule) -> BTreeMap<String, String> {
 }
 
 /// Candidates by element symbol and atom index (`P2`, `C1=C2`).
-fn candidates(molecule: &Molecule) -> Vec<String> {
+fn candidates(molecule: &Topology) -> Vec<String> {
     let name = |atom: AtomIndex| {
         format!(
             "{}{}",
@@ -140,7 +138,7 @@ fn candidates(molecule: &Molecule) -> Vec<String> {
 /// A deterministic 3D embedding of an acyclic molecule: tetrahedral or, at
 /// atoms with a double bond, trigonal directions from each atom, children in
 /// atom order. Atoms in `swap` trade their first two children.
-fn embed(molecule: &Molecule, swap: &[usize]) -> Vec<V> {
+fn embed(molecule: &Topology, swap: &[usize]) -> Vec<V> {
     let n = molecule.atom_count();
     let ids: Vec<AtomIndex> = molecule.atom_ids().collect();
     let mut placed: Vec<Option<V>> = vec![None; n];
@@ -213,59 +211,51 @@ fn mirror(points: &[V]) -> Vec<V> {
 }
 
 /// A bundled dictionary component with its ideal coordinates.
-fn component(id: &str) -> (Molecule, Vec<V>) {
+fn component(id: &str) -> (Topology, Vec<V>) {
     let interpretation = ComponentLibrary::bundled()
         .get(id)
         .unwrap()
         .interpret(Default::default())
         .unwrap();
     let structure = interpretation.structure();
-    let instance = structure.topology().instances().next().unwrap();
-    let mut molecule = instance.molecule().clone();
-    let points = molecule
-        .atom_ids()
-        .map(|atom| {
-            let p = structure
-                .position(AtomIndex::new(instance.id(), atom))
-                .unwrap();
+    first_molecule(structure)
+}
+
+/// The first molecule of `structure`, perceived, with its positions.
+fn first_molecule(structure: &kekule::structure::Structure) -> (Topology, Vec<V>) {
+    let first = structure.topology().molecule(0).unwrap();
+    let points = first
+        .atoms()
+        .iter()
+        .map(|&atom| {
+            let p = structure.positions().values()[atom.index()];
             [p.x, p.y, p.z]
         })
         .collect();
+    let (mut molecule, _) = first.to_topology();
     molecule.perceive().unwrap();
     (molecule, points)
 }
 
-fn without_stereo(molecule: &Molecule) -> Molecule {
-    let mut editor = molecule.to_editor();
+fn without_stereo(molecule: &Topology) -> Topology {
+    let mut editor = molecule.edit();
     let ids: Vec<_> = molecule.stereo_element_ids().collect();
     for id in ids {
         editor.remove_stereo_element(id).unwrap();
     }
-    let mut out = editor.finish().unwrap();
+    let (mut out, _) = editor.finish().unwrap();
     out.perceive().unwrap();
     out
 }
 
-fn sdf(text: &str) -> (Molecule, Vec<V>) {
+fn sdf(text: &str) -> (Topology, Vec<V>) {
     let structure = kekule::sdf::parse_str(text, Default::default())
         .unwrap()
         .records()[0]
         .interpret(Default::default())
         .unwrap()
         .into_structure();
-    let instance = structure.topology().instances().next().unwrap();
-    let mut molecule = instance.molecule().clone();
-    let points = molecule
-        .atom_ids()
-        .map(|atom| {
-            let p = structure
-                .position(AtomIndex::new(instance.id(), atom))
-                .unwrap();
-            [p.x, p.y, p.z]
-        })
-        .collect();
-    molecule.perceive().unwrap();
-    (molecule, points)
+    first_molecule(&structure)
 }
 
 #[test]
@@ -462,7 +452,7 @@ fn square_planar_and_flattened_metal_centers_get_no_configuration() {
 
 /// Alanine with its alpha carbon `offset` Å out of the plane of its three
 /// heavy neighbors.
-fn alanine_at(offset: f64) -> (Molecule, Vec<V>) {
+fn alanine_at(offset: f64) -> (Topology, Vec<V>) {
     let molecule = smiles("CC(N)C(=O)O");
     let mut points = embed(&molecule, &[]);
     let centroid = scale(add(add(points[0], points[2]), points[3]), 1.0 / 3.0);
@@ -625,7 +615,7 @@ fn biaryl(ring_a: [usize; 6], ring_b: [usize; 6], degrees: f64, n: usize) -> Vec
 
 #[test]
 fn an_axis_needs_distinct_substituents_at_each_end() {
-    let axes = |molecule: &Molecule, points: &[V]| {
+    let axes = |molecule: &Topology, points: &[V]| {
         infer_coordinate_stereo(
             molecule,
             &positions(points),
@@ -842,10 +832,8 @@ fn quinine_keeps_its_five_configurations_from_3d() {
     );
 }
 
-fn read(source: &str) -> Molecule {
-    kekule::smiles::to_molecules(source)
-        .unwrap_or_else(|error| panic!("{source}: {error}"))
-        .remove(0)
+fn read(source: &str) -> Topology {
+    kekule::smiles::to_topology(source).unwrap_or_else(|error| panic!("{source}: {error}"))
 }
 
 /// Tetrahedral, nitrogen and double-bond candidate counts, with hydrogens
@@ -860,7 +848,8 @@ fn candidate_counts(source: &str) -> [(usize, usize, usize); 2] {
         let before = molecule.clone();
         let found = detect_stereo_candidates(&molecule, Default::default()).unwrap();
         assert_eq!(molecule, before, "read-only analysis: {source}");
-        let nitrogen = |center: &AtomIndex| molecule.atom(*center).unwrap().element().symbol() == "N";
+        let nitrogen =
+            |center: &AtomIndex| molecule.atom(*center).unwrap().element().symbol() == "N";
         let tetrahedral = found
             .iter()
             .filter(|c| matches!(c, StereoCandidate::Tetrahedral { .. }))
@@ -931,7 +920,7 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
         } else {
             StereoCarrier::ImplicitLonePair
         });
-        let mut editor = molecule.to_editor();
+        let mut editor = molecule.edit();
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
                 TetrahedralStereo::new(
@@ -945,12 +934,12 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
         assert_eq!(report.removed_elements().len(), removed, "{source}");
         assert!(report.unclassified_elements().is_empty(), "{source}");
         assert_eq!(
-            editor.finish().unwrap().stereo_elements().count(),
+            editor.finish().unwrap().0.stereo_elements().count(),
             1 - removed
         );
     }
     let molecule = read("C[N@+]1CC1C");
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     let report = cleanup_stereo(&mut editor, Default::default()).unwrap();
     assert!(report.removed_elements().is_empty());
     assert_eq!(report.unclassified_elements().len(), 1);
@@ -1005,7 +994,7 @@ fn stereo_symmetry_does_not_enumerate_unconstrained_hydrogen_permutations() {
 
 /// Bromochlorofluoromethane drawn flat, with its hydrogen added out of the
 /// drawing's plane.
-fn flat_halomethane(lift: f64, hydrogen: V) -> (Molecule, Vec<V>) {
+fn flat_halomethane(lift: f64, hydrogen: V) -> (Topology, Vec<V>) {
     let molecule = smiles("[H]C(F)(Cl)Br");
     let points = vec![
         hydrogen,
@@ -1067,7 +1056,7 @@ const CAGE_FAMILIES: &str = include_str!("../fixtures/stereo/cage_families.tsv")
 /// SMILES, has one canonical SMILES, and no two isomers share one.
 #[test]
 fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
-    let canonical = |molecule: &Molecule| {
+    let canonical = |molecule: &Topology| {
         let mut heavy = molecule.clone();
         heavy.remove_hydrogens().unwrap();
         heavy.perceive().unwrap();

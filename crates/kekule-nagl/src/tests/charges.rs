@@ -1,9 +1,9 @@
 //! Native NAGL charges, and the lookup and network paths behind them.
 
-use kekule::{molecule::Molecule, smiles};
+use kekule::{smiles, topology::Topology};
 
-fn molecule(s: &str) -> Molecule {
-    smiles::to_molecules(s).unwrap().remove(0)
+fn molecule(s: &str) -> Topology {
+    smiles::to_topology(s).unwrap()
 }
 
 #[test]
@@ -17,20 +17,23 @@ fn lookup_and_inference_paths_charge_any_size() {
     let mut ordinary = molecule("[H]OC");
     ordinary.perceive().unwrap();
     ordinary.add_hydrogens(Default::default()).unwrap();
-    let q = model.assign_charges(&isotope).unwrap();
-    let expected = model.assign_charges(&ordinary).unwrap();
+    let q = model.assign_charges(isotope.molecule(0).unwrap()).unwrap();
+    let expected = model.assign_charges(ordinary.molecule(0).unwrap()).unwrap();
     assert_eq!(q.source, expected.source);
     assert_eq!(q.charges, expected.charges);
     let mut large = molecule(&"C".repeat(350));
     large.perceive().unwrap();
     large.add_hydrogens(Default::default()).unwrap();
     assert!(large.atom_count() > 1024);
-    let assignment = model.assign_charges(&large).unwrap();
+    let assignment = model.assign_charges(large.molecule(0).unwrap()).unwrap();
     assert!(matches!(assignment.source, crate::NaglSource::Inference));
     assert_eq!(assignment.model(), model.identity());
     assert_eq!(
         assignment.charges,
-        model.infer_charges(&large).unwrap().charges
+        model
+            .infer_charges(large.molecule(0).unwrap())
+            .unwrap()
+            .charges
     );
     assert!(assignment.charges.iter().sum::<f64>().abs() < 1e-10);
     // Regression: inference had a 4096-atom cap.
@@ -38,11 +41,16 @@ fn lookup_and_inference_paths_charge_any_size() {
     oversized.perceive().unwrap();
     oversized.add_hydrogens(Default::default()).unwrap();
     assert!(oversized.atom_count() > 4096);
-    let assignment = model.assign_charges(&oversized).unwrap();
+    let assignment = model
+        .assign_charges(oversized.molecule(0).unwrap())
+        .unwrap();
     assert_eq!(assignment.charges.len(), oversized.atom_count());
     assert!(assignment.charges.iter().sum::<f64>().abs() < 1e-10);
     assert_eq!(
-        model.atom_features(&oversized).unwrap().len(),
+        model
+            .atom_features(oversized.molecule(0).unwrap())
+            .unwrap()
+            .len(),
         oversized.atom_count()
     );
     assert!(matches!(q.source, crate::NaglSource::Lookup { .. }));

@@ -91,11 +91,6 @@ impl TopologyEditor {
         pruned
     }
 
-    /// The draft stereo element IDs of [`Self::pruned_stereo`].
-    pub(crate) fn pruned_stereo_elements(&self) -> &[StereoElementId] {
-        &self.pruned_stereo
-    }
-
     /// Clears the record of pruned stereo without a check.
     pub(crate) fn take_pruned_record(&mut self) -> Vec<StereoElementId> {
         self.pruned_values.clear();
@@ -113,12 +108,6 @@ impl TopologyEditor {
         self.baseline = None;
     }
 
-    /// The pruned elements as they were before their removal, clearing the
-    /// record.
-    pub(crate) fn take_pruned_values(&mut self) -> Vec<StereoElement> {
-        self.pruned_stereo.clear();
-        std::mem::take(&mut self.pruned_values)
-    }
     /// Adds a represented stereo element after validating it against the draft
     /// graph, and returns its draft ID. The element is stored in canonical
     /// carrier order, and installed CIP descriptors are cleared.

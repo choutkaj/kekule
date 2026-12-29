@@ -6,8 +6,7 @@ use kekule::{smiles, stereo};
 
 fn main() -> Result<(), Box<dyn Error>> {
     // Interpret a chiral amino acid canonically, then perceive chemistry.
-    let mut molecules = smiles::to_molecules("C[C@@H](C(=O)O)N")?;
-    let mut molecule = molecules.pop().expect("SMILES contains one component");
+    let mut molecule = smiles::to_topology("C[C@@H](C(=O)O)N")?;
     molecule.perceive()?;
 
     // Assign absolute CIP descriptors to the perceived stereo elements.

@@ -11,12 +11,10 @@ fuzz_target!(|data: &[u8]| {
         let Ok(interpreted) = document.interpret(Default::default()) else {
             return;
         };
-        for molecule in interpreted.molecules() {
-            let options = MolfileWriteOptions::default().with_version(MolfileWriteVersion::V2000);
-            if let Ok((output, _)) = write(molecule, options) {
-                if let Ok(document) = parse_str(&output, Default::default()) {
-                    let _ = document.interpret(Default::default());
-                }
+        let options = MolfileWriteOptions::default().with_version(MolfileWriteVersion::V2000);
+        if let Ok((output, _)) = write(interpreted.structure(), options) {
+            if let Ok(document) = parse_str(&output, Default::default()) {
+                let _ = document.interpret(Default::default());
             }
         }
     }

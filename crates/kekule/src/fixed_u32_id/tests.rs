@@ -26,16 +26,3 @@ fn every_identifier_space_checks_its_boundary() {
     check_boundary::<ResidueIndex>(Countable::Residue);
 }
 
-#[test]
-fn collection_lengths_stop_at_the_identifier_space() {
-    assert_eq!(checked_len(0, 0, Countable::Atom), Ok(()));
-    assert_eq!(checked_len(MAX_SLOT, 1, Countable::Atom), Ok(()));
-    assert_eq!(
-        checked_len(FIRST_UNSUPPORTED_SLOT, 1, Countable::Atom),
-        Err(CapacityExceeded::new(Countable::Atom))
-    );
-    assert_eq!(
-        checked_len(usize::MAX, 1, Countable::Atom),
-        Err(CapacityExceeded::new(Countable::Atom))
-    );
-}

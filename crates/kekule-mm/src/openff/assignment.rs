@@ -6,14 +6,13 @@ use crate::openff::{
 };
 use kekule::{
     charges::{ChargeModel, PartialCharges},
-    molecule::{AtomIndex, Molecule, RepeatedSeparation},
     perception::aromaticity::{self, AromaticityModel},
     perception::{prepare, PreparationError, PreparationPolicy},
     substructure::{
         PreparedTarget, SubstructureMatchError, SubstructureMatchOptions, TaggedMatchError,
         TaggedQuery, TupleMode,
     },
-    topology::{AtomIndex, Topology},
+    topology::{AtomIndex, Molecule, RepeatedSeparation, Topology},
 };
 
 use std::{
@@ -31,7 +30,7 @@ pub enum ChargeMethod<'a> {
     /// Complete LibraryCharges coverage of a molecule, otherwise the model's
     /// charges for it.
     ///
-    /// The model charges each molecule definition on its own, as given. If
+    /// The model charges each unique molecule on its own, as given. If
     /// the force field declares a NAGL model, NAGL charges (named
     /// `openff.nagl`) must have that model's
     /// [ID](super::DeclaredChargeModel::model_id); charges of any other
@@ -39,7 +38,7 @@ pub enum ChargeMethod<'a> {
     Model(&'a dyn ChargeModel),
     /// These charges for every atom, also those that LibraryCharges cover.
     /// They must be charges of a topology with the
-    /// [same layout](Topology::same_layout) as the parameterized one.
+    /// [same layout](Topology::shares_layout) as the parameterized one.
     Supplied(&'a PartialCharges),
     /// Complete LibraryCharges only; no model is needed. Every molecule must
     /// be fully covered with charges that conserve its formal charge.
@@ -63,8 +62,9 @@ impl std::fmt::Debug for ChargeMethod<'_> {
 }
 
 /// The private copy that parameterization reads, prepared as OpenFF NAGL
-/// reads a molecule that RDKit sanitized.
-fn prepared(molecule: &Molecule) -> Result<Molecule> {
+/// reads a molecule that RDKit sanitized. Its atom `k` is the molecule's
+/// atom `k`, and failures name the molecule's topology indices.
+fn prepared(molecule: Molecule<'_>) -> Result<Topology> {
     let policy = PreparationPolicy::default()
         .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
         .with_radicals_rejected(true);
@@ -157,8 +157,12 @@ fn assignments<const N: usize, P: Sourced>(
     }
     Ok(map)
 }
+/// The rules matched on one molecule's prepared copy, in the copy's atom
+/// indices.
 struct Assigned {
-    molecule: Molecule,
+    molecule: Topology,
+    /// The source topology's atom for each copy atom, which failures name.
+    atoms: Vec<AtomIndex>,
     bonds: BTreeMap<[AtomIndex; 2], usize>,
     angles: BTreeMap<[AtomIndex; 3], usize>,
     propers: BTreeMap<[AtomIndex; 4], usize>,
@@ -169,7 +173,7 @@ struct Assigned {
 }
 impl ForceField {
     /// The rules of each handler, and the interactions without one.
-    fn assign(&self, input: &Molecule) -> Result<Assigned> {
+    fn assign(&self, input: Molecule<'_>) -> Result<Assigned> {
         let mut molecule = prepared(input)?;
         aromaticity::perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, Default::default())
             .map_err(|e| {
@@ -186,8 +190,13 @@ impl ForceField {
             vdw: assignments(&target, &self.vdw, false, options)?,
             unassigned: UnassignedInteractions::default(),
             molecule,
+            atoms: input.atoms().to_vec(),
         };
         let m = &assigned.molecule;
+        let names = assigned.atoms.as_slice();
+        let named = |atoms: &[AtomIndex]| -> Vec<AtomIndex> {
+            atoms.iter().map(|atom| names[atom.index()]).collect()
+        };
         let bonds = m
             .bonds()
             .map(|(_, b)| ordered([b.a(), b.b()]))
@@ -197,7 +206,7 @@ impl ForceField {
         for center in m.atom_ids() {
             let neighbors = m
                 .neighbors(center)
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
                 .collect::<Vec<_>>();
             for i in 0..neighbors.len() {
                 for j in i + 1..neighbors.len() {
@@ -208,12 +217,12 @@ impl ForceField {
         for (_, b) in m.bonds() {
             for a in m
                 .neighbors(b.a())
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
                 .filter(|a| *a != b.b())
             {
                 for d in m
                     .neighbors(b.b())
-                    .expect("atom IDs come from this molecule")
+                    .expect("atom indices come from this topology")
                     .filter(|d| *d != b.a() && *d != a)
                 {
                     propers.insert(ordered([a, b.a(), b.b(), d]));
@@ -222,15 +231,16 @@ impl ForceField {
         }
         let atoms = m.atom_ids().map(|a| [a]).collect();
         let unassigned = UnassignedInteractions {
-            bonds: missing("bond", "bond", &bonds, &assigned.bonds)?,
-            angles: missing("angle", "angle", &angles, &assigned.angles)?,
+            bonds: missing("bond", "bond", &bonds, &assigned.bonds, names)?,
+            angles: missing("angle", "angle", &angles, &assigned.angles, names)?,
             proper_torsions: missing(
                 "proper torsion",
                 "proper torsion",
                 &propers,
                 &assigned.propers,
+                names,
             )?,
-            vdw: missing("atom", "vdW", &atoms, &assigned.vdw)?,
+            vdw: missing("atom", "vdW", &atoms, &assigned.vdw, names)?,
         };
         for atoms in assigned.impropers.keys() {
             for i in [0, 2, 3] {
@@ -240,10 +250,10 @@ impl ForceField {
                         format!(
                             "{} match an improper torsion parameter but are not bonded \
                              around a central atom.",
-                            capitalized(&atom_list(atoms))
+                            capitalized(&atom_list(&named(atoms)))
                         ),
                     )
-                    .with_atoms(*atoms));
+                    .with_atoms(named(atoms)));
                 }
             }
         }
@@ -254,10 +264,10 @@ impl ForceField {
                     format!(
                         "Constraint {} has no distance for the unbonded {}.",
                         parameter_name(self.constraints[rule].parameter.identity()),
-                        atom_list(pair)
+                        atom_list(&named(pair))
                     ),
                 )
-                .with_atoms(*pair));
+                .with_atoms(named(pair)));
             }
         }
         assigned.unassigned = unassigned;
@@ -267,14 +277,17 @@ impl ForceField {
     ///
     /// Interactions that match no rule are not an error here:
     /// [`MoleculeLabels::unassigned`] lists them beside the labels of all others.
+    /// Labels and failures name atoms by their indices in the molecule's
+    /// topology.
     ///
     /// ```
     /// use kekule::smiles;
     /// use kekule_mm::openff::ForceField;
     ///
     /// // Rosemary has no parameters for boron.
-    /// let borane = smiles::to_molecules("[H]C([H])([H])B([H])[H]")?.remove(0);
-    /// let labels = ForceField::rosemary()?.label_molecule(&borane)?;
+    /// let borane = smiles::to_topology("[H]C([H])([H])B([H])[H]")?;
+    /// let molecule = borane.molecule(0).unwrap();
+    /// let labels = ForceField::rosemary()?.label_molecule(molecule)?;
     /// assert_eq!(labels.bonds().len(), 3);
     /// assert_eq!(labels.unassigned().bonds().len(), 3);
     /// assert_eq!(labels.unassigned().vdw().len(), 1);
@@ -289,50 +302,57 @@ impl ForceField {
     ///   nonbonded constraint has no explicit distance.
     /// - [`OpenffErrorKind::ResourceLimit`] if a bounded match search exceeds its
     ///   limit, and [`OpenffErrorKind::Chemistry`] if perception or matching fails.
-    pub fn label_molecule(&self, molecule: &Molecule) -> Result<MoleculeLabels> {
+    pub fn label_molecule(&self, molecule: Molecule<'_>) -> Result<MoleculeLabels> {
         let a = self.assign(molecule)?;
+        // The molecule's atoms ascend, so naming them keeps every key's order.
+        let name = |atom: AtomIndex| a.atoms[atom.index()];
+        let mut unassigned = UnassignedInteractions::default();
+        unassigned.extend(&a.unassigned, name);
         Ok(MoleculeLabels {
             bonds: a
                 .bonds
                 .iter()
-                .map(|(k, i)| (*k, self.bonds[*i].parameter.source.clone()))
+                .map(|(k, i)| (k.map(name), self.bonds[*i].parameter.source.clone()))
                 .collect(),
             angles: a
                 .angles
                 .iter()
-                .map(|(k, i)| (*k, self.angles[*i].parameter.source.clone()))
+                .map(|(k, i)| (k.map(name), self.angles[*i].parameter.source.clone()))
                 .collect(),
             proper_torsions: a
                 .propers
                 .iter()
-                .map(|(k, i)| (*k, self.propers[*i].parameter.source.clone()))
+                .map(|(k, i)| (k.map(name), self.propers[*i].parameter.source.clone()))
                 .collect(),
             improper_torsions: a
                 .impropers
                 .iter()
-                .map(|(k, i)| (*k, self.impropers[*i].parameter.source.clone()))
+                .map(|(k, i)| (k.map(name), self.impropers[*i].parameter.source.clone()))
                 .collect(),
             constraints: a
                 .constraints
                 .iter()
-                .map(|(k, i)| (*k, self.constraints[*i].parameter.0.clone()))
+                .map(|(k, i)| (k.map(name), self.constraints[*i].parameter.0.clone()))
                 .collect(),
             vdw: a
                 .vdw
                 .iter()
-                .map(|(k, i)| (*k, self.vdw[*i].parameter.source.clone()))
+                .map(|(k, i)| (k.map(name), self.vdw[*i].parameter.source.clone()))
                 .collect(),
-            unassigned: a.unassigned,
+            unassigned,
         })
     }
+
     /// Parameterizes every molecule of `topology`, assigning charges with
     /// `charges` (`&model`, [`ChargeMethod::Supplied`] or
     /// [`ChargeMethod::LibraryOnly`]).
     ///
-    /// Each reusable definition is parameterized once and instantiated for
-    /// its instances. The result retains this exact topology snapshot.
+    /// Each unique molecule ([`Topology::unique_molecules`]) is parameterized
+    /// once, on its first molecule, and its terms are repeated for every
+    /// molecule equal to it. The result retains this exact topology snapshot.
     /// Hydrogens must already be explicit. Errors publish no partial result,
-    /// and failures inside one molecule name its definition.
+    /// and failures inside one molecule name it and its atoms by their
+    /// topology indices.
     ///
     /// ```
     /// use kekule::smiles;
@@ -384,9 +404,9 @@ impl ForceField {
     /// - [`OpenffErrorKind::Unparameterized`] if a bond, angle, proper torsion or
     ///   atom matches no rule; [`Self::parameterize_partially`] leaves out
     ///   such bonds, angles and torsions instead.
-    /// - Any error of [`Self::label_molecule`] for one definition, which
-    ///   [`OpenffError::definition`] names, as it names the definition the
-    ///   model fails to charge.
+    /// - Any error of [`Self::label_molecule`] for one molecule, which
+    ///   [`OpenffError::molecule`] names, as it names the molecule the model
+    ///   fails to charge.
     pub fn parameterize<'a>(
         &self,
         topology: impl Into<Arc<Topology>>,
@@ -430,10 +450,7 @@ impl ForceField {
         &self,
         topology: impl Into<Arc<Topology>>,
         charges: impl Into<ChargeMethod<'a>>,
-    ) -> Result<(
-        ParameterizedTopology,
-        UnassignedInteractions<AtomIndex>,
-    )> {
+    ) -> Result<(ParameterizedTopology, UnassignedInteractions<AtomIndex>)> {
         self.parameterize_as(topology.into(), charges.into(), true)
     }
 
@@ -442,12 +459,9 @@ impl ForceField {
         topology: Arc<Topology>,
         charges: ChargeMethod<'_>,
         partially: bool,
-    ) -> Result<(
-        ParameterizedTopology,
-        UnassignedInteractions<AtomIndex>,
-    )> {
+    ) -> Result<(ParameterizedTopology, UnassignedInteractions<AtomIndex>)> {
         if let ChargeMethod::Supplied(supplied) = charges {
-            if !supplied.topology().same_layout(&topology) {
+            if !supplied.topology().shares_layout(&topology) {
                 return Err(OpenffError::new(
                     OpenffErrorKind::Charges,
                     "The supplied charges are for another topology.",
@@ -457,38 +471,20 @@ impl ForceField {
         self.parameterize_with(topology, partially, charges)
     }
 
-    /// Parameterizes one molecule as a single-instance topology; see
-    /// [`Self::parameterize`].
-    ///
-    /// # Errors
-    ///
-    /// [`OpenffErrorKind::Chemistry`] if the molecule cannot form a topology,
-    /// otherwise as [`Self::parameterize`].
-    pub fn parameterize_molecule<'a>(
-        &self,
-        molecule: Molecule,
-        charges: impl Into<ChargeMethod<'a>>,
-    ) -> Result<ParameterizedTopology> {
-        let topology = Topology::from_molecule(molecule)
-            .map_err(|e| OpenffError::chemistry("Cannot build a topology of the molecule.", e))?;
-        self.parameterize(topology, charges)
-    }
-
     fn parameterize_with(
         &self,
         topology: Arc<Topology>,
         partially: bool,
         method: ChargeMethod<'_>,
-    ) -> Result<(
-        ParameterizedTopology,
-        UnassignedInteractions<AtomIndex>,
-    )> {
-        let mut definitions = BTreeMap::new();
-        for definition in topology.definitions() {
-            let id = definition.id();
-            let parameterized = self.assign(definition.molecule()).and_then(|assigned| {
-                assigned.unassigned.check(partially)?;
-                let charges = self.definition_charges(method, definition.molecule(), &assigned)?;
+    ) -> Result<(ParameterizedTopology, UnassignedInteractions<AtomIndex>)> {
+        let unique = topology.unique_molecules();
+        let mut classes = Vec::with_capacity(unique.len());
+        for class in unique.classes() {
+            let index = class.representative();
+            let representative = topology.molecule(index).expect("a class names a molecule");
+            let parameterized = self.assign(representative).and_then(|assigned| {
+                assigned.unassigned.check(partially, &assigned.atoms)?;
+                let charges = self.molecule_charges(method, representative, &assigned)?;
                 if let Some(charges) = charges
                     .as_ref()
                     .filter(|c| c.charges.len() != assigned.molecule.atom_count())
@@ -504,7 +500,7 @@ impl ForceField {
                 }
                 Ok((assigned, charges))
             });
-            definitions.insert(id, parameterized.map_err(|e| e.in_definition(id))?);
+            classes.push(parameterized.map_err(|e| e.in_molecule(index))?);
         }
         let mut result = ParameterizedTopology {
             topology: topology.clone(),
@@ -527,11 +523,19 @@ impl ForceField {
         let vdw: Vec<Arc<VdwParameter>> = shared(&self.vdw);
         let mut propers = BTreeMap::<(usize, usize), Arc<TorsionParameter>>::new();
         let mut constraints = BTreeMap::<(usize, Option<usize>), Arc<ConstraintParameter>>::new();
-        // Atom parameters follow dense order, which need not keep instances contiguous.
+        // Atom parameters follow atom order, which need not keep molecules
+        // contiguous; terms follow molecule order.
         let mut atom_vdw = vec![None; topology.atom_count()];
-        for instance in topology.instances() {
-            let (a, charges) = &definitions[&instance.definition_id()];
-            let qualify = |atom| AtomIndex::new(instance.id(), atom);
+        let mut members = vec![None; topology.molecule_count()];
+        for (class, unique_molecule) in unique.classes().iter().enumerate() {
+            for member in unique_molecule.members() {
+                members[member.molecule()] = Some((class, member));
+            }
+        }
+        for member in members {
+            let (class, member) = member.expect("every molecule is a member of one class");
+            let (a, charges) = &classes[class];
+            let qualify = |atom: AtomIndex| member.atoms()[atom.index()];
             unassigned.extend(&a.unassigned, qualify);
             for (atoms, &i) in &a.bonds {
                 result.bonds.push(ParameterAssignment {
@@ -594,11 +598,7 @@ impl ForceField {
                 });
             }
             for atom in a.molecule.atom_ids() {
-                let dense = topology
-                    .atom_index(qualify(atom))
-                    .expect("definition atoms are atoms of each of its instances")
-                    .index();
-                atom_vdw[dense] = Some(Arc::clone(&vdw[a.vdw[&[atom]]]));
+                atom_vdw[qualify(atom).index()] = Some(Arc::clone(&vdw[a.vdw[&[atom]]]));
             }
             if let Some(charges) = charges {
                 result.charge_origins.push(charges.origin.clone());
@@ -613,7 +613,7 @@ impl ForceField {
                     for next in a
                         .molecule
                         .neighbors(at)
-                        .expect("atom IDs come from this molecule")
+                        .expect("atom indices come from this topology")
                     {
                         if visited.insert(next) {
                             queue.push_back((next, depth + 1));
@@ -630,57 +630,36 @@ impl ForceField {
                 }
             }
         }
-        if let Some(dense) = atom_vdw.iter().position(Option::is_none) {
-            // Name every such atom of the first affected definition.
-            let instance = topology.atom_ids()[dense].instance();
-            let definition = topology
-                .instance(instance)
-                .expect("topology atoms belong to its instances")
-                .definition_id();
-            let atoms: Vec<_> = topology
-                .atom_ids()
-                .iter()
-                .zip(&atom_vdw)
-                .filter(|(id, parameter)| id.instance() == instance && parameter.is_none())
-                .map(|(id, _)| id.atom())
-                .collect();
-            return Err(OpenffError::new(
-                OpenffErrorKind::Unparameterized,
-                format!(
-                    "{} {} no vdW parameter.",
-                    capitalized(&atom_list(&atoms)),
-                    if atoms.len() == 1 { "has" } else { "have" }
-                ),
-            )
-            .in_definition(definition)
-            .with_atoms(atoms));
-        }
-        result.vdw = atom_vdw.into_iter().flatten().collect();
+        // `check` gave every atom of every class a vdW parameter.
+        result.vdw = atom_vdw
+            .into_iter()
+            .map(|parameter| parameter.expect("every atom has a vdW parameter"))
+            .collect();
         if let ChargeMethod::Supplied(supplied) = method {
             result.charges = supplied.charges().to_vec();
             result.charge_origins = supplied.origins().to_vec();
         } else {
-            let charges: Vec<&[f64]> = topology
-                .definitions()
-                .map(|d| match &definitions[&d.id()].1 {
+            let charges: Vec<&[f64]> = classes
+                .iter()
+                .map(|(_, charges)| match charges {
                     Some(charges) => charges.charges.as_slice(),
-                    None => unreachable!("every method but supplied charges charges definitions"),
+                    None => unreachable!("every method but supplied charges charges molecules"),
                 })
                 .collect();
-            let values = topology
-                .expand_definition_values(&charges)
-                .expect("every definition has one charge per atom");
+            let values = unique
+                .expand_atom_values(&topology, &charges)
+                .expect("every class has one charge per atom");
             result.charges = values;
         }
         Ok((result, unassigned))
     }
 
-    /// The charges of one definition, `None` for supplied charges, which
+    /// The charges of one molecule, `None` for supplied charges, which
     /// replace them all: complete library charges, otherwise the model's.
-    fn definition_charges(
+    fn molecule_charges(
         &self,
         method: ChargeMethod<'_>,
-        definition: &Molecule,
+        molecule: Molecule<'_>,
         assigned: &Assigned,
     ) -> Result<Option<ChargeAssignment>> {
         let model = match method {
@@ -697,9 +676,7 @@ impl ForceField {
                 "The library charges do not cover every atom of the molecule.",
             ));
         };
-        let topology = Topology::from_molecule(definition.clone())
-            .map_err(|e| OpenffError::chemistry("Cannot build a topology of the molecule.", e))?;
-        let charges = kekule::charges::assign(model, topology).map_err(|e| {
+        let charges = kekule::charges::assign_molecule(model, molecule).map_err(|e| {
             OpenffError::caused(
                 OpenffErrorKind::Charges,
                 format!(
@@ -709,7 +686,7 @@ impl ForceField {
                 e,
             )
         })?;
-        let origin = charges.origins()[0].clone();
+        let (charges, origin) = charges.into_parts();
         if let Some(declared) = &self.charge_model {
             if origin.model() == &NAGL && origin.model_id() != Some(declared.model_id()) {
                 return Err(OpenffError::new(
@@ -722,14 +699,11 @@ impl ForceField {
                 ));
             }
         }
-        Ok(Some(ChargeAssignment {
-            charges: charges.charges().to_vec(),
-            origin,
-        }))
+        Ok(Some(ChargeAssignment { charges, origin }))
     }
     /// Complete library charges of a prepared molecule, or `None` if the
     /// rules leave an atom uncharged.
-    fn library_charges(&self, molecule: &Molecule) -> Result<Option<ChargeAssignment>> {
+    fn library_charges(&self, molecule: &Topology) -> Result<Option<ChargeAssignment>> {
         let target = PreparedTarget::new(molecule);
         let options = options(molecule.atom_count());
         let mut charges = BTreeMap::new();
@@ -783,7 +757,9 @@ fn missing<const N: usize>(
     parameter: &str,
     expected: &BTreeSet<[AtomIndex; N]>,
     actual: &BTreeMap<[AtomIndex; N], usize>,
+    names: &[AtomIndex],
 ) -> Result<Vec<[AtomIndex; N]>> {
+    let name = |atom: &AtomIndex| names[atom.index()];
     let invalid: Vec<_> = actual
         .keys()
         .filter(|atoms| !expected.contains(*atoms))
@@ -793,12 +769,12 @@ fn missing<const N: usize>(
             OpenffErrorKind::ForceField,
             format!(
                 "{} match {} {parameter} parameter but do not form {} {noun}.",
-                capitalized(&atom_list(&first[..])),
+                capitalized(&atom_list(&first.map(|atom| name(&atom)))),
                 article(parameter),
                 article(noun)
             ),
         );
-        return Err(error.with_atoms(invalid.into_iter().flatten().copied()));
+        return Err(error.with_atoms(invalid.into_iter().flatten().map(name)));
     }
     let missing = expected.iter().filter(|a| !actual.contains_key(*a));
     Ok(missing.copied().collect())
@@ -806,32 +782,44 @@ fn missing<const N: usize>(
 
 impl UnassignedInteractions<AtomIndex> {
     /// Fails naming every atom of the first handler that left interactions
-    /// unassigned; with `partially`, only for the atoms' vdW parameters.
-    fn check(&self, partially: bool) -> Result<()> {
+    /// unassigned, by its name in `names`; with `partially`, only for the
+    /// atoms' vdW parameters.
+    fn check(&self, partially: bool, names: &[AtomIndex]) -> Result<()> {
         if !partially {
-            require("bond", "bond", &self.bonds)?;
-            require("angle", "angle", &self.angles)?;
-            require("proper torsion", "proper torsion", &self.proper_torsions)?;
+            require("bond", "bond", &self.bonds, names)?;
+            require("angle", "angle", &self.angles, names)?;
+            require(
+                "proper torsion",
+                "proper torsion",
+                &self.proper_torsions,
+                names,
+            )?;
         }
-        require("atom", "vdW", &self.vdw)
+        require("atom", "vdW", &self.vdw, names)
     }
 }
 
-fn require<const N: usize>(noun: &str, parameter: &str, missing: &[[AtomIndex; N]]) -> Result<()> {
+fn require<const N: usize>(
+    noun: &str,
+    parameter: &str,
+    missing: &[[AtomIndex; N]],
+    names: &[AtomIndex],
+) -> Result<()> {
+    let named = |atoms: &[AtomIndex; N]| atoms.map(|atom| names[atom.index()]);
     let detail = match missing {
         [] => return Ok(()),
         [only] => format!(
             "The {noun} of {} has no {parameter} parameter.",
-            atom_list(only)
+            atom_list(&named(only))
         ),
         [first, ..] => format!(
             "{} {noun}s have no {parameter} parameter. The first involves {}.",
             missing.len(),
-            atom_list(first)
+            atom_list(&named(first))
         ),
     };
     let error = OpenffError::new(OpenffErrorKind::Unparameterized, detail);
-    Err(error.with_atoms(missing.iter().flatten().copied()))
+    Err(error.with_atoms(missing.iter().flat_map(named)))
 }
 
 #[cfg(test)]

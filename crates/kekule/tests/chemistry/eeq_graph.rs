@@ -7,10 +7,9 @@ use std::error::Error;
 
 use kekule::charges::{self, ChargeError, ChargeModelError, EeqGraph, PartialCharges};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::TopologyEditor;
 use kekule::perception::PreparationError;
 use kekule::smiles;
-use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 
 fn assign(text: &str) -> Result<PartialCharges, ChargeError> {
     charges::assign(&EeqGraph, smiles::to_topology(text).unwrap())
@@ -60,7 +59,13 @@ fn every_element_to_lawrencium_is_charged_and_no_other() {
     }
     let error = assign("F[Rf]").unwrap_err();
     assert!(
-        matches!(&error, ChargeError::Model { definition: Some(id), .. } if id.index() == 0),
+        matches!(
+            &error,
+            ChargeError::Model {
+                molecule: Some(0),
+                ..
+            }
+        ),
         "{error:?}"
     );
     assert_eq!(
@@ -97,7 +102,7 @@ fn bond_orders_and_the_place_of_a_formal_charge_do_not_matter() {
                 .add_bond(nitrogen, hydrogen, BondOrder::Single)
                 .unwrap();
         }
-        let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
+        let (topology, _) = editor.finish().unwrap();
         let charges = charges::assign(&EeqGraph, topology).unwrap();
         charges.charges().to_vec()
     };
@@ -115,7 +120,7 @@ fn atom_order_does_not_matter() {
 }
 
 #[test]
-fn instances_share_their_definitions_charges_and_sum_to_their_formal_charges() {
+fn equal_molecules_share_their_charges_and_sum_to_their_formal_charges() {
     let charges = assign("[H]O[H].[H]O[H].[Na+].[Cl-]").unwrap();
     let all = charges.charges();
     assert_eq!(all[..3], all[3..6]);
@@ -159,7 +164,7 @@ fn a_cluster_without_equilibrium_charges_fails() {
             }
         }
     }
-    let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
+    let (topology, _) = editor.finish().unwrap();
     let error = charges::assign(&EeqGraph, topology).unwrap_err();
     assert_eq!(source(&error), &ChargeModelError::NoMinimum);
     assert_eq!(

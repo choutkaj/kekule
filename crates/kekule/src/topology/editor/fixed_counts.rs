@@ -225,7 +225,24 @@ impl TopologyEditor {
                 .graph
                 .atom_mut(atom)
                 .ok_or(TopologyEditError::InvalidAtom(atom))?;
+            let previous = match value.hydrogens {
+                ImplicitHydrogens::Fixed(count) => usize::from(count),
+                ImplicitHydrogens::Inferred => 0,
+            };
             value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
+            let count = usize::from(settled.count);
+            let credit = self.hydrogen_credits.get(&atom).copied().unwrap_or(0);
+            // Hydrogens settling gave go first when the atom gives some up.
+            let credit = if count >= previous {
+                credit + (count - previous)
+            } else {
+                credit.saturating_sub(previous - count)
+            };
+            if credit == 0 {
+                self.hydrogen_credits.remove(&atom);
+            } else {
+                self.hydrogen_credits.insert(atom, credit);
+            }
             value.radical = settled.radical;
             if settled.owed == 0 {
                 self.hydrogen_deficits.remove(&atom);
@@ -238,6 +255,47 @@ impl TopologyEditor {
         // hydrogen, or a lone pair, where the other stood.
         self.trade_stereo_carriers();
         Ok(())
+    }
+
+    /// Settles again the hydrogens that lowered bond valence gave `atom`,
+    /// once a change of its charge, element, or radical may need fewer or
+    /// more: without them, its count fills up to the smallest valence its
+    /// new state allows at or above what remains, as settling would have
+    /// filled it had the atom been in that state when its bonds changed. So
+    /// the order of a draft's edits does not decide the count.
+    pub(super) fn resettle_credited_hydrogens(&mut self, atom: AtomIndex) {
+        let Some(credit) = self.hydrogen_credits.remove(&atom) else {
+            return;
+        };
+        let Ok(valence) = self.bond_valence(atom) else {
+            return;
+        };
+        let Some(value) = self.graph.atom(atom) else {
+            return;
+        };
+        let ImplicitHydrogens::Fixed(count) = value.hydrogens else {
+            return;
+        };
+        let base = usize::from(count).saturating_sub(credit);
+        let filled = valence + base + radical_electrons(value);
+        let added = allowed(value)
+            .filter(|&target| target >= filled)
+            .min()
+            .map_or(0, |target| target - filled);
+        let Ok(settled) = u8::try_from(base + added) else {
+            self.hydrogen_credits.insert(atom, credit);
+            return;
+        };
+        if added > 0 {
+            self.hydrogen_credits.insert(atom, added);
+        }
+        if settled != count {
+            self.graph
+                .atom_mut(atom)
+                .expect("a live atom")
+                .hydrogens = ImplicitHydrogens::Fixed(settled);
+            self.trade_stereo_carriers();
+        }
     }
 
     /// Keeps of what `atom` owes only what its replaced state still owes;

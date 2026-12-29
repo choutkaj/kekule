@@ -1,6 +1,7 @@
 //! The radii and screening factors of the atoms.
 
-use kekule::molecule::{Atom, Element, Molecule, VanDerWaalsRadiusSource};
+use kekule::molecule::{Atom, Element, VanDerWaalsRadiusSource};
+use kekule::topology::Topology;
 
 const HYDROGEN: u8 = 1;
 const NITROGEN: u8 = 7;
@@ -17,16 +18,16 @@ pub(super) struct AtomValues {
     pub(super) approximated: bool,
 }
 
-/// The values of every atom by ID, or `None` for an element without any
+/// The values of every atom by index, or `None` for an element without any
 /// radius.
-pub(super) fn values(molecule: &Molecule) -> Vec<Option<AtomValues>> {
+pub(super) fn values(molecule: &Topology) -> Vec<Option<AtomValues>> {
     molecule
         .atoms()
         .map(|(id, atom)| {
             let on_nitrogen = || {
                 molecule
                     .neighbors(id)
-                    .expect("atom IDs come from this molecule")
+                    .expect("atom indices come from this topology")
                     .filter_map(|other| molecule.atom(other))
                     .any(|other| atomic_number(other) == NITROGEN)
             };

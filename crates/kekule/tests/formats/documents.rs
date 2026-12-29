@@ -1,14 +1,12 @@
 use crate::support::hierarchy_record;
 use kekule::diagnostics::{
-    DiagnosticKind, Format, FormatErrorDetail, FormatStage, SourceLocation, UnsupportedContent,
+    DiagnosticKind, Format, FormatStage, SourceLocation, UnsupportedContent,
 };
 use kekule::math::Point3;
 use kekule::properties::PropertyKey;
+use kekule::topology::{AtomIndex, Molecule, Topology};
 use kekule::units::Length;
-use kekule::{
-    molecule::{Element, Molecule},
-    perception::Perception,
-};
+use kekule::{molecule::Element, perception::Perception};
 use kekule::{molfile, sdf, smiles};
 
 const DISCONNECTED_MOLFILE: &str = "salt-like\nkekule\n\n  2  0  0  0  0  0            999 V2000\n    1.2500    2.5000    3.7500 Na  0  3  0  0  0  0  0  0  0  0  0  0\n   -4.0000    5.5000   -6.2500 Cl  0  5  0  0  0  0  0  0  0  0  0  0\nM  END\n";
@@ -16,14 +14,14 @@ const DISCONNECTED_MOLFILE: &str = "salt-like\nkekule\n\n  2  0  0  0  0  0     
 const INTERLEAVED_COMPONENT_MOLFILE: &str = "interleaved\nkekule\n\n  4  1  0  0  0  0            999 V2000\n   10.0000   11.0000   12.0000 C   0  0  0  0  0  0  0  0  0  0  0  0\n   20.0000   21.0000   22.0000 Na  0  3  0  0  0  0  0  0  0  0  0  0\n   30.0000   31.0000   32.0000 O   0  0  0  0  0  0  0  0  0  0  0  0\n   40.0000   41.0000   42.0000 Cl  0  5  0  0  0  0  0  0  0  0  0  0\n  1  3  1  0  0  0  0\nM  END\n";
 
 #[test]
-fn molfile_projections_retain_the_interpreted_structure_and_reports() {
+fn molfile_projections_retain_the_interpreted_structure_and_report() {
     let interpretation = molfile::parse_str(INTERLEAVED_COMPONENT_MOLFILE, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap();
     let topology = interpretation.structure().shared_topology();
     let positions = interpretation.structure().positions().values().as_ptr();
-    let reports = interpretation.reports().to_vec();
+    let report = interpretation.report().clone();
     assert!(std::ptr::eq(interpretation.topology(), topology.as_ref()));
     assert!(std::sync::Arc::ptr_eq(
         &interpretation.clone().into_topology(),
@@ -33,46 +31,56 @@ fn molfile_projections_retain_the_interpreted_structure_and_reports() {
         &interpretation.clone().into_structure().shared_topology(),
         &topology
     ));
-    let (structure, moved_reports, omitted) = interpretation.into_parts();
+    let (structure, moved_report, omitted) = interpretation.into_parts();
     assert!(omitted.is_empty());
     assert!(std::sync::Arc::ptr_eq(
         &structure.shared_topology(),
         &topology
     ));
     assert_eq!(structure.positions().values().as_ptr(), positions);
-    assert_eq!(moved_reports, reports);
+    assert_eq!(moved_report, report);
+    let lines = |atom: AtomIndex| moved_report.atom_mappings()[atom.index()].location().line();
     assert_eq!(
-        moved_reports
+        moved_report
+            .atom_mappings()
             .iter()
-            .map(|report| report
-                .atom_mappings()
-                .iter()
-                .map(|mapping| mapping.location().line())
-                .collect::<Vec<_>>())
+            .map(|mapping| mapping.location().line())
             .collect::<Vec<_>>(),
+        [5, 6, 7, 8]
+    );
+    // Each molecule's atoms keep their own source lines.
+    assert_eq!(
+        topology
+            .molecules()
+            .map(|molecule| molecule.atoms().iter().map(|&atom| lines(atom)).collect())
+            .collect::<Vec<Vec<_>>>(),
         [vec![5, 7], vec![6], vec![8]]
     );
 }
 
 #[test]
-fn empty_molfile_fails_at_interpretation_before_any_projection() {
+fn empty_molfile_interprets_to_an_empty_topology() {
     let source = "empty\nkekule\n\n  0  0  0  0  0  0            999 V2000\nM  END\n";
     let document = molfile::parse_str(source, Default::default()).unwrap();
-    assert!(document.interpret(Default::default()).is_err());
-    assert!(document
-        .interpret(Default::default())
-        .map(|interpretation| interpretation.into_molecules())
-        .is_err());
-    assert!(document
-        .interpret(Default::default())
-        .map(|interpretation| interpretation.into_structure())
-        .is_err());
+    let assert_empty = |topology: &Topology| {
+        assert_eq!(topology.atom_count(), 0);
+        assert_eq!(topology.bond_count(), 0);
+        assert_eq!(topology.molecule_count(), 0);
+        // Molecules alone get synthetic residues, so none is added.
+        assert_eq!((topology.chain_count(), topology.residue_count()), (0, 0));
+    };
+    let interpretation = document.interpret(Default::default()).unwrap();
+    assert_empty(interpretation.topology());
+    assert!(interpretation.report().atom_mappings().is_empty());
+    assert!(interpretation.report().issues().is_empty());
+    let structure = interpretation.into_structure();
+    assert_eq!(structure.atom_count(), 0);
     let sdf_document = sdf::parse_str(&format!("{source}$$$$\n"), Default::default()).unwrap();
-    let error = sdf_document.records()[0]
+    let record = sdf_document.records()[0]
         .interpret(Default::default())
-        .unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Chemistry);
-    assert_eq!(error.record(), Some(1));
+        .unwrap();
+    assert_eq!(record.report().record(), 1);
+    assert_empty(record.topology());
 }
 
 #[test]
@@ -85,16 +93,14 @@ fn sdf_structure_can_install_perception_without_losing_source_order_or_geometry(
         .into_structure();
     let original = structure.clone();
     let positions_ptr = structure.positions().values().as_ptr();
-    assert!(structure_molecules(&structure)
-        .iter()
-        .all(|m| m.perception() == &Perception::default()));
+    assert_eq!(structure.topology().perception(), &Perception::default());
 
     structure.perceive().unwrap();
 
-    assert!(structure.topology().same_layout(original.topology()));
+    assert!(structure.topology().shares_layout(original.topology()));
     assert_eq!(
-        structure.topology().atom_ids(),
-        original.topology().atom_ids()
+        structure.topology().atom_ids().collect::<Vec<_>>(),
+        original.topology().atom_ids().collect::<Vec<_>>()
     );
     assert_eq!(
         hierarchy_record(structure.topology()),
@@ -102,33 +108,23 @@ fn sdf_structure_can_install_perception_without_losing_source_order_or_geometry(
     );
     assert_eq!(structure.positions(), original.positions());
     assert_eq!(structure.positions().values().as_ptr(), positions_ptr);
-    for (perceived, source) in structure_molecules(&structure)
-        .into_iter()
-        .zip(structure_molecules(&original))
-    {
-        let mut expected = source.clone();
-        expected.perceive().unwrap();
-        assert_eq!(perceived, source);
-        assert_eq!(perceived.perception(), expected.perception());
-        assert_eq!(source.perception(), &Perception::default());
-    }
+    let mut expected = original.topology().clone();
+    expected.perceive().unwrap();
+    assert_eq!(structure.topology(), original.topology());
+    assert_eq!(structure.topology().perception(), expected.perception());
+    assert_eq!(original.topology().perception(), &Perception::default());
 }
 
-fn element(molecule: &Molecule) -> Element {
-    molecule
-        .atoms()
-        .next()
-        .expect("one-atom component")
-        .1
-        .element()
+/// The element of a one-atom molecule.
+fn element(molecule: Molecule<'_>) -> Element {
+    let [atom] = molecule.atoms() else {
+        panic!("one-atom molecule");
+    };
+    molecule.topology().atom(*atom).unwrap().element()
 }
 
-fn structure_molecules(structure: &kekule::structure::Structure) -> Vec<&Molecule> {
-    structure
-        .topology()
-        .instances()
-        .map(|instance| instance.molecule())
-        .collect()
+fn molecule(topology: &Topology, index: usize) -> Molecule<'_> {
+    topology.molecule(index).expect("the molecule exists")
 }
 
 fn assert_point_close(actual: Point3, expected: Point3) {
@@ -147,18 +143,18 @@ fn assert_points_close(actual: &[Point3], expected: &[Point3]) {
 #[test]
 fn parsed_smiles_document_converts_components_in_source_order() {
     let document = smiles::parse_str("[Na+].[Cl-]", Default::default()).expect("SMILES parses");
-    let molecules = document
+    let topology = document
         .interpret(Default::default())
         .expect("SMILES interprets")
-        .into_molecules();
+        .into_topology();
 
-    assert_eq!(molecules.len(), 2);
-    assert_eq!(element(&molecules[0]).symbol(), "Na");
-    assert_eq!(element(&molecules[1]).symbol(), "Cl");
-    assert!(molecules.iter().all(|molecule| molecule.atom_count() == 1));
-    assert!(molecules
-        .iter()
-        .all(|molecule| molecule.perception() == &Perception::default()));
+    assert_eq!(topology.molecule_count(), 2);
+    assert_eq!(element(molecule(&topology, 0)).symbol(), "Na");
+    assert_eq!(element(molecule(&topology, 1)).symbol(), "Cl");
+    assert!(topology
+        .molecules()
+        .all(|molecule| molecule.atom_count() == 1));
+    assert_eq!(topology.perception(), &Perception::default());
 }
 
 #[test]
@@ -180,36 +176,20 @@ fn molfile_document_structure_retains_published_component_geometry() {
         Point3::new(0.125, 0.25, 0.375),
         Point3::new(-0.4, 0.55, -0.625),
     ];
-    for ((instance, report), expected) in interpretation
-        .topology()
-        .instances()
-        .zip(interpretation.reports())
-        .zip(expected)
-    {
-        let mapping = report
-            .atom_mappings()
-            .first()
-            .expect("one source atom mapping");
-        let position_index = interpretation
-            .topology()
-            .atom_index(kekule::topology::AtomIndex::new(
-                instance.id(),
-                mapping.atom(),
-            ))
-            .expect("mapped canonical atom");
+    let report = interpretation.report();
+    for (molecule, expected) in interpretation.topology().molecules().zip(expected) {
+        let atom = molecule.atoms()[0];
+        let mapping = &report.atom_mappings()[atom.index()];
+        assert_eq!(mapping.atom(), atom);
         assert_point_close(
             interpretation
                 .structure()
                 .positions()
-                .get(position_index.index())
+                .get(mapping.atom().index())
                 .expect("mapped source coordinate"),
             expected,
         );
     }
-    let molecules = document
-        .interpret(Default::default())
-        .expect("Molfile interprets")
-        .into_molecules();
     let topology = document
         .interpret(Default::default())
         .expect("Molfile topology builds")
@@ -219,14 +199,10 @@ fn molfile_document_structure_retains_published_component_geometry() {
         .expect("Molfile structure builds")
         .into_structure();
 
-    assert_eq!(molecules.len(), 2);
-    assert_eq!(structure.topology().instance_count(), 2);
+    assert_eq!(topology.molecule_count(), 2);
+    assert_eq!(structure.topology().molecule_count(), 2);
     assert_eq!(structure.atom_count(), 2);
-    assert!(topology.same_layout(structure.topology()));
-    assert_eq!(
-        structure_molecules(&structure),
-        molecules.iter().collect::<Vec<_>>()
-    );
+    assert_eq!(topology.as_ref(), structure.topology());
     assert_points_close(
         structure.positions().values(),
         &[
@@ -234,11 +210,9 @@ fn molfile_document_structure_retains_published_component_geometry() {
             Point3::new(-0.4, 0.55, -0.625),
         ],
     );
-    assert_eq!(element(structure_molecules(&structure)[0]).symbol(), "Na");
-    assert_eq!(element(structure_molecules(&structure)[1]).symbol(), "Cl");
-    assert!(structure_molecules(&structure)
-        .iter()
-        .all(|molecule| molecule.perception() == &Perception::default()));
+    assert_eq!(element(molecule(structure.topology(), 0)).symbol(), "Na");
+    assert_eq!(element(molecule(structure.topology(), 1)).symbol(), "Cl");
+    assert_eq!(structure.topology().perception(), &Perception::default());
     let chain = structure
         .topology()
         .chains()
@@ -254,7 +228,7 @@ fn molfile_document_structure_retains_published_component_geometry() {
             residue.author_seq_id(),
             Some((index + 1).to_string().as_str())
         );
-        assert_eq!(residue.atom_sites().len(), 1);
+        assert_eq!(residue.atoms().len(), 1);
     }
 }
 
@@ -262,47 +236,37 @@ fn molfile_document_structure_retains_published_component_geometry() {
 fn molfile_structure_keeps_interleaved_source_atom_order() {
     let document = molfile::parse_str(INTERLEAVED_COMPONENT_MOLFILE, Default::default())
         .expect("Molfile parses");
-    let molecules = document
-        .interpret(Default::default())
-        .expect("Molfile interprets")
-        .into_molecules();
     let structure = document
         .interpret(Default::default())
         .expect("Molfile structure builds")
         .into_structure();
+    let topology = structure.topology();
 
-    assert_eq!(molecules.len(), 3);
-    assert_eq!(structure.topology().instance_count(), 3);
+    assert_eq!(topology.molecule_count(), 3);
     assert_eq!(
-        structure_molecules(&structure),
-        molecules.iter().collect::<Vec<_>>()
-    );
-    assert_eq!(
-        molecules[0]
+        molecule(topology, 0)
             .atoms()
-            .map(|(_, atom)| atom.element().symbol())
+            .iter()
+            .map(|&atom| topology.atom(atom).unwrap().element().symbol())
             .collect::<Vec<_>>(),
         ["C", "O"]
     );
-    assert_eq!(element(&molecules[1]).symbol(), "Na");
-    assert_eq!(element(&molecules[2]).symbol(), "Cl");
-    // Dense atom order is the atom-block order even though components interleave,
+    assert_eq!(element(molecule(topology, 1)).symbol(), "Na");
+    assert_eq!(element(molecule(topology, 2)).symbol(), "Cl");
+    // Atom order is the atom-block order even though components interleave,
     // so a coordinate file in this order addresses the same atoms.
     assert_eq!(
-        structure
-            .topology()
+        topology
             .atoms()
-            .map(|atom| atom.element().symbol())
+            .map(|(_, atom)| atom.element().symbol())
             .collect::<Vec<_>>(),
         ["C", "Na", "O", "Cl"]
     );
-    let instances = structure
-        .topology()
+    let molecules = topology
         .atom_ids()
-        .iter()
-        .map(|atom| atom.instance().index())
+        .map(|atom| topology.molecule_of(atom).unwrap().index())
         .collect::<Vec<_>>();
-    assert_eq!(instances, [0, 1, 0, 2]);
+    assert_eq!(molecules, [0, 1, 0, 2]);
     assert_points_close(
         structure.positions().values(),
         &[
@@ -340,11 +304,19 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
     assert_eq!(first_interpretation.title(), "salt-like");
     assert_eq!(first_interpretation.data_fields()[0].value(), "ions");
     assert_eq!(first_interpretation.report().record(), 1);
-    assert_eq!(first_interpretation.report().molfile_components().len(), 2);
-    assert_eq!(first_interpretation.molecules().count(), 2);
+    assert_eq!(
+        first_interpretation
+            .report()
+            .molfile()
+            .expect("a parsed record has a Molfile report")
+            .atom_mappings()
+            .len(),
+        2
+    );
+    assert_eq!(first_interpretation.topology().molecule_count(), 2);
     assert!(first_interpretation
         .topology()
-        .same_layout(first_interpretation.structure().topology()));
+        .shares_layout(first_interpretation.structure().topology()));
     assert_points_close(
         first_interpretation.structure().positions().values(),
         &[
@@ -353,42 +325,32 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         ],
     );
     let projected_topology = first_interpretation.clone().into_topology();
-    let projected_structure = first_interpretation.clone().into_structure();
-    let projected_molecules = first_interpretation.into_molecules();
-    assert!(projected_topology.same_layout(projected_structure.topology()));
-    assert_eq!(
-        projected_topology
-            .instances()
-            .map(|instance| instance.molecule())
-            .collect::<Vec<_>>(),
-        projected_molecules.iter().collect::<Vec<_>>()
-    );
+    let projected_structure = first_interpretation.into_structure();
+    assert!(projected_topology.shares_layout(projected_structure.topology()));
+    assert_eq!(projected_topology.molecule_count(), 2);
     assert_eq!(projected_topology.chains().len(), 1);
     assert_eq!(projected_topology.residues().len(), 2);
 
-    let first_molecules = records[0]
+    let first_topology = records[0]
         .interpret(Default::default())
         .expect("first record interprets")
-        .into_molecules();
+        .into_topology();
     let first_structure = records[0]
         .interpret(Default::default())
         .expect("first record structure builds")
         .into_structure();
-    let second_molecules = records[1]
+    let second_topology = records[1]
         .interpret(Default::default())
         .expect("second record interprets")
-        .into_molecules();
+        .into_topology();
     let second_structure = records[1]
         .interpret(Default::default())
         .expect("second record structure builds")
         .into_structure();
 
-    assert_eq!(first_molecules.len(), 2);
-    assert_eq!(first_structure.topology().instance_count(), 2);
-    assert_eq!(
-        structure_molecules(&first_structure),
-        first_molecules.iter().collect::<Vec<_>>()
-    );
+    assert_eq!(first_topology.molecule_count(), 2);
+    assert_eq!(first_structure.topology().molecule_count(), 2);
+    assert_eq!(first_structure.topology(), first_topology.as_ref());
     assert_points_close(
         first_structure.positions().values(),
         &[
@@ -397,20 +359,20 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         ],
     );
 
-    assert_eq!(second_molecules.len(), 1);
-    assert_eq!(second_structure.topology().instance_count(), 1);
+    assert_eq!(second_topology.molecule_count(), 1);
+    assert_eq!(second_structure.topology().molecule_count(), 1);
     assert_points_close(
         second_structure.positions().values(),
         &[Point3::new(0.9, 0.8, 0.7)],
     );
-    assert!(first_molecules
-        .iter()
-        .chain(second_molecules.iter())
-        .all(|molecule| molecule.perception() == &Perception::default()));
-    assert!(structure_molecules(&first_structure)
-        .into_iter()
-        .chain(structure_molecules(&second_structure))
-        .all(|molecule| molecule.perception() == &Perception::default()));
+    assert!([
+        first_topology.as_ref(),
+        second_topology.as_ref(),
+        first_structure.topology(),
+        second_structure.topology()
+    ]
+    .into_iter()
+    .all(|topology| topology.perception() == &Perception::default()));
 
     let interpretations = document
         .records()
@@ -448,47 +410,40 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
 
 #[test]
 fn smiles_convenience_preserves_cardinality_and_matches_explicit_pipeline() {
-    let ethanol = smiles::to_molecules("CCO").expect("ethanol interprets");
-    assert_eq!(ethanol.len(), 1);
+    let ethanol = smiles::to_topology("CCO").expect("ethanol interprets");
+    assert_eq!(ethanol.molecule_count(), 1);
 
-    let salt = smiles::to_molecules("[Na+].[Cl-]").expect("salt interprets");
-    assert_eq!(salt.len(), 2);
+    let salt = smiles::to_topology("[Na+].[Cl-]").expect("salt interprets");
+    assert_eq!(salt.molecule_count(), 2);
 
     let document = smiles::parse_str("[Na+].[Cl-]", Default::default()).expect("salt parses");
     let explicit = document
         .interpret(Default::default())
         .expect("salt interprets explicitly")
-        .into_molecules();
+        .into_topology();
     assert_eq!(salt, explicit);
 }
 
 #[test]
-fn component_interpretation_types_are_nameable_through_format_facades() {
+fn record_interpretation_types_are_nameable_through_format_facades() {
     let smiles_document = smiles::parse_str("CC.O", Default::default()).expect("SMILES parses");
-    let smiles_interpretation = smiles_document
+    let smiles_interpretation: smiles::SmilesInterpretation = smiles_document
         .interpret(Default::default())
         .expect("SMILES interprets");
-    let smiles_components: &[smiles::SmilesComponentInterpretation] =
-        smiles_interpretation.components();
-    assert_eq!(smiles_components.len(), 2);
-    let count_error = smiles_interpretation
-        .molecule()
-        .expect_err("singular access rejects multiple components");
-    assert_eq!(
-        count_error.detail(),
-        Some(&FormatErrorDetail::ComponentCount { actual: 2 })
-    );
+    let smiles_report: &smiles::SmilesInterpretationReport = smiles_interpretation.report();
+    assert_eq!(smiles_report.atom_mappings().len(), 3);
+    assert_eq!(smiles_interpretation.topology().molecule_count(), 2);
 
     let molfile_source = "two components\nkekule\n\n  2  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.0000    0.0000    0.0000 O   0  0  0  0  0  0\nM  END\n";
     let molfile_document =
         kekule::molfile::parse_str(molfile_source, Default::default()).expect("Molfile parses");
-    let molfile_interpretation = molfile_document
+    let molfile_interpretation: molfile::MolfileInterpretation = molfile_document
         .interpret(Default::default())
         .expect("Molfile interprets");
-    let reports: &[kekule::molfile::MolfileInterpretationReport] = molfile_interpretation.reports();
-    assert_eq!(reports.len(), 2);
+    let report: &kekule::molfile::MolfileInterpretationReport = molfile_interpretation.report();
+    assert_eq!(report.atom_mappings().len(), 2);
     assert_eq!(molfile_interpretation.structure().atom_count(), 2);
-    assert_eq!(molfile_interpretation.topology().instance_count(), 2);
+    assert_eq!(molfile_interpretation.topology().molecule_count(), 2);
 }
 
 #[test]
@@ -529,36 +484,30 @@ fn smiles_default_options_and_topology_projection_are_consistent() {
     let interpretation = default_document
         .interpret(Default::default())
         .expect("document interprets");
-    assert_eq!(interpretation.molecules().count(), 2);
-    assert!(interpretation
-        .molecules()
-        .all(|molecule| molecule.perception() == &kekule::perception::Perception::default()));
+    assert_eq!(interpretation.topology().molecule_count(), 2);
+    assert_eq!(
+        interpretation.topology().perception(),
+        &kekule::perception::Perception::default()
+    );
 
-    let topology = interpretation.into_topology().expect("topology builds");
-    assert_eq!(topology.instance_count(), 2);
+    let topology = interpretation.into_topology();
+    assert_eq!(topology.molecule_count(), 2);
     assert_eq!(topology.atom_count(), 4);
     assert_eq!(
         topology
-            .instances()
-            .map(|instance| instance.molecule().atom_count())
+            .molecules()
+            .map(|molecule| molecule.atom_count())
             .collect::<Vec<_>>(),
         vec![3, 1]
     );
-    assert_eq!(
-        (
-            topology.chains().len(),
-            topology.residues().len(),
-            topology.atom_sites().len()
-        ),
-        (0, 0, 0)
-    );
+    assert_eq!((topology.chains().len(), topology.residues().len()), (0, 0));
 
     let concise = smiles::to_topology("CCO.[Na+]").expect("concise topology builds");
-    assert!(concise.same_layout(&topology));
+    assert_eq!(concise, topology);
     assert_eq!(
         smiles::to_topology("CCO")
             .expect("connected topology")
-            .instance_count(),
+            .molecule_count(),
         1
     );
 }
@@ -577,48 +526,49 @@ fn many_smiles_components_preserve_source_mappings_and_stereo() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    assert_eq!(actual.components().len(), 256 * expected.components().len());
-    for (index, component) in actual.components().iter().enumerate() {
-        let baseline = &expected.components()[index % expected.components().len()];
-        let offset = index / expected.components().len() * (block.len() + 1);
-        assert_eq!(component.molecule(), baseline.molecule());
-        assert_eq!(
-            component.source_span(),
-            baseline.source_span().start + offset..baseline.source_span().end + offset
-        );
-        let report = component.report();
-        let expected_report = baseline.report();
-        assert_eq!(
-            report.atom_mappings().len(),
-            expected_report.atom_mappings().len()
-        );
-        assert_eq!(
-            report.bond_mappings().len(),
-            expected_report.bond_mappings().len()
-        );
-        for (mapping, expected) in report
-            .atom_mappings()
+    let (expected_topology, actual_topology) = (expected.topology(), actual.topology());
+    let molecules = expected_topology.molecule_count();
+    assert_eq!(actual_topology.molecule_count(), 256 * molecules);
+    for (index, molecule) in actual_topology.molecules().enumerate() {
+        let baseline = expected_topology.molecule(index % molecules).unwrap();
+        assert_eq!(molecule.to_topology().0, baseline.to_topology().0);
+    }
+    let (report, expected_report) = (actual.report(), expected.report());
+    let (atoms, bonds) = (
+        expected_topology.atom_count(),
+        expected_topology.bond_count(),
+    );
+    assert_eq!(report.atom_mappings().len(), 256 * atoms);
+    assert_eq!(report.bond_mappings().len(), 256 * bonds);
+    assert_eq!(
+        report.created_stereo_elements().len(),
+        256 * expected_report.created_stereo_elements().len()
+    );
+    for copy in 0..256 {
+        let offset = copy * (block.len() + 1);
+        for (mapping, expected) in report.atom_mappings()[copy * atoms..]
             .iter()
             .zip(expected_report.atom_mappings())
         {
-            assert_eq!(mapping.atom(), expected.atom());
+            assert_eq!(
+                mapping.atom().index(),
+                expected.atom().index() + copy * atoms
+            );
             assert_eq!(
                 mapping.source_span(),
                 expected.source_span().start + offset..expected.source_span().end + offset
             );
         }
-        for (mapping, expected) in report
-            .bond_mappings()
+        for (mapping, expected) in report.bond_mappings()[copy * bonds..]
             .iter()
             .zip(expected_report.bond_mappings())
         {
-            assert_eq!(mapping.bond(), expected.bond());
+            assert_eq!(
+                mapping.bond().index(),
+                expected.bond().index() + copy * bonds
+            );
             assert_eq!(mapping.source_offset(), expected.source_offset() + offset);
         }
-        assert_eq!(
-            report.created_stereo_elements(),
-            expected_report.created_stereo_elements()
-        );
     }
 }
 
@@ -744,7 +694,7 @@ fn molfile_unsupported_content_is_rejected_by_default_and_reported_on_request() 
             format!("The {content} at line {line} is not read.")
         );
         assert_eq!(interpretation.structure().atom_count(), 2, "{content}");
-        assert_eq!(interpretation.topology().instance_count(), 1, "{content}");
+        assert_eq!(interpretation.topology().molecule_count(), 1, "{content}");
     }
 }
 
@@ -956,7 +906,7 @@ fn sdf_and_molfile_locations_count_lines_of_the_original_input() {
         .interpret(Default::default())
         .unwrap();
     assert_eq!(
-        interpretation.reports()[0].atom_mappings()[0].location(),
+        interpretation.report().atom_mappings()[0].location(),
         SourceLocation::at_line(5)
     );
 }
@@ -1043,14 +993,14 @@ fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
     let report =
         molfile::MolfileInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
     let interpretation = document.interpret(report).expect("Molfile interprets");
-    assert_eq!(interpretation.reports().len(), 1);
-    let molecule = interpretation.molecules().next().unwrap();
-    assert!(molecule
+    assert_eq!(interpretation.topology().molecule_count(), 1);
+    assert!(interpretation
+        .topology()
         .properties()
         .owner()
         .get(&PropertyKey::new("sdf.title").unwrap())
         .is_none());
-    assert_eq!(interpretation.reports()[0].atom_mappings().len(), 1);
+    assert_eq!(interpretation.report().atom_mappings().len(), 1);
     assert_eq!(interpretation.omitted(), unsupported);
 
     let sdf_text = format!("{molfile_text}>  <FIELD>\nvalue\n\n$$$$\n");
@@ -1063,11 +1013,9 @@ fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
         .expect("SDF interprets");
     assert_eq!(record.title(), "Header title");
     assert_eq!(record.data_fields()[0].name(), "FIELD");
-    assert_eq!(record.molecules().count(), 1);
+    assert_eq!(record.topology().molecule_count(), 1);
     assert!(record
-        .molecules()
-        .next()
-        .unwrap()
+        .topology()
         .properties()
         .owner()
         .get(&PropertyKey::new("sdf.field.FIELD").unwrap())
@@ -1082,12 +1030,12 @@ fn v3000_structure_writers_preserve_free_format_coordinate_precision() {
     let interpreted = document.interpret(Default::default()).unwrap();
     let structure = interpreted.structure();
     let expected = structure
-        .position(structure.topology().atom_ids()[0])
+        .position(AtomIndex::new(0))
         .unwrap()
         .scaled(Length::from_nm(1.0).as_angstrom());
     let check = |actual: &kekule::structure::Structure| {
         let point = actual
-            .position(actual.topology().atom_ids()[0])
+            .position(AtomIndex::new(0))
             .unwrap()
             .scaled(Length::from_nm(1.0).as_angstrom());
         for (actual, expected) in [
@@ -1167,13 +1115,21 @@ $$$$
     let interpretation = document.records()[0]
         .interpret(Default::default())
         .expect("V3000 SDF interprets");
-    assert_eq!(interpretation.molecules().count(), 1);
-    assert_eq!(interpretation.report().molfile_components().len(), 1);
+    assert_eq!(interpretation.topology().molecule_count(), 1);
+    assert_eq!(
+        interpretation
+            .report()
+            .molfile()
+            .expect("a parsed record has a Molfile report")
+            .atom_mappings()
+            .len(),
+        1
+    );
     let point = interpretation.structure().positions().values()[0];
     assert!((point.x - 0.125).abs() < 1.0e-15);
     assert!((point.y + 0.25).abs() < 1.0e-15);
     assert!((point.z - 0.375).abs() < 1.0e-15);
     assert!(interpretation
         .topology()
-        .same_layout(interpretation.structure().topology()));
+        .shares_layout(interpretation.structure().topology()));
 }

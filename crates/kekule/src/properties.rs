@@ -33,7 +33,7 @@
 //! use kekule::topology::AtomIndex;
 //! use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 //!
-//! let mut molecule = kekule::smiles::to_molecules("CO")?.remove(0);
+//! let mut molecule = kekule::smiles::to_topology("CO")?;
 //! let charge = PropertyKey::new("partial_charge")?;
 //! let oxygen = AtomIndex::new(1);
 //! molecule.properties_mut().atoms_mut().set_value(
@@ -78,8 +78,7 @@ pub use owner::OwnerProperties;
 pub use period::Period;
 use raw_table::validate_value_for_column;
 pub(crate) use raw_table::RawPropertyTable;
-pub(crate) use rows::{HandleSlots, LiveRows, RowLiveness};
-pub(crate) use table::live_column;
+pub(crate) use rows::{LiveRows, RowLiveness};
 pub use table::{PropertyTable, PropertyTableMut};
 pub(crate) use table_rows::property_row;
 pub(crate) use table_rows::property_rows;

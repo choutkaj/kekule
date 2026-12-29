@@ -29,15 +29,16 @@ const GEOMETRY: [[f64; 3]; 7] = [
     [0.214, 0.108, 0.001],
 ];
 
-fn topology(instances: usize) -> Arc<Topology> {
-    let mut molecule = kekule::smiles::to_molecules(ACETALDEHYDE)
-        .unwrap()
-        .remove(0);
+fn topology(copies: usize) -> Arc<Topology> {
+    let mut molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
     molecule.perceive().unwrap();
-    Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), instances)).unwrap())
+    Arc::new(crate::combined_all(std::iter::repeat_n(
+        Arc::new(molecule),
+        copies,
+    )))
 }
 
-/// Instances are offset along z so intermolecular pairs are evaluated at full strength.
+/// Copies are offset along z so intermolecular pairs are evaluated at full strength.
 fn structure(topology: &Arc<Topology>) -> Structure {
     let points = (0..topology.atom_count())
         .map(|i| {
@@ -122,7 +123,7 @@ fn reference_energy(p: &UffParameters, structure: &Structure) -> [f64; 5] {
         let [c0, c1, c2] = i.coefficients();
         e[3] += i.k().as_kj_per_mol() * (c0 + c1 * omega.cos() + c2 * (2.0 * omega).cos());
     }
-    let ids = p.topology().atom_ids();
+    let ids = p.topology().atom_ids().collect::<Vec<_>>();
     let types = p.atom_types();
     for i in 0..ids.len() {
         for j in i + 1..ids.len() {
@@ -303,8 +304,8 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let topology = topology(2);
     let mut structure = structure(&topology);
     let potential = MmPotential::new(parameterize(&structure).to_mm_system().unwrap());
-    let ids = structure.topology().atom_ids().to_vec();
-    // Place one instance's oxygen onto the other instance's methyl carbon.
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    // Place one molecule's oxygen onto the other molecule's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
     let expected = Err(EvaluationError::InvalidGeometry {
@@ -398,7 +399,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let other = self::structure(&other_topology);
     let other_potential = MmPotential::new(parameterize(&other).to_mm_system().unwrap());
     let mut displaced = structure.clone();
-    let ids = displaced.topology().atom_ids().to_vec();
+    let ids = displaced.topology().atom_ids().collect::<Vec<_>>();
     let shifted = displaced.position(ids[4]).unwrap() + Vector3::new(0.01, -0.02, 0.005);
     displaced.set_position(ids[4], shifted).unwrap();
     // One workspace serves both potentials and every structure, in any order.
@@ -452,7 +453,7 @@ fn potentials_are_shareable_trait_objects() {
 fn eeq_graph_charges_add_electrostatics_where_gasteiger_has_no_parameters() {
     use kekule::charges::{self, EeqGraph, Gasteiger};
 
-    let topology = kekule::smiles::to_topology("Cl[Zn]Cl.Cl[Zn]Cl").unwrap();
+    let topology = Arc::new(kekule::smiles::to_topology("Cl[Zn]Cl.Cl[Zn]Cl").unwrap());
     assert!(charges::assign(&Gasteiger::default(), Arc::clone(&topology)).is_err());
     let points = [0.0, 0.4]
         .iter()
@@ -515,7 +516,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
         }
     }
     // Each acetaldehyde has 21 pairs, of which 6 bonds and 9 angles are
-    // excluded, and the two instances share 49 pairs.
+    // excluded, and the two molecules share 49 pairs.
     assert_eq!(pairs, 2 * (21 - 15) + 49);
     let actual = energy
         .component(&ComponentKey::ELECTROSTATICS)
@@ -535,10 +536,12 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
 fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     // Two hydrogen molecules side by side; UFF's H_ minimum distance is
     // 0.2886 nm, so pairs interact up to 2.886 nm.
-    let mut molecule = kekule::smiles::to_molecules("[H][H]").unwrap().remove(0);
+    let mut molecule = kekule::smiles::to_topology("[H][H]").unwrap();
     molecule.perceive().unwrap();
-    let topology =
-        Arc::new(Topology::from_molecules(std::iter::repeat_n(Arc::new(molecule), 2)).unwrap());
+    let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
+        Arc::new(molecule),
+        2,
+    )));
     let vdw = |separation: f64| {
         let points = vec![
             Point3::new(0.0, 0.0, 0.0),
@@ -575,14 +578,14 @@ fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     assert_eq!(vdw(2.9), (0.0, 0.0));
 }
 
-/// Molecules from SMILES with hydrogens added, one instance each, the heavy
+/// Molecules from SMILES with hydrogens added, one molecule each, the heavy
 /// atoms at `heavy` (nm, in SMILES order) and each hydrogen tetrahedrally
 /// 0.11 nm from its atom, minimized under UFF.
 fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
-    let mut definitions = Vec::new();
+    let mut molecules_read = Vec::new();
     let mut coordinates = Vec::new();
     for &(text, heavy) in molecules {
-        let mut molecule = kekule::smiles::to_molecules(text).unwrap().remove(0);
+        let mut molecule = kekule::smiles::to_topology(text).unwrap();
         molecule.perceive().unwrap();
         molecule.add_hydrogens(Default::default()).unwrap();
         let mut points: Vec<[f64; 3]> = heavy.to_vec();
@@ -618,16 +621,14 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
             points.push([0, 1, 2].map(|i| origin[i] + 0.11 * direction[i]));
         }
         coordinates.push(points);
-        definitions.push(molecule);
+        molecules_read.push(molecule);
     }
-    let topology = Arc::new(Topology::from_molecules(definitions).unwrap());
-    let points = topology
-        .atom_ids()
-        .iter()
-        .map(|atom| {
-            let [x, y, z] = coordinates[atom.instance().index()][atom.atom().index()];
-            Point3::new(x, y, z)
-        })
+    let topology = Arc::new(crate::combined_all(molecules_read));
+    // The molecules follow one another, so their coordinates do too.
+    let points = coordinates
+        .into_iter()
+        .flatten()
+        .map(|[x, y, z]| Point3::new(x, y, z))
         .collect::<Vec<_>>();
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let parameters = parameterize(&structure);
@@ -668,7 +669,7 @@ fn approximated_centers_minimize_to_the_geometry_of_their_hybridization() {
         "C[Zn]C",
         &[[-0.19, 0.0, 0.0], [0.0, 0.04, 0.0], [0.19, 0.0, 0.0]],
     )]);
-    let ids = parameters.topology().atom_ids();
+    let ids = parameters.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(parameters.approximated_atoms(), [ids[1]]);
     let angle = degrees(&structure, [ids[0], ids[1], ids[2]]);
     assert!(angle > 178.0, "C-Zn-C {angle}");
@@ -686,7 +687,7 @@ fn approximated_centers_minimize_to_the_geometry_of_their_hybridization() {
             [-0.03, 0.01, -0.155],
         ],
     )]);
-    let ids = parameters.topology().atom_ids();
+    let ids = parameters.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(parameters.approximated_atoms(), [ids[1]]);
     let fluorines = [0, 2, 3, 4, 5, 6];
     let (mut right, mut straight) = (0, 0);
@@ -725,31 +726,24 @@ fn a_ligand_beside_a_free_ion_minimizes() {
 
 #[test]
 fn lowering_keeps_the_order_of_every_term_list() {
-    use kekule::topology::{AtomIndex, AtomIndex};
     use kekule_mm::{CosineAngleForm, SigmaMixing, VdwCutoff};
 
     let topology = topology(2);
     let structure = structure(&topology);
     let parameters = parameterize(&structure);
     let system = parameters.to_mm_system().unwrap();
-    let dense = |atoms: &[AtomIndex]| -> Vec<AtomIndex> {
-        atoms
-            .iter()
-            .map(|&atom| topology.atom_index(atom).unwrap())
-            .collect()
-    };
     assert!(Arc::ptr_eq(&system.shared_topology(), &topology));
 
     assert_eq!(system.bonds().len(), parameters.bonds().len());
     for (lowered, bond) in system.bonds().iter().zip(parameters.bonds()) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&bond.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), bond.atoms().to_vec());
         assert_eq!(lowered.k(), bond.k());
         assert_eq!(lowered.length(), bond.length());
     }
     assert!(system.harmonic_angles().is_empty());
     assert_eq!(system.cosine_angles().len(), parameters.angles().len());
     for (lowered, angle) in system.cosine_angles().iter().zip(parameters.angles()) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&angle.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), angle.atoms().to_vec());
         assert_eq!(lowered.k(), angle.k());
         match (lowered.form(), angle.periodicity()) {
             (CosineAngleForm::Periodic { n, theta0 }, Some(periodicity)) => {
@@ -768,7 +762,7 @@ fn lowering_keeps_the_order_of_every_term_list() {
     }
     assert_eq!(system.proper_torsions().len(), parameters.torsions().len());
     for (lowered, torsion) in system.proper_torsions().iter().zip(parameters.torsions()) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&torsion.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), torsion.atoms().to_vec());
         let [term] = lowered.terms() else {
             panic!("a UFF torsion lowers to one Fourier term");
         };
@@ -779,18 +773,18 @@ fn lowering_keeps_the_order_of_every_term_list() {
     assert!(system.improper_torsions().is_empty());
     assert_eq!(system.inversions().len(), parameters.inversions().len());
     for (lowered, inversion) in system.inversions().iter().zip(parameters.inversions()) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&inversion.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), inversion.atoms().to_vec());
         assert_eq!(lowered.k(), inversion.k());
         assert_eq!(lowered.coefficients(), inversion.coefficients());
     }
 
-    // The exclusions are the excluded pairs sorted by dense index, duplicates
+    // The exclusions are the excluded pairs sorted by atom index, duplicates
     // removed.
     let mut expected = parameters
         .excluded_pairs()
         .iter()
         .map(|pair| {
-            let mut pair = dense(pair);
+            let mut pair = pair.to_vec();
             pair.sort_unstable();
             pair
         })
@@ -842,7 +836,7 @@ fn distorted(length: f64, directions: &[[f64; 3]]) -> Vec<[f64; 3]> {
 
 /// The sorted angles at atom 1 between atoms 0 and 2 to `neighbors`.
 fn angles_at_center(structure: &Structure, neighbors: usize) -> Vec<f64> {
-    let ids = structure.topology().atom_ids();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     let ends: Vec<_> = (0..=neighbors).filter(|&n| n != 1).collect();
     let mut angles = Vec::new();
     for (n, &a) in ends.iter().enumerate() {

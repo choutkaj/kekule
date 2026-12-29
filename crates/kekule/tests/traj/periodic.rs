@@ -275,9 +275,7 @@ fn reconstruction_reuses_bond_image_ties_when_traversal_reverses_an_edge() {
 }
 
 fn imaging_topology() -> Arc<Topology> {
-    let ethane = Arc::new(kekule::smiles::to_molecules("CC").unwrap().pop().unwrap());
-    let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().pop().unwrap());
-    Arc::new(Topology::from_molecules([Arc::clone(&ethane), ethane, water]).unwrap())
+    Arc::new(kekule::smiles::to_topology("CC.CC.O").unwrap())
 }
 
 #[test]
@@ -294,7 +292,7 @@ fn imaging_expands_anchor_atoms_to_molecules_and_centers_complete_groups() {
         Some(cell(1.0)),
     );
     let mut set = time_ordered(topology.clone(), [source]);
-    let anchors = AtomSelection::from_indices(
+    let anchors = AtomSelection::from_atoms(
         Arc::clone(&topology),
         [AtomIndex::new(0), AtomIndex::new(3)],
     )

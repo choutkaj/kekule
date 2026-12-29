@@ -97,6 +97,9 @@ pub struct TopologyEditor {
     settles: bool,
     /// Hydrogens atoms owe for bond valence past their largest valence.
     hydrogen_deficits: BTreeMap<AtomIndex, usize>,
+    /// Hydrogens that lowered bond valence settled onto atoms' fixed counts,
+    /// which a later change of the atom settles again.
+    hydrogen_credits: BTreeMap<AtomIndex, usize>,
     /// Stereo elements that structural edits removed, in removal order.
     pruned_stereo: Vec<StereoElementId>,
     /// The removed elements of [`Self::pruned_stereo`], in the same order.
@@ -127,6 +130,7 @@ impl Default for TopologyEditor {
             changed: false,
             settles: true,
             hydrogen_deficits: BTreeMap::new(),
+            hydrogen_credits: BTreeMap::new(),
             pruned_stereo: Vec::new(),
             pruned_values: Vec::new(),
             baseline: None,
@@ -158,6 +162,7 @@ impl TopologyEditor {
         self.settles = settles;
         if !settles {
             self.hydrogen_deficits.clear();
+            self.hydrogen_credits.clear();
         }
     }
 
@@ -245,6 +250,9 @@ impl TopologyEditor {
         self.perception = Perception::default();
     }
 
+    /// Installs `perception` as the draft's, for tests that rewrite storage
+    /// that perception does not depend on.
+    #[cfg(test)]
     pub(crate) fn install_perception(&mut self, perception: Perception) {
         self.perception = perception;
     }
@@ -431,6 +439,7 @@ impl TopologyEditor {
         self.properties.atoms_mut().clear_index(atom.index());
         self.hierarchy.remove_atom(atom);
         self.hydrogen_deficits.remove(&atom);
+        self.hydrogen_credits.remove(&atom);
         self.prune_stereo_for_atom(atom);
         self.chemistry_changed();
         Ok(removed)
@@ -884,6 +893,7 @@ impl TopologyEditor {
         }
         self.properties.owner_mut().clear();
         self.hydrogen_deficits.clear();
+        self.hydrogen_credits.clear();
     }
 
     /// Appends a copy of `source`: its atoms, bonds, stereo, hierarchy, and
@@ -898,15 +908,44 @@ impl TopologyEditor {
     /// column of `source` has another type than the draft's column of that
     /// key; nothing changes then.
     pub fn append(&mut self, source: &Topology) -> Result<EditMap, TopologyEditError> {
-        let mut staged = self.clone();
-        let map = staged.append_graph(&source.graph, &source.properties)?;
-        let chains = staged.hierarchy.append(&source.hierarchy, &map);
-        let mut map = map;
+        // Every failure is found before the draft changes, so the append
+        // costs the copy alone, not a copy of the draft.
+        self.check_room(source.atom_count(), source.bond_count())?;
+        self.check_append_properties(&source.properties)?;
+        let mut map = self
+            .append_graph(&source.graph, &source.properties)
+            .expect("a checked append of a published topology succeeds");
+        let chains = self.hierarchy.append(&source.hierarchy, &map);
         map.set_hierarchy(chains);
-        staged.append_hierarchy_properties(source, &map)?;
-        staged.chemistry_changed();
-        *self = staged;
+        self.append_hierarchy_properties(source, &map)
+            .expect("a checked append of a published topology succeeds");
+        self.chemistry_changed();
         Ok(map)
+    }
+
+    /// Fails as copying `properties`' rows into the draft's columns would.
+    fn check_append_properties(
+        &self,
+        properties: &TopologyProperties,
+    ) -> Result<(), TopologyEditError> {
+        use crate::properties::PropertyDomain;
+        let own = &self.properties;
+        own.atoms()
+            .raw()
+            .check_rows_of(properties.atoms().raw())
+            .map_err(TopologyEditError::append_property(PropertyDomain::TopologyAtoms))?;
+        own.bonds()
+            .raw()
+            .check_rows_of(properties.bonds().raw())
+            .map_err(TopologyEditError::append_property(PropertyDomain::TopologyBonds))?;
+        own.chains()
+            .raw()
+            .check_rows_of(properties.chains().raw())
+            .map_err(TopologyEditError::append_property(PropertyDomain::Chains))?;
+        own.residues()
+            .raw()
+            .check_rows_of(properties.residues().raw())
+            .map_err(TopologyEditError::append_property(PropertyDomain::Residues))
     }
 
     fn append_graph<L: SlotLiveness>(
@@ -1030,11 +1069,6 @@ impl TopologyEditor {
         Ok(())
     }
 
-    /// Whether the draft changed atoms, bonds, stereo, or hierarchy since
-    /// its source, so that publication mints a new layout.
-    pub(crate) fn source(&self) -> Option<Source> {
-        self.source
-    }
 }
 
 use crate::fixed_u32_id::FixedId;
@@ -1087,6 +1121,12 @@ impl AtomMut<'_> {
         );
         if took_baseline && !self.editor.atom_chemistry_changed(self.id, &before) {
             self.editor.baseline = None;
+        }
+        if self.hydrogens == before.hydrogens {
+            self.editor.resettle_credited_hydrogens(self.id);
+        } else {
+            // A new declaration replaces what settling gave.
+            self.editor.hydrogen_credits.remove(&self.id);
         }
         self.editor.settle_replaced_deficit(self.id);
     }

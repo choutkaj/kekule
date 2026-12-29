@@ -53,12 +53,12 @@ mod subset;
 mod system;
 
 pub use classes::{MoleculeClass, ResidueClass};
-pub(crate) use editor::{canonicalize_represented_chemistry, DraftHierarchy, Source};
-pub(crate) use editor::{stereo_violations, validate_represented_stereo};
+pub(crate) use editor::canonicalize_represented_chemistry;
+pub(crate) use editor::validate_represented_stereo;
 pub use editor::{
     AtomMut, EditMap, PrunedStereo, RepeatedSeparation, TopologyEditError, TopologyEditor,
 };
-pub(crate) use hierarchy::{ChainLabels, Hierarchy, ResidueLabels, ResidueRecord};
+pub(crate) use hierarchy::{Hierarchy, ResidueLabels};
 pub use hierarchy::{HierarchyError, HierarchyIdKind};
 pub use hierarchy_views::{ChainView, ResidueView};
 pub use ids::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
@@ -66,6 +66,5 @@ pub use molecules::{Molecule, UniqueMember, UniqueMolecule, UniqueMolecules};
 pub use properties::{TopologyProperties, TopologyPropertiesMut};
 pub(crate) use selection::{expand_mask, Expansion};
 pub use selection::{AtomSelection, BondSelection, BondSelectionMode, SelectionError};
-pub(crate) use system::LayoutId;
 pub use system::Topology;
-pub(crate) use system::{explicit_hydrogen_count, implicit_hydrogen_count};
+pub(crate) use system::implicit_hydrogen_count;

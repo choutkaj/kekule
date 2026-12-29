@@ -16,7 +16,7 @@ use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::provenance::EntityKind;
 use kekule::structure::Structure;
 
-use kekule::topology::{MoleculeInstanceId, AtomIndex};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Area;
 
 const MIXED: &str = r#"
@@ -303,8 +303,8 @@ fn scalar_struct_conn_preserves_resolved_connection_and_coordinates() {
     let scalar = parse(&source).interpret(Default::default()).unwrap();
     assert_eq!(scalar.report().applied_connections(), 1);
     assert_eq!(scalar.topology().bond_count(), 1);
-    assert_eq!(scalar.topology().instance_count(), 1);
-    assert!(looped.topology().same_layout(scalar.topology()));
+    assert_eq!(scalar.topology().molecule_count(), 1);
+    assert_eq!(looped.topology(), scalar.topology());
     assert_eq!(
         looped.structure().positions(),
         scalar.structure().positions()
@@ -338,22 +338,22 @@ fn connection_atom(
     label_sequence_id: Option<i32>,
     insertion_code: Option<&str>,
 ) -> kekule::topology::AtomIndex {
+    let provenance = interpretation.provenance();
     interpretation
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| {
-            atom.atom_name() == atom_name
-                && atom.label_sequence_id() == label_sequence_id
-                && atom.insertion_code() == insertion_code
+        .topology()
+        .atom_ids()
+        .find(|&atom| {
+            provenance.atom(atom).is_some_and(|atom| {
+                atom.atom_name() == atom_name
+                    && atom.label_sequence_id() == label_sequence_id
+                    && atom.insertion_code() == insertion_code
+            })
         })
         .unwrap_or_else(|| {
             panic!(
                 "missing provenance atom {atom_name} at label sequence {label_sequence_id:?} insertion {insertion_code:?}"
             )
         })
-        .atom()
 }
 
 fn assert_declared_bond(
@@ -362,25 +362,15 @@ fn assert_declared_bond(
     right: kekule::topology::AtomIndex,
     order: BondOrder,
 ) {
-    assert_eq!(left.instance(), right.instance());
-    let definition = interpretation
-        .structure()
-        .topology()
-        .instance(left.instance())
-        .expect("connection molecule definition")
-        .definition();
-    let bond = definition
-        .molecule()
-        .bond_between(left.atom(), right.atom())
-        .expect("valid connection atoms");
+    let topology = interpretation.structure().topology();
     assert_eq!(
-        definition
-            .molecule()
-            .bond(bond)
-            .expect("declared bond")
-            .order(),
-        order
+        topology.molecule_of(left).map(|molecule| molecule.index()),
+        topology.molecule_of(right).map(|molecule| molecule.index())
     );
+    let bond = topology
+        .bond_between(left, right)
+        .expect("valid connection atoms");
+    assert_eq!(topology.bond(bond).expect("declared bond").order(), order);
 }
 
 #[test]
@@ -464,8 +454,8 @@ fn sibling_blocks_are_interpreted_independently() {
     assert_eq!(second.provenance().block_name(), "SECOND");
     assert_eq!(first.structure().atom_count(), 1);
     assert_eq!(second.structure().atom_count(), 2);
-    assert_eq!(first.structure().topology().instance_count(), 1);
-    assert_eq!(second.structure().topology().instance_count(), 2);
+    assert_eq!(first.structure().topology().molecule_count(), 1);
+    assert_eq!(second.structure().topology().molecule_count(), 2);
     assert_eq!(first.structure().positions().values()[0].x, 0.0);
     assert!((second.structure().positions().values()[0].x - 0.5).abs() < 1.0e-15);
 }
@@ -496,7 +486,7 @@ fn document_structure_interpretation_delegates_for_exactly_one_atom_site_block()
         .expect("block interprets");
 
     assert_eq!(from_document.report(), from_block.report());
-    assert!(from_document.topology().same_layout(from_block.topology()));
+    assert_eq!(from_document.topology(), from_block.topology());
     assert_eq!(
         from_document.structure().positions(),
         from_block.structure().positions()
@@ -565,17 +555,17 @@ ATOM 1 C C1 LIG A 2 1 0.0 0.0 0.0 1
 ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
 "#;
     let result = (parse(input)).interpret(Default::default()).unwrap();
-    assert_eq!(result.structure().topology().instance_count(), 1);
+    assert_eq!(result.structure().topology().molecule_count(), 1);
     let topology = result.structure().topology();
     let chain_order = topology
         .chains()
         .map(|chain| chain.label_id())
         .collect::<Vec<_>>();
     assert_eq!(chain_order, ["Z", "A"]);
-    assert_eq!(topology.atom_sites().count(), 2);
+    assert_eq!(topology.atom_count(), 2);
     assert!(topology
-        .atom_sites()
-        .all(|site| site.atom().id().instance() == MoleculeInstanceId::new(0)));
+        .atom_ids()
+        .all(|atom| topology.molecule_of(atom).unwrap().index() == 0));
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(result.structure())
@@ -585,7 +575,7 @@ ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
     .map(|(text, _)| text)
     .expect("one connected molecule may retain two source asymmetries");
     let round_trip = (parse(&written)).interpret(Default::default()).unwrap();
-    assert_eq!(round_trip.topology().instance_count(), 1);
+    assert_eq!(round_trip.topology().molecule_count(), 1);
     // Rows are written in dense order, which keeps the source atom-site order
     // (A before Z). Without a written polymer sequence scheme, the reread
     // hierarchy orders chains by first row; atom order and coordinates match.
@@ -601,10 +591,10 @@ ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
         round_trip.structure().positions(),
         result.structure().positions()
     );
-    let elements = |topology: &kekule::topology::Topology| {
+    let elements = |topology: &Topology| {
         topology
             .atoms()
-            .map(|atom| atom.element())
+            .map(|(_, atom)| atom.element())
             .collect::<Vec<_>>()
     };
     assert_eq!(
@@ -618,7 +608,7 @@ ATOM 2 C C1 LIG Z 1 1 1.0 0.0 0.0 1
 fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     let interpreted = (parse(MIXED)).interpret(Default::default()).unwrap();
     let structure = interpreted.structure();
-    assert_eq!(structure.topology().instance_count(), 3);
+    assert_eq!(structure.topology().molecule_count(), 3);
     assert_eq!(structure.atom_count(), 4);
     assert_eq!(structure.positions().len(), 4);
     assert!(structure
@@ -638,14 +628,14 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
         .chains()
         .find(|chain| chain.label_id() == "A")
         .unwrap();
-    let mut chain_a_instances = chain_a
+    let mut chain_a_molecules = chain_a
         .residues()
-        .flat_map(|residue| residue.atom_sites())
-        .map(|site| site.atom().id().instance())
+        .flat_map(|residue| residue.atoms().iter().copied())
+        .map(|atom| topology.molecule_of(atom).unwrap().index())
         .collect::<Vec<_>>();
-    chain_a_instances.sort_unstable();
-    chain_a_instances.dedup();
-    assert_eq!(chain_a_instances.len(), 1);
+    chain_a_molecules.sort_unstable();
+    chain_a_molecules.dedup();
+    assert_eq!(chain_a_molecules.len(), 1);
     for (label, component) in [("L", "LIG"), ("W", "HOH")] {
         let chain = topology
             .chains()
@@ -654,50 +644,41 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
         assert_eq!(chain.residues().len(), 1);
         assert_eq!(chain.residues().next().unwrap().name(), component);
     }
-    assert!(
-        structure
-            .topology()
-            .definitions()
-            .nth(2)
-            .unwrap()
-            .molecule()
-            .atom_count()
-            > 0
-    );
-    assert_eq!(interpreted.provenance().selected_model(), Some("1"));
-    assert_eq!(interpreted.provenance().instances().len(), 3);
-    assert_eq!(
-        interpreted
-            .provenance()
-            .instances()
-            .iter()
-            .map(|instance| instance.atoms().len())
-            .sum::<usize>(),
-        4
-    );
-    assert!(interpreted.provenance().instances()[0]
-        .entity_kinds()
+    assert_eq!(topology.unique_molecules().len(), 3);
+    assert!(topology.molecule(2).unwrap().atom_count() > 0);
+    let provenance = interpreted.provenance();
+    assert_eq!(provenance.selected_model(), Some("1"));
+    assert_eq!(provenance.atoms().len(), 4);
+    assert!(provenance.atoms().iter().all(Option::is_some));
+    let molecule = |index| topology.molecule(index).unwrap();
+    assert!(provenance
+        .entity_kinds(molecule(0))
         .contains(&EntityKind::Polymer));
-    assert!(interpreted.provenance().instances()[1]
-        .entity_kinds()
+    assert!(provenance
+        .entity_kinds(molecule(1))
         .contains(&EntityKind::NonPolymer));
-    assert!(interpreted.provenance().instances()[2]
-        .entity_kinds()
+    assert!(provenance
+        .entity_kinds(molecule(2))
         .contains(&EntityKind::Water));
-    for definition in structure.topology().definitions() {
-        assert!(definition.molecule().properties().is_empty());
-        assert!(definition
-            .molecule()
-            .properties()
-            .atoms()
-            .iter()
-            .all(|(key, _)| !key.as_str().starts_with("mmcif.")));
-    }
-    let first_provenance = &interpreted.provenance().instances()[0];
-    assert_eq!(first_provenance.coordinate_model_id(), "1");
-    assert_eq!(first_provenance.asym_ids(), vec!["A"]);
-    assert_eq!(first_provenance.entity_ids(), vec!["1"]);
-    assert_eq!(first_provenance.atoms()[0].atom_name(), "N");
+    // The topology carries no properties of the source.
+    assert!(topology.properties().is_empty());
+    assert!(topology
+        .properties()
+        .atoms()
+        .iter()
+        .all(|(key, _)| !key.as_str().starts_with("mmcif.")));
+    let first = molecule(0);
+
+    let mut asym_ids = first
+        .atoms()
+        .iter()
+        .map(|&atom| provenance.atom(atom).unwrap().asym_id())
+        .collect::<Vec<_>>();
+    asym_ids.dedup();
+    assert_eq!(asym_ids, vec!["A"]);
+    assert_eq!(provenance.entity_ids(first), vec!["1"]);
+    assert_eq!(provenance.atom(first.atoms()[0]).unwrap().atom_name(), "N");
+
     // The glycine template bonds N-CA; nothing is left as a bare candidate.
     assert_eq!(structure.topology().bonds().count(), 1);
     assert_eq!(
@@ -751,11 +732,13 @@ ATOM 1 C CA CAX GLY GLC A X 1 7 100 B 0.0 0.0 0.0
     assert_eq!(residue.label_seq_id(), Some(7));
     assert_eq!(residue.author_seq_id(), Some("100"));
     assert_eq!(residue.insertion_code(), Some("B"));
-    let site = residue.atom_sites().next().unwrap();
-    assert_eq!(site.metadata().label_atom_id(), Some("CA"));
-    assert_eq!(site.metadata().auth_atom_id(), Some("CAX"));
-    assert_eq!(site.metadata().label_asym_id(), Some("A"));
-    assert_eq!(site.metadata().auth_asym_id(), Some("X"));
+    let topology = result.topology();
+    let atom = residue.atoms()[0];
+    assert_eq!(topology.label_atom_name(atom), Some("CA"));
+    assert_eq!(topology.author_atom_name(atom), Some("CAX"));
+    let provenance = result.provenance().atom(atom).unwrap();
+    assert_eq!(provenance.label_asym_id(), Some("A"));
+    assert_eq!(provenance.auth_asym_id(), Some("X"));
 }
 
 #[test]
@@ -789,11 +772,12 @@ _atom_site.Cartn_z
 ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
 "#;
     let interpreted = (parse(input)).interpret(Default::default()).unwrap();
-    let atom = &interpreted.provenance().instances()[0].atoms()[0];
+    let first = AtomIndex::new(0);
+    let atom = interpreted.provenance().atom(first).unwrap();
     assert_eq!(atom.label_asym_id(), None);
     assert_eq!(atom.auth_asym_id(), Some("X"));
-    assert_eq!(atom.label_atom_name(), None);
-    assert_eq!(atom.auth_atom_name(), Some("CAX"));
+    assert_eq!(interpreted.topology().label_atom_name(first), None);
+    assert_eq!(interpreted.topology().author_atom_name(first), Some("CAX"));
     assert_eq!(atom.label_component_id(), None);
     assert_eq!(atom.auth_component_id(), Some("GLC"));
     let chain = interpreted.topology().chains().next().unwrap();
@@ -802,9 +786,7 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
     let residue = chain.residues().next().unwrap();
     assert_eq!(residue.label_comp_id(), None);
     assert_eq!(residue.author_comp_id(), Some("GLC"));
-    let site = residue.atom_sites().next().unwrap();
-    assert_eq!(site.metadata().label_asym_id(), None);
-    assert_eq!(site.metadata().label_atom_id(), None);
+    assert_eq!(residue.atoms(), [first]);
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(interpreted.structure())
@@ -814,12 +796,12 @@ ATOM 1 C . CAX . GLC . X 1 . 100 0.0 0.0 0.0
     .map(|(text, _)| text)
     .unwrap();
     let normalized = (parse(&written)).interpret(Default::default()).unwrap();
-    let atom = &normalized.provenance().instances()[0].atoms()[0];
+    let atom = normalized.provenance().atom(first).unwrap();
     assert_eq!(atom.label_asym_id(), Some("X"));
-    assert_eq!(atom.label_atom_name(), Some("CAX"));
+    assert_eq!(normalized.topology().label_atom_name(first), Some("CAX"));
     assert_eq!(atom.label_component_id(), Some("GLC"));
     assert_eq!(atom.auth_asym_id(), Some("X"));
-    assert_eq!(atom.auth_atom_name(), Some("CAX"));
+    assert_eq!(normalized.topology().author_atom_name(first), Some("CAX"));
     assert_eq!(atom.auth_component_id(), Some("GLC"));
 }
 
@@ -955,7 +937,7 @@ HETATM 1 C C1 LIG A 1 0.0 0.0 0.0
 HETATM 2 C C1 ION A 1 10.0 0.0 0.0
 "#;
     let interpreted = (parse(input)).interpret(Default::default()).unwrap();
-    assert_eq!(interpreted.topology().instance_count(), 2);
+    assert_eq!(interpreted.topology().molecule_count(), 2);
     let chain = interpreted.topology().chains().next().unwrap();
     assert_eq!(chain.residues().len(), 2);
     assert_eq!(
@@ -994,13 +976,13 @@ HETATM 1 O O HOH W 1 0.0 0.0 0.0
 HETATM 2 O O HOH W 1 5.0 0.0 0.0
 "#;
     let result = (parse(input)).interpret(Default::default()).unwrap();
-    assert_eq!(result.structure().topology().instance_count(), 2);
+    assert_eq!(result.structure().topology().molecule_count(), 2);
     let topology = result.structure().topology();
     let chain = topology.chains().next().unwrap();
     assert_eq!(topology.chains().count(), 1);
     assert_eq!(chain.label_id(), "W");
     assert_eq!(chain.residues().len(), 2);
-    assert_eq!(topology.atom_sites().count(), 2);
+    assert_eq!(topology.atom_count(), 2);
 
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(result.structure())
@@ -1010,13 +992,12 @@ HETATM 2 O O HOH W 1 5.0 0.0 0.0
     .map(|(text, _)| text)
     .unwrap();
     let round_trip = (parse(&written)).interpret(Default::default()).unwrap();
-    assert_eq!(round_trip.topology().instance_count(), 2);
+    assert_eq!(round_trip.topology().molecule_count(), 2);
     assert_eq!(round_trip.topology().chains().count(), 1);
     assert!(round_trip
-        .provenance()
-        .instances()
-        .iter()
-        .all(|instance| instance.entity_kinds() == [EntityKind::Water]));
+        .topology()
+        .molecules()
+        .all(|molecule| round_trip.provenance().entity_kinds(molecule) == [EntityKind::Water]));
 }
 
 #[test]
@@ -1026,19 +1007,11 @@ fn mmcif_connectivity_candidates_do_not_create_bonds() {
         "ATOM 2 C CA GLY A 1 1 1.45 0.0 0.0 1\nATOM 5 N N GLY A 1 3 1.45 1.6 0.0 1",
     );
     let interpreted = (parse(&input)).interpret(Default::default()).unwrap();
-    assert_eq!(interpreted.structure().topology().instance_count(), 4);
+    // Four molecules, each connected by construction.
+    assert_eq!(interpreted.structure().topology().molecule_count(), 4);
     assert_eq!(interpreted.structure().topology().atom_count(), 5);
     assert_eq!(interpreted.structure().topology().bonds().count(), 1);
-    assert!(interpreted
-        .structure()
-        .topology()
-        .definitions()
-        .all(|definition| definition
-            .molecule()
-            .to_editor()
-            .connected_components()
-            .len()
-            == 1));
+
     assert_eq!(interpreted.report().connectivity_candidates(), 1);
 }
 
@@ -1157,18 +1130,18 @@ fn structure_set_block_interpretation_matches_exactly_one_document_helper() {
     assert_eq!(from_document.reports(), from_block.reports());
     assert_eq!(method_default.reports(), method_explicit.reports());
     assert_eq!(document_method.reports(), method_default.reports());
-    assert!(method_default
-        .topology()
-        .same_layout(method_default.structure_set().topology()));
-    assert!(method_default
-        .clone()
-        .into_structure_set()
-        .topology()
-        .same_layout(method_default.topology()));
-    assert!(from_document
-        .structure_set()
-        .topology()
-        .same_layout(from_block.structure_set().topology()));
+    assert_eq!(
+        method_default.topology(),
+        method_default.structure_set().topology()
+    );
+    assert_eq!(
+        method_default.clone().into_structure_set().topology(),
+        method_default.topology()
+    );
+    assert_eq!(
+        from_document.structure_set().topology(),
+        from_block.structure_set().topology()
+    );
     assert_eq!(
         from_document.structure_set().len(),
         from_block.structure_set().len()
@@ -1248,18 +1221,10 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
         assert_eq!(geometry_atoms(interpreted.structure_set()), atoms);
         assert_eq!(interpreted.structure_set().len(), model_ids.len());
         assert_eq!(interpreted.topology().bond_count(), 1);
+        let topology = interpreted.topology();
+        let molecule = topology.molecules().next().unwrap();
         assert_eq!(
-            interpreted
-                .topology()
-                .instances()
-                .next()
-                .unwrap()
-                .molecule()
-                .bonds()
-                .next()
-                .unwrap()
-                .1
-                .order(),
+            topology.bond(molecule.bonds()[0]).unwrap().order(),
             BondOrder::Double
         );
         for ((member, report), model_id) in interpreted
@@ -1278,7 +1243,7 @@ fn structure_set_preparation_preserves_selected_order_reports_and_shared_connect
             assert_eq!(single.provenance().coordinate_models(), 2);
             assert_eq!(member.positions(), single.structure().positions());
             assert_eq!(member.properties(), single.structure().properties());
-            assert!(interpreted.topology().same_layout(single.topology()));
+            assert_eq!(interpreted.topology(), single.topology());
         }
     }
 }
@@ -1342,9 +1307,9 @@ fn structure_set_identity_distinguishes_repeated_residues_and_insertion_codes() 
     assert_eq!(interpreted.structure_set().len(), 2);
     assert_eq!(interpreted.structure_set().topology().atom_count(), 3);
     let atoms = interpreted.provenance()[0]
-        .instances()
+        .atoms()
         .iter()
-        .flat_map(|instance| instance.atoms())
+        .flatten()
         .collect::<Vec<_>>();
     assert_eq!(atoms.len(), 3);
     assert_eq!(atoms[0].label_sequence_id(), Some(7));
@@ -1377,12 +1342,12 @@ fn structure_set_identity_preserves_repeated_nonpolymer_occurrences() {
     );
 
     assert_eq!(interpreted.structure_set().len(), 2);
-    assert_eq!(interpreted.structure_set().topology().instance_count(), 2);
+    assert_eq!(interpreted.structure_set().topology().molecule_count(), 2);
     for provenance in interpreted.provenance() {
         let occurrences = provenance
-            .instances()
+            .atoms()
             .iter()
-            .flat_map(|instance| instance.atoms())
+            .flatten()
             .map(|atom| atom.occurrence())
             .collect::<Vec<_>>();
         assert_eq!(occurrences, [Some(0), Some(0), Some(1), Some(1)]);
@@ -1487,23 +1452,20 @@ ATOM 4 C CA GLY A 1 1 B 0.9 11.0 0.0 0.0 2
         .collect::<Vec<_>>();
     assert!((selected_positions[0] - 0.0).abs() < 1.0e-15);
     assert!((selected_positions[1] - 1.1).abs() < 1.0e-15);
-    assert_eq!(
-        interpreted.provenance()[0].instances()[0].atoms()[0].atom(),
-        interpreted.provenance()[1].instances()[0].atoms()[0].atom()
-    );
-    assert_eq!(
-        set.get(0).unwrap().occupancy(AtomIndex::new(0)),
-        Some(0.8)
-    );
-    assert_eq!(
-        set.get(1).unwrap().occupancy(AtomIndex::new(0)),
-        Some(0.9)
-    );
+    // Both models' source rows are the one atom.
+    for provenance in interpreted.provenance() {
+        assert_eq!(provenance.atoms().len(), 1);
+        assert!(provenance.atom(AtomIndex::new(0)).is_some());
+    }
+    assert_eq!(set.get(0).unwrap().occupancy(AtomIndex::new(0)), Some(0.8));
+    assert_eq!(set.get(1).unwrap().occupancy(AtomIndex::new(0)), Some(0.9));
     let selected_altlocs = interpreted
         .provenance()
         .iter()
         .map(|provenance| {
-            provenance.instances()[0].atoms()[0]
+            provenance
+                .atom(AtomIndex::new(0))
+                .unwrap()
                 .selected_alternate_location()
                 .unwrap()
         })
@@ -1880,25 +1842,16 @@ hydrog A N 1 W O .
 "#;
     let input = format!("{MIXED}\n{connections}");
     let result = (parse(&input)).interpret(Default::default()).unwrap();
-    assert_eq!(result.structure().topology().instance_count(), 2);
+    assert_eq!(result.structure().topology().molecule_count(), 2);
     let merged = result
-        .provenance()
-        .instances()
-        .iter()
-        .find(|instance| {
-            instance.entity_kinds().contains(&EntityKind::Polymer)
-                && instance.entity_kinds().contains(&EntityKind::NonPolymer)
-        })
-        .expect("covalently linked entities should share one instance");
-    let merged_id = merged.instance();
-    assert!(result
-        .structure()
         .topology()
-        .instance(merged_id)
-        .unwrap()
-        .atom_sites()
-        .next()
-        .is_some());
+        .molecules()
+        .find(|&molecule| {
+            let kinds = result.provenance().entity_kinds(molecule);
+            kinds.contains(&EntityKind::Polymer) && kinds.contains(&EntityKind::NonPolymer)
+        })
+        .expect("covalently linked entities should share one molecule");
+    assert!(!merged.atoms().is_empty());
     assert_eq!(result.report().applied_connections(), 1);
 
     let written = mmcif::write(
@@ -1909,9 +1862,9 @@ hydrog A N 1 W O .
     .map(|(text, _)| text)
     .expect("one connected molecule may span distinct source entities and asymmetries");
     let round_trip = (parse(&written)).interpret(Default::default()).unwrap();
-    assert!(round_trip.provenance().instances().iter().any(|instance| {
-        instance.entity_kinds().contains(&EntityKind::Polymer)
-            && instance.entity_kinds().contains(&EntityKind::NonPolymer)
+    assert!(round_trip.topology().molecules().any(|molecule| {
+        let kinds = round_trip.provenance().entity_kinds(molecule);
+        kinds.contains(&EntityKind::Polymer) && kinds.contains(&EntityKind::NonPolymer)
     }));
     // The glycine's N-CA bond comes from its template; only the link is
     // stated.
@@ -1969,17 +1922,10 @@ covale A N 1 A CA 1 doub
 "#;
     let input = format!("{MIXED}\n{connection}");
     let result = (parse(&input)).interpret(Default::default()).unwrap();
-    let first = result.structure().topology().definitions().next().unwrap();
-    assert_eq!(
-        first
-            .molecule()
-            .bonds()
-            .next()
-            .expect("declared bond")
-            .1
-            .order(),
-        BondOrder::Double
-    );
+    let topology = result.structure().topology();
+    let first = topology.molecule(0).unwrap();
+    let bond = *first.bonds().first().expect("declared bond");
+    assert_eq!(topology.bond(bond).unwrap().order(), BondOrder::Double);
 
     let error = (parse(&input.replace("doub", "arom")))
         .interpret(Default::default())
@@ -2060,7 +2006,7 @@ covale A N 1 A CA 1 doub
         .expect("writer emits atom-site loop");
     assert_eq!(atom_sites.row_count(), 4);
     let round_trip = document.interpret(Default::default()).unwrap();
-    assert_eq!(round_trip.structure().topology().instance_count(), 3);
+    assert_eq!(round_trip.structure().topology().molecule_count(), 3);
     assert_eq!(
         round_trip.structure().positions().values(),
         original.positions().values()
@@ -2073,32 +2019,14 @@ covale A N 1 A CA 1 doub
         .atoms()
         .get(&PropertyKey::new("analysis_score").unwrap())
         .is_none());
-    let first_id = round_trip
-        .structure()
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .id();
-    let first = round_trip
-        .structure()
-        .topology()
-        .instance(first_id)
-        .unwrap()
-        .definition();
-    assert!(round_trip.provenance().instances()[0]
-        .entity_kinds()
+    let topology = round_trip.structure().topology();
+    let first = topology.molecules().next().unwrap();
+    assert!(round_trip
+        .provenance()
+        .entity_kinds(first)
         .contains(&EntityKind::Polymer));
-    assert_eq!(
-        first
-            .molecule()
-            .bonds()
-            .next()
-            .expect("round-trip bond")
-            .1
-            .order(),
-        BondOrder::Double
-    );
+    let bond = *first.bonds().first().expect("round-trip bond");
+    assert_eq!(topology.bond(bond).unwrap().order(), BondOrder::Double);
 }
 
 #[test]
@@ -2120,18 +2048,9 @@ fn mmcif_writer_preserves_supported_bond_orders() {
             .map(|(text, _)| text)
             .unwrap();
         let interpreted = (parse(&written)).interpret(Default::default()).unwrap();
-        let round_trip = interpreted
-            .structure()
-            .topology()
-            .definitions()
-            .next()
-            .unwrap()
-            .molecule()
-            .bonds()
-            .next()
-            .unwrap()
-            .1
-            .order();
+        let topology = interpreted.structure().topology();
+        let molecule = topology.molecules().next().unwrap();
+        let round_trip = topology.bond(molecule.bonds()[0]).unwrap().order();
         assert_eq!(round_trip, order);
     }
 }
@@ -2140,8 +2059,8 @@ fn classifications_for(structure: &Structure, kind: EntityKind) -> MmcifEntityCl
     let mut classifications = MmcifEntityClassifications::new();
     for molecule in structure
         .topology()
-        .instances()
-        .map(|molecule| molecule.id())
+        .molecules()
+        .map(|molecule| molecule.index())
     {
         classifications.insert(molecule, kind.clone()).unwrap();
     }
@@ -2149,7 +2068,7 @@ fn classifications_for(structure: &Structure, kind: EntityKind) -> MmcifEntityCl
 }
 
 fn small_structure_with_bond(order: BondOrder) -> Structure {
-    let mut graph = kekule::molecule::TopologyEditor::new();
+    let mut graph = kekule::topology::TopologyEditor::new();
     let left = graph
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .expect("atom identifier capacity");
@@ -2158,8 +2077,8 @@ fn small_structure_with_bond(order: BondOrder) -> Structure {
         .expect("atom identifier capacity");
     graph.add_bond(left, right, order).unwrap();
     let positions = positions(vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)]);
-    let molecule = graph.finish().unwrap();
-    Structure::from_molecule(molecule, &positions).unwrap()
+    let (topology, _) = graph.finish().unwrap();
+    Structure::new(topology, positions).unwrap()
 }
 
 const SINGLE_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
@@ -2178,14 +2097,14 @@ fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
         scalar.interpret(Default::default()).unwrap(),
         scalar.blocks()[0].interpret(Default::default()).unwrap(),
     ] {
-        assert!(expected.topology().same_layout(actual.topology()));
+        assert_eq!(expected.topology(), actual.topology());
         assert_eq!(
             expected.structure().positions(),
             actual.structure().positions()
         );
         assert_eq!(actual.structure().atom_count(), 1);
         assert_eq!(actual.provenance().entity_definitions(), 1);
-        assert_eq!(actual.provenance().solvent_molecules(), 1);
+        assert_eq!(actual.provenance().solvent_molecules(actual.topology()), 1);
         assert_eq!(actual.structure().topology().residues().count(), 1);
     }
     let interpreted = scalar.interpret_structure_set(Default::default()).unwrap();
@@ -2195,9 +2114,13 @@ fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
         [vec![("O", [1.0, 2.0, 3.0])]]
     );
     assert_eq!(interpreted.reports().len(), 1);
-    assert_eq!(interpreted.provenance()[0].solvent_molecules(), 1);
+    assert_eq!(
+        interpreted.provenance()[0].solvent_molecules(interpreted.topology()),
+        1
+    );
     assert_eq!(interpreted.structure_set().len(), 1);
-    assert!(interpreted.topology().same_layout(expected.topology()));
+    assert_eq!(interpreted.topology(), expected.topology());
+
     assert_eq!(
         interpreted
             .structure_set()

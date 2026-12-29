@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 use kekule::traj::io::xtc::XtcWriteOptions;
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
@@ -17,19 +17,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .map(PathBuf::from)
         .ok_or("usage: xtc_interop_writer OUTPUT.xtc")?;
-    let mut molecule = kekule::molecule::TopologyEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..12 {
-        let atom = molecule.add_atom(Atom::new(
+        let atom = editor.add_atom(Atom::new(
             Element::from_symbol("C").ok_or("unknown element")?,
         ))?;
         if let Some(parent) = previous {
-            molecule.add_bond(parent, atom, BondOrder::Single)?;
+            editor.add_bond(parent, atom, BondOrder::Single)?;
         }
         previous = Some(atom);
     }
-    let molecule = molecule.finish()?;
-    let topology = Arc::new(Topology::from_molecule(molecule)?);
+    let (topology, _) = editor.finish()?;
+    let topology = Arc::new(topology);
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
         .with_overwrite_policy(OverwritePolicy::Replace)
         .with_xtc_options(XtcWriteOptions::default().with_precision(1000.0)?);

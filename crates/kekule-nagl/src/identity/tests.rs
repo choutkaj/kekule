@@ -1,8 +1,10 @@
 use super::*;
 
-fn prepared(smiles: &str) -> Molecule {
-    crate::model::prepare_molecule(&kekule::smiles::to_molecules(smiles).unwrap().remove(0))
+fn prepared(smiles: &str) -> Topology {
+    let topology = kekule::smiles::to_topology(smiles).unwrap();
+    crate::model::prepare_molecule(topology.molecule(0).unwrap())
         .unwrap()
+        .topology
 }
 
 #[test]
@@ -26,7 +28,7 @@ fn mapping_relaxes_charges_and_orders_then_stereo() {
     let entry = prepared("[H:4][N:2]=[N:1][F:3]");
     let query = prepared("[F+:3]=[N:1][N-:2][H:4]");
     let map = mapping(&query, &entry).unwrap();
-    let elements = |m: &Molecule, ids: Vec<AtomIndex>| {
+    let elements = |m: &Topology, ids: Vec<AtomIndex>| {
         ids.into_iter()
             .map(|a| m.atom(a).unwrap().element())
             .collect::<Vec<_>>()

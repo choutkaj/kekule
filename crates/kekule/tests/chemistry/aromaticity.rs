@@ -1,19 +1,16 @@
 use kekule::diagnostics::Resource;
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
 use kekule::perception::rings::RingPerceptionOptions;
-use kekule::perception::valence::{ValenceModel, ValenceValidation};
 use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
-use kekule::{
-    molecule::{Atom, BondOrder, Element, Molecule, TopologyEditor},
-    perception::Perception,
-};
+use kekule::topology::{Topology, TopologyEditor};
 
 use crate::support::aromaticity_cases;
 
-fn molecule(source: &str) -> Molecule {
-    smiles::to_molecules(source).unwrap().pop().unwrap()
+fn molecule(source: &str) -> Topology {
+    smiles::to_topology(source).unwrap()
 }
 
 #[test]
@@ -67,7 +64,7 @@ fn default_perception_matches_reference_aromaticity_regressions() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-fn protonated_thiophene_with_inferred_hydrogen() -> Molecule {
+fn protonated_thiophene_with_inferred_hydrogen() -> Topology {
     let mut editor = TopologyEditor::new();
     let atoms = ["S", "C", "C", "C", "C"]
         .into_iter()
@@ -94,7 +91,7 @@ fn protonated_thiophene_with_inferred_hydrogen() -> Molecule {
             .add_bond(atoms[index], atoms[(index + 1) % atoms.len()], order)
             .unwrap();
     }
-    editor.finish().unwrap()
+    editor.finish().unwrap().0
 }
 
 #[test]
@@ -137,41 +134,6 @@ fn standalone_aromaticity_uses_the_same_charged_hydrogen_rules_as_default_percep
     );
     assert!(standalone.perception().valence().is_none());
     assert_eq!(standalone, represented);
-}
-
-#[test]
-fn standalone_aromaticity_preserves_partial_installed_hydrogen_assignments() {
-    let mut molecule = protonated_thiophene_with_inferred_hydrogen();
-    let sulfur = molecule.atom_ids().next().unwrap();
-    let installed = Perception::builder()
-        .with_valence(
-            ValenceModel::RdkitLike,
-            ValenceValidation::Permissive,
-            vec![(sulfur, 0)],
-        )
-        .unwrap()
-        .build();
-    molecule.install_perception(installed.clone()).unwrap();
-
-    perceive_aromaticity(
-        &mut molecule,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
-
-    // An expert-installed zero takes precedence over the model's inferred one.
-    assert_eq!(molecule.perception().valence(), installed.valence());
-    assert!(molecule.atoms().all(|(atom, _)| molecule
-        .perception()
-        .aromaticity()
-        .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
-        == Some(false)));
-    assert!(molecule.bonds().all(|(bond, _)| molecule
-        .perception()
-        .aromaticity()
-        .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
-        == Some(false)));
 }
 
 #[test]
@@ -254,7 +216,7 @@ fn installed_rings_skip_enumeration_limits_but_not_aromaticity_limits() {
 }
 
 /// Aromatic atoms and aromatic bonds as sorted source indices.
-fn aromatic_masks(molecule: &Molecule) -> (Vec<usize>, Vec<(usize, usize)>) {
+fn aromatic_masks(molecule: &Topology) -> (Vec<usize>, Vec<(usize, usize)>) {
     let aromaticity = molecule.perception().aromaticity().unwrap();
     let atoms = molecule
         .atom_ids()
@@ -275,7 +237,7 @@ fn aromatic_masks(molecule: &Molecule) -> (Vec<usize>, Vec<(usize, usize)>) {
 
 /// The ring bonds of `molecule` between two of `atoms`, minus `except`.
 fn ring_bonds_among(
-    molecule: &Molecule,
+    molecule: &Topology,
     atoms: &[usize],
     except: &[(usize, usize)],
 ) -> Vec<(usize, usize)> {
@@ -423,25 +385,25 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
             editor.add_bond(*left, *right, BondOrder::Single).unwrap();
         }
     }
-    let mut cage = editor.finish().unwrap();
+    let (mut cage, _) = editor.finish().unwrap();
     cage.perceive().unwrap();
     assert_eq!(
         cage.perception().warnings(),
         [kekule::perception::PerceptionWarning::RingBasisFallback]
     );
-    let topology = kekule::topology::Topology::from_molecules([cage.clone()])
-        .unwrap()
-        .perceived()
-        .unwrap();
-    assert_eq!(
-        topology
-            .perception_warnings()
-            .map(|(_, warning)| warning)
-            .collect::<Vec<_>>(),
-        [kekule::perception::PerceptionWarning::RingBasisFallback]
-    );
 
-    let mut benzene = smiles::to_molecules("c1ccccc1").unwrap().remove(0);
+    let mut benzene = smiles::to_topology("c1ccccc1").unwrap();
     benzene.perceive().unwrap();
     assert!(benzene.perception().warnings().is_empty());
+
+    // A topology holding both molecules reports the cage's warning once.
+    let mut editor = TopologyEditor::new();
+    editor.append(&cage).unwrap();
+    editor.append(&benzene).unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    let topology = topology.perceived().unwrap();
+    assert_eq!(
+        topology.perception_warnings(),
+        [kekule::perception::PerceptionWarning::RingBasisFallback]
+    );
 }

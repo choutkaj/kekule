@@ -1,5 +1,5 @@
 //! Informational cost of native persistence of a structure of about one
-//! million atoms with full per-site metadata: the time to write and read its
+//! million atoms with full per-atom metadata: the time to write and read its
 //! topology alone and the whole structure, in memory and through a buffered
 //! file, the encoding's size and SHA-256, and the heap a read holds at its
 //! peak and keeps. Writing the structure a read returns, whose nodes share
@@ -7,7 +7,7 @@
 //!
 //! The structure is merged copies of an externally supplied mmCIF entry, as
 //! a host merges them: each copy after the first takes fresh chain
-//! identifiers, on its chains and its atom sites. A project of a desktop
+//! identifiers. A project of a desktop
 //! application might hold 93 copies of PDB 8QH3 (10,796 atoms), which make
 //! 1,004,028 atoms:
 //!
@@ -33,9 +33,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
+use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions};
-use kekule::structure::{Structure, StructureEditor};
+use kekule::structure::{Geometry, Positions, Structure};
+use kekule::topology::TopologyEditor;
 use sha2::{Digest, Sha256};
 
 const COPIES: usize = 93;
@@ -114,17 +116,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bytes = native::write(&structure, NativeWriteOptions::default())?.0;
     println!(
         "informational only; target={}-{}; {copies} copies built in {:.1} s: atoms={}; \
-         sites={}; residues={}; chains={}; definitions={}; instances={}; bytes={}; \
+         residues={}; chains={}; molecules={}; unique molecules={}; bytes={}; \
          sha256={}; minimum and median of {ROUNDS} rounds",
         std::env::consts::OS,
         std::env::consts::ARCH,
         built.as_secs_f64(),
         structure.atom_count(),
-        topology.atom_sites().len(),
-        topology.residues().len(),
-        topology.chains().len(),
-        topology.definition_count(),
-        topology.instance_count(),
+        topology.residue_count(),
+        topology.chain_count(),
+        topology.molecule_count(),
+        topology.unique_molecules().len(),
         bytes.len(),
         Sha256::digest(&bytes)
             .iter()
@@ -139,53 +140,69 @@ fn main() -> Result<(), Box<dyn Error>> {
     result
 }
 
-/// `copies` copies of the entry at `path`, perceived and merged into one
-/// structure; each copy after the first takes fresh chain identifiers.
+/// `copies` copies of the entry at `path` merged into one structure, with
+/// their positions, occupancies, and B factors; each copy after the first
+/// takes fresh chain identifiers.
 fn merged_copies(path: &str, copies: usize) -> Result<Structure, Box<dyn Error>> {
     let text = std::fs::read_to_string(path)?;
-    let mut copy = mmcif::parse_str(&text, Default::default())?
+    let copy = mmcif::parse_str(&text, Default::default())?
         .interpret(Default::default())?
         .into_structure();
-    copy.perceive()?;
-    let mut editor = StructureEditor::new();
+    let source = copy.topology();
+    let mut editor = TopologyEditor::new();
+    let mut appended = Vec::with_capacity(copies);
     let (mut labels, mut authors) = (0, 0);
     for index in 0..copies {
-        let appended = editor.append_structure(&copy)?;
-        if index == 0 {
-            continue;
-        }
-        // The chains of one copy that share an author identifier keep
-        // sharing it.
-        let mut written_authors = HashMap::new();
-        for chain in copy.topology().chains() {
-            let author = chain.author_id().unwrap_or(chain.label_id()).to_owned();
-            let author = written_authors
-                .entry(author)
-                .or_insert_with(|| {
-                    authors += 1;
-                    fresh_id(authors)
-                })
-                .clone();
-            labels += 1;
-            let label = fresh_id(labels);
-            for site in chain.residues().flat_map(|residue| residue.atom_sites()) {
-                let old = site.metadata();
-                let metadata = old
-                    .clone()
-                    .with_auth_asym_id(old.auth_asym_id().map(|_| author.clone()))
-                    .with_label_asym_id(old.label_asym_id().map(|_| label.clone()));
-                let id = appended
-                    .atom_site(site.id())
-                    .ok_or("a site was not appended")?;
-                editor.set_atom_site_metadata(id, metadata)?;
+        let map = editor.append(source)?;
+        if index > 0 {
+            // The chains of one copy that share an author identifier keep
+            // sharing it.
+            let mut written_authors = HashMap::new();
+            for chain in source.chains() {
+                let author = chain.author_id().unwrap_or(chain.label_id()).to_owned();
+                let author = written_authors
+                    .entry(author)
+                    .or_insert_with(|| {
+                        authors += 1;
+                        fresh_id(authors)
+                    })
+                    .clone();
+                labels += 1;
+                let id = map.chain(chain.index()).ok_or("a chain was not appended")?;
+                editor.set_chain_identifiers(id, fresh_id(labels), Some(author))?;
             }
-            let id = appended
-                .chain(chain.id())
-                .ok_or("a chain was not appended")?;
-            editor.set_chain_identifiers(id, label, Some(author))?;
+        }
+        appended.push(map);
+    }
+    let (topology, published) = editor.finish()?;
+    let count = topology.atom_count();
+    let mut points = vec![None; count];
+    let mut occupancies = copy.occupancies().map(|_| vec![None; count]);
+    let mut b_factors = copy.b_factors().map(|_| vec![None; count]);
+    for map in &appended {
+        for atom in source.atom_ids() {
+            let merged = map
+                .atom(atom)
+                .and_then(|draft| published.atom(draft))
+                .ok_or("an atom was not appended")?
+                .index();
+            points[merged] = copy.position(atom);
+            if let (Some(merged_values), Some(values)) = (&mut occupancies, copy.occupancies()) {
+                merged_values[merged] = values[atom.index()];
+            }
+            if let (Some(merged_values), Some(values)) = (&mut b_factors, copy.b_factors()) {
+                merged_values[merged] = values[atom.index()];
+            }
         }
     }
-    Ok(editor.finish()?)
+    let points = points
+        .into_iter()
+        .collect::<Option<Vec<Point3>>>()
+        .ok_or("an atom has no position")?;
+    let mut geometry = Geometry::new(Positions::from_nm(points)?);
+    geometry.set_occupancies(occupancies)?;
+    geometry.set_b_factors(b_factors)?;
+    Ok(Structure::from_parts(topology, geometry)?)
 }
 
 /// The `index`th chain identifier after the source's: `A`..`Z`, `a`..`z`,
@@ -324,13 +341,13 @@ fn write_file(file: &Path, source: NativeSource<'_>) -> Result<(), Box<dyn Error
 }
 
 /// The structure `decoded` holds; fails unless it has as many atoms and
-/// sites as `source`.
+/// residues as `source`.
 fn check(decoded: NativeObject, source: &Structure) -> Result<Structure, Box<dyn Error>> {
     let NativeObject::Structure(decoded) = decoded else {
         return Err("the input decoded to another kind".into());
     };
     if decoded.atom_count() != source.atom_count()
-        || decoded.topology().atom_sites().len() != source.topology().atom_sites().len()
+        || decoded.topology().residue_count() != source.topology().residue_count()
     {
         return Err("the decoded structure differs in size".into());
     }

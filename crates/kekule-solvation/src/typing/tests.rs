@@ -1,12 +1,12 @@
-use kekule::molecule::Molecule;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
+use kekule::topology::Topology;
 
 use super::atom_types;
 
 /// The types of a SMILES string's atoms in order, then of its hydrogens, each
 /// with its neighbor's index.
 fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
-    let mut molecule = kekule::smiles::to_molecules(smiles).unwrap().remove(0);
+    let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
     molecule.perceive().unwrap();
     molecule.add_hydrogens(Default::default()).unwrap();
     let mut heavy = Vec::new();
@@ -25,7 +25,7 @@ fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
     (heavy, hydrogens)
 }
 
-fn types(molecule: &mut Molecule) -> Vec<String> {
+fn types(molecule: &mut Topology) -> Vec<String> {
     molecule.perceive().unwrap();
     let options = AromaticityOptions::for_molecule(molecule);
     perceive_aromaticity(molecule, AromaticityModel::Mdl, options).unwrap();
@@ -138,7 +138,7 @@ fn hydrogens_elsewhere_have_no_qualifier() {
         ("[H]Cl", vec!["H", "Cl"]),
         ("[H]P([H])[H]", vec!["H", "P", "H", "H"]),
     ] {
-        let mut molecule = kekule::smiles::to_molecules(smiles).unwrap().remove(0);
+        let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
         assert_eq!(types(&mut molecule), expected, "{smiles}");
     }
 }

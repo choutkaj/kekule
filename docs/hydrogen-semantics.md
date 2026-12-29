@@ -3,16 +3,16 @@
 Explicit hydrogens are hydrogen atoms in the molecular graph. Implicit hydrogens
 are attached hydrogens represented without separate atoms.
 
-`Molecule`, `MoleculeEditor`, and `Topology` expose the same counting contract:
+`Topology` and `TopologyEditor` expose the same counting contract:
 
 | Method | Counts | Return value |
 | --- | --- | --- |
-| `explicit_hydrogens(atom)` | Hydrogen neighbors in the graph joined by bonds of order one or more, including isotopic H | `Result<usize>` |
-| `implicit_hydrogens(atom)` | Non-graph hydrogens | `Result<Option<usize>>` |
-| `total_hydrogens(atom)` | Explicit plus implicit hydrogens | `Result<Option<usize>>` |
+| `explicit_hydrogens(atom)` | Hydrogen neighbors in the graph joined by bonds of order one or more, including isotopic H | `Option<usize>` |
+| `implicit_hydrogens(atom)` | Non-graph hydrogens | `Option<usize>` |
+| `total_hydrogens(atom)` | Explicit plus implicit hydrogens | `Option<usize>` |
 
-The error type depends on the owner. Invalid atom IDs return an error. `None`
-means an inferred count is unresolved; it never means zero. These getters
+`None` means the atom index is out of range or an inferred count is
+unresolved; it never means zero. These getters
 neither mutate the graph nor run perception. A hydrogen joined only by a
 zero-order or dative bond is not counted, as valence does not count it.
 `descriptors::molecular_formula` and the masses count every hydrogen and fail
@@ -76,17 +76,15 @@ trades a hydrogen, as for a chloride or a methyl cut from its metal; draw
 coordination that trades none, as an ammine's, as a dative bond. A metal's
 count never changes.
 To remove a hydrogen for good, as for hydroxide from water, delete it and set
-the atom's charge and count with `TopologyEditor::replace_atom`. A molecule draft (`MoleculeEditor`) edits the
-graph as stated and keeps counts as they are;
+the atom's charge and count with `TopologyEditor::replace_atom`. Atoms an edit
+adds keep the counts they were declared with;
 `perception::valence::open_valences` names fixed atoms short of their valence.
 Property-only edits do not invalidate chemistry.
 
 `Perception::inferred_hydrogens` and `ValencePerception::inferred_hydrogens`
-expose the valence model's raw assignments, and `PerceptionBuilder::with_valence`
-accepts them. An assignment is zero for every fixed atom: installing a detached
-perception that infers hydrogens on a fixed count fails with
-`PerceptionErrorKind::InferredHydrogensOnFixedAtom`. Applications counting
-chemical hydrogens use the molecule-level getters instead.
+expose the valence model's raw assignments. An assignment is zero for every
+fixed atom. Applications counting chemical hydrogens use the topology-level
+getters instead.
 
 ## Conversions
 
@@ -106,13 +104,12 @@ and complete implicit count. Removal retains hydrogens with individual
 information that cannot be represented by a count, including isotope labels,
 maps, charges, properties, and unsupported stereo roles.
 
-`StructureEditor::add_hydrogens` and `StructureEditor::remove_hydrogens` apply the
-same conversions to chosen atoms of a structure draft, placing new hydrogens at
+`Placement::add_hydrogens` and `Placement::remove_hydrogens` apply the same
+conversions to chosen atoms of a draft with positions, placing new hydrogens at
 ideal positions; inferred counts come from the valence model on the draft's
 current graph, so they need no perception. They return the same report types,
-naming atoms by their `EditAtomId` handles: `AddHydrogensReport<EditAtomId>` and
-`RemoveHydrogensReport<EditAtomId>`. See
-[placement](../crates/kekule/src/structure/placement.rs).
+naming atoms by their draft indices. See
+[placement](../crates/kekule/src/build/placement.rs).
 
 Conversions change representation, not protonation. They invalidate perception
 after graph edits; recompute it before reading inferred counts. Conversion does

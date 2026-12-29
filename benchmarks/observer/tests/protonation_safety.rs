@@ -245,29 +245,32 @@ struct ResidueAtom {
 }
 
 fn residue_atoms(
+    topology: &Topology,
     residue: ResidueView<'_>,
     coordinated: &BTreeSet<AtomIndex>,
 ) -> BTreeMap<String, ResidueAtom> {
     residue
-        .atom_sites()
-        .map(|site| {
-            let atom = site.atom();
-            let name = site
-                .metadata()
-                .label_atom_id()
-                .or(site.metadata().auth_atom_id())
+        .atoms()
+        .iter()
+        .map(|&atom| {
+            let name = topology
+                .label_atom_name(atom)
+                .or(topology.author_atom_name(atom))
                 .unwrap_or_default()
                 .to_owned();
-            let linked = atom.neighbors().any(|other| {
-                other
-                    .atom_site()
-                    .is_some_and(|other| other.residue().id() != residue.id())
+            let linked = topology.neighbors(atom).into_iter().flatten().any(|other| {
+                topology
+                    .residue_of(other)
+                    .is_some_and(|other| other.index() != residue.index())
             });
             (
                 name,
                 ResidueAtom {
-                    charge: atom.atom().formal_charge(),
-                    coordinated: coordinated.contains(&atom.id()),
+                    charge: topology
+                        .atom(atom)
+                        .expect("residue atoms are live")
+                        .formal_charge(),
+                    coordinated: coordinated.contains(&atom),
                     linked,
                 },
             )
@@ -338,7 +341,7 @@ fn charge_mismatches(result: &StructureInterpretation) -> Vec<String> {
             if stated.contains(&key) {
                 continue;
             }
-            let atoms = residue_atoms(residue, &coordinated);
+            let atoms = residue_atoms(topology, residue, &coordinated);
             let charge = atoms
                 .values()
                 .map(|atom| i32::from(atom.charge))
@@ -363,7 +366,7 @@ fn net_charge(result: &StructureInterpretation) -> i32 {
         .structure()
         .topology()
         .atoms()
-        .map(|atom| i32::from(atom.atom().formal_charge()))
+        .map(|(_, atom)| i32::from(atom.formal_charge()))
         .sum()
 }
 

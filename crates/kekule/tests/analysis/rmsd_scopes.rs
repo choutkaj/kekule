@@ -10,7 +10,7 @@ use kekule::clustering::{AllPairs, ClusteringError};
 use kekule::math::Point3;
 use kekule::parallel::{Progress, Run};
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
-use kekule::topology::{AtomSelection, AtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection};
 
 /// Five geometries of one pentanol backbone, each turned, moved and bent
 /// differently, so no two are related by a rigid motion.
@@ -46,11 +46,9 @@ fn set() -> StructureSet {
 }
 
 fn selection(set: &StructureSet, atoms: &[usize]) -> AtomSelection {
-    AtomSelection::from_indices(
+    AtomSelection::from_atoms(
         set.shared_topology(),
-        atoms
-            .iter()
-            .map(|&atom| AtomIndex::new(atom as u32)),
+        atoms.iter().map(|&atom| AtomIndex::new(atom as u32)),
     )
     .unwrap()
 }
@@ -175,7 +173,7 @@ fn scopes_refuse_what_they_cannot_measure() {
 
     // A pairwise matrix must not depend on which member moves, for any
     // measure; a correspondence pairs atoms in one direction.
-    let ids = set.topology().atom_ids();
+    let ids = set.topology().atom_ids().collect::<Vec<_>>();
     let reversed = AtomCorrespondence::from_pairs(
         set.shared_topology(),
         set.shared_topology(),

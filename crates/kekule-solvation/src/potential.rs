@@ -8,7 +8,7 @@ use kekule::parallel::Run;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
 use kekule::perception::{prepare, PreparationError, PreparationPolicy};
 use kekule::structure::StructureView;
-use kekule::topology::{MoleculeDefinition, Topology, AtomIndex};
+use kekule::topology::{AtomIndex, Molecule, Topology};
 use kekule::units::MolarEnergy;
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
@@ -87,7 +87,7 @@ impl AlpbPotential {
 
     /// Prepares the solvation model of the topology that `charges` belong to.
     ///
-    /// Atom types come from a private copy of each molecule definition,
+    /// Atom types come from a private copy of each unique molecule,
     /// prepared with [`kekule::perception::prepare`] and perceived with MDL
     /// aromaticity, so the topology needs no installed perception and is not
     /// changed. Nitrogen and phosphorus drawn with five bonds, as in
@@ -96,13 +96,13 @@ impl AlpbPotential {
     ///
     /// # Errors
     ///
-    /// - [`SolvationErrorKind::ChargeModel`] if the charges of an instance come from
+    /// - [`SolvationErrorKind::ChargeModel`] if the charges of a molecule come from
     ///   another model than the one `parameters` are for, unless `options`
     ///   accept any. The check compares [`AlpbParameters::charge_model`] with
     ///   what the origin of the charges states, not the model's weights. A
     ///   lone atom is accepted from every model, since its charge is its
     ///   formal charge.
-    /// - [`SolvationErrorKind::Preparation`] if a definition cannot be prepared, as
+    /// - [`SolvationErrorKind::Preparation`] if a molecule cannot be prepared, as
     ///   when it has implicit hydrogens.
     /// - [`SolvationErrorKind::MissingParameter`] if `parameters` do not cover an atom,
     ///   such as one of an element they were not fitted for.
@@ -115,17 +115,25 @@ impl AlpbPotential {
             check_charge_model(charges, parameters)?;
         }
         let topology = charges.shared_topology();
-        let definitions = topology
-            .definitions()
-            .map(atom_types)
+        let unique = topology.unique_molecules();
+        let classes = unique
+            .classes()
+            .iter()
+            .map(|class| {
+                atom_types(
+                    topology
+                        .molecule(class.representative())
+                        .expect("a class names a molecule"),
+                )
+            })
             .collect::<Result<Vec<_>, _>>()?;
-        let types = topology
-            .expand_definition_values(&definitions)
-            .expect("every definition has one type per atom");
+        let types = unique
+            .expand_atom_values(&topology, &classes)
+            .expect("every unique molecule has one type per atom");
         let values = types
             .iter()
             .zip(topology.atom_ids())
-            .map(|(atom_type, &atom)| {
+            .map(|(atom_type, atom)| {
                 parameters.resolve(atom_type).ok_or_else(|| {
                     SolvationError::from(SolvationErrorKind::MissingParameter {
                         atom,
@@ -205,15 +213,19 @@ impl AlpbPotential {
         let x = structure.positions().values();
         self.model
             .evaluate(x, scratch, gradients)
-            .map_err(|atoms| coincident(&self.topology, atoms))
+            .map_err(coincident)
     }
 }
 
-/// The failure for two atoms, by dense index, at the same place.
-pub(crate) fn coincident(topology: &Topology, atoms: [usize; 2]) -> EvaluationError {
+/// The failure for two atoms, by index, at the same place.
+pub(crate) fn coincident(atoms: [usize; 2]) -> EvaluationError {
     EvaluationError::InvalidGeometry {
         term: TermKey::SOLVATION,
-        atoms: atoms.map(|i| topology.atom_ids()[i]).to_vec(),
+        atoms: atoms
+            .map(|i| {
+                AtomIndex::new(u32::try_from(i).expect("atom positions fit the atom index width"))
+            })
+            .to_vec(),
         kind: SingularGeometry::CoincidentAtoms,
     }
 }
@@ -261,14 +273,14 @@ fn check_charge_model(
     charges: &PartialCharges,
     parameters: &AlpbParameters,
 ) -> Result<(), SolvationError> {
-    for instance in charges.topology().instances() {
-        if instance.molecule().atom_count() <= 1 {
+    for molecule in charges.topology().molecules() {
+        if molecule.atom_count() <= 1 {
             continue;
         }
-        let model = parameters::charge_model(&charges.origins()[instance.id().index()]);
+        let model = parameters::charge_model(&charges.origins()[molecule.index()]);
         if model != parameters.charge_model() {
             return Err(SolvationErrorKind::ChargeModel {
-                instance: instance.id(),
+                molecule: molecule.index(),
                 charges: model.into(),
                 parameters: parameters.charge_model().into(),
             }
@@ -278,13 +290,17 @@ fn check_charge_model(
     Ok(())
 }
 
-/// The type of every atom of a definition, by atom ID.
-fn atom_types(definition: &MoleculeDefinition) -> Result<Vec<Arc<str>>, SolvationError> {
-    let preparation = |error| SolvationError::preparation(definition.id(), error);
-    let mut molecule =
-        prepare(definition.molecule(), PreparationPolicy::default()).map_err(preparation)?;
-    let options = AromaticityOptions::for_molecule(&molecule);
-    perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, options)
-        .map_err(|error| preparation(PreparationError::Perception(error)))?;
-    Ok(typing::atom_types(&molecule))
+/// The type of every atom of a molecule, in its atom order.
+fn atom_types(molecule: Molecule<'_>) -> Result<Vec<Arc<str>>, SolvationError> {
+    let preparation = |error| SolvationError::preparation(molecule.index(), error);
+    let mut prepared = prepare(molecule, PreparationPolicy::default()).map_err(preparation)?;
+    let options = AromaticityOptions::for_molecule(&prepared);
+    // The copy's atoms and bonds follow the molecule's; failures name the
+    // topology's.
+    perceive_aromaticity(&mut prepared, AromaticityModel::Mdl, options).map_err(|error| {
+        preparation(PreparationError::Perception(
+            error.mapped(molecule.atoms(), molecule.bonds()),
+        ))
+    })?;
+    Ok(typing::atom_types(&prepared))
 }

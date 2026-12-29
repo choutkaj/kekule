@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .interpret(Default::default())?
         .into_structure();
     let topology = structure.shared_topology();
-    let atoms = AtomSelection::for_label_atom_names(topology.clone(), ["CA"])?;
+    let atoms = AtomSelection::for_label_atom_names(topology.clone(), ["CA"]);
     let points = structure
         .positions()
         .values()

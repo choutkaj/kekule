@@ -4,8 +4,8 @@ use std::io::Cursor;
 use std::sync::{Arc, OnceLock};
 
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::TopologyEditor;
 use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 use kekule::traj::io::xtc::XtcReader;
 use kekule::traj::io::TrajectoryIoLimits;
 use kekule::traj::io::TrajectoryOpenOptions;
@@ -28,8 +28,8 @@ fn topology() -> &'static Arc<Topology> {
             }
             previous = Some(atom);
         }
-        let molecule = graph.finish().expect("molecule");
-        Arc::new(Topology::from_molecule(molecule).expect("topology"))
+        let (topology, _) = graph.finish().expect("topology");
+        Arc::new(topology)
     })
 }
 

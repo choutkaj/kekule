@@ -166,24 +166,4 @@ impl EditMap {
             && same(&self.chains)
     }
 
-    /// This map followed by `next`, which maps this map's new indices.
-    pub(crate) fn then(&self, next: &EditMap) -> EditMap {
-        fn compose<T: FixedId + Copy>(first: &[Option<T>], second: &[Option<T>]) -> Vec<Option<T>> {
-            first
-                .iter()
-                .map(|entry| entry.and_then(|mid| second.get(mid.index()).copied().flatten()))
-                .collect()
-        }
-        let mut map = EditMap::new(
-            compose(&self.atoms, &next.atoms),
-            compose(&self.bonds, &next.bonds),
-            self.source_atoms,
-        );
-        map.set_hierarchy((
-            compose(&self.chains, &next.chains),
-            compose(&self.residues, &next.residues),
-        ));
-        map.atom_count = next.atom_count;
-        map
-    }
 }

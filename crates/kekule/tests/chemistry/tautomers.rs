@@ -3,21 +3,21 @@
 use std::collections::BTreeSet;
 
 use kekule::diagnostics::Cancellation;
-use kekule::molecule::Molecule;
-use kekule::topology::TopologyEditor;
-use kekule::topology::AtomIndex;
 use kekule::parallel::Run;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::tautomers::{
     canonical_tautomer, enumerate_tautomers, enumerate_tautomers_with, TautomerCompletion,
     TautomerError, TautomerOptions, TautomerSet, TautomerTransform,
 };
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 
-fn parse(source: &str) -> Molecule {
-    smiles::to_molecules(source).unwrap().pop().unwrap()
+fn parse(source: &str) -> Topology {
+    smiles::to_topology(source).unwrap()
 }
 
-fn canonical(molecule: &Molecule) -> String {
+fn canonical(molecule: &Topology) -> String {
     let mut molecule = molecule.clone();
     molecule.perceive().unwrap();
     smiles::write(&molecule, SmilesWriteOptions::canonical())
@@ -35,7 +35,7 @@ fn enumerate(source: &str) -> TautomerSet {
 
 fn names(set: &TautomerSet) -> BTreeSet<String> {
     (set.tautomers().iter())
-        .map(|tautomer| canonical(tautomer.molecule()))
+        .map(|tautomer| canonical(tautomer.topology()))
         .collect()
 }
 
@@ -91,7 +91,7 @@ fn atom_maps_moved_hydrogens_and_steps_refer_to_the_input() {
     let input = parse("CC(=O)NC");
     let set = enumerate("CC(=O)NC");
     let imidic = (set.tautomers().iter())
-        .find(|tautomer| canonical(tautomer.molecule()) == canonical(&parse("CC(O)=NC")))
+        .find(|tautomer| canonical(tautomer.topology()) == canonical(&parse("CC(O)=NC")))
         .unwrap();
 
     let identity = input.atom_ids().map(Some).collect::<Vec<_>>();
@@ -116,7 +116,7 @@ fn a_hydrogen_atom_moves_as_an_atom() {
     let input = parse("[H]C([H])([H])C(=O)N([H])C([H])([H])[H]");
     let set = enumerate_tautomers(&input, &TautomerOptions::default()).unwrap();
     for tautomer in &set.tautomers()[1..] {
-        let molecule = tautomer.molecule();
+        let molecule = tautomer.topology();
         assert_eq!(molecule.atom_count(), input.atom_count());
         for moved in tautomer.moved_hydrogens() {
             let removed = moved.hydrogen().expect("hydrogens are atoms");
@@ -157,21 +157,21 @@ fn every_tautomer_gives_the_same_set_and_canonical_tautomer() {
     ] {
         let set = enumerate(source);
         assert_eq!(set.completion(), TautomerCompletion::Complete, "{source}");
-        let (all, best) = (names(&set), canonical(set.canonical().molecule()));
+        let (all, best) = (names(&set), canonical(set.canonical().topology()));
         assert_eq!(all.len(), set.tautomers().len(), "{source}");
         for tautomer in set.tautomers() {
-            let name = canonical(tautomer.molecule());
+            let name = canonical(tautomer.topology());
             assert_eq!(tautomer.canonical_smiles(), Some(name.as_str()), "{source}");
-            let back = enumerate_tautomers(tautomer.molecule(), &TautomerOptions::default());
+            let back = enumerate_tautomers(tautomer.topology(), &TautomerOptions::default());
             let back = back.unwrap();
             assert_eq!(names(&back), all, "{source} from {name}");
             assert_eq!(
-                canonical(back.canonical().molecule()),
+                canonical(back.canonical().topology()),
                 best,
                 "{source} from {name}"
             );
-            let alone = canonical_tautomer(tautomer.molecule(), &TautomerOptions::default());
-            assert_eq!(canonical(alone.unwrap().tautomer().molecule()), best);
+            let alone = canonical_tautomer(tautomer.topology(), &TautomerOptions::default());
+            assert_eq!(canonical(alone.unwrap().tautomer().topology()), best);
         }
     }
 }
@@ -182,8 +182,8 @@ fn the_result_does_not_depend_on_atom_order_or_perception() {
     let [first, second] = sources.map(enumerate);
     assert_eq!(names(&first), names(&second));
     assert_eq!(
-        canonical(first.canonical().molecule()),
-        canonical(second.canonical().molecule())
+        canonical(first.canonical().topology()),
+        canonical(second.canonical().topology())
     );
     let mut perceived = parse(sources[0]);
     perceived.perceive().unwrap();
@@ -231,8 +231,8 @@ fn a_double_bond_without_configuration_between_two_with_one_is_told_apart() {
     };
     assert_eq!(ketone.canonical_smiles(), Some("C/C=C/CC(=O)/C=C/C"));
     assert_eq!(enol.canonical_smiles(), None);
-    assert_eq!(enol.molecule().stereo_elements().count(), 2);
-    let again = enumerate_tautomers(enol.molecule(), &options).unwrap();
+    assert_eq!(enol.topology().stereo_elements().count(), 2);
+    let again = enumerate_tautomers(enol.topology(), &options).unwrap();
     assert_eq!(again.tautomers().len(), 2);
     assert_eq!(
         again.canonical().canonical_smiles(),
@@ -248,7 +248,7 @@ fn stereo_that_a_transform_destroys_is_cleared_and_the_rest_stays() {
     assert_eq!(set.cleared_stereo().len(), 1);
     assert!(set.tautomers().len() > 1);
     for tautomer in set.tautomers() {
-        assert_eq!(tautomer.molecule().stereo_elements().count(), 1);
+        assert_eq!(tautomer.topology().stereo_elements().count(), 1);
     }
     // The input's double bond becomes single in its tautomer.
     let set = enumerate("C/C=C(/C)O");
@@ -256,7 +256,7 @@ fn stereo_that_a_transform_destroys_is_cleared_and_the_rest_stays() {
     // Nothing moves, so nothing is cleared.
     let set = enumerate("C/C=C/[C@H](F)Cl");
     assert!(set.cleared_stereo().is_empty());
-    assert_eq!(set.canonical().molecule().stereo_elements().count(), 2);
+    assert_eq!(set.canonical().topology().stereo_elements().count(), 2);
 }
 
 #[test]
@@ -349,10 +349,10 @@ fn deuterium_stays_where_it_is() {
 
 #[test]
 fn bonds_smiles_cannot_state_do_not_stop_enumeration() {
-    let mut editor: TopologyEditor = parse("CC(=O)NC.[Zn+2]").to_editor();
+    let mut editor: TopologyEditor = parse("CC(=O)NC.[Zn+2]").edit();
     // A zinc coordinated by the carbonyl oxygen.
     editor = {
-        let mut amide = parse("CC(=O)NC").to_editor();
+        let mut amide = parse("CC(=O)NC").edit();
         let zinc = amide
             .add_atom(editor.atoms().next().unwrap().1.clone())
             .unwrap();
@@ -361,7 +361,8 @@ fn bonds_smiles_cannot_state_do_not_stop_enumeration() {
             .unwrap();
         amide
     };
-    let set = enumerate_tautomers(&editor.finish().unwrap(), &TautomerOptions::default()).unwrap();
+    let set =
+        enumerate_tautomers(&editor.finish().unwrap().0, &TautomerOptions::default()).unwrap();
     assert!(set
         .tautomers()
         .iter()

@@ -3,8 +3,8 @@
 //! These operations create starting structures, not parameterized or equilibrated
 //! simulation systems. Existing coordinates, chemistry, and entity annotations are
 //! preserved. Solvation publishes one new topology layout; old selections and
-//! parameter assignments remain bound to the original one. Existing owner properties
-//! are cleared under the ordinary append contract and listed in the optional report.
+//! parameter assignments remain bound to the original one. Solvation clears existing
+//! owner properties and lists them in the optional report.
 //!
 //! [`fragments`] is the library of named fragments that
 //! [`placement::Placement`] attaches, places and fuses.

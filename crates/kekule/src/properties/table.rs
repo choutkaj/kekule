@@ -204,11 +204,6 @@ impl<'a, R: TableRow> PropertyTableMut<'a, R> {
         }
     }
 
-    /// The raw table and its row policy, for the draft reads beside this guard.
-    pub(crate) fn parts(&self) -> (&RawPropertyTable, LiveRows<'_>) {
-        (&self.table.raw, self.live)
-    }
-
     pub(super) fn changed(&mut self) {
         if let Some(revision) = self.revision.as_deref_mut() {
             *revision += 1;

@@ -25,7 +25,7 @@ use kekule::structure::{
     Geometry, LogWeightError, ObservationError, Order, Positions, Structure, StructureSet,
     StructureView, TimeAxis, Velocities,
 };
-use kekule::topology::{AtomSelection, AtomIndex, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Length;
 
 const ATOMS: usize = 6;
@@ -52,7 +52,7 @@ fn topology() -> Arc<Topology> {
 
 /// A carbon chain of another layout than [`topology`]'s.
 fn another_topology() -> Arc<Topology> {
-    kekule::smiles::to_topology(&"C".repeat(ATOMS)).unwrap()
+    Arc::new(kekule::smiles::to_topology(&"C".repeat(ATOMS)).unwrap())
 }
 
 /// A rotation by `angle` radians about the body diagonal (Rodrigues'
@@ -272,7 +272,7 @@ fn all(set_topology: Arc<Topology>) -> AtomSelection {
 }
 
 fn selection(topology: &Arc<Topology>, atoms: &[usize]) -> AtomSelection {
-    let ids = topology.atom_ids();
+    let ids = topology.atom_ids().collect::<Vec<_>>();
     AtomSelection::from_atoms(Arc::clone(topology), atoms.iter().map(|atom| ids[*atom])).unwrap()
 }
 
@@ -320,7 +320,7 @@ fn group_contact_values(result: &GroupContactOccupancyResult) -> impl Debug + Pa
 const CONTACT_PAIRS: [(usize, usize); 3] = [(0, 5), (1, 4), (0, 1)];
 
 fn contact_pairs(topology: &Topology) -> Vec<(AtomIndex, AtomIndex)> {
-    let ids = topology.atom_ids();
+    let ids = topology.atom_ids().collect::<Vec<_>>();
     CONTACT_PAIRS
         .iter()
         .map(|(first, second)| (ids[*first], ids[*second]))

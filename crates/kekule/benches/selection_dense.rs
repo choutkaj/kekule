@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kekule::smiles;
-use kekule::topology::{AtomSelection, Topology, AtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 
 const ATOMS: usize = 1_000_000;
 const PASSES: usize = 21;
@@ -19,8 +19,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::env::consts::ARCH,
     );
     let topology = topology()?;
-    println!("| selected | via atom IDs ms | from_indices ms | from_sorted_indices ms | from_mask ms | output floor ms | to_mask ms | ranges ms | runs |");
-    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
+    println!("| selected | from_atoms ms | from_sorted_indices ms | from_mask ms | output floor ms | to_mask ms | ranges ms | runs |");
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|");
     for (name, keep) in [
         ("1 %", (|index| index % 100 == 0) as fn(u32) -> bool),
         ("every other", |index| index % 2 == 0),
@@ -33,19 +33,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             .collect::<Vec<_>>();
         let expected = AtomSelection::from_sorted_indices(Arc::clone(&topology), indices.clone())?;
         let mask = expected.to_mask();
-        // The ID round trip `from_indices` made before dense constructors.
-        let via_ids = median(|| {
-            let started = Instant::now();
-            let atoms = indices
-                .iter()
-                .map(|index| topology.atom_id(*index).expect("valid index"));
-            black_box(AtomSelection::from_atoms(Arc::clone(&topology), atoms).expect("valid"));
-            started.elapsed()
-        });
-        let from_indices = median(|| {
+        let from_atoms = median(|| {
             let started = Instant::now();
             black_box(
-                AtomSelection::from_indices(Arc::clone(&topology), indices.iter().copied())
+                AtomSelection::from_atoms(Arc::clone(&topology), indices.iter().copied())
                     .expect("valid"),
             );
             started.elapsed()
@@ -91,9 +82,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             started.elapsed()
         });
         println!(
-            "| {name} | {} | {} | {} | {} | {} | {} | {} | {runs} |",
-            ms(via_ids),
-            ms(from_indices),
+            "| {name} | {} | {} | {} | {} | {} | {} | {runs} |",
+            ms(from_atoms),
             ms(from_sorted),
             ms(from_mask),
             ms(floor),
@@ -105,11 +95,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn topology() -> Result<Arc<Topology>, Box<dyn Error>> {
-    let molecule = smiles::to_molecules("C")?.pop().expect("one molecule");
-    Ok(Arc::new(Topology::from_molecules(std::iter::repeat_n(
-        Arc::new(molecule),
-        ATOMS,
-    ))?))
+    let methane = smiles::to_topology("C")?;
+    let carbon = methane
+        .atom(AtomIndex::new(0))
+        .ok_or("methane has a carbon")?;
+    let mut editor = TopologyEditor::new();
+    for _ in 0..ATOMS {
+        editor.add_atom(carbon.clone())?;
+    }
+    Ok(Arc::new(editor.finish()?.0))
 }
 
 fn median(mut pass: impl FnMut() -> Duration) -> Duration {

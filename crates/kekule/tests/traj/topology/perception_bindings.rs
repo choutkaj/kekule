@@ -36,7 +36,7 @@ fn ring_frame(offset: f64) -> Frame {
 
 #[test]
 fn selections_buffers_and_accumulators_survive_set_perception() {
-    let topology = smiles::to_topology("c1ccccc1").unwrap();
+    let topology = Arc::new(smiles::to_topology("c1ccccc1").unwrap());
     let mut set = time_ordered(Arc::clone(&topology), [ring_frame(0.0), ring_frame(0.5)]);
     let selection = AtomSelection::all(Arc::clone(&topology));
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
@@ -72,7 +72,8 @@ fn selections_buffers_and_accumulators_survive_set_perception() {
 
     // An independently published equal topology is still a different layout.
     let independent = smiles::to_topology("c1ccccc1").unwrap();
-    assert!(independent.same_layout(&topology));
+    assert_eq!(independent, *topology);
+    assert!(!independent.shares_layout(&topology));
     assert_eq!(
         FrameBuffer::new(independent)
             .copy_from(FrameView::from_geometry(set.get(0).unwrap()).unwrap()),

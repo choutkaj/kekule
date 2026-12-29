@@ -71,6 +71,21 @@ impl MoleculeCharges {
     pub fn new(charges: Vec<f64>, origin: ChargeOrigin) -> Self {
         Self { charges, origin }
     }
+
+    /// One charge per atom of the molecule, in its atom order.
+    pub fn charges(&self) -> &[f64] {
+        &self.charges
+    }
+
+    /// Where the charges came from.
+    pub fn origin(&self) -> &ChargeOrigin {
+        &self.origin
+    }
+
+    /// The charges and their origin.
+    pub fn into_parts(self) -> (Vec<f64>, ChargeOrigin) {
+        (self.charges, self.origin)
+    }
 }
 
 /// The validated name of a [`ChargeModel`], such as `kekule.gasteiger`.

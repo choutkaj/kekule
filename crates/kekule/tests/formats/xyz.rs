@@ -49,7 +49,7 @@ fn benzene_infers_single_bonds_and_fixes_hydrogens_at_zero() {
     }
     let interpretation = interpret(&text, Default::default());
     let topology = interpretation.topology();
-    assert_eq!(topology.instance_count(), 1);
+    assert_eq!(topology.molecule_count(), 1);
     assert_eq!(topology.atom_count(), 12);
     assert_eq!(topology.bond_count(), 12);
     let report = interpretation.report();
@@ -62,15 +62,11 @@ fn benzene_infers_single_bonds_and_fixes_hydrogens_at_zero() {
     assert_eq!(report.issues()[0].severity(), Severity::Note);
     // Dense atom order is the atom-line order.
     for row in 0..12 {
-        let element = topology.atom_at(index(row)).unwrap().element();
+        let element = topology.atom(index(row)).unwrap().element();
         assert_eq!(element, if row < 6 { Element::C } else { Element::H });
     }
-    let molecule = topology.definitions().next().unwrap().molecule();
-    for atom in molecule.atom_ids() {
-        assert_eq!(
-            molecule.atom(atom).unwrap().hydrogens(),
-            ImplicitHydrogens::Fixed(0)
-        );
+    for (_, atom) in topology.atoms() {
+        assert_eq!(atom.hydrogens(), ImplicitHydrogens::Fixed(0));
     }
     let bond = report.inferred_bonds()[0];
     assert_eq!(bond.atoms(), [index(0), index(1)]);
@@ -86,13 +82,13 @@ fn interleaved_molecules_keep_atom_line_order() {
     let text = "6\n\nO 0 0 0\nO 3 0 0\nH 0.96 0 0\nH 3.96 0 0\nH -0.24 0.93 0\nH 2.76 0.93 0\n";
     let interpretation = interpret(text, Default::default());
     let topology = interpretation.topology();
-    assert_eq!(topology.instance_count(), 2);
+    assert_eq!(topology.molecule_count(), 2);
     assert_eq!(topology.bond_count(), 4);
-    let instance_of = |row| topology.atom_id(index(row)).unwrap().instance();
-    assert_eq!(instance_of(0), instance_of(2));
-    assert_eq!(instance_of(0), instance_of(4));
-    assert_eq!(instance_of(1), instance_of(3));
-    assert_ne!(instance_of(0), instance_of(1));
+    let molecule_of = |row| topology.molecule_of(index(row)).unwrap().index();
+    assert_eq!(molecule_of(0), molecule_of(2));
+    assert_eq!(molecule_of(0), molecule_of(4));
+    assert_eq!(molecule_of(1), molecule_of(3));
+    assert_ne!(molecule_of(0), molecule_of(1));
     let positions = interpretation.structure().positions();
     let x = |row: usize| {
         positions
@@ -113,7 +109,7 @@ fn metal_ligand_contacts_are_dative_and_close_contacts_unbonded() {
     let report = interpretation.report();
     assert_eq!(report.inferred_bonds().len(), 1);
     assert_eq!(report.inferred_bonds()[0].order(), BondOrder::Dative);
-    assert_eq!(interpretation.topology().instance_count(), 3);
+    assert_eq!(interpretation.topology().molecule_count(), 3);
     assert_eq!(
         issue_messages(report.issues()),
         [
@@ -156,7 +152,7 @@ fn element_tokens_accept_any_case_and_atomic_numbers() {
     );
     let topology = interpretation.topology();
     let elements = (0..3)
-        .map(|row| topology.atom_at(index(row)).unwrap().element())
+        .map(|row| topology.atom(index(row)).unwrap().element())
         .collect::<Vec<_>>();
     assert_eq!(
         elements,
@@ -389,10 +385,10 @@ fn water_boxes_partition_into_molecules() {
     let text = format!("{count}\nbox\n{text}");
     let interpretation = interpret(&text, Default::default());
     let topology = interpretation.topology();
-    assert_eq!(topology.instance_count(), 1000);
+    assert_eq!(topology.molecule_count(), 1000);
     assert_eq!(topology.bond_count(), 2000);
-    // Identical waters share one definition.
-    assert_eq!(topology.definition_count(), 1);
+    // Identical waters are one unique molecule.
+    assert_eq!(topology.unique_molecules().len(), 1);
 }
 
 #[test]
@@ -440,7 +436,7 @@ fn coordinates_beyond_the_grid_range_fail() {
     assert_eq!(error.location().unwrap().line(), 4);
     // Far apart but indexable atoms are simply unbonded.
     let interpretation = interpret("2\n\nC 0 0 0\nC 1e14 0 0\n", Default::default());
-    assert_eq!(interpretation.topology().instance_count(), 2);
+    assert_eq!(interpretation.topology().molecule_count(), 2);
 }
 
 #[test]
@@ -529,8 +525,8 @@ fn documents_built_from_atoms_interpret_as_parsed_files() {
     assert_eq!(from_atoms.report(), from_text.report());
     assert_eq!(from_atoms.topology().bond_count(), 2);
     for row in 0..3 {
-        let atoms = from_atoms.topology().atom_at(index(row)).unwrap();
-        let text = from_text.topology().atom_at(index(row)).unwrap();
+        let atoms = from_atoms.topology().atom(index(row)).unwrap();
+        let text = from_text.topology().atom(index(row)).unwrap();
         assert_eq!(atoms.element(), text.element());
     }
     assert_eq!(
