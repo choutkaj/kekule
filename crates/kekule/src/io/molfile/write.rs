@@ -84,7 +84,7 @@ impl MolfileWriteOptions {
         self
     }
 
-    /// A structure's per-atom, per-bond, and own properties and the
+    /// A structure's per-atom and own properties and the
     /// properties and columns of a geometry's set, which a Molfile cannot
     /// carry; by
     /// default a structure with any fails to write.

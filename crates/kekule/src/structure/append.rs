@@ -16,8 +16,8 @@ impl Structure {
     /// [`TopologyEditor::append`](crate::topology::TopologyEditor::append)
     /// appends them: this structure's atoms keep their indices, and each
     /// source's follow in its own order. Every geometry row comes along:
-    /// positions as given, occupancies, B-factors, and atom and bond
-    /// properties, and velocities and forces when every part with atoms has
+    /// positions as given, occupancies, B-factors, and atom properties,
+    /// and velocities and forces when every part with atoms has
     /// them. The result keeps this structure's owner properties, time, and
     /// step; the sources' owner properties describe only their own part and
     /// are not copied.
@@ -108,7 +108,7 @@ impl Structure {
         data.time = own.time;
         data.step = own.step;
         *data.properties.owner_mut() = own.properties.owner().clone();
-        Ok((Self::bound(Arc::new(topology), geometry), maps))
+        Ok((Self::from_matching(Arc::new(topology), geometry), maps))
     }
 }
 

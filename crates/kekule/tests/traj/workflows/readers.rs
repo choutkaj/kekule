@@ -24,9 +24,7 @@ fn topology() -> Arc<Topology> {
 fn geometries_reject_mismatched_annotation_rows() {
     use kekule::properties::{PropertyColumn, PropertyKey};
     use kekule::structure::{Geometry, Positions};
-    use support::FrameExt;
 
-    let topology = topology();
     let key = PropertyKey::new("tag").unwrap();
     let positions = Positions::zeros(1);
     // Annotations of a larger structure do not fit this topology's rows.
@@ -41,11 +39,7 @@ fn geometries_reject_mismatched_annotation_rows() {
     let original = frame.properties().clone();
     assert!(frame.set_properties(foreign.clone()).is_err());
     assert_eq!(frame.properties(), &original);
-    let mut bound = Geometry::new(positions.clone()).bound(&topology);
-    let original = bound.properties().clone();
-    assert!(bound.set_properties(foreign).is_err());
-    assert_eq!(bound.properties(), &original);
-    assert_eq!(bound.positions(), &positions);
+    assert_eq!(frame.positions(), &positions);
 }
 
 fn temporary_xyz() -> PathBuf {

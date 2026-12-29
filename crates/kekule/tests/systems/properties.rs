@@ -93,12 +93,6 @@ fn structures_reject_mismatched_property_rows_transactionally() {
         .atoms_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(1), Some(2)]))
         .unwrap();
-    source
-        .geometry_mut()
-        .properties_mut()
-        .bonds_mut()
-        .insert(key(), PropertyColumn::Int(vec![Some(3)]))
-        .unwrap();
     let bound = source.properties().clone();
 
     let mut structure = Structure::new(Arc::clone(&methane), Positions::zeros(1)).unwrap();
@@ -115,21 +109,8 @@ fn structures_reject_mismatched_property_rows_transactionally() {
     );
     assert_eq!(structure.properties(), &original);
 
-    // A detached geometry has no bond rows yet.
-    let mut member = Geometry::new(Positions::zeros(2));
-    let detached = member.properties().clone();
-    assert_eq!(
-        member.set_properties(bound.clone()),
-        Err(StructureError::BondCountMismatch(LengthMismatch::new(
-            Countable::Row,
-            0,
-            1
-        )))
-    );
-    assert_eq!(member.properties(), &detached);
-
+    let member = Geometry::new(Positions::zeros(2));
     let mut set = StructureSet::from_geometries(Arc::clone(&ethane), [member]).unwrap();
-    assert_eq!(set.get(0).unwrap().properties().bonds().len(), 1);
     let mut replacement = set.get(0).unwrap().payload().clone();
     replacement.set_properties(bound.clone()).unwrap();
     set.replace(0, replacement).unwrap();

@@ -5,8 +5,7 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::properties::OwnerProperties;
 use crate::structure::scalars::AtomScalars;
 use crate::structure::{
-    DenseArrayError, Forces, Geometry, GeometryData, GeometryPropertiesMut, Positions,
-    StructureError, Velocities,
+    DenseArrayError, Forces, Geometry, GeometryPropertiesMut, Positions, StructureError, Velocities,
 };
 use crate::topology::Topology;
 use crate::units::Time;
@@ -82,7 +81,7 @@ impl<'a> FrameData<'a> {
     }
 
     /// Replaces every field of `destination` with this frame of `topology`'s
-    /// atoms, binding it to `topology`. Every value is checked first, so a
+    /// atoms. Every value is checked first, so a
     /// failure leaves `destination` unchanged.
     ///
     /// # Errors
@@ -131,14 +130,8 @@ impl<'a> FrameData<'a> {
         if destination.atom_count() != atoms {
             *destination = Geometry::new(Positions::zeros(atoms));
         }
-        // Columns and bond rows go before binding, so a geometry bound to
-        // another topology rebinds.
-        let properties = &mut destination.data_in_place().properties;
-        GeometryPropertiesMut::new(properties).clear();
-        properties.bonds_raw_mut().resize_missing(0);
-        GeometryData::bind(destination.data_mut(), topology)
-            .expect("the geometry has a position per atom and no bond rows");
         let data = destination.data_in_place();
+        GeometryPropertiesMut::new(&mut data.properties).clear();
         data.positions.copy_from_validated(self.positions, scale);
         data.cell = self.cell;
         data.occupancies = AtomScalars::default();

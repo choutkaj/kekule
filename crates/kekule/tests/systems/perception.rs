@@ -208,10 +208,6 @@ fn structure_perception_changes_snapshot_preserving_geometry_and_existing_bindin
         .atoms_mut()
         .set_value(key(), AtomIndex::new(0), Some(PropertyValue::Int(8)))
         .unwrap();
-    properties
-        .bonds_mut()
-        .set_value(key(), BondIndex::new(0), Some(PropertyValue::Int(9)))
-        .unwrap();
     structure.geometry_mut().set_cell(Some(
         PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap(),
     ));
@@ -285,13 +281,6 @@ fn structure_set_perception_preserves_geometries_and_set_properties() {
         .unwrap();
     let second = Geometry::new(Positions::zeros(6));
     let mut set = StructureSet::from_geometries(Arc::clone(&topology), [member, second]).unwrap();
-    // Bond rows exist once the member is bound to the set's topology.
-    set.get_mut(0)
-        .unwrap()
-        .properties_mut()
-        .bonds_mut()
-        .insert(key(), PropertyColumn::Int(vec![Some(12); 6]))
-        .unwrap();
     set.properties_mut()
         .insert(key(), PropertyValue::Int(13))
         .unwrap();

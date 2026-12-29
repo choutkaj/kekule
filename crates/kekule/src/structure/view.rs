@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::math::Point3;
 use crate::topology::{AtomIndex, Topology};
 
-use super::geometry_validation::{check_bound, is_bound};
+use super::geometry_validation::check_atom_count;
 use super::{Geometry, Structure, StructureError};
 
 pub(crate) mod sealed {
@@ -42,7 +42,7 @@ impl<'a> From<&'a Structure> for StructureView<'a> {
     }
 }
 
-/// A borrowed topology plus the [`Geometry`] bound to it: the common input
+/// A borrowed topology plus a [`Geometry`] of its atoms: the common input
 /// contract of coordinate-dependent kernels.
 ///
 /// Structures, the geometries of a set, and trajectory frames all borrow as
@@ -65,30 +65,24 @@ impl std::ops::Deref for StructureView<'_> {
 }
 
 impl<'a> StructureView<'a> {
-    /// A view of `geometry` bound to `topology`, such as a frame a
+    /// A view of `geometry` as a geometry of `topology`, such as a frame a
     /// streaming reader filled.
     ///
     /// # Errors
     ///
     /// [`StructureError::Positions`] when the geometry has another atom
-    /// count than `topology`, and [`StructureError::BondCountMismatch`] when
-    /// it has no property row per bond; bind it first with
-    /// [`Geometry::bind`].
+    /// count than `topology`.
     pub fn new(
         topology: &'a Arc<Topology>,
         geometry: &'a Geometry,
     ) -> Result<Self, StructureError> {
-        check_bound(topology, geometry)?;
+        check_atom_count(geometry.atom_count(), topology)?;
         Ok(Self { topology, geometry })
     }
 
-    /// Only owners that already enforce binding may use this.
-    pub(crate) fn bound(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Self {
-        debug_assert!(is_bound(
-            geometry.atom_count(),
-            geometry.properties(),
-            topology
-        ));
+    /// A view of a geometry whose atom count the caller checked.
+    pub(crate) fn from_matching(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Self {
+        debug_assert_eq!(geometry.atom_count(), topology.atom_count());
         Self { topology, geometry }
     }
 
@@ -101,7 +95,7 @@ impl<'a> StructureView<'a> {
         self.topology
     }
 
-    /// A shared handle to the bound topology.
+    /// A shared handle to the viewed topology.
     pub fn shared_topology(self) -> Arc<Topology> {
         Arc::clone(self.topology)
     }
@@ -119,6 +113,6 @@ impl<'a> StructureView<'a> {
     /// Materializes this borrowed structure as an owned structure sharing the
     /// topology and the geometry's storage.
     pub fn to_structure(self) -> Structure {
-        Structure::bound(Arc::clone(self.topology), self.geometry.clone())
+        Structure::from_matching(Arc::clone(self.topology), self.geometry.clone())
     }
 }

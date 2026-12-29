@@ -89,24 +89,8 @@ fn with_properties(mut frames: Vec<Frame>) -> Vec<Frame> {
                 PropertyColumn::Int(vec![Some(1), Some(2), Some(3)]),
             )
             .unwrap();
-        properties
-            .bonds_mut()
-            .insert(
-                PropertyKey::new("bond").unwrap(),
-                PropertyColumn::Int(vec![Some(4), None]),
-            )
-            .unwrap();
     }
     frames
-}
-
-/// Frames bound to the topology, written one by one with whatever times
-/// and steps each has.
-fn trajectory(frames: impl IntoIterator<Item = Frame>) -> Vec<Frame> {
-    frames
-        .into_iter()
-        .map(|frame| frame.bound(shared_topology()))
-        .collect()
 }
 
 fn time(picoseconds: f64) -> Option<Time> {
@@ -192,12 +176,16 @@ fn plain_and_rich(
     base: impl Fn(usize) -> Frame,
     extra: impl Fn(&mut Frame),
 ) -> (Vec<Frame>, Vec<Frame>) {
-    let plain = trajectory((0..2).map(&base));
-    let rich = with_properties(trajectory((0..2).map(|index| {
-        let mut frame = base(index);
-        extra(&mut frame);
-        frame
-    })));
+    let plain = (0..2).map(&base).collect::<Vec<_>>();
+    let rich = with_properties(
+        (0..2)
+            .map(|index| {
+                let mut frame = base(index);
+                extra(&mut frame);
+                frame
+            })
+            .collect::<Vec<_>>(),
+    );
     (plain, rich)
 }
 
@@ -224,7 +212,6 @@ fn xyz_omits_and_reports_every_frame_state_it_cannot_carry() {
         GeometryField::Velocities,
         GeometryField::Forces,
         GeometryField::AtomProperties,
-        GeometryField::BondProperties,
         GeometryField::Properties,
     ]
     .map(|field| omitted(field, 2));
@@ -282,7 +269,6 @@ fn dcd_omits_and_reports_times_under_the_absent_policy_and_frame_state() {
         GeometryField::Velocities,
         GeometryField::Forces,
         GeometryField::AtomProperties,
-        GeometryField::BondProperties,
         GeometryField::Properties,
     ]
     .map(|field| omitted(field, 2))
@@ -291,11 +277,13 @@ fn dcd_omits_and_reports_times_under_the_absent_policy_and_frame_state() {
     assert_eq!(report, expected_report);
 
     // A frame time alone, as frames read from XTC have.
-    let timed = trajectory((0..2).map(|index| {
-        let mut frame = stepped(index);
-        frame.set_time(time(0.5)).unwrap();
-        frame
-    }));
+    let timed = (0..2)
+        .map(|index| {
+            let mut frame = stepped(index);
+            frame.set_time(time(0.5)).unwrap();
+            frame
+        })
+        .collect::<Vec<_>>();
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         topology(),
@@ -329,12 +317,14 @@ fn dcd_without_unit_cells_omits_and_reports_cells_under_the_cell_policy() {
         frame.set_step(Some(index as u64));
         frame
     };
-    let plain = trajectory((0..2).map(stepped));
-    let boxed = trajectory((0..2).map(|index| {
-        let mut frame = stepped(index);
-        frame.set_cell(Some(xtc_cell()));
-        frame
-    }));
+    let plain = (0..2).map(stepped).collect::<Vec<_>>();
+    let boxed = (0..2)
+        .map(|index| {
+            let mut frame = stepped(index);
+            frame.set_cell(Some(xtc_cell()));
+            frame
+        })
+        .collect::<Vec<_>>();
     let (expected, _) = dcd(DcdWriteOptions::default(), &plain);
 
     // By default a frame with a cell fails without unit cells.
@@ -411,7 +401,6 @@ fn xtc_omits_and_reports_velocities_forces_and_properties() {
         GeometryField::Velocities,
         GeometryField::Forces,
         GeometryField::AtomProperties,
-        GeometryField::BondProperties,
         GeometryField::Properties,
     ]
     .map(|field| omitted(field, 2))
@@ -460,13 +449,15 @@ fn xtc_writes_a_placed_cell_from_the_coordinate_origin_and_reports_it() {
         frame.set_cell(Some(xtc_cell()));
         frame
     };
-    let plain = trajectory((0..2).map(boxed));
-    let placed = trajectory((0..2).map(|index| {
-        let mut frame = boxed(index);
-        let origin = Point3::new(1.5, -0.5, 2.0);
-        frame.set_cell(Some(xtc_cell().with_origin(origin).unwrap()));
-        frame
-    }));
+    let plain = (0..2).map(boxed).collect::<Vec<_>>();
+    let placed = (0..2)
+        .map(|index| {
+            let mut frame = boxed(index);
+            let origin = Point3::new(1.5, -0.5, 2.0);
+            frame.set_cell(Some(xtc_cell().with_origin(origin).unwrap()));
+            frame
+        })
+        .collect::<Vec<_>>();
     let (expected, report) = xtc(XtcWriteOptions::default(), &plain);
     assert!(report.is_empty());
     let (bytes, report) = xtc(XtcWriteOptions::default(), &placed);
@@ -505,14 +496,10 @@ fn trr_omits_properties_but_keeps_its_lambda() {
     let (expected, _) = trr(TrrWriteOptions::default(), &plain);
     let (bytes, report) = trr(TrrWriteOptions::default().with_properties(OMIT), &rich);
     assert_eq!(bytes, expected);
-    let expected_report: WriteReport = [
-        GeometryField::AtomProperties,
-        GeometryField::BondProperties,
-        GeometryField::Properties,
-    ]
-    .map(|field| omitted(field, 2))
-    .into_iter()
-    .collect();
+    let expected_report: WriteReport = [GeometryField::AtomProperties, GeometryField::Properties]
+        .map(|field| omitted(field, 2))
+        .into_iter()
+        .collect();
     assert_eq!(report, expected_report);
     let read = read_all(
         &mut TrrReader::new(Cursor::new(bytes), topology(), TrrReadOptions::default()).unwrap(),
@@ -541,7 +528,7 @@ fn trr_omits_properties_but_keeps_its_lambda() {
         ))
     );
     let zero = TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
-    let (expected, _) = trr(zero, &trajectory((0..2).map(timed)));
+    let (expected, _) = trr(zero, &(0..2).map(timed).collect::<Vec<_>>());
     let (bytes, report) = trr(zero.with_properties(OMIT), &rich);
     assert_eq!(bytes, expected);
     assert_eq!(report, expected_report);
@@ -553,19 +540,23 @@ fn xtc_and_trr_number_frames_without_a_time_or_step() {
     let numbered = FrameTimingPolicy::Number;
     // Frames as read from XYZ, and one with a step of its own as read from
     // DCD, which keeps it.
-    let unnumbered = trajectory((0..3).map(|index| {
-        let mut frame = bare_frame(index);
-        if index == 2 {
-            frame.set_step(Some(500));
-        }
-        frame
-    }));
-    let explicit = trajectory((0..3).map(|index| {
-        let mut frame = bare_frame(index);
-        frame.set_step(Some(if index == 2 { 500 } else { index as u64 }));
-        frame.set_time(time(2.0 * index as f64)).unwrap();
-        frame
-    }));
+    let unnumbered = (0..3)
+        .map(|index| {
+            let mut frame = bare_frame(index);
+            if index == 2 {
+                frame.set_step(Some(500));
+            }
+            frame
+        })
+        .collect::<Vec<_>>();
+    let explicit = (0..3)
+        .map(|index| {
+            let mut frame = bare_frame(index);
+            frame.set_step(Some(if index == 2 { 500 } else { index as u64 }));
+            frame.set_time(time(2.0 * index as f64)).unwrap();
+            frame
+        })
+        .collect::<Vec<_>>();
 
     let xtc_options = XtcWriteOptions::default().with_zero_box(ZeroBoxPolicy::NoCell);
     let (expected, _) = xtc(xtc_options, &explicit);
@@ -626,11 +617,13 @@ fn dcd_numbers_frames_on_the_step_sequence() {
         .unwrap()
         .with_frame_timing(FrameTimingPolicy::Number);
     let stepped = |steps: [u64; 3]| {
-        trajectory((0..3).map(|index| {
-            let mut frame = bare_frame(index);
-            frame.set_step(Some(steps[index]));
-            frame
-        }))
+        (0..3)
+            .map(|index| {
+                let mut frame = bare_frame(index);
+                frame.set_step(Some(steps[index]));
+                frame
+            })
+            .collect::<Vec<_>>()
     };
     let on_sequence = stepped([100, 110, 120]);
     let (expected, report) = dcd(
@@ -645,7 +638,7 @@ fn dcd_numbers_frames_on_the_step_sequence() {
     assert!(report.is_empty());
 
     // Frames as read from XYZ, without steps, are given the sequence's.
-    let unstepped = trajectory((0..3).map(bare_frame));
+    let unstepped = (0..3).map(bare_frame).collect::<Vec<_>>();
     let (bytes, report) = dcd(numbered, &unstepped);
     assert_eq!(bytes, expected);
     assert!(report.is_empty());
@@ -696,12 +689,14 @@ fn dcd_numbering_times_frames_with_the_header_delta() {
         .unwrap();
     let numbered = options.with_frame_timing(FrameTimingPolicy::Number);
     let timed = |times: [Option<f64>; 3], steps: [Option<u64>; 3]| {
-        trajectory((0..3).map(|index| {
-            let mut frame = bare_frame(index);
-            frame.set_step(steps[index]);
-            frame.set_time(times[index].and_then(time)).unwrap();
-            frame
-        }))
+        (0..3)
+            .map(|index| {
+                let mut frame = bare_frame(index);
+                frame.set_step(steps[index]);
+                frame.set_time(times[index].and_then(time)).unwrap();
+                frame
+            })
+            .collect::<Vec<_>>()
     };
     let explicit = timed(
         [Some(0.0), Some(2.5), Some(5.0)],
@@ -841,11 +836,13 @@ fn set_b_factors(frame: &mut Frame) {
 /// B-factors, and the same frames with B-factors alone.
 fn plain_and_sited(base: impl Fn(usize) -> Frame) -> [Vec<Frame>; 3] {
     let with = |extra: fn(&mut Frame)| {
-        trajectory((0..2).map(|index| {
-            let mut frame = base(index);
-            extra(&mut frame);
-            frame
-        }))
+        (0..2)
+            .map(|index| {
+                let mut frame = base(index);
+                extra(&mut frame);
+                frame
+            })
+            .collect::<Vec<_>>()
     };
     [
         with(|_| {}),

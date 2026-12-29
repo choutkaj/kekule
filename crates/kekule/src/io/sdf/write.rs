@@ -69,7 +69,7 @@ const SDF_CARRIES: Carries = Carries {
 /// as it is. A geometry's time and MD step, and the velocities, forces,
 /// occupancies, and B factors of a geometry or structure, fail to write
 /// unless [`MolfileWriteOptions::geometry_metadata`] omits them; per-atom
-/// and per-bond properties, and a value SDF cannot carry (an empty string, a
+/// properties, and a value SDF cannot carry (an empty string, a
 /// string padded with spaces, or one SDF cannot frame, or a real with a unit
 /// whose key leaves no room for `.unit` in a property key), fail unless
 /// [`MolfileWriteOptions::properties`] omits them. A value named like

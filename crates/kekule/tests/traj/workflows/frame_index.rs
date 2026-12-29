@@ -816,7 +816,7 @@ fn mixed_precision_trr(path: &Path) -> Arc<Topology> {
             Frame::new(Positions::from_nm(vec![Point3::new(step as f64, 0.0, 0.0); 3]).unwrap());
         frame.set_step(Some(step as u64));
         frame.set_time(Some(Time::from_ps(step as f64))).unwrap();
-        let frame = frame.bound(&topology);
+        let frame = frame;
         writer.write_frame(frame.view(&topology)).unwrap();
         combined.extend(writer.finish().unwrap().into_inner());
     }

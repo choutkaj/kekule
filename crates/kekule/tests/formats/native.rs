@@ -1219,16 +1219,6 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
                 .collect(),
         ))
         .unwrap();
-    structure
-        .geometry_mut()
-        .properties_mut()
-        .bonds_mut()
-        .set_value(
-            key("order_hint"),
-            kekule::topology::BondIndex::new(0),
-            Some(PropertyValue::Int(1)),
-        )
-        .unwrap();
     let decoded = round_trip(&structure).into_structure().unwrap();
     assert_same_structure(&decoded, &structure);
 }

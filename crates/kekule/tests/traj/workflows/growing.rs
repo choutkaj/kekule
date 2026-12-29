@@ -562,7 +562,7 @@ fn files_without_a_complete_frame_or_header_are_incomplete() {
     assert_eq!(reader.frame_count(), Some(0));
     assert_eq!(reader.metadata().declared_frame_count(), Some(0));
     let shared = topology();
-    let first = frame(0).bound(&shared);
+    let first = frame(0);
     writer.write_frame(first.view(&shared)).unwrap();
     writer.flush().unwrap();
     assert_eq!(reader.refresh().unwrap(), 1);

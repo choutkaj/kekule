@@ -9,7 +9,7 @@ use kekule::diagnostics::{
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::{AtomIndex, Topology};
 use kekule::traj::io::xyz::{IndexedXyzReader, XyzReadOptions, XyzReader, XyzWriter};
 use kekule::traj::io::{
@@ -135,28 +135,6 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
 }
 
 #[test]
-fn a_geometry_read_by_one_reader_is_refilled_by_a_reader_of_other_bonds() {
-    // Same atom count, another nonzero bond count.
-    let chain = build_topology(&["C", "C", "C"], &[(0, 1), (1, 2)]);
-    let ring = build_topology(&["C", "C", "C"], &[(0, 1), (1, 2), (0, 2)]);
-    let input = "3\n\nC 0 0 0\nC 1.5 0 0\nC 0.75 1.3 0\n";
-    let reader = |topology: &Arc<Topology>| {
-        XyzReader::new(
-            Cursor::new(input.as_bytes()),
-            Arc::clone(topology),
-            TrajectoryOpenOptions::default(),
-        )
-        .unwrap()
-    };
-    let mut frame = Geometry::default();
-    assert!(reader(&chain).read_next(&mut frame).unwrap());
-    assert_eq!(frame.properties().bonds().len(), 2);
-    assert!(reader(&ring).read_next(&mut frame).unwrap());
-    assert_eq!(frame.properties().bonds().len(), 3);
-    assert!(kekule::structure::StructureView::new(&ring, &frame).is_ok());
-}
-
-#[test]
 fn xyz_units_elements_limits_and_late_failures_are_explicit() {
     let topology = topology();
     let input = "2\nnm\nC 0.1 0.2 0.3\nH 0.4 0.5 0.6\n";
@@ -200,8 +178,7 @@ fn xyz_units_elements_limits_and_late_failures_are_explicit() {
         let mut destination = Geometry::new(
             Positions::from_angstrom([Point3::new(9.0, 0.0, 0.0), Point3::new(8.0, 0.0, 0.0)])
                 .unwrap(),
-        )
-        .bound(&topology);
+        );
         let before = point_xs(&destination);
         let error = reader.read_next(&mut destination).unwrap_err();
         assert_eq!(codec_kind(&error), Some(expected));
@@ -293,7 +270,7 @@ H 4.0 5.0 6.0
 fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
     let topology = topology();
     let points = [Point3::new(1.25, 2.5, 3.75), Point3::new(4.0, 5.0, 6.0)];
-    let mut buffer = Geometry::new(Positions::from_angstrom(points).unwrap()).bound(&topology);
+    let mut buffer = Geometry::new(Positions::from_angstrom(points).unwrap());
 
     let mut writer = XyzWriter::new(
         Vec::new(),
@@ -333,22 +310,6 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Xyz).with_source_label("strict.xyz"),
     )
     .unwrap();
-    assert_eq!(
-        codec_kind(&strict.write_frame(buffer.view(&topology)).unwrap_err()),
-        Some(TrajectoryIoErrorKind::UnsupportedField)
-    );
-    buffer.set_step(None);
-    buffer
-        .properties_mut()
-        .bonds_mut()
-        .insert(
-            PropertyKey::new("conformational_entropy").unwrap(),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Angstrom,
-                values: vec![Some(1.0)],
-            },
-        )
-        .unwrap();
     assert_eq!(
         codec_kind(&strict.write_frame(buffer.view(&topology)).unwrap_err()),
         Some(TrajectoryIoErrorKind::UnsupportedField)
@@ -419,7 +380,7 @@ fn path_detection_metadata_indexing_and_atomic_finish_are_bounded() {
 
     let output = temporary_path(Some("xyz"));
     let points = [Point3::new(1.0, 2.0, 3.0), Point3::new(4.0, 5.0, 6.0)];
-    let buffer = Geometry::new(Positions::from_angstrom(points).unwrap()).bound(&topology);
+    let buffer = Geometry::new(Positions::from_angstrom(points).unwrap());
     let mut writer = create_trajectory_writer(
         &output,
         Arc::clone(&topology),
@@ -856,7 +817,7 @@ fn interpreted_xyz_topology_streams_every_frame_of_its_file() {
 /// Writes one all-zero frame of `topology` and returns the text and report.
 fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
-    let buffer = Geometry::new(Positions::from_angstrom(points).unwrap()).bound(&topology);
+    let buffer = Geometry::new(Positions::from_angstrom(points).unwrap());
     let mut writer = XyzWriter::new(
         Vec::new(),
         Arc::clone(&topology),

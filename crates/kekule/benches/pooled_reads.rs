@@ -245,7 +245,6 @@ fn write(
             })
             .collect::<Vec<_>>();
         let mut frame = Geometry::new(Positions::from_nm(positions)?).with_cell(cell);
-        frame.bind(topology)?;
         frame.set_step(Some(index as u64));
         frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
         writer.write_frame(StructureView::new(topology, &frame)?)?;

@@ -100,16 +100,6 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
         .unwrap();
     let mut source = time_ordered(topology.clone(), [source_frame]);
     source
-        .get_mut(0)
-        .unwrap()
-        .properties_mut()
-        .bonds_mut()
-        .insert(
-            PropertyKey::new("bond").unwrap(),
-            PropertyColumn::Int(vec![Some(3)]),
-        )
-        .unwrap();
-    source
         .properties_mut()
         .insert(
             PropertyKey::new("run").unwrap(),

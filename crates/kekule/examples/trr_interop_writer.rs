@@ -49,7 +49,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             Point3::new(0.6 + shift, 0.7, 0.8),
         ])?)
         .with_cell(cell);
-        frame.bind(&topology)?;
         frame.set_velocities(Some(Velocities::new([
             Vector3::new(1.0, 2.0, 3.0),
             Vector3::new(4.0, 5.0, 6.0),

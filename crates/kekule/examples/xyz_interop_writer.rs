@@ -37,12 +37,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     for shift in [0.0, 0.1] {
-        let mut frame = Geometry::new(Positions::from_angstrom([
+        let frame = Geometry::new(Positions::from_angstrom([
             Point3::new(shift, 0.0, 0.0),
             Point3::new(0.9572 + shift, 0.0, 0.0),
             Point3::new(-0.239_987_2 + shift, 0.927_297, 0.0),
         ])?);
-        frame.bind(&topology)?;
         writer.write_frame(StructureView::new(&topology, &frame)?)?;
     }
     writer.finish()?;

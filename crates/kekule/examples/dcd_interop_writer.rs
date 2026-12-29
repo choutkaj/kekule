@@ -53,7 +53,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             Point3::new(6.0 + shift, 7.0, 8.0),
         ])?)
         .with_cell(cell);
-        frame.bind(&topology)?;
         frame.set_step(Some(step));
         writer.write_frame(StructureView::new(&topology, &frame)?)?;
     }

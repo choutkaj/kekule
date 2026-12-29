@@ -1,20 +1,17 @@
-//! Geometries of a structure set: bond rows bound on entry, the editor a set
-//! lends, and the set's own properties beside each geometry's tables and row.
+//! Geometries of a structure set: the editor a set lends, and the set's own
+//! properties beside each geometry's.
 
 use std::sync::Arc;
 
-use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
+use kekule::diagnostics::{Countable, LengthMismatch};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
-use kekule::structure::{
-    DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSet,
-};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::structure::{DenseArrayError, Positions, Structure, StructureError, StructureSet};
 use kekule::topology::TopologyEditor;
-use kekule::topology::{AtomIndex, AtomSelection, BondIndex};
+use kekule::topology::{AtomIndex, AtomSelection};
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
-const BOND0: BondIndex = BondIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
@@ -36,55 +33,6 @@ fn carbon_monoxide() -> (Structure, AtomIndex) {
 }
 
 #[test]
-fn detached_geometries_get_bond_rows_only_when_bound() {
-    let (structure, _) = carbon_monoxide();
-    let label = key("label");
-    let mut member = Geometry::new(structure.positions().clone());
-    assert_eq!(member.properties().atoms().len(), 2);
-    assert!(member.properties().bonds().is_empty());
-    // Detached payloads cannot carry bond annotations yet.
-    assert!(matches!(
-        member.properties_mut().bonds_mut().set_value(
-            label.clone(),
-            BOND0,
-            Some(PropertyValue::Int(1))
-        ),
-        Err(PropertyError::InvalidIndex(payload)) if payload == IndexOutOfRange::new(Countable::Row, 0, 0)
-    ));
-    member
-        .properties_mut()
-        .owner_mut()
-        .insert(label.clone(), PropertyValue::Int(7))
-        .unwrap();
-    let mut set = StructureSet::from_geometries(structure.shared_topology(), [member]).unwrap();
-    let stored = set.get(0).unwrap();
-    assert_eq!(stored.properties().atoms().len(), 2);
-    assert_eq!(stored.properties().bonds().len(), 1);
-    assert_eq!(
-        stored.properties().owner().get(&label),
-        Some(&PropertyValue::Int(7))
-    );
-
-    let mut editor = set.get_mut(0).unwrap();
-    let before = editor.properties().clone();
-    assert!(editor
-        .properties_mut()
-        .bonds_mut()
-        .insert(label.clone(), PropertyColumn::Int(vec![Some(8); 2]))
-        .is_err());
-    assert_eq!(editor.properties(), &before);
-    editor
-        .properties_mut()
-        .bonds_mut()
-        .insert(label.clone(), PropertyColumn::Int(vec![Some(8)]))
-        .unwrap();
-    assert_eq!(
-        editor.properties().bonds().value(&label, BOND0).unwrap(),
-        Some(PropertyValue::Int(8))
-    );
-}
-
-#[test]
 fn geometry_editor_preserves_dimensions_and_validated_values() {
     let (structure, _) = carbon_monoxide();
     let mut set = StructureSet::from_structures([structure]).unwrap();
@@ -95,11 +43,6 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
             .properties_mut()
             .atoms_mut()
             .insert(key("short"), PropertyColumn::Int(vec![Some(1)]))
-            .is_err());
-        assert!(member
-            .properties_mut()
-            .bonds_mut()
-            .insert(key("long"), PropertyColumn::Int(vec![Some(1); 2]))
             .is_err());
         assert_eq!(member.properties(), &properties);
         assert_eq!(
@@ -112,7 +55,6 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
     }
     let member = set.get(0).unwrap();
     assert_eq!(member.positions().len(), 2);
-    assert_eq!(member.to_structure().properties().bonds().len(), 1);
 }
 
 #[test]
@@ -123,10 +65,6 @@ fn set_and_geometry_properties_are_separate() {
     properties
         .atoms_mut()
         .set_value(key("member_atom"), ATOM0, Some(PropertyValue::Int(1)))
-        .unwrap();
-    properties
-        .bonds_mut()
-        .set_value(key("member_bond"), BOND0, Some(PropertyValue::Int(2)))
         .unwrap();
     let mut set = StructureSet::from_structures([structure]).unwrap();
     set.properties_mut()
@@ -153,14 +91,6 @@ fn set_and_geometry_properties_are_separate() {
             .value(&key("member_atom"), ATOM0)
             .unwrap(),
         Some(PropertyValue::Int(1))
-    );
-    assert_eq!(
-        member
-            .properties()
-            .bonds()
-            .value(&key("member_bond"), BOND0)
-            .unwrap(),
-        Some(PropertyValue::Int(2))
     );
 
     let cloned = set.clone();

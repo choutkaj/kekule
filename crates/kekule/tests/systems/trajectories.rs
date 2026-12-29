@@ -12,7 +12,7 @@ use kekule::structure::{
     Forces, Geometry, Positions, StructureSet, StructureSetError, StructureView, Velocities,
 };
 use kekule::topology::TopologyEditor;
-use kekule::topology::{AtomSelection, BondIndex, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Time;
 
 fn chain(atoms: usize) -> Arc<Topology> {
@@ -79,16 +79,6 @@ fn annotated() -> StructureSet {
             )
             .unwrap();
         set.push(geometry).unwrap();
-        // Bond rows exist once the geometry is bound to the topology.
-        set.get_mut(index as usize)
-            .unwrap()
-            .properties_mut()
-            .bonds_mut()
-            .insert(
-                PropertyKey::new("bond").unwrap(),
-                PropertyColumn::Int(vec![Some(4), Some(5)]),
-            )
-            .unwrap();
     }
     set
 }
@@ -163,7 +153,7 @@ fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() 
 #[allow(clippy::forget_non_drop)] // Regression: forgetting an editor must never bypass validation.
 fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_forgotten() {
     let mut set = annotated();
-    let key = PropertyKey::new("bond").unwrap();
+    let key = PropertyKey::new("atom").unwrap();
     let before = set.get(0).unwrap().payload().clone();
     let short = PropertyKey::new("short").unwrap();
     {
@@ -184,17 +174,17 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
         let mut geometry = set.get_mut(0).unwrap();
         {
             let mut properties = geometry.properties_mut();
-            let mut bonds = properties.bonds_mut();
-            bonds.remove(&key);
-            assert!(bonds
+            let mut atoms = properties.atoms_mut();
+            atoms.remove(&key);
+            assert!(atoms
                 .insert(key.clone(), PropertyColumn::Int(vec![None; 1]))
                 .is_err());
-            assert_eq!(bonds.len(), 2);
-            bonds
-                .insert(key.clone(), PropertyColumn::Int(vec![None; 2]))
+            assert_eq!(atoms.len(), 3);
+            atoms
+                .insert(key.clone(), PropertyColumn::Int(vec![None; 3]))
                 .unwrap();
-            bonds
-                .set_value(key, BondIndex::new(1), Some(PropertyValue::Int(9)))
+            atoms
+                .set_value(key, AtomIndex::new(1), Some(PropertyValue::Int(9)))
                 .unwrap();
         }
         geometry.set_positions(&[Point3::origin(); 3]).unwrap();

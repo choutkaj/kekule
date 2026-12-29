@@ -4,7 +4,7 @@
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
-use kekule::topology::{AtomIndex, AtomSelection, BondIndex};
+use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::units::Time;
 
 use crate::support::{linear_carbon_topology, time_ordered};
@@ -22,7 +22,6 @@ fn annotated() -> StructureSet {
             ])
             .unwrap(),
         );
-        geometry.bind(&topology).unwrap();
         geometry.set_velocities(Some(Velocities::zeros(3))).unwrap();
         geometry.set_forces(Some(Forces::zeros(3))).unwrap();
         geometry.set_cell(Some(
@@ -45,13 +44,6 @@ fn annotated() -> StructureSet {
             .insert(
                 PropertyKey::new("atom").unwrap(),
                 PropertyColumn::Int(vec![Some(1), None, Some(3)]),
-            )
-            .unwrap();
-        properties
-            .bonds_mut()
-            .insert(
-                PropertyKey::new("bond").unwrap(),
-                PropertyColumn::Int(vec![Some(4), Some(5)]),
             )
             .unwrap();
         geometry
@@ -132,10 +124,4 @@ fn strided_frames_cut_to_atoms_keep_their_state() {
             .unwrap()
     });
     assert_eq!(atom_values, [Some(PropertyValue::Int(1)), None]);
-    let bond = geometry
-        .properties()
-        .bonds()
-        .value(&PropertyKey::new("bond").unwrap(), BondIndex::new(0))
-        .unwrap();
-    assert_eq!(bond, Some(PropertyValue::Int(4)));
 }

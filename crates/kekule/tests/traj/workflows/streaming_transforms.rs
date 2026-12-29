@@ -183,8 +183,8 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     let before = buffer.clone();
     unwrapper.unwrap(100, &mut buffer).unwrap();
     assert_eq!(buffer, before);
-    // A frame not bound to the topology, of another atom count, is refused.
-    let mut foreign = Geometry::new(Positions::zeros(4)).bound(&linear_carbon_topology(4));
+    // A frame of another atom count is refused.
+    let mut foreign = Geometry::new(Positions::zeros(4));
     assert_eq!(
         unwrapper.unwrap(101, &mut foreign),
         Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(
@@ -376,7 +376,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
         assert!((*actual - expected).norm() < 1.0e-12);
     }
 
-    let collapsed = Geometry::new(Positions::zeros(3)).bound(&moving);
+    let collapsed = Geometry::new(Positions::zeros(3));
     assert!(matches!(
         kekule::alignment::fit(
             collapsed.view(&moving),

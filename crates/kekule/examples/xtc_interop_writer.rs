@@ -55,7 +55,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             })
             .collect::<Vec<_>>();
         let mut frame = Geometry::new(Positions::from_nm(positions)?).with_cell(cell);
-        frame.bind(&topology)?;
         frame.set_time(Some(Time::from_ps(step as f64 * 0.25)))?;
         frame.set_step(Some(step));
         writer.write_frame(StructureView::new(&topology, &frame)?)?;

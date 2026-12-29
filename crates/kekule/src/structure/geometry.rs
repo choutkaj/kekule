@@ -29,10 +29,8 @@ use super::{Forces, Positions, Structure, Velocities};
 /// reader fills a caller's geometry frame by frame. Per-geometry scalars,
 /// such as an energy, are the geometry's owner properties.
 ///
-/// The geometry carries no topology. It is *bound* to one when it has a
-/// position and a property row per atom and a property row per bond of that
-/// topology: a set binds the geometries it takes, and [`Self::bind`] binds a
-/// geometry outside a set.
+/// The geometry carries no topology. It fits one when it has a position and
+/// a property row per atom of it, which its owners check.
 ///
 /// Its state is shared storage: cloning a geometry, and therefore a set,
 /// copies no coordinates. Editing a geometry whose storage is shared copies
@@ -58,10 +56,6 @@ pub struct Geometry {
 impl Geometry {
     /// A non-periodic geometry without properties, occupancies, B-factors,
     /// velocities, forces, time, or step.
-    ///
-    /// The geometry is bound to no topology: it has no bond rows. A set binds
-    /// it when it takes it; bind it with [`Self::bind`] to view it with a
-    /// topology that has bonds.
     pub fn new(positions: Positions) -> Self {
         Self::from_data(GeometryData::new(positions))
     }
@@ -72,33 +66,6 @@ impl Geometry {
         structure.into_parts().1
     }
 
-    /// Binds the geometry to `topology`, as a set binds the geometries it takes:
-    /// checks that it has a position per atom, and gives it a property row
-    /// per bond unless it has them already. Binding never copies
-    /// positions of a geometry whose storage only it holds, and a bound
-    /// geometry stays as it is, sharing its storage.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    /// use kekule::structure::{Positions, Geometry, StructureView};
-    ///
-    /// let topology = Arc::new(kekule::smiles::to_topology("CO")?);
-    /// let mut geometry = Geometry::new(Positions::zeros(topology.atom_count()));
-    /// assert!(StructureView::new(&topology, &geometry).is_err());
-    /// geometry.bind(&topology)?;
-    /// assert_eq!(StructureView::new(&topology, &geometry)?.atom_count(), 2);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`StructureError::Positions`] for another atom count, and
-    /// [`StructureError::BondCountMismatch`] for bond rows of another
-    /// topology. A failed binding changes nothing.
-    pub fn bind(&mut self, topology: &Topology) -> Result<(), StructureError> {
-        GeometryData::bind(&mut self.data, topology)
-    }
-
     /// This geometry carried through a topology edit: the [`EditMap`] that
     /// [`TopologyEditor::finish`](crate::topology::TopologyEditor::finish),
     /// [`Topology::subset`], or another edit of this geometry's topology
@@ -106,11 +73,10 @@ impl Geometry {
     ///
     /// Surviving atoms keep their rows in every per-atom column (positions,
     /// occupancies, B-factors, velocities, forces, and atom properties) in
-    /// their new order, and bond property rows follow the map's bonds. The
-    /// surviving added atoms take the positions of `added`, in their new
+    /// their new order. The surviving added atoms take the positions of `added`, in their new
     /// order, and missing occupancies, B-factors, and properties. The cell
-    /// and owner properties are kept. `topology` is the edited topology, to
-    /// which the result is bound.
+    /// and owner properties are kept. `topology` is the edited topology,
+    /// which the result fits.
     ///
     /// ```
     /// use kekule::{math::Point3, smiles, structure::{Geometry, Positions}};
@@ -309,15 +275,10 @@ impl Geometry {
         }
     }
 
-    /// Replaces every geometry annotation with rows of the same
-    /// dimensions, for example ones copied from another geometry of the
-    /// same topology. A geometry not yet in a set accepts no bond rows.
+    /// Replaces every geometry annotation with one of the same atom count,
+    /// for example one copied from another geometry of the same topology.
     pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), StructureError> {
-        check_property_rows(
-            self.data.positions.len(),
-            &self.data.properties,
-            &properties,
-        )?;
+        check_property_rows(self.data.positions.len(), &properties)?;
         Arc::make_mut(&mut self.data).properties = properties;
         Ok(())
     }
@@ -404,13 +365,13 @@ impl Geometry {
     }
 }
 
-/// Dimension-preserving mutable access to a geometry its owner keeps bound
-/// to a topology: the geometry of a [`Structure`]
+/// Dimension-preserving mutable access to a geometry its owner keeps fitting
+/// a topology: the geometry of a [`Structure`]
 /// ([`Structure::geometry_mut`]) or of a
 /// [`StructureSet`](super::StructureSet) ([`super::StructureSet::get_mut`]).
 ///
 /// Reads use `Deref`. There is deliberately no `DerefMut`, so no edit changes
-/// the atom count or the bond rows; replace a whole geometry through its
+/// the atom count; replace a whole geometry through its
 /// owner, such as [`super::StructureSet::replace`] or
 /// [`Structure::from_parts`].
 ///

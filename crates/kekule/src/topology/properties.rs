@@ -1,15 +1,14 @@
 //! Annotations of a topology.
 use crate::properties::{
-    property_rows, LiveRows, OwnerProperties, PropertyError, PropertyTable, PropertyTableMut,
-    RawPropertyTable,
+    property_rows, OwnerProperties, PropertyError, PropertyTable, PropertyTableMut,
 };
 
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 
-property_rows!(AtomIndex, BondIndex, ChainIndex, ResidueIndex,);
+property_rows!(AtomIndex, BondIndex, ChainIndex, ResidueIndex);
 
-/// Annotations scoped to one topology: owner values plus one row per atom,
-/// bond, chain, and residue.
+/// Annotations of one topology: scalars plus one row per atom, bond, chain,
+/// and residue.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TopologyProperties {
     owner: OwnerProperties,
@@ -23,15 +22,16 @@ impl TopologyProperties {
     /// Empty annotations with the given numbers of atom, bond, chain, and
     /// residue rows.
     pub(crate) fn with_rows(atoms: usize, bonds: usize, chains: usize, residues: usize) -> Self {
-        let mut properties = Self::default();
-        properties.atoms.raw_mut().resize_missing(atoms);
-        properties.bonds.raw_mut().resize_missing(bonds);
-        properties.chains.raw_mut().resize_missing(chains);
-        properties.residues.raw_mut().resize_missing(residues);
-        properties
+        Self {
+            owner: OwnerProperties::new(),
+            atoms: PropertyTable::new(atoms),
+            bonds: PropertyTable::new(bonds),
+            chains: PropertyTable::new(chains),
+            residues: PropertyTable::new(residues),
+        }
     }
 
-    /// Owner-level values.
+    /// Scalars of the topology as a whole.
     pub fn owner(&self) -> &OwnerProperties {
         &self.owner
     }
@@ -52,29 +52,33 @@ impl TopologyProperties {
         &self.residues
     }
 
-    /// Whether no owner value and no column is stored.
+    /// Whether no scalar and no column is stored.
     pub fn is_empty(&self) -> bool {
-        self.owner.is_empty() && self.tables().iter().all(|table| !table.has_data())
+        self.owner.is_empty()
+            && !self.atoms.has_data()
+            && !self.bonds.has_data()
+            && !self.chains.has_data()
+            && !self.residues.has_data()
     }
 
     pub(crate) fn owner_mut(&mut self) -> &mut OwnerProperties {
         &mut self.owner
     }
-    pub(crate) fn atoms_mut(&mut self) -> &mut RawPropertyTable {
-        self.atoms.raw_mut()
+    pub(crate) fn atoms_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
+        &mut self.atoms
     }
-    pub(crate) fn bonds_mut(&mut self) -> &mut RawPropertyTable {
-        self.bonds.raw_mut()
+    pub(crate) fn bonds_mut(&mut self) -> &mut PropertyTable<BondIndex> {
+        &mut self.bonds
     }
-    pub(crate) fn chains_mut(&mut self) -> &mut RawPropertyTable {
-        self.chains.raw_mut()
+    pub(crate) fn chains_mut(&mut self) -> &mut PropertyTable<ChainIndex> {
+        &mut self.chains
     }
-    pub(crate) fn residues_mut(&mut self) -> &mut RawPropertyTable {
-        self.residues.raw_mut()
+    pub(crate) fn residues_mut(&mut self) -> &mut PropertyTable<ResidueIndex> {
+        &mut self.residues
     }
 
     /// The rows `atoms`, `bonds`, `chains`, and `residues` select, in that
-    /// order, with the owner values.
+    /// order, with the scalars.
     ///
     /// # Errors
     ///
@@ -88,41 +92,22 @@ impl TopologyProperties {
     ) -> Result<Self, PropertyError> {
         Ok(Self {
             owner: self.owner.clone(),
-            atoms: PropertyTable::from_raw(self.atoms.raw().select_indices(atoms)?),
-            bonds: PropertyTable::from_raw(self.bonds.raw().select_indices(bonds)?),
-            chains: PropertyTable::from_raw(self.chains.raw().select_indices(chains)?),
-            residues: PropertyTable::from_raw(self.residues.raw().select_indices(residues)?),
+            atoms: self.atoms.select_indices(atoms)?,
+            bonds: self.bonds.select_indices(bonds)?,
+            chains: self.chains.select_indices(chains)?,
+            residues: self.residues.select_indices(residues)?,
         })
-    }
-
-    fn tables(&self) -> [&RawPropertyTable; 4] {
-        [
-            self.atoms.raw(),
-            self.bonds.raw(),
-            self.chains.raw(),
-            self.residues.raw(),
-        ]
-    }
-
-    fn tables_mut(&mut self) -> [&mut RawPropertyTable; 4] {
-        [
-            self.atoms.raw_mut(),
-            self.bonds.raw_mut(),
-            self.chains.raw_mut(),
-            self.residues.raw_mut(),
-        ]
     }
 }
 
-/// Length-preserving mutable access to a topology's or a draft's
-/// [`TopologyProperties`].
+/// Writes to a topology's or a topology editor's [`TopologyProperties`] that
+/// keep every row count.
 ///
-/// In a draft, rows are draft indices; the rows of deleted atoms, bonds,
-/// chains, and residues accept missing values alone.
+/// In an editor, rows are draft indices; the rows of deleted atoms, bonds,
+/// chains, and residues fail reads and accept only missing values.
 #[derive(Debug)]
 pub struct TopologyPropertiesMut<'a> {
     properties: &'a mut TopologyProperties,
-    live: [LiveRows<'a>; 4],
 }
 
 impl std::ops::Deref for TopologyPropertiesMut<'_> {
@@ -134,46 +119,37 @@ impl std::ops::Deref for TopologyPropertiesMut<'_> {
 }
 
 impl<'a> TopologyPropertiesMut<'a> {
-    /// Access to every row of a published topology.
     pub(crate) fn new(properties: &'a mut TopologyProperties) -> Self {
-        Self::with_live(properties, [LiveRows::All; 4])
+        Self { properties }
     }
 
-    /// Access whose atom, bond, chain, and residue rows are live as `live`
-    /// says.
-    pub(crate) fn with_live(
-        properties: &'a mut TopologyProperties,
-        live: [LiveRows<'a>; 4],
-    ) -> Self {
-        Self { properties, live }
-    }
-
-    /// Mutable owner-level values.
+    /// Mutable scalars.
     pub fn owner_mut(&mut self) -> &mut OwnerProperties {
         &mut self.properties.owner
     }
     /// Mutable atom columns.
     pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
-        PropertyTableMut::new(&mut self.properties.atoms, self.live[0], None)
+        PropertyTableMut::new(&mut self.properties.atoms)
     }
     /// Mutable bond columns.
     pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
-        PropertyTableMut::new(&mut self.properties.bonds, self.live[1], None)
+        PropertyTableMut::new(&mut self.properties.bonds)
     }
     /// Mutable chain columns.
     pub fn chains_mut(&mut self) -> PropertyTableMut<'_, ChainIndex> {
-        PropertyTableMut::new(&mut self.properties.chains, self.live[2], None)
+        PropertyTableMut::new(&mut self.properties.chains)
     }
     /// Mutable residue columns.
     pub fn residues_mut(&mut self) -> PropertyTableMut<'_, ResidueIndex> {
-        PropertyTableMut::new(&mut self.properties.residues, self.live[3], None)
+        PropertyTableMut::new(&mut self.properties.residues)
     }
 
-    /// Removes every owner value and column, keeping row counts.
+    /// Removes every scalar and column, keeping row counts.
     pub fn clear(&mut self) {
         self.properties.owner.clear();
-        for table in self.properties.tables_mut() {
-            table.clear_columns();
-        }
+        self.properties.atoms.clear();
+        self.properties.bonds.clear();
+        self.properties.chains.clear();
+        self.properties.residues.clear();
     }
 }

@@ -887,6 +887,20 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** Properties have one table type, `PropertyTable<R>`, and one
+  scalar map, `OwnerProperties`. A topology has atom, bond, chain, and
+  residue tables; a geometry has an atom table only, so geometry bond rows,
+  `GeometryPropertiesMut::bonds_mut`, `Geometry::bind`,
+  `StructureError::BondCountMismatch`, and `GeometryField::BondProperties`
+  are removed, and a geometry fits a topology when it has one position per
+  atom. `TableRow`, `ChainView::property`, and `ResidueView::property` are
+  removed; read rows through `Topology::properties`. `PropertyTableMut`
+  methods fail with `PropertyError` instead of the row type's own error, and
+  `PropertyTableMut::clear_value` is removed; use `set_value` with `None`.
+  In a `TopologyEditor`, reading the row of a deleted atom, bond, chain, or
+  residue fails with `PropertyError::RemovedRow`, as writing a value to it
+  does. `PropertyDomain` names the four topology tables (`Atoms`, `Bonds`,
+  `Chains`, `Residues`). Native geometries store no bond table.
 - **Breaking:** The chemistry core is one flat `Topology` whose molecules
   are derived. Atoms, bonds, stereo, and the hierarchy are flat columns
   indexed by `AtomIndex`, `BondIndex`, `ResidueIndex`, and `ChainIndex`;

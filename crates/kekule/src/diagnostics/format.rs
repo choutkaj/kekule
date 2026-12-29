@@ -267,8 +267,6 @@ pub enum GeometryField {
     Forces,
     /// A geometry's or frame's per-atom properties.
     AtomProperties,
-    /// A geometry's or frame's per-bond properties.
-    BondProperties,
     /// A geometry's or frame's own properties.
     Properties,
     /// A structure set's own properties.
@@ -287,7 +285,6 @@ impl GeometryField {
             GeometryField::Velocities
             | GeometryField::Forces
             | GeometryField::AtomProperties
-            | GeometryField::BondProperties
             | GeometryField::Properties
             | GeometryField::SetProperties
             | GeometryField::Occupancies
@@ -307,7 +304,6 @@ impl fmt::Display for GeometryField {
             Self::Velocities => "velocities",
             Self::Forces => "forces",
             Self::AtomProperties => "per-atom geometry properties",
-            Self::BondProperties => "per-bond geometry properties",
             Self::Properties => "geometry properties",
             Self::SetProperties => "structure set properties",
             Self::Occupancies => "occupancies",

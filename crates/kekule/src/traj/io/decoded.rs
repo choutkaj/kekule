@@ -58,7 +58,6 @@ impl DecodedGeometry {
             })
             .transpose()?;
         let mut properties = GeometryProperties::new(atoms);
-        properties.bind_bond_rows(topology.bond_count());
         if let Some(owner) = frame.owner {
             *properties.owner_mut() = owner;
         }

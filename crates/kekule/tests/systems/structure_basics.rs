@@ -18,7 +18,6 @@ fn key(name: &str) -> PropertyKey {
 }
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
-const BOND0: BondIndex = BondIndex::new(0);
 
 fn structure_fixture() -> (Structure, AtomIndex, BondIndex) {
     let mut editor = TopologyEditor::new();
@@ -137,7 +136,7 @@ fn sets_from_structures_accept_equal_layouts_and_refuse_others() {
 
 #[test]
 fn structure_subset_projects_entity_state_and_drops_owner_properties() {
-    let (mut structure, atom, bond) = structure_fixture();
+    let (mut structure, atom, _) = structure_fixture();
     structure
         .geometry_mut()
         .set_occupancy(ATOM0, Some(0.5))
@@ -152,14 +151,6 @@ fn structure_subset_projects_entity_state_and_drops_owner_properties() {
         .atoms_mut()
         .set_value(key("selected"), ATOM0, Some(PropertyValue::Bool(true)))
         .unwrap();
-    properties
-        .bonds_mut()
-        .set_value(
-            key("bond_selected"),
-            BOND0,
-            Some(PropertyValue::String("yes".into())),
-        )
-        .unwrap();
     let selection = AtomSelection::from_atoms(structure.shared_topology(), [atom]).unwrap();
     let subset = structure.subset(&selection).unwrap();
     assert!(subset.properties().owner().is_empty());
@@ -171,19 +162,6 @@ fn structure_subset_projects_entity_state_and_drops_owner_properties() {
             .value(&key("selected"), ATOM0)
             .unwrap(),
         Some(PropertyValue::Bool(true))
-    );
-    assert!(subset.properties().bonds().is_empty());
-    let all_selection = AtomSelection::all(structure.shared_topology());
-    let fully_retained = structure.subset(&all_selection).unwrap();
-    let bond_index = fully_retained.topology().bond_ids().next().unwrap();
-    assert_eq!(bond_index, bond);
-    assert_eq!(
-        fully_retained
-            .properties()
-            .bonds()
-            .value(&key("bond_selected"), BOND0)
-            .unwrap(),
-        Some(PropertyValue::String("yes".into()))
     );
 }
 

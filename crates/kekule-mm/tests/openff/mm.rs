@@ -342,7 +342,6 @@ fn set_members_and_trajectory_frames_evaluate_like_structures() {
         expected
     );
     // A streamed frame, bound to its topology as a reader binds it.
-    frame.bind(&topology).unwrap();
     let view = StructureView::new(&topology, &frame).unwrap();
     assert_eq!(potential.evaluate(view).unwrap(), expected);
 }

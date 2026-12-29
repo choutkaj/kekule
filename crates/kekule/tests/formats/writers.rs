@@ -1101,9 +1101,6 @@ impl StatefulFrames {
     fn new() -> Self {
         let topology = structure("C", &[[0.0; 3]]).shared_topology();
         let mut geometries = vec![Geometry::new(Positions::zeros(1)); 5];
-        for geometry in &mut geometries {
-            geometry.bind(&topology).unwrap();
-        }
         geometries[1].set_time(Some(Time::from_ps(2.0))).unwrap();
         geometries[2].set_step(Some(7));
         let zero = || vec![Vector3::new(0.0, 0.0, 0.0)];
@@ -2882,7 +2879,6 @@ fn structure_fields_name_the_state_a_format_loses() {
         (Velocities, "velocities"),
         (Forces, "forces"),
         (AtomProperties, "per-atom geometry properties"),
-        (BondProperties, "per-bond geometry properties"),
         (Properties, "geometry properties"),
         (SetProperties, "structure set properties"),
         (Occupancies, "occupancies"),
@@ -3057,7 +3053,7 @@ fn methane_set(count: usize) -> StructureSet {
 /// omission that reports it.
 fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmission)> {
     use kekule::properties::{PropertyKey, PropertyValue};
-    use kekule::topology::{AtomIndex, BondIndex};
+    use kekule::topology::AtomIndex;
 
     let base = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
     let key = || PropertyKey::new("note").unwrap();
@@ -3082,13 +3078,6 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
         .atoms_mut()
         .set_value(key(), AtomIndex::new(1), Some(PropertyValue::Int(1)))
         .unwrap();
-    let mut bonds = base.clone();
-    bonds
-        .geometry_mut()
-        .properties_mut()
-        .bonds_mut()
-        .set_value(key(), BondIndex::new(0), Some(PropertyValue::Int(2)))
-        .unwrap();
     let mut owner = base.clone();
     owner
         .geometry_mut()
@@ -3111,11 +3100,6 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
             atoms,
             GeometryField::AtomProperties,
             state(GeometryField::AtomProperties),
-        ),
-        (
-            bonds,
-            GeometryField::BondProperties,
-            state(GeometryField::BondProperties),
         ),
         (
             owner,

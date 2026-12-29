@@ -41,8 +41,6 @@ pub enum StructureError {
     MixedAppendDynamics,
     /// A geometry's time is not finite.
     NonFiniteTime,
-    /// Bound bond property rows have the wrong length.
-    BondCountMismatch(LengthMismatch),
     /// The structure or geometry cannot hold more atoms or residues.
     CapacityExceeded(CapacityExceeded),
     /// A property edit failed. The error displays its cause and returns the
@@ -66,9 +64,7 @@ impl fmt::Display for StructureError {
             ),
             Self::Positions(error) => error.fmt(formatter),
             Self::NonFiniteTime => formatter.write_str("The time is not finite."),
-            Self::AddedPositionCountMismatch(error) | Self::BondCountMismatch(error) => {
-                error.fmt(formatter)
-            }
+            Self::AddedPositionCountMismatch(error) => error.fmt(formatter),
             Self::AddedAtomDynamics { added } => write!(
                 formatter,
                 "The geometry has velocities or forces, which the {added} added atoms lack. Remove them before adding atoms."
@@ -101,7 +97,6 @@ impl std::error::Error for StructureError {
             | Self::IncompatibleAppendCell { .. }
             | Self::MixedAppendDynamics
             | Self::NonFiniteTime
-            | Self::BondCountMismatch(_)
             | Self::CapacityExceeded(_) => None,
         }
     }
