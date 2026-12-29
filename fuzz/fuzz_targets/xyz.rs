@@ -1,7 +1,10 @@
 #![no_main]
 
 use kekule::diagnostics::UnsupportedContent;
-use kekule::xyz::{parse_str, XyzFrameSelection, XyzInterpretOptions, XyzParseOptions, XyzStructureSetInterpretOptions};
+use kekule::xyz::{
+    parse_str, XyzFrameSelection, XyzInterpretOptions, XyzParseOptions,
+    XyzStructureSetInterpretOptions,
+};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
