@@ -8,6 +8,7 @@ use crate::algorithms::{
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
 use crate::molecule::{RingMembership, StereoValidationError};
+use crate::topology::{Topology, TopologyEditor};
 
 use super::normalization::{
     NormalizationReport, NormalizationWarning, SourceStereoNormalizationError,
@@ -19,15 +20,15 @@ use crate::io::write_policy::MOLFILE_WRITE;
 /// One detached source-format bond stereo assertion awaiting interpretation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SourceStereoBondMark {
-    pub(crate) bond: BondId,
-    pub(crate) from: AtomId,
+    pub(crate) bond: BondIndex,
+    pub(crate) from: AtomIndex,
     pub(crate) kind: SourceStereoBondMarkKind,
 }
 
 /// A format-local Molfile bond mark and the endpoint that must be emitted first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MolfileStereoBondProjection {
-    pub(crate) from: AtomId,
+    pub(crate) from: AtomIndex,
     pub(crate) kind: SourceStereoBondMarkKind,
 }
 
@@ -51,7 +52,7 @@ pub(crate) enum SourceStereoBondMarkKind {
 /// drawing geometry decoded, including Molfile double bonds whose configuration
 /// is defined by the atom coordinates. It does not run general coordinate perception.
 pub(crate) fn normalize_source_stereo(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
@@ -62,8 +63,8 @@ pub(crate) fn normalize_source_stereo(
     let ring_membership = compute_ring_membership(molecule.graph());
     let mut warnings = Vec::new();
     let mut issues = Vec::new();
-    let mut used_marks = Vec::<BondId>::new();
-    let mut several_axes = BTreeSet::<BondId>::new();
+    let mut used_marks = Vec::<BondIndex>::new();
+    let mut several_axes = BTreeSet::<BondIndex>::new();
     // A wedge from an allene's end marks the allene, not an axis to the
     // end's other substituent.
     let allene_elements = assemble_allene_wedges(
@@ -153,7 +154,7 @@ pub(crate) fn normalize_source_stereo(
 /// those bonds cannot be found in, keeps every element.
 pub(crate) fn keeps_source_stereo(
     element: &StereoElement,
-    e_z_double_bonds: Option<&BTreeSet<BondId>>,
+    e_z_double_bonds: Option<&BTreeSet<BondIndex>>,
 ) -> bool {
     match (&element.kind, e_z_double_bonds) {
         (StereoElementKind::DoubleBond(stereo), Some(bonds)) => {
@@ -166,10 +167,10 @@ pub(crate) fn keeps_source_stereo(
 /// Removes the elements [`keeps_source_stereo`] does not keep from `editor`
 /// and from `created`, and returns their double bonds in element order.
 pub(crate) fn remove_unkept_source_stereo(
-    editor: &mut MoleculeEditor,
-    e_z_double_bonds: &BTreeSet<BondId>,
+    editor: &mut TopologyEditor,
+    e_z_double_bonds: &BTreeSet<BondIndex>,
     created: &mut Vec<crate::molecule::StereoElementId>,
-) -> Vec<BondId> {
+) -> Vec<BondIndex> {
     let unkept = editor
         .stereo_elements()
         .filter_map(|(id, element)| match &element.kind {
@@ -211,7 +212,7 @@ pub(crate) fn has_specified_double_bond_stereo<L: SlotLiveness>(molecule: &Graph
 /// of a graph the analysis cannot classify. Returns the removed elements in
 /// element order.
 pub(crate) fn remove_nonstereogenic_source_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     created: &mut Vec<crate::molecule::StereoElementId>,
 ) -> Vec<StereoElement> {
     let specified = |element: &StereoElement| match &element.kind {
@@ -253,26 +254,26 @@ pub(crate) fn remove_nonstereogenic_source_stereo(
 /// with the same source-stereo kernel used during interpretation, and keeping
 /// what interpretation keeps (see [`keeps_source_stereo`]).
 pub(crate) fn project_molfile_stereo_bond_marks(
-    molecule: &Molecule,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
-    coordinate_double_bonds: Option<&BTreeSet<BondId>>,
-) -> Result<BTreeMap<BondId, MolfileStereoBondProjection>, FormatError> {
+    coordinate_double_bonds: Option<&BTreeSet<BondIndex>>,
+) -> Result<BTreeMap<BondIndex, MolfileStereoBondProjection>, FormatError> {
     let keeps = |element: &StereoElement| keeps_source_stereo(element, coordinate_double_bonds);
     if molecule.stereo_elements().next().is_none() && geometry.is_none() {
         return Ok(BTreeMap::new());
     }
     let mut projected = BTreeMap::new();
     let mut added_unknown = BTreeSet::new();
-    let mut staged = molecule.to_editor();
+    let mut staged = molecule.edit();
     // Source decoding only appends stereo elements. Reuse the graph draft,
     // clearing stereo before each independent projection attempt.
-    let decode_with = |staged: &mut MoleculeEditor,
+    let decode_with = |staged: &mut TopologyEditor,
                        geometry: Option<&dyn AtomPositionSource>,
                        marks: &[SourceStereoBondMark]| {
         staged.graph_mut().clear_stereo();
         normalize_source_stereo(staged, geometry, marks)
     };
-    let decode = |staged: &mut MoleculeEditor, marks: &[SourceStereoBondMark]| {
+    let decode = |staged: &mut TopologyEditor, marks: &[SourceStereoBondMark]| {
         decode_with(staged, geometry, marks)
     };
     // A reader that drops z sees a 3D file as a drawing: the xy projection
@@ -281,7 +282,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
     let drawing = drawing
         .as_ref()
         .map(|drawing| drawing as &dyn AtomPositionSource);
-    let decodes_to = |staged: &mut MoleculeEditor,
+    let decodes_to = |staged: &mut TopologyEditor,
                       geometry: Option<&dyn AtomPositionSource>,
                       marks: &[SourceStereoBondMark],
                       target: &StereoElement| {
@@ -438,7 +439,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
 }
 
 /// The first atom of `bond`, from which a mark on the whole bond is written.
-fn bond_start(molecule: &Molecule, bond: BondId) -> Result<AtomId, FormatError> {
+fn bond_start(molecule: &Topology, bond: BondIndex) -> Result<AtomIndex, FormatError> {
     Ok(molecule
         .require_bond(bond)
         .map_err(|error| {
@@ -453,7 +454,7 @@ fn bond_start(molecule: &Molecule, bond: BondId) -> Result<AtomId, FormatError> 
 struct XyProjection<'a>(&'a dyn AtomPositionSource);
 
 impl AtomPositionSource for XyProjection<'_> {
-    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
         self.0
             .position_value(atom)
             .map(|point| Point3::new(point.x, point.y, 0.0))
@@ -463,9 +464,9 @@ impl AtomPositionSource for XyProjection<'_> {
 /// Whether a wedge (toward the viewer) or hash (away) agrees with the z
 /// of the marked bond's far atom relative to the mark's narrow end.
 fn wedge_points_along_z(
-    molecule: &Molecule,
+    molecule: &Topology,
     geometry: &dyn AtomPositionSource,
-    bond: BondId,
+    bond: BondIndex,
     projection: &MolfileStereoBondProjection,
 ) -> bool {
     let Some(far) = molecule
@@ -516,7 +517,7 @@ pub(crate) fn molfile_double_bond_geometry_marks<L: SlotLiveness>(
 fn molfile_projection_candidates<L: SlotLiveness>(
     molecule: &Graph<L>,
     element: &StereoElement,
-) -> Result<Vec<(BondId, MolfileStereoBondProjection)>, FormatError> {
+) -> Result<Vec<(BondIndex, MolfileStereoBondProjection)>, FormatError> {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             let kinds = match stereo.orientation {
@@ -665,7 +666,7 @@ fn assemble_tetrahedral_wedges<L: SlotLiveness>(
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
     warnings: &mut Vec<NormalizationWarning>,
-    used_marks: &mut Vec<BondId>,
+    used_marks: &mut Vec<BondIndex>,
 ) -> Vec<StereoElement> {
     let mut marks = Vec::<TetrahedralWedgeMark<'_>>::new();
     for mark in source_marks_in_bond_order(source_marks) {
@@ -742,15 +743,15 @@ fn assemble_tetrahedral_wedges<L: SlotLiveness>(
 
 #[derive(Clone, Copy)]
 struct TetrahedralWedgeMark<'a> {
-    center: AtomId,
-    carrier: AtomId,
+    center: AtomIndex,
+    carrier: AtomIndex,
     mark: &'a SourceStereoBondMark,
 }
 
 fn tetrahedral_carriers_from_wedge<L: SlotLiveness>(
     molecule: &Graph<L>,
-    center: AtomId,
-    marked_carrier: AtomId,
+    center: AtomIndex,
+    marked_carrier: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
     let marked = StereoCarrier::Atom(marked_carrier);
     let mut carriers = source_tetrahedral_carriers(molecule, center)?;
@@ -764,7 +765,7 @@ fn tetrahedral_carriers_from_wedge<L: SlotLiveness>(
 
 pub(crate) fn source_tetrahedral_carriers<L: SlotLiveness>(
     molecule: &Graph<L>,
-    center: AtomId,
+    center: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
     let atom = molecule.atom(center)?;
     if atom.element.symbol() == "H" {
@@ -810,7 +811,7 @@ fn stable_tetrahedral_lone_pair_center(symbol: &str) -> bool {
 fn tetrahedral_element_from_wedge(
     geometry: Option<&dyn AtomPositionSource>,
     mark: &SourceStereoBondMark,
-    center: AtomId,
+    center: AtomIndex,
     mut carriers: Vec<StereoCarrier>,
 ) -> Option<StereoElement> {
     let mut orientation = match mark.kind {
@@ -841,7 +842,7 @@ fn tetrahedral_element_from_wedge(
 
 fn tetrahedral_wedge_orientation(
     geometry: Option<&dyn AtomPositionSource>,
-    center: AtomId,
+    center: AtomIndex,
     carriers: &[StereoCarrier],
     kind: SourceStereoBondMarkKind,
 ) -> Option<TetrahedralOrientation> {
@@ -1016,8 +1017,8 @@ fn four_coordinate_drawing_orientation(
 /// with the substituents, for an end given with its chain neighbor.
 fn allene_end_substituents<L: SlotLiveness>(
     molecule: &Graph<L>,
-    (end, inner): (AtomId, AtomId),
-) -> Vec<(BondId, AtomId)> {
+    (end, inner): (AtomIndex, AtomIndex),
+) -> Vec<(BondIndex, AtomIndex)> {
     molecule
         .incident_bonds(end)
         .into_iter()
@@ -1039,7 +1040,7 @@ fn assemble_allene_wedges<L: SlotLiveness>(
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
     warnings: &mut Vec<NormalizationWarning>,
-    used_marks: &mut Vec<BondId>,
+    used_marks: &mut Vec<BondIndex>,
 ) -> Vec<StereoElement> {
     let mut assembled = Vec::new();
     for (center, _) in molecule.atoms() {
@@ -1075,7 +1076,7 @@ fn assemble_allene_wedges<L: SlotLiveness>(
             used_marks.extend(marks.iter().map(|(mark, _, _)| mark.bond));
             continue;
         }
-        let reference = |substituents: &[(BondId, AtomId)]| {
+        let reference = |substituents: &[(BondIndex, AtomIndex)]| {
             (substituents.len() <= 2)
                 .then(|| substituents.iter().map(|(_, atom)| *atom).min())
                 .flatten()
@@ -1129,8 +1130,8 @@ fn allene_wedge_orientation<L: SlotLiveness>(
     molecule: &Graph<L>,
     geometry: Option<&dyn AtomPositionSource>,
     stereo: &AlleneStereo,
-    end: AtomId,
-    marked: AtomId,
+    end: AtomIndex,
+    marked: AtomIndex,
     kind: SourceStereoBondMarkKind,
 ) -> Option<AxisOrientation> {
     let coordinates = geometry?;
@@ -1178,11 +1179,11 @@ fn allene_wedge_orientation<L: SlotLiveness>(
 /// Coordinates with some atoms moved.
 struct LiftedPositions<'a> {
     base: &'a dyn AtomPositionSource,
-    lifted: BTreeMap<AtomId, Point3>,
+    lifted: BTreeMap<AtomIndex, Point3>,
 }
 
 impl AtomPositionSource for LiftedPositions<'_> {
-    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
         self.lifted
             .get(&atom)
             .copied()
@@ -1191,7 +1192,9 @@ impl AtomPositionSource for LiftedPositions<'_> {
 }
 
 /// The middle bonds of the odd cumulenes, with their ends.
-fn odd_cumulenes<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<(BondId, [(AtomId, AtomId); 2])> {
+fn odd_cumulenes<L: SlotLiveness>(
+    molecule: &Graph<L>,
+) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
     molecule
         .bonds()
         .filter_map(|(bond, _)| Some((bond, molecule.odd_cumulene_ends(bond)?)))
@@ -1204,10 +1207,10 @@ fn assemble_atropisomeric_axes<L: SlotLiveness>(
     ring_membership: &RingMembership,
     source_marks: &[SourceStereoBondMark],
     warnings: &mut Vec<NormalizationWarning>,
-    used_marks: &mut Vec<BondId>,
-    several_axes: &mut BTreeSet<BondId>,
+    used_marks: &mut Vec<BondIndex>,
+    several_axes: &mut BTreeSet<BondIndex>,
 ) -> Vec<StereoElement> {
-    let mut axis_elements = BTreeMap::<BondId, Vec<StereoElement>>::new();
+    let mut axis_elements = BTreeMap::<BondIndex, Vec<StereoElement>>::new();
     for mark in source_marks_in_bond_order(source_marks) {
         if used_marks.contains(&mark.bond)
             || !matches!(
@@ -1260,7 +1263,7 @@ fn atropisomeric_axis_candidates<L: SlotLiveness>(
     geometry: Option<&dyn AtomPositionSource>,
     ring_membership: &RingMembership,
     mark: &SourceStereoBondMark,
-) -> Vec<(BondId, StereoElement)> {
+) -> Vec<(BondIndex, StereoElement)> {
     let Some(marked_bond) = molecule.bond(mark.bond) else {
         return Vec::new();
     };
@@ -1299,9 +1302,9 @@ fn atropisomeric_axis_candidate<L: SlotLiveness>(
     molecule: &Graph<L>,
     geometry: Option<&dyn AtomPositionSource>,
     mark: &SourceStereoBondMark,
-    axis: (BondId, &Bond),
-    near: AtomId,
-    marked_carrier: AtomId,
+    axis: (BondIndex, &Bond),
+    near: AtomIndex,
+    marked_carrier: AtomIndex,
 ) -> Option<StereoElement> {
     let (axis, axis_bond) = axis;
     if axis_bond.order != BondOrder::Single || has_axis_stereo(molecule, axis) {
@@ -1365,10 +1368,10 @@ fn atropisomeric_axis_candidate<L: SlotLiveness>(
 fn axis_orientation_from_wedge(
     geometry: Option<&dyn AtomPositionSource>,
     axis_bond: &Bond,
-    left_reference: AtomId,
-    right_reference: AtomId,
-    marked_endpoint: AtomId,
-    marked_carrier: AtomId,
+    left_reference: AtomIndex,
+    right_reference: AtomIndex,
+    marked_endpoint: AtomIndex,
+    marked_carrier: AtomIndex,
     kind: SourceStereoBondMarkKind,
 ) -> Option<AxisOrientation> {
     let coordinates = geometry?;
@@ -1454,7 +1457,7 @@ fn assemble_directional_double_bonds<L: SlotLiveness>(
     molecule: &Graph<L>,
     source_marks: &[SourceStereoBondMark],
     issues: &mut Vec<SourceStereoNormalizationIssue>,
-    used_marks: &mut Vec<BondId>,
+    used_marks: &mut Vec<BondIndex>,
 ) -> Vec<StereoElement> {
     let mut assembled = Vec::new();
     for (bond_id, bond) in molecule.bonds() {
@@ -1558,7 +1561,7 @@ fn assemble_directional_double_bonds<L: SlotLiveness>(
 fn assemble_unknown_double_bonds<L: SlotLiveness>(
     molecule: &Graph<L>,
     source_marks: &[SourceStereoBondMark],
-    used_marks: &mut Vec<BondId>,
+    used_marks: &mut Vec<BondIndex>,
 ) -> Vec<StereoElement> {
     let mut assembled = Vec::new();
     let mut cumulenes = BTreeSet::new();
@@ -1587,7 +1590,7 @@ fn assemble_unknown_double_bonds<L: SlotLiveness>(
                 used_marks.push(mark.bond);
                 continue;
             }
-            let carrier = |(end, inner): (AtomId, AtomId)| {
+            let carrier = |(end, inner): (AtomIndex, AtomIndex)| {
                 let bond = molecule.bond_between(end, inner)?;
                 source_double_bond_endpoint_carriers(molecule, end, inner, bond)
                     .into_iter()
@@ -1662,7 +1665,7 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
     molecule: &Graph<L>,
     geometry: Option<&dyn AtomPositionSource>,
     marks: &[SourceStereoBondMark],
-    used_marks: &mut Vec<BondId>,
+    used_marks: &mut Vec<BondIndex>,
 ) -> Vec<StereoElement> {
     let mut elements = Vec::new();
     let crossed = marks
@@ -1703,7 +1706,7 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
             continue;
         }
         let [(left, _), (right, _)] = ends;
-        let explicit_carrier = |(endpoint, inner): (AtomId, AtomId)| {
+        let explicit_carrier = |(endpoint, inner): (AtomIndex, AtomIndex)| {
             let focus = molecule.bond_between(endpoint, inner)?;
             let neighbors = molecule
                 .incident_bonds(endpoint)?
@@ -1777,9 +1780,9 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
 
 fn source_double_bond_endpoint_carriers<L: SlotLiveness>(
     molecule: &Graph<L>,
-    endpoint: AtomId,
-    other_endpoint: AtomId,
-    focus_bond: BondId,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    focus_bond: BondIndex,
 ) -> Vec<StereoCarrier> {
     let mut carriers = Vec::new();
     if let Some(incident) = molecule.incident_bonds(endpoint) {
@@ -1807,9 +1810,9 @@ fn source_double_bond_endpoint_carriers<L: SlotLiveness>(
 
 fn select_directional_mark<L: SlotLiveness>(
     molecule: &Graph<L>,
-    endpoint: AtomId,
-    other_endpoint: AtomId,
-    focus_bond: BondId,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    focus_bond: BondIndex,
     marks: &[EndpointMark],
     issues: &mut Vec<SourceStereoNormalizationIssue>,
 ) -> Option<EndpointMark> {
@@ -1843,9 +1846,9 @@ fn select_directional_mark<L: SlotLiveness>(
 
 fn redundant_endpoint_directional_marks<L: SlotLiveness>(
     molecule: &Graph<L>,
-    endpoint: AtomId,
-    other_endpoint: AtomId,
-    focus_bond: BondId,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    focus_bond: BondIndex,
     first: &EndpointMark,
     second: &EndpointMark,
 ) -> bool {
@@ -1874,8 +1877,8 @@ fn redundant_endpoint_directional_marks<L: SlotLiveness>(
 fn report_unassembled_source_marks<L: SlotLiveness>(
     molecule: &Graph<L>,
     source_marks: &[SourceStereoBondMark],
-    used_marks: &[BondId],
-    several_axes: &BTreeSet<BondId>,
+    used_marks: &[BondIndex],
+    several_axes: &BTreeSet<BondIndex>,
     issues: &mut Vec<SourceStereoNormalizationIssue>,
     warnings: &mut Vec<NormalizationWarning>,
 ) {
@@ -1922,7 +1925,7 @@ fn report_unassembled_source_marks<L: SlotLiveness>(
 fn unrepresentable_wedge_stereo<L: SlotLiveness>(
     molecule: &Graph<L>,
     mark: &SourceStereoBondMark,
-    several_axes: &BTreeSet<BondId>,
+    several_axes: &BTreeSet<BondIndex>,
 ) -> Option<UnrepresentableStereoReason> {
     if several_axes.contains(&mark.bond) {
         return Some(UnrepresentableStereoReason::SeveralCandidateAxes);
@@ -1940,16 +1943,16 @@ fn unrepresentable_wedge_stereo<L: SlotLiveness>(
 
 #[derive(Clone, Copy)]
 struct EndpointMark {
-    bond: BondId,
-    carrier: AtomId,
+    bond: BondIndex,
+    carrier: AtomIndex,
     direction: SourceStereoBondMarkKind,
 }
 
 fn directional_marks_for_endpoint<L: SlotLiveness>(
     molecule: &Graph<L>,
     source_marks: &[SourceStereoBondMark],
-    endpoint: AtomId,
-    focus_bond: BondId,
+    endpoint: AtomIndex,
+    focus_bond: BondIndex,
 ) -> Vec<EndpointMark> {
     let mut marks = Vec::new();
     let Some(incident) = molecule.incident_bonds(endpoint) else {
@@ -1979,8 +1982,8 @@ fn directional_marks_for_endpoint<L: SlotLiveness>(
 
 fn directional_mark_at_endpoint(
     kind: SourceStereoBondMarkKind,
-    from: AtomId,
-    endpoint: AtomId,
+    from: AtomIndex,
+    endpoint: AtomIndex,
 ) -> SourceStereoBondMarkKind {
     if from == endpoint {
         kind

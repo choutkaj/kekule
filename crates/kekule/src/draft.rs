@@ -29,10 +29,8 @@ pub(crate) trait Draft: Clone {
 /// A failed recoverable publication that returns the unmodified draft with
 /// the error.
 ///
-/// `try_finish` of [`MoleculeEditor`](crate::molecule::MoleculeEditor),
-/// [`TopologyEditor`](crate::topology::edit::TopologyEditor) and
-/// [`StructureEditor`](crate::structure::StructureEditor) fails with it, so a caller can
-/// repair the draft and retry. It is transparent: it displays as its
+/// [`TopologyEditor::finish`](crate::topology::TopologyEditor::finish) fails
+/// with it, so a caller can repair the draft and retry. It is transparent: it displays as its
 /// [`error`](Self::error) and returns that error's
 /// [`source`](std::error::Error::source).
 #[derive(Debug)]

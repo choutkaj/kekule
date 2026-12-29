@@ -11,7 +11,6 @@ use crate::io::write_policy::{
 use crate::math::{PeriodicCell, PeriodicCellError};
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
-use crate::topology::MoleculeInstanceId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::Arc;
@@ -294,36 +293,33 @@ pub(super) fn sink(error: std::io::Error) -> FormatError {
     FormatError::sink(Format::Mmcif, error)
 }
 
-/// Expert mmCIF entity-kind overrides for canonical molecule instances.
+/// Expert mmCIF entity-kind overrides for molecules, by their position in
+/// [`Topology::molecules`](crate::topology::Topology::molecules).
 ///
 /// Ordinary writing derives kinds from canonical topology classification.
 /// Entries in this collection take precedence where exact source distinctions
 /// or an expert format-specific choice is required.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MmcifEntityClassifications {
-    kinds: BTreeMap<MoleculeInstanceId, EntityKind>,
+    kinds: BTreeMap<usize, EntityKind>,
 }
 
 impl MmcifEntityClassifications {
-    /// An empty collection; every instance keeps its derived kind.
+    /// An empty collection; every molecule keeps its derived kind.
     pub const fn new() -> Self {
         Self {
             kinds: BTreeMap::new(),
         }
     }
 
-    /// Assigns one explicit mmCIF entity kind to a molecule instance.
+    /// Assigns one explicit mmCIF entity kind to a molecule.
     ///
     /// # Errors
     ///
     /// A write [`FormatError`] with
-    /// [`MmcifWriteErrorKind::DuplicateEntityClassification`] when the instance
+    /// [`MmcifWriteErrorKind::DuplicateEntityClassification`] when the molecule
     /// already has a kind; the collection is unchanged.
-    pub fn insert(
-        &mut self,
-        molecule: MoleculeInstanceId,
-        kind: EntityKind,
-    ) -> Result<(), FormatError> {
+    pub fn insert(&mut self, molecule: usize, kind: EntityKind) -> Result<(), FormatError> {
         if self.kinds.contains_key(&molecule) {
             return Err(fail(MmcifWriteErrorKind::DuplicateEntityClassification(
                 molecule,
@@ -333,22 +329,22 @@ impl MmcifEntityClassifications {
         Ok(())
     }
 
-    /// Returns the assigned kind for one molecule instance.
-    pub fn get(&self, molecule: MoleculeInstanceId) -> Option<&EntityKind> {
+    /// Returns the assigned kind for one molecule.
+    pub fn get(&self, molecule: usize) -> Option<&EntityKind> {
         self.kinds.get(&molecule)
     }
 
-    /// Iterates over explicitly classified molecule instances in ID order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (MoleculeInstanceId, &EntityKind)> {
+    /// Iterates over explicitly classified molecules in molecule order.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (usize, &EntityKind)> {
         self.kinds.iter().map(|(&molecule, kind)| (molecule, kind))
     }
 
-    /// Returns the number of explicitly classified molecule instances.
+    /// Returns the number of explicitly classified molecules.
     pub fn len(&self) -> usize {
         self.kinds.len()
     }
 
-    /// Returns whether no molecule instance has been classified.
+    /// Returns whether no molecule has been classified.
     pub fn is_empty(&self) -> bool {
         self.kinds.is_empty()
     }
@@ -387,10 +383,10 @@ impl MmcifEntityClassifications {
 /// D-peptide are; only polymer rows state a place. A ligand a polymer
 /// holds by a bond is a non-polymer instance, and its saccharides bonded to
 /// each other are a glycan, branched when it has several, with or without
-/// a PDB reader's provenance. The residues whose sites state a `label_asym_id`
-/// stay the one asym the source names; a residue an edit added to its chain
-/// is an instance by the same rules, joining that asym only as part of its
-/// molecule, its sequence, or water. A residue of a polymer residue class
+/// a PDB reader's provenance. The residues whose atoms the provenance gives a
+/// `label_asym_id` stay the one asym the source names; a residue an edit
+/// added to its chain is an instance by the same rules, joining that asym
+/// only as part of its molecule, its sequence, or water. A residue of a polymer residue class
 /// that states its place and that a chain break leaves alone stays in its
 /// chain's polymer asym. Asyms of one component are instances of one
 /// non-polymer entity, however much of it they model; for a placeholder
@@ -405,7 +401,7 @@ impl MmcifEntityClassifications {
 ///
 /// Every hierarchy chain has asyms of its own, even when chains share a
 /// label, as the copies
-/// [`StructureEditor::append_structure`](crate::structure::StructureEditor::append_structure)
+/// [`TopologyEditor::append`](crate::topology::TopologyEditor::append)
 /// appends do. The first chain with a label keeps it as its asym ID; each
 /// later one is written as the label with a copy serial, `A-2`, `A-3`, and so
 /// on. A chain without a label takes the first of `A`, `B`, and so on that no
@@ -464,12 +460,19 @@ impl<'a> MmcifBlockSource<'a> {
         }
     }
 
-    /// Overrides derived entity kinds for the listed molecule instances;
-    /// omitted instances keep canonical classification.
+    /// Overrides the entity kinds of the molecules `classifications` lists,
+    /// by their position in
+    /// [`Topology::molecules`](crate::topology::Topology::molecules); every
+    /// other molecule keeps the kind its derived
+    /// [`MoleculeClass`](crate::topology::MoleculeClass) gives.
     ///
     /// Each asym has one entity kind, so the molecules of one residue, and
-    /// the residues of a chain the source names as one asym, must have the
-    /// same classification.
+    /// the residues of a chain the source names as one asym, must get the
+    /// same kind. Writing fails with
+    /// [`MmcifWriteErrorKind::ConflictingAsymEntityClassifications`] when
+    /// they do not, and with
+    /// [`MmcifWriteErrorKind::UnknownClassifiedMolecule`] for a position past
+    /// the last molecule.
     #[must_use]
     pub fn with_classifications(mut self, classifications: &'a MmcifEntityClassifications) -> Self {
         self.entities = EntitySemantics::Classifications(classifications);
@@ -480,7 +483,7 @@ impl<'a> MmcifBlockSource<'a> {
     /// for a structure block, one per geometry for a structure set block.
     ///
     /// Atom-level provenance keeps one source entity and structural asymmetry
-    /// consistent even when it spans several molecule instances; conflicting
+    /// consistent even when it spans several molecules; conflicting
     /// source identity is rejected. An auth-only source is normalized by
     /// copying author identifiers into the required label fields. Atoms
     /// without provenance, such as those an edit added, join their residues;
@@ -587,7 +590,7 @@ pub(crate) fn write_mmcif<'a, B: Into<MmcifBlockSource<'a>>>(
 /// A block with its own [`MmcifBlockSource::block_name`] takes it. Otherwise a
 /// single block is named [`MmcifWriteOptions::block_name`], and among several
 /// blocks the one at 1-based position `n` is named `{block_name}_n`. Rows
-/// follow dense atom order, and `_chem_comp_bond` and `_struct_conn` state
+/// follow atom order, and `_chem_comp_bond` and `_struct_conn` state
 /// the bonds the reader does not derive (see the `implied` module).
 pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
     writer: &mut impl Write,
@@ -812,8 +815,4 @@ fn write_multi_model_block_to(
         bonds: first.inferred_bonds.len(),
     });
     Ok(())
-}
-
-fn one_based_serial(raw: u32) -> u64 {
-    u64::from(raw) + 1
 }

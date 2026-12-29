@@ -7,22 +7,16 @@ use kekule::{
     molecule::Element,
     smiles,
     structure::measure,
-    topology::{
-        AtomSelection, AtomSiteMetadata, HierarchyError, ResidueClass, SelectionError, Topology,
-    },
+    topology::{AtomIndex, AtomSelection, HierarchyError, ResidueClass, SelectionError, Topology},
 };
 
+/// Three ethanes. Chain L holds two residues that each cross molecules;
+/// atom 4 has no hierarchy; chain M, with the same author identifier as L,
+/// holds atom 5 in a residue of its own.
 fn topology() -> Arc<Topology> {
-    let molecule = smiles::to_molecules("CC").unwrap().pop().unwrap();
-    // Three separate definitions, published first so that the hierarchy
-    // keeps their atoms in place.
-    let source = Topology::from_molecules(vec![molecule; 3]).unwrap();
-    let mut editor = source.to_editor();
-    let atoms = source
-        .atom_ids()
-        .iter()
-        .map(|&atom| editor.atom_handle(atom).unwrap())
-        .collect::<Vec<_>>();
+    let source = smiles::to_topology("CC.CC.CC").unwrap();
+    let atoms = source.atom_ids().collect::<Vec<_>>();
+    let mut editor = source.edit();
     let chain = editor.add_chain("L", Some("A".into())).unwrap();
     let first = editor
         .add_residue(chain, "GLY", Some(1), Some("7".into()), None)
@@ -30,59 +24,55 @@ fn topology() -> Arc<Topology> {
     let second = editor
         .add_residue(chain, "ALA", Some(2), Some("7".into()), Some("B".into()))
         .unwrap();
-    editor
-        .set_residue_class(first, ResidueClass::AminoAcid)
+    // One author chain identifier can describe multiple label chains.
+    let other = editor.add_chain("M", Some("A".into())).unwrap();
+    let ligand = editor
+        .add_residue(other, "LIG", Some(1), Some("1".into()), None)
         .unwrap();
-    editor
-        .set_residue_class(second, ResidueClass::AminoAcid)
-        .unwrap();
-    // Each residue crosses molecule instances. Two atoms have no hierarchy.
+    // Each residue of chain L crosses molecules.
     for (index, residue, label, author) in [
         (0, first, "CA", "alpha"),
         (2, first, "N", "nitrogen"),
         (1, second, "CA", "alpha"),
         (3, second, "CA", "other"),
+        (5, ligand, "C1", "C1"),
     ] {
         editor
-            .add_atom_site(
-                residue,
-                atoms[index],
-                AtomSiteMetadata::default()
-                    .with_label_atom_id(Some(label.into()))
-                    .with_auth_atom_id(Some(author.into())),
-            )
+            .set_atom_residue(atoms[index], Some(residue))
+            .unwrap();
+        editor
+            .set_label_atom_name(atoms[index], Some(label))
+            .unwrap();
+        editor
+            .set_author_atom_name(atoms[index], Some(author))
             .unwrap();
     }
-    // One author chain identifier can describe multiple label chains.
-    editor.add_chain("M", Some("A".into())).unwrap();
-    Arc::new(editor.finish().unwrap())
+    Arc::new(editor.finish().unwrap().0)
+}
+
+fn ids(top: &Topology) -> Vec<AtomIndex> {
+    top.atom_ids().collect()
 }
 
 #[test]
-fn set_operations_preserve_dense_order_and_exact_snapshot_identity() {
+fn set_operations_preserve_atom_order_and_exact_layout() {
     let top = topology();
-    let ids = top.atom_ids();
+    let ids = ids(&top);
     let a = AtomSelection::from_atoms(Arc::clone(&top), [ids[4], ids[2], ids[0], ids[2]]).unwrap();
     let b = AtomSelection::from_atoms(Arc::clone(&top), [ids[5], ids[2], ids[1]]).unwrap();
     assert_eq!(
-        a.union(&b).unwrap().atom_ids().collect::<Vec<_>>(),
-        [ids[0], ids[1], ids[2], ids[4], ids[5]]
+        a.union(&b).unwrap().indices(),
+        &[ids[0], ids[1], ids[2], ids[4], ids[5]]
     );
-    assert_eq!(
-        a.intersection(&b).unwrap().atom_ids().collect::<Vec<_>>(),
-        [ids[2]]
-    );
-    assert_eq!(
-        a.difference(&b).unwrap().atom_ids().collect::<Vec<_>>(),
-        [ids[0], ids[4]]
-    );
+    assert_eq!(a.intersection(&b).unwrap().indices(), &[ids[2]]);
+    assert_eq!(a.difference(&b).unwrap().indices(), &[ids[0], ids[4]]);
     let empty = AtomSelection::from_atoms(Arc::clone(&top), []).unwrap();
     assert_eq!(a.union(&empty).unwrap(), a);
     assert_eq!(empty.union(&a).unwrap(), a);
     assert_eq!(a.intersection(&empty).unwrap(), empty);
     assert_eq!(a.difference(&a).unwrap(), empty);
     assert_eq!(empty.difference(&a).unwrap(), empty);
-    assert_eq!(a.atom_ids().len(), 3);
+    assert_eq!(a.len(), 3);
     let other = AtomSelection::all(Arc::clone(&topology()));
     assert_eq!(
         a.union(&other),
@@ -105,34 +95,35 @@ fn set_operations_preserve_dense_order_and_exact_snapshot_identity() {
 }
 
 #[test]
-fn residue_expansion_crosses_instances_and_preserves_unassigned_atoms() {
+fn residue_expansion_crosses_molecules_and_preserves_unassigned_atoms() {
     let top = topology();
-    let ids = top.atom_ids();
+    let ids = ids(&top);
     let selected = AtomSelection::from_atoms(Arc::clone(&top), [ids[0], ids[4]]).unwrap();
     let expanded = selected.expand_to_residues();
-    assert_eq!(
-        expanded.atom_ids().collect::<Vec<_>>(),
-        [ids[0], ids[2], ids[4]]
-    );
+    assert_eq!(expanded.indices(), [ids[0], ids[2], ids[4]]);
     assert_eq!(expanded.expand_to_residues(), expanded);
     assert!(std::ptr::eq(expanded.topology(), top.as_ref()));
     let empty = AtomSelection::from_atoms(Arc::clone(&top), []).unwrap();
     assert_eq!(empty.expand_to_residues(), empty);
-    let bare = AtomSelection::from_atoms(Arc::clone(&top), [ids[5]]).unwrap();
+    let bare = AtomSelection::from_atoms(Arc::clone(&top), [ids[4]]).unwrap();
     assert_eq!(bare.expand_to_residues(), bare);
+    let ligand = AtomSelection::from_atoms(Arc::clone(&top), [ids[5]]).unwrap();
+    assert_eq!(ligand.expand_to_residues(), ligand);
 }
 
 #[test]
-fn chain_expansion_crosses_residues_and_instances_but_retains_unassigned_atoms() {
+fn chain_expansion_crosses_residues_and_molecules_but_retains_unassigned_atoms() {
     let top = topology();
-    let ids = top.atom_ids();
+    let ids = ids(&top);
     let selected = AtomSelection::from_atoms(Arc::clone(&top), [ids[0], ids[4]]).unwrap();
     let expanded = selected.expand_to_chains();
-    assert_eq!(expanded.atom_ids().collect::<Vec<_>>(), ids[..5]);
+    assert_eq!(expanded.indices(), &ids[..5]);
     assert_eq!(expanded.expand_to_chains(), expanded);
     assert!(Arc::ptr_eq(&expanded.shared_topology(), &top));
-    let bare = AtomSelection::from_atoms(Arc::clone(&top), [ids[5]]).unwrap();
+    let bare = AtomSelection::from_atoms(Arc::clone(&top), [ids[4]]).unwrap();
     assert_eq!(bare.expand_to_chains(), bare);
+    let ligand = AtomSelection::from_atoms(Arc::clone(&top), [ids[5]]).unwrap();
+    assert_eq!(ligand.expand_to_chains(), ligand);
     let empty = AtomSelection::empty(Arc::clone(&top));
     assert_eq!(empty.expand_to_chains(), empty);
 }
@@ -151,64 +142,64 @@ fn lookup_respects_identifier_namespace_scope_insertion_and_ambiguity() {
     ));
     let first = chain.residue_by_author("7", None).unwrap();
     let second = chain.residue_by_author("7", Some("B")).unwrap();
-    assert_eq!(first.id(), chain.residue_by_label(1).unwrap().id());
-    assert_eq!(second.id(), chain.residue_by_label(2).unwrap().id());
+    assert_eq!(first.index(), chain.residue_by_label(1).unwrap().index());
+    assert_eq!(second.index(), chain.residue_by_label(2).unwrap().index());
     assert_eq!(
-        top.residue_by_author("A", "7", None).unwrap().id(),
-        first.id()
+        top.residue_by_author("A", "7", None).unwrap().index(),
+        first.index()
     );
     assert!(matches!(
         chain.residue_by_author("7", Some("C")),
         Err(HierarchyError::NotFound { .. })
     ));
-    assert_eq!(
-        first.atom_site_by_label("CA").unwrap().atom().id(),
-        top.atom_ids()[0]
-    );
-    assert_eq!(
-        first.atom_site_by_author("alpha").unwrap().atom().id(),
-        top.atom_ids()[0]
-    );
+    let ids = ids(&top);
+    assert_eq!(first.atom_by_label_name("CA").unwrap(), ids[0]);
+    assert_eq!(first.atom_by_author_name("alpha").unwrap(), ids[0]);
     assert!(matches!(
-        first.atom_site_by_author("CA"),
+        first.atom_by_author_name("CA"),
         Err(HierarchyError::NotFound { .. })
     ));
     assert!(matches!(
-        second.atom_site_by_label("CA"),
+        second.atom_by_label_name("CA"),
         Err(HierarchyError::Ambiguous { matches: 2, .. })
     ));
-    let ca = AtomSelection::for_label_atom_names(Arc::clone(&top), ["CA", "missing"]).unwrap();
-    assert_eq!(
-        ca.atom_ids().collect::<Vec<_>>(),
-        [top.atom_ids()[0], top.atom_ids()[1], top.atom_ids()[3]]
-    );
-    let authors = AtomSelection::for_author_atom_names(Arc::clone(&top), ["alpha"]).unwrap();
-    assert_eq!(
-        authors.atom_ids().collect::<Vec<_>>(),
-        [top.atom_ids()[0], top.atom_ids()[1]]
-    );
+    let ca = AtomSelection::for_label_atom_names(Arc::clone(&top), ["CA", "missing"]);
+    assert_eq!(ca.indices(), [ids[0], ids[1], ids[3]]);
+    let authors = AtomSelection::for_author_atom_names(Arc::clone(&top), ["alpha"]);
+    assert_eq!(authors.indices(), [ids[0], ids[1]]);
     assert!(
         AtomSelection::for_author_atom_names(Arc::clone(&top), ["CA"])
-            .unwrap()
             .indices()
             .is_empty()
     );
-    let amino =
-        AtomSelection::for_residue_classes(Arc::clone(&top), [ResidueClass::AminoAcid]).unwrap();
+    // The residue classes are derived from the component names.
+    let amino = AtomSelection::for_residue_classes(Arc::clone(&top), [ResidueClass::AminoAcid]);
+    assert_eq!(amino.indices(), [ids[0], ids[1], ids[2], ids[3]]);
     assert_eq!(ca.intersection(&amino).unwrap(), ca);
 }
 
 #[test]
 fn duplicate_residue_addresses_and_label_chains_are_not_silently_resolved() {
     let top = topology();
-    let chain = top.chain_by_label("L").unwrap().id();
+    let chain = top.chain_by_label("L").unwrap().index();
+    let unassigned = AtomIndex::new(4);
     let mut editor = Arc::try_unwrap(top).unwrap().into_editor();
-    let handle = editor.chain_handle(chain).unwrap();
-    editor
-        .add_residue(handle, "ALA", Some(1), Some("7".into()), None)
+    let duplicate = editor
+        .add_residue(chain, "ALA", Some(1), Some("7".into()), None)
         .unwrap();
-    editor.add_chain("L", None).unwrap();
-    let top = editor.finish().unwrap();
+    editor
+        .set_atom_residue(unassigned, Some(duplicate))
+        .unwrap();
+    // A second label chain L, kept by a residue with an atom of its own.
+    let mut source = smiles::to_topology("C").unwrap().edit();
+    let other = source.add_chain("L", None).unwrap();
+    let residue = source.add_residue(other, "UNL", None, None, None).unwrap();
+    source
+        .set_atom_residue(AtomIndex::new(0), Some(residue))
+        .unwrap();
+    editor.append(&source.finish().unwrap().0).unwrap();
+    let (top, map) = editor.finish().unwrap();
+    let chain = map.chain(chain).unwrap();
     assert!(matches!(
         top.chain_by_label("L"),
         Err(HierarchyError::Ambiguous { .. })
@@ -232,16 +223,14 @@ fn original_1ake_pocket_uses_checked_composition_and_retains_source_associations
     .unwrap()
     .interpret(Default::default())
     .unwrap()
-    .into_parts()
-    .0;
+    .into_structure();
     let top = structure.shared_topology();
     let residue = top.residue_by_author("A", "215", None).unwrap();
     assert_eq!(residue.name(), "AP5");
-    let ligand = AtomSelection::for_residues(Arc::clone(&top), [residue.id()]).unwrap();
-    assert_eq!(ligand.atom_ids().len(), 57);
+    let ligand = AtomSelection::for_residues(Arc::clone(&top), [residue.index()]).unwrap();
+    assert_eq!(ligand.len(), 57);
     let hydrogen =
-        AtomSelection::for_elements(Arc::clone(&top), [Element::from_symbol("H").unwrap()])
-            .unwrap();
+        AtomSelection::for_elements(Arc::clone(&top), [Element::from_symbol("H").unwrap()]);
     let candidates = AtomSelection::all(Arc::clone(&top))
         .difference(&hydrogen)
         .unwrap();
@@ -256,24 +245,20 @@ fn original_1ake_pocket_uses_checked_composition_and_retains_source_associations
     let pocket = structure.subset(&selected).unwrap();
     assert_eq!(pocket.atom_count(), 428);
     assert_eq!(pocket.topology().residues().count(), 69);
-    for (source, target) in selected.atom_ids().zip(pocket.topology().atom_ids()) {
+    for (&source, target) in selected.indices().iter().zip(pocket.topology().atom_ids()) {
         assert_eq!(
             structure.position(source).unwrap(),
-            pocket.position(*target).unwrap()
+            pocket.position(target).unwrap()
         );
         assert_eq!(
             structure
                 .topology()
-                .atom(source)
-                .unwrap()
-                .residue()
+                .residue_of(source)
                 .unwrap()
                 .author_seq_id(),
             pocket
                 .topology()
-                .atom(*target)
-                .unwrap()
-                .residue()
+                .residue_of(target)
                 .unwrap()
                 .author_seq_id()
         );

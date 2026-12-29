@@ -8,16 +8,15 @@ use crate::algorithms::{
 };
 use crate::ccd::is_cysteine;
 use crate::diagnostics::Cancellation;
-use crate::math::Point3;
+use crate::fixed_u32_id::FixedId;
+use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::is_s_block_metal;
-use crate::molecule::{
-    AtomId, BondOrder, Element, Molecule, StereoCarrier, StereoElement, StereoElementKind,
-};
+use crate::molecule::{BondOrder, Element, StereoCarrier, StereoElement, StereoElementKind};
 use crate::parallel::Run;
-use crate::structure::{Structure, StructureEditor, StructureError};
-use crate::topology::edit::{EditAtomId, EditCorrespondence};
+use crate::structure::{Geometry, Structure};
 use crate::topology::{
-    AtomSelection, ChainId, InstanceAtomId, InstanceBondId, Topology, TopologyAtomIndex,
+    AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Topology, TopologyEditError,
+    TopologyEditor,
 };
 use crate::units::ANGSTROM_PER_NM;
 
@@ -33,14 +32,13 @@ impl Assembly {
     /// lists, moved by each operation. Listed chains the structure lacks are
     /// skipped.
     ///
-    /// A copy keeps the chemistry, perception, hierarchy, occupancies, B
-    /// factors and entity properties of its atoms; copies of one molecule share
-    /// its definition. A copy under the identity keeps its chains'
-    /// identifiers. Any other copy appends its operation's name to them, label
-    /// and author alike, on its chains and atom sites, as wwPDB assembly files
+    /// A copy keeps the chemistry, hierarchy, occupancies, B factors and atom
+    /// properties of its atoms; the result is not perceived. A copy under the
+    /// identity keeps its chains' identifiers. Any other copy appends its
+    /// operation's name to them, label and author alike, as wwPDB assembly files
     /// name copies: chain `A` under operator `2` becomes `A-2`, under the
     /// product of `12` and `60` `A-12-60`.
-    /// Atoms come in generator, operation and source dense order;
+    /// Atoms come in generator, operation and source atom order;
     /// [`AssemblyStructure::correspondence`] gives the source atom and the
     /// copy of each.
     ///
@@ -91,10 +89,12 @@ impl Assembly {
             assembly: self.id.clone(),
             source,
         };
+        let edit_topology = |source: TopologyEditError| edit(source.into());
         let topology = structure.shared_topology();
         let links = ChainLinks::of(&topology);
-        let mut editor = StructureEditor::new();
-        let mut copies = HashSet::<(ChainId, String)>::new();
+        let mut editor = TopologyEditor::new();
+        let mut parts = Vec::<(Structure, Vec<Point3>)>::new();
+        let mut copies = HashSet::<(ChainIndex, String)>::new();
         let mut placed = Vec::<PlacedCopy>::new();
         let mut lost_stereo = Vec::new();
         for (generator_index, generator) in self.generators.iter().enumerate() {
@@ -107,7 +107,7 @@ impl Assembly {
             let chains = topology
                 .chains()
                 .filter(|chain| listed.contains(chain.label_id()))
-                .map(|chain| (chain.id(), chain.label_id()))
+                .map(|chain| (chain.index(), chain.label_id()))
                 .collect::<Vec<_>>();
             if chains.is_empty() || generator.operations.is_empty() {
                 continue;
@@ -137,21 +137,21 @@ impl Assembly {
             } else {
                 stereo_outside(&topology, &selection, part.topology())
             };
+            // Part atom `k` is the selection's atom `k`.
+            let sources: Arc<[AtomIndex]> = selection.indices().into();
             // The atoms joining copies tracks each copy by: the ends of bonds that leave
             // the generator's chains, and sulfurs that can form disulfides.
-            let sources = PartSources::new(part.topology(), &selection);
             let listed_ids = chains.iter().map(|(id, _)| *id).collect::<HashSet<_>>();
             let tracked = links.tracked(&listed_ids);
-            let in_part = if whole {
-                tracked.iter().map(|&atom| (atom, atom)).collect()
-            } else {
-                let tracked = tracked.iter().copied().collect::<HashSet<_>>();
-                selection
-                    .atom_ids()
-                    .zip(part.topology().atom_ids().iter().copied())
-                    .filter(|(atom, _)| tracked.contains(atom))
-                    .collect::<HashMap<_, _>>()
-            };
+            let in_part = tracked
+                .iter()
+                .filter_map(|&atom| {
+                    sources
+                        .binary_search(&atom)
+                        .ok()
+                        .map(|part_atom| (atom, AtomIndex::from_index(part_atom)))
+                })
+                .collect::<Vec<_>>();
             for (operation_index, operation) in generator.operations.iter().enumerate() {
                 Cancellation::poll(cancellation).map_err(cancelled)?;
                 let suffix = (!operation.is_identity()).then(|| operation.name());
@@ -164,19 +164,34 @@ impl Assembly {
                         });
                     }
                 }
-                let mapping = editor
-                    .append_moved_copy(
-                        &part,
-                        operation.rotation,
-                        operation.translation,
-                        &|label, author| {
-                            (
-                                copy_name(label, suffix.as_deref()),
-                                author.map(|author| copy_name(author, suffix.as_deref())),
-                            )
-                        },
-                    )
-                    .map_err(edit)?;
+                let map = editor.append(part.topology()).map_err(edit_topology)?;
+                for chain in part.topology().chains() {
+                    editor
+                        .set_chain_identifiers(
+                            map.chain(chain.index()).expect("an appended chain"),
+                            copy_name(chain.label_id(), suffix.as_deref()),
+                            chain
+                                .author_id()
+                                .map(|author| copy_name(author, suffix.as_deref())),
+                        )
+                        .map_err(edit_topology)?;
+                }
+                let moved = part
+                    .positions()
+                    .values()
+                    .iter()
+                    .map(|point| {
+                        let turned = operation
+                            .rotation
+                            .transform_vector(Vector3::new(point.x, point.y, point.z));
+                        Point3::new(
+                            turned.x + operation.translation.x,
+                            turned.y + operation.translation.y,
+                            turned.z + operation.translation.z,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                parts.push((part.clone(), moved));
                 lost_stereo.extend(lost.iter().map(|atoms| AssemblyStereoLoss {
                     atoms: atoms.clone(),
                     operation: operation.name(),
@@ -185,11 +200,13 @@ impl Assembly {
                     generator: generator_index,
                     operation: operation_index,
                     chains: listed_ids.clone(),
-                    handles: mapping.atoms.values().copied().collect(),
-                    sources: sources.clone(),
+                    handles: map.atoms().iter().flatten().copied().collect(),
+                    sources: Arc::clone(&sources),
                     atoms: in_part
                         .iter()
-                        .map(|(&atom, part_atom)| (atom, mapping.atoms[part_atom]))
+                        .map(|&(atom, part_atom)| {
+                            (atom, map.atom(part_atom).expect("an appended atom"))
+                        })
                         .collect(),
                 });
             }
@@ -199,20 +216,34 @@ impl Assembly {
                 assembly: self.id.clone(),
             });
         }
+        // Appending onto an empty draft numbers the copies' atoms densely and
+        // deletes none, so the published copies keep the draft's indices.
+        let (copied, appended) = editor.publish().map_err(edit_topology)?;
+        debug_assert!(appended
+            .atoms()
+            .iter()
+            .enumerate()
+            .all(|(slot, atom)| atom.map(AtomIndex::index) == Some(slot)));
+        let geometry =
+            Geometry::concatenated(parts.iter().map(|(part, moved)| (&**part, moved.clone())))
+                .map_err(edit)?;
+        let copied = Structure::from_parts(copied, geometry).map_err(edit)?;
         Cancellation::poll(cancellation).map_err(cancelled)?;
+        let mut editor = copied.topology().edit();
         let cut_bonds = self
             .join_copies(&links, &placed, &mut editor)
-            .map_err(edit)?;
+            .map_err(edit_topology)?;
         Cancellation::poll(cancellation).map_err(cancelled)?;
-        let disulfides = bond_disulfides(&links, &placed, &mut editor).map_err(edit)?;
-        let (structure, published) = editor.finish_with_correspondence().map_err(edit)?;
+        let disulfides =
+            bond_disulfides(&links, &placed, &copied, &mut editor).map_err(edit_topology)?;
+        let (joined, map) = editor.publish().map_err(edit_topology)?;
+        let structure = copied.edited(joined, &map, &[]).map_err(edit)?;
         let correspondence =
-            self.correspondence(topology, structure.shared_topology(), &placed, &published);
+            self.correspondence(topology, structure.shared_topology(), &placed, &map);
         let created_bonds = disulfides
             .into_iter()
             .map(|atoms| AssemblyBond {
-                atoms: atoms
-                    .map(|atom| published.atom(atom).expect("bonded atoms are published").0),
+                atoms: atoms.map(|atom| map.atom(atom).expect("bonded atoms are published")),
             })
             .collect();
         Ok(AssemblyStructure {
@@ -232,14 +263,14 @@ impl Assembly {
         source: Arc<Topology>,
         target: Arc<Topology>,
         placed: &[PlacedCopy],
-        published: &EditCorrespondence,
+        published: &EditMap,
     ) -> AssemblyCorrespondence {
         // Every published atom is an atom of one copy, so each entry is set.
-        let mut source_atom_indices = vec![TopologyAtomIndex::new(0); target.atom_count()];
+        let mut source_atom_indices = vec![AtomIndex::new(0); target.atom_count()];
         let mut atom_copies = vec![0; target.atom_count()];
         for (index, copy) in placed.iter().enumerate() {
-            for (&handle, &atom) in copy.handles.iter().zip(copy.sources.0.iter()) {
-                let (_, target) = published.atom(handle).expect("copied atoms are published");
+            for (&handle, &atom) in copy.handles.iter().zip(copy.sources.iter()) {
+                let target = published.atom(handle).expect("copied atoms are published");
                 source_atom_indices[target.index()] = atom;
                 atom_copies[target.index()] = index;
             }
@@ -267,8 +298,8 @@ impl Assembly {
         &self,
         links: &ChainLinks,
         placed: &[PlacedCopy],
-        editor: &mut StructureEditor,
-    ) -> Result<Vec<AssemblyCut>, StructureError> {
+        editor: &mut TopologyEditor,
+    ) -> Result<Vec<AssemblyCut>, TopologyEditError> {
         let mut cut = Vec::new();
         for copy in placed {
             let operation = &self.generators[copy.generator].operations[copy.operation];
@@ -311,62 +342,55 @@ fn stereo_outside(
     topology: &Topology,
     selection: &AtomSelection,
     part: &Topology,
-) -> Vec<Vec<InstanceAtomId>> {
-    let mut in_part = None::<HashMap<InstanceAtomId, InstanceAtomId>>;
+) -> Vec<Vec<AtomIndex>> {
     let mut lost = Vec::new();
-    for instance in topology.instances() {
-        let molecule = instance.molecule();
-        let id = |atom| InstanceAtomId::new(instance.id(), atom);
-        for (_, element) in molecule.stereo_elements() {
-            let focus = stereo_focus(molecule, element);
-            let carriers = stereo_carriers(element);
-            let selected =
-                |atoms: &[AtomId]| atoms.iter().all(|&atom| selection.contains(id(atom)));
-            if !focus.iter().any(|&atom| selection.contains(id(atom)))
-                || (selected(&focus) && selected(&carriers))
-            {
+    for (_, element) in topology.stereo_elements() {
+        let focus = stereo_focus(topology, element);
+        let carriers = stereo_carriers(element);
+        let selected = |atoms: &[AtomIndex]| atoms.iter().all(|&atom| selection.contains(atom));
+        if !focus.iter().any(|&atom| selection.contains(atom))
+            || (selected(&focus) && selected(&carriers))
+        {
+            continue;
+        }
+        // A subset keeps an element whose cut carrier its capping hands
+        // to an implicit hydrogen.
+        if selected(&focus) {
+            // Part atom `k` is the selection's atom `k`.
+            let mut mapped = focus
+                .iter()
+                .map(|atom| {
+                    AtomIndex::from_index(
+                        selection
+                            .indices()
+                            .binary_search(atom)
+                            .expect("a selected focus atom"),
+                    )
+                })
+                .collect::<Vec<_>>();
+            mapped.sort_unstable();
+            let kept = part.stereo_elements().any(|(_, kept)| {
+                let mut atoms = stereo_focus(part, kept);
+                atoms.sort_unstable();
+                atoms == mapped
+            });
+            if kept {
                 continue;
             }
-            // A subset keeps an element whose cut carrier its capping hands
-            // to an implicit hydrogen.
-            if selected(&focus) {
-                let map = in_part.get_or_insert_with(|| {
-                    selection
-                        .atom_ids()
-                        .zip(part.atom_ids().iter().copied())
-                        .collect()
-                });
-                let mut mapped = focus.iter().map(|&atom| map[&id(atom)]).collect::<Vec<_>>();
-                mapped.sort_unstable();
-                let kept = part.instance(mapped[0].instance()).is_some_and(|target| {
-                    let molecule = target.molecule();
-                    molecule.stereo_elements().any(|(_, kept)| {
-                        let mut atoms = stereo_focus(molecule, kept)
-                            .into_iter()
-                            .map(|atom| InstanceAtomId::new(target.id(), atom))
-                            .collect::<Vec<_>>();
-                        atoms.sort_unstable();
-                        atoms == mapped
-                    })
-                });
-                if kept {
-                    continue;
-                }
-            }
-            lost.push(focus.into_iter().map(id).collect());
         }
+        lost.push(focus);
     }
     lost
 }
 
 /// A tetrahedral center, the two atoms of a double bond or axis, or the
 /// ends and the center of a cumulene.
-fn stereo_focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomId> {
+fn stereo_focus(topology: &Topology, element: &StereoElement) -> Vec<AtomIndex> {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
         StereoElementKind::DoubleBond(stereo) => vec![stereo.left, stereo.right],
         StereoElementKind::Allene(stereo) => vec![stereo.left, stereo.center, stereo.right],
-        StereoElementKind::Axis(stereo) => molecule
+        StereoElementKind::Axis(stereo) => topology
             .bond(stereo.axis)
             .map(|bond| vec![bond.a(), bond.b()])
             .unwrap_or_default(),
@@ -374,7 +398,7 @@ fn stereo_focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomId> {
 }
 
 /// The atoms an element's carriers name.
-fn stereo_carriers(element: &StereoElement) -> Vec<AtomId> {
+fn stereo_carriers(element: &StereoElement) -> Vec<AtomIndex> {
     let carriers: &[StereoCarrier] = match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => &stereo.carriers,
         StereoElementKind::DoubleBond(stereo) => &[stereo.left_carrier, stereo.right_carrier],
@@ -394,39 +418,21 @@ fn stereo_carriers(element: &StereoElement) -> Vec<AtomId> {
 struct PlacedCopy {
     generator: usize,
     operation: usize,
-    chains: HashSet<ChainId>,
-    /// The draft handles of its tracked atoms, by source atom.
-    atoms: HashMap<InstanceAtomId, EditAtomId>,
-    /// The draft handles of all its atoms, in the order of `sources`.
-    handles: Vec<EditAtomId>,
-    sources: PartSources,
-}
-
-/// The source atom of each atom of the part of a structure a generator
-/// copies, in the order of the part's atom identifiers. The generator's
-/// copies share it.
-#[derive(Clone)]
-struct PartSources(Arc<[TopologyAtomIndex]>);
-
-impl PartSources {
-    /// `part` holds the atoms of `selection` in the source's dense order.
-    fn new(part: &Topology, selection: &AtomSelection) -> Self {
-        let mut sources = part
-            .atom_ids()
-            .iter()
-            .zip(selection.indices())
-            .map(|(&atom, &source)| (atom, source))
-            .collect::<Vec<_>>();
-        sources.sort_unstable_by_key(|&(atom, _)| atom);
-        Self(sources.into_iter().map(|(_, source)| source).collect())
-    }
+    chains: HashSet<ChainIndex>,
+    /// The copies of its tracked atoms, by source atom.
+    atoms: HashMap<AtomIndex, AtomIndex>,
+    /// The copies of all its atoms, in the order of `sources`.
+    handles: Vec<AtomIndex>,
+    /// The source atom of each atom of the part a generator copies, in the
+    /// part's atom order; the generator's copies share it.
+    sources: Arc<[AtomIndex]>,
 }
 
 /// A bond of the source between two chains.
 struct ChainLink {
-    bond: InstanceBondId,
-    atoms: [InstanceAtomId; 2],
-    chains: [ChainId; 2],
+    bond: BondIndex,
+    atoms: [AtomIndex; 2],
+    chains: [ChainIndex; 2],
     order: BondOrder,
 }
 
@@ -434,51 +440,52 @@ struct ChainLink {
 /// and the cysteine sulfurs free to form a disulfide.
 struct ChainLinks {
     bonds: Vec<ChainLink>,
-    sulfurs: Vec<(InstanceAtomId, ChainId)>,
+    sulfurs: Vec<(AtomIndex, ChainIndex)>,
 }
 
 impl ChainLinks {
     fn of(topology: &Topology) -> Self {
-        let chain = |atom: crate::topology::AtomView<'_>| atom.chain().map(|chain| chain.id());
+        let chain = |atom| topology.chain_of(atom).map(|chain| chain.index());
         let bonds = topology
             .bonds()
-            .filter_map(|bond| {
-                let atoms = bond.atoms();
+            .filter_map(|(id, bond)| {
+                let atoms = [bond.a(), bond.b()];
                 let [Some(left), Some(right)] = atoms.map(chain) else {
                     return None;
                 };
                 (left != right).then(|| ChainLink {
-                    bond: bond.id(),
-                    atoms: atoms.map(|atom| atom.id()),
+                    bond: id,
+                    atoms,
                     chains: [left, right],
-                    order: bond.bond().order(),
+                    order: bond.order(),
                 })
             })
             .collect();
         let sulfur = Element::from_symbol("S").expect("sulfur");
         let sulfurs = topology
             .atoms()
-            .filter(|atom| atom.atom().element == sulfur)
-            .filter_map(|atom| {
-                let site = atom.atom_site()?;
-                let residue = site.residue();
+            .filter(|(_, atom)| atom.element == sulfur)
+            .filter_map(|(atom, _)| {
+                let residue = topology.residue_of(atom)?;
                 let cysteine = is_cysteine(residue.name());
-                let named = site
-                    .metadata()
-                    .label_atom_id()
-                    .or(site.metadata().auth_atom_id());
-                let free = atom.neighbors().all(|neighbor| {
-                    neighbor.atom().element.atomic_number() != 1
-                        && neighbor.residue().map(|other| other.id()) == Some(residue.id())
+                let named = topology
+                    .label_atom_name(atom)
+                    .or(topology.author_atom_name(atom));
+                let free = topology.neighbors(atom)?.all(|neighbor| {
+                    topology
+                        .atom(neighbor)
+                        .is_some_and(|value| value.element.atomic_number() != 1)
+                        && topology.residue_of(neighbor).map(|other| other.index())
+                            == Some(residue.index())
                 });
-                (cysteine && named == Some("SG") && free).then(|| (atom.id(), residue.chain().id()))
+                (cysteine && named == Some("SG") && free).then(|| (atom, residue.chain().index()))
             })
             .collect();
         Self { bonds, sulfurs }
     }
 
     /// The atoms of `chains` a copy of them is tracked by.
-    fn tracked(&self, chains: &HashSet<ChainId>) -> Vec<InstanceAtomId> {
+    fn tracked(&self, chains: &HashSet<ChainIndex>) -> Vec<AtomIndex> {
         let mut atoms = self
             .bonds
             .iter()
@@ -498,18 +505,19 @@ impl ChainLinks {
 fn bond_disulfides(
     links: &ChainLinks,
     placed: &[PlacedCopy],
-    editor: &mut StructureEditor,
-) -> Result<Vec<[EditAtomId; 2]>, StructureError> {
+    copied: &Structure,
+    editor: &mut TopologyEditor,
+) -> Result<Vec<[AtomIndex; 2]>, TopologyEditError> {
     let sulfur = Element::from_symbol("S").expect("sulfur");
-    let mut sulfurs = Vec::<(usize, EditAtomId, Point3)>::new();
+    let mut sulfurs = Vec::<(usize, AtomIndex, Point3)>::new();
     for (index, copy) in placed.iter().enumerate() {
         for (atom, _) in &links.sulfurs {
             let Some(&handle) = copy.atoms.get(atom) else {
                 continue;
             };
-            let point = editor
+            let point = copied
                 .position(handle)
-                .expect("copied atoms are live")
+                .expect("copied atoms have positions")
                 .scaled(ANGSTROM_PER_NM);
             sulfurs.push((index, handle, point));
         }
@@ -517,14 +525,14 @@ fn bond_disulfides(
     // A sulfur within bonding distance of a metal that thiolates bind, a
     // transition or post-transition metal, may coordinate it, as a
     // coordination record states for the asymmetric unit.
-    let metals = editor
+    let metals = copied
         .topology()
         .atoms()
         .filter(|(_, atom)| binds_thiolates(atom.element))
         .map(|(handle, atom)| {
-            let point = editor
+            let point = copied
                 .position(handle)
-                .expect("live atoms have positions")
+                .expect("copied atoms have positions")
                 .scaled(ANGSTROM_PER_NM);
             (atom.element, point)
         })

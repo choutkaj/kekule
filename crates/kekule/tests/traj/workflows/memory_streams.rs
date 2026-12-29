@@ -4,7 +4,7 @@
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, TopologyAtomIndex, TopologyBondIndex};
+use kekule::topology::{AtomIndex, AtomSelection, BondIndex};
 use kekule::units::Time;
 
 use crate::support::{linear_carbon_topology, time_ordered};
@@ -66,7 +66,7 @@ fn annotated() -> StructureSet {
 #[test]
 fn strided_frames_cut_to_atoms_keep_their_state() {
     let set = annotated();
-    let ids = set.topology().atom_ids();
+    let ids = set.topology().atom_ids().collect::<Vec<_>>();
     let atoms = AtomSelection::from_atoms(set.shared_topology(), [ids[0], ids[1]]).unwrap();
     let loaded = set
         .select((1..4).step_by(2))
@@ -108,15 +108,17 @@ fn strided_frames_cut_to_atoms_keep_their_state() {
     // The first two carbons of the chain and the bond between them.
     assert_eq!(loaded.topology().atom_count(), 2);
     assert_eq!(loaded.topology().bond_count(), 1);
-    let view = loaded.get(0).unwrap();
-    let carbons = view.atoms().collect::<Vec<_>>();
-    assert!(carbons.iter().all(|atom| atom.element().symbol() == "C"));
+    let topology = loaded.get(0).unwrap().topology();
+    let carbons = topology.atoms().collect::<Vec<_>>();
+    assert!(carbons
+        .iter()
+        .all(|(_, atom)| atom.element().symbol() == "C"));
     assert_eq!(
-        carbons[0]
-            .neighbors()
-            .map(|atom| atom.id())
+        topology
+            .neighbors(carbons[0].0)
+            .unwrap()
             .collect::<Vec<_>>(),
-        [carbons[1].id()]
+        [carbons[1].0]
     );
 
     // The atom and bond rows of the kept atoms and bond.
@@ -126,17 +128,14 @@ fn strided_frames_cut_to_atoms_keep_their_state() {
         geometry
             .properties()
             .atoms()
-            .value(&atom_key, TopologyAtomIndex::new(index))
+            .value(&atom_key, AtomIndex::new(index))
             .unwrap()
     });
     assert_eq!(atom_values, [Some(PropertyValue::Int(1)), None]);
     let bond = geometry
         .properties()
         .bonds()
-        .value(
-            &PropertyKey::new("bond").unwrap(),
-            TopologyBondIndex::new(0),
-        )
+        .value(&PropertyKey::new("bond").unwrap(), BondIndex::new(0))
         .unwrap();
     assert_eq!(bond, Some(PropertyValue::Int(4)));
 }

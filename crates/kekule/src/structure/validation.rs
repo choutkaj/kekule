@@ -81,10 +81,8 @@ pub use issues::{ValidationIssue, ValidationIssueKind, ValidationReport};
 pub use options::{ValidationError, ValidationOption, ValidationOptions};
 
 #[cfg(doc)]
-use crate::molecule::{Element, VanDerWaalsRadiusSource};
+use crate::build::placement::{atom_domains, builder_charges, builder_valences, ideal_bond_length};
 #[cfg(doc)]
-use crate::structure::placement::{
-    atom_domains, builder_charges, builder_valences, ideal_bond_length,
-};
+use crate::molecule::{Element, VanDerWaalsRadiusSource};
 #[cfg(doc)]
 use crate::structure::StructureView;

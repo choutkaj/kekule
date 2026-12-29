@@ -7,10 +7,9 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::Molecule;
 use kekule::structure::{Geometry, StructureSet};
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{AtomSelection, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Time;
 use kekule_mm::openff::{ForceField, OpenffErrorKind, ParameterizedTopology};
 use kekule_mm::{MmPotential, MmSystemError};
@@ -48,19 +47,17 @@ const GEOMETRY: [[f64; 3]; 7] = [
     [0.214, 0.108, 0.001],
 ];
 
-fn acetaldehyde() -> Arc<Molecule> {
-    let mut molecule = kekule::smiles::to_molecules(ACETALDEHYDE)
-        .unwrap()
-        .remove(0);
+fn acetaldehyde() -> Arc<Topology> {
+    let mut molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
     molecule.perceive().unwrap();
     Arc::new(molecule)
 }
 
-fn topology(instances: usize) -> Arc<Topology> {
-    Arc::new(Topology::from_molecules(vec![acetaldehyde(); instances]).unwrap())
+fn topology(copies: usize) -> Arc<Topology> {
+    Arc::new(crate::combined_all(vec![acetaldehyde(); copies]))
 }
 
-/// Instances are offset along z so intermolecular pairs are evaluated at full strength.
+/// Copies are offset along z so intermolecular pairs are evaluated at full strength.
 fn structure(topology: &Arc<Topology>) -> Structure {
     let points = (0..topology.atom_count())
         .map(|i| {
@@ -128,7 +125,7 @@ fn reference_energy(p: &ParameterizedTopology, structure: &Structure) -> [f64; 6
             }
         }
     }
-    let ids = structure.topology().atom_ids();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     let charges = p.charges();
     for i in 0..ids.len() {
         for j in i + 1..ids.len() {
@@ -355,8 +352,8 @@ fn singular_coordinates_name_the_qualified_atoms() {
     let topology = topology(2);
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let mut structure = structure(&topology);
-    let ids = structure.topology().atom_ids().to_vec();
-    // Place one instance's oxygen onto the other instance's methyl carbon.
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    // Place one molecule's oxygen onto the other molecule's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
     let expected = EvaluationError::InvalidGeometry {
@@ -479,9 +476,9 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let topology = topology(2);
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
-    // The second instance moves; the first stays fixed but still interacts.
-    let moving = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        atom.id().instance().index() == 1
+    // The second molecule moves; the first stays fixed but still interacts.
+    let moving = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+        topology.molecule_of(atom).unwrap().index() == 1
     });
     let options = MinimizeOptions::default()
         .with_gradient_tolerance(1e-3)
@@ -496,7 +493,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let before = structure.positions().values();
     let after = result.positions().values();
     for (index, (a, b)) in before.iter().zip(after).enumerate() {
-        if moving.contains(topology.atom_ids()[index]) {
+        if moving.contains(AtomIndex::new(u32::try_from(index).unwrap())) {
             continue;
         }
         assert_eq!(
@@ -510,10 +507,10 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     for atom in topology.atom_ids() {
         let gradient = result
             .final_evaluation()
-            .gradient_for(minimized.as_structure_view(), *atom)
+            .gradient_for(minimized.as_structure_view(), atom)
             .unwrap()
             .norm();
-        if moving.contains(*atom) {
+        if moving.contains(atom) {
             assert!(gradient <= 1e-3);
         }
     }
@@ -555,7 +552,7 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
     let other = self::structure(&other_topology);
     let other_potential = MmPotential::new(parameterize(&other_topology).to_mm_system().unwrap());
     let mut displaced = structure.clone();
-    let ids = displaced.topology().atom_ids().to_vec();
+    let ids = displaced.topology().atom_ids().collect::<Vec<_>>();
     let shifted = displaced.position(ids[4]).unwrap() + Vector3::new(0.01, -0.02, 0.005);
     displaced.set_position(ids[4], shifted).unwrap();
     // One workspace serves both potentials and every structure, in any order.
@@ -606,44 +603,46 @@ fn potentials_are_shareable_trait_objects() {
 
 #[test]
 fn atom_parameters_follow_an_interleaved_dense_order() {
-    use kekule::molecule::AtomId;
-    use kekule::topology::edit::TopologyEditor;
-    use kekule::topology::{AtomSiteMetadata, InstanceAtomId, MoleculeInstanceId};
+    use kekule::topology::TopologyEditor;
 
     let ordered = topology(2);
-    // Alternate the two instances atom by atom, as a source file's rows may:
-    // an added atom placed in a residue follows the residue's earlier atoms.
+    // Alternate the two molecules atom by atom, as a source file's rows may:
+    // atom `local` of molecule `copy` is atom `2 * local + copy`.
     let molecule = acetaldehyde();
+    let at = |local: usize, copy: usize| AtomIndex::new(u32::try_from(2 * local + copy).unwrap());
     let mut editor = TopologyEditor::new();
-    let added = [0, 1].map(|_| editor.add_molecule(Arc::clone(&molecule)).unwrap());
-    let chain = editor.add_chain("A", None).unwrap();
-    for local in 0..7 {
-        let residue = editor.add_residue(chain, "UNK", None, None, None).unwrap();
-        for instance in &added {
-            let atom = instance.atoms()[&AtomId::new(local)];
+    for (_, atom) in molecule.atoms() {
+        for _ in 0..2 {
+            editor.add_atom(atom.clone()).unwrap();
+        }
+    }
+    for copy in 0..2 {
+        for (_, bond) in molecule.bonds() {
+            let (a, b) = bond.endpoints();
             editor
-                .add_atom_site(residue, atom, AtomSiteMetadata::default())
+                .add_bond(at(a.index(), copy), at(b.index(), copy), bond.order())
                 .unwrap();
         }
     }
-    let interleaved = Arc::new(editor.finish().unwrap());
-    let interleaved_order = (0..7).flat_map(|local| {
-        [0, 1].map(|instance| {
-            InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(local))
-        })
-    });
-    assert_eq!(
-        interleaved.atom_ids(),
-        interleaved_order.collect::<Vec<_>>()
-    );
+    let mut interleaved = editor.finish().unwrap().0;
+    interleaved.perceive().unwrap();
+    let interleaved = Arc::new(interleaved);
+    for copy in 0..2 {
+        assert_eq!(
+            interleaved.molecule(copy).unwrap().atoms(),
+            (0..7).map(|local| at(local, copy)).collect::<Vec<_>>()
+        );
+    }
+    let original = |atom: AtomIndex| {
+        AtomIndex::new(u32::try_from(7 * (atom.index() % 2) + atom.index() / 2).unwrap())
+    };
     let reference = structure(&ordered);
     let moved = Structure::new(
         Arc::clone(&interleaved),
         Positions::from_nm(
             interleaved
                 .atom_ids()
-                .iter()
-                .map(|&atom| reference.position(atom).unwrap())
+                .map(|atom| reference.position(original(atom)).unwrap())
                 .collect::<Vec<_>>(),
         )
         .unwrap(),
@@ -651,8 +650,8 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
     .unwrap();
 
     let (source, target) = (parameterize(&ordered), parameterize(&interleaved));
-    for (dense, &atom) in interleaved.atom_ids().iter().enumerate() {
-        let original = ordered.atom_index(atom).unwrap().index();
+    for (dense, atom) in interleaved.atom_ids().enumerate() {
+        let original = original(atom).index();
         assert_eq!(target.vdw()[dense].sigma(), source.vdw()[original].sigma());
         assert_eq!(
             target.vdw()[dense].epsilon(),
@@ -675,7 +674,6 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
 
 #[test]
 fn lowering_keeps_the_order_of_every_term_list() {
-    use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
     use kekule_mm::SigmaMixing;
 
     let xml = TOY.replace(
@@ -692,22 +690,16 @@ fn lowering_keeps_the_order_of_every_term_list() {
         )
         .unwrap();
     let system = p.to_mm_system().unwrap();
-    let dense = |atoms: &[InstanceAtomId]| -> Vec<TopologyAtomIndex> {
-        atoms
-            .iter()
-            .map(|&atom| topology.atom_index(atom).unwrap())
-            .collect()
-    };
     assert!(Arc::ptr_eq(&system.shared_topology(), &topology));
 
     assert_eq!(system.bonds().len(), p.bonds().len());
     for (lowered, term) in system.bonds().iter().zip(p.bonds()) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), term.atoms().to_vec());
         assert_eq!(lowered.length().as_nm(), term.parameter().length().as_nm());
     }
     assert_eq!(system.harmonic_angles().len(), p.angles().len());
     for (lowered, term) in system.harmonic_angles().iter().zip(p.angles()) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), term.atoms().to_vec());
         assert_eq!(
             lowered.angle().as_radians(),
             term.parameter().angle().as_radians()
@@ -721,7 +713,7 @@ fn lowering_keeps_the_order_of_every_term_list() {
         assert!(!assigned.is_empty());
         assert_eq!(lowered.len(), assigned.len());
         for (lowered, term) in lowered.iter().zip(assigned) {
-            assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+            assert_eq!(lowered.atoms().to_vec(), term.atoms().to_vec());
             assert_eq!(lowered.terms().len(), term.parameter().terms().len());
             for (fourier, t) in lowered.terms().iter().zip(term.parameter().terms()) {
                 let k = t.k().as_kj_per_mol() / t.idivf();
@@ -734,7 +726,7 @@ fn lowering_keeps_the_order_of_every_term_list() {
     assert!(!p.constraints().is_empty());
     assert_eq!(system.constraints().len(), p.constraints().len());
     for (lowered, term) in system.constraints().iter().zip(p.constraints()) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&term.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), term.atoms().to_vec());
         assert_eq!(
             lowered.distance().as_nm(),
             term.parameter().distance().as_nm()
@@ -751,14 +743,14 @@ fn lowering_keeps_the_order_of_every_term_list() {
         .iter()
         .filter(|e| e.vdw_scale() == 0.0 && e.electrostatics_scale() == 0.0);
     for (lowered, exception) in system.exclusions().iter().zip(zero) {
-        assert_eq!(lowered.to_vec(), dense(&exception.atoms()));
+        assert_eq!(lowered.to_vec(), exception.atoms().to_vec());
     }
     let scaled = p
         .pair_exceptions()
         .iter()
         .filter(|e| e.vdw_scale() != 0.0 || e.electrostatics_scale() != 0.0);
     for (lowered, exception) in system.scaled_pairs().iter().zip(scaled) {
-        assert_eq!(lowered.atoms().to_vec(), dense(&exception.atoms()));
+        assert_eq!(lowered.atoms().to_vec(), exception.atoms().to_vec());
         assert_eq!(lowered.vdw_scale(), exception.vdw_scale());
         assert_eq!(
             lowered.electrostatics_scale(),

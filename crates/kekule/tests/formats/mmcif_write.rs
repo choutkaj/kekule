@@ -5,12 +5,12 @@ use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
-use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, AtomRadical, BondOrder, Element};
 use kekule::provenance::EntityKind;
 use kekule::sdf;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
 use kekule::structure::{Positions, Structure, StructureSet};
-use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 
 /// A 3D glucoside with five stereocenters and the chiral flag set.
 const GLUCOSIDE: &str = "
@@ -126,7 +126,7 @@ fn chemistry_fails_by_default() {
     let error = mmcif::write([&structure], MmcifWriteOptions::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the mmCIF output. The stereochemistry of instance 0 has no mmCIF representation."
+        "Cannot write the mmCIF output. The stereochemistry of molecule 0 has no mmCIF representation."
     );
     assert!(matches!(
         issue(mmcif::write([&structure], MmcifWriteOptions::default())),
@@ -137,14 +137,8 @@ fn chemistry_fails_by_default() {
 #[test]
 fn omitted_stereo_reads_back_from_the_coordinates() {
     let structure = glucoside();
-    let original = structure
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .definition()
-        .molecule()
-        .clone();
+    let original = structure.topology().clone();
+    assert_eq!(original.molecule_count(), 1);
     assert_eq!(original.stereo_elements().count(), 5);
     let options = omit_chemistry().with_coordinate_precision(4).unwrap();
     let (text, report) = mmcif::write([&structure], options).unwrap();
@@ -166,17 +160,11 @@ fn omitted_stereo_reads_back_from_the_coordinates() {
         assert!((*written - *read).norm() < 1e-9, "{written:?} {read:?}");
     }
     // The reader gives no stereo; the coordinates give back every element.
-    let molecule = read
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .definition()
-        .molecule()
-        .clone();
+    let molecule = read.topology();
+    assert_eq!(molecule.molecule_count(), 1);
     assert_eq!(molecule.stereo_elements().count(), 0);
     let inferred = infer_coordinate_stereo(
-        &molecule,
+        molecule,
         read.positions(),
         CoordinateStereoOptions::default(),
     )
@@ -188,9 +176,9 @@ fn omitted_stereo_reads_back_from_the_coordinates() {
 }
 
 fn atom_structure(atom: Atom) -> Structure {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom).unwrap();
-    let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
+    let (topology, _) = editor.finish().unwrap();
     Structure::new(topology, Positions::zeros(1)).unwrap()
 }
 
@@ -223,7 +211,7 @@ fn radicals_and_isotopes_fail_unless_omitted() {
         assert_eq!(report.omissions(), [omission]);
         // The atom reads back as plain carbon.
         let read = read_back(&text);
-        let atom = read.topology().atoms().next().unwrap().atom().clone();
+        let atom = read.topology().atoms().next().unwrap().1.clone();
         assert_eq!(atom.element().symbol(), "C");
         assert_eq!((atom.isotope(), atom.radical()), (None, None));
     }
@@ -251,13 +239,13 @@ fn atom_maps_and_zero_order_bonds_fail_unless_omitted() {
     let (_, report) = mmcif::write([&mapped], omit_chemistry()).unwrap();
     assert_eq!(report.omissions(), [WriteOmission::AtomMaps { atoms: 1 }]);
 
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let ions = [("Na", 1), ("Cl", -1)].map(|(symbol, charge)| {
         let atom = Atom::new(Element::from_symbol(symbol).unwrap()).with_formal_charge(charge);
         editor.add_atom(atom).unwrap()
     });
     editor.add_bond(ions[0], ions[1], BondOrder::Zero).unwrap();
-    let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
+    let (topology, _) = editor.finish().unwrap();
     let positions = [Point3::new(0.0, 0.0, 0.0), Point3::new(8.0, 0.0, 0.0)];
     let positions = Positions::from_angstrom(positions.to_vec()).unwrap();
     let pair = Structure::new(topology, positions).unwrap();
@@ -275,21 +263,21 @@ fn atom_maps_and_zero_order_bonds_fail_unless_omitted() {
 
 /// Two carbons joined by a bond of `order`, as one non-polymer molecule.
 fn carbon_pair(order: BondOrder) -> (Structure, MmcifEntityClassifications) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let [left, right] = [(); 2].map(|()| {
         editor
             .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
             .unwrap()
     });
     editor.add_bond(left, right, order).unwrap();
-    let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
+    let (topology, _) = editor.finish().unwrap();
     let positions = [Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)];
     let positions = Positions::from_angstrom(positions.to_vec()).unwrap();
     let structure = Structure::new(topology, positions).unwrap();
     let mut classifications = MmcifEntityClassifications::new();
-    for instance in structure.topology().instances() {
+    for molecule in structure.topology().molecules() {
         classifications
-            .insert(instance.id(), EntityKind::NonPolymer)
+            .insert(molecule.index(), EntityKind::NonPolymer)
             .unwrap();
     }
     (structure, classifications)
@@ -329,15 +317,10 @@ fn mmcif_writer_rejects_unsupported_chemistry() {
         "metalc"
     );
     let reread = document.interpret(Default::default()).unwrap();
-    let molecule = reread
-        .structure()
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .molecule();
+    let topology = reread.structure().topology();
+    let molecule = topology.molecule(0).unwrap();
     assert_eq!(
-        molecule.bonds().next().unwrap().1.order(),
+        topology.bond(molecule.bonds()[0]).unwrap().order(),
         BondOrder::Dative
     );
 }

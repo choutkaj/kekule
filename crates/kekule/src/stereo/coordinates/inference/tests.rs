@@ -2,13 +2,14 @@
 
 use crate::math::Point3;
 use crate::molecule::{
-    AtomId, AxisOrientation, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
+    AxisOrientation, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
     StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, mark_all_fresh,
     test_positions, tetrahedral_marked_graph,
 };
+use crate::topology::AtomIndex;
 use crate::{
     stereo as stereo_api,
     stereo::{coordinates::CoordinateStereoOptions, StereoError},
@@ -66,7 +67,7 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
 
 #[test]
 fn coordinate_stereo_resolves_tombstoned_atom_ids_to_dense_positions() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let tombstone = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -84,7 +85,7 @@ fn coordinate_stereo_resolves_tombstoned_atom_ids_to_dense_positions() {
             .expect("tetrahedral carrier bond");
     }
     molecule.delete_atom(tombstone).expect("isolated tombstone");
-    assert_eq!(center, AtomId::new(1));
+    assert_eq!(center, AtomIndex::new(1));
     assert_eq!(molecule.atom_count(), 5);
 
     let positions = test_positions(vec![
@@ -117,7 +118,7 @@ fn coordinate_stereo_resolves_tombstoned_atom_ids_to_dense_positions() {
 
 #[test]
 fn coordinate_stereo_inference_is_read_only_and_materializes_double_bond_stereo() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_carrier = mol
@@ -197,8 +198,8 @@ fn coordinate_stereo_inference_assigns_axis_only_when_requested() {
             assert_eq!(
                 stereo.carriers,
                 [
-                    StereoCarrier::Atom(AtomId::new(2)),
-                    StereoCarrier::Atom(AtomId::new(4)),
+                    StereoCarrier::Atom(AtomIndex::new(2)),
+                    StereoCarrier::Atom(AtomIndex::new(4)),
                 ]
             );
             assert_eq!(stereo.orientation, Some(AxisOrientation::Clockwise));
@@ -370,7 +371,7 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
         Point3::new(-1.0, 1.0, -1.0),
         Point3::new(-1.0, -1.0, 1.0),
     ]);
-    let mut double_bond = crate::molecule::MoleculeEditor::new();
+    let mut double_bond = crate::topology::TopologyEditor::new();
     let left = double_bond.add_atom(carbon()).unwrap();
     let right = double_bond.add_atom(carbon()).unwrap();
     let fluorine = double_bond.add_atom(element_atom("F")).unwrap();
@@ -420,7 +421,7 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
             panic!("{label}: expected one materialized element, got {report:?}");
         };
         let asserted = molecule.stereo_element(id).unwrap().kind.clone();
-        let infer = |molecule: &crate::molecule::MoleculeEditor| {
+        let infer = |molecule: &crate::topology::TopologyEditor| {
             stereo_api::coordinates::infer_coordinate_stereo(
                 &molecule.snapshot().0,
                 &positions,
@@ -466,7 +467,7 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
 #[test]
 fn coordinate_stereo_compares_implicit_hydrogen_carriers_and_ignores_flat_centers() {
     // F/C=C/Cl drawn trans: relative to the left implicit hydrogen, Cl is cis.
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let mut hydrogen_bearing = carbon();
     hydrogen_bearing.hydrogens = ImplicitHydrogens::Fixed(1);
     let left = molecule.add_atom(hydrogen_bearing.clone()).unwrap();
@@ -498,7 +499,7 @@ fn coordinate_stereo_compares_implicit_hydrogen_carriers_and_ignores_flat_center
             },
         )))
         .unwrap();
-    let disagreements = |molecule: &crate::molecule::MoleculeEditor| {
+    let disagreements = |molecule: &crate::topology::TopologyEditor| {
         stereo_api::coordinates::infer_coordinate_stereo(
             &molecule.snapshot().0,
             &trans,

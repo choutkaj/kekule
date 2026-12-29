@@ -6,17 +6,18 @@ Native OpenFF NAGL graph-neural-network partial charges for
 needs no Python, external files, or network access.
 
 ```rust
-use kekule::{charges, smiles, topology::Topology};
+use kekule::{charges, smiles};
 use kekule_nagl::NaglModel;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut molecule = smiles::to_molecules("CCO")?.remove(0);
-    molecule.perceive()?;
-    molecule.add_hydrogens(Default::default())?;
+    let mut topology = smiles::to_topology("CCO")?;
+    topology.perceive()?;
+    topology.add_hydrogens(Default::default())?;
     let model = NaglModel::ash()?;
-    println!("{:?}", model.assign_charges(&molecule)?.charges());
-    // Or through Kekule's charge contract, one definition at a time.
-    let checked = charges::assign(&model, Topology::from_molecule(molecule)?)?;
+    let molecule = topology.molecule(0).ok_or("no molecule")?;
+    println!("{:?}", model.assign_charges(molecule)?.charges());
+    // Or through Kekule's charge contract, once per unique molecule.
+    let checked = charges::assign(&model, topology)?;
     println!("{:?}", checked.charges());
     Ok(())
 }

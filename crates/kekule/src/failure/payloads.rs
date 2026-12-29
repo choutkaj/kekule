@@ -17,16 +17,12 @@ pub enum Countable {
     StereoElement,
     /// Stereo groups of a molecule.
     StereoGroup,
-    /// Molecule definitions of a topology.
-    MoleculeDefinition,
-    /// Molecule instances of a topology.
-    MoleculeInstance,
+    /// Molecules of a topology.
+    Molecule,
     /// Chains of a hierarchy.
     Chain,
     /// Residues of a hierarchy.
     Residue,
-    /// Atom sites of a hierarchy.
-    AtomSite,
     /// Rows of a dense per-atom array or property table.
     Row,
     /// Positions, one per atom.
@@ -72,11 +68,9 @@ impl Countable {
             Self::Bond => "bond",
             Self::StereoElement => "stereo element",
             Self::StereoGroup => "stereo group",
-            Self::MoleculeDefinition => "molecule definition",
-            Self::MoleculeInstance => "molecule instance",
+            Self::Molecule => "molecule",
             Self::Chain => "chain",
             Self::Residue => "residue",
-            Self::AtomSite => "atom site",
             Self::Row => "row",
             Self::Position => "position",
             Self::Geometry => "geometry",
@@ -104,11 +98,9 @@ impl Countable {
             Self::Bond => "bonds",
             Self::StereoElement => "stereo elements",
             Self::StereoGroup => "stereo groups",
-            Self::MoleculeDefinition => "molecule definitions",
-            Self::MoleculeInstance => "molecule instances",
+            Self::Molecule => "molecules",
             Self::Chain => "chains",
             Self::Residue => "residues",
-            Self::AtomSite => "atom sites",
             Self::Row => "rows",
             Self::Position => "positions",
             Self::Geometry => "geometries",

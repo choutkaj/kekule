@@ -624,14 +624,14 @@ pub enum SelectEvaluateError {
         /// Its span.
         span: Range<usize>,
     },
-    /// No atom property scope holds the key.
+    /// Neither the structure nor the topology holds the atom property.
     UnknownProperty {
         /// The key.
         key: PropertyKey,
         /// The term's span.
         span: Range<usize>,
     },
-    /// More than one atom property scope holds the key.
+    /// Both the evaluated structure and its topology hold the atom property.
     AmbiguousProperty {
         /// The key.
         key: PropertyKey,
@@ -748,7 +748,7 @@ impl fmt::Display for SelectEvaluateError {
             }
             Self::AmbiguousProperty { key, .. } => write!(
                 formatter,
-                "The atom property {key:?} is defined in more than one scope."
+                "Both the structure and the topology define the atom property {key:?}."
             ),
             Self::PropertyType { key, term, .. } => write!(
                 formatter,

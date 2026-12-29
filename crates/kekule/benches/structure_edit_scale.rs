@@ -5,8 +5,8 @@
 //! alive.
 //!
 //! The structure is 66 merged copies of an externally supplied mmCIF entry,
-//! each perceived and appended as separate chains and molecules; the merged
-//! structure is not perceived again. PDB 9UOH (KRas G12C with GDP, Mg2+
+//! appended as separate chains and molecules with their positions,
+//! occupancies, and B factors; the merged structure is not perceived. PDB 9UOH (KRas G12C with GDP, Mg2+
 //! and an inhibitor, 1,526 atoms) makes 100,716 atoms, the size of an
 //! interactive editing session on a large system:
 //!
@@ -23,12 +23,12 @@ use std::error::Error;
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
+use kekule::build::placement::{self, AttachmentSite, Placement};
 use kekule::math::{Point3, Vector3};
 use kekule::mmcif;
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::structure::placement::AttachmentSite;
-use kekule::structure::StructureEditor;
-use kekule::topology::{InstanceAtomId, TopologyAtomIndex};
+use kekule::structure::{Geometry, Positions, Structure};
+use kekule::topology::{AtomIndex, TopologyEditor};
 use kekule::units::Length;
 
 const COPIES: usize = 66;
@@ -51,42 +51,41 @@ fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(|| "A1L9E".to_owned());
 
     let text = std::fs::read_to_string(&path)?;
-    let mut copy = mmcif::parse_str(&text, Default::default())?
+    let copy = mmcif::parse_str(&text, Default::default())?
         .interpret(Default::default())?
         .into_structure();
-    // As a host merges structures: perceived copies appended, the result not
-    // perceived again.
-    copy.perceive()?;
-    let mut editor = StructureEditor::new();
-    for _ in 0..COPIES {
-        editor.append_structure(&copy)?;
-    }
-    let structure = editor.finish()?;
+    let structure = merged_copies(&copy, COPIES)?;
     let topology = structure.topology();
 
     // An atom of the ligand in the middle copy, bonded to exactly one other
     // atom, so deleting it splits nothing.
     let per_copy = copy.atom_count();
     let middle = (COPIES / 2) * per_copy..(COPIES / 2 + 1) * per_copy;
-    let terminal = topology
-        .atoms()
-        .filter(|atom| middle.contains(&atom.index().index()))
-        .find(|atom| {
-            atom.residue().is_some_and(|r| r.name() == ligand) && atom.neighbors().count() == 1
+    let target = topology
+        .atom_ids()
+        .filter(|atom| middle.contains(&atom.index()))
+        .find(|&atom| {
+            topology
+                .residue_of(atom)
+                .is_some_and(|residue| residue.name() == ligand)
+                && topology
+                    .neighbors(atom)
+                    .is_some_and(|neighbors| neighbors.len() == 1)
         })
         .ok_or("no terminal ligand atom in the middle copy")?;
-    let target = terminal.id();
-    let target_index = terminal.index();
-    let ligand_atoms = terminal.instance().molecule().atom_count();
+    let ligand_atoms = topology
+        .molecule_of(target)
+        .ok_or("the target atom has a molecule")?
+        .atom_count();
 
     println!(
-        "informational only; target={}-{}; atoms={}; definitions={}; instances={}; \
+        "informational only; target={}-{}; atoms={}; unique molecules={}; molecules={}; \
          ligand {ligand} molecule atoms={ligand_atoms}; minimum and median of {ROUNDS} rounds",
         std::env::consts::OS,
         std::env::consts::ARCH,
         structure.atom_count(),
-        topology.definition_count(),
-        topology.instance_count(),
+        topology.unique_molecules().len(),
+        topology.molecule_count(),
     );
     println!("| edit | phase | min ms | median ms |");
     println!("|---|---|---:|---:|");
@@ -103,38 +102,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         for _ in 0..ROUNDS {
             let earlier = structure.clone();
             let start = Instant::now();
-            let mut editor = structure.to_editor();
+            let (mut editor, mut positions) = placement::start(&structure);
             let built = start.elapsed();
             let start = Instant::now();
-            edit(&mut editor, target)?;
+            edit(&mut editor, &mut positions, target)?;
             let edited = start.elapsed();
-            // A host's remap of one per-atom column from old to new dense
-            // indices goes through the draft handles of every source atom.
             let start = Instant::now();
-            let handles = earlier
-                .topology()
-                .atom_ids()
-                .iter()
-                .map(|&atom| editor.topology().atom_handle(atom))
-                .collect::<Vec<_>>();
-            let mut remapped = start.elapsed();
-            let start = Instant::now();
-            let (mut published, correspondence) = editor.finish_with_correspondence()?;
+            let (mut published, map) = placement::finish(&structure, editor, &positions)?;
             let finished = start.elapsed();
             let start = Instant::now();
             published.perceive()?;
             let perceived = start.elapsed();
+            // A host's remap of one per-atom column from old to new atom
+            // indices.
             let start = Instant::now();
-            let map = handles
-                .iter()
-                .map(|handle| {
-                    handle
-                        .and_then(|handle| correspondence.atom(handle))
-                        .map(|(_, index)| index)
-                })
-                .collect::<Vec<Option<TopologyAtomIndex>>>();
-            remapped += start.elapsed();
-            black_box((&published, &map, target_index));
+            let remap = earlier
+                .topology()
+                .atom_ids()
+                .map(|atom| map.atom(atom))
+                .collect::<Vec<Option<AtomIndex>>>();
+            let remapped = start.elapsed();
+            black_box((&published, &remap));
             let cycle = built + edited + finished + perceived;
             for (phase, time) in phases
                 .iter_mut()
@@ -144,11 +132,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
         }
         for (phase, times) in [
-            "build the editor",
+            "build the draft (placement::start)",
             "edit",
-            "publish (finish_with_correspondence)",
+            "publish (placement::finish)",
             "perceive",
-            "remap through handles",
+            "remap through the edit map",
             "whole cycle (build, edit, publish, perceive)",
         ]
         .into_iter()
@@ -165,44 +153,85 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-type Edit = fn(&mut StructureEditor, InstanceAtomId) -> Result<(), Box<dyn Error>>;
+/// `copies` copies of `copy` merged into one structure, with their
+/// positions, occupancies, and B factors.
+fn merged_copies(copy: &Structure, copies: usize) -> Result<Structure, Box<dyn Error>> {
+    let source = copy.topology();
+    let mut editor = TopologyEditor::new();
+    let appended = (0..copies)
+        .map(|_| editor.append(source))
+        .collect::<Result<Vec<_>, _>>()?;
+    let (topology, published) = editor.finish()?;
+    let count = topology.atom_count();
+    let mut points = vec![None; count];
+    let mut occupancies = copy.occupancies().map(|_| vec![None; count]);
+    let mut b_factors = copy.b_factors().map(|_| vec![None; count]);
+    for map in &appended {
+        for atom in source.atom_ids() {
+            let merged = map
+                .atom(atom)
+                .and_then(|draft| published.atom(draft))
+                .ok_or("an atom was not appended")?
+                .index();
+            points[merged] = copy.position(atom);
+            if let (Some(merged_values), Some(values)) = (&mut occupancies, copy.occupancies()) {
+                merged_values[merged] = values[atom.index()];
+            }
+            if let (Some(merged_values), Some(values)) = (&mut b_factors, copy.b_factors()) {
+                merged_values[merged] = values[atom.index()];
+            }
+        }
+    }
+    let points = points
+        .into_iter()
+        .collect::<Option<Vec<Point3>>>()
+        .ok_or("an atom has no position")?;
+    let mut geometry = Geometry::new(Positions::from_nm(points)?);
+    geometry.set_occupancies(occupancies)?;
+    geometry.set_b_factors(b_factors)?;
+    Ok(Structure::from_parts(topology, geometry)?)
+}
 
-fn delete_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
-    let handle = editor
-        .topology()
-        .atom_handle(atom)
-        .ok_or("no source atom")?;
-    editor.delete_atom(handle)?;
+type Edit = fn(&mut TopologyEditor, &mut Vec<Point3>, AtomIndex) -> Result<(), Box<dyn Error>>;
+
+fn delete_atom(
+    editor: &mut TopologyEditor,
+    _: &mut Vec<Point3>,
+    atom: AtomIndex,
+) -> Result<(), Box<dyn Error>> {
+    editor.delete_atom(atom)?;
     Ok(())
 }
 
 /// Adds a carbon 1.5 Å from `atom`, bonded to it.
-fn add_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
-    let handle = editor
-        .topology()
-        .atom_handle(atom)
-        .ok_or("no source atom")?;
-    let near = editor
-        .position(handle)
+fn add_atom(
+    editor: &mut TopologyEditor,
+    positions: &mut Vec<Point3>,
+    atom: AtomIndex,
+) -> Result<(), Box<dyn Error>> {
+    let near = positions
+        .get(atom.index())
         .ok_or("no source position")?
         .scaled(Length::from_nm(1.0).as_angstrom());
-    let added = editor.add_atom(
-        Atom::new(Element::from_symbol("C").ok_or("no carbon")?),
+    let added = editor.add_atom(Atom::new(Element::from_symbol("C").ok_or("no carbon")?))?;
+    // Added atoms take the next draft slot.
+    debug_assert_eq!(added.index(), positions.len());
+    positions.push(
         (Point3::new(near.x + 1.5, near.y, near.z)).scaled(Length::from_angstrom(1.0).as_nm()),
-    )?;
-    editor.add_bond(handle, added, BondOrder::Single)?;
+    );
+    editor.add_bond(atom, added, BondOrder::Single)?;
     Ok(())
 }
 
 /// Bonds a carbon to `atom` at its free position nearest a direction, as a
 /// drag in a sketch does: the carbon joins the residue of `atom`.
-fn place_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
-    let handle = editor
-        .topology()
-        .atom_handle(atom)
-        .ok_or("no source atom")?;
-    editor.attach_atom(
-        handle,
+fn place_atom(
+    editor: &mut TopologyEditor,
+    positions: &mut Vec<Point3>,
+    atom: AtomIndex,
+) -> Result<(), Box<dyn Error>> {
+    Placement::new(editor, positions)?.attach_atom(
+        atom,
         Atom::new(Element::from_symbol("C").ok_or("no carbon")?),
         BondOrder::Single,
         AttachmentSite::Toward(Vector3::new(1.0, 0.0, 0.0)),
@@ -211,31 +240,31 @@ fn place_atom(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), 
 }
 
 /// Changes `atom`'s element: carbon to nitrogen, anything else to carbon.
-fn set_element(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
-    let handle = editor
-        .topology()
-        .atom_handle(atom)
-        .ok_or("no source atom")?;
-    let current = editor.topology().atom(handle).ok_or("no atom")?.clone();
+fn set_element(
+    editor: &mut TopologyEditor,
+    _: &mut Vec<Point3>,
+    atom: AtomIndex,
+) -> Result<(), Box<dyn Error>> {
+    let current = editor.atom(atom).ok_or("no atom")?.clone();
     let symbol = if current.element().symbol() == "C" {
         "N"
     } else {
         "C"
     };
     let element = Element::from_symbol(symbol).ok_or("no element")?;
-    editor.replace_atom(handle, current.with_element(element))?;
+    editor.replace_atom(atom, current.with_element(element))?;
     Ok(())
 }
 
 /// Raises `atom`'s formal charge by one.
-fn set_charge(editor: &mut StructureEditor, atom: InstanceAtomId) -> Result<(), Box<dyn Error>> {
-    let handle = editor
-        .topology()
-        .atom_handle(atom)
-        .ok_or("no source atom")?;
-    let current = editor.topology().atom(handle).ok_or("no atom")?.clone();
+fn set_charge(
+    editor: &mut TopologyEditor,
+    _: &mut Vec<Point3>,
+    atom: AtomIndex,
+) -> Result<(), Box<dyn Error>> {
+    let current = editor.atom(atom).ok_or("no atom")?.clone();
     let charge = current.formal_charge() + 1;
-    editor.replace_atom(handle, current.with_formal_charge(charge))?;
+    editor.replace_atom(atom, current.with_formal_charge(charge))?;
     Ok(())
 }
 

@@ -2,47 +2,33 @@
 //!
 //! The input is untrusted. Every count is checked against the read options
 //! before storage is reserved, storage grows only as bytes arrive, and
-//! molecules and topologies are rebuilt through the restore path
-//! ([`super::restore`]), so a malformed input yields a [`FormatError`], never
-//! a panic.
+//! topologies are rebuilt through the restore path ([`super::restore`]), so
+//! a malformed input yields a [`FormatError`], never a panic.
 //!
 //! The decoder reads the container's chunks in their one fixed order. It
-//! skips unknown ancillary chunks wherever they stand, the trailing bytes of
-//! known chunks and entries, and, when they fail their checks, perception
-//! chunks.
+//! skips unknown ancillary chunks wherever they stand, and the trailing
+//! bytes of known chunks and entries.
 
 use crate::provenance::{SourcedStructure, SourcedStructureSet};
 use std::io::{ErrorKind, Read};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 
-use super::chunks::{
-    self, Tag, GEOM, KEND, KNOWN, MAX_BLOCK_BYTES, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV, PVAL,
-    SSET, TOPO,
-};
+use super::chunks::{self, Tag, GEOM, KEND, KNOWN, MAX_BLOCK_BYTES, PROV, SSET, TOPO};
 use super::encode::ABSENT_STRING;
-use super::restore::{self, DefinitionParts, MoleculeParts, RestoredMolecule, TopologyParts};
+use super::restore::{self, ChainParts, ResidueParts, TopologyParts};
 use super::{
     NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions, NATIVE_FORMAT_OLDEST,
     NATIVE_FORMAT_VERSION, NATIVE_MAGIC, PRE_RELEASE_MAGIC,
 };
 use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
-use crate::fixed_u32_id::FixedId;
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
-    AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
-    DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule,
-    MoleculeProperties, PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId,
-    StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
-};
-use crate::perception::{
-    aromaticity::AromaticityModel,
-    conjugation::ConjugationModel,
-    resonance::{ResonanceGroup, ResonanceModel},
-    rings::{Ring, RingBasisModel, RingBasisState, RingMembership, RingSet},
-    valence::{ValenceModel, ValenceValidation},
-    Perception,
+    AlleneStereo, Atom, AtomRadical, AxisOrientation, AxisStereo, Bond, BondOrder,
+    DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, StereoCarrier,
+    StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation,
+    TetrahedralStereo,
 };
 use crate::properties::{
     OwnerProperties, PropertyColumn, PropertyKey, PropertyUnit, PropertyValue, RawPropertyTable,
@@ -51,9 +37,7 @@ use crate::structure::{
     Forces, Geometry, GeometryProperties, Positions, Structure, StructureSet, Velocities,
 };
 use crate::topology::{
-    AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
-    MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,
-    ResidueLabels, Topology, TopologyProperties,
+    AtomIndex, BondIndex, ChainIndex, ResidueIndex, ResidueLabels, Topology, TopologyProperties,
 };
 use crate::units::Time;
 
@@ -75,18 +59,18 @@ pub(crate) fn read_native(
     let mut decoder = Decoder::new(reader, options);
     let kind = decoder.header()?;
     let object = match kind {
-        NativeKind::Molecule => NativeObject::Molecule(Box::new(decoder.molecule()?)),
-        NativeKind::Topology => NativeObject::Topology(decoder.topology()?),
+        NativeKind::Topology => NativeObject::Topology(Box::new(decoder.topology()?)),
         NativeKind::Structure => {
             let structure = decoder.structure()?;
             if decoder.peek()? == PROV {
-                let provenance = decoder.chunk(PROV, Decoder::provenance)?;
+                let atoms = structure.topology().atom_count();
+                let provenance = decoder.chunk(PROV, |decoder| decoder.provenance(atoms))?;
                 NativeObject::SourcedStructure(Box::new(SourcedStructure {
                     structure,
                     provenance,
                 }))
             } else {
-                NativeObject::Structure(structure)
+                NativeObject::Structure(Box::new(structure))
             }
         }
         NativeKind::StructureSet => decoder.structure_set()?,
@@ -114,9 +98,6 @@ struct Decoder<'r, R: Read> {
     entry_left: Option<usize>,
     /// The next chunk's tag, read ahead.
     peeked: Option<Tag>,
-    /// Whether the input ended, failed, reached its byte limit, or lost its
-    /// framing. Such a failure ends the read even inside an ancillary chunk.
-    source_failed: bool,
 }
 
 impl<'r, R: Read> Decoder<'r, R> {
@@ -132,7 +113,6 @@ impl<'r, R: Read> Decoder<'r, R> {
             chunk_ended: false,
             entry_left: None,
             peeked: None,
-            source_failed: false,
         }
     }
 }
@@ -161,12 +141,6 @@ impl<R: Read> Decoder<'_, R> {
         .exceeding(limit)
     }
 
-    /// Whether `error` must end the read even inside an ancillary chunk: a
-    /// failure of the input or a limit.
-    fn is_fatal(&self, error: &FormatError) -> bool {
-        self.source_failed || error.kind() == DiagnosticKind::Limit
-    }
-
     // Input.
 
     /// Reads `buffer.len()` input bytes, as they stand, into the checksum.
@@ -176,11 +150,9 @@ impl<R: Read> Decoder<'_, R> {
             .and_then(|offset| offset.checked_add(buffer.len()));
         let max = self.options.max_input_bytes();
         if end.is_none_or(|end| end > max) {
-            self.source_failed = true;
             return Err(self.limit(Resource::InputBytes, max, end.unwrap_or(usize::MAX)));
         }
         if let Err(error) = self.source.read_exact(buffer) {
-            self.source_failed = true;
             return Err(if error.kind() == ErrorKind::UnexpectedEof {
                 self.error(DiagnosticKind::Syntax, "The input ends early.")
             } else {
@@ -258,8 +230,6 @@ impl<R: Read> Decoder<'_, R> {
             return Ok(false);
         }
         if length > MAX_BLOCK_BYTES {
-            // The chunk's end can no longer be found.
-            self.source_failed = true;
             return Err(self.error(
                 DiagnosticKind::Syntax,
                 format!("A block is {length} bytes long, more than 2,147,483,648."),
@@ -408,10 +378,6 @@ impl<R: Read> Decoder<'_, R> {
         Ok(self.array::<1>()?[0])
     }
 
-    fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.array()?))
-    }
-
     fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.array()?))
     }
@@ -455,48 +421,6 @@ impl<R: Read> Decoder<'_, R> {
             return Err(self.limit(resource, limit, count));
         }
         Ok(count)
-    }
-
-    /// A count of a perception section, at most `limit`, the size of the
-    /// molecule it describes. A larger count makes the section invalid.
-    fn section_count(&mut self, limit: usize, what: &str) -> Result<usize> {
-        let count = self.u32()? as usize;
-        if count > limit {
-            return Err(self.invalid(format!(
-                "The section lists {count} {what}, more than the molecule's {limit}."
-            )));
-        }
-        Ok(count)
-    }
-
-    /// A counted list of IDs of a perception section, at most `limit`.
-    fn section_ids(&mut self, limit: usize, what: &str) -> Result<Vec<u32>> {
-        let count = self.section_count(limit, what)?;
-        self.u32_array(count)
-    }
-
-    /// `count` ID lists of a perception section, each at most `limit` long.
-    /// The total is bounded only by the input, which holds every ID, so a
-    /// list too long fails the section, not the read.
-    fn section_lists<T>(
-        &mut self,
-        count: usize,
-        limit: usize,
-        what: &str,
-        id: impl Fn(u32) -> T,
-    ) -> Result<Vec<Vec<T>>> {
-        let lengths = self.u32_array(count)?;
-        if let Some(&length) = lengths.iter().find(|&&length| length as usize > limit) {
-            return Err(self.invalid(format!(
-                "The section lists {length} {what} in one entry, more than the molecule's {limit}."
-            )));
-        }
-        let total = lengths.iter().map(|&length| length as usize).sum();
-        let mut ids = self.u32_array(total)?.into_iter();
-        Ok(lengths
-            .into_iter()
-            .map(|length| ids.by_ref().take(length as usize).map(&id).collect())
-            .collect())
     }
 
     fn string_bytes(&mut self, len: usize) -> Result<String> {
@@ -602,10 +526,6 @@ impl<R: Read> Decoder<'_, R> {
 
     fn u32_array(&mut self, count: usize) -> Result<Vec<u32>> {
         self.fixed(count, u32::from_le_bytes)
-    }
-
-    fn u64_array(&mut self, count: usize) -> Result<Vec<u64>> {
-        self.fixed(count, u64::from_le_bytes)
     }
 
     /// A string column of `count` entries; absent entries are rejected when
@@ -724,11 +644,27 @@ impl<R: Read> Decoder<'_, R> {
                 .with_format_detail(NativeReadErrorKind::Magic));
         }
         let version = u32::from_le_bytes(self.raw_array()?);
-        // The oldest version is 1 and never rises, so only 0 is below it.
+        if version == 0 {
+            return Err(
+                self.invalid("The input states native format version 0, which is no version.")
+            );
+        }
+        let detail = NativeReadErrorKind::Version {
+            found: version,
+            oldest: NATIVE_FORMAT_OLDEST,
+            newest: NATIVE_FORMAT_VERSION,
+        };
         if version < NATIVE_FORMAT_OLDEST {
-            return Err(self.invalid(format!(
-                "The input states native format version {version}, which is no version."
-            )));
+            return Err(self
+                .error(
+                    DiagnosticKind::Unsupported,
+                    format!(
+                        "The input is in native format version {version}, which this Kekule no \
+                         longer reads. Write it again with the Kekule that wrote it, in another \
+                         format."
+                    ),
+                )
+                .with_format_detail(detail));
         }
         if version > NATIVE_FORMAT_VERSION {
             return Err(self
@@ -739,11 +675,7 @@ impl<R: Read> Decoder<'_, R> {
                          Kekule. Update Kekule to read it."
                     ),
                 )
-                .with_format_detail(NativeReadErrorKind::Version {
-                    found: version,
-                    oldest: NATIVE_FORMAT_OLDEST,
-                    newest: NATIVE_FORMAT_VERSION,
-                }));
+                .with_format_detail(detail));
         }
         let [code] = self.raw_array()?;
         if code > NativeKind::NEWEST_CODE {
@@ -785,20 +717,54 @@ impl<R: Read> Decoder<'_, R> {
         Ok(())
     }
 
-    // Molecules.
+    // Topology.
 
-    /// One molecule: its `MOLE` chunk and its perception chunks.
-    fn molecule(&mut self) -> Result<Molecule> {
-        let restored = self.chunk(MOLE, Self::represented)?;
-        let mut molecule = restored.molecule;
-        if let Some(perception) = self.perception(&molecule, restored.stereo_rewritten)? {
-            molecule.install_stored_perception(perception);
-        }
-        Ok(molecule)
+    /// A topology's `TOPO` chunk.
+    fn topology(&mut self) -> Result<Topology> {
+        self.chunk(TOPO, Self::topology_record)
     }
 
-    /// The represented chemistry of a `MOLE` chunk, restored.
-    fn represented(&mut self) -> Result<RestoredMolecule> {
+    /// The `TOPO` record, restored.
+    fn topology_record(&mut self) -> Result<Topology> {
+        let atoms = self.atom_columns()?;
+        let atom_count = atoms.len();
+        let bonds = self.bond_columns()?;
+        let bond_count = bonds.len();
+        let (stereo, groups) = self.stereo(atom_count.saturating_add(bond_count))?;
+        let chains = self.chains()?;
+        let residues = self.residues()?;
+        let in_residue = self.bits(atom_count)?;
+        let atom_residues = self.present(&in_residue, |raw| {
+            ResidueIndex::new(u32::from_le_bytes(raw))
+        })?;
+        let label_names = self.string_column(atom_count, false)?;
+        let author_names = self.string_column(atom_count, false)?;
+        let mut properties = TopologyProperties::default();
+        *properties.owner_mut() = self.owner()?;
+        *properties.atoms_mut() = self.table(atom_count)?;
+        *properties.bonds_mut() = self.table(bond_count)?;
+        *properties.chains_mut() = self.table(chains.len())?;
+        *properties.residues_mut() = self.table(residues.len())?;
+        restore::topology(TopologyParts {
+            atoms,
+            bonds,
+            stereo,
+            groups,
+            chains,
+            residues,
+            atom_residues,
+            label_names: label_names.entries().collect(),
+            author_names: author_names.entries().collect(),
+            properties,
+        })
+        .map_err(|violation| {
+            self.rejected(violation.kind(), "The stored topology is not valid.")
+                .with_source(violation)
+        })
+    }
+
+    /// The atom columns.
+    fn atom_columns(&mut self) -> Result<Vec<Atom>> {
         let atom_count = self.count(self.options.max_atoms(), Resource::Atoms)?;
         let elements = self.u8_array(atom_count)?;
         let isotopes = self.fixed(atom_count, u16::from_le_bytes)?;
@@ -820,43 +786,36 @@ impl<R: Read> Decoder<'_, R> {
                 atom_maps[index],
             )?);
         }
+        Ok(atoms)
+    }
 
+    /// The bond columns. Restore rejects endpoints past the atoms.
+    fn bond_columns(&mut self) -> Result<Vec<Bond>> {
         let bond_count = self.count(self.options.max_bonds(), Resource::Bonds)?;
         let first = self.u32_array(bond_count)?;
         let second = self.u32_array(bond_count)?;
         let orders = self.u8_array(bond_count)?;
         let mut bonds = Vec::with_capacity(bond_count);
-        let mut degrees = vec![0usize; atom_count];
         for index in 0..bond_count {
-            let (a, b) = (first[index], second[index]);
             let order = bond_order(orders[index]).ok_or_else(|| {
                 self.invalid(format!(
                     "Bond {index} has order code {}, which is unknown.",
                     orders[index]
                 ))
             })?;
-            bonds.push(Bond::new(AtomId::new(a), AtomId::new(b), order));
-            // Restore rejects endpoints past the atoms.
-            for endpoint in [a, b] {
-                if let Some(degree) = degrees.get_mut(endpoint as usize) {
-                    *degree += 1;
-                }
-            }
+            bonds.push(Bond::new(
+                AtomIndex::new(first[index]),
+                AtomIndex::new(second[index]),
+                order,
+            ));
         }
-        let adjacency = if self.tag("adjacency")? {
-            let mut ids = self.u32_array(degrees.iter().sum())?.into_iter();
-            let lists = degrees
-                .iter()
-                .map(|&degree| ids.by_ref().take(degree).map(BondId::new).collect())
-                .collect::<Vec<Vec<_>>>();
-            Some(lists)
-        } else {
-            None
-        };
+        Ok(bonds)
+    }
 
-        let element_limit = atom_count.saturating_add(bond_count);
-        let element_count = self.count(element_limit, Resource::Values)?;
-        let mut stereo = Vec::with_capacity(element_count);
+    /// The stereo elements, at most `limit`, and the stereo groups.
+    fn stereo(&mut self, limit: usize) -> Result<(Vec<StereoElementKind>, Vec<StereoGroup>)> {
+        let element_count = self.count(limit, Resource::Values)?;
+        let mut stereo = Vec::with_capacity(element_count.min(CHUNK_BYTES));
         for _ in 0..element_count {
             let code = self.u8()?;
             stereo.push(self.entry(|decoder| decoder.stereo_element(code))?);
@@ -873,28 +832,69 @@ impl<R: Read> Decoder<'_, R> {
         for (code, members) in group_kinds.into_iter().zip(members) {
             let kind = group_kind(code)
                 .ok_or_else(|| self.invalid(format!("The stereo group kind {code} is unknown.")))?;
-            groups.push(StereoGroup { kind, members });
+            groups.push(StereoGroup::new(kind, members));
         }
+        Ok((stereo, groups))
+    }
 
-        let mut properties = MoleculeProperties::new(atom_count, bond_count);
-        *properties.owner_mut() = self.owner()?;
-        *properties.atoms_mut() = self.table(atom_count)?;
-        *properties.bonds_mut() = self.table(bond_count)?;
-        restore::molecule(MoleculeParts {
-            atoms,
-            bonds,
-            adjacency,
-            stereo,
-            groups,
-            properties,
-        })
-        .map_err(|violation| {
-            self.rejected(
-                violation.kind(),
-                "The stored chemistry does not form a molecule.",
-            )
-            .with_source(violation)
-        })
+    /// The chains: their label and author identifiers.
+    fn chains(&mut self) -> Result<Vec<ChainParts>> {
+        let count = self.count(self.options.max_items(), Resource::Residues)?;
+        let labels = self.strings(count, true)?;
+        let authors = self.strings(count, false)?;
+        Ok(labels
+            .into_iter()
+            .zip(authors)
+            .map(|(label_id, author_id)| ChainParts {
+                label_id: label_id.unwrap_or_default(),
+                author_id,
+            })
+            .collect())
+    }
+
+    /// The residues: each one's chain and labels.
+    fn residues(&mut self) -> Result<Vec<ResidueParts>> {
+        let count = self.count(self.options.max_items(), Resource::Residues)?;
+        let chains = self.u32_array(count)?;
+        let names = self.string_column(count, true)?;
+        let label_comp_ids = self.string_column(count, false)?;
+        let author_comp_ids = self.string_column(count, false)?;
+        let has_label_seq = self.bits(count)?;
+        let label_seq_ids = self.present(&has_label_seq, i32::from_le_bytes)?;
+        let author_seq_ids = self.string_column(count, false)?;
+        let insertion_codes = self.string_column(count, false)?;
+        // Residues of copies of one chain, and of one kind in many chains,
+        // share their labels.
+        let columns = [
+            names,
+            label_comp_ids,
+            author_comp_ids,
+            author_seq_ids,
+            insertion_codes,
+        ];
+        let (keys, labels) = distinct_rows(
+            &columns,
+            label_seq_ids,
+            count,
+            |[name, label_comp_id, author_comp_id, author_seq_id, insertion_code], label_seq_id| {
+                ResidueLabels {
+                    name: name.unwrap_or_default().into(),
+                    label_comp_id: label_comp_id.map(Arc::from),
+                    author_comp_id: author_comp_id.map(Arc::from),
+                    label_seq_id,
+                    author_seq_id: author_seq_id.map(Arc::from),
+                    insertion_code: insertion_code.map(Arc::from),
+                }
+            },
+        );
+        Ok(chains
+            .into_iter()
+            .zip(keys)
+            .map(|(chain, key)| ResidueParts {
+                chain: ChainIndex::new(chain),
+                labels: labels[key as usize].clone(),
+            })
+            .collect())
     }
 
     /// One stored atom from its columns' values.
@@ -941,7 +941,7 @@ impl<R: Read> Decoder<'_, R> {
 
     fn carrier(&mut self) -> Result<StereoCarrier> {
         match self.u8()? {
-            0 => Ok(StereoCarrier::Atom(AtomId::new(self.u32()?))),
+            0 => Ok(StereoCarrier::Atom(AtomIndex::new(self.u32()?))),
             1 => Ok(StereoCarrier::ImplicitHydrogen),
             2 => Ok(StereoCarrier::ImplicitLonePair),
             other => Err(self.invalid(format!("The stereo carrier code {other} is unknown."))),
@@ -961,7 +961,7 @@ impl<R: Read> Decoder<'_, R> {
     fn stereo_element(&mut self, code: u8) -> Result<StereoElementKind> {
         match code {
             0 => {
-                let center = AtomId::new(self.u32()?);
+                let center = AtomIndex::new(self.u32()?);
                 let carriers = [
                     self.carrier()?,
                     self.carrier()?,
@@ -979,9 +979,9 @@ impl<R: Read> Decoder<'_, R> {
                 }))
             }
             1 => {
-                let bond = BondId::new(self.u32()?);
-                let left = AtomId::new(self.u32()?);
-                let right = AtomId::new(self.u32()?);
+                let bond = BondIndex::new(self.u32()?);
+                let left = AtomIndex::new(self.u32()?);
+                let right = AtomIndex::new(self.u32()?);
                 let left_carrier = self.carrier()?;
                 let right_carrier = self.carrier()?;
                 let orientation = self.orientation(
@@ -998,7 +998,7 @@ impl<R: Read> Decoder<'_, R> {
                 }))
             }
             2 => {
-                let axis = BondId::new(self.u32()?);
+                let axis = BondIndex::new(self.u32()?);
                 let carriers = [self.carrier()?, self.carrier()?];
                 let orientation = self.orientation(
                     AxisOrientation::Clockwise,
@@ -1011,9 +1011,9 @@ impl<R: Read> Decoder<'_, R> {
                 }))
             }
             3 => {
-                let center = AtomId::new(self.u32()?);
-                let left = AtomId::new(self.u32()?);
-                let right = AtomId::new(self.u32()?);
+                let center = AtomIndex::new(self.u32()?);
+                let left = AtomIndex::new(self.u32()?);
+                let right = AtomIndex::new(self.u32()?);
                 let left_carrier = self.carrier()?;
                 let right_carrier = self.carrier()?;
                 let orientation = self.orientation(
@@ -1031,211 +1031,6 @@ impl<R: Read> Decoder<'_, R> {
             }
             other => Err(self.invalid(format!("The stereo element kind {other} is unknown."))),
         }
-    }
-
-    // Perception.
-
-    /// The perception chunks after a molecule's `MOLE`, decoded unless the
-    /// options skip them. A section that cannot be decoded is discarded, and
-    /// so is CIP when restoring rewrote stereo into its canonical form:
-    /// element IDs stay, but the descriptors' carriers may not.
-    fn perception(
-        &mut self,
-        molecule: &Molecule,
-        stereo_rewritten: bool,
-    ) -> Result<Option<Perception>> {
-        let mut perception = Perception::default();
-        let mut stored = false;
-        for (tag, section) in [
-            (PVAL, PerceptionSection::Valence),
-            (PRNG, PerceptionSection::Rings),
-            (PARO, PerceptionSection::Aromaticity),
-            (PCNJ, PerceptionSection::Conjugation),
-            (PRES, PerceptionSection::Resonance),
-            (PCIP, PerceptionSection::Cip),
-        ] {
-            if self.peek()? != tag {
-                continue;
-            }
-            self.open(tag)?;
-            let stale = stereo_rewritten && section == PerceptionSection::Cip;
-            if self.options.perception() && !stale {
-                match self.perception_section(section, molecule) {
-                    Ok(mut decoded) => {
-                        perception.take_section(&mut decoded, section);
-                        stored = true;
-                    }
-                    Err(error) if self.is_fatal(&error) => return Err(error),
-                    Err(_) => {}
-                }
-            }
-            self.end_chunk()?;
-        }
-        Ok(stored.then_some(perception))
-    }
-
-    /// One perception section, as a state holding only that section.
-    fn perception_section(
-        &mut self,
-        section: PerceptionSection,
-        molecule: &Molecule,
-    ) -> Result<Perception> {
-        let (atom_count, bond_count) = (molecule.atom_count(), molecule.bond_count());
-        let built = |decoder: &Self, error| {
-            decoder
-                .invalid("The stored perception is not valid.")
-                .with_source(error)
-        };
-        let builder = Perception::builder();
-        let (builder, revision) = match section {
-            PerceptionSection::Valence => {
-                let model = match self.u8()? {
-                    0 => ValenceModel::RdkitLike,
-                    other => {
-                        return Err(self.invalid(format!("The valence model {other} is unknown.")))
-                    }
-                };
-                let revision = self.u16()?;
-                let validation = match self.u8()? {
-                    0 => ValenceValidation::Strict,
-                    1 => ValenceValidation::Permissive,
-                    other => {
-                        return Err(
-                            self.invalid(format!("The valence validation {other} is unknown."))
-                        )
-                    }
-                };
-                let count = self.section_count(atom_count, "atoms")?;
-                let atoms = self.u32_array(count)?;
-                let hydrogens = self.u8_array(count)?;
-                let assignments = atoms.into_iter().map(AtomId::new).zip(hydrogens).collect();
-                let builder = builder
-                    .with_valence(model, validation, assignments)
-                    .map_err(|error| built(self, error))?;
-                (builder, revision)
-            }
-            PerceptionSection::Rings => {
-                let atom_flags = self.bits(atom_count)?;
-                let bond_flags = self.bits(bond_count)?;
-                let (basis, revision) = if self.tag("ring basis")? {
-                    let model = match self.u8()? {
-                        0 => RingBasisModel::FiguerasSssrLike,
-                        other => {
-                            return Err(
-                                self.invalid(format!("The ring basis model {other} is unknown."))
-                            )
-                        }
-                    };
-                    let revision = self.u16()?;
-                    let fallback = self.bool()?;
-                    let ring_count = self.section_count(bond_count, "rings")?;
-                    let atoms = self.section_lists(ring_count, atom_count, "atoms", AtomId::new)?;
-                    let bonds = self.section_lists(ring_count, bond_count, "bonds", BondId::new)?;
-                    let rings = RingSet::from_rings(
-                        atoms
-                            .into_iter()
-                            .zip(bonds)
-                            .map(|(atoms, bonds)| Ring { atoms, bonds })
-                            .collect(),
-                    );
-                    let basis = if fallback {
-                        RingBasisState::with_depth_first_fallback(model, rings)
-                    } else {
-                        RingBasisState::new(model, rings)
-                    };
-                    (Some(basis), revision)
-                } else {
-                    (None, 0)
-                };
-                let membership = RingMembership::from_flags(atom_flags, bond_flags);
-                (builder.with_rings(membership, basis), revision)
-            }
-            PerceptionSection::Aromaticity => {
-                let model = match self.u8()? {
-                    0 => AromaticityModel::RdkitLike,
-                    1 => AromaticityModel::Mdl,
-                    other => {
-                        return Err(
-                            self.invalid(format!("The aromaticity model {other} is unknown."))
-                        )
-                    }
-                };
-                let revision = self.u16()?;
-                let atoms = self.section_ids(atom_count, "atoms")?;
-                let bonds = self.section_ids(bond_count, "bonds")?;
-                let builder = builder
-                    .with_aromaticity(
-                        model,
-                        atoms.into_iter().map(AtomId::new).collect(),
-                        bonds.into_iter().map(BondId::new).collect(),
-                    )
-                    .map_err(|error| built(self, error))?;
-                (builder, revision)
-            }
-            PerceptionSection::Conjugation => {
-                let model = match self.u8()? {
-                    0 => ConjugationModel::RdkitLike,
-                    other => {
-                        return Err(
-                            self.invalid(format!("The conjugation model {other} is unknown."))
-                        )
-                    }
-                };
-                let revision = self.u16()?;
-                let atoms = self.section_ids(atom_count, "atoms")?;
-                let bonds = self.section_ids(bond_count, "bonds")?;
-                let builder = builder
-                    .with_conjugation(
-                        model,
-                        atoms.into_iter().map(AtomId::new).collect(),
-                        bonds.into_iter().map(BondId::new).collect(),
-                    )
-                    .map_err(|error| built(self, error))?;
-                (builder, revision)
-            }
-            PerceptionSection::Resonance => {
-                let model = match self.u8()? {
-                    0 => ResonanceModel::ChargeMoves,
-                    other => {
-                        return Err(self.invalid(format!("The resonance model {other} is unknown.")))
-                    }
-                };
-                let revision = self.u16()?;
-                let group_count = self.section_count(bond_count, "groups")?;
-                let atoms = self.section_lists(group_count, atom_count, "atoms", AtomId::new)?;
-                let bonds = self.section_lists(group_count, bond_count, "bonds", BondId::new)?;
-                let groups = atoms
-                    .into_iter()
-                    .zip(bonds)
-                    .map(|(atoms, bonds)| ResonanceGroup { atoms, bonds })
-                    .collect();
-                let builder = builder
-                    .with_resonance(model, groups)
-                    .map_err(|error| built(self, error))?;
-                (builder, revision)
-            }
-            PerceptionSection::Cip => {
-                let revision = self.u16()?;
-                let element_count = molecule.stereo_elements().count();
-                let count = self.section_count(element_count, "descriptors")?;
-                let elements = self.u32_array(count)?;
-                let codes = self.u8_array(count)?;
-                let mut descriptors = Vec::with_capacity(count);
-                for (element, code) in elements.into_iter().zip(codes) {
-                    let descriptor = descriptor(code).ok_or_else(|| {
-                        self.invalid(format!("The CIP descriptor {code} is unknown."))
-                    })?;
-                    descriptors.push((StereoElementId::new(element), descriptor));
-                }
-                let builder = builder
-                    .with_cip_descriptors(descriptors)
-                    .map_err(|error| built(self, error))?;
-                (builder, revision)
-            }
-        };
-        let mut perception = builder.build();
-        perception.set_revision(section, revision);
-        Ok(perception)
     }
 
     // Properties.
@@ -1378,226 +1173,6 @@ impl<R: Read> Decoder<'_, R> {
             }
             _ => return Ok(None),
         }))
-    }
-
-    // Topology.
-
-    /// A topology: its molecule definitions and its `TOPO` chunk.
-    fn topology(&mut self) -> Result<Topology> {
-        let max_atoms = self.options.max_atoms();
-        let mut definitions = Vec::new();
-        loop {
-            definitions.push(self.molecule()?);
-            if definitions.len() > max_atoms {
-                return Err(self.limit(Resource::Components, max_atoms, definitions.len()));
-            }
-            match self.peek()? {
-                MOLE => {}
-                TOPO => break,
-                other => return Err(self.out_of_place(other, "\"MOLE\" or \"TOPO\"")),
-            }
-        }
-        self.chunk(TOPO, |decoder| decoder.topology_record(definitions))
-    }
-
-    fn topology_record(&mut self, molecules: Vec<Molecule>) -> Result<Topology> {
-        let max_atoms = self.options.max_atoms();
-        let max_bonds = self.options.max_bonds();
-        let definition_count = self.count(max_atoms, Resource::Components)?;
-        if definition_count != molecules.len() {
-            return Err(self.error(
-                DiagnosticKind::Inconsistent,
-                format!(
-                    "The topology states {}, and the input holds {}.",
-                    crate::diagnostics::counted(definition_count, "definition", "definitions"),
-                    crate::diagnostics::counted(molecules.len(), "molecule", "molecules"),
-                ),
-            ));
-        }
-        let codes = self.u8_array(definition_count)?;
-        let explicit = self.bits(definition_count)?;
-        let mut definitions = Vec::with_capacity(definition_count);
-        for ((molecule, code), explicit) in molecules.into_iter().zip(codes).zip(explicit) {
-            let class = molecule_class(code);
-            definitions.push(DefinitionParts {
-                molecule,
-                class,
-                explicit,
-            });
-        }
-        let instance_count = self.count(max_atoms, Resource::Components)?;
-        let raw_instances = self.u32_array(instance_count)?;
-        let mut instances = Vec::with_capacity(instance_count);
-        let (mut atom_total, mut bond_total) = (0usize, 0usize);
-        for (index, raw) in raw_instances.into_iter().enumerate() {
-            // The fields after the instances are sized by their atoms, so a
-            // missing definition fails here, as restore would fail it.
-            let Some(definition) = definitions.get(raw as usize) else {
-                let violation = restore::Violation::InstanceDefinitionMissing {
-                    instance: MoleculeInstanceId::from_index(index),
-                    definition: MoleculeDefinitionId::new(raw),
-                };
-                return Err(self
-                    .rejected(violation.kind(), "The stored topology is not valid.")
-                    .with_source(violation));
-            };
-            atom_total = atom_total.saturating_add(definition.molecule.atom_count());
-            bond_total = bond_total.saturating_add(definition.molecule.bond_count());
-            // A topology holds at most `TOPOLOGY_CAPACITY` atoms and bonds,
-            // whatever the caller's limits.
-            let atom_limit = max_atoms.min(crate::topology::TOPOLOGY_CAPACITY);
-            if atom_total > atom_limit {
-                return Err(self.limit(Resource::Atoms, atom_limit, atom_total));
-            }
-            let bond_limit = max_bonds.min(crate::topology::TOPOLOGY_CAPACITY);
-            if bond_total > bond_limit {
-                return Err(self.limit(Resource::Bonds, bond_limit, bond_total));
-            }
-            instances.push(MoleculeDefinitionId::new(raw));
-        }
-        let atom_order = if self.tag("atom order")? {
-            let raw = self.u32_array(atom_total.saturating_mul(2))?;
-            Some(
-                raw.as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|pair| {
-                        InstanceAtomId::new(MoleculeInstanceId::new(pair[0]), AtomId::new(pair[1]))
-                    })
-                    .collect(),
-            )
-        } else {
-            None
-        };
-        // Chains and residues may be empty, so the atom count does not bound
-        // them; sites and residue site lists are bounded by the atoms.
-        let max_items = self.options.max_items();
-        let chain_count = self.count(max_items, Resource::Residues)?;
-        let labels = self.strings(chain_count, true)?;
-        let authors = self.strings(chain_count, false)?;
-        let lists = self.lists(chain_count, max_items, Resource::Residues, ResidueId::new)?;
-        let chains = labels
-            .into_iter()
-            .zip(authors)
-            .zip(lists)
-            .map(|((label_id, author_id), residues)| RawChain {
-                label_id: label_id.unwrap_or_default(),
-                author_id,
-                residues,
-            })
-            .collect::<Vec<_>>();
-        let residue_count = self.count(max_items, Resource::Residues)?;
-        let residues = self.residues(residue_count, atom_total)?;
-        let site_count = self.count(atom_total, Resource::Atoms)?;
-        let sites = self.sites(site_count)?;
-        let mut properties = TopologyProperties::default();
-        *properties.owner_mut() = self.owner()?;
-        *properties.molecule_instances_mut() = self.table(instance_count)?;
-        *properties.atoms_mut() = self.table(atom_total)?;
-        *properties.bonds_mut() = self.table(bond_total)?;
-        *properties.chains_mut() = self.table(chain_count)?;
-        *properties.residues_mut() = self.table(residue_count)?;
-        *properties.atom_sites_mut() = self.table(site_count)?;
-        restore::topology(TopologyParts {
-            definitions,
-            instances,
-            atom_order,
-            chains,
-            residues,
-            sites,
-            properties,
-        })
-        .map_err(|violation| {
-            self.rejected(violation.kind(), "The stored topology is not valid.")
-                .with_source(violation)
-        })
-    }
-
-    fn residues(&mut self, count: usize, site_limit: usize) -> Result<RawResidues> {
-        let names = self.string_column(count, true)?;
-        let label_comp_ids = self.string_column(count, false)?;
-        let author_comp_ids = self.string_column(count, false)?;
-        let has_label_seq = self.bits(count)?;
-        let label_seq_ids = self.present(&has_label_seq, i32::from_le_bytes)?;
-        let author_seq_ids = self.string_column(count, false)?;
-        let insertion_codes = self.string_column(count, false)?;
-        let codes = self.u8_array(count)?;
-        let classes = codes.into_iter().map(residue_class).collect::<Vec<_>>();
-        let explicit = self.bits(count)?;
-        let (site_starts, sites) = self.packed_lists(count, site_limit, Resource::Atoms)?;
-        // Residues of copies of one chain, and of one kind in many chains,
-        // share their labels.
-        let columns = [
-            names,
-            label_comp_ids,
-            author_comp_ids,
-            author_seq_ids,
-            insertion_codes,
-        ];
-        let (label_keys, labels) = distinct_rows(
-            &columns,
-            label_seq_ids,
-            count,
-            |[name, label_comp_id, author_comp_id, author_seq_id, insertion_code], label_seq_id| {
-                ResidueLabels {
-                    name: name.unwrap_or_default().into(),
-                    label_comp_id: label_comp_id.map(Arc::from),
-                    author_comp_id: author_comp_id.map(Arc::from),
-                    label_seq_id,
-                    author_seq_id: author_seq_id.map(Arc::from),
-                    insertion_code: insertion_code.map(Arc::from),
-                }
-            },
-        );
-        Ok(RawResidues {
-            label_keys,
-            labels,
-            classes,
-            explicit,
-            site_starts,
-            sites: sites.into_iter().map(AtomSiteId::new).collect(),
-        })
-    }
-
-    /// The `count` atom sites: their atoms and metadata.
-    fn sites(&mut self, count: usize) -> Result<RawAtomSites> {
-        let atoms = self.u32_array(count.saturating_mul(2))?;
-        // Type symbols, label and author chain IDs, label and author atom
-        // names, in stored order.
-        let columns = [
-            self.string_column(count, false)?,
-            self.string_column(count, false)?,
-            self.string_column(count, false)?,
-            self.string_column(count, false)?,
-            self.string_column(count, false)?,
-        ];
-        // The sites of one atom name in one chain share their metadata.
-        let (metadata_keys, metadata) = distinct_rows(
-            &columns,
-            std::iter::repeat(()),
-            count,
-            |[type_symbol, label_asym_id, auth_asym_id, label_atom_id, auth_atom_id], ()| {
-                AtomSiteMetadata {
-                    type_symbol: type_symbol.map(str::to_owned),
-                    label_asym_id: label_asym_id.map(str::to_owned),
-                    auth_asym_id: auth_asym_id.map(str::to_owned),
-                    label_atom_id: label_atom_id.map(str::to_owned),
-                    auth_atom_id: auth_atom_id.map(str::to_owned),
-                }
-            },
-        );
-        Ok(RawAtomSites {
-            atoms: atoms
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|atom| {
-                    InstanceAtomId::new(MoleculeInstanceId::new(atom[0]), AtomId::new(atom[1]))
-                })
-                .collect(),
-            metadata_keys,
-            metadata,
-        })
     }
 
     // Structures.
@@ -1754,11 +1329,12 @@ impl<R: Read> Decoder<'_, R> {
             .map_err(|error| self.structure_error(error))?;
         *set.properties_mut() = head.owner;
         if !head.provenance {
-            return Ok(NativeObject::StructureSet(set));
+            return Ok(NativeObject::StructureSet(Box::new(set)));
         }
+        let atoms = set.topology().atom_count();
         let mut provenance = Vec::with_capacity(set.len().min(CHUNK_BYTES));
         for _ in 0..set.len() {
-            provenance.push(self.chunk(PROV, Self::provenance)?);
+            provenance.push(self.chunk(PROV, |decoder| decoder.provenance(atoms))?);
         }
         Ok(NativeObject::SourcedStructureSet(Box::new(
             SourcedStructureSet { set, provenance },
@@ -1807,51 +1383,4 @@ fn group_kind(code: u8) -> Option<StereoGroupKind> {
         4 => StereoGroupKind::Or,
         _ => return None,
     })
-}
-
-fn descriptor(code: u8) -> Option<StereoDescriptor> {
-    Some(match code {
-        0 => StereoDescriptor::R,
-        1 => StereoDescriptor::S,
-        2 => StereoDescriptor::LowerR,
-        3 => StereoDescriptor::LowerS,
-        4 => StereoDescriptor::SeqTrans,
-        5 => StereoDescriptor::SeqCis,
-        6 => StereoDescriptor::E,
-        7 => StereoDescriptor::Z,
-        8 => StereoDescriptor::M,
-        9 => StereoDescriptor::P,
-        10 => StereoDescriptor::LowerM,
-        11 => StereoDescriptor::LowerP,
-        _ => return None,
-    })
-}
-
-/// The molecule class of `code`, an annotation code: an unknown one, of a
-/// newer Kekule, reads as [`MoleculeClass::Other`].
-fn molecule_class(code: u8) -> MoleculeClass {
-    match code {
-        0 => MoleculeClass::Protein,
-        1 => MoleculeClass::Dna,
-        2 => MoleculeClass::Rna,
-        3 => MoleculeClass::Carbohydrate,
-        4 => MoleculeClass::Water,
-        5 => MoleculeClass::Ion,
-        6 => MoleculeClass::SmallMolecule,
-        _ => MoleculeClass::Other,
-    }
-}
-
-/// The residue class of `code`, an annotation code: an unknown one, of a
-/// newer Kekule, reads as [`ResidueClass::Other`].
-fn residue_class(code: u8) -> ResidueClass {
-    match code {
-        0 => ResidueClass::AminoAcid,
-        1 => ResidueClass::DnaNucleotide,
-        2 => ResidueClass::RnaNucleotide,
-        3 => ResidueClass::Carbohydrate,
-        4 => ResidueClass::Water,
-        5 => ResidueClass::Ion,
-        _ => ResidueClass::Other,
-    }
 }

@@ -1,4 +1,4 @@
-//! Interpretation of a SMILES document into connected molecules with source
+//! Interpretation of a SMILES document into one topology with source
 //! mappings.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -7,21 +7,19 @@ use std::ops::Range;
 
 use crate::algorithms::localize_source_aromatic_bonds;
 use crate::diagnostics::{
-    DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, SourceLocation,
-    UnsupportedContent,
+    DiagnosticKind, Format, FormatError, Issue, SourceLocation, UnsupportedContent,
 };
+use crate::fixed_u32_id::FixedId;
 use crate::io::{
     canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo, NormalizationError,
     NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::molecule::{
-    AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, BondId, BondOrder, Element, Graph,
-    ImplicitHydrogens, Molecule, MoleculeEditor, SlotLiveness, StereoCarrier, StereoElement,
-    StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    AlleneStereo, Atom, AtomRadical, AxisOrientation, BondOrder, Element, Graph, ImplicitHydrogens,
+    SlotLiveness, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
+    TetrahedralOrientation, TetrahedralStereo,
 };
-use crate::topology::{
-    InstanceAtomId, Topology, TopologyAtomIndex, TopologyBuildError, TopologyBuilder,
-};
+use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 
 use super::cx::{CxFeatures, CxStereoGroup, SmilesCxField};
 use super::parse::{
@@ -62,32 +60,20 @@ pub(super) fn interpret_error(
         .at(SourceLocation::at_column(1, offset + 1))
 }
 
-fn component_count_error(actual: usize) -> FormatError {
-    FormatError::interpret(
-        Format::Smiles,
-        DiagnosticKind::Inconsistent,
-        format!("The SMILES holds {actual} molecules, not one."),
-    )
-    .with_detail(FormatErrorDetail::ComponentCount { actual })
-}
-
 /// Correspondence between one interpreted atom and its source atom.
+///
+/// Atom `i` of the interpretation's topology is atom `i` of the record, as
+/// CXSMILES atom references count it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmilesAtomMapping {
-    atom: AtomId,
-    source_index: usize,
+    atom: AtomIndex,
     source_span: Range<usize>,
 }
 
 impl SmilesAtomMapping {
-    /// Zero-based atom index in the complete source record, before partitioning.
-    /// CXSMILES atom references use this index, not a component-local `AtomId`.
-    pub const fn source_index(&self) -> usize {
-        self.source_index
-    }
-
-    /// The atom in the component's molecule.
-    pub const fn atom(&self) -> AtomId {
+    /// The atom in the topology, which is also its zero-based position in
+    /// the record.
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -100,13 +86,13 @@ impl SmilesAtomMapping {
 /// Correspondence between one interpreted bond and its source syntax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmilesBondMapping {
-    bond: BondId,
+    bond: BondIndex,
     source_offset: usize,
 }
 
 impl SmilesBondMapping {
-    /// The bond in the component's molecule.
-    pub const fn bond(&self) -> BondId {
+    /// The bond in the topology.
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
 
@@ -117,7 +103,7 @@ impl SmilesBondMapping {
     }
 }
 
-/// Source correspondence and issues of one interpreted SMILES component.
+/// Source correspondence and issues of one interpreted SMILES record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmilesInterpretationReport {
     atom_mappings: Vec<SmilesAtomMapping>,
@@ -127,12 +113,12 @@ pub struct SmilesInterpretationReport {
 }
 
 impl SmilesInterpretationReport {
-    /// One mapping per atom of the component.
+    /// One mapping per atom of the topology, in atom order.
     pub fn atom_mappings(&self) -> &[SmilesAtomMapping] {
         &self.atom_mappings
     }
 
-    /// One mapping per bond of the component.
+    /// One mapping per bond of the topology, in bond order.
     pub fn bond_mappings(&self) -> &[SmilesBondMapping] {
         &self.bond_mappings
     }
@@ -142,11 +128,11 @@ impl SmilesInterpretationReport {
         &self.created_stereo_elements
     }
 
-    /// The stereo marks the molecule omits, each an issue naming its atoms
-    /// by their dense index in the interpretation's topology, components in
-    /// order, with the byte column of the mark's atom or bond in the record.
+    /// The stereo marks the topology omits, each an issue naming its atoms
+    /// by their index in the interpretation's topology, with the byte column
+    /// of the mark's atom or bond in the record.
     ///
-    /// The molecule omits a mark that asserts what nothing there can hold,
+    /// The topology omits a mark that asserts what nothing there can hold,
     /// and the mark stays in the [`SmilesDocument`]:
     /// - an `@` or `@@` at an atom that is no stereocenter: a nitrogen that
     ///   inverts, as in an open-chain amine (`C[N@](CC)CCC`), or exchanges
@@ -176,46 +162,14 @@ impl SmilesInterpretationReport {
     }
 }
 
-/// Interpretation of one connected SMILES component.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SmilesComponentInterpretation {
-    source_span: Range<usize>,
-    molecule: Molecule,
-    report: SmilesInterpretationReport,
-}
-
-impl SmilesComponentInterpretation {
-    /// Bounding span of the source fragments containing this component.
-    /// Spans can overlap when branches interleave disconnected components.
-    pub fn source_span(&self) -> Range<usize> {
-        self.source_span.clone()
-    }
-
-    /// The component's connected molecule, without perception.
-    pub fn molecule(&self) -> &Molecule {
-        &self.molecule
-    }
-
-    /// Source correspondence of the component.
-    pub fn report(&self) -> &SmilesInterpretationReport {
-        &self.report
-    }
-
-    /// Consumes the component into its molecule.
-    pub fn into_molecule(self) -> Molecule {
-        self.molecule
-    }
-
-    /// Splits the component into its molecule and report.
-    pub fn into_parts(self) -> (Molecule, SmilesInterpretationReport) {
-        (self.molecule, self.report)
-    }
-}
-
-/// Canonical interpretation of one SMILES document as connected molecules.
+/// Canonical interpretation of one SMILES record as one topology.
+///
+/// Dot-separated components are molecules of the one topology
+/// ([`Topology::molecules`]); its atoms are in source order.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SmilesInterpretation {
-    components: Vec<SmilesComponentInterpretation>,
+    topology: Topology,
+    report: SmilesInterpretationReport,
     name: Option<String>,
     cx_extension: Option<String>,
     omitted_cx_extension_span: Option<Range<usize>>,
@@ -249,112 +203,33 @@ impl SmilesInterpretation {
             .map(|field| field.span.clone())
     }
 
-    /// Connected components in source order of their first atom.
-    pub fn components(&self) -> &[SmilesComponentInterpretation] {
-        &self.components
+    /// The topology, without perception or hierarchy.
+    pub fn topology(&self) -> &Topology {
+        &self.topology
     }
 
-    /// The molecule of each component, in [`Self::components`] order.
-    pub fn molecules(&self) -> impl ExactSizeIterator<Item = &Molecule> + DoubleEndedIterator {
-        self.components
-            .iter()
-            .map(SmilesComponentInterpretation::molecule)
+    /// Source correspondence and issues.
+    pub fn report(&self) -> &SmilesInterpretationReport {
+        &self.report
     }
 
-    /// Consumes the interpretation into one molecule per component, in
-    /// [`Self::components`] order.
-    pub fn into_molecules(self) -> Vec<Molecule> {
-        self.components
-            .into_iter()
-            .map(SmilesComponentInterpretation::into_molecule)
-            .collect()
+    /// Consumes the interpretation into its topology.
+    pub fn into_topology(self) -> Topology {
+        self.topology
     }
 
-    /// Projects every source component into one topology instance.
-    ///
-    /// Component order becomes authoritative topology instance order. Dense
-    /// atom order is the source atom order ([`SmilesAtomMapping::source_index`]),
-    /// which interleaves components when ring closures join atoms across dots.
-    /// The projection fabricates no hierarchy and runs no perception.
-    ///
-    /// # Errors
-    ///
-    /// A [`TopologyBuildError`] when the components exceed topology capacity.
-    pub fn into_topology(self) -> Result<Topology, TopologyBuildError> {
-        let mut builder = TopologyBuilder::new();
-        builder.reserve_definitions(self.components.len())?;
-        builder.reserve_instances(self.components.len())?;
-        let mut source = Vec::new();
-        for component in self.components {
-            let (molecule, report) = component.into_parts();
-            let definition = builder.add_molecule_definition(molecule)?;
-            let instance = builder.add_instance(definition)?;
-            source.extend(report.atom_mappings.iter().map(|mapping| {
-                (
-                    mapping.source_index,
-                    InstanceAtomId::new(instance, mapping.atom),
-                )
-            }));
-        }
-        source.sort_unstable_by_key(|&(index, _)| index);
-        builder.set_atom_order(source.into_iter().map(|(_, atom)| atom))?;
-        builder.build()
-    }
-
-    /// Convenience access for callers that require exactly one component.
-    ///
-    /// Prefer [`Self::components`] for general SMILES input. An input with
-    /// several connected components returns a component-count error.
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Inconsistent`] with
-    /// [`FormatErrorDetail::ComponentCount`] unless there is exactly one
-    /// component; [`Self::report`], [`Self::into_molecule`] and
-    /// [`Self::into_parts`] fail the same way.
-    pub fn molecule(&self) -> Result<&Molecule, FormatError> {
-        Ok(self.single_component()?.molecule())
-    }
-
-    /// Convenience report access for an interpretation known to contain one component.
-    pub fn report(&self) -> Result<&SmilesInterpretationReport, FormatError> {
-        Ok(self.single_component()?.report())
-    }
-
-    /// Consumes an interpretation known to contain exactly one component.
-    pub fn into_molecule(self) -> Result<Molecule, FormatError> {
-        Ok(self.into_single_component()?.into_molecule())
-    }
-
-    /// Consumes an interpretation known to contain exactly one component and its report.
-    pub fn into_parts(self) -> Result<(Molecule, SmilesInterpretationReport), FormatError> {
-        Ok(self.into_single_component()?.into_parts())
-    }
-
-    fn single_component(&self) -> Result<&SmilesComponentInterpretation, FormatError> {
-        match self.components.as_slice() {
-            [component] => Ok(component),
-            components => Err(component_count_error(components.len())),
-        }
-    }
-
-    fn into_single_component(mut self) -> Result<SmilesComponentInterpretation, FormatError> {
-        if self.components.len() != 1 {
-            return Err(component_count_error(self.components.len()));
-        }
-        Ok(self
-            .components
-            .pop()
-            .expect("length was checked to contain one SMILES component"))
+    /// Splits the interpretation into its topology and report.
+    pub fn into_parts(self) -> (Topology, SmilesInterpretationReport) {
+        (self.topology, self.report)
     }
 }
 
-/// Interprets each connected SMILES component independently.
+/// Interprets one SMILES document as one topology.
 ///
 /// Parsing remains record-level: [`SmilesDocument`] preserves the complete
 /// source and fragment separators. Ring closures may join dot-separated
-/// fragments. Interpretation turns each connected component into one [`Molecule`] with component-local atom and
-/// bond identifiers while retaining mappings to the original source offsets.
+/// fragments. Atoms keep their source order, and each connected component
+/// becomes one molecule of the topology.
 pub(crate) fn interpret_smiles_document(
     document: &SmilesDocument,
     options: SmilesInterpretOptions,
@@ -381,80 +256,30 @@ fn interpret_document(
             ..CxFeatures::default()
         },
     };
-    let component_count = document
-        .program
-        .atoms
-        .iter()
-        .map(|atom| atom.component)
-        .max()
-        .map_or(0, |last| last + 1);
-    let fragment_spans = document
-        .fragment_token_ranges()
-        .iter()
-        .map(|range| fragment_source_span(document, range.clone()))
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut source_spans = vec![document.source().len()..0; component_count];
-    // Partition once. Dot-separated records can contain as many components as
-    // atoms, so rescanning the complete program per component is quadratic.
-    let mut programs = (0..component_count)
-        .map(|_| ComponentProgram::default())
-        .collect::<Vec<_>>();
-    let mut fragment = 0;
-    for (index, atom) in document.program.atoms.iter().enumerate() {
-        programs[atom.component].atoms.push(index);
-        while fragment_spans[fragment].end <= atom.span.start {
-            fragment += 1;
-        }
-        let span = &mut source_spans[atom.component];
-        span.start = span.start.min(fragment_spans[fragment].start);
-        span.end = span.end.max(fragment_spans[fragment].end);
-    }
-    for (index, bond) in document.program.bonds.iter().enumerate() {
-        programs[bond.component].bonds.push(index);
-    }
-    for pending in &document.program.chirality {
-        programs[document.program.atoms[pending.center].component]
-            .chirality
-            .push(*pending);
-    }
-    for group in &cx.groups {
-        let mut atoms_by_component = BTreeMap::<usize, Vec<usize>>::new();
+    // Enhanced stereo groups are installed per molecule: a group that spans
+    // several components is split at component boundaries.
+    let mut groups_by_component = BTreeMap::<(usize, usize), Vec<usize>>::new();
+    for (index, group) in cx.groups.iter().enumerate() {
         for &atom in &group.atoms {
-            atoms_by_component
-                .entry(document.program.atoms[atom].component)
+            groups_by_component
+                .entry((document.program.atoms[atom].component, index))
                 .or_default()
                 .push(atom);
         }
-        for (component, atoms) in atoms_by_component {
-            programs[component].groups.push(CxStereoGroup {
-                kind: group.kind,
-                atoms,
-                offset: group.offset,
-            });
-        }
     }
-    let mut components = Vec::with_capacity(component_count);
-    let mut atom_offset = 0;
-    for (program, source_span) in programs.iter().zip(source_spans) {
-        let (molecule, report) = interpret_smiles_program_component(
-            &document.program,
-            program,
-            document.source(),
-            &cx.radicals,
-        )?;
-        let mut report = report;
-        report.issues = (report.issues.into_iter())
-            .map(|issue| issue.offset_atoms(atom_offset))
-            .collect();
-        atom_offset += u32::try_from(molecule.atom_count()).unwrap_or(u32::MAX);
-        components.push(SmilesComponentInterpretation {
-            source_span,
-            molecule,
-            report,
-        });
-    }
+    let groups = groups_by_component
+        .into_iter()
+        .map(|((_, index), atoms)| CxStereoGroup {
+            kind: cx.groups[index].kind,
+            atoms,
+            offset: cx.groups[index].offset,
+        })
+        .collect::<Vec<_>>();
+    let (topology, report) =
+        interpret_smiles_program(&document.program, &groups, document.source(), &cx.radicals)?;
     Ok(SmilesInterpretation {
-        components,
+        topology,
+        report,
         name: document.name().map(str::to_owned),
         cx_extension: document.cx_extension().map(str::to_owned),
         omitted_cx_extension_span: if base_only {
@@ -466,59 +291,20 @@ fn interpret_document(
     })
 }
 
-fn fragment_source_span(
-    document: &SmilesDocument,
-    token_range: Range<usize>,
-) -> Result<Range<usize>, FormatError> {
-    if token_range.is_empty() {
-        return Err(interpret_error(
-            DiagnosticKind::Syntax,
-            document.source().len(),
-            "A SMILES component is empty.".to_owned(),
-        ));
-    }
-    let first = document.tokens().get(token_range.start).ok_or_else(|| {
-        interpret_error(
-            DiagnosticKind::Syntax,
-            document.source().len(),
-            "A component starts outside the SMILES.".to_owned(),
-        )
-    })?;
-    let last = document
-        .tokens()
-        .get(token_range.end.saturating_sub(1))
-        .ok_or_else(|| {
-            interpret_error(
-                DiagnosticKind::Syntax,
-                document.source().len(),
-                "A component ends outside the SMILES.".to_owned(),
-            )
-        })?;
-    Ok(first.span().start..last.span().end)
-}
-
-#[derive(Default)]
-struct ComponentProgram {
-    atoms: Vec<usize>,
-    bonds: Vec<usize>,
-    chirality: Vec<PendingChirality>,
-    groups: Vec<CxStereoGroup>,
-}
-
-fn interpret_smiles_program_component(
+fn interpret_smiles_program(
     program: &SmilesProgram,
-    component: &ComponentProgram,
+    groups: &[CxStereoGroup],
     source: &str,
     radicals: &BTreeMap<usize, AtomRadical>,
-) -> Result<(Molecule, SmilesInterpretationReport), FormatError> {
-    validate_smiles_source_aromaticity(program, component, source)?;
+) -> Result<(Topology, SmilesInterpretationReport), FormatError> {
+    validate_smiles_source_aromaticity(program, source)?;
     let end_offset = source.len();
 
-    let mut editor = crate::molecule::MoleculeEditor::new();
-    let mut source_to_atom = BTreeMap::<usize, AtomId>::new();
+    // Added atoms keep their declared hydrogen counts.
+    let mut editor = TopologyEditor::new();
+    let mut source_to_atom = BTreeMap::<usize, AtomIndex>::new();
     let mut atom_mappings = Vec::new();
-    for &index in &component.atoms {
-        let record = &program.atoms[index];
+    for (index, record) in program.atoms.iter().enumerate() {
         let atom = interpret_smiles_atom(&record.syntax, record.span.start)?;
         let atom_id = editor.add_atom(atom).map_err(|error| {
             interpret_error(
@@ -531,7 +317,6 @@ fn interpret_smiles_program_component(
         source_to_atom.insert(index, atom_id);
         atom_mappings.push(SmilesAtomMapping {
             atom: atom_id,
-            source_index: index,
             source_span: record.span.clone(),
         });
     }
@@ -539,20 +324,19 @@ fn interpret_smiles_program_component(
     let mut source_aromatic_bonds = BTreeSet::new();
     let mut source_stereo = Vec::new();
     let mut first_aromatic_offset = None;
-    for &index in &component.bonds {
-        let bond = &program.bonds[index];
+    for bond in &program.bonds {
         let left = source_to_atom.get(&bond.left).copied().ok_or_else(|| {
             interpret_error(
                 DiagnosticKind::Chemistry,
                 bond.offset,
-                "The first atom of the bond is outside its component.".to_owned(),
+                "The first atom of the bond is outside the SMILES.".to_owned(),
             )
         })?;
         let right = source_to_atom.get(&bond.right).copied().ok_or_else(|| {
             interpret_error(
                 DiagnosticKind::Chemistry,
                 bond.offset,
-                "The second atom of the bond is outside its component.".to_owned(),
+                "The second atom of the bond is outside the SMILES.".to_owned(),
             )
         })?;
         let (order, source_aromatic) = interpret_smiles_bond_token(bond.token);
@@ -569,7 +353,7 @@ fn interpret_smiles_program_component(
                 interpret_error(
                     DiagnosticKind::Chemistry,
                     bond.direction_offset.unwrap_or(bond.offset),
-                    "The atom before the directional bond is outside its component.".to_owned(),
+                    "The atom before the directional bond is outside the SMILES.".to_owned(),
                 )
             })?;
             source_stereo.push(SourceStereoBondMark {
@@ -601,16 +385,16 @@ fn interpret_smiles_program_component(
             editor
                 .atom_mut(atom_id)
                 .expect("source atom is live")
-                .radical = Some(*radical);
+                .set_radical(Some(*radical));
             continue;
         }
-        let molecule = editor.graph();
-        let atom = molecule.atom(atom_id).expect("source atom is live");
+        let graph = editor.graph();
+        let atom = graph.atom(atom_id).expect("source atom is live");
         if let ImplicitHydrogens::Fixed(hydrogens) = atom.hydrogens {
             let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
                 atom,
-                crate::molecule::valence_model::explicit_valence(molecule, atom_id),
-                molecule
+                crate::molecule::valence_model::explicit_valence(graph, atom_id),
+                graph
                     .incident_bonds(atom_id)
                     .expect("source atom is live")
                     .count(),
@@ -619,14 +403,14 @@ fn interpret_smiles_program_component(
             editor
                 .atom_mut(atom_id)
                 .expect("source atom is live")
-                .radical = AtomRadical::new(electrons, None);
+                .set_radical(AtomRadical::new(electrons, None));
         }
     }
 
     let (mut omitted_allene_stereo, unsaturated_marks) = add_smiles_chirality_elements(
         &mut editor,
         &source_to_atom,
-        &component.chirality,
+        &program.chirality,
         program,
         end_offset,
     )?;
@@ -656,7 +440,7 @@ fn interpret_smiles_program_component(
         unpaired_directional_bonds.len(),
         publication_report.warnings.len()
     );
-    super::cx::install_stereo_groups(&mut editor, &source_to_atom, &component.groups)?;
+    super::cx::install_stereo_groups(&mut editor, &source_to_atom, groups)?;
     let (mut omitted_tetrahedral_stereo, mut omitted_double_bond_stereo) =
         (unsaturated_marks, Vec::new());
     for element in remove_nonstereogenic_source_stereo(
@@ -672,7 +456,15 @@ fn interpret_smiles_program_component(
             StereoElementKind::Axis(_) => {}
         }
     }
-    let (molecule, ids) = editor.finish_with_correspondence().map_err(|error| {
+    // Publication renumbers stereo elements densely in their order, after
+    // pruning what is no longer eligible; atoms and bonds are never deleted.
+    editor.prune_ineligible_stereo();
+    let stereo_ids = editor
+        .stereo_element_ids()
+        .enumerate()
+        .map(|(dense, id)| (id, StereoElementId::from_index(dense)))
+        .collect::<BTreeMap<_, _>>();
+    let (topology, ids) = editor.publish().map_err(|error| {
         interpret_error(
             DiagnosticKind::Chemistry,
             atom_mappings
@@ -682,63 +474,30 @@ fn interpret_smiles_program_component(
         )
         .with_source(error)
     })?;
-    // Publication renumbers IDs densely and may prune canonicalized stereo.
-    for mapping in &mut atom_mappings {
-        mapping.atom = ids
-            .atom(mapping.atom)
-            .expect("interpreted atoms survive publication");
-    }
-    for mapping in &mut bond_mappings {
-        mapping.bond = ids
-            .bond(mapping.bond)
-            .expect("interpreted bonds survive publication");
-    }
+    debug_assert!(ids
+        .atoms()
+        .iter()
+        .enumerate()
+        .all(|(old, new)| { new.is_some_and(|new| new.index() == old) }));
     let created_stereo_elements = publication_report
         .created_stereo_elements
         .into_iter()
-        .filter_map(|element| ids.stereo_element(element))
+        .filter_map(|element| stereo_ids.get(&element).copied())
         .collect();
-    let mut omitted_tetrahedral_stereo = omitted_tetrahedral_stereo
-        .into_iter()
-        .map(|atom| {
-            ids.atom(atom)
-                .expect("interpreted atoms survive publication")
-        })
-        .collect::<Vec<_>>();
     omitted_tetrahedral_stereo.sort_unstable();
-    let mut omitted_double_bond_stereo = omitted_double_bond_stereo
-        .into_iter()
-        .map(|bond| {
-            ids.bond(bond)
-                .expect("interpreted bonds survive publication")
-        })
-        .collect::<Vec<_>>();
     omitted_double_bond_stereo.sort_unstable();
-    let mut omitted_allene_stereo = omitted_allene_stereo
-        .into_iter()
-        .map(|atom| {
-            ids.atom(atom)
-                .expect("interpreted atoms survive publication")
-        })
-        .collect::<Vec<_>>();
     omitted_allene_stereo.sort_unstable();
-    let mut unpaired_directional_bonds = unpaired_directional_bonds
-        .into_iter()
-        .map(|bond| {
-            ids.bond(bond)
-                .expect("interpreted bonds survive publication")
-        })
-        .collect::<Vec<_>>();
+    let mut unpaired_directional_bonds = unpaired_directional_bonds;
     unpaired_directional_bonds.sort_unstable();
     let issues = omitted_stereo_issues(
-        &molecule,
+        &topology,
         &atom_mappings,
         &bond_mappings,
         [&omitted_tetrahedral_stereo, &omitted_allene_stereo],
         [&omitted_double_bond_stereo, &unpaired_directional_bonds],
     );
     Ok((
-        molecule,
+        topology,
         SmilesInterpretationReport {
             atom_mappings,
             bond_mappings,
@@ -750,29 +509,29 @@ fn interpret_smiles_program_component(
 
 /// One issue per omitted mark: at stereocenters that are none and allenes
 /// that cannot have a configuration, then at double bonds that cannot have
-/// E/Z and at unpaired directional bonds. Atoms are the molecule's own, to be
-/// offset by the component's place in the topology.
+/// E/Z and at unpaired directional bonds.
 fn omitted_stereo_issues(
-    molecule: &Molecule,
+    topology: &Topology,
     atom_mappings: &[SmilesAtomMapping],
     bond_mappings: &[SmilesBondMapping],
-    [centers, allenes]: [&[AtomId]; 2],
-    [double_bonds, unpaired]: [&[BondId]; 2],
+    [centers, allenes]: [&[AtomIndex]; 2],
+    [double_bonds, unpaired]: [&[BondIndex]; 2],
 ) -> Vec<Issue> {
-    let mapping = |atom: AtomId| atom_mappings.iter().find(|mapping| mapping.atom == atom);
-    let number =
-        |atom: AtomId| mapping(atom).map_or(atom.index(), |mapping| mapping.source_index) + 1;
-    let at_atom = |atom: AtomId| mapping(atom).map(|mapping| mapping.source_span.start);
-    let at_bond = |bond: BondId| {
-        (bond_mappings.iter())
-            .find(|mapping| mapping.bond == bond)
+    let number = |atom: AtomIndex| atom.index() + 1;
+    let at_atom = |atom: AtomIndex| {
+        atom_mappings
+            .get(atom.index())
+            .map(|mapping| mapping.source_span.start)
+    };
+    let at_bond = |bond: BondIndex| {
+        bond_mappings
+            .get(bond.index())
             .map(|mapping| mapping.source_offset)
     };
-    let index = |atom: AtomId| u32::try_from(atom.index()).ok().map(TopologyAtomIndex::new);
-    let issue = |message: String, offset: Option<usize>, atoms: &[AtomId]| {
+    let issue = |message: String, offset: Option<usize>, atoms: &[AtomIndex]| {
         Issue::note(message)
             .at(offset.map(|offset| SourceLocation::at_column(1, offset + 1)))
-            .with_atoms(atoms.iter().filter_map(|&atom| index(atom)))
+            .with_atoms(atoms.iter().copied())
     };
     let mut issues = Vec::new();
     for &atom in centers {
@@ -796,7 +555,7 @@ fn omitted_stereo_issues(
             &[atom],
         ));
     }
-    let ends = |bond: BondId| molecule.bond(bond).map(|bond| [bond.a(), bond.b()]);
+    let ends = |bond: BondIndex| topology.bond(bond).map(|bond| [bond.a(), bond.b()]);
     for (bonds, message) in [
         (
             double_bonds,
@@ -832,15 +591,13 @@ fn canonicalization_error_offset(
         .bond_location_hint()
         .and_then(|bond| {
             bond_mappings
-                .iter()
-                .find(|mapping| mapping.bond == bond)
+                .get(bond.index())
                 .map(|mapping| mapping.source_offset)
         })
         .or_else(|| {
             error.atom_location_hint().and_then(|atom| {
                 atom_mappings
-                    .iter()
-                    .find(|mapping| mapping.atom == atom)
+                    .get(atom.index())
                     .map(|mapping| mapping.source_span.start)
             })
         })
@@ -856,12 +613,10 @@ fn canonicalization_error_offset(
 /// same staged subgraph before any canonical molecule is constructed.
 fn validate_smiles_source_aromaticity(
     program: &SmilesProgram,
-    component: &ComponentProgram,
     source: &str,
 ) -> Result<(), FormatError> {
     let mut source_aromatic_atoms = BTreeSet::new();
-    for &index in &component.atoms {
-        let record = &program.atoms[index];
+    for (index, record) in program.atoms.iter().enumerate() {
         let imported = program.imported_aromatic_atoms.contains(&index);
         if record.syntax.aromatic != imported {
             return Err(interpret_error(
@@ -876,10 +631,9 @@ fn validate_smiles_source_aromaticity(
     }
 
     let mut atoms_with_source_aromatic_bonds = BTreeSet::new();
-    for bond in component
+    for bond in program
         .bonds
         .iter()
-        .map(|&index| &program.bonds[index])
         .filter(|bond| bond.token == SmilesBondToken::Aromatic)
     {
         if !source_aromatic_atoms.contains(&bond.left)
@@ -957,12 +711,12 @@ const fn interpret_smiles_direction(direction: SmilesDirectionToken) -> SourceSt
 }
 
 fn add_smiles_bond(
-    editor: &mut MoleculeEditor,
-    left: AtomId,
-    right: AtomId,
+    editor: &mut TopologyEditor,
+    left: AtomIndex,
+    right: AtomIndex,
     order: BondOrder,
     offset: usize,
-) -> Result<BondId, FormatError> {
+) -> Result<BondIndex, FormatError> {
     editor.add_bond(left, right, order).map_err(|error| {
         interpret_error(DiagnosticKind::Chemistry, offset, "Cannot add the bond.")
             .with_source(error)
@@ -980,12 +734,12 @@ fn add_smiles_bond(
 /// second neighbor to the third, seen from the first, as at a tetrahedral
 /// center.
 fn add_smiles_chirality_elements(
-    editor: &mut MoleculeEditor,
-    source_to_atom: &BTreeMap<usize, AtomId>,
+    editor: &mut TopologyEditor,
+    source_to_atom: &BTreeMap<usize, AtomIndex>,
     centers: &[PendingChirality],
     program: &SmilesProgram,
     offset: usize,
-) -> Result<(Vec<AtomId>, Vec<AtomId>), FormatError> {
+) -> Result<(Vec<AtomIndex>, Vec<AtomIndex>), FormatError> {
     let (mut omitted_allenes, mut omitted_centers) = (Vec::new(), Vec::new());
     let marked = centers
         .iter()
@@ -1093,7 +847,10 @@ fn add_smiles_chirality_elements(
 }
 
 /// The atom at the other end of a double, triple or quadruple bond of `atom`.
-fn multiple_bond_partner<L: SlotLiveness>(molecule: &Graph<L>, atom: AtomId) -> Option<AtomId> {
+fn multiple_bond_partner<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    atom: AtomIndex,
+) -> Option<AtomIndex> {
     molecule
         .incident_bonds(atom)?
         .find(|(_, bond)| {
@@ -1108,12 +865,12 @@ fn multiple_bond_partner<L: SlotLiveness>(molecule: &Graph<L>, atom: AtomId) -> 
 /// Adds the allene element of the mark `pending` at `center`, or returns
 /// false when an end has not two distinct substituents to carry it.
 fn add_smiles_allene_element(
-    editor: &mut MoleculeEditor,
-    source_to_atom: &BTreeMap<usize, AtomId>,
+    editor: &mut TopologyEditor,
+    source_to_atom: &BTreeMap<usize, AtomIndex>,
     program: &SmilesProgram,
     pending: &PendingChirality,
-    center: AtomId,
-    ends: [(AtomId, AtomId); 2],
+    center: AtomIndex,
+    ends: [(AtomIndex, AtomIndex); 2],
     offset: usize,
 ) -> Result<bool, FormatError> {
     let mut lists = Vec::with_capacity(2);
@@ -1135,7 +892,7 @@ fn add_smiles_allene_element(
                         interpret_error(
                             DiagnosticKind::Chemistry,
                             offset,
-                            "A neighbor of the allene is outside its component.",
+                            "A neighbor of the allene is not an atom of the record.",
                         )
                     })?;
                     carriers.push(StereoCarrier::Atom(neighbor));
@@ -1209,8 +966,8 @@ fn add_smiles_allene_element(
 
 fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
     mol: &Graph<L>,
-    center: AtomId,
-    source_to_atom: &BTreeMap<usize, AtomId>,
+    center: AtomIndex,
+    source_to_atom: &BTreeMap<usize, AtomIndex>,
     carriers: Vec<PendingStereoCarrier>,
     offset: usize,
 ) -> Result<Vec<StereoCarrier>, FormatError> {
@@ -1225,7 +982,7 @@ fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
                     interpret_error(
                         DiagnosticKind::Chemistry,
                         offset,
-                        "A neighbor of the stereocenter is outside its component.".to_owned(),
+                        "A neighbor of the stereocenter is not an atom of the record.".to_owned(),
                     )
                 }),
             PendingStereoCarrier::Resolved(SmilesStereoCarrier::ImplicitHydrogen) => {
@@ -1258,7 +1015,7 @@ fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
 
 fn smiles_tetrahedral_center_can_have_lone_pair<L: SlotLiveness>(
     mol: &Graph<L>,
-    center: AtomId,
+    center: AtomIndex,
 ) -> bool {
     mol.atom(center)
         .map(|atom| {

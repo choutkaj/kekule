@@ -1,5 +1,6 @@
 //! Kekule's native binary serialization: exact, versioned persistence of one
-//! molecule, topology, structure, or structure set, and of a structure or structure set with its source's provenance.
+//! topology, structure, or structure set, and of a structure or structure
+//! set with its source's provenance.
 //!
 //! The byte layout is specified in `docs/native-format.md`; the encoder and
 //! decoder here implement that specification and nothing else.
@@ -14,7 +15,6 @@ mod restore;
 
 use crate::diagnostics::{DiagnosticKind, Format, FormatError};
 use crate::io::{StructureInterpretation, StructureSetInterpretation};
-use crate::molecule::Molecule;
 use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::Topology;
@@ -41,12 +41,12 @@ const PRE_RELEASE_MAGIC: [u8; 8] = [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x
 /// The native format version this crate writes, and the newest it reads.
 ///
 /// New data is a new chunk, field, or code and keeps the version; only a
-/// change of the container itself would raise it.
-pub const NATIVE_FORMAT_VERSION: u32 = 1;
+/// change of the container or of a record's layout raises it.
+pub const NATIVE_FORMAT_VERSION: u32 = 2;
 
 /// The oldest native format version this crate reads. Once a version is
 /// released, it never rises.
-pub const NATIVE_FORMAT_OLDEST: u32 = 1;
+pub const NATIVE_FORMAT_OLDEST: u32 = 2;
 
 /// Default [`NativeReadOptions::max_input_bytes`]: 64 GiB.
 const DEFAULT_NATIVE_MAX_INPUT_BYTES: usize = 64 << 30;
@@ -64,10 +64,9 @@ impl NativeKind {
     /// shares the code of one without; its `PROV` chunks tell them apart.
     pub(super) const fn code(self) -> u8 {
         match self {
-            Self::Molecule => 1,
-            Self::Topology => 2,
-            Self::Structure | Self::SourcedStructure => 3,
-            Self::StructureSet | Self::SourcedStructureSet => 4,
+            Self::Topology => 1,
+            Self::Structure | Self::SourcedStructure => 2,
+            Self::StructureSet | Self::SourcedStructureSet => 3,
         }
     }
 
@@ -75,16 +74,15 @@ impl NativeKind {
     /// structure or structure set code gives the kind without provenance.
     pub(super) const fn from_code(code: u8) -> Option<Self> {
         Some(match code {
-            1 => Self::Molecule,
-            2 => Self::Topology,
-            3 => Self::Structure,
-            4 => Self::StructureSet,
+            1 => Self::Topology,
+            2 => Self::Structure,
+            3 => Self::StructureSet,
             _ => return None,
         })
     }
 
     /// The largest header code a reader knows.
-    pub(super) const NEWEST_CODE: u8 = 4;
+    pub(super) const NEWEST_CODE: u8 = 3;
 
     /// The kind as a noun phrase with an indefinite article, such as "a
     /// structure with provenance".
@@ -95,7 +93,7 @@ impl NativeKind {
 
 /// The object a native writer encodes, borrowed from its owner.
 ///
-/// Converts from a borrowed [`Molecule`], [`Topology`], [`Structure`],
+/// Converts from a borrowed [`Topology`], [`Structure`],
 /// [`StructureSet`], [`SourcedStructure`], [`SourcedStructureSet`],
 /// [`StructureInterpretation`], or [`StructureSetInterpretation`]. The report
 /// of an interpretation is not stored.
@@ -108,7 +106,6 @@ pub struct NativeSource<'a> {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum NativeContent<'a> {
-    Molecule(&'a Molecule),
     Topology(&'a Topology),
     Structure(&'a Structure),
     SourcedStructure(&'a Structure, &'a StructureProvenance),
@@ -147,7 +144,6 @@ impl<'a> NativeSource<'a> {
     /// The kind of object this source encodes.
     pub const fn kind(&self) -> NativeKind {
         match self.content {
-            NativeContent::Molecule(_) => NativeKind::Molecule,
             NativeContent::Topology(_) => NativeKind::Topology,
             NativeContent::Structure(_) => NativeKind::Structure,
             NativeContent::SourcedStructure(..) => NativeKind::SourcedStructure,
@@ -169,7 +165,7 @@ macro_rules! native_source_from {
     )*};
 }
 
-native_source_from!(Molecule, Topology, Structure, StructureSet);
+native_source_from!(Topology, Structure, StructureSet);
 
 /// Stores the structure and its provenance; the report of its interpretation
 /// is not stored.
@@ -202,20 +198,19 @@ impl<'a> From<&'a SourcedStructureSet> for NativeSource<'a> {
 /// One object decoded from native input.
 ///
 /// A decoded topology, including the shared topology of a structure, is a
-/// new publication with a fresh layout identity and the stored semantic IDs.
+/// new publication with a fresh layout and the stored indices. It holds no
+/// perception, which the format does not store.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum NativeObject {
-    /// A molecule.
-    Molecule(Box<Molecule>),
     /// A topology.
-    Topology(Topology),
+    Topology(Box<Topology>),
     /// A structure with its topology.
-    Structure(Structure),
+    Structure(Box<Structure>),
     /// A structure with its topology and its source's provenance.
     SourcedStructure(Box<SourcedStructure>),
     /// A structure set with its topology and geometries.
-    StructureSet(StructureSet),
+    StructureSet(Box<StructureSet>),
     /// A structure set with its topology and one provenance per geometry.
     SourcedStructureSet(Box<SourcedStructureSet>),
 }
@@ -224,7 +219,6 @@ impl NativeObject {
     /// The kind of this object.
     pub const fn kind(&self) -> NativeKind {
         match self {
-            Self::Molecule(_) => NativeKind::Molecule,
             Self::Topology(_) => NativeKind::Topology,
             Self::Structure(_) => NativeKind::Structure,
             Self::SourcedStructure(_) => NativeKind::SourcedStructure,
@@ -247,19 +241,6 @@ impl NativeObject {
         .with_format_detail(NativeReadErrorKind::Kind { expected, found })
     }
 
-    /// The decoded molecule.
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
-    pub fn into_molecule(self) -> Result<Molecule, FormatError> {
-        match self {
-            Self::Molecule(value) => Ok(*value),
-            other => Err(other.kind_error(NativeKind::Molecule)),
-        }
-    }
-
     /// The decoded topology.
     ///
     /// # Errors
@@ -268,7 +249,7 @@ impl NativeObject {
     /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_topology(self) -> Result<Topology, FormatError> {
         match self {
-            Self::Topology(value) => Ok(value),
+            Self::Topology(value) => Ok(*value),
             other => Err(other.kind_error(NativeKind::Topology)),
         }
     }
@@ -282,7 +263,7 @@ impl NativeObject {
     /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_structure(self) -> Result<Structure, FormatError> {
         match self {
-            Self::Structure(value) => Ok(value),
+            Self::Structure(value) => Ok(*value),
             Self::SourcedStructure(value) => Ok(value.into_structure()),
             other => Err(other.kind_error(NativeKind::Structure)),
         }
@@ -311,7 +292,7 @@ impl NativeObject {
     /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_structure_set(self) -> Result<StructureSet, FormatError> {
         match self {
-            Self::StructureSet(value) => Ok(value),
+            Self::StructureSet(value) => Ok(*value),
             Self::SourcedStructureSet(value) => Ok(value.into_structure_set()),
             other => Err(other.kind_error(NativeKind::StructureSet)),
         }
@@ -332,38 +313,12 @@ impl NativeObject {
     }
 }
 
-/// Options of the native writer.
-///
-/// The default stores every installed perception section, so a reader can
-/// reinstall it instead of perceiving again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NativeWriteOptions {
-    perception: bool,
-}
-
-impl Default for NativeWriteOptions {
-    fn default() -> Self {
-        Self { perception: true }
-    }
-}
-
-impl NativeWriteOptions {
-    /// Whether every installed perception section is stored with its
-    /// provenance. Installed valence is stored either way, so the inferred
-    /// hydrogen counts a user saw survive a later change of the valence
-    /// model.
-    pub const fn perception(&self) -> bool {
-        self.perception
-    }
-
-    /// Sets [`Self::perception`]. Without perception a reader restores
-    /// represented chemistry and valence, and perceives the rest on demand.
-    #[must_use]
-    pub const fn with_perception(mut self, perception: bool) -> Self {
-        self.perception = perception;
-        self
-    }
-}
+/// Options of the native writer. The format stores everything its objects
+/// hold, so there are none yet; the type keeps the writer's signature when
+/// one is added.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NativeWriteOptions {}
 
 /// Options and resource limits of the native reader.
 ///
@@ -373,7 +328,6 @@ impl NativeWriteOptions {
 /// [`LimitExceeded`](crate::diagnostics::LimitExceeded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeReadOptions {
-    perception: bool,
     max_input_bytes: usize,
     max_atoms: usize,
     max_bonds: usize,
@@ -384,7 +338,6 @@ pub struct NativeReadOptions {
 impl Default for NativeReadOptions {
     fn default() -> Self {
         Self {
-            perception: true,
             max_input_bytes: DEFAULT_NATIVE_MAX_INPUT_BYTES,
             max_atoms: DEFAULT_NATIVE_MAX_ATOMS,
             max_bonds: DEFAULT_NATIVE_MAX_BONDS,
@@ -436,36 +389,18 @@ macro_rules! native_limit {
 }
 
 impl NativeReadOptions {
-    /// Whether stored perception is installed rather than skipped. Each
-    /// stored section is checked against the decoded chemistry as
-    /// [`Molecule::install_perception`](crate::molecule::Molecule::install_perception)
-    /// checks it; a section that fails is discarded, never failing the
-    /// read.
-    pub const fn perception(&self) -> bool {
-        self.perception
-    }
-
-    /// Sets [`Self::perception`].
-    #[must_use]
-    pub const fn with_perception(mut self, perception: bool) -> Self {
-        self.perception = perception;
-        self
-    }
-
     native_limit!(
         /// Maximum bytes read, trailer included; 64 GiB by default.
         max_input_bytes,
         with_max_input_bytes
     );
     native_limit!(
-        /// Maximum atoms of one molecule or topology, counting every instance
-        /// of a reused definition; 100,000,000 by default.
+        /// Maximum atoms of one topology; 100,000,000 by default.
         max_atoms,
         with_max_atoms
     );
     native_limit!(
-        /// Maximum bonds of one molecule or topology, counting every instance
-        /// of a reused definition; 200,000,000 by default.
+        /// Maximum bonds of one topology; 200,000,000 by default.
         max_bonds,
         with_max_bonds
     );
@@ -474,9 +409,8 @@ impl NativeReadOptions {
         /// record stores only the number of.
         ///
         /// It also bounds every other stored list that atoms or bonds do not
-        /// bound: property columns and owner values, hierarchy chains and
-        /// residues, and the residues listed by all chains together.
-        /// 100,000,000 by default.
+        /// bound: property columns and owner values, and hierarchy chains
+        /// and residues. 100,000,000 by default.
         max_items,
         with_max_items
     );

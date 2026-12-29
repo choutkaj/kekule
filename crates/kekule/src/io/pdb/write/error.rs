@@ -6,7 +6,7 @@ use crate::diagnostics::{
     DiagnosticKind, GeometryField, LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
-use crate::topology::{InstanceAtomId, InstanceBondId, MoleculeInstanceId};
+use crate::topology::{AtomIndex, BondIndex};
 #[cfg(doc)]
 use crate::{
     components::ComponentLibrary,
@@ -28,7 +28,7 @@ pub enum PdbWriteErrorKind {
     /// identifier columns.
     InvalidChainId {
         /// An atom of the chain.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The identifier.
         chain_id: String,
     },
@@ -36,7 +36,7 @@ pub enum PdbWriteErrorKind {
     /// ASCII without whitespace.
     InvalidResidueName {
         /// An atom of the residue.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The name.
         name: String,
     },
@@ -44,7 +44,7 @@ pub enum PdbWriteErrorKind {
     /// printable ASCII without whitespace.
     InvalidAtomName {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The name.
         name: String,
     },
@@ -52,14 +52,14 @@ pub enum PdbWriteErrorKind {
     /// tell them apart.
     DuplicateAtomName {
         /// The second atom with the name.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The name.
         name: String,
     },
     /// The insertion code is not one printable ASCII character.
     InvalidInsertionCode {
         /// An atom of the residue.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The code.
         code: String,
     },
@@ -67,15 +67,9 @@ pub enum PdbWriteErrorKind {
     /// from -999 to 2,436,111, the range of four hybrid-36 columns.
     InvalidResidueNumber {
         /// An atom of the residue.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The author sequence number, if any.
         number: Option<String>,
-    },
-    /// The residue's atoms are not consecutive in dense atom order, which
-    /// writers keep, so a reader would split the residue.
-    NonContiguousResidue {
-        /// The first atom that resumes the residue.
-        atom: InstanceAtomId,
     },
     /// More atom and `TER` records than five hybrid-36 columns number.
     TooManyAtoms {
@@ -85,22 +79,22 @@ pub enum PdbWriteErrorKind {
     /// A coordinate does not fit the `%8.3f` columns, -999.999 to 9999.999 Å.
     CoordinateOutOfRange {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// An occupancy does not fit the `%6.2f` columns, -99.99 to 999.99.
     OccupancyOutOfRange {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// A B factor does not fit the `%6.2f` columns, -99.99 to 999.99 Å².
     BFactorOutOfRange {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// A formal charge outside PDB's one-digit range -9..=9.
     FormalChargeOutOfRange {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// Its charge.
         charge: i8,
     },
@@ -110,13 +104,15 @@ pub enum PdbWriteErrorKind {
     /// fail.
     UnsupportedAtomField {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The field.
         field: AtomField,
     },
-    /// A molecule instance carries represented stereo, with
-    /// [`PdbWriteOptions::chemistry`] set to fail.
-    UnsupportedStereo(MoleculeInstanceId),
+    /// A molecule, by its position in
+    /// [`Topology::molecules`](crate::topology::Topology::molecules),
+    /// carries represented stereo, with [`PdbWriteOptions::chemistry`] set
+    /// to fail.
+    UnsupportedStereo(usize),
     /// A bond `CONECT` cannot state, with [`PdbWriteOptions::chemistry`] set
     /// to fail. Readers take a pair listed once as single, twice as double,
     /// and three times as triple, and a metal and a non-metal of different
@@ -128,7 +124,7 @@ pub enum PdbWriteErrorKind {
     /// different residues have no listing.
     UnsupportedBondOrder {
         /// The bond.
-        bond: InstanceBondId,
+        bond: BondIndex,
         /// Its order.
         order: BondOrder,
     },
@@ -147,7 +143,7 @@ pub enum PdbWriteErrorKind {
     /// coordination, can hold such bonds.
     DictionaryBondConflict {
         /// The two atoms.
-        atoms: [InstanceAtomId; 2],
+        atoms: [AtomIndex; 2],
         /// The structure's bond order between them, if they are bonded.
         order: Option<BondOrder>,
     },
@@ -158,7 +154,7 @@ pub enum PdbWriteErrorKind {
     /// hydrogens reads as +1.
     ChargeNotReadBack {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The structure's charge, in e.
         charge: i8,
         /// The charge a reader gives it, in e.
@@ -170,7 +166,7 @@ pub enum PdbWriteErrorKind {
     /// disulfide between cysteine `SG` atoms. No record keeps them apart.
     InferredBond {
         /// The two atoms.
-        atoms: [InstanceAtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// The 1-based geometry `geometry` of a structure set has state PDB cannot
     /// carry, with [`PdbWriteOptions::geometry_metadata`] set to fail.
@@ -234,11 +230,6 @@ impl fmt::Display for PdbWriteErrorKind {
                 ),
                 None => write!(f, "The residue of {atom} has no sequence number."),
             },
-            Self::NonContiguousResidue { atom } => write!(
-                f,
-                "{} resumes its residue after atoms of another residue.",
-                Capitalized(atom)
-            ),
             Self::TooManyAtoms { serials } => write!(
                 f,
                 "The entry needs {} serial numbers. PDB has {}.",
@@ -269,7 +260,7 @@ impl fmt::Display for PdbWriteErrorKind {
             ),
             Self::UnsupportedStereo(molecule) => write!(
                 f,
-                "The stereochemistry of {molecule} has no PDB representation."
+                "The stereochemistry of molecule {molecule} has no PDB representation."
             ),
             Self::UnsupportedBondOrder { bond, order } => write!(
                 f,

@@ -10,7 +10,7 @@ use kekule::diagnostics::{
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
-use kekule::topology::Topology;
+use kekule::topology::{AtomIndex, Topology};
 use kekule::traj::io::xyz::{IndexedXyzReader, XyzReadOptions, XyzReader, XyzWriter};
 use kekule::traj::io::{
     create_trajectory_writer, detect_trajectory_format, open_indexed_trajectory,
@@ -879,8 +879,8 @@ fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
 #[test]
 fn xyz_writer_reports_the_charges_isotopes_and_hydrogens_it_leaves_out() {
     // Acetate labeled with carbon-13.
-    let topology = kekule::smiles::to_topology("[13CH3]C(=O)[O-]").unwrap();
-    let oxide = topology.atom_ids()[3];
+    let topology = Arc::new(kekule::smiles::to_topology("[13CH3]C(=O)[O-]").unwrap());
+    let oxide = AtomIndex::new(3);
     let (text, report) = write_one_frame(Arc::clone(&topology));
     // Before perception the carbonyl carbon and oxygen have unknown inferred
     // counts, which XYZ readers would fix at zero, as well as the methyl's
@@ -947,7 +947,7 @@ fn xyz_writer_reports_the_atom_sites_and_hydrogens_of_a_protein() {
         .interpret(Default::default())
         .unwrap();
     let topology = interpretation.structure().shared_topology();
-    let amine = topology.atom_ids()[0];
+    let amine = AtomIndex::new(0);
     let (_, report) = write_one_frame(Arc::clone(&topology));
     // Heavy atoms only: every implicit count is inferred and unperceived,
     // and the termini take their pH 7 charges.

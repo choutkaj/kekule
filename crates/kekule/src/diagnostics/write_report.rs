@@ -1,7 +1,7 @@
 //! What a writer does with content its format cannot hold, and the report of
 //! what it left out.
 use super::GeometryField;
-use crate::topology::InstanceAtomId;
+use crate::topology::AtomIndex;
 
 /// What a structure writer does with state its format cannot represent, such
 /// as a periodic cell in a Molfile. Representable state is always written.
@@ -80,7 +80,7 @@ pub enum WriteOmission {
         /// The atoms whose charges readers do not give back.
         atoms: usize,
         /// The first such atom in written order.
-        first: Option<InstanceAtomId>,
+        first: Option<AtomIndex>,
     },
     /// Isotopes the format cannot name, of this many atoms.
     Isotopes {

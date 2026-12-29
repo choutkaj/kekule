@@ -8,8 +8,8 @@ use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifWriteErrorKind};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbWriteErrorKind};
-use kekule::structure::{Structure, StructureEditor};
-use kekule::topology::edit::EditAtomId;
+use kekule::structure::Structure;
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Length;
 
 use super::protonation::{
@@ -22,9 +22,9 @@ fn bonds(structure: &Structure) -> BTreeSet<(usize, usize, String)> {
     structure
         .topology()
         .bonds()
-        .map(|bond| {
-            let [a, b] = bond.atoms().map(|atom| atom.index().index());
-            (a.min(b), a.max(b), format!("{:?}", bond.bond().order()))
+        .map(|(_, bond)| {
+            let [a, b] = [bond.a().index(), bond.b().index()];
+            (a.min(b), a.max(b), format!("{:?}", bond.order()))
         })
         .collect()
 }
@@ -33,7 +33,7 @@ fn charges(structure: &Structure) -> Vec<i8> {
     structure
         .topology()
         .atoms()
-        .map(|atom| atom.atom().formal_charge())
+        .map(|(_, atom)| atom.formal_charge())
         .collect()
 }
 
@@ -65,22 +65,18 @@ fn unread_charge(structure: &Structure) -> [(i8, i8); 2] {
 }
 
 /// The atom named `name` of the only residue of chain `asym`.
-fn atom(editor: &StructureEditor, asym: &str, name: &str) -> EditAtomId {
-    let topology = editor.topology();
+fn atom(topology: &Topology, asym: &str, name: &str) -> AtomIndex {
     topology
         .atom_ids()
         .find(|&atom| {
-            let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
-            let site = topology.atom_site(site).unwrap();
-            let residue = topology.residue(site.residue()).unwrap();
-            topology.chain(residue.chain()).unwrap().label_id() == asym
-                && site.metadata().label_atom_id() == Some(name)
+            let residue = topology.residue_of(atom).unwrap();
+            residue.chain().label_id() == asym && topology.label_atom_name(atom) == Some(name)
         })
         .unwrap()
 }
 
-fn position(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
-    editor
+fn position(structure: &Structure, atom: AtomIndex) -> Point3 {
+    structure
         .position(atom)
         .unwrap()
         .scaled(Length::from_nm(1.0).as_angstrom())
@@ -127,21 +123,20 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
     // A reader links the residues of a peptide with a single bond and rejects
     // records of another order between the same atoms.
     let rows = without(heavy(glycine_pair()), &["OXT"]);
-    let mut editor = read(&rows, "").structure().to_editor();
-    let topology = editor.topology();
+    let source = read(&rows, "").into_structure();
+    let topology = source.topology();
     let bond = topology
         .bond_ids()
         .find(|&bond| {
             let ends: [_; 2] = topology.bond(bond).unwrap().endpoints().into();
-            let residues = ends.map(|atom| {
-                let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
-                topology.atom_site(site).unwrap().residue()
-            });
+            let residues = ends.map(|atom| topology.residue_of(atom).unwrap().index());
             residues[0] != residues[1]
         })
         .unwrap();
+    let mut editor = topology.edit();
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
-    let double = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let double = source.edited(topology, &map, &[]).unwrap();
     assert!(matches!(
         pdb::write(&double, Default::default())
             .unwrap_err()
@@ -191,22 +186,28 @@ fn a_dative_bond_between_residues_counts_as_coordination() {
     // thiol.
     let mut rows = heavy(sites("CYS"));
     rows.push(zinc("Z", point(&rows, "SG")));
-    let mut editor = read(&rows, "").structure().to_editor();
-    let (sulfur, metal) = (atom(&editor, "A", "SG"), atom(&editor, "Z", "ZN"));
+    let source = read(&rows, "").into_structure();
+    let (sulfur, metal) = (
+        atom(source.topology(), "A", "SG"),
+        atom(source.topology(), "Z", "ZN"),
+    );
+    let mut editor = source.topology().edit();
     editor.add_bond(sulfur, metal, BondOrder::Dative).unwrap();
-    let thiol = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let thiol = source.edited(topology, &map, &[]).unwrap();
     assert_eq!(unread_charge(&thiol), [(0, -1); 2]);
 
-    let mut editor = thiol.to_editor();
-    let sulfur = atom(&editor, "A", "SG");
-    let thiolate = editor
+    let sulfur = atom(thiol.topology(), "A", "SG");
+    let thiolate = thiol
         .topology()
         .atom(sulfur)
         .unwrap()
         .clone()
         .with_formal_charge(-1);
+    let mut editor = thiol.topology().edit();
     editor.replace_atom(sulfur, thiolate).unwrap();
-    let thiolate = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let thiolate = thiol.edited(topology, &map, &[]).unwrap();
     for reread in round_trips(&thiolate) {
         assert_eq!(charges(&reread), charges(&thiolate));
     }
@@ -220,14 +221,14 @@ fn a_dative_bond_between_residues_counts_as_coordination() {
 fn a_hydrogen_beside_another_atom_keeps_its_bond() {
     // HA2 lies on OXT, so a reader bonds it there unless a record says
     // otherwise.
-    let mut editor = read(&sites("GLY"), "").structure().to_editor();
-    let [hydrogen, anchor, other] = ["HA2", "CA", "OXT"].map(|name| atom(&editor, "A", name));
-    let (from, to) = (position(&editor, anchor), position(&editor, other));
+    let mut moved = read(&sites("GLY"), "").into_structure();
+    let [hydrogen, anchor, other] =
+        ["HA2", "CA", "OXT"].map(|name| atom(moved.topology(), "A", name));
+    let (from, to) = (position(&moved, anchor), position(&moved, other));
     let point = to + (to - from) / (to - from).norm() * 0.97;
-    editor
+    moved
         .set_position(hydrogen, point.scaled(Length::from_angstrom(1.0).as_nm()))
         .unwrap();
-    let moved = editor.finish().unwrap();
     for reread in round_trips(&moved) {
         assert_eq!(bonds(&reread), bonds(&moved));
         assert_eq!(charges(&reread), charges(&moved));
@@ -258,15 +259,16 @@ fn an_open_end_beside_terminal_hydrogens_is_written() {
 
 #[test]
 fn hydrogens_a_reader_drops_support_no_charge() {
-    let source = read(&sites("HIS"), "").into_structure();
-    let mut editor = source.to_editor();
-    for atom in editor.topology().atom_ids().collect::<Vec<_>>() {
-        editor.set_occupancy(atom, Some(1.0)).unwrap();
+    let mut source = read(&sites("HIS"), "").into_structure();
+    let atoms = source.topology().atom_ids().collect::<Vec<_>>();
+    let hydrogen = atom(source.topology(), "A", "HD1");
+    let mut geometry = source.geometry_mut();
+    for atom in atoms {
+        geometry.set_occupancy(atom, Some(1.0)).unwrap();
     }
-    let hydrogen = atom(&editor, "A", "HD1");
-    editor.set_occupancy(hydrogen, Some(0.0)).unwrap();
+    geometry.set_occupancy(hydrogen, Some(0.0)).unwrap();
     // Without HD1, the ring is a neutral histidine.
-    assert_eq!(unread_charge(&editor.finish().unwrap()), [(1, 0); 2]);
+    assert_eq!(unread_charge(&source), [(1, 0); 2]);
 }
 
 #[test]

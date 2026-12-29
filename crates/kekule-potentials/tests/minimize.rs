@@ -10,7 +10,7 @@ use kekule::diagnostics::{Cancellation, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Progress, Run, ScopedThreads};
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{AtomSelection, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     minimize, minimize_with, Energy, EvaluationError, MinimizationError, MinimizationScope,
@@ -60,7 +60,7 @@ impl Potential for Bowl {
             if p.x > self.wall {
                 return Err(EvaluationError::InvalidGeometry {
                     term: TermKey::new("test.wall").unwrap(),
-                    atoms: vec![structure.topology().atom_ids()[index]],
+                    atoms: vec![AtomIndex::new(u32::try_from(index).unwrap())],
                     kind: SingularGeometry::CoincidentAtoms,
                 });
             }
@@ -389,7 +389,9 @@ impl Potential for Chain {
 }
 
 fn moving(structure: &Structure, indices: &[usize]) -> MinimizationScope {
-    let atoms = indices.iter().map(|&i| structure.topology().atom_ids()[i]);
+    let atoms = indices
+        .iter()
+        .map(|&i| AtomIndex::new(u32::try_from(i).unwrap()));
     MinimizationScope::moving(
         AtomSelection::from_atoms(structure.shared_topology(), atoms).unwrap(),
     )
@@ -468,7 +470,7 @@ fn a_restraint_holds_an_atom_near_its_reference() {
     let structure = start();
     let mut bowl = Bowl::new(&structure, centers());
     bowl.stiffness = [1.0, 1.0, 1.0];
-    let atom = structure.topology().atom_ids()[2];
+    let atom = AtomIndex::new(2);
     let reference = Point3::new(0.0, 0.0, 0.0);
     // `k/2 |r - r_ref|^2` against the bowl's `|r - c|^2` balances at
     // `(2c + k r_ref) / (2 + k)`.
@@ -530,7 +532,7 @@ fn a_restraint_holds_an_atom_near_its_reference() {
 fn scoped_observers_see_restraint_energies_and_can_stop() {
     let structure = start();
     let bowl = Bowl::new(&structure, centers());
-    let atom = structure.topology().atom_ids()[0];
+    let atom = AtomIndex::new(0);
     let scope = moving(&structure, &[0, 1])
         .with_position_restraint(atom, Point3::new(0.3, -0.2, 0.1), 100.0)
         .unwrap();
@@ -596,11 +598,10 @@ fn invalid_scopes_and_restraints_are_rejected() {
         MinimizationError::TopologyMismatch(TopologyMismatch::Selection)
     );
 
-    let atom = structure.topology().atom_ids()[0];
+    let atom = AtomIndex::new(0);
     let scope = || MinimizationScope::all(structure.shared_topology());
     let origin = Point3::origin();
-    let water = kekule::smiles::to_topology("O.O").unwrap();
-    let unknown = water.atom_ids()[1];
+    let unknown = AtomIndex::new(u32::try_from(structure.atom_count()).unwrap());
     let problem = |error: MinimizationError| match error {
         MinimizationError::InvalidRestraint { atom, problem } => (atom, problem),
         other => panic!("unexpected {other:?}"),

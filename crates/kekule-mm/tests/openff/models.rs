@@ -1,6 +1,6 @@
 //! Tests against independently generated OpenFF observations of complete
 //! parameterizations; `kekule-nagl` compares the model internals.
-use kekule::{molecule::Molecule, smiles};
+use kekule::{smiles, topology::Topology};
 use kekule_mm::openff::{ForceField, ParameterizedTopology};
 use kekule_nagl::{NaglModel, NaglOrigin, NaglSource};
 use serde_json::{json, Value};
@@ -37,7 +37,7 @@ fn close(actual: f64, expected: f64, atol: f64) {
         "{actual} != {expected}"
     );
 }
-fn charges(actual: &[f64], expected: &Value, molecule: &Molecule, atol: f64) {
+fn charges(actual: &[f64], expected: &Value, molecule: &Topology, atol: f64) {
     assert_eq!(actual.len(), expected.as_array().unwrap().len());
     for (i, (_, atom)) in molecule.atoms().enumerate() {
         close(
@@ -52,12 +52,12 @@ fn charges(actual: &[f64], expected: &Value, molecule: &Molecule, atol: f64) {
 }
 
 // Compare every numeric term and its atom-map association, preserving multiplicity.
-fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Molecule) {
+fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Topology) {
     type Rows = BTreeMap<Vec<u32>, Vec<BTreeMap<String, f64>>>;
-    let maps = |atoms: &[kekule::topology::InstanceAtomId]| {
+    let maps = |atoms: &[kekule::topology::AtomIndex]| {
         atoms
             .iter()
-            .map(|a| molecule.atom(a.atom()).unwrap().atom_map().unwrap().get())
+            .map(|a| molecule.atom(*a).unwrap().atom_map().unwrap().get())
             .collect::<Vec<_>>()
     };
     let mut observed: BTreeMap<&str, Vec<(Vec<u32>, Value)>> = BTreeMap::new();
@@ -229,12 +229,10 @@ fn both_models_reproduce_complete_openff_parameterization() {
             model.identity().checkpoint_sha256()
         );
         for r in reference["records"].as_array().unwrap() {
-            let molecule = smiles::to_molecules(r["smiles"].as_str().unwrap())
-                .unwrap()
-                .remove(0);
+            let molecule = smiles::to_topology(r["smiles"].as_str().unwrap()).unwrap();
             let before = molecule.clone();
             let p = ff
-                .parameterize_molecule(molecule.clone(), &model)
+                .parameterize(molecule.clone(), &model)
                 .unwrap_or_else(|e| panic!("{name} {}: {e}", r["id"]));
             // The observations used 3.0.0-alpha2b, which gave chloride, sodium
             // and water other parameters; `tests/solvent.rs` checks theirs.
@@ -258,13 +256,11 @@ fn both_models_reproduce_complete_openff_parameterization() {
         assert_eq!(reference["records"].as_array().unwrap().len(), 66);
         if name != "openff-gnn-am1bcc-1.0.0.pt" {
             let molecule =
-                smiles::to_molecules(reference["records"][0]["smiles"].as_str().unwrap())
-                    .unwrap()
-                    .remove(0);
+                smiles::to_topology(reference["records"][0]["smiles"].as_str().unwrap()).unwrap();
             assert!(
                 ForceField::rosemary()
                     .unwrap()
-                    .parameterize_molecule(molecule.clone(), &model)
+                    .parameterize(molecule.clone(), &model)
                     .unwrap_err()
                     .kind()
                     == kekule_mm::openff::OpenffErrorKind::ModelMismatch
@@ -283,29 +279,26 @@ fn model_binding_rejects_another_model() {
     let directory = bundles().join("openff-gnn-am1bcc-0.1.0-rc.2");
     let model = NaglModel::load(&directory).unwrap();
     let ff = ForceField::from_file(directory.join("force-field.offxml")).unwrap();
-    let molecule = smiles::to_molecules(
+    let molecule = smiles::to_topology(
         reference()["models"][1]["records"][0]["smiles"]
             .as_str()
             .unwrap(),
     )
-    .unwrap()
-    .remove(0);
-    let expected = ff.parameterize_molecule(molecule.clone(), &model).unwrap();
+    .unwrap();
+    let expected = ff.parameterize(molecule.clone(), &model).unwrap();
     // NAGL charges carry the model's file name as their ID, not its digest.
     let changed =
         xml(&reference()["models"][1]).replace(model.identity().model_file(), "different.pt");
     assert!(
         ForceField::from_offxml(&changed)
             .unwrap()
-            .parameterize_molecule(molecule.clone(), &model)
+            .parameterize(molecule.clone(), &model)
             .unwrap_err()
             .kind()
             == kekule_mm::openff::OpenffErrorKind::ModelMismatch
     );
     assert_eq!(
-        ff.parameterize_molecule(molecule.clone(), &model)
-            .unwrap()
-            .charges(),
+        ff.parameterize(molecule.clone(), &model).unwrap().charges(),
         expected.charges()
     );
 }

@@ -3,17 +3,18 @@
 //! These operations create starting structures, not parameterized or equilibrated
 //! simulation systems. Existing coordinates, chemistry, and entity annotations are
 //! preserved. Solvation publishes one new topology layout; old selections and
-//! parameter assignments remain bound to the original one. Existing owner properties
-//! are cleared under the ordinary append contract and listed in the optional report.
+//! parameter assignments remain bound to the original one. Solvation clears existing
+//! owner properties and lists them in the optional report.
 //!
 //! [`fragments`] is the library of named fragments that
-//! [`StructureEditor`](crate::structure::StructureEditor) attaches, places and fuses.
+//! [`placement::Placement`] attaches, places and fuses.
 //!
 //! [`add_periodic_box`] sets a fully periodic cell on a
 //! [`Structure`](crate::structure::Structure), and [`solvate`] fills that cell with
 //! water and ions.
 
 mod fragments;
+pub mod placement;
 mod solvent;
 
 pub use fragments::{fragment, fragments};

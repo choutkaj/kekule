@@ -2,7 +2,7 @@
 use std::fmt;
 
 use super::SourceLocation;
-use crate::topology::{ResidueId, TopologyAtomIndex};
+use crate::topology::{AtomIndex, ResidueIndex};
 
 /// How much an [`Issue`] changes the meaning of what a reader returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,8 +39,8 @@ pub struct Issue {
     severity: Severity,
     message: String,
     location: Option<SourceLocation>,
-    residues: Vec<ResidueId>,
-    atoms: Vec<TopologyAtomIndex>,
+    residues: Vec<ResidueIndex>,
+    atoms: Vec<AtomIndex>,
 }
 
 impl Issue {
@@ -71,7 +71,10 @@ impl Issue {
     }
 
     #[must_use]
-    pub(crate) fn with_residues(mut self, residues: impl IntoIterator<Item = ResidueId>) -> Self {
+    pub(crate) fn with_residues(
+        mut self,
+        residues: impl IntoIterator<Item = ResidueIndex>,
+    ) -> Self {
         self.residues.extend(residues);
         self.residues.sort_unstable();
         self.residues.dedup();
@@ -79,20 +82,10 @@ impl Issue {
     }
 
     #[must_use]
-    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = TopologyAtomIndex>) -> Self {
+    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
         self.atoms.extend(atoms);
         self.atoms.sort_unstable();
         self.atoms.dedup();
-        self
-    }
-
-    /// Moves every atom by `offset` dense positions, for an issue found in
-    /// one component of a topology that holds several.
-    #[must_use]
-    pub(crate) fn offset_atoms(mut self, offset: u32) -> Self {
-        for atom in &mut self.atoms {
-            *atom = TopologyAtomIndex::new(atom.raw() + offset);
-        }
         self
     }
 
@@ -116,7 +109,7 @@ impl Issue {
     /// The residues of the returned structure the issue concerns, in
     /// hierarchy order; empty when it concerns none, or only ones the
     /// reader left out.
-    pub fn residues(&self) -> &[ResidueId] {
+    pub fn residues(&self) -> &[ResidueIndex] {
         &self.residues
     }
 
@@ -125,7 +118,7 @@ impl Issue {
     /// left out. A record read as several components counts the atoms of
     /// all of them, in order, as its structure does, also in the report of
     /// one component.
-    pub fn atoms(&self) -> &[TopologyAtomIndex] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 }

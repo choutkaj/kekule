@@ -25,15 +25,16 @@ use crate::crystal::Crystal;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::fixed_u32_id::FixedId;
 use crate::math::{CellParameters, PeriodicCell, PeriodicCellError};
-use crate::structure::StructureBuilder;
+use crate::structure::{Positions, Structure};
+use crate::topology::AtomIndex;
 use crate::units::Area;
 
-use super::definition_reuse::DefinitionReuse;
 use super::residue_bonds::inference::unobserved_hydrogens;
 use altloc::select_alt_locations;
 use atom_site::AtomRow;
-use build::{build_molecule, build_topology_hierarchy, graph_error, group_rows};
+use build::{assemble_topology, build_molecule, graph_error, group_rows, AssembledTopology};
 use connections::{
     resolve_connections, DeclaredBond, DeclaredConnection, InstanceUnion, ResolvedConnections,
 };
@@ -498,37 +499,33 @@ fn publish_structure(
             *coordinated.entry(site_orders[&row]).or_default() += 1;
         }
     }
-    let mut builder = StructureBuilder::new();
-    let mut definitions = DefinitionReuse::new();
-    let mut qualified_atom_data = Vec::new();
+    let mut finished = Vec::with_capacity(groups.len());
     for group in groups {
         poll(cancellation)?;
         let declared = group_connections.remove(group.root()).unwrap_or_default();
         let mut built = build_molecule(group, &mut selected, &declared, cancellation)?;
         built.complete_connectivity(catalog, &coordinated, &mut report, cancellation)?;
-        for built in built.publish_components(cancellation)? {
-            let labels = built.provenance.atom_labels(built.molecule.atom_count());
-            let definition = definitions
-                .definition(&mut builder, built.molecule, labels)
-                .map_err(graph_error)?;
-            let id = builder
-                .add_instance(definition, &built.positions)
-                .map_err(graph_error)?;
-            poll(cancellation)?;
-            let (instance, bonds, atom_data) = built.provenance.qualify(id);
-            provenance.instances.push(instance);
-            report.bonds.extend(bonds);
-            qualified_atom_data.extend(atom_data);
-        }
+        finished.push(built.finish(cancellation)?);
     }
     poll(cancellation)?;
+    let AssembledTopology {
+        topology,
+        positions,
+        atoms,
+        bonds,
+        occupancies,
+        b_factors,
+    } = assemble_topology(finished, polymer_asym_order, cancellation)?;
+    report.bonds.extend(bonds);
+    provenance.atoms = atoms;
     if !coordination.is_empty() {
         let atoms = provenance
-            .instances
+            .atoms
             .iter()
-            .flat_map(|instance| instance.atoms.iter())
-            .filter(|atom| coordinated.contains_key(&atom.source_order))
-            .map(|atom| (atom.source_order, atom.atom))
+            .enumerate()
+            .filter_map(|(index, atom)| Some((AtomIndex::from_index(index), atom.as_ref()?)))
+            .filter(|(_, atom)| coordinated.contains_key(&atom.source_order))
+            .map(|(index, atom)| (atom.source_order, index))
             .collect::<HashMap<_, _>>();
         provenance.coordination = coordination
             .into_iter()
@@ -545,41 +542,17 @@ fn publish_structure(
             .collect();
     }
     provenance.symmetry_links =
-        crystal::bind_symmetry_links(symmetry_links, &link_sites, &provenance.instances);
+        crystal::bind_symmetry_links(symmetry_links, &link_sites, &provenance.atoms);
     poll(cancellation)?;
-    // Dense atom order follows the selected atom-site rows, so coordinate
-    // files in this row order address the same atoms.
-    let mut rows = provenance
-        .instances
-        .iter()
-        .flat_map(|instance| instance.atoms.iter())
-        .map(|atom| (atom.source_order, atom.atom))
-        .collect::<Vec<_>>();
-    rows.sort_unstable_by_key(|&(row, _)| row);
-    builder
-        .set_atom_order(rows.into_iter().map(|(_, atom)| atom))
-        .map_err(graph_error)?;
-    poll(cancellation)?;
-    *builder.topology_mut().hierarchy_mut() =
-        build_topology_hierarchy(&provenance.instances, polymer_asym_order, cancellation)?;
-    poll(cancellation)?;
-    let mut structure = builder.build().map_err(graph_error)?;
+    let positions = Positions::from_angstrom(positions).map_err(graph_error)?;
+    let mut structure = Structure::new(topology, positions).map_err(graph_error)?;
     poll(cancellation)?;
     structure.geometry_mut().set_cell(*cell);
-    let mut occupancies = vec![None; structure.atom_count()];
-    let mut b_factors = vec![None; structure.atom_count()];
     let b_factor_scale = Area::from_angstrom2(1.0).as_nm2();
-    for (atom, occupancy, b_factor) in qualified_atom_data {
-        let index = structure.topology().atom_index(atom).ok_or_else(|| {
-            structure_error(
-                DiagnosticKind::Chemistry,
-                None,
-                format!("The topology has no {atom}."),
-            )
-        })?;
-        occupancies[index.index()] = occupancy;
-        b_factors[index.index()] = b_factor.map(|value| value * b_factor_scale);
-    }
+    let b_factors = b_factors
+        .into_iter()
+        .map(|value| value.map(|value| value * b_factor_scale))
+        .collect();
     structure
         .geometry_mut()
         .set_occupancies(Some(occupancies))

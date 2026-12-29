@@ -11,6 +11,7 @@ use super::{
     double_bond_geometry_is_supported, stereogenic_axis_candidates,
 };
 use crate::molecule::*;
+use crate::topology::Topology;
 
 /// What the chemistry of a molecule makes of one stored stereo element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +61,7 @@ pub(crate) enum Standing {
 /// analysis with the axis as a candidate) finds its focus degenerate.
 /// Centers outside the tetrahedral model and elements whose analysis exceeds
 /// its default bounds are [`Standing::Stereogenic`].
-pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> Vec<Standing> {
+pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
     let mut standing = elements
         .iter()
         .map(|&id| match mol.stereo_element(id) {
@@ -116,7 +117,7 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
     let analyzed_mol = if unrepresentable.is_empty() {
         perceived
     } else {
-        let mut editor = perceived.to_editor();
+        let mut editor = perceived.edit();
         for &id in &unrepresentable {
             editor
                 .remove_stereo_element(id)
@@ -144,7 +145,7 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
         let Some(candidate) = axis_candidate(analyzed_mol, stereo.axis) else {
             continue;
         };
-        let mut editor = analyzed_mol.to_editor();
+        let mut editor = analyzed_mol.edit();
         editor
             .remove_stereo_element(id)
             .expect("a live stereo element");
@@ -192,7 +193,7 @@ pub(crate) fn stereo_standing(mol: &Molecule, elements: &[StereoElementId]) -> V
 
 /// Whether the symmetry analysis classifies `element`: a tetrahedral element
 /// inside its model, a double-bond, an allene or an axis element.
-fn symmetry_classifies(mol: &Molecule, element: &StereoElement) -> bool {
+fn symmetry_classifies(mol: &Topology, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             !unclassified_tetrahedral_geometry(mol, stereo.center)
@@ -207,9 +208,9 @@ fn symmetry_classifies(mol: &Molecule, element: &StereoElement) -> bool {
 /// Whether a cumulated chain through `bond` is a cumulene candidate whose
 /// ends are `ends` and whose carriers include `carriers`.
 fn cumulene_eligible(
-    mol: &Molecule,
-    bond: Option<BondId>,
-    ends: [AtomId; 2],
+    mol: &Topology,
+    bond: Option<BondIndex>,
+    ends: [AtomIndex; 2],
     carriers: [StereoCarrier; 2],
 ) -> bool {
     let Some(chain) = bond.and_then(|bond| mol.cumulated_chain(bond)) else {
@@ -242,7 +243,7 @@ fn cumulene_eligible(
     left_carriers.contains(&carriers[0]) && right_carriers.contains(&carriers[1])
 }
 
-fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
+fn locally_eligible(mol: &Topology, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => match tetrahedral_carriers(mol, stereo.center) {
             Some(carriers) => {
@@ -317,8 +318,8 @@ fn locally_eligible(mol: &Molecule, element: &StereoElement) -> bool {
 /// Whether the center and both endpoints of `element` are in a valence
 /// state their element and charge allow, hydrogens included, or carry
 /// radical electrons.
-fn foci_within_valence(mol: &Molecule, element: &StereoElement) -> bool {
-    let within = |atom: AtomId| {
+fn foci_within_valence(mol: &Topology, element: &StereoElement) -> bool {
+    let within = |atom: AtomIndex| {
         let Some(value) = mol.atom(atom) else {
             return false;
         };
@@ -348,7 +349,7 @@ fn same_carriers(local: &[StereoCarrier], stored: &[StereoCarrier]) -> bool {
 
 /// Whether `center` has a bond that the tetrahedral model leaves out, as a
 /// dative or triple bond.
-fn outside_tetrahedral_model(mol: &Molecule, center: AtomId) -> bool {
+fn outside_tetrahedral_model(mol: &Topology, center: AtomIndex) -> bool {
     mol.incident_bonds(center).is_some_and(|mut bonds| {
         bonds.any(|(_, bond)| !matches!(bond.order, BondOrder::Single | BondOrder::Double))
     })
@@ -357,7 +358,7 @@ fn outside_tetrahedral_model(mol: &Molecule, center: AtomId) -> bool {
 /// Whether the implicit-hydrogen carriers of `element` match the implicit
 /// hydrogens of their atoms: as many carriers as hydrogens at a tetrahedral
 /// center, exactly one hydrogen behind a double-bond endpoint's carrier.
-fn implicit_carriers_match(mol: &Molecule, element: &StereoElement) -> bool {
+fn implicit_carriers_match(mol: &Topology, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             let carried = stereo
@@ -427,7 +428,7 @@ pub(crate) fn traded_carrier(
 
 /// The implicit hydrogens of `atom`: installed, else its fixed count or the
 /// valence model's inference on the graph.
-fn implicit_hydrogens(mol: &Molecule, atom: AtomId) -> Option<usize> {
+fn implicit_hydrogens(mol: &Topology, atom: AtomIndex) -> Option<usize> {
     mol.implicit_hydrogens(atom).or_else(|| {
         let value = mol.atom(atom)?;
         Some(match value.hydrogens {

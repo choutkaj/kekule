@@ -1,8 +1,10 @@
 use super::*;
+use crate::fixed_u32_id::FixedId;
 use crate::io::xyz::atom_line::AtomLine;
 use crate::io::xyz::frame::{
     read_frame, read_tail, FrameError, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
+use crate::topology::AtomIndex;
 use crate::traj::trajectory::reason::Reason;
 
 /// Sequential XYZ reader over a caller-supplied buffered stream.
@@ -405,11 +407,10 @@ impl FrameSink for StreamFrame<'_> {
         atom: usize,
         parsed: AtomLine<'_>,
     ) -> Result<(), TrajectoryIoError> {
-        let atom_id = self.topology.atom_ids()[atom];
         let expected = self
             .topology
-            .atom(atom_id)
-            .expect("dense topology atom IDs name topology atoms")
+            .atom(AtomIndex::from_index(atom))
+            .expect("the frame's atoms are the topology's")
             .element();
         let element = element_of_token(parsed.element).ok_or_else(|| {
             self.error(

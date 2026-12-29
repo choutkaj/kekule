@@ -11,7 +11,7 @@
 //! use kekule::substructure::{PreparedTarget, SubstructureMatchOptions};
 //! use kekule::{smarts, smiles};
 //!
-//! let mut toluene = smiles::to_molecules("Cc1ccccc1")?.remove(0);
+//! let mut toluene = smiles::to_topology("Cc1ccccc1")?;
 //! toluene.perceive()?;
 //! let aromatic_carbon = smarts::parse_str("c", Default::default())?;
 //! let target = PreparedTarget::new(&toluene);

@@ -1,14 +1,13 @@
 use crate::contract;
 
-use kekule::{molecule::Molecule, smiles};
+use kekule::{smiles, topology::Topology};
 
-fn molecule(input: &str) -> Molecule {
+fn molecule(input: &str) -> Topology {
     let mut result = smiles::parse_str(input, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
-        .into_molecule()
-        .unwrap();
+        .into_topology();
     result.perceive().unwrap();
     result
 }

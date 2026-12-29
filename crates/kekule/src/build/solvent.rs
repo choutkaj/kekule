@@ -10,7 +10,7 @@ use crate::structure::{DenseArrayError, Structure, StructureError};
 use crate::{
     math::{PeriodicCellError, Point3},
     properties::PropertyKey,
-    topology::{HierarchyError, InstanceAtomId, Topology},
+    topology::{AtomIndex, Topology},
     units::Length,
 };
 use std::{fmt, sync::Arc};
@@ -382,7 +382,7 @@ pub enum SystemBuildError {
     /// A radius is negative or not finite.
     InvalidRadius,
     /// No reference van der Waals radius is known for this atom's element.
-    MissingElementRadius(InstanceAtomId),
+    MissingElementRadius(AtomIndex),
     /// The ionic strength is negative or not finite.
     InvalidIonicStrength,
     /// The ion separation is not finite and positive.
@@ -406,10 +406,9 @@ pub enum SystemBuildError {
     Cell(Box<PeriodicCellError>),
     /// Position data was rejected; see the source.
     Position(Box<DenseArrayError>),
-    /// Building the solvated structure failed; see the source.
+    /// Building the solvated structure, its molecules, chains, or residues
+    /// failed; see the source.
     Build(Box<StructureError>),
-    /// Adding solvent molecules, chains or residues failed; see the source.
-    Hierarchy(HierarchyError),
 }
 impl fmt::Display for SystemBuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -446,7 +445,6 @@ impl fmt::Display for SystemBuildError {
             Self::Cell(error) => error.fmt(f),
             Self::Position(error) => error.fmt(f),
             Self::Build(_) => f.write_str("Cannot build the solvated structure."),
-            Self::Hierarchy(_) => f.write_str("Cannot build the solvent hierarchy."),
         }
     }
 }
@@ -456,7 +454,6 @@ impl std::error::Error for SystemBuildError {
             Self::Cell(e) => e.source(),
             Self::Position(e) => e.source(),
             Self::Build(e) => Some(e.as_ref()),
-            Self::Hierarchy(e) => Some(e),
             _ => None,
         }
     }
@@ -474,11 +471,6 @@ impl From<DenseArrayError> for SystemBuildError {
 impl From<StructureError> for SystemBuildError {
     fn from(error: StructureError) -> Self {
         Self::Build(Box::new(error))
-    }
-}
-impl From<HierarchyError> for SystemBuildError {
-    fn from(error: HierarchyError) -> Self {
-        Self::Hierarchy(error)
     }
 }
 
@@ -502,7 +494,7 @@ impl From<HierarchyError> for SystemBuildError {
 /// system writes to both formats and reads back as written.
 ///
 /// Publication is atomic. Existing entity IDs/order and annotations survive;
-/// topology/structure owner annotations are cleared as for an ordinary append.
+/// solvation clears topology and structure owner annotations and reports them.
 /// The new topology invalidates reuse of old snapshot-bound selections and
 /// parameterizations. The returned report is optional to inspect.
 ///
@@ -526,8 +518,7 @@ impl From<HierarchyError> for SystemBuildError {
 /// ```
 /// use kekule::{smiles, build::{self, BoxShape, BoxSizing, SolventOptions},
 ///     structure::{Structure, Positions}, units::Length};
-/// let mut structure = Structure::from_molecule(smiles::to_molecules("[Na+]")?.remove(0),
-///     &Positions::zeros(1))?;
+/// let mut structure = Structure::new(smiles::to_topology("[Na+]")?, Positions::zeros(1))?;
 /// build::add_periodic_box(&mut structure, &BoxSizing::Padding {
 ///     padding: Length::from_nm(1.0), shape: BoxShape::Cube,
 /// })?;

@@ -1,7 +1,6 @@
 use kekule::{
     charges::{ChargeError, ChargeOrigin, PartialCharges},
-    molecule::AtomId,
-    topology::{InstanceAtomId, Topology},
+    topology::{AtomIndex, Topology},
     units::{Angle, Length, MolarEnergy},
 };
 use std::{collections::BTreeMap, sync::Arc};
@@ -168,20 +167,20 @@ impl ConstraintParameter {
         self.distance
     }
 }
-/// One force-field term: a parameter assigned to atoms qualified by an
-/// instance in the owning topology.
+/// One force-field term: a parameter assigned to atoms of the owning
+/// topology.
 ///
 /// Terms assigned by the same rule share one parameter allocation, so rule
 /// identities are not copied for every term of a large system.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParameterAssignment<const N: usize, P> {
-    pub(crate) atoms: [InstanceAtomId; N],
+    pub(crate) atoms: [AtomIndex; N],
     pub(crate) parameter: Arc<P>,
 }
 
 impl<const N: usize, P> ParameterAssignment<N, P> {
     /// The term's atoms, in the order the parameter's functional form uses.
-    pub const fn atoms(&self) -> [InstanceAtomId; N] {
+    pub const fn atoms(&self) -> [AtomIndex; N] {
         self.atoms
     }
 
@@ -193,14 +192,14 @@ impl<const N: usize, P> ParameterAssignment<N, P> {
 /// Explicit pair exceptions for graph distances 1, 2, and 3 (1-2/1-3/1-4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PairException {
-    pub(crate) atoms: [InstanceAtomId; 2],
+    pub(crate) atoms: [AtomIndex; 2],
     pub(crate) vdw_scale: f64,
     pub(crate) electrostatics_scale: f64,
 }
 
 impl PairException {
-    /// The two atoms of one molecule instance, lower molecule-local atom ID first.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
+    /// The two atoms of one molecule, lower atom index first.
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 
@@ -403,7 +402,7 @@ impl ParameterizedTopology {
         &self.charges
     }
 
-    /// One origin per molecule instance, in topology instance order: named
+    /// One origin per molecule, in molecule order: named
     /// `openff.library` for library charges, with
     /// [`LibraryCharges`](crate::openff::LibraryCharges) as its detail, and
     /// otherwise the charge model's or the supplied charges' origin.
@@ -412,7 +411,7 @@ impl ParameterizedTopology {
     }
 
     /// The charges as Kekule [`PartialCharges`], checked against the charge
-    /// contract: one finite charge per atom, each instance summing to its
+    /// contract: one finite charge per atom, each molecule summing to its
     /// formal charge within
     /// [`CHARGE_SUM_TOLERANCE`](kekule::charges::CHARGE_SUM_TOLERANCE), with
     /// [`Self::charge_origins`].
@@ -432,19 +431,19 @@ impl ParameterizedTopology {
     ///
     /// # Errors
     ///
-    /// [`ChargeError::Sum`] only if summing an instance's library charges in
+    /// [`ChargeError::Sum`] only if summing a molecule's library charges in
     /// topology order rounds them just past the tolerance, which
-    /// parameterization's own 1e-6 e check of the definition allowed;
+    /// parameterization's own 1e-6 e check of its unique molecule allowed;
     /// parameterization already checks every other rule.
     pub fn to_partial_charges(&self) -> Result<PartialCharges, ChargeError> {
-        PartialCharges::from_instances(
+        PartialCharges::from_molecules(
             Arc::clone(&self.topology),
             self.charges.clone(),
             self.charge_origins.clone(),
         )
     }
 
-    /// Scaled nonbonded pairs at graph distance 1, 2 or 3 within each instance;
+    /// Scaled nonbonded pairs at graph distance 1, 2 or 3 within each molecule;
     /// every other pair uses the full 1-5 interaction.
     pub fn pair_exceptions(&self) -> &[PairException] {
         &self.exceptions
@@ -456,53 +455,54 @@ impl ParameterizedTopology {
     }
 }
 
-/// Rule labels before numerical assignment; keys use molecule-local identities.
+/// Rule labels before numerical assignment; keys are the molecule's topology
+/// atom indices.
 /// Improper keys retain the center in position 1 and sort the three outer atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoleculeLabels {
-    pub(crate) bonds: BTreeMap<[AtomId; 2], ParameterIdentity>,
-    pub(crate) angles: BTreeMap<[AtomId; 3], ParameterIdentity>,
-    pub(crate) proper_torsions: BTreeMap<[AtomId; 4], ParameterIdentity>,
-    pub(crate) improper_torsions: BTreeMap<[AtomId; 4], ParameterIdentity>,
-    pub(crate) constraints: BTreeMap<[AtomId; 2], ParameterIdentity>,
-    pub(crate) vdw: BTreeMap<[AtomId; 1], ParameterIdentity>,
-    pub(crate) unassigned: UnassignedInteractions<AtomId>,
+    pub(crate) bonds: BTreeMap<[AtomIndex; 2], ParameterIdentity>,
+    pub(crate) angles: BTreeMap<[AtomIndex; 3], ParameterIdentity>,
+    pub(crate) proper_torsions: BTreeMap<[AtomIndex; 4], ParameterIdentity>,
+    pub(crate) improper_torsions: BTreeMap<[AtomIndex; 4], ParameterIdentity>,
+    pub(crate) constraints: BTreeMap<[AtomIndex; 2], ParameterIdentity>,
+    pub(crate) vdw: BTreeMap<[AtomIndex; 1], ParameterIdentity>,
+    pub(crate) unassigned: UnassignedInteractions<AtomIndex>,
 }
 
 impl MoleculeLabels {
     /// Bond rule per bonded atom pair.
-    pub fn bonds(&self) -> &BTreeMap<[AtomId; 2], ParameterIdentity> {
+    pub fn bonds(&self) -> &BTreeMap<[AtomIndex; 2], ParameterIdentity> {
         &self.bonds
     }
 
     /// Angle rule per angle, keyed with the central atom in position 1.
-    pub fn angles(&self) -> &BTreeMap<[AtomId; 3], ParameterIdentity> {
+    pub fn angles(&self) -> &BTreeMap<[AtomIndex; 3], ParameterIdentity> {
         &self.angles
     }
 
     /// Proper torsion rule per bonded atom quadruple.
-    pub fn proper_torsions(&self) -> &BTreeMap<[AtomId; 4], ParameterIdentity> {
+    pub fn proper_torsions(&self) -> &BTreeMap<[AtomIndex; 4], ParameterIdentity> {
         &self.proper_torsions
     }
 
     /// Improper torsion rule per center and sorted outer atoms.
-    pub fn improper_torsions(&self) -> &BTreeMap<[AtomId; 4], ParameterIdentity> {
+    pub fn improper_torsions(&self) -> &BTreeMap<[AtomIndex; 4], ParameterIdentity> {
         &self.improper_torsions
     }
 
     /// Constraint rule per constrained atom pair; empty without a
     /// Constraints handler.
-    pub fn constraints(&self) -> &BTreeMap<[AtomId; 2], ParameterIdentity> {
+    pub fn constraints(&self) -> &BTreeMap<[AtomIndex; 2], ParameterIdentity> {
         &self.constraints
     }
 
     /// Lennard-Jones rule per atom.
-    pub fn vdw(&self) -> &BTreeMap<[AtomId; 1], ParameterIdentity> {
+    pub fn vdw(&self) -> &BTreeMap<[AtomIndex; 1], ParameterIdentity> {
         &self.vdw
     }
 
     /// The bonds, angles, proper torsions and atoms that match no rule.
-    pub fn unassigned(&self) -> &UnassignedInteractions<AtomId> {
+    pub fn unassigned(&self) -> &UnassignedInteractions<AtomIndex> {
         &self.unassigned
     }
 }

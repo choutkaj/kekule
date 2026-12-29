@@ -5,7 +5,7 @@ use std::sync::Arc;
 use crate::structure::{
     AsStructureView, Geometry, MoleculePlan, Positions, StructureSetError, StructureView,
 };
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, Topology};
 
 use super::imaging::{cell_error, checked_image, frame_lattice, positions, whole_error};
 use super::PeriodicError;
@@ -95,11 +95,10 @@ impl MoleculeImager {
     ///
     /// use kekule::math::{PeriodicCell, Point3, Vector3};
     /// use kekule::structure::{Positions, Geometry, StructureSet};
-    /// use kekule::{smiles, topology::Topology};
+    /// use kekule::smiles;
     /// use kekule::traj::periodic::MoleculeImager;
     ///
-    /// let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
-    /// let topology = Arc::new(Topology::from_molecule(molecule)?);
+    /// let topology = Arc::new(smiles::to_topology("[He]")?);
     /// let lengths = Vector3::new(1.0, 1.0, 1.0);
     /// let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
     /// // Between two frames, a helium atom crosses the x boundary of a 1 nm cell.
@@ -343,7 +342,7 @@ impl TrajectoryUnwrapper {
                         if ((delta - image).abs() - 0.5).abs() <= 32.0 * f64::EPSILON {
                             return Err(PeriodicError::AmbiguousDisplacement {
                                 frame: frame_index,
-                                atom: TopologyAtomIndex::new(atom as u32),
+                                atom: AtomIndex::new(atom as u32),
                                 axis,
                             });
                         }

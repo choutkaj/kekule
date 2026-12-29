@@ -14,9 +14,10 @@ use std::sync::{Arc, Mutex};
 
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{
@@ -103,7 +104,7 @@ unsafe impl GlobalAlloc for Tagging {
 static SERIAL: Mutex<()> = Mutex::new(());
 
 fn topology() -> Arc<Topology> {
-    let mut molecule = MoleculeEditor::new();
+    let mut molecule = TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let mut previous = None;
     for _ in 0..ATOMS {
@@ -115,7 +116,7 @@ fn topology() -> Arc<Topology> {
         }
         previous = Some(atom);
     }
-    Arc::new(Topology::from_molecule(molecule.finish().unwrap()).unwrap())
+    Arc::new(molecule.finish().unwrap().0)
 }
 
 /// Three geometries of a moving chain in a cell, with times and steps, and

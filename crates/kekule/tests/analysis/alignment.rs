@@ -13,14 +13,15 @@ use kekule::alignment::{
 };
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, Time};
 
 fn chain(atoms: usize) -> Arc<Topology> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atoms {
         let atom = editor
@@ -31,13 +32,15 @@ fn chain(atoms: usize) -> Arc<Topology> {
         }
         previous = Some(atom);
     }
-    Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap())
+    Arc::new(editor.finish().unwrap().0)
 }
 
 fn selection(topology: &Arc<Topology>, indices: &[usize]) -> AtomSelection {
     AtomSelection::from_atoms(
         Arc::clone(topology),
-        indices.iter().map(|index| topology.atom_ids()[*index]),
+        indices
+            .iter()
+            .map(|index| topology.atom_ids().nth(*index).unwrap()),
     )
     .unwrap()
 }
@@ -231,7 +234,7 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
         .atoms_mut()
         .set_value(
             score.clone(),
-            TopologyAtomIndex::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Real {
                 value: 0.7,
                 unit: PropertyUnit::Dimensionless,
@@ -641,17 +644,18 @@ fn correspondence_fixture() -> (
         Point3::new(99.0, 99.0, 99.0),
     ]);
     let topology = chain(points.len());
-    let reference_ids = reference.topology().atom_ids();
+    let reference_ids = reference.topology().atom_ids().collect::<Vec<_>>();
     let fit = AtomCorrespondence::from_pairs(
         Arc::clone(&topology),
         reference.shared_topology(),
-        [(3, 2), (0, 1), (2, 0), (1, 3)].map(|(a, b)| (topology.atom_ids()[a], reference_ids[b])),
+        [(3, 2), (0, 1), (2, 0), (1, 3)]
+            .map(|(a, b)| (topology.atom_ids().nth(a).unwrap(), reference_ids[b])),
     )
     .unwrap();
     let measurement = AtomCorrespondence::from_pairs(
         Arc::clone(&topology),
         reference.shared_topology(),
-        [(topology.atom_ids()[4], reference_ids[4])],
+        [(topology.atom_ids().nth(4).unwrap(), reference_ids[4])],
     )
     .unwrap();
     let frames = (0..2).map(|index| {
@@ -685,7 +689,7 @@ fn correspondence_fixture() -> (
             .atoms_mut()
             .set_value(
                 PropertyKey::new("tag").unwrap(),
-                TopologyAtomIndex::new(4),
+                AtomIndex::new(4),
                 Some(PropertyValue::String("moving site".into())),
             )
             .unwrap();
@@ -771,13 +775,13 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
     }
 
     let top = trajectory.shared_topology();
-    let reference_ids = reference.topology().atom_ids();
+    let reference_ids = reference.topology().atom_ids().collect::<Vec<_>>();
     let measured = AtomCorrespondence::from_pairs(
         Arc::clone(&top),
         reference.shared_topology(),
         [
-            (top.atom_ids()[4], reference_ids[4]),
-            (top.atom_ids()[0], reference_ids[1]),
+            (top.atom_ids().nth(4).unwrap(), reference_ids[4]),
+            (top.atom_ids().next().unwrap(), reference_ids[1]),
         ],
     )
     .unwrap();
@@ -931,7 +935,7 @@ fn nanometers(positions: &Positions) -> Vec<Point3> {
 
 #[test]
 fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
-    let topology = kekule::smiles::to_topology("CC(=O)[O-]").unwrap();
+    let topology = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
     let reference = acetate_structure(&topology, &acetate_points(false));
     let swapped = acetate_structure(&topology, &acetate_points(true));
     let all = AtomSelection::all(Arc::clone(&topology));
@@ -978,7 +982,7 @@ fn symmetric_rmsd_pairs_equivalent_atoms_with_their_closest_counterparts() {
 
 #[test]
 fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
-    let topology = kekule::smiles::to_topology("CC(=O)[O-]").unwrap();
+    let topology = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
     let reference = acetate_points(false);
     let moved_swapped = transformed(&acetate_points(true), quarter_turn());
     let members = [reference.to_vec(), moved_swapped.clone()]
@@ -1034,7 +1038,7 @@ fn collections_fit_and_measure_under_the_best_symmetry_permutation() {
     assert_close(report.alignment(1).unwrap().rmsd().as_nm(), 0.0, 1.0e-12);
 
     // An empty collection still validates the selection binding.
-    let foreign = kekule::smiles::to_topology("CC(=O)[O-]").unwrap();
+    let foreign = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
     let foreign = SymmetricSelection::new(&AtomSelection::all(Arc::clone(&foreign))).unwrap();
     let structure = acetate_structure(&topology, &reference);
     assert_eq!(

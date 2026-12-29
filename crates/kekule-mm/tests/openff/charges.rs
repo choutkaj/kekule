@@ -1,11 +1,11 @@
 //! Rosemary parameterizations with native NAGL charges against the external
 //! reference audit, and their charge origins.
 
-use kekule::{molecule::Molecule, smiles};
+use kekule::{smiles, topology::Topology};
 use kekule_mm::openff::{ForceField, LibraryCharges};
 
-fn molecule(s: &str) -> Molecule {
-    smiles::to_molecules(s).unwrap().remove(0)
+fn molecule(s: &str) -> Topology {
+    smiles::to_topology(s).unwrap()
 }
 
 #[test]
@@ -23,7 +23,7 @@ fn native_charges_match_external_reference() {
             continue;
         }
         let m = molecule(r["mapped_smiles"].as_str().unwrap());
-        let p = ff.parameterize_molecule(m.clone(), &model).unwrap();
+        let p = ff.parameterize(m.clone(), &model).unwrap();
         let expected = &r["system"]["charges"];
         for (i, (_, a)) in m.atoms().enumerate() {
             let q = expected[a.atom_map().unwrap().get() as usize - 1]["charge"]
@@ -58,7 +58,7 @@ fn native_charges_match_external_reference() {
     let expected: Vec<_> = cases
         .iter()
         .map(|m| {
-            ff.parameterize_molecule(m.clone(), &model)
+            ff.parameterize(m.clone(), &model)
                 .unwrap()
                 .charges()
                 .to_vec()
@@ -70,9 +70,7 @@ fn native_charges_match_external_reference() {
                 for (m, q) in cases.iter().zip(&expected) {
                     let before = m.clone();
                     assert_eq!(
-                        ff.parameterize_molecule(m.clone(), &model)
-                            .unwrap()
-                            .charges(),
+                        ff.parameterize(m.clone(), &model).unwrap().charges(),
                         q.as_slice()
                     );
                     assert_eq!(*m, before);

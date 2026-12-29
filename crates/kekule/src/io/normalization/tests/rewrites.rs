@@ -3,18 +3,18 @@ use crate::io::{
     SourceStereoBondMarkKind, SourceStereoNormalizationError, SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
-use crate::molecule::{
-    AromaticityModel, AtomId, BondId, BondOrder, Molecule, MoleculeEditor, Perception, ValenceModel,
-};
+use crate::molecule::{AromaticityModel, BondOrder, Perception, ValenceModel};
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
     assert_all_stale, carbon, chain_text, element_atom, mark_all_fresh, oxygen, read_smiles,
     read_smiles_with_report, CanonicalizeFixture,
 };
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex, Topology};
 
-fn oxo_halide(oxo_count: usize) -> (MoleculeEditor, AtomId, Vec<AtomId>, Vec<BondId>) {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+fn oxo_halide(oxo_count: usize) -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, Vec<BondIndex>) {
+    let mut molecule = TopologyEditor::new();
     let chlorine = molecule
         .add_atom(element_atom("Cl"))
         .expect("atom identifier capacity");
@@ -121,7 +121,7 @@ fn oxohalogen_cleanup_matches_rdkit_for_ester_and_declared_hydrogen_forms() {
         );
         assert_eq!(molecule, represented, "perception must preserve {source}");
         assert_eq!(
-            molecule.to_editor().finish().unwrap(),
+            molecule.edit().finish().unwrap().0,
             represented,
             "idempotent {source}"
         );
@@ -215,7 +215,7 @@ fn publication_canonicalization_clears_preinstalled_perception() {
 
 #[test]
 fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let left = graph.add_atom(carbon()).expect("left endpoint");
     let right = graph.add_atom(carbon()).expect("right endpoint");
     let left_a = graph.add_atom(carbon()).expect("left carrier");
@@ -367,7 +367,7 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
         .atoms_mut()
         .set_value(
             PropertyKey::new("label").unwrap(),
-            AtomId::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Int(7)),
         )
         .unwrap();
@@ -408,10 +408,8 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
     assert!(molecule.perception().aromaticity().is_some());
 }
 
-fn clear_test_derived_state(molecule: &mut Molecule) {
-    molecule
-        .install_perception(Perception::default())
-        .expect("empty perception state should install");
+fn clear_test_derived_state(molecule: &mut Topology) {
+    molecule.clear_perception();
 }
 
 #[test]

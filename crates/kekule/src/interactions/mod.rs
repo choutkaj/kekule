@@ -47,18 +47,18 @@
 //!     find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind,
 //! };
 //! use kekule::structure::{Structure, Positions};
-//! use kekule::topology::AtomSelection;
+//! use kekule::topology::{AtomIndex, AtomSelection};
 //!
 //! // Two waters 2.9 Å apart, the first donating a hydrogen to the second
 //! // in heavy-atom mode (hydrogens implicit).
-//! let topology = kekule::smiles::to_topology("O.O")?;
+//! let topology = std::sync::Arc::new(kekule::smiles::to_topology("O.O")?);
 //! let points = [Point3::new(0.0, 0.0, 0.0), Point3::new(2.9, 0.0, 0.0)];
 //! let positions = Positions::from_angstrom(points)?;
 //! let structure = Structure::new(topology.clone(), positions)?;
 //!
 //! let features = InteractionFeatures::new(topology.clone());
-//! let first = AtomSelection::from_atoms(topology.clone(), [topology.atom_ids()[0]])?;
-//! let second = AtomSelection::from_atoms(topology.clone(), [topology.atom_ids()[1]])?;
+//! let first = AtomSelection::from_atoms(topology.clone(), [AtomIndex::new(0)])?;
+//! let second = AtomSelection::from_atoms(topology.clone(), [AtomIndex::new(1)])?;
 //! let found = find_interactions_within(
 //!     &features,
 //!     &structure,

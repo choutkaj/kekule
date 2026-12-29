@@ -4,11 +4,10 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{assert_close, charges, golden, norm, structure, Golden};
+use common::{assert_close, charges, combined, golden, norm, structure, Golden};
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::AtomId;
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule_potentials::{
     ComponentKey, EvaluationError, Potential, SingularGeometry, Sum, TermKey, Workspace,
 };
@@ -122,14 +121,12 @@ fn rigid_motions_leave_the_energy_almost_unchanged() {
     assert!((rotated - reference).abs() < 0.5, "{rotated} {reference}");
 }
 
-/// Two copies of one definition, far apart: one solute with one shift, whose
+/// Two copies of one molecule, far apart: one solute with one shift, whose
 /// electrostatics still couple.
 #[test]
-fn instances_form_one_solute() {
+fn copies_form_one_solute() {
     let golden = find("mobley_5631798");
-    let topology = Arc::new(
-        Topology::from_molecules([golden.molecule.clone(), golden.molecule.clone()]).unwrap(),
-    );
+    let topology = Arc::new(combined([&golden.molecule, &golden.molecule]));
     let values = [golden.charges.clone(), golden.charges.clone()].concat();
     let charges = charges(&topology, values, "test.stored");
     let options = AlpbOptions::default().with_any_charge_model(true);
@@ -166,8 +163,7 @@ fn large_solutes_agree_with_their_parts() {
     let golden = find("mobley_5631798");
     let n = golden.charges.len();
     let copies = 140;
-    let topology =
-        Arc::new(Topology::from_molecules(vec![golden.molecule.clone(); copies]).unwrap());
+    let topology = Arc::new(combined(std::iter::repeat_n(&golden.molecule, copies)));
     assert!(topology.atom_count() > 512);
     let offset = |copy: usize| {
         let [x, y, z] = [copy % 5, copy / 5 % 5, copy / 25].map(|i| 2e3 * i as f64);
@@ -225,7 +221,7 @@ fn unsupported_structures_are_rejected() {
     let mut points = golden.points.clone();
     points[3] = points[1];
     let coincident = common::structure(&potential.shared_topology(), points);
-    let atom = |i| InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(i));
+    let atom = AtomIndex::new;
     match potential.evaluate(coincident.as_structure_view()) {
         Err(EvaluationError::InvalidGeometry { term, atoms, kind }) => {
             assert_eq!(term, TermKey::SOLVATION);

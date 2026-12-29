@@ -9,7 +9,9 @@
 //! not the standard one of the cell places the cell. Non-crystallographic
 //! operators whose copies the source leaves out are reported, and those
 //! copies are not made.
-use crate::provenance::InstanceProvenance;
+use crate::fixed_u32_id::FixedId;
+use crate::provenance::AtomProvenance;
+use crate::topology::AtomIndex;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -776,22 +778,23 @@ pub(super) fn link_site_orders(
         .collect()
 }
 
-/// `links` with their partners as atoms of the built `instances`, whose
-/// atoms carry their sites' orders as source orders.
+/// `links` with their partners as the built atoms, whose provenance carries
+/// their sites' orders as source orders.
 pub(super) fn bind_symmetry_links(
     links: Vec<DeclaredSymmetryLink>,
     site_orders: &HashMap<usize, usize>,
-    instances: &[InstanceProvenance],
+    atoms: &[Option<AtomProvenance>],
 ) -> Vec<SymmetryLink> {
     if links.is_empty() {
         return Vec::new();
     }
     let sites = site_orders.values().copied().collect::<HashSet<_>>();
-    let atoms = instances
+    let atoms = atoms
         .iter()
-        .flat_map(|instance| instance.atoms.iter())
-        .filter(|atom| sites.contains(&atom.source_order))
-        .map(|atom| (atom.source_order, atom.atom))
+        .enumerate()
+        .filter_map(|(index, atom)| Some((AtomIndex::from_index(index), atom.as_ref()?)))
+        .filter(|(_, atom)| sites.contains(&atom.source_order))
+        .map(|(index, atom)| (atom.source_order, index))
         .collect::<HashMap<_, _>>();
     links
         .into_iter()

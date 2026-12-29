@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::molecule::Element;
 use kekule::perception::PreparationError;
-use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId};
+use kekule::topology::AtomIndex;
 
 /// What went wrong, with its typed payload.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,34 +54,35 @@ pub enum SolvationErrorKind {
         /// The greatest accepted value.
         maximum: f64,
     },
-    /// The charges of a molecule instance come from another model than the
+    /// The charges of a molecule come from another model than the
     /// one the ALPB parameters were fitted for, so energies would be wrong.
     ///
     /// Charge the topology with the parameters' model.
     /// [`AlpbOptions::with_any_charge_model`](crate::AlpbOptions::with_any_charge_model)
     /// accepts the charges anyway.
     ChargeModel {
-        /// The first such instance.
-        instance: MoleculeInstanceId,
+        /// The first such molecule, by its index in the topology.
+        molecule: usize,
         /// The model of its charges: the ID their origin gives, or its name.
         charges: Box<str>,
         /// The charge model of the parameters.
         parameters: Box<str>,
     },
-    /// A molecule definition cannot be prepared: it cannot be perceived, or
+    /// A molecule cannot be prepared: it cannot be perceived, or
     /// atoms have implicit hydrogens, which the models need as atoms with
     /// coordinates. [`SolvationError::preparation_error`] returns why, which is
     /// also the source.
     Preparation {
-        /// The definition that failed.
-        definition: MoleculeDefinitionId,
+        /// The molecule that failed, by its index in the topology: the first
+        /// of its unique molecule.
+        molecule: usize,
     },
     /// The ALPB parameter set has no entry for an atom's type or the types it
     /// falls back to, such as for an element it was not fitted for.
     /// [`GbsaPotential`](crate::GbsaPotential) approximates most of these.
     MissingParameter {
         /// The first such atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// Its atom type.
         atom_type: Box<str>,
     },
@@ -89,7 +90,7 @@ pub enum SolvationErrorKind {
     /// from fermium on, or an atom of unknown element.
     MissingRadius {
         /// The first such atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// Its element.
         element: Element,
     },
@@ -126,10 +127,10 @@ impl SolvationError {
         }
     }
 
-    /// A definition that cannot be prepared, keeping why as the source.
-    pub(crate) fn preparation(definition: MoleculeDefinitionId, error: PreparationError) -> Self {
+    /// A molecule that cannot be prepared, keeping why as the source.
+    pub(crate) fn preparation(molecule: usize, error: PreparationError) -> Self {
         Self {
-            kind: SolvationErrorKind::Preparation { definition },
+            kind: SolvationErrorKind::Preparation { molecule },
             source: Some(Source::Preparation(Box::new(error))),
         }
     }
@@ -139,7 +140,7 @@ impl SolvationError {
         &self.kind
     }
 
-    /// Why the definition of a [`SolvationErrorKind::Preparation`] failure
+    /// Why the molecule of a [`SolvationErrorKind::Preparation`] failure
     /// cannot be prepared.
     pub fn preparation_error(&self) -> Option<&PreparationError> {
         match &self.source {
@@ -185,15 +186,15 @@ impl fmt::Display for SolvationError {
                 "\"{key}\" is {value}. It must be between {minimum} and {maximum}."
             ),
             Kind::ChargeModel {
-                instance,
+                molecule,
                 charges,
                 parameters,
             } => write!(
                 f,
-                "The charges of {instance} come from \"{charges}\", but the ALPB parameters are \
+                "The charges of molecule {molecule} come from \"{charges}\", but the ALPB parameters are \
                  for \"{parameters}\"."
             ),
-            Kind::Preparation { definition } => write!(f, "Cannot prepare {definition}."),
+            Kind::Preparation { molecule } => write!(f, "Cannot prepare molecule {molecule}."),
             Kind::MissingParameter { atom, atom_type } => write!(
                 f,
                 "The ALPB parameters have no values for {atom}, which has the type \"{atom_type}\"."

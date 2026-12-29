@@ -5,7 +5,8 @@ use std::fmt;
 
 use crate::algorithms::CipAssignmentFailure;
 use crate::failure::{LengthMismatch, LimitExceeded, Resource};
-use crate::molecule::{MoleculeError, StereoValidationError, UnknownHydrogenCount};
+use crate::molecule::{StereoValidationError, UnknownHydrogenCount};
+use crate::topology::TopologyEditError;
 
 /// Why a stereo computation failed: a stereo symmetry search
 /// ([`detect_stereo_candidates`](crate::stereo::cleanup::detect_stereo_candidates),
@@ -49,7 +50,7 @@ pub enum StereoError {
     PositionCountMismatch(LengthMismatch),
     /// Adding a stereo element perceived from coordinates failed; see the
     /// source.
-    CouldNotCreateElement(Box<MoleculeError>),
+    CouldNotCreateElement(Box<TopologyEditError>),
 }
 
 impl StereoError {

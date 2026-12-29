@@ -2,8 +2,8 @@
 
 use crate::assembly::Assembly;
 use crate::provenance::{
-    AtomProvenance, EntityKind, EntityPolymerType, InstanceProvenance, PolymerEntity,
-    SequenceSource, StructureProvenance, SymmetryLink,
+    AtomProvenance, EntityKind, EntityPolymerType, PolymerEntity, SequenceSource,
+    StructureProvenance, SymmetryLink,
 };
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
@@ -13,7 +13,6 @@ use super::{Encoder, Result};
 use crate::crystal::Crystal;
 use crate::math::Vector3;
 use crate::sequence::CodeOrigin;
-use crate::topology::InstanceAtomId;
 
 impl<W: Write> Encoder<'_, W> {
     /// Unsigned values in the narrowest of 1, 2, 4, or 8 bytes that holds
@@ -76,21 +75,6 @@ impl<W: Write> Encoder<'_, W> {
         self.packed(|| column.indices.iter().map(|&index| u64::from(index)))
     }
 
-    /// Atom references of one instance each, as local atom IDs when every
-    /// reference is to its instance and as full IDs otherwise.
-    fn atom_refs(&mut self, refs: &[(InstanceAtomId, u32)]) -> Result {
-        if refs
-            .iter()
-            .all(|(atom, instance)| atom.instance().raw() == *instance)
-        {
-            self.u8(0)?;
-            self.packed(|| refs.iter().map(|(atom, _)| u64::from(atom.atom().raw())))
-        } else {
-            self.u8(1)?;
-            self.packed(|| refs.iter().map(|(atom, _)| atom.to_bits()))
-        }
-    }
-
     /// A column of entity kinds: every kind's code, then the values of the
     /// other kinds.
     fn entity_kinds(&mut self, kinds: &[&EntityKind]) -> Result {
@@ -108,18 +92,18 @@ impl<W: Write> Encoder<'_, W> {
         self.usize(provenance.coordinate_models)?;
         self.str_list(&provenance.ignored_coordinate_models)?;
         self.opt_str(provenance.space_group.as_deref())?;
-        self.instance_provenance(&provenance.instances)?;
+        self.atom_provenance(&provenance.atoms)?;
         let coordination = &provenance.coordination;
         self.count(coordination.len())?;
         self.records(
             coordination
                 .iter()
-                .map(|record| record.atoms[0].to_bits().to_le_bytes()),
+                .map(|record| record.atoms[0].raw().to_le_bytes()),
         )?;
         self.records(
             coordination
                 .iter()
-                .map(|record| record.atoms[1].to_bits().to_le_bytes()),
+                .map(|record| record.atoms[1].raw().to_le_bytes()),
         )?;
         self.strings(|| {
             coordination
@@ -183,7 +167,7 @@ impl<W: Write> Encoder<'_, W> {
 
     fn symmetry_link(&mut self, link: &SymmetryLink) -> Result {
         for (atom, copy) in link.atoms.iter().zip(link.copies) {
-            self.u64(atom.to_bits())?;
+            self.u32(atom.raw())?;
             self.usize(copy.operation())?;
             for cells in copy.translation() {
                 self.i32(cells)?;
@@ -217,89 +201,40 @@ impl<W: Write> Encoder<'_, W> {
         Ok(())
     }
 
-    fn instance_provenance(&mut self, instances: &[InstanceProvenance]) -> Result {
-        self.count(instances.len())?;
-        self.packed(|| {
-            instances
-                .iter()
-                .map(|instance| u64::from(instance.molecule.raw()))
-        })?;
-        self.dictionary(
-            instances
-                .iter()
-                .map(|instance| Some(instance.coordinate_model_id.as_str())),
-        )?;
-        for lists in [
-            instances
-                .iter()
-                .map(|instance| &instance.asym_ids)
-                .collect::<Vec<_>>(),
-            instances
-                .iter()
-                .map(|instance| &instance.entity_ids)
-                .collect(),
-        ] {
-            self.packed(|| lists.iter().map(|list| list.len() as u64))?;
-            self.dictionary(
-                lists
-                    .iter()
-                    .flat_map(|list| list.iter().map(|value| Some(value.as_str()))),
-            )?;
-        }
-        self.packed(|| {
-            instances
-                .iter()
-                .map(|instance| instance.entity_kinds.len() as u64)
-        })?;
-        let kinds = instances
-            .iter()
-            .flat_map(|instance| &instance.entity_kinds)
-            .collect::<Vec<_>>();
-        self.entity_kinds(&kinds)?;
-        self.packed(|| instances.iter().map(|instance| instance.atoms.len() as u64))?;
-
+    /// The source identity of each atom: whether the atom has one, then
+    /// the columns of the atoms that do.
+    fn atom_provenance(&mut self, atoms: &[Option<AtomProvenance>]) -> Result {
+        self.count(atoms.len())?;
+        self.bits(atoms.iter().map(Option::is_some))?;
         // One pass over the atoms gathers every column, since the strings of
         // one atom lie together in memory.
-        let atom_count = instances.iter().map(|instance| instance.atoms.len()).sum();
-        let mut refs = Vec::with_capacity(atom_count);
-        let mut lines = Vec::with_capacity(atom_count);
-        let mut orders = Vec::with_capacity(atom_count);
-        let mut kinds = Vec::with_capacity(atom_count);
-        let mut sequences = Vec::with_capacity(atom_count);
-        let mut occurrences = Vec::with_capacity(atom_count);
+        let present = atoms.iter().flatten().collect::<Vec<_>>();
+        let mut kinds = Vec::with_capacity(present.len());
         let mut texts: [Dictionary<'_>; ATOM_TEXTS] = Default::default();
-        for instance in instances {
-            for atom in &instance.atoms {
-                refs.push((atom.atom, instance.molecule.raw()));
-                lines.push(atom.source_line as u64);
-                orders.push(atom.source_order as u64);
-                kinds.push(&atom.entity_kind);
-                sequences.push(atom.label_sequence_id);
-                occurrences.push(atom.occurrence);
-                for (column, value) in texts.iter_mut().zip(atom_texts(atom)) {
-                    column.push(value);
-                }
+        for atom in &present {
+            kinds.push(&atom.entity_kind);
+            for (column, value) in texts.iter_mut().zip(atom_texts(atom)) {
+                column.push(value);
             }
         }
-        self.atom_refs(&refs)?;
-        self.packed(|| lines.iter().copied())?;
-        self.packed(|| orders.iter().copied())?;
-        self.strings(|| {
-            instances
-                .iter()
-                .flat_map(|instance| &instance.atoms)
-                .map(|atom| atom.atom_site_id.as_deref())
-        })?;
+        self.packed(|| present.iter().map(|atom| atom.source_line as u64))?;
+        self.packed(|| present.iter().map(|atom| atom.source_order as u64))?;
+        self.strings(|| present.iter().map(|atom| atom.atom_site_id.as_deref()))?;
         for column in &texts {
             self.dictionary_column(column)?;
         }
         self.entity_kinds(&kinds)?;
-        self.bits(sequences.iter().map(Option::is_some))?;
-        for &sequence in sequences.iter().flatten() {
+        self.bits(present.iter().map(|atom| atom.label_sequence_id.is_some()))?;
+        for sequence in present.iter().filter_map(|atom| atom.label_sequence_id) {
             self.i32(sequence)?;
         }
-        self.bits(occurrences.iter().map(Option::is_some))?;
-        self.packed(|| occurrences.iter().flatten().map(|&value| value as u64))
+        self.bits(present.iter().map(|atom| atom.occurrence.is_some()))?;
+        self.packed(|| {
+            present
+                .iter()
+                .filter_map(|atom| atom.occurrence)
+                .map(|value| value as u64)
+        })
     }
 
     fn polymer_entity(&mut self, entity: &PolymerEntity) -> Result {
@@ -372,7 +307,7 @@ struct Dictionary<'s> {
 
 impl<'s> Dictionary<'s> {
     fn push(&mut self, value: Option<&'s str>) {
-        // Rows of one residue or instance repeat their value, so a repeat of
+        // Rows of one residue repeat their value, so a repeat of
         // the previous row's value skips the lookup.
         let index = match self.previous {
             Some((last, index)) if last == value => index,
@@ -393,15 +328,13 @@ impl<'s> Dictionary<'s> {
 }
 
 /// The dictionary columns of atom provenance.
-const ATOM_TEXTS: usize = 15;
+const ATOM_TEXTS: usize = 13;
 
 /// The dictionary columns of one atom, in their stored order.
 fn atom_texts(atom: &AtomProvenance) -> [Option<&str>; ATOM_TEXTS] {
     [
         Some(&atom.type_symbol),
-        atom.label_atom_name.as_deref(),
         Some(&atom.atom_name),
-        atom.auth_atom_name.as_deref(),
         atom.label_component_id.as_deref(),
         Some(&atom.component_id),
         atom.auth_component_id.as_deref(),

@@ -72,7 +72,7 @@ impl Default for StereoSearchOptions {
 /// `mol` with the default profile's valence, rings and aromaticity: itself
 /// when they are installed at this Kekule's revisions, otherwise a perceived
 /// copy.
-pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoError> {
+pub(crate) fn prepared(mol: &Topology) -> Result<Cow<'_, Topology>, StereoError> {
     let perception = mol.perception();
     if crate::algorithms::has_default_valence(perception)
         && crate::algorithms::has_default_aromaticity(perception)
@@ -154,7 +154,7 @@ pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoError>
 /// - [`StereoError::Perception`] when perceiving the temporary copy
 ///   fails.
 pub fn detect_stereo_candidates(
-    mol: &Molecule,
+    mol: &Topology,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
     if mol.atom_count() > options.max_atoms {
@@ -211,7 +211,7 @@ impl StereoCleanupReport {
 /// The errors of [`detect_stereo_candidates`] for the editor's working
 /// molecule.
 pub fn cleanup_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     options: StereoSearchOptions,
 ) -> Result<StereoCleanupReport, StereoError> {
     let report = stereo_cleanup_plan(editor, options)?;
@@ -230,10 +230,18 @@ pub fn cleanup_stereo(
 /// The assertions [`cleanup_stereo`] removes from `editor` and those it
 /// leaves unclassified, without changing the editor.
 pub(crate) fn stereo_cleanup_plan(
-    editor: &MoleculeEditor,
+    editor: &TopologyEditor,
     options: StereoSearchOptions,
 ) -> Result<StereoCleanupReport, StereoError> {
-    let (snapshot, compaction) = editor.snapshot();
+    let (snapshot, map) = editor.snapshot();
+    let atom = |atom| {
+        map.atom(atom)
+            .expect("a live draft atom is in the snapshot")
+    };
+    let snapshot_bond = |bond| {
+        map.bond(bond)
+            .expect("a live draft bond is in the snapshot")
+    };
     let candidates = detect_stereo_candidates(&snapshot, options)?;
     let perceived = prepared(&snapshot)?;
     let mut unclassified_elements = Vec::new();
@@ -242,22 +250,22 @@ pub(crate) fn stereo_cleanup_plan(
         .filter_map(|(id, element)| {
             let eligible = match &element.kind {
                 StereoElementKind::Tetrahedral(stereo)
-                    if unclassified_tetrahedral_geometry(&perceived, compaction.atom(stereo.center)) =>
+                    if unclassified_tetrahedral_geometry(&perceived, atom(stereo.center)) =>
                 {
                     unclassified_elements.push(id);
                     true
                 }
                 StereoElementKind::Tetrahedral(stereo) => candidates.iter().any(|candidate| {
                     matches!(candidate,
-                StereoCandidate::Tetrahedral { center, .. } if *center == compaction.atom(stereo.center))
+                StereoCandidate::Tetrahedral { center, .. } if *center == atom(stereo.center))
                 }),
                 StereoElementKind::DoubleBond(stereo) => candidates.iter().any(|candidate| {
                     matches!(candidate,
-                StereoCandidate::DoubleBond { bond, .. } if *bond == compaction.bond(stereo.bond))
+                StereoCandidate::DoubleBond { bond, .. } if *bond == snapshot_bond(stereo.bond))
                 }),
                 StereoElementKind::Allene(stereo) => candidates.iter().any(|candidate| {
                     matches!(candidate,
-                StereoCandidate::Allene { center, .. } if *center == compaction.atom(stereo.center))
+                StereoCandidate::Allene { center, .. } if *center == atom(stereo.center))
                 }),
                 StereoElementKind::Axis(_) => {
                     unclassified_elements.push(id);

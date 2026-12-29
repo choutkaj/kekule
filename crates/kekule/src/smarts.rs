@@ -9,7 +9,7 @@
 //! ```
 //! use kekule::{smarts, smiles, substructure::PreparedTarget};
 //!
-//! let mut succinic_acid = smiles::to_molecules("OC(=O)CCC(=O)O")?.remove(0);
+//! let mut succinic_acid = smiles::to_topology("OC(=O)CCC(=O)O")?;
 //! succinic_acid.perceive()?;
 //! let carboxylic_acid = smarts::parse_str("C(=O)[OX2H1]", Default::default())?;
 //! let target = PreparedTarget::new(&succinic_acid);

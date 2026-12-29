@@ -24,7 +24,7 @@ fn read(bytes: &[u8]) -> Result<NativeObject, FormatError> {
 
 #[test]
 fn an_unknown_bond_order_refuses_the_file() {
-    let molecule = kekule::smiles::to_molecules("CC").unwrap().remove(0);
+    let molecule = kekule::smiles::to_topology("CC").unwrap();
     let mut bytes = native::write(&molecule, NativeWriteOptions::default())
         .unwrap()
         .0;
@@ -44,13 +44,12 @@ fn an_unknown_bond_order_refuses_the_file() {
 }
 
 #[test]
-fn stored_stereo_is_canonicalized_and_drops_stored_cip() {
+fn stored_stereo_is_canonicalized_and_perception_is_not_stored() {
     let mut molecule = smiles::parse_str("F[C@](Cl)(Br)I", Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
-        .into_molecule()
-        .unwrap();
+        .into_topology();
     molecule.perceive().unwrap();
     kekule::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
     assert!(molecule.perception().cip().is_some());
@@ -70,19 +69,16 @@ fn stored_stereo_is_canonicalized_and_drops_stored_cip() {
     swapped[second].copy_from_slice(&first_atom);
     let orientation = carriers + 20;
     swapped[orientation] = 3 - swapped[orientation];
-    let decoded = read(&resealed(swapped)).unwrap().into_molecule().unwrap();
+    let decoded = read(&resealed(swapped)).unwrap().into_topology().unwrap();
     assert_eq!(
         decoded.stereo_elements().collect::<Vec<_>>(),
         molecule.stereo_elements().collect::<Vec<_>>()
     );
-    // Only CIP goes; the other sections stay.
-    assert!(decoded.perception().cip().is_none());
-    assert_ne!(decoded.perception(), &Perception::default());
-    assert_eq!(
-        decoded.perception().aromaticity(),
-        molecule.perception().aromaticity()
-    );
-    // As stored, the same file keeps its perception.
-    let decoded = read(&bytes).unwrap().into_molecule().unwrap();
-    assert_eq!(decoded.perception(), molecule.perception());
+    assert_eq!(decoded, molecule);
+    // No perception is stored: CIP and every other section are derived
+    // again after reading.
+    assert_eq!(decoded.perception(), &Perception::default());
+    let decoded = read(&bytes).unwrap().into_topology().unwrap();
+    assert_eq!(decoded, molecule);
+    assert_eq!(decoded.perception(), &Perception::default());
 }

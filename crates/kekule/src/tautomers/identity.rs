@@ -5,16 +5,19 @@ use std::num::NonZeroU16;
 use super::error::TautomerError;
 use super::frame::{Frame, State};
 use crate::algorithms::{
-    perceive_aromaticity_in_place, perceive_valence, stereo_is_stale, AddHydrogensOptions,
-    ValenceOptions,
+    mapped_stereo_elements, perceive_aromaticity_in_place, perceive_valence, stereo_is_stale,
+    AddHydrogensOptions, ValenceOptions,
 };
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens,
-    Molecule, MoleculeEditor, StereoElementId, StereoElementKind, ValenceModel, ValenceValidation,
+    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, StereoElementId,
+    StereoElementKind, ValenceModel, ValenceValidation,
 };
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 
 /// A represented stereo element and what must not change for it to stay.
 #[derive(Debug)]
@@ -25,7 +28,7 @@ pub(super) struct Label {
 }
 
 impl Label {
-    pub(super) fn all_of(molecule: &Molecule) -> Vec<Self> {
+    pub(super) fn all_of(molecule: &Topology) -> Vec<Self> {
         molecule
             .stereo_elements()
             .map(|(id, element)| {
@@ -47,7 +50,7 @@ impl Label {
                 Self {
                     id,
                     atoms: atoms.into_iter().map(|atom| atom.index()).collect(),
-                    bonds: bonds.into_iter().map(BondId::index).collect(),
+                    bonds: bonds.into_iter().map(BondIndex::index).collect(),
                 }
             })
             .collect()
@@ -66,16 +69,17 @@ pub(super) fn stale_stereo(
     state: &State,
     cleared: &BTreeSet<StereoElementId>,
 ) -> Result<BTreeSet<StereoElementId>, TautomerError> {
-    let mut editor = frame.project_with_stereo(state).into_editor();
+    let projected = frame.project_with_stereo(state);
+    let mut editor = projected.edit();
     for &id in cleared {
         editor
             .remove_stereo_element(id)
             .expect("a cleared element is live");
     }
-    let (molecule, ids) = editor
-        .finish_with_correspondence()
-        .map_err(TautomerError::Publication)?;
-    let (own, dense): (Vec<_>, Vec<_>) = ids.stereo_elements().iter().unzip();
+    let (molecule, map) = editor.publish().map_err(TautomerError::Publication)?;
+    let (own, dense): (Vec<_>, Vec<_>) = mapped_stereo_elements(projected.graph(), &map, &molecule)
+        .into_iter()
+        .unzip();
     Ok(own
         .into_iter()
         .zip(stereo_is_stale(&molecule, &dense))
@@ -119,7 +123,7 @@ pub(super) fn canonical_key(
         frame.project(state)
     };
     for index in 0..frame.atom_count() {
-        let id = AtomId::new(index as u32);
+        let id = AtomIndex::new(index as u32);
         let valence = explicit_valence(projected.graph(), id);
         let atom = projected.graph.projected_atom_mut(id).expect("live atom");
         if let Some(radical) = atom.radical {
@@ -135,7 +139,7 @@ pub(super) fn canonical_key(
             hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
     }
     let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-    let perceive_hydrogens = |projected: &mut Molecule| {
+    let perceive_hydrogens = |projected: &mut Topology| {
         perceive_valence(projected, ValenceModel::RdkitLike, permissive)
             .map_err(|error| TautomerError::Perception(Box::new(error)))
     };
@@ -156,6 +160,8 @@ pub(super) fn canonical_key(
             (aromatic.bonds()).map(|bond| projected.bond(bond).expect("live bond").endpoints()),
         );
         let mut editor = projected.into_editor();
+        // The projection states every hydrogen count itself.
+        editor.set_settles(false);
         for &id in cleared.iter().filter(|_| keeps_stereo) {
             editor
                 .remove_stereo_element(id)
@@ -164,11 +170,11 @@ pub(super) fn canonical_key(
         if marked {
             mark_unwritable_bonds(&mut editor);
         }
-        projected = editor.finish().map_err(TautomerError::Publication)?;
+        projected = editor.publish().map_err(TautomerError::Publication)?.0;
         perceive_hydrogens(&mut projected)?;
         restore_aromaticity(&mut projected, &ends);
     }
-    let write = |molecule: &Molecule| {
+    let write = |molecule: &Topology| {
         smiles::write(molecule, SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .map_err(|error| TautomerError::Identity(Box::new(error)))
@@ -185,7 +191,7 @@ pub(super) fn canonical_key(
             restore_aromaticity(&mut projected, &ends);
             // Ordinary hydrogen atoms would be written as counts again.
             for index in heavy..projected.atom_count() {
-                let id = AtomId::new(index as u32);
+                let id = AtomIndex::new(index as u32);
                 let atom = projected.graph.projected_atom_mut(id).expect("live atom");
                 atom.isotope = NonZeroU16::new(999);
             }
@@ -204,7 +210,7 @@ pub(super) fn canonical_key(
 
 /// Installs the aromatic bonds between `ends` after an edit. Atoms keep their
 /// IDs, but replaced bonds renumber the others.
-fn restore_aromaticity(molecule: &mut Molecule, ends: &[(AtomId, AtomId)]) {
+fn restore_aromaticity(molecule: &mut Topology, ends: &[(AtomIndex, AtomIndex)]) {
     molecule.begin_aromaticity(AromaticityModel::RdkitLike);
     for &(a, b) in ends {
         let bond = molecule.bond_between(a, b).expect("a kept bond");
@@ -214,7 +220,7 @@ fn restore_aromaticity(molecule: &mut Molecule, ends: &[(AtomId, AtomId)]) {
     }
 }
 
-fn has_unwritable_bonds(molecule: &Molecule) -> bool {
+fn has_unwritable_bonds(molecule: &Topology) -> bool {
     molecule
         .bonds()
         .any(|(_, bond)| matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
@@ -222,7 +228,7 @@ fn has_unwritable_bonds(molecule: &Molecule) -> bool {
 
 /// Replaces every zero-order bond by a marker atom and every dative bond by
 /// two that tell donor from acceptor.
-fn mark_unwritable_bonds(editor: &mut MoleculeEditor) {
+fn mark_unwritable_bonds(editor: &mut TopologyEditor) {
     let bonds = editor
         .graph()
         .bonds()

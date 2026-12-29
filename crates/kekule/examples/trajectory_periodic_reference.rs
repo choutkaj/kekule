@@ -10,8 +10,8 @@ use kekule::traj::{
     periodic::{self, MoleculeImager, TrajectoryUnwrapper},
 };
 use kekule::{
-    molecule::{Atom, BondOrder, Element, MoleculeEditor},
-    topology::{AtomSelection, Topology},
+    molecule::{Atom, BondOrder, Element},
+    topology::{AtomSelection, Topology, TopologyEditor},
 };
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -70,18 +70,18 @@ fn topology(path: &Path) -> Result<Arc<Topology>, Box<dyn Error>> {
     let mut words = input.split_whitespace();
     let atoms: usize = words.next().ok_or("missing atom count")?.parse()?;
     let bonds: usize = words.next().ok_or("missing bond count")?.parse()?;
-    let mut molecule = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut ids = Vec::with_capacity(atoms);
     for _ in 0..atoms {
         let element = Element::from_symbol(words.next().ok_or("missing element")?)
             .ok_or("invalid element")?;
-        ids.push(molecule.add_atom(Atom::new(element))?);
+        ids.push(editor.add_atom(Atom::new(element))?);
     }
     for _ in 0..bonds {
         let a: usize = words.next().ok_or("missing bond endpoint")?.parse()?;
         let b: usize = words.next().ok_or("missing bond endpoint")?.parse()?;
         // Only externally supplied connectivity matters to these coordinate operations.
-        molecule.add_bond(
+        editor.add_bond(
             *ids.get(a).ok_or("invalid atom")?,
             *ids.get(b).ok_or("invalid atom")?,
             BondOrder::Single,
@@ -90,9 +90,7 @@ fn topology(path: &Path) -> Result<Arc<Topology>, Box<dyn Error>> {
     if words.next().is_some() {
         return Err("unexpected topology data".into());
     }
-    Ok(Arc::new(Topology::from_molecule(
-        (molecule.finish()?).clone(),
-    )?))
+    Ok(Arc::new(editor.finish()?.0))
 }
 
 fn compare(actual: &StructureSet, path: &Path) -> Result<f64, Box<dyn Error>> {

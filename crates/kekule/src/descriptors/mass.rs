@@ -2,7 +2,8 @@
 
 use super::data::{exact_isotope_mass, most_abundant_isotope, standard_atomic_weight};
 use super::{visit_constituents, MolecularDescriptorError};
-use crate::molecule::{Element, Molecule};
+use crate::molecule::Element;
+use crate::topology::Topology;
 
 /// Neutral atomic mass in daltons, used for inertia and vibrational analysis. Unlabeled
 /// elements use standard atomic weights; labeled atoms use exact isotope masses.
@@ -35,7 +36,7 @@ pub(crate) fn mass_difference_reference(element: Element) -> Option<u16> {
 /// [`MolecularDescriptorError::MissingStandardAtomicWeight`] for an
 /// unlabeled element without a standard atomic weight, and
 /// [`MolecularDescriptorError::MassOverflow`] when the mass is not finite.
-pub fn average_mass(molecule: &Molecule) -> Result<f64, MolecularDescriptorError> {
+pub fn average_mass(molecule: &Topology) -> Result<f64, MolecularDescriptorError> {
     molecular_mass(molecule, MassKind::Average)
 }
 
@@ -50,7 +51,7 @@ pub fn average_mass(molecule: &Molecule) -> Result<f64, MolecularDescriptorError
 /// [`MolecularDescriptorError::MissingNaturalIsotope`] for an
 /// unlabeled element without a naturally occurring isotope, and
 /// [`MolecularDescriptorError::MassOverflow`] when the mass is not finite.
-pub fn monoisotopic_mass(molecule: &Molecule) -> Result<f64, MolecularDescriptorError> {
+pub fn monoisotopic_mass(molecule: &Topology) -> Result<f64, MolecularDescriptorError> {
     molecular_mass(molecule, MassKind::Monoisotopic)
 }
 
@@ -61,7 +62,7 @@ pub(super) enum MassKind {
 }
 
 pub(super) fn molecular_mass(
-    molecule: &Molecule,
+    molecule: &Topology,
     kind: MassKind,
 ) -> Result<f64, MolecularDescriptorError> {
     let mut mass = 0.0;

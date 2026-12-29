@@ -9,12 +9,12 @@ use super::codes::{
 use super::SequenceOptions;
 use crate::ccd::{ComponentLinking, TemplateSources};
 use crate::topology::polymer::PolymerKind;
-use crate::topology::{ChainId, InstanceView, MoleculeInstanceId, ResidueId, Topology};
+use crate::topology::{ChainIndex, ResidueIndex, Topology};
 
 /// The residues of one chain that have codes, in chain order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainSequence {
-    chain: ChainId,
+    chain: ChainIndex,
     kind: Option<PolymerKind>,
     monomers: Vec<ChainMonomer>,
     sequence: String,
@@ -22,7 +22,7 @@ pub struct ChainSequence {
 
 impl ChainSequence {
     /// The chain.
-    pub const fn chain(&self) -> ChainId {
+    pub const fn chain(&self) -> ChainIndex {
         self.chain
     }
 
@@ -46,14 +46,14 @@ impl ChainSequence {
 /// One residue of a [`ChainSequence`] and its code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainMonomer {
-    residue: ResidueId,
+    residue: ResidueIndex,
     code: ResidueCode,
     kind: PolymerKind,
 }
 
 impl ChainMonomer {
     /// The residue.
-    pub const fn residue(&self) -> ResidueId {
+    pub const fn residue(&self) -> ResidueIndex {
         self.residue
     }
 
@@ -82,7 +82,7 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
     // The code, kind, and molecules of each residue whose component is a
     // monomer's, and how many such residues each molecule holds.
     let mut candidates = Vec::with_capacity(topology.residues().len());
-    let mut per_molecule = HashMap::<MoleculeInstanceId, usize>::new();
+    let mut per_molecule = vec![0usize; topology.molecule_count()];
     for residue in topology.residues() {
         let unknown = residue_unknown(residue);
         let residue_kind = residue.polymer_kind();
@@ -96,12 +96,9 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
             })
             .clone();
         candidates.push(code.map(|(code, kind)| {
-            let molecules = molecules(residue)
-                .into_iter()
-                .map(InstanceView::id)
-                .collect::<Vec<_>>();
+            let molecules = molecules(residue);
             for &molecule in &molecules {
-                *per_molecule.entry(molecule).or_default() += 1;
+                per_molecule[molecule] += 1;
             }
             (code, kind, molecules)
         }));
@@ -111,16 +108,16 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
         let mut monomers = Vec::new();
         let mut sequence = String::new();
         for residue in chain.residues() {
-            let Some((code, kind, molecules)) = &candidates[residue.id().index()] else {
+            let Some((code, kind, molecules)) = &candidates[residue.index().index()] else {
                 continue;
             };
             let in_polymer = residue.label_seq_id().is_some()
                 || is_trace(residue)
-                || molecules.iter().any(|molecule| per_molecule[molecule] > 1);
+                || molecules.iter().any(|molecule| per_molecule[*molecule] > 1);
             if in_polymer {
                 sequence.push_str(code.as_str());
                 monomers.push(ChainMonomer {
-                    residue: residue.id(),
+                    residue: residue.index(),
                     code: code.clone(),
                     kind: *kind,
                 });
@@ -132,7 +129,7 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
                 .all(|monomer| monomer.kind == first.kind)
                 .then_some(first.kind);
             sequences.push(ChainSequence {
-                chain: chain.id(),
+                chain: chain.index(),
                 kind,
                 monomers,
                 sequence,

@@ -14,7 +14,8 @@ use kekule::interactions::{
     find_interactions_between, find_interactions_within, InteractionCriteria, InteractionFeatures,
     InteractionKind, InteractionSide, Interactions,
 };
-use kekule::math::{Matrix3, RigidTransform, Vector3};
+use kekule::math::Vector3;
+use kekule::structure::{Positions, Structure};
 use kekule::topology::AtomSelection;
 use kekule::units::Length;
 
@@ -27,23 +28,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     let kras = kekule::mmcif::parse_str(&std::fs::read_to_string(path)?, Default::default())?
         .interpret(Default::default())?
         .into_structure();
-    let mut editor = kras.to_editor();
+    let mut editor = kras.topology().edit();
+    let mut points = kras.positions().values().to_vec();
     for copy in 1..COPIES {
         let offset = Vector3::new(
             f64::from(copy % 5) * SPACING,
             f64::from(copy / 5 % 5) * SPACING,
             f64::from(copy / 25) * SPACING,
+        ) * Length::from_angstrom(1.0).as_nm();
+        editor.append(kras.topology())?;
+        points.extend(
+            kras.positions()
+                .values()
+                .iter()
+                .map(|&point| point + offset),
         );
-        let mut shifted = kras.clone();
-        shifted
-            .geometry_mut()
-            .apply_rigid_transform(&RigidTransform::new(
-                Matrix3::identity(),
-                offset * Length::from_angstrom(1.0).as_nm(),
-            )?)?;
-        editor.append_structure(&shifted)?;
     }
-    let structure = editor.finish()?;
+    let (topology, _) = editor.finish()?;
+    let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     let topology = structure.shared_topology();
 
     let started = Instant::now();
@@ -66,11 +68,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // The inhibitor of a copy in the middle of the block, by atom order.
     let middle = (2 + 5 * 2 + 25) as usize * kras.atom_count();
-    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        let index = atom.index().index();
-        (middle..middle + kras.atom_count()).contains(&index)
-            && atom
-                .residue()
+    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+        (middle..middle + kras.atom_count()).contains(&atom.index())
+            && topology
+                .residue_of(atom)
                 .is_some_and(|residue| residue.name() == "A1L9E")
     });
     let all = AtomSelection::all(Arc::clone(&topology));
@@ -109,8 +110,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         within_by(&ligand, &unstacked),
     );
     let pocket = ligand.expand_to_residues();
-    let marked = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        let point = structure.positions().values()[atom.index().index()];
+    let marked = AtomSelection::from_predicate(Arc::clone(&topology), |_, atom, _| {
+        let point = structure.positions().values()[atom.index()];
         ligand
             .indices()
             .iter()
@@ -124,8 +125,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         all.len(),
         within(&marked),
     );
-    let copy = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        (middle..middle + kras.atom_count()).contains(&atom.index().index())
+    let copy = AtomSelection::from_predicate(Arc::clone(&topology), |_, atom, _| {
+        (middle..middle + kras.atom_count()).contains(&atom.index())
     });
     row(
         "one copy × every atom",

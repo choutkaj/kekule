@@ -35,7 +35,7 @@ impl Lcg {
 }
 
 fn topology(atoms: usize) -> Arc<Topology> {
-    kekule::smiles::to_topology(&"C".repeat(atoms)).unwrap()
+    Arc::new(kekule::smiles::to_topology(&"C".repeat(atoms)).unwrap())
 }
 
 /// A geometry at `points` and its weight.
@@ -520,9 +520,13 @@ fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
     .interpret(Default::default())
     .unwrap()
     .into_structure();
-    let alpha_carbons =
-        AtomSelection::for_label_atom_names(structure.shared_topology(), ["CA"]).unwrap();
-    let first = alpha_carbons.atom_ids().take(352).collect::<Vec<_>>();
+    let alpha_carbons = AtomSelection::for_label_atom_names(structure.shared_topology(), ["CA"]);
+    let first = alpha_carbons
+        .indices()
+        .iter()
+        .copied()
+        .take(352)
+        .collect::<Vec<_>>();
     let selected = AtomSelection::from_atoms(structure.shared_topology(), first).unwrap();
     let structure = structure.subset(&selected).unwrap();
     let topology = structure.shared_topology();

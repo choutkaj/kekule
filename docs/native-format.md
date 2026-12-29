@@ -1,13 +1,13 @@
 # Native serialization format
 
 Kekule's native format is the exact persistence of one canonical owner: a
-`Molecule`, `Topology`, `Structure`, or `StructureSet`. A structure or
-structure set may carry the provenance of its source, which makes it a
-`SourcedStructure` or a `SourcedStructureSet`. Analysis results, such as
-weights and clusterings, are not native objects: the host that computes them persists them. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
-interchange formats, not native persistence; see
-[Formats](../SPEC.md#formats). The
-API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
+`Topology`, `Structure`, or `StructureSet`. A structure or structure set may
+carry the provenance of its source, which makes it a `SourcedStructure` or a
+`SourcedStructureSet`. Analysis results, such as weights and clusterings, are
+not native objects: the host that computes them persists them. Scientific
+formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are interchange
+formats, not native persistence; see [Formats](../SPEC.md#formats). The API
+lives in [`kekule::native`](../crates/kekule/src/native.rs); the codec is in
 [`io/native`](../crates/kekule/src/io/native/mod.rs).
 
 A file in the native format has the extension `.kekule`
@@ -16,15 +16,14 @@ not by the file name.
 
 ## Design
 
-- **Exact.** A round trip preserves everything that defines molecular and
-  topology layout equality: represented chemistry, definitions and instances,
-  semantic IDs, dense atom order, hierarchy (label and author identifiers,
-  insertion codes, component IDs, atom-site metadata, and child order), and
-  classifications with whether each was assigned explicitly. It also
-  preserves properties at every scope with their units, molecular adjacency
-  order, every geometry of a structure or structure set with its positions,
-  cell, occupancies, B factors, velocities, forces, time, MD step, and own
-  properties, and a set's owner properties.
+- **Exact.** A round trip preserves everything topology equality compares:
+  atoms, bonds, and represented stereo at their indices, and the hierarchy
+  (chains and residues in order with their label and author identifiers,
+  component IDs, sequence numbers, and insertion codes, each atom's residue,
+  and its label and author names). It also preserves properties at every
+  scope with their units, every geometry of a structure or structure set with
+  its positions, cell, occupancies, B factors, velocities, forces, time, MD
+  step, and own properties, and a set's owner properties.
   Provenance round-trips field by field and compares equal. It is what the
   source states about the structure: identifiers, coordination, sequences, and
   assemblies. How an interpretation went, with its issues, choices, and bond
@@ -37,14 +36,14 @@ not by the file name.
   property values and columns of unknown types, and reads an unknown
   annotation code as its unknown or default value. The version changes only
   for a real break.
-- **Restored, not republished.** Decoding rebuilds owners through a
-  restore path that checks structure only: references, counts, codes, and
-  what the in-memory types need. It applies no chemistry policy. The set of
-  files a reader accepts never shrinks. See [Restoring](#restoring).
-- **Perception is ancillary.** Each perception section is its own ancillary
-  chunk with its model, policy, and revision. The reader installs stored
-  perception after checking it against the decoded graph. A section that
-  fails the check is discarded, never rejecting the file.
+- **Built like any reader's.** Decoding builds a topology through a fresh
+  `TopologyEditor` and publishes it, so a stored topology passes the checks
+  every reader's topology passes, and keeps every stored index. See
+  [Restoring](#restoring).
+- **Derived state is not stored.** Perception, molecules, and classes are
+  derived from the represented state, so the format stores none of them. A
+  decoded topology has no perception and derives it on demand. An atom's
+  incident-bond traversal order is not stored either; equality ignores it.
 - **Bounded.** Declared counts are checked against `NativeReadOptions`
   limits (reported as `LimitExceeded`) before anything is allocated, and
   storage grows only as input bytes arrive, so a short input cannot allocate
@@ -65,11 +64,19 @@ not by the file name.
 ## Versioning and compatibility
 
 The header carries one format version, `NATIVE_FORMAT_VERSION`, which is
-**1**. The reader reads every version from `NATIVE_FORMAT_OLDEST`, which is
-**1**, to the newest. A version above the newest is rejected with
-`NativeReadErrorKind::Version` of kind `DiagnosticKind::Unsupported`:
-"The input is in native format version 2, written by a newer Kekule. Update
-Kekule to read it." Version 0 is not a version and is rejected as invalid.
+**2**. The reader reads every version from `NATIVE_FORMAT_OLDEST`, which is
+**2**, to the newest. Before the first release the format changes freely
+and keeps no readers for older versions: version 2 dropped the molecule
+kind, molecule definitions and instances, atom sites, classes, and stored
+perception of version 1, and the structure set's order, columns, column
+periods, and description record (`GEXT`); a geometry's time and MD step are
+its own fields, and a cell always stores its origin. A version outside the range is rejected with
+`NativeReadErrorKind::Version` of kind `DiagnosticKind::Unsupported`: "The
+input is in native format version 3, written by a newer Kekule. Update
+Kekule to read it." for a newer one, and "The input is in native format
+version 1, which this Kekule no longer reads. Write it again with the Kekule
+that wrote it, in another format." for an older one. Version 0 is not a
+version and is rejected as invalid.
 
 A file that starts with the magic of the pre-release format (first byte
 `0x89`) is rejected with `NativeReadErrorKind::PreRelease` of kind
@@ -108,8 +115,6 @@ read, so an older reader cannot guess it.
 
 | Annotation enum | An unknown code reads as |
 |---|---|
-| Molecule class | `MoleculeClass::Other` |
-| Residue class | `ResidueClass::Other` |
 | Entity kind | `EntityKind::Other` with an empty name |
 | Entity polymer type | no polymer type |
 | Sequence and monomer source | `SequenceSource::Derived`, never `Stated` |
@@ -118,10 +123,8 @@ read, so an older reader cannot guess it.
 Structural enums refuse the file on an unknown code: the object kind (as
 written by a newer Kekule), bond order, stereo element kind, carrier,
 orientation, and group kind, atomic number, radical, hydrogen declaration,
-packed width, reference mode, and every presence, option, and boolean byte. A perception chunk's codes (models, valence validation, CIP
-descriptors) are structural within it, but a section with an unknown code is
-discarded with its chunk, never rejecting the file. A property value or column
-of an unknown type is dropped.
+packed width, and every presence, option, and boolean byte. A property
+value or column of an unknown type is dropped.
 
 A new annotation code carries no payload: its meaning is the code alone, so
 an older reader that reads it as the fallback skips nothing. Data a new
@@ -140,20 +143,21 @@ fields like any entry, and its existing fields are frozen.
 
 ### Breaks
 
-A change that an addition cannot express is a real break. It gets a new chunk
-tag. The reader keeps a decoder for the old tag beside the new one, so files
-with the old tag stay readable. The main decoder never branches on the
-version. The version changes only if the container itself changes, which
-should never be needed.
+A change that an addition cannot express is a real break. Before the first
+release, a break raises both versions and drops the old decoder. Once a
+generation is released, a break gets a new chunk tag instead: the reader
+keeps a decoder for the old tag beside the new one, so files with the old tag
+stay readable, and the main decoder never branches on the version.
 
 ### Freezing
 
-The fixture files are kept in generations: `v1/`, then `v1-2/`, `v1-3/`, and
-so on. A Kekule release freezes the newest generation: a `RELEASED` file in
+The fixture files are kept in generations: `v2/`, then `v2-2/`, `v2-3/`, and
+so on, named by the format version they hold. A Kekule release freezes the newest generation: a `RELEASED` file in
 its folder marks the freeze (RELEASING.md). Once any generation has been
 released:
 
-- `NATIVE_FORMAT_OLDEST` never rises;
+- `NATIVE_FORMAT_OLDEST` never rises, and a break gets a new chunk tag, not a
+  new version;
 - the files of a frozen generation are never regenerated, and the record
   test refuses to write into a folder that holds `RELEASED`;
 - a change that alters the bytes of any fixture goes into the newest
@@ -210,14 +214,14 @@ A `required` string column or dictionary has no absent entries.
 file    := header chunk* end
 header  := magic[8] version:u32 kind:u8
 magic   := 0x8B 'K' 'E' 'K' 0x0D 0x0A 0x1A 0x0A
-kind    := 1 molecule | 2 topology | 3 structure | 4 structure set
+kind    := 1 topology | 2 structure | 3 structure set
 chunk   := tag[4] block* 0:u32
 block   := length:u32 bytes[length]           1 <= length <= 2^31
 end     := 'K' 'E' 'N' 'D' crc:u32
 ```
 
 The magic's non-ASCII first byte and its CR LF, EOF, and LF bytes detect
-text-mode transfer damage, as in PNG. Kind `0` is invalid; a kind above `4`
+text-mode transfer damage, as in PNG. Kind `0` is invalid; a kind above `3`
 is rejected as written by a newer Kekule.
 
 A tag is four ASCII letters. An uppercase first letter marks a critical
@@ -241,42 +245,31 @@ decoded object is returned only after the checksum matches
 
 | Tag | Class | Holds |
 | --- | --- | --- |
-| `MOLE` | critical | One molecule's represented chemistry and properties |
-| `pval` | ancillary | The molecule's valence perception |
-| `prng` | ancillary | The molecule's ring perception |
-| `paro` | ancillary | The molecule's aromaticity perception |
-| `pcnj` | ancillary | The molecule's conjugation perception |
-| `pres` | ancillary | The molecule's resonance perception |
-| `pcip` | ancillary | The molecule's CIP descriptors |
-| `TOPO` | critical | A topology's definition classes, instances, atom order, hierarchy, and properties |
+| `TOPO` | critical | A topology's atoms, bonds, stereo, hierarchy, and properties |
 | `GEOM` | critical | One geometry |
 | `SSET` | critical | A structure set's properties, geometry count, and whether it has provenance |
 | `PROV` | critical | The provenance of one structure or geometry |
 
-No tag is retired.
+The tags `MOLE`, `pval`, `prng`, `paro`, `pcnj`, `pres`, `pcip`, and `GEXT`
+of version 1 are retired and never reused.
 
 Each object kind has one chunk grammar:
 
 ```text
-molecule kind       := molecule
-topology kind       := topology
-structure kind      := topology GEOM PROV?
-structure set kind  := topology SSET GEOM{n} PROV{n}?
-
-molecule            := MOLE pval? prng? paro? pcnj? pres? pcip?
-topology            := molecule{d} TOPO
+topology kind       := TOPO
+structure kind      := TOPO GEOM PROV?
+structure set kind  := TOPO SSET GEOM{n} PROV{n}?
 ```
 
-`n` is the geometry count `SSET` states, and `d` the definition count `TOPO`
-states, at least one. A structure set stores either no provenance or one per
-geometry, in geometry order, as its `provenance` flag states, so a set of no
-geometries keeps whether it has provenance. A structure with provenance decodes
-as a `SourcedStructure`, and a structure set with provenance as a
-`SourcedStructureSet`.
+`n` is the geometry count `SSET` states. A structure set stores either no
+provenance or one per geometry, in geometry order, as its `provenance` flag
+states, so a set of no geometries keeps whether it has provenance. A
+structure with provenance decodes as a `SourcedStructure`, and a structure
+set with provenance as a `SourcedStructureSet`.
 
 The writer emits chunks in this order and nothing else. The reader requires
-every known chunk, critical or ancillary, at its place in this order, and
-rejects a known chunk out of place. An unknown ancillary chunk may stand at
+every known chunk at its place in this order, and rejects a known chunk out
+of place. An unknown ancillary chunk may stand at
 any chunk boundary, from just after the header to just before the end, and
 is skipped: the reader cannot know where a newer writer placed it, and
 skipping it is safe wherever it stands. An unknown critical chunk is rejected with `NativeReadErrorKind::Chunk` of
@@ -301,29 +294,41 @@ A record repeated within a chunk is stored in one of two ways:
   not know. An entry may hold entries; each lies within its parent's length.
 
 Stereo elements, property values and columns, units, polymer entities, and
-assemblies are entries. Atoms, bonds, stereo groups, hierarchy nodes, atom
-sites, provenance atoms, and coordination records are columns. A component that repeats at object level and can be
-large is a chunk of its own: each molecule definition, each geometry, and
-each provenance.
+assemblies are entries. Atoms, bonds, stereo groups, chains, residues,
+provenance atoms, and coordination records are columns. A component that
+repeats at object level and can be large is a chunk of its own: each
+geometry and each provenance.
 
-### Molecule
+### Topology
 
-Published molecule IDs are dense, so every list is in ID order and each ID is
-its position.
+Topology indices are dense, so every column is in index order and each index
+is its position.
 
 ```text
-MOLE        := atom_count:count
+TOPO        := atoms bonds stereo hierarchy topology_properties
+atoms       := atom_count:count
                element:u8[atom_count] isotope:u16[atom_count] charge:i8[atom_count]
                radical_electrons:u8[atom_count] radical_spin:u8[atom_count]
                hydrogens:u8[atom_count] hydrogen_count:u8[atom_count]
                atom_map:u32[atom_count]
-               bond_count:count a:u32[bond_count] b:u32[bond_count] order:u8[bond_count]
-               adjacency
-               element_count:count stereo_element[element_count]
+bonds       := bond_count:count a:u32[bond_count] b:u32[bond_count] order:u8[bond_count]
+stereo      := element_count:count stereo_element[element_count]
                group_count:count kind:u8[group_count] members:lists(group_count)
-               molecule_properties
-adjacency   := 0                                 ascending bond-ID order
-             | 1 [bond:u32; degree(atom)] for each atom in ID order
+hierarchy   := chains residues atom_columns
+chains      := c:count
+               label:strings(c)                   required
+               author:strings(c)
+residues    := r:count
+               chain:u32[r]
+               name:strings(r)                    required
+               label_comp:strings(r)
+               author_comp:strings(r)
+               has_label_seq:bits(r) label_seq:i32[present]
+               author_seq:strings(r)
+               insertion_code:strings(r)
+atom_columns := in_residue:bits(atom_count) residue:u32[present]
+               label_name:strings(atom_count)
+               author_name:strings(atom_count)
 ```
 
 - `element` is the atomic number (1–118). `isotope` and `atom_map` use `0`
@@ -332,8 +337,11 @@ adjacency   := 0                                 ascending bond-ID order
   `0`) or `1` (fixed `hydrogen_count`).
 - Bond `order`: `0` zero, `1` single, `2` double, `3` triple, `4` quadruple,
   `5` dative.
-- `adjacency` restores each atom's incident-bond traversal order. Mode `1`
-  lists a permutation of each atom's incident bonds.
+- Residues are listed in index order, which is chain order: the residues of
+  chain 0 in their order within it, then those of chain 1, and so on. Every
+  residue holds an atom and every chain a residue.
+- `label_seq` holds one `i32` for each set bit of `has_label_seq`, and
+  `residue` one residue index for each set bit of `in_residue`, in order.
 
 ```text
 stereo_element := kind:u8 length:u32 payload
@@ -377,95 +385,9 @@ pure number; the reader rejects a symbol it does not know. A unit is an entry
 too, so a new field of it is a trailing addition.
 
 ```text
-molecule_properties  := owner table(atoms) table(bonds)
-topology_properties  := owner table(instances) table(atoms) table(bonds)
-                        table(chains) table(residues) table(atom_sites)
+topology_properties  := owner table(atoms) table(bonds) table(chains) table(residues)
 geometry_properties  := owner table(atoms) table(bonds)
 ```
-
-### Perception
-
-```text
-pval  := model:u8 revision:u16 validation:u8
-         count atom:u32[count] hydrogens:u8[count]
-prng  := atom_flags:bits(atom_count) bond_flags:bits(bond_count)
-         basis:opt (model:u8 revision:u16 depth_first_fallback:bool
-                    ring_count:count atoms:lists(ring_count) bonds:lists(ring_count))
-paro  := model:u8 revision:u16 atoms:list(u32) bonds:list(u32)
-pcnj  := model:u8 revision:u16 atoms:list(u32) bonds:list(u32)
-pres  := model:u8 revision:u16
-         group_count:count atoms:lists(group_count) bonds:lists(group_count)
-pcip  := revision:u16 count element:u32[count] descriptor:u8[count]
-```
-
-`atom_count` and `bond_count` are the molecule's. Models: valence `0`
-RDKit-like; validation `0` strict, `1` permissive; ring basis `0` Figueras
-SSSR-like; aromaticity `0` RDKit-like, `1` MDL; conjugation `0` RDKit-like;
-resonance `0` charge moves. CIP has no model; its revision is that of
-Kekule's CIP rules. CIP descriptors: `0` R, `1` S, `2` r, `3` s, `4` seqTrans,
-`5` seqCis, `6` E, `7` Z, `8` M, `9` P, `10` m, `11` p. Ring membership is
-exact and carries no model.
-
-A **revision** numbers one model's outputs. It starts at 1 and rises whenever
-the model's output changes for any input. Stored perception with an older or
-newer revision is still installed with the revision it records, so the
-installed provenance says which revision produced it. Consumers that
-perceive what is missing reuse an installed section only when its model,
-policy, and revision are what they would perceive themselves. Stepwise
-perception and consumers that require installed perception read stored
-sections as they are; perceive again to bring them to this Kekule's
-revisions.
-
-The writer stores every installed section by default. With
-`NativeWriteOptions::with_perception(false)` it stores only the valence
-section, whenever valence is installed, so the inferred hydrogen counts a
-user saw survive a later change of the valence model. With
-`NativeReadOptions::with_perception(false)` the reader skips every
-perception chunk without decoding it.
-
-### Topology
-
-The hierarchy is stored column by column: every value of one field for all
-nodes of a kind, then the next field.
-
-```text
-TOPO       := definition_count:count class:u8[definition_count]
-              explicit:bits(definition_count)
-              instance_count:count definition:u32[instance_count]
-              atom_order
-              chains residues sites
-              topology_properties
-atom_order := 0                                  instance order, then local atom ID
-            | 1 (instance:u32 atom:u32)[atom_count]
-chains     := n:count
-              label:strings(n)                   required
-              author:strings(n)
-              residues:lists(n)                  each chain's residues in chain order
-residues   := n:count
-              name:strings(n)                    required
-              label_comp:strings(n)
-              author_comp:strings(n)
-              has_label_seq:bits(n) label_seq:i32[present]
-              author_seq:strings(n)
-              insertion_code:strings(n)
-              class:u8[n]
-              explicit:bits(n)
-              sites:lists(n)                     each residue's sites in residue order
-sites      := n:count
-              (instance:u32 atom:u32)[n]
-              type_symbol:strings(n) label_asym:strings(n) auth_asym:strings(n)
-              label_atom:strings(n) auth_atom:strings(n)
-```
-
-`definition_count` equals the number of molecules before `TOPO`, in
-definition ID order. `label_seq` holds one `i32` for each set bit of
-`has_label_seq`, in residue order. Molecule classes: `0` protein, `1` DNA,
-`2` RNA, `3` carbohydrate, `4` water, `5` ion, `6` small molecule, `7` other.
-Residue classes: `0` amino acid, `1` DNA nucleotide, `2` RNA nucleotide, `3`
-carbohydrate, `4` water, `5` ion, `6` other. Each residue is listed by
-exactly one chain and each site by exactly one residue; a residue's chain and
-a site's residue follow from those lists. Stored classes are restored as
-stored, explicit or inferred, without classifying again.
 
 ### Geometries and structure sets
 
@@ -498,38 +420,33 @@ the properties of the set as a whole.
 
 ### Provenance
 
-Provenance is stored as it is: its IDs name atoms, chains, residues, and
-molecule instances of its structure, and the reader does not resolve them.
+Provenance is stored as it is: its indices name atoms, chains, and residues
+of its structure, and the reader does not resolve them.
 
 ```text
 PROV        := block_name:str selected_model:opt str
                entity_definitions:usize coordinate_models:usize
                ignored_coordinate_models:list(str)
                space_group:opt str
-               instances
+               atoms
                coordination
                polymer_entities:list(entry(entity))
                assemblies:list(entry(assembly))
                [crystal:opt entry(crystal)
                 symmetry_links:list(entry(symmetry_link))]
 entry(T)    := length:u32 T
-instances   := n:count
-               molecule:packed(n)
-               coordinate_model:dict(n)          required
-               asym_count:packed(n) asym_id:dict(Σ)            required
-               entity_count:packed(n) entity_id:dict(Σ)        required
-               kind_count:packed(n) entity_kind:kinds(Σ)
-               atom_count:packed(n)
-               atoms(Σ atom_count)
+atoms       := n:count has_provenance:bits(n) rows(m)     m set bits
 kinds(m)    := code:packed(m) other:dict(code 4 rows)       required
-atoms(m)    := atom:refs(m)
-               source_line:packed(m) source_order:packed(m)
+rows(m)     := source_line:packed(m) source_order:packed(m)
                atom_site_id:strings(m)
                type_symbol:dict(m)               required
-               label_atom_name:dict(m) atom_name:dict(m) auth_atom_name:dict(m)
-               label_component_id:dict(m) component_id:dict(m)
+               atom_name:dict(m)                 required
+               label_component_id:dict(m)
+               component_id:dict(m)              required
                auth_component_id:dict(m)
-               label_asym_id:dict(m) asym_id:dict(m) auth_asym_id:dict(m)
+               label_asym_id:dict(m)
+               asym_id:dict(m)                   required
+               auth_asym_id:dict(m)
                entity_id:dict(m)
                residue_key:dict(m)               required
                author_sequence_id:dict(m) insertion_code:dict(m)
@@ -537,22 +454,21 @@ atoms(m)    := atom:refs(m)
                entity_kind:kinds(m)
                has_label_sequence:bits(m) label_sequence:i32[present]
                has_occurrence:bits(m) occurrence:packed(present)
-refs(m)     := 0 local:packed(m)                 atom IDs of each row's instance
-             | 1 id:packed(m)                    InstanceAtomId::to_bits
-coordination := n:count a:u64[n] b:u64[n]
+coordination := n:count a:u32[n] b:u32[n]
                connection_id:strings(n) connection_type:strings(n)   required
                has_line:bits(n) source_line:packed(present)
 ```
 
+`atoms` holds at most one entry per atom of the structure, in atom order:
+whether the source has the atom, and for the `m` atoms it has, their rows in
+atom order. A record of more entries than the structure has atoms is
+rejected as `Inconsistent`.
 `space_group` is the source's space group when its symmetry made the reader
 omit the cell. `crystal` and `symmetry_links` are trailing fields: they
 stand only when the provenance has a crystal or a link to a symmetry mate,
-and a record that ends before them has neither. `atom_name`, `component_id`, and `asym_id` are required. The
-atoms of every instance are stored in instance order, each instance's in its
-own order. `refs` mode `0` holds local atom IDs when every reference is to the
-molecule instance of its provenance; mode `1` holds full IDs. Coordination
-atoms are `InstanceAtomId::to_bits`. Entity kinds: `0` polymer, `1` branched,
-`2` non-polymer, `3` water, `4` another value, stored in `other`.
+and a record that ends before them has neither. Coordination atoms are atom
+indices. Entity kinds: `0` polymer, `1` branched, `2` non-polymer, `3`
+water, `4` another value, stored in `other`.
 
 ```text
 entity       := id:str polymer_type:opt (code:u8 other:str when 9)
@@ -570,15 +486,15 @@ operation    := operators:list(str) rotation:f64[9] translation:f64[3]
 crystal      := vectors:f64[9] origin:f64[3] operations:list(str)
 symmetry_link := partner partner connection_id:opt str connection_type:str
                  source_line:opt usize
-partner      := atom:u64 operation:usize cells:i32[3]
+partner      := atom:u32 operation:usize cells:i32[3]
 ```
 
 A crystal's vectors and origin are in nm, each
 `x y z`, and its operations are in the order that numbers its copies, each
 as its text, such as `-x+1/2,y,-z`. The reader requires them to be a group
-whose operations keep the cell's lengths and angles. A partner's atom is
-`InstanceAtomId::to_bits`, its operation the index of a crystal operation
-from zero, and its cells the whole cells along the three vectors.
+whose operations keep the cell's lengths and angles. A partner's atom is an
+atom index, its operation the index of a crystal operation from zero, and
+its cells the whole cells along the three vectors.
 
 An operation's rotation is its three columns, each `x y z`; its translation
 is in nm. Polymer types: `0` polypeptide(L), `1`
@@ -609,134 +525,74 @@ cargo run -p kekule --example native_inspect -- structure.kekule
 
 ## Restoring
 
-The reader rebuilds every owner through a crate-private restore path, not
-through `MoleculeEditor` or `TopologyEditor` publication. The decoder checks
-each field as it reads it: codes are known, values are in range and finite
-where the type requires it, counts agree, and limits hold. The restore module
-([`io/native/restore.rs`](../crates/kekule/src/io/native/restore.rs)) then
-makes the fixed set of checks of how a molecule's or topology's parts relate,
-listed below. Neither applies chemistry policy: normalization and
-publication rules such as the oxohalogen form apply only in editors and
-importers. Restoring brings stored stereo into its canonical form, which
-never rejects; when that changes an element, the stored CIP descriptors are
-discarded, as an edit discards them. It rewrites nothing else. Any failure is
-a `diagnostics::FormatError` with `Format::Native`, never a panic.
+The reader builds every topology as other readers do: through a fresh
+`TopologyEditor`, published with its checks
+([`io/native/restore.rs`](../crates/kekule/src/io/native/restore.rs)). The
+decoder checks each field as it reads it: codes are known, values are in
+range and finite where the type requires it, counts agree, and limits hold.
+Restoring then adds, in stored order, the atoms, the bonds, the stereo
+elements, the stereo groups, the chains, and the residues; places each atom
+in its residue and gives it its names; installs the property tables; and
+publishes. Stored hydrogen counts stand as stored: atoms an editor adds keep
+their declared counts. Decoding mints a new layout. Any failure is a
+`diagnostics::FormatError` with `Format::Native`, never a panic.
 
-The checks are frozen. Removing a check is allowed, and adding one is a
-format break, so the set of files a reader accepts never shrinks. A test
-rejects one case for each restore check below. It accepts the boundary of
-each molecule, stereo, and group check, and for topologies an empty
-hierarchy, a chain without residues, a residue without sites, and a
-reordered atom order.
+The editor rejects what it rejects for any caller, as an invalid reference
+(`InvalidReference`) or invalid chemistry (`Chemistry`):
 
-A restored molecule may hold chemistry today's editors reject, such as an
-unnormalized oxohalogen. It reads, writes, and perceives like any molecule.
-A change that tightens an editor or publication rule must, in the same
-change, make editors repair molecules restored from older files, by
-normalizing or pruning what the rule rejects. It must never make them fail
-to load or fail to publish.
+- a bond that names a missing atom, joins an atom to itself, or joins two
+  atoms another bond joins;
+- a stereo element the editor refuses: a missing focus or carrier,
+  duplicated, non-adjacent, or incomplete carriers, a focus bond of the
+  wrong order, or a focus another element has;
+- a stereo group that is empty, lists a member twice or a missing element,
+  or takes an element of another group;
+- a residue of a missing chain, or an atom placed in a missing residue;
+- what publication refuses, such as an unnormalized oxohalogen.
 
-Restore checks:
+Publication must then keep every stored index. A topology is rejected as
+`Inconsistent` when:
 
-| Part | A restored owner is rejected when |
-| --- | --- |
-| Molecule | it has no atoms |
-| | a bond names an atom past the molecule's atoms |
-| | a bond joins an atom to itself |
-| | two bonds join the same two atoms |
-| | a mode-`1` adjacency list is not a permutation of its atom's bonds |
-| | it has more than one component |
-| Stereo | an element names an atom past the molecule's atoms |
-| | an element names a bond past the molecule's bonds |
-| | two elements share a focus |
-| | a tetrahedral element lists a carrier twice |
-| | a tetrahedral carrier atom is not bonded to the center |
-| | a neighbor of a tetrahedral center is none of its carriers |
-| | a center's fixed hydrogen count differs from its implicit-hydrogen carriers |
-| | a double-bond element's bond is not double |
-| | a double-bond element's focus atoms are not its bond's ends, or the ends of the odd cumulene around it |
-| | an allene element's center is not the middle atom of a cumulated chain whose ends are its focus atoms |
-| | a double-bond or allene carrier is a lone pair |
-| | a double-bond or allene carrier is the other focus atom or in the chain |
-| | a double-bond or allene carrier atom is not bonded to its endpoint |
-| | an implicit-hydrogen carrier's endpoint has a fixed count of zero |
-| | a double-bond or allene endpoint or an axis end has more than two substituents |
-| | an axis carrier is not an atom |
-| | an axis carrier is bonded to neither axis end, or to both |
-| | both axis carriers are on the same end |
-| Stereo groups | a group has no members |
-| | a group names an element past the molecule's elements |
-| | a group lists a member twice |
-| | an element is a member of two groups |
-| Topology | it has no instances |
-| | an instance names a definition past the stored definitions |
-| | a definition has no instance |
-| | a mode-`1` atom order has another length than the instances' atoms |
-| | a mode-`1` atom order names an atom no instance holds |
-| | a mode-`1` atom order lists an atom twice |
-| | the residue columns differ in length, or their site lists are not in order |
-| | the site columns differ in length, or name a missing metadata row |
-| | a chain lists a missing residue |
-| | a residue is listed twice |
-| | a residue lists a missing site |
-| | a site is listed twice |
-| | no chain lists a residue |
-| | no residue lists a site |
-| | two sites place the same atom |
-| | a site places an atom no instance holds |
+- a stored residue holds no atoms, or a stored chain no residues, so
+  publication would remove it;
+- the residues are not stored in chain order, so publication would number
+  them otherwise;
+- publication would keep fewer stereo elements than are stored.
+
+A test rejects one case of each check.
 
 Decoder checks:
 
 | Owner | Checks |
 | --- | --- |
-| Molecule | Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Known bond orders, stereo kinds, carriers, orientations, and group kinds. |
+| Topology | Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Known bond orders, stereo kinds, carriers, orientations, and group kinds. Chain labels and residue names present. |
 | Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units named by a known symbol. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies, B factors, and the time finite. |
 | Structure set | Provenance, when the set states it, numbers one per geometry. |
 | Provenance | Known structural codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
 
-Stored perception is checked against the decoded graph section by section,
-in chunk order: references in range, ring sets of simple cycles that agree
-with ring membership, conjugation and resonance consistent with aromaticity,
-inferred hydrogens only on atoms whose count is inferred, and CIP descriptors
-of the kind of their element. Each ring or resonance group lists at most the
-molecule's atoms and bonds; the lists together are bounded by the input
-bytes. A section that fails, holds an unknown code, or cannot be decoded is
-discarded, together with the sections that depend on it (conjugation and
-resonance on aromaticity). Limit and I/O failures still fail the read. These
-checks read only stored values, so a later model or revision cannot make them
-fail; a discarded section is perceived again on demand.
-
-Stored perception is installed as stored. A restored definition never counts
-as perceived by the default profile, so `Topology::perceived()` perceives it
-again whole, and a perceived topology never mixes revisions.
-
 ## Limits
 
 `NativeReadOptions` bounds the input bytes; the atoms and bonds of one
-molecule or topology (including the instance expansion of a topology), which
-also bound atom sites and residue site lists; the geometries of one structure
-set, hierarchy chains and
-residues, property columns and owner values, and the entries of provenance lists;
-and the byte length of one string. The atoms of one provenance count
-against the atom limit. Block lengths and
-skipped chunks count against the input bytes. The getters of
-`NativeReadOptions::default()` report the defaults. Exceeding a limit is a `FormatError` of
-kind `DiagnosticKind::Limit` carrying `LimitExceeded`. A topology can expand
-few input bytes into many atoms by instantiating a large definition many
-times, so set `max_atoms` to what the caller can hold when decoding untrusted
-input.
+topology; the geometries of one structure set, hierarchy chains and
+residues, property columns and owner values, and the entries of provenance
+lists; and the byte length of one string. A provenance has at most one atom
+record per atom of its structure. Block lengths and skipped chunks count against the
+input bytes. The getters of `NativeReadOptions::default()` report the
+defaults. Exceeding a limit is a `FormatError` of kind
+`DiagnosticKind::Limit` carrying `LimitExceeded`.
 
 A dense property column allocates its rows when its presence bits are read:
 up to 24 bytes per row, and each row costs at least one input bit. A
 column's memory is therefore at most about 192 bytes per input byte, and
 its rows are capped by the atom, bond, geometry, and item limits of its
-table's scope.
+table's scope. A provenance's atom records likewise allocate one entry per
+atom of its structure, a few hundred bytes each, when their presence bits
+are read; they are capped by the structure's atoms.
 
-A topology holds at most 2³² − 1 atoms, 2³² − 1 bonds, and 2³² − 1 chains,
-residues, and sites. A file beyond that capacity fails with a `Limit` error,
-whatever the caller's limits. Capacity is a resource bound, not a restore
-check.
+A topology holds at most 2³² − 1 atoms, bonds, stereo elements and groups,
+chains, and residues, as every count is a `u32`; a file beyond the editor's
+capacity fails with a `Limit` error, whatever the caller's limits.
 
 The writer does not apply read limits. They bound a reader's resources, a
 caller may raise them, and a file beyond the defaults is valid. A read that
@@ -744,17 +600,13 @@ exceeds one names the limit, so the caller can raise it.
 
 ## Identifiers
 
-An identifier is a position in the stored owner. `AtomId`, `BondId`,
-`StereoElementId`, `StereoGroupId`, `MoleculeDefinitionId`,
-`MoleculeInstanceId`, `ChainId`, `ResidueId`, `AtomSiteId`,
-`TopologyAtomIndex`, and `TopologyBondIndex` encode as their `raw()` `u32`,
-restored with `new(raw)`. `InstanceAtomId` and `InstanceBondId` encode as
-`to_bits()`, a `u64` holding the instance in the high and the local ID in the
-low 32 bits, restored with `from_bits`. These encodings are frozen.
+An identifier is a position in the stored owner. `AtomIndex`, `BondIndex`,
+`ResidueIndex`, `ChainIndex`, `StereoElementId`, and `StereoGroupId` encode as
+their `raw()` `u32`, restored with `new(raw)`.
 
-Decoding and encoding never change an identifier: a decoded owner has the
-IDs of the owner that was written. An edit changes them. A molecule edit's
-correspondence maps old atoms, bonds, stereo elements, and stereo groups to
-new ones; a topology edit's maps atoms, bonds, residues, and chains only. Interpreting a source file again may
-give other IDs. An identifier is meaningful only against the owner it was
-taken from or that owner's native round trip.
+Decoding and encoding never change an index: a decoded topology has the
+indices of the topology that was written, with a new layout. An edit changes
+them, and its `EditMap` maps old atoms, bonds, residues, and chains to new
+ones. Interpreting a source file again may give other indices. An index is
+meaningful only against the topology it was taken from, topologies sharing
+its layout, or its native round trip.

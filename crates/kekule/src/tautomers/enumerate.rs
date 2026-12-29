@@ -13,8 +13,10 @@ use super::pattern::BondView;
 use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
 use crate::algorithms::RemoveHydrogensReport;
-use crate::molecule::{AtomId, BondOrder, Element, Molecule, StereoElementId};
+use crate::molecule::{BondOrder, Element, StereoElementId};
 use crate::parallel::Run;
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 /// One tautomer found by the closure.
 #[derive(Debug)]
@@ -75,7 +77,7 @@ pub(super) struct Closure {
 
 impl Closure {
     pub(super) fn find(
-        molecule: &Molecule,
+        molecule: &Topology,
         options: &TautomerOptions,
         run: Run<'_>,
     ) -> Result<Self, TautomerError> {
@@ -400,13 +402,13 @@ impl State {
 
 /// Whether each frame atom may take part in a transform.
 fn mobile_atoms(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
     frame: &Frame,
     removal: &RemoveHydrogensReport,
 ) -> Result<Vec<bool>, TautomerError> {
     // A removed hydrogen stands for the atom it was bonded to.
-    let resolve = |atom: AtomId| -> Result<usize, TautomerError> {
+    let resolve = |atom: AtomIndex| -> Result<usize, TautomerError> {
         if molecule.atom(atom).is_none() {
             return Err(TautomerError::InvalidAtom(atom));
         }
@@ -416,7 +418,7 @@ fn mobile_atoms(
             .find(|removed| removed.hydrogen() == atom)
             .map_or(atom, |removed| removed.parent());
         let id = removal
-            .correspondence()
+            .edit_map()
             .atom(heavy)
             .expect("a kept atom has a frame atom");
         Ok(id.index())

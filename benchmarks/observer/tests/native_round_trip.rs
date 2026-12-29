@@ -3,17 +3,17 @@
 //!
 //! Small molecules (Molfile, SDF, SMILES) and macromolecular entries (mmCIF,
 //! as structures and, for several coordinate models, structure sets)
-//! are checked for molecular and layout equality, properties,
-//! classifications, perception, and bitwise-identical coordinates. Inputs
-//! Kekule does not interpret are the benchmark's business, not this test's,
-//! and are skipped.
+//! are checked for topology equality, a fresh layout, properties,
+//! classifications, perception (not stored, and derived again equal), and
+//! bitwise-identical coordinates. Inputs Kekule does not interpret are the
+//! benchmark's business, not this test's, and are skipped.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use kekule::math::Point3;
-use kekule::molecule::Molecule;
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions};
+use kekule::perception::Perception;
 use kekule::structure::{Structure, StructureSet};
 use kekule::topology::Topology;
 use kekule::{mmcif, molfile, sdf, smiles};
@@ -50,12 +50,15 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).expect("decodes");
     let again = match &decoded {
-        NativeObject::Molecule(value) => {
+        NativeObject::Topology(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
-        NativeObject::Topology(value) => native::write(value, NativeWriteOptions::default()),
-        NativeObject::Structure(value) => native::write(value, NativeWriteOptions::default()),
-        NativeObject::StructureSet(value) => native::write(value, NativeWriteOptions::default()),
+        NativeObject::Structure(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
+        NativeObject::StructureSet(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
         other => panic!("unexpected {:?}", other.kind()),
     }
     .expect("re-encodes")
@@ -64,25 +67,28 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
     decoded
 }
 
-fn assert_same_molecule(decoded: &Molecule, source: &Molecule) {
-    assert_eq!(decoded, source);
-    assert_eq!(decoded.perception(), source.perception());
-    assert_eq!(decoded.properties(), source.properties());
+/// The format stores no perception: the decoded topology has none, and
+/// perceiving it again gives the source's.
+fn assert_same_perception(decoded: &Topology, source: &Topology) {
+    assert_eq!(decoded.perception(), &Perception::default());
+    if source.perception() != &Perception::default() {
+        let perceived = decoded.perceived().expect("the source was perceived");
+        assert_eq!(perceived.perception(), source.perception());
+    }
 }
 
 fn assert_same_topology(decoded: &Topology, source: &Topology) {
-    assert!(decoded.same_layout(source));
+    assert_eq!(decoded, source);
     assert!(!decoded.shares_layout(source));
-    assert_eq!(decoded.atom_ids(), source.atom_ids());
     assert_eq!(decoded.properties(), source.properties());
-    for (left, right) in decoded.definitions().zip(source.definitions()) {
-        assert_same_molecule(left.molecule(), right.molecule());
+    assert_same_perception(decoded, source);
+    assert_eq!(decoded.molecule_count(), source.molecule_count());
+    for (left, right) in decoded.molecules().zip(source.molecules()) {
+        assert_eq!(left.class(), right.class());
     }
-    for (left, right) in decoded.instances().zip(source.instances()) {
-        assert_eq!(left.class_assignment(), right.class_assignment());
-    }
+    assert_eq!(decoded.residue_count(), source.residue_count());
     for (left, right) in decoded.residues().zip(source.residues()) {
-        assert_eq!(left.class_assignment(), right.class_assignment());
+        assert_eq!(left.class(), right.class());
         assert_eq!(
             (left.name(), left.author_seq_id(), left.insertion_code()),
             (right.name(), right.author_seq_id(), right.insertion_code())
@@ -123,8 +129,8 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
     }
 }
 
-/// Checks a structure with and without perception, so stored perception is
-/// exercised wherever Kekule can perceive the input.
+/// Checks a structure with and without perception, so perception is checked
+/// to be left out and derived again wherever Kekule can perceive the input.
 fn check_structure(mut structure: Structure) {
     let decoded = round_trip(&structure)
         .into_structure()
@@ -177,16 +183,14 @@ $$$$
             }
             "smi" => {
                 let line = text.lines().next().unwrap_or_default();
-                let Ok(molecules) =
-                    smiles::to_molecules(line.split_whitespace().next().unwrap_or(""))
+                let Ok(mut topology) =
+                    smiles::to_topology(line.split_whitespace().next().unwrap_or(""))
                 else {
                     continue;
                 };
-                for mut molecule in molecules {
-                    let _ = molecule.perceive();
-                    let decoded = round_trip(&molecule).into_molecule().expect("a molecule");
-                    assert_same_molecule(&decoded, &molecule);
-                }
+                let _ = topology.perceive();
+                let decoded = round_trip(&topology).into_topology().expect("a topology");
+                assert_same_topology(&decoded, &topology);
                 checked += 1;
             }
             _ => {}

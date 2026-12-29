@@ -1,7 +1,7 @@
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::molecule::{
-    AtomId, AtomRadical, BondId, BondOrder, DoubleBondOrientation, DoubleBondStereo,
-    ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind,
+    AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
+    StereoCarrier, StereoElement, StereoElementKind,
 };
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::sdf::{SdfDataField, SdfParseOptions, SdfRecordInterpretation};
@@ -10,6 +10,7 @@ use crate::test_fixtures::{
     read_sdf_molecules, read_sdf_molecules_with_options, read_sdf_records, read_smiles,
     test_structure, FailureStage, MolfileInterpretationTestExt, SdfRecordTestExt,
 };
+use crate::topology::{AtomIndex, BondIndex};
 use crate::units::Length;
 use crate::{molfile, sdf};
 use std::num::{NonZeroU16, NonZeroU32};
@@ -33,7 +34,7 @@ fn v2000_touching_coordinates_preserve_precision_and_atom_fields() {
         assert!((point.x + 1.1945).abs() < 1.0e-12);
         assert!((point.y + 2.2790).abs() < 1.0e-12);
         assert!((point.z - z).abs() < 1.0e-10);
-        let molecule = interpreted.molecules().next().unwrap();
+        let molecule = interpreted.topology();
         let (_, atom) = molecule.atoms().next().unwrap();
         assert_eq!(atom.formal_charge, -1);
         assert_eq!(atom.atom_map, NonZeroU32::new(17));
@@ -130,14 +131,14 @@ $$$$
     assert_eq!(mol.atom_count(), 2);
     assert_eq!(mol.bond_count(), 1);
     assert_eq!(
-        mol.atom(AtomId::new(0))
+        mol.atom(AtomIndex::new(0))
             .expect("atom exists")
             .element
             .symbol(),
         "O"
     );
     assert_eq!(
-        mol.bond(BondId::new(0)).expect("bond exists").order,
+        mol.bond(BondIndex::new(0)).expect("bond exists").order,
         BondOrder::Single
     );
     assert_eq!(records[0].data_fields()[0].value(), "water");
@@ -170,7 +171,7 @@ $$$$
     assert_eq!(
         records[1]
             .molecule()
-            .atom(AtomId::new(0))
+            .atom(AtomIndex::new(0))
             .expect("atom exists")
             .element
             .symbol(),
@@ -398,7 +399,7 @@ $$$$
 
     assert_all_stale(mol);
     assert_eq!(
-        mol.bond(BondId::new(0)).expect("bond exists").order,
+        mol.bond(BondIndex::new(0)).expect("bond exists").order,
         BondOrder::Double
     );
 }
@@ -420,8 +421,8 @@ M  END
 ";
 
     let small = read_molfile(input).expect("mol should parse");
-    let atom0 = small.atom(AtomId::new(0)).expect("atom exists");
-    let atom1 = small.atom(AtomId::new(1)).expect("atom exists");
+    let atom0 = small.atom(AtomIndex::new(0)).expect("atom exists");
+    let atom1 = small.atom(AtomIndex::new(1)).expect("atom exists");
     assert_eq!(atom0.formal_charge, 1);
     assert_eq!(atom0.radical, AtomRadical::new(1, Some(2)));
     assert_eq!(atom0.atom_map, NonZeroU32::new(7));
@@ -441,7 +442,7 @@ M  END
 ";
 
     let molecule = read_molfile(input).expect("atom-block doublet radical should parse");
-    let atom = molecule.atom(AtomId::new(0)).expect("radical atom");
+    let atom = molecule.atom(AtomIndex::new(0)).expect("radical atom");
     assert_eq!(atom.formal_charge, 0);
     assert_eq!(atom.radical, AtomRadical::new(1, Some(2)));
 }
@@ -556,7 +557,7 @@ fn v2000_radical_codes_round_trip_exact_multiplicity() {
             );
         let parsed = read_molfile(&input).expect("radical record should parse");
         assert_eq!(
-            parsed.atom(AtomId::new(0)).expect("atom").radical,
+            parsed.atom(AtomIndex::new(0)).expect("atom").radical,
             Some(expected)
         );
 
@@ -573,7 +574,7 @@ fn v2000_radical_codes_round_trip_exact_multiplicity() {
         );
         let reparsed = read_molfile(&written).expect("written radical record should parse");
         assert_eq!(
-            reparsed.atom(AtomId::new(0)).expect("atom").radical,
+            reparsed.atom(AtomIndex::new(0)).expect("atom").radical,
             Some(expected)
         );
     }
@@ -603,7 +604,7 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
             .expect("canonical stereo should project with its drawing")
             .0;
             let molecule = interpreted.into_molecule();
-            let center = molecule.atom(AtomId::new(0)).expect("stereo center");
+            let center = molecule.atom(AtomIndex::new(0)).expect("stereo center");
             assert_eq!(
                 center.hydrogens,
                 ImplicitHydrogens::Fixed(expected_hydrogens)
@@ -626,7 +627,7 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
             assert_eq!(reparsed.stereo_elements().count(), 1);
             assert_eq!(
                 reparsed
-                    .atom(AtomId::new(0))
+                    .atom(AtomIndex::new(0))
                     .expect("reparsed center")
                     .hydrogens,
                 ImplicitHydrogens::Fixed(expected_hydrogens)
@@ -646,7 +647,7 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
     let undeclared = "undeclared hydrogen policy\nkekule\n\n  1  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\nM  END\n";
     let molecule = read_molfile(undeclared).expect("undeclared V2000 atom interprets");
     assert_eq!(
-        molecule.atom(AtomId::new(0)).expect("carbon").hydrogens,
+        molecule.atom(AtomIndex::new(0)).expect("carbon").hydrogens,
         ImplicitHydrogens::Inferred
     );
 }
@@ -683,7 +684,7 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
         assert!(read_molfile(&input).is_err());
     }
 
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -735,9 +736,8 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
     });
     crate::test_fixtures::edit(&mut molecule, |editor| {
         editor
-            .bond_mut(bond)
-            .expect("bond")
-            .set_order(BondOrder::Quadruple);
+            .set_order_unsettled(bond, BondOrder::Quadruple)
+            .expect("bond");
     });
     assert!(molfile::write(
         &molecule,
@@ -787,7 +787,7 @@ $$$$
     assert_eq!(
         reparsed[0]
             .molecule()
-            .atom(AtomId::new(0))
+            .atom(AtomIndex::new(0))
             .expect("atom")
             .formal_charge,
         1
@@ -808,7 +808,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
             );
         let parsed = read_molfile(&input).expect("charge code should parse");
         assert_eq!(
-            parsed.atom(AtomId::new(0)).expect("atom").formal_charge,
+            parsed.atom(AtomIndex::new(0)).expect("atom").formal_charge,
             expected_charge
         );
         let written = molfile::write(
@@ -820,12 +820,15 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .0;
         let reparsed = read_molfile(&written).expect("charge should reparse");
         assert_eq!(
-            reparsed.atom(AtomId::new(0)).expect("atom").formal_charge,
+            reparsed
+                .atom(AtomIndex::new(0))
+                .expect("atom")
+                .formal_charge,
             expected_charge
         );
     }
 
-    let mut graph_builder = crate::molecule::MoleculeEditor::new();
+    let mut graph_builder = crate::topology::TopologyEditor::new();
     let mut atom_ids = Vec::new();
     for index in 0..9u32 {
         let mut atom = carbon();
@@ -845,7 +848,8 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
     }
     let mut molecule = graph_builder
         .finish()
-        .expect("metadata fixture should be connected");
+        .expect("metadata fixture should be connected")
+        .0;
     molecule
         .properties_mut()
         .owner_mut()
@@ -911,7 +915,7 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         assert_eq!(record.data_fields()[0].name(), "NOTES");
         assert_eq!(record.data_fields()[0].value(), "line one\nline two");
         for index in 0..9u32 {
-            let atom = record.molecule().atom(AtomId::new(index)).expect("atom");
+            let atom = record.molecule().atom(AtomIndex::new(index)).expect("atom");
             assert_eq!(atom.formal_charge, 1);
             assert_eq!(atom.isotope, NonZeroU16::new(13 + index as u16));
             assert_eq!(atom.radical, AtomRadical::new(1, Some(2)));
@@ -953,7 +957,7 @@ fn v2000_atom_fields_are_read_from_their_ctfile_columns() {
         let document = molfile::parse_str(&written, Default::default()).unwrap();
         assert_eq!(document.atoms()[0].atom_map, Some(atom_map), "{written}");
         let reread = document.interpret(Default::default()).unwrap();
-        let (_, atom) = reread.molecules().next().unwrap().atoms().next().unwrap();
+        let (_, atom) = reread.topology().atoms().next().unwrap();
         assert_eq!(atom.atom_map, NonZeroU32::new(atom_map));
     }
 }
@@ -1116,7 +1120,7 @@ fn v2000_query_and_reaction_fields_are_unsupported_content() {
             .with_unsupported(UnsupportedContent::Report);
         let interpretation = document.interpret(report).unwrap();
         assert_eq!(interpretation.omitted(), unsupported);
-        let molecule = interpretation.molecules().next().unwrap();
+        let molecule = interpretation.topology();
         assert_eq!(
             molecule
                 .atoms()
@@ -1164,8 +1168,9 @@ fn v2000_mass_difference_sets_the_isotope_unless_m_iso_replaces_it() {
         let result = document.interpret(Default::default())
             .map(|interpretation| {
                 interpretation
-                    .molecules()
-                    .flat_map(|molecule| molecule.atoms().map(|(_, atom)| atom.isotope.map(std::num::NonZero::get)))
+                    .topology()
+                    .atoms()
+                    .map(|(_, atom)| atom.isotope.map(std::num::NonZero::get))
                     .collect::<Vec<_>>()
             })
             .map_err(|error| (error.kind(), error.message().to_owned()));

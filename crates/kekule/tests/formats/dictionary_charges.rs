@@ -73,22 +73,15 @@ fn read_pdb(text: &str) -> StructureInterpretation {
 
 /// The formal charge of each named atom of `component`.
 fn charge(result: &StructureInterpretation, component: &str, name: &str) -> i8 {
-    let atom = result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| atom.component_id() == component && atom.atom_name() == name)
-        .unwrap_or_else(|| panic!("{component} {name}"))
-        .atom();
-    result
-        .topology()
-        .instance(atom.instance())
-        .unwrap()
-        .molecule()
-        .atom(atom.atom())
-        .unwrap()
-        .formal_charge()
+    let topology = result.topology();
+    let atom = topology
+        .atom_ids()
+        .find(|&atom| {
+            let source = result.provenance().atom(atom).unwrap();
+            source.component_id() == component && source.atom_name() == name
+        })
+        .unwrap_or_else(|| panic!("{component} {name}"));
+    topology.atom(atom).unwrap().formal_charge()
 }
 
 /// Whether a message says a residue without a template took charges from
@@ -224,13 +217,13 @@ fn unbundled_charged_components_without_hydrogens_take_their_dictionary_charges(
     }
     let mut perceived = result.structure().clone();
     perceived.perceive().unwrap();
-    let nitrogen = perceived
-        .topology()
+    let topology = perceived.topology();
+    let (nitrogen, atom) = topology
         .atoms()
-        .find(|atom| atom.element().atomic_number() == 7)
+        .find(|(_, atom)| atom.element().atomic_number() == 7)
         .unwrap();
-    assert_eq!(nitrogen.formal_charge(), 1);
-    assert_eq!(nitrogen.total_hydrogens(), Some(3));
+    assert_eq!(atom.formal_charge(), 1);
+    assert_eq!(topology.total_hydrogens(nitrogen), Some(3));
 }
 
 #[test]
@@ -260,11 +253,11 @@ fn hydrogens_decide_the_charges_of_the_atoms_they_bond() {
     );
     let mut perceived = result.structure().clone();
     perceived.perceive().unwrap();
-    let nitrogens = perceived
-        .topology()
+    let topology = perceived.topology();
+    let nitrogens = topology
         .atoms()
-        .filter(|atom| atom.element().atomic_number() == 7)
-        .map(|atom| (atom.formal_charge(), atom.total_hydrogens()))
+        .filter(|(_, atom)| atom.element().atomic_number() == 7)
+        .map(|(id, atom)| (atom.formal_charge(), topology.total_hydrogens(id)))
         .collect::<Vec<_>>();
     assert_eq!(nitrogens, [(0, Some(2)), (1, Some(3))]);
 }

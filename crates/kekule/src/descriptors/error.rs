@@ -1,8 +1,9 @@
 //! The one error of molecular descriptors.
 
+use crate::molecule::{Element, UnknownHydrogenCount};
+use crate::topology::AtomIndex;
 #[cfg(doc)]
-use crate::molecule::Molecule;
-use crate::molecule::{AtomId, Element, UnknownHydrogenCount};
+use crate::topology::Topology;
 use std::error::Error;
 use std::fmt;
 
@@ -11,12 +12,12 @@ use std::fmt;
 #[non_exhaustive]
 pub enum MolecularDescriptorError {
     /// An atom's count is inferred and valence perception is not installed,
-    /// as before [`Molecule::perceive`] or after a chemical edit.
+    /// as before [`Topology::perceive`] or after a chemical edit.
     UnknownHydrogenCount(UnknownHydrogenCount),
     /// No AME 2020 atomic mass is available for an asserted isotope label.
     UnknownIsotope {
         /// The labelled atom.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The atom's element.
         element: Element,
         /// The asserted mass number.
@@ -25,14 +26,14 @@ pub enum MolecularDescriptorError {
     /// CIAAW does not define an abridged standard atomic weight for an element.
     MissingStandardAtomicWeight {
         /// The atom of that element.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The element without a standard atomic weight.
         element: Element,
     },
     /// CIAAW does not define a naturally occurring isotope for an element.
     MissingNaturalIsotope {
         /// The atom of that element.
-        atom: AtomId,
+        atom: AtomIndex,
         /// The element without a naturally occurring isotope.
         element: Element,
     },

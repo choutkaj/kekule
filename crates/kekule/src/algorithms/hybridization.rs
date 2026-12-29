@@ -6,9 +6,10 @@
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::rdkit_outer_electrons;
 use crate::molecule::{
-    AtomId, Bond, BondOrder, ConjugationPerception, Molecule, PerceptionError, PerceptionErrorKind,
-    PerceptionStep,
+    Bond, BondOrder, ConjugationPerception, PerceptionError, PerceptionErrorKind, PerceptionStep,
 };
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs
 /// occupy.
@@ -116,7 +117,7 @@ impl AtomHybridizations {
 
     /// The hybridization of one atom, or `None` when `atom` names no atom of
     /// the molecule.
-    pub fn atom(&self, atom: AtomId) -> Option<Hybridization> {
+    pub fn atom(&self, atom: AtomIndex) -> Option<Hybridization> {
         self.atoms.get(atom.index()).copied()
     }
 
@@ -136,11 +137,11 @@ impl AtomHybridizations {
     }
 
     /// Every atom with its hybridization, in atom order.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (AtomId, Hybridization)> + '_ {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (AtomIndex, Hybridization)> + '_ {
         self.atoms
             .iter()
             .enumerate()
-            .map(|(index, &hybridization)| (AtomId::from_index(index), hybridization))
+            .map(|(index, &hybridization)| (AtomIndex::from_index(index), hybridization))
     }
 }
 
@@ -151,17 +152,17 @@ impl AtomHybridizations {
 /// chemical edit leaves an earlier result stale.
 /// It needs installed conjugation, of any model or revision, and a known
 /// implicit hydrogen count at every atom: a fixed count, or an inferred one
-/// that valence perception installed. [`Molecule::perceive`] installs both.
+/// that valence perception installed. [`Topology::perceive`] installs both.
 /// Explicit and implicit hydrogens count alike, so a molecule assigns the
 /// same hybridizations to its atoms before and after
-/// [`Molecule::add_hydrogens`].
+/// [`Topology::add_hydrogens`].
 ///
 /// ```
 /// use kekule::perception::hybridization::{
 ///     atom_hybridizations, Hybridization, HybridizationModel,
 /// };
 ///
-/// let mut acid = kekule::smiles::to_molecules("CC(=O)O")?.remove(0);
+/// let mut acid = kekule::smiles::to_topology("CC(=O)O")?;
 /// acid.perceive()?;
 /// let hybridizations = atom_hybridizations(&acid, HybridizationModel::RdkitLike)?;
 /// let all: Vec<_> = hybridizations.iter().map(|(_, h)| h).collect();
@@ -183,7 +184,7 @@ impl AtomHybridizations {
 /// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn atom_hybridizations(
-    molecule: &Molecule,
+    molecule: &Topology,
     model: HybridizationModel,
 ) -> Result<AtomHybridizations, PerceptionError> {
     let conjugation = molecule
@@ -193,7 +194,7 @@ pub fn atom_hybridizations(
             PerceptionStep::Hybridization,
             PerceptionStep::Conjugation,
         ))?;
-    let metal = |atom: AtomId| {
+    let metal = |atom: AtomIndex| {
         molecule
             .atom(atom)
             .expect("bonds join atoms of the molecule")
@@ -237,11 +238,11 @@ pub fn atom_hybridizations(
 /// at the non-metal of a dative bond to a metal or either end of a
 /// zero-order bond, and the valence it contributes there. Every dative bond
 /// has exactly one metal endpoint.
-fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomId) -> (bool, i32) {
+fn bond_at(molecule: &Topology, bond: &Bond, atom: AtomIndex) -> (bool, i32) {
     match bond.order {
         BondOrder::Zero => (true, 0),
         BondOrder::Dative => {
-            let metal = |id: AtomId| {
+            let metal = |id: AtomIndex| {
                 molecule
                     .atom(id)
                     .expect("bonds join atoms of the molecule")
@@ -261,9 +262,9 @@ fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomId) -> (bool, i32) {
 /// RDKit's `setHybridization` for one atom with `hydrogens` implicit
 /// hydrogens.
 fn rdkit_hybridization(
-    molecule: &Molecule,
+    molecule: &Topology,
     conjugation: &ConjugationPerception,
-    atom: AtomId,
+    atom: AtomIndex,
     hydrogens: usize,
 ) -> Hybridization {
     let data = molecule

@@ -5,19 +5,20 @@
 //! template, states atoms and positions but no bond orders or charges.
 //! [`infer_bond_orders`] reads the most plausible ones from the geometry
 //! without changing the molecule, [`assign_bond_orders`] writes them into a
-//! molecule draft, and [`assign_structure_bond_orders`] into listed atoms of
-//! a structure draft. Each is an explicit operation: nothing in Kekule runs
+//! topology draft, and [`assign_listed_bond_orders`] into listed atoms of
+//! one. Each is an explicit operation: nothing in Kekule runs
 //! it unasked. XYZ and mmCIF or PDB interpretation offer it as an option that
 //! is off by default.
 //!
 //! ```
 //! use kekule::bond_orders::{assign_bond_orders, BondOrderOptions};
 //! use kekule::math::Point3;
-//! use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+//! use kekule::molecule::{Atom, BondOrder, Element};
+//! use kekule::topology::TopologyEditor;
 //! use kekule::structure::Positions;
 //!
 //! // Formaldehyde with its hydrogens, every bond drawn single.
-//! let mut editor = MoleculeEditor::new();
+//! let mut editor = TopologyEditor::new();
 //! let carbon = editor.add_atom(Atom::new(Element::C))?;
 //! let oxygen = editor.add_atom(Atom::new(Element::O))?;
 //! let carbonyl = editor.add_bond(carbon, oxygen, BondOrder::Single)?;
@@ -178,9 +179,9 @@
 mod assignment;
 
 pub use assignment::{
-    assign_bond_orders, assign_structure_bond_orders, infer_bond_orders, AssignedAtom,
-    AssignedBond, BondOrderAlternative, BondOrderAssignment, BondOrderError, BondOrderIssue,
-    BondOrderOptions, HydrogenCompleteness, DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
+    assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, AssignedAtom, AssignedBond,
+    BondOrderAlternative, BondOrderAssignment, BondOrderError, BondOrderIssue, BondOrderOptions,
+    HydrogenCompleteness, DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
     DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
 };
 pub(crate) use assignment::{assign_sites, hydrogen_declaration, kept_valence, SiteAtom, SiteBond};

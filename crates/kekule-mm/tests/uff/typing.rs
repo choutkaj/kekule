@@ -10,25 +10,25 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomId, BondOrder, Molecule};
+use kekule::molecule::BondOrder;
 use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, Topology};
 use kekule_mm::uff::{UffError, UffParameters, UnsupportedBond};
 
 /// The first molecule of a SMILES string, with hydrogens made explicit.
-fn explicit(text: &str) -> Molecule {
-    let mut molecule = smiles::to_molecules(text).unwrap().remove(0);
+fn explicit(text: &str) -> Topology {
+    let mut molecule = smiles::to_topology(text).unwrap();
     molecule.perceive().unwrap();
     molecule.add_hydrogens(Default::default()).unwrap();
     molecule
 }
 
-/// Parameterizes one instance of each molecule at the origin; typing reads no
-/// coordinates.
-fn parameterize(molecules: Vec<Molecule>) -> Result<UffParameters, UffError> {
-    let topology = Arc::new(Topology::from_molecules(molecules).unwrap());
+/// Parameterizes the molecules, one after another, at the origin; typing
+/// reads no coordinates.
+fn parameterize(molecules: Vec<Topology>) -> Result<UffParameters, UffError> {
+    let topology = Arc::new(crate::combined_all(molecules));
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     kekule_mm::uff::parameterize(structure.as_structure_view())
@@ -50,10 +50,6 @@ fn heavy_labels(text: &str) -> Vec<&'static str> {
     // Every label below has a row of its own.
     assert_eq!(parameters.approximated_atoms(), [], "{text}");
     labels[..heavy].to_vec()
-}
-
-fn instance_atom(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
 }
 
 #[test]
@@ -118,15 +114,12 @@ fn labels_follow_rdkits_typing() {
 fn a_nitro_group_with_pentavalent_nitrogen_is_typed_charge_separated() {
     // Kekule's valence model rejects the pentavalent form, so the molecule is
     // parameterized as read, without perception.
-    let molecule = smiles::to_molecules("[H]C([H])([H])N(=O)=O")
-        .unwrap()
-        .remove(0);
+    let molecule = smiles::to_topology("[H]C([H])([H])N(=O)=O").unwrap();
     let parameters = parameterize(vec![molecule.clone()]).unwrap();
     let labels: Vec<_> = parameters.atom_types().iter().map(|t| t.label()).collect();
     assert_eq!(labels, ["H_", "C_3", "H_", "H_", "N_R", "O_R", "O_R"]);
     // The parameterized topology keeps the molecule as drawn.
-    let definition = parameters.topology().definitions().next().unwrap();
-    assert_eq!(definition.molecule(), &molecule);
+    assert_eq!(parameters.topology(), &molecule);
 }
 
 #[test]
@@ -154,7 +147,7 @@ fn labels_without_a_row_take_a_row_of_their_element() {
         // Only the central atom's parameters are approximate.
         assert_eq!(
             parameters.approximated_atoms(),
-            [instance_atom(0, 1)],
+            [AtomIndex::new(1)],
             "{text}"
         );
     }
@@ -162,11 +155,12 @@ fn labels_without_a_row_take_a_row_of_their_element() {
 
 #[test]
 fn approximated_atoms_are_listed_in_dense_order() {
+    // C[Zn]C and CC have nine and eight atoms, so platinum is atom 18.
     let parameters =
         parameterize(vec![explicit("C[Zn]C"), explicit("CC"), explicit("C[Pt]C")]).unwrap();
     assert_eq!(
         parameters.approximated_atoms(),
-        [instance_atom(0, 1), instance_atom(2, 1)]
+        [AtomIndex::new(1), AtomIndex::new(18)]
     );
 }
 
@@ -213,23 +207,27 @@ fn lawrencium_takes_its_row() {
 
 #[test]
 fn every_untyped_atom_is_named_with_its_label() {
-    // Rutherfordium (Z = 104) is beyond the table.
+    // Rutherfordium (Z = 104) is beyond the table. Ethane has eight atoms, so
+    // rutherfordium is atom 9.
     let error = parameterize(vec![explicit("CC"), explicit("C[Rf]C")]).unwrap_err();
     let UffError::UntypedAtoms { atoms, .. } = &error else {
         panic!("{error:?}");
     };
-    assert_eq!(error.definition(), MoleculeDefinitionId::new(1));
+    assert_eq!(error.molecule(), 1);
     assert_eq!(atoms.len(), 1);
-    assert_eq!((atoms[0].atom(), atoms[0].label()), (AtomId::new(1), "Rf1"));
+    assert_eq!(
+        (atoms[0].atom(), atoms[0].label()),
+        (AtomIndex::new(9), "Rf1")
+    );
     assert_eq!(
         error.to_string(),
-        "Atom 1 of definition 1 has no UFF atom type for \"Rf1\"."
+        "Atom 9 of molecule 1 has no UFF atom type for \"Rf1\"."
     );
 }
 
 #[test]
 fn implicit_hydrogens_are_rejected() {
-    let mut molecule = smiles::to_molecules("CO").unwrap().remove(0);
+    let mut molecule = smiles::to_topology("CO").unwrap();
     molecule.perceive().unwrap();
     let error = parameterize(vec![molecule]).unwrap_err();
     assert!(
@@ -242,19 +240,19 @@ fn implicit_hydrogens_are_rejected() {
     );
     assert_eq!(
         kekule::diagnostics::ErrorChain::new(&error).to_string(),
-        "Cannot prepare definition 0. Atoms 0 and 1 have implicit hydrogens. Add them as \
+        "Cannot prepare molecule 0. Atoms 0 and 1 have implicit hydrogens. Add them as \
          explicit atoms."
     );
 }
 
 /// A molecule whose first bond, between its first two atoms, is given
 /// `order`.
-fn with_first_bond(text: &str, order: BondOrder) -> Molecule {
+fn with_first_bond(text: &str, order: BondOrder) -> Topology {
     let molecule = explicit(text);
     let bond = molecule.bond_ids().next().unwrap();
-    let mut editor = molecule.to_editor();
-    editor.bond_mut(bond).unwrap().set_order(order);
-    editor.finish().unwrap()
+    let mut editor = molecule.into_editor();
+    editor.set_bond_order(bond, order).unwrap();
+    editor.finish().unwrap().0
 }
 
 #[test]
@@ -272,7 +270,7 @@ fn zero_order_and_metal_free_dative_bonds_are_rejected() {
     );
     assert_eq!(
         error.to_string(),
-        "The bond between atoms 0 and 1 of definition 0 has order zero."
+        "The bond between atoms 0 and 1 of molecule 0 has order zero."
     );
     let error = parameterize(vec![with_first_bond("NB", BondOrder::Dative)]).unwrap_err();
     assert!(
@@ -287,6 +285,6 @@ fn zero_order_and_metal_free_dative_bonds_are_rejected() {
     );
     assert_eq!(
         error.to_string(),
-        "The dative bond between atoms 0 and 1 of definition 0 does not join exactly one metal."
+        "The dative bond between atoms 0 and 1 of molecule 0 does not join exactly one metal."
     );
 }

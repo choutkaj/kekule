@@ -1,6 +1,7 @@
 //! Evaluation of a parsed selection over dense atom bit sets.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ops::{ControlFlow, Range};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -13,15 +14,16 @@ use super::{
     SelectEvaluateOptions, SelectionExpr,
 };
 use crate::diagnostics::{Cancellation, Cancelled};
+use crate::fixed_u32_id::FixedId;
 use crate::math::Point3;
-use crate::molecule::{Element, Molecule};
+use crate::molecule::Element;
 use crate::parallel::Run;
 use crate::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use crate::structure::StructureView;
-use crate::topology::polymer::{self, PolymerKind};
+use crate::topology::polymer::{self, BackboneRole, PolymerKind};
 use crate::topology::{
-    expand_mask, AtomSelection, Expansion, InstanceAtomId, MoleculeClass, ResidueClass,
-    ResidueView, Topology, TopologyAtomIndex,
+    expand_mask, AtomIndex, AtomSelection, Expansion, MoleculeClass, ResidueClass, ResidueView,
+    Topology,
 };
 use crate::units::{Area, Length};
 
@@ -265,31 +267,35 @@ impl<'a> Evaluator<'a> {
         SelectEvaluateError::MissingPerception { term, span }
     }
 
-    fn atom(&self, index: usize) -> (InstanceAtomId, &'a Molecule) {
-        let topology: &'a Topology = self.topology;
-        let id = topology.atom_ids()[index];
-        (id, topology.definition_molecule(id.instance()))
-    }
-
     fn element(&self, index: usize) -> Option<Element> {
-        let (id, molecule) = self.atom(index);
-        molecule.atom(id.atom()).map(|atom| atom.element())
+        self.topology
+            .atom(AtomIndex::from_index(index))
+            .map(|atom| atom.element())
     }
 
-    fn dense(&self, atom: InstanceAtomId) -> Option<usize> {
-        self.topology.atom_index(atom).map(|index| index.index())
+    fn residue_atoms(residue: ResidueView<'_>, bits: &mut Bits) {
+        for atom in residue.atoms() {
+            bits.set(atom.index());
+        }
     }
 
-    /// The dense atom of each atom site, by site ID.
-    fn site_atoms(&self) -> &'a [TopologyAtomIndex] {
-        let topology: &'a Topology = self.topology;
-        topology.site_atoms()
-    }
-
-    fn residue_atoms(&self, residue: ResidueView<'_>, bits: &mut Bits) {
-        let atoms = self.site_atoms();
-        for site in residue.atom_sites().map(|site| site.id()) {
-            bits.set(atoms[site.index()].index());
+    /// Decides `test` once per distinct atom name and sets the atoms it
+    /// holds for. `name` reads an atom's name; atoms without one are never
+    /// set.
+    fn names(
+        &self,
+        bits: &mut Bits,
+        name: impl Fn(AtomIndex) -> Option<&'a str>,
+        mut test: impl FnMut(&str) -> bool,
+    ) {
+        let mut decided = HashMap::<&str, bool>::new();
+        for index in 0..self.len() {
+            let Some(name) = name(AtomIndex::from_index(index)) else {
+                continue;
+            };
+            if *decided.entry(name).or_insert_with(|| test(name)) {
+                bits.set(index);
+            }
         }
     }
 
@@ -351,7 +357,7 @@ impl<'a> Evaluator<'a> {
                 let level = match level {
                     Level::Residue => Expansion::Residues,
                     Level::Chain => Expansion::Chains,
-                    Level::Molecule => Expansion::Instances,
+                    Level::Molecule => Expansion::Molecules,
                 };
                 expand_mask(self.topology, &mut bits.words, level);
                 bits
@@ -579,12 +585,9 @@ impl<'a> Evaluator<'a> {
     fn bonded(&self, inner: &Bits) -> Bits {
         let mut bits = Bits::empty(self.len());
         for index in inner.ones() {
-            let (id, molecule) = self.atom(index);
-            if let Some(neighbors) = molecule.neighbors(id.atom()) {
+            if let Some(neighbors) = self.topology.neighbors(AtomIndex::from_index(index)) {
                 for neighbor in neighbors {
-                    if let Some(dense) = self.dense(InstanceAtomId::new(id.instance(), neighbor)) {
-                        bits.set(dense);
-                    }
+                    bits.set(neighbor.index());
                 }
             }
         }
@@ -593,10 +596,10 @@ impl<'a> Evaluator<'a> {
 
     fn molecules_of(&self, classes: &[MoleculeClass]) -> Bits {
         let mut bits = Bits::empty(self.len());
-        for instance in self.topology.instances() {
-            if classes.contains(&instance.class()) {
-                for atom in instance.atoms() {
-                    bits.set(atom.index().index());
+        for molecule in self.topology.molecules() {
+            if classes.contains(&molecule.class()) {
+                for atom in molecule.atoms() {
+                    bits.set(atom.index());
                 }
             }
         }
@@ -616,29 +619,39 @@ impl<'a> Evaluator<'a> {
                 }
             }
             Flag::PolarHydrogen => {
-                for (index, atom) in self.topology.atoms().enumerate() {
-                    if atom.is_polar_hydrogen() {
+                for index in 0..len {
+                    if self
+                        .topology
+                        .is_polar_hydrogen(AtomIndex::from_index(index))
+                    {
                         bits.set(index);
                     }
                 }
             }
             Flag::Aromatic | Flag::Ring => {
+                let perception = self.topology.perception();
+                let installed = if flag == Flag::Aromatic {
+                    perception.aromaticity().is_some()
+                } else {
+                    perception.rings().is_some()
+                };
+                // An empty topology selects nothing, perceived or not.
+                if !installed && len > 0 {
+                    return Err(self.missing_perception(node));
+                }
                 for index in 0..len {
-                    let (id, molecule) = self.atom(index);
-                    let perception = molecule.perception();
+                    let atom = AtomIndex::from_index(index);
                     let member = if flag == Flag::Aromatic {
                         perception
                             .aromaticity()
-                            .map(|aromaticity| aromaticity.atom_is_aromatic(id.atom()))
+                            .is_some_and(|aromaticity| aromaticity.atom_is_aromatic(atom))
                     } else {
                         perception
                             .rings()
-                            .map(|rings| rings.membership().atom_in_ring(id.atom()))
+                            .is_some_and(|rings| rings.membership().atom_in_ring(atom))
                     };
-                    match member {
-                        Some(true) => bits.set(index),
-                        Some(false) => {}
-                        None => return Err(self.missing_perception(node)),
+                    if member {
+                        bits.set(index);
                     }
                 }
             }
@@ -653,30 +666,32 @@ impl<'a> Evaluator<'a> {
                 let topology: &'a Topology = self.topology;
                 let mut main_chain = Bits::empty(len);
                 let mut amino_acid = Bits::empty(len);
-                let atoms = self.site_atoms();
-                let names = topology.site_names();
-                // The backbone role of each distinct name in each polymer kind.
-                let roles = |kind| {
-                    names
-                        .table()
-                        .iter()
-                        .map(|name| {
-                            name.as_deref()
-                                .and_then(|name| polymer::backbone_role(kind, name))
-                        })
-                        .collect::<Vec<_>>()
-                };
-                let peptide_roles = roles(PolymerKind::Peptide);
-                let nucleic_roles = roles(PolymerKind::NucleicAcid);
+                // The backbone roles of each distinct name, as a peptide and
+                // as a nucleic-acid atom.
+                type Roles = (Option<BackboneRole>, Option<BackboneRole>);
+                let mut roles = HashMap::<&str, Roles>::new();
                 for residue in topology.residues() {
                     let kind = residue.polymer_kind();
-                    for site in residue.atom_sites().map(|site| site.id()) {
-                        let index = atoms[site.index()].index();
-                        let name = names.polymer_name(site.index()) as usize;
+                    for &atom in residue.atoms() {
+                        let index = atom.index();
+                        // Backbone names are the label name, else the
+                        // author name.
+                        let Some(name) = polymer::atom_name(topology, atom) else {
+                            if kind == Some(PolymerKind::Peptide) && protein.get(index) {
+                                amino_acid.set(index);
+                            }
+                            continue;
+                        };
+                        let (peptide, nucleic_acid) = *roles.entry(name).or_insert_with(|| {
+                            (
+                                polymer::backbone_role(PolymerKind::Peptide, name),
+                                polymer::backbone_role(PolymerKind::NucleicAcid, name),
+                            )
+                        });
                         match kind {
                             Some(PolymerKind::Peptide) if protein.get(index) => {
                                 amino_acid.set(index);
-                                if let Some(role) = peptide_roles[name] {
+                                if let Some(role) = peptide {
                                     main_chain.set(index);
                                     if flag == Flag::Backbone && !role.is_terminal() {
                                         bits.set(index);
@@ -686,7 +701,7 @@ impl<'a> Evaluator<'a> {
                             Some(PolymerKind::NucleicAcid)
                                 if flag == Flag::Backbone
                                     && nucleic.get(index)
-                                    && nucleic_roles[name].is_some() =>
+                                    && nucleic_acid.is_some() =>
                             {
                                 bits.set(index);
                             }
@@ -699,14 +714,12 @@ impl<'a> Evaluator<'a> {
                         if main_chain.get(index) {
                             continue;
                         }
-                        let (id, molecule) = self.atom(index);
                         let on_main_chain = self.element(index) == Some(Element::H)
-                            && molecule.neighbors(id.atom()).is_some_and(|mut neighbors| {
-                                neighbors.any(|neighbor| {
-                                    self.dense(InstanceAtomId::new(id.instance(), neighbor))
-                                        .is_some_and(|dense| main_chain.get(dense))
-                                })
-                            });
+                            && topology
+                                .neighbors(AtomIndex::from_index(index))
+                                .is_some_and(|mut neighbors| {
+                                    neighbors.any(|neighbor| main_chain.get(neighbor.index()))
+                                });
                         if !on_main_chain {
                             bits.set(index);
                         }
@@ -741,9 +754,7 @@ impl<'a> Evaluator<'a> {
                     return ControlFlow::Break(());
                 }
                 for &atom in matched.atoms() {
-                    if let Some(index) = self.dense(atom) {
-                        bits.set(index);
-                    }
+                    bits.set(atom.index());
                 }
                 ControlFlow::Continue(())
             })
@@ -777,11 +788,7 @@ impl<'a> Evaluator<'a> {
                 }
             }
             Field::Element | Field::Charge | Field::Isotope => {
-                for index in 0..len {
-                    let (id, molecule) = self.atom(index);
-                    let Some(atom) = molecule.atom(id.atom()) else {
-                        continue;
-                    };
+                for (index, atom) in topology.atoms() {
                     let value = match field {
                         Field::Element => Some(Value::Element(atom.element())),
                         Field::Charge => Some(Value::Integer(i64::from(atom.formal_charge()))),
@@ -790,30 +797,27 @@ impl<'a> Evaluator<'a> {
                             .map(|isotope| Value::Integer(i64::from(isotope.get()))),
                     };
                     if decide(&test, value) {
-                        bits.set(index);
+                        bits.set(index.index());
                     }
                 }
             }
             Field::Name | Field::LabelName => {
-                // The atom name: the author atom ID, else the label atom ID.
-                // Atoms without a site have no name. Each distinct name is
-                // decided once.
-                let names = topology.site_names();
-                let matched = names
-                    .table()
-                    .iter()
-                    .map(|name| decide(&test, name.as_deref().map(Value::Text)))
-                    .collect::<Vec<_>>();
-                let numbers = if matches!(field, Field::LabelName) {
-                    names.labels()
-                } else {
-                    names.names()
-                };
-                for (&number, &index) in numbers.iter().zip(self.site_atoms()) {
-                    if matched[number as usize] {
-                        bits.set(index.index());
+                // `name` reads the author atom name, else the label one;
+                // `label_name` the label one alone. Atoms without a name
+                // match nothing.
+                let label = matches!(field, Field::LabelName);
+                let name = |atom: AtomIndex| {
+                    if label {
+                        topology.label_atom_name(atom)
+                    } else {
+                        topology
+                            .author_atom_name(atom)
+                            .or_else(|| topology.label_atom_name(atom))
                     }
-                }
+                };
+                self.names(&mut bits, name, |name| {
+                    decide(&test, Some(Value::Text(name)))
+                });
             }
             Field::BFactor | Field::Occupancy => {
                 let view = self.requires_structure(node)?;
@@ -868,20 +872,26 @@ impl<'a> Evaluator<'a> {
                         _ => Some(Value::Text(residue.chain().label_id())),
                     };
                     if decide(&test, value) {
-                        self.residue_atoms(residue, &mut bits);
+                        Self::residue_atoms(residue, &mut bits);
                     }
                 }
             }
-            Field::MolClass | Field::Instance | Field::Definition => {
-                for instance in topology.instances() {
-                    let value = match field {
-                        Field::MolClass => Value::MoleculeClass(instance.class()),
-                        Field::Instance => Value::Integer(i64::from(instance.id().raw())),
-                        _ => Value::Integer(i64::from(instance.definition_id().raw())),
+            Field::MolClass | Field::Molecule | Field::UniqueMolecule => {
+                let unique =
+                    matches!(field, Field::UniqueMolecule).then(|| topology.unique_molecules());
+                for molecule in topology.molecules() {
+                    let value = match (field, &unique) {
+                        (Field::MolClass, _) => Value::MoleculeClass(molecule.class()),
+                        (_, Some(unique)) => Value::Integer(index_value(
+                            unique
+                                .class_of(molecule.index())
+                                .expect("every molecule has a unique-molecule class"),
+                        )),
+                        _ => Value::Integer(index_value(molecule.index())),
                     };
                     if decide(&test, Some(value)) {
-                        for atom in instance.atoms() {
-                            bits.set(atom.index().index());
+                        for atom in molecule.atoms() {
+                            bits.set(atom.index());
                         }
                     }
                 }
@@ -903,47 +913,26 @@ impl<'a> Evaluator<'a> {
             .structure
             .and_then(|view| view.payload().properties().atoms().get(key));
         let topology_column = topology.properties().atoms().get(key);
-        let molecule_scope = topology.definitions().any(|definition| {
-            definition
-                .molecule()
-                .properties()
-                .atoms()
-                .get(key)
-                .is_some()
-        });
-        let scopes = usize::from(structure_column.is_some())
-            + usize::from(topology_column.is_some())
-            + usize::from(molecule_scope);
         let (term, span) = self.term(node);
-        match scopes {
-            0 => {
+        let column = match (structure_column, topology_column) {
+            (None, None) => {
                 return Err(SelectEvaluateError::UnknownProperty {
                     key: key.clone(),
                     span,
                 })
             }
-            1 => {}
-            _ => {
+            (Some(_), Some(_)) => {
                 return Err(SelectEvaluateError::AmbiguousProperty {
                     key: key.clone(),
                     span,
                 })
             }
-        }
+            (Some(column), None) | (None, Some(column)) => column,
+        };
         let mut bits = Bits::empty(len);
         let mismatch = std::cell::Cell::new(false);
         for index in 0..len {
-            let cell = if let Some(column) = structure_column.or(topology_column) {
-                cell(column, index)
-            } else {
-                let (id, molecule) = self.atom(index);
-                molecule
-                    .properties()
-                    .atoms()
-                    .get(key)
-                    .and_then(|column| cell(column, id.atom().index()))
-            };
-            let Some(cell) = cell else {
+            let Some(cell) = cell(column, index) else {
                 continue;
             };
             let compare = |literal: &Literal| -> Option<Ordering> {
@@ -1056,6 +1045,11 @@ fn compare_integer_real(value: i64, number: f64) -> Ordering {
         Ordering::Equal if floor < number => Ordering::Less,
         ordering => ordering,
     }
+}
+
+/// A position as an integer field value; positions of in-memory entities fit.
+fn index_value(index: usize) -> i64 {
+    i64::try_from(index).expect("entity positions fit in i64")
 }
 
 fn decide(test: &impl Fn(bool, Compare<'_>) -> bool, value: Option<Value<'_>>) -> bool {

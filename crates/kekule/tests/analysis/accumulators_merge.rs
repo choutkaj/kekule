@@ -11,7 +11,7 @@ use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAcc
 use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
 use kekule::structure::{Geometry, MergeMismatch, ObservationError, Positions, StructureSet};
-use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Length;
 
 const ATOMS: usize = 8;
@@ -24,7 +24,7 @@ const OBSERVATIONS: usize = 240;
 const MERGED_RMSF_BOUNDS: [(f64, f64); 2] = [(0.0, 1e-14), (1000.0, 1e-11)];
 
 fn chain_topology() -> Arc<Topology> {
-    kekule::smiles::to_topology("CCCCCCCC").unwrap()
+    Arc::new(kekule::smiles::to_topology("CCCCCCCC").unwrap())
 }
 
 /// A xorshift generator of numbers in `[0, 1)`.
@@ -171,7 +171,7 @@ fn merged_rmsf_depends_on_the_split_alone_and_matches_serial_observation() {
 #[test]
 fn merged_contact_occupancy_depends_on_the_split_alone_and_matches_serial_observation() {
     let top = chain_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let pairs = (0..ATOMS)
         .flat_map(|a| (a + 1..ATOMS).map(move |b| (a, b)))
         .map(|(a, b)| (ids[a], ids[b]))
@@ -250,8 +250,8 @@ fn merged_contact_occupancy_depends_on_the_split_alone_and_matches_serial_observ
 /// ties must still follow the distance itself.
 #[test]
 fn contacts_near_the_cutoff_follow_the_distance() {
-    let top = kekule::smiles::to_topology("CC").unwrap();
-    let ids = top.atom_ids();
+    let top = Arc::new(kekule::smiles::to_topology("CC").unwrap());
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
     for cutoff in [0.0, 1e-170, 0.3, 0.45, 2.0, 1e160] {
         let accumulator =
@@ -314,7 +314,7 @@ fn rmsf_of(
 
 fn contacts_of(
     top: &Arc<Topology>,
-    pairs: &[(InstanceAtomId, InstanceAtomId)],
+    pairs: &[(AtomIndex, AtomIndex)],
     cutoff: f64,
     rows: &[([f64; ATOMS], f64)],
 ) -> ContactOccupancyAccumulator {
@@ -349,7 +349,7 @@ fn contact_state(contacts: &ContactOccupancyAccumulator) -> (usize, u64, Vec<u64
 #[test]
 fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing() {
     let top = chain_topology();
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let all = AtomSelection::all(Arc::clone(&top));
     let first = AtomSelection::from_atoms(Arc::clone(&top), [ids[0]]).unwrap();
     let other_layout = chain_topology();
@@ -417,7 +417,7 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     let other_pairs = [(ids[0], ids[1]), (ids[2], ids[6])];
     let reordered = [pairs[1], pairs[0]];
     let reversed = [(ids[1], ids[0]), pairs[1]];
-    let other_ids = other_layout.atom_ids();
+    let other_ids = other_layout.atom_ids().collect::<Vec<_>>();
     for (other, mismatch) in [
         (
             contacts_of(&top, &other_pairs, 0.15, &rows),
@@ -497,7 +497,7 @@ fn merging_empty_accumulators_changes_nothing() {
     empty.merge(&observed).unwrap();
     assert_eq!(rmsf_state(&empty), rmsf_state(&observed));
 
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     let pairs = [(ids[0], ids[1])];
     let observed = contacts_of(&top, &pairs, 0.15, &rows);
     let mut empty = contacts_of(&top, &pairs, 0.15, &[]);
@@ -561,7 +561,7 @@ fn moments_near_overflow_agree_with_moments_far_from_it() {
 }
 
 fn groups_of(top: &Arc<Topology>, members: &[&[usize]]) -> Vec<AtomSelection> {
-    let ids = top.atom_ids();
+    let ids = top.atom_ids().collect::<Vec<_>>();
     members
         .iter()
         .map(|members| {

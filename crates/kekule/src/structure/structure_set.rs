@@ -7,7 +7,6 @@ use crate::properties::{OwnerProperties, PropertyColumn, PropertyKey, PropertyVa
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
 use super::properties::ScalarKinds;
-use super::subset_rows;
 use super::{
     DenseArrayError, Geometry, GeometryData, GeometryMut, Positions, Structure, StructureError,
     StructureView,
@@ -95,10 +94,10 @@ impl StructureSet {
     /// set, on the first structure's topology snapshot. Each structure's
     /// geometry moves without copying.
     ///
-    /// Every structure's topology must have the first one's layout
-    /// ([`Topology::same_layout`]), so structures read from separate files are
-    /// accepted as well as structures sharing one published layout. Only the
-    /// first topology is kept.
+    /// Every structure's topology must share the first one's layout
+    /// ([`Topology::shares_layout`]) or equal it, so structures read from
+    /// separate files are accepted as well as structures sharing one
+    /// published topology. Only the first topology is kept.
     ///
     /// # Errors
     ///
@@ -113,7 +112,8 @@ impl StructureSet {
         let mut set = Self::new(first.shared_topology());
         set.push(Geometry::from_structure(first))?;
         for structure in structures {
-            if !structure.topology().same_layout(&set.topology) {
+            let topology = structure.topology();
+            if !topology.shares_layout(&set.topology) && *topology != *set.topology {
                 return Err(StructureSetError::TopologyMismatch(
                     TopologyMismatch::Structure,
                 ));
@@ -381,19 +381,14 @@ impl StructureSet {
     /// properties, and the rows of the kept atoms and bonds. Set properties
     /// are dropped.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureSetError> {
-        let subset = Topology::subset(self.topology.clone(), selection)?;
-        let (atoms, bonds) = subset_rows(&subset);
+        let (topology, map) = self.topology.subset(selection)?;
         let geometries = self
             .geometries
             .iter()
-            .map(|geometry| {
-                let mut projected = geometry.projected(&atoms, &bonds)?;
-                projected.keep_owner_properties(geometry);
-                Ok(projected)
-            })
+            .map(|geometry| geometry.remap(&map, &topology, &[]))
             .collect::<Result<Vec<_>, StructureError>>()?;
         Ok(Self {
-            topology: subset.shared_topology(),
+            topology: Arc::new(topology),
             geometries,
             properties: OwnerProperties::new(),
             kinds: self.kinds.clone(),

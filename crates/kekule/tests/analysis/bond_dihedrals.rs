@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kekule::{
     math::{PeriodicCell, Point3, Vector3},
-    molecule::{Atom, AtomId, BondId, BondOrder, Element, MoleculeEditor},
+    molecule::{Atom, BondOrder, Element},
     smiles,
     stereo::{
         cip::{assign_cip_descriptors, CipAssignmentOptions},
@@ -12,13 +12,13 @@ use kekule::{
     },
     structure::{
         measure::{self, BondDihedral, BondDihedralError, ConnectivityCheck},
-        CoordinateError, Geometry, Positions, Structure, StructureEditor, StructureSet,
+        CoordinateError, Geometry, Positions, Structure, StructureSet,
     },
-    topology::{InstanceAtomId, InstanceBondId, MoleculeInstanceId},
+    topology::{AtomIndex, BondIndex, TopologyEditor},
 };
 
 fn make_structure(smiles: &str, perceive: bool) -> Structure {
-    let mut molecule = smiles::to_molecules(smiles).unwrap().remove(0);
+    let mut molecule = smiles::to_topology(smiles).unwrap();
     if perceive {
         molecule.perceive().unwrap();
     }
@@ -30,18 +30,12 @@ fn make_structure(smiles: &str, perceive: bool) -> Structure {
             Point3::new(t, t * t, t * t * t)
         })
         .collect::<Vec<_>>();
-    Structure::from_molecule(molecule.clone(), &Positions::from_nm(points).unwrap()).unwrap()
+    Structure::new(molecule, Positions::from_nm(points).unwrap()).unwrap()
 }
 
-fn bond(structure: &Structure, b: usize, c: usize) -> InstanceBondId {
-    let ids = structure.topology().atom_ids();
-    let instance = structure.topology().instance(ids[b].instance()).unwrap();
-    instance.qualify_bond(
-        instance
-            .molecule()
-            .bond_between(ids[b].atom(), ids[c].atom())
-            .unwrap(),
-    )
+fn bond(structure: &Structure, b: usize, c: usize) -> BondIndex {
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
+    structure.topology().bond_between(ids[b], ids[c]).unwrap()
 }
 
 fn definition(structure: &Structure, b: usize, c: usize) -> BondDihedral {
@@ -66,14 +60,9 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
     ] {
         let structure = make_structure(smiles, true);
         let topology = structure.shared_topology();
-        let before = topology
-            .instance(structure.topology().atom_ids()[b].instance())
-            .unwrap()
-            .molecule()
-            .perception()
-            .clone();
+        let before = topology.perception().clone();
         let selected = definition(&structure, b, c);
-        let ids = structure.topology().atom_ids();
+        let ids = structure.topology().atom_ids().collect::<Vec<_>>();
         assert_eq!(
             selected.atoms(),
             Some([ids[a], ids[b], ids[c], ids[d]]),
@@ -93,14 +82,7 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
                 .unwrap()
             )
         );
-        assert_eq!(
-            topology
-                .instance(ids[b].instance())
-                .unwrap()
-                .molecule()
-                .perception(),
-            &before
-        );
+        assert_eq!(topology.perception(), &before);
         assert!(Arc::ptr_eq(&topology, &structure.shared_topology()));
     }
 }
@@ -109,7 +91,7 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
 fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
     let mut structure = make_structure("CC(C)C(C)C", true);
     let selected = definition(&structure, 1, 3);
-    let ids = structure.topology().atom_ids().to_vec();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(selected.atoms(), Some([ids[0], ids[1], ids[3], ids[4]]));
     // The alternative methyl reference stays off axis, while the chosen one
     // becomes collinear. It must not be substituted just to obtain an angle.
@@ -152,7 +134,7 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
 
 #[test]
 fn id_ties_ignore_bond_insertion_order_and_endpoint_orientation() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = (0..6)
         .map(|_| {
             editor
@@ -166,10 +148,10 @@ fn id_ties_ignore_bond_insertion_order_and_endpoint_orientation() {
             .add_bond(atoms[a], atoms[b], BondOrder::Single)
             .unwrap();
     }
-    let mut molecule = editor.finish().unwrap();
+    let (mut molecule, _) = editor.finish().unwrap();
     molecule.perceive().unwrap();
-    let structure = Structure::from_molecule(molecule.clone(), &Positions::zeros(6)).unwrap();
-    let ids = structure.topology().atom_ids();
+    let structure = Structure::new(molecule, Positions::zeros(6)).unwrap();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(
         definition(&structure, 1, 3).atoms(),
         Some([ids[0], ids[1], ids[3], ids[4]])
@@ -190,7 +172,7 @@ fn iterator_retains_all_bonds_and_none_is_not_a_rotatability_filter() {
         let values = iter.collect::<Vec<_>>();
         assert_eq!(
             values.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            structure.topology().bond_ids()
+            structure.topology().bond_ids().collect::<Vec<_>>()
         );
         assert_eq!(
             values
@@ -212,7 +194,7 @@ fn iterator_retains_all_bonds_and_none_is_not_a_rotatability_filter() {
 fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
     let mut structure = make_structure("CCCC", true);
     let selected = definition(&structure, 1, 2);
-    let ids = structure.topology().atom_ids().to_vec();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     structure
         .set_position(ids[0], Point3::new(f64::MAX, 0.0, 0.0))
         .unwrap();
@@ -247,10 +229,8 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
             TopologyMismatch::Structure
         ))
     );
-    for invalid in [
-        InstanceBondId::new(ids[0].instance(), BondId::new(99)),
-        InstanceBondId::new(MoleculeInstanceId::new(99), BondId::new(0)),
-    ] {
+    {
+        let invalid = BondIndex::new(99);
         assert!(
             matches!(BondDihedral::new(structure.shared_topology(), invalid, Default::default()), Err(BondDihedralError::InvalidBondId(id)) if id == invalid)
         );
@@ -267,7 +247,7 @@ fn losing_reference_ties_do_not_exhaust_ranking_bounds() {
         ("CCC(C)(C)CO", 2, 1),
     ] {
         let structure = make_structure(smiles, true);
-        let ids = structure.topology().atom_ids();
+        let ids = structure.topology().atom_ids().collect::<Vec<_>>();
         for options in [
             CipAssignmentOptions::default().with_max_depth(1),
             CipAssignmentOptions::default().with_max_nodes(4),
@@ -281,7 +261,7 @@ fn losing_reference_ties_do_not_exhaust_ranking_bounds() {
     // Losing branches may also extend beyond the default depth limit.
     let chain = "C".repeat(70);
     let structure = make_structure(&format!("C({chain})({chain})(C(F)F)CO"), true);
-    let ids = structure.topology().atom_ids();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(
         definition(&structure, 0, 144).atoms(),
         Some([ids[141], ids[0], ids[144], ids[145]])
@@ -295,7 +275,7 @@ fn only_possible_maxima_consume_further_ranking_budget() {
     // within that budget and must use the smaller atom ID.
     let structure = make_structure("C(C(C)(C)C)(C(F)C)(C(F)C)CO", true);
     let axis = bond(&structure, 0, 11);
-    let ids = structure.topology().atom_ids();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     let selected = BondDihedral::new(
         structure.shared_topology(),
         axis,
@@ -397,30 +377,24 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
 }
 
 #[test]
-fn references_preserve_instance_identity_and_work_on_ensemble_views() {
+fn references_stay_in_their_molecule_and_work_on_ensemble_views() {
     let source = make_structure("CCCC", true);
-    let molecule = source.topology().instances().next().unwrap().molecule();
-    let molecule = Arc::new(molecule.clone());
-    let mut editor = StructureEditor::new();
+    let mut editor = TopologyEditor::new();
     for _ in 0..2 {
-        editor
-            .add_molecule(Arc::clone(&molecule), source.positions())
-            .unwrap();
+        editor.append(source.topology()).unwrap();
     }
-    let structure = editor.finish().unwrap();
-    let instances = structure
-        .topology()
-        .instances()
-        .map(|instance| instance.id());
-    let [first, second] = <[_; 2]>::try_from(instances.collect::<Vec<_>>()).unwrap();
-    let axis = InstanceBondId::new(second, BondId::new(1));
+    let (mut topology, _) = editor.finish().unwrap();
+    topology.perceive().unwrap();
+    let points = [source.positions().values(), source.positions().values()].concat();
+    let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
+    let [first, second] =
+        <[_; 2]>::try_from(structure.topology().molecules().collect::<Vec<_>>()).unwrap();
+    let axis = second.bonds()[1];
     let selected =
         BondDihedral::new(structure.shared_topology(), axis, Default::default()).unwrap();
-    assert_eq!(
-        selected.atoms().unwrap(),
-        [0, 1, 2, 3].map(|i| InstanceAtomId::new(second, AtomId::new(i)))
-    );
-    assert_ne!(first, second);
+    assert_eq!(selected.atoms().unwrap(), [4, 5, 6, 7].map(AtomIndex::new));
+    assert_eq!(second.atoms(), [4, 5, 6, 7].map(AtomIndex::new));
+    assert_ne!(first.atoms(), second.atoms());
     let expected = selected.measure(structure.as_structure_view()).unwrap();
     let member = Geometry::new(structure.positions().clone())
         .with_cell(PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap());
@@ -450,22 +424,16 @@ fn represented_remote_stereo_distinguishes_constitutionally_tied_ligands() {
         let right = make_structure(right_smiles, true);
         let left_atoms = definition(&left, 3, c).atoms().unwrap();
         let right_atoms = definition(&right, 3, c).atoms().unwrap();
-        assert!([1, other_reference].contains(&left_atoms[0].atom().raw()));
-        assert!([1, other_reference].contains(&right_atoms[0].atom().raw()));
-        assert_ne!(left_atoms[0].atom(), right_atoms[0].atom());
+        assert!([1, other_reference].contains(&left_atoms[0].raw()));
+        assert!([1, other_reference].contains(&right_atoms[0].raw()));
+        assert_ne!(left_atoms[0], right_atoms[0]);
         // For this simple enantiomorphic pair Rule 5 prefers R to S. Check the
         // direction as well as sensitivity to stereo, without installing labels
         // on either source structure.
         for (structure, atoms) in [(&left, left_atoms), (&right, right_atoms)] {
-            let mut labelled = structure
-                .topology()
-                .instances()
-                .next()
-                .unwrap()
-                .molecule()
-                .clone();
+            let mut labelled = structure.topology().clone();
             assign_cip_descriptors(&mut labelled, Default::default()).unwrap();
-            let (id, _) = labelled.stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::Tetrahedral(stereo) if stereo.center == atoms[0].atom())).unwrap();
+            let (id, _) = labelled.stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::Tetrahedral(stereo) if stereo.center == atoms[0])).unwrap();
             assert_eq!(
                 labelled
                     .perception()
@@ -484,7 +452,11 @@ fn embedded_alkene_stereo_uses_sequence_priority_before_atom_ids() {
         let atoms = definition(&structure, 3, 4).atoms().unwrap();
         assert_eq!(
             atoms[0],
-            structure.topology().atom_ids()[expected_reference],
+            structure
+                .topology()
+                .atom_ids()
+                .nth(expected_reference)
+                .unwrap(),
             "{smiles}"
         );
     }

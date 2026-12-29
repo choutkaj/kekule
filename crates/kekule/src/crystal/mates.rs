@@ -7,7 +7,7 @@ use crate::diagnostics::{Cancellation, LimitExceeded, Resource};
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::parallel::{map_ranges, Run};
 use crate::structure::{Positions, Structure};
-use crate::topology::{Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology};
 use crate::units::Length;
 
 use super::lattice::Placement;
@@ -37,7 +37,7 @@ pub struct SymmetryMates {
     topology: Arc<Topology>,
     crystal: Crystal,
     copies: Vec<SymmetryCopy>,
-    atoms: Vec<TopologyAtomIndex>,
+    atoms: Vec<AtomIndex>,
     atom_copies: Vec<usize>,
     positions: Positions,
     special_positions: Vec<SpecialPosition>,
@@ -66,7 +66,7 @@ impl SymmetryMates {
 
     /// The source atom of each mate: the atom of the structure it is a copy
     /// of.
-    pub fn atoms(&self) -> &[TopologyAtomIndex] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
@@ -107,14 +107,14 @@ impl SymmetryMates {
 /// One symmetry mate: a copy of an atom of the structure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SymmetryMate {
-    atom: TopologyAtomIndex,
+    atom: AtomIndex,
     copy: SymmetryCopy,
     position: Point3,
 }
 
 impl SymmetryMate {
     /// The atom of the structure the mate is a copy of.
-    pub const fn atom(&self) -> TopologyAtomIndex {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -133,13 +133,13 @@ impl SymmetryMate {
 /// itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpecialPosition {
-    atom: TopologyAtomIndex,
+    atom: AtomIndex,
     copy: SymmetryCopy,
 }
 
 impl SpecialPosition {
     /// The atom.
-    pub const fn atom(&self) -> TopologyAtomIndex {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -201,7 +201,7 @@ pub fn symmetry_mates_with(
         .iter()
         .flat_map(|copy| copy.special.iter().copied())
         .collect::<HashSet<_>>();
-    let mut coincident = HashMap::<TopologyAtomIndex, Vec<Point3>>::new();
+    let mut coincident = HashMap::<AtomIndex, Vec<Point3>>::new();
     let special_squared = SPECIAL_POSITION_DISTANCE * SPECIAL_POSITION_DISTANCE;
     for copy in found {
         special_positions.extend(copy.special.iter().map(|&atom| SpecialPosition {
@@ -246,9 +246,9 @@ pub fn symmetry_mates_with(
 pub(super) struct FoundCopy {
     pub(super) copy: SymmetryCopy,
     /// Source atom and position of each mate, by source atom.
-    pub(super) mates: Vec<(TopologyAtomIndex, Point3)>,
+    pub(super) mates: Vec<(AtomIndex, Point3)>,
     /// The atoms the copy places onto themselves.
-    pub(super) special: Vec<TopologyAtomIndex>,
+    pub(super) special: Vec<AtomIndex>,
 }
 
 /// The copies with a mate or an atom on a special position, in order. A
@@ -288,10 +288,7 @@ pub(super) fn search(
     let bounds = bounding_box(points.iter().copied());
     let mut grid = PointGrid::default();
     grid.build(
-        points
-            .iter()
-            .copied()
-            .zip((0_u32..).map(TopologyAtomIndex::new)),
+        points.iter().copied().zip((0_u32..).map(AtomIndex::new)),
         bounds,
         cutoff,
         points.len(),
@@ -353,7 +350,7 @@ pub(super) fn search(
             Cancellation::poll(cancellation)?;
             let mut mates = Vec::new();
             let mut special = Vec::new();
-            for (atom, &point) in (0_u32..).map(TopologyAtomIndex::new).zip(points) {
+            for (atom, &point) in (0_u32..).map(AtomIndex::new).zip(points) {
                 let image = placement.place(point);
                 if !inside(&image) {
                     continue;

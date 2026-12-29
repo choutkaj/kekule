@@ -5,7 +5,7 @@ use crate::molecule::{AxisOrientation, AxisStereo, StereoCarrier};
 fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
     // This represented graph tests source-member identity, independently
     // of the chemical stability or coordinate perception of either axis.
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = (0..5)
         .map(|_| {
             editor
@@ -36,7 +36,7 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
                 .unwrap(),
         );
     }
-    let mut molecule = editor.finish().unwrap().into_editor();
+    let mut molecule = editor.finish().unwrap().0.into_editor();
     assert_eq!(
         molfile_stereo_group_members_at_atom(molecule.graph(), atoms[2]),
         axes
@@ -49,14 +49,12 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
         molfile_stereo_group_members_at_atom(molecule.graph(), atoms[3]),
         [axes[1]]
     );
-    let atom_map = atoms.iter().copied().map(|atom| (atom, atom)).collect();
     let mut group = MolfileStereoGroup {
         kind: MolfileStereoGroupKind::And(1),
         atoms: vec![atoms[2].index()],
         location: SourceLocation::at_line(73),
     };
-    let error =
-        install_molfile_stereo_groups(&mut molecule, &atom_map, &[group.clone()]).unwrap_err();
+    let error = install_molfile_stereo_groups(&mut molecule, &[group.clone()]).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Chemistry);
     assert_eq!(error.location(), Some(SourceLocation::at_line(73)));
     assert_eq!(
@@ -67,7 +65,7 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
 
     // The other endpoint of each axis identifies that member uniquely.
     group.atoms = vec![atoms[1].index(), atoms[3].index()];
-    install_molfile_stereo_groups(&mut molecule, &atom_map, &[group]).unwrap();
+    install_molfile_stereo_groups(&mut molecule, &[group]).unwrap();
     assert_eq!(molecule.stereo_groups().next().unwrap().1.members, axes);
 }
 
@@ -79,48 +77,48 @@ fn findings_name_atoms_and_bonds_by_line() {
     let line = SourceLocation::at_line;
     let mut findings = vec![
         MolfileFinding::ConflictingAtropisomericWedgeMarks {
-            axis: BondId::new(2),
+            axis: BondIndex::new(2),
             location: line(14),
             mark_count: 2,
         },
         MolfileFinding::CoordinateStereoValenceUnsupported {
-            atom: AtomId::new(3),
+            atom: AtomIndex::new(3),
             location: line(8),
             violations: vec![ValenceViolation::ValenceExceeded {
-                atom: AtomId::new(3),
+                atom: AtomIndex::new(3),
                 explicit_valence: 5,
                 max_allowed: 4,
             }],
         },
         MolfileFinding::CoordinateStereoValenceUnsupported {
-            atom: AtomId::new(0),
+            atom: AtomIndex::new(0),
             location: line(6),
             violations: Vec::new(),
         },
         MolfileFinding::ChargesSeparated {
-            atom: AtomId::new(0),
-            acceptor: AtomId::new(1),
+            atom: AtomIndex::new(0),
+            acceptor: AtomIndex::new(1),
             location: line(5),
             acceptor_location: line(6),
         },
     ];
     for charge in [1, -1] {
         findings.push(MolfileFinding::ChargeFromBonds {
-            atom: AtomId::new(0),
+            atom: AtomIndex::new(0),
             location: line(5),
             charge,
         });
     }
     for mark_count in [1, 3] {
         findings.push(MolfileFinding::AmbiguousTetrahedralWedgeMarks {
-            center: AtomId::new(2),
+            center: AtomIndex::new(2),
             location: line(7),
             mark_count,
         });
     }
     findings.push(MolfileFinding::UnrepresentableStereo {
-        atom: AtomId::new(0),
-        bond: BondId::new(1),
+        atom: AtomIndex::new(0),
+        bond: BondIndex::new(1),
         reason: crate::io::UnrepresentableStereoReason::MoreThanFourNeighbors,
         location: line(14),
     });

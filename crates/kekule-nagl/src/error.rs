@@ -2,7 +2,7 @@
 use std::{fmt, path::Path, sync::Arc};
 
 use kekule::diagnostics::LimitExceeded;
-use kekule::molecule::AtomId;
+use kekule::topology::AtomIndex;
 
 /// The category of a NAGL failure, for programmatic handling.
 ///
@@ -62,7 +62,7 @@ pub struct NaglError {
     kind: NaglErrorKind,
     detail: String,
     path: Option<Box<Path>>,
-    atoms: Box<[AtomId]>,
+    atoms: Box<[AtomIndex]>,
     limit: Option<LimitExceeded>,
     source: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }
@@ -134,7 +134,7 @@ impl NaglError {
     }
 
     /// Adds the atoms this failure concerns, sorted and without repeats.
-    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomId>) -> Self {
+    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
         let mut all = std::mem::take(&mut self.atoms).into_vec();
         all.extend(atoms);
         all.sort_unstable();
@@ -162,10 +162,10 @@ impl NaglError {
 
     /// Every atom the failure concerns, in ascending order: for example all
     /// atoms of elements outside the model's domain, or the atoms with
-    /// implicit hydrogens. The IDs belong to the molecule passed to
-    /// [`crate::NaglModel::assign_charges`]. Empty for failures that concern
+    /// implicit hydrogens. The indices are those of the topology holding
+    /// the molecule passed to [`crate::NaglModel::assign_charges`]. Empty for failures that concern
     /// no particular atom, such as file or model failures.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
@@ -213,7 +213,7 @@ impl std::error::Error for NaglError {
 }
 
 /// Names atoms in a failure's detail, such as `atoms 3, 5 and 7`.
-pub(crate) fn atom_list(atoms: &[AtomId]) -> String {
+pub(crate) fn atom_list(atoms: &[AtomIndex]) -> String {
     let ids: Vec<_> = atoms.iter().map(|atom| atom.index().to_string()).collect();
     match ids.as_slice() {
         [] => "no atoms".to_owned(),

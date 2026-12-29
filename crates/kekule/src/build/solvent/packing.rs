@@ -3,11 +3,8 @@ use super::*;
 use crate::diagnostics::{CapacityExceeded, Countable};
 use crate::{
     math::{Lattice, PeriodicCell, Vector3},
-    molecule::{
-        Atom, AtomId, BondOrder, Element, Molecule, MoleculeEditor, VanDerWaalsRadiusSource,
-    },
-    structure::{Positions, StructureBuilder},
-    topology::{AtomSiteMetadata, ChainId, MoleculeClass, MoleculeDefinitionId, ResidueClass},
+    molecule::{Atom, BondOrder, Element, VanDerWaalsRadiusSource},
+    topology::{ChainIndex, MoleculeClass, Topology, TopologyEditor},
 };
 
 // TIP3P oxygen LJ sigma * 2^(1/6)/2, matching OpenMM's exclusion convention.
@@ -70,11 +67,11 @@ pub(super) fn solvate(
         None => structure
             .topology()
             .atoms()
-            .map(|atom| {
+            .map(|(index, atom)| {
                 atom.element
                     .van_der_waals_radius_angstrom(VanDerWaalsRadiusSource::Reference)
                     .map(|r| r * 0.1)
-                    .ok_or(SystemBuildError::MissingElementRadius(atom.id()))
+                    .ok_or(SystemBuildError::MissingElementRadius(index))
             })
             .collect::<Result<Vec<_>, _>>()?,
     };
@@ -82,7 +79,7 @@ pub(super) fn solvate(
         structure
             .topology()
             .atoms()
-            .map(|atom| i64::from(atom.formal_charge))
+            .map(|(_, atom)| i64::from(atom.formal_charge))
             .sum()
     });
     let origin = cell.center();
@@ -157,12 +154,16 @@ pub(super) fn solvate(
     }
     let mut ion_sites = Neighbors::new(&geometry, ion_separation)?;
     // Existing monatomic ions participate in separation checks, but are never replaced.
-    for (i, atom) in structure.topology().atoms().enumerate() {
-        let m = atom.instance();
-        if m.molecule().atom_count() == 1
-            && (atom.formal_charge != 0 || m.class() == MoleculeClass::Ion)
-        {
-            ion_sites.insert(solute[i])?;
+    let topology = structure.topology();
+    for molecule in topology.molecules() {
+        let &[atom] = molecule.atoms() else {
+            continue;
+        };
+        let charged = topology
+            .atom(atom)
+            .is_some_and(|value| value.formal_charge != 0);
+        if charged || molecule.class() == MoleculeClass::Ion {
+            ion_sites.insert(solute[atom.index()])?;
         }
     }
     let mut order: Vec<_> = (0..waters.len()).collect();
@@ -211,36 +212,21 @@ pub(super) fn solvate(
             .collect(),
         cleared_geometry_properties: structure.properties().owner().keys().cloned().collect(),
     };
-    let mut builder = structure.to_builder();
+    let mut editor = structure.topology().edit();
+    // Appending clears owner values, as the report lists.
+    editor.properties_mut().owner_mut().clear();
+    let mut added = Vec::new();
     if report.waters_added > 0 {
         let water = definition("O", 0, true);
-        let atom_ids: Vec<_> = water.atom_ids().collect();
-        let def = builder
-            .topology_mut()
-            .add_molecule_definition(water)
-            .map_err(StructureError::from)?;
-        builder
-            .topology_mut()
-            .set_molecule_class(def, MoleculeClass::Water)
-            .map_err(StructureError::from)?;
-        let chain = new_chain(&mut builder, "SOL")?;
-        for (index, water) in waters.iter().enumerate().filter(|(i, _)| !is_ion[*i]) {
-            let source = template(water.template);
-            let mut points = source.map(|p| water.oxygen + (p - source[0]));
+        let chain = new_chain(&mut editor, "SOL")?;
+        for (index, water_site) in waters.iter().enumerate().filter(|(i, _)| !is_ion[*i]) {
+            let source = template(water_site.template);
+            let mut points = source.map(|p| water_site.oxygen + (p - source[0]));
             for point in &mut points {
                 *point = translated(origin, *point)?;
             }
-            append(
-                &mut builder,
-                def,
-                &atom_ids,
-                &points,
-                chain,
-                "HOH",
-                &["O", "H1", "H2"],
-                index,
-                ResidueClass::Water,
-            )?;
+            append(&mut editor, &water, chain, "HOH", &["O", "H1", "H2"], index)?;
+            added.extend(points);
         }
     }
     // Ions are the Chemical Component Dictionary's residues, as PDB and
@@ -263,32 +249,21 @@ pub(super) fn solvate(
             continue;
         }
         let ion = definition(symbol, charge, false);
-        let atom_ids: Vec<_> = ion.atom_ids().collect();
-        let def = builder
-            .topology_mut()
-            .add_molecule_definition(ion)
-            .map_err(StructureError::from)?;
-        builder
-            .topology_mut()
-            .set_molecule_class(def, MoleculeClass::Ion)
-            .map_err(StructureError::from)?;
-        let chain = new_chain(&mut builder, "ION")?;
+        let chain = new_chain(&mut editor, "ION")?;
         for (index, &site) in indices.iter().enumerate() {
-            let point = translated(origin, waters[site].oxygen)?;
-            append(
-                &mut builder,
-                def,
-                &atom_ids,
-                &[point],
-                chain,
-                component,
-                &[name],
-                index,
-                ResidueClass::Ion,
-            )?;
+            added.push(translated(origin, waters[site].oxygen)?);
+            append(&mut editor, &ion, chain, component, &[name], index)?;
         }
     }
-    *structure = builder.build()?;
+    let (topology, map) = editor.publish().map_err(StructureError::from)?;
+    // Added atoms clear velocities and forces, which cover the solute only,
+    // and owner values, as the report lists.
+    let mut source = structure.clone();
+    let mut geometry = source.geometry_mut();
+    geometry.take_velocities();
+    geometry.take_forces();
+    geometry.properties_mut().owner_mut().clear();
+    *structure = source.edited(topology, &map, &added)?;
     Ok(report)
 }
 
@@ -370,12 +345,12 @@ fn pack(
     Ok(waters)
 }
 
-/// A water with its hydrogens, or a monatomic ion, perceived. Valence gives
-/// none of its atoms an implicit hydrogen, as PDB and mmCIF readers infer
-/// the counts, so the counts are inferred rather than fixed and a solvated
+/// A water with its hydrogens, or a monatomic ion. Valence gives none of
+/// its atoms an implicit hydrogen, as PDB and mmCIF readers infer the
+/// counts, so the counts are inferred rather than fixed and a solvated
 /// structure writes to those formats as they read it back.
-fn definition(symbol: &str, charge: i8, water: bool) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+fn definition(symbol: &str, charge: i8, water: bool) -> Topology {
+    let mut editor = TopologyEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).expect("built-in element"));
     atom.formal_charge = charge;
     let center = editor.add_atom(atom).expect("small built-in graph");
@@ -388,59 +363,56 @@ fn definition(symbol: &str, charge: i8, water: bool) -> Molecule {
                 .expect("built-in water bond");
         }
     }
-    let mut molecule = editor.finish().expect("connected built-in species");
-    molecule.perceive().expect("built-in species perceive");
-    molecule
+    let (topology, _) = editor.finish().expect("connected built-in species");
+    topology
 }
-fn new_chain(builder: &mut StructureBuilder, prefix: &str) -> Result<ChainId, SystemBuildError> {
+
+/// A new chain labeled `prefix` and the first number no chain's label has.
+fn new_chain(editor: &mut TopologyEditor, prefix: &str) -> Result<ChainIndex, SystemBuildError> {
     let mut suffix = 1_u64;
     loop {
         let label = format!("{prefix}{suffix}");
-        let staged = builder.topology().hierarchy().storage();
-        if !staged
-            .chain_ids()
-            .any(|chain| staged.chain_label_id(chain) == label)
+        if !editor
+            .chain_indices()
+            .any(|chain| editor.chain_label_id(chain) == Some(label.as_str()))
         {
-            return Ok(builder
-                .topology_mut()
-                .hierarchy_mut()
-                .add_chain(label, None)?);
+            return Ok(editor
+                .add_chain(label, None)
+                .map_err(StructureError::from)?);
         }
         suffix += 1;
     }
 }
-#[allow(clippy::too_many_arguments)]
+
+/// Appends a copy of `species` as residue `index + 1`, named
+/// `residue_name`, of `chain`, its atoms named `names`.
 fn append(
-    builder: &mut StructureBuilder,
-    definition: MoleculeDefinitionId,
-    atoms: &[AtomId],
-    points: &[Point3],
-    chain: ChainId,
+    editor: &mut TopologyEditor,
+    species: &Topology,
+    chain: ChainIndex,
     residue_name: &str,
     names: &[&str],
     index: usize,
-    class: ResidueClass,
 ) -> Result<(), SystemBuildError> {
-    let positions = Positions::from_nm(points)?;
-    let instance = builder.add_instance(definition, &positions)?;
-    let residue = builder.topology_mut().hierarchy_mut().add_residue(
-        chain,
-        residue_name,
-        None,
-        Some((index + 1).to_string()),
-        None,
-    )?;
-    for (&atom, &name) in atoms.iter().zip(names) {
-        builder.topology_mut().hierarchy_mut().add_atom_site(
-            residue,
-            InstanceAtomId::new(instance, atom),
-            AtomSiteMetadata::default().with_label_atom_id(Some(name.into())),
-        )?;
+    let residue = editor
+        .add_residue(
+            chain,
+            residue_name,
+            None,
+            Some((index + 1).to_string()),
+            None,
+        )
+        .map_err(StructureError::from)?;
+    let map = editor.append(species).map_err(StructureError::from)?;
+    for (atom, &name) in species.atom_ids().zip(names) {
+        let atom = map.atom(atom).expect("appended atoms survive");
+        editor
+            .set_atom_residue(atom, Some(residue))
+            .map_err(StructureError::from)?;
+        editor
+            .set_label_atom_name(atom, Some(name))
+            .map_err(StructureError::from)?;
     }
-    builder
-        .topology_mut()
-        .hierarchy_mut()
-        .set_residue_class(residue, class)?;
     Ok(())
 }
 

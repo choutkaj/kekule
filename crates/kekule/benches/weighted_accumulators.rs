@@ -14,7 +14,7 @@ use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 use kekule::units::Length;
 
 const ATOMS: usize = 100_000;
@@ -30,9 +30,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let topology = topology()?;
     let frames = frames(&topology)?;
     let selection = AtomSelection::all(Arc::clone(&topology));
-    let atoms = topology.atom_ids();
+    let atom = |index: usize| AtomIndex::new(u32::try_from(index).expect("ATOMS fits u32"));
     let pairs = (0..ATOMS / 2)
-        .map(|pair| (atoms[2 * pair], atoms[2 * pair + 1]))
+        .map(|pair| (atom(2 * pair), atom(2 * pair + 1)))
         .collect::<Vec<_>>();
     let cutoff = Length::from_nm(0.5);
 
@@ -165,11 +165,15 @@ fn in_parallel<A: Send>(
 }
 
 fn topology() -> Result<Arc<Topology>, Box<dyn Error>> {
-    let molecule = smiles::to_molecules("C")?.pop().expect("one molecule");
-    Ok(Arc::new(Topology::from_molecules(std::iter::repeat_n(
-        Arc::new(molecule),
-        ATOMS,
-    ))?))
+    let methane = smiles::to_topology("C")?;
+    let carbon = methane
+        .atom(AtomIndex::new(0))
+        .ok_or("methane has a carbon")?;
+    let mut editor = TopologyEditor::new();
+    for _ in 0..ATOMS {
+        editor.add_atom(carbon.clone())?;
+    }
+    Ok(Arc::new(editor.finish()?.0))
 }
 
 /// Frames of a cubic lattice with 0.1 nm spacing, each atom displaced by a

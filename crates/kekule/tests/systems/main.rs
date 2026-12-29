@@ -30,6 +30,7 @@ mod set_geometries;
 mod settling;
 mod structure_append;
 mod structure_atoms;
+mod structure_basics;
 mod structure_sets;
 #[path = "../support/mod.rs"]
 mod support;

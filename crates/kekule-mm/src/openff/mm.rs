@@ -6,7 +6,6 @@ use crate::{
     DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond, MmParameter, MmSystem,
     MmSystemError, PeriodicTorsion, ScaledPair, SigmaMixing,
 };
-use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
 use kekule::units::MolarEnergy;
 
 use crate::openff::{
@@ -38,7 +37,6 @@ impl ParameterizedTopology {
     ///
     /// - unless the nonperiodic methods are `no-cutoff` vdW and Coulomb;
     /// - for a torsion term whose `idivf` is zero;
-    /// - for a term naming an atom outside the topology;
     /// - for a parameter that is not finite, or an assignment inconsistent
     ///   with its topology, with the [`MmSystemError`] as the source.
     ///
@@ -98,7 +96,6 @@ impl ParameterizedTopology {
     }
 
     fn lower(&self) -> Result<MmSystem, ConversionFault> {
-        let topology = self.topology();
         let settings = self.nonbonded_settings();
         if settings.vdw_nonperiodic_method() != VdwMethod::NoCutoff {
             return Err(ConversionFault::UnsupportedVdwMethod(
@@ -113,7 +110,7 @@ impl ParameterizedTopology {
         let mut bonds = Vec::with_capacity(self.bonds().len());
         for term in self.bonds() {
             bonds.push(HarmonicBond::new(
-                dense(topology, term.atoms())?,
+                term.atoms(),
                 term.parameter().k(),
                 term.parameter().length(),
             )?);
@@ -121,13 +118,13 @@ impl ParameterizedTopology {
         let mut angles = Vec::with_capacity(self.angles().len());
         for term in self.angles() {
             angles.push(HarmonicAngle::new(
-                dense(topology, term.atoms())?,
+                term.atoms(),
                 term.parameter().k(),
                 term.parameter().angle(),
             )?);
         }
-        let propers = torsions(topology, self.proper_torsions())?;
-        let impropers = torsions(topology, self.improper_torsions())?;
+        let propers = torsions(self.proper_torsions())?;
+        let impropers = torsions(self.improper_torsions())?;
 
         let mut sigma = Vec::with_capacity(self.vdw().len());
         let mut epsilon = Vec::with_capacity(self.vdw().len());
@@ -138,7 +135,7 @@ impl ParameterizedTopology {
         let mut exclusions = Vec::new();
         let mut scaled = Vec::new();
         for exception in self.pair_exceptions() {
-            let atoms = dense(topology, exception.atoms())?;
+            let atoms = exception.atoms();
             let (vdw, electrostatics) = (exception.vdw_scale(), exception.electrostatics_scale());
             if vdw == 0.0 && electrostatics == 0.0 {
                 exclusions.push(atoms);
@@ -149,7 +146,7 @@ impl ParameterizedTopology {
         let mut constraints = Vec::with_capacity(self.constraints().len());
         for term in self.constraints() {
             constraints.push(DistanceConstraint::new(
-                dense(topology, term.atoms())?,
+                term.atoms(),
                 term.parameter().distance(),
             )?);
         }
@@ -167,22 +164,7 @@ impl ParameterizedTopology {
     }
 }
 
-/// Dense topology indices of qualified atoms.
-fn dense<const N: usize>(
-    topology: &Topology,
-    atoms: [InstanceAtomId; N],
-) -> Result<[TopologyAtomIndex; N], ConversionFault> {
-    let mut indices = [TopologyAtomIndex::new(0); N];
-    for (index, atom) in indices.iter_mut().zip(atoms) {
-        *index = topology
-            .atom_index(atom)
-            .ok_or(ConversionFault::InvalidAtom(atom))?;
-    }
-    Ok(indices)
-}
-
 fn torsions(
-    topology: &Topology,
     interactions: &[ParameterAssignment<4, TorsionParameter>],
 ) -> Result<Vec<PeriodicTorsion>, ConversionFault> {
     let mut result = Vec::with_capacity(interactions.len());
@@ -205,7 +187,7 @@ fn torsions(
                 t.phase(),
             )?);
         }
-        result.push(PeriodicTorsion::new(dense(topology, term.atoms())?, terms));
+        result.push(PeriodicTorsion::new(term.atoms(), terms));
     }
     Ok(result)
 }
@@ -223,8 +205,6 @@ enum ConversionFault {
     UnsupportedElectrostaticsMethod(ElectrostaticsMethod),
     /// A torsion term's `idivf` divisor is zero.
     ZeroTorsionDivisor,
-    /// A term refers to an atom outside the parameterized topology.
-    InvalidAtom(InstanceAtomId),
     /// The lowered terms do not form a valid system.
     System(MmSystemError),
 }
@@ -245,10 +225,6 @@ impl fmt::Display for ConversionFault {
                 ElectrostaticsMethod::Coulomb.smirnoff_name()
             ),
             Self::ZeroTorsionDivisor => f.write_str("A torsion's idivf divisor is zero."),
-            Self::InvalidAtom(atom) => write!(
-                f,
-                "A force-field term names {atom}. The topology has no such atom."
-            ),
             Self::System(_) => f.write_str("Cannot build the molecular-mechanics system."),
         }
     }

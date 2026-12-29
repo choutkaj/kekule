@@ -76,7 +76,7 @@ impl Assembly {
         for chain in topology.chains() {
             *per_chain.entry(chain.label_id()).or_default() += chain
                 .residues()
-                .map(|residue| residue.atom_sites().len())
+                .map(|residue| residue.atoms().len())
                 .sum::<usize>();
         }
         self.generators

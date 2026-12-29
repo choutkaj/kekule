@@ -3,18 +3,17 @@
 use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
 use crate::provenance::{
     AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
-    InstanceProvenance, PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource,
-    StructureProvenance, SymmetryLink,
+    PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance,
+    SymmetryLink,
 };
 use std::io::Read;
 
 use super::{Decoder, Result};
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
-use crate::diagnostics::Resource;
+use crate::diagnostics::{counted, DiagnosticKind, Resource};
 use crate::math::{Matrix3, PeriodicCell, Vector3};
-use crate::molecule::AtomId;
 use crate::sequence::{CodeOrigin, ResidueCode};
-use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
+use crate::topology::{AtomIndex, ChainIndex, ResidueIndex};
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -42,10 +41,6 @@ impl<R: Read> Decoder<'_, R> {
     fn to_usize(&self, value: u64) -> Result<usize> {
         usize::try_from(value)
             .map_err(|_| self.invalid(format!("The value {value} is too large for this platform.")))
-    }
-
-    fn to_u32(&self, value: u64) -> Result<u32> {
-        u32::try_from(value).map_err(|_| self.invalid(format!("The ID {value} is out of range.")))
     }
 
     fn usize(&mut self) -> Result<usize> {
@@ -124,39 +119,6 @@ impl<R: Read> Decoder<'_, R> {
         Ok((0..rows).map(|row| column.required(row)).collect())
     }
 
-    /// A column of atom references, one for each of the `lengths` items of
-    /// each instance in `instances`. A reference stored as a local atom ID is
-    /// to the instance of its item.
-    fn atom_refs(
-        &mut self,
-        instances: &[MoleculeInstanceId],
-        lengths: &[usize],
-    ) -> Result<Vec<InstanceAtomId>> {
-        let count = lengths.iter().sum::<usize>();
-        let local = !self.tag("atom reference mode")?;
-        // The values are read first, so that storage grows only as input
-        // bytes arrive.
-        let values = self.packed(count)?;
-        if local {
-            let instances = instances
-                .iter()
-                .zip(lengths)
-                .flat_map(|(&instance, &length)| std::iter::repeat_n(instance, length));
-            values
-                .into_iter()
-                .zip(instances)
-                .map(|(value, instance)| {
-                    Ok(InstanceAtomId::new(
-                        instance,
-                        AtomId::new(self.to_u32(value)?),
-                    ))
-                })
-                .collect()
-        } else {
-            Ok(values.into_iter().map(InstanceAtomId::from_bits).collect())
-        }
-    }
-
     /// Entity kinds, annotation codes: an unknown one, of a newer Kekule,
     /// reads as an [`EntityKind::Other`] without a name.
     fn entity_kinds(&mut self, count: usize) -> Result<Vec<EntityKind>> {
@@ -176,7 +138,8 @@ impl<R: Read> Decoder<'_, R> {
             .collect())
     }
 
-    pub(super) fn provenance(&mut self) -> Result<StructureProvenance> {
+    /// The provenance of a structure of `atoms` atoms.
+    pub(super) fn provenance(&mut self, atoms: usize) -> Result<StructureProvenance> {
         let mut provenance = StructureProvenance {
             block_name: self.str()?,
             selected_model: self.opt_str()?,
@@ -184,7 +147,7 @@ impl<R: Read> Decoder<'_, R> {
             coordinate_models: self.usize()?,
             ignored_coordinate_models: self.str_list()?,
             space_group: self.opt_str()?,
-            instances: self.instance_provenance()?,
+            atoms: self.atom_provenance(atoms)?,
             coordination: self.coordination()?,
             polymer_entities: self.entries(Self::polymer_entity)?,
             assemblies: self.entries(Self::assembly)?,
@@ -224,10 +187,10 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn symmetry_link(&mut self) -> Result<SymmetryLink> {
-        let mut atoms = [InstanceAtomId::from_bits(0); 2];
+        let mut atoms = [AtomIndex::new(0); 2];
         let mut copies = [SymmetryCopy::new(0, [0; 3]); 2];
         for (atom, copy) in atoms.iter_mut().zip(&mut copies) {
-            *atom = InstanceAtomId::from_bits(self.u64()?);
+            *atom = AtomIndex::new(self.u32()?);
             let operation = self.usize()?;
             *copy = SymmetryCopy::new(operation, [self.i32()?, self.i32()?, self.i32()?]);
         }
@@ -253,8 +216,8 @@ impl<R: Read> Decoder<'_, R> {
     /// The coordination records, column by column.
     fn coordination(&mut self) -> Result<Vec<CoordinationProvenance>> {
         let count = self.items()?;
-        let first = self.u64_array(count)?;
-        let second = self.u64_array(count)?;
+        let first = self.u32_array(count)?;
+        let second = self.u32_array(count)?;
         let connection_ids = self.strings(count, false)?;
         let connection_types = self.strings(count, true)?;
         let has_line = self.bits(count)?;
@@ -272,10 +235,7 @@ impl<R: Read> Decoder<'_, R> {
                 false => None,
             };
             records.push(CoordinationProvenance {
-                atoms: [
-                    InstanceAtomId::from_bits(first[index]),
-                    InstanceAtomId::from_bits(second[index]),
-                ],
+                atoms: [AtomIndex::new(first[index]), AtomIndex::new(second[index])],
                 connection_id,
                 connection_type: connection_type.unwrap_or_default(),
                 source_line,
@@ -328,137 +288,79 @@ impl<R: Read> Decoder<'_, R> {
         })
     }
 
-    /// Splits `values` into consecutive lists of the given lengths.
-    fn split<T>(values: impl IntoIterator<Item = T>, lengths: &[usize]) -> Vec<Vec<T>> {
-        let mut values = values.into_iter();
-        lengths
-            .iter()
-            .map(|&length| values.by_ref().take(length).collect())
-            .collect()
-    }
-
-    /// `count` lengths whose sum is at most `limit`.
-    fn lengths(
-        &mut self,
-        count: usize,
-        limit: usize,
-        resource: Resource,
-    ) -> Result<(Vec<usize>, usize)> {
-        let lengths = self
-            .packed(count)?
-            .into_iter()
-            .map(|value| self.to_usize(value))
-            .collect::<Result<Vec<_>>>()?;
-        let total = lengths
-            .iter()
-            .fold(0usize, |total, &length| total.saturating_add(length));
-        if total > limit {
-            return Err(self.limit(resource, limit, total));
+    /// The source identity of each of at most `atoms` atoms: whether the
+    /// atom has one, then the columns of the atoms that do.
+    fn atom_provenance(&mut self, atoms: usize) -> Result<Vec<Option<AtomProvenance>>> {
+        let count = self.u32()? as usize;
+        if count > atoms {
+            return Err(self.error(
+                DiagnosticKind::Inconsistent,
+                format!(
+                    "The provenance has {}, more than the structure's {}.",
+                    counted(count, "atom record", "atom records"),
+                    counted(atoms, "atom", "atoms"),
+                ),
+            ));
         }
-        Ok((lengths, total))
-    }
-
-    fn instance_provenance(&mut self) -> Result<Vec<InstanceProvenance>> {
-        let max_items = self.options.max_items();
-        let count = self.count(max_items, Resource::Components)?;
-        let molecules = self
-            .packed(count)?
-            .into_iter()
-            .map(|value| Ok(MoleculeInstanceId::new(self.to_u32(value)?)))
-            .collect::<Result<Vec<_>>>()?;
-        let coordinate_models = self.required_dictionary(count)?;
-        let (lengths, total) = self.lengths(count, max_items, Resource::Values)?;
-        let asym_ids = Self::split(self.required_dictionary(total)?, &lengths);
-        let (lengths, total) = self.lengths(count, max_items, Resource::Values)?;
-        let entity_ids = Self::split(self.required_dictionary(total)?, &lengths);
-        let (lengths, total) = self.lengths(count, max_items, Resource::Values)?;
-        let entity_kinds = Self::split(self.entity_kinds(total)?, &lengths);
-        let (atom_lengths, atom_total) =
-            self.lengths(count, self.options.max_atoms(), Resource::Atoms)?;
-
-        let refs = self.atom_refs(&molecules, &atom_lengths)?;
-        let source_lines = self.packed(atom_total)?;
-        let source_orders = self.packed(atom_total)?;
-        let atom_site_ids = self.strings(atom_total, false)?;
+        let has_provenance = self.bits(count)?;
+        let rows = has_provenance.iter().filter(|&&present| present).count();
+        let source_lines = self.packed(rows)?;
+        let source_orders = self.packed(rows)?;
+        let mut atom_site_ids = self.strings(rows, false)?.into_iter();
         // The dictionary columns in the order of the encoder's `atom_texts`.
         let mut texts = Vec::with_capacity(ATOM_TEXTS_REQUIRED.len());
         for required in ATOM_TEXTS_REQUIRED {
-            texts.push(self.dictionary_column(atom_total, required)?);
+            texts.push(self.dictionary_column(rows, required)?);
         }
-        let mut entity_kinds_of_atoms = self.entity_kinds(atom_total)?.into_iter();
-        let has_label_sequence = self.bits(atom_total)?;
+        let mut entity_kinds = self.entity_kinds(rows)?.into_iter();
+        let has_label_sequence = self.bits(rows)?;
         let present = has_label_sequence
             .iter()
             .filter(|&&present| present)
             .count();
         let mut label_sequences = self.i32_array(present)?.into_iter();
-        let has_occurrence = self.bits(atom_total)?;
+        let has_occurrence = self.bits(rows)?;
         let present = has_occurrence.iter().filter(|&&present| present).count();
         let mut occurrences = self.packed(present)?.into_iter();
 
-        let mut atom_site_ids = atom_site_ids.into_iter();
         let mut atoms = Vec::with_capacity(count);
         let mut row = 0;
-        for &length in &atom_lengths {
-            let mut instance_atoms = Vec::with_capacity(length);
-            for _ in 0..length {
-                let text = |column: usize| texts[column].get(row);
-                let required = |column: usize| texts[column].required(row);
-                let occurrence = match has_occurrence[row] {
-                    true => Some(self.to_usize(occurrences.next().unwrap_or_default())?),
-                    false => None,
-                };
-                instance_atoms.push(AtomProvenance {
-                    atom: refs[row],
-                    type_symbol: required(0),
-                    source_line: self.to_usize(source_lines[row])?,
-                    source_order: self.to_usize(source_orders[row])?,
-                    atom_site_id: atom_site_ids.next().flatten(),
-                    label_atom_name: text(1),
-                    atom_name: required(2),
-                    auth_atom_name: text(3),
-                    label_component_id: text(4),
-                    component_id: required(5),
-                    auth_component_id: text(6),
-                    label_asym_id: text(7),
-                    asym_id: required(8),
-                    auth_asym_id: text(9),
-                    entity_id: text(10),
-                    entity_kind: entity_kinds_of_atoms.next().unwrap_or(EntityKind::Water),
-                    residue_key: required(11),
-                    label_sequence_id: has_label_sequence[row]
-                        .then(|| label_sequences.next().unwrap_or_default()),
-                    author_sequence_id: text(12),
-                    insertion_code: text(13),
-                    occurrence,
-                    selected_alternate_location: text(14),
-                });
-                row += 1;
+        for has_provenance in has_provenance {
+            if !has_provenance {
+                atoms.push(None);
+                continue;
             }
-            atoms.push(instance_atoms);
+            let text = |column: usize| texts[column].get(row);
+            let required = |column: usize| texts[column].required(row);
+            let occurrence = match has_occurrence[row] {
+                true => Some(self.to_usize(occurrences.next().unwrap_or_default())?),
+                false => None,
+            };
+            atoms.push(Some(AtomProvenance {
+                type_symbol: required(0),
+                source_line: self.to_usize(source_lines[row])?,
+                source_order: self.to_usize(source_orders[row])?,
+                atom_site_id: atom_site_ids.next().flatten(),
+                atom_name: required(1),
+                label_component_id: text(2),
+                component_id: required(3),
+                auth_component_id: text(4),
+                label_asym_id: text(5),
+                asym_id: required(6),
+                auth_asym_id: text(7),
+                entity_id: text(8),
+                entity_kind: entity_kinds.next().unwrap_or(EntityKind::Water),
+                residue_key: required(9),
+                label_sequence_id: has_label_sequence[row]
+                    .then(|| label_sequences.next().unwrap_or_default()),
+                author_sequence_id: text(10),
+                insertion_code: text(11),
+                occurrence,
+                selected_alternate_location: text(12),
+            }));
+            row += 1;
         }
-
-        Ok(molecules
-            .into_iter()
-            .zip(coordinate_models)
-            .zip(asym_ids.into_iter().zip(entity_ids).zip(entity_kinds))
-            .zip(atoms)
-            .map(
-                |(
-                    ((molecule, coordinate_model_id), ((asym_ids, entity_ids), entity_kinds)),
-                    atoms,
-                )| {
-                    InstanceProvenance {
-                        molecule,
-                        coordinate_model_id,
-                        asym_ids,
-                        entity_ids,
-                        entity_kinds,
-                        atoms,
-                    }
-                },
-            )
-            .collect())
+        Ok(atoms)
     }
 
     /// A sequence source, an annotation code: an unknown one, of a newer
@@ -527,12 +429,12 @@ impl<R: Read> Decoder<'_, R> {
         for _ in 0..count {
             let asym_id = self.str()?;
             let author_chain_id = self.opt_str()?;
-            let chain = self.opt_u32()?.map(ChainId::new);
+            let chain = self.opt_u32()?.map(ChainIndex::new);
             let count = self.items()?;
             let mut positions = Vec::with_capacity(count.min(super::CHUNK_BYTES));
             for _ in 0..count {
                 positions.push(SequencePosition {
-                    residue: self.opt_u32()?.map(ResidueId::new),
+                    residue: self.opt_u32()?.map(ResidueIndex::new),
                     author_seq_id: self.opt_str()?,
                     insertion_code: self.opt_str()?,
                 });
@@ -558,9 +460,8 @@ impl<R: Read> Decoder<'_, R> {
 
 /// Whether each dictionary column of atom provenance is required, in the
 /// order of the encoder's `atom_texts`.
-const ATOM_TEXTS_REQUIRED: [bool; 15] = [
-    true, false, true, false, false, true, false, false, true, false, false, true, false, false,
-    false,
+const ATOM_TEXTS_REQUIRED: [bool; 13] = [
+    true, true, false, true, false, false, true, false, false, true, false, false, false,
 ];
 
 /// A decoded string column: its distinct values and each row's index into

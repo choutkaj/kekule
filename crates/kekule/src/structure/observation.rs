@@ -12,7 +12,7 @@
 use std::fmt;
 
 use crate::diagnostics::TopologyMismatch;
-use crate::topology::{InstanceAtomId, SelectionError};
+use crate::topology::{AtomIndex, SelectionError};
 
 use super::{StructureSet, StructureView};
 
@@ -72,7 +72,7 @@ pub enum ObservationError {
         /// The caller's index of the observation.
         index: usize,
         /// The atom whose value overflowed.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// Two accumulators measure different things and cannot be merged.
     MergeMismatch(MergeMismatch),
@@ -81,7 +81,7 @@ pub enum ObservationError {
     /// A merged value would leave the finite numerical range.
     MergeNumericalFailure {
         /// The atom whose value overflowed.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// The log weights do not fit the set; see the cause.
     LogWeights(LogWeightError),

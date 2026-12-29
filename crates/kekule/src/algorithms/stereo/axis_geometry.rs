@@ -8,7 +8,7 @@ use crate::molecule::*;
 /// lone pair adds a domain (notably in sulfoxides and phosphines).
 pub(crate) fn atom_is_atropisomeric_sp2_endpoint<L: SlotLiveness>(
     mol: &Graph<L>,
-    center: AtomId,
+    center: AtomIndex,
     hydrogens: u8,
 ) -> bool {
     let Some(atom) = mol.atom(center) else {

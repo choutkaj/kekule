@@ -6,12 +6,12 @@
 //! This is a scientific development check, not a routine CI or release gate.
 
 use kekule::diagnostics::ErrorChain;
-use kekule::molecule::{Molecule, RepeatedSeparation};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{standardize, StandardizationOptions, StandardizationStep as Step};
 use kekule::tautomers::{
     enumerate_tautomers, Tautomer, TautomerCompletion, TautomerOptions, TautomerSet,
 };
+use kekule::topology::{RepeatedSeparation, Topology};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -63,21 +63,16 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 /// The molecules, with the charges of five-valent nitrogen separated as RDKit's
 /// parser does.
-fn molecules(source: &str) -> Result<Vec<Molecule>, Box<dyn Error>> {
-    let mut molecules = Vec::new();
-    for molecule in smiles::to_molecules(source)? {
-        let mut editor = molecule.into_editor();
-        editor.normalize_pnictogens(RepeatedSeparation::LikeRdkit);
-        molecules.push(editor.finish()?);
-    }
-    Ok(molecules)
+fn molecules(source: &str) -> Result<Topology, Box<dyn Error>> {
+    let mut editor = smiles::to_topology(source)?.into_editor();
+    editor.normalize_pnictogens(RepeatedSeparation::LikeRdkit);
+    Ok(editor.finish()?.0)
 }
 
 /// One molecule, or `None` for a mixture.
-fn molecule(source: &str) -> Result<Option<Molecule>, Box<dyn Error>> {
-    let mut molecules = molecules(source)?;
-    let last = molecules.pop();
-    Ok(last.filter(|_| molecules.is_empty()))
+fn molecule(source: &str) -> Result<Option<Topology>, Box<dyn Error>> {
+    let topology = molecules(source)?;
+    Ok((topology.molecule_count() == 1).then_some(topology))
 }
 
 fn names(set: &TautomerSet) -> Vec<&str> {
@@ -120,7 +115,7 @@ fn round_trips(source: &str) -> Observed {
     let expected = names(&set).into_iter().collect::<BTreeSet<_>>();
     let (mut other_set, mut other_canonical) = (Vec::new(), Vec::new());
     for tautomer in set.tautomers() {
-        let back = enumerate_tautomers(tautomer.molecule(), &TautomerOptions::default())?;
+        let back = enumerate_tautomers(tautomer.topology(), &TautomerOptions::default())?;
         if names(&back).into_iter().collect::<BTreeSet<_>>() != expected {
             other_set.push(tautomer.canonical_smiles());
         }
@@ -172,8 +167,8 @@ fn standard_forms(source: &str) -> Observed {
     for (key, options) in runs {
         let standard = standardize(&molecules, &options)?;
         let mut parts = Vec::new();
-        for part in standard.into_molecules() {
-            let mut molecule = part.into_molecule();
+        for part in standard.topology().molecules() {
+            let (mut molecule, _) = part.to_topology();
             molecule.perceive()?;
             let written =
                 smiles::write(&molecule, SmilesWriteOptions::canonical()).map(|(text, _)| text)?;

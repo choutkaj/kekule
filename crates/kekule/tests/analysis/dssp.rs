@@ -5,7 +5,7 @@ use kekule::dssp::{
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
 use kekule::parallel::Run;
-use kekule::topology::ResidueId;
+use kekule::topology::{AtomIndex, ResidueIndex};
 
 use crate::support::{Interleaved, Reversed};
 
@@ -32,7 +32,7 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
         .collect::<String>();
 
     assert_eq!(residues.len(), 46);
-    let first_key: ResidueId = residues[0].key();
+    let first_key: ResidueIndex = residues[0].key();
     assert!(result.get(first_key).is_some());
     assert_eq!(codes, " EE SSHHHHHHHHHHHTTT  HHHHHHHHS EE SSS   GGG  ");
     assert_eq!(residues[0].chain_break(), DsspChainBreak::NewChain);
@@ -73,7 +73,7 @@ fn dssp_is_a_coordinate_snapshot_and_does_not_mutate_the_structure() {
     let assigned = dssp::assign(&structure, DsspOptions::default()).expect("initial assignment");
     assert_eq!(structure, before);
 
-    let first_atom = structure.topology().atom_ids()[0];
+    let first_atom = AtomIndex::new(0);
     let mut position = structure.position(first_atom).expect("first position");
     position.x += 0.25;
     structure
@@ -124,7 +124,7 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
 #[test]
 fn dssp_rejects_coordinates_outside_its_spatial_index_range_without_panicking() {
     let mut structure = crambin_structure();
-    let first_atom = structure.topology().atom_ids()[0];
+    let first_atom = AtomIndex::new(0);
     let mut position = structure.position(first_atom).expect("first position");
     position.x = f32::MAX as f64;
     structure
@@ -182,41 +182,40 @@ fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
 }
 
 #[test]
-fn dssp_instance_membership_handles_many_reused_solvent_instances() {
+fn dssp_molecule_membership_handles_many_solvent_molecules() {
     use kekule::math::Point3;
-    use kekule::molecule::AtomId;
-    use kekule::structure::Positions;
-    use kekule::topology::AtomSiteMetadata;
 
-    use std::sync::Arc;
-
-    let mut editor = crambin_structure().into_editor();
-    let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().pop().unwrap());
-    let water_position = Positions::from_angstrom(vec![Point3::new(100., 100., 100.)]).unwrap();
+    let crambin = crambin_structure();
+    let count = 10_000;
+    let waters = kekule::smiles::to_topology(&vec!["O"; count].join(".")).unwrap();
+    let mut editor = crambin.topology().edit();
+    let appended = editor.append(&waters).unwrap();
     let chain = editor.add_chain("water", None).unwrap();
     let mut ignored = Vec::new();
-    let count = 10_000;
     for index in 0..count {
-        let added = editor
-            .add_molecule(Arc::clone(&water), &water_position)
-            .unwrap();
-        let oxygen = added.atoms()[&AtomId::new(0)];
+        let oxygen = appended.atom(AtomIndex::new(index as u32)).unwrap();
         if index % 11 == 0 {
             ignored.push(oxygen);
         } else {
             let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
-            editor
-                .add_atom_site(residue, oxygen, AtomSiteMetadata::default())
-                .unwrap();
+            editor.set_atom_residue(oxygen, Some(residue)).unwrap();
         }
     }
-    let (structure, ids) = editor.finish_with_correspondence().unwrap();
+    let (topology, map) = editor.finish().unwrap();
     let ignored = ignored
         .into_iter()
-        .map(|oxygen| ids.atom(oxygen).unwrap().0.instance())
+        .map(|oxygen| {
+            topology
+                .molecule_of(map.atom(oxygen).unwrap())
+                .unwrap()
+                .index()
+        })
         .collect::<Vec<_>>();
+    let structure = crambin
+        .edited(topology, &map, &vec![Point3::new(10., 10., 10.); count])
+        .unwrap();
     let result = dssp::assign(&structure, DsspOptions::default()).unwrap();
-    assert_eq!(result.report().ignored_instances(), ignored);
+    assert_eq!(result.report().ignored_molecules(), ignored);
     assert_eq!(result.statistics().analyzed_residues(), 46);
     assert_eq!(
         result.report().non_peptide_residues(),
@@ -227,26 +226,17 @@ fn dssp_instance_membership_handles_many_reused_solvent_instances() {
 #[test]
 fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
     use kekule::math::Point3;
-    use kekule::molecule::AtomId;
     use kekule::structure::{Positions, Structure};
-    use kekule::topology::edit::TopologyEditor;
-    use kekule::topology::AtomSiteMetadata;
-
-    use std::sync::Arc;
 
     for (labels, authors) in [(true, false), (false, true), (false, false)] {
-        let mut editor = TopologyEditor::new();
-        let molecule = kekule::smiles::to_molecules("NCC=O")
-            .unwrap()
-            .pop()
-            .unwrap();
-        let molecule = Arc::new(molecule);
+        // Two glycine backbones, then a water, all in chain A.
+        let source = kekule::smiles::to_topology("NCC=O.NCC=O.O").unwrap();
+        let mut editor = source.edit();
         let chain = editor.add_chain("A", None).unwrap();
         let mut points = Vec::new();
         // The first atom of each residue, which names it once published.
         let mut keys = Vec::new();
-        for sequence in [2, 1] {
-            let instance = editor.add_molecule(Arc::clone(&molecule)).unwrap();
+        for (copy, sequence) in [2, 1].into_iter().enumerate() {
             let residue = editor
                 .add_residue(
                     chain,
@@ -256,15 +246,11 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
                     None,
                 )
                 .unwrap();
-            keys.push(instance.atoms()[&AtomId::new(0)]);
-            for (atom, name) in molecule.atom_ids().zip(["N", "CA", "C", "O"]) {
-                editor
-                    .add_atom_site(
-                        residue,
-                        instance.atoms()[&atom],
-                        AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned())),
-                    )
-                    .unwrap();
+            let atoms = (4 * copy..4 * copy + 4).map(|atom| AtomIndex::new(atom as u32));
+            keys.push(AtomIndex::new(4 * copy as u32));
+            for (atom, name) in atoms.zip(["N", "CA", "C", "O"]) {
+                editor.set_atom_residue(atom, Some(residue)).unwrap();
+                editor.set_label_atom_name(atom, Some(name)).unwrap();
             }
             let shift = f64::from(sequence - 1) * 3.;
             points.extend(
@@ -272,23 +258,19 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
                     .map(|(x, y)| Point3::new(x + shift, y, 0.)),
             );
         }
-        let water = kekule::smiles::to_molecules("O").unwrap().pop().unwrap();
-        let instance = editor.add_molecule(water).unwrap();
         let residue = editor.add_residue(chain, "HOH", None, None, None).unwrap();
         editor
-            .add_atom_site(
-                residue,
-                instance.atoms()[&AtomId::new(0)],
-                AtomSiteMetadata::default(),
-            )
+            .set_atom_residue(AtomIndex::new(8), Some(residue))
             .unwrap();
         points.push(Point3::new(100., 0., 0.));
-        let (topology, ids) = editor.finish_with_correspondence().unwrap();
+        let (topology, map) = editor.finish().unwrap();
         let mut keys = keys
             .into_iter()
             .map(|atom| {
-                let (_, index) = ids.atom(atom).unwrap();
-                topology.atom_site_at(index).unwrap().residue().id()
+                topology
+                    .residue_of(map.atom(atom).unwrap())
+                    .unwrap()
+                    .index()
             })
             .collect::<Vec<_>>();
         let structure =
@@ -344,25 +326,24 @@ fn tiled(structure: &kekule::structure::Structure, copies: usize) -> kekule::str
     );
     let spacing = (high.x - low.x).max(high.y - low.y).max(high.z - low.z);
     let side = (copies as f64).cbrt().ceil() as usize;
-    let mut editor = kekule::structure::StructureEditor::new();
+    let mut editor = kekule::topology::TopologyEditor::new();
+    let mut points = Vec::with_capacity(positions.len() * copies);
     for copy in 0..copies {
         let [x, y, z] =
             [copy % side, copy / side % side, copy / side / side].map(|step| step as f64 * spacing);
-        let mut moved = structure.clone();
-        moved
-            .geometry_mut()
-            .set_positions(
-                &positions
-                    .iter()
-                    .map(|point| Point3::new(point.x + x, point.y + y, point.z + z))
-                    .collect::<Vec<_>>(),
-            )
-            .expect("translated positions stay finite");
         editor
-            .append_structure(&moved)
-            .expect("copies share no cell");
+            .append(structure.topology())
+            .expect("copies fit in one topology");
+        points.extend(
+            positions
+                .iter()
+                .map(|point| Point3::new(point.x + x, point.y + y, point.z + z)),
+        );
     }
-    editor.finish().expect("appended copies form a structure")
+    let (topology, _) = editor.finish().expect("appended copies form a topology");
+    let positions =
+        kekule::structure::Positions::from_nm(points).expect("translated positions stay finite");
+    kekule::structure::Structure::new(topology, positions).expect("one position per atom")
 }
 
 /// Assigns `structure` on `threads` scoped threads.
@@ -382,7 +363,7 @@ fn backbone_atom(
     structure: &kekule::structure::Structure,
     index: usize,
     atom: &str,
-) -> kekule::topology::InstanceAtomId {
+) -> kekule::topology::AtomIndex {
     let residue = dssp::assign(structure, DsspOptions::default())
         .expect("unmodified structure is analyzable")
         .residues()
@@ -393,11 +374,8 @@ fn backbone_atom(
         .topology()
         .residue(residue)
         .expect("analyzed residue is in the hierarchy")
-        .atom_sites()
-        .find(|site| site.metadata().label_atom_id() == Some(atom))
+        .atom_by_label_name(atom)
         .expect("analyzed residues have every backbone atom")
-        .atom()
-        .id()
 }
 
 #[test]
@@ -688,7 +666,8 @@ fn dssp_plan_rejects_structures_of_another_layout() {
     let plan = DsspPlan::new(structure.shared_topology(), DsspOptions::default());
     // An independently read copy has equal contents but not the same layout.
     let copy = adenylate_kinase_structure();
-    assert!(copy.topology().same_layout(structure.topology()));
+    assert_eq!(copy.topology(), structure.topology());
+    assert!(!copy.topology().shares_layout(structure.topology()));
     for other in [copy, crambin_structure()] {
         assert_eq!(
             plan.assign(&other),

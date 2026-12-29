@@ -8,12 +8,14 @@ use super::frame::State;
 use super::options::TautomerOptions;
 use super::score::score;
 use super::transforms::TautomerTransform;
+use crate::algorithms::mapped_stereo_elements;
 use crate::bond_orders::hydrogen_declaration;
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, MoleculePublicationError, StereoElement,
-};
+use crate::molecule::{BondOrder, ImplicitHydrogens, StereoElement};
 use crate::parallel::Run;
+use crate::topology::Topology;
+use crate::topology::TopologyEditError;
+use crate::topology::{AtomIndex, BondIndex};
 
 /// Whether an enumeration found every tautomer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -32,7 +34,7 @@ pub enum TautomerCompletion {
 pub struct TautomerStep {
     transform: TautomerTransform,
     reversed: bool,
-    atoms: Vec<AtomId>,
+    atoms: Vec<AtomIndex>,
 }
 
 impl TautomerStep {
@@ -49,7 +51,7 @@ impl TautomerStep {
 
     /// The input atoms of its path, from the one that lost the hydrogen to
     /// the one that gained it.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 }
@@ -60,25 +62,25 @@ impl TautomerStep {
 /// one, whichever route the transforms took.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MovedHydrogen {
-    from: AtomId,
-    to: AtomId,
-    hydrogen: Option<AtomId>,
+    from: AtomIndex,
+    to: AtomIndex,
+    hydrogen: Option<AtomIndex>,
 }
 
 impl MovedHydrogen {
     /// The input atom that lost it.
-    pub const fn from(&self) -> AtomId {
+    pub const fn from(&self) -> AtomIndex {
         self.from
     }
 
     /// The input atom that gained it.
-    pub const fn to(&self) -> AtomId {
+    pub const fn to(&self) -> AtomIndex {
         self.to
     }
 
     /// The input's hydrogen atom that was removed, or `None` when the
     /// hydrogen was implicit.
-    pub const fn hydrogen(&self) -> Option<AtomId> {
+    pub const fn hydrogen(&self) -> Option<AtomIndex> {
         self.hydrogen
     }
 }
@@ -86,8 +88,8 @@ impl MovedHydrogen {
 /// One tautomer of a molecule.
 #[derive(Debug, Clone)]
 pub struct Tautomer {
-    molecule: Molecule,
-    atom_map: Vec<Option<AtomId>>,
+    molecule: Topology,
+    atom_map: Vec<Option<AtomIndex>>,
     canonical_smiles: Option<String>,
     score: i32,
     moved_hydrogens: Vec<MovedHydrogen>,
@@ -96,19 +98,19 @@ pub struct Tautomer {
 
 impl Tautomer {
     /// The tautomer. It carries no perception.
-    pub const fn molecule(&self) -> &Molecule {
+    pub const fn topology(&self) -> &Topology {
         &self.molecule
     }
 
     /// Takes the tautomer out of the report.
-    pub fn into_molecule(self) -> Molecule {
+    pub fn into_topology(self) -> Topology {
         self.molecule
     }
 
-    /// The input atom of each atom of [`Self::molecule`], by atom index.
+    /// The input atom of each atom of [`Self::topology`], by atom index.
     /// `None` is a hydrogen atom that replaces a removed one. Every other
     /// atom of the input is present once.
-    pub fn atom_map(&self) -> &[Option<AtomId>] {
+    pub fn atom_map(&self) -> &[Option<AtomIndex>] {
         &self.atom_map
     }
 
@@ -199,7 +201,7 @@ impl TautomerSet {
 ///   a tautomer.
 /// - [`TautomerError::Publication`] when a tautomer cannot be published.
 pub fn enumerate_tautomers(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<TautomerSet, TautomerError> {
     enumerate_tautomers_with(molecule, options, Run::default())
@@ -213,7 +215,7 @@ pub fn enumerate_tautomers(
 ///
 /// As [`enumerate_tautomers`], and [`TautomerError::Cancelled`].
 pub fn enumerate_tautomers_with(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
     run: Run<'_>,
 ) -> Result<TautomerSet, TautomerError> {
@@ -243,7 +245,7 @@ pub fn enumerate_tautomers_with(
 ///
 /// As [`enumerate_tautomers`].
 pub fn canonical_tautomer(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<CanonicalTautomer, TautomerError> {
     let closure = Closure::find(molecule, options, Run::default())?;
@@ -303,21 +305,22 @@ impl Closure {
 
 /// Builds molecules from the members of a closure.
 struct Publisher<'a> {
-    input: &'a Molecule,
+    input: &'a Topology,
     closure: &'a Closure,
     /// The input atom of each frame atom.
-    atoms: Vec<AtomId>,
+    atoms: Vec<AtomIndex>,
     /// The input bond of each frame bond.
-    bonds: Vec<BondId>,
+    bonds: Vec<BondIndex>,
     /// The input's ordinary hydrogen atoms by the atom they are bonded to,
     /// ascending.
-    hydrogens: BTreeMap<AtomId, Vec<AtomId>>,
+    hydrogens: BTreeMap<AtomIndex, Vec<AtomIndex>>,
 }
 
 impl<'a> Publisher<'a> {
-    fn new(input: &'a Molecule, closure: &'a Closure) -> Self {
-        // Correspondences ascend in source ID and publication keeps order.
-        let ids = closure.removal.correspondence();
+    fn new(input: &'a Topology, closure: &'a Closure) -> Self {
+        // Publication keeps order, so frame atom `k` is the `k`th kept input
+        // atom.
+        let map = closure.removal.edit_map();
         let mut hydrogens = BTreeMap::<_, Vec<_>>::new();
         for removed in closure.removal.removed() {
             hydrogens
@@ -331,8 +334,15 @@ impl<'a> Publisher<'a> {
         Self {
             input,
             closure,
-            atoms: ids.atoms().keys().copied().collect(),
-            bonds: ids.bonds().keys().copied().collect(),
+            atoms: map
+                .inverse_atoms()
+                .into_iter()
+                .map(|atom| atom.expect("every published atom has a draft atom"))
+                .collect(),
+            bonds: (map.bonds().iter().enumerate())
+                .filter(|(_, new)| new.is_some())
+                .map(|(old, _)| BondIndex::new(old as u32))
+                .collect(),
             hydrogens,
         }
     }
@@ -344,13 +354,14 @@ impl<'a> Publisher<'a> {
     }
 
     fn cleared_ids(&self) -> impl Iterator<Item = crate::molecule::StereoElementId> + '_ {
-        self.closure
-            .removal
-            .correspondence()
-            .stereo_elements()
-            .iter()
-            .filter(|(_, frame)| self.closure.cleared.contains(frame))
-            .map(|(&input, _)| input)
+        mapped_stereo_elements(
+            self.input.graph(),
+            self.closure.removal.edit_map(),
+            self.closure.frame.molecule(),
+        )
+        .into_iter()
+        .filter(|(_, frame)| self.closure.cleared.contains(frame))
+        .map(|(input, _)| input)
     }
 
     fn publish(&self, index: usize) -> Result<Tautomer, TautomerError> {
@@ -414,10 +425,12 @@ impl<'a> Publisher<'a> {
         &self,
         index: usize,
         moved: &[MovedHydrogen],
-    ) -> Result<(Molecule, Vec<Option<AtomId>>), MoleculePublicationError> {
+    ) -> Result<(Topology, Vec<Option<AtomIndex>>), TopologyEditError> {
         let input = &self.closure.members[0].state;
         let state = &self.closure.members[index].state;
-        let mut editor = self.input.to_editor();
+        let mut editor = self.input.edit();
+        // The tautomer states every hydrogen count itself.
+        editor.set_settles(false);
         editor.clear_perception();
         for id in self.cleared_ids().collect::<BTreeSet<_>>() {
             // Removing one of two linked elements never removes the other.
@@ -470,11 +483,11 @@ impl<'a> Publisher<'a> {
                 }
             }
         }
-        let (molecule, ids) = editor.finish_with_correspondence()?;
+        let (molecule, map) = editor.publish()?;
         let mut atom_map = vec![None; molecule.atom_count()];
-        for (&source, &published) in ids.atoms() {
-            if self.input.atom(source).is_some() {
-                atom_map[published.index()] = Some(source);
+        for (source, published) in map.atoms().iter().enumerate() {
+            if let (Some(published), true) = (published, source < self.input.atom_count()) {
+                atom_map[published.index()] = Some(AtomIndex::new(source as u32));
             }
         }
         Ok((molecule, atom_map))

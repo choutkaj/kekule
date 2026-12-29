@@ -1,4 +1,4 @@
-//! Rejection of hostile structure set files, kind 4: stored provenance is
+//! Rejection of hostile structure set files, kind 3: stored provenance is
 //! checked.
 
 use super::provenance::{find, parts, provenance, read, resealed};
@@ -29,12 +29,12 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     )
     .unwrap()
     .0;
-    assert_eq!(bytes[8..12], 1u32.to_le_bytes(), "format version 1");
-    assert_eq!(bytes[12], 4);
+    assert_eq!(bytes[8..12], 2u32.to_le_bytes(), "format version 2");
+    assert_eq!(bytes[12], 3);
     let plain = native::write(&set, NativeWriteOptions::default())
         .unwrap()
         .0;
-    assert_eq!(plain[12], 4);
+    assert_eq!(plain[12], 3);
 
     // The set record holds no owner values, the two geometries, and the
     // provenance flag, and the set chunk ends. The first geometry's chunk

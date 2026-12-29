@@ -8,18 +8,15 @@ use kekule::diagnostics::{DiagnosticKind, Format, Resource};
 use kekule::formats::{AltLocPolicy, StructureSetInterpretOptions};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::MmcifWriteOptions;
-use kekule::molecule::{AtomId, Molecule};
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb::PdbWriteOptions;
+use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{
-    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
-    ResidueClass, Topology, TopologyAtomIndex,
-};
+use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::{Area, Time};
 use kekule::{mmcif, pdb, smiles};
 
@@ -37,12 +34,15 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).unwrap();
     let (again, report) = match &decoded {
-        NativeObject::Molecule(value) => {
+        NativeObject::Topology(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
-        NativeObject::Topology(value) => native::write(value, NativeWriteOptions::default()),
-        NativeObject::Structure(value) => native::write(value, NativeWriteOptions::default()),
-        NativeObject::StructureSet(value) => native::write(value, NativeWriteOptions::default()),
+        NativeObject::Structure(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
+        NativeObject::StructureSet(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
         NativeObject::SourcedStructure(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
@@ -61,43 +61,41 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
     decoded
 }
 
-fn assert_same_molecule(decoded: &Molecule, source: &Molecule) {
-    assert_eq!(decoded, source);
-    assert_eq!(decoded.perception(), source.perception());
-    assert_eq!(decoded.properties(), source.properties());
-    for atom in source.atom_ids() {
-        let order = |molecule: &Molecule| {
-            molecule
-                .incident_bonds(atom)
-                .unwrap()
-                .map(|(id, _)| id)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(order(decoded), order(source), "adjacency of {atom}");
-    }
-}
-
+/// Asserts that `decoded` holds the represented state of `source` at the
+/// same indices, with none of its perception: the format stores none.
 fn assert_same_topology(decoded: &Topology, source: &Topology) {
-    assert!(decoded.same_layout(source));
+    assert_eq!(decoded, source);
     assert!(
         !decoded.shares_layout(source),
         "decoding publishes a new layout"
     );
-    assert_eq!(decoded.atom_ids(), source.atom_ids());
-    assert_eq!(decoded.bond_ids(), source.bond_ids());
+    assert_eq!(
+        decoded.atom_ids().collect::<Vec<_>>(),
+        source.atom_ids().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        decoded.bond_ids().collect::<Vec<_>>(),
+        source.bond_ids().collect::<Vec<_>>()
+    );
     assert_eq!(hierarchy_record(decoded), hierarchy_record(source));
     assert_eq!(decoded.properties(), source.properties());
-    for (left, right) in decoded.definitions().zip(source.definitions()) {
-        assert_same_molecule(left.molecule(), right.molecule());
-    }
-    for (left, right) in decoded.instances().zip(source.instances()) {
-        assert_eq!(left.class_assignment(), right.class_assignment());
+    assert_eq!(decoded.perception(), &Perception::default());
+    // Classes are derived, so they come back with the represented state.
+    for (left, right) in decoded.molecules().zip(source.molecules()) {
+        assert_eq!(left.class(), right.class());
     }
     for (left, right) in decoded.residues().zip(source.residues()) {
-        assert_eq!(left.class_assignment(), right.class_assignment());
+        assert_eq!(left.class(), right.class());
         assert_eq!(left.label_comp_id(), right.label_comp_id());
         assert_eq!(left.author_comp_id(), right.author_comp_id());
     }
+}
+
+/// Asserts that perceiving `decoded` gives the perception `source` holds.
+fn assert_same_perception(decoded: &Topology, source: &Topology) {
+    let mut perceived = decoded.clone();
+    perceived.perceive().unwrap();
+    assert_eq!(perceived.perception(), source.perception());
 }
 
 fn bits(points: &[Point3]) -> Vec<[u64; 3]> {
@@ -146,14 +144,14 @@ fn assert_same_structure(decoded: &Structure, source: &Structure) {
     );
 }
 
-fn perceived(input: &str) -> Molecule {
-    let mut molecule = smiles::to_molecules(input).unwrap().remove(0);
+fn perceived(input: &str) -> Topology {
+    let mut molecule = smiles::to_topology(input).unwrap();
     molecule.perceive().unwrap();
     molecule
 }
 
 #[test]
-fn molecules_round_trip_represented_chemistry_perception_and_properties() {
+fn topologies_round_trip_represented_chemistry_and_properties() {
     let inputs = [
         "C[C@H](N)C(=O)O",
         "F/C=C\\Cl",
@@ -183,19 +181,20 @@ fn molecules_round_trip_represented_chemistry_perception_and_properties() {
             .atoms_mut()
             .set_value(
                 key("charge"),
-                AtomId::new(0),
+                AtomIndex::new(0),
                 Some(PropertyValue::real(0.25, PropertyUnit::ElementaryCharge).unwrap()),
             )
             .unwrap();
-        let decoded = round_trip(&molecule).into_molecule().unwrap();
-        assert_same_molecule(&decoded, &molecule);
+        let decoded = round_trip(&molecule).into_topology().unwrap();
+        assert_same_topology(&decoded, &molecule);
+        assert_same_perception(&decoded, &molecule);
     }
 }
 
 /// Methane with an int owner value `alpha`, a real owner value `mass`, and
 /// an atom column `omega`, and its native bytes.
-fn annotated_methane() -> (Molecule, Vec<u8>) {
-    let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
+fn annotated_methane() -> (Topology, Vec<u8>) {
+    let mut molecule = smiles::to_topology("C").unwrap();
     let mut properties = molecule.properties_mut();
     properties
         .owner_mut()
@@ -212,7 +211,7 @@ fn annotated_methane() -> (Molecule, Vec<u8>) {
         .atoms_mut()
         .set_value(
             key("omega"),
-            AtomId::new(0),
+            AtomIndex::new(0),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -250,10 +249,10 @@ fn resealed(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-fn read_molecule(bytes: &[u8]) -> Molecule {
+fn read_topology(bytes: &[u8]) -> Topology {
     native::read(bytes, NativeReadOptions::default())
         .unwrap()
-        .into_molecule()
+        .into_topology()
         .unwrap()
 }
 
@@ -265,7 +264,7 @@ fn values_and_columns_of_unknown_types_are_skipped() {
         let code = offset(&bytes, name.as_bytes()) + name.len();
         let mut newer = bytes.clone();
         newer[code] = 200;
-        let decoded = read_molecule(&resealed(newer));
+        let decoded = read_topology(&resealed(newer));
         let mut expected = molecule.clone();
         let mut properties = expected.properties_mut();
         if name == "alpha" {
@@ -280,7 +279,7 @@ fn values_and_columns_of_unknown_types_are_skipped() {
 #[test]
 fn a_unit_reads_back_by_its_symbol() {
     let write = |unit| {
-        let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
+        let mut molecule = smiles::to_topology("C").unwrap();
         molecule
             .properties_mut()
             .owner_mut()
@@ -291,58 +290,12 @@ fn a_unit_reads_back_by_its_symbol() {
             .0
     };
     let named = write(PropertyUnit::Nanometer);
-    let decoded = read_molecule(&named);
+    let decoded = read_topology(&named);
     let Some(PropertyValue::Real { unit, .. }) = decoded.properties().owner().get(&key("reach"))
     else {
         panic!("the value reads back");
     };
     assert_eq!(unit.symbol(), "nm");
-}
-
-/// A topology of `copies` instances of one carbon chain of `atoms` atoms.
-fn chain_copies(atoms: usize, copies: u32) -> Vec<u8> {
-    let chain = smiles::to_molecules(&"C".repeat(atoms)).unwrap().remove(0);
-    let topology = Topology::from_molecules(std::iter::repeat_n(Arc::new(chain), 2)).unwrap();
-    let bytes = native::write(
-        &topology,
-        NativeWriteOptions::default().with_perception(false),
-    )
-    .unwrap()
-    .0;
-    // The topology chunk's block length, then its definition count, classes,
-    // and explicit flags, then the instance count and the instances.
-    let tag = offset(&bytes, b"TOPO");
-    let count = tag + 8 + 4 + 1 + 1;
-    assert_eq!(u32_at(&bytes, count - 6), 1, "one definition");
-    assert_eq!(u32_at(&bytes, count), 2);
-    let extra = copies as usize - 2;
-    let mut file = bytes[..count + 12].to_vec();
-    file.extend(std::iter::repeat_n(0, 4 * extra));
-    file.extend_from_slice(&bytes[count + 12..]);
-    file[count..count + 4].copy_from_slice(&copies.to_le_bytes());
-    let block = u32_at(&file, tag + 4) + 4 * extra as u32;
-    file[tag + 4..tag + 8].copy_from_slice(&block.to_le_bytes());
-    resealed(file)
-}
-
-#[test]
-fn topologies_past_their_capacity_fail_with_a_limit() {
-    // 100,000 atoms in 42,950 instances are more than 2³² - 1.
-    let bytes = chain_copies(100_000, 42_950);
-    let unbounded = NativeReadOptions::default()
-        .with_max_atoms(usize::MAX)
-        .unwrap()
-        .with_max_bonds(usize::MAX)
-        .unwrap();
-    let error = native::read(bytes.as_slice(), unbounded).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Limit, "{error}");
-    assert_eq!(
-        error
-            .limit_exceeded()
-            .map(|limit| (limit.resource(), limit.limit())),
-        Some((Resource::Atoms, u32::MAX as usize)),
-        "{error}"
-    );
 }
 
 #[test]
@@ -361,51 +314,64 @@ fn units_take_trailing_fields() {
         let length = u32_at(&newer, at) + 3;
         newer[at..at + 4].copy_from_slice(&length.to_le_bytes());
     }
-    let decoded = read_molecule(&resealed(newer));
+    let decoded = read_topology(&resealed(newer));
     assert_eq!(decoded.properties(), molecule.properties());
 }
 
 #[test]
-fn cip_resonance_and_fixed_hydrogens_survive() {
+fn cip_resonance_and_fixed_hydrogens_are_derived_again() {
+    let assign = |molecule: &mut Topology| {
+        kekule::stereo::cip::assign_cip_descriptors(molecule, Default::default()).unwrap();
+    };
     let mut molecule = perceived("N[C@@H](C)C(=O)[O-]");
-    kekule::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+    assign(&mut molecule);
     assert!(molecule.perception().cip().is_some());
     let resonance = molecule.perception().resonance().unwrap();
     assert_eq!(resonance.bonds().len(), 2);
-    let decoded = round_trip(&molecule).into_molecule().unwrap();
-    assert_same_molecule(&decoded, &molecule);
+    let decoded = round_trip(&molecule).into_topology().unwrap();
+    assert_same_topology(&decoded, &molecule);
+    let mut perceived = decoded.clone();
+    perceived.perceive().unwrap();
+    assign(&mut perceived);
+    assert_eq!(perceived.perception(), molecule.perception());
 }
 
 #[test]
-fn adjacency_order_is_part_of_the_round_trip() {
-    let molecule = smiles::to_molecules("CCC").unwrap().pop().unwrap();
+fn rewired_bonds_round_trip() {
+    // Adjacency is derived from the bonds, so a topology whose bonds were
+    // rewired reads back with the same bonds and the same neighbors.
+    let molecule = smiles::to_topology("CCC").unwrap();
     let atoms = molecule.atom_ids().collect::<Vec<_>>();
     let bond = molecule.bond_ids().next().unwrap();
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     editor.set_bond_endpoints(bond, atoms[0], atoms[2]).unwrap();
     editor.set_bond_endpoints(bond, atoms[0], atoms[1]).unwrap();
-    let rewired = editor.finish().unwrap();
-    let decoded = round_trip(&rewired).into_molecule().unwrap();
-    assert_same_molecule(&decoded, &rewired);
+    let (rewired, _) = editor.finish().unwrap();
+    let decoded = round_trip(&rewired).into_topology().unwrap();
+    assert_same_topology(&decoded, &rewired);
+    for atom in rewired.atom_ids() {
+        let neighbors = |topology: &Topology| {
+            let mut neighbors = topology.neighbors(atom).unwrap().collect::<Vec<_>>();
+            neighbors.sort_unstable();
+            neighbors
+        };
+        assert_eq!(
+            neighbors(&decoded),
+            neighbors(&rewired),
+            "neighbors of {atom}"
+        );
+    }
 }
 
-/// A topology with reused definitions, an interleaved dense order, a
-/// hierarchy with author and label identifiers, explicit and inferred classes,
-/// and annotations at every topology scope.
+/// A topology of repeated molecules in an interleaved hierarchy, with
+/// author and label identifiers, and annotations at every topology scope.
 fn rich_topology() -> Topology {
-    let water = Arc::new(smiles::to_molecules("O").unwrap().remove(0));
-    // Publication keeps a residue's atoms together, so the ligand's first
-    // atom starts its residue, and its others wait in a residue placed after
-    // the waters until a second edit moves their sites in, which empties and
-    // so removes the waiting residue. Sites are numbered in creation order.
+    let water = smiles::to_topology("O").unwrap();
     let mut editor = TopologyEditor::new();
-    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomId::new(0)];
-    let ligand = editor
-        .add_molecule(perceived("OCC(=O)[O-]"))
-        .unwrap()
-        .atoms()
-        .clone();
-    let second = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
+    let oxygen = AtomIndex::new(0);
+    let first = editor.append(&water).unwrap().atom(oxygen).unwrap();
+    let ligand = editor.append(&perceived("OCC(=O)[O-]")).unwrap();
+    let second = editor.append(&water).unwrap().atom(oxygen).unwrap();
     let chain = editor.add_chain("B", Some("A".into())).unwrap();
     let solvent = editor.add_chain("C", None).unwrap();
     let residue = editor
@@ -415,64 +381,34 @@ fn rich_topology() -> Topology {
         .set_residue_component_ids(residue, Some("GLC".into()), Some("LIG".into()))
         .unwrap();
     let number = |number: u32| Some(number.to_string());
+    // The later water's residue comes first in its chain.
     let late = editor
         .add_residue(solvent, "HOH", None, number(201), None)
         .unwrap();
     let early = editor
         .add_residue_after(late, "HOH", None, number(200), None)
         .unwrap();
-    let waiting = editor
-        .add_residue_after(early, "UNK", None, None, None)
-        .unwrap();
     for index in 0..5 {
-        let metadata = AtomSiteMetadata::default()
-            .with_label_atom_id(Some(format!("C{index}")))
-            .with_auth_atom_id(Some(format!("X{index}")))
-            .with_type_symbol(Some("C".into()));
-        let place = if index == 0 { residue } else { waiting };
+        let atom = ligand.atom(AtomIndex::new(index)).unwrap();
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
         editor
-            .add_atom_site(place, ligand[&AtomId::new(index)], metadata)
+            .set_label_atom_name(atom, Some(&format!("C{index}")))
+            .unwrap();
+        editor
+            .set_author_atom_name(atom, Some(&format!("X{index}")))
             .unwrap();
     }
     for (residue, atom) in [(late, second), (early, first)] {
-        let metadata = AtomSiteMetadata::default().with_label_atom_id(Some("O".into()));
-        editor.add_atom_site(residue, atom, metadata).unwrap();
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
+        editor.set_label_atom_name(atom, Some("O")).unwrap();
     }
-    let mut editor = TopologyEditor::from_topology(editor.finish().unwrap());
-    let residue = editor.residues().next().unwrap().0;
-    let waiting = editor.residues().last().unwrap().0;
-    let sites = editor
-        .atom_sites()
-        .filter(|(_, site)| site.residue() == waiting);
-    for site in sites.map(|(site, _)| site).collect::<Vec<_>>() {
-        editor.set_atom_site_residue(site, residue).unwrap();
-    }
-    editor
-        .set_residue_class(residue, ResidueClass::Carbohydrate)
-        .unwrap();
-    let ligand = InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(0));
-    let ligand = editor.atom_handle(ligand).unwrap();
-    editor
-        .set_molecule_class(ligand, MoleculeClass::Other)
-        .unwrap();
-    let mut topology = editor.finish().unwrap();
-    let ligand_residue = topology
-        .atom_site_at(TopologyAtomIndex::new(0))
-        .unwrap()
-        .residue();
-    let (chain, residue) = (ligand_residue.chain().id(), ligand_residue.id());
+    let (mut topology, _) = editor.finish().unwrap();
+    let ligand_residue = topology.residue_of(AtomIndex::new(1)).unwrap();
+    let (chain, residue) = (ligand_residue.chain().index(), ligand_residue.index());
     let mut properties = topology.properties_mut();
     properties
         .owner_mut()
         .insert(key("title"), PropertyValue::String("rich".into()))
-        .unwrap();
-    properties
-        .molecule_instances_mut()
-        .set_value(
-            key("tag"),
-            MoleculeInstanceId::new(0),
-            Some(PropertyValue::Int(-3)),
-        )
         .unwrap();
     properties
         .atoms_mut()
@@ -496,7 +432,7 @@ fn rich_topology() -> Topology {
         .bonds_mut()
         .set_value(
             key("rotatable"),
-            kekule::topology::TopologyBondIndex::new(1),
+            kekule::topology::BondIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -516,29 +452,14 @@ fn rich_topology() -> Topology {
             Some(PropertyValue::real(2.0, PropertyUnit::Angstrom).unwrap()),
         )
         .unwrap();
-    properties
-        .atom_sites_mut()
-        .set_value(
-            key("seen"),
-            kekule::topology::AtomSiteId::new(2),
-            Some(PropertyValue::Bool(false)),
-        )
-        .unwrap();
     topology
 }
 
 #[test]
-fn topologies_keep_ids_order_hierarchy_classes_and_properties() {
+fn topologies_keep_order_hierarchy_and_properties() {
     let topology = rich_topology();
     let decoded = round_trip(&topology).into_topology().unwrap();
     assert_same_topology(&decoded, &topology);
-    let explicit = |topology: &Topology| {
-        topology
-            .instances()
-            .map(|instance| instance.class_assignment().is_explicit())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(explicit(&decoded), [false, true, false]);
     let unit = decoded
         .properties()
         .residues()
@@ -581,7 +502,7 @@ fn interpreted_structures_keep_their_provenance() {
             .interpret(Default::default())
             .unwrap();
         let provenance = interpretation.provenance();
-        assert!(!provenance.instances().is_empty(), "{name}");
+        assert!(provenance.atoms().iter().any(Option::is_some), "{name}");
         assert!(!provenance.polymer_entities().is_empty(), "{name}");
         let coordinated = !name.contains("1AKE");
         assert_eq!(!provenance.coordination().is_empty(), coordinated, "{name}");
@@ -744,13 +665,13 @@ fn provenance_is_stored_only_when_given() {
     let interpreted = native::write(&interpretation, NativeWriteOptions::default())
         .unwrap()
         .0;
-    // Both are structures of format version 1: the provenance is a chunk after
+    // Both are structures of format version 2: the provenance is a chunk after
     // the structure's.
-    assert_eq!(NATIVE_FORMAT_VERSION, 1);
+    assert_eq!(NATIVE_FORMAT_VERSION, 2);
     for bytes in [&plain, &interpreted] {
         assert_eq!(bytes[8..12], NATIVE_FORMAT_VERSION.to_le_bytes());
     }
-    assert_eq!((plain[12], interpreted[12]), (3, 3));
+    assert_eq!((plain[12], interpreted[12]), (2, 2));
     let end = plain.len() - 8;
     assert_eq!(interpreted[..end], plain[..end]);
     assert_eq!(&interpreted[end..end + 4], b"PROV");
@@ -771,7 +692,7 @@ fn provenance_is_stored_only_when_given() {
         "Cannot interpret the native input. The input holds a structure, not a structure with provenance."
     );
 
-    // Kind 0 is no kind; kinds above 4 are a newer Kekule's.
+    // Kind 0 is no kind; kinds above 3 are a newer Kekule's.
     let mut unknown = interpreted.clone();
     unknown[12] = 0;
     let error = native::read(unknown.as_slice(), NativeReadOptions::default()).unwrap_err();
@@ -780,7 +701,7 @@ fn provenance_is_stored_only_when_given() {
         error.to_string().contains("The object kind 0 is no kind."),
         "{error}"
     );
-    for code in [5, 6, 7, 15, u8::MAX] {
+    for code in [4, 5, 6, 7, 15, u8::MAX] {
         unknown[12] = code;
         let error = native::read(unknown.as_slice(), NativeReadOptions::default()).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::Unsupported);
@@ -971,7 +892,7 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     let bytes = native::write(&conformations, NativeWriteOptions::default())
         .unwrap()
         .0;
-    assert_eq!(bytes[12], 4);
+    assert_eq!(bytes[12], 3);
     let interpretation = native::read(bytes.as_slice(), NativeReadOptions::default())
         .unwrap()
         .into_sourced_structure_set()
@@ -1064,13 +985,13 @@ fn structure_sets_of_every_geometry_state_are_one_kind() {
     let scan = StructureSet::from_geometries(water_topology(), [angle]).unwrap();
     for set in [&site, &timed, &scan] {
         let bytes = native::write(set, NativeWriteOptions::default()).unwrap().0;
-        assert_header(&bytes, 4);
+        assert_header(&bytes, 3);
         assert_same_structure_set(&round_trip(set).into_structure_set().unwrap(), set);
     }
 }
 
 fn water_topology() -> Arc<Topology> {
-    Arc::new(Topology::from_molecules(smiles::to_molecules("O.O").unwrap()).unwrap())
+    Arc::new(smiles::to_topology("O.O").unwrap())
 }
 
 fn positions(seed: f64) -> Positions {
@@ -1116,7 +1037,7 @@ fn water_geometries() -> Vec<Geometry> {
 fn round_trip_set(set: &StructureSet) -> StructureSet {
     assert_header(
         &native::write(set, NativeWriteOptions::default()).unwrap().0,
-        4,
+        3,
     );
     let decoded = round_trip(set).into_structure_set().unwrap();
     assert_same_structure_set(&decoded, set);
@@ -1153,7 +1074,7 @@ fn geometries_keep_time_step_velocities_and_forces() {
         .atoms_mut()
         .set_value(
             key("flag"),
-            kekule::topology::TopologyAtomIndex::new(1),
+            kekule::topology::AtomIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -1208,7 +1129,7 @@ fn geometry_steps_and_own_properties_keep_cells_and_values() {
         .atoms_mut()
         .set_value(
             key("flag"),
-            kekule::topology::TopologyAtomIndex::new(1),
+            kekule::topology::AtomIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
@@ -1304,7 +1225,7 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
         .bonds_mut()
         .set_value(
             key("order_hint"),
-            kekule::topology::TopologyBondIndex::new(0),
+            kekule::topology::BondIndex::new(0),
             Some(PropertyValue::Int(1)),
         )
         .unwrap();
@@ -1384,36 +1305,26 @@ fn structures_keep_velocities_and_forces_only_when_they_have_them() {
 }
 
 #[test]
-fn perception_is_optional_on_both_sides() {
+fn perception_is_never_stored() {
     let molecule = perceived("c1ccccc1");
-    let without = native::write(
-        &molecule,
-        NativeWriteOptions::default().with_perception(false),
-    )
-    .unwrap()
-    .0;
-    let decoded = native::read(without.as_slice(), NativeReadOptions::default())
-        .unwrap()
-        .into_molecule()
-        .unwrap();
-    assert_eq!(decoded, molecule);
-    // Valence is stored either way; the other sections are not.
-    let perception = decoded.perception();
-    assert_eq!(perception.valence(), molecule.perception().valence());
-    assert!(perception.rings().is_none() && perception.aromaticity().is_none());
-
-    let with = native::write(&molecule, NativeWriteOptions::default())
+    assert_ne!(molecule.perception(), &Perception::default());
+    let bytes = native::write(&molecule, NativeWriteOptions::default())
         .unwrap()
         .0;
-    assert!(with.len() > without.len());
-    let discarded = native::read(
-        with.as_slice(),
-        NativeReadOptions::default().with_perception(false),
-    )
-    .unwrap()
-    .into_molecule()
-    .unwrap();
-    assert_eq!(discarded.perception(), &Default::default());
+    let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())
+        .unwrap()
+        .into_topology()
+        .unwrap();
+    assert_eq!(decoded, molecule);
+    assert_eq!(decoded.perception(), &Perception::default());
+    // The unperceived topology writes the same bytes.
+    let mut unperceived = molecule.clone();
+    unperceived.clear_perception();
+    let plain = native::write(&unperceived, NativeWriteOptions::default())
+        .unwrap()
+        .0;
+    assert!(plain == bytes);
+    assert_same_perception(&decoded, &molecule);
 }
 
 #[test]
@@ -1432,7 +1343,8 @@ fn objects_follow_each_other_in_one_stream() {
     let first = native::read(&mut reader, NativeReadOptions::default()).unwrap();
     let second = native::read(&mut reader, NativeReadOptions::default()).unwrap();
     assert!(reader.is_empty());
-    assert_eq!(first.kind(), NativeKind::Molecule);
+    assert_eq!(first.kind(), NativeKind::Topology);
+    assert_eq!(first.into_topology().unwrap(), molecule);
     let error = second.into_structure().unwrap_err();
     assert_eq!(
         error.format_detail::<kekule::native::NativeReadErrorKind>(),
@@ -1465,23 +1377,40 @@ fn readers_reject_foreign_magic_and_newer_versions() {
         Some(&kekule::native::NativeReadErrorKind::PreRelease)
     );
 
-    assert_eq!((NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION), (1, 1));
+    assert_eq!((NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION), (2, 2));
     let mut newer = bytes.clone();
-    newer[8..12].copy_from_slice(&2u32.to_le_bytes());
+    newer[8..12].copy_from_slice(&3u32.to_le_bytes());
     let error = native::read(newer.as_slice(), NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
         error.format_detail::<kekule::native::NativeReadErrorKind>(),
         Some(&kekule::native::NativeReadErrorKind::Version {
-            found: 2,
-            oldest: 1,
-            newest: 1,
+            found: 3,
+            oldest: 2,
+            newest: 2,
         })
     );
     assert_eq!(error.byte_offset(), Some(12));
     assert_eq!(
         error.to_string(),
-        "Cannot parse the native input at byte 12. The input is in native format version 2, written by a newer Kekule. Update Kekule to read it."
+        "Cannot parse the native input at byte 12. The input is in native format version 3, written by a newer Kekule. Update Kekule to read it."
+    );
+
+    let mut older = bytes.clone();
+    older[8..12].copy_from_slice(&1u32.to_le_bytes());
+    let error = native::read(older.as_slice(), NativeReadOptions::default()).unwrap_err();
+    assert_eq!(error.kind(), DiagnosticKind::Unsupported);
+    assert_eq!(
+        error.format_detail::<kekule::native::NativeReadErrorKind>(),
+        Some(&kekule::native::NativeReadErrorKind::Version {
+            found: 1,
+            oldest: 2,
+            newest: 2,
+        })
+    );
+    assert_eq!(
+        error.to_string(),
+        "Cannot parse the native input at byte 12. The input is in native format version 1, which this Kekule no longer reads. Write it again with the Kekule that wrote it, in another format."
     );
 
     let mut none = bytes;
@@ -1502,11 +1431,11 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
         .atoms_mut()
         .set_value(
             key("label"),
-            AtomId::new(1),
+            AtomIndex::new(1),
             Some(PropertyValue::String("x".into())),
         )
         .unwrap();
-    let topology = Topology::from_molecule(molecule).unwrap();
+    let topology = molecule;
     let bytes = native::write(&topology, NativeWriteOptions::default())
         .unwrap()
         .0;
@@ -1528,7 +1457,7 @@ fn every_truncation_and_byte_corruption_fails_cleanly() {
 
 #[test]
 fn limits_bound_declared_counts_before_allocation() {
-    let topology = Topology::from_molecules(smiles::to_molecules("CCO.O.O").unwrap()).unwrap();
+    let topology = smiles::to_topology("CCO.O.O").unwrap();
     let bytes = native::write(&topology, NativeWriteOptions::default())
         .unwrap()
         .0;
@@ -1557,9 +1486,9 @@ fn limits_bound_declared_counts_before_allocation() {
         );
     }
 
-    // A count far beyond the input, here the first molecule's atom count
-    // after the header, the chunk tag, and the block length, is rejected
-    // without reserving its storage.
+    // A count far beyond the input, here the atom count after the header,
+    // the chunk tag, and the block length, is rejected without reserving its
+    // storage.
     let mut huge = bytes;
     huge[21..25].copy_from_slice(&u32::MAX.to_le_bytes());
     let error = native::read(huge.as_slice(), NativeReadOptions::default()).unwrap_err();
@@ -1568,63 +1497,57 @@ fn limits_bound_declared_counts_before_allocation() {
 }
 
 #[test]
-fn stored_ids_resolve_against_the_decoded_owner() {
+fn stored_indices_are_the_decoded_indices() {
     let topology = rich_topology();
-    let stored = topology
-        .atom_ids()
-        .iter()
-        .map(|id| id.to_bits())
-        .collect::<Vec<_>>();
     let decoded = round_trip(&topology).into_topology().unwrap();
-    for (index, bits) in stored.into_iter().enumerate() {
-        let id = InstanceAtomId::from_bits(bits);
+    for (atom, stored) in topology.atoms() {
+        assert_eq!(decoded.atom(atom), Some(stored));
         assert_eq!(
-            decoded.atom_index(id).map(|index| index.index()),
-            Some(index)
+            decoded.label_atom_name(atom),
+            topology.label_atom_name(atom)
+        );
+        assert_eq!(
+            decoded.residue_of(atom).map(|residue| residue.index()),
+            topology.residue_of(atom).map(|residue| residue.index())
         );
     }
     let map = NonZeroU32::new(7);
-    let molecule = round_trip(&perceived("[CH3:7]C")).into_molecule().unwrap();
-    assert_eq!(molecule.atom(AtomId::new(0)).unwrap().atom_map(), map);
+    let molecule = round_trip(&perceived("[CH3:7]C")).into_topology().unwrap();
+    assert_eq!(molecule.atom(AtomIndex::new(0)).unwrap().atom_map(), map);
 }
 
 /// A solvated system of about one million atoms: one protein-sized molecule
 /// and water, every atom placed in the hierarchy.
 fn million_atom_structure() -> Structure {
-    let water = Arc::new(smiles::to_molecules("[H]O[H]").unwrap().remove(0));
+    let water = smiles::to_topology("[H]O[H]").unwrap();
     let chain_smiles = "NCC(=O)".repeat(2000) + "O";
-    let peptide = smiles::to_molecules(&chain_smiles).unwrap().remove(0);
+    let peptide = smiles::to_topology(&chain_smiles).unwrap();
     let mut editor = TopologyEditor::new();
-    let peptide = editor.add_molecule(peptide).unwrap();
-    let waters = (1_000_000 - editor.atom_count()) / 3;
-    let instances = (0..waters)
-        .map(|_| editor.add_molecule(Arc::clone(&water)).unwrap())
-        .collect::<Vec<_>>();
+    editor.append(&peptide).unwrap();
+    let waters = (1_000_000 - peptide.atom_count()) / 3;
+    for _ in 0..waters {
+        editor.append(&water).unwrap();
+    }
     let protein = editor.add_chain("A", Some("A".into())).unwrap();
     let residue = editor
         .add_residue(protein, "GLY", Some(1), Some("1".into()), None)
         .unwrap();
-    for &atom in peptide.atoms().values() {
-        editor
-            .add_atom_site(residue, atom, AtomSiteMetadata::default())
-            .unwrap();
+    for atom in peptide.atom_ids() {
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     let solvent = editor.add_chain("W", Some("W".into())).unwrap();
-    for (number, instance) in instances.into_iter().enumerate() {
+    for number in 0..waters {
         let residue = editor
             .add_residue(solvent, "HOH", None, Some(number.to_string()), None)
             .unwrap();
-        for (&atom, name) in instance.atoms().values().zip(["H1", "O", "H2"]) {
-            editor
-                .add_atom_site(
-                    residue,
-                    atom,
-                    AtomSiteMetadata::default().with_label_atom_id(Some(name.into())),
-                )
-                .unwrap();
+        let first = peptide.atom_count() + 3 * number;
+        for (offset, name) in ["H1", "O", "H2"].into_iter().enumerate() {
+            let atom = AtomIndex::new(u32::try_from(first + offset).unwrap());
+            editor.set_atom_residue(atom, Some(residue)).unwrap();
+            editor.set_label_atom_name(atom, Some(name)).unwrap();
         }
     }
-    let topology = editor.finish().unwrap();
+    let (topology, _) = editor.finish().unwrap();
     let points = (0..topology.atom_count())
         .map(|index| {
             let index = index as f64;
@@ -1667,22 +1590,21 @@ fn million_atom_structure_round_trips_within_a_second() {
 }
 
 #[test]
-fn empty_hierarchy_nodes_count_against_items_not_atoms() {
-    let mut editor = TopologyEditor::new();
-    editor
-        .add_molecule(smiles::to_molecules("[Na+]").unwrap().remove(0))
-        .unwrap();
-    for label in ["A", "B", "C"] {
+fn hierarchy_nodes_count_against_items_not_atoms() {
+    let mut editor = smiles::to_topology("[Na+].[Na+].[Na+]").unwrap().edit();
+    for (atom, label) in ["A", "B", "C"].into_iter().enumerate() {
         let chain = editor.add_chain(label, None).unwrap();
-        editor.add_residue(chain, "UNK", None, None, None).unwrap();
+        let residue = editor.add_residue(chain, "NA", None, None, None).unwrap();
+        let atom = AtomIndex::new(u32::try_from(atom).unwrap());
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
-    let topology = editor.finish().unwrap();
+    let (topology, _) = editor.finish().unwrap();
     let bytes = native::write(&topology, NativeWriteOptions::default())
         .unwrap()
         .0;
-    // One atom, three empty chains and residues: the atom limit does not
+    // Three atoms in three chains and residues: the atom limit does not
     // bound hierarchy nodes.
-    let options = NativeReadOptions::default().with_max_atoms(1).unwrap();
+    let options = NativeReadOptions::default().with_max_atoms(3).unwrap();
     let decoded = native::read(bytes.as_slice(), options)
         .unwrap()
         .into_topology()

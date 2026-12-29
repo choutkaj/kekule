@@ -1,15 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::fixed_u32_id::ids_fit;
-
-use super::{AtomId, BondId, Molecule, StereoDescriptor, StereoElementId, StereoElementKind};
+use super::{AtomIndex, BondIndex, StereoDescriptor, StereoElementId};
 mod error;
+mod merge;
 pub use error::{PerceptionError, PerceptionErrorKind, PerceptionStep};
+pub(crate) use merge::PerceptionPart;
 
-use super::{
-    ConjugationModel, ConjugationPerception, ResonanceGroup, ResonanceModel, ResonancePerception,
-};
+use super::{ConjugationPerception, ResonancePerception};
 
 /// The valence model used to produce installed valence state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,38 +131,38 @@ impl RingMembership {
         }
     }
 
-    /// Returns one ring-membership flag per atom, indexed by [`AtomId::index`].
+    /// Returns one ring-membership flag per atom, indexed by [`AtomIndex::index`].
     pub fn atom_flags(&self) -> &[bool] {
         &self.atom_flags
     }
 
-    /// Returns one ring-membership flag per bond, indexed by [`BondId::index`].
+    /// Returns one ring-membership flag per bond, indexed by [`BondIndex::index`].
     pub fn bond_flags(&self) -> &[bool] {
         &self.bond_flags
     }
 
     /// Whether an atom is in a ring; `false` for an ID beyond the flags.
-    pub fn atom_in_ring(&self, atom: AtomId) -> bool {
+    pub fn atom_in_ring(&self, atom: AtomIndex) -> bool {
         self.atom_flags.get(atom.index()).copied().unwrap_or(false)
     }
 
     /// Whether a bond is in a ring; `false` for an ID beyond the flags.
-    pub fn bond_in_ring(&self, bond: BondId) -> bool {
+    pub fn bond_in_ring(&self, bond: BondIndex) -> bool {
         self.bond_flags.get(bond.index()).copied().unwrap_or(false)
     }
 
     /// Ring atoms in ascending ID order.
-    pub fn ring_atom_ids(&self) -> impl Iterator<Item = AtomId> + '_ {
+    pub fn ring_atom_ids(&self) -> impl Iterator<Item = AtomIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.atom_flags.iter())
-            .filter_map(|(raw, in_ring)| in_ring.then_some(AtomId::new(raw)))
+            .filter_map(|(raw, in_ring)| in_ring.then_some(AtomIndex::new(raw)))
     }
 
     /// Ring bonds in ascending ID order.
-    pub fn ring_bond_ids(&self) -> impl Iterator<Item = BondId> + '_ {
+    pub fn ring_bond_ids(&self) -> impl Iterator<Item = BondIndex> + '_ {
         (0..=u32::MAX)
             .zip(self.bond_flags.iter())
-            .filter_map(|(raw, in_ring)| in_ring.then_some(BondId::new(raw)))
+            .filter_map(|(raw, in_ring)| in_ring.then_some(BondIndex::new(raw)))
     }
 }
 
@@ -174,24 +172,24 @@ impl RingMembership {
 /// bonds as atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring {
-    pub(crate) atoms: Vec<AtomId>,
-    pub(crate) bonds: Vec<BondId>,
+    pub(crate) atoms: Vec<AtomIndex>,
+    pub(crate) bonds: Vec<BondIndex>,
 }
 
 impl Ring {
     /// A ring of `atoms` in order around the cycle and `bonds` in ascending ID
     /// order, checked when its [`Perception`] is installed on a molecule.
-    pub const fn new(atoms: Vec<AtomId>, bonds: Vec<BondId>) -> Self {
+    pub const fn new(atoms: Vec<AtomIndex>, bonds: Vec<BondIndex>) -> Self {
         Self { atoms, bonds }
     }
 
     /// The ring atoms; perception lists them in order around the cycle.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
     /// The ring bonds; perception lists them in ascending ID order.
-    pub fn bonds(&self) -> &[BondId] {
+    pub fn bonds(&self) -> &[BondIndex] {
         &self.bonds
     }
 }
@@ -237,36 +235,36 @@ impl RingSet {
 /// search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingBasisState {
-    pub(super) model: RingBasisModel,
-    pub(super) revision: u16,
-    pub(super) depth_first_fallback: bool,
-    pub(super) rings: RingSet,
+    pub(crate) model: RingBasisModel,
+    pub(crate) revision: u16,
+    pub(crate) depth_first_fallback: bool,
+    pub(crate) rings: RingSet,
 }
 
 /// Installed valence: the inferred implicit-hydrogen counts and the model and
 /// validation policy that produced them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValencePerception {
-    pub(super) model: ValenceModel,
-    pub(super) revision: u16,
-    pub(super) validation: ValenceValidation,
-    pub(super) inferred_hydrogens: BTreeMap<AtomId, u8>,
+    pub(crate) model: ValenceModel,
+    pub(crate) revision: u16,
+    pub(crate) validation: ValenceValidation,
+    pub(crate) inferred_hydrogens: BTreeMap<AtomIndex, u8>,
 }
 
 /// Installed ring membership and, when requested, a selected ring basis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingPerception {
-    pub(super) membership: RingMembership,
-    pub(super) basis: Option<RingBasisState>,
+    pub(crate) membership: RingMembership,
+    pub(crate) basis: Option<RingBasisState>,
 }
 
 /// Installed aromatic atoms and bonds and the model that perceived them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AromaticityPerception {
-    pub(super) model: AromaticityModel,
-    pub(super) revision: u16,
-    pub(super) atoms: BTreeSet<AtomId>,
-    pub(super) bonds: BTreeSet<BondId>,
+    pub(crate) model: AromaticityModel,
+    pub(crate) revision: u16,
+    pub(crate) atoms: BTreeSet<AtomIndex>,
+    pub(crate) bonds: BTreeSet<BondIndex>,
 }
 
 /// Installed stereo-derived perception, currently CIP descriptor assignments.
@@ -278,8 +276,8 @@ pub struct AromaticityPerception {
 /// nonstereogenic ones are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CipPerception {
-    pub(super) revision: u16,
-    pub(super) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,
+    pub(crate) revision: u16,
+    pub(crate) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,
 }
 
 impl Default for CipPerception {
@@ -302,7 +300,7 @@ impl Default for CipPerception {
 ///
 /// ```
 /// use kekule::smiles;
-/// let mut benzene = smiles::to_molecules("c1ccccc1")?.remove(0);
+/// let mut benzene = smiles::to_topology("c1ccccc1")?;
 /// benzene.perceive()?;
 /// let perception = benzene.perception();
 /// let aromaticity = perception.aromaticity().expect("perceived");
@@ -312,12 +310,12 @@ impl Default for CipPerception {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Perception {
-    pub(super) valence: Option<ValencePerception>,
-    pub(super) rings: Option<RingPerception>,
-    pub(super) aromaticity: Option<AromaticityPerception>,
+    pub(crate) valence: Option<ValencePerception>,
+    pub(crate) rings: Option<RingPerception>,
+    pub(crate) aromaticity: Option<AromaticityPerception>,
     pub(crate) conjugation: Option<ConjugationPerception>,
     pub(crate) resonance: Option<ResonancePerception>,
-    pub(super) cip: Option<CipPerception>,
+    pub(crate) cip: Option<CipPerception>,
 }
 
 impl ValencePerception {
@@ -342,15 +340,16 @@ impl ValencePerception {
 
     /// The model's inferred count for one atom. It is the implicit count of
     /// an atom whose count is inferred and zero for a fixed count; chemical
-    /// callers use [`Molecule::implicit_hydrogens`], which resolves both.
-    pub fn inferred_hydrogen_count(&self, atom: AtomId) -> Option<u8> {
+    /// callers use
+    /// [`Topology::implicit_hydrogens`](crate::topology::Topology::implicit_hydrogens), which resolves both.
+    pub fn inferred_hydrogen_count(&self, atom: AtomIndex) -> Option<u8> {
         self.inferred_hydrogens.get(&atom).copied()
     }
 
     /// Iterates every installed inferred-hydrogen assignment.
     pub fn inferred_hydrogens(
         &self,
-    ) -> impl ExactSizeIterator<Item = (AtomId, u8)> + DoubleEndedIterator + '_ {
+    ) -> impl ExactSizeIterator<Item = (AtomIndex, u8)> + DoubleEndedIterator + '_ {
         self.inferred_hydrogens
             .iter()
             .map(|(atom, count)| (*atom, *count))
@@ -446,22 +445,22 @@ impl AromaticityPerception {
     }
 
     /// Whether one atom is aromatic.
-    pub fn atom_is_aromatic(&self, atom: AtomId) -> bool {
+    pub fn atom_is_aromatic(&self, atom: AtomIndex) -> bool {
         self.atoms.contains(&atom)
     }
 
     /// Whether one bond is aromatic.
-    pub fn bond_is_aromatic(&self, bond: BondId) -> bool {
+    pub fn bond_is_aromatic(&self, bond: BondIndex) -> bool {
         self.bonds.contains(&bond)
     }
 
     /// Iterates every installed aromatic atom.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomId> + DoubleEndedIterator + '_ {
+    pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
         self.atoms.iter().copied()
     }
 
     /// Iterates every installed aromatic bond.
-    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondId> + DoubleEndedIterator + '_ {
+    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bonds.iter().copied()
     }
 }
@@ -471,9 +470,8 @@ impl CipPerception {
     /// whenever the assigned descriptors change for any input.
     pub const REVISION: u16 = 2;
 
-    /// The revision of the CIP rules that assigned these descriptors.
-    /// Perception installs [`Self::REVISION`]; a native file keeps the
-    /// revision it stores.
+    /// The revision of the CIP rules that assigned these descriptors;
+    /// perception installs [`Self::REVISION`].
     pub const fn revision(&self) -> u16 {
         self.revision
     }
@@ -495,11 +493,6 @@ impl CipPerception {
 }
 
 impl Perception {
-    /// Starts construction of a detached complete perception state.
-    pub fn builder() -> PerceptionBuilder {
-        PerceptionBuilder::default()
-    }
-
     /// Installed valence, or `None` before valence perception.
     pub const fn valence(&self) -> Option<&ValencePerception> {
         self.valence.as_ref()
@@ -548,80 +541,6 @@ impl Perception {
         }
         warnings
     }
-
-    /// Sets the revision a stored `section` records. Ring membership has no
-    /// revision, so for [`PerceptionSection::Rings`] this sets the basis's;
-    /// an absent section is left absent.
-    pub(crate) fn set_revision(&mut self, section: PerceptionSection, revision: u16) {
-        match section {
-            PerceptionSection::Valence => {
-                if let Some(valence) = &mut self.valence {
-                    valence.revision = revision;
-                }
-            }
-            PerceptionSection::Rings => {
-                if let Some(basis) = self.rings.as_mut().and_then(|rings| rings.basis.as_mut()) {
-                    basis.revision = revision;
-                }
-            }
-            PerceptionSection::Aromaticity => {
-                if let Some(aromaticity) = &mut self.aromaticity {
-                    aromaticity.revision = revision;
-                }
-            }
-            PerceptionSection::Conjugation => {
-                if let Some(conjugation) = &mut self.conjugation {
-                    conjugation.revision = revision;
-                }
-            }
-            PerceptionSection::Resonance => {
-                if let Some(resonance) = &mut self.resonance {
-                    resonance.revision = revision;
-                }
-            }
-            PerceptionSection::Cip => {
-                if let Some(cip) = &mut self.cip {
-                    cip.revision = revision;
-                }
-            }
-        }
-    }
-
-    /// Moves `section` from `source` into this state, replacing its own.
-    pub(crate) fn take_section(&mut self, source: &mut Self, section: PerceptionSection) {
-        match section {
-            PerceptionSection::Valence => self.valence = source.valence.take(),
-            PerceptionSection::Rings => self.rings = source.rings.take(),
-            PerceptionSection::Aromaticity => self.aromaticity = source.aromaticity.take(),
-            PerceptionSection::Conjugation => self.conjugation = source.conjugation.take(),
-            PerceptionSection::Resonance => self.resonance = source.resonance.take(),
-            PerceptionSection::Cip => self.cip = source.cip.take(),
-        }
-    }
-}
-
-/// One section of [`Perception`], in the order perception installs them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PerceptionSection {
-    Valence,
-    Rings,
-    Aromaticity,
-    Conjugation,
-    Resonance,
-    Cip,
-}
-
-impl PerceptionSection {
-    /// Every section, in installation order: a section comes after those it
-    /// depends on.
-    pub(crate) const ALL: [Self; 6] = [
-        Self::Valence,
-        Self::Rings,
-        Self::Aromaticity,
-        Self::Conjugation,
-        Self::Resonance,
-        Self::Cip,
-    ];
 }
 
 /// A limit of installed perception that leaves it valid but incomplete, as
@@ -646,736 +565,6 @@ impl fmt::Display for PerceptionWarning {
             ),
         }
     }
-}
-
-/// Constructs one detached perception state without mutating a molecule.
-#[derive(Debug, Clone, Default)]
-pub struct PerceptionBuilder {
-    state: Perception,
-}
-
-impl PerceptionBuilder {
-    /// Adds exact conjugation membership. Graph coherence is checked at installation.
-    ///
-    /// # Errors
-    ///
-    /// [`PerceptionErrorKind::DuplicateConjugationMember`] when an atom or bond
-    /// repeats, or [`PerceptionErrorKind::ComponentCapacityExceeded`] when a
-    /// list exceeds ID capacity.
-    pub fn with_conjugation(
-        mut self,
-        model: ConjugationModel,
-        atoms: Vec<AtomId>,
-        bonds: Vec<BondId>,
-    ) -> Result<Self, PerceptionError> {
-        check_perception_component_capacity(atoms.len(), PerceptionComponent::Conjugation)?;
-        check_perception_component_capacity(bonds.len(), PerceptionComponent::Conjugation)?;
-        let atom_set: BTreeSet<_> = atoms.iter().copied().collect();
-        let bond_set: BTreeSet<_> = bonds.iter().copied().collect();
-        if atom_set.len() != atoms.len() || bond_set.len() != bonds.len() {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::DuplicateConjugationMember,
-            ));
-        }
-        self.state.conjugation = Some(ConjugationPerception {
-            model,
-            revision: model.revision(),
-            atoms: atom_set,
-            bonds: bond_set,
-        });
-        Ok(self)
-    }
-    /// Adds resonance delocalization: connected groups of delocalized bonds,
-    /// ordered by their smallest bond ID. Installation checks the groups
-    /// against the graph and the installed aromaticity.
-    ///
-    /// # Errors
-    ///
-    /// [`PerceptionErrorKind::ComponentCapacityExceeded`] when the groups or a
-    /// group's members exceed ID capacity.
-    pub fn with_resonance(
-        mut self,
-        model: ResonanceModel,
-        groups: Vec<ResonanceGroup>,
-    ) -> Result<Self, PerceptionError> {
-        check_perception_component_capacity(groups.len(), PerceptionComponent::Conjugation)?;
-        for group in &groups {
-            check_perception_component_capacity(
-                group.atoms.len(),
-                PerceptionComponent::Conjugation,
-            )?;
-            check_perception_component_capacity(
-                group.bonds.len(),
-                PerceptionComponent::Conjugation,
-            )?;
-        }
-        self.state.resonance = Some(ResonancePerception::new(model, groups));
-        Ok(self)
-    }
-    /// Installs exact inferred counts with the model and validation policy
-    /// that produced them. Assignments exclude graph hydrogen neighbors.
-    /// Installation rejects a nonzero count on an atom whose implicit count is
-    /// fixed.
-    pub fn with_valence(
-        mut self,
-        model: ValenceModel,
-        validation: ValenceValidation,
-        assignments: Vec<(AtomId, u8)>,
-    ) -> Result<Self, PerceptionError> {
-        check_perception_component_capacity(
-            assignments.len(),
-            PerceptionComponent::InferredHydrogens,
-        )?;
-        let mut inferred_hydrogens = BTreeMap::new();
-        for (atom, count) in assignments {
-            if inferred_hydrogens.insert(atom, count).is_some() {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::DuplicateInferredHydrogen(atom),
-                ));
-            }
-        }
-        self.state.valence = Some(ValencePerception {
-            model,
-            revision: model.revision(),
-            validation,
-            inferred_hydrogens,
-        });
-        Ok(self)
-    }
-
-    /// Installs exact ring membership and an optional deterministic ring basis.
-    pub fn with_rings(mut self, membership: RingMembership, basis: Option<RingBasisState>) -> Self {
-        self.state.rings = Some(RingPerception { membership, basis });
-        self
-    }
-
-    /// Installs exact model-perceived aromaticity membership.
-    ///
-    /// # Errors
-    ///
-    /// [`PerceptionErrorKind::DuplicateAromaticAtom`] or
-    /// [`PerceptionErrorKind::DuplicateAromaticBond`] when a member repeats, or
-    /// [`PerceptionErrorKind::ComponentCapacityExceeded`] when a list exceeds
-    /// ID capacity.
-    pub fn with_aromaticity(
-        mut self,
-        model: AromaticityModel,
-        atoms: Vec<AtomId>,
-        bonds: Vec<BondId>,
-    ) -> Result<Self, PerceptionError> {
-        check_perception_component_capacity(atoms.len(), PerceptionComponent::AromaticAtoms)?;
-        check_perception_component_capacity(bonds.len(), PerceptionComponent::AromaticBonds)?;
-        let mut atom_set = BTreeSet::new();
-        for atom in atoms {
-            if !atom_set.insert(atom) {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::DuplicateAromaticAtom(atom),
-                ));
-            }
-        }
-        let mut bond_set = BTreeSet::new();
-        for bond in bonds {
-            if !bond_set.insert(bond) {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::DuplicateAromaticBond(bond),
-                ));
-            }
-        }
-        self.state.aromaticity = Some(AromaticityPerception {
-            model,
-            revision: model.revision(),
-            atoms: atom_set,
-            bonds: bond_set,
-        });
-        Ok(self)
-    }
-
-    /// Installs the complete stereo-perception section.
-    ///
-    /// An empty assignment list intentionally installs a present, empty
-    /// section, recording that CIP derivation completed without assignments.
-    ///
-    /// # Errors
-    ///
-    /// [`PerceptionErrorKind::DuplicateCipDescriptor`] when an element repeats,
-    /// or [`PerceptionErrorKind::ComponentCapacityExceeded`] when the list
-    /// exceeds ID capacity.
-    pub fn with_cip_descriptors(
-        mut self,
-        assignments: Vec<(StereoElementId, StereoDescriptor)>,
-    ) -> Result<Self, PerceptionError> {
-        check_perception_component_capacity(
-            assignments.len(),
-            PerceptionComponent::CipDescriptors,
-        )?;
-        let mut descriptors = BTreeMap::new();
-        for (element, descriptor) in assignments {
-            if descriptors.insert(element, descriptor).is_some() {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::DuplicateCipDescriptor(element),
-                ));
-            }
-        }
-        self.state.cip = Some(CipPerception {
-            revision: CipPerception::REVISION,
-            cip_descriptors: descriptors,
-        });
-        Ok(self)
-    }
-
-    /// Finishes detached construction. Molecule-specific validation occurs on install.
-    pub fn build(self) -> Perception {
-        self.state
-    }
-}
-
-/// Capacity-bounded components accepted by [`PerceptionBuilder`].
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PerceptionComponent {
-    /// Conjugated atoms, bonds, or connected groups.
-    Conjugation,
-    /// Complete atom-slot ring-membership flags.
-    RingAtomSlots,
-    /// Complete bond-slot ring-membership flags.
-    RingBondSlots,
-    /// Rings in one installed deterministic basis.
-    Rings,
-    /// Atom references in one installed ring.
-    RingAtoms,
-    /// Bond references in one installed ring.
-    RingBonds,
-    /// Atom-wise inferred-hydrogen assignments.
-    InferredHydrogens,
-    /// Aromatic atom references.
-    AromaticAtoms,
-    /// Aromatic bond references.
-    AromaticBonds,
-    /// Stereo-element CIP descriptor assignments.
-    CipDescriptors,
-}
-
-impl fmt::Display for PerceptionComponent {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Conjugation => "conjugation membership",
-            Self::RingAtomSlots => "ring atom-slot flags",
-            Self::RingBondSlots => "ring bond-slot flags",
-            Self::Rings => "installed rings",
-            Self::RingAtoms => "installed ring atom references",
-            Self::RingBonds => "installed ring bond references",
-            Self::InferredHydrogens => "inferred-hydrogen assignments",
-            Self::AromaticAtoms => "aromatic atom references",
-            Self::AromaticBonds => "aromatic bond references",
-            Self::CipDescriptors => "CIP descriptor assignments",
-        })
-    }
-}
-
-/// Structural reasons an installed ring is not a simple graph cycle.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MalformedRingReason {
-    /// Fewer than three atoms were supplied.
-    TooFewAtoms,
-    /// The atom and bond reference counts differ.
-    AtomBondCountMismatch,
-    /// One atom occurs more than once.
-    DuplicateAtom,
-    /// One bond occurs more than once.
-    DuplicateBond,
-    /// A ring bond endpoint is absent from the ring atom set.
-    BondEndpointOutsideRing,
-    /// Ring-local degrees do not describe one simple cycle.
-    NotSimpleCycle,
-    /// Ring-local bonds form more than one connected component.
-    Disconnected,
-}
-
-impl fmt::Display for MalformedRingReason {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::TooFewAtoms => "fewer than three atoms",
-            Self::AtomBondCountMismatch => "atom and bond counts differ",
-            Self::DuplicateAtom => "duplicate atom reference",
-            Self::DuplicateBond => "duplicate bond reference",
-            Self::BondEndpointOutsideRing => "bond endpoint outside the ring atom set",
-            Self::NotSimpleCycle => "ring-local degrees do not form a simple cycle",
-            Self::Disconnected => "ring-local bonds are disconnected",
-        })
-    }
-}
-
-/// Why installed conjugation or resonance groups are inconsistent.
-#[non_exhaustive]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum DelocalizationViolation {
-    /// Resonance delocalization is installed without aromaticity.
-    ResonanceWithoutAromaticity,
-    /// Conjugation is installed without aromaticity.
-    ConjugationWithoutAromaticity,
-    /// The conjugated atoms are not exactly the endpoints of the conjugated
-    /// bonds.
-    ConjugatedAtomsNotBondEndpoints,
-    /// An aromatic bond is not conjugated.
-    AromaticBondNotConjugated,
-    /// The zero-based resonance group `group` has no bonds.
-    EmptyGroup {
-        /// The group position.
-        group: usize,
-    },
-    /// A bond of group `group` repeats or belongs to an earlier group.
-    RepeatedGroupBond {
-        /// The group position.
-        group: usize,
-    },
-    /// A bond of group `group` is aromatic; aromaticity, not resonance,
-    /// delocalizes aromatic bonds.
-    AromaticGroupBond {
-        /// The group position.
-        group: usize,
-    },
-    /// An atom of group `group` is repeated or belongs to an earlier group.
-    OverlappingGroupAtom {
-        /// The group position.
-        group: usize,
-    },
-    /// The atoms of group `group` are not exactly the endpoints of its bonds.
-    GroupAtomsNotBondEndpoints {
-        /// The group position.
-        group: usize,
-    },
-    /// The bonds of group `group` are not connected.
-    DisconnectedGroup {
-        /// The group position.
-        group: usize,
-    },
-}
-
-impl fmt::Display for DelocalizationViolation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ResonanceWithoutAromaticity => {
-                formatter.write_str("Resonance is installed without aromaticity.")
-            }
-            Self::ConjugationWithoutAromaticity => {
-                formatter.write_str("Conjugation is installed without aromaticity.")
-            }
-            Self::ConjugatedAtomsNotBondEndpoints => formatter
-                .write_str("The conjugated atoms are not exactly the conjugated bond endpoints."),
-            Self::AromaticBondNotConjugated => {
-                formatter.write_str("An aromatic bond is not conjugated.")
-            }
-            Self::EmptyGroup { group } => write!(formatter, "Delocalized group {group} is empty."),
-            Self::RepeatedGroupBond { group } => write!(
-                formatter,
-                "Delocalized group {group} repeats a bond or shares one with an earlier group."
-            ),
-            Self::AromaticGroupBond { group } => {
-                write!(formatter, "Delocalized group {group} has an aromatic bond.")
-            }
-            Self::OverlappingGroupAtom { group } => write!(
-                formatter,
-                "Delocalized group {group} repeats an atom or shares one with another group."
-            ),
-            Self::GroupAtomsNotBondEndpoints { group } => write!(
-                formatter,
-                "The atoms of delocalized group {group} are not exactly its bond endpoints."
-            ),
-            Self::DisconnectedGroup { group } => {
-                write!(formatter, "Delocalized group {group} is not connected.")
-            }
-        }
-    }
-}
-
-fn check_perception_component_capacity(
-    length: usize,
-    component: PerceptionComponent,
-) -> Result<(), PerceptionError> {
-    ids_fit(length)
-        .then_some(())
-        .ok_or(PerceptionError::install(
-            PerceptionErrorKind::ComponentCapacityExceeded(component),
-        ))
-}
-
-fn check_install_component_capacity(
-    length: usize,
-    component: PerceptionComponent,
-) -> Result<(), PerceptionError> {
-    ids_fit(length)
-        .then_some(())
-        .ok_or(PerceptionError::install(
-            PerceptionErrorKind::ComponentCapacityExceeded(component),
-        ))
-}
-
-pub(super) fn validate_perception(
-    molecule: &Molecule,
-    state: &Perception,
-) -> Result<(), PerceptionError> {
-    validate_delocalization(molecule, state)?;
-    if let Some(valence) = &state.valence {
-        for (&atom, &count) in &valence.inferred_hydrogens {
-            let Some(payload) = molecule.atom(atom) else {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::InvalidAtomId(atom),
-                ));
-            };
-            if count != 0 && !payload.hydrogens.is_inferred() {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::InferredHydrogensOnFixedAtom(atom),
-                ));
-            }
-        }
-    }
-
-    if let Some(ring_state) = &state.rings {
-        validate_ring_state(molecule, ring_state)?;
-    }
-
-    if let Some(aromaticity) = &state.aromaticity {
-        for atom in aromaticity.atoms.iter().copied() {
-            if molecule.atom(atom).is_none() {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::InvalidAtomId(atom),
-                ));
-            }
-        }
-        for bond in aromaticity.bonds.iter().copied() {
-            if molecule.bond(bond).is_none() {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::InvalidBondId(bond),
-                ));
-            }
-        }
-    }
-
-    if let Some(cip) = &state.cip {
-        for (&element, &descriptor) in &cip.cip_descriptors {
-            let represented = molecule
-                .stereo_element(element)
-                .ok_or(PerceptionError::install(
-                    PerceptionErrorKind::InvalidStereoElementId(element),
-                ))?;
-            let compatible = matches!(
-                (&represented.kind, descriptor),
-                (
-                    StereoElementKind::Tetrahedral(_),
-                    StereoDescriptor::R
-                        | StereoDescriptor::S
-                        | StereoDescriptor::LowerR
-                        | StereoDescriptor::LowerS
-                ) | (
-                    StereoElementKind::DoubleBond(_),
-                    StereoDescriptor::E
-                        | StereoDescriptor::Z
-                        | StereoDescriptor::SeqCis
-                        | StereoDescriptor::SeqTrans
-                ) | (
-                    StereoElementKind::Axis(_) | StereoElementKind::Allene(_),
-                    StereoDescriptor::M
-                        | StereoDescriptor::P
-                        | StereoDescriptor::LowerM
-                        | StereoDescriptor::LowerP
-                )
-            );
-            if !compatible {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::IncompatibleStereoDescriptor {
-                        element,
-                        descriptor,
-                    },
-                ));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_delocalization(mol: &Molecule, state: &Perception) -> Result<(), PerceptionError> {
-    let bad =
-        |violation| PerceptionError::install(PerceptionErrorKind::InvalidDelocalization(violation));
-    if let Some(conjugation) = &state.conjugation {
-        let aromaticity = state
-            .aromaticity
-            .as_ref()
-            .ok_or(bad(DelocalizationViolation::ConjugationWithoutAromaticity))?;
-        let mut endpoints = BTreeSet::new();
-        for &atom in &conjugation.atoms {
-            mol.atom(atom).ok_or(PerceptionError::install(
-                PerceptionErrorKind::InvalidAtomId(atom),
-            ))?;
-        }
-        for &id in &conjugation.bonds {
-            let bond = mol.bond(id).ok_or(PerceptionError::install(
-                PerceptionErrorKind::InvalidBondId(id),
-            ))?;
-            endpoints.extend([bond.a(), bond.b()]);
-        }
-        if endpoints != conjugation.atoms {
-            return Err(bad(
-                DelocalizationViolation::ConjugatedAtomsNotBondEndpoints,
-            ));
-        }
-        if !aromaticity.bonds.is_subset(&conjugation.bonds) {
-            return Err(bad(DelocalizationViolation::AromaticBondNotConjugated));
-        }
-    }
-    let Some(resonance) = &state.resonance else {
-        return Ok(());
-    };
-    let aromaticity = state
-        .aromaticity
-        .as_ref()
-        .ok_or(bad(DelocalizationViolation::ResonanceWithoutAromaticity))?;
-    let mut atoms = BTreeSet::new();
-    let mut bonds = BTreeSet::new();
-    for (index, group) in resonance.groups.iter().enumerate() {
-        if group.bonds.is_empty() {
-            return Err(bad(DelocalizationViolation::EmptyGroup { group: index }));
-        }
-        let mut group_ends = BTreeSet::new();
-        for &id in &group.bonds {
-            let bond = mol.bond(id).ok_or(PerceptionError::install(
-                PerceptionErrorKind::InvalidBondId(id),
-            ))?;
-            if !bonds.insert(id) {
-                return Err(bad(DelocalizationViolation::RepeatedGroupBond {
-                    group: index,
-                }));
-            }
-            if aromaticity.bonds.contains(&id) {
-                return Err(bad(DelocalizationViolation::AromaticGroupBond {
-                    group: index,
-                }));
-            }
-            group_ends.extend([bond.a(), bond.b()]);
-        }
-        for &id in &group.atoms {
-            if !atoms.insert(id) {
-                return Err(bad(DelocalizationViolation::OverlappingGroupAtom {
-                    group: index,
-                }));
-            }
-        }
-        if group_ends != group.atoms.iter().copied().collect() {
-            return Err(bad(DelocalizationViolation::GroupAtomsNotBondEndpoints {
-                group: index,
-            }));
-        }
-        let member_bonds: BTreeSet<_> = group.bonds.iter().copied().collect();
-        let mut reached = BTreeSet::new();
-        let mut todo = vec![group.atoms[0]];
-        while let Some(atom) = todo.pop() {
-            if reached.insert(atom) {
-                for (id, bond) in mol.incident_bonds(atom).expect("validated atom") {
-                    if member_bonds.contains(&id) {
-                        todo.push(bond.other_atom(atom));
-                    }
-                }
-            }
-        }
-        if reached != group_ends {
-            return Err(bad(DelocalizationViolation::DisconnectedGroup {
-                group: index,
-            }));
-        }
-    }
-    Ok(())
-}
-
-fn validate_ring_state(molecule: &Molecule, state: &RingPerception) -> Result<(), PerceptionError> {
-    let membership = &state.membership;
-    let atom_slots = membership.atom_flags().len();
-    let bond_slots = membership.bond_flags().len();
-    check_install_component_capacity(atom_slots, PerceptionComponent::RingAtomSlots)?;
-    check_install_component_capacity(bond_slots, PerceptionComponent::RingBondSlots)?;
-    if atom_slots != molecule.atom_slot_count() {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::RingAtomSlotCountMismatch {
-                expected: molecule.atom_slot_count(),
-                actual: atom_slots,
-            },
-        ));
-    }
-    if bond_slots != molecule.bond_slot_count() {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::RingBondSlotCountMismatch {
-                expected: molecule.bond_slot_count(),
-                actual: bond_slots,
-            },
-        ));
-    }
-    for (raw, in_ring) in (0..=u32::MAX).zip(membership.atom_flags()) {
-        if *in_ring && molecule.atom(AtomId::new(raw)).is_none() {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::InvalidAtomId(AtomId::new(raw)),
-            ));
-        }
-    }
-    for (raw, in_ring) in (0..=u32::MAX).zip(membership.bond_flags()) {
-        if *in_ring && molecule.bond(BondId::new(raw)).is_none() {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::InvalidBondId(BondId::new(raw)),
-            ));
-        }
-    }
-
-    let Some(basis) = &state.basis else {
-        return Ok(());
-    };
-    let ring_set = &basis.rings;
-    check_install_component_capacity(ring_set.rings().len(), PerceptionComponent::Rings)?;
-
-    let mut covered_atoms = BTreeSet::new();
-    let mut covered_bonds = BTreeSet::new();
-    for (ring_index, ring) in ring_set.rings().iter().enumerate() {
-        validate_installed_ring(molecule, ring_index, ring)?;
-        for atom in ring.atoms.iter().copied() {
-            if !membership.atom_in_ring(atom) {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::InconsistentRingAtomMembership(atom),
-                ));
-            }
-            covered_atoms.insert(atom);
-        }
-        for bond in ring.bonds.iter().copied() {
-            if !membership.bond_in_ring(bond) {
-                return Err(PerceptionError::install(
-                    PerceptionErrorKind::InconsistentRingBondMembership(bond),
-                ));
-            }
-            covered_bonds.insert(bond);
-        }
-    }
-    for atom in membership.ring_atom_ids() {
-        if !covered_atoms.contains(&atom) {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::RingAtomMissingFromBasis(atom),
-            ));
-        }
-    }
-    for bond in membership.ring_bond_ids() {
-        if !covered_bonds.contains(&bond) {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::RingBondMissingFromBasis(bond),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn validate_installed_ring(
-    molecule: &Molecule,
-    ring_index: usize,
-    ring: &Ring,
-) -> Result<(), PerceptionError> {
-    check_install_component_capacity(ring.atoms.len(), PerceptionComponent::RingAtoms)?;
-    check_install_component_capacity(ring.bonds.len(), PerceptionComponent::RingBonds)?;
-    if ring.atoms.len() < 3 {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::MalformedRing {
-                ring: ring_index,
-                reason: MalformedRingReason::TooFewAtoms,
-            },
-        ));
-    }
-    if ring.atoms.len() != ring.bonds.len() {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::MalformedRing {
-                ring: ring_index,
-                reason: MalformedRingReason::AtomBondCountMismatch,
-            },
-        ));
-    }
-    let atom_set = ring.atoms.iter().copied().collect::<BTreeSet<_>>();
-    if atom_set.len() != ring.atoms.len() {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::MalformedRing {
-                ring: ring_index,
-                reason: MalformedRingReason::DuplicateAtom,
-            },
-        ));
-    }
-    let bond_set = ring.bonds.iter().copied().collect::<BTreeSet<_>>();
-    if bond_set.len() != ring.bonds.len() {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::MalformedRing {
-                ring: ring_index,
-                reason: MalformedRingReason::DuplicateBond,
-            },
-        ));
-    }
-
-    let mut degrees = BTreeMap::<AtomId, usize>::new();
-    let mut adjacency = BTreeMap::<AtomId, Vec<AtomId>>::new();
-    for atom in atom_set.iter().copied() {
-        if molecule.atom(atom).is_none() {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::InvalidAtomId(atom),
-            ));
-        }
-        degrees.insert(atom, 0);
-        adjacency.insert(atom, Vec::new());
-    }
-    for bond_id in bond_set {
-        let Some(bond) = molecule.bond(bond_id) else {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::InvalidBondId(bond_id),
-            ));
-        };
-        if !atom_set.contains(&bond.a) || !atom_set.contains(&bond.b) {
-            return Err(PerceptionError::install(
-                PerceptionErrorKind::MalformedRing {
-                    ring: ring_index,
-                    reason: MalformedRingReason::BondEndpointOutsideRing,
-                },
-            ));
-        }
-        *degrees
-            .get_mut(&bond.a)
-            .expect("validated ring endpoint should have a degree") += 1;
-        *degrees
-            .get_mut(&bond.b)
-            .expect("validated ring endpoint should have a degree") += 1;
-        adjacency
-            .get_mut(&bond.a)
-            .expect("validated ring endpoint should have adjacency")
-            .push(bond.b);
-        adjacency
-            .get_mut(&bond.b)
-            .expect("validated ring endpoint should have adjacency")
-            .push(bond.a);
-    }
-    if degrees.values().any(|degree| *degree != 2) {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::MalformedRing {
-                ring: ring_index,
-                reason: MalformedRingReason::NotSimpleCycle,
-            },
-        ));
-    }
-    let start = ring.atoms[0];
-    let mut seen = BTreeSet::from([start]);
-    let mut stack = vec![start];
-    while let Some(atom) = stack.pop() {
-        for neighbor in &adjacency[&atom] {
-            if seen.insert(*neighbor) {
-                stack.push(*neighbor);
-            }
-        }
-    }
-    if seen.len() != atom_set.len() {
-        return Err(PerceptionError::install(
-            PerceptionErrorKind::MalformedRing {
-                ring: ring_index,
-                reason: MalformedRingReason::Disconnected,
-            },
-        ));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -37,13 +37,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         mmcif::parse_str(&text, Default::default())?.interpret(Default::default())?;
     let provenance = interpretation.provenance();
     println!(
-        "informational only; target={}-{}; atoms={}; molecules={}; provenance: {} instances, \
+        "informational only; target={}-{}; atoms={}; molecules={}; provenance: {} atoms, \
          {} coordination records, {} polymer entities; minimum and median of {ROUNDS} rounds",
         std::env::consts::OS,
         std::env::consts::ARCH,
         interpretation.structure().atom_count(),
-        interpretation.topology().instance_count(),
-        provenance.instances().len(),
+        interpretation.topology().molecule_count(),
+        provenance.atoms().iter().flatten().count(),
         provenance.coordination().len(),
         provenance.polymer_entities().len(),
     );

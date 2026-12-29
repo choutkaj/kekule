@@ -5,26 +5,24 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSet,
 };
-use kekule::topology::{
-    AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
-    TopologyBondIndex,
-};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, AtomSelection, BondIndex};
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
-const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
+const BOND0: BondIndex = BondIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
 /// Carbon monoxide at the origin and 1 nm along x, and its carbon.
-fn carbon_monoxide() -> (Structure, InstanceAtomId) {
-    let mut editor = MoleculeEditor::new();
+fn carbon_monoxide() -> (Structure, AtomIndex) {
+    let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -32,13 +30,9 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId) {
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
     editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
-    let instance = MoleculeInstanceId::new(0);
+    let topology = Arc::new(editor.finish().unwrap().0);
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
-    (
-        Structure::new(topology, positions).unwrap(),
-        InstanceAtomId::new(instance, carbon),
-    )
+    (Structure::new(topology, positions).unwrap(), carbon)
 }
 
 #[test]

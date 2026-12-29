@@ -23,7 +23,7 @@ use crate::io::residue_bonds::{
 };
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
-use crate::topology::InstanceAtomId;
+use crate::topology::AtomIndex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 
@@ -102,8 +102,8 @@ impl<'c> ReadBlock<'c> {
         rows: &[AtomRow],
         elements: &[Element],
         connections: &[ConnectionRow],
-        coordination: &[[InstanceAtomId; 2]],
-        row_of: &BTreeMap<InstanceAtomId, usize>,
+        coordination: &[[AtomIndex; 2]],
+        row_of: &BTreeMap<AtomIndex, usize>,
         precision: usize,
         lengths: &BTreeMap<String, i32>,
     ) -> Self {

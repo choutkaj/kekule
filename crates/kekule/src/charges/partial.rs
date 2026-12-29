@@ -1,29 +1,29 @@
-//! Checked partial charges of one topology, and the functions that assign them.
+//! Checked partial charges of one topology, and the function that assigns
+//! them.
 
 use std::sync::Arc;
 
-use super::{ChargeError, ChargeModel, ChargeOrigin, ChargeSystem};
+use super::{ChargeError, ChargeModel, ChargeOrigin};
 use crate::diagnostics::{Countable, LengthMismatch};
-use crate::structure::StructureView;
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::fixed_u32_id::FixedId;
+use crate::topology::{AtomIndex, Molecule, Topology};
 use crate::units::Charge;
 
-/// How far a molecule instance's charges may sum from its formal charge:
-/// 1e-6 e.
+/// How far a molecule's charges may sum from its formal charge: 1e-6 e.
 ///
 /// One tolerance holds for every model, so a [`PartialCharges`] means the
 /// same whatever charged it.
 pub const CHARGE_SUM_TOLERANCE: Charge = Charge::from_e(1e-6);
 
 /// One partial charge per atom of one shared topology, with where each
-/// molecule instance's charges came from.
+/// molecule's charges came from.
 ///
 /// Every value is checked when it is made, by [`assign`],
-/// [`assign_for_structure`], [`Self::from_values`] or
-/// [`Self::from_instances`]: one finite charge per
-/// atom, in elementary charges and dense atom order, one [`ChargeOrigin`]
-/// per instance, and each instance's charges summing to its formal charge
-/// within [`CHARGE_SUM_TOLERANCE`]. Charges are never rescaled.
+/// [`Self::from_values`] or [`Self::from_molecules`]: one finite charge per
+/// atom, in elementary charges and atom order, one [`ChargeOrigin`] per
+/// molecule ([`Topology::molecules`]), and each molecule's charges summing
+/// to its formal charge within [`CHARGE_SUM_TOLERANCE`]. Charges are never
+/// rescaled.
 ///
 /// The value owns no geometry and no force-field parameters; it keeps the
 /// exact topology snapshot it was made for.
@@ -35,13 +35,13 @@ pub struct PartialCharges {
 }
 
 impl PartialCharges {
-    /// Checks charges in dense atom order that all come from `origin`.
+    /// Checks charges in atom order that all come from `origin`.
     ///
     /// # Errors
     ///
     /// - [`ChargeError::Count`] unless there is one charge per atom.
     /// - [`ChargeError::NonFinite`] for the first charge that is not finite.
-    /// - [`ChargeError::Sum`] for the first instance whose charges miss its
+    /// - [`ChargeError::Sum`] for the first molecule whose charges miss its
     ///   formal charge.
     pub fn from_values(
         topology: impl Into<Arc<Topology>>,
@@ -49,27 +49,26 @@ impl PartialCharges {
         origin: ChargeOrigin,
     ) -> Result<Self, ChargeError> {
         let topology = topology.into();
-        let origins = vec![origin; topology.instance_count()];
-        Self::from_instances(topology, charges, origins)
+        let origins = vec![origin; topology.molecule_count()];
+        Self::from_molecules(topology, charges, origins)
     }
 
-    /// Checks charges in dense atom order with one origin per molecule
-    /// instance, in instance order, as charges assigned instance by instance
-    /// from several sources come.
+    /// Checks charges in atom order with one origin per molecule, in
+    /// molecule order, as charges assigned molecule by molecule from several
+    /// sources come.
     ///
     /// These are the checks [`assign`] runs on a model's result.
     ///
     /// ```
     /// use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
-    /// use kekule::topology::Topology;
     ///
-    /// let ions = Topology::from_molecules(kekule::smiles::to_molecules("[Na+].[Cl-]")?)?;
+    /// let ions = kekule::smiles::to_topology("[Na+].[Cl-]")?;
     /// let origins = vec![
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.library")),
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.model")),
     /// ];
     /// let values = vec![1.0, -1.0];
-    /// let charges = PartialCharges::from_instances(ions, values, origins)?;
+    /// let charges = PartialCharges::from_molecules(ions, values, origins)?;
     /// assert_eq!(charges.origins()[1].model().as_str(), "example.model");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -77,11 +76,11 @@ impl PartialCharges {
     /// # Errors
     ///
     /// - [`ChargeError::Count`] unless there is one charge per atom and one
-    ///   origin per instance.
+    ///   origin per molecule.
     /// - [`ChargeError::NonFinite`] for the first charge that is not finite.
-    /// - [`ChargeError::Sum`] for the first instance whose charges miss its
+    /// - [`ChargeError::Sum`] for the first molecule whose charges miss its
     ///   formal charge.
-    pub fn from_instances(
+    pub fn from_molecules(
         topology: impl Into<Arc<Topology>>,
         charges: Vec<f64>,
         origins: Vec<ChargeOrigin>,
@@ -96,26 +95,27 @@ impl PartialCharges {
             )));
         }
         if let Some(index) = charges.iter().position(|q| !q.is_finite()) {
-            return Err(ChargeError::NonFinite(dense(index)));
+            return Err(ChargeError::NonFinite(AtomIndex::from_index(index)));
         }
-        let instances = topology.instance_count();
-        if origins.len() != instances {
+        let molecules = topology.molecule_count();
+        if origins.len() != molecules {
             return Err(ChargeError::Count(LengthMismatch::new(
                 Countable::ChargeOrigin,
-                instances,
+                molecules,
                 origins.len(),
             )));
         }
-        let mut sums = vec![0.0; instances];
-        for (atom, charge) in topology.atom_ids().iter().zip(&charges) {
-            sums[atom.instance().index()] += charge;
-        }
-        for (instance, sum) in topology.instances().zip(sums) {
-            let formal = instance.molecule().formal_charge();
+        for molecule in topology.molecules() {
+            let sum: f64 = molecule
+                .atoms()
+                .iter()
+                .map(|atom| charges[atom.index()])
+                .sum();
+            let formal = molecule.formal_charge();
             let deviation = (sum - formal as f64).abs();
             if deviation.is_nan() || deviation > CHARGE_SUM_TOLERANCE.as_e() {
                 return Err(ChargeError::Sum {
-                    instance: instance.id(),
+                    molecule: molecule.index(),
                     sum: Charge::from_e(sum),
                     formal,
                 });
@@ -139,64 +139,136 @@ impl PartialCharges {
         Arc::clone(&self.topology)
     }
 
-    /// The charges in e, in dense atom order.
+    /// The charges in e, in atom order.
     pub fn charges(&self) -> &[f64] {
         self.charges.as_slice()
     }
 
     /// The charge of one atom, or `None` when the topology has no such atom.
-    pub fn atom(&self, atom: InstanceAtomId) -> Option<Charge> {
-        self.atom_at(self.topology.atom_index(atom)?)
+    pub fn atom(&self, atom: AtomIndex) -> Option<Charge> {
+        self.charges.get(atom.index()).copied().map(Charge::from_e)
     }
 
-    /// The charge of the atom at a dense index, or `None` past the last atom.
-    pub fn atom_at(&self, index: TopologyAtomIndex) -> Option<Charge> {
-        self.charges.get(index.index()).copied().map(Charge::from_e)
-    }
-
-    /// Where each instance's charges came from, in instance order: entry `i`
-    /// is instance `i`'s.
+    /// Where each molecule's charges came from, in molecule order: entry `i`
+    /// is that of [`Topology::molecule`]`(i)`.
     pub fn origins(&self) -> &[ChargeOrigin] {
         &self.origins
     }
+
+    /// Where the charge of `atom` came from, or `None` when the topology has
+    /// no such atom.
+    pub fn origin(&self, atom: AtomIndex) -> Option<&ChargeOrigin> {
+        let molecule = self.topology.molecule_of(atom)?;
+        self.origins.get(molecule.index())
+    }
+}
+
+/// Charges one molecule with `model` and checks the charges as
+/// [`PartialCharges`] does: one finite charge per atom, summing to the
+/// molecule's formal charge within [`CHARGE_SUM_TOLERANCE`]. For a caller
+/// that charges some molecules of a topology itself and leaves others to a
+/// model; [`assign`] charges a whole topology.
+///
+/// ```
+/// use kekule::charges::{self, FormalCharges};
+///
+/// let topology = kekule::smiles::to_topology("O.[Na+]")?;
+/// let sodium = topology.molecule(1).unwrap();
+/// let charged = charges::assign_molecule(&FormalCharges, sodium)?;
+/// assert_eq!(charged.charges(), &[1.0]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// - [`ChargeError::Model`] naming the molecule when the model fails on it,
+///   or with a [`LengthMismatch`] as the source when it does not return one
+///   charge per atom.
+/// - [`ChargeError::NonFinite`] naming the topology atom of a non-finite
+///   charge, and [`ChargeError::Sum`] when the charges do not sum to the
+///   formal charge.
+pub fn assign_molecule(
+    model: &dyn ChargeModel,
+    molecule: Molecule<'_>,
+) -> Result<super::MoleculeCharges, ChargeError> {
+    let index = molecule.index();
+    let charged = model
+        .charge(molecule)
+        .map_err(|error| error.in_molecule(index))?;
+    if charged.charges.len() != molecule.atom_count() {
+        let mismatch = LengthMismatch::new(
+            Countable::PartialCharge,
+            molecule.atom_count(),
+            charged.charges.len(),
+        );
+        return Err(ChargeError::Model {
+            molecule: Some(index),
+            source: Arc::new(mismatch),
+        });
+    }
+    if let Some(local) = charged.charges.iter().position(|q| !q.is_finite()) {
+        return Err(ChargeError::NonFinite(molecule.atoms()[local]));
+    }
+    let sum: f64 = charged.charges.iter().sum();
+    let formal = molecule.formal_charge();
+    let deviation = (sum - formal as f64).abs();
+    if deviation.is_nan() || deviation > CHARGE_SUM_TOLERANCE.as_e() {
+        return Err(ChargeError::Sum {
+            molecule: index,
+            sum: Charge::from_e(sum),
+            formal,
+        });
+    }
+    Ok(charged)
 }
 
 /// Assigns charges to `topology`'s atoms with `model`, and checks them.
 ///
+/// The model charges the representative of each unique molecule
+/// ([`Topology::unique_molecules`]) once, and every member takes its
+/// representative's charges and origin atom for atom.
+///
+/// ```
+/// use kekule::charges::{self, FormalCharges};
+///
+/// let topology = kekule::smiles::to_topology("[Na+].O.[Cl-].O")?;
+/// let charges = charges::assign(&FormalCharges, topology)?;
+/// assert_eq!(charges.charges(), &[1.0, 0.0, -1.0, 0.0]);
+/// assert_eq!(charges.origins().len(), 4);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 ///
-/// - [`ChargeError::GeometryRequired`] for a model that reads coordinates;
-///   use [`assign_for_structure`].
-/// - [`ChargeError::Model`] when the model fails.
-/// - Any error of [`PartialCharges::from_instances`] for the model's
-///   charges and origins.
+/// - [`ChargeError::Model`] naming the representative molecule when the
+///   model fails on it, or with a [`LengthMismatch`] as the source when it
+///   does not return one charge per atom of the molecule.
+/// - Any error of [`PartialCharges::from_molecules`] for the charges.
 pub fn assign(
     model: &dyn ChargeModel,
     topology: impl Into<Arc<Topology>>,
 ) -> Result<PartialCharges, ChargeError> {
     let topology = topology.into();
-    if model.requires_geometry() {
-        return Err(ChargeError::GeometryRequired(model.name()));
+    let unique = topology.unique_molecules();
+    let mut values = Vec::with_capacity(unique.len());
+    let mut class_origins = Vec::with_capacity(unique.len());
+    for class in unique.classes() {
+        let index = class.representative();
+        let molecule = topology.molecule(index).expect("a class names a molecule");
+        let charged = assign_molecule(model, molecule)?;
+        values.push(charged.charges);
+        class_origins.push(charged.origin);
     }
-    let computed = model.compute(ChargeSystem::new(&topology, None))?;
-    PartialCharges::from_instances(topology, computed.charges, computed.origins)
-}
-
-/// Assigns charges to the atoms of `structure`'s topology with `model`, which
-/// may read its coordinates, and checks them.
-///
-/// # Errors
-///
-/// As [`assign`], without [`ChargeError::GeometryRequired`].
-pub fn assign_for_structure(
-    model: &dyn ChargeModel,
-    structure: StructureView<'_>,
-) -> Result<PartialCharges, ChargeError> {
-    let topology = structure.topology_arc();
-    let computed = model.compute(ChargeSystem::new(topology, Some(structure)))?;
-    PartialCharges::from_instances(Arc::clone(topology), computed.charges, computed.origins)
-}
-
-fn dense(index: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(u32::try_from(index).expect("topology atom indices fit in u32"))
+    let charges = unique
+        .expand_atom_values(&topology, &values)
+        .expect("every class has one charge per atom of its representative");
+    let origins = (0..topology.molecule_count())
+        .map(|molecule| {
+            let class = unique
+                .class_of(molecule)
+                .expect("every molecule has a class");
+            class_origins[class].clone()
+        })
+        .collect();
+    PartialCharges::from_molecules(topology, charges, origins)
 }

@@ -4,7 +4,6 @@ use crate::{
     CosineAngle, CosineAngleForm, FourierTerm, HarmonicBond, Inversion, MmSystem, MmSystemError,
     PeriodicTorsion, SigmaMixing, VdwCutoff,
 };
-use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
 
 use crate::uff::UffParameters;
 
@@ -29,7 +28,7 @@ impl UffParameters {
     /// `2^(-1/6)` times the [minimum distance](crate::uff::UffAtomType::vdw_distance),
     /// combined geometrically, and a cutoff at ten minimum distances. The
     /// system's exclusions are the [excluded pairs](Self::excluded_pairs),
-    /// each as dense indices in ascending order, sorted by dense index, with
+    /// each with its atoms in ascending order, sorted by atom index, with
     /// duplicates removed.
     /// The system has no charges, so it has no electrostatics, and its masses
     /// are the topology's standard atomic weights.
@@ -98,11 +97,10 @@ impl UffParameters {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn to_mm_system(&self) -> Result<MmSystem, MmSystemError> {
-        let topology = self.topology();
         let bonds = self
             .bonds()
             .iter()
-            .map(|bond| HarmonicBond::new(dense(topology, bond.atoms()), bond.k(), bond.length()))
+            .map(|bond| HarmonicBond::new(bond.atoms(), bond.k(), bond.length()))
             .collect::<Result<_, _>>()?;
         let angles = self
             .angles()
@@ -124,7 +122,7 @@ impl UffParameters {
                         }
                     }
                 };
-                CosineAngle::new(dense(topology, angle.atoms()), angle.k(), form)
+                CosineAngle::new(angle.atoms(), angle.k(), form)
             })
             .collect::<Result<_, _>>()?;
         let torsions = self
@@ -136,29 +134,22 @@ impl UffParameters {
                     u32::from(torsion.periodicity()),
                     torsion.phase(),
                 )?;
-                Ok(PeriodicTorsion::new(
-                    dense(topology, torsion.atoms()),
-                    vec![term],
-                ))
+                Ok(PeriodicTorsion::new(torsion.atoms(), vec![term]))
             })
             .collect::<Result<_, MmSystemError>>()?;
         let inversions = self
             .inversions()
             .iter()
             .map(|inversion| {
-                Inversion::new(
-                    dense(topology, inversion.atoms()),
-                    inversion.k(),
-                    inversion.coefficients(),
-                )
+                Inversion::new(inversion.atoms(), inversion.k(), inversion.coefficients())
             })
             .collect::<Result<_, _>>()?;
-        // Each pair and the list sorted by dense index, duplicates removed.
+        // Each pair and the list sorted by atom index, duplicates removed.
         let mut exclusions = self
             .excluded_pairs()
             .iter()
             .map(|&pair| {
-                let mut pair = dense(topology, pair);
+                let mut pair = pair;
                 pair.sort_unstable();
                 pair
             })
@@ -184,16 +175,4 @@ impl UffParameters {
             .with_exclusions(exclusions)
             .build()
     }
-}
-
-/// Dense topology indices of parameterized atoms.
-fn dense<const N: usize>(
-    topology: &Topology,
-    atoms: [InstanceAtomId; N],
-) -> [TopologyAtomIndex; N] {
-    atoms.map(|atom| {
-        topology
-            .atom_index(atom)
-            .expect("parameterized atoms belong to the parameterized topology")
-    })
 }

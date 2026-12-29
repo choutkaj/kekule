@@ -4,6 +4,7 @@ use crate::molecule::{StereoValidationError, StereoViolation, UnknownHydrogenCou
 use std::fmt;
 
 use crate::molecule::*;
+use crate::topology::Topology;
 
 mod ranking;
 
@@ -254,7 +255,7 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// Ligand expansion counts every implicit hydrogen, so every atom's implicit
 /// hydrogen count must be known: fixed, or inferred by valence perception
-/// (`Molecule::perceive` or the valence facade). Otherwise assignment reports
+/// (`Topology::perceive` or the valence facade). Otherwise assignment reports
 /// [`CipAssignmentFailure::UnknownHydrogenCount`] for each such atom, ranks
 /// nothing, and leaves perception unchanged.
 ///
@@ -273,7 +274,7 @@ impl fmt::Display for CipAssignmentFailure {
 /// [`CipAssignmentFailure::UnresolvedPriority`] for each element that could not
 /// be ranked.
 pub fn assign_cip_descriptors(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     ranking::assign_cip_descriptors(mol, options)
@@ -299,7 +300,7 @@ pub fn assign_cip_descriptors(
 /// use kekule::stereo::cip::{self, CipAssignmentOptions};
 ///
 /// // The chains of the second center first differ at their third carbons.
-/// let mut molecule = smiles::to_molecules("F[C@H](Cl)CC[C@H](O)CCCF")?.remove(0);
+/// let mut molecule = smiles::to_topology("F[C@H](Cl)CC[C@H](O)CCCF")?;
 /// molecule.perceive()?;
 /// let shallow = CipAssignmentOptions::default().with_max_depth(1);
 /// assert!(cip::assign_cip_descriptors(&mut molecule, shallow).is_err());
@@ -320,7 +321,7 @@ pub fn assign_cip_descriptors(
 /// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
 /// with an unknown implicit hydrogen count.
 pub fn assign_rankable_cip_descriptors(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     ranking::assign_rankable_cip_descriptors(mol, options)

@@ -1,11 +1,14 @@
 //! Ring perception limits and transactional failure.
 use kekule::diagnostics::{LimitExceeded, Resource};
-use kekule::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::perception::rings::{self as rings_api, perceive_rings, RingPerceptionOptions};
 use kekule::perception::PerceptionErrorKind;
+use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, BondIndex};
 
-fn graph(size: usize, edges: &[(usize, usize)]) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+fn graph(size: usize, edges: &[(usize, usize)]) -> Topology {
+    let mut editor = TopologyEditor::new();
     let atoms = (0..size)
         .map(|_| {
             editor
@@ -18,12 +21,15 @@ fn graph(size: usize, edges: &[(usize, usize)]) -> Molecule {
             .add_bond(atoms[left], atoms[right], BondOrder::Single)
             .unwrap();
     }
-    editor.finish().unwrap()
+    editor.finish().unwrap().0
 }
 
-fn ring_molecule(symbols: &[&str], orders: &[BondOrder]) -> (Molecule, Vec<AtomId>, Vec<BondId>) {
+fn ring_molecule(
+    symbols: &[&str],
+    orders: &[BondOrder],
+) -> (Topology, Vec<AtomIndex>, Vec<BondIndex>) {
     assert_eq!(symbols.len(), orders.len());
-    let mut mol = MoleculeEditor::new();
+    let mut mol = TopologyEditor::new();
     let atoms = symbols
         .iter()
         .map(|symbol| {
@@ -41,7 +47,7 @@ fn ring_molecule(symbols: &[&str], orders: &[BondOrder]) -> (Molecule, Vec<AtomI
                 .expect("ring bond should be valid"),
         );
     }
-    (mol.finish().expect("connected ring molecule"), atoms, bonds)
+    (mol.finish().expect("ring molecule").0, atoms, bonds)
 }
 
 #[test]

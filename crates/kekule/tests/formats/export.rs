@@ -1,15 +1,32 @@
 use kekule::descriptors::molecular_formula;
-use kekule::molecule::{Atom, Element, ImplicitHydrogens, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, Element, ImplicitHydrogens};
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::sdf::{self, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::Topology;
+use kekule::topology::{Topology, TopologyEditor};
 use std::num::NonZeroU32;
-use std::sync::Arc;
 
-fn molecule(source: &str) -> Molecule {
-    smiles::to_molecules(source).unwrap().pop().unwrap()
+fn molecule(source: &str) -> Topology {
+    smiles::to_topology(source).unwrap()
+}
+
+/// The atoms, bonds, and stereo of a topology, without its hierarchy, which
+/// a Molfile reader adds and SMILES has none of.
+fn graph(
+    topology: &Topology,
+) -> (
+    Vec<kekule::molecule::Atom>,
+    Vec<kekule::molecule::Bond>,
+    Vec<kekule::stereo::StereoElement>,
+) {
+    (
+        topology.atoms().map(|(_, atom)| atom.clone()).collect(),
+        topology.bonds().map(|(_, bond)| bond.clone()).collect(),
+        (topology.stereo_elements())
+            .map(|(_, element)| element.clone())
+            .collect(),
+    )
 }
 
 #[test]
@@ -58,9 +75,9 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             .with_atom_map(map.and_then(NonZeroU32::new))
             .with_isotope(isotope.and_then(std::num::NonZeroU16::new))
             .with_formal_charge(charge);
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
-        let mut original = editor.finish().unwrap();
+        let (mut original, _) = editor.finish().unwrap();
         for options in [
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
@@ -148,10 +165,10 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
 
 #[test]
 fn canonical_bracket_hydrogens_are_materialized_after_explicit_perception() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap()).with_atom_map(NonZeroU32::new(7));
     editor.add_atom(carbon).unwrap();
-    let mut methane = editor.finish().unwrap();
+    let (mut methane, _) = editor.finish().unwrap();
     assert!(
         smiles::write(&methane, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
@@ -202,9 +219,9 @@ fn minimum_formal_charge_round_trips_without_overflow() {
     let atom = Atom::new(Element::from_symbol("C").unwrap())
         .with_formal_charge(i8::MIN)
         .with_hydrogens(ImplicitHydrogens::Fixed(0));
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom).unwrap();
-    let constructed = editor.finish().unwrap();
+    let (constructed, _) = editor.finish().unwrap();
     for original in [parsed, constructed] {
         for options in [
             smiles::SmilesWriteOptions::ordinary(),
@@ -237,9 +254,7 @@ fn molfile_control_text_in_positional_headers_is_not_a_terminator() {
                 document
                     .interpret(Default::default())
                     .unwrap()
-                    .into_molecules()
-                    .pop()
-                    .unwrap()
+                    .topology()
                     .atom_count(),
                 2
             );
@@ -295,11 +310,11 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
         // preserve the unspecified spin of under-coordinated bracket atoms.
         let original = molecule(source);
         let ids = original.atom_ids().collect::<Vec<_>>();
-        let mut editor = original.to_editor();
+        let mut editor = original.edit();
         for id in ids {
             editor.atom_mut(id).unwrap().set_radical(None);
         }
-        let mut original = editor.finish().unwrap();
+        let (mut original, _) = editor.finish().unwrap();
         let written = molfile::write(
             &original,
             molfile::MolfileWriteOptions::default()
@@ -311,10 +326,9 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
             .unwrap()
             .interpret(Default::default())
             .unwrap()
-            .into_molecules()
-            .pop()
-            .unwrap();
-        assert_eq!(original, restored, "{source} -> {written}");
+            .topology()
+            .clone();
+        assert_eq!(graph(&original), graph(&restored), "{source} -> {written}");
         original.perceive().unwrap();
         restored.perceive().unwrap();
         assert_eq!(
@@ -326,13 +340,14 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
 }
 
 #[test]
-fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_reused_instances() {
+fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_repeated_molecules() {
     let atom =
         Atom::new(Element::from_symbol("C").unwrap()).with_hydrogens(ImplicitHydrogens::Fixed(0));
-    let mut editor = MoleculeEditor::new();
-    editor.add_atom(atom).unwrap();
-    let carbon = Arc::new(editor.finish().unwrap());
-    let topology = Topology::from_molecules(vec![carbon; 1_000]).unwrap();
+    let mut editor = TopologyEditor::new();
+    for _ in 0..1_000 {
+        editor.add_atom(atom.clone()).unwrap();
+    }
+    let (topology, _) = editor.finish().unwrap();
     let structure = Structure::new(topology, Positions::zeros(1_000)).unwrap();
     let molfile = molfile::write(&structure, molfile::MolfileWriteOptions::default())
         .unwrap()
@@ -352,17 +367,17 @@ fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_reused_instanc
         .unwrap()
         .into_structure();
     for mut restored in [molfile_structure, sdf_structure] {
-        assert_eq!(restored.topology().instance_count(), 1_000);
+        assert_eq!(restored.topology().molecule_count(), 1_000);
         assert!(restored
             .topology()
             .atoms()
-            .all(|atom| atom.hydrogens() == ImplicitHydrogens::Fixed(0)));
+            .all(|(_, atom)| atom.hydrogens() == ImplicitHydrogens::Fixed(0)));
         restored.perceive().unwrap();
-        for instance in restored.topology().instances() {
-            let molecule = instance.molecule();
-            let atom = molecule.atom_ids().next().unwrap();
+        let topology = restored.topology();
+        for molecule in topology.molecules() {
+            let atom = molecule.atoms()[0];
             assert_eq!(
-                molecule
+                topology
                     .perception()
                     .valence()
                     .and_then(|valence| valence.inferred_hydrogen_count(atom)),

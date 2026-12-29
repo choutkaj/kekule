@@ -34,7 +34,7 @@ fn ring_frame(offset: f64) -> Frame {
 
 #[test]
 fn selections_frames_and_accumulators_survive_set_perception() {
-    let topology = smiles::to_topology("c1ccccc1").unwrap();
+    let topology = Arc::new(smiles::to_topology("c1ccccc1").unwrap());
     let mut set = time_ordered(Arc::clone(&topology), [ring_frame(0.0), ring_frame(0.5)]);
     let selection = AtomSelection::all(Arc::clone(&topology));
     let mut rmsf = RmsfAccumulator::new(&selection).unwrap();
@@ -75,7 +75,7 @@ fn selections_frames_and_accumulators_survive_set_perception() {
     // An independently published equal topology is still a different layout,
     // so an accumulator of its atoms refuses a geometry of the set.
     let independent = smiles::to_topology("c1ccccc1").unwrap();
-    assert!(independent.same_layout(&topology));
+    assert_eq!(independent, *topology);
     assert!(!independent.shares_layout(&topology));
     let mut unrelated = RmsfAccumulator::new(&AtomSelection::all(independent)).unwrap();
     assert!(unrelated.observe(0, &set.get(0).unwrap(), 1.0).is_err());

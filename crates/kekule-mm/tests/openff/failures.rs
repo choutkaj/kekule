@@ -1,8 +1,8 @@
 //! Failures name every atom they concern, and the charge model's failures
 //! keep its error as their source.
 
-use kekule::molecule::{AtomId, Molecule};
 use kekule::smiles;
+use kekule::topology::{AtomIndex, Topology};
 use kekule_mm::openff::{ChargeMethod, ForceField, OpenffErrorKind};
 
 // Only water's bond and angle have parameters, so other molecules are left
@@ -15,29 +15,28 @@ const WATER: &str = r#"<SMIRNOFF version="0.3" aromaticity_model="OEAroModel_MDL
 <Electrostatics version="0.4" scale14="0.8333333333"/>
 </SMIRNOFF>"#;
 
-fn molecule(text: &str) -> Molecule {
-    smiles::to_molecules(text).unwrap().remove(0)
+fn molecule(text: &str) -> Topology {
+    smiles::to_topology(text).unwrap()
 }
 
-fn ids(indices: &[u32]) -> Vec<AtomId> {
-    indices.iter().map(|&i| AtomId::new(i)).collect()
+fn ids(indices: &[u32]) -> Vec<AtomIndex> {
+    indices.iter().map(|&i| AtomIndex::new(i)).collect()
 }
 
 #[test]
 fn charge_model_failures_keep_the_models_error_as_their_source() {
     use kekule::charges::ChargeError;
-    use kekule::topology::Topology;
 
     let ash = kekule_nagl::NaglModel::ash().unwrap();
     let ff = ForceField::from_offxml(WATER).unwrap();
     // H0 Mg1 O2 Mg3 H4
-    let magnesium = Topology::from_molecule(molecule("[H][Mg]O[Mg][H]")).unwrap();
+    let magnesium = molecule("[H][Mg]O[Mg][H]");
     let error = ff.parameterize_partially(magnesium, &ash).unwrap_err();
     assert_eq!(error.kind(), OpenffErrorKind::Charges);
     assert!(error.atoms().is_empty());
     assert_eq!(
         error.to_string(),
-        "Cannot parameterize molecule definition 0. The charge model \"openff.nagl\" cannot \
+        "Cannot parameterize molecule 0. The charge model \"openff.nagl\" cannot \
          charge the molecule."
     );
     let charges = error.get_ref().unwrap();
@@ -54,23 +53,16 @@ fn charge_model_failures_keep_the_models_error_as_their_source() {
 }
 
 #[test]
-fn system_failures_name_atoms_of_the_failing_definition() {
-    use kekule::topology::{MoleculeInstanceId, Topology};
-    use std::sync::Arc;
-
-    let topology = Topology::from_molecules([molecule("[H]O[H]"), molecule("[H][Mg][H]")]);
-    let topology = Arc::new(topology.unwrap());
-    let magnesium = topology
-        .instance(MoleculeInstanceId::new(1))
-        .unwrap()
-        .definition_id();
+fn system_failures_name_atoms_of_the_failing_molecule() {
+    // H0 O1 H2, then H3 Mg4 H5.
+    let topology = crate::combined(&[&molecule("[H]O[H]"), &molecule("[H][Mg][H]")]);
     let ash = kekule_nagl::NaglModel::ash().unwrap();
     let error = ForceField::rosemary()
         .unwrap()
         .parameterize(topology, &ash)
         .unwrap_err();
-    assert_eq!(error.definition(), Some(magnesium));
-    assert!(error.atoms().contains(&AtomId::new(1)), "{error}");
+    assert_eq!(error.molecule(), Some(1));
+    assert!(error.atoms().contains(&AtomIndex::new(4)), "{error}");
 }
 
 #[test]
@@ -79,7 +71,7 @@ fn unassigned_interactions_name_all_their_atoms() {
     // H0 C1 H2 H3 O4 H5: three C-H bonds and C-O lack parameters; O-H has one.
     let methanol = molecule("[H]C([H])([H])O[H]");
     let error = ff
-        .parameterize_molecule(methanol.clone(), ChargeMethod::LibraryOnly)
+        .parameterize(methanol.clone(), ChargeMethod::LibraryOnly)
         .unwrap_err();
     assert_eq!(error.kind(), OpenffErrorKind::Unparameterized);
     assert_eq!(error.atoms(), ids(&[0, 1, 2, 3, 4]));
@@ -88,17 +80,17 @@ fn unassigned_interactions_name_all_their_atoms() {
         "4 bonds have no bond parameter. The first involves atoms 0 and 1."
     );
     // Labels list the same interactions beside those with a rule.
-    let labels = ff.label_molecule(&methanol).unwrap();
+    let labels = ff.label_molecule(methanol.molecule(0).unwrap()).unwrap();
     let unassigned = labels.unassigned();
-    let pairs = [[0, 1], [1, 2], [1, 3], [1, 4]].map(|pair| pair.map(AtomId::new));
+    let pairs = [[0, 1], [1, 2], [1, 3], [1, 4]].map(|pair| pair.map(AtomIndex::new));
     assert_eq!(unassigned.bonds(), pairs);
     assert_eq!(
         labels.bonds().keys().collect::<Vec<_>>(),
-        [&[4, 5].map(AtomId::new)]
+        [&[4, 5].map(AtomIndex::new)]
     );
     assert_eq!((labels.angles().len(), unassigned.angles().len()), (7, 0));
     let torsions = [[0, 1, 4, 5], [2, 1, 4, 5], [3, 1, 4, 5]];
-    let torsions = torsions.map(|atoms| atoms.map(AtomId::new));
+    let torsions = torsions.map(|atoms| atoms.map(AtomIndex::new));
     assert_eq!(unassigned.proper_torsions(), torsions);
     assert!(unassigned.vdw().is_empty() && !unassigned.is_empty());
 }
@@ -107,7 +99,9 @@ fn unassigned_interactions_name_all_their_atoms() {
 fn implicit_hydrogens_and_radicals_name_their_atoms() {
     let ff = ForceField::rosemary().unwrap();
     // C0 O1 C2: both carbons have implicit hydrogens.
-    let error = ff.label_molecule(&molecule("COC")).unwrap_err();
+    let error = ff
+        .label_molecule(molecule("COC").molecule(0).unwrap())
+        .unwrap_err();
     assert_eq!(error.kind(), OpenffErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), ids(&[0, 2]));
     assert_eq!(
@@ -116,7 +110,7 @@ fn implicit_hydrogens_and_radicals_name_their_atoms() {
     );
     // H0 C1 H2 H3 C4 H5 H6: C4 is a radical.
     let error = ff
-        .label_molecule(&molecule("[H]C([H])([H])[C]([H])[H]"))
+        .label_molecule(molecule("[H]C([H])([H])[C]([H])[H]").molecule(0).unwrap())
         .unwrap_err();
     assert_eq!(error.kind(), OpenffErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), ids(&[4]), "{error}");
@@ -131,7 +125,7 @@ fn failures_without_particular_atoms_name_none() {
     water.add_hydrogens(Default::default()).unwrap();
     let error = ForceField::from_offxml(WATER)
         .unwrap()
-        .parameterize_molecule(water, ChargeMethod::LibraryOnly)
+        .parameterize(water, ChargeMethod::LibraryOnly)
         .unwrap_err();
     assert_eq!(error.kind(), OpenffErrorKind::Charges);
     assert!(error.atoms().is_empty());

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use kekule::smiles::{self, SmilesWriteOptions};
-use kekule::{molecule::AtomId, perception::Perception};
+use kekule::{perception::Perception, topology::AtomIndex};
 
 use crate::corpus::{assert_invariant, molecules};
 use crate::support::{cip_labels, try_cip_labels};
@@ -67,8 +67,8 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
             .map(|(focus, label)| {
                 let image = focus.try_map(|atom| {
                     removal
-                        .correspondence()
-                        .atom(AtomId::new(u32::try_from(atom).unwrap()))
+                        .edit_map()
+                        .atom(AtomIndex::new(u32::try_from(atom).unwrap()))
                         .map(|id| id.index())
                 });
                 (image, label.clone())

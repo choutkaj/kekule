@@ -30,7 +30,7 @@ use kekule::formats::{
 };
 use kekule::molecule::BondOrder;
 use kekule::provenance::{AtomProvenance, StructureProvenance};
-use kekule::topology::{ResidueId, Topology};
+use kekule::topology::{ResidueIndex, Topology};
 use kekule::{mmcif, pdb};
 
 const ROUNDS: usize = 7;
@@ -220,19 +220,14 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
 fn residue_keys(
     topology: &Topology,
     provenance: &StructureProvenance,
-) -> BTreeMap<ResidueId, Residue> {
-    provenance
-        .instances()
-        .iter()
-        .flat_map(|instance| {
-            let model = instance.coordinate_model_id();
-            instance.atoms().iter().filter_map(move |atom| {
-                let residue = topology
-                    .atom(atom.atom())
-                    .expect("provenance names atoms of the topology")
-                    .residue()?;
-                Some((residue.id(), residue_of(atom, model)))
-            })
+) -> BTreeMap<ResidueIndex, Residue> {
+    let model = provenance.selected_model().unwrap_or_default();
+    topology
+        .atom_ids()
+        .filter_map(|atom| {
+            let source = provenance.atom(atom)?;
+            let residue = topology.residue_of(atom)?;
+            Some((residue.index(), residue_of(source, model)))
         })
         .collect()
 }
@@ -241,15 +236,12 @@ fn chemistry(
     topology: &Topology,
     provenance: &StructureProvenance,
 ) -> BTreeMap<Residue, Chemistry> {
-    let instances = provenance.instances();
-    let atoms = instances
-        .iter()
-        .flat_map(|instance| {
-            let model = instance.coordinate_model_id();
-            instance
-                .atoms()
-                .iter()
-                .map(move |atom| (atom.atom(), (residue_of(atom, model), atom.atom_name())))
+    let model = provenance.selected_model().unwrap_or_default();
+    let atoms = topology
+        .atom_ids()
+        .filter_map(|atom| {
+            let source = provenance.atom(atom)?;
+            Some((atom, (residue_of(source, model), source.atom_name())))
         })
         .collect::<BTreeMap<_, _>>();
     let mut residues = BTreeMap::<_, Chemistry>::new();
@@ -259,13 +251,12 @@ fn chemistry(
             .expect("provenance names atoms of the topology");
         let chemistry = residues.entry(residue.clone()).or_default();
         let name = (*name).to_owned();
-        for bond in atom.bonds() {
-            let partner = bond
-                .atoms()
-                .into_iter()
-                .find(|partner| partner.id() != id)
-                .expect("a bond joins two atoms");
-            let (partner_residue, partner_name) = &atoms[&partner.id()];
+        let bonds = topology
+            .incident_bonds(id)
+            .expect("provenance names atoms of the topology");
+        for (_, bond) in bonds {
+            let partner = if bond.a() == id { bond.b() } else { bond.a() };
+            let (partner_residue, partner_name) = &atoms[&partner];
             let bonded = [
                 name.clone(),
                 partner_residue.0.clone(),
@@ -275,12 +266,12 @@ fn chemistry(
                 .bonds
                 .entry(bonded)
                 .or_default()
-                .push(bond.bond().order());
+                .push(bond.order());
         }
+        chemistry.charges.insert(name.clone(), atom.formal_charge());
         chemistry
-            .charges
-            .insert(name.clone(), atom.atom().formal_charge());
-        chemistry.hydrogens.insert(name, atom.total_hydrogens());
+            .hydrogens
+            .insert(name, topology.total_hydrogens(id));
     }
     residues
 }

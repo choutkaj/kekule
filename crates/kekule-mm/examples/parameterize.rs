@@ -18,11 +18,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             input = arg;
         }
     }
-    let mut molecules = smiles::to_molecules(&input)?;
-    if molecules.len() != 1 {
+    let mut molecule = smiles::to_topology(&input)?;
+    if molecule.molecule_count() != 1 {
         return Err("supply one connected molecule".into());
     }
-    let mut molecule = molecules.remove(0);
     molecule.perceive()?;
     molecule.add_hydrogens(Default::default())?;
     let atoms = molecule.atom_count();
@@ -30,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(directory) => NaglModel::load(directory)?,
         None => NaglModel::ash()?,
     };
-    let p = ForceField::rosemary()?.parameterize_molecule(molecule, &model)?;
+    let p = ForceField::rosemary()?.parameterize(molecule, &model)?;
     println!(
         "{atoms} atoms, {} bonds, {} angles, {} proper torsions, {} improper terms",
         p.bonds().len(),

@@ -115,17 +115,17 @@ use kekule::smiles;
 use kekule_nagl::NaglModel;
 use kekule_mm::openff::{ChargeMethod, ForceField};
 
-let mut molecule = smiles::to_molecules("CCO")?.remove(0);
+let mut molecule = smiles::to_topology("CCO")?;
 molecule.perceive()?;
 molecule.add_hydrogens(Default::default())?;
 let model = NaglModel::ash()?;
 let rosemary = ForceField::rosemary()?;
-let parameters = rosemary.parameterize_molecule(molecule, &model)?;
+let parameters = rosemary.parameterize(molecule, &model)?;
 assert_eq!(parameters.charge_origins().len(), 1);
 
 // Library-charged systems need no model.
-let sodium = smiles::to_molecules("[Na+]")?.remove(0);
-let ion = rosemary.parameterize_molecule(sodium, ChargeMethod::LibraryOnly)?;
+let sodium = smiles::to_topology("[Na+]")?;
+let ion = rosemary.parameterize(sodium, ChargeMethod::LibraryOnly)?;
 assert_eq!(ion.charges(), &[1.0]);
 
 // The charges as Kekule partial charges, checked by its charge contract.
@@ -138,29 +138,28 @@ NAGL models come from the `kekule-nagl` crate, which this crate does not
 depend on: add `kekule-nagl` to use `NaglModel`, or charge with any other
 `kekule::charges::ChargeModel`.
 
-For systems, call `parameterize(topology, charges)` with an `Arc<Topology>`.
-Results retain that exact snapshot; reusable definitions are assigned once and
-expanded to qualified instance atoms. Dense charge and vdW arrays follow
+Call `parameterize(topology, charges)` with a `Topology` or an
+`Arc<Topology>`. Results retain that exact snapshot; each unique molecule is
+assigned once and expanded to every molecule like it. Dense charge and vdW arrays follow
 `topology.atom_ids()` order. Input molecules must already contain all hydrogen
 atoms. The engine neither adds atoms nor changes the input topology or its
 properties. `ForceField`, `NaglModel`, and results are `Send + Sync`, so one
 compiled force field and model can serve concurrent parameterizations.
 `ParameterizedTopology::to_partial_charges()` returns the charges as
 `kekule::charges::PartialCharges`, with `charge_origins()`, one origin per
-instance: named `openff.library` with a `LibraryCharges` detail and no model
+molecule: named `openff.library` with a `LibraryCharges` detail and no model
 ID, or the origin the charge model or the supplied charges gave.
 
 ## Errors
 
 Every failure, lowering with `to_mm_system` included, is a `kekule_mm::openff::OpenffError`. `OpenffError::kind()` returns a stable
 `OpenffErrorKind` for programmatic handling. The display text is one or two
-sentences: the file or molecule definition that failed, such as `Cannot
-parameterize molecule definition 2.`, then the detail, such as `Atoms 3 and 5
-have no vdW parameter.` Failures inside one molecule of a system name its definition through
-`OpenffError::definition()`, and file failures name the file through `OpenffError::path()`.
+sentences: the file or molecule that failed, such as `Cannot
+parameterize molecule 2.`, then the detail, such as `Atoms 3 and 5
+have no vdW parameter.` Failures inside one molecule of a system name the first molecule
+like it through `OpenffError::molecule()`, and file failures name the file through `OpenffError::path()`.
 Failures caused by particular atoms name every such atom through
-`OpenffError::atoms()`, as IDs of that definition's molecule or of the molecule passed
-in: all atoms with implicit hydrogens or radicals, and every atom of the
+`OpenffError::atoms()`, as indices of the topology passed in: all atoms with implicit hydrogens or radicals, and every atom of the
 interactions a handler leaves unassigned. Other failures name no atom. A
 failure of the charge model is a `Charges` failure whose source is its
 `kekule::charges::ChargeError`, which names the model's own error in turn.
@@ -223,12 +222,12 @@ chemical bonds nor change nonbonded exception connectivity.
 Constrained bond/angle terms remain available; a future evaluation backend must
 choose how to treat constrained degrees of freedom. Explicit pair exceptions
 cover shortest graph distances 1, 2 and 3, with independent vdW/electrostatic
-scales. All other pairs have scale 1, including pairs between instances.
+scales. All other pairs have scale 1, including pairs between molecules.
 Nonbonded cutoffs, switching widths, methods and combining rules are retained.
 
 Charge precedence is complete LibraryCharges coverage, then the charge model;
 supplied charges replace both. A partial library assignment falls back for
-the whole molecule. The model charges each molecule definition, as given, on
+the whole molecule. The model charges each unique molecule, as given, on
 its own; with a NAGL model, see `kekule-nagl`'s `CONTRACT.md` for its lookup
 table, inference and total-charge correction. Library charges must sum to the
 formal charge within 1e-6 e. Library provenance retains the matched parameter
@@ -276,7 +275,7 @@ chloride differ. It lives in `kekule-nagl`'s `tests/fixtures/audit.json.gz`,
 which these tests read too. `tests/fixtures/solvent.json` holds OpenFF's labels, charges and
 parameters of the bundled release's water, ions and xenon.
 Focused tests cover precedence, constraints, library charge fallback, repeated
-instances, topology identity and improper expansion. An optional model test
+molecules, topology identity and improper expansion. An optional model test
 also checks charges against the archived official observations:
 
 This test runs by default against the bundled Ash model:

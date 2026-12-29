@@ -6,10 +6,11 @@
 
 use super::{
     ChargeDetail, ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin,
-    ChargeSystem, ComputedCharges, DefinitionCharges,
+    MoleculeCharges,
 };
-use crate::molecule::{AtomId, ConjugationPerception, Molecule};
+use crate::molecule::ConjugationPerception;
 use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
+use crate::topology::{AtomIndex, Molecule, Topology};
 use crate::units::Charge;
 
 /// The damping of the first iteration's charge transfer (RDKit's `DAMP`).
@@ -122,10 +123,10 @@ impl GasteigerOptions {
 /// A [`ChargeOrigin`] of the Gasteiger model records its options.
 impl ChargeDetail for GasteigerOptions {}
 
-/// The Gasteiger charges of one molecule, as [`gasteiger_charges`] computed
-/// them.
+/// The Gasteiger charges of a topology's atoms, as [`gasteiger_charges`]
+/// computed them.
 ///
-/// The result owns its values and is not tied to the molecule.
+/// The result owns its values and is not tied to the topology.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GasteigerCharges {
     atoms: Vec<f64>,
@@ -133,32 +134,32 @@ pub struct GasteigerCharges {
 }
 
 impl GasteigerCharges {
-    /// The charge of every atom in e, in atom ID order (RDKit's
+    /// The charge of every atom in e, in atom order (RDKit's
     /// `_GasteigerCharge`).
     pub fn atom_charges(&self) -> &[f64] {
         self.atoms.as_slice()
     }
 
-    /// The total charge of every atom's implicit hydrogens in e, in atom ID
+    /// The total charge of every atom's implicit hydrogens in e, in atom
     /// order, zero for an atom without any (RDKit's `_GasteigerHCharge`).
     /// Each of an atom's implicit hydrogens carries an equal share.
     pub fn implicit_hydrogen_charges(&self) -> &[f64] {
         self.hydrogens.as_slice()
     }
 
-    /// The charge of one atom, or `None` when the molecule has no such atom.
-    pub fn atom(&self, atom: AtomId) -> Option<Charge> {
+    /// The charge of one atom, or `None` when the topology has no such atom.
+    pub fn atom(&self, atom: AtomIndex) -> Option<Charge> {
         self.atoms.get(atom.index()).copied().map(Charge::from_e)
     }
 }
 
-/// Computes the Gasteiger-Marsili charges of `molecule`'s atoms and implicit
-/// hydrogens, as RDKit's `computeGasteigerCharges` of Release_2026_03_3
-/// does.
+/// Computes the Gasteiger-Marsili charges of the atoms and implicit
+/// hydrogens of every molecule of `topology`, as RDKit's
+/// `computeGasteigerCharges` of Release_2026_03_3 does.
 ///
 /// The function reads installed perception and changes nothing: it needs
 /// installed conjugation and a known implicit hydrogen count at every atom,
-/// which [`Molecule::perceive`] installs, as
+/// which [`Topology::perceive`] installs, as
 /// [`atom_hybridizations`] does. Implicit and explicit hydrogens are both
 /// charged; an atom's implicit hydrogens share one total, which
 /// [`GasteigerCharges::implicit_hydrogen_charges`] gives.
@@ -224,7 +225,7 @@ impl GasteigerCharges {
 ///
 /// // One iteration of methane by hand: carbon's 7.98 V against hydrogen's
 /// // 7.17 V, over hydrogen's ionization term of 20.02 V, damped by half.
-/// let mut methane = kekule::smiles::to_molecules("C")?.remove(0);
+/// let mut methane = kekule::smiles::to_topology("C")?;
 /// methane.perceive()?;
 /// let charges = gasteiger_charges(&methane, GasteigerOptions::default().with_iterations(1))?;
 /// let carbon = -4.0 * 0.81 / 20.02 * 0.5;
@@ -240,7 +241,7 @@ impl GasteigerCharges {
 ///   one metal endpoint.
 /// - [`ChargeModelError::Unparameterized`] for atoms without a row, as above.
 pub fn gasteiger_charges(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: GasteigerOptions,
 ) -> Result<GasteigerCharges, ChargeModelError> {
     let hybridizations = atom_hybridizations(molecule, HybridizationModel::RdkitLike)
@@ -301,7 +302,7 @@ pub fn gasteiger_charges(
             let mut dq = 0.0;
             for (_, bond) in molecule
                 .incident_bonds(atom)
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
             {
                 let neighbour = bond.other_atom(atom).index();
                 let dx = electronegativity[neighbour] - electronegativity[index];
@@ -332,8 +333,8 @@ pub fn gasteiger_charges(
 
 /// Rule 1: the row `atom` reads, by its element and hybridization.
 fn mode(
-    molecule: &Molecule,
-    atom: AtomId,
+    molecule: &Topology,
+    atom: AtomIndex,
     number: u8,
     hybridization: Hybridization,
 ) -> Option<Mode> {
@@ -345,11 +346,11 @@ fn mode(
         _ if number == 16 => {
             let oxygens = molecule
                 .neighbors(atom)
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
                 .filter(|&neighbour| {
                     molecule
                         .atom(neighbour)
-                        .expect("bonds join atoms of the molecule")
+                        .expect("bonds join atoms of the topology")
                         .element()
                         .atomic_number()
                         == 8
@@ -365,16 +366,16 @@ fn mode(
     }
 }
 
-fn bonded(molecule: &Molecule, atom: AtomId) -> bool {
+fn bonded(molecule: &Topology, atom: AtomIndex) -> bool {
     molecule
         .incident_bonds(atom)
-        .expect("atom IDs come from this molecule")
+        .expect("atom indices come from this topology")
         .len()
         > 0
 }
 
 /// Rule 4, RDKit's `splitChargeConjugated`.
-fn initial_charges(molecule: &Molecule, conjugation: &ConjugationPerception) -> Vec<f64> {
+fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> Vec<f64> {
     let mut charges = vec![0.0_f64; molecule.atom_count()];
     for (atom, data) in molecule.atoms() {
         let mut formal = f64::from(data.formal_charge());
@@ -385,7 +386,7 @@ fn initial_charges(molecule: &Molecule, conjugation: &ConjugationPerception) -> 
         let mut collected = vec![atom];
         for (first, bond) in molecule
             .incident_bonds(atom)
-            .expect("atom IDs come from this molecule")
+            .expect("atom indices come from this topology")
         {
             if !conjugation.bond_is_conjugated(first) {
                 continue;
@@ -393,7 +394,7 @@ fn initial_charges(molecule: &Molecule, conjugation: &ConjugationPerception) -> 
             let middle = bond.other_atom(atom);
             for (second, bond) in molecule
                 .incident_bonds(middle)
-                .expect("bonds join atoms of the molecule")
+                .expect("bonds join atoms of the topology")
             {
                 if second == first || !conjugation.bond_is_conjugated(second) {
                     continue;
@@ -401,7 +402,7 @@ fn initial_charges(molecule: &Molecule, conjugation: &ConjugationPerception) -> 
                 let end = bond.other_atom(middle);
                 let end_data = molecule
                     .atom(end)
-                    .expect("bonds join atoms of the molecule");
+                    .expect("bonds join atoms of the topology");
                 if end_data.element().atomic_number() == element {
                     formal += f64::from(end_data.formal_charge());
                     collected.push(end);
@@ -417,15 +418,14 @@ fn initial_charges(molecule: &Molecule, conjugation: &ConjugationPerception) -> 
 }
 
 /// The charge model `kekule.gasteiger`: [`gasteiger_charges`] of a private,
-/// perceived copy of each molecule definition, whose hydrogens must all be
-/// atoms.
+/// perceived copy of each molecule, whose hydrogens must all be atoms.
 ///
-/// Each definition is perceived with
-/// [`Molecule::perceive`] before its charges are computed, so a topology
-/// needs no installed perception; the definition is not changed. A
-/// definition with implicit hydrogens fails, so the charges of every
-/// instance sum over its own atoms. Origins record the
-/// [`GasteigerOptions`] as detail.
+/// Each molecule is copied out ([`Molecule::to_topology`]) and perceived
+/// with [`Topology::perceive`] before its charges are computed, so a
+/// topology needs no installed perception; the input is not changed. A
+/// molecule with implicit hydrogens fails, so the charges of every molecule
+/// sum over its own atoms. Origins record the [`GasteigerOptions`] as
+/// detail.
 ///
 /// The charges are RDKit's Gasteiger charges with the departures that
 /// [`gasteiger_charges`] lists; one of them fails here with
@@ -434,8 +434,9 @@ fn initial_charges(molecule: &Molecule, conjugation: &ConjugationPerception) -> 
 /// # Errors
 ///
 /// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// definition, with a [`ChargeModelError`] as the source: perception failed,
+/// molecule, with a [`ChargeModelError`] as the source: perception failed,
 /// atoms have implicit hydrogens, or an error of [`gasteiger_charges`].
+/// Its atoms are named by their topology indices.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Gasteiger {
     options: GasteigerOptions,
@@ -454,19 +455,24 @@ impl Gasteiger {
         self.options
     }
 
-    fn definition(&self, molecule: &Molecule) -> Result<Vec<f64>, ChargeModelError> {
-        let mut copy = molecule.clone();
-        copy.perceive().map_err(ChargeModelError::from)?;
+    fn molecule_charges(&self, molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
+        let atoms = molecule.atoms();
+        let (mut copy, _) = molecule.to_topology();
+        copy.perceive()
+            .map_err(|error| ChargeModelError::from(error.mapped(atoms, molecule.bonds())))?;
         let implicit: Vec<_> = copy
             .atom_ids()
             .filter(|&atom| copy.implicit_hydrogens(atom) != Some(0))
+            .map(|atom| atoms[atom.index()])
             .collect();
         if !implicit.is_empty() {
             return Err(ChargeModelError::ImplicitHydrogens {
                 atoms: implicit.into_boxed_slice(),
             });
         }
-        Ok(gasteiger_charges(&copy, self.options)?.atoms)
+        gasteiger_charges(&copy, self.options)
+            .map(|charges| charges.atoms)
+            .map_err(|error| error.mapped(atoms, molecule.bonds()))
     }
 }
 
@@ -475,13 +481,13 @@ impl ChargeModel for Gasteiger {
         Self::NAME
     }
 
-    fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        ComputedCharges::per_definition(system.topology(), |definition| {
-            let charges = self.definition(definition.molecule())?;
-            Ok::<_, ChargeModelError>(DefinitionCharges::new(
-                charges,
-                ChargeOrigin::new(Self::NAME).with_detail(self.options),
-            ))
-        })
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+        let charges = self
+            .molecule_charges(molecule)
+            .map_err(ChargeError::model)?;
+        Ok(MoleculeCharges::new(
+            charges,
+            ChargeOrigin::new(Self::NAME).with_detail(self.options),
+        ))
     }
 }

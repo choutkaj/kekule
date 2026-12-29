@@ -2,9 +2,10 @@ use crate::failure::{Cancellation, LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::molecule::*;
+use crate::topology::Topology;
 
 pub(crate) fn compute_ring_membership<L: SlotLiveness>(mol: &Graph<L>) -> RingMembership {
-    let mut graph = vec![Vec::<(AtomId, BondId)>::new(); mol.atom_slot_count()];
+    let mut graph = vec![Vec::<(AtomIndex, BondIndex)>::new(); mol.atom_slot_count()];
     let mut live_bonds = Vec::new();
     for (bond_id, bond) in mol.bonds() {
         if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
@@ -49,7 +50,7 @@ pub(crate) fn compute_ring_membership<L: SlotLiveness>(mol: &Graph<L>) -> RingMe
 
 pub(crate) fn bond_in_ring_smaller_than<L: SlotLiveness>(
     mol: &Graph<L>,
-    bond_id: BondId,
+    bond_id: BondIndex,
     ring_size: usize,
 ) -> bool {
     let Some(bond) = mol.bond(bond_id) else {
@@ -87,16 +88,16 @@ pub(crate) fn bond_in_ring_smaller_than<L: SlotLiveness>(
 }
 
 fn ring_dfs_iterative(
-    start: AtomId,
-    graph: &[Vec<(AtomId, BondId)>],
+    start: AtomIndex,
+    graph: &[Vec<(AtomIndex, BondIndex)>],
     discovery: &mut [Option<usize>],
     low: &mut [usize],
     bridge: &mut [bool],
     time: &mut usize,
 ) {
     struct Frame {
-        atom: AtomId,
-        parent_bond: Option<BondId>,
+        atom: AtomIndex,
+        parent_bond: Option<BondIndex>,
         next_edge: usize,
     }
 
@@ -169,7 +170,7 @@ pub enum RingPerceptionScope {
 /// bond scans, and ring comparisons during pruning and symmetrization.
 ///
 /// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Molecule::perceive`] installs, uses [`Self::for_molecule`], whose bounds
+/// [`Topology::perceive`] installs, uses [`Self::for_molecule`], whose bounds
 /// grow with the molecule.
 pub struct RingPerceptionOptions {
     scope: RingPerceptionScope,
@@ -352,7 +353,7 @@ impl RingPerceptionOptions {
 
     /// The bounds the default perception profile uses for `molecule`:
     /// [`Self::for_graph`] over its atom and bond storage slots.
-    pub fn for_molecule(molecule: &Molecule) -> Self {
+    pub fn for_molecule(molecule: &Topology) -> Self {
         Self::for_graph(
             molecule.graph.atom_slot_count(),
             molecule.graph.bond_slot_count(),
@@ -385,7 +386,7 @@ impl RingPerceptionOptions {
 /// [`PerceptionErrorKind::IncompleteRingCoverage`] when even the fallback
 /// basis leaves a cyclic bond uncovered.
 pub fn perceive_rings(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: RingPerceptionOptions,
 ) -> Result<(), PerceptionError> {
     perceive_rings_cancellable(mol, options, None)
@@ -393,7 +394,7 @@ pub fn perceive_rings(
 
 /// [`perceive_rings`], polling `cancellation` as the basis search works.
 pub(crate) fn perceive_rings_cancellable(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: RingPerceptionOptions,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
@@ -436,7 +437,7 @@ pub(crate) fn perceive_rings_cancellable(
 }
 
 struct ActiveRingGraph {
-    adjacency: Vec<Vec<(AtomId, BondId)>>,
+    adjacency: Vec<Vec<(AtomIndex, BondIndex)>>,
     active_bonds: Vec<bool>,
     atom_degrees: Vec<usize>,
     /// Bonds on at least one cycle. Smallest-ring searches traverse only these:
@@ -446,11 +447,11 @@ struct ActiveRingGraph {
 }
 
 impl ActiveRingGraph {
-    fn new(mol: &Molecule) -> Self {
+    fn new(mol: &Topology) -> Self {
         Self::with_ring_bonds(mol, &compute_ring_membership(mol.graph()))
     }
 
-    fn with_ring_bonds(mol: &Molecule, membership: &RingMembership) -> Self {
+    fn with_ring_bonds(mol: &Topology, membership: &RingMembership) -> Self {
         let mut adjacency = vec![Vec::new(); mol.atom_slot_count()];
         let mut active_bonds = vec![false; mol.bond_slot_count()];
         let mut atom_degrees = vec![0usize; mol.atom_slot_count()];
@@ -472,7 +473,10 @@ impl ActiveRingGraph {
         }
     }
 
-    fn active_neighbors(&self, atom: AtomId) -> impl Iterator<Item = (AtomId, BondId)> + '_ {
+    fn active_neighbors(
+        &self,
+        atom: AtomIndex,
+    ) -> impl Iterator<Item = (AtomIndex, BondIndex)> + '_ {
         self.adjacency[atom.index()]
             .iter()
             .copied()
@@ -480,12 +484,15 @@ impl ActiveRingGraph {
     }
 
     /// Active neighbors across ring bonds, in adjacency order.
-    fn active_ring_neighbors(&self, atom: AtomId) -> impl Iterator<Item = (AtomId, BondId)> + '_ {
+    fn active_ring_neighbors(
+        &self,
+        atom: AtomIndex,
+    ) -> impl Iterator<Item = (AtomIndex, BondIndex)> + '_ {
         self.active_neighbors(atom)
             .filter(|(_, bond)| self.ring_bonds[bond.index()])
     }
 
-    fn trim_atom(&mut self, atom: AtomId, changed: &mut VecDeque<AtomId>) {
+    fn trim_atom(&mut self, atom: AtomIndex, changed: &mut VecDeque<AtomIndex>) {
         for index in 0..self.adjacency[atom.index()].len() {
             let (other, bond) = self.adjacency[atom.index()][index];
             if !self.active_bonds[bond.index()] {
@@ -500,7 +507,11 @@ impl ActiveRingGraph {
 
     /// Deactivates the active bonds of `atom` without trimming further atoms,
     /// recording each so that [`Self::restore`] can undo it.
-    fn trim_atom_undoably(&mut self, atom: AtomId, trimmed: &mut Vec<(BondId, AtomId, AtomId)>) {
+    fn trim_atom_undoably(
+        &mut self,
+        atom: AtomIndex,
+        trimmed: &mut Vec<(BondIndex, AtomIndex, AtomIndex)>,
+    ) {
         for index in 0..self.adjacency[atom.index()].len() {
             let (other, bond) = self.adjacency[atom.index()][index];
             if self.active_bonds[bond.index()] {
@@ -511,7 +522,7 @@ impl ActiveRingGraph {
     }
 
     /// Reactivates the bonds that [`Self::trim_atom_undoably`] recorded.
-    fn restore(&mut self, trimmed: &mut Vec<(BondId, AtomId, AtomId)>) {
+    fn restore(&mut self, trimmed: &mut Vec<(BondIndex, AtomIndex, AtomIndex)>) {
         for (bond, atom, other) in trimmed.drain(..).rev() {
             self.active_bonds[bond.index()] = true;
             self.atom_degrees[atom.index()] += 1;
@@ -519,7 +530,7 @@ impl ActiveRingGraph {
         }
     }
 
-    fn deactivate(&mut self, bond: BondId, atom: AtomId, other: AtomId) {
+    fn deactivate(&mut self, bond: BondIndex, atom: AtomIndex, other: AtomIndex) {
         self.active_bonds[bond.index()] = false;
         self.atom_degrees[other.index()] = self.atom_degrees[other.index()].saturating_sub(1);
         self.atom_degrees[atom.index()] = self.atom_degrees[atom.index()].saturating_sub(1);
@@ -527,13 +538,13 @@ impl ActiveRingGraph {
 }
 
 fn figueras_sssr_candidates(
-    mol: &Molecule,
+    mol: &Topology,
     membership: &RingMembership,
     tracker: &mut RingWorkTracker,
 ) -> Result<(Vec<Ring>, Vec<Ring>), PerceptionError> {
     let mut graph = ActiveRingGraph::with_ring_bonds(mol, membership);
     let fragments = active_fragments(mol, &graph);
-    let mut seen_invariants = BTreeSet::<Vec<AtomId>>::new();
+    let mut seen_invariants = BTreeSet::<Vec<AtomIndex>>::new();
     let mut all_sssr = Vec::new();
     let mut all_extras = Vec::new();
     let mut discovered = RingMembership {
@@ -648,7 +659,7 @@ fn figueras_sssr_candidates(
     Ok((all_sssr, all_extras))
 }
 
-fn active_fragments(mol: &Molecule, graph: &ActiveRingGraph) -> Vec<Vec<AtomId>> {
+fn active_fragments(mol: &Topology, graph: &ActiveRingGraph) -> Vec<Vec<AtomIndex>> {
     let mut seen = vec![false; mol.atom_slot_count()];
     let mut fragments = Vec::new();
     for start in mol.atom_ids() {
@@ -673,7 +684,7 @@ fn active_fragments(mol: &Molecule, graph: &ActiveRingGraph) -> Vec<Vec<AtomId>>
     fragments
 }
 
-fn pick_degree_two_nodes(fragment: &[AtomId], graph: &ActiveRingGraph) -> Vec<AtomId> {
+fn pick_degree_two_nodes(fragment: &[AtomIndex], graph: &ActiveRingGraph) -> Vec<AtomIndex> {
     let mut forbidden = vec![false; graph.atom_degrees.len()];
     let mut roots = Vec::new();
     for root in fragment.iter().copied() {
@@ -696,15 +707,15 @@ fn pick_degree_two_nodes(fragment: &[AtomId], graph: &ActiveRingGraph) -> Vec<At
 }
 
 fn find_rings_from_degree_two_nodes(
-    roots: &[AtomId],
+    roots: &[AtomIndex],
     graph: &mut ActiveRingGraph,
     candidates: &mut Vec<Ring>,
-    seen_invariants: &mut BTreeSet<Vec<AtomId>>,
+    seen_invariants: &mut BTreeSet<Vec<AtomIndex>>,
     discovered: &mut RingMembership,
     tracker: &mut RingWorkTracker,
 ) -> Result<(), PerceptionError> {
-    let mut duplicate_roots = BTreeMap::<Vec<AtomId>, Vec<AtomId>>::new();
-    let mut duplicate_map = BTreeMap::<AtomId, Vec<AtomId>>::new();
+    let mut duplicate_roots = BTreeMap::<Vec<AtomIndex>, Vec<AtomIndex>>::new();
+    let mut duplicate_map = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();
 
     for root in roots {
         let atom_rings = smallest_rings_bfs(*root, graph, &BTreeSet::new(), tracker)?;
@@ -743,17 +754,17 @@ fn find_rings_from_degree_two_nodes(
 
 fn recover_duplicate_degree_two_candidates(
     graph: &mut ActiveRingGraph,
-    duplicate_roots: &BTreeMap<Vec<AtomId>, Vec<AtomId>>,
-    duplicate_map: &BTreeMap<AtomId, Vec<AtomId>>,
+    duplicate_roots: &BTreeMap<Vec<AtomIndex>, Vec<AtomIndex>>,
+    duplicate_map: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
     candidates: &mut Vec<Ring>,
-    seen_invariants: &mut BTreeSet<Vec<AtomId>>,
+    seen_invariants: &mut BTreeSet<Vec<AtomIndex>>,
     tracker: &mut RingWorkTracker,
 ) -> Result<(), PerceptionError> {
     for roots in duplicate_roots.values() {
         if roots.len() <= 1 {
             continue;
         }
-        let mut recovered = Vec::<Vec<AtomId>>::new();
+        let mut recovered = Vec::<Vec<AtomIndex>>::new();
         let mut minimum_size = usize::MAX;
         let mut trimmed = Vec::new();
         for root in roots {
@@ -789,10 +800,10 @@ fn recover_duplicate_degree_two_candidates(
 }
 
 fn find_rings_from_degree_three_node(
-    root: AtomId,
+    root: AtomIndex,
     graph: &ActiveRingGraph,
     candidates: &mut Vec<Ring>,
-    seen_invariants: &mut BTreeSet<Vec<AtomId>>,
+    seen_invariants: &mut BTreeSet<Vec<AtomIndex>>,
     tracker: &mut RingWorkTracker,
 ) -> Result<(), PerceptionError> {
     let smallest = smallest_rings_bfs(root, graph, &BTreeSet::new(), tracker)?;
@@ -842,10 +853,10 @@ fn find_rings_from_degree_three_node(
 }
 
 fn store_unique_atom_rings(
-    rings: &[Vec<AtomId>],
+    rings: &[Vec<AtomIndex>],
     graph: &ActiveRingGraph,
     candidates: &mut Vec<Ring>,
-    seen_invariants: &mut BTreeSet<Vec<AtomId>>,
+    seen_invariants: &mut BTreeSet<Vec<AtomIndex>>,
     tracker: &mut RingWorkTracker,
 ) -> Result<(), PerceptionError> {
     for atoms in rings {
@@ -857,24 +868,25 @@ fn store_unique_atom_rings(
 }
 
 fn smallest_rings_bfs(
-    root: AtomId,
+    root: AtomIndex,
     graph: &ActiveRingGraph,
-    forbidden: &BTreeSet<AtomId>,
+    forbidden: &BTreeSet<AtomIndex>,
     tracker: &mut RingWorkTracker,
-) -> Result<Vec<Vec<AtomId>>, PerceptionError> {
+) -> Result<Vec<Vec<AtomIndex>>, PerceptionError> {
     const WHITE: u8 = 0;
     const GRAY: u8 = 1;
     const BLACK: u8 = 2;
     // The workspace holds only reached atoms, so a search costs what it
     // visits rather than the size of the molecule.
-    let mut colors = HashMap::<AtomId, u8>::with_capacity(forbidden.len() + 16);
+    let mut colors = HashMap::<AtomIndex, u8>::with_capacity(forbidden.len() + 16);
     tracker.add_work(forbidden.len())?;
     for atom in forbidden {
         colors.insert(*atom, BLACK);
     }
-    let mut parents = HashMap::<AtomId, AtomId>::new();
-    let mut depths = HashMap::<AtomId, usize>::new();
-    let color = |colors: &HashMap<AtomId, u8>, atom: AtomId| *colors.get(&atom).unwrap_or(&WHITE);
+    let mut parents = HashMap::<AtomIndex, AtomIndex>::new();
+    let mut depths = HashMap::<AtomIndex, usize>::new();
+    let color =
+        |colors: &HashMap<AtomIndex, u8>, atom: AtomIndex| *colors.get(&atom).unwrap_or(&WHITE);
     let mut queue = VecDeque::from([root]);
     let mut rings = Vec::new();
     let mut current_size = usize::MAX;
@@ -936,7 +948,7 @@ fn smallest_rings_bfs(
     Ok(rings)
 }
 
-fn ring_invariant(atoms: &[AtomId]) -> Vec<AtomId> {
+fn ring_invariant(atoms: &[AtomIndex]) -> Vec<AtomIndex> {
     let mut invariant = atoms.to_vec();
     invariant.sort();
     invariant.dedup();
@@ -944,7 +956,7 @@ fn ring_invariant(atoms: &[AtomId]) -> Vec<AtomId> {
 }
 
 fn atom_ring_to_ring(
-    atoms: &[AtomId],
+    atoms: &[AtomIndex],
     graph: &ActiveRingGraph,
     tracker: &mut RingWorkTracker,
 ) -> Result<Ring, PerceptionError> {
@@ -1052,10 +1064,10 @@ fn mark_discovered_ring(ring: &Ring, membership: &mut RingMembership) {
 }
 
 fn recover_connecting_cycles(
-    mol: &Molecule,
-    fragment: &[AtomId],
+    mol: &Topology,
+    fragment: &[AtomIndex],
     rings: &mut Vec<Ring>,
-    invariants: &mut BTreeSet<Vec<AtomId>>,
+    invariants: &mut BTreeSet<Vec<AtomIndex>>,
     discovered: &mut RingMembership,
     tracker: &mut RingWorkTracker,
 ) -> Result<(), PerceptionError> {
@@ -1124,12 +1136,12 @@ fn recover_connecting_cycles(
 }
 
 fn depth_first_ring_basis(
-    mol: &Molecule,
+    mol: &Topology,
     tracker: &mut RingWorkTracker,
 ) -> Result<Vec<Ring>, PerceptionError> {
     struct Frame {
-        atom: AtomId,
-        parent: Option<AtomId>,
+        atom: AtomIndex,
+        parent: Option<AtomIndex>,
         next_edge: usize,
     }
     let graph = ActiveRingGraph::new(mol);
@@ -1195,10 +1207,10 @@ fn depth_first_ring_basis(
 }
 
 fn uncovered_ring_bonds(
-    mol: &Molecule,
+    mol: &Topology,
     membership: &RingMembership,
     rings: &[Ring],
-) -> Vec<BondId> {
+) -> Vec<BondIndex> {
     let covered = rings
         .iter()
         .flat_map(|ring| ring.bonds.iter().copied())
@@ -1355,7 +1367,7 @@ fn can_replace_one_sssr_ring(extra: &Ring, ring: &Ring, bond_counts: &[usize]) -
     shares_bond
 }
 
-pub(crate) fn ordered_atom_pair(a: AtomId, b: AtomId) -> (AtomId, AtomId) {
+pub(crate) fn ordered_atom_pair(a: AtomIndex, b: AtomIndex) -> (AtomIndex, AtomIndex) {
     if a <= b {
         (a, b)
     } else {

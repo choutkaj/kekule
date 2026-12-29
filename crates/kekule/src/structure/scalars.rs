@@ -2,7 +2,7 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use std::sync::Arc;
 
 use crate::structure::DenseArrayError;
-use crate::topology::TopologyAtomIndex;
+use crate::topology::AtomIndex;
 use crate::units::Area;
 
 use super::geometry_validation::atom_row;
@@ -34,14 +34,14 @@ impl AtomScalars {
     }
 
     /// One recorded value, or `None` when it is unset or `atom` is out of range.
-    pub(crate) fn get(&self, atom: TopologyAtomIndex) -> Option<f64> {
+    pub(crate) fn get(&self, atom: AtomIndex) -> Option<f64> {
         self.0.as_ref()?.get(atom.index()).copied().flatten()
     }
 
     /// Sets or clears one value; values must be finite.
     pub(crate) fn set(
         &mut self,
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         len: usize,
         value: Option<f64>,
     ) -> Result<(), StructureError> {
@@ -80,43 +80,18 @@ impl AtomScalars {
         Ok(())
     }
 
-    /// The given rows in order; selecting every row in order shares the
-    /// values instead of copying them.
-    pub(crate) fn select(&self, rows: &[usize]) -> Self {
-        Self(self.0.as_ref().map(|values| {
-            if super::positions::is_identity(rows, values.len()) {
-                Arc::clone(values)
-            } else {
-                Arc::new(rows.iter().map(|row| values[*row]).collect())
-            }
+    /// One row per entry: the source row it names, or missing.
+    pub(crate) fn select_optional(&self, rows: &[Option<usize>]) -> Self {
+        Self(self.0.as_ref().and_then(|values| {
+            let selected = rows
+                .iter()
+                .map(|row| row.and_then(|row| values[row]))
+                .collect::<Vec<_>>();
+            selected
+                .iter()
+                .any(Option::is_some)
+                .then(|| Arc::new(selected))
         }))
-    }
-
-    pub(crate) fn resize(&mut self, len: usize) {
-        if let Some(values) = &mut self.0 {
-            if values.len() != len {
-                Arc::make_mut(values).resize(len, None);
-            }
-        }
-    }
-
-    pub(crate) fn clear(&mut self, row: usize) {
-        if let Some(values) = &mut self.0 {
-            if values[row].is_some() {
-                Arc::make_mut(values)[row] = None;
-            }
-        }
-    }
-
-    /// Copies every source row into the given destination rows of an owner
-    /// with `len` atoms.
-    pub(crate) fn copy_rows_from(&mut self, source: &Self, rows: &[usize], len: usize) {
-        if let Some(values) = source.values() {
-            for (&row, value) in rows.iter().zip(values) {
-                self.set_row(row, len, *value)
-                    .expect("source values are finite");
-            }
-        }
     }
 
     fn set_row(

@@ -5,9 +5,11 @@
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
 use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
 use crate::molecule::{
-    AtomId, BondId, BondOrder, ImplicitHydrogens, Molecule, PerceptionError, PerceptionErrorKind,
-    PerceptionStep, ResonanceGroup, ResonanceModel, ResonancePerception,
+    BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep,
+    ResonanceGroup, ResonanceModel, ResonancePerception,
 };
+use crate::topology::Topology;
+use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod delocalization;
@@ -156,7 +158,7 @@ impl Default for ResonanceOptions {
 /// ```
 /// use kekule::{perception::resonance::perceive_resonance, smiles};
 /// use kekule::perception::resonance::ResonanceModel;
-/// let mut acetate = smiles::to_molecules("CC(=O)[O-]")?.remove(0);
+/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
 /// acetate.perceive()?;
 /// let resonance = acetate.perception().resonance().expect("default perception");
 /// assert_eq!(resonance.model(), ResonanceModel::ChargeMoves);
@@ -166,7 +168,7 @@ impl Default for ResonanceOptions {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn perceive_resonance(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     model: ResonanceModel,
 ) -> Result<(), PerceptionError> {
     perceive_resonance_cancellable(mol, model, None)
@@ -174,7 +176,7 @@ pub fn perceive_resonance(
 
 /// [`perceive_resonance`], polling `cancellation` as the path search works.
 pub(crate) fn perceive_resonance_cancellable(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     model: ResonanceModel,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
@@ -185,7 +187,7 @@ pub(crate) fn perceive_resonance_cancellable(
     Ok(())
 }
 
-fn conjugated_groups(mol: &Molecule) -> Result<Vec<ResonanceGroup>, PerceptionError> {
+fn conjugated_groups(mol: &Topology) -> Result<Vec<ResonanceGroup>, PerceptionError> {
     let state = mol
         .perception()
         .conjugation()
@@ -227,18 +229,18 @@ fn conjugated_groups(mol: &Molecule) -> Result<Vec<ResonanceGroup>, PerceptionEr
 /// One complete indexed contributor. Atom and bond identity is retained.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonanceContributor {
-    charges: BTreeMap<AtomId, i8>,
-    orders: BTreeMap<BondId, BondOrder>,
+    charges: BTreeMap<AtomIndex, i8>,
+    orders: BTreeMap<BondIndex, BondOrder>,
 }
 impl ResonanceContributor {
     /// The formal charge of every atom of the source, in ascending atom ID
     /// order.
-    pub fn formal_charges(&self) -> impl ExactSizeIterator<Item = (AtomId, i8)> + '_ {
+    pub fn formal_charges(&self) -> impl ExactSizeIterator<Item = (AtomIndex, i8)> + '_ {
         self.charges.iter().map(|(&id, &q)| (id, q))
     }
     /// The localized order of every bond of the source, in ascending bond ID
     /// order.
-    pub fn bond_orders(&self) -> impl ExactSizeIterator<Item = (BondId, BondOrder)> + '_ {
+    pub fn bond_orders(&self) -> impl ExactSizeIterator<Item = (BondIndex, BondOrder)> + '_ {
         self.orders.iter().map(|(&id, &o)| (id, o))
     }
 }
@@ -247,7 +249,7 @@ impl ResonanceContributor {
 /// The source's represented chemistry, perception, properties and stereo are untouched.
 #[derive(Debug)]
 pub struct ResonanceStructures<'a> {
-    source: &'a Molecule,
+    source: &'a Topology,
     groups: Vec<ResonanceGroup>,
     contributors: Vec<ResonanceContributor>,
     options: ResonanceOptions,
@@ -285,7 +287,7 @@ impl ResonanceStructures<'_> {
     /// [`PerceptionErrorKind::ContributorEdit`] or
     /// [`PerceptionErrorKind::ContributorPublication`] when editing or
     /// publishing the contributor fails.
-    pub fn to_molecule(&self, index: usize) -> Result<Molecule, PerceptionError> {
+    pub fn to_topology(&self, index: usize) -> Result<Topology, PerceptionError> {
         let contributor = self.contributors.get(index).ok_or(PerceptionError::new(
             PerceptionStep::ResonanceStructures,
             PerceptionErrorKind::ContributorOutOfRange(IndexOutOfRange::new(
@@ -294,7 +296,9 @@ impl ResonanceStructures<'_> {
                 self.contributors.len(),
             )),
         ))?;
-        let mut editor = self.source.to_editor();
+        let mut editor = self.source.edit();
+        // The contributor states every hydrogen count itself.
+        editor.set_settles(false);
         for (id, _) in self.source.atoms() {
             let h =
                 self.source
@@ -306,13 +310,13 @@ impl ResonanceStructures<'_> {
             let mut atom = editor
                 .require_atom_mut(id)
                 .map_err(PerceptionError::contributor_edit)?;
-            atom.formal_charge = contributor.charges[&id];
-            atom.hydrogens = ImplicitHydrogens::Fixed(u8::try_from(h).map_err(|_| {
+            atom.set_formal_charge(contributor.charges[&id]);
+            atom.set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(h).map_err(|_| {
                 PerceptionError::new(
                     PerceptionStep::ResonanceStructures,
                     PerceptionErrorKind::InvalidElectronCount,
                 )
-            })?);
+            })?));
         }
         for (&id, &order) in &contributor.orders {
             editor
@@ -320,7 +324,8 @@ impl ResonanceStructures<'_> {
                 .map_err(PerceptionError::contributor_edit)?;
         }
         editor
-            .finish()
+            .publish()
+            .map(|(topology, _)| topology)
             .map_err(PerceptionError::contributor_publication)
     }
 }
@@ -351,16 +356,16 @@ impl ResonanceStructures<'_> {
 ///
 /// ```
 /// use kekule::{smiles, perception::resonance::{enumerate_resonance, ResonanceOptions}};
-/// let mut acetate = smiles::to_molecules("CC(=O)[O-]")?.remove(0);
+/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
 /// acetate.perceive()?;
 /// let forms = enumerate_resonance(&acetate, ResonanceOptions::default())?;
 /// assert_eq!(forms.contributors().len(), 2);
-/// let localized = forms.to_molecule(0)?;
+/// let localized = forms.to_topology(0)?;
 /// assert!(localized.perception().conjugation().is_none());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn enumerate_resonance(
-    mol: &Molecule,
+    mol: &Topology,
     mut options: ResonanceOptions,
 ) -> Result<ResonanceStructures<'_>, PerceptionError> {
     options.flags = options.flags.effective();

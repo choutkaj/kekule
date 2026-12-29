@@ -1,7 +1,7 @@
 //! What building an assembly changed: the bonds it cut and created and the
 //! stereo it lost.
 use crate::structure::Structure;
-use crate::topology::{InstanceAtomId, InstanceBondId};
+use crate::topology::{AtomIndex, BondIndex};
 
 use super::AssemblyCorrespondence;
 
@@ -73,13 +73,13 @@ impl AssemblyReport {
 /// A source bond one copy of an assembly lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyCut {
-    pub(super) bond: InstanceBondId,
+    pub(super) bond: BondIndex,
     pub(super) operation: String,
 }
 
 impl AssemblyCut {
     /// The bond in the source structure.
-    pub const fn bond(&self) -> InstanceBondId {
+    pub const fn bond(&self) -> BondIndex {
         self.bond
     }
 
@@ -93,14 +93,14 @@ impl AssemblyCut {
 /// A source stereo element one copy of an assembly lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyStereoLoss {
-    pub(super) atoms: Vec<InstanceAtomId>,
+    pub(super) atoms: Vec<AtomIndex>,
     pub(super) operation: String,
 }
 
 impl AssemblyStereoLoss {
     /// The element's focus in the source structure: a tetrahedral center,
     /// or the two atoms of a double bond or axis.
-    pub fn atoms(&self) -> &[InstanceAtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
@@ -114,12 +114,12 @@ impl AssemblyStereoLoss {
 /// A bond building an assembly created between copies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AssemblyBond {
-    pub(super) atoms: [InstanceAtomId; 2],
+    pub(super) atoms: [AtomIndex; 2],
 }
 
 impl AssemblyBond {
     /// The bonded atoms in the assembly.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 }

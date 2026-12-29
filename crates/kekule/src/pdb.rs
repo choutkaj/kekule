@@ -24,9 +24,13 @@
 //! and the report lists them. A `CRYST1` cell is the structure's periodic cell
 //! under the rule mmCIF `_cell` follows; otherwise the report says why not.
 //!
-//! Interpretation keeps coordinate records in source order as dense atom order,
-//! and [`write()`](crate::pdb::write) emits records in dense atom order, so a written
-//! entry interprets back to the same atoms in the same order.
+//! Interpretation keeps coordinate records in source order as atom order.
+//! [`write()`](crate::pdb::write) emits each residue's records together in
+//! atom order, and the residues in the order of their first atom, so an
+//! entry whose residues are consecutive in atom order, as an interpreted one
+//! is, interprets back to the same atoms in the same order. Readers group
+//! consecutive records into residues, so atoms an edit appends to a residue
+//! read back after that residue's other atoms.
 //!
 //! ```
 //! use kekule::pdb;
@@ -40,7 +44,7 @@
 //! let document = pdb::parse_str(text, Default::default())?;
 //! let interpretation = document.interpret(Default::default())?;
 //! assert_eq!(interpretation.structure().atom_count(), 3);
-//! assert_eq!(interpretation.topology().instance_count(), 1);
+//! assert_eq!(interpretation.topology().molecule_count(), 1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

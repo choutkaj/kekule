@@ -1,8 +1,8 @@
 use std::fmt;
 
-use crate::molecule::MoleculePublicationError;
 use crate::molecule::PerceptionError;
 use crate::substructure::SubstructureMatchError;
+use crate::topology::TopologyEditError;
 
 /// The molecules of a record could not be standardized.
 #[derive(Debug, Clone)]
@@ -27,7 +27,7 @@ pub enum StandardizationError {
         /// Its index among the molecules given.
         molecule: usize,
         /// Why.
-        source: Box<MoleculePublicationError>,
+        source: Box<TopologyEditError>,
     },
 }
 

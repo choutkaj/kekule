@@ -25,10 +25,10 @@ fuzz_target!(|data: &[u8]| {
     ) else {
         return;
     };
-    let Ok(molecules) = smiles::to_molecules(source) else {
+    let Ok(topology) = smiles::to_topology(source) else {
         return;
     };
-    for mut target in molecules {
+    for (mut target, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
         if target.perceive().is_err() {
             continue;
         }

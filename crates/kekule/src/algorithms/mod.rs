@@ -5,18 +5,18 @@ mod canonical;
 mod cip;
 mod conjugation;
 mod hybridization;
-mod hydrogens;
+pub(crate) mod hydrogens;
 mod kekulization;
 mod open_valence;
 mod perception;
 mod preparation;
-mod publication;
 mod resonance;
 mod rings;
 mod rotatable_bonds;
 mod stereo;
 mod valence;
 
+pub(crate) use crate::topology::canonicalize_represented_chemistry;
 pub(crate) use aromaticity::{
     perceive_aromatic_perimeters_in_place, perceive_aromaticity_in_place,
 };
@@ -43,11 +43,7 @@ pub use conjugation::perceive_conjugation;
 pub use hybridization::{
     atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
 };
-pub(crate) use hydrogens::{
-    assign_collapsed_hydrogen_counts, collapse_stereo_hydrogen_carrier,
-    materialize_stereo_hydrogen_carriers, removable_hydrogen, remove_hydrogens_keeping,
-    stereo_hydrogen_bindings, stereo_hydrogen_is_collapsible, stereo_hydrogen_parents,
-};
+pub(crate) use hydrogens::remove_hydrogens_keeping;
 pub use hydrogens::{
     AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
     HydrogenCountAdjustment, HydrogenTransformError, RemoveHydrogensReport, RemovedHydrogen,
@@ -63,7 +59,6 @@ pub(crate) use perception::{
     perceive_molecule_with,
 };
 pub use preparation::{prepare, PreparationError, PreparationPolicy};
-pub(crate) use publication::canonicalize_represented_chemistry;
 pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{
     enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,
@@ -76,10 +71,10 @@ pub(crate) use stereo::{
     allene_orientation_at, atom_axis_carriers, atom_hydrogen_count,
     atom_is_atropisomeric_sp2_endpoint, axis_orientation_in, coordinates_are_planar,
     coordinates_contradict, double_bond_endpoint_carriers, double_bond_geometry_is_supported,
-    double_bond_orientation_at, locally_eligible_double_bonds, nitrogen_exchanges_hydrogen,
-    nitrogen_lone_pair_is_stereogenic, perceived_for_stereo, stereo_cleanup_plan, stereo_is_stale,
-    stereogenic_axes, tetrahedral_orientation_at, tetrahedral_orientation_from_points,
-    AtomPositionSource,
+    double_bond_orientation_at, locally_eligible_double_bonds, mapped_stereo_elements,
+    nitrogen_exchanges_hydrogen, nitrogen_lone_pair_is_stereogenic, perceived_for_stereo,
+    stereo_cleanup_plan, stereo_is_stale, stereogenic_axes, tetrahedral_orientation_at,
+    tetrahedral_orientation_from_points, AtomPositionSource,
 };
 pub use stereo::{
     cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport, StereoError,

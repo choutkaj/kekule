@@ -1,21 +1,20 @@
-//! The private copy of a molecule that atom typing and charging read.
+//! The private copy of one molecule that atom typing and charging read.
 
 use crate::molecule::PerceptionError;
 use std::fmt;
 
 use crate::algorithms::{perceive_valence, ValenceOptions};
-use crate::molecule::{
-    AtomId, Molecule, MoleculePublicationError, RepeatedSeparation, ValenceModel, ValenceValidation,
-};
+use crate::molecule::{ValenceModel, ValenceValidation};
+use crate::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology, TopologyEditError};
 
 /// How [`prepare`] readies a molecule for atom typing or charging.
 ///
 /// The default separates the charges of pentavalent nitrogen and phosphorus
 /// once ([`RepeatedSeparation::Skip`]), perceives the molecule as
-/// [`Molecule::perceive`] does, and accepts radicals.
+/// [`Topology::perceive`] does, and accepts radicals.
 ///
 /// ```
-/// use kekule::molecule::RepeatedSeparation;
+/// use kekule::topology::RepeatedSeparation;
 /// use kekule::perception::PreparationPolicy;
 ///
 /// // As OpenFF NAGL reads a molecule that RDKit sanitized.
@@ -44,7 +43,7 @@ impl Default for PreparationPolicy {
 impl PreparationPolicy {
     /// Sets how neutral nitrogen and phosphorus drawn with five bonds are
     /// charge-separated, by
-    /// [`MoleculeEditor::normalize_pnictogens`](crate::molecule::MoleculeEditor::normalize_pnictogens),
+    /// [`TopologyEditor::normalize_pnictogens`](crate::topology::TopologyEditor::normalize_pnictogens),
     /// or `None` to leave them as drawn.
     #[must_use]
     pub const fn with_pnictogen_separation(
@@ -75,7 +74,7 @@ impl PreparationPolicy {
     }
 
     /// Sets whether only valence is perceived, with permissive validation,
-    /// instead of everything [`Molecule::perceive`] perceives.
+    /// instead of everything [`Topology::perceive`] perceives.
     ///
     /// Permissive valence accepts the valences the strict model rejects, as
     /// of metal complexes or ClF3, so it suits models that read only the
@@ -95,15 +94,19 @@ impl PreparationPolicy {
 /// Returns the perceived private copy of `molecule` that atom typing and
 /// charge models read, prepared by `policy`; the input is never changed.
 ///
-/// The copy keeps the input's elements, connectivity, total charge, and atom
-/// and bond IDs, so per-atom results computed on it apply to the input atom
-/// for atom. Every hydrogen must be an atom.
+/// The copy is the molecule alone ([`Molecule::to_topology`]): its atom `k`
+/// is `molecule.atoms()[k]` and its bond `k` is `molecule.bonds()[k]`, so
+/// per-atom results computed on it apply to the input atom for atom. It
+/// keeps the input's elements, connectivity, and total charge. Every
+/// hydrogen must be an atom. Errors name atoms by their indices in
+/// `molecule`'s topology.
 ///
 /// ```
 /// use kekule::perception::{prepare, PreparationPolicy};
 ///
-/// let nitromethane = kekule::smiles::to_molecules("[H]C([H])([H])N(=O)=O")?.remove(0);
-/// let prepared = prepare(&nitromethane, PreparationPolicy::default())?;
+/// let topology = kekule::smiles::to_topology("[H]C([H])([H])N(=O)=O")?;
+/// let molecule = topology.molecule(0).unwrap();
+/// let prepared = prepare(molecule, PreparationPolicy::default())?;
 /// let charges: Vec<_> = prepared.atoms().map(|(_, atom)| atom.formal_charge()).collect();
 /// assert_eq!(charges, [0, 0, 0, 0, 1, -1, 0]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -121,26 +124,30 @@ impl PreparationPolicy {
 /// - [`PreparationError::Radicals`] naming every radical, when the policy
 ///   rejects them.
 pub fn prepare(
-    molecule: &Molecule,
+    molecule: Molecule<'_>,
     policy: PreparationPolicy,
-) -> Result<Molecule, PreparationError> {
-    let mut copy = separated(molecule, policy.pnictogens)?;
-    if policy.permissive_valence {
+) -> Result<Topology, PreparationError> {
+    let atoms = molecule.atoms();
+    let (copy, _) = molecule.to_topology();
+    let mut copy = separated(copy, policy.pnictogens)?;
+    let perceived = if policy.permissive_valence {
         let options = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
         perceive_valence(&mut copy, ValenceModel::RdkitLike, options)
-            .map_err(PreparationError::Perception)?;
     } else {
-        copy.perceive().map_err(PreparationError::Perception)?;
-    }
-    let implicit: Vec<AtomId> = copy
+        copy.perceive()
+    };
+    perceived
+        .map_err(|error| PreparationError::Perception(error.mapped(atoms, molecule.bonds())))?;
+    let implicit: Vec<AtomIndex> = copy
         .atom_ids()
         .filter(|&atom| copy.implicit_hydrogens(atom) != Some(0))
+        .map(|atom| atoms[atom.index()])
         .collect();
     if !implicit.is_empty() {
         return Err(PreparationError::ImplicitHydrogens(implicit.into()));
     }
     if policy.radicals_rejected {
-        let radicals: Vec<AtomId> = copy
+        let radicals: Vec<AtomIndex> = copy
             .atoms()
             .filter(|&(id, atom)| {
                 // The unpaired d electrons of a bare metal ion, such as Cu2+,
@@ -148,7 +155,7 @@ pub fn prepare(
                 let bare = copy.neighbors(id).is_some_and(|mut n| n.next().is_none());
                 atom.radical().is_some() && !(bare && atom.element().is_metal())
             })
-            .map(|(id, _)| id)
+            .map(|(id, _)| atoms[id.index()])
             .collect();
         if !radicals.is_empty() {
             return Err(PreparationError::Radicals(radicals.into()));
@@ -157,29 +164,32 @@ pub fn prepare(
     Ok(copy)
 }
 
-/// A copy of `molecule` with its pentavalent nitrogen and phosphorus
-/// charge-separated by `separation`.
+/// `copy` with its pentavalent nitrogen and phosphorus charge-separated by
+/// `separation`.
 fn separated(
-    molecule: &Molecule,
+    copy: Topology,
     separation: Option<RepeatedSeparation>,
-) -> Result<Molecule, PreparationError> {
+) -> Result<Topology, PreparationError> {
     let Some(separation) = separation else {
-        return Ok(molecule.clone());
+        return Ok(copy);
     };
-    let mut editor = molecule.to_editor();
+    let before = copy.formal_charge();
+    let mut editor = copy.edit();
+    // Separation states every hydrogen count itself.
+    editor.set_settles(false);
     if editor.normalize_pnictogens(separation).is_empty() {
-        return Ok(molecule.clone());
+        return Ok(copy);
     }
-    let copy = editor
-        .finish()
+    let (separated, _) = editor
+        .publish()
         .map_err(|error| PreparationError::Separation(Box::new(error)))?;
-    if copy.formal_charge() != molecule.formal_charge() {
+    if separated.formal_charge() != before {
         return Err(PreparationError::ChargeChanged {
-            before: molecule.formal_charge(),
-            after: copy.formal_charge(),
+            before,
+            after: separated.formal_charge(),
         });
     }
-    Ok(copy)
+    Ok(separated)
 }
 
 /// Why [`prepare`] cannot ready a molecule.
@@ -188,7 +198,7 @@ fn separated(
 pub enum PreparationError {
     /// The copy whose pentavalent nitrogen and phosphorus were
     /// charge-separated cannot be published; see the source.
-    Separation(Box<MoleculePublicationError>),
+    Separation(Box<TopologyEditError>),
     /// Charge separation changed the molecule's total charge, as
     /// [`RepeatedSeparation::LikeRdkit`] does to the second nitrogen of
     /// `O=N#N`. [`RepeatedSeparation::Skip`] keeps it.
@@ -201,18 +211,18 @@ pub enum PreparationError {
     /// The copy cannot be perceived. The error displays its cause and
     /// returns the cause's source.
     Perception(PerceptionError),
-    /// The atoms have implicit hydrogens, in ID order. Add them as atoms,
+    /// The atoms have implicit hydrogens, in index order. Add them as atoms,
     /// for example with
-    /// [`Molecule::add_hydrogens`](crate::molecule::Molecule::add_hydrogens).
-    ImplicitHydrogens(Box<[AtomId]>),
-    /// The atoms are radicals, in ID order, and the policy rejects them.
-    Radicals(Box<[AtomId]>),
+    /// [`Topology::add_hydrogens`](crate::topology::Topology::add_hydrogens).
+    ImplicitHydrogens(Box<[AtomIndex]>),
+    /// The atoms are radicals, in index order, and the policy rejects them.
+    Radicals(Box<[AtomIndex]>),
 }
 
 impl PreparationError {
-    /// Every atom the failure concerns, in ID order; empty when it concerns
+    /// Every atom the failure concerns, in index order; empty when it concerns
     /// no particular atom.
-    pub fn atoms(&self) -> &[AtomId] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         match self {
             Self::ImplicitHydrogens(atoms) | Self::Radicals(atoms) => atoms,
             _ => &[],
@@ -263,7 +273,7 @@ impl std::error::Error for PreparationError {
 }
 
 /// `Atom 3`, or `Atoms 3, 5 and 7`, starting a sentence.
-struct AtomList<'a>(&'a [AtomId]);
+struct AtomList<'a>(&'a [AtomIndex]);
 
 impl fmt::Display for AtomList<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

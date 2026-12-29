@@ -1,7 +1,7 @@
 //! Tests against independently generated OpenFF observations of the model
 //! internals: lookup keys, features, network charges, and bundle validation.
 use crate::{ErrorKind, NaglModel};
-use kekule::{molecule::Molecule, smiles};
+use kekule::{smiles, topology::Topology};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
@@ -23,7 +23,7 @@ fn close(actual: f64, expected: f64, atol: f64) {
         "{actual} != {expected}"
     );
 }
-fn charges(actual: &[f64], expected: &Value, molecule: &Molecule, atol: f64) {
+fn charges(actual: &[f64], expected: &Value, molecule: &Topology, atol: f64) {
     assert_eq!(actual.len(), expected.as_array().unwrap().len());
     for (i, (_, atom)) in molecule.atoms().enumerate() {
         close(
@@ -76,18 +76,19 @@ fn both_models_reproduce_openff_nagl_charges_and_features() {
             reference["lookup_entries"].as_u64().unwrap() as usize
         );
         for r in reference["records"].as_array().unwrap() {
-            let molecule = smiles::to_molecules(r["smiles"].as_str().unwrap())
-                .unwrap()
-                .remove(0);
+            let molecule = smiles::to_topology(r["smiles"].as_str().unwrap()).unwrap();
             let before = molecule.clone();
             if r["inference"]["status"] == "ok" {
                 charges(
-                    &model.infer_charges(&molecule).unwrap().charges,
+                    &model
+                        .infer_charges(molecule.molecule(0).unwrap())
+                        .unwrap()
+                        .charges,
                     &r["inference"]["charges"],
                     &molecule,
                     1e-6,
                 );
-                let f = model.atom_features(&molecule).unwrap();
+                let f = model.atom_features(molecule.molecule(0).unwrap()).unwrap();
                 for (i, (_, atom)) in molecule.atoms().enumerate() {
                     let expected = r["inference"]["features"]
                         [atom.atom_map().unwrap().get() as usize - 1]
@@ -99,18 +100,21 @@ fn both_models_reproduce_openff_nagl_charges_and_features() {
                     }
                 }
             } else {
-                assert!(model.infer_charges(&molecule).is_err());
-                assert!(model.atom_features(&molecule).is_err());
+                assert!(model.infer_charges(molecule.molecule(0).unwrap()).is_err());
+                assert!(model.atom_features(molecule.molecule(0).unwrap()).is_err());
             }
             if r["assignment"]["status"] == "ok" {
                 charges(
-                    &model.assign_charges(&molecule).unwrap().charges,
+                    &model
+                        .assign_charges(molecule.molecule(0).unwrap())
+                        .unwrap()
+                        .charges,
                     &r["assignment"]["charges"],
                     &molecule,
                     5e-5,
                 );
             } else {
-                assert!(model.assign_charges(&molecule).is_err());
+                assert!(model.assign_charges(molecule.molecule(0).unwrap()).is_err());
             }
             assert_eq!(molecule, before);
         }
@@ -181,14 +185,13 @@ fn bundle_validation_fails_before_charging() {
         assert!(NaglModel::load(&scratch.0).is_err(), "{pointer}");
     }
     let model = NaglModel::load(&directory).unwrap();
-    let molecule = smiles::to_molecules(
+    let molecule = smiles::to_topology(
         reference()["models"][1]["records"][0]["smiles"]
             .as_str()
             .unwrap(),
     )
-    .unwrap()
-    .remove(0);
-    let expected = model.assign_charges(&molecule).unwrap();
+    .unwrap();
+    let expected = model.assign_charges(molecule.molecule(0).unwrap()).unwrap();
     // Reorder an external model's element vocabulary and matching tensor columns.
     // This represents the same learned function and catches implicit feature ordering.
     let mut permuted = manifest.clone();
@@ -219,7 +222,9 @@ fn bundle_validation_fails_before_charging() {
     )
     .unwrap();
     let permuted = NaglModel::load(&scratch.0).unwrap();
-    let p = permuted.assign_charges(&molecule).unwrap();
+    let p = permuted
+        .assign_charges(molecule.molecule(0).unwrap())
+        .unwrap();
     for (&a, &b) in p.charges().iter().zip(expected.charges()) {
         close(a, b, 1e-6);
     }
@@ -236,11 +241,12 @@ fn bundle_validation_fails_before_charging() {
         .iter()
         .find(|r| r["id"] == "methane")
         .unwrap();
-    let methane = smiles::to_molecules(case["smiles"].as_str().unwrap())
-        .unwrap()
-        .remove(0);
+    let methane = smiles::to_topology(case["smiles"].as_str().unwrap()).unwrap();
     let ash_model = NaglModel::load(bundles().join("openff-gnn-am1bcc-1.0.0")).unwrap();
-    let key = ash_model.lookup_key(&methane).unwrap().unwrap();
+    let key = ash_model
+        .lookup_key(methane.molecule(0).unwrap())
+        .unwrap()
+        .unwrap();
     let mut entry = ash["lookup_tables"]["am1bcc_charges"]
         .as_array()
         .unwrap()
@@ -258,7 +264,10 @@ fn bundle_validation_fails_before_charging() {
     .unwrap();
     let broken_lookup = NaglModel::load(&scratch.0).unwrap();
     assert_eq!(
-        broken_lookup.assign_charges(&methane).unwrap_err().kind(),
+        broken_lookup
+            .assign_charges(methane.molecule(0).unwrap())
+            .unwrap_err()
+            .kind(),
         ErrorKind::Model
     );
     // Match the checksum so truncated float32 storage reaches the decoder.

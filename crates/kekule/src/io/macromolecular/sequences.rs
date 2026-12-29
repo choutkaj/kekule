@@ -472,7 +472,7 @@ pub(super) fn place_polymer_entities(
             let Some(&chain) = chains.get(instance.asym_id.as_str()) else {
                 continue;
             };
-            instance.chain = Some(chain.id());
+            instance.chain = Some(chain.index());
             if instance.author_chain_id.is_none() {
                 instance.author_chain_id = chain.author_id().map(str::to_owned);
             }
@@ -511,7 +511,7 @@ pub(super) fn place_polymer_entities(
                 if position.residue.is_some() {
                     continue;
                 }
-                position.residue = Some(residue.id());
+                position.residue = Some(residue.index());
                 if position.author_seq_id.is_none() {
                     position.author_seq_id = residue.author_seq_id().map(str::to_owned);
                     position.insertion_code = residue.insertion_code().map(str::to_owned);

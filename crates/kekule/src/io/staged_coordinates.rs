@@ -4,8 +4,8 @@ use std::fmt;
 
 use crate::algorithms::AtomPositionSource;
 use crate::math::Point3;
-use crate::molecule::{AtomId, Molecule};
 use crate::structure::{DenseArrayError, Positions};
+use crate::topology::{AtomIndex, Topology};
 use crate::units::LengthUnit;
 
 /// Sparse atom-local coordinates used only while a format graph is staged,
@@ -29,14 +29,10 @@ impl StagedCoordinates {
         Ok(Self { positions, unit })
     }
 
-    pub(crate) const fn unit(&self) -> LengthUnit {
-        self.unit
-    }
-
     /// Stages `point`, in [`Self::unit`], as the position of `atom`.
     pub(crate) fn set_position(
         &mut self,
-        atom: AtomId,
+        atom: AtomIndex,
         point: Point3,
     ) -> Result<(), StagedCoordinateError> {
         if !point.is_finite() {
@@ -57,15 +53,16 @@ impl StagedCoordinates {
     }
 
     /// The staged position of `atom`, in [`Self::unit`].
-    pub(crate) fn position(&self, atom: AtomId) -> Option<Point3> {
+    pub(crate) fn position(&self, atom: AtomIndex) -> Option<Point3> {
         self.position_value(atom)
     }
 
+    /// The staged positions of every atom of `topology`, in atom order.
     pub(crate) fn to_positions(
         &self,
-        molecule: &Molecule,
+        topology: &Topology,
     ) -> Result<Positions, StagedCoordinateError> {
-        let values = molecule
+        let values = topology
             .atom_ids()
             .map(|atom| {
                 self.position_value(atom)
@@ -77,7 +74,7 @@ impl StagedCoordinates {
 }
 
 impl AtomPositionSource for StagedCoordinates {
-    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
         self.positions.get(atom.index()).copied().flatten()
     }
 }
@@ -85,8 +82,8 @@ impl AtomPositionSource for StagedCoordinates {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum StagedCoordinateError {
     CapacityOverflow,
-    MissingPosition { atom: AtomId },
-    NonFinitePosition { atom: AtomId },
+    MissingPosition { atom: AtomIndex },
+    NonFinitePosition { atom: AtomIndex },
     Position(DenseArrayError),
 }
 

@@ -1,8 +1,8 @@
 //! Molfile CTAB writing: prepare one record, then render it as V2000 or V3000.
 use std::io::Write;
 
-use crate::molecule::Molecule;
 use crate::structure::{AsStructureView, Structure, StructureView};
+use crate::topology::Topology;
 
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, UnrepresentablePolicy, WriteReport};
 use crate::io::write_policy::{check_geometry_state, Carries, StatePolicies, MOLFILE_WRITE};
@@ -110,20 +110,21 @@ impl MolfileWriteOptions {
     }
 }
 
-/// What one Molfile CTAB describes: a coordinate-free molecule written with
+/// What one Molfile CTAB describes: a coordinate-free topology written with
 /// zero coordinates, or a structure, with the title written on its first
 /// header line.
 ///
-/// Convert from `&Molecule` or `&Structure`, or build one with [`Self::molecule`]
-/// or [`Self::structure`], which accepts any borrowed structure view. Specified stereo
+/// Convert from `&Topology` or `&Structure`, or build one with
+/// [`Self::topology`] or [`Self::structure`], which accepts any borrowed
+/// structure view. Specified stereo
 /// requires coordinates. The writer never invents stereo assertions from an
 /// unasserted drawing and never hides a conflict between coordinates and
 /// assertions.
 ///
 /// ```
 /// use kekule::molfile::{self, MolfileSource};
-/// let ethanol = kekule::smiles::to_molecules("CCO")?.remove(0);
-/// let (text, _) = molfile::write(MolfileSource::molecule(&ethanol).with_title("ethanol"), Default::default())?;
+/// let ethanol = kekule::smiles::to_topology("CCO")?;
+/// let (text, _) = molfile::write(MolfileSource::topology(&ethanol).with_title("ethanol"), Default::default())?;
 /// assert_eq!(molfile::parse_str(&text, Default::default())?.title(), "ethanol");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -135,16 +136,16 @@ pub struct MolfileSource<'a> {
 
 #[derive(Debug, Clone, Copy)]
 enum MolfileContent<'a> {
-    Molecule(&'a Molecule),
+    Topology(&'a Topology),
     /// A structure snapshot, written with its coordinates in angstroms.
     Structure(StructureView<'a>),
 }
 
 impl<'a> MolfileSource<'a> {
-    /// A coordinate-free molecule, written with zero coordinates.
-    pub const fn molecule(molecule: &'a Molecule) -> Self {
+    /// A coordinate-free topology, written with zero coordinates.
+    pub const fn topology(topology: &'a Topology) -> Self {
         Self {
-            content: MolfileContent::Molecule(molecule),
+            content: MolfileContent::Topology(topology),
             title: "",
         }
     }
@@ -166,9 +167,9 @@ impl<'a> MolfileSource<'a> {
     }
 }
 
-impl<'a> From<&'a Molecule> for MolfileSource<'a> {
-    fn from(molecule: &'a Molecule) -> Self {
-        Self::molecule(molecule)
+impl<'a> From<&'a Topology> for MolfileSource<'a> {
+    fn from(topology: &'a Topology) -> Self {
+        Self::topology(topology)
     }
 }
 
@@ -193,9 +194,9 @@ pub(crate) fn write_molfile<'a>(
             .with_detail(crate::diagnostics::FormatErrorDetail::Title));
     }
     match source.content {
-        MolfileContent::Molecule(molecule) => {
-            let text = render_molecule(
-                &MolfileRecord::molecule(molecule)?,
+        MolfileContent::Topology(topology) => {
+            let text = render_topology(
+                &MolfileRecord::topology(topology)?,
                 source.title,
                 options.version,
             )?;
@@ -225,7 +226,7 @@ pub(crate) fn write_molfile_to<'a>(
     Ok(report)
 }
 
-fn render_molecule(
+fn render_topology(
     record: &MolfileRecord<'_>,
     title: &str,
     version: MolfileWriteVersion,
@@ -262,9 +263,7 @@ pub(in crate::io) fn render_structure(
             let fits = v2000::check_capacity(
                 topology.atom_count(),
                 topology.bond_count(),
-                topology
-                    .instances()
-                    .any(|instance| instance.molecule().stereo_groups().next().is_some()),
+                topology.stereo_groups().next().is_some(),
             );
             if fits.is_ok() {
                 match render_structure(structure, title, MolfileWriteVersion::V2000) {

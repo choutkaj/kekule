@@ -8,28 +8,26 @@ use kekule::diagnostics::{
     CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch,
 };
 use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Forces, Geometry, Positions, Structure, StructureError, StructureSet,
     StructureSetError, Velocities,
 };
-use kekule::topology::{
-    InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
-    TopologyBondIndex,
-};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, BondIndex, Topology};
 use kekule::units::{Area, Length, Time};
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
-const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
+const BOND0: BondIndex = BondIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
 /// Carbon monoxide at the origin and 1 nm along x, its carbon, and its bond.
-fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
-    let mut editor = MoleculeEditor::new();
+fn carbon_monoxide() -> (Structure, AtomIndex, BondIndex) {
+    let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -37,22 +35,17 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId, InstanceBondId) {
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
-    let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
-    let instance = MoleculeInstanceId::new(0);
+    let topology = Arc::new(editor.finish().unwrap().0);
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
-    (
-        Structure::new(topology, positions).unwrap(),
-        InstanceAtomId::new(instance, carbon),
-        InstanceBondId::new(instance, bond),
-    )
+    (Structure::new(topology, positions).unwrap(), carbon, bond)
 }
 
 fn single_atom_topology() -> Topology {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
-    Topology::from_molecule(editor.finish().unwrap()).unwrap()
+    editor.finish().unwrap().0
 }
 
 fn single_position(x: f64) -> Positions {
@@ -274,7 +267,7 @@ fn every_error_reads_as_a_sentence() {
             "A geometry is invalid.",
         ),
         (
-            E::Subset(kekule::topology::TopologySubsetError::EmptySelection),
+            E::Subset(kekule::topology::TopologyEditError::InvalidAtom(AtomIndex::new(0))),
             "Cannot subset the structure set.",
         ),
     ];
@@ -306,14 +299,7 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     // Bound to another one-bond topology; matching bond rows rebind freely.
     let other = carbon_monoxide().0;
     let mut bound_elsewhere = StructureSet::from_geometries(
-        Topology::from_molecules([other
-            .topology()
-            .instances()
-            .next()
-            .unwrap()
-            .molecule()
-            .clone()])
-        .unwrap(),
+        other.shared_topology(),
         [Geometry::new(Positions::zeros(2))],
     )
     .unwrap()
@@ -527,9 +513,7 @@ fn editing_one_geometry_of_a_shared_set_copies_that_geometry_alone() {
 
 #[test]
 fn a_rigid_move_carries_the_cell_so_atoms_keep_their_fractional_coordinates() {
-    let topology = Arc::new(
-        Topology::from_molecules(kekule::smiles::to_molecules("O.O.O.O.O.O").unwrap()).unwrap(),
-    );
+    let topology = Arc::new(kekule::smiles::to_topology("O.O.O.O.O.O").unwrap());
     let points = vec![
         Point3::new(0.3, 0.4, 0.5),
         Point3::new(1.7, -0.2, 2.1),
@@ -880,10 +864,10 @@ fn failed_and_empty_geometry_edits_keep_the_storage_shared() {
     let mut geometry = shared.clone();
     assert!(geometry.set_positions(&[Point3::origin(); 2]).is_err());
     assert!(geometry
-        .set_position_at(TopologyAtomIndex::new(1), Point3::origin())
+        .set_position_at(AtomIndex::new(1), Point3::origin())
         .is_err());
     assert!(geometry
-        .set_occupancy(TopologyAtomIndex::new(1), Some(0.5))
+        .set_occupancy(AtomIndex::new(1), Some(0.5))
         .is_err());
     assert!(geometry
         .set_occupancies(Some(vec![Some(f64::NAN)]))
@@ -950,7 +934,7 @@ fn structure_view_materialization_clones_geometry_and_shares_topology() {
     let mut source = Structure::new(single_atom_topology(), single_position(1.0)).unwrap();
     let topology = source.shared_topology();
     let score = key("score");
-    let atom = topology.atom_ids()[0];
+    let atom = topology.atom_ids().next().unwrap();
     source
         .geometry_mut()
         .properties_mut()

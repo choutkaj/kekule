@@ -18,7 +18,7 @@ pub(crate) fn structure(points: &[[f64; 3]]) -> Structure {
     structure_of(kekule::smiles::to_topology("CCO").unwrap(), points)
 }
 
-pub(crate) fn structure_of(topology: Arc<Topology>, points: &[[f64; 3]]) -> Structure {
+pub(crate) fn structure_of(topology: impl Into<Arc<Topology>>, points: &[[f64; 3]]) -> Structure {
     let points = points
         .iter()
         .map(|&[x, y, z]| Point3::new(x, y, z))

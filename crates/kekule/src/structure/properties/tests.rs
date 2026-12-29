@@ -17,7 +17,7 @@ fn detached_structure_bond_rows_bind_once_and_then_must_match() {
         .bonds_mut()
         .set_value(
             score.clone(),
-            TopologyBondIndex::new(1),
+            BondIndex::new(1),
             Some(PropertyValue::Int(3)),
         )
         .unwrap();
@@ -29,14 +29,18 @@ fn detached_structure_bond_rows_bind_once_and_then_must_match() {
             2
         )))
     );
-    let projected = properties.project(&[2, 0], &[1]).unwrap();
-    assert!(projected.owner().is_empty());
+    let remapped = properties
+        .remap(&[Some(2), Some(0), None], &[Some(1), None])
+        .unwrap();
+    assert_eq!(remapped.owner().get(&score), Some(&PropertyValue::Int(9)));
+    assert_eq!(remapped.atoms().len(), 3);
     assert_eq!(
-        projected
-            .bonds()
-            .value(&score, TopologyBondIndex::new(0))
-            .unwrap(),
+        remapped.bonds().value(&score, BondIndex::new(0)).unwrap(),
         Some(PropertyValue::Int(3))
+    );
+    assert_eq!(
+        remapped.bonds().value(&score, BondIndex::new(1)).unwrap(),
+        None
     );
     assert_eq!(properties.owner().get(&score), Some(&PropertyValue::Int(9)));
 }

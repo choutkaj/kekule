@@ -7,7 +7,7 @@ use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::structure::{Positions, Structure, StructureView};
-use kekule::topology::{Topology, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Angle, Length, MolarEnergy};
 use kekule_mm::{
     CosineAngle, CosineAngleForm, DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond,
@@ -16,13 +16,13 @@ use kekule_mm::{
 };
 use kekule_potentials::{ComponentKey, Energy, EvaluationError, Potential, Sum, Workspace};
 
-fn at(i: u32) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(i)
+fn at(i: u32) -> AtomIndex {
+    AtomIndex::new(i)
 }
 
 /// Formaldehyde, H0 C1 H2 O3.
 fn topology() -> Arc<Topology> {
-    kekule::smiles::to_topology("[H]C([H])=O").unwrap()
+    Arc::new(kekule::smiles::to_topology("[H]C([H])=O").unwrap())
 }
 
 fn structure(topology: &Arc<Topology>, points: &[[f64; 3]]) -> Structure {
@@ -138,10 +138,7 @@ fn build_rejects_inconsistent_parts() {
 
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_bonds(vec![bond(1, 1)]));
     assert_eq!(error, MmSystemError::RepeatedAtom(at(1)));
-    assert_eq!(
-        error.to_string(),
-        "A term names atom index 1 more than once."
-    );
+    assert_eq!(error.to_string(), "A term names atom 1 more than once.");
 
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_charges(vec![0.0; 3]));
     assert_eq!(
@@ -186,10 +183,7 @@ fn build_rejects_inconsistent_parts() {
     let error =
         build(MmSystem::builder(Arc::clone(&topology)).with_exclusions(vec![[at(2), at(2)]]));
     assert_eq!(error, MmSystemError::SelfPair(at(2)));
-    assert_eq!(
-        error.to_string(),
-        "A nonbonded pair names atom index 2 twice."
-    );
+    assert_eq!(error.to_string(), "A nonbonded pair names atom 2 twice.");
 
     // A pair may appear once, in one list, in either atom order.
     let error = build(
@@ -200,7 +194,7 @@ fn build_rejects_inconsistent_parts() {
     assert_eq!(error, MmSystemError::DuplicatePair([at(0), at(3)]));
     assert_eq!(
         error.to_string(),
-        "The nonbonded pair of atom index 0 and atom index 3 is listed more than once."
+        "The nonbonded pair of atom 0 and atom 3 is listed more than once."
     );
 }
 
@@ -218,7 +212,7 @@ fn masses_default_to_standard_atomic_weights() {
         .unwrap();
     assert_eq!(given.masses().unwrap(), &[2.0, 12.0, 2.0, 16.0]);
 
-    let isotopic = kekule::smiles::to_topology("[2H]C([2H])=O").unwrap();
+    let isotopic = Arc::new(kekule::smiles::to_topology("[2H]C([2H])=O").unwrap());
     let system = MmSystem::builder(isotopic).build().unwrap();
     assert!((system.masses().unwrap()[0] - 2.014).abs() < 1e-3);
 }
@@ -513,7 +507,7 @@ fn components_follow_the_charges() {
 
 #[test]
 fn a_cutoff_drops_distant_lennard_jones_pairs() {
-    let topology = kekule::smiles::to_topology("[He].[He]").unwrap();
+    let topology = Arc::new(kekule::smiles::to_topology("[He].[He]").unwrap());
     let system = |cutoff| {
         MmPotential::new(
             MmSystem::builder(Arc::clone(&topology))

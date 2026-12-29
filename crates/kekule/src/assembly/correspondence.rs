@@ -1,14 +1,14 @@
 //! Where each atom of an assembly came from.
 use std::sync::Arc;
 
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology};
 
 use super::AssemblyOperation;
 
 /// Where the atoms of an assembly came from: for each, the atom of the
 /// source structure and the copy, whose operation moved it there.
 ///
-/// Copies are per atom, not per molecule instance, because bonds between
+/// Copies are per atom, not per molecule, because bonds between
 /// copies join them into one molecule. A host carries a column of per-atom
 /// values over in one pass:
 ///
@@ -27,7 +27,7 @@ use super::AssemblyOperation;
 ///     .iter()
 ///     .map(|source| colors[source.index()])
 ///     .collect::<Vec<_>>();
-/// for &atom in built.structure().topology().atom_ids() {
+/// for atom in built.structure().topology().atom_ids() {
 ///     let (source, copy) = correspondence.atom(atom).expect("an assembly atom");
 ///     println!("{atom} is {source} moved by {}", copy.operation().name());
 /// }
@@ -38,7 +38,7 @@ pub struct AssemblyCorrespondence {
     pub(super) source: Arc<Topology>,
     pub(super) target: Arc<Topology>,
     pub(super) copies: Vec<AssemblyCopy>,
-    pub(super) source_atom_indices: Vec<TopologyAtomIndex>,
+    pub(super) source_atom_indices: Vec<AtomIndex>,
     pub(super) atom_copies: Vec<usize>,
 }
 
@@ -59,24 +59,23 @@ impl AssemblyCorrespondence {
         &self.copies
     }
 
-    /// The source dense atom index of every assembly atom, in the
-    /// assembly's dense order.
-    pub fn source_atom_indices(&self) -> &[TopologyAtomIndex] {
+    /// The source atom of every assembly atom, in the assembly's atom order.
+    pub fn source_atom_indices(&self) -> &[AtomIndex] {
         &self.source_atom_indices
     }
 
     /// The position in [`Self::copies`] of every assembly atom's copy, in
-    /// the assembly's dense order.
+    /// the assembly's atom order.
     pub fn copy_indices(&self) -> &[usize] {
         &self.atom_copies
     }
 
     /// The source atom of an assembly atom and the copy it belongs to, or
     /// `None` when `target` is not in the assembly.
-    pub fn atom(&self, target: InstanceAtomId) -> Option<(InstanceAtomId, &AssemblyCopy)> {
-        let index = self.target.atom_index(target)?.index();
+    pub fn atom(&self, target: AtomIndex) -> Option<(AtomIndex, &AssemblyCopy)> {
+        let index = target.index();
         Some((
-            self.source.atom_ids()[self.source_atom_indices[index].index()],
+            *self.source_atom_indices.get(index)?,
             &self.copies[self.atom_copies[index]],
         ))
     }

@@ -170,45 +170,36 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
         document.interpret(Default::default())?.report(),
         method_default.report()
     );
-    assert!(block_interpreted
-        .topology()
-        .same_layout(interpreted.topology()));
+    assert_eq!(block_interpreted.topology(), interpreted.topology());
     assert_eq!(
         block_interpreted.structure().positions(),
         interpreted.structure().positions()
     );
-    assert_eq!(interpreted.structure().topology().instance_count(), 1);
-    assert_ne!(interpreted.structure().topology().atom_sites().len(), 0);
+    assert_eq!(interpreted.structure().topology().molecule_count(), 1);
+    assert_ne!(interpreted.structure().topology().atom_count(), 0);
     assert_eq!(interpreted.structure().positions().len(), 2);
-    assert_eq!(interpreted.molecules().count(), 1);
-    assert!(interpreted
-        .molecules()
-        .all(|molecule| molecule.perception() == &kekule::perception::Perception::default()));
+    assert_eq!(
+        interpreted.topology().perception(),
+        &kekule::perception::Perception::default()
+    );
     assert!(interpreted
         .topology()
-        .same_layout(interpreted.structure().topology()));
+        .shares_layout(interpreted.structure().topology()));
     let owned_topology = method_default.clone().into_topology();
-    let owned_structure = method_default.clone().into_structure();
-    let owned_molecules = method_default.into_molecules();
-    assert!(owned_topology.same_layout(owned_structure.topology()));
+    let owned_structure = method_default.into_structure();
+    assert!(owned_topology.shares_layout(owned_structure.topology()));
     assert_eq!(
-        owned_topology
-            .instances()
-            .map(|instance| instance.molecule())
-            .collect::<Vec<_>>(),
-        owned_molecules.iter().collect::<Vec<_>>()
+        *block.interpret(Default::default())?.into_topology(),
+        *block
+            .interpret(Default::default())?
+            .into_structure()
+            .topology()
     );
-    assert!(block
-        .interpret(Default::default())?
-        .into_topology()
-        .same_layout(
-            block
-                .interpret(Default::default())?
-                .into_structure()
-                .topology()
-        ));
     assert_eq!(
-        block.interpret(Default::default())?.into_molecules().len(),
+        block
+            .interpret(Default::default())?
+            .into_topology()
+            .molecule_count(),
         1
     );
     // Every format namespace pairs `interpret(document)` with
@@ -223,22 +214,20 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
             .into_structure(),
     ] {
         let from_block = block.interpret(Default::default())?.into_structure();
-        assert!(from_document.topology().same_layout(from_block.topology()));
+        assert_eq!(from_document.topology(), from_block.topology());
         assert_eq!(from_document.positions(), from_block.positions());
     }
     assert_eq!(
-        document.interpret(Default::default())?.into_molecules(),
-        block.interpret(Default::default())?.into_molecules()
+        document.interpret(Default::default())?.into_topology(),
+        block.interpret(Default::default())?.into_topology()
     );
-    assert!(document
-        .interpret(Default::default())?
-        .into_topology()
-        .same_layout(
-            block
-                .interpret(Default::default())?
-                .into_structure()
-                .topology()
-        ));
+    assert_eq!(
+        *document.interpret(Default::default())?.into_topology(),
+        *block
+            .interpret(Default::default())?
+            .into_structure()
+            .topology()
+    );
     let set = document.interpret_structure_set(Default::default())?;
     assert_eq!(
         set.reports(),
@@ -284,20 +273,18 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
         )
     );
     assert_eq!(interpreted.provenance().selected_model(), Some("1"));
-    assert_eq!(interpreted.provenance().instances().len(), 1);
-    let provenance = &interpreted.provenance().instances()[0];
-    assert_eq!(provenance.coordinate_model_id(), "1");
-    assert_eq!(provenance.atoms().len(), 2);
-    assert_eq!(provenance.atoms()[0].atom_name(), "C1");
-    assert_eq!(provenance.atoms()[0].label_sequence_id(), None);
-    assert_eq!(provenance.atoms()[0].author_sequence_id(), Some("1"));
-    assert_eq!(provenance.atoms()[0].insertion_code(), None);
-    assert_eq!(provenance.atoms()[0].occurrence(), None);
-    assert_eq!(provenance.atoms()[0].selected_alternate_location(), None);
-    assert_eq!(
-        provenance.atoms()[0].atom().instance(),
-        provenance.instance()
-    );
+    assert_eq!(interpreted.topology().molecule_count(), 1);
+    let provenance = interpreted.provenance().atoms();
+    assert_eq!(provenance.len(), 2);
+    assert!(provenance.iter().all(Option::is_some));
+    let first = provenance[0].as_ref().unwrap();
+    assert_eq!(first.atom_name(), "C1");
+    assert_eq!(first.label_sequence_id(), None);
+    assert_eq!(first.author_sequence_id(), Some("1"));
+    assert_eq!(first.insertion_code(), None);
+    assert_eq!(first.occurrence(), None);
+    assert_eq!(first.selected_alternate_location(), None);
+    assert_eq!(first.source_order(), 0);
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(interpreted.structure())
             .with_provenance(std::slice::from_ref(interpreted.provenance()))],
@@ -326,7 +313,8 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
         .map(|(text, _)| text)?;
     assert!(automatic.contains("1 non-polymer"));
     let mut classifications = MmcifEntityClassifications::new();
-    classifications.insert(provenance.instance(), EntityKind::Polymer)?;
+    let molecule = interpreted.topology().molecules().next().unwrap();
+    classifications.insert(molecule.index(), EntityKind::Polymer)?;
     let written = mmcif::write(
         [mmcif::MmcifBlockSource::structure(interpreted.structure())
             .with_classifications(&classifications)],
@@ -335,7 +323,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     .map(|(text, _)| text)?;
     assert!(written.contains("1 polymer"));
     let structure = interpreted.into_structure();
-    assert_eq!(structure.topology().instance_count(), 1);
+    assert_eq!(structure.topology().molecule_count(), 1);
     assert_eq!(structure.positions().len(), 2);
 
     Ok(())
@@ -353,10 +341,9 @@ fn duplicate_agreeing_authoritative_bond_evidence_is_idempotent() {
     let graph = interpreted
         .structure()
         .topology()
-        .definitions()
+        .molecules()
         .next()
-        .expect("one molecule definition")
-        .molecule();
+        .expect("one molecule");
 
     assert_eq!(graph.bond_count(), 1);
 }
@@ -481,13 +468,12 @@ fn mmcif_connectivity_matches_an_independent_reference() {
                 .unwrap();
             let topology = interpreted.topology();
             let mut sizes = topology
-                .instances()
-                .map(|instance| instance.molecule().atom_count())
+                .molecules()
+                .map(|molecule| molecule.atom_count())
                 .collect::<Vec<_>>();
             sizes.sort_unstable_by(|a, b| b.cmp(a));
             let charges = topology
-                .instances()
-                .flat_map(|instance| instance.molecule().atoms())
+                .atoms()
                 .filter(|(_, atom)| atom.formal_charge() != 0)
                 .map(|(_, atom)| atom.formal_charge())
                 .collect::<Vec<_>>();
@@ -513,15 +499,11 @@ fn mmcif_connectivity_matches_an_independent_reference() {
             assert_eq!(signs.0 + signs.1, charges.len(), "{case}");
             let mut bonds = std::collections::BTreeMap::<_, usize>::new();
             for bond in interpreted.report().bonds() {
-                *bonds.entry(bond.atoms()[0].instance()).or_default() += 1;
+                let molecule = topology.molecule_of(bond.atoms()[0]).unwrap();
+                *bonds.entry(molecule.index()).or_default() += 1;
             }
-            assert!(interpreted.provenance().instances().iter().all(|instance| {
-                bonds.get(&instance.instance()).copied().unwrap_or(0)
-                    == topology
-                        .instance(instance.instance())
-                        .unwrap()
-                        .molecule()
-                        .bond_count()
+            assert!(topology.molecules().all(|molecule| {
+                bonds.get(&molecule.index()).copied().unwrap_or(0) == molecule.bond_count()
             }));
 
             // The bundled templates do not cover AP5, so without the file's
@@ -560,13 +542,10 @@ fn mmcif_connectivity_matches_an_independent_reference() {
 /// The atom name and component of an interpreted atom.
 fn atom_label(
     provenance: &kekule::provenance::StructureProvenance,
-    atom: kekule::topology::InstanceAtomId,
+    atom: kekule::topology::AtomIndex,
 ) -> (String, String) {
     let source = provenance
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|candidate| candidate.atom() == atom)
+        .atom(atom)
         .expect("every interpreted atom has provenance");
     (
         source.component_id().to_owned(),
@@ -624,31 +603,30 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     let mut structure = interpreted.structure().clone();
     structure.perceive().unwrap();
     let molecule_of = |component: &str| {
-        let instances = provenance
-            .instances()
-            .iter()
-            .filter(|instance| {
-                instance
+        let molecules = structure
+            .topology()
+            .molecules()
+            .filter(|molecule| {
+                molecule
                     .atoms()
                     .iter()
-                    .any(|atom| atom.component_id() == component)
+                    .any(|&atom| provenance.atom(atom).unwrap().component_id() == component)
             })
-            .map(|instance| instance.instance())
             .collect::<Vec<_>>();
-        let [instance] = instances[..] else {
-            panic!("{component} is in {} molecules", instances.len());
+        let [molecule] = molecules[..] else {
+            panic!("{component} is in {} molecules", molecules.len());
         };
-        structure.topology().instance(instance).unwrap()
+        molecule
     };
     let formula = |component: &str| {
-        molecular_formula(molecule_of(component).molecule())
-            .unwrap()
-            .to_string()
+        let (mut copy, _) = molecule_of(component).to_topology();
+        copy.perceive().unwrap();
+        molecular_formula(&copy).unwrap().to_string()
     };
     let protein = molecule_of("SER");
     assert_eq!(protein.class(), MoleculeClass::Protein);
-    assert_ne!(protein.id(), molecule_of("GDP").id());
-    assert_ne!(protein.id(), molecule_of("MG").id());
+    assert_ne!(protein.index(), molecule_of("GDP").index());
+    assert_ne!(protein.index(), molecule_of("MG").index());
     assert_eq!(molecule_of("GDP").class(), MoleculeClass::SmallMolecule);
     // GDP is a nucleotide without model hydrogens: its three phosphate
     // hydroxyls take their pH 7 state, and O2B binds the magnesium.
@@ -658,9 +636,9 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     assert_eq!(molecule_of("A1L9E").class(), MoleculeClass::SmallMolecule);
     assert_eq!(formula("A1L9E"), "C40H48F3N7O4");
     assert!(protein
-        .molecule()
         .atoms()
-        .all(|(_, atom)| atom.element().symbol() != "Mg"));
+        .iter()
+        .all(|&atom| { structure.topology().atom(atom).unwrap().element().symbol() != "Mg" }));
 
     // Written with its report, the block states the coordination as
     // `metalc` again, and reading it back records the same partners.
@@ -677,8 +655,8 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         .unwrap();
     assert_eq!(coordination_labels(reread.provenance()), expected);
     assert_eq!(
-        reread.topology().instance_count(),
-        interpreted.topology().instance_count()
+        reread.topology().molecule_count(),
+        interpreted.topology().molecule_count()
     );
     assert_eq!(
         reread.topology().bond_count(),
@@ -695,9 +673,9 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
 }
 
 #[test]
-fn identical_molecules_share_one_definition_and_edit_alone() {
+fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     use kekule::molecule::Atom;
-    use kekule::topology::MoleculeDefinitionId;
+    use kekule::topology::Topology;
     use std::collections::BTreeMap;
 
     // 9UOH: one protein, GDP, Mg2+, the inhibitor, a sulfate, and waters.
@@ -709,26 +687,21 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
         .unwrap();
     let provenance = interpreted.provenance();
     let topology = interpreted.topology();
-    let component = |instance: kekule::topology::MoleculeInstanceId| {
-        provenance
-            .instances()
-            .iter()
-            .find(|candidate| candidate.instance() == instance)
-            .unwrap()
-            .atoms()[0]
-            .component_id()
-            .to_owned()
+    let component = |molecule: usize| {
+        let first = topology.molecule(molecule).unwrap().atoms()[0];
+        provenance.atom(first).unwrap().component_id().to_owned()
     };
-    let mut counts = BTreeMap::<MoleculeDefinitionId, (String, usize)>::new();
-    for instance in topology.instances() {
+    let unique = topology.unique_molecules();
+    let mut counts = BTreeMap::<usize, (String, usize)>::new();
+    for molecule in topology.molecules() {
         counts
-            .entry(instance.definition_id())
-            .or_insert_with(|| (component(instance.id()), 0))
+            .entry(unique.class_of(molecule.index()).unwrap())
+            .or_insert_with(|| (component(molecule.index()), 0))
             .1 += 1;
     }
     let waters = topology
-        .instances()
-        .filter(|instance| component(instance.id()) == "HOH")
+        .molecules()
+        .filter(|molecule| component(molecule.index()) == "HOH")
         .count();
     assert!(waters > 50);
     let mut listed = counts.into_values().collect::<Vec<_>>();
@@ -745,89 +718,62 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
         ]
         .map(|(component, count)| (component.to_owned(), count))
     );
-    assert_eq!(topology.definition_count(), 6);
-    assert_eq!(topology.instance_count(), waters + 5);
+    assert_eq!(unique.len(), 6);
+    assert_eq!(topology.molecule_count(), waters + 5);
 
-    // Instances of one definition map atom for atom: each water's local
-    // atom 0 is its oxygen, named in its own atom site.
-    let water_instances = topology
-        .instances()
-        .filter(|instance| component(instance.id()) == "HOH")
-        .map(|instance| instance.id())
+    // Members of one unique molecule map atom for atom: each water's
+    // molecule atom 0 is its oxygen, named in its own source row.
+    let water_molecules = topology
+        .molecules()
+        .filter(|molecule| component(molecule.index()) == "HOH")
+        .map(|molecule| molecule.index())
         .collect::<Vec<_>>();
-    for instance in provenance
-        .instances()
-        .iter()
-        .filter(|instance| water_instances.contains(&instance.instance()))
-    {
-        let [oxygen] = instance.atoms() else {
+    let water_class = &unique.classes()[unique.class_of(water_molecules[0]).unwrap()];
+    assert_eq!(water_class.members().len(), waters);
+    for member in water_class.members() {
+        assert!(water_molecules.contains(&member.molecule()));
+        let [oxygen] = topology.molecule(member.molecule()).unwrap().atoms()[..] else {
             panic!("a crystallographic water lists its oxygen alone");
         };
-        assert_eq!((oxygen.atom().atom().index(), oxygen.atom_name()), (0, "O"));
+        assert_eq!(member.atoms(), [oxygen]);
+        assert_eq!(provenance.atom(oxygen).unwrap().atom_name(), "O");
     }
 
-    // Default perception runs once per definition and serves every water.
+    // Default perception runs once per unique molecule and serves every
+    // water.
     let mut perceived = interpreted.structure().clone();
     perceived.perceive().unwrap();
-    let hydrogens = |structure: &kekule::structure::Structure, instance| {
-        structure
-            .topology()
-            .instance(instance)
-            .unwrap()
-            .molecule()
-            .total_hydrogens(kekule::molecule::AtomId::new(0))
-            .unwrap()
-    };
-    assert!(water_instances
-        .iter()
-        .all(|&water| hydrogens(&perceived, water) == 2));
+    let oxygen =
+        |topology: &Topology, molecule: usize| topology.molecule(molecule).unwrap().atoms()[0];
+    assert!(water_molecules.iter().all(|&water| {
+        let topology = perceived.topology();
+        topology.total_hydrogens(oxygen(topology, water)) == Some(2)
+    }));
 
-    // Editing one water copies its definition; the others keep theirs.
-    let [edited, untouched, ..] = water_instances[..] else {
+    // Editing one water leaves the others one unique molecule.
+    let [edited, untouched, ..] = water_molecules[..] else {
         panic!("several waters");
     };
-    let mut editor = perceived.to_editor();
-    let [oxygen, other_oxygen] = [edited, untouched].map(|instance| {
-        editor
-            .topology()
-            .atom_handle(kekule::topology::InstanceAtomId::new(
-                instance,
-                kekule::molecule::AtomId::new(0),
-            ))
-            .unwrap()
-    });
-    let element = perceived
-        .topology()
-        .instance(edited)
-        .unwrap()
-        .molecule()
-        .atom(kekule::molecule::AtomId::new(0))
-        .unwrap()
-        .element();
+    let [edited_oxygen, untouched_oxygen] =
+        [edited, untouched].map(|molecule| oxygen(perceived.topology(), molecule));
+    let mut editor = perceived.topology().edit();
+    let element = perceived.topology().atom(edited_oxygen).unwrap().element();
     editor
-        .replace_atom(oxygen, Atom::new(element).with_formal_charge(-1))
+        .replace_atom(edited_oxygen, Atom::new(element).with_formal_charge(-1))
         .unwrap();
-    let (edited_structure, correspondence) = editor.finish_with_correspondence().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let edited_structure = perceived.edited(topology, &map, &[]).unwrap();
     let topology = edited_structure.topology();
-    assert_eq!(topology.definition_count(), 7);
-    let charge = |instance| {
-        topology
-            .instance(instance)
-            .unwrap()
-            .molecule()
-            .atom(kekule::molecule::AtomId::new(0))
-            .unwrap()
-            .formal_charge()
-    };
-    let published = |handle| correspondence.atom(handle).unwrap().0.instance();
-    assert_eq!(charge(published(oxygen)), -1);
-    assert_eq!(charge(published(other_oxygen)), 0);
-    let untouched_definition = topology
-        .instance(published(other_oxygen))
-        .unwrap()
-        .definition_id();
+    let unique = topology.unique_molecules();
+    assert_eq!(unique.len(), 7);
+    let published = |atom| map.atom(atom).unwrap();
+    let charge = |atom| topology.atom(published(atom)).unwrap().formal_charge();
+    assert_eq!(charge(edited_oxygen), -1);
+    assert_eq!(charge(untouched_oxygen), 0);
+    let untouched_molecule = topology.molecule_of(published(untouched_oxygen)).unwrap();
+    let untouched_class = unique.class_of(untouched_molecule.index()).unwrap();
     assert_eq!(
-        topology.instances_of(untouched_definition).count(),
+        unique.classes()[untouched_class].members().len(),
         waters - 1
     );
 }

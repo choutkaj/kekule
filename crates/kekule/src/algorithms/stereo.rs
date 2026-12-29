@@ -1,4 +1,5 @@
 use crate::molecule::*;
+use crate::topology::{EditMap, Topology, TopologyEditor};
 
 mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
@@ -35,7 +36,7 @@ pub enum StereoCandidate {
     /// A tetrahedral stereocenter.
     Tetrahedral {
         /// The center atom.
-        center: AtomId,
+        center: AtomIndex,
         /// The center's ligand carriers, including implicit hydrogens and
         /// lone pairs.
         carriers: Vec<StereoCarrier>,
@@ -44,11 +45,11 @@ pub enum StereoCandidate {
     /// stereo, named by its middle bond.
     DoubleBond {
         /// The double bond, or the cumulene's middle bond.
-        bond: BondId,
+        bond: BondIndex,
         /// The bond's first endpoint, or the cumulene's first end.
-        left: AtomId,
+        left: AtomIndex,
         /// The bond's second endpoint, or the cumulene's second end.
-        right: AtomId,
+        right: AtomIndex,
         /// One or two carriers on `left`, outside the double bond or chain.
         left_carriers: Vec<StereoCarrier>,
         /// One or two carriers on `right`, outside the double bond or chain.
@@ -58,11 +59,11 @@ pub enum StereoCandidate {
     /// middle atom of its chain.
     Allene {
         /// The middle atom of the cumulated chain.
-        center: AtomId,
+        center: AtomIndex,
         /// The chain's first end.
-        left: AtomId,
+        left: AtomIndex,
         /// The chain's second end.
-        right: AtomId,
+        right: AtomIndex,
         /// The two carriers on `left`, outside the chain.
         left_carriers: Vec<StereoCarrier>,
         /// The two carriers on `right`, outside the chain.
@@ -70,7 +71,7 @@ pub enum StereoCandidate {
     },
 }
 
-fn tetrahedral_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
+fn tetrahedral_candidates(mol: &Topology) -> Vec<StereoCandidate> {
     let mut candidates = Vec::new();
     for center in mol.atom_ids() {
         let Some(atom_carriers) = tetrahedral_carriers(mol, center) else {
@@ -92,7 +93,7 @@ fn tetrahedral_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
 /// The cumulenes with stereo before symmetry analysis: odd ones as
 /// double-bond candidates in the order of their middle bonds, then
 /// allenes in the order of their chains' lowest bonds. See [`cumulene_candidate`].
-fn cumulene_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
+fn cumulene_candidates(mol: &Topology) -> Vec<StereoCandidate> {
     let mut odd = Vec::new();
     let mut even = Vec::new();
     for (bond_id, bond) in mol.bonds() {
@@ -137,7 +138,7 @@ const ODD_CUMULENE_RING_MARGIN: usize = 10;
 /// cumulene is a double-bond candidate named by its middle bond, an even one
 /// an allene named by its middle atom.
 pub(crate) fn cumulene_candidate(
-    mol: &Molecule,
+    mol: &Topology,
     chain: &CumulatedChain,
 ) -> Option<StereoCandidate> {
     let (atoms, bonds) = (chain.atoms(), chain.bonds());
@@ -173,7 +174,7 @@ pub(crate) fn cumulene_candidate(
     }
     let first_bond = bonds[0];
     let [(left, _), (right, _)] = chain.ends();
-    let carriers = |end: AtomId, other: AtomId| {
+    let carriers = |end: AtomIndex, other: AtomIndex| {
         let carriers = double_bond_endpoint_carriers(mol, end, other, first_bond);
         let neighbors = mol
             .neighbors(end)
@@ -203,7 +204,7 @@ pub(crate) fn cumulene_candidate(
     })
 }
 
-fn double_bond_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
+fn double_bond_candidates(mol: &Topology) -> Vec<StereoCandidate> {
     let mut candidates = Vec::new();
     for (bond_id, bond) in mol.bonds() {
         if !double_bond_geometry_is_supported(mol.graph(), bond_id, bond)
@@ -241,8 +242,8 @@ fn double_bond_candidates(mol: &Molecule) -> Vec<StereoCandidate> {
 /// neither endpoint bearing two identical terminal ligands. Unlike the full
 /// candidate set, this does not depend on the molecule's stereo elements.
 pub(crate) fn locally_eligible_double_bonds(
-    mol: &Molecule,
-) -> Result<std::collections::BTreeSet<BondId>, StereoError> {
+    mol: &Topology,
+) -> Result<std::collections::BTreeSet<BondIndex>, StereoError> {
     let perceived = prepared(mol)?;
     Ok(double_bond_candidates(&perceived)
         .into_iter()
@@ -259,7 +260,7 @@ pub(crate) fn locally_eligible_double_bonds(
 /// A heteroatom endpoint does not by itself exclude cis/trans stereochemistry.
 pub(crate) fn double_bond_geometry_is_supported<L: SlotLiveness>(
     mol: &Graph<L>,
-    bond_id: BondId,
+    bond_id: BondIndex,
     bond: &Bond,
 ) -> bool {
     bond.order == BondOrder::Double
@@ -272,10 +273,10 @@ pub(crate) fn double_bond_geometry_is_supported<L: SlotLiveness>(
 }
 
 pub(crate) fn double_bond_endpoint_carriers(
-    mol: &Molecule,
-    endpoint: AtomId,
-    other_endpoint: AtomId,
-    focus_bond: BondId,
+    mol: &Topology,
+    endpoint: AtomIndex,
+    other_endpoint: AtomIndex,
+    focus_bond: BondIndex,
 ) -> Vec<StereoCarrier> {
     let mut carriers = Vec::new();
     if let Some(incident) = mol.incident_bonds(endpoint) {
@@ -298,9 +299,9 @@ pub(crate) fn double_bond_endpoint_carriers(
 
 pub(crate) fn atom_axis_carriers<L: SlotLiveness>(
     mol: &Graph<L>,
-    endpoint: AtomId,
-    axis: BondId,
-) -> Option<Vec<AtomId>> {
+    endpoint: AtomIndex,
+    axis: BondIndex,
+) -> Option<Vec<AtomIndex>> {
     let mut carriers = Vec::new();
     for (bond_id, bond) in mol.incident_bonds(endpoint)? {
         if bond_id != axis {
@@ -317,7 +318,7 @@ pub(crate) fn atom_axis_carriers<L: SlotLiveness>(
 /// the ortho carbons of an unsubstituted phenyl are, makes no axis: the
 /// symmetry analysis of the other candidates decides it.
 pub(crate) fn stereogenic_axes(
-    mol: &Molecule,
+    mol: &Topology,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
     let axes = mol
@@ -332,7 +333,7 @@ pub(crate) fn stereogenic_axes(
 /// double-bond candidate on the single bond: both ends trigonal
 /// ([`atom_is_atropisomeric_sp2_endpoint`]) with two atom substituents
 /// besides the axis.
-pub(crate) fn axis_candidate(mol: &Molecule, axis: BondId) -> Option<StereoCandidate> {
+pub(crate) fn axis_candidate(mol: &Topology, axis: BondIndex) -> Option<StereoCandidate> {
     let bond = mol.bond(axis)?;
     if bond.order != BondOrder::Single {
         return None;
@@ -363,7 +364,7 @@ pub(crate) fn axis_candidate(mol: &Molecule, axis: BondId) -> Option<StereoCandi
 /// The axis candidates `axes` ([`axis_candidate`]) the full symmetry
 /// analysis keeps, analyzed with every other candidate of `mol`.
 pub(crate) fn stereogenic_axis_candidates(
-    mol: &Molecule,
+    mol: &Topology,
     axes: Vec<StereoCandidate>,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
@@ -391,7 +392,7 @@ pub(crate) fn stereogenic_axis_candidates(
 /// nitrogen.
 pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     mol: &Graph<L>,
-    center: AtomId,
+    center: AtomIndex,
 ) -> bool {
     if mol
         .atom(center)
@@ -399,7 +400,7 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_molecule();
+    let (molecule, compaction) = mol.to_topology();
     prepared(&molecule)
         .is_ok_and(|mol| nitrogen::lone_pair_is_stereogenic(&mol, compaction.atom(center)))
 }
@@ -411,7 +412,7 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
 /// finds none. A graph that cannot be perceived keeps its assertion.
 pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
     mol: &Graph<L>,
-    center: AtomId,
+    center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
     if mol
@@ -420,7 +421,7 @@ pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_molecule();
+    let (molecule, compaction) = mol.to_topology();
     let carriers: Vec<_> = carriers
         .iter()
         .map(|carrier| match carrier {
@@ -432,7 +433,31 @@ pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
         .is_ok_and(|mol| nitrogen::exchanges_hydrogen(&mol, compaction.atom(center), &carriers))
 }
 
-pub(crate) fn atom_hydrogen_count(mol: &Molecule, atom: AtomId) -> u8 {
+/// Each stereo element of `source` that survives an edit with `map` into
+/// `published`, with the element of `published` on its focus, in source
+/// order.
+pub(crate) fn mapped_stereo_elements<L: SlotLiveness>(
+    source: &Graph<L>,
+    map: &EditMap,
+    published: &Topology,
+) -> Vec<(StereoElementId, StereoElementId)> {
+    let by_focus = published
+        .stereo_elements()
+        .map(|(id, element)| (element.kind.focus(), id))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    source
+        .stereo_elements()
+        .filter_map(|(id, element)| {
+            let focus = match element.kind.focus() {
+                StereoFocus::Atom(atom) => StereoFocus::Atom(map.atom(atom)?),
+                StereoFocus::Bond(bond) => StereoFocus::Bond(map.bond(bond)?),
+            };
+            Some((id, *by_focus.get(&focus)?))
+        })
+        .collect()
+}
+
+pub(crate) fn atom_hydrogen_count(mol: &Topology, atom: AtomIndex) -> u8 {
     let count = mol.implicit_hydrogens(atom).unwrap_or(0);
     // Stereo eligibility only needs small ligand counts. Preserve the existing
     // saturation for oversized expert-supplied perception assignments.

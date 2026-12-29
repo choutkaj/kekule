@@ -21,10 +21,15 @@ fn chain() -> Structure {
     )
 }
 
-fn ids(structure: &Structure) -> [InstanceAtomId; 4] {
-    structure.topology().atom_ids().try_into().unwrap()
+fn ids(structure: &Structure) -> [AtomIndex; 4] {
+    structure
+        .topology()
+        .atom_ids()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap()
 }
-fn point(structure: &Structure, atom: InstanceAtomId) -> Point3 {
+fn point(structure: &Structure, atom: AtomIndex) -> Point3 {
     structure.position(atom).unwrap()
 }
 fn close(a: f64, b: f64) {
@@ -136,30 +141,23 @@ fn half_turn_ties_and_large_finite_targets_wrap_without_overflow() {
 #[test]
 fn automatic_fragments_may_contain_a_ring_on_the_moving_side() {
     let structure = fixture("CCC1CC1", &[Point3::origin(); 5]);
-    let atoms = structure.topology().atom_ids();
+    let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
     let edit = AngleEdit::new(structure.shared_topology(), [atoms[0], atoms[1], atoms[2]]).unwrap();
-    assert_eq!(
-        edit.moving_atoms().atom_ids().collect::<Vec<_>>(),
-        atoms[2..]
-    );
+    assert_eq!(edit.moving_atoms().indices(), &atoms[2..]);
 }
 
 #[test]
 fn prepared_selection_is_a_snapshot_and_repeated_definitions_stay_independent() {
-    let molecule = smiles::to_molecules("CCCC").unwrap().pop().unwrap();
-    let mut builder = crate::topology::TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule.clone()).unwrap();
-    builder.add_instance(definition).unwrap();
-    builder.add_instance(definition).unwrap();
     let baseline = chain();
     let points = baseline.positions().values().repeat(2);
     let mut structure = Structure::new(
-        builder.build().unwrap(),
+        smiles::to_topology("CCCC.CCCC").unwrap(),
         Positions::from_nm(points).unwrap(),
     )
     .unwrap();
     let topology = structure.shared_topology();
-    let [a, b, c, d] = structure.topology().atom_ids()[..4].try_into().unwrap();
+    let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+    let [a, b, c, d] = atoms[..4].try_into().unwrap();
     let mut moving = AtomSelection::from_atoms(topology.clone(), [d]).unwrap();
     let edit = DihedralEdit::with_moving_atoms(topology.clone(), [a, b, c, d], &moving).unwrap();
     moving.clear();
@@ -168,7 +166,7 @@ fn prepared_selection_is_a_snapshot_and_repeated_definitions_stay_independent() 
     edit.apply(&mut structure, Angle::from_degrees(-90.0))
         .unwrap();
     structure.set_distance(b, c, Length::from_nm(2.0)).unwrap();
-    for &atom in &structure.topology().atom_ids()[4..] {
+    for &atom in &atoms[4..] {
         assert_eq!(point(&structure, atom), point(&before, atom));
     }
 }

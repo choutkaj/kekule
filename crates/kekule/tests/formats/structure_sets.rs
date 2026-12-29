@@ -8,7 +8,7 @@ use kekule::pdb::{self, PdbWriteOptions};
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::units::{Length, Time};
 
 const WATERS: &str = "3
@@ -116,9 +116,7 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
     let block = &document.blocks()[0];
     let from_block = block.interpret_structure_set(Default::default()).unwrap();
     assert_eq!(from_block.reports(), set.reports());
-    assert!(from_block
-        .topology()
-        .same_layout(set.structure_set().topology()));
+    assert_eq!(from_block.topology(), set.structure_set().topology());
     for (left, right) in from_block.structure_set().iter().zip(set.structure_set()) {
         assert_eq!(left.payload(), right.payload());
     }
@@ -131,7 +129,7 @@ fn assert_waters(set: &StructureSet) {
     let elements = set
         .topology()
         .atoms()
-        .map(|atom| atom.element().symbol())
+        .map(|(_, atom)| atom.element().symbol())
         .collect::<Vec<_>>();
     assert_eq!(elements, ["O", "H", "H"]);
     assert_eq!(set.topology().bond_count(), 2);
@@ -563,9 +561,9 @@ fn ensemble_of_frames(frames: &StructureSet, atoms: Option<&AtomSelection>) -> S
 #[test]
 fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
     let frames = water_frames();
-    let atoms = AtomSelection::from_indices(
+    let atoms = AtomSelection::from_atoms(
         frames.shared_topology(),
-        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(1)],
+        [AtomIndex::new(0), AtomIndex::new(1)],
     )
     .unwrap();
     let omit = UnrepresentablePolicy::Omit;

@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use kekule::diagnostics::ErrorChain;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{InstanceAtomId, Topology};
+use kekule::topology::AtomIndex;
 use kekule_mm::MmPotential;
 use kekule_potentials::ComponentKey;
 use serde_json::json;
 
-use crate::input::Component;
+use crate::input::{self, Component};
 use crate::{Facts, Failure};
 
 const KCAL: f64 = 4.184;
@@ -29,18 +29,19 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
         // Positions are stored in nm.
         coordinates.push(positions.values());
     }
-    let molecules = components
-        .iter()
-        .map(|component| component.molecule.clone());
-    let topology: Arc<Topology> =
-        Arc::new(Topology::from_molecules(molecules).map_err(|e| Failure::new("topology", e))?);
-    // Instances were added in component order.
-    let source = |atom: InstanceAtomId| components[atom.instance().index()].atom(atom.atom());
-    let points = topology
+    let combined = input::combine(components, "topology")?;
+    let sources = combined
+        .topology
         .atom_ids()
-        .iter()
-        .map(|atom| coordinates[atom.instance().index()][atom.atom().index()])
+        .map(|atom| combined.source(components, atom))
         .collect::<Vec<_>>();
+    let source = |atom: AtomIndex| sources[atom.index()];
+    let points = combined
+        .origins
+        .iter()
+        .map(|&(component, atom)| coordinates[component][atom.index()])
+        .collect::<Vec<_>>();
+    let topology = Arc::new(combined.topology);
     let structure = Structure::new(
         Arc::clone(&topology),
         Positions::from_nm(points).map_err(|e| Failure::new("topology", e))?,
@@ -49,10 +50,10 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
 
     let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())
         .map_err(|e| Failure::new("uff", ErrorChain::new(&e)))?;
-    for (atom, kind) in topology.atom_ids().iter().zip(parameters.atom_types()) {
+    for (atom, kind) in topology.atom_ids().zip(parameters.atom_types()) {
         facts.push(json!([
             "atom",
-            source(*atom),
+            source(atom),
             "uff.vdw",
             [
                 kind.vdw_distance().as_nm() * ANGSTROMS_PER_NM,
@@ -96,11 +97,11 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     facts.push(json!(["uff", "bonded", bonded / KCAL]));
     facts.push(json!(["uff", "vdw", vdw / KCAL]));
     let gradient = evaluation.gradient();
-    for (atom, g) in topology.atom_ids().iter().zip(gradient) {
+    for (atom, g) in topology.atom_ids().zip(gradient) {
         let scale = KCAL * ANGSTROMS_PER_NM;
         facts.push(json!([
             "atom",
-            source(*atom),
+            source(atom),
             "uff.gradient",
             [g.x / scale, g.y / scale, g.z / scale]
         ]));

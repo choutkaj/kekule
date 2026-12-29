@@ -26,9 +26,10 @@ use crate::molecule::valence_model::{
     rdkit_valence_violation,
 };
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
-    ValenceModel, ValenceValidation,
+    AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, ValenceModel, ValenceValidation,
 };
+use crate::topology::Topology;
+use crate::topology::{AtomIndex, BondIndex};
 
 /// Most branches one kekulization may take. Fused systems of ligands need a
 /// handful.
@@ -55,7 +56,7 @@ pub(super) struct Site {
 #[derive(Debug)]
 pub(super) struct Frame {
     /// The molecule without ordinary hydrogen atoms, with rings perceived.
-    molecule: Molecule,
+    molecule: Topology,
     sites: Vec<Site>,
     neighbors: Vec<Vec<(usize, usize)>>,
     rings: Vec<Vec<usize>>,
@@ -83,16 +84,16 @@ impl Frame {
     /// The frame of `molecule`, its state, and what became of its hydrogen
     /// atoms.
     pub(super) fn new(
-        molecule: &Molecule,
+        molecule: &Topology,
     ) -> Result<(Self, State, RemoveHydrogensReport), TautomerError> {
         let mut heavy = molecule.clone();
-        let unresolved = |heavy: &Molecule| {
+        let unresolved = |heavy: &Topology| {
             heavy
                 .atom_ids()
                 .any(|atom| heavy.implicit_hydrogens(atom).is_none())
         };
         let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-        let perceive = |heavy: &mut Molecule| {
+        let perceive = |heavy: &mut Topology| {
             perceive_valence(heavy, ValenceModel::RdkitLike, permissive).map_err(perception)
         };
         if unresolved(&heavy) {
@@ -132,7 +133,7 @@ impl Frame {
         Ok((frame, state, removal))
     }
 
-    fn of_heavy(molecule: Molecule) -> Result<Self, TautomerError> {
+    fn of_heavy(molecule: Topology) -> Result<Self, TautomerError> {
         let rings = molecule.perception().rings().expect("rings are perceived");
         let membership = rings.membership();
         let bond_in_ring = membership.bond_flags().to_vec();
@@ -166,7 +167,7 @@ impl Frame {
             .collect::<Vec<_>>();
         let element = |atom: usize| {
             molecule
-                .atom(AtomId::new(atom as u32))
+                .atom(AtomIndex::new(atom as u32))
                 .expect("live atom")
                 .element()
         };
@@ -223,7 +224,7 @@ impl Frame {
         Ok(frame)
     }
 
-    pub(super) fn molecule(&self) -> &Molecule {
+    pub(super) fn molecule(&self) -> &Topology {
         &self.molecule
     }
 
@@ -263,7 +264,7 @@ impl Frame {
     pub(super) fn ends(&self, bond: usize) -> (usize, usize) {
         let bond = self
             .molecule
-            .bond(BondId::new(bond as u32))
+            .bond(BondIndex::new(bond as u32))
             .expect("live bond");
         (bond.a().index(), bond.b().index())
     }
@@ -281,7 +282,7 @@ impl Frame {
     fn has_invalid_valence(&self, state: &State, atoms: &[usize]) -> bool {
         let projected = self.project_atoms(state, atoms.iter().copied());
         atoms.iter().any(|&atom| {
-            let id = AtomId::new(atom as u32);
+            let id = AtomIndex::new(atom as u32);
             let site = projected.atom(id).expect("live atom");
             rdkit_valence_violation(projected.graph(), id, site).is_some()
         })
@@ -289,23 +290,23 @@ impl Frame {
 
     /// A private copy with the chemistry of `state`, its rings installed and
     /// without stereo.
-    pub(super) fn project(&self, state: &State) -> Molecule {
+    pub(super) fn project(&self, state: &State) -> Topology {
         let mut projected = self.project_with_stereo(state);
         projected.graph.clear_projected_stereo();
         projected
     }
 
     /// [`Self::project`] with the stereo of the input.
-    pub(super) fn project_with_stereo(&self, state: &State) -> Molecule {
+    pub(super) fn project_with_stereo(&self, state: &State) -> Topology {
         self.project_atoms(state, 0..self.atom_count())
     }
 
-    fn project_atoms(&self, state: &State, atoms: impl IntoIterator<Item = usize>) -> Molecule {
+    fn project_atoms(&self, state: &State, atoms: impl IntoIterator<Item = usize>) -> Topology {
         let mut projected = self.molecule.clone();
         for atom in atoms {
             let site: &mut Atom = projected
                 .graph
-                .projected_atom_mut(AtomId::new(atom as u32))
+                .projected_atom_mut(AtomIndex::new(atom as u32))
                 .expect("live atom");
             site.formal_charge = state.charges[atom];
             site.hydrogens = ImplicitHydrogens::Fixed(state.hydrogens[atom]);
@@ -313,7 +314,7 @@ impl Frame {
         for (bond, order) in state.orders.iter().enumerate() {
             projected
                 .graph
-                .projected_bond_mut(BondId::new(bond as u32))
+                .projected_bond_mut(BondIndex::new(bond as u32))
                 .expect("live bond")
                 .order = *order;
         }
@@ -565,7 +566,7 @@ impl State {
     }
 }
 
-fn kekule_ranks(molecule: &Molecule) -> Result<Vec<usize>, TautomerError> {
+fn kekule_ranks(molecule: &Topology) -> Result<Vec<usize>, TautomerError> {
     canonical_kekule_ranks(molecule, MAX_RANKING_WORK).map_err(TautomerError::LimitExceeded)
 }
 
@@ -574,16 +575,16 @@ fn perception(error: PerceptionError) -> TautomerError {
 }
 
 /// Installs the aromatic membership of `state` on a projection.
-fn install_aromaticity(state: &State, projected: &mut Molecule) {
+fn install_aromaticity(state: &State, projected: &mut Topology) {
     projected.begin_aromaticity(AromaticityModel::RdkitLike);
     for (atom, aromatic) in state.aromatic_atoms.iter().enumerate() {
         if *aromatic {
-            projected.set_atom_aromatic(AtomId::new(atom as u32), true);
+            projected.set_atom_aromatic(AtomIndex::new(atom as u32), true);
         }
     }
     for (bond, aromatic) in state.aromatic_bonds.iter().enumerate() {
         if *aromatic {
-            projected.set_bond_aromatic(BondId::new(bond as u32), true);
+            projected.set_bond_aromatic(BondIndex::new(bond as u32), true);
         }
     }
 }

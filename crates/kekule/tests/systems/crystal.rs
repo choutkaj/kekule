@@ -732,8 +732,9 @@ fn the_environment_is_the_model_then_the_residues_of_its_mates() {
     );
     // Elements, bonds and residues come with the copies.
     let elements = built
+        .topology()
         .atoms()
-        .map(|atom| atom.atom().element().symbol().to_owned())
+        .map(|(_, atom)| atom.element().symbol().to_owned())
         .collect::<Vec<_>>();
     assert_eq!(
         elements,

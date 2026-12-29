@@ -218,11 +218,7 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
         let names = labels(structure);
         for link in provenance.symmetry_links() {
             let key = link_key(link.connection_id(), link.source_line());
-            let indices = link
-                .atoms()
-                .iter()
-                .filter_map(|&atom| structure.topology().atom_index(atom))
-                .collect::<Vec<_>>();
+            let indices = link.atoms();
             let atoms = indices
                 .iter()
                 .map(|atom| names[atom.index()].as_str())
@@ -271,10 +267,15 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
     value["crystal"] = describe(crystal)?;
     if options.sites {
         value["sites"] = structure
+            .topology()
             .atoms()
             .zip(&points)
-            .map(|(atom, &point)| {
-                json!([atom.atom().element().symbol(), atom.occupancy(), xyz(point)])
+            .map(|((index, atom), &point)| {
+                json!([
+                    atom.element().symbol(),
+                    structure.occupancy(index),
+                    xyz(point)
+                ])
             })
             .collect();
     }
@@ -394,16 +395,18 @@ fn contacts(
     }
     let names = labels(structure);
     let occupancies = structure
-        .atoms()
-        .map(|view| view.occupancy())
+        .topology()
+        .atom_ids()
+        .map(|atom| structure.occupancy(atom))
         .collect::<Vec<_>>();
     let mut pairs = 0_usize;
     let mut heavy_pairs = 0_usize;
     let mut closest = f64::INFINITY;
     let mut close = Vec::new();
     let hydrogen = structure
+        .topology()
         .atoms()
-        .map(|atom| atom.atom().element().atomic_number() == 1)
+        .map(|(_, atom)| atom.element().atomic_number() == 1)
         .collect::<Vec<_>>();
     for (mate, image) in mates.mates().zip(&images) {
         let [x, y, z] = cell(image);
@@ -455,26 +458,21 @@ fn contacts(
 
 /// Each atom as `chain/residue number/atom`, by dense index.
 fn labels(structure: &Structure) -> Vec<String> {
-    structure
-        .atoms()
-        .map(|view| {
-            let site = view.atom_site();
-            match site {
-                Some(site) => {
-                    let residue = site.residue();
-                    format!(
-                        "{}/{} {}/{}",
-                        residue.chain().label_id(),
-                        residue.name(),
-                        residue.author_seq_id().unwrap_or("?"),
-                        site.metadata()
-                            .label_atom_id()
-                            .or(site.metadata().auth_atom_id())
-                            .unwrap_or("?")
-                    )
-                }
-                None => format!("atom {}", view.index().index()),
-            }
+    let topology = structure.topology();
+    topology
+        .atom_ids()
+        .map(|atom| match topology.residue_of(atom) {
+            Some(residue) => format!(
+                "{}/{} {}/{}",
+                residue.chain().label_id(),
+                residue.name(),
+                residue.author_seq_id().unwrap_or("?"),
+                topology
+                    .label_atom_name(atom)
+                    .or(topology.author_atom_name(atom))
+                    .unwrap_or("?")
+            ),
+            None => format!("atom {}", atom.index()),
         })
         .collect()
 }

@@ -10,7 +10,7 @@ use kekule::smiles;
 use kekule::structure::{
     measure, AngleEdit, CoordinateError, DihedralEdit, DistanceEdit, Positions, Structure,
 };
-use kekule::topology::{AtomSelection, InstanceAtomId};
+use kekule::topology::{AtomIndex, AtomSelection};
 use kekule::units::{Angle, Length};
 
 fn fixture(smiles: &str, points: &[Point3]) -> Structure {
@@ -33,11 +33,16 @@ fn chain() -> Structure {
     )
 }
 
-fn ids(structure: &Structure) -> [InstanceAtomId; 4] {
-    structure.topology().atom_ids().try_into().unwrap()
+fn ids(structure: &Structure) -> [AtomIndex; 4] {
+    structure
+        .topology()
+        .atom_ids()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap()
 }
 
-fn point(structure: &Structure, atom: InstanceAtomId) -> Point3 {
+fn point(structure: &Structure, atom: AtomIndex) -> Point3 {
     structure.position(atom).unwrap()
 }
 
@@ -61,13 +66,10 @@ fn distance_moves_entire_branched_fragment_and_preserves_other_instances() {
             Point3::new(3.0, 4.0, 5.0),
         ],
     );
-    let atoms = structure.topology().atom_ids().to_vec();
+    let atoms = structure.topology().atom_ids().collect::<Vec<_>>();
     let baseline = structure.clone();
     let edit = DistanceEdit::new(structure.shared_topology(), [atoms[0], atoms[1]]).unwrap();
-    assert_eq!(
-        edit.moving_atoms().atom_ids().collect::<Vec<_>>(),
-        atoms[1..4]
-    );
+    assert_eq!(edit.moving_atoms().indices(), &atoms[1..4]);
     assert_eq!(edit.atoms(), [atoms[0], atoms[1]]);
     structure
         .set_distance(atoms[0], atoms[1], Length::from_angstrom(15.0))
@@ -303,7 +305,12 @@ fn finite_but_unachievable_distance_returns_numerical_failure() {
             Point3::new(1.0e20 + 1.0e6, 0.0, 0.0),
         ],
     );
-    let [a, b] = structure.topology().atom_ids().try_into().unwrap();
+    let [a, b] = structure
+        .topology()
+        .atom_ids()
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
     let baseline = structure.clone();
     assert_eq!(
         structure.set_distance(a, b, Length::from_nm(1.0)),
@@ -397,10 +404,9 @@ fn all_edits_preserve_shared_topology_cell_properties_and_chemistry() {
             PropertyValue::String("preserved".into()),
         )
         .unwrap();
-    let a_index = structure.topology().atom_index(a).unwrap();
     structure
         .geometry_mut()
-        .set_occupancy(a_index, Some(0.75))
+        .set_occupancy(a, Some(0.75))
         .unwrap();
     let baseline = structure.clone();
     let all = AtomSelection::all(structure.shared_topology());
@@ -531,7 +537,7 @@ fn preparation_validates_references_connectivity_and_selections() {
         CoordinateError::MissingBond { a: b, b: d }
     );
     let larger = fixture("CCCCC", &[Point3::origin(); 5]);
-    let invalid = larger.topology().atom_ids()[4];
+    let invalid = larger.topology().atom_ids().nth(4).unwrap();
     assert_eq!(
         DistanceEdit::new(topology.clone(), [a, invalid]).unwrap_err(),
         CoordinateError::InvalidAtomId(invalid)

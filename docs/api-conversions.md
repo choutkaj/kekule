@@ -7,12 +7,13 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 
 | Operation | Contract |
 | --- | --- |
-| `Molecule::into_editor()`, `DraftError::into_draft()` | Transfer ownership into a mutable draft. |
-| Interpretation `into_molecule()`, `into_molecules()`, `into_structure()`, `into_parts()` | Consume the interpretation and extract canonical results. |
-| `smiles::to_molecules(&str)`, `smiles::to_topology(&str)` | Interpret borrowed input. |
+| `Topology::into_editor()`, `DraftError::into_draft()` | Transfer ownership into a mutable draft. |
+| Interpretation `into_topology()`, `into_structure()`, `into_parts()` | Consume the interpretation and extract canonical results. |
+| `smiles::to_topology(&str)` | Interpret borrowed input. |
+| `Molecule::to_topology()` | Copy one connected component out as a topology of its own, with the `EditMap` of the copy. |
 | Collection item view `to_structure()`, `payload().clone()` | Materialize an owned structure or payload while retaining the collection. |
-| `Structure::to_editor()`, `Topology::to_editor()` | Clone into a mutable draft. |
-| `Structure::into_editor()`, `Topology::into_editor()` | Consume the owner into a mutable draft. |
+| `Topology::edit()` | Clone into a mutable draft. |
+| `Structure::edited(topology, &map, added)` | Carry a structure's geometry over to an edited topology. |
 | `StructureSet::into_geometries()` | Consume a set; its geometries move without copying. |
 | `IndexedFileTrajectoryReader::into_indexed_trajectory()` | Consume a reader into random access by geometry index. |
 | `as_structure_view()` (`AsStructureView`), `PropertyKey::as_str()` | Return borrowed projections. |
@@ -21,12 +22,13 @@ Enums that applications show or store, such as `BondOrder`, `MoleculeClass` and
 `InteractionKind`, have `name()`, which `Display` writes and `str::parse` reads
 back, and `ALL`. The names are stable.
 
-Ownership does not imply cost: opening an indexed reader scans input, and extracting
-molecules from shared topology may clone definitions. Likewise,
+Ownership does not imply cost: opening an indexed reader scans input, and copying
+a molecule out of a topology copies its atoms. Likewise,
 `document.interpret(options)?.into_structure()` retains the document and consumes only
 the temporary interpretation.
-`structure.to_editor()` creates a detached draft; `structure.into_editor()` moves the
-structure into its draft.
+`topology.edit()` creates a detached draft; `topology.into_editor()` moves the
+topology into its draft. A structure is edited through its topology: finish the
+draft, then `structure.edited(topology, &map, added)` remaps the geometry.
 
 Public API regressions verify source retention, conversions of non-cloneable
 values, storage transfer, view materialization, and editor recovery.

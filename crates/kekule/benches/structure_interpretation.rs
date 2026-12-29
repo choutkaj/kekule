@@ -53,13 +53,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let (structure, perceived) = outcome.expect("at least one round");
     let topology = structure.topology();
     println!(
-        "informational only; target={}-{}; atoms={}; molecules={}; definitions={}; \
+        "informational only; target={}-{}; atoms={}; molecules={}; unique molecules={}; \
          minimum and median of {ROUNDS} rounds",
         std::env::consts::OS,
         std::env::consts::ARCH,
         structure.atom_count(),
-        topology.instance_count(),
-        topology.definition_count(),
+        topology.molecule_count(),
+        topology.unique_molecules().len(),
     );
     if let Err(error) = &perceived {
         println!("perception failed: {error}");

@@ -1,16 +1,18 @@
 //! Rosemary rule labelling against the reference labels, and explicit failures for
 //! unsupported functional forms and unassigned chemistry.
 
-use kekule::{molecule::Molecule, smiles};
+use kekule::{smiles, topology::Topology};
 use kekule_mm::openff::{ChargeMethod, ForceField};
 
-fn molecule(s: &str) -> Molecule {
-    smiles::to_molecules(s).unwrap().remove(0)
+fn molecule(s: &str) -> Topology {
+    smiles::to_topology(s).unwrap()
 }
 #[test]
 fn rosemary_compiles_and_last_rule_wins() {
     let ff = ForceField::rosemary().unwrap();
-    let labels = ff.label_molecule(&molecule("[H]C([H])([H])O[H]")).unwrap();
+    let labels = ff
+        .label_molecule(molecule("[H]C([H])([H])O[H]").molecule(0).unwrap())
+        .unwrap();
     assert_eq!(labels.bonds().len(), 5);
     assert_eq!(labels.angles().len(), 7);
     assert_eq!(labels.constraints().len(), 4);
@@ -19,11 +21,13 @@ fn rosemary_compiles_and_last_rule_wins() {
         "<Bond id=\"override\" smirks=\"[*:1]~[*:2]\" length=\"1 * angstrom\" k=\"1 * kilocalorie_per_mole * angstrom ** -2\"/></Bonds>");
     let overridden = ForceField::from_offxml(&xml)
         .unwrap()
-        .label_molecule(&molecule("[H]C([H])([H])O[H]"))
+        .label_molecule(molecule("[H]C([H])([H])O[H]").molecule(0).unwrap())
         .unwrap();
     assert_eq!(overridden.bonds().len(), 5);
     assert!(overridden.bonds().values().all(|p| p.id() == "override"));
-    let error = ff.label_molecule(&molecule("CO")).unwrap_err();
+    let error = ff
+        .label_molecule(molecule("CO").molecule(0).unwrap())
+        .unwrap_err();
     assert_eq!(
         error.kind(),
         kekule_mm::openff::OpenffErrorKind::UnsupportedMolecule
@@ -63,7 +67,7 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
         }
         let m = molecule(r["mapped_smiles"].as_str().unwrap());
         let before = m.clone();
-        let labels = ff.label_molecule(&m).unwrap();
+        let labels = ff.label_molecule(m.molecule(0).unwrap()).unwrap();
         assert!(labels.unassigned().is_empty());
         assert_eq!(m, before);
         let check = |handler: &str, observed: Vec<(Vec<u32>, String, String)>| {
@@ -141,11 +145,11 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
 fn unassigned_chemistry_fails() {
     let rosemary = ForceField::rosemary().unwrap();
     let zinc = molecule("[Zn+2]");
-    let labels = rosemary.label_molecule(&zinc).unwrap();
+    let labels = rosemary.label_molecule(zinc.molecule(0).unwrap()).unwrap();
     assert!(labels.vdw().is_empty());
     assert_eq!(labels.unassigned().vdw().len(), 1);
     let error = rosemary
-        .parameterize_molecule(zinc, ChargeMethod::LibraryOnly)
+        .parameterize(zinc, ChargeMethod::LibraryOnly)
         .unwrap_err();
     assert_eq!(
         error.kind(),
@@ -173,8 +177,8 @@ fn absent_optional_sections_leave_the_other_rules_unchanged() {
     .unwrap();
     for record in report["records"].as_array().unwrap() {
         let input = molecule(record["mapped_smiles"].as_str().unwrap());
-        let actual = ff.label_molecule(&input).unwrap();
-        let original = rosemary.label_molecule(&input).unwrap();
+        let actual = ff.label_molecule(input.molecule(0).unwrap()).unwrap();
+        let original = rosemary.label_molecule(input.molecule(0).unwrap()).unwrap();
         assert!(actual.constraints().is_empty() && actual.improper_torsions().is_empty());
         assert_eq!(actual.bonds(), original.bonds());
         assert_eq!(actual.angles(), original.angles());

@@ -14,7 +14,7 @@ use crate::molecule::{
 /// The canonical atom ranks [`orders`] kekulizes by, indexed by atom, for
 /// callers that choose the atoms of double bonds themselves.
 pub(crate) fn canonical_kekule_ranks(
-    mol: &Molecule,
+    mol: &Topology,
     max_work: usize,
 ) -> Result<Vec<usize>, LimitExceeded> {
     ranks(mol, &mut super::search::Work::new(max_work)).map_err(|error| match error.kind() {
@@ -23,7 +23,7 @@ pub(crate) fn canonical_kekule_ranks(
     })
 }
 
-fn ranks(mol: &Molecule, work: &mut super::search::Work) -> Result<Vec<usize>, PerceptionError> {
+fn ranks(mol: &Topology, work: &mut super::search::Work) -> Result<Vec<usize>, PerceptionError> {
     let atoms: Vec<_> = mol.atom_ids().collect();
     let n = mol.graph.atom_slot_count();
     let mut rank = vec![0; n];
@@ -121,7 +121,7 @@ fn ranks(mol: &Molecule, work: &mut super::search::Work) -> Result<Vec<usize>, P
     }
 }
 
-fn bond_stereo(mol: &Molecule, bond: BondId) -> u8 {
+fn bond_stereo(mol: &Topology, bond: BondIndex) -> u8 {
     mol.stereo_elements()
         .find_map(|(_, e)| match &e.kind {
             StereoElementKind::Axis(s) if s.axis == bond => Some(match s.orientation {
@@ -139,7 +139,7 @@ fn bond_stereo(mol: &Molecule, bond: BondId) -> u8 {
         .unwrap_or(0)
 }
 
-fn atom_stereo(mol: &Molecule, atom: AtomId, rank: &[usize]) -> (bool, u8) {
+fn atom_stereo(mol: &Topology, atom: AtomIndex, rank: &[usize]) -> (bool, u8) {
     for (_, e) in mol.stereo_elements() {
         if matches!(&e.kind, StereoElementKind::Allene(s) if s.center == atom) {
             return (true, 0);
@@ -183,12 +183,12 @@ fn atom_stereo(mol: &Molecule, atom: AtomId, rank: &[usize]) -> (bool, u8) {
 }
 
 fn activate(
-    mol: &Molecule,
-    changed: &[AtomId],
-    order: &[AtomId],
+    mol: &Topology,
+    changed: &[AtomIndex],
+    order: &[AtomIndex],
     rank: &[usize],
-    active: &mut Vec<AtomId>,
-    queued: &mut BTreeSet<AtomId>,
+    active: &mut Vec<AtomIndex>,
+    queued: &mut BTreeSet<AtomIndex>,
 ) {
     let touched: BTreeSet<_> = changed
         .iter()
@@ -203,9 +203,9 @@ fn activate(
 }
 
 pub(super) fn orders(
-    mol: &Molecule,
+    mol: &Topology,
     work: &mut super::search::Work,
-) -> Result<BTreeMap<BondId, BondOrder>, PerceptionError> {
+) -> Result<BTreeMap<BondIndex, BondOrder>, PerceptionError> {
     let aromatic: BTreeSet<_> = mol
         .bonds()
         .filter_map(|(id, _)| {
@@ -275,7 +275,7 @@ pub(super) fn orders(
         ));
     };
     for b in doubles {
-        result.insert(BondId::new(b as u32), BondOrder::Double);
+        result.insert(BondIndex::new(b as u32), BondOrder::Double);
     }
     Ok(result)
 }

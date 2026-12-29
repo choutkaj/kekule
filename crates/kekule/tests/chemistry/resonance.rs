@@ -2,14 +2,15 @@ use kekule::{
     molecule::*,
     perception::{
         self, aromaticity::AromaticityModel, conjugation::*, resonance::*, valence::ValenceModel,
-        Perception, PerceptionErrorKind, PerceptionStep,
+        PerceptionErrorKind, PerceptionStep,
     },
     smiles,
+    topology::{AtomIndex, BondIndex, Topology, TopologyEditor},
 };
 use std::num::NonZeroU16;
 
-fn molecule(smi: &str) -> Molecule {
-    let mut m = smiles::to_molecules(smi).unwrap().remove(0);
+fn molecule(smi: &str) -> Topology {
+    let mut m = smiles::to_topology(smi).unwrap();
     m.perceive().unwrap();
     m
 }
@@ -55,7 +56,7 @@ fn default_contributors_and_all_kekule_forms() {
         let result = enumerate_resonance(&m, Default::default()).unwrap();
         assert_eq!(result.contributors().len(), expected, "{smi}");
         for i in 0..expected {
-            let c = result.to_molecule(i).unwrap();
+            let c = result.to_topology(i).unwrap();
             assert_eq!(c.atom_count(), m.atom_count());
             assert!(c.perception().conjugation().is_none());
         }
@@ -108,7 +109,7 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
 
 #[test]
 fn missing_prerequisites_do_not_install_empty_state() {
-    let mut m = smiles::to_molecules("CC").unwrap().remove(0);
+    let mut m = smiles::to_topology("CC").unwrap();
     let before = m.perception().clone();
     assert_eq!(
         perceive_conjugation(&mut m, ConjugationModel::RdkitLike)
@@ -285,9 +286,6 @@ fn explicit_preparation_preserves_chemistry_aromaticity_cip_and_output() {
             text
         );
         let state = m.perception().clone();
-        m.clear_perception();
-        m.install_perception(state.clone()).unwrap();
-        assert_eq!(m.perception(), &state);
         perceive_resonance(&mut m, ResonanceModel::ChargeMoves).unwrap();
         assert_eq!(m.perception(), &state);
     }
@@ -302,127 +300,29 @@ fn present_empty_sections_and_prerequisite_invalidation() {
     let conjugation = m.perception().conjugation().unwrap();
     assert!(!conjugation.atom_is_conjugated(a));
     // The section answers membership; an ID outside the molecule is not a member.
-    assert!(!conjugation.atom_is_conjugated(AtomId::new(999)));
+    assert!(!conjugation.atom_is_conjugated(AtomIndex::new(999)));
     let bond = m.bond_ids().next().unwrap();
     assert!(!conjugation.bond_is_conjugated(bond));
-    assert!(!conjugation.bond_is_conjugated(BondId::new(999)));
+    assert!(!conjugation.bond_is_conjugated(BondIndex::new(999)));
     let resonance = m.perception().resonance().unwrap();
     assert!(!resonance.bond_is_delocalized(bond));
-    assert!(!resonance.bond_is_delocalized(BondId::new(999)));
+    assert!(!resonance.bond_is_delocalized(BondIndex::new(999)));
     assert_eq!(resonance.atom_group(a), None);
     perception::valence::perceive_valence(&mut m, ValenceModel::RdkitLike, Default::default())
         .unwrap();
     assert!(m.perception().conjugation().is_none());
     assert!(m.perception().resonance().is_none());
     m.perceive().unwrap();
-    let mut edit = m.to_editor();
+    let mut edit = m.edit();
     edit.atom_mut(a).unwrap().set_isotope(NonZeroU16::new(13));
-    let edited = edit.finish().unwrap();
+    let (edited, _) = edit.finish().unwrap();
     assert!(edited.perception().conjugation().is_none());
     assert!(edited.perception().resonance().is_none());
 }
 
-fn detached(m: &Molecule, groups: Vec<ResonanceGroup>) -> Perception {
-    let c = m.perception().conjugation().unwrap();
-    let a = m.perception().aromaticity().unwrap();
-    Perception::builder()
-        .with_aromaticity(a.model(), a.atoms().collect(), a.bonds().collect())
-        .unwrap()
-        .with_conjugation(c.model(), c.atoms().collect(), c.bonds().collect())
-        .unwrap()
-        .with_resonance(ResonanceModel::ChargeMoves, groups)
-        .unwrap()
-        .build()
-}
-
-#[test]
-fn detached_group_order_is_canonical_before_and_after_installation() {
-    let mut m = molecule("[O-]C(=O)CCC(=O)[O-]");
-    let expected = m.perception().resonance().unwrap().clone();
-    let mut groups = expected.groups().to_vec();
-    assert_eq!(groups.len(), 2);
-    groups.reverse();
-    let state = detached(&m, groups);
-    assert_eq!(state.resonance(), Some(&expected));
-    m.install_perception(state).unwrap();
-    let installed = m.perception().resonance().unwrap();
-    assert_eq!(installed, &expected);
-    for (index, group) in expected.groups().iter().enumerate() {
-        for &atom in group.atoms() {
-            assert_eq!(installed.atom_group(atom), Some(index));
-        }
-        for &bond in group.bonds() {
-            assert_eq!(installed.bond_group(bond), Some(index));
-        }
-    }
-}
-
-#[test]
-fn detached_group_validation_is_structural_and_atomic() {
-    let mut m = molecule("[O-]C(=O)CCC(=O)[O-]");
-    let before = m.perception().clone();
-    let groups = before.resonance().unwrap().groups().to_vec();
-    let mut malformed = Vec::new();
-    let mut empty = groups.clone();
-    empty.push(ResonanceGroup::new(vec![], vec![]));
-    malformed.push(empty);
-    // Replaces the first group by one with edited atoms and bonds.
-    let edited = |edit: fn(&mut Vec<AtomId>, &mut Vec<BondId>)| {
-        let (mut atoms, mut bonds) = (groups[0].atoms().to_vec(), groups[0].bonds().to_vec());
-        edit(&mut atoms, &mut bonds);
-        let mut groups = groups.clone();
-        groups[0] = ResonanceGroup::new(atoms, bonds);
-        groups
-    };
-    malformed.push(edited(|atoms, _| atoms.push(atoms[0])));
-    malformed.push(edited(|_, bonds| bonds.push(bonds[0])));
-    malformed.push(edited(|atoms, _| {
-        atoms.pop();
-    }));
-    malformed.push(edited(|_, bonds| bonds[0] = BondId::new(999)));
-    malformed.push(vec![ResonanceGroup::new(
-        groups
-            .iter()
-            .flat_map(|g| g.atoms().iter().copied())
-            .collect(),
-        groups
-            .iter()
-            .flat_map(|g| g.bonds().iter().copied())
-            .collect(),
-    )]);
-    for groups in malformed {
-        assert!(m.install_perception(detached(&m, groups)).is_err());
-        assert_eq!(m.perception(), &before);
-    }
-    let without_aromaticity = Perception::builder()
-        .with_resonance(ResonanceModel::ChargeMoves, groups.clone())
-        .unwrap()
-        .build();
-    assert!(m.install_perception(without_aromaticity).is_err());
-    m.install_perception(detached(&m, vec![])).unwrap();
-    assert!(m.perception().resonance().unwrap().groups().is_empty());
-    m.install_perception(detached(&m, groups)).unwrap();
-    assert_eq!(m.perception().resonance(), before.resonance());
-    let mut phenolate = molecule("[O-]c1ccccc1");
-    let ring = phenolate
-        .perception()
-        .aromaticity()
-        .unwrap()
-        .bonds()
-        .next()
-        .unwrap();
-    let bond = phenolate.bond(ring).unwrap();
-    let aromatic = vec![ResonanceGroup::new(
-        vec![bond.a().min(bond.b()), bond.a().max(bond.b())],
-        vec![ring],
-    )];
-    let state = detached(&phenolate, aromatic);
-    assert!(phenolate.install_perception(state).is_err());
-}
-
 #[test]
 fn explicit_hydrogens_and_atom_renumbering_preserve_membership() {
-    fn mapped_edges(m: &Molecule) -> std::collections::BTreeSet<[u32; 2]> {
+    fn mapped_edges(m: &Topology) -> std::collections::BTreeSet<[u32; 2]> {
         m.perception()
             .conjugation()
             .unwrap()
@@ -507,7 +407,7 @@ fn saturated_and_unsupported_parts_do_not_hide_supported_groups() {
 
 #[test]
 fn edited_ids_compact_before_reconstruction_and_enumeration() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let dead = editor.add_atom(carbon.clone()).unwrap();
     editor.delete_atom(dead).unwrap();
@@ -520,18 +420,15 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
     editor.add_bond(a, b, BondOrder::Double).unwrap();
     editor.add_bond(b, c, BondOrder::Single).unwrap();
     editor.add_bond(c, d, BondOrder::Double).unwrap();
-    let (mut m, ids) = editor.finish_with_correspondence().unwrap();
+    let (mut m, ids) = editor.finish().unwrap();
     // Deleted draft slots do not survive publication.
     assert_eq!((ids.atom(dead), ids.bond(removed)), (None, None));
     let [a, b, c, d] = [a, b, c, d].map(|atom| ids.atom(atom).unwrap());
-    assert_eq!(
-        [a, b, c, d],
-        [0, 1, 2, 3].map(kekule::molecule::AtomId::new)
-    );
+    assert_eq!([a, b, c, d], [0, 1, 2, 3].map(AtomIndex::new));
     m.perceive().unwrap();
     let state = m.perception().clone();
     m.clear_perception();
-    m.install_perception(state.clone()).unwrap();
+    m.perceive().unwrap();
     assert_eq!(m.perception(), &state);
     let forms = enumerate_resonance(&m, Default::default()).unwrap();
     assert_eq!(
@@ -541,18 +438,6 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
             .collect::<Vec<_>>(),
         vec![a, b, c, d]
     );
-    let invalid = Perception::builder()
-        .with_aromaticity(AromaticityModel::RdkitLike, vec![], vec![])
-        .unwrap()
-        .with_conjugation(
-            ConjugationModel::RdkitLike,
-            vec![a, kekule::molecule::AtomId::new(4)],
-            vec![kekule::molecule::BondId::new(3)],
-        )
-        .unwrap()
-        .build();
-    assert!(m.install_perception(invalid).is_err());
-    assert_eq!(m.perception(), &state);
 }
 
 #[test]
@@ -581,14 +466,14 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
             PerceptionErrorKind::InvalidStructureLimit
         ))
     ));
-    let mut m = smiles::to_molecules("CC").unwrap().remove(0);
-    m.install_perception(
-        Perception::builder()
-            .with_aromaticity(AromaticityModel::RdkitLike, vec![], vec![])
-            .unwrap()
-            .build(),
+    let mut m = smiles::to_topology("CC").unwrap();
+    perception::aromaticity::perceive_aromaticity(
+        &mut m,
+        AromaticityModel::RdkitLike,
+        Default::default(),
     )
     .unwrap();
+    assert!(m.perception().valence().is_none());
     let before = m.perception().clone();
     assert!(matches!(
         perceive_conjugation(&mut m, ConjugationModel::RdkitLike)
@@ -602,14 +487,14 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     // Neutral molecules need no hydrogen counts; a charge's path does.
     perceive_resonance(&mut m, ResonanceModel::ChargeMoves).unwrap();
     assert!(m.perception().resonance().unwrap().groups().is_empty());
-    let mut m = smiles::to_molecules("CC(=O)[O-]").unwrap().remove(0);
-    m.install_perception(
-        Perception::builder()
-            .with_aromaticity(AromaticityModel::RdkitLike, vec![], vec![])
-            .unwrap()
-            .build(),
+    let mut m = smiles::to_topology("CC(=O)[O-]").unwrap();
+    perception::aromaticity::perceive_aromaticity(
+        &mut m,
+        AromaticityModel::RdkitLike,
+        Default::default(),
     )
     .unwrap();
+    assert!(m.perception().valence().is_none());
     let before = m.perception().clone();
     assert!(matches!(
         perceive_resonance(&mut m, ResonanceModel::ChargeMoves)

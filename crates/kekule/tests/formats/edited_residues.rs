@@ -1,5 +1,6 @@
 //! Residues inserted, renamed, and capped in read structures, and what the
 //! writers and readers make of them.
+use kekule::build::placement;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::formats::StructureInterpretation;
 use kekule::math::Point3;
@@ -7,9 +8,8 @@ use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
 use kekule::provenance::SequenceSource;
-use kekule::structure::{Structure, StructureEditor};
-use kekule::topology::edit::{EditAtomId, EditResidueId};
-use kekule::topology::AtomSiteMetadata;
+use kekule::structure::Structure;
+use kekule::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
 use kekule::units::Length;
 
 const EMA: &str = include_str!("../fixtures/mmcif/1EMA.cif");
@@ -115,30 +115,50 @@ fn gap() -> StructureInterpretation {
     read
 }
 
-fn residue(editor: &StructureEditor, author: &str) -> EditResidueId {
-    let residues = editor.topology().residues();
+/// An edit of a structure: the draft of its topology and the positions of
+/// the draft's atoms, in nm.
+struct Draft {
+    editor: TopologyEditor,
+    positions: Vec<Point3>,
+}
+
+impl Draft {
+    fn of(structure: &Structure) -> Self {
+        let (editor, positions) = placement::start(structure);
+        Self { editor, positions }
+    }
+
+    fn finish(self, source: &Structure) -> (Structure, kekule::topology::EditMap) {
+        placement::finish(source, self.editor, &self.positions).unwrap()
+    }
+}
+
+/// The residue numbered `author`; a draft of `topology` numbers its
+/// residues as it does.
+fn residue(topology: &Topology, author: &str) -> ResidueIndex {
+    let residues = topology.residues();
     residues
-        .filter(|(_, residue)| residue.author_seq_id() == Some(author))
-        .map(|(id, _)| id)
+        .filter(|residue| residue.author_seq_id() == Some(author))
+        .map(|residue| residue.index())
         .next()
         .unwrap()
 }
 
 /// The atoms of `residue` with their label names, else author names.
-fn atoms(editor: &StructureEditor, residue: EditResidueId) -> Vec<(EditAtomId, String)> {
+fn atoms(editor: &TopologyEditor, residue: ResidueIndex) -> Vec<(AtomIndex, String)> {
     editor
-        .topology()
-        .atom_sites()
-        .filter(|(_, site)| site.residue() == residue)
-        .map(|(_, site)| {
-            let metadata = site.metadata();
-            let name = metadata.label_atom_id().or(metadata.auth_atom_id());
-            (site.atom(), name.unwrap().to_owned())
+        .residue_atoms(residue)
+        .into_iter()
+        .map(|atom| {
+            let name = editor
+                .label_atom_name(atom)
+                .or(editor.author_atom_name(atom));
+            (atom, name.unwrap().to_owned())
         })
         .collect()
 }
 
-fn atom(editor: &StructureEditor, residue: EditResidueId, name: &str) -> EditAtomId {
+fn atom(editor: &TopologyEditor, residue: ResidueIndex, name: &str) -> AtomIndex {
     let mut atoms = atoms(editor, residue).into_iter();
     atoms.find(|(_, found)| found == name).unwrap().0
 }
@@ -159,20 +179,17 @@ fn names(structure: &Structure) -> Vec<(String, Option<i32>, Option<String>)> {
 /// Adds the atoms of a cap, by name and position in Å, to `cap`, bonded in a
 /// chain of single bonds but for `C=O`, the first atom to `anchor`, whose
 /// hydrogens the reader fixed as those of a gap and which the cap completes.
-fn fill_cap(
-    editor: &mut StructureEditor,
-    cap: EditResidueId,
-    anchor: EditAtomId,
-    atoms: &[(&str, [f64; 3])],
-) {
-    let inferred = editor.topology().atom(anchor).unwrap().clone();
+fn fill_cap(draft: &mut Draft, cap: ResidueIndex, anchor: AtomIndex, atoms: &[(&str, [f64; 3])]) {
+    let editor = &mut draft.editor;
+    let inferred = editor.atom(anchor).unwrap().clone();
     let inferred = inferred.with_hydrogens(ImplicitHydrogens::Inferred);
     editor.replace_atom(anchor, inferred).unwrap();
     let mut first = None;
     for &(name, [x, y, z]) in atoms {
         let element = Element::from_symbol(&name[..1]).unwrap();
         let position = (Point3::new(x, y, z)).scaled(Length::from_angstrom(1.0).as_nm());
-        let added = editor.add_atom(Atom::new(element), position).unwrap();
+        let added = editor.add_atom(Atom::new(element)).unwrap();
+        draft.positions.push(position);
         let order = if name == "O" {
             BondOrder::Double
         } else {
@@ -182,11 +199,9 @@ fn fill_cap(
             .add_bond(first.unwrap_or(anchor), added, order)
             .unwrap();
         first.get_or_insert(added);
-        let metadata = AtomSiteMetadata::default()
-            .with_label_atom_id(Some(name.to_owned()))
-            .with_auth_atom_id(Some(name.to_owned()))
-            .with_auth_asym_id(Some("A".to_owned()));
-        editor.add_atom_site(cap, added, metadata).unwrap();
+        editor.set_atom_residue(added, Some(cap)).unwrap();
+        editor.set_label_atom_name(added, Some(name)).unwrap();
+        editor.set_author_atom_name(added, Some(name)).unwrap();
     }
 }
 
@@ -198,17 +213,22 @@ fn capped() -> (
     kekule::provenance::StructureProvenance,
 ) {
     let source = gap();
-    let mut editor = source.structure().to_editor();
-    let (left, right) = (residue(&editor, "719"), residue(&editor, "752"));
-    let amide = editor
+    let mut draft = Draft::of(source.structure());
+    let (left, right) = (
+        residue(source.topology(), "719"),
+        residue(source.topology(), "752"),
+    );
+    let amide = draft
+        .editor
         .add_residue_after(left, "NME", None, Some("720".to_owned()), None)
         .unwrap();
-    let acetyl = editor
+    let acetyl = draft
+        .editor
         .add_residue_before(right, "ACE", None, Some("751".to_owned()), None)
         .unwrap();
-    let anchor = atom(&editor, right, "N");
+    let anchor = atom(&draft.editor, right, "N");
     fill_cap(
-        &mut editor,
+        &mut draft,
         acetyl,
         anchor,
         &[
@@ -217,9 +237,9 @@ fn capped() -> (
             ("CH3", [-44.950, -0.181, 15.790]),
         ],
     );
-    let anchor = atom(&editor, left, "C");
+    let anchor = atom(&draft.editor, left, "C");
     fill_cap(
-        &mut editor,
+        &mut draft,
         amide,
         anchor,
         &[
@@ -227,7 +247,7 @@ fn capped() -> (
             ("C", [-49.000, 4.200, 10.520]),
         ],
     );
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
+    let (edited, correspondence) = draft.finish(source.structure());
     let provenance =
         source
             .provenance()
@@ -243,14 +263,14 @@ fn inserted_residues_take_their_place_among_the_chains_residues_and_atoms() {
         .map(|(name, ..)| name)
         .collect::<Vec<_>>();
     assert_eq!(order, ["ALA", "NME", "ACE", "UNK", "UNK"]);
+    // Atoms keep their order, and the added ones follow in the order added.
     let topology = edited.topology();
-    let atoms = topology.atoms().map(|atom| {
-        let site = atom.atom_site().unwrap();
-        site.residue().name().to_owned()
-    });
+    let atoms = topology
+        .atom_ids()
+        .map(|atom| topology.residue_of(atom).unwrap().name().to_owned());
     let mut runs = atoms.collect::<Vec<_>>();
     runs.dedup();
-    assert_eq!(runs, ["ALA", "NME", "ACE", "UNK"]);
+    assert_eq!(runs, ["ALA", "UNK", "ACE", "NME"]);
 }
 
 #[test]
@@ -288,34 +308,38 @@ fn two_caps_at_a_one_residue_gap_write_and_read_back_in_both_formats() {
     .unwrap();
     let read = read_pdb(&text);
     assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
+    // The entry lists atoms in topology order, the caps' added atoms last.
     let authors = names(read.structure()).into_iter();
     assert_eq!(
         authors
             .filter_map(|(.., author)| author)
             .collect::<Vec<_>>(),
-        ["719", "720", "751", "752", "753"]
+        ["719", "752", "753", "751", "720"]
     );
 }
 
 #[test]
 fn an_inserted_residue_keeps_its_place_when_its_neighbour_is_deleted() {
     let source = gap();
-    let mut editor = source.structure().to_editor();
-    let last = residue(&editor, "753");
-    let before = editor
+    let topology = source.topology();
+    let mut draft = Draft::of(source.structure());
+    let last = residue(topology, "753");
+    let before = draft
+        .editor
         .add_residue_before(last, "GLY", None, None, None)
         .unwrap();
-    let anchor = atom(&editor, last, "CB");
-    fill_cap(&mut editor, before, anchor, &[("CA", [-36.0, -1.0, 15.0])]);
-    let first = editor
-        .add_residue_before(residue(&editor, "719"), "SER", None, None, None)
+    let anchor = atom(&draft.editor, last, "CB");
+    fill_cap(&mut draft, before, anchor, &[("CA", [-36.0, -1.0, 15.0])]);
+    let first = draft
+        .editor
+        .add_residue_before(residue(topology, "719"), "SER", None, None, None)
         .unwrap();
-    let anchor = atom(&editor, residue(&editor, "719"), "CB");
-    fill_cap(&mut editor, first, anchor, &[("CA", [-45.0, 5.0, 8.0])]);
-    for (atom, _) in atoms(&editor, residue(&editor, "752")) {
-        editor.delete_atom(atom).unwrap();
+    let anchor = atom(&draft.editor, residue(topology, "719"), "CB");
+    fill_cap(&mut draft, first, anchor, &[("CA", [-45.0, 5.0, 8.0])]);
+    for (atom, _) in atoms(&draft.editor, residue(topology, "752")) {
+        draft.editor.delete_atom(atom).unwrap();
     }
-    let edited = editor.finish().unwrap();
+    let (edited, _) = draft.finish(source.structure());
     let order = names(&edited).into_iter().map(|(name, ..)| name);
     assert_eq!(order.collect::<Vec<_>>(), ["SER", "ALA", "GLY", "UNK"]);
 }
@@ -326,30 +350,19 @@ fn methionine(
     source: &StructureInterpretation,
     author: &str,
 ) -> (Structure, kekule::provenance::StructureProvenance) {
-    let mut editor = source.structure().to_editor();
-    let id = residue(&editor, author);
+    let mut editor = source.topology().edit();
+    let id = residue(source.topology(), author);
     let selenium = atom(&editor, id, "SE");
-    let current = editor.topology().atom(selenium).unwrap().clone();
-    let sulfur = current.with_element(Element::from_symbol("S").unwrap());
-    editor.replace_atom(selenium, sulfur).unwrap();
-    let site = editor
-        .topology()
-        .atom_site_for_atom(selenium)
-        .unwrap()
-        .unwrap();
-    let metadata = editor
-        .topology()
-        .atom_site(site)
-        .unwrap()
-        .metadata()
-        .clone();
-    let metadata = metadata
-        .with_label_atom_id(Some("SD".to_owned()))
-        .with_auth_atom_id(Some("SD".to_owned()))
-        .with_type_symbol(Some("S".to_owned()));
-    editor.set_atom_site_metadata(site, metadata).unwrap();
+    let sulfur = Element::from_symbol("S").unwrap();
+    editor.atom_mut(selenium).unwrap().set_element(sulfur);
+    editor.set_label_atom_name(selenium, Some("SD")).unwrap();
+    editor.set_author_atom_name(selenium, Some("SD")).unwrap();
     editor.set_residue_name(id, "MET").unwrap();
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
+    let (topology, correspondence) = editor.finish().unwrap();
+    let edited = source
+        .structure()
+        .edited(topology, &correspondence, &[])
+        .unwrap();
     let provenance =
         source
             .provenance()
@@ -395,10 +408,10 @@ fn a_renamed_residue_changes_its_labels_and_its_monomer() {
         .iter()
         .position(|monomer| monomer.number() == number);
     let instance = &after.instances()[0];
-    assert_eq!(instance.chain(), Some(renamed.chain().id()));
+    assert_eq!(instance.chain(), Some(renamed.chain().index()));
     assert_eq!(
         instance.positions()[place.unwrap()].residue(),
-        Some(renamed.id())
+        Some(renamed.index())
     );
 
     let (text, _) = mmcif::write(

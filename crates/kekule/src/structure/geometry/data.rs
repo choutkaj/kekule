@@ -1,16 +1,16 @@
 //! [`GeometryData`]: the state a [`super::Geometry`] shares, and the row
 //! operations of drafts that stage it.
 
-use crate::diagnostics::{CapacityExceeded, Countable, LengthMismatch};
+use crate::diagnostics::{Countable, LengthMismatch};
 use std::sync::Arc;
 
-use crate::math::{PeriodicCell, RigidTransform};
+use crate::math::{PeriodicCell, Point3, RigidTransform};
 use crate::structure::geometry_validation::{is_bound, validate_binding};
 use crate::structure::scalars::AtomScalars;
 use crate::structure::{
     DenseArrayError, Forces, GeometryProperties, Positions, StructureError, Velocities,
 };
-use crate::topology::{Topology, TopologySubset};
+use crate::topology::{EditMap, Topology};
 use crate::units::Time;
 
 use super::Geometry;
@@ -18,9 +18,6 @@ use super::Geometry;
 /// The state of a geometry: shared between clones of a [`Geometry`] and
 /// copied on write.
 ///
-/// Builders and editors stage one in their own row order, which for an
-/// editor includes rows of deleted slots; publication projects it into
-/// dense order with [`Self::project`].
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct GeometryData {
     pub(crate) positions: Positions,
@@ -65,22 +62,6 @@ impl GeometryData {
             time: None,
             step: None,
         }
-    }
-
-    /// Projects every row through a correspondence: `atoms[new]` and
-    /// `bonds[new]` are source rows.
-    pub(crate) fn project(&self, atoms: &[usize], bonds: &[usize]) -> Result<Self, StructureError> {
-        Ok(Self {
-            positions: self.positions.select_indices(atoms)?,
-            cell: self.cell,
-            occupancies: self.occupancies.select(atoms),
-            b_factors: self.b_factors.select(atoms),
-            properties: self.properties.project(atoms, bonds)?,
-            velocities: self.velocities.as_ref().map(|values| values.select(atoms)),
-            forces: self.forces.as_ref().map(|values| values.select(atoms)),
-            time: self.time,
-            step: self.step,
-        })
     }
 
     /// Positions and the cell move; velocities and forces rotate.
@@ -157,111 +138,137 @@ impl GeometryData {
         Ok(())
     }
 
-    pub(crate) fn try_reserve_atoms(&mut self, additional: usize) -> Result<(), StructureError> {
-        self.positions
-            .try_reserve(additional)
-            .map_err(|_| StructureError::CapacityExceeded(CapacityExceeded::new(Countable::Atom)))
-    }
-
-    /// Appends atoms and bond rows for staged construction. Owner
-    /// properties are kept; callers apply their own structural-edit policy.
-    /// Velocities and forces cover the earlier atoms only, so they are
-    /// cleared.
-    pub(crate) fn extend(&mut self, positions: &Positions, added_bonds: usize) {
-        self.positions.extend_canonical(positions);
-        let atoms = self.positions.len();
-        self.occupancies.resize(atoms);
-        self.b_factors.resize(atoms);
-        let bonds = self.properties.bonds().len() + added_bonds;
-        self.properties.resize(atoms, bonds);
-        self.clear_dynamics_unless(positions.is_empty());
-    }
-
-    /// Grows private editor slot rows; new atom slots start at the origin
-    /// and are positioned by the caller. New atom slots clear velocities and
-    /// forces, which cover the earlier atoms only.
-    pub(crate) fn resize_slots(&mut self, atoms: usize, bonds: usize) {
-        debug_assert!(atoms >= self.positions.len());
-        let grown = atoms != self.positions.len();
-        self.positions.resize_canonical(atoms);
-        self.occupancies.resize(atoms);
-        self.b_factors.resize(atoms);
-        self.properties.resize(atoms, bonds);
-        self.clear_dynamics_unless(!grown);
-    }
-
-    fn clear_dynamics_unless(&mut self, keep: bool) {
-        if !keep {
-            self.velocities = None;
-            self.forces = None;
+    /// Carries every row through an edit: rows of surviving atoms in their
+    /// new order, `added` positions for the surviving added atoms, and
+    /// missing values for them in every other column. See
+    /// [`Geometry::remap`](super::Geometry::remap).
+    pub(crate) fn remap(
+        &self,
+        map: &EditMap,
+        topology: &Topology,
+        added: &[Point3],
+    ) -> Result<Self, StructureError> {
+        let source = map.source_atom_count();
+        if self.positions.len() != source {
+            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+                Countable::Position,
+                source,
+                self.positions.len(),
+            ))
+            .into());
         }
-    }
-
-    /// Clears annotations of the given dead editor atom slots, at a cost
-    /// proportional to their number.
-    pub(crate) fn clear_atom_rows(&mut self, slots: &[usize]) {
-        for &slot in slots {
-            self.occupancies.clear(slot);
-            self.b_factors.clear(slot);
-            self.properties.atoms_raw_mut().clear_index(slot);
+        if added.len() != map.added_atom_count() {
+            return Err(StructureError::AddedPositionCountMismatch(
+                LengthMismatch::new(Countable::Position, map.added_atom_count(), added.len()),
+            ));
         }
-    }
-
-    /// Clears annotations of the given dead editor bond slots.
-    pub(crate) fn clear_bond_rows(&mut self, slots: &[usize]) {
-        for &slot in slots {
-            self.properties.bonds_raw_mut().clear_index(slot);
+        if map.atom_count() != topology.atom_count() {
+            return Err(DenseArrayError::CountMismatch(LengthMismatch::new(
+                Countable::Atom,
+                topology.atom_count(),
+                map.atom_count(),
+            ))
+            .into());
         }
-    }
-
-    /// Copies positions, occupancies, and B-factors of every atom of
-    /// `source` into the given destination rows. Property rows are copied
-    /// by the caller.
-    pub(crate) fn copy_atom_state_from(&mut self, source: &Self, rows: &[usize]) {
-        debug_assert_eq!(rows.len(), source.positions.len());
-        let staged = rows
-            .iter()
-            .copied()
-            .zip(source.positions.values().iter().copied())
-            .collect::<Vec<_>>();
-        self.positions
-            .set_canonical_batch(&staged)
-            .expect("source positions are finite and rows are allocated");
-        let len = self.positions.len();
-        self.occupancies
-            .copy_rows_from(&source.occupancies, rows, len);
-        self.b_factors.copy_rows_from(&source.b_factors, rows, len);
-    }
-
-    /// Reorders atom rows; `previous[new]` is the old row.
-    pub(crate) fn reorder_atoms(&mut self, previous: &[usize]) {
-        self.positions = self
-            .positions
-            .select_indices(previous)
-            .expect("staged positions follow staged atoms");
-        self.occupancies = self.occupancies.select(previous);
-        self.b_factors = self.b_factors.select(previous);
-        self.velocities = self
-            .velocities
-            .as_ref()
-            .map(|values| values.select(previous));
-        self.forces = self.forces.as_ref().map(|values| values.select(previous));
-        self.properties
-            .reorder_atoms(previous)
-            .expect("staged structure atom rows follow staged atoms");
+        if !added.is_empty() && (self.velocities.is_some() || self.forces.is_some()) {
+            return Err(StructureError::AddedAtomDynamics { added: added.len() });
+        }
+        if let Some(index) = added.iter().position(|point| !point.is_finite()) {
+            return Err(DenseArrayError::NonFinite {
+                index: source + index,
+            }
+            .into());
+        }
+        let mut rows = vec![None; map.atom_count()];
+        for (old, new) in map.atoms().iter().enumerate().take(source) {
+            if let Some(new) = new {
+                rows[new.index()] = Some(old);
+            }
+        }
+        let mut points = Vec::with_capacity(map.atom_count());
+        let mut added = added.iter().copied();
+        for row in &rows {
+            points.push(match row {
+                Some(old) => self.positions.values()[*old],
+                None => added.next().expect("one added position per added atom"),
+            });
+        }
+        let kept = rows.iter().flatten().copied().collect::<Vec<_>>();
+        let bond_rows = self.properties.bonds().len();
+        let mut bonds = vec![None; topology.bond_count()];
+        for (old, new) in map.bonds().iter().enumerate().take(bond_rows) {
+            if let Some(slot) = new.and_then(|new| bonds.get_mut(new.index())) {
+                *slot = Some(old);
+            }
+        }
+        Ok(Self {
+            positions: Positions::from_nm(points)?,
+            cell: self.cell,
+            occupancies: self.occupancies.select_optional(&rows),
+            b_factors: self.b_factors.select_optional(&rows),
+            properties: self.properties.remap(&rows, &bonds)?,
+            velocities: self.velocities.as_ref().map(|values| values.select(&kept)),
+            forces: self.forces.as_ref().map(|values| values.select(&kept)),
+            time: self.time,
+            step: self.step,
+        })
     }
 }
 
 impl Geometry {
+    /// The geometry of a topology that appends the topologies of `parts` in
+    /// order ([`TopologyEditor::append`](crate::topology::TopologyEditor::append)
+    /// onto an empty draft): each part's bound geometry with its positions
+    /// replaced by the given ones, which follow its atoms. Occupancies,
+    /// B-factors, and atom and bond properties are concatenated; the cell,
+    /// velocities, forces, and owner properties are not.
+    ///
+    /// # Errors
+    ///
+    /// [`StructureError::Positions`] when a part's positions do not match
+    /// its geometry, and [`StructureError::Property`] when two parts hold a
+    /// property column of the same key with different types.
+    pub(crate) fn concatenated<'a>(
+        parts: impl IntoIterator<Item = (&'a Geometry, Vec<Point3>)>,
+    ) -> Result<Self, StructureError> {
+        let mut data = GeometryData::default();
+        let mut occupancies = Vec::new();
+        let mut b_factors = Vec::new();
+        for (geometry, positions) in parts {
+            let source = geometry.data();
+            source.check_len(positions.len())?;
+            let first = data.positions.len();
+            let bond_first = data.properties.bonds().len();
+            let count = positions.len();
+            data.positions
+                .extend_canonical(&Positions::from_nm(positions)?);
+            let atoms = data.positions.len();
+            let bonds = bond_first + source.properties.bonds().len();
+            data.properties.resize(atoms, bonds);
+            data.properties.atoms_raw_mut().copy_rows_from(
+                source.properties.atoms().raw(),
+                &(first..atoms).collect::<Vec<_>>(),
+            )?;
+            data.properties.bonds_raw_mut().copy_rows_from(
+                source.properties.bonds().raw(),
+                &(bond_first..bonds).collect::<Vec<_>>(),
+            )?;
+            let column = |values: Option<&[Option<f64>]>| {
+                values.map_or_else(|| vec![None; count], <[Option<f64>]>::to_vec)
+            };
+            occupancies.extend(column(source.occupancies.values()));
+            b_factors.extend(column(source.b_factors.values()));
+        }
+        let atoms = data.positions.len();
+        data.occupancies.replace(atoms, Some(occupancies))?;
+        data.b_factors.replace(atoms, Some(b_factors))?;
+        Ok(Self::from_data(data))
+    }
+
     pub(crate) fn from_data(data: GeometryData) -> Self {
         Self {
             data: Arc::new(data),
         }
-    }
-
-    /// The data, moved out when only this geometry holds it.
-    pub(crate) fn into_data(self) -> GeometryData {
-        Arc::unwrap_or_clone(self.data)
     }
 
     pub(crate) fn data(&self) -> &Arc<GeometryData> {
@@ -277,22 +284,6 @@ impl Geometry {
     pub(crate) fn data_in_place(&mut self) -> &mut GeometryData {
         Arc::make_mut(&mut self.data)
     }
-}
-
-/// Source dense atom and bond rows of a subset, in subset dense order.
-pub(crate) fn subset_rows(subset: &TopologySubset) -> (Vec<usize>, Vec<usize>) {
-    let correspondence = subset.correspondence();
-    let atoms = correspondence
-        .source_atom_indices()
-        .iter()
-        .map(|index| index.index())
-        .collect();
-    let bonds = correspondence
-        .source_bond_indices()
-        .iter()
-        .map(|index| index.index())
-        .collect();
-    (atoms, bonds)
 }
 
 /// Applies a rigid transform to every position.

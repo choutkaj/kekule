@@ -11,7 +11,7 @@ use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAcc
 use kekule::math::Point3;
 use kekule::smiles;
 use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 use kekule::units::Length;
 
 /// Atoms on a cubic lattice of this many points a side.
@@ -33,7 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         AtomSelection::from_sorted_indices(
             Arc::clone(&topology),
             (r * RESIDUE..(r + 1) * RESIDUE)
-                .map(|index| TopologyAtomIndex::new(index as u32))
+                .map(|index| AtomIndex::new(index as u32))
                 .collect(),
         )
     };
@@ -110,12 +110,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         time,
     );
 
-    let ids = topology.atom_ids();
     let atom_pairs = groups[1..]
         .iter()
         .flat_map(|r| r.indices().iter())
         .flat_map(|a| ligand.indices().iter().map(move |b| (*a, *b)))
-        .map(|(a, b)| (ids[a.index()], ids[b.index()]))
         .collect::<Vec<_>>();
     let count = atom_pairs.len();
     let mut atom_accumulator = ContactOccupancyAccumulator::new(&topology, atom_pairs, cutoff)?;
@@ -188,11 +186,15 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn topology(atoms: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
-    let molecule = smiles::to_molecules("C")?.pop().expect("one molecule");
-    Ok(Arc::new(Topology::from_molecules(std::iter::repeat_n(
-        Arc::new(molecule),
-        atoms,
-    ))?))
+    let methane = smiles::to_topology("C")?;
+    let carbon = methane
+        .atom(AtomIndex::new(0))
+        .ok_or("methane has a carbon")?;
+    let mut editor = TopologyEditor::new();
+    for _ in 0..atoms {
+        editor.add_atom(carbon.clone())?;
+    }
+    Ok(Arc::new(editor.finish()?.0))
 }
 
 /// Two frames of the lattice, each atom displaced by up to a third of the

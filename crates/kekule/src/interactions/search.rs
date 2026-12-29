@@ -7,11 +7,9 @@ use std::sync::Arc;
 
 use crate::algorithms::is_metal;
 use crate::math::{self, Point3, PointGrid, Vector3};
-use crate::molecule::{AtomId, Element};
+use crate::molecule::Element;
 use crate::structure::{AsStructureView, StructureView};
-use crate::topology::{
-    AtomSelection, InstanceAtomId, MoleculeInstanceId, ResidueId, Topology, TopologyAtomIndex,
-};
+use crate::topology::{AtomIndex, AtomSelection, ResidueIndex, Topology};
 
 use super::criteria::Canonical;
 use super::features::{ring_geometry, InteractionFeatures};
@@ -163,19 +161,19 @@ struct Candidate {
 /// reduced: its residue, or its molecule when it has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ContactGroup {
-    Residue(ResidueId),
-    Molecule(MoleculeInstanceId),
+    Residue(ResidueIndex),
+    Molecule(usize),
 }
 
 impl ContactGroup {
-    fn of(topology: &Topology, atom: TopologyAtomIndex) -> Self {
-        match topology.atom_site_at(atom) {
-            Some(site) => Self::Residue(site.residue().id()),
+    fn of(topology: &Topology, atom: AtomIndex) -> Self {
+        match topology.residue_of(atom) {
+            Some(residue) => Self::Residue(residue.index()),
             None => Self::Molecule(
                 topology
-                    .atom_id(atom)
+                    .molecule_of(atom)
                     .expect("interaction atoms are topology atoms")
-                    .instance(),
+                    .index(),
             ),
         }
     }
@@ -223,7 +221,7 @@ struct Side<'a> {
     lists: [Option<Vec<Candidate>>; ROLES],
     /// The atoms within reach of the other side's candidates, in dense
     /// order, when this is the side with more atoms.
-    nearby: Option<Vec<TopologyAtomIndex>>,
+    nearby: Option<Vec<AtomIndex>>,
 }
 
 const ROLES: usize = 9;
@@ -241,17 +239,17 @@ impl<'a> Side<'a> {
         }
     }
 
-    fn selected(&self, atom: TopologyAtomIndex) -> bool {
+    fn selected(&self, atom: AtomIndex) -> bool {
         let index = atom.index();
         self.mask[index / 64] & (1 << (index % 64)) != 0
     }
 
-    fn position(&self, atom: TopologyAtomIndex) -> Point3 {
+    fn position(&self, atom: AtomIndex) -> Point3 {
         self.positions[atom.index()]
     }
 
     /// The atoms of a feature that decide membership and exclusion.
-    fn atoms(&self, role: Role, feature: u32) -> &'a [TopologyAtomIndex] {
+    fn atoms(&self, role: Role, feature: u32) -> &'a [AtomIndex] {
         let features = self.features;
         let feature = feature as usize;
         match role {
@@ -300,7 +298,7 @@ impl<'a> Side<'a> {
         };
         // The features of a single-atom role, by their atoms sorted in dense
         // order: those of the nearby atoms when they are known.
-        let by_atom = |count: usize, atom: &dyn Fn(usize) -> TopologyAtomIndex| -> Vec<Candidate> {
+        let by_atom = |count: usize, atom: &dyn Fn(usize) -> AtomIndex| -> Vec<Candidate> {
             let keep = |index: usize| {
                 let point = self.position(atom(index));
                 (inside(&point) && self.includes(role, index as u32)).then(|| plain(index, point))
@@ -322,7 +320,7 @@ impl<'a> Side<'a> {
                 None => (0..count).filter_map(keep).collect(),
             }
         };
-        let single = |list: &[TopologyAtomIndex]| by_atom(list.len(), &|index| list[index]);
+        let single = |list: &[AtomIndex]| by_atom(list.len(), &|index| list[index]);
         match role {
             Role::Donor => by_atom(features.donors.len(), &|index| features.donors[index].atom),
             Role::Acceptor => single(&features.acceptors),
@@ -381,26 +379,17 @@ impl<'a> Side<'a> {
 
     /// The heavy neighbors of `atom` other than metals, whose coordination
     /// bonds do not orient a donor or acceptor.
-    fn heavy_neighbors(&self, atom: TopologyAtomIndex) -> Vec<TopologyAtomIndex> {
-        let id = self
-            .topology
-            .atom_id(atom)
-            .expect("feature atoms are topology atoms");
-        let molecule = self.topology.definition_molecule(id.instance());
-        molecule
-            .neighbors(id.atom())
-            .expect("feature atoms are live")
+    fn heavy_neighbors(&self, atom: AtomIndex) -> Vec<AtomIndex> {
+        let topology = self.topology;
+        topology
+            .neighbors(atom)
+            .expect("feature atoms are topology atoms")
             .filter(|&neighbor| {
-                let element = molecule
+                let element = topology
                     .atom(neighbor)
-                    .expect("neighbors are live")
+                    .expect("neighbors are topology atoms")
                     .element();
                 element != Element::H && !is_metal(element)
-            })
-            .map(|neighbor| {
-                self.topology
-                    .atom_index(InstanceAtomId::new(id.instance(), neighbor))
-                    .expect("neighbors are topology atoms")
             })
             .collect()
     }
@@ -658,7 +647,7 @@ impl<'a> Search<'a> {
                 .filter(|(_, point)| {
                     contains(&joint, point) && regions.iter().any(|region| contains(region, point))
                 })
-                .map(|(index, _)| TopologyAtomIndex::from_index(index))
+                .map(|(index, _)| AtomIndex::from_index(index))
                 .collect(),
             None => Vec::new(),
         });
@@ -982,33 +971,23 @@ impl<'a> Search<'a> {
 /// Whether every atom of `a` is at least `min` bonds from every atom of `b`
 /// in one molecule, not counting paths through metals; atoms of different
 /// molecules are.
-fn separated(
-    topology: &Topology,
-    a: &[TopologyAtomIndex],
-    b: &[TopologyAtomIndex],
-    min: usize,
-) -> bool {
+fn separated(topology: &Topology, a: &[AtomIndex], b: &[AtomIndex], min: usize) -> bool {
     if min <= 1 {
         return true;
     }
-    let id = |atom: &TopologyAtomIndex| {
-        topology
-            .atom_id(*atom)
-            .expect("feature atoms are topology atoms")
-    };
-    let instance = id(&a[0]).instance();
+    let molecule = topology
+        .molecule_of(a[0])
+        .expect("feature atoms are topology atoms");
     let targets = b
         .iter()
-        .map(id)
-        .filter(|target| target.instance() == instance)
-        .map(InstanceAtomId::atom)
-        .collect::<Vec<AtomId>>();
+        .copied()
+        .filter(|&target| molecule.contains(target))
+        .collect::<Vec<AtomIndex>>();
     if targets.is_empty() {
         return true;
     }
-    let molecule = topology.definition_molecule(instance);
-    let metal = |atom: AtomId| is_metal(molecule.atom(atom).expect("live atom").element());
-    let mut seen = a.iter().map(|atom| id(atom).atom()).collect::<Vec<_>>();
+    let metal = |atom: AtomIndex| is_metal(topology.atom(atom).expect("live atom").element());
+    let mut seen = a.to_vec();
     let mut frontier = seen.clone();
     // Atoms fewer than `min` bonds away are within `min - 1` steps.
     for _ in 1..min {
@@ -1017,7 +996,7 @@ fn separated(
             if metal(atom) {
                 continue;
             }
-            for neighbor in molecule.neighbors(atom).expect("live atom") {
+            for neighbor in topology.neighbors(atom).expect("live atom") {
                 if seen.contains(&neighbor) || metal(neighbor) {
                     continue;
                 }
@@ -1166,7 +1145,7 @@ fn hydrogen_bond(
     let hydrogens = donor_side.features.span(&record.hydrogens);
     if record.implicit == 0 && !hydrogens.is_empty() {
         // The qualifying hydrogen with the widest D–H…A angle.
-        let mut best: Option<(f64, TopologyAtomIndex, f64)> = None;
+        let mut best: Option<(f64, AtomIndex, f64)> = None;
         for &atom in hydrogens {
             let point = donor_side.position(atom);
             let reach = (point - b.point).norm();

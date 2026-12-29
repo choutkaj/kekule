@@ -7,11 +7,8 @@ use std::sync::Arc;
 use common::{assert_close, charges, floats, golden, norm, structure, Golden};
 use kekule::charges::{assign, EeqGraph, FormalCharges, Gasteiger};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::AtomId;
 use kekule::structure::Structure;
-use kekule::topology::{
-    InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex,
-};
+use kekule::topology::AtomIndex;
 use kekule_nagl::NaglModel;
 use kekule_potentials::{EvaluationError, Potential, SingularGeometry, TermKey, Workspace};
 use kekule_solvation::{GbsaPotential, SolvationError, SolvationErrorKind};
@@ -40,8 +37,8 @@ fn formal(smiles: &str) -> Result<GbsaPotential, SolvationError> {
     GbsaPotential::new(&assign(&FormalCharges, topology).unwrap())
 }
 
-fn atom(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
+fn at(index: u32) -> AtomIndex {
+    AtomIndex::new(index)
 }
 
 /// `golden-gbsa.json` comes from `tools/gbsa-reference/generate.py`.
@@ -121,16 +118,16 @@ fn radii_and_the_atoms_that_only_have_tabulated_ones() {
         ("F[Si](Cl)(F)F", &[1.5, 2.1, 1.7, 1.5, 1.5], &[]),
         ("S=C=S", &[1.8, 1.7, 1.8], &[]),
         ("FP(F)F", &[1.5, 1.85, 1.5, 1.5], &[]),
-        ("BrI", &[1.85, 1.98], &[atom(0, 0), atom(0, 1)]),
-        ("FB(F)F", &[1.5, 1.92, 1.5, 1.5], &[atom(0, 1)]),
+        ("BrI", &[1.85, 1.98], &[at(0), at(1)]),
+        ("FB(F)F", &[1.5, 1.92, 1.5, 1.5], &[at(1)]),
         (
             "[Na+].[Cl-].[Zn+2].[Fe+2]",
             &[2.27, 1.7, 1.39, 2.44],
-            &[atom(0, 0), atom(2, 0), atom(3, 0)],
+            &[at(0), at(2), at(3)],
         ),
     ] {
         let potential = formal(smiles).unwrap();
-        let radius = |i| potential.radius_at(TopologyAtomIndex::new(i));
+        let radius = |i| potential.radius_at(AtomIndex::new(i));
         let found: Vec<f64> = (0..)
             .map_while(radius)
             .map(|radius| radius.as_angstrom())
@@ -161,25 +158,24 @@ fn a_lone_ion_has_the_born_energy() {
 }
 
 #[test]
-fn definitions_the_model_cannot_take_are_named() {
+fn molecules_the_model_cannot_take_are_named() {
+    // Cl0, then C1 and O2 with implicit hydrogens.
     let error = formal("[Cl-].CO").unwrap_err();
     assert_eq!(
         error.kind(),
-        &SolvationErrorKind::Preparation {
-            definition: MoleculeDefinitionId::new(1),
-        }
+        &SolvationErrorKind::Preparation { molecule: 1 }
     );
     assert_eq!(
         error.preparation_error(),
         Some(&kekule::perception::PreparationError::ImplicitHydrogens(
-            [AtomId::new(0), AtomId::new(1)].into()
+            [AtomIndex::new(1), AtomIndex::new(2)].into()
         ))
     );
     let promethium = kekule::molecule::Element::from_symbol("Pm").unwrap();
     assert_eq!(
         formal("[Cl-].[Pm+3]").unwrap_err().kind(),
         &SolvationErrorKind::MissingRadius {
-            atom: atom(1, 0),
+            atom: at(1),
             element: promethium,
         }
     );
@@ -229,7 +225,7 @@ fn components_sum_to_the_total_on_every_route() {
 #[test]
 fn gradients_match_finite_differences_with_a_metal() {
     const STEP: f64 = 1e-6;
-    let topology = kekule::smiles::to_topology("Cl[Zn-2](Cl)(Cl)Br").unwrap();
+    let topology = Arc::new(kekule::smiles::to_topology("Cl[Zn-2](Cl)(Cl)Br").unwrap());
     let charges = assign(&EeqGraph, Arc::clone(&topology)).unwrap();
     let potential = GbsaPotential::new(&charges).unwrap();
     let points = [
@@ -266,7 +262,7 @@ fn unsupported_structures_are_rejected() {
     match potential.evaluate(coincident.as_structure_view()) {
         Err(EvaluationError::InvalidGeometry { term, atoms, kind }) => {
             assert_eq!(term, TermKey::SOLVATION);
-            assert_eq!(atoms, [atom(0, 1), atom(0, 3)]);
+            assert_eq!(atoms, [at(1), at(3)]);
             assert!(matches!(kind, SingularGeometry::CoincidentAtoms));
         }
         other => panic!("{other:?}"),

@@ -1,9 +1,13 @@
-use kekule::molecule::*;
+use kekule::molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::stereo::{
-    AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
-    StereoGroupId, StereoGroupKind, TetrahedralStereo,
+    AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
+    StereoElement, StereoElementKind, StereoGroup, StereoGroupId, StereoGroupKind,
+    TetrahedralStereo,
+};
+use kekule::topology::{
+    AtomIndex, BondIndex, RepeatedSeparation, Topology, TopologyEditError, TopologyEditor,
 };
 
 fn atom(symbol: &str) -> Atom {
@@ -12,16 +16,16 @@ fn atom(symbol: &str) -> Atom {
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
-fn molecule(smiles: &str) -> Molecule {
-    kekule::smiles::to_molecules(smiles).unwrap().pop().unwrap()
+fn molecule(smiles: &str) -> Topology {
+    kekule::smiles::to_topology(smiles).unwrap()
 }
-fn snapshot(editor: &MoleculeEditor) -> String {
+fn snapshot(editor: &TopologyEditor) -> String {
     format!("{editor:#?}")
 }
 
 #[test]
 fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     assert!(editor.is_empty());
     assert!(!editor.is_connected());
     let a = editor.add_atom(atom("C")).unwrap();
@@ -42,7 +46,7 @@ fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
         editor.replace_atom(a, atom("N")).unwrap().formal_charge(),
         1
     );
-    editor.bond_mut(bond).unwrap().set_order(BondOrder::Double);
+    editor.set_bond_order(bond, BondOrder::Double).unwrap();
     assert_eq!(editor.bond(bond).unwrap().order(), BondOrder::Double);
     editor
         .properties_mut()
@@ -50,11 +54,15 @@ fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
         .insert(key("label"), PropertyValue::String("draft".into()))
         .unwrap();
     editor.validate().unwrap();
-    let published = editor.finish().unwrap();
-    let mut edited = published.to_editor();
+    let (published, _) = editor.finish().unwrap();
+    let mut edited = published.edit();
     edited.atom_mut(a).unwrap().set_formal_charge(1);
     assert_eq!(published.atom(a).unwrap().formal_charge(), 0);
-    assert!(edited.properties().owner().get(&key("label")).is_none());
+    // Owner properties follow a chemistry edit; only perception is dropped.
+    assert_eq!(
+        edited.properties().owner().get(&key("label")),
+        Some(&PropertyValue::String("draft".into()))
+    );
     let atom_pointer = published.atom(a).unwrap() as *const Atom;
     let moved = published.into_editor();
     assert_eq!(moved.atom(a).unwrap() as *const Atom, atom_pointer);
@@ -79,7 +87,7 @@ fn rewiring_retains_ids_properties_and_checks_every_endpoint_before_mutation() {
     for replacement in [
         Bond::new(ids[0], ids[0], BondOrder::Single),
         Bond::new(ids[1], ids[2], BondOrder::Single),
-        Bond::new(ids[0], AtomId::new(999), BondOrder::Single),
+        Bond::new(ids[0], AtomIndex::new(999), BondOrder::Single),
     ] {
         assert!(editor.replace_bond(bonds[0], replacement).is_err());
         assert_eq!(snapshot(&editor), before);
@@ -103,7 +111,10 @@ fn rewiring_retains_ids_properties_and_checks_every_endpoint_before_mutation() {
             .unwrap(),
         Some(PropertyValue::Int(3))
     );
-    assert!(editor.properties().owner().is_empty());
+    assert_eq!(
+        editor.properties().owner().get(&key("label")),
+        Some(&PropertyValue::Int(8))
+    );
     editor.validate().unwrap();
     editor.finish().unwrap();
 }
@@ -114,9 +125,11 @@ fn batch_deletion_is_atomic_and_retains_surviving_identity() {
     let ids = editor.atom_ids().collect::<Vec<_>>();
     let bonds = editor.bond_ids().collect::<Vec<_>>();
     let before = snapshot(&editor);
-    assert!(editor.delete_atoms([ids[0], AtomId::new(999)]).is_err());
-    assert!(editor.delete_bonds([bonds[0], BondId::new(999)]).is_err());
-    assert!(editor.retain_atoms([ids[0], AtomId::new(999)]).is_err());
+    assert!(editor.delete_atoms([ids[0], AtomIndex::new(999)]).is_err());
+    assert!(editor
+        .delete_bonds([bonds[0], BondIndex::new(999)])
+        .is_err());
+    assert!(editor.retain_atoms([ids[0], AtomIndex::new(999)]).is_err());
     assert_eq!(snapshot(&editor), before);
     assert_eq!(editor.delete_bonds([bonds[0], bonds[0]]).unwrap().len(), 1);
     assert_eq!(editor.delete_atoms([ids[0], ids[0]]).unwrap().len(), 1);
@@ -127,7 +140,9 @@ fn batch_deletion_is_atomic_and_retains_surviving_identity() {
     editor.clear();
     assert!(editor.is_empty());
     assert_eq!(editor.bond_count(), 0);
-    assert_eq!(editor.add_atom(atom("O")).unwrap(), AtomId::new(0));
+    // Draft slots are never reused: an atom added after clearing takes the
+    // next index.
+    assert_eq!(editor.add_atom(atom("O")).unwrap(), AtomIndex::new(4));
 }
 
 #[test]
@@ -241,7 +256,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
             key("x"),
             [
                 (bond, Some(PropertyValue::Int(2))),
-                (BondId::new(999), None)
+                (BondIndex::new(999), None)
             ]
         )
         .is_err());
@@ -288,7 +303,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
     editor.finish().unwrap();
 }
 
-fn grouped_fragment() -> Molecule {
+fn grouped_fragment() -> Topology {
     let mut editor = molecule("F[C@](Cl)(Br)I").into_editor();
     let stereo = editor.stereo_element_ids().next().unwrap();
     editor
@@ -311,7 +326,31 @@ fn grouped_fragment() -> Molecule {
         .owner_mut()
         .insert(key("source"), PropertyValue::Int(9))
         .unwrap();
-    editor.finish().unwrap()
+    editor.finish().unwrap().0
+}
+
+/// The stereo element of `editor` whose focus is `kind`'s focus carried
+/// through `map`.
+fn appended_element(
+    editor: &TopologyEditor,
+    map: &kekule::topology::EditMap,
+    kind: &StereoElementKind,
+) -> kekule::stereo::StereoElementId {
+    let found = editor
+        .stereo_elements()
+        .find(|(_, element)| match (kind, &element.kind) {
+            (StereoElementKind::Tetrahedral(old), StereoElementKind::Tetrahedral(new)) => {
+                map.atom(old.center) == Some(new.center)
+            }
+            (StereoElementKind::DoubleBond(old), StereoElementKind::DoubleBond(new)) => {
+                map.bond(old.bond) == Some(new.bond)
+            }
+            (StereoElementKind::Axis(old), StereoElementKind::Axis(new)) => {
+                map.bond(old.axis) == Some(new.axis)
+            }
+            _ => false,
+        });
+    found.expect("the appended copy").0
 }
 
 #[test]
@@ -319,16 +358,17 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
     let source = grouped_fragment();
     let mut editor = molecule("C").into_editor();
     let existing = editor.atom_ids().next().unwrap();
-    let map = editor.append_molecule(&source).unwrap();
+    let map = editor.append(&source).unwrap();
     assert_eq!(editor.connected_components().len(), 2);
-    assert_eq!(map.atoms().len(), source.atom_count());
-    assert_eq!(map.bonds().len(), source.bond_count());
+    assert_eq!(map.atoms().iter().flatten().count(), source.atom_count());
+    assert_eq!(map.bonds().iter().flatten().count(), source.bond_count());
     let old_atom = source.atom_ids().next().unwrap();
+    let new_atom = map.atom(old_atom).unwrap();
     assert_eq!(
         editor
             .properties()
             .atoms()
-            .value(&key("tag"), map.atoms()[&old_atom])
+            .value(&key("tag"), new_atom)
             .unwrap(),
         Some(PropertyValue::Int(5))
     );
@@ -337,20 +377,22 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
         editor
             .properties()
             .bonds()
-            .value(&key("tag"), map.bonds()[&old_bond])
+            .value(&key("tag"), map.bond(old_bond).unwrap())
             .unwrap(),
         Some(PropertyValue::Int(6))
     );
-    let (old_id, old_element) = source.stereo_elements().next().unwrap();
-    let new_element = editor
-        .stereo_element(map.stereo_elements()[&old_id])
-        .unwrap();
+    let (_, old_element) = source.stereo_elements().next().unwrap();
+    let new_id = appended_element(&editor, &map, &old_element.kind);
+    let new_element = editor.stereo_element(new_id).unwrap();
     let old_group = old_element.group().unwrap();
-    let new_group = map.stereo_groups()[&old_group];
-    assert_eq!(new_element.group(), Some(new_group));
+    let new_group = new_element.group().unwrap();
+    assert_eq!(
+        editor.stereo_group(new_group).unwrap().kind,
+        source.stereo_group(old_group).unwrap().kind
+    );
     assert_eq!(
         editor.stereo_group(new_group).unwrap().members,
-        vec![map.stereo_elements()[&old_id]]
+        vec![new_id]
     );
     let StereoElementKind::Tetrahedral(old) = &old_element.kind else {
         panic!("tetrahedral fixture")
@@ -358,21 +400,21 @@ fn append_preserves_fragment_stereo_groups_and_entity_properties() {
     let StereoElementKind::Tetrahedral(new) = &new_element.kind else {
         panic!("tetrahedral copy")
     };
-    assert_eq!(new.center, map.atoms()[&old.center]);
+    assert_eq!(Some(new.center), map.atom(old.center));
     assert_eq!(new.orientation, old.orientation);
     assert_eq!(
         new.carriers.to_vec(),
         old.carriers
             .iter()
             .map(|c| match c {
-                StereoCarrier::Atom(id) => StereoCarrier::Atom(map.atoms()[id]),
+                StereoCarrier::Atom(id) => StereoCarrier::Atom(map.atom(*id).unwrap()),
                 other => *other,
             })
             .collect::<Vec<_>>()
     );
     assert!(editor.properties().owner().get(&key("source")).is_none());
     editor
-        .add_bond(existing, map.atoms()[&old_atom], BondOrder::Single)
+        .add_bond(existing, new_atom, BondOrder::Single)
         .unwrap();
     editor.finish().unwrap();
 }
@@ -392,9 +434,9 @@ fn append_conflicts_roll_back_graph_properties_and_id_allocation() {
         .insert(key("label"), PropertyValue::Int(4))
         .unwrap();
     let before = snapshot(&editor);
-    assert!(editor.append_molecule(&grouped_fragment()).is_err());
+    assert!(editor.append(&grouped_fragment()).is_err());
     assert_eq!(snapshot(&editor), before);
-    assert_eq!(editor.add_atom(atom("C")).unwrap(), AtomId::new(1));
+    assert_eq!(editor.add_atom(atom("C")).unwrap(), AtomIndex::new(1));
 }
 
 #[test]
@@ -414,40 +456,37 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
         .unwrap();
     let removed = source.add_atom(atom("H")).unwrap();
     source.delete_atom(removed).unwrap();
-    let source = source.finish().unwrap();
+    let (source, _) = source.finish().unwrap();
+    // The target's draft has a deleted slot before the appended atoms.
     let mut target = molecule("CC").into_editor();
-    target.delete_atom(AtomId::new(0)).unwrap();
-    let map = target.append_molecule(&source).unwrap();
-    assert!(!map.atoms().contains_key(&removed));
+    target.delete_atom(AtomIndex::new(0)).unwrap();
+    let map = target.append(&source).unwrap();
+    assert_eq!(map.atom(removed), None);
     assert_eq!(map.atoms().len(), 5);
+    assert_eq!(map.atom(atoms[0]), Some(AtomIndex::new(2)));
+    let atom = |old: AtomIndex| map.atom(old).unwrap();
     for id in [double, axis] {
         let old = &source.stereo_element(id).unwrap().kind;
         let new = &target
-            .stereo_element(map.stereo_elements()[&id])
+            .stereo_element(appended_element(&target, &map, old))
             .unwrap()
             .kind;
         match (old, new) {
             (StereoElementKind::DoubleBond(old), StereoElementKind::DoubleBond(new)) => {
-                assert_eq!(new.bond, map.bonds()[&old.bond]);
-                assert_eq!(new.left, map.atoms()[&old.left]);
-                assert_eq!(new.right, map.atoms()[&old.right]);
-                assert_eq!(
-                    new.left_carrier,
-                    StereoCarrier::Atom(map.atoms()[&atoms[0]])
-                );
-                assert_eq!(
-                    new.right_carrier,
-                    StereoCarrier::Atom(map.atoms()[&atoms[3]])
-                );
+                assert_eq!(Some(new.bond), map.bond(old.bond));
+                assert_eq!(new.left, atom(old.left));
+                assert_eq!(new.right, atom(old.right));
+                assert_eq!(new.left_carrier, StereoCarrier::Atom(atom(atoms[0])));
+                assert_eq!(new.right_carrier, StereoCarrier::Atom(atom(atoms[3])));
                 assert_eq!(new.orientation, old.orientation);
             }
             (StereoElementKind::Axis(old), StereoElementKind::Axis(new)) => {
-                assert_eq!(new.axis, map.bonds()[&old.axis]);
+                assert_eq!(Some(new.axis), map.bond(old.axis));
                 assert_eq!(
                     new.carriers,
                     [
-                        StereoCarrier::Atom(map.atoms()[&atoms[1]]),
-                        StereoCarrier::Atom(map.atoms()[&atoms[4]])
+                        StereoCarrier::Atom(atom(atoms[1])),
+                        StereoCarrier::Atom(atom(atoms[4]))
                     ]
                 );
                 assert_eq!(new.orientation, old.orientation);
@@ -456,7 +495,7 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
         }
     }
     target
-        .add_bond(AtomId::new(1), map.atoms()[&atoms[0]], BondOrder::Single)
+        .add_bond(AtomIndex::new(1), atom(atoms[0]), BondOrder::Single)
         .unwrap();
     target.finish().unwrap();
 }
@@ -491,7 +530,11 @@ fn property_and_no_op_edits_preserve_perception_but_chemistry_changes_clear_it()
     );
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
     assert_eq!(editor.perception(), &Perception::default());
-    assert!(editor.properties().owner().is_empty());
+    // Owner properties survive a chemistry edit.
+    assert_eq!(
+        editor.properties().owner().get(&key("label")),
+        Some(&PropertyValue::Int(7))
+    );
     assert_eq!(
         editor.properties().atoms().value(&key("tag"), id).unwrap(),
         Some(PropertyValue::Int(2))
@@ -500,31 +543,31 @@ fn property_and_no_op_edits_preserve_perception_but_chemistry_changes_clear_it()
 
 #[test]
 #[allow(clippy::forget_non_drop)] // Deliberately exercises the guard-forgetting contract.
-fn forgetting_mutation_guards_cannot_preserve_stale_annotations() {
-    for change_atom in [true, false] {
-        let mut source = molecule("CC");
-        source.perceive().unwrap();
-        source
-            .properties_mut()
-            .owner_mut()
-            .insert(key("identity"), PropertyValue::Int(7))
-            .unwrap();
-        let mut editor = source.into_editor();
-        if change_atom {
-            let id = editor.atom_ids().next().unwrap();
-            let mut guard = editor.atom_mut(id).unwrap();
-            guard.set_element(Element::from_symbol("N").unwrap());
-            std::mem::forget(guard);
-        } else {
-            let id = editor.bond_ids().next().unwrap();
-            let mut guard = editor.bond_mut(id).unwrap();
-            guard.set_order(BondOrder::Double);
-            std::mem::forget(guard);
-        }
-        assert_eq!(editor.perception(), &Perception::default());
-        assert!(editor.properties().owner().is_empty());
-        assert!(editor.finish().unwrap().properties().owner().is_empty());
-    }
+fn forgetting_a_mutation_guard_cannot_preserve_stale_perception() {
+    let mut source = molecule("CC");
+    source.perceive().unwrap();
+    source
+        .properties_mut()
+        .owner_mut()
+        .insert(key("identity"), PropertyValue::Int(7))
+        .unwrap();
+    let mut editor = source.into_editor();
+    let id = editor.atom_ids().next().unwrap();
+    let mut guard = editor.atom_mut(id).unwrap();
+    guard.set_element(Element::from_symbol("N").unwrap());
+    std::mem::forget(guard);
+    assert_eq!(editor.perception(), &Perception::default());
+    // Owner properties survive a chemistry edit.
+    assert_eq!(
+        editor.properties().owner().get(&key("identity")),
+        Some(&PropertyValue::Int(7))
+    );
+    let (published, _) = editor.finish().unwrap();
+    assert_eq!(published.perception(), &Perception::default());
+    assert_eq!(
+        published.properties().owner().get(&key("identity")),
+        Some(&PropertyValue::Int(7))
+    );
 }
 
 #[test]
@@ -599,11 +642,21 @@ fn stereo_group_replacement_preserves_identity_and_rewiring_prunes_affected_ster
     assert_eq!(editor.stereo_groups().count(), 0);
 }
 
+/// A draft of chloric acid's unnormalized `Cl(=O)O` core, which
+/// publication rejects, and its chlorine.
+fn unnormalized_chlorine_draft() -> (TopologyEditor, AtomIndex) {
+    let mut editor = TopologyEditor::new();
+    let chlorine = editor.add_atom(atom("Cl")).unwrap();
+    for order in [BondOrder::Double, BondOrder::Single] {
+        let oxygen = editor.add_atom(atom("O")).unwrap();
+        editor.add_bond(chlorine, oxygen, order).unwrap();
+    }
+    (editor, chlorine)
+}
+
 #[test]
 fn failed_finish_returns_exact_draft_for_repair() {
-    let mut editor = MoleculeEditor::new();
-    let a = editor.add_atom(atom("C")).unwrap();
-    let b = editor.add_atom(atom("O")).unwrap();
+    let (mut editor, chlorine) = unnormalized_chlorine_draft();
     editor
         .properties_mut()
         .owner_mut()
@@ -612,15 +665,15 @@ fn failed_finish_returns_exact_draft_for_repair() {
     let before = snapshot(&editor);
     assert!(editor.validate().is_err());
     assert_eq!(snapshot(&editor), before);
-    let error = editor.try_finish().unwrap_err();
-    assert!(matches!(
+    let error = editor.finish().unwrap_err();
+    assert_eq!(
         error.error(),
-        MoleculePublicationError::Disconnected { .. }
-    ));
+        &TopologyEditError::UnnormalizedOxohalogen { atom: chlorine }
+    );
     assert_eq!(snapshot(error.draft()), before);
     let mut editor = error.into_draft();
-    editor.add_bond(a, b, BondOrder::Single).unwrap();
-    assert_eq!(editor.try_finish().unwrap().atom_count(), 2);
+    assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
+    assert_eq!(editor.finish().unwrap().0.atom_count(), 3);
 }
 
 #[test]
@@ -632,100 +685,96 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
         source
             .properties_mut()
             .atoms_mut()
-            .set_value(tag.clone(), id, Some(PropertyValue::Int(id.raw().into())))
+            .set_value(tag.clone(), id, Some(PropertyValue::Int(id.index() as i64)))
             .unwrap();
     }
     let element = source.stereo_element_ids().next().unwrap();
     let (group, _) = source.stereo_groups().next().unwrap();
 
-    let mut editor = source.to_editor();
+    let mut editor = source.edit();
     // Leave deleted slots in every identifier space before the survivors.
-    editor.delete_atom(AtomId::new(0)).unwrap();
+    editor.delete_atom(AtomIndex::new(0)).unwrap();
     let kind = editor.remove_stereo_group(group).unwrap().kind;
     let regrouped = editor
         .add_stereo_group(StereoGroup::new(kind, vec![element]))
         .unwrap();
     assert_eq!(regrouped, StereoGroupId::new(1));
-    let (published, ids) = editor.finish_with_correspondence().unwrap();
+    let (published, ids) = editor.finish().unwrap();
 
-    assert_eq!(ids.atom(AtomId::new(0)), None);
-    assert_eq!(ids.bond(BondId::new(0)), None);
+    assert_eq!(ids.atom(AtomIndex::new(0)), None);
+    assert_eq!(ids.bond(BondIndex::new(0)), None);
     for raw in 1..5 {
-        assert_eq!(ids.atom(AtomId::new(raw)), Some(AtomId::new(raw - 1)));
+        assert_eq!(ids.atom(AtomIndex::new(raw)), Some(AtomIndex::new(raw - 1)));
     }
-    assert_eq!(ids.stereo_group(group), None);
-    assert_eq!(ids.stereo_group(regrouped), Some(StereoGroupId::new(0)));
     assert_eq!(
         published.atom_ids().collect::<Vec<_>>(),
-        (0..4).map(AtomId::new).collect::<Vec<_>>()
+        (0..4).map(AtomIndex::new).collect::<Vec<_>>()
     );
     assert_eq!(
         published.bond_ids().collect::<Vec<_>>(),
-        (0..3).map(BondId::new).collect::<Vec<_>>()
+        (0..3).map(BondIndex::new).collect::<Vec<_>>()
     );
     assert_eq!(published.properties().atoms().len(), published.atom_count());
     assert_eq!(published.properties().bonds().len(), published.bond_count());
-    for (source_id, target) in ids.atoms() {
+    for (source_id, target) in ids.atoms().iter().enumerate() {
+        let Some(target) = target else { continue };
         assert_eq!(
             published.properties().atoms().value(&tag, *target).unwrap(),
-            Some(PropertyValue::Int(source_id.raw().into()))
+            Some(PropertyValue::Int(source_id as i64))
         );
     }
-    let element = ids.stereo_element(element).unwrap();
-    let StereoElementKind::Tetrahedral(stereo) = &published.stereo_element(element).unwrap().kind
-    else {
+    let (element, stored) = published.stereo_elements().next().unwrap();
+    assert_eq!(published.stereo_elements().count(), 1);
+    let StereoElementKind::Tetrahedral(stereo) = &stored.kind else {
         panic!("tetrahedral stereo survives");
     };
-    assert_eq!(stereo.center, AtomId::new(1));
+    assert_eq!(stereo.center, AtomIndex::new(1));
     assert!(stereo
         .carriers
-        .contains(&StereoCarrier::Atom(AtomId::new(0))));
-    assert_eq!(
-        published.stereo_element(element).unwrap().group(),
-        Some(StereoGroupId::new(0))
-    );
+        .contains(&StereoCarrier::Atom(AtomIndex::new(0))));
+    // Stereo groups are numbered densely too.
+    assert_eq!(stored.group(), Some(StereoGroupId::new(0)));
     let groups = published.stereo_groups().collect::<Vec<_>>();
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].0, StereoGroupId::new(0));
     assert_eq!(groups[0].1.members, vec![element]);
     // Renumbering atoms invalidates perception like the deletion that caused it.
     assert_eq!(published.perception(), &Perception::default());
-    // An unchanged draft publishes the identity and retains perception.
-    let (again, identity) = published.to_editor().finish_with_correspondence().unwrap();
+    // An unchanged draft publishes the identity and keeps the layout.
+    let (again, identity) = published.edit().finish().unwrap();
     assert_eq!(identity.atoms().len(), published.atom_count());
-    assert!(identity.atoms().iter().all(|(from, to)| from == to));
+    assert!(identity
+        .atoms()
+        .iter()
+        .enumerate()
+        .all(|(from, to)| *to == Some(AtomIndex::new(from as u32))));
     assert_eq!(again, published);
+    assert!(again.shares_layout(&published));
 }
 
 #[test]
-fn editor_enforces_molecule_publication_invariants() {
-    assert!(matches!(
-        MoleculeEditor::new().finish(),
-        Err(kekule::molecule::MoleculePublicationError::EmptyGraph)
-    ));
+fn editor_publishes_empty_single_atom_and_disconnected_topologies() {
+    let (empty, _) = TopologyEditor::new().finish().unwrap();
+    assert_eq!(empty.atom_count(), 0);
+    assert_eq!(empty.molecule_count(), 0);
 
-    let mut single_atom = MoleculeEditor::new();
-    single_atom
-        .add_atom(Atom::new(Element::from_symbol("He").unwrap()))
-        .unwrap();
-    assert_eq!(single_atom.finish().unwrap().atom_count(), 1);
+    let mut single_atom = TopologyEditor::new();
+    single_atom.add_atom(atom("He")).unwrap();
+    let (single_atom, _) = single_atom.finish().unwrap();
+    assert_eq!(single_atom.atom_count(), 1);
+    assert_eq!(single_atom.molecule_count(), 1);
 
-    let mut disconnected = MoleculeEditor::new();
-    disconnected
-        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
-        .unwrap();
-    disconnected
-        .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
-        .unwrap();
-    assert!(matches!(
-        disconnected.finish(),
-        Err(kekule::molecule::MoleculePublicationError::Disconnected { .. })
-    ));
+    let mut disconnected = TopologyEditor::new();
+    disconnected.add_atom(atom("C")).unwrap();
+    disconnected.add_atom(atom("O")).unwrap();
+    let (disconnected, _) = disconnected.finish().unwrap();
+    assert_eq!(disconnected.atom_count(), 2);
+    assert_eq!(disconnected.molecule_count(), 2);
 }
 
 #[test]
 fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let first = editor.add_atom(atom("C")).unwrap();
     let tombstone = editor.add_atom(atom("C")).unwrap();
     let last = editor.add_atom(atom("C")).unwrap();
@@ -734,41 +783,29 @@ fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
         .unwrap();
     editor.add_bond(tombstone, last, BondOrder::Single).unwrap();
     editor.delete_atom(tombstone).unwrap();
-    assert!(matches!(
-        editor.clone().finish(),
-        Err(MoleculePublicationError::Disconnected { .. })
-    ));
+    assert!(!editor.is_connected());
     // Draft IDs remain stable across deletion while the graph is edited.
     editor.add_bond(first, last, BondOrder::Single).unwrap();
-    assert_eq!(last, AtomId::new(2));
-    let (molecule, ids) = editor
-        .finish_with_correspondence()
-        .expect("connected graph publishes");
+    assert_eq!(last, AtomIndex::new(2));
+    let (molecule, ids) = editor.finish().expect("the graph publishes");
     // Publication drops the deleted slot and renumbers survivors densely.
     assert_eq!(
         molecule.atom_ids().collect::<Vec<_>>(),
-        [AtomId::new(0), AtomId::new(1)]
+        [AtomIndex::new(0), AtomIndex::new(1)]
     );
-    assert_eq!(ids.atom(first), Some(AtomId::new(0)));
+    assert_eq!(ids.atom(first), Some(AtomIndex::new(0)));
     assert_eq!(ids.atom(tombstone), None);
-    assert_eq!(ids.atom(last), Some(AtomId::new(1)));
+    assert_eq!(ids.atom(last), Some(AtomIndex::new(1)));
 }
 
 #[test]
-fn mutable_atom_and_bond_guards_debug_as_their_id_and_current_value() {
-    let mut editor = MoleculeEditor::new();
+fn a_mutable_atom_guard_debugs_as_its_id_and_current_value() {
+    let mut editor = TopologyEditor::new();
     let carbon = editor.add_atom(atom("C")).unwrap();
-    let oxygen = editor.add_atom(atom("O")).unwrap();
-    let bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
     let expected_atom = atom("C");
     assert_eq!(
         format!("{:?}", editor.atom_mut(carbon).unwrap()),
         format!("AtomMut {{ id: {carbon:?}, atom: {expected_atom:?}, .. }}")
-    );
-    let expected_bond = editor.bond(bond).unwrap().clone();
-    assert_eq!(
-        format!("{:?}", editor.bond_mut(bond).unwrap()),
-        format!("BondMut {{ id: {bond:?}, bond: {expected_bond:?}, .. }}")
     );
 }
 
@@ -778,12 +815,9 @@ fn normalized_pnictogens(
     smiles: &str,
     repeated: RepeatedSeparation,
 ) -> (Vec<i8>, Vec<BondOrder>, Vec<u32>) {
-    let mut editor = kekule::smiles::to_molecules(smiles)
-        .unwrap()
-        .remove(0)
-        .to_editor();
+    let mut editor = kekule::smiles::to_topology(smiles).unwrap().edit();
     let rewritten = editor.normalize_pnictogens(repeated);
-    let molecule = editor.finish().unwrap();
+    let (molecule, _) = editor.finish().unwrap();
     (
         molecule.atoms().map(|(_, a)| a.formal_charge()).collect(),
         molecule.bonds().map(|(_, bond)| bond.order()).collect(),
@@ -854,4 +888,230 @@ fn a_nitrogen_with_both_oxygen_and_nitrogen_is_separated_as_asked() {
         normalized_pnictogens("O=N#N", RepeatedSeparation::LikeRdkit),
         (vec![-1, 1, -1], vec![Single, Double], vec![1])
     );
+}
+
+#[test]
+fn disconnected_drafts_publish_one_molecule_per_component() {
+    let mut editor = TopologyEditor::new();
+    editor.add_atom(atom("C")).unwrap();
+    editor.add_atom(atom("C")).unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    assert_eq!(topology.molecule_count(), 2);
+    assert!(!topology.is_connected());
+}
+
+#[test]
+fn deleting_a_bridge_splits_the_edit_and_leaves_the_source_unchanged() {
+    let mut builder = TopologyEditor::new();
+    let a = builder.add_atom(atom("C")).unwrap();
+    let b = builder.add_atom(atom("C")).unwrap();
+    let c = builder.add_atom(atom("C")).unwrap();
+    let ab = builder.add_bond(a, b, BondOrder::Single).unwrap();
+    builder.add_bond(b, c, BondOrder::Single).unwrap();
+    let (source, _) = builder.finish().unwrap();
+    let before = source.clone();
+
+    let mut editor = source.edit();
+    editor.delete_bond(ab).unwrap();
+    let (split, _) = editor.clone().finish().unwrap();
+    assert_eq!(split.molecule_count(), 2);
+    // Reconnecting through another edge before finishing leaves one molecule.
+    editor.add_bond(a, c, BondOrder::Single).unwrap();
+    let (rejoined, _) = editor.finish().unwrap();
+    assert_eq!(rejoined.molecule_count(), 1);
+    assert_eq!(source, before);
+    assert!(!rejoined.shares_layout(&source));
+}
+
+#[test]
+fn canonical_bond_order_rewriting_prunes_obsolete_stereo_focus() {
+    let mut editor = TopologyEditor::new();
+    let chlorine = editor.add_atom(atom("Cl")).unwrap();
+    // The oxo oxygen's fixed hydrogen lets the stereo name an implicit one.
+    let oxo = editor
+        .add_atom(atom("O").with_hydrogens(ImplicitHydrogens::Fixed(1)))
+        .unwrap();
+    let hydroxyl = editor.add_atom(atom("O")).unwrap();
+    let bond = editor.add_bond(chlorine, oxo, BondOrder::Double).unwrap();
+    editor
+        .add_bond(chlorine, hydroxyl, BondOrder::Single)
+        .unwrap();
+    editor
+        .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo::new(
+                bond,
+                [chlorine, oxo],
+                [
+                    StereoCarrier::Atom(hydroxyl),
+                    StereoCarrier::ImplicitHydrogen,
+                ],
+                None,
+            ),
+        )))
+        .unwrap();
+    assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
+    let (topology, _) = editor.finish().unwrap();
+    assert_eq!(topology.bond(bond).unwrap().order(), BondOrder::Single);
+    assert_eq!(topology.stereo_elements().count(), 0);
+}
+
+#[test]
+fn explicit_normalization_publishes_canonical_hypervalent_representation() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let oxo = builder.add_atom(atom("O")).unwrap();
+    let hydroxyl = builder.add_atom(atom("O")).unwrap();
+    builder.add_bond(chlorine, oxo, BondOrder::Double).unwrap();
+    builder
+        .add_bond(chlorine, hydroxyl, BondOrder::Single)
+        .unwrap();
+
+    let before = builder.clone();
+    assert_eq!(
+        builder.validate(),
+        Err(TopologyEditError::UnnormalizedOxohalogen { atom: chlorine })
+    );
+    assert_eq!(builder, before, "validation never rewrites chemistry");
+    let error = builder.finish().unwrap_err();
+    assert_eq!(
+        error.error(),
+        &TopologyEditError::UnnormalizedOxohalogen { atom: chlorine }
+    );
+    let mut builder = error.into_draft();
+    assert_eq!(builder, before);
+    assert_eq!(builder.normalize_oxohalogens(), [chlorine]);
+    assert!(
+        builder.normalize_oxohalogens().is_empty(),
+        "normalization is idempotent"
+    );
+    let (topology, _) = builder.finish().unwrap();
+
+    assert_eq!(topology.atom(chlorine).unwrap().formal_charge(), 1);
+    assert_eq!(topology.atom(oxo).unwrap().formal_charge(), -1);
+    let oxo_bond = topology.bond_between(chlorine, oxo).unwrap();
+    assert_eq!(topology.bond(oxo_bond).unwrap().order(), BondOrder::Single);
+    assert_eq!(topology.perception(), &Perception::default());
+}
+
+#[test]
+fn editor_rejects_unnormalized_oxohalogen_edits_until_normalized() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let hydroxyl = builder.add_atom(atom("O")).unwrap();
+    builder
+        .add_bond(chlorine, hydroxyl, BondOrder::Single)
+        .unwrap();
+    let (topology, _) = builder.finish().unwrap();
+
+    let mut editor = topology.edit();
+    let oxo = editor.add_atom(atom("O")).unwrap();
+    editor.add_bond(chlorine, oxo, BondOrder::Double).unwrap();
+    assert!(matches!(
+        editor.validate(),
+        Err(TopologyEditError::UnnormalizedOxohalogen { .. })
+    ));
+    editor.normalize_oxohalogens();
+    let (topology, _) = editor.finish().unwrap();
+
+    assert_eq!(topology.atom(chlorine).unwrap().formal_charge(), 1);
+    assert_eq!(topology.atom(oxo).unwrap().formal_charge(), -1);
+    let oxo_bond = topology.bond_between(chlorine, oxo).unwrap();
+    assert_eq!(topology.bond(oxo_bond).unwrap().order(), BondOrder::Single);
+}
+
+#[test]
+fn explicit_normalization_covers_direct_bond_order_changes() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let anchor = builder.add_atom(atom("O")).unwrap();
+    let oxo = builder.add_atom(atom("O")).unwrap();
+    builder
+        .add_bond(chlorine, anchor, BondOrder::Single)
+        .unwrap();
+    let oxo_bond = builder.add_bond(chlorine, oxo, BondOrder::Single).unwrap();
+    let (topology, _) = builder.finish().unwrap();
+
+    let mut editor = topology.edit();
+    editor.set_bond_order(oxo_bond, BondOrder::Double).unwrap();
+    assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
+    let (topology, _) = editor.finish().unwrap();
+
+    assert_eq!(topology.atom(chlorine).unwrap().formal_charge(), 1);
+    assert_eq!(topology.atom(oxo).unwrap().formal_charge(), -1);
+    assert_eq!(topology.bond(oxo_bond).unwrap().order(), BondOrder::Single);
+}
+
+#[test]
+fn editor_recanonicalizes_stereo_references_after_topology_changes() {
+    let mut builder = TopologyEditor::new();
+    let left = builder.add_atom(atom("C")).unwrap();
+    let right = builder.add_atom(atom("C")).unwrap();
+    let hydrogen = builder.add_atom(atom("H")).unwrap();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let bromine = builder.add_atom(atom("Br")).unwrap();
+    let double_bond = builder.add_bond(left, right, BondOrder::Double).unwrap();
+    builder.add_bond(left, hydrogen, BondOrder::Single).unwrap();
+    builder
+        .add_bond(right, chlorine, BondOrder::Single)
+        .unwrap();
+    builder.add_bond(right, bromine, BondOrder::Single).unwrap();
+    builder
+        .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo::new(
+                double_bond,
+                [left, right],
+                [StereoCarrier::Atom(hydrogen), StereoCarrier::Atom(chlorine)],
+                Some(DoubleBondOrientation::Together),
+            ),
+        )))
+        .unwrap();
+    let (topology, _) = builder.finish().unwrap();
+
+    let mut editor = topology.edit();
+    let fluorine = editor.add_atom(atom("F")).unwrap();
+    editor.add_bond(left, fluorine, BondOrder::Single).unwrap();
+    let (topology, _) = editor.finish().unwrap();
+
+    let (_, element) = topology.stereo_elements().next().unwrap();
+    let StereoElementKind::DoubleBond(stereo) = &element.kind else {
+        panic!("expected double-bond stereo");
+    };
+    assert_eq!(stereo.left_carrier, StereoCarrier::Atom(fluorine));
+    assert_eq!(stereo.right_carrier, StereoCarrier::Atom(chlorine));
+    assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Opposite));
+}
+
+#[test]
+fn editor_publication_leaves_out_of_model_oxohalogens_for_valence_validation() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let anchor = builder.add_atom(atom("O")).unwrap();
+    builder
+        .add_bond(chlorine, anchor, BondOrder::Single)
+        .unwrap();
+    let mut oxo_bonds = Vec::new();
+    for _ in 0..128 {
+        let oxygen = builder.add_atom(atom("O")).unwrap();
+        oxo_bonds.push(
+            builder
+                .add_bond(chlorine, oxygen, BondOrder::Single)
+                .unwrap(),
+        );
+    }
+    let (topology, _) = builder.finish().unwrap();
+    let before = topology.clone();
+
+    let mut editor = topology.edit();
+    for &bond in &oxo_bonds {
+        editor.set_bond_order(bond, BondOrder::Double).unwrap();
+    }
+    let (mut edited, _) = editor
+        .finish()
+        .expect("publication does not validate valence");
+    assert_eq!(edited.atom(chlorine).unwrap().formal_charge(), 0);
+    assert!(oxo_bonds
+        .iter()
+        .all(|&bond| edited.bond(bond).unwrap().order() == BondOrder::Double));
+    assert!(edited.perceive().is_err(), "valence must reject this graph");
+    assert_eq!(topology, before);
 }

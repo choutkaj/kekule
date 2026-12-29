@@ -1,52 +1,44 @@
+//! Appending structures: [`Structure::appended`] copies other structures'
+//! topologies and geometry rows into one, and [`TopologyEditor::append`]
+//! with [`Structure::edited`] composes an append with other edits.
+
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, AtomId, BondOrder, Element};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue};
-use kekule::structure::{Positions, Structure, StructureEditor, StructureError, StructureSet};
-use kekule::topology::{
-    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass,
-    MoleculeInstanceId, ResidueClass, Topology, TopologyAtomIndex,
+use kekule::molecule::{Atom, Element};
+use kekule::properties::{
+    PropertyColumn, PropertyDomain, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
 };
-use kekule::units::{Area, Length};
+use kekule::structure::{
+    Forces, Positions, Structure, StructureError, StructureSet, StructureView, Velocities,
+};
+use kekule::topology::{
+    AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology, TopologyEditError,
+    TopologyEditor,
+};
+use kekule::units::{Area, Length, Time};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-
-use crate::support::classed_instances;
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
-fn index(structure: &Structure, atom: InstanceAtomId) -> TopologyAtomIndex {
-    structure.topology().atom_index(atom).unwrap()
-}
-fn occupancy(structure: &Structure, atom: InstanceAtomId) -> Option<f64> {
-    structure.occupancy(index(structure, atom))
-}
-fn b_factor(structure: &Structure, atom: InstanceAtomId) -> Option<Area> {
-    structure.b_factor(index(structure, atom))
-}
-fn atom_value(
-    structure: &Structure,
-    atom: InstanceAtomId,
-    name: &PropertyKey,
-) -> Option<PropertyValue> {
+fn atom_value(structure: &Structure, atom: AtomIndex, name: &PropertyKey) -> Option<PropertyValue> {
     structure
+        .topology()
         .properties()
         .atoms()
-        .value(name, index(structure, atom))
+        .value(name, atom)
         .unwrap()
 }
 fn set_atom_value(
     structure: &mut Structure,
-    atom: InstanceAtomId,
+    atom: AtomIndex,
     name: PropertyKey,
     value: PropertyValue,
 ) {
-    let row = index(structure, atom);
     structure
-        .geometry_mut()
-        .properties_mut()
+        .topology_properties_mut()
         .atoms_mut()
-        .set_value(name, row, Some(value))
+        .set_value(name, atom, Some(value))
         .unwrap();
 }
 fn atom(symbol: &str) -> Atom {
@@ -61,8 +53,13 @@ fn positions(count: usize) -> Positions {
     .unwrap()
 }
 fn structure(smiles: &str) -> Structure {
-    let molecule = kekule::smiles::to_molecules(smiles).unwrap().pop().unwrap();
-    Structure::from_molecule(molecule.clone(), &positions(molecule.atom_count())).unwrap()
+    let topology = kekule::smiles::to_topology(smiles).unwrap();
+    let count = topology.atom_count();
+    Structure::new(topology, positions(count)).unwrap()
+}
+/// A structure of no atoms, the destination of a draft that starts empty.
+fn empty() -> Structure {
+    Structure::new(Topology::default(), Positions::zeros(0)).unwrap()
 }
 fn column(len: usize, offset: i64, conflict: bool) -> PropertyColumn {
     let values = (0..len)
@@ -80,72 +77,126 @@ fn column(len: usize, offset: i64, conflict: bool) -> PropertyColumn {
     }
 }
 
-// Focused synthetic regression: repeated stereochemical definitions and hierarchy
-// that crosses molecular boundaries, with annotations in every supported domain.
+/// A draft of `destination`'s topology with each of `sources` appended, the
+/// append maps, and the position of every appended atom by draft index.
+fn appended(
+    destination: &Structure,
+    sources: &[StructureView<'_>],
+) -> (TopologyEditor, Vec<EditMap>, BTreeMap<AtomIndex, Point3>) {
+    let mut editor = destination.topology().edit();
+    let mut maps = Vec::new();
+    let mut added = BTreeMap::new();
+    for source in sources {
+        let map = editor.append(source.topology()).unwrap();
+        for atom in source.topology().atom_ids() {
+            added.insert(map.atom(atom).unwrap(), source.position(atom).unwrap());
+        }
+        maps.push(map);
+    }
+    (editor, maps, added)
+}
+
+/// Publishes `editor`, a draft of `destination`'s topology, and carries the
+/// destination's geometry through it, with `added` positions by draft index
+/// for the atoms the draft added.
+fn publish(
+    destination: &Structure,
+    editor: TopologyEditor,
+    added: &BTreeMap<AtomIndex, Point3>,
+) -> (Structure, EditMap) {
+    let (topology, map) = editor.finish().unwrap();
+    let points = map
+        .inverse_atoms()
+        .into_iter()
+        .map(Option::unwrap)
+        .filter(|draft| draft.index() >= map.source_atom_count())
+        .map(|draft| added[&draft])
+        .collect::<Vec<_>>();
+    (destination.edited(topology, &map, &points).unwrap(), map)
+}
+
+/// `destination` with each of `sources` appended, and where each source's
+/// entities landed.
+fn append(destination: &Structure, sources: &[StructureView<'_>]) -> (Structure, Vec<Landing>) {
+    let (target, maps) = destination.appended(sources).unwrap();
+    // The same append through a draft gives the same topology and lands
+    // every entity in the same place.
+    let (editor, drafted, _) = appended(destination, sources);
+    let (through_draft, published) = editor.finish().unwrap();
+    assert_eq!(*target.topology(), through_draft);
+    for (map, drafted) in maps.iter().zip(&drafted) {
+        assert_eq!(Landing::of(map), Landing::new(drafted, &published));
+    }
+    (target, maps.iter().map(Landing::of).collect())
+}
+
+/// Where the atoms, bonds, chains, and residues of an appended topology
+/// landed in the published one.
+#[derive(Debug, PartialEq)]
+struct Landing {
+    atoms: Vec<AtomIndex>,
+    bonds: Vec<BondIndex>,
+    chains: Vec<ChainIndex>,
+    residues: Vec<ResidueIndex>,
+}
+
+impl Landing {
+    /// The landing of a map in which every appended entity survives.
+    fn of(map: &EditMap) -> Self {
+        Self {
+            atoms: map.atoms().iter().map(|atom| atom.unwrap()).collect(),
+            bonds: map.bonds().iter().map(|bond| bond.unwrap()).collect(),
+            chains: map.chains().iter().map(|chain| chain.unwrap()).collect(),
+            residues: map
+                .residues()
+                .iter()
+                .map(|residue| residue.unwrap())
+                .collect(),
+        }
+    }
+
+    /// Composes the append map with the publication map; every appended
+    /// entity survives.
+    fn new(appended: &EditMap, published: &EditMap) -> Self {
+        Self {
+            atoms: appended
+                .atoms()
+                .iter()
+                .map(|draft| published.atom(draft.unwrap()).unwrap())
+                .collect(),
+            bonds: appended
+                .bonds()
+                .iter()
+                .map(|draft| published.bond(draft.unwrap()).unwrap())
+                .collect(),
+            chains: appended
+                .chains()
+                .iter()
+                .map(|draft| published.chain(draft.unwrap()).unwrap())
+                .collect(),
+            residues: appended
+                .residues()
+                .iter()
+                .map(|draft| published.residue(draft.unwrap()).unwrap())
+                .collect(),
+        }
+    }
+}
+
+// Focused synthetic regression: three copies of one stereochemical molecule
+// in one residue that crosses molecular boundaries, perceived, with
+// annotations in every supported domain.
 fn annotated(conflict: Option<&str>) -> Structure {
-    let mut molecule = kekule::smiles::to_molecules("N[C@@H](C)C(=O)O")
-        .unwrap()
-        .pop()
-        .unwrap();
+    let mut molecule = kekule::smiles::to_topology("N[C@@H](C)C(=O)O").unwrap();
     molecule.perceive().unwrap();
     kekule::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    let mut chemistry = molecule.to_editor();
-    chemistry
-        .properties_mut()
-        .owner_mut()
-        .insert(key("definition_note"), PropertyValue::String("keep".into()))
-        .unwrap();
-    for id in molecule.atom_ids() {
-        chemistry
-            .properties_mut()
-            .atoms_mut()
-            .set_value(
-                key("tag"),
-                id,
-                Some(PropertyValue::Int(100 + id.index() as i64)),
-            )
-            .unwrap();
-    }
-    for id in molecule.bond_ids() {
-        chemistry
-            .properties_mut()
-            .bonds_mut()
-            .set_value(
-                key("tag"),
-                id,
-                Some(PropertyValue::Int(200 + id.index() as i64)),
-            )
-            .unwrap();
-    }
-    let molecule = chemistry.finish().unwrap();
     assert!(molecule.perception().valence().is_some());
     assert!(molecule.perception().cip().is_some());
     assert!(molecule.stereo_elements().count() > 0);
-    // The same molecule with two explicit classes: one definition shared by
-    // the first two instances and one for the third.
-    let molecule = Arc::new(molecule);
-    let shared = classed_instances(Arc::clone(&molecule), MoleculeClass::Other, 2);
-    let mut editor = TopologyEditor::from_topology(shared);
-    let third = editor
-        .add_molecule(Arc::clone(&molecule))
-        .unwrap()
-        .atoms()
-        .clone();
-    editor
-        .set_molecule_class(third[&AtomId::new(0)], MoleculeClass::SmallMolecule)
-        .unwrap();
-    let mut instances = [0, 1]
-        .map(|instance| {
-            molecule
-                .atom_ids()
-                .map(|atom| {
-                    let id = InstanceAtomId::new(MoleculeInstanceId::new(instance), atom);
-                    (atom, editor.atom_handle(id).unwrap())
-                })
-                .collect::<BTreeMap<_, _>>()
-        })
-        .to_vec();
-    instances.push(third);
+    let mut editor = TopologyEditor::new();
+    let copies = (0..3)
+        .map(|_| editor.append(&molecule).unwrap())
+        .collect::<Vec<_>>();
     let chain = editor.add_chain("A", Some("source-A".into())).unwrap();
     let residue = editor
         .add_residue(chain, "LIG", Some(9), Some("42".into()), Some("B".into()))
@@ -153,34 +204,24 @@ fn annotated(conflict: Option<&str>) -> Structure {
     editor
         .set_residue_component_ids(residue, Some("ALA".into()), Some("ALT".into()))
         .unwrap();
-    for atoms in instances {
-        for (id, value) in molecule.atoms() {
+    for copy in &copies {
+        for id in molecule.atom_ids() {
+            let atom = copy.atom(id).unwrap();
+            editor.set_atom_residue(atom, Some(residue)).unwrap();
             editor
-                .add_atom_site(
-                    residue,
-                    atoms[&id],
-                    AtomSiteMetadata::default()
-                        .with_type_symbol(Some(value.element().symbol().into()))
-                        .with_label_asym_id(Some("A".into()))
-                        .with_auth_asym_id(Some("source-A".into()))
-                        .with_label_atom_id(Some(format!("L{}", id.index())))
-                        .with_auth_atom_id(Some(format!("X{}", id.index()))),
-                )
+                .set_label_atom_name(atom, Some(&format!("L{}", id.index())))
+                .unwrap();
+            editor
+                .set_author_atom_name(atom, Some(&format!("X{}", id.index())))
                 .unwrap();
         }
     }
-    editor
-        .set_residue_class(residue, ResidueClass::Other)
-        .unwrap();
-    let mut topology = editor.finish().unwrap();
-    assert_eq!(topology.definition_count(), 2);
+    let (mut topology, _) = editor.finish().unwrap();
+    topology.perceive().unwrap();
+    kekule::stereo::cip::assign_cip_descriptors(&mut topology, Default::default()).unwrap();
+    assert_eq!(topology.molecule_count(), 3);
     let atom_count = molecule.atom_count() * 3;
     let bond_count = molecule.bond_count() * 3;
-    topology
-        .properties_mut()
-        .molecule_instances_mut()
-        .insert(key("tag"), column(3, 300, conflict == Some("instance")))
-        .unwrap();
     topology
         .properties_mut()
         .atoms_mut()
@@ -209,14 +250,6 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .unwrap();
     topology
         .properties_mut()
-        .atom_sites_mut()
-        .insert(
-            key("tag"),
-            column(atom_count, 800, conflict == Some("atom site")),
-        )
-        .unwrap();
-    topology
-        .properties_mut()
         .owner_mut()
         .insert(
             key("system_note"),
@@ -228,22 +261,16 @@ fn annotated(conflict: Option<&str>) -> Structure {
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .insert(
-            key("tag"),
-            column(atom_count, 900, conflict == Some("geometry atom")),
-        )
+        .insert(key("tag"), column(atom_count, 900, false))
         .unwrap();
     structure
         .geometry_mut()
         .properties_mut()
         .bonds_mut()
-        .insert(
-            key("tag"),
-            column(bond_count, 1000, conflict == Some("geometry bond")),
-        )
+        .insert(key("tag"), column(bond_count, 1000, false))
         .unwrap();
     for i in (0..atom_count).step_by(2) {
-        let row = TopologyAtomIndex::new(i as u32);
+        let row = AtomIndex::new(i as u32);
         structure
             .geometry_mut()
             .set_occupancy(row, Some(0.75))
@@ -292,41 +319,27 @@ fn assert_same_rows<R>(source: &PropertyTable<R>, target: &PropertyTable<R>) {
     );
 }
 
-// Append-only fixture checks: occurrences retain their local chemistry IDs and
-// appear after the destination occurrences. This is an expected layout, not an
-// editor-supplied correspondence; every row, endpoint and hierarchy link is checked.
-fn assert_import(source: &Structure, target: &Structure, first_instance: usize) {
-    let instance =
-        |id: MoleculeInstanceId| MoleculeInstanceId::new((first_instance + id.index()) as u32);
-    let atom = |id: InstanceAtomId| InstanceAtomId::new(instance(id.instance()), id.atom());
-    let atoms = source
-        .topology()
+/// Checks every atom, bond, position, hierarchy label, and topology
+/// property row of `source` against where `landing` says it went in
+/// `target`, and each source molecule against the molecule it became.
+fn assert_import(source: &Structure, target: &Structure, landing: &Landing) {
+    let (from, to) = (source.topology(), target.topology());
+    let atoms = from
         .atom_ids()
-        .iter()
-        .map(|&id| {
-            let other = atom(id);
-            assert_eq!(
-                source.topology().atom(id).unwrap().atom(),
-                target.topology().atom(other).unwrap().atom()
-            );
+        .map(|id| {
+            let other = landing.atoms[id.index()];
+            assert_eq!(from.atom(id).unwrap(), to.atom(other).unwrap());
             assert_eq!(
                 source.position(id).unwrap(),
                 target.position(other).unwrap()
             );
-            assert_eq!(occupancy(source, id), occupancy(target, other));
-            assert_eq!(b_factor(source, id), b_factor(target, other));
-            let before = source.topology().atom(id).unwrap().atom_site();
-            let after = target.topology().atom(other).unwrap().atom_site();
+            assert_eq!(from.label_atom_name(id), to.label_atom_name(other));
+            assert_eq!(from.author_atom_name(id), to.author_atom_name(other));
+            let (before, after) = (from.residue_of(id), to.residue_of(other));
             assert_eq!(before.is_some(), after.is_some());
             if let (Some(before), Some(after)) = (before, after) {
-                assert_eq!(before.metadata(), after.metadata());
-                assert_rows(
-                    source.topology().properties().atom_sites(),
-                    target.topology().properties().atom_sites(),
-                    &[(before.id().index(), after.id().index())],
-                );
-                let (before, after) = (before.residue(), after.residue());
-                assert_eq!(before.atom_sites().len(), after.atom_sites().len());
+                assert_eq!(landing.residues[before.index().index()], after.index());
+                assert_eq!(before.atoms().len(), after.atoms().len());
                 assert_eq!(before.name(), after.name());
                 assert_eq!(before.label_seq_id(), after.label_seq_id());
                 assert_eq!(before.author_seq_id(), after.author_seq_id());
@@ -335,169 +348,87 @@ fn assert_import(source: &Structure, target: &Structure, first_instance: usize) 
                 assert_eq!(before.author_comp_id(), after.author_comp_id());
                 assert_eq!(before.class(), after.class());
                 assert_rows(
-                    source.topology().properties().residues(),
-                    target.topology().properties().residues(),
-                    &[(before.id().index(), after.id().index())],
+                    from.properties().residues(),
+                    to.properties().residues(),
+                    &[(before.index().index(), after.index().index())],
                 );
                 let (before, after) = (before.chain(), after.chain());
+                assert_eq!(landing.chains[before.index().index()], after.index());
                 assert_eq!(before.residues().len(), after.residues().len());
                 assert_eq!(before.label_id(), after.label_id());
                 assert_eq!(before.author_id(), after.author_id());
                 assert_rows(
-                    source.topology().properties().chains(),
-                    target.topology().properties().chains(),
-                    &[(before.id().index(), after.id().index())],
+                    from.properties().chains(),
+                    to.properties().chains(),
+                    &[(before.index().index(), after.index().index())],
                 );
             }
-            (
-                source.topology().atom_index(id).unwrap().index(),
-                target.topology().atom_index(other).unwrap().index(),
-            )
+            (id.index(), other.index())
         })
         .collect::<Vec<_>>();
-    assert_rows(
-        source.properties().atoms(),
-        target.properties().atoms(),
-        &atoms,
-    );
-    assert_rows(
-        source.topology().properties().atoms(),
-        target.topology().properties().atoms(),
-        &atoms,
-    );
-    let bonds = source
-        .topology()
-        .bond_ids()
-        .iter()
-        .map(|&id| {
-            let other = InstanceBondId::new(instance(id.instance()), id.bond());
-            let before = source.topology().bond(id).unwrap();
-            let after = target.topology().bond(other).unwrap();
+    assert_rows(from.properties().atoms(), to.properties().atoms(), &atoms);
+    let bonds = from
+        .bonds()
+        .map(|(id, before)| {
+            let other = landing.bonds[id.index()];
+            let after = to.bond(other).unwrap();
             assert_eq!(before.order(), after.order());
-            assert_eq!(
-                atom(InstanceAtomId::new(id.instance(), before.a())),
-                InstanceAtomId::new(other.instance(), after.a())
-            );
-            assert_eq!(
-                atom(InstanceAtomId::new(id.instance(), before.b())),
-                InstanceAtomId::new(other.instance(), after.b())
-            );
-            (
-                source.topology().bond_index(id).unwrap().index(),
-                target.topology().bond_index(other).unwrap().index(),
-            )
+            assert_eq!(landing.atoms[before.a().index()], after.a());
+            assert_eq!(landing.atoms[before.b().index()], after.b());
+            (id.index(), other.index())
         })
         .collect::<Vec<_>>();
-    assert_rows(
-        source.properties().bonds(),
-        target.properties().bonds(),
-        &bonds,
-    );
-    assert_rows(
-        source.topology().properties().bonds(),
-        target.topology().properties().bonds(),
-        &bonds,
-    );
-    for molecule in source.topology().instances() {
-        let id = molecule.id();
-        let other = instance(id);
-        let before = molecule.definition();
-        let after = target.topology().instance(other).unwrap().definition();
-        assert_eq!(before.class(), after.class());
-        assert_eq!(before.molecule(), after.molecule());
-        assert_eq!(
-            before.molecule().properties(),
-            after.molecule().properties()
-        );
-        assert_eq!(
-            before.molecule().perception(),
-            after.molecule().perception()
-        );
-        assert_rows(
-            source.topology().properties().molecule_instances(),
-            target.topology().properties().molecule_instances(),
-            &[(id.index(), other.index())],
-        );
+    assert_rows(from.properties().bonds(), to.properties().bonds(), &bonds);
+    for molecule in from.molecules() {
+        let first = landing.atoms[molecule.atoms()[0].index()];
+        let copy = to.molecule_of(first).unwrap();
+        assert_eq!(molecule.class(), copy.class());
+        assert_eq!(molecule.to_topology().0, copy.to_topology().0);
     }
 }
 
 #[test]
-fn complete_import_preserves_every_scope_and_explicit_definition_reuse() {
+fn complete_import_preserves_every_topology_scope_and_shares_unique_molecules() {
     let source = annotated(None);
     let before = format!("{source:?}");
-    let mut editor = source.to_editor();
-    let first = editor.append_structure(&source).unwrap();
-    assert_eq!(
-        first.report().cleared_topology_properties(),
-        vec![key("system_note")]
-    );
-    assert_eq!(
-        first.report().cleared_geometry_properties(),
-        vec![key("energy")]
-    );
-    assert_eq!(
-        first.report().omitted_topology_properties(),
-        vec![key("system_note")]
-    );
-    assert_eq!(
-        first.report().omitted_geometry_properties(),
-        vec![key("energy")]
-    );
-    let second = editor
-        .append_structure(&source.as_structure_view())
-        .unwrap();
-    assert!(second.report().cleared_geometry_properties().is_empty());
-    assert!(second.report().cleared_topology_properties().is_empty());
-    let result = editor.finish().unwrap();
-    let target = &result;
+    let view = source.as_structure_view();
+    let (target, landings) = append(&source, &[view, view]);
     assert_eq!(target.atom_count(), source.atom_count() * 3);
-    assert_eq!(target.topology().instance_count(), 9);
-    // The copies share the draft's identical definitions.
-    assert_eq!(target.topology().definition_count(), 2);
-    assert_eq!(target.topology().chains().count(), 3); // Equal labels never merge chains.
-    assert_eq!(target.topology().residues().count(), 3);
+    assert_eq!(target.topology().molecule_count(), 9);
+    // Every copy is one unique molecule.
+    let unique = target.topology().unique_molecules();
+    assert_eq!(unique.len(), 1);
+    assert!((0..9).all(|molecule| unique.class_of(molecule) == Some(0)));
+    assert_eq!(target.topology().chain_count(), 3); // Equal labels never merge chains.
+    assert_eq!(target.topology().residue_count(), 3);
+    // The destination keeps its owner properties; the appended copies'
+    // are not copied.
     assert_eq!(
-        target.topology().atom_sites().count(),
-        source.topology().atom_sites().count() * 3
+        target.topology().properties().owner(),
+        source.topology().properties().owner()
     );
-    assert!(target.properties().owner().is_empty());
-    assert!(target.topology().properties().owner().is_empty());
-    assert_import(&source, target, 3);
-    assert_import(&source, target, 6);
+    assert_eq!(target.properties().owner(), source.properties().owner());
+    // Appending changes chemistry, so perception is dropped and not copied.
+    assert!(target.topology().perception().valence().is_none());
+    assert!(target.topology().perception().cip().is_none());
+    assert_import(&source, &target, &landings[0]);
+    assert_import(&source, &target, &landings[1]);
+    // The destination's own atoms keep their rows in every table.
     assert_same_rows(source.properties().atoms(), target.properties().atoms());
     assert_same_rows(source.properties().bonds(), target.properties().bonds());
     let (from, to) = (
         source.topology().properties(),
         target.topology().properties(),
     );
-    assert_same_rows(from.molecule_instances(), to.molecule_instances());
     assert_same_rows(from.atoms(), to.atoms());
     assert_same_rows(from.bonds(), to.bonds());
     assert_same_rows(from.chains(), to.chains());
     assert_same_rows(from.residues(), to.residues());
-    assert_same_rows(from.atom_sites(), to.atom_sites());
-    for &id in source.topology().atom_ids() {
+    for id in source.topology().atom_ids() {
         assert_eq!(target.position(id).unwrap(), source.position(id).unwrap());
-        assert_ne!(first.atom(id).unwrap(), second.atom(id).unwrap());
-    }
-    // Explicitly reused occurrences share a definition; ones of another class
-    // do not.
-    for first_instance in [3, 6] {
-        let defs = source
-            .topology()
-            .instances()
-            .map(|molecule| {
-                target
-                    .topology()
-                    .instance(MoleculeInstanceId::new(
-                        first_instance + molecule.id().index() as u32,
-                    ))
-                    .unwrap()
-                    .definition_id()
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(defs[0], defs[1]);
-        assert_ne!(defs[0], defs[2]);
+        assert_eq!(target.occupancy(id), source.occupancy(id));
+        assert_eq!(target.b_factor(id), source.b_factor(id));
+        assert_ne!(landings[0].atoms[id.index()], landings[1].atoms[id.index()]);
     }
     assert_eq!(format!("{source:?}"), before);
     assert!(!Arc::ptr_eq(
@@ -510,141 +441,125 @@ fn complete_import_preserves_every_scope_and_explicit_definition_reuse() {
 fn append_composes_with_generic_atom_bond_edits_and_preserves_geometry_through_splits_and_merges() {
     let receptor = structure("CC");
     let ligand = structure("CO");
-    let receptor_atom = receptor.topology().atom_ids()[0];
-    let ligand_atoms = ligand.topology().atom_ids();
-    let source_bond = ligand.topology().bond_ids()[0];
-    let mut editor = receptor.to_editor();
+    let receptor_atom = AtomIndex::new(0);
+    let source_bond = BondIndex::new(0);
+    let mut editor = receptor.topology().edit();
     // Existing deleted slots must not shift imported coordinates or property rows.
+    editor.delete_atom(AtomIndex::new(1)).unwrap();
+    let imported = editor.append(ligand.topology()).unwrap();
+    let left = imported.atom(AtomIndex::new(0)).unwrap();
+    let right = imported.atom(AtomIndex::new(1)).unwrap();
+    let hydrogen = editor.add_atom(atom("H")).unwrap();
+    let hydrogen_position = Point3::new(0.9, 0.1, 0.2);
+    let added = BTreeMap::from([
+        (left, ligand.position(AtomIndex::new(0)).unwrap()),
+        (right, ligand.position(AtomIndex::new(1)).unwrap()),
+        (hydrogen, hydrogen_position),
+    ]);
     editor
-        .delete_atom(
-            editor
-                .topology()
-                .atom_handle(receptor.topology().atom_ids()[1])
-                .unwrap(),
-        )
+        .add_bond(left, hydrogen, kekule::molecule::BondOrder::Single)
         .unwrap();
-    let imported = editor.append_structure(&ligand).unwrap();
-    let left = imported.atom(ligand_atoms[0]).unwrap();
-    let right = imported.atom(ligand_atoms[1]).unwrap();
-    let hydrogen = editor
-        .add_atom(
-            atom("H"),
-            (Point3::new(9.0, 1.0, 2.0)).scaled(Length::from_angstrom(1.0).as_nm()),
-        )
-        .unwrap();
-    editor.add_bond(left, hydrogen, BondOrder::Single).unwrap();
     editor
-        .add_bond(
-            editor.topology().atom_handle(receptor_atom).unwrap(),
-            left,
-            BondOrder::Single,
-        )
+        .add_bond(receptor_atom, left, kekule::molecule::BondOrder::Single)
         .unwrap();
-    let linked = editor.clone().finish().unwrap();
-    assert_eq!(linked.topology().instance_count(), 1);
+    let (linked, _) = publish(&receptor, editor.clone(), &added);
+    assert_eq!(linked.topology().molecule_count(), 1);
     assert_eq!(linked.atom_count(), 4);
-    assert_eq!(linked.topology().bond_ids().len(), 3);
-    let oxygen = linked
-        .topology()
-        .atoms()
-        .find(|a| a.element().symbol() == "O")
-        .unwrap()
-        .id();
+    assert_eq!(linked.topology().bond_count(), 3);
+    let find = |structure: &Structure, symbol: &str| {
+        structure
+            .topology()
+            .atoms()
+            .find(|(_, atom)| atom.element().symbol() == symbol)
+            .unwrap()
+            .0
+    };
+    let oxygen = find(&linked, "O");
     assert_eq!(
         linked.position(oxygen).unwrap(),
-        ligand.position(ligand_atoms[1]).unwrap()
+        ligand.position(AtomIndex::new(1)).unwrap()
     );
-    let h = linked
-        .topology()
-        .atoms()
-        .find(|a| a.element().symbol() == "H")
-        .unwrap()
-        .id();
-    assert_eq!(
-        linked.position(h).unwrap(),
-        Point3::new(9.0, 1.0, 2.0).scaled(Length::from_angstrom(1.0).as_nm())
-    );
+    let h = find(&linked, "H");
+    assert_eq!(linked.position(h).unwrap(), hydrogen_position);
     let removed = imported.bond(source_bond).unwrap();
     editor.delete_bond(removed).unwrap();
-    assert!(editor.topology().bond(removed).is_none());
-    let split = editor.clone().finish().unwrap();
-    assert_eq!(split.topology().instance_count(), 2);
+    assert!(editor.bond(removed).is_none());
+    let (split, _) = publish(&receptor, editor.clone(), &added);
+    assert_eq!(split.topology().molecule_count(), 2);
     assert_eq!(split.atom_count(), 4);
-    assert_eq!(split.topology().bond_ids().len(), 2);
-    let oxygen = split
-        .topology()
-        .atoms()
-        .find(|a| a.element().symbol() == "O")
-        .unwrap()
-        .id();
-    let oxygen_molecule = split
-        .topology()
-        .instance(oxygen.instance())
-        .unwrap()
-        .molecule();
-    assert_eq!(oxygen_molecule.atom_count(), 1);
+    assert_eq!(split.topology().bond_count(), 2);
+    let oxygen = find(&split, "O");
+    assert_eq!(
+        split.topology().molecule_of(oxygen).unwrap().atom_count(),
+        1
+    );
     assert_eq!(
         split.position(oxygen).unwrap(),
-        ligand.position(ligand_atoms[1]).unwrap()
+        ligand.position(AtomIndex::new(1)).unwrap()
     );
     editor.delete_atom(left).unwrap();
     editor.delete_atom(right).unwrap();
-    assert!(editor.topology().atom(left).is_none());
-    assert!(editor.topology().atom(right).is_none());
-    let deleted = editor.finish().unwrap();
+    assert!(editor.atom(left).is_none());
+    assert!(editor.atom(right).is_none());
+    let (deleted, _) = publish(&receptor, editor, &added);
     assert_eq!(deleted.atom_count(), 2);
-    assert_eq!(deleted.topology().instance_count(), 2);
-    assert_eq!(deleted.topology().bond_ids().len(), 0);
+    assert_eq!(deleted.topology().molecule_count(), 2);
+    assert_eq!(deleted.topology().bond_count(), 0);
     assert_eq!(
         deleted
             .topology()
             .atoms()
-            .map(|a| a.element().symbol())
+            .map(|(_, a)| a.element().symbol())
             .collect::<Vec<_>>(),
         ["C", "H"]
     );
     assert_eq!(
-        deleted.position(deleted.topology().atom_ids()[0]).unwrap(),
+        deleted.position(AtomIndex::new(0)).unwrap(),
         receptor.position(receptor_atom).unwrap()
     );
     assert_eq!(
-        deleted.position(deleted.topology().atom_ids()[1]).unwrap(),
+        deleted.position(AtomIndex::new(1)).unwrap(),
         linked.position(h).unwrap()
     );
 }
 
 #[test]
-fn import_handles_reject_foreign_drafts_and_remain_invalid_after_clear_and_recovery() {
+fn appended_indices_stay_invalid_after_clearing_the_draft() {
     let source = structure("CO");
-    let mut editor = source.to_editor();
-    let imported = editor.append_structure(&source).unwrap();
-    let mut foreign = source.to_editor();
-    foreign.append_structure(&source).unwrap();
-    let imported_atom = imported.atom(source.topology().atom_ids()[0]).unwrap();
-    assert!(foreign.position(imported_atom).is_none());
-    assert!(foreign.delete_atom(imported_atom).is_err());
-    let invalid = InstanceAtomId::new(MoleculeInstanceId::new(999), AtomId::new(0));
-    assert!(imported.atom(invalid).is_none());
+    let mut editor = source.topology().edit();
+    let imported = editor.append(source.topology()).unwrap();
+    let imported_atom = imported.atom(AtomIndex::new(0)).unwrap();
+    assert!(imported.atom(AtomIndex::new(999)).is_none());
     editor.clear();
-    let failure = editor.try_finish().unwrap_err();
-    let mut editor = failure.into_draft();
-    editor.add_atom(atom("Na"), Point3::origin()).unwrap();
-    assert!(editor.position(imported_atom).is_none());
+    assert!(editor.atom(imported_atom).is_none());
     assert!(editor.delete_atom(imported_atom).is_err());
-    let result = editor.finish().unwrap();
+    let sodium = editor.add_atom(atom("Na")).unwrap();
+    // Cleared slots are never reused.
+    assert_ne!(sodium, imported_atom);
+    assert!(editor.atom(imported_atom).is_none());
+    assert!(editor.delete_atom(imported_atom).is_err());
+    let (result, map) = publish(
+        &source,
+        editor,
+        &BTreeMap::from([(sodium, Point3::origin())]),
+    );
+    assert!(source
+        .topology()
+        .atom_ids()
+        .all(|atom| map.atom(atom).is_none()));
     assert_eq!(result.atom_count(), 1);
-    assert_eq!(result.topology().instance_count(), 1);
+    assert_eq!(result.topology().molecule_count(), 1);
     assert_eq!(
         result
             .topology()
-            .atom(result.topology().atom_ids()[0])
+            .atom(AtomIndex::new(0))
             .unwrap()
             .element()
             .symbol(),
         "Na"
     );
     assert_eq!(
-        result.position(result.topology().atom_ids()[0]).unwrap(),
+        result.position(AtomIndex::new(0)).unwrap(),
         Point3::origin()
     );
 }
@@ -663,31 +578,28 @@ fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
 
 #[test]
 fn all_property_domain_conflicts_roll_back_and_can_be_retried() {
-    for domain in [
-        "instance",
-        "topology atom",
-        "topology bond",
-        "chain",
-        "residue",
-        "atom site",
-        "geometry atom",
-        "geometry bond",
-    ] {
+    for domain in ["topology atom", "topology bond", "chain", "residue"] {
         let destination = annotated(None);
         let incompatible = annotated(Some(domain));
-        let mut editor = destination.to_editor();
-        editor.append_structure(&destination).unwrap();
+        let mut editor = destination.topology().edit();
+        let first = editor.append(destination.topology()).unwrap();
         let before = format!("{editor:?}");
-        let error = editor.append_structure(&incompatible).unwrap_err();
+        let error = editor.append(incompatible.topology()).unwrap_err();
         // The domain is the message; the conflicting key is in the source.
         let chain = error_chain(&error);
         assert!(chain.contains(domain), "{chain}");
         assert!(chain.contains("tag"), "{chain}");
         assert_eq!(format!("{editor:?}"), before, "rollback for {domain}");
-        editor.append_structure(&destination).unwrap();
-        let result = editor.finish().unwrap();
-        assert_import(&destination, &result, 3);
-        assert_import(&destination, &result, 6);
+        let second = editor.append(destination.topology()).unwrap();
+        let mut added = BTreeMap::new();
+        for map in [&first, &second] {
+            for atom in destination.topology().atom_ids() {
+                added.insert(map.atom(atom).unwrap(), destination.position(atom).unwrap());
+            }
+        }
+        let (result, published) = publish(&destination, editor, &added);
+        assert_import(&destination, &result, &Landing::new(&first, &published));
+        assert_import(&destination, &result, &Landing::new(&second, &published));
     }
 }
 
@@ -695,8 +607,8 @@ fn all_property_domain_conflicts_roll_back_and_can_be_retried() {
 fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     let mut destination = structure("CC");
     let mut source = structure("CO");
-    let destination_atom = destination.topology().atom_ids()[0];
-    let source_atom = source.topology().atom_ids()[0];
+    let destination_atom = AtomIndex::new(0);
+    let source_atom = AtomIndex::new(0);
     set_atom_value(
         &mut destination,
         destination_atom,
@@ -725,17 +637,14 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
         .geometry_mut()
         .set_positions(&[Point3::new(2.0, 3.0, 4.0), Point3::new(-1.0, 8.0, 0.0)])
         .unwrap();
-    let mut editor = destination.to_editor();
-    editor.append_structure(&source).unwrap();
-    let result = editor.finish().unwrap();
-    let target = &result;
-    let new_atom = target.topology().atom_ids()[2];
+    let (target, _) = append(&destination, &[source.as_structure_view()]);
+    let new_atom = AtomIndex::new(2);
     assert_eq!(
         target.position(new_atom).unwrap(),
         source.position(source_atom).unwrap()
     );
     for (id, expected) in [(destination_atom, 1.0), (new_atom, 2.0)] {
-        let Some(PropertyValue::Real { value, unit }) = atom_value(target, id, &key("distance"))
+        let Some(PropertyValue::Real { value, unit }) = atom_value(&target, id, &key("distance"))
         else {
             panic!("real value")
         };
@@ -744,19 +653,21 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
                 < 1e-12
         );
     }
-    assert_eq!(atom_value(target, new_atom, &key("destination_only")), None);
     assert_eq!(
-        atom_value(target, destination_atom, &key("source_only")),
+        atom_value(&target, new_atom, &key("destination_only")),
         None
     );
     assert_eq!(
-        atom_value(target, target.topology().atom_ids()[3], &key("distance")),
+        atom_value(&target, destination_atom, &key("source_only")),
+        None
+    );
+    assert_eq!(
+        atom_value(&target, AtomIndex::new(3), &key("distance")),
         None
     );
     // An incompatible dimension rejects even though both columns are Real.
     source
-        .geometry_mut()
-        .properties_mut()
+        .topology_properties_mut()
         .atoms_mut()
         .remove(&key("distance"))
         .unwrap();
@@ -766,12 +677,12 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
         key("distance"),
         PropertyValue::real(300.0, PropertyUnit::Kelvin).unwrap(),
     );
-    let mut editor = destination.to_editor();
+    let mut editor = destination.topology().edit();
     let before = format!("{editor:?}");
     assert!(matches!(
-        editor.append_structure(&source),
-        Err(StructureError::AppendProperty {
-            domain: kekule::properties::PropertyDomain::GeometryAtoms,
+        editor.append(source.topology()),
+        Err(TopologyEditError::AppendProperty {
+            domain: PropertyDomain::TopologyAtoms,
             ..
         })
     ));
@@ -779,8 +690,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     // So does a value too large for the draft's unit: the largest length in
     // nanometres has no finite value in ångströms.
     source
-        .geometry_mut()
-        .properties_mut()
+        .topology_properties_mut()
         .atoms_mut()
         .remove(&key("distance"))
         .unwrap();
@@ -790,156 +700,100 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
         key("distance"),
         PropertyValue::real(f64::MAX, PropertyUnit::Nanometer).unwrap(),
     );
-    let mut editor = destination.to_editor();
+    let mut editor = destination.topology().edit();
     let before = format!("{editor:?}");
     assert!(matches!(
-        editor.append_structure(&source),
-        Err(StructureError::AppendProperty {
-            domain: kekule::properties::PropertyDomain::GeometryAtoms,
+        editor.append(source.topology()),
+        Err(TopologyEditError::AppendProperty {
+            domain: PropertyDomain::TopologyAtoms,
             ..
         })
     ));
     assert_eq!(format!("{editor:?}"), before);
 }
 
-fn cell(size: f64, axes: [bool; 3]) -> PeriodicCell {
-    PeriodicCell::orthorhombic(Vector3::new(size, size, size), axes).unwrap()
-}
-
 #[test]
-fn periodic_cell_rules_are_explicit_and_transactional() {
-    let mut source = structure("CO");
-    source.geometry_mut().set_cell(Some(cell(4.0, [true; 3])));
-    let mut empty = StructureEditor::new();
-    empty.append_structure(&source).unwrap();
-    assert_eq!(empty.finish().unwrap().cell(), source.cell());
-    let destination = structure("C");
-    let mut editor = destination.to_editor();
-    let before = format!("{editor:?}");
-    assert!(matches!(
-        editor.append_structure(&source),
-        Err(StructureError::IncompatibleAppendCell)
-    ));
-    assert_eq!(format!("{editor:?}"), before);
-    editor.set_cell(Some(
-        PeriodicCell::orthorhombic(
-            (Vector3::new(40.0, 40.0, 40.0)) * Length::from_angstrom(1.0).as_nm(),
-            [true; 3],
-        )
-        .unwrap(),
-    ));
-    editor.append_structure(&source).unwrap();
-    for wrong in [
-        cell(5.0, [true; 3]),
-        cell(4.0 + 1e-10, [true; 3]),
-        cell(4.0, [true, true, false]),
-    ] {
-        source.geometry_mut().set_cell(Some(wrong));
-        let before = format!("{editor:?}");
-        assert!(matches!(
-            editor.append_structure(&source),
-            Err(StructureError::IncompatibleAppendCell)
-        ));
-        assert_eq!(format!("{editor:?}"), before);
-    }
-    source.geometry_mut().set_cell(None);
-    editor.append_structure(&source).unwrap();
-    let expected = *editor.cell().unwrap();
-    assert_eq!(editor.finish().unwrap().cell(), Some(&expected));
-}
-
-#[test]
-fn borrowed_member_geometry_and_plain_finish_need_no_intermediate_structure() {
+fn a_set_member_appends_into_an_empty_structure_without_an_intermediate_one() {
     let source = annotated(None);
     let set = StructureSet::from_structures([source.clone()]).unwrap();
     let member = set.iter().next().unwrap();
-    let mut editor = StructureEditor::new();
-    let imported = editor.append_structure(&member).unwrap();
-    for &id in source.topology().atom_ids() {
-        assert_eq!(
-            editor.position(imported.atom(id).unwrap()).unwrap(),
-            source.position(id).unwrap()
-        );
-    }
-    let result = editor.finish().unwrap();
+    let (result, landings) = append(&empty(), &[member]);
     assert_eq!(result.atom_count(), source.atom_count());
-    assert_eq!(
-        result.topology().definition_count(),
-        source.topology().definition_count()
-    );
+    assert_eq!(result.positions(), source.positions());
+    assert_eq!(result.occupancies(), source.occupancies());
+    assert_eq!(result.b_factors(), source.b_factors());
     assert_eq!(result.properties().atoms(), source.properties().atoms());
+    assert_eq!(
+        result.topology().unique_molecules().len(),
+        source.topology().unique_molecules().len()
+    );
+    assert_eq!(
+        result.topology().properties().atoms(),
+        source.topology().properties().atoms()
+    );
+    assert_import(&source, &result, &landings[0]);
 }
 
 #[test]
-fn editing_one_imported_occurrence_preserves_others_and_their_instance_annotations() {
+fn editing_one_appended_molecule_leaves_the_others() {
     let source = annotated(None);
-    let mut editor = StructureEditor::new();
-    let imported = editor.append_structure(&source).unwrap();
-    let source_atom = source.topology().atom_ids()[0];
+    let mut editor = TopologyEditor::new();
+    let imported = editor.append(source.topology()).unwrap();
+    let source_atom = AtomIndex::new(0);
     let replacement = source
         .topology()
         .atom(source_atom)
         .unwrap()
-        .atom()
         .clone()
         .with_formal_charge(1);
     editor
         .replace_atom(imported.atom(source_atom).unwrap(), replacement)
         .unwrap();
-    let result = editor.finish().unwrap();
-    assert_eq!(result.topology().definition_count(), 3);
+    let added = source
+        .topology()
+        .atom_ids()
+        .map(|atom| (imported.atom(atom).unwrap(), source.position(atom).unwrap()))
+        .collect();
+    let (result, _) = publish(&empty(), editor, &added);
+    // The edited molecule is a unique molecule of its own.
+    assert_eq!(result.topology().unique_molecules().len(), 2);
     assert_eq!(result.positions(), source.positions());
     assert_eq!(
         result.topology().atom(source_atom).unwrap().formal_charge(),
         1
     );
-    for molecule in source.topology().instances() {
-        let id = molecule.id();
-        let target = id; // No membership change: occurrences retain their input order.
-        let before = molecule.molecule();
-        let after = result.topology().instance(target).unwrap().molecule();
-        if id == source_atom.instance() {
-            assert_eq!(
-                result
-                    .topology()
-                    .properties()
-                    .molecule_instances()
-                    .value(&key("tag"), target)
-                    .unwrap(),
-                None
-            );
-            assert!(after.perception().valence().is_none());
+    assert!(result.topology().perception().valence().is_none());
+    // No membership change: molecules keep their input order.
+    for (before, after) in source
+        .topology()
+        .molecules()
+        .zip(result.topology().molecules())
+    {
+        if before.contains(source_atom) {
+            assert_ne!(before.to_topology().0, after.to_topology().0);
         } else {
-            assert_eq!(before, after);
-            assert_eq!(before.perception(), after.perception());
-            assert_rows(
-                source.topology().properties().molecule_instances(),
-                result.topology().properties().molecule_instances(),
-                &[(id.index(), target.index())],
-            );
+            assert_eq!(before.to_topology().0, after.to_topology().0);
         }
     }
 }
 
 #[test]
-fn edited_source_ids_and_reordered_definition_occurrences_keep_dense_state_associated() {
-    let molecule = kekule::smiles::to_molecules("CCO").unwrap().pop().unwrap();
-    let mut edit = molecule.to_editor();
-    edit.delete_atom(AtomId::new(0)).unwrap();
-    let sparse = edit.finish().unwrap();
+fn appending_after_a_deletion_keeps_every_row_with_its_atom() {
+    let mut edit = kekule::smiles::to_topology("CCO").unwrap().edit();
+    edit.delete_atom(AtomIndex::new(0)).unwrap();
+    let (fragment, _) = edit.finish().unwrap();
     // Publication renumbers the surviving atoms densely.
     assert_eq!(
-        sparse.atom_ids().collect::<Vec<_>>(),
-        [AtomId::new(0), AtomId::new(1)]
+        fragment.atom_ids().collect::<Vec<_>>(),
+        [AtomIndex::new(0), AtomIndex::new(1)]
     );
-    let sodium = kekule::smiles::to_molecules("[Na+]")
-        .unwrap()
-        .pop()
-        .unwrap();
-    let sparse = Arc::new(sparse);
-    let mut topology =
-        Topology::from_molecules([Arc::new(sodium), Arc::clone(&sparse), sparse]).unwrap();
-    assert_eq!(topology.definition_count(), 2);
+    let sodium = kekule::smiles::to_topology("[Na+]").unwrap();
+    let mut editor = TopologyEditor::new();
+    for part in [&sodium, &fragment, &fragment] {
+        editor.append(part).unwrap();
+    }
+    let (mut topology, _) = editor.finish().unwrap();
+    assert_eq!(topology.unique_molecules().len(), 2);
     topology
         .properties_mut()
         .atoms_mut()
@@ -950,24 +804,13 @@ fn edited_source_ids_and_reordered_definition_occurrences_keep_dense_state_assoc
         .bonds_mut()
         .insert(key("tag"), column(2, 300, false))
         .unwrap();
-    let mut source = Structure::new(topology, positions(5)).unwrap();
-    let mut geometry = source.geometry_mut();
-    let mut properties = geometry.properties_mut();
-    properties
-        .atoms_mut()
-        .insert(key("tag"), column(5, 400, false))
-        .unwrap();
-    properties
-        .bonds_mut()
-        .insert(key("tag"), column(2, 500, false))
-        .unwrap();
-    let mut destination = structure("CCC").into_editor();
-    let deleted = destination.topology().atom_ids().next().unwrap();
-    destination.delete_atom(deleted).unwrap();
-    destination.append_structure(&source).unwrap();
-    let result = destination.finish().unwrap();
-    assert_import(&source, &result, 1);
-    assert_eq!(result.topology().definition_count(), 3);
+    let source = Structure::new(topology, positions(5)).unwrap();
+    let destination = structure("CCC");
+    let (mut editor, maps, added) = appended(&destination, &[source.as_structure_view()]);
+    editor.delete_atom(AtomIndex::new(0)).unwrap();
+    let (result, published) = publish(&destination, editor, &added);
+    assert_import(&source, &result, &Landing::new(&maps[0], &published));
+    assert_eq!(result.topology().unique_molecules().len(), 3);
 }
 
 fn kras() -> Structure {
@@ -980,267 +823,351 @@ fn kras() -> Structure {
 }
 
 #[test]
-fn appended_copies_share_identical_definitions() {
-    // Two separately read copies share no definition by allocation.
+fn appended_copies_share_unique_molecules() {
     let (first, second) = (kras(), kras());
     let source = first.topology();
-    assert_eq!(source.definition_count(), 6);
-    let instances = source.instance_count();
-    let mut editor = StructureEditor::new();
-    editor.append_structure(&first).unwrap();
-    editor.append_structure(&second).unwrap();
-    let merged = editor.finish().unwrap();
-    assert_eq!(merged.topology().definition_count(), 6);
-    assert_eq!(merged.topology().instance_count(), 2 * instances);
-    let definition = |structure: &Structure, index: usize| {
-        structure
-            .topology()
-            .instance(MoleculeInstanceId::new(index as u32))
-            .unwrap()
-            .definition_id()
-    };
-    for index in 0..instances {
+    let classes = source.unique_molecules().len();
+    assert_eq!(classes, 6);
+    let molecules = source.molecule_count();
+    let (merged, _) = append(
+        &empty(),
+        &[first.as_structure_view(), second.as_structure_view()],
+    );
+    let unique = merged.topology().unique_molecules();
+    assert_eq!(unique.len(), classes);
+    assert_eq!(merged.topology().molecule_count(), 2 * molecules);
+    for index in 0..molecules {
+        assert_eq!(unique.class_of(index), unique.class_of(molecules + index));
+    }
+
+    // Appending to a draft of the merged structure shares its classes.
+    let (tripled, _) = append(&merged, &[kras().as_structure_view()]);
+    let unique = tripled.topology().unique_molecules();
+    assert_eq!(unique.len(), classes);
+    assert_eq!(tripled.topology().molecule_count(), 3 * molecules);
+    for index in 0..molecules {
         assert_eq!(
-            definition(&merged, index),
-            definition(&merged, instances + index)
+            unique.class_of(index),
+            unique.class_of(2 * molecules + index)
         );
     }
 
-    // Appending to a draft of the merged structure shares its source definitions.
-    let mut editor = merged.to_editor();
-    editor.append_structure(&kras()).unwrap();
-    let tripled = editor.finish().unwrap();
-    assert_eq!(tripled.topology().definition_count(), 6);
-    assert_eq!(tripled.topology().instance_count(), 3 * instances);
-    for index in 0..instances {
-        assert_eq!(
-            definition(&tripled, index),
-            definition(&tripled, 2 * instances + index)
-        );
-    }
-
-    // Editing one occurrence of a shared definition leaves the others.
+    // Editing one copy of a shared molecule leaves the others.
     let gdp = source
         .residues()
         .find(|residue| residue.name() == "GDP")
         .unwrap();
-    let gdp_atom = gdp.atom_sites().next().unwrap().atom();
-    let mut editor = tripled.to_editor();
-    let charged = gdp_atom.atom().clone().with_formal_charge(1);
-    let target = editor
-        .topology()
-        .atom_handle(InstanceAtomId::new(
-            MoleculeInstanceId::new((2 * instances + gdp_atom.id().instance().index()) as u32),
-            gdp_atom.id().atom(),
-        ))
-        .unwrap();
+    let gdp_atom = gdp.atoms()[0];
+    let gdp_molecule = source.molecule_of(gdp_atom).unwrap().index();
+    let mut editor = tripled.topology().edit();
+    let charged = source.atom(gdp_atom).unwrap().clone().with_formal_charge(1);
+    let target = AtomIndex::new((2 * source.atom_count() + gdp_atom.index()) as u32);
     editor.replace_atom(target, charged).unwrap();
-    let edited = editor.finish().unwrap();
-    assert_eq!(edited.topology().definition_count(), 7);
-    let gdp_instance = gdp_atom.id().instance().index();
-    let molecule = |index: usize| {
-        edited
-            .topology()
-            .instance(MoleculeInstanceId::new(index as u32))
-            .unwrap()
-            .molecule()
-            .clone()
-    };
-    let original = source
-        .instance(gdp_atom.id().instance())
-        .unwrap()
-        .molecule();
-    assert_eq!(&molecule(gdp_instance), original);
-    assert_eq!(&molecule(instances + gdp_instance), original);
-    assert_ne!(&molecule(2 * instances + gdp_instance), original);
-}
-
-#[test]
-fn a_class_edit_stays_with_its_occurrence_around_appends() {
-    let water = kekule::smiles::to_molecules("O").unwrap().pop().unwrap();
-    let mut editor = TopologyEditor::new();
-    let atom = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
-    let chain = editor.add_chain("A", None).unwrap();
-    let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
-    editor
-        .add_atom_site(residue, atom, AtomSiteMetadata::default())
-        .unwrap();
-    editor
-        .set_residue_class(residue, ResidueClass::Water)
-        .unwrap();
-    let source = Structure::new(editor.finish().unwrap(), positions(1)).unwrap();
-    let residue = source.topology().residues().next().unwrap().id();
-    let classes = |structure: &Structure| {
-        structure
-            .topology()
-            .instances()
-            .map(|instance| instance.class())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(classes(&source), [MoleculeClass::Water]);
-    let to_ion = |editor: &mut StructureEditor| {
-        let handle = editor.topology().residue_handle(residue).unwrap();
-        editor
-            .topology_mut()
-            .set_residue_class(handle, ResidueClass::Ion)
-            .unwrap();
-    };
-
-    // Edit, then append: the appended original keeps its class.
-    let mut editor = source.to_editor();
-    to_ion(&mut editor);
-    assert_eq!(
-        classes(&editor.clone().finish().unwrap()),
-        [MoleculeClass::Ion]
-    );
-    editor.append_structure(&source).unwrap();
-    let merged = editor.finish().unwrap();
-    assert_eq!(merged.topology().definition_count(), 2);
-    assert_eq!(classes(&merged), [MoleculeClass::Ion, MoleculeClass::Water]);
-
-    // Append, then edit: the occurrences share a definition until the edit
-    // gives the edited one its own.
-    let mut editor = source.to_editor();
-    editor.append_structure(&source).unwrap();
-    assert_eq!(
-        editor
-            .clone()
-            .finish()
-            .unwrap()
-            .topology()
-            .definition_count(),
-        1
-    );
-    to_ion(&mut editor);
-    let merged = editor.finish().unwrap();
-    assert_eq!(merged.topology().definition_count(), 2);
-    assert_eq!(classes(&merged), [MoleculeClass::Ion, MoleculeClass::Water]);
-}
-
-#[test]
-fn a_class_edit_of_one_water_leaves_the_others() {
-    let structure = kras();
-    let water = structure
-        .topology()
-        .definitions()
-        .find(|definition| definition.class() == MoleculeClass::Water)
-        .unwrap()
-        .id();
-    let waters = structure
-        .topology()
-        .instances()
-        .filter(|instance| instance.definition_id() == water)
-        .collect::<Vec<_>>();
-    assert_eq!(waters.len(), 93);
-    let residue = waters[0].residues().next().unwrap().id();
-    let mut editor = structure.to_editor();
-    let handle = editor.topology().residue_handle(residue).unwrap();
-    editor
-        .topology_mut()
-        .set_residue_class(handle, ResidueClass::Ion)
-        .unwrap();
-    let edited = editor.finish().unwrap();
-    let topology = edited.topology();
-    assert_eq!(topology.definition_count(), 7);
-    let ion = topology.instance(waters[0].id()).unwrap();
-    assert_eq!(ion.class(), MoleculeClass::Ion);
-    let others = waters[1..]
-        .iter()
-        .map(|water| topology.instance(water.id()).unwrap())
-        .collect::<Vec<_>>();
-    assert!(others
-        .iter()
-        .all(|water| water.class() == MoleculeClass::Water));
-    assert!(others
-        .iter()
-        .all(|water| water.definition_id() == others[0].definition_id()));
-    assert_ne!(ion.definition_id(), others[0].definition_id());
+    let (edited, _) = publish(&tripled, editor, &BTreeMap::new());
+    assert_eq!(edited.topology().unique_molecules().len(), classes + 1);
+    let molecule = |index: usize| edited.topology().molecule(index).unwrap().to_topology().0;
+    let original = source.molecule(gdp_molecule).unwrap().to_topology().0;
+    assert_eq!(molecule(gdp_molecule), original);
+    assert_eq!(molecule(molecules + gdp_molecule), original);
+    assert_ne!(molecule(2 * molecules + gdp_molecule), original);
 }
 
 /// Appended copies whose chains are renamed keep every residue label and
-/// site metadata of their source, except that a site's chain identifiers
-/// take the new ones where they named the old ones. The source keeps its
-/// own.
+/// atom name of their source. The source keeps its own.
 #[test]
-fn renamed_copies_keep_their_labels_and_site_metadata() {
-    let kras = kras();
-    // The first site names a chain of its own, which renaming keeps.
-    let mut editor = kras.to_editor();
-    let odd = kras.topology().atom_sites().next().unwrap();
-    let handle = editor.topology().atom_site_handle(odd.id()).unwrap();
-    let metadata = odd.metadata().clone().with_label_asym_id(Some("Z".into()));
-    editor.set_atom_site_metadata(handle, metadata).unwrap();
-    let source = editor.finish().unwrap();
+fn renamed_copies_keep_their_labels_and_atom_names() {
+    let source = kras();
     // Owned copies, taken before appending: a change to the shared rows in
     // place would show in the source as in the copies.
-    let labels = |site: kekule::topology::AtomSiteView<'_>| {
-        let residue = site.residue();
-        format!(
-            "{:?}",
-            (
-                residue.name(),
-                residue.label_comp_id(),
-                residue.author_comp_id(),
-                residue.label_seq_id(),
-                residue.author_seq_id(),
-                residue.insertion_code(),
-            )
-        )
-    };
     let snapshot = |structure: &Structure| {
-        structure
-            .topology()
-            .atom_sites()
-            .map(|site| {
-                let chain = site.residue().chain();
+        let topology = structure.topology();
+        let residues = topology
+            .residues()
+            .map(|residue| {
+                let chain = residue.chain();
                 (
-                    labels(site),
-                    site.metadata().clone(),
+                    format!(
+                        "{:?}",
+                        (
+                            residue.name(),
+                            residue.label_comp_id(),
+                            residue.author_comp_id(),
+                            residue.label_seq_id(),
+                            residue.author_seq_id(),
+                            residue.insertion_code(),
+                            residue.atoms().len(),
+                        )
+                    ),
                     chain.label_id().to_owned(),
                     chain.author_id().map(str::to_owned),
                 )
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        let atoms = topology
+            .atom_ids()
+            .map(|atom| {
+                (
+                    topology.label_atom_name(atom).map(str::to_owned),
+                    topology.author_atom_name(atom).map(str::to_owned),
+                )
+            })
+            .collect::<Vec<_>>();
+        (residues, atoms)
     };
-    let sites = snapshot(&source);
+    let (residues, atoms) = snapshot(&source);
 
     let copies = 3;
-    let mut editor = StructureEditor::new();
+    let mut editor = TopologyEditor::new();
+    let mut added = BTreeMap::new();
     for copy in 0..copies {
-        let appended = editor.append_structure(&source).unwrap();
+        let appended = editor.append(source.topology()).unwrap();
+        for atom in source.topology().atom_ids() {
+            added.insert(appended.atom(atom).unwrap(), source.position(atom).unwrap());
+        }
         for chain in source.topology().chains().filter(|_| copy > 0) {
             editor
                 .set_chain_identifiers(
-                    appended.chain(chain.id()).unwrap(),
+                    appended.chain(chain.index()).unwrap(),
                     format!("{}{copy}", chain.label_id()),
                     chain.author_id().map(|author| format!("{author}{copy}")),
                 )
                 .unwrap();
         }
     }
-    let merged = editor.finish().unwrap();
-    assert_eq!(snapshot(&source), sites);
-    assert_eq!(merged.topology().atom_sites().len(), copies * sites.len());
-    for (index, site) in merged.topology().atom_sites().enumerate() {
-        let copy = index / sites.len();
-        let (residue_labels, metadata, label, author) = &sites[index % sites.len()];
-        assert_eq!(&labels(site), residue_labels, "site {index}");
-        let mut expected = metadata.clone();
-        if copy > 0 {
-            if expected.label_asym_id() == Some(label) {
-                expected = expected.with_label_asym_id(Some(format!("{label}{copy}")));
-            }
-            if expected.auth_asym_id().is_some() && expected.auth_asym_id() == author.as_deref() {
-                expected = expected
-                    .with_auth_asym_id(author.as_ref().map(|author| format!("{author}{copy}")));
-            }
-        }
-        assert_eq!(site.metadata(), &expected, "site {index}");
+    let (merged, _) = publish(&empty(), editor, &added);
+    assert_eq!(snapshot(&source), (residues.clone(), atoms.clone()));
+    let (merged_residues, merged_atoms) = snapshot(&merged);
+    assert_eq!(merged_residues.len(), copies * residues.len());
+    for (index, (labels, label, author)) in merged_residues.iter().enumerate() {
+        let copy = index / residues.len();
+        let (expected, source_label, source_author) = &residues[index % residues.len()];
+        assert_eq!(labels, expected, "residue {index}");
+        let (expected_label, expected_author) = match copy {
+            0 => (source_label.clone(), source_author.clone()),
+            _ => (
+                format!("{source_label}{copy}"),
+                source_author
+                    .as_ref()
+                    .map(|author| format!("{author}{copy}")),
+            ),
+        };
+        assert_eq!(label, &expected_label, "residue {index}");
+        assert_eq!(author, &expected_author, "residue {index}");
     }
-    let first = merged.topology().atom_sites().nth(sites.len()).unwrap();
-    assert_eq!(first.metadata().label_asym_id(), Some("Z"));
-    assert_ne!(
-        first.metadata().auth_asym_id(),
-        odd.metadata().auth_asym_id()
+    assert_eq!(merged_atoms.len(), copies * atoms.len());
+    for (index, names) in merged_atoms.iter().enumerate() {
+        assert_eq!(names, &atoms[index % atoms.len()], "atom {index}");
+    }
+}
+
+fn geometry_value(
+    structure: &Structure,
+    atom: AtomIndex,
+    name: &PropertyKey,
+) -> Option<PropertyValue> {
+    structure.properties().atoms().value(name, atom).unwrap()
+}
+
+#[test]
+fn geometry_rows_follow_their_atoms_with_units_converted() {
+    let mut destination = structure("CC");
+    let mut source = structure("CO");
+    let first = AtomIndex::new(0);
+    let mut geometry = destination.geometry_mut();
+    geometry.set_occupancy(first, Some(0.5)).unwrap();
+    geometry
+        .properties_mut()
+        .atoms_mut()
+        .set_value(
+            key("distance"),
+            first,
+            Some(PropertyValue::real(10.0, PropertyUnit::Angstrom).unwrap()),
+        )
+        .unwrap();
+    geometry
+        .properties_mut()
+        .owner_mut()
+        .insert(key("model"), PropertyValue::String("receptor".into()))
+        .unwrap();
+    geometry.set_time(Some(Time::from_ps(4.0))).unwrap();
+    geometry.set_step(Some(7));
+    let mut geometry = source.geometry_mut();
+    geometry
+        .set_b_factor(AtomIndex::new(1), Some(Area::from_angstrom2(20.0)))
+        .unwrap();
+    geometry
+        .properties_mut()
+        .atoms_mut()
+        .set_value(
+            key("distance"),
+            AtomIndex::new(1),
+            Some(PropertyValue::real(2.0, PropertyUnit::Nanometer).unwrap()),
+        )
+        .unwrap();
+    geometry
+        .properties_mut()
+        .owner_mut()
+        .insert(key("ligand"), PropertyValue::Bool(true))
+        .unwrap();
+    geometry.set_time(Some(Time::from_ps(9.0))).unwrap();
+    let (target, _) = append(&destination, &[source.as_structure_view()]);
+    assert_eq!(
+        target.occupancies(),
+        Some(&[Some(0.5), None, None, None][..])
     );
+    assert_eq!(
+        target.b_factor(AtomIndex::new(3)).map(Area::as_angstrom2),
+        Some(20.0)
+    );
+    assert_eq!(target.b_factor(AtomIndex::new(2)), None);
+    for (atom, expected) in [(0, Some(1.0)), (1, None), (2, None), (3, Some(2.0))] {
+        let value = geometry_value(&target, AtomIndex::new(atom), &key("distance")).map(|value| {
+            let PropertyValue::Real { value, unit } = value else {
+                panic!("real value")
+            };
+            value * unit.conversion_factor_to(PropertyUnit::Nanometer).unwrap()
+        });
+        match (value, expected) {
+            (Some(value), Some(expected)) => assert!((value - expected).abs() < 1e-12),
+            (value, expected) => assert_eq!(value, expected),
+        }
+    }
+    // The destination's owner values, time, and step describe the result;
+    // the source's describe only its part.
+    let owner = target.properties().owner();
+    assert_eq!(
+        owner.get(&key("model")),
+        Some(&PropertyValue::String("receptor".into()))
+    );
+    assert_eq!(owner.get(&key("ligand")), None);
+    assert_eq!(target.time(), Some(Time::from_ps(4.0)));
+    assert_eq!(target.step(), Some(7));
+    // A column of another type rejects the append.
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .remove(&key("distance"))
+        .unwrap();
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .set_value(
+            key("distance"),
+            AtomIndex::new(0),
+            Some(PropertyValue::Bool(true)),
+        )
+        .unwrap();
+    assert!(matches!(
+        destination.appended(&[source.as_structure_view()]),
+        Err(StructureError::Property(_))
+    ));
+}
+
+fn cell(size: f64, axes: [bool; 3]) -> PeriodicCell {
+    PeriodicCell::orthorhombic(Vector3::new(size, size, size), axes).unwrap()
+}
+
+#[test]
+fn periodic_cells_must_agree_unless_a_part_has_none() {
+    let source = structure("CO").with_cell(cell(4.0, [true; 3]));
+    // An empty structure without a cell takes the source's.
+    let (adopted, _) = append(&empty(), &[source.as_structure_view()]);
+    assert_eq!(adopted.cell(), source.cell());
+    // A structure with atoms and no cell does not.
+    let destination = structure("C");
+    let error = destination
+        .appended(&[source.as_structure_view()])
+        .unwrap_err();
+    assert_eq!(error, StructureError::IncompatibleAppendCell { source: 0 });
+    assert_eq!(
+        error.to_string(),
+        "Appended structure 0 has another periodic cell than the structure it joins. Give both the same cell before appending."
+    );
+    // The same cell, written in other units, agrees.
+    let destination = destination.with_cell(
+        PeriodicCell::orthorhombic(
+            Vector3::new(40.0, 40.0, 40.0) * Length::from_angstrom(1.0).as_nm(),
+            [true; 3],
+        )
+        .unwrap(),
+    );
+    let (joined, _) = append(&destination, &[source.as_structure_view()]);
+    assert_eq!(joined.cell(), destination.cell());
+    let moved = cell(4.0, [true; 3])
+        .with_origin(Point3::new(0.5, 0.0, 0.0))
+        .unwrap();
+    for wrong in [
+        cell(5.0, [true; 3]),
+        cell(4.0 + 1e-10, [true; 3]),
+        cell(4.0, [true, true, false]),
+        moved,
+    ] {
+        let wrong = structure("CO").with_cell(wrong);
+        assert_eq!(
+            destination.appended(&[source.as_structure_view(), wrong.as_structure_view()]),
+            Err(StructureError::IncompatibleAppendCell { source: 1 })
+        );
+    }
+    // A source without a cell takes the destination's.
+    let (joined, _) = append(&destination, &[structure("CO").as_structure_view()]);
+    assert_eq!(joined.cell(), destination.cell());
+}
+
+#[test]
+fn velocities_and_forces_append_only_when_every_part_has_them() {
+    let dynamic = |smiles: &str, scale: f64| {
+        let mut structure = structure(smiles);
+        let count = structure.atom_count();
+        let vectors = (0..count)
+            .map(|i| Vector3::new(scale * (i as f64 + 1.0), 0.0, 0.0))
+            .collect::<Vec<_>>();
+        let mut geometry = structure.geometry_mut();
+        geometry
+            .set_velocities(Some(Velocities::new(vectors.clone()).unwrap()))
+            .unwrap();
+        geometry
+            .set_forces(Some(Forces::new(vectors).unwrap()))
+            .unwrap();
+        structure
+    };
+    let destination = dynamic("CC", 1.0);
+    let source = dynamic("O", 10.0);
+    let (target, _) = append(
+        &destination,
+        &[source.as_structure_view(), empty().as_structure_view()],
+    );
+    let expected = [1.0, 2.0, 10.0].map(|x| Vector3::new(x, 0.0, 0.0));
+    assert_eq!(target.velocities().unwrap().values(), expected);
+    assert_eq!(target.forces().unwrap().values(), expected);
+    let error = destination
+        .appended(&[structure("O").as_structure_view()])
+        .unwrap_err();
+    assert_eq!(error, StructureError::MixedAppendDynamics);
+    assert_eq!(
+        error.to_string(),
+        "Some appended structures have velocities or forces and others lack them. Remove them from every structure or give them to every one before appending."
+    );
+    let (still, _) = append(&structure("CC"), &[structure("O").as_structure_view()]);
+    assert!(still.velocities().is_none() && still.forces().is_none());
+}
+
+#[test]
+fn an_append_map_leads_into_the_draft() {
+    // Only the appended atoms of the draft have an atom of the source.
+    let mut editor = kekule::smiles::to_topology("O").unwrap().into_editor();
+    let map = editor
+        .append(&kekule::smiles::to_topology("N").unwrap())
+        .unwrap();
+    assert_eq!(map.atoms(), [Some(AtomIndex::new(1))]);
+    assert_eq!(map.atom_count(), 2);
+    assert_eq!(map.inverse_atoms(), [None, Some(AtomIndex::new(0))]);
+    // Composed with the publication, the map leads into the result.
+    let (destination, sources) = (structure("O"), structure("N"));
+    let (_, maps) = destination
+        .appended(&[sources.as_structure_view()])
+        .unwrap();
+    assert_eq!(maps[0].atom_count(), 2);
+    assert_eq!(maps[0].inverse_atoms(), [None, Some(AtomIndex::new(0))]);
 }

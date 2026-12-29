@@ -1,5 +1,6 @@
 use super::*;
 use crate::failure::{Cancellation, LimitExceeded, Resource};
+use crate::topology::TopologyEditor;
 
 // Independent small-graph oracle: enumerate edge subsets, then recognize a
 // simple cycle by connectedness and degree two. No production ring search,
@@ -69,8 +70,8 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
                     _ => {}
                 }
                 for reverse_edges in [false, true] {
-                    let mut editor = MoleculeEditor::new();
-                    let mut atoms = vec![AtomId::new(0); size];
+                    let mut editor = TopologyEditor::new();
+                    let mut atoms = vec![AtomIndex::new(0); size];
                     for original in &atom_order {
                         atoms[*original] = editor
                             .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
@@ -80,7 +81,7 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
                     if reverse_edges {
                         edge_order.reverse();
                     }
-                    let mut bonds = vec![BondId::new(0); edges.len()];
+                    let mut bonds = vec![BondIndex::new(0); edges.len()];
                     for (position, &original) in edge_order.iter().enumerate() {
                         let (mut a, mut b) = edges[original];
                         if position % 2 == 0 {
@@ -90,7 +91,7 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
                             .add_bond(atoms[a], atoms[b], BondOrder::Single)
                             .unwrap();
                     }
-                    let mut molecule = editor.finish().unwrap();
+                    let mut molecule = editor.finish().unwrap().0;
                     perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
                         .expect("membership perception cannot fail");
                     let membership = molecule
@@ -169,8 +170,8 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
 #[test]
 fn ring_limits_bound_compact_storage_after_deletions() {
     let mut editor = graph(4, &[(0, 1), (1, 2), (2, 0), (0, 3)]).into_editor();
-    editor.delete_atom(AtomId::new(3)).unwrap();
-    let mut molecule = editor.finish().unwrap();
+    editor.delete_atom(AtomIndex::new(3)).unwrap();
+    let mut molecule = editor.finish().unwrap().0;
     // Publication drops the deleted slots, so scratch storage equals live counts.
     assert_eq!(molecule.graph().atom_slot_count(), 3);
     assert_eq!(molecule.graph().bond_slot_count(), 3);
@@ -207,8 +208,8 @@ fn ring_limits_bound_compact_storage_after_deletions() {
     }
 }
 
-fn graph(size: usize, edges: &[(usize, usize)]) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+fn graph(size: usize, edges: &[(usize, usize)]) -> Topology {
+    let mut editor = TopologyEditor::new();
     let atoms = (0..size)
         .map(|_| {
             editor
@@ -221,7 +222,7 @@ fn graph(size: usize, edges: &[(usize, usize)]) -> Molecule {
             .add_bond(atoms[left], atoms[right], BondOrder::Single)
             .unwrap();
     }
-    editor.finish().unwrap()
+    editor.finish().unwrap().0
 }
 
 fn atom_sets(rings: &RingSet) -> Vec<Vec<usize>> {
@@ -254,11 +255,11 @@ fn short_ring_queries_use_the_default_ring_bond_policy() {
     ] {
         let mut editor = graph(3, &[(0, 1), (1, 2)]).into_editor();
         let closure = editor
-            .add_bond(AtomId::new(2), AtomId::new(0), order)
+            .add_bond(AtomIndex::new(2), AtomIndex::new(0), order)
             .unwrap();
-        let molecule = editor.finish().unwrap();
+        let molecule = editor.finish().unwrap().0;
         let expected = !matches!(order, BondOrder::Zero | BondOrder::Dative);
-        for bond in [BondId::new(0), BondId::new(1), closure] {
+        for bond in [BondIndex::new(0), BondIndex::new(1), closure] {
             assert_eq!(
                 bond_in_ring_smaller_than(molecule.graph(), bond, 4),
                 expected
@@ -275,7 +276,7 @@ fn excluded_bonds_do_not_close_cycles_or_connect_ring_components() {
     // Every assignment of single, zero and dative orders on this connected
     // molecular graph, including disconnected eligible ring subgraphs.
     for mut pattern in 0..3_usize.pow(edges.len() as u32) {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let atoms = (0..4)
             .map(|_| {
                 editor
@@ -302,7 +303,7 @@ fn excluded_bonds_do_not_close_cycles_or_connect_ring_components() {
             .filter(|cycle| cycle & !allowed == 0)
             .collect::<BTreeSet<_>>();
         let cyclic_edges = cycles.iter().fold(0_u64, |all, cycle| all | cycle);
-        let mut molecule = editor.finish().unwrap();
+        let mut molecule = editor.finish().unwrap().0;
         perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
             .expect("membership perception cannot fail");
         let membership = molecule
@@ -403,12 +404,12 @@ fn fallback_preserves_coverage_when_rdkit_selected_rings_omit_a_cyclic_bond() {
         (5, 7),
     ];
     let mut molecule = graph(10, &edges);
-    let omitted = BondId::new(14);
+    let omitted = BondIndex::new(14);
     // RDKit 2026.03.3 GetSymmSSSR omits edge 0--6. The independent
     // alternative path 0--3--4--5--6 proves that this edge is cyclic.
     for (left, right) in [(0, 3), (3, 4), (4, 5), (5, 6)] {
         assert!(molecule
-            .bond_between(AtomId::new(left), AtomId::new(right))
+            .bond_between(AtomIndex::new(left), AtomIndex::new(right))
             .is_some());
     }
     perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
@@ -567,7 +568,7 @@ fn degree_three_recovery_preserves_rdkit_candidate_order() {
     let mut tracker = RingWorkTracker::new(RingPerceptionOptions::default(), 6, 8, None).unwrap();
     let mut rings = Vec::new();
     find_rings_from_degree_three_node(
-        AtomId::new(0),
+        AtomIndex::new(0),
         &active,
         &mut rings,
         &mut BTreeSet::new(),
@@ -596,7 +597,7 @@ fn degree_three_recovery_preserves_rdkit_candidate_order() {
 fn symmetrization_only_uses_the_original_sssr_as_replacement_witnesses() {
     let ring = |bonds: &[u32]| Ring {
         atoms: Vec::new(),
-        bonds: bonds.iter().copied().map(BondId::new).collect(),
+        bonds: bonds.iter().copied().map(BondIndex::new).collect(),
     };
     let original = vec![ring(&[0, 1, 2]), ring(&[0, 1, 3, 4]), ring(&[2, 3, 5, 6])];
     let accepted = ring(&[0, 1, 3]);
@@ -619,7 +620,7 @@ fn pruning_and_symmetrization_charge_comparison_work() {
     let rings = (0..20)
         .map(|index| Ring {
             atoms: Vec::new(),
-            bonds: (index * 3..index * 3 + 3).map(BondId::new).collect(),
+            bonds: (index * 3..index * 3 + 3).map(BondIndex::new).collect(),
         })
         .collect::<Vec<_>>();
     let options = RingPerceptionOptions::default().with_max_total_work(100);
@@ -631,7 +632,7 @@ fn pruning_and_symmetrization_charge_comparison_work() {
     let mut tracker = RingWorkTracker::new(options, 0, 0, None).unwrap();
     let extra = Ring {
         atoms: Vec::new(),
-        bonds: vec![BondId::new(0), BondId::new(3), BondId::new(6)],
+        bonds: vec![BondIndex::new(0), BondIndex::new(3), BondIndex::new(6)],
     };
     assert!(matches!(
         symmetrize_ring_set(rings, vec![extra], 60, &mut tracker).map_err(|error| error.kind()),
@@ -686,7 +687,7 @@ fn search_and_recovery_charge_setup_before_visiting_paths() {
     // A search charges each expansion and each newly reached atom.
     let mut tracker = tracker_with_budget(1);
     assert_eq!(
-        smallest_rings_bfs(AtomId::new(0), &active, &BTreeSet::new(), &mut tracker),
+        smallest_rings_bfs(AtomIndex::new(0), &active, &BTreeSet::new(), &mut tracker),
         Err(PerceptionError::limit(
             PerceptionStep::Rings,
             LimitExceeded::new(Resource::Work, 1, 2)
@@ -700,12 +701,12 @@ fn search_and_recovery_charge_setup_before_visiting_paths() {
     let mut candidates = Vec::new();
     let mut invariants = BTreeSet::new();
     let duplicate_roots = BTreeMap::from([(
-        vec![AtomId::new(0), AtomId::new(1), AtomId::new(2)],
-        vec![AtomId::new(0), AtomId::new(1)],
+        vec![AtomIndex::new(0), AtomIndex::new(1), AtomIndex::new(2)],
+        vec![AtomIndex::new(0), AtomIndex::new(1)],
     )]);
     let duplicate_map = BTreeMap::from([
-        (AtomId::new(0), vec![AtomId::new(1)]),
-        (AtomId::new(1), vec![AtomId::new(0)]),
+        (AtomIndex::new(0), vec![AtomIndex::new(1)]),
+        (AtomIndex::new(1), vec![AtomIndex::new(0)]),
     ]);
     assert_eq!(
         recover_duplicate_degree_two_candidates(
@@ -751,7 +752,7 @@ fn search_and_recovery_charge_setup_before_visiting_paths() {
     assert_eq!(
         recover_connecting_cycles(
             &molecule,
-            &[AtomId::new(0), AtomId::new(1), AtomId::new(2)],
+            &[AtomIndex::new(0), AtomIndex::new(1), AtomIndex::new(2)],
             &mut candidates,
             &mut invariants,
             &mut discovered,
@@ -777,13 +778,13 @@ fn smallest_ring_search_cost_follows_visited_ring_atoms() {
     let active = ActiveRingGraph::new(&molecule);
     let mut tracker = RingWorkTracker::new(RingPerceptionOptions::default(), 0, 0, None).unwrap();
     let rings =
-        smallest_rings_bfs(AtomId::new(0), &active, &BTreeSet::new(), &mut tracker).unwrap();
+        smallest_rings_bfs(AtomIndex::new(0), &active, &BTreeSet::new(), &mut tracker).unwrap();
     assert_eq!(rings.len(), 1);
     assert!(tracker.total_work < 32, "{}", tracker.total_work);
     // A root on the chain reaches no ring bond and visits nothing.
     let work = tracker.total_work;
     let rings =
-        smallest_rings_bfs(AtomId::new(500), &active, &BTreeSet::new(), &mut tracker).unwrap();
+        smallest_rings_bfs(AtomIndex::new(500), &active, &BTreeSet::new(), &mut tracker).unwrap();
     assert!(rings.is_empty());
     assert_eq!(tracker.total_work, work);
 }
@@ -791,7 +792,7 @@ fn smallest_ring_search_cost_follows_visited_ring_atoms() {
 #[test]
 fn connecting_recovery_charges_every_bond_scan() {
     let molecule = graph(3, &[(0, 1), (1, 2), (2, 0)]);
-    let atoms = vec![AtomId::new(0), AtomId::new(1), AtomId::new(2)];
+    let atoms = vec![AtomIndex::new(0), AtomIndex::new(1), AtomIndex::new(2)];
     let mut invariants = BTreeSet::from([atoms.clone()]);
     let mut candidates = Vec::new();
     let mut discovered = RingMembership {
@@ -831,10 +832,10 @@ fn degree_two_roots_preserve_fragment_order_without_revisiting_groups() {
         ],
     );
     let active = ActiveRingGraph::new(&molecule);
-    let fragment = [5, 4, 3, 2, 7, 6, 1, 0].map(AtomId::new);
+    let fragment = [5, 4, 3, 2, 7, 6, 1, 0].map(AtomIndex::new);
     assert_eq!(
         pick_degree_two_nodes(&fragment, &active),
-        vec![AtomId::new(5), AtomId::new(3), AtomId::new(7)]
+        vec![AtomIndex::new(5), AtomIndex::new(3), AtomIndex::new(7)]
     );
 }
 
@@ -859,9 +860,8 @@ fn default_profile_bounds_grow_linearly_with_the_graph() {
 fn ring_rich_polymers_perceive_with_default_bounds() {
     // Polystyrene with 1,000 phenyl rings exceeded the fixed default bounds
     // when every ring search scanned the molecule; searches now stay local.
-    let mut molecule = crate::smiles::to_molecules(&format!("C{}", "C(c1ccccc1)".repeat(1000)))
-        .unwrap()
-        .remove(0);
+    let mut molecule =
+        crate::smiles::to_topology(&format!("C{}", "C(c1ccccc1)".repeat(1000))).unwrap();
     perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
     let rings = molecule
         .perception()
@@ -878,9 +878,7 @@ fn ring_rich_polymers_perceive_with_default_bounds() {
 // molecule size. Every 1,4-cyclohexylene ring here has two such roots.
 #[test]
 fn rings_found_from_two_roots_recover_locally() {
-    let mut molecule = crate::smiles::to_molecules(&"C1CCC(CC1)".repeat(1000))
-        .unwrap()
-        .remove(0);
+    let mut molecule = crate::smiles::to_topology(&"C1CCC(CC1)".repeat(1000)).unwrap();
     perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
     let rings = molecule
         .perception()

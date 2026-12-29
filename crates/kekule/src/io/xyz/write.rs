@@ -41,12 +41,8 @@ pub(crate) fn topology_omissions(topology: &Topology) -> WriteReport {
     let (mut hydrogens, mut charges, mut isotopes, mut radicals, mut maps, mut sites) =
         (0, 0, 0, 0, 0, 0);
     let mut first_charged = None;
-    for &atom_id in topology.atom_ids() {
-        let view = topology
-            .atom(atom_id)
-            .expect("dense topology atom IDs name topology atoms");
-        let atom = view.atom();
-        hydrogens += usize::from(view.implicit_hydrogens() != Some(0));
+    for (atom_id, atom) in topology.atoms() {
+        hydrogens += usize::from(topology.implicit_hydrogens(atom_id) != Some(0));
         if atom.formal_charge() != 0 {
             charges += 1;
             first_charged.get_or_insert(atom_id);
@@ -54,17 +50,14 @@ pub(crate) fn topology_omissions(topology: &Topology) -> WriteReport {
         isotopes += usize::from(atom.isotope().is_some());
         radicals += usize::from(atom.radical().is_some());
         maps += usize::from(atom.atom_map().is_some());
-        sites += usize::from(view.atom_site().is_some_and(|site| {
-            let metadata = site.metadata();
-            metadata.label_atom_id().is_some() || metadata.auth_atom_id().is_some()
-        }));
+        sites += usize::from(
+            topology.label_atom_name(atom_id).is_some()
+                || topology.author_atom_name(atom_id).is_some(),
+        );
     }
     let stereo = topology
-        .instances()
-        .filter(|instance| {
-            let molecule = instance.definition().molecule();
-            molecule.stereo_elements().next().is_some() || molecule.stereo_groups().next().is_some()
-        })
+        .molecules()
+        .filter(|molecule| !molecule.stereo_ids().is_empty())
         .count();
     [
         WriteOmission::Bonds {
@@ -314,10 +307,7 @@ pub(crate) fn write_frame(
 ) -> std::io::Result<()> {
     writeln!(writer, "{}", topology.atom_count())?;
     writeln!(writer, "{}", options.comment)?;
-    for (point, &atom_id) in positions.values().iter().zip(topology.atom_ids()) {
-        let atom = topology
-            .atom(atom_id)
-            .expect("dense topology atom IDs name topology atoms");
+    for (point, (_, atom)) in positions.values().iter().zip(topology.atoms()) {
         writeln!(
             writer,
             "{} {x:.precision$} {y:.precision$} {z:.precision$}",

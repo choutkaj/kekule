@@ -1,8 +1,9 @@
 //! Structures and structure sets joined with their source's provenance.
 use std::fmt;
 
+use crate::fixed_u32_id::FixedId;
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{ChainId, InstanceAtomId, ResidueId};
+use crate::topology::{AtomIndex, ChainIndex, ResidueIndex};
 
 use super::{PolymerEntity, StructureProvenance};
 
@@ -49,7 +50,7 @@ impl SourcedStructure {
     ///
     /// [`SourcedStructureError`] when the provenance names an atom, a chain,
     /// or a residue that the structure's topology does not have: the first
-    /// such atom of its instances, coordination records, and links to
+    /// such atom of its atom records, coordination records, and links to
     /// symmetry mates, in that order, else the first such chain or residue of
     /// its polymer entities.
     pub fn from_parts(
@@ -57,8 +58,10 @@ impl SourcedStructure {
         provenance: StructureProvenance,
     ) -> Result<Self, SourcedStructureError> {
         let topology = structure.topology();
-        let atoms = (provenance.instances.iter())
-            .flat_map(|instance| instance.atoms.iter().map(|atom| atom.atom))
+        let recorded = (provenance.atoms.iter().enumerate())
+            .filter(|(_, atom)| atom.is_some())
+            .map(|(index, _)| AtomIndex::from_index(index));
+        let atoms = recorded
             .chain(
                 provenance
                     .coordination
@@ -100,13 +103,13 @@ impl SourcedStructure {
 pub enum SourcedStructureError {
     /// The provenance names this atom: one with source identity, a partner
     /// of a coordination record, or a partner of a link to a symmetry mate.
-    UnknownAtom(InstanceAtomId),
+    UnknownAtom(AtomIndex),
     /// The provenance names this chain as the chain of a polymer entity's
     /// instance.
-    UnknownChain(ChainId),
+    UnknownChain(ChainIndex),
     /// The provenance names this residue as the residue at a position of a
     /// polymer entity's instance.
-    UnknownResidue(ResidueId),
+    UnknownResidue(ResidueIndex),
 }
 
 impl fmt::Display for SourcedStructureError {

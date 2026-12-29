@@ -28,7 +28,7 @@ impl Work {
 }
 
 struct AtomInfo {
-    id: AtomId,
+    id: AtomIndex,
     outer: i32,
     z: usize,
     degree: i32,
@@ -38,7 +38,7 @@ struct AtomInfo {
     adjacent: Vec<(usize, usize)>,
 }
 struct BondInfo {
-    id: BondId,
+    id: BondIndex,
     ends: [usize; 2],
     order: u8,
 }
@@ -525,9 +525,9 @@ fn enumerate_group(
 }
 
 fn prepare(
-    mol: &Molecule,
+    mol: &Topology,
     group: &ResonanceGroup,
-    orders: &BTreeMap<BondId, BondOrder>,
+    orders: &BTreeMap<BondIndex, BondOrder>,
     charge: i32,
     work: &mut Work,
 ) -> Result<Group, PerceptionError> {
@@ -647,7 +647,7 @@ fn prepare(
 }
 
 pub(super) fn enumerate(
-    mol: &Molecule,
+    mol: &Topology,
     groups: &[ResonanceGroup],
     options: ResonanceOptions,
 ) -> Result<Vec<ResonanceContributor>, PerceptionError> {

@@ -3,8 +3,9 @@
 use super::edits::{stereo_standing, traded_carrier, Standing};
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::*;
+use crate::topology::{Topology, TopologyEditor};
 
-impl MoleculeEditor {
+impl TopologyEditor {
     /// Removes and records the stored stereo that chemistry edits since the
     /// last check made non-stereogenic. Each element is judged in the draft
     /// as it was before those edits and as it is now, by perception's local
@@ -28,14 +29,14 @@ impl MoleculeEditor {
     /// An element the rules refused before the edits stays, so an edit never
     /// removes stereo for reasons that have nothing to do with it, and so
     /// does one while the draft's valence cannot be perceived. Elements
-    /// added since the last check are left to the checks of graph edits. Edits between two checks are not judged one by one, so a
-    /// conversion that passes through a state outside the allowed valences,
-    /// as a sulfoxide whose S=O bond is made single before the charges that
-    /// make it a sulfonium, keeps its stereo when it is complete at the
-    /// check.
+    /// added since the last check are left to the checks of graph edits.
+    /// Edits between two checks are not judged one by one, so a conversion
+    /// that passes through a state outside the allowed valences, as a
+    /// sulfoxide whose S=O bond is made single before the charges that make
+    /// it a sulfonium, keeps its stereo when it is complete at the check.
     ///
-    /// [`Self::finish`], [`Self::try_finish`], and
-    /// [`Self::take_pruned_stereo_elements`] run it first, and
+    /// [`Self::finish`] and [`Self::take_pruned_stereo_elements`] run it
+    /// first, and
     /// [`Self::validate`] checks the draft as it leaves it. Hydrogen
     /// transforms, which change how hydrogens are represented and carry
     /// stereo across themselves, trigger no check.
@@ -74,7 +75,7 @@ impl MoleculeEditor {
         if ids.is_empty() {
             return check;
         }
-        let (mut molecule, compaction) = self.graph().to_molecule();
+        let (mut molecule, compaction) = self.graph().to_topology();
         let dense = ids
             .iter()
             .map(|id| compaction.stereo_elements[id.index()].expect("a live element"))
@@ -83,7 +84,7 @@ impl MoleculeEditor {
         // lone pair, where the other stood.
         let trades = self.carrier_trades();
         if !trades.is_empty() {
-            let mut editor = molecule.to_editor();
+            let mut editor = molecule.edit();
             for (id, element) in trades {
                 let local = compaction.stereo_elements[id.index()].expect("a live element");
                 let mut dense_element = molecule
@@ -123,7 +124,7 @@ impl MoleculeEditor {
             }
         }
         // A refused element goes when it was not refused before.
-        let (before_molecule, before_compaction) = baseline.to_molecule();
+        let (before_molecule, before_compaction) = baseline.to_topology();
         let held = refused
             .into_iter()
             .filter_map(|id| {
@@ -185,9 +186,9 @@ impl MoleculeEditor {
             .collect()
     }
 
-    /// Runs [`Self::prune_ineligible_stereo`], then returns
-    /// [`Self::pruned_stereo_elements`] and clears the record, so a caller can
-    /// check one edit at a time.
+    /// Runs [`Self::prune_ineligible_stereo`], then returns the elements
+    /// pruning removed since the last call and clears that record, so a
+    /// caller can check one edit at a time.
     pub fn take_pruned_stereo_elements(&mut self) -> Vec<StereoElementId> {
         self.prune_ineligible_stereo();
         self.take_pruned_record()
@@ -196,7 +197,7 @@ impl MoleculeEditor {
 
 /// Whether each of the stereo elements has no meaning in `mol`: its focus is
 /// degenerate, outside its valences, or lacks a carrier the element names.
-pub(crate) fn stereo_is_stale(mol: &Molecule, elements: &[StereoElementId]) -> Vec<bool> {
+pub(crate) fn stereo_is_stale(mol: &Topology, elements: &[StereoElementId]) -> Vec<bool> {
     stereo_standing(mol, elements)
         .into_iter()
         .map(|standing| {
@@ -208,7 +209,7 @@ pub(crate) fn stereo_is_stale(mol: &Molecule, elements: &[StereoElementId]) -> V
         .collect()
 }
 
-/// What a stereo check changes; see [`MoleculeEditor::prune_ineligible_stereo`].
+/// What a stereo check changes; see [`TopologyEditor::prune_ineligible_stereo`].
 #[derive(Debug, Default)]
 struct StereoCheck {
     traded: Vec<(StereoElementId, StereoElement)>,

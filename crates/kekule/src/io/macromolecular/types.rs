@@ -12,9 +12,9 @@ use crate::diagnostics::{
     counted, listed, Cancellation, Cancelled, Capitalized, Count, DiagnosticKind, Format,
     FormatError, FormatErrorDetail, Issue, Signed,
 };
-use crate::molecule::{BondOrder, Molecule};
+use crate::molecule::BondOrder;
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{InstanceAtomId, Topology};
+use crate::topology::{AtomIndex, Topology};
 
 /// Which coordinate model of a source one interpretation reads.
 ///
@@ -2037,13 +2037,13 @@ pub enum BondEvidence {
 /// The evidence for one interpreted bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BondProvenance {
-    pub(crate) atoms: [InstanceAtomId; 2],
+    pub(crate) atoms: [AtomIndex; 2],
     pub(crate) evidence: BondEvidence,
 }
 
 impl BondProvenance {
     /// The bonded atoms.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 
@@ -2185,8 +2185,7 @@ impl StructureInterpretationReport {
         self.connectivity_candidates
     }
 
-    /// The evidence for every bond, in the bond order of each molecule
-    /// instance, in topology instance order.
+    /// The evidence for every bond, in bond order.
     pub fn bonds(&self) -> &[BondProvenance] {
         &self.bonds
     }
@@ -2235,25 +2234,6 @@ impl StructureInterpretation {
     /// The topology of [`Self::structure`].
     pub fn topology(&self) -> &crate::topology::Topology {
         self.structure.topology()
-    }
-
-    /// Borrows molecule definitions once per instance in authoritative
-    /// topology instance order.
-    pub fn molecules(&self) -> impl ExactSizeIterator<Item = &Molecule> + DoubleEndedIterator {
-        self.structure
-            .topology()
-            .instances()
-            .map(|instance| instance.molecule())
-    }
-
-    /// Clones each molecule definition once per instance, in topology instance
-    /// order.
-    pub fn into_molecules(self) -> Vec<Molecule> {
-        self.structure
-            .topology()
-            .instances()
-            .map(|instance| instance.molecule().clone())
-            .collect()
     }
 
     /// Retains shared ownership of the structure's exact topology allocation.

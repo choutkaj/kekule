@@ -36,17 +36,17 @@ pub fn parse_reader(
 /// [`WriteReport`](crate::diagnostics::WriteReport) of what the options
 /// chose to omit.
 ///
-/// Records follow dense atom order, which interpretation keeps, so
+/// Records follow atom order, which interpretation keeps, so
 /// interpreting the output gives the same atoms in the same order.
 /// Identity comes from the hierarchy:
 /// - author chain, residue, and atom identifiers, falling back to label
 ///   identifiers;
-/// - residues of protein and nucleic-acid instances with an amino-acid or
+/// - residues of protein and nucleic-acid molecules with an amino-acid or
 ///   nucleotide class are `ATOM` records, everything else `HETATM`;
 /// - a `TER` record, which takes the next serial number, follows each
 ///   hierarchy chain's last polymer atom, so chains that share an
 ///   identifier stay apart;
-/// - an instance without atom sites becomes one `MOL` (or `HOH`) residue
+/// - a molecule outside the hierarchy becomes one `MOL` (or `HOH`) residue
 ///   without a chain identifier, and atoms without a name are named by
 ///   their element and 1-based molecule-local number.
 ///

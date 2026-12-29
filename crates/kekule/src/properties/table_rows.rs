@@ -3,7 +3,7 @@
 use super::PropertyError;
 
 /// The row key of a [`PropertyTableMut`]: a [`PropertyRow`] identifier, or an
-/// editing handle of a topology or structure draft (`EditAtomId`, ...).
+/// editing handle of a topology or structure draft (`AtomIndex`, ...).
 ///
 /// The trait is sealed: Kekule's identifiers and editing handles implement it.
 pub trait TableRow: super::rows::RowKey {

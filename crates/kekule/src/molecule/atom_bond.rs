@@ -1,9 +1,10 @@
 use super::*;
+use std::num::{NonZeroU16, NonZeroU32};
 
 /// The represented chemistry of one atom.
 ///
 /// Construct an atom with [`Atom::new`] and the `with_*` builders; change an
-/// atom in a molecule through [`AtomMut`](super::AtomMut).
+/// atom in a molecule through [`AtomMut`](crate::topology::AtomMut).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Atom {
     pub(crate) element: Element,
@@ -104,16 +105,16 @@ impl Atom {
 /// Specifies how an atom's implicit (non-graph) hydrogen count is determined.
 ///
 /// Explicit hydrogens are separate graph atoms and are never counted here.
-/// Use [`Molecule::implicit_hydrogens`] for the resolved implicit count and
-/// [`Molecule::total_hydrogens`] to include explicit hydrogen neighbors.
+/// Use [`Topology::implicit_hydrogens`] for the resolved implicit count and
+/// [`Topology::total_hydrogens`] to include explicit hydrogen neighbors.
 ///
 /// An atom's implicit count is either wholly fixed or wholly inferred. Chemical
 /// edits preserve a fixed count and invalidate an inferred one; reperception
 /// never overwrites a fixed count. In particular, SMILES `[C]` fixes the count
 /// at zero, `[CH3]` fixes it at three, and `C` infers it.
 ///
-/// [`Molecule::implicit_hydrogens`]: super::Molecule::implicit_hydrogens
-/// [`Molecule::total_hydrogens`]: super::Molecule::total_hydrogens
+/// [`Topology::implicit_hydrogens`]: crate::topology::Topology::implicit_hydrogens
+/// [`Topology::total_hydrogens`]: crate::topology::Topology::total_hydrogens
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum ImplicitHydrogens {
@@ -226,12 +227,12 @@ impl AtomRadical {
 /// order.
 ///
 /// Endpoint order carries no chemical meaning. The endpoints are fixed once
-/// the bond exists; change the order of a bond in a molecule through
-/// [`BondMut`](super::BondMut) or [`MoleculeEditor`](super::MoleculeEditor).
+/// the bond exists; change the order of a bond in a topology through
+/// [`TopologyEditor::set_bond_order`](crate::topology::TopologyEditor::set_bond_order).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bond {
-    pub(crate) a: AtomId,
-    pub(crate) b: AtomId,
+    pub(crate) a: AtomIndex,
+    pub(crate) b: AtomIndex,
     pub(crate) order: BondOrder,
 }
 
@@ -240,22 +241,22 @@ impl Bond {
     ///
     /// The endpoints are not checked here; adding the bond to a molecule
     /// rejects missing, identical, or already bonded endpoints.
-    pub fn new(a: AtomId, b: AtomId, order: BondOrder) -> Self {
+    pub fn new(a: AtomIndex, b: AtomIndex, order: BondOrder) -> Self {
         Self { a, b, order }
     }
 
     /// The first endpoint.
-    pub const fn a(&self) -> AtomId {
+    pub const fn a(&self) -> AtomIndex {
         self.a
     }
 
     /// The second endpoint.
-    pub const fn b(&self) -> AtomId {
+    pub const fn b(&self) -> AtomIndex {
         self.b
     }
 
     /// Both endpoints as `(a, b)`.
-    pub const fn endpoints(&self) -> (AtomId, AtomId) {
+    pub const fn endpoints(&self) -> (AtomIndex, AtomIndex) {
         (self.a, self.b)
     }
 
@@ -264,11 +265,11 @@ impl Bond {
         self.order
     }
 
-    pub(crate) fn connects(&self, a: AtomId, b: AtomId) -> bool {
+    pub(crate) fn connects(&self, a: AtomIndex, b: AtomIndex) -> bool {
         (self.a == a && self.b == b) || (self.a == b && self.b == a)
     }
 
-    pub(crate) fn other_atom(&self, atom: AtomId) -> AtomId {
+    pub(crate) fn other_atom(&self, atom: AtomIndex) -> AtomIndex {
         if self.a == atom {
             self.b
         } else {
@@ -277,7 +278,7 @@ impl Bond {
     }
 }
 
-/// A canonical localized bond order stored in a [`Molecule`](super::Molecule).
+/// A canonical localized bond order stored in a [`Topology`](crate::topology::Topology).
 ///
 /// Aromaticity is perceived state, not a represented bond order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

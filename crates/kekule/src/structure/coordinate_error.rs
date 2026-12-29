@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::diagnostics::{Capitalized, LimitExceeded, TopologyMismatch};
-use crate::topology::{InstanceAtomId, InstanceBondId};
+use crate::topology::{AtomIndex, BondIndex};
 
 /// A Cartesian measurement or coordinate edit failed. A failed edit publishes
 /// no coordinates.
@@ -11,18 +11,18 @@ use crate::topology::{InstanceAtomId, InstanceBondId};
 #[non_exhaustive]
 pub enum CoordinateError {
     /// A measurement or reference atom is not in the topology.
-    InvalidAtomId(InstanceAtomId),
+    InvalidAtomId(AtomIndex),
     /// A reference atom of an edit appears more than once.
-    RepeatedAtom(InstanceAtomId),
+    RepeatedAtom(AtomIndex),
     /// A selection, or the structure given to a prepared edit or bond
     /// dihedral, does not share the topology layout of the operation.
     TopologyMismatch(TopologyMismatch),
     /// Consecutive atoms lack a direct bond, in argument order.
     MissingBond {
         /// The earlier atom of the pair.
-        a: InstanceAtomId,
+        a: AtomIndex,
         /// The later atom of the pair.
-        b: InstanceAtomId,
+        b: AtomIndex,
     },
     /// Removing the traversal bond did not separate moving and fixed references.
     InseparableFragment,
@@ -43,7 +43,7 @@ pub enum CoordinateError {
     MissingCell,
     /// The shortest images of the bonds around a ring do not close, as when
     /// a chain is bonded to its own periodic image.
-    InconsistentBondImages(InstanceBondId),
+    InconsistentBondImages(BondIndex),
     /// An ill-conditioned cell needs more lattice images than the bounded
     /// nearest-image search examines.
     LimitExceeded(LimitExceeded),

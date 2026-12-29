@@ -1,285 +1,262 @@
-//! Edits of large systems copy and perceive only what they change, and report
-//! dense source-to-published maps that agree with the handle lookups.
+//! Edits of large systems copy only what they change, and report edit maps
+//! from the source's atoms, bonds, residues, and chains to the published
+//! ones.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use kekule::build::placement::{self, AttachmentSite, Placement};
 use kekule::math::{Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::structure::placement::AttachmentSite;
-use kekule::structure::{Positions, Structure, StructureEditor};
-use kekule::topology::edit::{
-    EditAtomId, EditBondId, EditCorrespondence, EditResidueId, TopologyEditor,
-};
+use kekule::molecule::{Atom, Bond, BondOrder, Element};
+use kekule::structure::{Positions, Structure};
 use kekule::topology::{
-    AtomSiteMetadata, AtomView, ChainId, InstanceAtomId, ResidueId, Topology, TopologyAtomIndex,
-    TopologyBondIndex,
+    AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology, TopologyEditor,
 };
 use kekule::units::{Area, Length};
 
 /// Ethanol, benzene, two waters and a sodium ion, each a residue; the first
-/// three in chain A, the rest in chain B.
+/// three in chain A, the rest in chain B. Atoms are named `X` and their
+/// index in their molecule.
 fn system() -> Arc<Topology> {
-    let mut editor = TopologyEditor::new();
     let names = ["EOH", "BNZ", "HOH", "HOH", "NA"];
-    let molecules = kekule::smiles::to_molecules("CCO.c1ccccc1.O.O.[Na+]").unwrap();
-    let mut instances = Vec::new();
-    for molecule in molecules {
-        instances.push(editor.add_molecule(molecule).unwrap());
-    }
+    let molecules = kekule::smiles::to_topology("CCO.c1ccccc1.O.O.[Na+]").unwrap();
+    let mut editor = TopologyEditor::new();
+    let map = editor.append(&molecules).unwrap();
     let chains = [
         editor.add_chain("A", None).unwrap(),
         editor.add_chain("B", None).unwrap(),
     ];
-    for (index, (instance, name)) in instances.iter().zip(names).enumerate() {
+    for (index, (molecule, name)) in molecules.molecules().zip(names).enumerate() {
         let chain = chains[usize::from(index >= 3)];
         let residue = editor
             .add_residue(chain, name, Some(index as i32 + 1), None, None)
             .unwrap();
-        for (local, &atom) in instance.atoms() {
-            let metadata =
-                AtomSiteMetadata::default().with_label_atom_id(Some(format!("X{}", local.index())));
-            editor.add_atom_site(residue, atom, metadata).unwrap();
+        for (local, &atom) in molecule.atoms().iter().enumerate() {
+            let atom = map.atom(atom).unwrap();
+            editor.set_atom_residue(atom, Some(residue)).unwrap();
+            editor
+                .set_label_atom_name(atom, Some(&format!("X{local}")))
+                .unwrap();
         }
     }
-    Arc::new(editor.finish().unwrap())
+    Arc::new(editor.finish().unwrap().0)
 }
 
-/// The draft handle of every source atom and bond, in dense order.
-type Handles = (Vec<Option<EditAtomId>>, Vec<Option<EditBondId>>);
+/// Checks the edit map of `source` to `published`: surviving source atoms
+/// keep their order and come first, each the same atom with the same name
+/// and residue; the map and its inverse agree; every published bond is the
+/// image of one draft bond, and surviving source bonds join the images of
+/// their atoms; surviving residues and chains keep their labels.
+fn assert_maps_agree(source: &Topology, published: &Topology, map: &EditMap) {
+    assert_eq!(map.source_atom_count(), source.atom_count());
+    assert!(map.atoms().len() >= source.atom_count());
+    assert_eq!(map.atom_count(), published.atom_count());
+    let survivors = source
+        .atom_ids()
+        .filter_map(|atom| map.atom(atom))
+        .collect::<Vec<_>>();
+    let dense = (0..survivors.len() as u32)
+        .map(AtomIndex::new)
+        .collect::<Vec<_>>();
+    assert_eq!(survivors, dense, "surviving source atoms keep their order");
+    for atom in source.atom_ids() {
+        let Some(target) = map.atom(atom) else {
+            continue;
+        };
+        assert_eq!(published.atom(target), source.atom(atom));
+        assert_eq!(
+            published.label_atom_name(target),
+            source.label_atom_name(atom)
+        );
+        assert_eq!(
+            published.residue_of(target).map(|residue| residue.name()),
+            source.residue_of(atom).map(|residue| residue.name())
+        );
+    }
+    let inverse = map
+        .inverse_atoms()
+        .into_iter()
+        .map(Option::unwrap)
+        .collect::<Vec<_>>();
+    assert_eq!(inverse.len(), published.atom_count());
+    for (new, &old) in inverse.iter().enumerate() {
+        assert_eq!(map.atom(old), Some(AtomIndex::new(new as u32)));
+    }
+    let added = map.atoms()[map.source_atom_count()..]
+        .iter()
+        .flatten()
+        .count();
+    assert_eq!(map.added_atom_count(), added);
+    assert_eq!(survivors.len() + added, published.atom_count());
 
-/// Checks the dense maps against the handle lookups: `handles` holds the draft
-/// handle of every source atom and bond, taken before publication.
-fn assert_dense_maps_agree(
-    source: &Topology,
-    published: &Topology,
-    handles: &Handles,
-    correspondence: &EditCorrespondence,
-) {
-    let atoms = correspondence.atoms();
-    assert_eq!(atoms.to_published().len(), source.atom_count());
-    assert_eq!(atoms.to_source().len(), published.atom_count());
-    for (index, handle) in handles.0.iter().enumerate() {
-        let source_index = TopologyAtomIndex::new(index as u32);
-        let expected = handle
-            .and_then(|handle| correspondence.atom(handle))
-            .map(|(_, index)| index);
-        assert_eq!(atoms.to_published()[index], expected);
-        assert_eq!(atoms.published(source_index), expected);
-        if let Some(target) = expected {
-            assert_eq!(atoms.source(target), Some(source_index));
-            let (id, _) = correspondence.atom(handle.unwrap()).unwrap();
-            assert_eq!(published.atom_id(target), Some(id));
+    assert!(map.bonds().len() >= source.bond_count());
+    let mut images = map.bonds().iter().flatten().copied().collect::<Vec<_>>();
+    images.sort_unstable();
+    let all = (0..published.bond_count() as u32)
+        .map(BondIndex::new)
+        .collect::<Vec<_>>();
+    assert_eq!(images, all, "every published bond has one draft bond");
+    for (id, bond) in source.bonds() {
+        let Some(target) = map.bond(id) else {
+            continue;
+        };
+        let after = published.bond(target).unwrap();
+        assert_eq!(after.order(), bond.order());
+        let mut ends = [after.a(), after.b()];
+        let mut mapped = [map.atom(bond.a()).unwrap(), map.atom(bond.b()).unwrap()];
+        ends.sort_unstable();
+        mapped.sort_unstable();
+        assert_eq!(ends, mapped);
+    }
+
+    assert!(map.residues().len() >= source.residue_count());
+    for residue in source.residues() {
+        if let Some(target) = map.residue(residue.index()) {
+            let after = published.residue(target).unwrap();
+            assert_eq!(after.name(), residue.name());
+            assert_eq!(after.label_seq_id(), residue.label_seq_id());
+        }
+    }
+    let residues = map.residues().iter().flatten().count();
+    assert_eq!(residues, published.residue_count());
+    assert!(map.chains().len() >= source.chain_count());
+    for chain in source.chains() {
+        if let Some(target) = map.chain(chain.index()) {
             assert_eq!(
-                published.atom_at(target).unwrap().atom(),
-                source.atom_at(source_index).unwrap().atom()
+                published.chain(target).unwrap().label_id(),
+                chain.label_id()
             );
         }
     }
-    for (index, source_index) in atoms.to_source().iter().enumerate() {
-        if let Some(source_index) = source_index {
-            assert_eq!(
-                atoms.to_published()[source_index.index()],
-                Some(TopologyAtomIndex::new(index as u32))
-            );
-        }
-    }
-    let bonds = correspondence.bonds();
-    assert_eq!(bonds.to_published().len(), source.bond_count());
-    assert_eq!(bonds.to_source().len(), published.bond_count());
-    for (index, handle) in handles.1.iter().enumerate() {
-        let expected = handle
-            .and_then(|handle| correspondence.bond(handle))
-            .map(|(_, index)| index);
-        assert_eq!(bonds.to_published()[index], expected);
-        if let Some(target) = expected {
-            assert_eq!(
-                bonds.source(target),
-                Some(TopologyBondIndex::new(index as u32))
-            );
-        }
-    }
-    for (index, source_index) in bonds.to_source().iter().enumerate() {
-        if let Some(source_index) = source_index {
-            assert_eq!(
-                bonds.published(*source_index),
-                Some(TopologyBondIndex::new(index as u32))
-            );
-        }
-    }
-    let residues = correspondence.residues();
-    assert_eq!(residues.to_published().len(), source.residues().len());
-    assert_eq!(residues.to_source().len(), published.residues().len());
-    for (index, source_residue) in residues.to_source().iter().enumerate() {
-        let residue = published.residue(ResidueId::new(index as u32)).unwrap();
-        if let Some(source_residue) = source_residue {
-            let before = source.residue(*source_residue).unwrap();
-            assert_eq!(residue.name(), before.name());
-            assert_eq!(residue.label_seq_id(), before.label_seq_id());
-            assert_eq!(
-                residues.published(*source_residue),
-                Some(ResidueId::new(index as u32))
-            );
-        }
-    }
-    let chains = correspondence.chains();
-    assert_eq!(chains.to_published().len(), source.chains().len());
-    assert_eq!(chains.to_source().len(), published.chains().len());
-    for (index, source_chain) in chains.to_source().iter().enumerate() {
-        let chain = published.chain(ChainId::new(index as u32)).unwrap();
-        if let Some(source_chain) = source_chain {
-            assert_eq!(
-                chain.label_id(),
-                source.chain(*source_chain).unwrap().label_id()
-            );
-        }
-    }
+    let chains = map.chains().iter().flatten().count();
+    assert_eq!(chains, published.chain_count());
 }
 
-fn source_handles(source: &Topology, editor: &TopologyEditor) -> Handles {
-    (
-        source
-            .atom_ids()
-            .iter()
-            .map(|&atom| editor.atom_handle(atom))
-            .collect(),
-        source
-            .bond_ids()
-            .iter()
-            .map(|&bond| editor.bond_handle(bond))
-            .collect(),
-    )
+fn carbon() -> Atom {
+    Atom::new(Element::from_symbol("C").unwrap())
 }
 
 #[test]
-fn dense_maps_agree_with_handle_lookups_through_structural_edits() {
+fn edit_maps_agree_with_the_published_topology_through_structural_edits() {
     let source = system();
-    let atom = |index: usize| source.atom_ids()[index];
-    type Edit = fn(&mut TopologyEditor, &dyn Fn(usize) -> kekule::topology::InstanceAtomId);
+    let atom = |index: u32| AtomIndex::new(index);
+    type Edit = fn(&mut TopologyEditor, &dyn Fn(u32) -> AtomIndex);
     let edits: [(&str, Edit); 6] = [
         ("delete a terminal atom", |editor, atom| {
-            let handle = editor.atom_handle(atom(2)).unwrap();
-            editor.delete_atom(handle).unwrap();
+            editor.delete_atom(atom(2)).unwrap();
         }),
         (
             "delete a bridging atom, splitting ethanol",
             |editor, atom| {
-                let handle = editor.atom_handle(atom(1)).unwrap();
-                editor.delete_atom(handle).unwrap();
+                editor.delete_atom(atom(1)).unwrap();
             },
         ),
         ("add an atom bonded to benzene", |editor, atom| {
-            let ring = editor.atom_handle(atom(3)).unwrap();
-            let added = editor
-                .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
-                .unwrap();
-            editor.add_bond(ring, added, BondOrder::Single).unwrap();
+            let added = editor.add_atom(carbon()).unwrap();
+            editor.add_bond(atom(3), added, BondOrder::Single).unwrap();
         }),
         ("merge two waters and add a molecule", |editor, atom| {
-            let first = editor.atom_handle(atom(9)).unwrap();
-            let second = editor.atom_handle(atom(10)).unwrap();
-            editor.add_bond(first, second, BondOrder::Single).unwrap();
             editor
-                .add_molecule(kekule::smiles::to_molecules("CC").unwrap().remove(0))
+                .add_bond(atom(9), atom(10), BondOrder::Single)
+                .unwrap();
+            editor
+                .append(&kekule::smiles::to_topology("CC").unwrap())
                 .unwrap();
         }),
         ("delete the ion, emptying its residue", |editor, atom| {
-            let ion = editor.atom_handle(atom(11)).unwrap();
-            editor.delete_atom(ion).unwrap();
+            editor.delete_atom(atom(11)).unwrap();
         }),
         ("delete a whole chain's molecules", |editor, atom| {
             for index in 9..12 {
-                let handle = editor.atom_handle(atom(index)).unwrap();
-                editor.delete_atom(handle).unwrap();
+                editor.delete_atom(atom(index)).unwrap();
             }
         }),
     ];
     for (name, edit) in edits {
-        let mut editor = TopologyEditor::from_topology(Arc::clone(&source));
+        let mut editor = source.edit();
         edit(&mut editor, &atom);
-        let handles = source_handles(&source, &editor);
-        let (published, correspondence) = editor.finish_with_correspondence().unwrap();
+        let (published, map) = editor.finish().unwrap();
         assert!(!published.shares_layout(&source), "{name}");
-        assert_dense_maps_agree(&source, &published, &handles, &correspondence);
+        assert_maps_agree(&source, &published, &map);
     }
 }
 
 #[test]
-fn dense_maps_name_deleted_residues_and_chains() {
+fn edit_maps_name_deleted_residues_and_chains() {
     let source = system();
-    let mut editor = TopologyEditor::from_topology(Arc::clone(&source));
+    let mut editor = source.edit();
     for index in 10..12 {
-        let handle = editor.atom_handle(source.atom_ids()[index]).unwrap();
-        editor.delete_atom(handle).unwrap();
+        editor.delete_atom(AtomIndex::new(index)).unwrap();
     }
-    let handles = source_handles(&source, &editor);
-    let (published, correspondence) = editor.finish_with_correspondence().unwrap();
-    assert_dense_maps_agree(&source, &published, &handles, &correspondence);
+    let (published, map) = editor.finish().unwrap();
+    assert_maps_agree(&source, &published, &map);
     // Chain B held only the second water and the ion.
-    let residues = correspondence.residues();
     assert_eq!(
-        residues.to_published(),
+        map.residues(),
         [
-            Some(ResidueId::new(0)),
-            Some(ResidueId::new(1)),
-            Some(ResidueId::new(2)),
+            Some(ResidueIndex::new(0)),
+            Some(ResidueIndex::new(1)),
+            Some(ResidueIndex::new(2)),
             None,
             None
         ]
     );
-    assert_eq!(residues.to_source().len(), 3);
-    assert_eq!(
-        correspondence.chains().to_published(),
-        [Some(ChainId::new(0)), None]
-    );
+    assert_eq!(published.residue_count(), 3);
+    assert_eq!(map.chains(), [Some(ChainIndex::new(0)), None]);
 }
 
 #[test]
-fn unedited_and_sourceless_drafts_report_identity_and_empty_maps() {
+fn unedited_and_sourceless_drafts_report_identity_and_added_maps() {
     let source = system();
-    let editor = TopologyEditor::from_topology(Arc::clone(&source));
-    let handles = source_handles(&source, &editor);
-    let (published, correspondence) = editor.finish_with_correspondence().unwrap();
+    let (published, map) = source.edit().finish().unwrap();
     assert!(published.shares_layout(&source));
-    assert_dense_maps_agree(&source, &published, &handles, &correspondence);
+    assert_maps_agree(&source, &published, &map);
+    assert!(map.is_identity());
     let identity = (0..source.atom_count() as u32)
-        .map(|index| Some(TopologyAtomIndex::new(index)))
+        .map(|index| Some(AtomIndex::new(index)))
         .collect::<Vec<_>>();
-    assert_eq!(correspondence.atoms().to_published(), identity);
-    assert_eq!(correspondence.atoms().to_source(), identity);
-
-    let mut editor = StructureEditor::new();
-    editor
-        .add_molecule(
-            kekule::smiles::to_molecules("CO").unwrap().remove(0),
-            &Positions::zeros(2),
-        )
-        .unwrap();
-    let (published, correspondence) = editor.finish_with_correspondence().unwrap();
-    assert!(correspondence.atoms().to_published().is_empty());
-    assert_eq!(correspondence.atoms().to_source(), [None, None]);
+    assert_eq!(map.atoms(), identity);
     assert_eq!(
-        correspondence.bonds().to_source().len(),
-        published.topology().bond_count()
+        map.inverse_atoms(),
+        identity
+            .iter()
+            .flatten()
+            .copied()
+            .map(Some)
+            .collect::<Vec<_>>()
     );
+
+    // A draft without a source maps only the atoms it added.
+    let mut editor = TopologyEditor::new();
+    editor
+        .append(&kekule::smiles::to_topology("CO").unwrap())
+        .unwrap();
+    let (published, map) = editor.finish().unwrap();
+    assert_eq!(map.source_atom_count(), 0);
+    assert_eq!(map.added_atom_count(), 2);
+    assert_eq!(
+        map.atoms(),
+        [Some(AtomIndex::new(0)), Some(AtomIndex::new(1))]
+    );
+    assert_eq!(map.bonds().len(), published.bond_count());
 
     // A cleared draft keeps its source but none of its entities.
-    let mut editor = TopologyEditor::from_topology(Arc::clone(&source));
+    let mut editor = source.edit();
     editor.clear();
-    editor
-        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
-        .unwrap();
-    let (published, correspondence) = editor.finish_with_correspondence().unwrap();
+    let added = editor.add_atom(carbon()).unwrap();
+    let (published, map) = editor.finish().unwrap();
     assert_eq!(published.atom_count(), 1);
+    assert_eq!(map.source_atom_count(), source.atom_count());
     assert_eq!(
-        correspondence.atoms().to_published(),
+        &map.atoms()[..source.atom_count()],
         vec![None; source.atom_count()]
     );
-    assert_eq!(correspondence.atoms().to_source(), [None]);
+    assert_eq!(map.atom(added), Some(AtomIndex::new(0)));
+    assert_eq!(map.inverse_atoms(), [Some(added)]);
 }
 
 #[test]
-fn structure_edits_remap_columns_through_the_dense_maps() {
+fn structure_edits_remap_columns_through_the_edit_map() {
     let source = system();
     let positions = Positions::from_angstrom(
         (0..source.atom_count())
@@ -288,93 +265,104 @@ fn structure_edits_remap_columns_through_the_dense_maps() {
     )
     .unwrap();
     let structure = Structure::new(Arc::clone(&source), positions).unwrap();
-    let mut editor: StructureEditor = structure.to_editor();
-    let ring = editor.topology().atom_handle(source.atom_ids()[3]).unwrap();
-    editor.delete_atom(ring).unwrap();
-    let ethanol = editor.topology().atom_handle(source.atom_ids()[0]).unwrap();
-    let added = editor
-        .add_atom(
-            Atom::new(Element::from_symbol("N").unwrap()),
-            (Point3::new(-1.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
-        )
+    let mut editor = source.edit();
+    editor.delete_atom(AtomIndex::new(3)).unwrap();
+    let nitrogen = editor
+        .add_atom(Atom::new(Element::from_symbol("N").unwrap()))
         .unwrap();
-    editor.add_bond(ethanol, added, BondOrder::Single).unwrap();
-    let (published, correspondence) = editor.finish_with_correspondence().unwrap();
+    editor
+        .add_bond(AtomIndex::new(0), nitrogen, BondOrder::Single)
+        .unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let placed = Point3::new(-1.0, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm());
+    let published = structure.edited(topology, &map, &[placed]).unwrap();
     // Each published atom's position is its source atom's, read by index.
-    for (index, source_index) in correspondence.atoms().to_source().iter().enumerate() {
-        let position = published
-            .position(published.topology().atom_ids()[index])
-            .unwrap();
-        let expected = match source_index {
-            Some(source_index) => structure.position(source.atom_ids()[source_index.index()]),
-            None => Some(Point3::new(-1.0, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm())),
-        }
-        .unwrap();
+    for (index, source_index) in map
+        .inverse_atoms()
+        .into_iter()
+        .map(Option::unwrap)
+        .enumerate()
+    {
+        let position = published.position(AtomIndex::new(index as u32)).unwrap();
+        let expected = if source_index.index() < map.source_atom_count() {
+            structure.position(source_index).unwrap()
+        } else {
+            placed
+        };
         let (got, want) = (
             position.scaled(Length::from_nm(1.0).as_angstrom()),
             expected.scaled(Length::from_nm(1.0).as_angstrom()),
         );
         assert!((got - want).norm() < 1e-12);
     }
-    assert_eq!(correspondence.atoms().to_published()[3], None);
+    assert_eq!(map.atom(AtomIndex::new(3)), None);
+}
+
+/// Checks that the perception of `topology` equals perceiving each of its
+/// molecules alone: aromaticity, ring membership, and implicit hydrogens of
+/// every atom, and aromaticity of every bond.
+fn assert_perceived_as_molecules(topology: &Topology, context: &str) {
+    let rings = topology.perception().rings().unwrap().membership();
+    for molecule in topology.molecules() {
+        let (alone, map) = molecule.to_topology();
+        let alone = alone.perceived().unwrap();
+        let alone_rings = alone.perception().rings().unwrap().membership();
+        for &atom in molecule.atoms() {
+            let local = map.atom(atom).unwrap();
+            assert_eq!(
+                topology.atom_is_aromatic(atom),
+                alone.atom_is_aromatic(local),
+                "{context}: aromaticity of {atom}"
+            );
+            assert_eq!(
+                rings.atom_in_ring(atom),
+                alone_rings.atom_in_ring(local),
+                "{context}: ring membership of {atom}"
+            );
+            assert_eq!(
+                topology.implicit_hydrogens(atom),
+                alone.implicit_hydrogens(local),
+                "{context}: hydrogens of {atom}"
+            );
+        }
+        for &bond in molecule.bonds() {
+            let local = map.bond(bond).unwrap();
+            assert_eq!(
+                topology.bond_is_aromatic(bond),
+                alone.bond_is_aromatic(local),
+                "{context}: aromaticity of {bond}"
+            );
+        }
+    }
 }
 
 #[test]
-fn publication_shares_untouched_definitions_with_a_shared_source() {
-    let source = system();
-    let mut editor = TopologyEditor::from_topology(Arc::clone(&source));
-    let handle = editor.atom_handle(source.atom_ids()[2]).unwrap();
-    editor.delete_atom(handle).unwrap();
-    let published = editor.finish().unwrap();
-    // The source is still shared, yet only the edited ethanol is new.
-    let shared = |instance: usize| {
-        std::ptr::eq(
-            source.instances().nth(instance).unwrap().molecule(),
-            published.instances().nth(instance).unwrap().molecule(),
-        )
-    };
-    assert!(!shared(0));
-    assert!((1..5).all(shared));
-}
-
-#[test]
-fn perception_after_an_edit_perceives_only_the_edited_definitions() {
+fn perception_after_an_edit_equals_perceiving_each_molecule_alone() {
     let perceived = Arc::new(system().perceived().unwrap());
-    // Perceiving a perceived snapshot again perceives nothing.
+    // Perceiving a perceived snapshot again changes nothing.
     let again = perceived.perceived().unwrap();
-    assert!(perceived
-        .definitions()
-        .zip(again.definitions())
-        .all(|(a, b)| std::ptr::eq(a.molecule(), b.molecule())));
+    assert_eq!(again.perception(), perceived.perception());
+    assert!(again.shares_layout(&perceived));
+    assert_perceived_as_molecules(&perceived, "the system");
 
-    let mut editor = TopologyEditor::from_topology(Arc::clone(&perceived));
-    let ring = editor.atom_handle(perceived.atom_ids()[3]).unwrap();
-    let added = editor
-        .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
+    let mut editor = perceived.edit();
+    let added = editor.add_atom(carbon()).unwrap();
+    editor
+        .add_bond(AtomIndex::new(3), added, BondOrder::Single)
         .unwrap();
-    editor.add_bond(ring, added, BondOrder::Single).unwrap();
-    let edited = editor.finish().unwrap();
-    let benzene = |topology: &Topology| topology.instances().nth(1).unwrap().molecule().clone();
-    assert!(benzene(&edited).perception().aromaticity().is_none());
+    let (edited, _) = editor.finish().unwrap();
+    // The edit drops perception.
+    assert!(edited.perception().aromaticity().is_none());
     let reperceived = edited.perceived().unwrap();
-    for (index, (before, after)) in edited.instances().zip(reperceived.instances()).enumerate() {
-        assert_eq!(
-            std::ptr::eq(before.molecule(), after.molecule()),
-            index != 1,
-            "instance {index}"
-        );
-    }
-    // The result equals perceiving every definition from scratch.
-    for definition in reperceived.definitions() {
-        let mut expected = definition.molecule().clone();
-        expected.clear_perception();
-        expected.perceive().unwrap();
-        assert_eq!(definition.molecule().perception(), expected.perception());
-    }
-    let mut toluene = benzene(&reperceived);
-    toluene.clear_perception();
-    toluene.perceive().unwrap();
-    assert_eq!(benzene(&reperceived).perception(), toluene.perception());
+    // Toluene among the others, as each perceives alone.
+    assert_perceived_as_molecules(&reperceived, "the edited system");
+    let toluene = reperceived.molecule(1).unwrap();
+    assert_eq!(toluene.atom_count(), 7);
+    assert!(toluene
+        .atoms()
+        .iter()
+        .take(6)
+        .all(|&atom| reperceived.atom_is_aromatic(atom) == Some(true)));
 }
 
 #[test]
@@ -382,26 +370,26 @@ fn untouched_residues_keep_their_source_atoms_in_a_draft() {
     // Ethanol named C1, C2, O3 in one residue: placement names the next
     // carbon after its source atoms before any edit touches the residue.
     let mut editor = TopologyEditor::new();
-    let instance = editor
-        .add_molecule(kekule::smiles::to_molecules("CCO").unwrap().remove(0))
+    let map = editor
+        .append(&kekule::smiles::to_topology("CCO").unwrap())
         .unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor
         .add_residue(chain, "EOH", Some(1), None, None)
         .unwrap();
-    for (&atom, name) in instance.atoms().values().zip(["C1", "C2", "O3"]) {
-        let metadata = AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned()));
-        editor.add_atom_site(residue, atom, metadata).unwrap();
+    for (atom, name) in map.atoms().iter().flatten().zip(["C1", "C2", "O3"]) {
+        editor.set_atom_residue(*atom, Some(residue)).unwrap();
+        editor.set_label_atom_name(*atom, Some(name)).unwrap();
     }
-    let topology = Arc::new(editor.finish().unwrap());
-    let residue = topology.residues().next().unwrap().id();
-    let structure = Structure::new(Arc::clone(&topology), Positions::zeros(3)).unwrap();
-    let editor = structure.into_editor();
-    let handle = editor.topology().residue_handle(residue).unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    let residue = topology.residues().next().unwrap().index();
+    let structure = Structure::new(topology, Positions::zeros(3)).unwrap();
+    let (mut editor, mut positions) = placement::start(&structure);
+    let placement = Placement::new(&mut editor, &mut positions).unwrap();
     let carbon = Element::from_symbol("C").unwrap();
-    assert_eq!(editor.next_atom_name(handle, carbon).unwrap(), "C3");
+    assert_eq!(placement.next_atom_name(residue, carbon).unwrap(), "C3");
     let oxygen = Element::from_symbol("O").unwrap();
-    assert_eq!(editor.next_atom_name(handle, oxygen).unwrap(), "O4");
+    assert_eq!(placement.next_atom_name(residue, oxygen).unwrap(), "O4");
 }
 
 /// A deep description of a structure read through its public views, so that a
@@ -411,25 +399,25 @@ fn describe(structure: &Structure) -> String {
     let topology = structure.topology();
     let view = structure.as_structure_view();
     let mut text = String::new();
-    for atom in topology.atoms() {
+    for (id, atom) in topology.atoms() {
         writeln!(
             text,
-            "atom {} {:?} {:?} occupancy {:?} b {:?}",
-            atom.id(),
-            atom.atom(),
+            "atom {id} {atom:?} {:?} occupancy {:?} b {:?} names {:?} {:?}",
             structure
-                .position(atom.id())
+                .position(id)
                 .map(|p| p.scaled(Length::from_nm(1.0).as_angstrom())),
-            view.occupancy(atom.index()),
-            view.b_factor(atom.index()).map(|b| b.as_angstrom2()),
+            view.occupancy(id),
+            view.b_factor(id).map(|b| b.as_angstrom2()),
+            topology.label_atom_name(id),
+            topology.author_atom_name(id),
         )
         .unwrap();
     }
-    for bond in topology.bonds() {
-        writeln!(text, "bond {:?} {:?}", bond.id(), bond.bond()).unwrap();
+    for (id, bond) in topology.bonds() {
+        writeln!(text, "bond {id:?} {bond:?}").unwrap();
     }
-    for instance in topology.instances() {
-        writeln!(text, "instance {} {:?}", instance.id(), instance.class()).unwrap();
+    for molecule in topology.molecules() {
+        writeln!(text, "molecule {} {:?}", molecule.index(), molecule.class()).unwrap();
     }
     for chain in topology.chains() {
         writeln!(text, "chain {:?} {:?}", chain.label_id(), chain.author_id()).unwrap();
@@ -439,18 +427,12 @@ fn describe(structure: &Structure) -> String {
             text,
             "residue {} {:?} {:?} {:?} {:?}",
             residue.name(),
-            residue.class_assignment(),
+            residue.class(),
             residue.label_comp_id(),
             residue.label_seq_id(),
-            residue
-                .atom_sites()
-                .map(|site| site.id())
-                .collect::<Vec<_>>(),
+            residue.atoms(),
         )
         .unwrap();
-    }
-    for site in topology.atom_sites() {
-        writeln!(text, "site {} {:?}", site.atom().id(), site.metadata()).unwrap();
     }
     text
 }
@@ -464,132 +446,101 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             .collect::<Vec<_>>(),
     )
     .unwrap();
-    let mut seeded = Structure::new(Arc::clone(&source), positions)
-        .unwrap()
-        .to_editor();
+    let mut structure = Structure::new(Arc::clone(&source), positions).unwrap();
     for atom in source.atom_ids() {
-        let handle = seeded.topology().atom_handle(*atom).unwrap();
-        seeded.set_occupancy(handle, Some(0.5)).unwrap();
-        seeded
-            .set_b_factor(handle, Some(Area::from_angstrom2(20.0)))
+        structure
+            .geometry_mut()
+            .set_occupancy(atom, Some(0.5))
+            .unwrap();
+        structure
+            .geometry_mut()
+            .set_b_factor(atom, Some(Area::from_angstrom2(20.0)))
             .unwrap();
     }
-    let structure = seeded.finish().unwrap();
     let before = describe(&structure);
-    let atom = |editor: &StructureEditor, index: usize| {
-        editor
-            .topology()
-            .atom_handle(structure.topology().atom_ids()[index])
-            .unwrap()
-    };
-    type Edit = fn(&mut StructureEditor, &dyn Fn(&StructureEditor, usize) -> EditAtomId);
-    let edits: [(&str, Edit); 12] = [
-        ("delete an atom", |editor, atom| {
-            editor.delete_atom(atom(editor, 2)).unwrap();
+    let atom = AtomIndex::new;
+    // Topology edits, each returning the positions of the atoms it adds.
+    type Edit = fn(&mut TopologyEditor) -> Vec<Point3>;
+    let edits: [(&str, Edit); 11] = [
+        ("delete an atom", |editor| {
+            editor.delete_atom(AtomIndex::new(2)).unwrap();
+            Vec::new()
         }),
-        ("attach an atom", |editor, atom| {
-            let anchor = atom(editor, 4);
-            let added = editor
-                .add_atom(
-                    Atom::new(Element::from_symbol("C").unwrap()),
-                    (Point3::new(9.0, 9.0, 9.0)).scaled(Length::from_angstrom(1.0).as_nm()),
-                )
+        ("attach an atom", |editor| {
+            let added = editor.add_atom(carbon()).unwrap();
+            editor
+                .add_bond(AtomIndex::new(4), added, BondOrder::Single)
                 .unwrap();
-            editor.add_bond(anchor, added, BondOrder::Single).unwrap();
+            vec![Point3::new(9.0, 9.0, 9.0).scaled(Length::from_angstrom(1.0).as_nm())]
         }),
-        ("change an element", |editor, atom| {
-            let handle = atom(editor, 0);
-            let changed = editor
-                .topology()
-                .atom(handle)
+        ("change an element", |editor| {
+            let nitrogen = Element::from_symbol("N").unwrap();
+            editor
+                .atom_mut(AtomIndex::new(0))
                 .unwrap()
-                .clone()
-                .with_element(Element::from_symbol("N").unwrap());
-            editor.replace_atom(handle, changed).unwrap();
+                .set_element(nitrogen);
+            Vec::new()
         }),
-        ("change a charge", |editor, atom| {
-            let handle = atom(editor, 9);
+        ("change a charge", |editor| {
             let changed = editor
-                .topology()
-                .atom(handle)
+                .atom(AtomIndex::new(9))
                 .unwrap()
                 .clone()
                 .with_formal_charge(-1);
-            editor.replace_atom(handle, changed).unwrap();
+            editor.replace_atom(AtomIndex::new(9), changed).unwrap();
+            Vec::new()
         }),
-        ("move an atom and change its annotations", |editor, atom| {
-            let handle = atom(editor, 5);
+        ("merge two molecules", |editor| {
             editor
-                .set_position(
-                    handle,
-                    (Point3::new(-5.0, 0.0, 0.0)).scaled(Length::from_angstrom(1.0).as_nm()),
-                )
+                .add_bond(AtomIndex::new(2), AtomIndex::new(9), BondOrder::Single)
                 .unwrap();
-            editor.set_occupancy(handle, None).unwrap();
+            Vec::new()
+        }),
+        ("split a molecule", |editor| {
+            editor.delete_bond(BondIndex::new(0)).unwrap();
+            Vec::new()
+        }),
+        ("rename a residue's component", |editor| {
             editor
-                .set_b_factor(handle, Some(Area::from_angstrom2(1.0)))
+                .set_residue_component_ids(ResidueIndex::new(1), Some("TOL".into()), None)
                 .unwrap();
+            Vec::new()
         }),
-        ("merge two molecules", |editor, atom| {
-            let (ethanol, water) = (atom(editor, 2), atom(editor, 9));
-            editor.add_bond(ethanol, water, BondOrder::Single).unwrap();
-        }),
-        ("split a molecule", |editor, _| {
-            let bond = editor
-                .topology()
-                .bond_handle(editor.topology().source_topology().unwrap().bond_ids()[0])
-                .unwrap();
-            editor.delete_bond(bond).unwrap();
-        }),
-        ("rename a residue's component", |editor, _| {
-            let residue = editor.topology().residue_handle(ResidueId::new(1)).unwrap();
+        ("rename an atom", |editor| {
             editor
-                .set_residue_component_ids(residue, Some("TOL".into()), None)
+                .set_label_atom_name(AtomIndex::new(1), Some("Q"))
                 .unwrap();
+            Vec::new()
         }),
-        ("rename an atom site", |editor, atom| {
-            let site = editor
-                .topology()
-                .atom_site_for_atom(atom(editor, 1))
-                .unwrap()
-                .unwrap();
-            let metadata = AtomSiteMetadata::default().with_label_atom_id(Some("Q".into()));
-            editor.set_atom_site_metadata(site, metadata).unwrap();
+        ("delete a residue", |editor| {
+            editor.delete_residue(ResidueIndex::new(2)).unwrap();
+            Vec::new()
         }),
-        ("delete a residue", |editor, _| {
-            let residue = editor.topology().residue_handle(ResidueId::new(2)).unwrap();
-            editor.delete_residue(residue).unwrap();
+        ("delete a chain", |editor| {
+            editor.delete_chain(ChainIndex::new(1)).unwrap();
+            Vec::new()
         }),
-        ("delete a chain", |editor, _| {
-            let chain = editor.topology().chain_handle(ChainId::new(1)).unwrap();
-            editor.delete_chain(chain).unwrap();
-        }),
-        ("add hierarchy", |editor, atom| {
-            let sodium = atom(editor, 11);
-            let site = editor
-                .topology()
-                .atom_site_for_atom(sodium)
-                .unwrap()
-                .unwrap();
-            editor.delete_atom_site(site).unwrap();
+        ("add hierarchy", |editor| {
             let chain = editor.add_chain("C", None).unwrap();
             let residue = editor
                 .add_residue(chain, "ION", Some(1), None, None)
                 .unwrap();
             editor
-                .add_atom_site(residue, sodium, AtomSiteMetadata::default())
+                .set_atom_residue(AtomIndex::new(11), Some(residue))
                 .unwrap();
+            Vec::new()
         }),
     ];
     for (name, edit) in edits {
-        let mut editor = structure.to_editor();
-        edit(&mut editor, &atom);
+        let mut editor = structure.topology().edit();
+        let added = edit(&mut editor);
         assert_eq!(
             describe(&structure),
             before,
             "{name}: the draft changed its source"
         );
-        let published = editor.finish().unwrap();
+        let (topology, map) = editor.finish().unwrap();
+        let published = structure.edited(topology, &map, &added).unwrap();
         assert_ne!(
             describe(&published),
             before,
@@ -601,107 +552,71 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
             "{name}: publication changed its source"
         );
     }
+    // A geometry edit of a copy: move an atom and change its annotations.
+    let mut moved = structure.clone();
+    let mut geometry = moved.geometry_mut();
+    geometry
+        .set_position_at(
+            atom(5),
+            Point3::new(-5.0, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm()),
+        )
+        .unwrap();
+    geometry.set_occupancy(atom(5), None).unwrap();
+    geometry
+        .set_b_factor(atom(5), Some(Area::from_angstrom2(1.0)))
+        .unwrap();
+    assert_ne!(describe(&moved), before, "the move changed nothing");
+    assert_eq!(describe(&structure), before, "the move changed its source");
 }
 
 #[test]
 fn chained_edits_keep_every_snapshot_and_their_labels() {
-    use kekule::topology::AtomSiteId;
     // Each edit starts from the previous publication, as an undo history
-    // does; every snapshot keeps its own site names and residue labels.
-    let sites = system().atom_count();
-    let mut history = vec![Structure::new(system(), Positions::zeros(sites)).unwrap()];
+    // does; every snapshot keeps its own atom names and residue labels.
+    let atoms = system().atom_count();
+    let mut history = vec![Structure::new(system(), Positions::zeros(atoms)).unwrap()];
     for round in 0..40 {
-        let mut editor = history.last().unwrap().to_editor();
-        let site = editor
-            .topology()
-            .atom_site_handle(AtomSiteId::new((round % sites) as u32))
-            .unwrap();
-        let residue = editor
-            .topology()
-            .residue_handle(ResidueId::new(round as u32 % 5))
-            .unwrap();
-        let metadata = AtomSiteMetadata::default().with_label_atom_id(Some(format!("R{round}")));
-        editor.set_atom_site_metadata(site, metadata).unwrap();
+        let last = history.last().unwrap();
+        let mut editor = last.topology().edit();
         editor
-            .set_residue_component_ids(residue, Some(format!("L{round}")), None)
+            .set_label_atom_name(
+                AtomIndex::new((round % atoms) as u32),
+                Some(&format!("R{round}")),
+            )
             .unwrap();
-        history.push(editor.finish().unwrap());
+        editor
+            .set_residue_component_ids(
+                ResidueIndex::new(round as u32 % 5),
+                Some(format!("L{round}")),
+                None,
+            )
+            .unwrap();
+        let (topology, map) = editor.finish().unwrap();
+        let next = last.edited(topology, &map, &[]).unwrap();
+        history.push(next);
     }
-    let site_name = |structure: &Structure, site: usize| {
+    let atom_name = |structure: &Structure, atom: usize| {
         structure
             .topology()
-            .atom_site(AtomSiteId::new(site as u32))
-            .unwrap()
-            .metadata()
-            .label_atom_id()
+            .label_atom_name(AtomIndex::new(atom as u32))
             .map(str::to_owned)
     };
     for round in 0..40 {
         let (before, after) = (&history[round], &history[round + 1]);
-        let site = round % sites;
-        assert_eq!(site_name(after, site), Some(format!("R{round}")));
-        let earlier = (round >= sites).then(|| format!("R{}", round - sites));
+        let atom = round % atoms;
+        assert_eq!(atom_name(after, atom), Some(format!("R{round}")));
+        let earlier = (round >= atoms).then(|| format!("R{}", round - atoms));
         assert_eq!(
-            site_name(before, site),
-            earlier.or_else(|| site_name(&history[0], site))
+            atom_name(before, atom),
+            earlier.or_else(|| atom_name(&history[0], atom))
         );
         let residue = after
             .topology()
-            .residue(ResidueId::new(round as u32 % 5))
+            .residue(ResidueIndex::new(round as u32 % 5))
             .unwrap();
         assert_eq!(residue.label_comp_id(), Some(format!("L{round}").as_str()));
     }
-    assert_eq!(site_name(&history[0], 0).as_deref(), Some("X0"));
-}
-
-#[test]
-fn appended_perceived_copies_keep_their_perception_profile() {
-    // A host builds a large structure by appending perceived copies and never
-    // perceives the result: perceiving it, or an edit of it, perceives only
-    // what changed.
-    let copy = Structure::new(
-        Arc::new(system().perceived().unwrap()),
-        Positions::zeros(12),
-    )
-    .unwrap();
-    let mut merged = StructureEditor::new();
-    for _ in 0..3 {
-        merged.append_structure(&copy).unwrap();
-    }
-    // An added molecule has no known perception and is perceived.
-    merged
-        .add_molecule(
-            kekule::smiles::to_molecules("C").unwrap().remove(0),
-            &Positions::zeros(1),
-        )
-        .unwrap();
-    let merged = merged.finish().unwrap();
-    let shared = |before: &Topology, after: &Topology| {
-        before
-            .definitions()
-            .zip(after.definitions())
-            .map(|(a, b)| std::ptr::eq(a.molecule(), b.molecule()))
-            .collect::<Vec<_>>()
-    };
-    let perceived = merged.topology().perceived().unwrap();
-    let mut expected = vec![true; merged.topology().definition_count()];
-    *expected.last_mut().unwrap() = false;
-    assert_eq!(shared(merged.topology(), &perceived), expected);
-
-    let mut editor = merged.to_editor();
-    let ring = editor
-        .topology()
-        .atom_handle(merged.topology().atom_ids()[12 + 3])
-        .unwrap();
-    editor.delete_atom(ring).unwrap();
-    let edited = editor.finish().unwrap();
-    let reperceived = edited.topology().perceived().unwrap();
-    let fresh = shared(edited.topology(), &reperceived)
-        .iter()
-        .filter(|shared| !**shared)
-        .count();
-    // The edited benzene's new definition and the added methane.
-    assert_eq!(fresh, 2);
+    assert_eq!(atom_name(&history[0], 0).as_deref(), Some("X0"));
 }
 
 /// Deleting every glycine cuts the chains of adenylate kinase into fragments.
@@ -709,8 +624,6 @@ fn appended_perceived_copies_keep_their_perception_profile() {
 /// rest of its chain goes too, which leaves the chain one molecule.
 #[test]
 fn split_fragments_equal_the_molecules_they_publish_as_alone() {
-    use kekule::topology::MoleculeInstanceId;
-
     let structure = kekule::mmcif::parse_str(
         include_str!("../fixtures/mmcif/1AKE.cif"),
         Default::default(),
@@ -721,60 +634,46 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
     .into_structure();
     let topology = structure.topology();
     let glycines = topology
-        .atoms()
-        .filter(|atom| {
-            atom.residue()
-                .is_some_and(|residue| residue.name() == "GLY")
-        })
-        .map(|atom| atom.id())
+        .residues()
+        .filter(|residue| residue.name() == "GLY")
+        .flat_map(|residue| residue.atoms().iter().copied())
         .collect::<BTreeSet<_>>();
-    let deleted = |atoms: &BTreeSet<InstanceAtomId>| {
-        let mut editor = structure.to_editor();
-        let handles = topology
-            .atom_ids()
-            .iter()
-            .map(|&atom| (atom, editor.topology().atom_handle(atom).unwrap()))
-            .collect::<Vec<_>>();
-        editor
-            .delete_atoms(
-                handles
-                    .iter()
-                    .filter(|(atom, _)| atoms.contains(atom))
-                    .map(|&(_, handle)| handle),
-            )
-            .unwrap();
-        let (edited, map) = editor.finish_with_correspondence().unwrap();
-        // The source atoms of each published instance.
-        let mut sources = BTreeMap::<MoleculeInstanceId, Vec<InstanceAtomId>>::new();
-        for (atom, handle) in handles {
-            if let Some((published, _)) = map.atom(handle) {
-                sources.entry(published.instance()).or_default().push(atom);
+    let deleted = |atoms: &BTreeSet<AtomIndex>| {
+        let mut editor = topology.edit();
+        editor.delete_atoms(atoms.iter().copied()).unwrap();
+        let (edited, map) = editor.finish().unwrap();
+        // The source atoms of each published molecule.
+        let mut sources = BTreeMap::<usize, Vec<AtomIndex>>::new();
+        for atom in topology.atom_ids() {
+            if let Some(published) = map.atom(atom) {
+                let molecule = edited.molecule_of(published).unwrap().index();
+                sources.entry(molecule).or_default().push(atom);
             }
         }
         (edited, sources)
     };
     let (split, fragments) = deleted(&glycines);
-    let mut compared = BTreeMap::<MoleculeInstanceId, usize>::new();
+    let mut compared = BTreeMap::<usize, usize>::new();
     for (&published, atoms) in &fragments {
-        let source = atoms[0].instance();
-        if !glycines.iter().any(|atom| atom.instance() == source) {
+        let source = topology.molecule_of(atoms[0]).unwrap();
+        if !glycines.iter().any(|&atom| source.contains(atom)) {
             continue;
         }
-        let rest = topology
-            .atom_ids()
+        let rest = source
+            .atoms()
             .iter()
             .copied()
-            .filter(|atom| atom.instance() == source && !atoms.contains(atom));
-        let (alone, instances) = deleted(&rest.chain(glycines.iter().copied()).collect());
-        let (&instance, _) = instances
+            .filter(|atom| !atoms.contains(atom));
+        let (alone, molecules) = deleted(&rest.chain(glycines.iter().copied()).collect());
+        let (&molecule, _) = molecules
             .iter()
             .find(|(_, sources)| *sources == atoms)
             .expect("the fragment is one molecule alone");
         assert_eq!(
-            split.topology().instance(published).unwrap().molecule(),
-            alone.topology().instance(instance).unwrap().molecule(),
+            split.molecule(published).unwrap().to_topology().0,
+            alone.molecule(molecule).unwrap().to_topology().0,
         );
-        *compared.entry(source).or_default() += 1;
+        *compared.entry(source.index()).or_default() += 1;
     }
     // Both chains split into many fragments.
     assert_eq!(compared.len(), 2, "{compared:?}");
@@ -791,23 +690,21 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
 /// split between them, and the atom properties.
 #[test]
 fn split_fragments_equal_hand_built_molecules() {
-    use kekule::molecule::{ImplicitHydrogens, Molecule, MoleculeEditor};
+    use kekule::molecule::ImplicitHydrogens;
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup};
     use kekule::stereo::{StereoGroupKind, TetrahedralStereo};
     use std::collections::HashMap;
 
     // Atoms by SMILES position: H0 C1 F2 Cl3 C4 S5 C6 C7 H8 Br9 O10.
-    let parsed = kekule::smiles::to_molecules("[H][C@](F)(Cl)[CH2]SC[C@@]([H])(Br)O")
-        .unwrap()
-        .remove(0);
+    let parsed = kekule::smiles::to_topology("[H][C@](F)(Cl)[CH2]SC[C@@]([H])(Br)O").unwrap();
     let atoms = parsed.atom_ids().collect::<Vec<_>>();
     assert_eq!(atoms.len(), 11);
     let hydrogens = |index: usize| parsed.atom(atoms[index]).unwrap().hydrogens();
     assert_eq!(hydrogens(4), ImplicitHydrogens::Fixed(2));
     assert_eq!(hydrogens(7), ImplicitHydrogens::Fixed(0));
     let tag = PropertyKey::new("tag").unwrap();
-    let mut editor = parsed.clone().into_editor();
+    let mut editor = parsed.edit();
     for (index, &atom) in atoms.iter().enumerate() {
         editor
             .properties_mut()
@@ -820,12 +717,12 @@ fn split_fragments_equal_hand_built_molecules() {
     editor
         .add_stereo_group(StereoGroup::new(StereoGroupKind::Absolute, centers))
         .unwrap();
-    let source: Molecule = editor.finish().unwrap();
+    let (source, _) = editor.finish().unwrap();
     let index_of = |atom| atoms.iter().position(|&id| id == atom).unwrap();
 
     // The fragments by hand, atoms in source order.
     let expected = [&[0, 1, 2, 3, 4][..], &[6, 7, 9, 10]].map(|members| {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let mut local = HashMap::new();
         for &index in members {
             let atom = source.atom(atoms[index]).unwrap().clone();
@@ -877,27 +774,21 @@ fn split_fragments_equal_hand_built_molecules() {
         editor
             .add_stereo_group(StereoGroup::new(StereoGroupKind::Absolute, members))
             .unwrap();
-        editor.finish().unwrap()
+        editor.finish().unwrap().0
     });
 
-    let topology = Topology::from_molecules([source]).unwrap();
-    let structure = Structure::new(topology, Positions::zeros(11)).unwrap();
-    let mut editor = structure.to_editor();
-    let deleted = [(5, "S"), (8, "H")].map(|(index, symbol)| {
-        let handle = editor
-            .topology()
-            .atom_handle(structure.topology().atom_ids()[index])
-            .unwrap();
-        let atom = editor.topology().atom(handle).unwrap();
-        assert_eq!(atom.element().symbol(), symbol);
-        handle
-    });
-    editor.delete_atoms(deleted).unwrap();
-    let split = editor.finish().unwrap();
+    let mut editor = source.edit();
+    for (index, symbol) in [(5, "S"), (8, "H")] {
+        assert_eq!(
+            editor.atom(atoms[index]).unwrap().element().symbol(),
+            symbol
+        );
+    }
+    editor.delete_atoms([atoms[5], atoms[8]]).unwrap();
+    let (split, _) = editor.finish().unwrap();
     let published = split
-        .topology()
-        .instances()
-        .map(|instance| instance.molecule().clone())
+        .molecules()
+        .map(|molecule| molecule.to_topology().0)
         .collect::<Vec<_>>();
     assert_eq!(published.len(), 2);
     for expected in &expected {
@@ -926,113 +817,106 @@ fn perceived_kras() -> Structure {
     structure
 }
 
-/// The publication order of a draft's atoms by the rule the editor
-/// documents, from a scan of every live atom: handle order, except that an
-/// added atom placed in a residue that holds earlier atoms follows the last
-/// of them, in creation order.
-fn documented_order(editor: &TopologyEditor) -> Vec<EditAtomId> {
-    let source = editor
-        .source_topology()
-        .map_or_else(BTreeSet::new, |source| {
-            source
-                .atom_ids()
-                .iter()
-                .filter_map(|&atom| editor.atom_handle(atom))
-                .collect()
-        });
-    let atoms = editor.atom_ids().collect::<Vec<_>>();
-    let mut following = vec![Vec::new(); atoms.len()];
-    let mut stays = vec![true; atoms.len()];
-    let mut last = BTreeMap::<EditResidueId, usize>::new();
-    for (position, &atom) in atoms.iter().enumerate() {
-        let Some(site) = editor.atom_site_for_atom(atom).unwrap() else {
-            continue;
-        };
-        let residue = editor.atom_site(site).unwrap().residue();
-        match last.get(&residue) {
-            Some(&anchor) if !source.contains(&atom) => {
-                following[anchor].push(position);
-                stays[position] = false;
-            }
-            _ => {
-                last.insert(residue, position);
-            }
-        }
-    }
-    let mut order = Vec::with_capacity(atoms.len());
-    for (position, &atom) in atoms.iter().enumerate() {
-        if stays[position] {
-            order.push(atom);
-            order.extend(following[position].iter().map(|&behind| atoms[behind]));
-        }
-    }
-    order
+/// A placement draft of a structure: the topology draft and the position of
+/// every draft atom.
+struct Draft {
+    editor: TopologyEditor,
+    positions: Vec<Point3>,
 }
 
-/// What a published atom should be, read from the draft by handle: the atom,
-/// its position, and its chain, residue and site metadata.
-fn drafted_atom(editor: &StructureEditor, atom: EditAtomId) -> String {
-    let topology = editor.topology();
-    let site = topology.atom_site_for_atom(atom).unwrap().map(|site| {
-        let site = topology.atom_site(site).unwrap();
-        let residue = topology.residue(site.residue()).unwrap();
-        let chain = topology.chain(residue.chain()).unwrap();
+impl Draft {
+    fn new(structure: &Structure) -> Self {
+        let (editor, positions) = placement::start(structure);
+        Self { editor, positions }
+    }
+
+    fn placement(&mut self) -> Placement<'_> {
+        Placement::new(&mut self.editor, &mut self.positions).unwrap()
+    }
+
+    /// Adds `atom` at `point`, in nm, without a residue.
+    fn add_atom(&mut self, atom: Atom, point: Point3) -> AtomIndex {
+        let added = self.editor.add_atom(atom).unwrap();
+        assert_eq!(added.index(), self.positions.len());
+        self.positions.push(point);
+        added
+    }
+}
+
+/// The publication order of a draft's atoms by the rule the editor
+/// documents: the surviving source atoms in order, then the added atoms in
+/// the order they were added.
+fn documented_order(editor: &TopologyEditor, source_atoms: usize) -> Vec<AtomIndex> {
+    let (source, added): (Vec<_>, Vec<_>) = editor
+        .atom_ids()
+        .partition(|atom| atom.index() < source_atoms);
+    source.into_iter().chain(added).collect()
+}
+
+/// What a published atom should be, read from the draft: the atom, its
+/// position, and its chain, residue and names.
+fn drafted_atom(draft: &Draft, atom: AtomIndex) -> String {
+    let editor = &draft.editor;
+    let residue = editor.atom_residue(atom).map(|residue| {
+        let chain = editor.residue_chain(residue).unwrap();
         format!(
-            "{} {} {:?} {:?}",
-            chain.label_id(),
-            residue.name(),
-            residue.label_seq_id(),
-            site.metadata()
+            "{} {}",
+            editor.chain_label_id(chain).unwrap(),
+            editor.residue_name(residue).unwrap(),
         )
     });
-    let position = editor
-        .position(atom)
-        .unwrap()
-        .scaled(Length::from_nm(1.0).as_angstrom());
-    format!("{:?} {position:?} {site:?}", topology.atom(atom).unwrap())
+    let names = (editor.label_atom_name(atom), editor.author_atom_name(atom));
+    let position = draft.positions[atom.index()].scaled(Length::from_nm(1.0).as_angstrom());
+    format!(
+        "{:?} {position:?} {residue:?} {names:?}",
+        editor.atom(atom).unwrap()
+    )
 }
 
 /// The same description of a published atom.
 fn published_atom(structure: &Structure, index: usize) -> String {
     let topology = structure.topology();
-    let atom = topology
-        .atom_at(TopologyAtomIndex::new(index as u32))
-        .unwrap();
-    let site = atom.atom_site().map(|site| {
-        let residue = site.residue();
-        format!(
-            "{} {} {:?} {:?}",
-            residue.chain().label_id(),
-            residue.name(),
-            residue.label_seq_id(),
-            site.metadata()
-        )
-    });
+    let atom = AtomIndex::new(index as u32);
+    let residue = topology
+        .residue_of(atom)
+        .map(|residue| format!("{} {}", residue.chain().label_id(), residue.name()));
+    let names = (
+        topology.label_atom_name(atom),
+        topology.author_atom_name(atom),
+    );
     let position = structure
-        .position(atom.id())
+        .position(atom)
         .unwrap()
         .scaled(Length::from_nm(1.0).as_angstrom());
-    format!("{:?} {position:?} {site:?}", atom.atom())
+    format!(
+        "{:?} {position:?} {residue:?} {names:?}",
+        topology.atom(atom).unwrap()
+    )
 }
 
-/// Publishes `editor`, checking the result against the draft: atoms in the
-/// documented order, each with its draft atom, position and site, bonds
-/// between the atoms their draft bonds join, dense maps that agree with the
-/// handle lookups, and perception equal to perceiving from scratch.
-fn publish_checked(editor: StructureEditor, edit: &str) -> Structure {
-    let order = documented_order(editor.topology());
+/// Publishes `draft`, a draft of `source`, checking the result against the
+/// draft: atoms in the documented order, each with its draft atom, position,
+/// residue and names, bonds between the atoms their draft bonds join, an
+/// edit map that agrees with the draft, and perception equal to perceiving
+/// each molecule alone.
+fn publish_checked(source: &Structure, draft: Draft, edit: &str) -> Structure {
+    let order = documented_order(&draft.editor, source.atom_count());
     let expected = order
         .iter()
-        .map(|&atom| drafted_atom(&editor, atom))
+        .map(|&atom| drafted_atom(&draft, atom))
         .collect::<Vec<_>>();
-    let bonds = editor.topology().bonds().collect::<Vec<_>>();
-    let handles = editor
-        .topology()
-        .source_topology()
-        .map(|source| source_handles(source, editor.topology()));
-    let (published, correspondence) = editor.finish_with_correspondence().unwrap();
-    let index = |atom| correspondence.atom(atom).map(|(_, index)| index.index());
-    let published_order = order.iter().map(|&atom| index(atom)).collect::<Vec<_>>();
+    let bonds = draft
+        .editor
+        .bonds()
+        .map(|(id, bond)| (id, bond.clone()))
+        .collect::<Vec<(BondIndex, Bond)>>();
+    let live = draft.editor.atom_ids().collect::<BTreeSet<_>>();
+    let slots = draft.positions.len();
+    let (published, map) = placement::finish(source, draft.editor, &draft.positions).unwrap();
+    let published_order = order
+        .iter()
+        .map(|&atom| map.atom(atom).map(|index| index.index()))
+        .collect::<Vec<_>>();
     let dense = (0..order.len()).map(Some).collect::<Vec<_>>();
     assert_eq!(published_order, dense, "{edit}: the publication order");
     for (dense, expected) in expected.iter().enumerate() {
@@ -1044,81 +928,73 @@ fn publish_checked(editor: StructureEditor, edit: &str) -> Structure {
     }
     let topology = published.topology();
     assert_eq!(topology.bond_count(), bonds.len(), "{edit}: bonds");
-    for (handle, bond) in bonds {
-        let (_, published_bond) = correspondence.bond(handle).unwrap();
-        let view = topology.bond_at(published_bond).unwrap();
-        let mut ends = view.atoms().map(|atom| atom.index().index());
-        let mut drafted = [index(bond.a()).unwrap(), index(bond.b()).unwrap()];
+    for (id, bond) in bonds {
+        let published_bond = map.bond(id).unwrap();
+        let view = topology.bond(published_bond).unwrap();
+        let mut ends = [view.a().index(), view.b().index()];
+        let mut drafted = [
+            map.atom(bond.a()).unwrap().index(),
+            map.atom(bond.b()).unwrap().index(),
+        ];
         ends.sort_unstable();
         drafted.sort_unstable();
         assert_eq!(ends, drafted, "{edit}: bond ends");
-        assert_eq!(view.bond().order(), bond.order, "{edit}: bond order");
+        assert_eq!(view.order(), bond.order(), "{edit}: bond order");
     }
-    // The dense maps agree with the handle lookups and with each other.
-    if let Some((atom_handles, bond_handles)) = handles {
-        let atoms = correspondence.atoms();
-        let by_handle = atom_handles
-            .iter()
-            .map(|handle| handle.and_then(|handle| correspondence.atom(handle)))
-            .map(|found| found.map(|(_, index)| index))
-            .collect::<Vec<_>>();
-        assert_eq!(atoms.to_published(), by_handle, "{edit}: atom map");
-        let bonds = correspondence.bonds();
-        let by_handle = bond_handles
-            .iter()
-            .map(|handle| handle.and_then(|handle| correspondence.bond(handle)))
-            .map(|found| found.map(|(_, index)| index))
-            .collect::<Vec<_>>();
-        assert_eq!(bonds.to_published(), by_handle, "{edit}: bond map");
-        for (published, source) in atoms.to_source().iter().enumerate() {
-            if let Some(source) = source {
-                let back = atoms.to_published()[source.index()].map(|index| index.index());
-                assert_eq!(back, Some(published), "{edit}: atom map back");
-            }
-        }
-        let sources = atoms.to_source().iter().flatten().count();
-        let survivors = atoms.to_published().iter().flatten().count();
-        assert_eq!(sources, survivors, "{edit}: atom maps");
-        assert_eq!(atoms.to_source().len(), topology.atom_count());
-        assert_eq!(bonds.to_source().len(), topology.bond_count());
-    }
-    let perceived = topology.perceived().unwrap();
-    for definition in perceived.definitions() {
-        let mut fresh = definition.molecule().clone();
-        fresh.clear_perception();
-        fresh.perceive().unwrap();
+    // The map names every draft slot, live ones only, and agrees with its
+    // inverse.
+    assert_eq!(map.atoms().len(), slots, "{edit}: atom map");
+    for (slot, target) in map.atoms().iter().enumerate() {
+        let atom = AtomIndex::new(slot as u32);
         assert_eq!(
-            definition.molecule().perception(),
-            fresh.perception(),
-            "{edit}: perception"
+            target.is_some(),
+            live.contains(&atom),
+            "{edit}: slot {slot}"
         );
     }
+    for (new, old) in map
+        .inverse_atoms()
+        .into_iter()
+        .map(Option::unwrap)
+        .enumerate()
+    {
+        assert_eq!(
+            map.atom(old),
+            Some(AtomIndex::new(new as u32)),
+            "{edit}: atom map back"
+        );
+    }
+    assert_eq!(map.atom_count(), topology.atom_count(), "{edit}: atom maps");
+    assert_eq!(
+        map.bonds().iter().flatten().count(),
+        topology.bond_count(),
+        "{edit}: bond map"
+    );
+    let perceived = topology.perceived().unwrap();
+    assert_perceived_as_molecules(&perceived, edit);
     published
 }
 
 /// Bonds a carbon to `parent` at its free position nearest a direction, as a
 /// drag in a sketch does; the carbon joins the residue of `parent`.
-fn attach_carbon(editor: &mut StructureEditor, parent: EditAtomId) -> EditAtomId {
+fn attach_carbon(draft: &mut Draft, parent: AtomIndex) -> AtomIndex {
     let direction = AttachmentSite::Toward(Vector3::new(1.0, 0.0, 0.0));
-    let carbon = Atom::new(Element::from_symbol("C").unwrap());
-    editor
-        .attach_atom(parent, carbon, BondOrder::Single, direction)
+    draft
+        .placement()
+        .attach_atom(parent, carbon(), BondOrder::Single, direction)
         .unwrap()
         .atom()
 }
 
 /// Adds a carbon at `x` Å as a molecule and residue of its own.
-fn place_carbon(editor: &mut StructureEditor, x: f64) -> EditAtomId {
-    let carbon = Atom::new(Element::from_symbol("C").unwrap());
+fn place_carbon(draft: &mut Draft, x: f64) -> AtomIndex {
     let point = (Point3::new(x, 50.0, 50.0)).scaled(Length::from_angstrom(1.0).as_nm());
-    editor.place_atom(carbon, point).unwrap()
+    draft.placement().place_atom(carbon(), point).unwrap()
 }
 
-/// The residue of an atom that has a site.
-fn residue_of(editor: &StructureEditor, atom: EditAtomId) -> EditResidueId {
-    let topology = editor.topology();
-    let site = topology.atom_site_for_atom(atom).unwrap().unwrap();
-    topology.atom_site(site).unwrap().residue()
+/// The residue of an atom that has one.
+fn residue_of(draft: &Draft, atom: AtomIndex) -> ResidueIndex {
+    draft.editor.atom_residue(atom).unwrap()
 }
 
 const N_END: usize = 0;
@@ -1138,10 +1014,9 @@ const N_END_CA: usize = 11;
 /// chain A, ring atoms of the inhibitor and of a phenylalanine, the
 /// inhibitor's end, a cysteine's sulfur, a water, atoms inside the chain,
 /// and the first residue's alpha carbon.
-fn kras_atoms(topology: &Topology) -> [InstanceAtomId; 12] {
-    let find = |test: &dyn Fn(&AtomView<'_>) -> bool| {
-        topology.atoms().find(|atom| test(atom)).unwrap().id()
-    };
+fn kras_atoms(topology: &Topology) -> [AtomIndex; 12] {
+    let find =
+        |test: &dyn Fn(AtomIndex) -> bool| topology.atom_ids().find(|&atom| test(atom)).unwrap();
     let chain_a = topology
         .residues()
         .filter(|residue| residue.chain().label_id() == "A")
@@ -1149,32 +1024,36 @@ fn kras_atoms(topology: &Topology) -> [InstanceAtomId; 12] {
         .collect::<Vec<_>>();
     let site = |seq: i32, name: &str| {
         find(&|atom| {
-            atom.atom_site().is_some_and(|site| {
-                let residue = site.residue();
-                residue.chain().label_id() == "A"
-                    && residue.label_seq_id() == Some(seq)
-                    && site.metadata().label_atom_id() == Some(name)
-            })
+            topology.residue_of(atom).is_some_and(|residue| {
+                residue.chain().label_id() == "A" && residue.label_seq_id() == Some(seq)
+            }) && topology.label_atom_name(atom) == Some(name)
         })
     };
     let named = |residue: &str, name: &str| {
         find(&|atom| {
-            atom.atom_site().is_some_and(|site| {
-                site.residue().name() == residue && site.metadata().label_atom_id() == Some(name)
-            })
+            topology
+                .residue_of(atom)
+                .is_some_and(|found| found.name() == residue)
+                && topology.label_atom_name(atom) == Some(name)
         })
     };
-    let inhibitor = |test: &dyn Fn(&AtomView<'_>) -> bool| {
-        find(&|atom| atom.residue().is_some_and(|r| r.name() == "A1L9E") && test(atom))
+    let inhibitor = |test: &dyn Fn(AtomIndex) -> bool| {
+        find(&|atom| {
+            topology
+                .residue_of(atom)
+                .is_some_and(|residue| residue.name() == "A1L9E")
+                && test(atom)
+        })
     };
     [
         site(chain_a[0], "N"),
         site(*chain_a.last().unwrap(), "CA"),
         inhibitor(&|atom| {
-            atom.is_aromatic() == Some(true) && atom.implicit_hydrogens().unwrap_or(0) > 0
+            topology.atom_is_aromatic(atom) == Some(true)
+                && topology.implicit_hydrogens(atom).unwrap_or(0) > 0
         }),
         named("PHE", "CZ"),
-        inhibitor(&|atom| atom.neighbors().count() == 1),
+        inhibitor(&|atom| topology.neighbors(atom).unwrap().count() == 1),
         named("CYS", "SG"),
         named("HOH", "O"),
         site(40, "CA"),
@@ -1185,138 +1064,138 @@ fn kras_atoms(topology: &Topology) -> [InstanceAtomId; 12] {
     ]
 }
 
-type KrasEdit = fn(&mut StructureEditor, &[EditAtomId; 12]);
+type KrasEdit = fn(&mut Draft, &[AtomIndex; 12]);
 
 /// Edits of every kind: moves, deletions, additions, element and charge
 /// changes, bond changes, and attachments at chain ends, on rings and
 /// across residues.
 const KRAS_EDITS: [(&str, KrasEdit); 17] = [
-    ("move an atom", |editor, atoms| {
+    ("move an atom", |draft, atoms| {
         let point = (Point3::new(1.0, 2.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm());
-        editor.set_position(atoms[PHE_RING], point).unwrap();
+        draft.positions[atoms[PHE_RING].index()] = point;
     }),
-    ("delete the inhibitor's end", |editor, atoms| {
-        editor.delete_atom(atoms[LIGAND_END]).unwrap();
+    ("delete the inhibitor's end", |draft, atoms| {
+        draft.editor.delete_atom(atoms[LIGAND_END]).unwrap();
     }),
-    ("delete an atom inside a chain", |editor, atoms| {
-        editor.delete_atom(atoms[CA_40]).unwrap();
+    ("delete an atom inside a chain", |draft, atoms| {
+        draft.editor.delete_atom(atoms[CA_40]).unwrap();
     }),
-    ("add an atom without a site", |editor, atoms| {
+    ("add an atom without a residue", |draft, atoms| {
         let point = (Point3::new(9.0, 9.0, 9.0)).scaled(Length::from_angstrom(1.0).as_nm());
-        let carbon = Atom::new(Element::from_symbol("C").unwrap());
-        let added = editor.add_atom(carbon, point).unwrap();
-        editor
+        let added = draft.add_atom(carbon(), point);
+        draft
+            .editor
             .add_bond(atoms[LIGAND_RING], added, BondOrder::Single)
             .unwrap();
     }),
-    ("change an element", |editor, atoms| {
-        let atom = editor.topology().atom(atoms[PHE_RING]).unwrap().clone();
+    ("change an element", |draft, atoms| {
+        let atom = draft.editor.atom(atoms[PHE_RING]).unwrap().clone();
         let nitrogen = atom.with_element(Element::from_symbol("N").unwrap());
-        editor.replace_atom(atoms[PHE_RING], nitrogen).unwrap();
+        draft
+            .editor
+            .replace_atom(atoms[PHE_RING], nitrogen)
+            .unwrap();
     }),
-    ("change a charge", |editor, atoms| {
-        let atom = editor.topology().atom(atoms[WATER]).unwrap().clone();
-        editor
+    ("change a charge", |draft, atoms| {
+        let atom = draft.editor.atom(atoms[WATER]).unwrap().clone();
+        draft
+            .editor
             .replace_atom(atoms[WATER], atom.with_formal_charge(-1))
             .unwrap();
     }),
-    ("bond the inhibitor to a cysteine", |editor, atoms| {
-        editor
+    ("bond the inhibitor to a cysteine", |draft, atoms| {
+        draft
+            .editor
             .add_bond(atoms[LIGAND_END], atoms[CYS_SG], BondOrder::Single)
             .unwrap();
     }),
-    ("cut a chain and change a bond order", |editor, atoms| {
-        let topology = editor.topology();
-        let cut = topology.bond_between(atoms[CA_40], atoms[C_40]).unwrap();
-        let carbonyl = topology.incident_bonds(atoms[O_41]).unwrap().next();
-        let carbonyl = carbonyl.unwrap();
-        editor.delete_bond(cut.unwrap()).unwrap();
+    ("cut a chain and change a bond order", |draft, atoms| {
+        let editor = &mut draft.editor;
+        let cut = editor.bond_between(atoms[CA_40], atoms[C_40]).unwrap();
+        let carbonyl = editor
+            .incident_bonds(atoms[O_41])
+            .unwrap()
+            .next()
+            .unwrap()
+            .0;
+        editor.delete_bond(cut).unwrap();
         editor.set_bond_order(carbonyl, BondOrder::Single).unwrap();
     }),
-    ("attach at both ends of a chain", |editor, atoms| {
-        attach_carbon(editor, atoms[N_END]);
-        attach_carbon(editor, atoms[C_END]);
+    ("attach at both ends of a chain", |draft, atoms| {
+        attach_carbon(draft, atoms[N_END]);
+        attach_carbon(draft, atoms[C_END]);
     }),
-    ("attach to rings", |editor, atoms| {
-        attach_carbon(editor, atoms[LIGAND_RING]);
-        attach_carbon(editor, atoms[PHE_RING]);
+    ("attach to rings", |draft, atoms| {
+        attach_carbon(draft, atoms[LIGAND_RING]);
+        attach_carbon(draft, atoms[PHE_RING]);
     }),
-    ("attach across residues in turn", |editor, atoms| {
+    ("attach across residues in turn", |draft, atoms| {
         // Residues gain atoms out of creation order, and a new residue's
         // atom anchors the atoms attached to it.
-        let added = attach_carbon(editor, atoms[N_END]);
-        attach_carbon(editor, atoms[WATER]);
-        attach_carbon(editor, added);
-        let placed = place_carbon(editor, 30.0);
-        attach_carbon(editor, atoms[CB_41]);
-        attach_carbon(editor, placed);
-        attach_carbon(editor, atoms[N_END]);
-        attach_carbon(editor, placed);
+        let added = attach_carbon(draft, atoms[N_END]);
+        attach_carbon(draft, atoms[WATER]);
+        attach_carbon(draft, added);
+        let placed = place_carbon(draft, 30.0);
+        attach_carbon(draft, atoms[CB_41]);
+        attach_carbon(draft, placed);
+        attach_carbon(draft, atoms[N_END]);
+        attach_carbon(draft, placed);
     }),
     (
         "attach after moving an atom to an earlier residue",
-        |editor, atoms| {
-            // The moved atom is now the earlier residue's last source atom, and
-            // the residue loses its own last atom: added atoms follow the moved
-            // atom.
-            let residue = residue_of(editor, atoms[CA_40]);
-            let site = editor.topology().atom_site_for_atom(atoms[CB_41]).unwrap();
-            editor
-                .set_atom_site_residue(site.unwrap(), residue)
+        |draft, atoms| {
+            // The moved atom joins the earlier residue, which loses its own
+            // last atom.
+            let residue = residue_of(draft, atoms[CA_40]);
+            draft
+                .editor
+                .set_atom_residue(atoms[CB_41], Some(residue))
                 .unwrap();
-            let own = editor
-                .topology()
+            let own = draft
+                .editor
                 .atom_ids()
-                .filter(|&atom| atom != atoms[CB_41])
-                .filter(|&atom| {
-                    let site = editor.topology().atom_site_for_atom(atom).unwrap();
-                    site.is_some() && residue_of(editor, atom) == residue
+                .rfind(|&atom| {
+                    atom != atoms[CB_41] && draft.editor.atom_residue(atom) == Some(residue)
                 })
-                .last()
                 .unwrap();
-            editor.delete_atom(own).unwrap();
-            attach_carbon(editor, atoms[CA_40]);
-            attach_carbon(editor, atoms[CB_41]);
+            draft.editor.delete_atom(own).unwrap();
+            attach_carbon(draft, atoms[CA_40]);
+            attach_carbon(draft, atoms[CB_41]);
         },
     ),
-    (
-        "attach to a placed atom, then delete it",
-        |editor, atoms| {
-            // The first atom attached to the placed one then begins the new
-            // residue.
-            let placed = place_carbon(editor, 30.0);
-            attach_carbon(editor, placed);
-            attach_carbon(editor, atoms[LIGAND_RING]);
-            attach_carbon(editor, placed);
-            editor.delete_atom(placed).unwrap();
-        },
-    ),
+    ("attach to a placed atom, then delete it", |draft, atoms| {
+        let placed = place_carbon(draft, 30.0);
+        attach_carbon(draft, placed);
+        attach_carbon(draft, atoms[LIGAND_RING]);
+        attach_carbon(draft, placed);
+        draft.editor.delete_atom(placed).unwrap();
+    }),
     (
         "attach, then move the atom to another residue",
-        |editor, atoms| {
-            let added = attach_carbon(editor, atoms[N_END]);
-            attach_carbon(editor, atoms[WATER]);
-            let residue = residue_of(editor, atoms[WATER]);
-            let site = editor.topology().atom_site_for_atom(added).unwrap();
-            editor
-                .set_atom_site_residue(site.unwrap(), residue)
-                .unwrap();
+        |draft, atoms| {
+            let added = attach_carbon(draft, atoms[N_END]);
+            attach_carbon(draft, atoms[WATER]);
+            let residue = residue_of(draft, atoms[WATER]);
+            draft.editor.set_atom_residue(added, Some(residue)).unwrap();
         },
     ),
-    ("attach after deleting the first atom", |editor, atoms| {
-        editor.delete_atom(atoms[N_END]).unwrap();
-        attach_carbon(editor, atoms[N_END_CA]);
+    ("attach after deleting the first atom", |draft, atoms| {
+        draft.editor.delete_atom(atoms[N_END]).unwrap();
+        attach_carbon(draft, atoms[N_END_CA]);
     }),
-    ("attach and settle the hydrogens", |editor, atoms| {
-        let added = attach_carbon(editor, atoms[LIGAND_RING]);
-        editor.settle_atoms([added, atoms[LIGAND_RING]]).unwrap();
+    ("attach and settle the hydrogens", |draft, atoms| {
+        let added = attach_carbon(draft, atoms[LIGAND_RING]);
+        draft
+            .placement()
+            .settle_atoms([added, atoms[LIGAND_RING]])
+            .unwrap();
     }),
-    ("attach after clearing the draft", |editor, _| {
-        editor.clear();
-        let (first, second) = (place_carbon(editor, 0.0), place_carbon(editor, 9.0));
-        attach_carbon(editor, first);
-        attach_carbon(editor, second);
-        attach_carbon(editor, first);
+    ("attach after clearing the draft", |draft, _| {
+        draft.editor.clear();
+        let (first, second) = (place_carbon(draft, 0.0), place_carbon(draft, 9.0));
+        attach_carbon(draft, first);
+        attach_carbon(draft, second);
+        attach_carbon(draft, first);
     }),
 ];
 
@@ -1325,35 +1204,119 @@ fn publication_keeps_the_documented_atom_order_through_every_kind_of_edit() {
     let kras = perceived_kras();
     let atoms = kras_atoms(kras.topology());
     for (name, edit) in KRAS_EDITS {
-        let mut editor = kras.to_editor();
-        let handles = atoms.map(|atom| editor.topology().atom_handle(atom).unwrap());
-        edit(&mut editor, &handles);
-        // Each attachment moves atoms out of handle order.
-        let handle_order = editor.topology().atom_ids().collect::<Vec<_>>();
-        let reordered = documented_order(editor.topology()) != handle_order;
-        assert_eq!(reordered, name.starts_with("attach"), "{name}: reordered");
-        let published = publish_checked(editor, name);
+        let mut draft = Draft::new(&kras);
+        edit(&mut draft, &atoms);
+        let published = publish_checked(&kras, draft, name);
         // The next edit starts from the published order.
-        let mut again = published.to_editor();
-        let first = again.topology().atom_ids().next().unwrap();
-        again.delete_atom(first).unwrap();
-        let next = again.topology().atom_ids().next().unwrap();
+        let mut again = Draft::new(&published);
+        let first = again.editor.atom_ids().next().unwrap();
+        again.editor.delete_atom(first).unwrap();
+        let next = again.editor.atom_ids().next().unwrap();
         attach_carbon(&mut again, next);
-        publish_checked(again, name);
+        publish_checked(&published, again, name);
     }
 }
 
 #[test]
 fn a_draft_without_a_source_publishes_in_the_documented_order() {
-    let mut editor = StructureEditor::new();
-    editor.append_structure(&perceived_kras()).unwrap();
-    let placed = [
-        place_carbon(&mut editor, 0.0),
-        place_carbon(&mut editor, 9.0),
-    ];
-    let first = editor.topology().atom_ids().next().unwrap();
+    let kras = perceived_kras();
+    let empty = Structure::new(Topology::default(), Positions::zeros(0)).unwrap();
+    let mut draft = Draft::new(&empty);
+    let map = draft.editor.append(kras.topology()).unwrap();
+    draft.positions = map
+        .atoms()
+        .iter()
+        .enumerate()
+        .map(|(atom, draft_atom)| {
+            assert_eq!(draft_atom.unwrap().index(), atom);
+            kras.position(AtomIndex::new(atom as u32)).unwrap()
+        })
+        .collect();
+    let placed = [place_carbon(&mut draft, 0.0), place_carbon(&mut draft, 9.0)];
+    let first = draft.editor.atom_ids().next().unwrap();
     for parent in [placed[0], first, placed[1], placed[0]] {
-        attach_carbon(&mut editor, parent);
+        attach_carbon(&mut draft, parent);
     }
-    publish_checked(editor, "a draft without a source");
+    publish_checked(&empty, draft, "a draft without a source");
+}
+
+/// The rings and resonance groups of `topology` that lie in `molecule`, on
+/// the atoms of its copy by `local`, each sorted.
+fn local_groups(
+    rings: &[Vec<AtomIndex>],
+    groups: &[Vec<AtomIndex>],
+    local: impl Fn(AtomIndex) -> Option<AtomIndex>,
+) -> [BTreeSet<Vec<AtomIndex>>; 2] {
+    [rings, groups].map(|sets| {
+        sets.iter()
+            .filter_map(|set| {
+                let mut local = set
+                    .iter()
+                    .map(|&atom| local(atom))
+                    .collect::<Option<Vec<_>>>()?;
+                local.sort_unstable();
+                Some(local)
+            })
+            .collect()
+    })
+}
+
+fn ring_and_resonance_atoms(topology: &Topology) -> [Vec<Vec<AtomIndex>>; 2] {
+    let perception = topology.perception();
+    let rings = perception.rings().unwrap().basis().unwrap().ring_set();
+    let resonance = perception.resonance().unwrap();
+    [
+        rings
+            .rings()
+            .iter()
+            .map(|ring| ring.atoms().to_vec())
+            .collect(),
+        resonance
+            .groups()
+            .iter()
+            .map(|group| group.atoms().to_vec())
+            .collect(),
+    ]
+}
+
+#[test]
+fn a_member_with_rewired_neighbor_lists_perceives_as_it_does_alone() {
+    // Two phenols; the second's hydroxyl bond and a ring bond each leave
+    // and come back, which appends them to their atoms' neighbors. The
+    // molecules stay one class, and the rewired member perceives as its own
+    // copy does.
+    let source = Arc::new(kekule::smiles::to_topology("Oc1ccccc1.Oc1ccccc1").unwrap());
+    let mut editor = source.edit();
+    let atom = AtomIndex::new;
+    for (bond, [a, b], away) in [(7, [7, 8], 9), (8, [8, 9], 11)] {
+        let bond = BondIndex::new(bond);
+        editor
+            .set_bond_endpoints(bond, atom(a), atom(away))
+            .unwrap();
+        editor.set_bond_endpoints(bond, atom(a), atom(b)).unwrap();
+    }
+    let rewired = editor.neighbors(atom(8)).unwrap().collect::<Vec<_>>();
+    assert_eq!(
+        rewired.last(),
+        Some(&atom(9)),
+        "the ring bond came back last"
+    );
+    let (topology, _) = editor.finish().unwrap();
+    let published = topology.neighbors(atom(8)).unwrap().collect::<Vec<_>>();
+    assert_eq!(published, rewired, "publication keeps adjacency order");
+    assert_eq!(topology.unique_molecules().classes().len(), 1);
+    let topology = topology.perceived().unwrap();
+    assert_perceived_as_molecules(&topology, "rewired phenols");
+    let [rings, groups] = ring_and_resonance_atoms(&topology);
+    for molecule in topology.molecules() {
+        let (alone, map) = molecule.to_topology();
+        let alone = alone.perceived().unwrap();
+        let [alone_rings, alone_groups] = ring_and_resonance_atoms(&alone);
+        assert_eq!(
+            local_groups(&rings, &groups, |atom| map.atom(atom)),
+            local_groups(&alone_rings, &alone_groups, Some),
+            "molecule {}",
+            molecule.index()
+        );
+    }
 }

@@ -1,20 +1,20 @@
 //! Localization of aromatic bonds that SMILES and Molfile sources state.
 
-use kekule::molecule::{BondOrder, Molecule};
+use std::sync::Arc;
+
+use kekule::molecule::BondOrder;
+use kekule::topology::Topology;
 use kekule::{molfile, smiles};
 
-fn canonical(mut molecule: Molecule) -> String {
+fn canonical(mut molecule: Topology) -> String {
     molecule.perceive().unwrap();
     smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }
 
-fn smiles_molecule(source: &str) -> Molecule {
-    smiles::to_molecules(source)
-        .unwrap_or_else(|error| panic!("{source}: {error}"))
-        .pop()
-        .unwrap()
+fn smiles_molecule(source: &str) -> Topology {
+    smiles::to_topology(source).unwrap_or_else(|error| panic!("{source}: {error}"))
 }
 
 /// A V2000 ring of `atoms` (symbol and charge) on a regular polygon, bond
@@ -48,17 +48,17 @@ fn v2000_ring(atoms: &[(&str, i8)], bonds: &[u8]) -> String {
     text
 }
 
-fn molfile_molecule(text: &str) -> Molecule {
-    molfile::parse_str(text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_or_else(|error| panic!("{error}\n{text}"))
-        .into_molecules()
-        .pop()
-        .unwrap()
+fn molfile_molecule(text: &str) -> Topology {
+    Arc::unwrap_or_clone(
+        molfile::parse_str(text, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap_or_else(|error| panic!("{error}\n{text}"))
+            .into_topology(),
+    )
 }
 
-fn double_bonds(molecule: &Molecule) -> usize {
+fn double_bonds(molecule: &Topology) -> usize {
     molecule
         .bonds()
         .filter(|(_, bond)| bond.order() == BondOrder::Double)

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
 use kekule::parallel::Run;
+use kekule::topology::AtomIndex;
 use kekule_potentials::{
     minimize, ComponentKey, EnergyComponent, EvaluationError, KeyError, MinimizationStatus,
     MinimizeOptions, Potential, SingularGeometry, Sum, SumError, TermKey, Workspace, MAX_KEY_LEN,
@@ -360,7 +361,7 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
 fn the_first_failing_part_fails_the_sum() {
     let structure = start();
     let view = structure.as_structure_view();
-    let atom = structure.topology().atom_ids()[0];
+    let atom = AtomIndex::new(0);
     let singular = EvaluationError::InvalidGeometry {
         term: TermKey::new("test.wall").unwrap(),
         atoms: vec![atom],

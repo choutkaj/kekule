@@ -1,15 +1,16 @@
 //! The checks of structure validation.
 
-use crate::diagnostics::TopologyMismatch;
-use crate::fixed_u32_id::FixedId;
-use crate::math::{self, bounding_box, Point3, PointGrid};
-use crate::molecule::{BondOrder, Element};
-use crate::structure::placement::{
+use crate::build::placement::{
     atom_domains, builder_charges, builder_valences, ideal_bond_length, implicit_hydrogen_count,
     models_lone_pairs, AtomShape,
 };
+use crate::diagnostics::TopologyMismatch;
+use crate::fixed_u32_id::FixedId;
+use crate::math::{self, bounding_box, Point3, PointGrid};
+use crate::molecule::Atom;
+use crate::molecule::{BondOrder, Element};
 use crate::structure::StructureView;
-use crate::topology::{AtomSelection, AtomView, MoleculeClass, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, MoleculeClass, Topology};
 use crate::units::{Angle, Length};
 
 use super::{ValidationError, ValidationIssue, ValidationOptions, ValidationReport};
@@ -97,21 +98,21 @@ enum State {
 
 /// How `atom`'s bond orders, implicit hydrogens, and radical electrons fit
 /// the builder's table.
-fn state(atom: AtomView<'_>) -> State {
-    let Some(charges) = builder_charges(atom.element()) else {
+fn state(topology: &Topology, atom: AtomIndex) -> State {
+    let value = atom_of(topology, atom);
+    let Some(charges) = builder_charges(value.element) else {
         return State::Fits;
     };
-    let Some(valences) = builder_valences(atom.element(), atom.formal_charge()) else {
+    let Some(valences) = builder_valences(value.element, value.formal_charge) else {
         return State::Charge(charges);
     };
-    let bonded: usize = atom
-        .bonds()
-        .map(|bond| usize::from(bond.bond().order().valence()))
+    let bonded: usize = bonds_of(topology, atom)
+        .map(|(_, bond)| usize::from(bond.order.valence()))
         .sum();
-    let radical = atom
-        .radical()
+    let radical = value
+        .radical
         .map_or(0, |radical| usize::from(radical.electron_count()));
-    let valence = bonded + radical + implicit_hydrogen_count(atom);
+    let valence = bonded + radical + hydrogens_of(topology, atom);
     if valences
         .iter()
         .any(|allowed| usize::from(*allowed) == valence)
@@ -124,18 +125,49 @@ fn state(atom: AtomView<'_>) -> State {
 
 /// Whether `atom` belongs to a polymer, whose chain ends and breaks leave
 /// atoms short of valence where a residue or atom is missing.
-fn in_polymer(atom: AtomView<'_>) -> bool {
+fn in_polymer(topology: &Topology, atom: AtomIndex) -> bool {
     matches!(
-        atom.instance().class(),
-        MoleculeClass::Protein
-            | MoleculeClass::Dna
-            | MoleculeClass::Rna
-            | MoleculeClass::Carbohydrate
+        topology.molecule_of(atom).map(|molecule| molecule.class()),
+        Some(
+            MoleculeClass::Protein
+                | MoleculeClass::Dna
+                | MoleculeClass::Rna
+                | MoleculeClass::Carbohydrate
+        )
     )
 }
 
-fn index(atom: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::from_index(atom)
+fn index(atom: usize) -> AtomIndex {
+    AtomIndex::from_index(atom)
+}
+
+/// The atom at `atom`, which validation has checked.
+fn atom_of(topology: &Topology, atom: AtomIndex) -> &Atom {
+    topology
+        .atom(atom)
+        .expect("validated atoms are atoms of the topology")
+}
+
+/// The bonds of `atom`, which validation has checked.
+fn bonds_of(
+    topology: &Topology,
+    atom: AtomIndex,
+) -> impl Iterator<Item = (crate::topology::BondIndex, &crate::molecule::Bond)> + '_ {
+    topology.incident_bonds(atom).into_iter().flatten()
+}
+
+/// The neighbors of `atom`, which validation has checked.
+fn neighbors_of(topology: &Topology, atom: AtomIndex) -> impl Iterator<Item = AtomIndex> + '_ {
+    topology.neighbors(atom).into_iter().flatten()
+}
+
+/// The implicit hydrogens of `atom`, which validation has checked.
+fn hydrogens_of(topology: &Topology, atom: AtomIndex) -> usize {
+    implicit_hydrogen_count(topology.graph(), atom).unwrap_or(0)
+}
+
+fn element_of(topology: &Topology, atom: AtomIndex) -> Element {
+    atom_of(topology, atom).element
 }
 
 const fn length(value: f64) -> Length {
@@ -187,29 +219,20 @@ impl Radii {
 }
 
 impl Scope<'_> {
-    fn atom(&self, atom: usize) -> AtomView<'_> {
-        self.topology
-            .atom_at(index(atom))
-            .expect("validated atoms are atoms of the topology")
-    }
-
     /// Whether atoms `a` and `b` are bonded or bonded to a common atom.
     fn related(&self, a: usize, b: usize) -> bool {
-        let (a, b) = (self.atom(a), self.atom(b));
-        if a.id().instance() != b.id().instance() {
-            return false;
-        }
-        let b = b.index();
-        a.neighbors().any(|neighbor| {
-            neighbor.index() == b || neighbor.neighbors().any(|next| next.index() == b)
+        let b = index(b);
+        neighbors_of(self.topology, index(a)).any(|neighbor| {
+            neighbor == b || neighbors_of(self.topology, neighbor).any(|next| next == b)
         })
     }
 
     /// Whether a hydrogen bond may join atoms `a` and `b`: one donates and
     /// the other accepts.
     fn hydrogen_bondable(&self, a: usize, b: usize) -> bool {
-        let (a, b) = (self.atom(a), self.atom(b));
-        (donates(a) && accepts(b)) || (donates(b) && accepts(a))
+        let (topology, a, b) = (self.topology, index(a), index(b));
+        (donates(topology, a) && accepts(topology, b))
+            || (donates(topology, b) && accepts(topology, a))
     }
 
     /// Valences and charges outside the builder's table; a polymer's atoms
@@ -217,17 +240,20 @@ impl Scope<'_> {
     /// valences.
     fn valences(&self, issues: &mut Vec<ValidationIssue>) {
         for &target in self.targets {
-            let atom = self.atom(target);
-            match state(atom) {
+            let atom = index(target);
+            match state(self.topology, atom) {
                 State::Fits => {}
                 State::Charge(allowed) => issues.push(ValidationIssue::Charge {
-                    atom: index(target),
-                    charge: atom.formal_charge(),
+                    atom,
+                    charge: atom_of(self.topology, atom).formal_charge,
                     allowed,
                 }),
                 State::Valence(valence, allowed) => {
                     let over = allowed.iter().all(|value| usize::from(*value) < valence);
-                    if over || self.options.open_polymer_valences_reported() || !in_polymer(atom) {
+                    if over
+                        || self.options.open_polymer_valences_reported()
+                        || !in_polymer(self.topology, atom)
+                    {
                         issues.push(ValidationIssue::Valence {
                             atom: index(target),
                             valence,
@@ -243,18 +269,21 @@ impl Scope<'_> {
     fn bonds(&self, issues: &mut Vec<ValidationIssue>) {
         let tolerance = self.options.bond_tolerance();
         for &target in self.targets {
-            let atom = self.atom(target);
-            for bond in atom.bonds() {
-                let [a, b] = bond.atoms();
-                let other = if a.index().index() == target { b } else { a };
-                let other_index = other.index().index();
+            let atom = index(target);
+            for (_, bond) in bonds_of(self.topology, atom) {
+                let other = bond.other_atom(atom);
+                let other_index = other.index();
                 // Each bond once: a bond of two targets from its lower atom.
                 if self.targeted[other_index] && other_index < target {
                     continue;
                 }
-                let ideal = ideal_bond_length(atom.element(), other.element(), bond.bond().order())
-                    .map(Length::as_nm)
-                    .filter(|ideal| *ideal > 0.0);
+                let ideal = ideal_bond_length(
+                    element_of(self.topology, atom),
+                    element_of(self.topology, other),
+                    bond.order,
+                )
+                .map(Length::as_nm)
+                .filter(|ideal| *ideal > 0.0);
                 let Some(ideal) = ideal else {
                     continue;
                 };
@@ -281,8 +310,8 @@ impl Scope<'_> {
         let radii: Vec<Radii> = self
             .topology
             .atoms()
-            .map(|atom| {
-                let element = atom.element();
+            .map(|(_, atom)| {
+                let element = atom.element;
                 *by_element[usize::from(element.atomic_number())]
                     .get_or_insert_with(|| Radii::of(element))
             })
@@ -353,25 +382,17 @@ impl Scope<'_> {
             .iter()
             .flat_map(|&target| {
                 std::iter::once(target).chain(
-                    self.atom(target)
-                        .neighbors()
-                        .map(|neighbor| neighbor.index().index()),
+                    neighbors_of(self.topology, index(target)).map(|neighbor| neighbor.index()),
                 )
             })
             .collect();
         centers.sort_unstable();
         centers.dedup();
         for center in centers {
-            let atom = self.atom(center);
-            let arms: Vec<usize> = atom
-                .bonds()
-                .filter(|bond| !matches!(bond.bond().order(), BondOrder::Zero | BondOrder::Dative))
-                .map(|bond| {
-                    let [a, b] = bond.atoms();
-                    if a.index().index() == center { b } else { a }
-                        .index()
-                        .index()
-                })
+            let atom = index(center);
+            let arms: Vec<usize> = bonds_of(self.topology, atom)
+                .filter(|(_, bond)| !matches!(bond.order, BondOrder::Zero | BondOrder::Dative))
+                .map(|(_, bond)| bond.other_atom(atom).index())
                 .collect();
             if arms.len() < 2 {
                 continue;
@@ -379,14 +400,14 @@ impl Scope<'_> {
             // A metal's shape does not follow its domains, and an atom off
             // the builder's valences, as at a chain break, has no shape to
             // hold its angles to.
-            let element = atom.element();
+            let element = element_of(self.topology, atom);
             if element.is_metal()
                 || !models_lone_pairs(element)
-                || !matches!(state(atom), State::Fits)
+                || !matches!(state(self.topology, atom), State::Fits)
             {
                 continue;
             }
-            let ideals = match atom_domains(atom).shape() {
+            let ideals = match atom_domains(self.topology, atom).and_then(|d| d.shape()) {
                 Some(AtomShape::Linear) => &[180.0][..],
                 Some(AtomShape::TrigonalPlanar) => &[120.0],
                 Some(AtomShape::Tetrahedral) => &[TETRAHEDRAL],
@@ -401,14 +422,11 @@ impl Scope<'_> {
                         continue;
                     }
                     // Angles within three- and four-membered rings.
-                    if self.atom(a).neighbors().any(|neighbor| {
-                        let neighbor = neighbor.index().index();
-                        neighbor == b
-                            || (neighbor != center
-                                && self
-                                    .atom(neighbor)
-                                    .neighbors()
-                                    .any(|next| next.index().index() == b))
+                    if neighbors_of(self.topology, index(a)).any(|neighbor| {
+                        neighbor.index() == b
+                            || (neighbor.index() != center
+                                && neighbors_of(self.topology, neighbor)
+                                    .any(|next| next.index() == b))
                     }) {
                         continue;
                     }
@@ -448,21 +466,19 @@ fn donor_element(element: Element) -> bool {
 
 /// Whether `atom` carries a hydrogen: a hydrogen atom bonded to it, or an
 /// implicit one.
-fn bears_hydrogen(atom: AtomView<'_>) -> bool {
-    atom.neighbors()
-        .any(|neighbor| neighbor.element() == Element::H)
-        || implicit_hydrogen_count(atom) > 0
+fn bears_hydrogen(topology: &Topology, atom: AtomIndex) -> bool {
+    neighbors_of(topology, atom).any(|neighbor| element_of(topology, neighbor) == Element::H)
+        || hydrogens_of(topology, atom) > 0
 }
 
 /// Whether `atom` is a hydrogen-bond donor: a hydrogen bonded to nitrogen,
 /// oxygen, or sulfur, or such an atom bearing a hydrogen.
-fn donates(atom: AtomView<'_>) -> bool {
-    let element = atom.element();
+fn donates(topology: &Topology, atom: AtomIndex) -> bool {
+    let element = element_of(topology, atom);
     if element == Element::H {
-        atom.neighbors()
-            .any(|neighbor| donor_element(neighbor.element()))
+        neighbors_of(topology, atom).any(|neighbor| donor_element(element_of(topology, neighbor)))
     } else {
-        donor_element(element) && bears_hydrogen(atom)
+        donor_element(element) && bears_hydrogen(topology, atom)
     }
 }
 
@@ -470,11 +486,14 @@ fn donates(atom: AtomView<'_>) -> bool {
 /// without hydrogens, of no positive charge with a lone pair that takes a
 /// site of its shape. A conjugated nitrogen's lone pair, as an amide's,
 /// takes none.
-fn accepts(atom: AtomView<'_>) -> bool {
-    let lone_pair = || atom.formal_charge() <= 0 && atom_domains(atom).lone_pairs() > 0;
-    match atom.element() {
+fn accepts(topology: &Topology, atom: AtomIndex) -> bool {
+    let lone_pair = || {
+        atom_of(topology, atom).formal_charge <= 0
+            && atom_domains(topology, atom).is_some_and(|domains| domains.lone_pairs() > 0)
+    };
+    match element_of(topology, atom) {
         Element::O => lone_pair(),
-        Element::N => !bears_hydrogen(atom) && lone_pair(),
+        Element::N => !bears_hydrogen(topology, atom) && lone_pair(),
         _ => false,
     }
 }

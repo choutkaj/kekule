@@ -55,21 +55,13 @@ fn charges_from_bonds(result: &StructureInterpretation) -> Vec<String> {
 
 /// Nonzero formal charges by atom name.
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
-    result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .filter_map(|atom| {
-            let charge = result
-                .topology()
-                .instance(atom.atom().instance())
-                .unwrap()
-                .molecule()
-                .atom(atom.atom().atom())
-                .unwrap()
-                .formal_charge();
-            (charge != 0).then(|| (atom.atom_name().to_owned(), charge))
+    let topology = result.topology();
+    topology
+        .atoms()
+        .filter_map(|(atom, chemistry)| {
+            let charge = chemistry.formal_charge();
+            let source = result.provenance().atom(atom).unwrap();
+            (charge != 0).then(|| (source.atom_name().to_owned(), charge))
         })
         .collect()
 }
@@ -126,9 +118,10 @@ fn onium_centres_without_template_charges_take_a_charge_not_a_hydrogen() {
     );
     let mut perceived = result.structure().clone();
     perceived.perceive().unwrap();
-    for atom in perceived.topology().atoms() {
+    let topology = perceived.topology();
+    for (id, atom) in topology.atoms() {
         if atom.element().atomic_number() != 6 {
-            assert_eq!(atom.total_hydrogens(), Some(0), "{}", atom.element());
+            assert_eq!(topology.total_hydrogens(id), Some(0), "{}", atom.element());
         }
     }
     assert_eq!(
@@ -189,11 +182,16 @@ fn onium_oxides_and_boranes_without_template_charges_separate_charges() {
     assert_eq!(charges(&result), separated.concat());
     let mut perceived = result.structure().clone();
     perceived.perceive().unwrap();
-    let hydrogens = perceived
-        .topology()
+    let topology = perceived.topology();
+    let hydrogens = topology
         .atoms()
-        .filter(|atom| atom.element().atomic_number() != 6)
-        .map(|atom| (atom.element().symbol(), atom.total_hydrogens().unwrap()))
+        .filter(|(_, atom)| atom.element().atomic_number() != 6)
+        .map(|(id, atom)| {
+            (
+                atom.element().symbol(),
+                topology.total_hydrogens(id).unwrap(),
+            )
+        })
         .collect::<Vec<_>>();
     assert_eq!(
         hydrogens,
@@ -242,9 +240,10 @@ fn metals_without_templates_report_valences_their_element_does_not_allow() {
     assert_eq!(charges(&result), []);
     let mut perceived = result.structure().clone();
     perceived.perceive().unwrap();
-    for atom in perceived.topology().atoms() {
+    let topology = perceived.topology();
+    for (id, atom) in topology.atoms() {
         if atom.element().atomic_number() != 6 {
-            assert_eq!(atom.total_hydrogens(), Some(0), "{}", atom.element());
+            assert_eq!(topology.total_hydrogens(id), Some(0), "{}", atom.element());
         }
     }
     let incomplete = issues(&result)

@@ -36,11 +36,13 @@ fn singleton_component_bond_and_branch_site_are_read_as_scalars() {
 }
 
 use crate::ccd::ComponentLibrary;
+use crate::fixed_u32_id::FixedId;
 use crate::formats::{
     BondEvidence, ConnectivityOptions, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation,
 };
 use crate::io::macromolecular::Finding;
+use crate::topology::AtomIndex;
 
 /// A minimal block whose `rows` are `type name component asym seq x y z`.
 /// Coordinates of standard residues are the dictionary's ideal ones.
@@ -129,36 +131,21 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     let name = |atom| {
         result
             .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|candidate| candidate.atom() == atom)
+            .atom(atom)
             .unwrap()
             .atom_name()
             .to_owned()
     };
+    let topology = result.topology();
     result
         .report()
         .bonds()
         .iter()
         .map(|bond| {
             let [a, b] = bond.atoms();
-            let order = result
-                .topology()
-                .instance(a.instance())
-                .unwrap()
-                .molecule()
-                .bond_between(a.atom(), b.atom())
-                .map(|id| {
-                    result
-                        .topology()
-                        .instance(a.instance())
-                        .unwrap()
-                        .molecule()
-                        .bond(id)
-                        .unwrap()
-                        .order
-                })
+            let order = topology
+                .bond_between(a, b)
+                .map(|id| topology.bond(id).unwrap().order)
                 .unwrap();
             (name(a), name(b), order, bond.evidence().clone())
         })
@@ -175,18 +162,16 @@ fn order_between(result: &StructureInterpretation, a: &str, b: &str) -> BondOrde
 
 /// Nonzero formal charges by atom name.
 fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
+    let topology = result.topology();
     result
         .provenance()
-        .instances()
+        .atoms()
         .iter()
-        .flat_map(|instance| instance.atoms())
-        .filter_map(|atom| {
-            let charge = result
-                .topology()
-                .instance(atom.atom().instance())
-                .unwrap()
-                .molecule()
-                .atom(atom.atom().atom())
+        .enumerate()
+        .filter_map(|(index, atom)| {
+            let atom = atom.as_ref()?;
+            let charge = topology
+                .atom(AtomIndex::from_index(index))
                 .unwrap()
                 .formal_charge;
             (charge != 0).then(|| (atom.atom_name().to_owned(), charge))
@@ -272,7 +257,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
              S S4 SF4 A 1 40.200 1.034 24.551",
         "",
     ));
-    assert_eq!(cluster.topology().instance_count(), 1);
+    assert_eq!(cluster.topology().molecule_count(), 1);
     let cluster_bonds = bonds(&cluster);
     assert_eq!(cluster_bonds.len(), 12);
     assert!(cluster_bonds
@@ -300,7 +285,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
              ZN ZN ZN B . -0.247 0.004 -4.784",
             "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n_struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n_struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\nmetalc1 metalc A SG 1 B ZN .\n",
         ));
-    assert_eq!(zinc.topology().instance_count(), 2);
+    assert_eq!(zinc.topology().molecule_count(), 2);
     let cysteine = template("CYS", None);
     let as_strings = |rows: &[(&str, &str, BondOrder, BondEvidence)]| {
         rows.iter()
@@ -345,17 +330,15 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
         record.atoms().map(|atom| {
             result
                 .provenance()
-                .instances()
-                .iter()
-                .flat_map(|instance| instance.atoms())
-                .find(|candidate| candidate.atom() == atom)
+                .atom(atom)
                 .unwrap()
                 .atom_name()
                 .to_owned()
         })
     };
     assert_eq!(names(&zinc), ["SG", "ZN"]);
-    assert_ne!(record.atoms()[0].instance(), record.atoms()[1].instance());
+    let molecule = |atom| zinc.topology().molecule_of(atom).unwrap().index();
+    assert_ne!(molecule(record.atoms()[0]), molecule(record.atoms()[1]));
     assert_eq!(
         (record.connection_id(), record.connection_type()),
         (Some("metalc1"), "metalc")
@@ -376,12 +359,10 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     assert_eq!(text.matches(" metalc ").count(), 1);
     assert!(write_report.omissions().is_empty());
     let reread = interpret(&text);
-    assert_eq!(reread.topology().instance_count(), 2);
+    assert_eq!(reread.topology().molecule_count(), 2);
     assert_eq!(names(&reread), ["SG", "ZN"]);
     let mut dangling = zinc.provenance().clone();
-    let ion = dangling.coordination[0].atoms[1];
-    dangling.coordination[0].atoms[1] =
-        crate::topology::InstanceAtomId::new(ion.instance(), crate::molecule::AtomId::new(99));
+    dangling.coordination[0].atoms[1] = AtomIndex::from_index(zinc.topology().atom_count());
     let (text, write_report) = written(&dangling);
     assert!(!text.contains("metalc"));
     assert_eq!(
@@ -391,13 +372,12 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
 
     // A structure's own dative bond between residues is written as
     // coordination, which reads back as a record, and is reported so.
-    let mut editor = zinc.structure().to_editor();
-    let [sulfur, ion] = zinc.provenance().coordination()[0]
-        .atoms()
-        .map(|atom| editor.topology().atom_handle(atom).unwrap());
+    let mut editor = zinc.topology().edit();
+    let [sulfur, ion] = zinc.provenance().coordination()[0].atoms();
     editor.add_bond(sulfur, ion, BondOrder::Dative).unwrap();
-    let bonded = editor.finish().unwrap();
-    assert_eq!(bonded.topology().instance_count(), 1);
+    let (topology, map) = editor.finish().unwrap();
+    let bonded = zinc.structure().edited(topology, &map, &[]).unwrap();
+    assert_eq!(bonded.topology().molecule_count(), 1);
     let (text, write_report) = crate::mmcif::write([&bonded], Default::default()).unwrap();
     assert_eq!(text.matches(" metalc ").count(), 1);
     assert_eq!(
@@ -405,7 +385,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
         [crate::diagnostics::WriteOmission::CoordinationBonds { bonds: 1 }]
     );
     let reread = interpret(&text);
-    assert_eq!(reread.topology().instance_count(), 2);
+    assert_eq!(reread.topology().molecule_count(), 2);
     assert_eq!(names(&reread), ["SG", "ZN"]);
 }
 
@@ -446,7 +426,7 @@ fn model_hydrogens_set_heteroatom_charges_and_select_tautomers() {
             ),
             extra,
         ));
-        assert_eq!(zwitterion.topology().instance_count(), 1, "{extra}");
+        assert_eq!(zwitterion.topology().molecule_count(), 1, "{extra}");
         assert_eq!(
             charges(&zwitterion),
             [("N".to_owned(), 1), ("OXT".to_owned(), -1)],
@@ -719,7 +699,7 @@ const DIGLYCINE: &str = "
 fn polymer_links_require_bonding_distance() {
     // Without _entity_poly, both residues' templates identify a peptide.
     let linked = interpret(&records("ATOM", DIGLYCINE, ""));
-    assert_eq!(linked.topology().instance_count(), 1);
+    assert_eq!(linked.topology().molecule_count(), 1);
     assert_eq!(
         bonds(&linked)
             .iter()
@@ -752,7 +732,7 @@ fn polymer_links_require_bonding_distance() {
         .collect::<Vec<_>>()
         .join("\n");
     let broken = interpret(&records("ATOM", &shifted, ""));
-    assert_eq!(broken.topology().instance_count(), 2);
+    assert_eq!(broken.topology().molecule_count(), 2);
     assert_eq!(broken.topology().bond_count(), 6);
     assert_eq!(
         issues(&broken),
@@ -772,8 +752,8 @@ fn polymer_links_require_bonding_distance() {
     let nitrogen = broken
         .topology()
         .atoms()
-        .filter(|atom| atom.atom().element.atomic_number() == 7)
-        .map(|atom| (atom.atom().formal_charge, atom.atom().hydrogens))
+        .filter(|(_, atom)| atom.element.atomic_number() == 7)
+        .map(|(_, atom)| (atom.formal_charge, atom.hydrogens))
         .collect::<Vec<_>>();
     assert_eq!(
         nitrogen,
@@ -821,7 +801,7 @@ fn untemplated_polymer_residues_link_by_their_neighbours_linkage_or_atom_names()
             .map(|(a, b, _, _)| (a.clone(), b.clone()))
             .collect::<Vec<_>>();
         assert_eq!(polymer_links, [("C".to_owned(), "N".to_owned())]);
-        assert_eq!(linked.topology().instance_count(), 1);
+        assert_eq!(linked.topology().molecule_count(), 1);
         assert_eq!(issues(&linked), said(expected));
     }
 }
@@ -853,7 +833,7 @@ fn template_mismatches_fail_and_split_residues_are_reported() {
              O O GLY A 1 1.3 2.4 0.0",
         "",
     ));
-    assert_eq!(split.topology().instance_count(), 2);
+    assert_eq!(split.topology().molecule_count(), 2);
     assert_eq!(
         issues(&split),
         said([

@@ -9,7 +9,7 @@
 //! use kekule::smiles;
 //! use kekule::tautomers::{enumerate_tautomers, TautomerOptions};
 //!
-//! let input = smiles::to_molecules("Cc1cc[nH]n1")?.remove(0);
+//! let input = smiles::to_topology("Cc1cc[nH]n1")?;
 //! let set = enumerate_tautomers(&input, &TautomerOptions::default())?;
 //! let [_, other] = set.tautomers() else { panic!("two tautomers") };
 //!

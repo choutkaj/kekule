@@ -6,6 +6,7 @@ use crate::molecule::valence_model::{
     explicit_valence, rdkit_default_valence, rdkit_outer_electrons,
 };
 use crate::molecule::*;
+use crate::topology::Topology;
 use std::collections::BTreeSet;
 
 /// Installs RDKit-like conjugation without altering represented chemistry or CIP.
@@ -22,7 +23,7 @@ use std::collections::BTreeSet;
 /// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn perceive_conjugation(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     model: ConjugationModel,
 ) -> Result<(), PerceptionError> {
     let aromaticity = mol

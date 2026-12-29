@@ -1,8 +1,19 @@
-fn explicit_hydrogens(smiles: &str) -> kekule::molecule::Molecule {
-    let mut molecule = kekule::smiles::to_molecules(smiles).unwrap().remove(0);
+use crate::model::Prepared;
+use kekule::topology::Topology;
+
+fn explicit_hydrogens(smiles: &str) -> Topology {
+    let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
     molecule.perceive().unwrap();
     molecule.add_hydrogens(Default::default()).unwrap();
     molecule
+}
+
+/// `topology` as its own prepared copy, naming its own atoms.
+fn unprepared(topology: &Topology) -> Prepared {
+    Prepared {
+        topology: topology.clone(),
+        atoms: topology.atom_ids().collect(),
+    }
 }
 
 // Regression: features had a 4096-atom cap, and resonance work grew with
@@ -12,7 +23,7 @@ fn resonance_averages_scale_past_former_size_cap() {
     // Polyglycine: one amide resonance fragment per residue.
     let molecule = explicit_hydrogens(&format!("N{}CC(=O)O", "CC(=O)N".repeat(800)));
     assert!(molecule.atom_count() > 4096);
-    let averages = super::average_charges(&molecule).unwrap();
+    let averages = super::average_charges(&unprepared(&molecule)).unwrap();
     assert_eq!(averages.len(), molecule.atom_count());
     // Neutral amides have one dominant form; nothing becomes charged.
     assert!(averages.iter().all(|q| *q == 0.0));
@@ -43,17 +54,16 @@ fn complete_ash_features_match_pinned_external_reference() {
         if r["features"]["status"] != "ok" {
             continue;
         }
-        let m = kekule::smiles::to_molecules(r["mapped_smiles"].as_str().unwrap())
-            .unwrap()
-            .remove(0);
-        let m = crate::model::prepare_molecule(&m).unwrap();
+        let m = kekule::smiles::to_topology(r["mapped_smiles"].as_str().unwrap()).unwrap();
+        let prepared = crate::model::prepare_molecule(m.molecule(0).unwrap()).unwrap();
+        let m = &prepared.topology;
         let specs = r["features"]["values"]
             .as_array()
             .unwrap()
             .iter()
             .map(|f| serde_json::from_value(f["config"].clone()).unwrap())
             .collect::<Vec<_>>();
-        let actual = super::features(&m, &specs).unwrap();
+        let actual = super::features(&prepared, &specs).unwrap();
         for (i, (_, atom)) in m.atoms().enumerate() {
             let index = atom.atom_map().unwrap().get() as usize - 1;
             let expected = r["features"]["values"]

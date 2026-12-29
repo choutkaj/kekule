@@ -1,12 +1,11 @@
 use super::*;
 
-fn perceived(smiles: &str) -> Molecule {
+fn perceived(smiles: &str) -> Topology {
     let mut molecule = crate::smiles::parse_str(smiles, Default::default())
         .expect("parse")
         .interpret(Default::default())
         .expect("interpret")
-        .into_molecules()
-        .remove(0);
+        .into_topology();
     molecule.perceive().expect("perceive");
     molecule
 }

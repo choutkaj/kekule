@@ -5,7 +5,6 @@ use std::fmt;
 #[cfg(doc)]
 use crate::{
     diagnostics::{DiagnosticKind, FormatError},
-    molecule::Molecule,
     provenance::{SourcedStructure, SourcedStructureSet},
     structure::{Structure, StructureSet},
     topology::Topology,
@@ -15,8 +14,6 @@ use crate::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum NativeKind {
-    /// A [`Molecule`].
-    Molecule,
     /// A [`Topology`].
     Topology,
     /// A [`Structure`].
@@ -34,7 +31,6 @@ pub enum NativeKind {
 impl fmt::Display for NativeKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
-            Self::Molecule => "molecule",
             Self::Topology => "topology",
             Self::Structure => "structure",
             Self::SourcedStructure => "structure with provenance",

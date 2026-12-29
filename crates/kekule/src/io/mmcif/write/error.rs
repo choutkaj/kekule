@@ -7,7 +7,7 @@ use crate::diagnostics::{
     GeometryField, LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
-use crate::topology::{InstanceAtomId, InstanceBondId, MoleculeClass, MoleculeInstanceId};
+use crate::topology::{AtomIndex, BondIndex, MoleculeClass};
 #[cfg(doc)]
 use crate::{
     diagnostics::{FormatError, UnrepresentablePolicy},
@@ -33,30 +33,32 @@ pub enum MmcifWriteErrorKind {
     /// [`MmcifWriteOptions::coordinate_precision`] exceeds the supported
     /// maximum.
     CoordinatePrecisionTooLarge(usize),
-    /// Explicit entity semantics leave this molecule instance unclassified.
-    MissingEntityClassification(MoleculeInstanceId),
-    /// Entity semantics classify this molecule instance more than once.
-    DuplicateEntityClassification(MoleculeInstanceId),
+    /// Explicit entity semantics leave this molecule, by its position in
+    /// [`Topology::molecules`](crate::topology::Topology::molecules),
+    /// unclassified.
+    MissingEntityClassification(usize),
+    /// Entity semantics classify this molecule more than once.
+    DuplicateEntityClassification(usize),
     /// The instances one mmCIF entity would cover have different
     /// classifications.
     ConflictingEntityClassifications {
-        /// The molecule instance.
-        molecule: MoleculeInstanceId,
+        /// The molecule.
+        molecule: usize,
         /// The conflicting classifications.
         classifications: Vec<EntityKind>,
     },
     /// The classification names an entity type the writer does not support.
     UnsupportedEntityClassification {
-        /// The molecule instance.
-        molecule: MoleculeInstanceId,
+        /// The molecule.
+        molecule: usize,
         /// The source entity type.
         classification: String,
     },
     /// Canonical topology classification does not determine one mmCIF entity
-    /// kind for this molecule instance.
+    /// kind for this molecule.
     UnresolvedCanonicalEntityClassification {
-        /// The molecule instance.
-        molecule: MoleculeInstanceId,
+        /// The molecule.
+        molecule: usize,
         /// Its canonical class.
         classification: MoleculeClass,
     },
@@ -81,51 +83,49 @@ pub enum MmcifWriteErrorKind {
         /// The conflicting classifications.
         classifications: Vec<EntityKind>,
     },
-    /// Entity semantics name a molecule instance the structure does not have.
-    UnknownClassifiedMolecule(MoleculeInstanceId),
-    /// A hierarchy atom has no biomolecular atom site.
-    MissingAtomSite(InstanceAtomId),
-    /// An atom appears in more than one biomolecular atom site.
-    DuplicateAtomSite(InstanceAtomId),
-    /// An atom's atom-site field disagrees with the rest of its residue or
-    /// chain.
-    InconsistentAtomSite {
+    /// Entity semantics name a molecule the structure does not have.
+    UnknownClassifiedMolecule(usize),
+    /// An atom is in no residue while other atoms of its molecule are, or
+    /// while the provenance has a source record of it.
+    MissingResidue(AtomIndex),
+    /// An atom's source record disagrees with its chain.
+    InconsistentSourceAtom {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The inconsistent field.
         field: AtomField,
     },
     /// An atom duplicates another atom's identity within one residue.
-    DuplicateAtomIdentity(InstanceAtomId),
-    /// The provenance names this atom twice.
-    DuplicateAtomProvenance(InstanceAtomId),
-    /// The provenance names an atom the structure does not have.
-    UnknownAtomProvenance(InstanceAtomId),
+    DuplicateAtomIdentity(AtomIndex),
+    /// The provenance has records of more atoms than the structure has.
+    UnknownAtomProvenance(AtomIndex),
     /// An atom has state mmCIF cannot carry, with
     /// [`MmcifWriteOptions::implicit_hydrogens`] (for
     /// [`AtomField::Hydrogens`]) or [`MmcifWriteOptions::chemistry`] set to
     /// fail.
     UnsupportedAtomField {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The unsupported field.
         field: AtomField,
     },
     /// An atom's formal charge is outside the PDBx/mmCIF range -8..=8.
     FormalChargeOutOfRange {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// Its formal charge.
         charge: i8,
     },
-    /// A molecule instance carries represented stereo, with
-    /// [`MmcifWriteOptions::chemistry`] set to fail.
-    UnsupportedStereo(MoleculeInstanceId),
+    /// A molecule, by its position in
+    /// [`Topology::molecules`](crate::topology::Topology::molecules),
+    /// carries represented stereo, with [`MmcifWriteOptions::chemistry`] set
+    /// to fail.
+    UnsupportedStereo(usize),
     /// A zero-order bond, which `_struct_conn` cannot state, with
     /// [`MmcifWriteOptions::chemistry`] set to fail.
     UnsupportedBondOrder {
         /// The bond.
-        bond: InstanceBondId,
+        bond: BondIndex,
         /// Its order.
         order: BondOrder,
     },
@@ -135,7 +135,7 @@ pub enum MmcifWriteErrorKind {
     /// [`MmcifWriteOptions::chemistry`] set to fail.
     DictionaryBondMissing {
         /// The two atoms.
-        atoms: [InstanceAtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// The structure leaves two atoms unbonded that a reader bonds from
     /// their distance, with [`MmcifWriteOptions::chemistry`] set to fail:
@@ -143,7 +143,7 @@ pub enum MmcifWriteErrorKind {
     /// disulfide between cysteine `SG` atoms. No row keeps them apart.
     InferredBond {
         /// The two atoms.
-        atoms: [InstanceAtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// A reader gives the atom another charge than the structure's, with
     /// [`MmcifWriteOptions::chemistry`] set to fail. Readers derive the
@@ -152,14 +152,14 @@ pub enum MmcifWriteErrorKind {
     /// hydrogens reads as +1.
     ChargeNotReadBack {
         /// The atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// The structure's charge, in e.
         charge: i8,
         /// The charge a reader gives it, in e.
         read: i8,
     },
     /// A `_struct_conn` partner cannot select this atom unambiguously.
-    AmbiguousConnectionSelector(InstanceAtomId),
+    AmbiguousConnectionSelector(AtomIndex),
     /// A text value cannot be written as a single mmCIF token, for example
     /// because it is empty or spans lines.
     UnsupportedTextValue {
@@ -225,11 +225,9 @@ impl MmcifWriteErrorKind {
             | Self::ConflictingAsymEntityIds { .. }
             | Self::ConflictingAsymEntityClassifications { .. }
             | Self::ConflictingSourceEntityClassifications { .. }
-            | Self::MissingAtomSite(_)
-            | Self::DuplicateAtomSite(_)
-            | Self::InconsistentAtomSite { .. }
+            | Self::MissingResidue(_)
+            | Self::InconsistentSourceAtom { .. }
             | Self::DuplicateAtomIdentity(_)
-            | Self::DuplicateAtomProvenance(_)
             | Self::EmptyStructureSet
             | Self::ProvenanceCountMismatch(_)
             | Self::IncompatibleGeometry { .. } => DiagnosticKind::Inconsistent,
@@ -251,22 +249,18 @@ impl fmt::Display for MmcifWriteErrorKind {
                 f,
                 "Coordinate precision {precision} exceeds the maximum of {MAX_COORDINATE_PRECISION} decimal places."
             ),
-            Self::MissingEntityClassification(molecule) => write!(
-                f,
-                "{} has no entity classification.",
-                Capitalized(molecule)
-            ),
-            Self::DuplicateEntityClassification(molecule) => write!(
-                f,
-                "{} is classified more than once.",
-                Capitalized(molecule)
-            ),
+            Self::MissingEntityClassification(molecule) => {
+                write!(f, "Molecule {molecule} has no entity classification.")
+            }
+            Self::DuplicateEntityClassification(molecule) => {
+                write!(f, "Molecule {molecule} is classified more than once.")
+            }
             Self::ConflictingEntityClassifications {
                 molecule,
                 classifications,
             } => write!(
                 f,
-                "The entity of {molecule} covers instances classified as {}.",
+                "The entity of molecule {molecule} covers instances classified as {}.",
                 entity_kinds(classifications)
             ),
             Self::UnsupportedEntityClassification {
@@ -274,15 +268,14 @@ impl fmt::Display for MmcifWriteErrorKind {
                 classification,
             } => write!(
                 f,
-                "{} has unsupported entity type {classification:?}.",
-                Capitalized(molecule)
+                "Molecule {molecule} has unsupported entity type {classification:?}."
             ),
             Self::UnresolvedCanonicalEntityClassification {
                 molecule,
                 classification,
             } => write!(
                 f,
-                "The {} class of {molecule} does not determine one entity type.",
+                "The {} class of molecule {molecule} does not determine one entity type.",
                 class_name(*classification)
             ),
             Self::ConflictingAsymEntityIds {
@@ -311,26 +304,19 @@ impl fmt::Display for MmcifWriteErrorKind {
             ),
             Self::UnknownClassifiedMolecule(molecule) => write!(
                 f,
-                "The entity classifications name {molecule}. The structure has no such instance."
+                "The entity classifications name molecule {molecule}. The structure has no such molecule."
             ),
-            Self::MissingAtomSite(atom) => {
-                write!(f, "{} has no atom site.", Capitalized(atom))
+            Self::MissingResidue(atom) => {
+                write!(f, "{} is in no residue.", Capitalized(atom))
             }
-            Self::DuplicateAtomSite(atom) => {
-                write!(f, "{} is in more than one atom site.", Capitalized(atom))
-            }
-            Self::InconsistentAtomSite { atom, field } => write!(
+            Self::InconsistentSourceAtom { atom, field } => write!(
                 f,
-                "The {field} of {atom} differs from the rest of its residue or chain."
+                "The source {field} of {atom} differs from its chain."
             ),
             Self::DuplicateAtomIdentity(atom) => write!(
                 f,
                 "{} repeats the identity of another atom of its residue.",
                 Capitalized(atom)
-            ),
-            Self::DuplicateAtomProvenance(atom) => write!(
-                f,
-                "The provenance has two source records of {atom}."
             ),
             Self::UnknownAtomProvenance(atom) => write!(
                 f,
@@ -348,7 +334,7 @@ impl fmt::Display for MmcifWriteErrorKind {
             ),
             Self::UnsupportedStereo(molecule) => write!(
                 f,
-                "The stereochemistry of {molecule} has no mmCIF representation."
+                "The stereochemistry of molecule {molecule} has no mmCIF representation."
             ),
             Self::UnsupportedBondOrder { bond, order } => write!(
                 f,

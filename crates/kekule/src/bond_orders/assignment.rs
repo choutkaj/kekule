@@ -11,12 +11,9 @@ use crate::algorithms::{
 use crate::failure::{Countable, LengthMismatch, LimitExceeded, Resource};
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{
-    Atom, AtomId, BondId, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, MoleculeEditor,
-    MoleculeError, SlotLiveness,
-};
-use crate::structure::{Positions, StructureEditor, StructureError};
-use crate::topology::edit::{EditAtomId, EditBondId};
+use crate::molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::structure::Positions;
+use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditError, TopologyEditor};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
 
 /// The [`Default`] bound of [`BondOrderOptions::max_search_states`].
@@ -80,7 +77,7 @@ pub enum HydrogenCompleteness {
 }
 
 /// Options of [`infer_bond_orders`], [`assign_bond_orders`] and
-/// [`assign_structure_bond_orders`].
+/// [`assign_listed_bond_orders`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BondOrderOptions {
     hydrogens: HydrogenCompleteness,
@@ -217,7 +214,7 @@ impl BondOrderOptions {
 
 /// One atom's assigned state, with the geometry it was read from.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AssignedAtom<A = AtomId> {
+pub struct AssignedAtom<A = AtomIndex> {
     atom: A,
     element: Element,
     formal_charge: i8,
@@ -269,7 +266,7 @@ impl<A: Copy> AssignedAtom<A> {
 
 /// One bond's assigned order, with its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AssignedBond<B = BondId> {
+pub struct AssignedBond<B = BondIndex> {
     bond: B,
     order: BondOrder,
     length: f64,
@@ -297,7 +294,7 @@ impl<B: Copy> AssignedBond<B> {
 /// charge. One more is listed whatever its penalty: the assignment
 /// [`Self::is_without_disputed_bonds`].
 #[derive(Debug, Clone, PartialEq)]
-pub struct BondOrderAlternative<A = AtomId, B = BondId> {
+pub struct BondOrderAlternative<A = AtomIndex, B = BondIndex> {
     without_disputed_bonds: bool,
     penalty: f64,
     atoms: Vec<AssignedAtom<A>>,
@@ -342,7 +339,7 @@ impl<A, B> BondOrderAlternative<A, B> {
 /// A finding of bond order assignment that the caller should know of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum BondOrderIssue<A = AtomId> {
+pub enum BondOrderIssue<A = AtomIndex> {
     /// No bond orders, charge and hydrogen count give the atom a valence its
     /// element allows, as for a carbon with five neighbors or, when
     /// hydrogens are complete, a carbon with three single bonds. It keeps a
@@ -397,7 +394,7 @@ impl<A: fmt::Display> fmt::Display for BondOrderIssue<A> {
 /// Bond orders, formal charges and hydrogen counts assigned from
 /// coordinates.
 #[derive(Debug, Clone, PartialEq)]
-pub struct BondOrderAssignment<A = AtomId, B = BondId> {
+pub struct BondOrderAssignment<A = AtomIndex, B = BondIndex> {
     atoms: Vec<AssignedAtom<A>>,
     bonds: Vec<AssignedBond<B>>,
     coordination_bonds: Vec<B>,
@@ -489,11 +486,8 @@ pub enum BondOrderError {
     /// [`BondOrderOptions::max_search_states`]. Raise the limit, or assign
     /// the molecule in parts.
     SearchLimit(LimitExceeded),
-    /// The molecule draft rejected an assigned order; see the source.
-    Molecule(MoleculeError),
-    /// The structure draft rejected an assigned order, charge or hydrogen
-    /// count; see the source.
-    Structure(StructureError),
+    /// The topology editor rejected an assigned order; see the source.
+    Topology(TopologyEditError),
 }
 
 impl fmt::Display for BondOrderError {
@@ -502,12 +496,12 @@ impl fmt::Display for BondOrderError {
             Self::PositionCountMismatch(error) => error.fmt(formatter),
             Self::InvalidAtom { index } => write!(
                 formatter,
-                "Listed atom {} is not in the structure draft, or is listed twice.",
+                "Listed atom {} is not in the topology, or is listed twice.",
                 index + 1
             ),
             Self::SearchLimit(_) => formatter
                 .write_str("Bond order assignment exceeds its search limit. Raise the limit."),
-            Self::Molecule(_) | Self::Structure(_) => {
+            Self::Topology(_) => {
                 formatter.write_str("Cannot apply the assigned bond orders and charges.")
             }
         }
@@ -519,8 +513,7 @@ impl std::error::Error for BondOrderError {
         match self {
             Self::PositionCountMismatch(_) | Self::InvalidAtom { .. } => None,
             Self::SearchLimit(error) => Some(error),
-            Self::Molecule(error) => Some(error),
-            Self::Structure(error) => Some(error),
+            Self::Topology(error) => Some(error),
         }
     }
 }
@@ -885,8 +878,8 @@ pub(crate) fn hydrogen_declaration(
 struct GraphSites {
     atoms: Vec<SiteAtom>,
     bonds: Vec<SiteBond>,
-    atom_ids: Vec<AtomId>,
-    bond_ids: Vec<BondId>,
+    atom_ids: Vec<AtomIndex>,
+    bond_ids: Vec<BondIndex>,
 }
 
 fn graph_sites<L: SlotLiveness>(
@@ -960,7 +953,7 @@ fn graph_sites<L: SlotLiveness>(
 /// - [`BondOrderError::SearchLimit`] when the search exceeds
 ///   [`BondOrderOptions::max_search_states`].
 pub fn infer_bond_orders(
-    molecule: &Molecule,
+    molecule: &Topology,
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<BondOrderAssignment, BondOrderError> {
@@ -986,10 +979,10 @@ pub fn infer_bond_orders(
 ///
 /// # Errors
 ///
-/// The errors of [`infer_bond_orders`], and [`BondOrderError::Molecule`]
+/// The errors of [`infer_bond_orders`], and [`BondOrderError::Topology`]
 /// when the draft rejects an assigned order.
 pub fn assign_bond_orders(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<BondOrderAssignment, BondOrderError> {
@@ -1002,7 +995,7 @@ pub fn assign_bond_orders(
         if assignment.order(index).is_some() {
             staged
                 .set_bond_order(sites.bond_ids[index], order)
-                .map_err(BondOrderError::Molecule)?;
+                .map_err(BondOrderError::Topology)?;
         }
         for atom in bond.atoms {
             valence[atom] += usize::from(kept_valence(order));
@@ -1030,9 +1023,9 @@ pub fn assign_bond_orders(
     ))
 }
 
-/// Assigns bond orders, formal charges and hydrogen counts from the
-/// coordinates of a structure draft to the listed atoms, as
-/// [`infer_bond_orders`] infers them for a molecule.
+/// Assigns bond orders, formal charges and hydrogen counts from coordinates
+/// to the listed atoms of a topology draft, as [`infer_bond_orders`] infers
+/// them for a molecule.
 ///
 /// `atoms` is the scope: a residue without a template, a ligand, or every
 /// atom of the draft. Bonds between two listed atoms are assigned; a bond
@@ -1040,27 +1033,40 @@ pub fn assign_bond_orders(
 /// listed atom's valence, as the peptide bonds of a modified residue do.
 /// [`BondOrderOptions::total_charge`] is the charge of the listed atoms.
 ///
+/// `positions` must be dense and follow the draft's atom iteration order.
 /// The operation is transactional: on failure the draft is unchanged.
 ///
 /// # Errors
 ///
-/// - [`BondOrderError::InvalidAtom`] for a listed atom that is deleted,
-///   foreign or listed twice.
+/// - [`BondOrderError::PositionCountMismatch`] when `positions` does not
+///   hold one position per atom.
+/// - [`BondOrderError::InvalidAtom`] for a listed atom that is not in the
+///   draft or is listed twice.
 /// - [`BondOrderError::SearchLimit`], as for [`infer_bond_orders`].
-/// - [`BondOrderError::Structure`] when the draft rejects an assigned order,
-///   charge or hydrogen count.
-pub fn assign_structure_bond_orders(
-    editor: &mut StructureEditor,
-    atoms: &[EditAtomId],
+/// - [`BondOrderError::Topology`] when the draft rejects an assigned order.
+pub fn assign_listed_bond_orders(
+    editor: &mut TopologyEditor,
+    positions: &Positions,
+    atoms: &[AtomIndex],
     options: &BondOrderOptions,
-) -> Result<BondOrderAssignment<EditAtomId, EditBondId>, BondOrderError> {
-    let topology = editor.topology();
+) -> Result<BondOrderAssignment<AtomIndex, BondIndex>, BondOrderError> {
+    let graph = editor.graph();
+    if positions.len() != graph.atom_count() {
+        return Err(BondOrderError::PositionCountMismatch(LengthMismatch::new(
+            Countable::Position,
+            graph.atom_count(),
+            positions.len(),
+        )));
+    }
+    let dense: BTreeMap<_, _> = (graph.atom_ids().enumerate())
+        .map(|(dense, id)| (id, dense))
+        .collect();
     let mut index = BTreeMap::new();
     let mut atom_ids = Vec::with_capacity(atoms.len());
     let mut sites = Vec::with_capacity(atoms.len());
-    let site = |id: EditAtomId, in_scope: bool| {
-        let atom = topology.atom(id)?;
-        let point = editor.position(id)?.scaled(ANGSTROM_PER_NM);
+    let site = |id: AtomIndex, in_scope: bool| {
+        let atom = graph.atom(id)?;
+        let point = positions.get(*dense.get(&id)?)?.scaled(ANGSTROM_PER_NM);
         Some(SiteAtom {
             element: atom.element(),
             position: [point.x, point.y, point.z],
@@ -1080,8 +1086,8 @@ pub fn assign_structure_bond_orders(
     }
     let mut bond_ids = Vec::new();
     let mut bonds = Vec::new();
-    for (id, bond) in topology.bonds() {
-        let (a, b) = bond.endpoints();
+    for (id, bond) in graph.bonds() {
+        let (a, b) = (bond.a(), bond.b());
         if !index.contains_key(&a) && !index.contains_key(&b) {
             continue;
         }
@@ -1096,7 +1102,7 @@ pub fn assign_structure_bond_orders(
         bond_ids.push(id);
         bonds.push(SiteBond {
             atoms: [index[&a], index[&b]],
-            order: bond.order,
+            order: bond.order(),
             fixed: false,
         });
     }
@@ -1108,7 +1114,7 @@ pub fn assign_structure_bond_orders(
         if assignment.order(bond).is_some() {
             staged
                 .set_bond_order(bond_ids[bond], order)
-                .map_err(BondOrderError::Structure)?;
+                .map_err(BondOrderError::Topology)?;
         }
         for atom in site.atoms {
             valence[atom] += usize::from(kept_valence(order));
@@ -1123,21 +1129,13 @@ pub fn assign_structure_bond_orders(
         let charge = assignment.charge(atom);
         let hydrogens = assignment.implicit_hydrogens(atom);
         // The declaration the atom had before its orders changed.
-        let before = topology.atom(id).expect("a listed atom of the draft");
+        let before = editor.graph().atom(id).expect("a listed atom of the draft");
         let declaration = hydrogen_declaration(before, charge, valence[atom], hydrogens);
-        let current = staged
-            .topology()
-            .atom(id)
-            .expect("a listed atom of the draft")
-            .clone();
-        staged
-            .replace_atom(
-                id,
-                current
-                    .with_formal_charge(charge)
-                    .with_hydrogens(declaration),
-            )
-            .map_err(BondOrderError::Structure)?;
+        let mut atom = staged
+            .atom_mut(id)
+            .expect("the atoms of the draft it was cloned from");
+        atom.set_formal_charge(charge);
+        atom.set_hydrogens(declaration);
     }
     let report = assignment.report(&sites, &bonds, |atom| atom_ids[atom], |bond| bond_ids[bond]);
     *editor = staged;

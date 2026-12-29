@@ -3,15 +3,16 @@
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Positions, Structure, StructureError, StructureSet, StructureSetError,
 };
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Area;
 
-const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
+const ATOM0: AtomIndex = AtomIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
@@ -19,7 +20,7 @@ fn key(name: &str) -> PropertyKey {
 
 /// Carbon monoxide with a single bond, 1 nm long.
 fn carbon_monoxide() -> Structure {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -28,19 +29,19 @@ fn carbon_monoxide() -> Structure {
         .unwrap();
     editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
-    Structure::from_molecule(editor.finish().unwrap(), &positions).unwrap()
+    Structure::new(editor.finish().unwrap().0, positions).unwrap()
 }
 
 /// Two bonded carbons, 1 Å apart.
-fn ethane_skeleton() -> (Molecule, Positions) {
-    let mut editor = MoleculeEditor::new();
+fn ethane_skeleton() -> (Topology, Positions) {
+    let mut editor = TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = editor.add_atom(Atom::new(carbon)).unwrap();
     let b = editor.add_atom(Atom::new(carbon)).unwrap();
     editor.add_bond(a, b, BondOrder::Single).unwrap();
     let positions =
         Positions::from_angstrom([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
-    (editor.finish().unwrap(), positions)
+    (editor.finish().unwrap().0, positions)
 }
 
 #[test]
@@ -116,7 +117,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
     assert_eq!(
         structure
             .geometry_mut()
-            .set_occupancy(TopologyAtomIndex::new(2), Some(1.0)),
+            .set_occupancy(AtomIndex::new(2), Some(1.0)),
         Err(StructureError::Positions(Box::new(
             DenseArrayError::IndexOutOfRange(IndexOutOfRange::new(Countable::Row, 2, 2))
         )))
@@ -141,7 +142,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
 #[test]
 fn position_updates_are_complete_finite_and_transactional() {
     let (small, positions) = ethane_skeleton();
-    let mut structure = Structure::from_molecule(small.clone(), &positions).unwrap();
+    let mut structure = Structure::new(small, positions).unwrap();
     let original = structure.positions().values().to_vec();
     assert!(matches!(
         structure

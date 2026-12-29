@@ -5,7 +5,7 @@ use crate::diagnostics::{LimitExceeded, Resource};
 use std::collections::VecDeque;
 
 use crate::molecule::Element;
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, Topology};
 
 use super::AlignmentError;
 
@@ -21,10 +21,10 @@ use super::AlignmentError;
 /// # Equivalence
 ///
 /// A permutation is admitted when it extends to an automorphism of the
-/// covalent graph of the selected atoms' molecule instances that maps the
+/// covalent graph of the selected atoms' molecules that maps the
 /// selection onto itself. The automorphism preserves element, isotope, total
 /// hydrogen count, and connectivity, and never exchanges atoms between
-/// molecule instances, so identical molecules (two ligand copies, waters,
+/// molecules, so identical molecules (two ligand copies, waters,
 /// homo-oligomer chains) are not swapped. Bond orders, formal charges, and
 /// aromaticity are ignored, so localized resonance forms of carboxylates,
 /// nitro groups, guanidinium, and Kekulé rings stay symmetric. Inferred
@@ -124,7 +124,7 @@ impl SymmetricSelection {
 
     /// Moving/reference index pairs for every permutation, in permutation
     /// order and reference selection order.
-    pub(crate) fn pair_sets(&self) -> Vec<Vec<(TopologyAtomIndex, TopologyAtomIndex)>> {
+    pub(crate) fn pair_sets(&self) -> Vec<Vec<(AtomIndex, AtomIndex)>> {
         let indices = self.selection.indices();
         self.permutations
             .iter()
@@ -193,14 +193,14 @@ const UNMAPPED: usize = usize::MAX;
 /// Initial atom invariant; refinement only splits these classes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct AtomKey {
-    instance: usize,
+    molecule: usize,
     selected: bool,
     element: Element,
     isotope: Option<u16>,
     hydrogens: usize,
 }
 
-/// The covalent graph of the molecule instances holding selected atoms, in
+/// The covalent graph of the molecules holding selected atoms, in
 /// local numbering.
 struct Search {
     /// Local atom to topology atom.
@@ -217,39 +217,36 @@ struct Search {
 
 impl Search {
     /// Fails with the first relevant atom whose hydrogen count is unknown.
-    fn new(
-        topology: &Topology,
-        selection: &[TopologyAtomIndex],
-    ) -> Result<Self, TopologyAtomIndex> {
-        let mut instances = selection
+    fn new(topology: &Topology, selection: &[AtomIndex]) -> Result<Self, AtomIndex> {
+        let mut molecules = selection
             .iter()
             .map(|index| {
                 topology
-                    .atom_at(*index)
+                    .molecule_of(*index)
                     .expect("selection is bound to this topology")
-                    .id()
-                    .instance()
+                    .index()
             })
             .collect::<Vec<_>>();
-        instances.sort_unstable();
-        instances.dedup();
+        molecules.sort_unstable();
+        molecules.dedup();
 
         let mut local = vec![UNMAPPED; topology.atom_count()];
         let mut atoms = Vec::new();
         let mut keys = Vec::new();
-        for instance in &instances {
+        for &index in &molecules {
             let molecule = topology
-                .instance(*instance)
-                .expect("selected atom has an instance");
-            for atom in molecule.atoms() {
-                local[atom.index().index()] = atoms.len();
-                atoms.push(atom.index().index());
+                .molecule(index)
+                .expect("a selected atom's molecule");
+            for &atom in molecule.atoms() {
+                let value = topology.atom(atom).expect("a molecule atom");
+                local[atom.index()] = atoms.len();
+                atoms.push(atom.index());
                 keys.push(AtomKey {
-                    instance: instance.index(),
+                    molecule: index,
                     selected: false,
-                    element: atom.atom().element,
-                    isotope: atom.atom().isotope.map(std::num::NonZero::get),
-                    hydrogens: atom.total_hydrogens().ok_or(atom.index())?,
+                    element: value.element,
+                    isotope: value.isotope.map(std::num::NonZero::get),
+                    hydrogens: topology.total_hydrogens(atom).ok_or(atom)?,
                 });
             }
         }
@@ -260,10 +257,11 @@ impl Search {
             keys[atom].selected = true;
         }
         let mut adjacency = vec![Vec::new(); atoms.len()];
-        for instance in &instances {
-            let molecule = topology.instance(*instance).expect("collected instance");
-            for bond in molecule.bonds() {
-                let [a, b] = bond.atoms().map(|atom| local[atom.index().index()]);
+        for &index in &molecules {
+            let molecule = topology.molecule(index).expect("a collected molecule");
+            for &bond in molecule.bonds() {
+                let bond = topology.bond(bond).expect("a molecule bond");
+                let [a, b] = [bond.a(), bond.b()].map(|atom| local[atom.index()]);
                 adjacency[a].push(b);
                 adjacency[b].push(a);
             }
@@ -437,11 +435,7 @@ fn refined(colors: Vec<usize>, adjacency: &[Vec<usize>]) -> Vec<usize> {
 /// Selected atoms first, by breadth-first walks through selected atoms
 /// seeded in selection order, then the remaining atoms breadth-first from
 /// them, so each atom is adjacent to an earlier one where possible.
-fn search_order(
-    selection: &[TopologyAtomIndex],
-    local: &[usize],
-    adjacency: &[Vec<usize>],
-) -> Vec<usize> {
+fn search_order(selection: &[AtomIndex], local: &[usize], adjacency: &[Vec<usize>]) -> Vec<usize> {
     let count = adjacency.len();
     let mut selected = vec![false; count];
     for index in selection {

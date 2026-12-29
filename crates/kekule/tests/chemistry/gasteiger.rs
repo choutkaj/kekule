@@ -9,26 +9,26 @@ use kekule::charges::{
     self, gasteiger_charges, ChargeError, ChargeModel, ChargeModelError, Gasteiger,
     GasteigerOptions,
 };
-use kekule::molecule::{AtomId, Molecule};
 use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
+use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
 
-fn perceived(text: &str) -> Molecule {
-    let mut molecule = smiles::to_molecules(text).unwrap().remove(0);
+fn perceived(text: &str) -> Topology {
+    let mut molecule = smiles::to_topology(text).unwrap();
     molecule.perceive().unwrap();
     molecule
 }
 
 /// A perceived molecule whose hydrogens are all atoms, after the heavy atoms.
-fn explicit(text: &str) -> Molecule {
+fn explicit(text: &str) -> Topology {
     let mut molecule = perceived(text);
     molecule.add_hydrogens(Default::default()).unwrap();
     molecule.perceive().unwrap();
     molecule
 }
 
-fn charges(molecule: &Molecule, iterations: u32) -> Vec<f64> {
+fn charges(molecule: &Topology, iterations: u32) -> Vec<f64> {
     let options = GasteigerOptions::default().with_iterations(iterations);
     let charges = gasteiger_charges(molecule, options).unwrap();
     assert_eq!(charges.atom_charges().len(), molecule.atom_count());
@@ -42,7 +42,7 @@ fn charges(molecule: &Molecule, iterations: u32) -> Vec<f64> {
             charges.atom_charges()[atom.index()]
         );
     }
-    let absent = AtomId::new(u32::try_from(molecule.atom_count()).unwrap());
+    let absent = AtomIndex::new(u32::try_from(molecule.atom_count()).unwrap());
     assert!(charges.atom(absent).is_none());
     charges.atom_charges().to_vec()
 }
@@ -148,7 +148,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         error,
         ChargeModelError::Unparameterized {
             model: Gasteiger::default().name(),
-            atoms: vec![AtomId::new(0)].into()
+            atoms: vec![AtomIndex::new(0)].into()
         }
     );
     assert_eq!(
@@ -162,7 +162,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         error,
         ChargeModelError::Unparameterized {
             model: Gasteiger::default().name(),
-            atoms: vec![AtomId::new(1)].into()
+            atoms: vec![AtomIndex::new(1)].into()
         }
     );
     // A lone ion keeps its formal charge, as in RDKit.
@@ -176,7 +176,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
 
 #[test]
 fn unperceived_molecules_fail_on_hybridization() {
-    let molecule = smiles::to_molecules("CCO").unwrap().remove(0);
+    let molecule = smiles::to_topology("CCO").unwrap();
     let error = gasteiger_charges(&molecule, GasteigerOptions::default()).unwrap_err();
     let ChargeModelError::Perception(cause) = &error else {
         panic!("{error:?}");
@@ -198,8 +198,7 @@ fn an_atom_collected_twice_breaks_conservation_and_the_model_refuses_it() {
     let q = charges(&diazete, 0);
     close(q[1], 1.0 / 3.0);
     close(q[3], 1.0 / 3.0);
-    let topology = Topology::from_molecule(diazete).unwrap();
-    let error = charges::assign(&Gasteiger::default(), topology).unwrap_err();
+    let error = charges::assign(&Gasteiger::default(), diazete).unwrap_err();
     let ChargeError::Sum { formal, sum, .. } = &error else {
         panic!("{error}");
     };
@@ -207,22 +206,23 @@ fn an_atom_collected_twice_breaks_conservation_and_the_model_refuses_it() {
     assert!((sum.as_e() - 1.0).abs() > 1e-3);
     assert!(error
         .to_string()
-        .starts_with("The charges of instance 0 sum to 0.6"));
+        .starts_with("The charges of molecule 0 sum to 0.6"));
 }
 
 #[test]
-fn the_model_names_the_definition_with_implicit_hydrogens() {
-    // C0 C1 O2 all have implicit hydrogens.
+fn the_model_names_the_molecule_with_implicit_hydrogens() {
+    // The carbons and oxygen of ethanol, atoms 3 to 5 of the topology, all
+    // have implicit hydrogens; the error names them by topology index.
     let topology = smiles::to_topology("[H]O[H].CCO").unwrap();
     let error = charges::assign(&Gasteiger::default(), topology).unwrap_err();
     let ChargeError::Model {
-        definition: Some(definition),
+        molecule: Some(molecule),
         ..
     } = &error
     else {
         panic!("{error}");
     };
-    assert_eq!(definition.index(), 1);
+    assert_eq!(*molecule, 1);
     let source = error
         .source()
         .unwrap()
@@ -231,12 +231,12 @@ fn the_model_names_the_definition_with_implicit_hydrogens() {
     assert_eq!(
         source,
         &ChargeModelError::ImplicitHydrogens {
-            atoms: vec![AtomId::new(0), AtomId::new(1), AtomId::new(2)].into()
+            atoms: vec![AtomIndex::new(3), AtomIndex::new(4), AtomIndex::new(5)].into()
         }
     );
     assert_eq!(
         kekule::diagnostics::ErrorChain::new(&error).to_string(),
-        "Cannot assign charges to definition 1. Atoms 0, 1 and 2 have implicit hydrogens. \
+        "Cannot assign charges to molecule 1. Atoms 3, 4 and 5 have implicit hydrogens. \
          Add them as explicit atoms."
     );
 }

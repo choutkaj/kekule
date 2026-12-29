@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::structure::ObservationError;
-use crate::topology::{SelectionError, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, SelectionError, Topology};
 use crate::units::{Angle, Length};
 
 #[cfg(doc)]
@@ -192,8 +192,8 @@ pub enum InteractionAngle {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InteractionEnd {
     pub(super) role: InteractionRole,
-    pub(super) atoms: Vec<TopologyAtomIndex>,
-    pub(super) hydrogen: Option<TopologyAtomIndex>,
+    pub(super) atoms: Vec<AtomIndex>,
+    pub(super) hydrogen: Option<AtomIndex>,
     pub(super) center: Point3,
     pub(super) normal: Option<Vector3>,
 }
@@ -206,12 +206,12 @@ impl InteractionEnd {
 
     /// The end's atoms in its own side's topology: one atom, a ring's atoms
     /// in order around it, or a charged group's atoms, charged atoms first.
-    pub fn atoms(&self) -> &[TopologyAtomIndex] {
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
     /// The explicit hydrogen of a hydrogen-bond donor, when it has one.
-    pub const fn hydrogen(&self) -> Option<TopologyAtomIndex> {
+    pub const fn hydrogen(&self) -> Option<AtomIndex> {
         self.hydrogen
     }
 

@@ -1,13 +1,11 @@
 //! Unified scalar and columnar annotations for canonical Kekule objects.
 //!
 //! Property scope follows the object that owns it, and each scope has its own
-//! type: definition-invariant annotations are
-//! [`MoleculeProperties`](crate::molecule::MoleculeProperties) of a
-//! [`crate::molecule::Molecule`], system annotations are
+//! type: coordinate-free annotations are
 //! [`TopologyProperties`](crate::topology::TopologyProperties) of a
 //! [`crate::topology::Topology`], and coordinate-dependent annotations are
-//! [`GeometryProperties`](crate::structure::GeometryProperties) of a [`crate::structure::Structure`], geometry,
-//! or trajectory frame. Each scope holds [`OwnerProperties`] plus one
+//! [`GeometryProperties`](crate::structure::GeometryProperties) of a
+//! [`crate::structure::Structure`], geometry, or trajectory frame. Each scope holds [`OwnerProperties`] plus one
 //! [`PropertyTable`] per entity domain, addressed by that domain's identifier
 //! ([`PropertyRow`]).
 //!
@@ -30,12 +28,12 @@
 //! # Example
 //!
 //! ```
-//! use kekule::molecule::AtomId;
+//! use kekule::topology::AtomIndex;
 //! use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 //!
-//! let mut molecule = kekule::smiles::to_molecules("CO")?.remove(0);
+//! let mut molecule = kekule::smiles::to_topology("CO")?;
 //! let charge = PropertyKey::new("partial_charge")?;
-//! let oxygen = AtomId::new(1);
+//! let oxygen = AtomIndex::new(1);
 //! molecule.properties_mut().atoms_mut().set_value(
 //!     charge.clone(),
 //!     oxygen,
@@ -48,7 +46,7 @@
 //!     atoms.value(&charge, oxygen)?,
 //!     Some(PropertyValue::Real { value: -0.5, unit: PropertyUnit::ElementaryCharge }),
 //! );
-//! assert_eq!(atoms.value(&charge, AtomId::new(0))?, None);
+//! assert_eq!(atoms.value(&charge, AtomIndex::new(0))?, None);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -75,8 +73,7 @@ pub use key::{PropertyKey, MAX_PROPERTY_KEY_LEN};
 pub use name::{NamespacedName, NamespacedNameError};
 pub use owner::OwnerProperties;
 pub(crate) use raw_table::RawPropertyTable;
-pub(crate) use rows::{HandleSlots, LiveRows, RowLiveness};
-pub(crate) use table::live_column;
+pub(crate) use rows::{LiveRows, RowLiveness};
 pub use table::{PropertyTable, PropertyTableMut};
 pub(crate) use table_rows::property_row;
 pub(crate) use table_rows::property_rows;

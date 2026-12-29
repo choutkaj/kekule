@@ -932,14 +932,13 @@ pub(crate) fn index_mismatch(
 /// # Examples
 ///
 /// ```no_run
-/// use kekule::{smiles, topology::Topology};
+/// use kekule::smiles;
 /// use kekule::traj::io::{
 ///     open_indexed_trajectory, TrajectoryOpenNote, TrajectoryOpenOptions,
 /// };
 /// use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 ///
-/// let molecule = smiles::to_molecules("CC")?.pop().unwrap();
-/// let topology = std::sync::Arc::new(Topology::from_molecule(molecule)?);
+/// let topology = std::sync::Arc::new(smiles::to_topology("CC")?);
 /// let reader = open_indexed_trajectory("ethane.xtc", topology.clone(), Default::default())?;
 /// std::fs::write("ethane.xtc.index", reader.to_frame_index().to_bytes())?;
 ///

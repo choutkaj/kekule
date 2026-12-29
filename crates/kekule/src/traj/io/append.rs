@@ -157,12 +157,11 @@ struct Kept {
 /// ```no_run
 /// use std::sync::Arc;
 ///
-/// use kekule::{smiles, topology::Topology};
+/// use kekule::smiles;
 /// use kekule::traj::io::{append_trajectory, KeepFrames, TrajectoryWriteOptions};
 /// use kekule::traj::{TrajectoryFormat, TrajectoryWriter};
 ///
-/// let molecule = smiles::to_molecules("CC")?.pop().unwrap();
-/// let topology = Arc::new(Topology::from_molecule(molecule)?);
+/// let topology = Arc::new(smiles::to_topology("CC")?);
 /// // The run was checkpointed at step 5000 and restarts from there.
 /// let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
 /// let (mut writer, report) =

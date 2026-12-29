@@ -5,16 +5,15 @@ use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
 use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::{Matrix3, PeriodicCell, Point3, Vector3};
-use crate::molecule::AtomId;
 use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
 use crate::provenance::{
     AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
-    InstanceProvenance, PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource,
-    SourcedStructureSet, StructureProvenance, SymmetryLink,
+    PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, SourcedStructureSet,
+    StructureProvenance, SymmetryLink,
 };
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
+use crate::topology::{AtomIndex, ChainIndex, ResidueIndex};
 
 const MODELS: &str = "data_demo
 loop_
@@ -33,25 +32,22 @@ O O HOH A 1 0.1 0.0 0.0 2
 O O HOH B 2 3.1 0.0 0.0 2
 ";
 
-fn atom(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
+fn atom(index: u32) -> AtomIndex {
+    AtomIndex::new(index)
 }
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
 }
 
-fn atom_provenance(id: InstanceAtomId, order: usize, full: bool) -> AtomProvenance {
+fn atom_provenance(order: usize, full: bool) -> AtomProvenance {
     let text = |value: &str| full.then(|| value.to_owned());
     AtomProvenance {
-        atom: id,
         type_symbol: "O".into(),
         source_line: 1_000_000 + order,
         source_order: order,
         atom_site_id: text(&format!("{}", order + 1)),
-        label_atom_name: text("O"),
         atom_name: "O".into(),
-        auth_atom_name: text("OW"),
         label_component_id: text("HOH"),
         component_id: "HOH".into(),
         auth_component_id: text("WAT"),
@@ -97,31 +93,17 @@ fn crystal() -> Crystal {
     Crystal::new(cell, SpaceGroup::from_operations(operations).unwrap()).unwrap()
 }
 
-/// Provenance with every field, polymer type, and code origin. Its atoms all
-/// refer to their own instance unless `foreign`.
+/// Provenance with every field, polymer type, and code origin, of both
+/// atoms of the structure, or with `foreign` of its second atom alone.
 pub(super) fn provenance(foreign: bool) -> StructureProvenance {
-    let other = if foreign { atom(9, 4) } else { atom(1, 1) };
-    let instances = vec![
-        InstanceProvenance {
-            molecule: MoleculeInstanceId::new(0),
-            coordinate_model_id: "MODELX".into(),
-            asym_ids: strings(&["A"]),
-            entity_ids: strings(&["1", "2"]),
-            entity_kinds: vec![EntityKind::Water, EntityKind::Other("odd".into())],
-            atoms: vec![atom_provenance(atom(0, 0), 0, true)],
-        },
-        InstanceProvenance {
-            molecule: MoleculeInstanceId::new(1),
-            coordinate_model_id: "MODELX".into(),
-            asym_ids: strings(&["B", "C"]),
-            entity_ids: Vec::new(),
-            entity_kinds: vec![EntityKind::Polymer, EntityKind::Branched],
-            atoms: vec![
-                atom_provenance(atom(1, 0), 1, false),
-                atom_provenance(other, 2, true),
-            ],
-        },
-    ];
+    let atoms = if foreign {
+        vec![None, Some(atom_provenance(2, true))]
+    } else {
+        vec![
+            Some(atom_provenance(0, true)),
+            Some(atom_provenance(1, false)),
+        ]
+    };
     let code = |code: &str, origin, parents: &[&str]| ResidueCode {
         code: code.into(),
         origin,
@@ -155,7 +137,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
     ];
     let positions = vec![
         SequencePosition {
-            residue: Some(ResidueId::new(0)),
+            residue: Some(ResidueIndex::new(0)),
             author_seq_id: Some("1".into()),
             insertion_code: None,
         },
@@ -198,7 +180,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
                 PolymerEntityInstance {
                     asym_id: "A".into(),
                     author_chain_id: Some("Z".into()),
-                    chain: Some(ChainId::new(0)),
+                    chain: Some(ChainIndex::new(0)),
                     positions: positions.clone(),
                 },
                 PolymerEntityInstance {
@@ -220,7 +202,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
         crystal: Some(crystal()),
         symmetry_links: vec![
             SymmetryLink {
-                atoms: [atom(0, 0), atom(1, 0)],
+                atoms: [atom(0), atom(1)],
                 copies: [
                     SymmetryCopy::new(0, [0; 3]),
                     SymmetryCopy::new(3, [1, 0, -1]),
@@ -230,7 +212,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
                 source_line: Some(78),
             },
             SymmetryLink {
-                atoms: [atom(1, 0), atom(0, 0)],
+                atoms: [atom(1), atom(0)],
                 copies: [
                     SymmetryCopy::new(1, [-12, 0, 3]),
                     SymmetryCopy::new(0, [0; 3]),
@@ -240,16 +222,16 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
                 source_line: None,
             },
         ],
-        instances,
+        atoms,
         coordination: vec![
             CoordinationProvenance {
-                atoms: [atom(0, 0), atom(1, 0)],
+                atoms: [atom(0), atom(1)],
                 connection_id: Some("metalc1".into()),
                 connection_type: "metalc".into(),
                 source_line: Some(77),
             },
             CoordinationProvenance {
-                atoms: [atom(1, 0), atom(0, 0)],
+                atoms: [atom(1), atom(0)],
                 connection_id: None,
                 connection_type: "LINK".into(),
                 source_line: None,
@@ -380,12 +362,12 @@ fn every_provenance_field_round_trips() {
     )
     .unwrap()
     .0;
-    assert_eq!(bytes[12], 4, "a structure set");
+    assert_eq!(bytes[12], 3, "a structure set");
     let decoded = read(&bytes).unwrap().into_sourced_structure_set().unwrap();
     assert_eq!(decoded.provenance(), provenances.as_slice());
     let decoded_set = decoded.structure_set();
     assert_eq!(decoded_set.len(), 2);
-    assert!(decoded_set.topology().same_layout(set.topology()));
+    assert_eq!(decoded_set.topology(), set.topology());
     assert_eq!(decoded_set.properties(), set.properties());
     for (decoded, original) in decoded_set.iter().zip(set.iter()) {
         assert_eq!(decoded.payload(), original.payload());
@@ -476,7 +458,7 @@ fn corrupt_provenance_fails_cleanly() {
     .0;
     // The provenance's chunk follows the structure's, before the end marker.
     let start = plain.len() - 8;
-    assert_eq!((plain[12], bytes[12]), (3, 3));
+    assert_eq!((plain[12], bytes[12]), (2, 2));
     assert_eq!(bytes[..start], plain[..start]);
     assert_eq!(&bytes[start..start + 4], b"PROV");
 
@@ -502,15 +484,16 @@ fn corrupt_provenance_fails_cleanly() {
             u32::MAX.to_le_bytes().to_vec(),
             "A required string is absent.",
         ),
-        // The width of the coordinate models' indices.
+        // The width of the author component identifiers' indices, after
+        // their table of "WAT".
         (
-            find(&bytes, b"MODELX") + 6,
+            find(&bytes, b"WAT") + 3,
             vec![3],
             "The integer width 3 is not 1, 2, 4, or 8 bytes.",
         ),
-        // The coordinate model index of the first instance.
+        // The author component identifier index of the first atom.
         (
-            find(&bytes, b"MODELX") + 7,
+            find(&bytes, b"WAT") + 4,
             vec![5],
             "The string index 5 is out of range.",
         ),
@@ -579,11 +562,13 @@ fn sourced_structure_sets_need_one_provenance_per_geometry() {
 /// `provenance(false)` with a source order past one byte.
 fn every_code_provenance() -> StructureProvenance {
     let mut provenance = provenance(false);
-    provenance.instances[0].atoms[0].source_order = 300;
+    if let Some(atom) = &mut provenance.atoms[0] {
+        atom.source_order = 300;
+    }
     provenance
 }
 
-/// The folder of the newest native fixture generation: `v1`, then `v1-2`,
+/// The folder of the newest native fixture generation: `v2`, then `v2-2`,
 /// and so on.
 pub(super) fn newest_generation() -> std::path::PathBuf {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native");

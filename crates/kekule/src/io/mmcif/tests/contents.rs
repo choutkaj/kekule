@@ -1,12 +1,12 @@
+use crate::fixed_u32_id::FixedId;
 use crate::math::Point3;
 use crate::mmcif::{self, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions};
 use crate::molecule::{Atom, BondOrder, Element};
-use crate::provenance::{EntityKind, InstanceProvenance, StructureProvenance};
+use crate::provenance::{AtomProvenance, EntityKind, StructureProvenance};
 
-use crate::structure::{Positions, Structure, StructureBuilder};
+use crate::structure::{Positions, Structure};
 use crate::test_fixtures::{mmcif_issue, test_positions};
-use crate::topology::AtomSiteMetadata;
-use crate::topology::{InstanceAtomId, MoleculeInstanceId};
+use crate::topology::{polymer, AtomIndex, TopologyEditor};
 
 const SPLIT_SOURCE_CHAIN: &str = r#"
 data_split_source_chain
@@ -43,13 +43,13 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     let interpreted = (parse(SPLIT_SOURCE_CHAIN))
         .interpret(Default::default())
         .unwrap();
-    assert_eq!(interpreted.topology().instance_count(), 2);
+    assert_eq!(interpreted.topology().molecule_count(), 2);
     assert_eq!(interpreted.topology().chains().count(), 1);
     assert!(interpreted
         .provenance()
-        .instances()
+        .atoms()
         .iter()
-        .flat_map(|instance| instance.atoms())
+        .flatten()
         .all(|atom| {
             atom.entity_id() == Some("7") && atom.entity_kind() == &EntityKind::Polymer
         }));
@@ -83,21 +83,16 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     }));
 
     let round_trip = document.interpret(Default::default()).unwrap();
-    assert_eq!(round_trip.topology().instance_count(), 2);
+    assert_eq!(round_trip.topology().molecule_count(), 2);
     assert_eq!(round_trip.topology().chains().count(), 1);
     assert_eq!(round_trip.topology().bond_count(), 0);
     assert!(round_trip
-        .provenance()
-        .instances()
-        .iter()
-        .all(|instance| { instance.entity_kinds() == [EntityKind::Polymer] }));
+        .topology()
+        .molecules()
+        .all(|molecule| round_trip.provenance().entity_kinds(molecule) == [EntityKind::Polymer]));
 
     let mut generic = MmcifEntityClassifications::new();
-    for molecule in interpreted
-        .topology()
-        .instances()
-        .map(|molecule| molecule.id())
-    {
+    for molecule in 0..interpreted.topology().molecule_count() {
         generic.insert(molecule, EntityKind::Polymer).unwrap();
     }
     let generic_written = mmcif::write(
@@ -110,31 +105,37 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     let generic_round_trip = (parse(&generic_written))
         .interpret(Default::default())
         .unwrap();
-    assert_eq!(generic_round_trip.topology().instance_count(), 2);
+    assert_eq!(generic_round_trip.topology().molecule_count(), 2);
     assert_eq!(generic_round_trip.topology().chains().count(), 1);
 
     let mut conflicting = MmcifEntityClassifications::new();
-    let molecules = interpreted
+    conflicting.insert(0, EntityKind::Polymer).unwrap();
+    conflicting.insert(1, EntityKind::NonPolymer).unwrap();
+    // Without provenance nothing says the two residues were read as one asym,
+    // so molecules stated as different kinds become asyms of their own.
+    let split_written = mmcif::write(
+        [mmcif::MmcifBlockSource::structure(interpreted.structure())
+            .with_classifications(&conflicting)],
+        MmcifWriteOptions::default(),
+    )
+    .map(|(text, _)| text)
+    .expect("classifications without provenance split the chain's asyms");
+    let split_round_trip = (parse(&split_written))
+        .interpret(Default::default())
+        .unwrap();
+    let kinds = split_round_trip
         .topology()
-        .instance_records()
-        .map(|(molecule, _)| molecule)
+        .molecules()
+        .map(|molecule| split_round_trip.provenance().entity_kinds(molecule))
         .collect::<Vec<_>>();
-    conflicting
-        .insert(molecules[0], EntityKind::Polymer)
-        .unwrap();
-    conflicting
-        .insert(molecules[1], EntityKind::NonPolymer)
-        .unwrap();
-    assert!(matches!(
-        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(interpreted.structure()).with_classifications(&conflicting)], MmcifWriteOptions::default()).map(|(text, _)| text)),
-        Some(MmcifWriteErrorKind::ConflictingAsymEntityClassifications {
-            asym_id,
-            ..
-        }) if asym_id == "A"
-    ));
+    assert_eq!(
+        kinds,
+        [vec![EntityKind::Polymer], vec![EntityKind::NonPolymer]]
+    );
 
     let mut contradictory = interpreted.provenance().clone();
-    contradictory.instances[1].atoms[0].entity_id = Some("8".to_owned());
+    // The atom of the second molecule.
+    contradictory.atoms[1].as_mut().unwrap().entity_id = Some("8".to_owned());
     assert!(matches!(
         mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(interpreted.structure()).with_provenance(std::slice::from_ref(&contradictory))], MmcifWriteOptions::default()).map(|(text, _)| text)),
         Some(MmcifWriteErrorKind::ConflictingAsymEntityIds { asym_id, .. })
@@ -145,44 +146,21 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
 #[test]
 fn mmcif_writer_rejects_ambiguous_atom_identity() {
     let carbon = Element::from_symbol("C").unwrap();
-    let mut graph = crate::molecule::MoleculeEditor::new();
-    let left = graph
-        .add_atom(Atom::new(carbon))
-        .expect("atom identifier capacity");
-    let right = graph
-        .add_atom(Atom::new(carbon))
-        .expect("atom identifier capacity");
-    graph
-        .add_bond(left, right, BondOrder::Single)
-        .expect("connected duplicate-identity fixture");
-    let positions = test_positions(vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)]);
-    let macro_molecule = graph.finish().unwrap();
-    let mut builder = StructureBuilder::new();
-    let instance = builder
-        .add_molecule(macro_molecule.clone(), &positions)
-        .unwrap();
-    let chain = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("A", None)
-        .unwrap();
-    let residue = builder
-        .topology_mut()
-        .hierarchy_mut()
+    let mut editor = TopologyEditor::new();
+    let left = editor.add_atom(Atom::new(carbon)).unwrap();
+    let right = editor.add_atom(Atom::new(carbon)).unwrap();
+    editor.add_bond(left, right, BondOrder::Single).unwrap();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, "GLY", Some(1), None, None)
         .unwrap();
     for atom in [left, right] {
-        builder
-            .topology_mut()
-            .hierarchy_mut()
-            .add_atom_site(
-                residue,
-                InstanceAtomId::new(instance, atom),
-                AtomSiteMetadata::default().with_label_atom_id(Some("CA".to_owned())),
-            )
-            .unwrap();
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
+        editor.set_label_atom_name(atom, Some("CA")).unwrap();
     }
-    let structure = builder.build().unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    let positions = test_positions(vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0)]);
+    let structure = Structure::new(topology, positions).unwrap();
     let provenance = provenance_with_entity_kinds(&structure, &[EntityKind::NonPolymer]);
     assert!(matches!(
         mmcif_issue(
@@ -315,31 +293,24 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
 
 #[test]
 fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classifications() {
-    let structure = hierarchical_single_atom_structure("NAG", "C1", "C");
-    let molecule = structure.topology().instance_records().next().unwrap().0;
+    // The atoms of one molecule outside the hierarchy state two kinds.
+    let pair = small_structure(&["C", "C"]);
     let provenance =
-        provenance_with_entity_kinds(&structure, &[EntityKind::Polymer, EntityKind::Branched]);
+        provenance_with_entity_kinds(&pair, &[EntityKind::Polymer, EntityKind::Branched]);
     assert!(matches!(
-        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(&structure).with_provenance(std::slice::from_ref(&provenance))], MmcifWriteOptions::default()).map(|(text, _)| text)),
-        Some(MmcifWriteErrorKind::ConflictingEntityClassifications {
-            molecule: conflicted,
-            ..
-        }) if conflicted == molecule
-    ));
-
-    let provenance = provenance_with_entity_kinds(&structure, &[]);
-    assert_eq!(
         mmcif_issue(
             mmcif::write(
-                [mmcif::MmcifBlockSource::structure(&structure)
+                [mmcif::MmcifBlockSource::structure(&pair)
                     .with_provenance(std::slice::from_ref(&provenance))],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
         ),
-        Some(MmcifWriteErrorKind::MissingEntityClassification(molecule))
-    );
+        Some(MmcifWriteErrorKind::ConflictingEntityClassifications { molecule: 0, .. })
+    ));
 
+    let structure = hierarchical_single_atom_structure("NAG", "C1", "C");
+    let molecule = 0;
     let provenance = provenance_with_entity_kinds(
         &structure,
         &[EntityKind::Other("unsupported-kind".to_owned())],
@@ -359,20 +330,6 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
         })
     );
 
-    let mut provenance = provenance_with_entity_kinds(&structure, &[EntityKind::Branched]);
-    provenance.instances.push(provenance.instances[0].clone());
-    assert_eq!(
-        mmcif_issue(
-            mmcif::write(
-                [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_provenance(std::slice::from_ref(&provenance))],
-                MmcifWriteOptions::default()
-            )
-            .map(|(text, _)| text)
-        ),
-        Some(MmcifWriteErrorKind::DuplicateEntityClassification(molecule))
-    );
-
     let mut duplicate = MmcifEntityClassifications::new();
     duplicate.insert(molecule, EntityKind::Branched).unwrap();
     assert_eq!(
@@ -380,7 +337,7 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
         Some(MmcifWriteErrorKind::DuplicateEntityClassification(molecule))
     );
 
-    let unknown = MoleculeInstanceId::new(u32::MAX);
+    let unknown = structure.topology().molecule_count();
     let mut classifications = MmcifEntityClassifications::new();
     classifications
         .insert(unknown, EntityKind::NonPolymer)
@@ -412,47 +369,77 @@ fn written_entity_types(text: &str) -> Vec<String> {
 
 fn classifications_for(structure: &Structure, kind: EntityKind) -> MmcifEntityClassifications {
     let mut classifications = MmcifEntityClassifications::new();
-    for molecule in structure
-        .topology()
-        .instances()
-        .map(|molecule| molecule.id())
-    {
+    for molecule in 0..structure.topology().molecule_count() {
         classifications.insert(molecule, kind.clone()).unwrap();
     }
     classifications
 }
 
+/// Provenance of every atom, read from the chain of its residue, with the
+/// entity kinds `kinds` in turn: atom `i` takes `kinds[i % kinds.len()]`.
 fn provenance_with_entity_kinds(
     structure: &Structure,
     kinds: &[EntityKind],
 ) -> StructureProvenance {
-    StructureProvenance {
-        instances: structure
-            .topology()
-            .instance_records()
-            .map(|(molecule, _)| InstanceProvenance {
-                molecule,
-                coordinate_model_id: "1".to_owned(),
-                asym_ids: Vec::new(),
-                entity_ids: Vec::new(),
-                entity_kinds: kinds.to_vec(),
-                atoms: Vec::new(),
+    let topology = structure.topology();
+    let atoms = (0..topology.atom_count())
+        .map(|index| {
+            let atom = AtomIndex::from_index(index);
+            let residue = topology.residue_of(atom);
+            Some(AtomProvenance {
+                type_symbol: topology.atom(atom).unwrap().element.symbol().to_owned(),
+                source_line: index + 1,
+                source_order: index,
+                atom_site_id: Some((index + 1).to_string()),
+                atom_name: polymer::atom_name(topology, atom)
+                    .unwrap_or_default()
+                    .to_owned(),
+                label_component_id: None,
+                component_id: residue.map_or("MOL", |residue| residue.name()).to_owned(),
+                auth_component_id: None,
+                label_asym_id: None,
+                asym_id: residue
+                    .map_or_else(String::new, |residue| residue.chain().label_id().to_owned()),
+                auth_asym_id: None,
+                entity_id: None,
+                entity_kind: kinds[index % kinds.len()].clone(),
+                residue_key: String::new(),
+                label_sequence_id: residue.and_then(|residue| residue.label_seq_id()),
+                author_sequence_id: None,
+                insertion_code: None,
+                occurrence: None,
+                selected_alternate_location: None,
             })
-            .collect(),
+        })
+        .collect();
+    StructureProvenance {
+        atoms,
         ..StructureProvenance::default()
     }
 }
 
+/// One molecule outside the hierarchy: a chain of atoms of `elements`.
+fn small_structure(elements: &[&str]) -> Structure {
+    let mut editor = TopologyEditor::new();
+    let atoms = elements
+        .iter()
+        .map(|element| {
+            editor
+                .add_atom(Atom::new(Element::from_symbol(element).unwrap()))
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    for pair in atoms.windows(2) {
+        editor
+            .add_bond(pair[0], pair[1], BondOrder::Single)
+            .unwrap();
+    }
+    let (topology, _) = editor.finish().unwrap();
+    Structure::new(topology, Positions::zeros(atoms.len())).unwrap()
+}
+
 fn small_single_atom_structure(element: &str) -> Structure {
-    let mut graph = crate::molecule::MoleculeEditor::new();
-    graph
-        .add_atom(Atom::new(Element::from_symbol(element).unwrap()))
-        .unwrap();
-    let positions = Positions::zeros(1);
-    let molecule = graph.finish().unwrap();
-    let mut builder = StructureBuilder::new();
-    builder.add_molecule(molecule.clone(), &positions).unwrap();
-    builder.build().unwrap()
+    small_structure(&[element])
 }
 
 fn hierarchical_single_atom_structure(
@@ -460,76 +447,43 @@ fn hierarchical_single_atom_structure(
     atom_name: &str,
     element: &str,
 ) -> Structure {
-    let mut graph = crate::molecule::MoleculeEditor::new();
-    let atom = graph
+    let mut editor = TopologyEditor::new();
+    let atom = editor
         .add_atom(Atom::new(Element::from_symbol(element).unwrap()))
         .unwrap();
-    let positions = Positions::zeros(1);
-    let molecule = graph.finish().unwrap();
-    let mut builder = StructureBuilder::new();
-    let instance = builder.add_molecule(molecule.clone(), &positions).unwrap();
-    let chain = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("A", None)
-        .unwrap();
-    let residue = builder
-        .topology_mut()
-        .hierarchy_mut()
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor
         .add_residue(chain, component, Some(1), None, None)
         .unwrap();
-    builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_atom_site(
-            residue,
-            InstanceAtomId::new(instance, atom),
-            AtomSiteMetadata::default().with_label_atom_id(Some(atom_name.to_owned())),
-        )
-        .unwrap();
-    builder.build().unwrap()
+    editor.set_atom_residue(atom, Some(residue)).unwrap();
+    editor.set_label_atom_name(atom, Some(atom_name)).unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    Structure::new(topology, Positions::zeros(1)).unwrap()
 }
 
 fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Structure {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = components
         .iter()
         .map(|_| {
-            graph
+            editor
                 .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
                 .unwrap()
         })
         .collect::<Vec<_>>();
     for &(left, right) in bonds {
-        graph
+        editor
             .add_bond(atoms[left], atoms[right], BondOrder::Single)
             .unwrap();
     }
-    let molecule = graph.finish().unwrap();
-    let mut builder = StructureBuilder::new();
-    let instance = builder
-        .add_molecule(molecule.clone(), &Positions::zeros(atoms.len()))
-        .unwrap();
-    let chain = builder
-        .topology_mut()
-        .hierarchy_mut()
-        .add_chain("A", None)
-        .unwrap();
-    for (index, (&component, atom)) in components.iter().zip(atoms).enumerate() {
-        let residue = builder
-            .topology_mut()
-            .hierarchy_mut()
+    let chain = editor.add_chain("A", None).unwrap();
+    for (index, (&component, &atom)) in components.iter().zip(&atoms).enumerate() {
+        let residue = editor
             .add_residue(chain, component, Some(index as i32 + 1), None, None)
             .unwrap();
-        builder
-            .topology_mut()
-            .hierarchy_mut()
-            .add_atom_site(
-                residue,
-                InstanceAtomId::new(instance, atom),
-                AtomSiteMetadata::default().with_label_atom_id(Some("C1".to_owned())),
-            )
-            .unwrap();
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
+        editor.set_label_atom_name(atom, Some("C1")).unwrap();
     }
-    builder.build().unwrap()
+    let (topology, _) = editor.finish().unwrap();
+    Structure::new(topology, Positions::zeros(atoms.len())).unwrap()
 }

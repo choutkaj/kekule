@@ -5,9 +5,9 @@ use std::sync::{Arc, OnceLock};
 
 use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
 use kekule::math::{Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Positions, Structure};
-use kekule::topology::Topology;
+use kekule::topology::{Topology, TopologyEditor};
 use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential};
 use serde_json::Value;
 
@@ -15,7 +15,7 @@ use serde_json::Value;
 /// evaluated it with one parameter set.
 pub struct Golden {
     pub id: String,
-    pub molecule: Molecule,
+    pub molecule: Topology,
     pub charges: Vec<f64>,
     pub points: Vec<Point3>,
     pub atom_types: Vec<String>,
@@ -70,7 +70,7 @@ pub fn golden_eeq_graph() -> &'static [Golden] {
 }
 
 fn read(value: &Value) -> Golden {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let formal = value["formal_charges"].as_array().unwrap();
     let mut atoms = Vec::new();
     for (element, formal) in value["elements"].as_array().unwrap().iter().zip(formal) {
@@ -98,7 +98,7 @@ fn read(value: &Value) -> Golden {
     let strings = value["atom_types"].as_array().unwrap().iter();
     Golden {
         id: value["id"].as_str().unwrap().to_owned(),
-        molecule: editor.finish().unwrap(),
+        molecule: editor.finish().unwrap().0,
         charges: floats(&value["charges"]),
         points: rows("positions_nm")
             .iter()
@@ -115,7 +115,7 @@ fn read(value: &Value) -> Golden {
 
 impl Golden {
     pub fn topology(&self) -> Arc<Topology> {
-        Arc::new(Topology::from_molecule(self.molecule.clone()).unwrap())
+        Arc::new(self.molecule.clone())
     }
 
     /// The Ash potential of this molecule and its structure.
@@ -134,11 +134,20 @@ impl Golden {
     }
 }
 
+/// The molecules of `parts`, one after another, in one topology.
+pub fn combined<'a>(parts: impl IntoIterator<Item = &'a Topology>) -> Topology {
+    let mut editor = TopologyEditor::new();
+    for part in parts {
+        editor.append(part).unwrap();
+    }
+    editor.finish().unwrap().0
+}
+
 /// Charges in e said to come from the model `name`.
 pub fn charges(topology: &Arc<Topology>, values: Vec<f64>, name: &str) -> PartialCharges {
     let origin = ChargeOrigin::new(ChargeModelName::new(name.to_owned()).unwrap());
-    let origins = vec![origin; topology.instance_count()];
-    PartialCharges::from_instances(Arc::clone(topology), values, origins).unwrap()
+    let origins = vec![origin; topology.molecule_count()];
+    PartialCharges::from_molecules(Arc::clone(topology), values, origins).unwrap()
 }
 
 pub fn structure(topology: &Arc<Topology>, points: Vec<Point3>) -> Structure {

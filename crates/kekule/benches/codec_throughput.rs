@@ -287,18 +287,17 @@ where
 }
 
 fn topology(atom_count: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
-    let mut molecule = kekule::molecule::MoleculeEditor::new();
+    let mut editor = kekule::topology::TopologyEditor::new();
     let carbon = Element::from_symbol("C").expect("carbon is a built-in element");
     let mut previous = None;
     for _ in 0..atom_count {
-        let atom = molecule.add_atom(Atom::new(carbon))?;
+        let atom = editor.add_atom(Atom::new(carbon))?;
         if let Some(parent) = previous {
-            molecule.add_bond(parent, atom, kekule::molecule::BondOrder::Single)?;
+            editor.add_bond(parent, atom, kekule::molecule::BondOrder::Single)?;
         }
         previous = Some(atom);
     }
-    let molecule = molecule.finish()?;
-    Ok(Arc::new(Topology::from_molecule(molecule)?))
+    Ok(Arc::new(editor.finish()?.0))
 }
 
 fn positions(topology: &Topology) -> Vec<Point3> {

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Geometry, Positions, StructureView};
-use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{TrajectoryFormat, TrajectoryWriter};
@@ -18,17 +18,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .map(PathBuf::from)
         .ok_or("usage: dcd_interop_writer OUTPUT.dcd")?;
-    let mut molecule = kekule::molecule::MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut atoms = Vec::new();
     for symbol in ["C", "H", "O"] {
-        atoms.push(molecule.add_atom(Atom::new(
+        atoms.push(editor.add_atom(Atom::new(
             Element::from_symbol(symbol).ok_or("unknown element")?,
         ))?);
     }
-    molecule.add_bond(atoms[0], atoms[1], BondOrder::Single)?;
-    molecule.add_bond(atoms[0], atoms[2], BondOrder::Single)?;
-    let molecule = molecule.finish()?;
-    let topology = Arc::new(Topology::from_molecule(molecule)?);
+    editor.add_bond(atoms[0], atoms[1], BondOrder::Single)?;
+    editor.add_bond(atoms[0], atoms[2], BondOrder::Single)?;
+    let (topology, _) = editor.finish()?;
+    let topology = Arc::new(topology);
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
         .with_overwrite_policy(OverwritePolicy::Replace)
         .with_dcd_options(

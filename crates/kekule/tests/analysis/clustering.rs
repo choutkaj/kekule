@@ -105,7 +105,7 @@ fn log_populations(clustering: &Clustering, weights: &[Option<f64>]) -> Vec<f64>
 
 /// Shape A, A moved, its mirror B, and B moved, weighted 1, 3, 2, 1.
 fn two_shapes() -> (Arc<Topology>, StructureSet, Weights) {
-    let topology = kekule::smiles::to_topology("CCCC").unwrap();
+    let topology = Arc::new(kekule::smiles::to_topology("CCCC").unwrap());
     let members = [
         (shape(false, false), 1.0),
         (shape(false, true), 3.0),
@@ -215,11 +215,8 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
         );
     }
     let radius = Length::from_nm(0.1);
-    let two_atoms = AtomSelection::from_atoms(
-        Arc::clone(&topology),
-        topology.atom_ids()[..2].iter().copied(),
-    )
-    .unwrap();
+    let two_atoms =
+        AtomSelection::from_atoms(Arc::clone(&topology), topology.atom_ids().take(2)).unwrap();
     assert_eq!(
         set.cluster_by_radius(radius, &two_atoms, weights, Default::default()),
         Err(ClusteringError::Alignment(Box::new(
@@ -253,7 +250,7 @@ fn radius_clustering_rejects_invalid_radii_and_unfittable_members() {
 fn symmetric_radius_clustering_merges_rotamers() {
     // Acetate and a copy with its oxygens exchanged, lifted out of the plane
     // so no rotation exchanges them.
-    let topology = kekule::smiles::to_topology("CC(=O)[O-]").unwrap();
+    let topology = Arc::new(kekule::smiles::to_topology("CC(=O)[O-]").unwrap());
     let acetate = |o2: f64, o3: f64| {
         vec![
             Point3::new(0.0, 0.0, 0.0),
@@ -796,7 +793,7 @@ fn member_distances_do_not_depend_on_member_order() {
     }
 
     // Exchanging two atoms makes each fit depend on which member moves.
-    let ids = topology.atom_ids();
+    let ids = topology.atom_ids().collect::<Vec<_>>();
     let exchanged = AtomCorrespondence::from_pairs(
         Arc::clone(&topology),
         Arc::clone(&topology),

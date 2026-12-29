@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::labels::author_label;
 use super::{AlignmentError, AmbiguousLabel, AtomCorrespondence, CorrespondenceSide};
 use crate::sequence::{self, ChainSequence, SequenceAlignment, SequenceOptions};
-use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, Topology};
 
 /// An [`AtomCorrespondence`] made by aligning the chain sequences of two
 /// selections, with the alignment, the two chains, and the selected atoms of
@@ -231,8 +231,9 @@ fn selected_chains(
                 topology
                     .residue(monomer.residue())
                     .expect("a monomer of the topology")
-                    .atom_sites()
-                    .any(|site| selection.contains_at(site.atom_index()))
+                    .atoms()
+                    .iter()
+                    .any(|&atom| selection.contains(atom))
             })
         })
         .collect();
@@ -256,25 +257,26 @@ fn residue_atoms<'a>(
     selection: &'a AtomSelection,
     chain: &ChainSequence,
     side: CorrespondenceSide,
-) -> Result<Vec<Vec<(&'a str, TopologyAtomIndex)>>, AlignmentError> {
+) -> Result<Vec<Vec<(&'a str, AtomIndex)>>, AlignmentError> {
     let topology: &'a Topology = selection.topology();
     // Repeated names by the dense index of their first atom.
-    let mut ambiguous: Vec<(TopologyAtomIndex, AmbiguousLabel)> = Vec::new();
+    let mut ambiguous: Vec<(AtomIndex, AmbiguousLabel)> = Vec::new();
     let mut monomers = Vec::with_capacity(chain.monomers().len());
     for monomer in chain.monomers() {
         let residue = topology
             .residue(monomer.residue())
             .expect("a monomer of the topology");
-        let mut atoms: Vec<(&str, TopologyAtomIndex)> = Vec::new();
+        let mut atoms: Vec<(&str, AtomIndex)> = Vec::new();
         // Repeated names by their first atom, with the atoms after it.
-        let mut repeated: BTreeMap<TopologyAtomIndex, Vec<TopologyAtomIndex>> = BTreeMap::new();
-        for site in residue.atom_sites() {
-            let index = site.atom_index();
-            if !selection.contains_at(index) {
+        let mut repeated: BTreeMap<AtomIndex, Vec<AtomIndex>> = BTreeMap::new();
+        for &index in residue.atoms() {
+            if !selection.contains(index) {
                 continue;
             }
-            let metadata = site.metadata();
-            let Some(name) = metadata.auth_atom_id().or(metadata.label_atom_id()) else {
+            let Some(name) = topology
+                .author_atom_name(index)
+                .or(topology.label_atom_name(index))
+            else {
                 continue;
             };
             match atoms.iter().find(|(known, _)| *known == name) {
@@ -283,12 +285,11 @@ fn residue_atoms<'a>(
             }
         }
         for (first, others) in repeated {
-            let atom_id = |index| topology.atom_id(index).expect("a selected atom");
             ambiguous.push((
                 first,
                 AmbiguousLabel {
                     label: author_label(topology, first),
-                    atoms: std::iter::once(first).chain(others).map(atom_id).collect(),
+                    atoms: std::iter::once(first).chain(others).collect(),
                 },
             ));
         }
@@ -305,10 +306,7 @@ fn residue_atoms<'a>(
 }
 
 /// The selected atoms that no pair names.
-fn unpaired(
-    selection: &AtomSelection,
-    paired: impl Iterator<Item = TopologyAtomIndex>,
-) -> AtomSelection {
+fn unpaired(selection: &AtomSelection, paired: impl Iterator<Item = AtomIndex>) -> AtomSelection {
     let indices = selection.indices();
     let mut is_paired = vec![false; indices.len()];
     for atom in paired {

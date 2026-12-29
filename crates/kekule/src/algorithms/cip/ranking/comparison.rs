@@ -4,7 +4,7 @@ pub(super) fn compare(
     left: &LigandTree,
     right: &LigandTree,
     rule: SequenceRule,
-    rule6_reference: Option<AtomId>,
+    rule6_reference: Option<AtomIndex>,
 ) -> Ordering {
     Comparison {
         rule6_reference,
@@ -18,7 +18,7 @@ pub(super) fn compare(
 /// the same atom can carry different ring duplicates and auxiliary descriptors.
 /// Pointers are used solely as keys and are never dereferenced.
 struct Comparison<'a> {
-    rule6_reference: Option<AtomId>,
+    rule6_reference: Option<AtomIndex>,
     sorted_children: HashMap<(*const LigandTree, SequenceRule), Vec<&'a LigandTree>>,
 }
 

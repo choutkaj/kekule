@@ -6,10 +6,7 @@ use crate::diagnostics::{Cancellation, Cancelled, LimitExceeded, Resource};
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::structure::StructureView;
 use crate::topology::polymer::{self, BackboneRole, PolymerKind};
-use crate::topology::{
-    AtomSiteMetadata, ChainId, Hierarchy, MoleculeInstanceId, ResidueClass, ResidueId,
-    ResidueLabels, Topology,
-};
+use crate::topology::{AtomIndex, ChainIndex, ResidueClass, ResidueIndex, ResidueView, Topology};
 use crate::units::ANGSTROM_PER_NM;
 
 use super::*;
@@ -136,9 +133,9 @@ struct BetaSlot {
 /// table, and the geometry and hydrogen bonds that analysis gives it.
 #[derive(Debug, Clone)]
 struct BackboneResidue {
-    key: ResidueId,
+    key: ResidueIndex,
     /// The hierarchy chain, for the published source labels.
-    source_chain: ChainId,
+    source_chain: ChainIndex,
     label_sequence_id: Option<i32>,
     chain: usize,
     n: Vec3,
@@ -169,9 +166,7 @@ type Classified = (DsspSecondaryStructure, [DsspHelixPosition; 4]);
 
 #[derive(Debug, Clone, Copy)]
 struct ChainResidue<'a> {
-    hierarchy: &'a Hierarchy,
-    chain: ChainId,
-    residue: ResidueId,
+    residue: ResidueView<'a>,
     discovery_order: usize,
     /// Whether the residue is classified as amino acid or other, the
     /// classes DSSP reads.
@@ -180,7 +175,7 @@ struct ChainResidue<'a> {
 
 #[derive(Debug)]
 struct LogicalChain {
-    chain: ChainId,
+    chain: ChainIndex,
     discovery_order: usize,
     /// The discovery order of the chain's first residue.
     first_residue: usize,
@@ -239,9 +234,9 @@ pub(super) fn assign(
     )?;
     report.candidate_hydrogen_bond_pairs = candidates.len();
     stage(2)?;
-    let hierarchy = structure.topology().hierarchy();
+    let topology = structure.topology();
     let sheets = calculate_beta_sheets(
-        hierarchy,
+        topology,
         &residues,
         &candidates,
         options.limits.max_ladders,
@@ -275,7 +270,7 @@ pub(super) fn assign(
                 // `ALL` lists the assignments in declaration order.
                 counts[classified.0 as usize] += 1;
                 public_residue(
-                    hierarchy,
+                    topology,
                     &residues,
                     index,
                     sheets.residues[index],
@@ -323,7 +318,7 @@ pub(super) fn assign(
 /// of its layout.
 #[derive(Debug, Clone)]
 pub(super) struct Prepared {
-    ignored_instances: Vec<MoleculeInstanceId>,
+    ignored_molecules: Vec<usize>,
     /// Each logical chain's residues in DSSP order, as positions in
     /// `residues`, or `None` for one classified as neither amino acid nor
     /// other.
@@ -332,14 +327,14 @@ pub(super) struct Prepared {
     residues: Vec<PreparedResidue>,
     /// The key and table position of each residue with a complete backbone,
     /// by key: an assignment that succeeds places exactly these.
-    lookup: Vec<(ResidueId, usize)>,
+    lookup: Vec<(ResidueIndex, usize)>,
 }
 
 /// A peptide residue's backbone atoms and labels.
 #[derive(Debug, Clone)]
 struct PreparedResidue {
-    key: ResidueId,
-    source_chain: ChainId,
+    key: ResidueIndex,
+    source_chain: ChainIndex,
     label_sequence_id: Option<i32>,
     /// The dense indices of `N`, `CA`, `C`, `O`, or the first repeated
     /// atom.
@@ -350,52 +345,51 @@ struct PreparedResidue {
 }
 
 impl Prepared {
-    /// Reads `topology`'s molecule instances, orders its chains and finds
-    /// each peptide residue's backbone atoms, polling `cancellation` as it
-    /// goes.
+    /// Finds `topology`'s molecules outside every residue, orders its chains
+    /// and finds each peptide residue's backbone atoms, polling
+    /// `cancellation` as it goes.
     pub(super) fn new(
         topology: &Topology,
         executor: &dyn Executor,
         cancellation: Option<&Cancellation>,
     ) -> Result<Self, Cancelled> {
-        let hierarchy = topology.hierarchy();
-        let mut represented = vec![false; topology.instance_count()];
-        for (step, site) in hierarchy.atom_site_ids().enumerate() {
+        let mut represented = vec![false; topology.molecule_count()];
+        for (step, residue) in topology.residues().enumerate() {
             Cancellation::poll_every(cancellation, step)?;
-            if let Some(flag) = represented.get_mut(hierarchy.site_atom(site).instance().index()) {
-                *flag = true;
+            for &atom in residue.atoms() {
+                let molecule = topology
+                    .molecule_of(atom)
+                    .expect("residue atoms are topology atoms");
+                represented[molecule.index()] = true;
             }
         }
-        let ignored_instances = topology
-            .instances()
-            .map(|molecule| molecule.id())
-            .filter(|id| represented.get(id.index()) != Some(&true))
+        let ignored_molecules = (0..topology.molecule_count())
+            .filter(|&molecule| !represented[molecule])
             .collect();
 
-        // Hierarchy chains are already topology-global and may span molecule
-        // instances, so no fragment reassembly is required here.
+        // Hierarchy chains are topology-global and may span molecules, so no
+        // fragment reassembly is required here.
         let mut first_residue = 0;
-        let mut logical_chains = hierarchy
-            .chain_ids()
+        let mut logical_chains = topology
+            .chains()
             .enumerate()
             .map(|(discovery_order, chain)| {
                 let logical = LogicalChain {
-                    chain,
+                    chain: chain.index(),
                     discovery_order,
                     first_residue,
                 };
-                first_residue += hierarchy.chain_residues(chain).len();
+                first_residue += chain.residues().len();
                 logical
             })
             .collect::<Vec<_>>();
+        let chain = |chain: ChainIndex| topology.chain(chain).expect("chains of the topology");
         // mkdssp builds one global residue table in label-asym order. Stable
         // shortlex ordering matches generated mmCIF label-asym series (A..Z,
         // AA..) while preserving discovery order for repeated logical chains.
         logical_chains.sort_by(|left, right| {
-            let (left_label, right_label) = (
-                hierarchy.chain_label_id(left.chain),
-                hierarchy.chain_label_id(right.chain),
-            );
+            let (left_label, right_label) =
+                (chain(left.chain).label_id(), chain(right.chain).label_id());
             left_label
                 .len()
                 .cmp(&right_label.len())
@@ -404,15 +398,14 @@ impl Prepared {
         });
         // Ordering a chain and reading a residue's atoms depend on nothing
         // else. Chains differ widely in size, and solvent residues are cheap,
-        // so each work item takes a share of the atom sites, not of the
+        // so each work item takes a share of the atoms, not of the
         // chains.
         let sizes = logical_chains
             .iter()
             .map(|logical| {
-                hierarchy
-                    .chain_residues(logical.chain)
-                    .iter()
-                    .map(|&residue| hierarchy.residue_sites(residue).len())
+                chain(logical.chain)
+                    .residues()
+                    .map(|residue| residue.atoms().len())
                     .sum::<usize>()
                     .max(1)
             })
@@ -424,7 +417,7 @@ impl Prepared {
                     Cancellation::poll(cancellation)?;
                     let mut residues = Vec::new();
                     let mut entries = Vec::new();
-                    for (step, entry) in order_chain(hierarchy, logical).iter().enumerate() {
+                    for (step, entry) in order_chain(topology, logical).iter().enumerate() {
                         Cancellation::poll_every(cancellation, step)?;
                         entries.push(entry.peptide.then(|| {
                             residues.push(prepare_residue(topology, entry));
@@ -461,7 +454,7 @@ impl Prepared {
             .collect::<Vec<_>>();
         lookup.sort_unstable();
         Ok(Self {
-            ignored_instances,
+            ignored_molecules,
             chains,
             residues,
             lookup,
@@ -475,18 +468,17 @@ impl Prepared {
 }
 
 /// The residues of one logical chain in DSSP order.
-fn order_chain<'a>(hierarchy: &'a Hierarchy, logical: &LogicalChain) -> Vec<ChainResidue<'a>> {
-    let mut ordered = hierarchy
-        .chain_residues(logical.chain)
-        .iter()
+fn order_chain<'a>(topology: &'a Topology, logical: &LogicalChain) -> Vec<ChainResidue<'a>> {
+    let mut ordered = topology
+        .chain(logical.chain)
+        .expect("chains of the topology")
+        .residues()
         .zip(logical.first_residue..)
-        .map(|(&residue, discovery_order)| ChainResidue {
-            hierarchy,
-            chain: logical.chain,
+        .map(|(residue, discovery_order)| ChainResidue {
             residue,
             discovery_order,
             peptide: matches!(
-                hierarchy.residue_class(residue),
+                residue.class(),
                 ResidueClass::AminoAcid | ResidueClass::Other
             ),
         })
@@ -497,32 +489,29 @@ fn order_chain<'a>(hierarchy: &'a Hierarchy, logical: &LogicalChain) -> Vec<Chai
     let ordering_residues = ordered
         .iter()
         .filter(|entry| {
-            let class = hierarchy.residue_class(entry.residue);
+            let class = entry.residue.class();
             class == ResidueClass::AminoAcid
                 || class == ResidueClass::Other
-                    && hierarchy
-                        .residue_sites(entry.residue)
+                    && entry
+                        .residue
+                        .atoms()
                         .iter()
-                        .any(|&site| backbone_index(hierarchy.site_metadata(site)).is_some())
+                        .any(|&atom| backbone_index(topology, atom).is_some())
         })
         .collect::<Vec<_>>();
-    let number = |residue: &ResidueLabels| {
+    let number = |residue: ResidueView<'_>| {
         residue
             .author_seq_id()
             .and_then(|value| value.parse::<i64>().ok())
     };
-    let label_numbered = ordering_residues.iter().all(|entry| {
-        hierarchy
-            .residue_labels(entry.residue)
-            .label_seq_id()
-            .is_some()
-    });
+    let label_numbered = ordering_residues
+        .iter()
+        .all(|entry| entry.residue.label_seq_id().is_some());
     let author_numbered = ordering_residues
         .iter()
-        .all(|entry| number(hierarchy.residue_labels(entry.residue)).is_some());
+        .all(|entry| number(entry.residue).is_some());
     ordered.sort_by(|left, right| {
-        let left_residue = hierarchy.residue_labels(left.residue);
-        let right_residue = hierarchy.residue_labels(right.residue);
+        let (left_residue, right_residue) = (left.residue, right.residue);
         let sequence_order = if label_numbered {
             left_residue
                 .label_seq_id()
@@ -545,13 +534,12 @@ fn order_chain<'a>(hierarchy: &'a Hierarchy, logical: &LogicalChain) -> Vec<Chai
 
 /// Finds a peptide residue's backbone atoms by name.
 fn prepare_residue(topology: &Topology, entry: &ChainResidue<'_>) -> PreparedResidue {
-    let hierarchy = entry.hierarchy;
-    let residue = hierarchy.residue_labels(entry.residue);
+    let residue = entry.residue;
     let mut backbone = [None; 4];
     let mut any_backbone_atom = false;
     let mut repeated = None;
-    for &site in hierarchy.residue_sites(entry.residue) {
-        let Some(backbone_index) = backbone_index(hierarchy.site_metadata(site)) else {
+    for &atom in residue.atoms() {
+        let Some(backbone_index) = backbone_index(topology, atom) else {
             continue;
         };
         any_backbone_atom = true;
@@ -559,20 +547,15 @@ fn prepare_residue(topology: &Topology, entry: &ChainResidue<'_>) -> PreparedRes
             repeated = Some(DSSP_BACKBONE[backbone_index]);
             break;
         }
-        backbone[backbone_index] = Some(
-            topology
-                .atom_index(hierarchy.site_atom(site))
-                .expect("hierarchy atoms are topology atoms")
-                .index(),
-        );
+        backbone[backbone_index] = Some(atom.index());
     }
     PreparedResidue {
-        key: entry.residue,
-        source_chain: entry.chain,
+        key: residue.index(),
+        source_chain: residue.chain().index(),
         label_sequence_id: residue.label_seq_id(),
         atoms: repeated.map_or(Ok(backbone), Err),
         any_backbone_atom,
-        amino_acid: hierarchy.residue_class(entry.residue) == ResidueClass::AminoAcid,
+        amino_acid: residue.class() == ResidueClass::AminoAcid,
         is_proline: residue.name().eq_ignore_ascii_case("PRO"),
     }
 }
@@ -624,9 +607,9 @@ fn extract_backbones(
     limits: DsspLimits,
     executor: &dyn Executor,
 ) -> Result<(Vec<BackboneResidue>, DsspReport, usize), DsspError> {
-    let hierarchy = structure.topology().hierarchy();
+    let topology = structure.topology();
     let mut report = DsspReport {
-        ignored_instances: prepared.ignored_instances.clone(),
+        ignored_molecules: prepared.ignored_molecules.clone(),
         non_peptide_residues: 0,
         skipped_residues: Vec::new(),
         detected_gaps: 0,
@@ -655,7 +638,7 @@ fn extract_backbones(
             chain
                 .iter()
                 .map(|residue| residue.map(|index| &backbones[index])),
-            hierarchy,
+            topology,
             &mut residues,
             &mut report,
             &mut chain_segments,
@@ -677,11 +660,11 @@ fn extract_backbones(
 fn extract_chain<'p>(
     chain_index: usize,
     backbones: impl Iterator<Item = Option<&'p ResidueBackbone<'p>>>,
-    hierarchy: &Hierarchy,
+    topology: &Topology,
     residues: &mut Vec<BackboneResidue>,
     report: &mut DsspReport,
     chain_segments: &mut usize,
-    degenerate: &mut Option<ResidueId>,
+    degenerate: &mut Option<ResidueIndex>,
     limits: DsspLimits,
 ) -> Result<(), DsspError> {
     let mut previous = None;
@@ -709,7 +692,7 @@ fn extract_chain<'p>(
             } else {
                 report.skipped_residues.push(DsspSkippedResidue {
                     key,
-                    source: source(hierarchy, prepared.source_chain, key),
+                    source: source(topology, key),
                     reason: DsspSkipReason::MissingBackboneAtoms { missing },
                 });
                 forced_break = true;
@@ -797,22 +780,25 @@ const DSSP_BACKBONE: [BackboneRole; 4] = [
     BackboneRole::O,
 ];
 
-/// The position in [`DSSP_BACKBONE`] of the atom of an atom site, by the
-/// polymer vocabulary's name and aliases.
-fn backbone_index(metadata: &AtomSiteMetadata) -> Option<usize> {
-    let role = polymer::backbone_role(PolymerKind::Peptide, polymer::atom_name(metadata)?)?;
+/// The position in [`DSSP_BACKBONE`] of an atom, by its name (the label
+/// name, else the author name) in the polymer vocabulary with its aliases.
+fn backbone_index(topology: &Topology, atom: AtomIndex) -> Option<usize> {
+    let role = polymer::backbone_role(PolymerKind::Peptide, polymer::atom_name(topology, atom)?)?;
     DSSP_BACKBONE
         .iter()
         .position(|&candidate| candidate == role)
 }
 
-/// The source labels of residue `key` of chain `chain`.
-fn source(hierarchy: &Hierarchy, chain: ChainId, key: ResidueId) -> DsspResidueSource {
-    let residue = hierarchy.residue_labels(key);
+/// The source labels of residue `key`.
+fn source(topology: &Topology, key: ResidueIndex) -> DsspResidueSource {
+    let residue = topology
+        .residue(key)
+        .expect("prepared residues of the topology");
+    let chain = residue.chain();
     DsspResidueSource {
         residue_name: residue.name().to_owned(),
-        chain_label_id: hierarchy.chain_label_id(chain).to_owned(),
-        chain_author_id: hierarchy.chain_author_id(chain).map(str::to_owned),
+        chain_label_id: chain.label_id().to_owned(),
+        chain_author_id: chain.author_id().map(str::to_owned),
         label_sequence_id: residue.label_seq_id(),
         author_sequence_id: residue.author_seq_id().map(str::to_owned),
         insertion_code: residue.insertion_code().map(str::to_owned),
@@ -1262,7 +1248,7 @@ struct BetaSheets {
 }
 
 fn calculate_beta_sheets(
-    hierarchy: &Hierarchy,
+    topology: &Topology,
     residues: &[BackboneResidue],
     candidates: &CandidatePairs,
     max_ladders: usize,
@@ -1352,7 +1338,12 @@ fn calculate_beta_sheets(
         current.push((second, bridge_type, ladder));
     }
 
-    let chain_label = |residue: &BackboneResidue| hierarchy.chain_label_id(residue.source_chain);
+    let chain_label = |residue: &BackboneResidue| {
+        topology
+            .chain(residue.source_chain)
+            .expect("prepared chains of the topology")
+            .label_id()
+    };
     bridges.sort_by(|left, right| {
         let left_residue = &residues[left.i[0]];
         let right_residue = &residues[right.i[0]];
@@ -1798,7 +1789,7 @@ fn calculate_polyproline_helices(
 }
 
 fn public_residue(
-    hierarchy: &Hierarchy,
+    topology: &Topology,
     residues: &[BackboneResidue],
     index: usize,
     beta: BetaResidue,
@@ -1824,7 +1815,7 @@ fn public_residue(
     let residue = &residues[index];
     DsspResidue {
         key: residue.key,
-        source: source(hierarchy, residue.source_chain, residue.key),
+        source: source(topology, residue.key),
         secondary_structure,
         chain_break: residue.chain_break,
         phi: residue.geometry.phi,

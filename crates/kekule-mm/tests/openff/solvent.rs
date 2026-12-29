@@ -1,7 +1,8 @@
 //! Rosemary's OPC3 water, monatomic ions and xenon against the OpenFF Toolkit
 //! and Interchange: rule labels, library charges and every parameter.
 
-use kekule::{molecule::Molecule, smiles, topology::InstanceAtomId};
+use kekule::smiles;
+use kekule::topology::{AtomIndex, Topology};
 use kekule_mm::openff::{ChargeMethod, ForceField, LibraryCharges};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -11,13 +12,11 @@ fn records() -> Vec<Value> {
     report["records"].as_array().unwrap().clone()
 }
 
-fn molecule(record: &Value) -> Molecule {
-    smiles::to_molecules(record["mapped_smiles"].as_str().unwrap())
-        .unwrap()
-        .remove(0)
+fn molecule(record: &Value) -> Topology {
+    smiles::to_topology(record["mapped_smiles"].as_str().unwrap()).unwrap()
 }
 
-fn map(molecule: &Molecule, atom: kekule::molecule::AtomId) -> u64 {
+fn map(molecule: &Topology, atom: kekule::topology::AtomIndex) -> u64 {
     molecule
         .atom(atom)
         .unwrap()
@@ -43,7 +42,7 @@ fn rule_labels_match_the_toolkit() {
     let ff = ForceField::rosemary().unwrap();
     for record in records() {
         let m = molecule(&record);
-        let labels = ff.label_molecule(&m).unwrap();
+        let labels = ff.label_molecule(m.molecule(0).unwrap()).unwrap();
         macro_rules! check {
             ($handler:literal, $field:ident) => {
                 let observed: BTreeMap<_, _> = labels
@@ -81,7 +80,7 @@ fn library_charges_and_parameters_match_interchange() {
     for record in records() {
         let m = molecule(&record);
         let p = ff
-            .parameterize_molecule(m.clone(), ChargeMethod::LibraryOnly)
+            .parameterize(m.clone(), ChargeMethod::LibraryOnly)
             .unwrap();
         for (i, (_, atom)) in m.atoms().enumerate() {
             let expected = &record["charges"][atom.atom_map().unwrap().get() as usize - 1];
@@ -100,8 +99,7 @@ fn library_charges_and_parameters_match_interchange() {
         assert_eq!(origin.model_id(), None);
         assert_eq!(origin.detail::<LibraryCharges>(), Some(library));
 
-        let maps =
-            |atoms: &[InstanceAtomId]| canonical(atoms.iter().map(|a| map(&m, a.atom())).collect());
+        let maps = |atoms: &[AtomIndex]| canonical(atoms.iter().map(|&a| map(&m, a)).collect());
         let row = |values: &[(&str, f64)]| {
             values
                 .iter()
@@ -222,11 +220,14 @@ fn divalent_ions_have_their_published_parameters() {
     // Other ions, and atoms with bonds, keep Rosemary's rules.
     let rosemary = ForceField::rosemary().unwrap();
     for text in ["[Na+]", "[H]O[H]", "[Cl-]"] {
-        let m = smiles::to_molecules(text).unwrap().remove(0);
-        let labels = ff.label_molecule(&m).unwrap();
-        assert_eq!(labels, rosemary.label_molecule(&m).unwrap());
+        let m = smiles::to_topology(text).unwrap();
+        let labels = ff.label_molecule(m.molecule(0).unwrap()).unwrap();
+        assert_eq!(
+            labels,
+            rosemary.label_molecule(m.molecule(0).unwrap()).unwrap()
+        );
     }
-    let bound = smiles::to_molecules("[H][Zn+]").unwrap().remove(0);
-    let labels = ff.label_molecule(&bound).unwrap();
+    let bound = smiles::to_topology("[H][Zn+]").unwrap();
+    let labels = ff.label_molecule(bound.molecule(0).unwrap()).unwrap();
     assert_eq!(labels.unassigned().vdw().len(), 1);
 }

@@ -343,8 +343,8 @@ fn field(word: &str) -> Option<Field> {
         "chain" => Field::Chain,
         "label_chain" => Field::LabelChain,
         "molclass" => Field::MolClass,
-        "instance" => Field::Instance,
-        "definition" => Field::Definition,
+        "instance" => Field::Molecule,
+        "definition" => Field::UniqueMolecule,
         _ => return None,
     })
 }

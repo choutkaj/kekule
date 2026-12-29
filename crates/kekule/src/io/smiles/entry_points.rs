@@ -4,13 +4,15 @@
 
 use std::sync::Arc;
 
-use super::canonical::write_canonical_smiles;
+use super::canonical::write_canonical_emission;
+use super::emit::Emission;
 use super::parse::{parse_smiles_document, parse_smiles_reader};
-use super::write::{write_isomeric_smiles, write_smiles};
+use super::write::{
+    molecule_for_writing, write_source_order_emission, CanonicalAtomStyle, StereoWriteMode,
+};
 use super::{SmilesDocument, SmilesInterpretOptions, SmilesParseOptions, SmilesRecords};
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, WriteReport};
-use crate::molecule::Molecule;
-use crate::topology::Topology;
+use crate::topology::{Molecule, Topology};
 
 /// SMILES output policy of [`write()`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -51,7 +53,7 @@ pub enum SmilesWriteMode {
     /// group produces the same output.
     ///
     /// Canonical output of a molecule with a ring requires installed
-    /// aromaticity perception, such as [`Molecule::perceive`] installs, and
+    /// aromaticity perception, such as [`Topology::perceive`] installs, and
     /// fails with
     /// [`DiagnosticKind::MissingPerception`]
     /// without it.
@@ -156,62 +158,42 @@ pub fn records<R: std::io::Read>(reader: R, options: SmilesParseOptions) -> Smil
     SmilesRecords::new(reader, options)
 }
 
-/// Parses and interprets one SMILES record into source-ordered connected components.
+/// Parses and interprets one SMILES record as one topology.
 ///
 /// This is the concise form of [`parse_str`] followed by
-/// [`SmilesDocument::interpret`], both with default options.
-/// Dot-delimited components remain separate, and no perception is run implicitly.
+/// [`SmilesDocument::interpret`], both with default options. Atoms keep their
+/// source order, each dot-separated component is one molecule of the
+/// topology, and no hierarchy or perception is fabricated.
+///
+/// ```
+/// let topology = kekule::smiles::to_topology("CCO.[Na+].[Cl-]")?;
+/// assert_eq!(topology.atom_count(), 5);
+/// assert_eq!(topology.molecule_count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
 /// The errors of [`parse_str`], and of interpretation: chemistry that
 /// cannot be published fails with [`DiagnosticKind::Chemistry`].
-pub fn to_molecules(input: &str) -> Result<Vec<Molecule>, FormatError> {
+pub fn to_topology(input: &str) -> Result<Topology, FormatError> {
     let document = parse_str(input, SmilesParseOptions::default())?;
     Ok(document
         .interpret(SmilesInterpretOptions::default())?
-        .into_molecules())
+        .into_topology())
 }
 
-/// Parses and interprets one SMILES record as a shared coordinate-free
-/// topology.
+/// What one SMILES record describes: every molecule of a topology joined
+/// with `.`, or one molecule of it, with an optional record name written
+/// after the SMILES as `.smi` files carry it.
 ///
-/// Every connected component becomes one explicit molecule
-/// instance in source order. No hierarchy or perception is fabricated.
-///
-/// # Errors
-///
-/// The errors of [`to_molecules`]. A topology that cannot be assembled
-/// fails with [`DiagnosticKind::Chemistry`] and the
-/// [`TopologyBuildError`](crate::topology::TopologyBuildError) as its
-/// source.
-pub fn to_topology(input: &str) -> Result<Arc<Topology>, FormatError> {
-    let document = parse_str(input, SmilesParseOptions::default())?;
-    let topology = document
-        .interpret(SmilesInterpretOptions::default())?
-        .into_topology()
-        .map_err(|error| {
-            FormatError::interpret(
-                Format::Smiles,
-                DiagnosticKind::Chemistry,
-                "Cannot build the topology.",
-            )
-            .with_source(error)
-        })?;
-    Ok(Arc::new(topology))
-}
-
-/// What one SMILES record describes: one connected molecule, or every
-/// molecule instance of a topology joined with `.`, with an optional
-/// record name written after the SMILES as `.smi` files carry it.
-///
-/// Convert from `&Molecule`, `&Topology`, or `&Arc<Topology>`, or build
-/// one with [`Self::molecule`] or [`Self::topology`] to add a name.
+/// Convert from `&Topology`, `&Arc<Topology>`, or a [`Molecule`], or build
+/// one with [`Self::topology`] or [`Self::molecule`] to add a name.
 ///
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
-/// let ethanol = smiles::to_molecules("CCO")?.remove(0);
-/// let (line, _) = smiles::write(SmilesSource::molecule(&ethanol).with_name("ethanol"), Default::default())?;
+/// let ethanol = smiles::to_topology("CCO")?;
+/// let (line, _) = smiles::write(SmilesSource::topology(&ethanol).with_name("ethanol"), Default::default())?;
 /// assert_eq!(line, "CCO ethanol");
 /// let document = smiles::parse_str(&line, Default::default())?;
 /// assert_eq!(document.name(), Some("ethanol"));
@@ -225,24 +207,24 @@ pub struct SmilesSource<'a> {
 
 #[derive(Debug, Clone, Copy)]
 enum SmilesContent<'a> {
-    Molecule(&'a Molecule),
-    /// Every molecule instance of a topology.
+    /// Every molecule of a topology.
     Topology(&'a Topology),
+    Molecule(Molecule<'a>),
 }
 
 impl<'a> SmilesSource<'a> {
-    /// One connected molecule.
-    pub const fn molecule(molecule: &'a Molecule) -> Self {
+    /// Every molecule of a topology, joined with `.`.
+    pub const fn topology(topology: &'a Topology) -> Self {
         Self {
-            content: SmilesContent::Molecule(molecule),
+            content: SmilesContent::Topology(topology),
             name: None,
         }
     }
 
-    /// Every molecule instance of a topology, joined with `.`.
-    pub const fn topology(topology: &'a Topology) -> Self {
+    /// One molecule of a topology.
+    pub const fn molecule(molecule: Molecule<'a>) -> Self {
         Self {
-            content: SmilesContent::Topology(topology),
+            content: SmilesContent::Molecule(molecule),
             name: None,
         }
     }
@@ -254,12 +236,6 @@ impl<'a> SmilesSource<'a> {
     pub const fn with_name(mut self, name: &'a str) -> Self {
         self.name = Some(name);
         self
-    }
-}
-
-impl<'a> From<&'a Molecule> for SmilesSource<'a> {
-    fn from(molecule: &'a Molecule) -> Self {
-        Self::molecule(molecule)
     }
 }
 
@@ -275,6 +251,12 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
     }
 }
 
+impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
+    fn from(molecule: Molecule<'a>) -> Self {
+        Self::molecule(molecule)
+    }
+}
+
 /// Writes one SMILES record, with the [`WriteReport`] that every writer
 /// returns.
 ///
@@ -287,14 +269,13 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
 /// Every mode preserves isotope labels and total hydrogen counts. An atom
 /// that permits inferred hydrogens and requires bracket syntax must have
 /// hydrogen perception installed; otherwise writing returns an error. Call
-/// [`Molecule::perceive`] explicitly before exporting such atoms. Radical
+/// [`Topology::perceive`] explicitly before exporting such atoms. Radical
 /// electrons are encoded by bracket valence, with redundant CX annotations
 /// for one, two or three electrons (`^1`, `^2`, `^5`); explicit spin
 /// multiplicities remain unsupported.
 ///
-/// A topology emits each instance of a reused definition once, joined
-/// with `.`; canonical mode sorts components, other modes keep instance
-/// order. Enhanced groups share one CX extension with record-global atom
+/// A topology writes each molecule as one component, joined with `.`;
+/// canonical mode sorts the components, other modes keep molecule order. Enhanced groups share one CX extension with record-global atom
 /// indices.
 ///
 /// # Errors
@@ -309,9 +290,8 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
 /// ```
 /// use kekule::smiles::{self, SmilesWriteOptions};
 /// let canonical = |source: &str| -> Result<String, Box<dyn std::error::Error>> {
-///     let mut molecule = smiles::to_molecules(source)?.remove(0);
-///     molecule.perceive()?;
-///     let (text, report) = smiles::write(&molecule, SmilesWriteOptions::canonical())?;
+///     let topology = smiles::to_topology(source)?.perceived()?;
+///     let (text, report) = smiles::write(&topology, SmilesWriteOptions::canonical())?;
 ///     assert!(report.is_empty());
 ///     Ok(text)
 /// };
@@ -335,13 +315,11 @@ pub fn write<'a>(
         }
     }
     let mut record = match source.content {
-        SmilesContent::Molecule(molecule) => match options.mode {
-            SmilesWriteMode::Ordinary => write_smiles(molecule),
-            SmilesWriteMode::Isomeric => write_isomeric_smiles(molecule),
-            SmilesWriteMode::Canonical => write_canonical_smiles(molecule),
-        },
-        SmilesContent::Topology(topology) => write_topology(topology, options),
-    }?;
+        SmilesContent::Topology(topology) => write_molecules(topology.molecules(), options.mode)?,
+        SmilesContent::Molecule(molecule) => {
+            write_molecules(std::iter::once(molecule), options.mode)?
+        }
+    };
     if let Some(name) = source.name {
         record.push(' ');
         record.push_str(name);
@@ -370,33 +348,38 @@ pub fn write_to<'a>(
     Ok(report)
 }
 
-fn write_topology(
-    topology: &crate::topology::Topology,
-    options: SmilesWriteOptions,
-) -> Result<String, crate::diagnostics::FormatError> {
-    let mut parts = topology
-        .instances()
-        .map(|m| match options.mode() {
-            SmilesWriteMode::Canonical => super::canonical::write_canonical_emission(m.molecule()),
-            SmilesWriteMode::Isomeric => super::write::write_source_order_emission(
-                m.molecule(),
-                super::write::StereoWriteMode::Encode,
-                super::write::CanonicalAtomStyle::StoredKekule,
-            ),
-            SmilesWriteMode::Ordinary => super::write::write_source_order_emission(
-                m.molecule(),
-                super::write::StereoWriteMode::Reject,
-                super::write::CanonicalAtomStyle::Aromatic,
-            ),
+/// Writes each molecule as one component, joined with `.`; canonical mode
+/// sorts the components, other modes keep molecule order.
+fn write_molecules<'a>(
+    molecules: impl Iterator<Item = Molecule<'a>>,
+    mode: SmilesWriteMode,
+) -> Result<String, FormatError> {
+    let mut parts = molecules
+        .map(|molecule| {
+            let copy = molecule_for_writing(molecule);
+            let copy = copy.as_ref();
+            match mode {
+                SmilesWriteMode::Canonical => write_canonical_emission(copy),
+                SmilesWriteMode::Isomeric => write_source_order_emission(
+                    copy,
+                    StereoWriteMode::Encode,
+                    CanonicalAtomStyle::StoredKekule,
+                ),
+                SmilesWriteMode::Ordinary => write_source_order_emission(
+                    copy,
+                    StereoWriteMode::Reject,
+                    CanonicalAtomStyle::Aromatic,
+                ),
+            }
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if options.mode() == SmilesWriteMode::Canonical {
+    if mode == SmilesWriteMode::Canonical {
         let mut keyed = parts
             .into_iter()
-            .map(|p| Ok((p.render()?, p)))
-            .collect::<Result<Vec<_>, crate::diagnostics::FormatError>>()?;
+            .map(|part| Ok((part.render()?, part)))
+            .collect::<Result<Vec<_>, FormatError>>()?;
         keyed.sort_by(|a, b| a.0.cmp(&b.0));
-        parts = keyed.into_iter().map(|(_, p)| p).collect();
+        parts = keyed.into_iter().map(|(_, part)| part).collect();
     }
-    super::emit::Emission::join(parts).render()
+    Emission::join(parts).render()
 }

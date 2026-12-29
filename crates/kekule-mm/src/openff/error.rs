@@ -2,8 +2,7 @@
 use std::{fmt, path::Path, sync::Arc};
 
 use kekule::diagnostics::LimitExceeded;
-use kekule::molecule::AtomId;
-use kekule::topology::MoleculeDefinitionId;
+use kekule::topology::AtomIndex;
 
 /// The category of a parameterization failure, for programmatic handling.
 ///
@@ -68,10 +67,10 @@ impl fmt::Display for OpenffErrorKind {
 /// A parameterization, loading, or composition failure.
 ///
 /// [`Self::kind`] classifies the failure. The display text is one or two
-/// sentences: the file or molecule definition that failed, such as `Cannot
-/// parameterize molecule definition 2.`, then the [detail](Self::detail),
-/// such as `Atoms 3 and 5 have no vdW parameter.` Failures inside one
-/// molecule of a system name its definition through [`Self::definition`],
+/// sentences: the file or molecule that failed, such as `Cannot
+/// parameterize molecule 2.`, then the [detail](Self::detail), such as
+/// `Atoms 3 and 5 have no vdW parameter.` Failures inside one molecule of a
+/// system name it through [`Self::molecule`],
 /// failures caused by particular atoms name all of them through
 /// [`Self::atoms`], and file failures name the file through [`Self::path`]. A
 /// failure caused by a lower-level error, such as a Kekule perception or I/O
@@ -85,8 +84,8 @@ pub struct OpenffError {
     kind: OpenffErrorKind,
     detail: String,
     path: Option<Box<Path>>,
-    definition: Option<MoleculeDefinitionId>,
-    atoms: Box<[AtomId]>,
+    molecule: Option<usize>,
+    atoms: Box<[AtomIndex]>,
     limit: Option<LimitExceeded>,
     source: Option<Arc<dyn std::error::Error + Send + Sync>>,
 }
@@ -97,7 +96,7 @@ impl OpenffError {
             kind,
             detail: detail.to_string(),
             path: None,
-            definition: None,
+            molecule: None,
             atoms: Box::default(),
             limit: None,
             source: None,
@@ -150,14 +149,15 @@ impl OpenffError {
         self
     }
 
-    /// Adds the molecule definition this failure concerns.
-    pub(crate) fn in_definition(mut self, definition: MoleculeDefinitionId) -> Self {
-        self.definition.get_or_insert(definition);
+    /// Adds the molecule this failure concerns, by its position in its
+    /// topology.
+    pub(crate) fn in_molecule(mut self, molecule: usize) -> Self {
+        self.molecule.get_or_insert(molecule);
         self
     }
 
     /// Adds the atoms this failure concerns, sorted and without repeats.
-    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomId>) -> Self {
+    pub(crate) fn with_atoms(mut self, atoms: impl IntoIterator<Item = AtomIndex>) -> Self {
         let mut all = std::mem::take(&mut self.atoms).into_vec();
         all.extend(atoms);
         all.sort_unstable();
@@ -172,7 +172,7 @@ impl OpenffError {
     }
 
     /// The specific failure in one or two sentences, without path or
-    /// definition context or the message of the
+    /// molecule context or the message of the
     /// [`source`](std::error::Error::source); empty when the path and the
     /// source say it all.
     pub fn detail(&self) -> &str {
@@ -184,10 +184,12 @@ impl OpenffError {
         self.path.as_deref()
     }
 
-    /// The molecule definition being parameterized, for failures inside one
-    /// molecule of a system.
-    pub fn definition(&self) -> Option<MoleculeDefinitionId> {
-        self.definition
+    /// The molecule being parameterized, by its position in
+    /// [`Topology::molecules`](kekule::topology::Topology::molecules), for
+    /// failures inside one molecule of a system. Equal molecules are
+    /// parameterized once, so a failure names the first of them.
+    pub fn molecule(&self) -> Option<usize> {
+        self.molecule
     }
 
     /// Every atom the failure concerns, in ascending order: for example every
@@ -196,11 +198,10 @@ impl OpenffError {
     /// hydrogens. Empty for failures that concern no particular atom, such as
     /// file, force-field, charge or composition failures.
     ///
-    /// The IDs belong to the molecule of [`Self::definition`] when a system's
-    /// definition failed, so atom `atom` of instance `instance` is
-    /// `InstanceAtomId::new(instance, atom)`, and otherwise to the molecule
-    /// passed in, for example to [`crate::openff::ForceField::parameterize_molecule`].
-    pub fn atoms(&self) -> &[AtomId] {
+    /// The indices are those of the topology holding the molecule that
+    /// failed: the parameterized topology, or that of the molecule passed to
+    /// [`crate::openff::ForceField::label_molecule`].
+    pub fn atoms(&self) -> &[AtomIndex] {
         &self.atoms
     }
 
@@ -230,12 +231,8 @@ impl fmt::Display for OpenffError {
                 }
                 _ => write!(f, "Cannot load \"{path}\".")?,
             }
-        } else if let Some(definition) = self.definition {
-            write!(
-                f,
-                "Cannot parameterize molecule definition {}.",
-                definition.index()
-            )?;
+        } else if let Some(molecule) = self.molecule {
+            write!(f, "Cannot parameterize molecule {molecule}.")?;
         } else {
             context = false;
         }
@@ -257,7 +254,7 @@ impl std::error::Error for OpenffError {
 }
 
 /// Names atoms in a failure's detail, such as `atoms 3, 5 and 7`.
-pub(crate) fn atom_list(atoms: &[AtomId]) -> String {
+pub(crate) fn atom_list(atoms: &[AtomIndex]) -> String {
     let ids: Vec<_> = atoms.iter().map(|atom| atom.index().to_string()).collect();
     match ids.as_slice() {
         [] => "no atoms".to_owned(),

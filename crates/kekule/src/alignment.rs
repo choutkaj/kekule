@@ -97,9 +97,6 @@ mod rmsf;
 mod scope;
 mod symmetry;
 
-#[cfg(test)]
-mod tests;
-
 pub use collection::{AlignedRmsdOptions, AlignmentReference, SuperpositionReport};
 pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,

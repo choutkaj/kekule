@@ -2,7 +2,6 @@
 //! with its enhanced stereo groups kept.
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomId, Molecule, MoleculeEditor};
 use kekule::stereo::cleanup::detect_stereo_candidates;
 use kekule::stereo::coordinates::{
     infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
@@ -13,6 +12,9 @@ use kekule::stereo::{
     StereoError, StereoGroup, StereoGroupKind, TetrahedralOrientation,
 };
 use kekule::structure::Positions;
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 
 use crate::support::{self, positions, read_smiles};
 
@@ -39,7 +41,7 @@ fn scattered_family(atom_count: usize, seed: usize) -> Positions {
 
 /// The first scattered positions in which every center of `molecule` has a
 /// handedness the coordinates read.
-fn scattered(molecule: &Molecule) -> Positions {
+fn scattered(molecule: &Topology) -> Positions {
     (0..64)
         .map(|seed| scattered_family(molecule.atom_count(), seed))
         .find(|positions| {
@@ -52,7 +54,7 @@ fn scattered(molecule: &Molecule) -> Positions {
 
 /// The configurations the coordinates give the molecule's centers, by
 /// center atom order.
-fn coordinate_kinds(molecule: &Molecule, positions: &Positions) -> Vec<StereoElementKind> {
+fn coordinate_kinds(molecule: &Topology, positions: &Positions) -> Vec<StereoElementKind> {
     let inferred = infer_coordinate_stereo(molecule, positions, Default::default()).unwrap();
     assert!(inferred.disagreements().is_empty());
     let mut kinds = inferred
@@ -99,8 +101,8 @@ fn asserted(
     stored: &[StereoElementKind],
     grouped: usize,
     group: StereoGroupKind,
-) -> (MoleculeEditor, Vec<StereoElementId>) {
-    let mut editor = read_smiles(BARE).unwrap().to_editor();
+) -> (TopologyEditor, Vec<StereoElementId>) {
+    let mut editor = read_smiles(BARE).unwrap().edit();
     let ids = stored
         .iter()
         .map(|kind| {
@@ -117,7 +119,7 @@ fn asserted(
     (editor, ids)
 }
 
-fn kinds_of(editor: &MoleculeEditor) -> Vec<StereoElementKind> {
+fn kinds_of(editor: &TopologyEditor) -> Vec<StereoElementKind> {
     let mut kinds = editor
         .stereo_elements()
         .map(|(_, element)| element.kind.clone())
@@ -126,7 +128,7 @@ fn kinds_of(editor: &MoleculeEditor) -> Vec<StereoElementKind> {
     kinds
 }
 
-fn groups_of(editor: &MoleculeEditor) -> Vec<(StereoGroupKind, Vec<usize>)> {
+fn groups_of(editor: &TopologyEditor) -> Vec<(StereoGroupKind, Vec<usize>)> {
     editor
         .stereo_groups()
         .map(|(_, group)| {
@@ -353,9 +355,9 @@ fn coordinate_stereo_skips_overcoordinated_double_bond_endpoints() {
         Point3::new(1.0, 0.0, 0.0),
         Point3::new(1.0, -1.0, 0.0),
     ]);
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     materialize_coordinate_stereo(&mut editor, &placed, Default::default()).unwrap();
-    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
 }
 
 #[test]
@@ -378,8 +380,8 @@ fn coordinate_stereo_infers_fully_substituted_alkene_at_any_coordinate_scale() {
         let StereoElementKind::DoubleBond(stereo) = &result.elements()[0].kind else {
             unreachable!()
         };
-        assert_eq!(stereo.left_carrier, StereoCarrier::Atom(AtomId::new(0)));
-        assert_eq!(stereo.right_carrier, StereoCarrier::Atom(AtomId::new(4)));
+        assert_eq!(stereo.left_carrier, StereoCarrier::Atom(AtomIndex::new(0)));
+        assert_eq!(stereo.right_carrier, StereoCarrier::Atom(AtomIndex::new(4)));
         assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Opposite));
     }
 }
@@ -403,7 +405,7 @@ fn coordinate_stereo_infers_a_tetrahedral_sulfoxide_lone_pair() {
             .elements()
             .iter()
             .find_map(|element| match &element.kind {
-                StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomId::new(0) => {
+                StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomIndex::new(0) => {
                     Some(stereo)
                 }
                 _ => None,
@@ -433,7 +435,7 @@ fn coordinate_axis_inference_respects_pyramidal_lone_pair_endpoints() {
         .unwrap();
         assert!(result.elements().iter().any(|element| matches!(
             &element.kind,
-            StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomId::new(0)
+            StereoElementKind::Tetrahedral(stereo) if stereo.center == AtomIndex::new(0)
         )));
         assert!(
             result

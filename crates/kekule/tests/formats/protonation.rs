@@ -2,6 +2,7 @@
 //! model has them, the usual pH 7 states where it has none, and every
 //! difference from the template or the source is reported.
 
+use kekule::build::placement::{self, Placement};
 use kekule::components::{ComponentBondOrder, ComponentLibrary};
 use kekule::formats::{
     BondEvidence, SourceResidueId, SourceResiduePosition, StructureInterpretation,
@@ -9,8 +10,9 @@ use kekule::formats::{
 use kekule::hydrogens::AddHydrogensOptions;
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
+use kekule::provenance::AtomProvenance;
 use kekule::structure::Structure;
-use kekule::topology::{AtomSelection, AtomView};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use std::collections::BTreeMap;
 
 /// One atom-site row.
@@ -292,22 +294,32 @@ fn label_named(message: &str) -> String {
     text
 }
 
+/// Each atom with its source identity, in atom order.
+fn sourced(
+    result: &StructureInterpretation,
+) -> impl Iterator<Item = (AtomIndex, &AtomProvenance)> + '_ {
+    result
+        .topology()
+        .atom_ids()
+        .map(|atom| (atom, result.provenance().atom(atom).unwrap()))
+}
+
+/// The first atom, in atom order, whose source identity is `wanted`.
+fn find_atom(
+    result: &StructureInterpretation,
+    wanted: impl Fn(&AtomProvenance) -> bool,
+) -> Option<AtomIndex> {
+    sourced(result)
+        .find(|(_, atom)| wanted(atom))
+        .map(|(id, _)| id)
+}
+
 /// Nonzero formal charges as `(chain, atom name, charge)`.
 fn charges(result: &StructureInterpretation) -> Vec<(String, String, i8)> {
     let topology = result.structure().topology();
-    result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .filter_map(|atom| {
-            let charge = topology
-                .instance(atom.atom().instance())
-                .unwrap()
-                .molecule()
-                .atom(atom.atom().atom())
-                .unwrap()
-                .formal_charge();
+    sourced(result)
+        .filter_map(|(id, atom)| {
+            let charge = topology.atom(id).unwrap().formal_charge();
             (charge != 0).then(|| {
                 (
                     atom.asym_id().to_owned(),
@@ -329,21 +341,11 @@ fn charged(rows: &[(&str, &str, i8)]) -> Vec<(String, String, i8)> {
 fn hydrogens(result: &StructureInterpretation, asym: &str, name: &str) -> usize {
     let mut structure = result.structure().clone();
     structure.perceive().unwrap();
-    let atom = result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| atom.asym_id() == asym && atom.atom_name() == name)
-        .unwrap()
-        .atom();
-    structure
-        .topology()
-        .instance(atom.instance())
-        .unwrap()
-        .molecule()
-        .total_hydrogens(atom.atom())
-        .unwrap()
+    let atom = find_atom(result, |atom| {
+        atom.asym_id() == asym && atom.atom_name() == name
+    })
+    .unwrap();
+    structure.topology().total_hydrogens(atom).unwrap()
 }
 
 /// The order and evidence of the bond between two atoms of chain `asym`.
@@ -354,14 +356,10 @@ fn bond(
     b: &str,
 ) -> (BondOrder, BondEvidence) {
     let find = |name: &str| {
-        result
-            .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|atom| atom.asym_id() == asym && atom.atom_name() == name)
-            .unwrap()
-            .atom()
+        find_atom(result, |atom| {
+            atom.asym_id() == asym && atom.atom_name() == name
+        })
+        .unwrap()
     };
     let (left, right) = (find(a), find(b));
     let evidence = result
@@ -372,14 +370,9 @@ fn bond(
         .unwrap_or_else(|| panic!("{a} and {b} are bonded"))
         .evidence()
         .clone();
-    let molecule = result
-        .structure()
-        .topology()
-        .instance(left.instance())
-        .unwrap()
-        .molecule();
-    let order = molecule
-        .bond(molecule.bond_between(left.atom(), right.atom()).unwrap())
+    let topology = result.structure().topology();
+    let order = topology
+        .bond(topology.bond_between(left, right).unwrap())
         .unwrap()
         .order();
     (order, evidence)
@@ -454,21 +447,8 @@ fn terminal_hydrogen_names_keep_the_fixed_counts_a_reader_gives() {
     let carbon = |result: &StructureInterpretation| {
         let mut structure = result.structure().clone();
         structure.perceive().unwrap();
-        let atom = result
-            .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|atom| atom.atom_name() == "C")
-            .unwrap()
-            .atom();
-        structure
-            .topology()
-            .instance(atom.instance())
-            .unwrap()
-            .molecule()
-            .total_hydrogens(atom.atom())
-            .unwrap()
+        let atom = find_atom(result, |atom| atom.atom_name() == "C").unwrap();
+        structure.topology().total_hydrogens(atom).unwrap()
     };
     assert_eq!(carbon(&result), 0);
     let (text, report) = mmcif::write([&result], Default::default()).unwrap();
@@ -881,26 +861,16 @@ pub(super) fn state_at(
 ) -> (i8, usize) {
     let mut structure = result.structure().clone();
     structure.perceive().unwrap();
-    let atom = result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| {
-            atom.asym_id() == asym
-                && atom.label_sequence_id() == Some(sequence)
-                && atom.atom_name() == name
-        })
-        .unwrap_or_else(|| panic!("{asym} {sequence} {name}"))
-        .atom();
-    let molecule = structure
-        .topology()
-        .instance(atom.instance())
-        .unwrap()
-        .molecule();
+    let atom = find_atom(result, |atom| {
+        atom.asym_id() == asym
+            && atom.label_sequence_id() == Some(sequence)
+            && atom.atom_name() == name
+    })
+    .unwrap_or_else(|| panic!("{asym} {sequence} {name}"));
+    let topology = structure.topology();
     (
-        molecule.atom(atom.atom()).unwrap().formal_charge(),
-        molecule.total_hydrogens(atom.atom()).unwrap(),
+        topology.atom(atom).unwrap().formal_charge(),
+        topology.total_hydrogens(atom).unwrap(),
     )
 }
 
@@ -1583,22 +1553,9 @@ fn modelled_residues_elsewhere_make_no_gap() {
             // Each N is a terminal amine or ammonium, not an open amide.
             let mut structure = result.structure().clone();
             structure.perceive().unwrap();
-            let amines = result
-                .provenance()
-                .instances()
-                .iter()
-                .flat_map(|instance| instance.atoms())
-                .filter(|atom| atom.atom_name() == "N")
-                .map(|atom| {
-                    let atom = atom.atom();
-                    structure
-                        .topology()
-                        .instance(atom.instance())
-                        .unwrap()
-                        .molecule()
-                        .total_hydrogens(atom.atom())
-                        .unwrap()
-                })
+            let amines = sourced(&result)
+                .filter(|(_, atom)| atom.atom_name() == "N")
+                .map(|(atom, _)| structure.topology().total_hydrogens(atom).unwrap())
                 .collect::<Vec<_>>();
             assert_eq!(amines.len(), 2);
             assert!(
@@ -1804,11 +1761,8 @@ fn a_lone_first_residue_takes_its_last_place_before_the_next_segment() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let places = result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
+    let places = sourced(&result)
+        .map(|(_, atom)| atom)
         .filter(|atom| atom.atom_name() == "CA")
         .map(|atom| (atom.component_id().to_owned(), atom.label_sequence_id()))
         .collect::<Vec<_>>();
@@ -1862,22 +1816,14 @@ fn pdb_state_at(result: &StructureInterpretation, number: i32, name: &str) -> (i
     let mut structure = result.structure().clone();
     structure.perceive().unwrap();
     let number = number.to_string();
-    let atom = result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| atom.author_sequence_id() == Some(number.as_str()) && atom.atom_name() == name)
-        .unwrap_or_else(|| panic!("{number} {name}"))
-        .atom();
-    let molecule = structure
-        .topology()
-        .instance(atom.instance())
-        .unwrap()
-        .molecule();
+    let atom = find_atom(result, |atom| {
+        atom.author_sequence_id() == Some(number.as_str()) && atom.atom_name() == name
+    })
+    .unwrap_or_else(|| panic!("{number} {name}"));
+    let topology = structure.topology();
     (
-        molecule.atom(atom.atom()).unwrap().formal_charge(),
-        molecule.total_hydrogens(atom.atom()).unwrap(),
+        topology.atom(atom).unwrap().formal_charge(),
+        topology.total_hydrogens(atom).unwrap(),
     )
 }
 
@@ -2027,25 +1973,16 @@ fn lower_numbers_and_other_linkages_start_a_molecule() {
     // A writer finds the same molecules.
     let (text, _) = kekule::pdb::write(&read, Default::default()).unwrap();
     for result in [read, read_pdb(&text)] {
-        assert_eq!(result.structure().topology().instance_count(), 3);
+        assert_eq!(result.structure().topology().molecule_count(), 3);
         let mut structure = result.structure().clone();
         structure.perceive().unwrap();
-        let amines = result
-            .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .filter(|atom| atom.author_sequence_id() == Some("1") && atom.atom_name() == "N")
-            .map(|atom| {
-                let atom = atom.atom();
-                let molecule = structure
-                    .topology()
-                    .instance(atom.instance())
-                    .unwrap()
-                    .molecule();
+        let topology = structure.topology();
+        let amines = sourced(&result)
+            .filter(|(_, atom)| atom.author_sequence_id() == Some("1") && atom.atom_name() == "N")
+            .map(|(atom, _)| {
                 (
-                    molecule.atom(atom.atom()).unwrap().formal_charge(),
-                    molecule.total_hydrogens(atom.atom()).unwrap(),
+                    topology.atom(atom).unwrap().formal_charge(),
+                    topology.total_hydrogens(atom).unwrap(),
                 )
             })
             .collect::<Vec<_>>();
@@ -2105,7 +2042,7 @@ _atom_site.auth_asym_id"
         "{text}"
     );
     let reread = read_pdb(&text);
-    assert_eq!(reread.structure().topology().instance_count(), 2);
+    assert_eq!(reread.structure().topology().molecule_count(), 2);
     assert_eq!(
         charges(&reread),
         charged(&[
@@ -2413,27 +2350,16 @@ fn a_capped_chain_ends_after_its_cap() {
         ("NME", &[("N", "N", 1.33), ("C", "C", 2.75)]),
     ] {
         let source = read_pdb(&capped_crambin(cap, atoms));
-        let carbon = source
-            .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|atom| {
-                atom.component_id() == "ASN"
-                    && atom.atom_name() == "C"
-                    && atom.author_sequence_id() == Some("46")
-            })
-            .unwrap()
-            .atom();
-        let molecule = source
-            .structure()
-            .topology()
-            .instance(carbon.instance())
-            .unwrap()
-            .molecule();
+        let carbon = find_atom(&source, |atom| {
+            atom.component_id() == "ASN"
+                && atom.atom_name() == "C"
+                && atom.author_sequence_id() == Some("46")
+        })
+        .unwrap();
+        let topology = source.structure().topology();
         assert!(
-            molecule.neighbors(carbon.atom()).unwrap().any(|other| {
-                molecule.atom(other).unwrap().element() == kekule::molecule::Element::N
+            topology.neighbors(carbon).unwrap().any(|other| {
+                topology.atom(other).unwrap().element() == kekule::molecule::Element::N
             }),
             "{cap}"
         );
@@ -2472,13 +2398,9 @@ fn a_chain_without_its_first_residues_keeps_its_places() {
         .join("\n")
         + "\n";
     let places = |result: &StructureInterpretation| {
-        result
-            .provenance()
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .filter(|atom| atom.atom_name() == "CA")
-            .map(|atom| atom.label_sequence_id())
+        sourced(result)
+            .filter(|(_, atom)| atom.atom_name() == "CA")
+            .map(|(_, atom)| atom.label_sequence_id())
             .collect::<Vec<_>>()
     };
     let expected = (4..=46).map(Some).collect::<Vec<_>>();
@@ -2506,13 +2428,12 @@ fn a_chain_without_its_first_residues_keeps_its_places() {
 fn heavy_states(structure: &Structure) -> BTreeMap<(String, Option<i32>, String), (i8, usize)> {
     let mut structure = structure.clone();
     structure.perceive().unwrap();
-    structure
-        .topology()
+    let topology = structure.topology();
+    topology
         .atoms()
-        .filter(|atom| atom.atom().element().atomic_number() != 1)
-        .map(|atom| {
-            let site = atom.atom_site().unwrap();
-            let residue = site.residue();
+        .filter(|(_, atom)| atom.element().atomic_number() != 1)
+        .map(|(id, atom)| {
+            let residue = topology.residue_of(id).unwrap();
             let key = (
                 residue.chain().label_id().to_owned(),
                 residue.label_seq_id().or_else(|| {
@@ -2520,9 +2441,9 @@ fn heavy_states(structure: &Structure) -> BTreeMap<(String, Option<i32>, String)
                         .author_seq_id()
                         .and_then(|number| number.parse().ok())
                 }),
-                site.metadata().label_atom_id().unwrap().to_owned(),
+                topology.label_atom_name(id).unwrap().to_owned(),
             );
-            let state = (atom.atom().formal_charge(), atom.total_hydrogens().unwrap());
+            let state = (atom.formal_charge(), topology.total_hydrogens(id).unwrap());
             (key, state)
         })
         .collect()
@@ -2534,21 +2455,20 @@ fn heavy_state(structure: &Structure, asym: &str, sequence: i32, name: &str) -> 
 }
 
 /// `structure` without the atoms `doomed` picks.
-fn deleting(structure: &Structure, doomed: impl Fn(AtomView<'_>) -> bool) -> Structure {
-    let mut editor = structure.to_editor();
-    let ids = editor.topology().atom_ids().collect::<Vec<_>>();
-    let atoms = structure
-        .topology()
-        .atoms()
-        .filter(|atom| doomed(*atom))
-        .map(|atom| ids[atom.index().index()])
+fn deleting(structure: &Structure, doomed: impl Fn(&Topology, AtomIndex) -> bool) -> Structure {
+    let topology = structure.topology();
+    let atoms = topology
+        .atom_ids()
+        .filter(|&atom| doomed(topology, atom))
         .collect::<Vec<_>>();
+    let mut editor = topology.edit();
     editor.delete_atoms(atoms).unwrap();
-    editor.finish().unwrap()
+    let (edited, map) = editor.finish().unwrap();
+    structure.edited(edited, &map, &[]).unwrap()
 }
 
-fn in_residue(atom: AtomView<'_>, asym: &str, sequence: i32) -> bool {
-    atom.residue().is_some_and(|residue| {
+fn in_residue(topology: &Topology, atom: AtomIndex, asym: &str, sequence: i32) -> bool {
+    topology.residue_of(atom).is_some_and(|residue| {
         residue.chain().label_id() == asym && residue.label_seq_id() == Some(sequence)
     })
 }
@@ -2562,11 +2482,11 @@ fn deleting_a_residue_beside_a_gap_caps_the_cut_and_keeps_the_open_end() {
     assert_eq!(heavy_state(source, "A", 2, "C"), (0, 0));
     assert_eq!(heavy_state(source, "A", 3, "N"), (0, 1));
 
-    let first = deleting(source, |atom| in_residue(atom, "A", 3));
+    let first = deleting(source, |topology, atom| in_residue(topology, atom, "A", 3));
     assert_eq!(heavy_state(&first, "A", 2, "C"), (0, 1));
     assert_eq!(heavy_state(&first, "A", 2, "N"), (0, 1));
 
-    let second = deleting(source, |atom| in_residue(atom, "A", 2));
+    let second = deleting(source, |topology, atom| in_residue(topology, atom, "A", 2));
     assert_eq!(heavy_state(&second, "A", 3, "N"), (0, 2));
     assert_eq!(heavy_state(&second, "A", 3, "C"), (0, 0));
 }
@@ -2594,12 +2514,14 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
     );
 
     // The pH 7 states with their hydrogens as atoms, written and read back.
-    let mut editor = heavy_read.structure().to_editor();
-    let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
-    editor
+    let source = heavy_read.structure();
+    let (mut editor, mut positions) = placement::start(source);
+    let atoms = source.topology().atom_ids().collect::<Vec<_>>();
+    Placement::new(&mut editor, &mut positions)
+        .unwrap()
         .add_hydrogens(atoms, AddHydrogensOptions::default())
         .unwrap();
-    let protonated = editor.finish().unwrap();
+    let (protonated, _) = placement::finish(source, editor, &positions).unwrap();
     let (text, _) = mmcif::write([&protonated], Default::default()).unwrap();
     let protein = mmcif::parse_str(&text, Default::default())
         .unwrap()
@@ -2608,16 +2530,21 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
     let protein = protein.structure();
     assert_eq!(heavy_states(protein), expected);
 
-    let hydrogen = |atom: AtomView<'_>| atom.atom().element().atomic_number() == 1;
-    let explicit = protein.topology().atoms().filter(|atom| hydrogen(*atom));
+    let hydrogen = |topology: &Topology, atom: AtomIndex| {
+        topology.atom(atom).unwrap().element().atomic_number() == 1
+    };
+    let explicit = protein
+        .topology()
+        .atom_ids()
+        .filter(|&atom| hydrogen(protein.topology(), atom));
     let total = expected.values().map(|&(_, count)| count).sum::<usize>();
     assert_eq!(explicit.count(), total);
     let stripped = deleting(protein, hydrogen);
     assert_eq!(
         stripped
             .topology()
-            .atoms()
-            .filter(|atom| hydrogen(*atom))
+            .atom_ids()
+            .filter(|&atom| hydrogen(stripped.topology(), atom))
             .count(),
         0
     );
@@ -2625,9 +2552,8 @@ fn stripping_hydrogens_from_a_read_protein_keeps_its_ph_7_states() {
 
     let heavy_atoms = protein
         .topology()
-        .atoms()
-        .filter(|atom| !hydrogen(*atom))
-        .map(|atom| atom.id());
+        .atom_ids()
+        .filter(|&atom| !hydrogen(protein.topology(), atom));
     let selection = AtomSelection::from_atoms(protein.shared_topology(), heavy_atoms).unwrap();
     assert_eq!(heavy_states(&protein.subset(&selection).unwrap()), expected);
 }
@@ -2639,16 +2565,12 @@ fn perceived_atoms(result: &StructureInterpretation) -> Vec<(String, i8, Option<
     let mut structure = result.structure().clone();
     structure.perceive().unwrap();
     let topology = structure.topology();
-    result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .map(|provenance| {
-            let atom = topology.atom(provenance.atom()).unwrap();
-            let valence = atom
-                .bonds()
-                .map(|bond| match bond.bond().order() {
+    sourced(result)
+        .map(|(id, provenance)| {
+            let valence = topology
+                .incident_bonds(id)
+                .unwrap()
+                .map(|(_, bond)| match bond.order() {
                     BondOrder::Double => 2,
                     BondOrder::Triple => 3,
                     _ => 1,
@@ -2656,8 +2578,8 @@ fn perceived_atoms(result: &StructureInterpretation) -> Vec<(String, i8, Option<
                 .sum();
             (
                 provenance.atom_name().to_owned(),
-                atom.atom().formal_charge(),
-                atom.implicit_hydrogens(),
+                topology.atom(id).unwrap().formal_charge(),
+                topology.implicit_hydrogens(id),
                 valence,
             )
         })

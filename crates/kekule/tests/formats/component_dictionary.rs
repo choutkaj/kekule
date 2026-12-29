@@ -18,7 +18,7 @@ use kekule::formats::{ConnectivityOptions, StructureInterpretOptions, StructureI
 use kekule::mmcif::{self, MmcifDocument, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbWriteOptions};
-use kekule::topology::AtomSiteView;
+use kekule::topology::{polymer, AtomIndex, Topology};
 use kekule::units::Length;
 
 use crate::dictionary_contract as contract;
@@ -409,24 +409,22 @@ fn with_dictionary() -> ConnectivityOptions {
     ConnectivityOptions::default().with_dictionary(Some(dictionary()))
 }
 
-pub(crate) fn name_of(site: AtomSiteView<'_>) -> String {
-    let names = site.metadata();
-    let name = names.label_atom_id().or(names.auth_atom_id());
-    name.unwrap().to_owned()
+pub(crate) fn name_of(topology: &Topology, atom: AtomIndex) -> String {
+    polymer::atom_name(topology, atom).unwrap().to_owned()
 }
 
 /// Each atom's name and charge, and each double bond's atom names, sorted.
 fn chemistry(result: &StructureInterpretation) -> (Vec<(String, i8)>, Vec<[String; 2]>) {
     let topology = result.topology();
     let mut charges = topology
-        .atom_sites()
-        .map(|site| (name_of(site), site.atom().atom().formal_charge()))
+        .atoms()
+        .map(|(atom, chemistry)| (name_of(topology, atom), chemistry.formal_charge()))
         .collect::<Vec<_>>();
     let mut doubles = topology
         .bonds()
-        .filter(|bond| bond.bond().order() == BondOrder::Double)
-        .map(|bond| {
-            let mut names = bond.atoms().map(|atom| name_of(atom.atom_site().unwrap()));
+        .filter(|(_, bond)| bond.order() == BondOrder::Double)
+        .map(|(_, bond)| {
+            let mut names = [bond.a(), bond.b()].map(|atom| name_of(topology, atom));
             names.sort();
             names
         })
@@ -554,7 +552,7 @@ fn a_dictionary_template_never_replaces_the_hydrogens_of_a_model() {
     let text = hetatm("ACN", 1, &enol()) + "END\n";
     let without = read_pdb(&text, ConnectivityOptions::default());
     let with = read_pdb(&text, with_dictionary());
-    assert!(with.topology().same_layout(without.topology()));
+    assert_eq!(with.topology(), without.topology());
     assert_eq!(chemistry(&with), chemistry(&without));
     let mismatch = issue_containing(with.report().issues(), "has no room for the hydrogens");
     assert_eq!(
@@ -600,7 +598,7 @@ fn a_callers_library_and_the_bundled_one_come_before_the_dictionary() {
     let text = std::fs::read_to_string(fixture("pdb/1CRN.pdb")).unwrap();
     let without = read_pdb(&text, ConnectivityOptions::default());
     let with = read_pdb(&text, with_dictionary());
-    assert!(with.topology().same_layout(without.topology()));
+    assert_eq!(with.topology(), without.topology());
     assert_eq!(chemistry(&with), chemistry(&without));
     assert_eq!(with.report(), without.report());
 }
@@ -797,11 +795,12 @@ fn a_ketone_bound_to_a_serine_is_a_hemiketal() {
     );
     let mut structure = read.into_structure();
     structure.perceive().unwrap();
-    let hydroxyl = structure
-        .topology()
-        .atom_sites()
-        .find(|&site| name_of(site) == "O" && site.residue().name() == "ACN")
-        .unwrap()
-        .atom();
-    assert_eq!(hydroxyl.total_hydrogens(), Some(1));
+    let topology = structure.topology();
+    let hydroxyl = topology
+        .atom_ids()
+        .find(|&atom| {
+            name_of(topology, atom) == "O" && topology.residue_of(atom).unwrap().name() == "ACN"
+        })
+        .unwrap();
+    assert_eq!(topology.total_hydrogens(hydroxyl), Some(1));
 }

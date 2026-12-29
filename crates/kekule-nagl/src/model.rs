@@ -4,11 +4,12 @@ use crate::search::options;
 use crate::{bundle, config, features, network};
 use crate::{identity, Error, ErrorKind, NaglErrorKind, Result};
 use kekule::{
-    molecule::{Element, Molecule, RepeatedSeparation},
+    molecule::Element,
     perception::{prepare, PreparationError, PreparationPolicy},
     query::QueryGraph,
     smarts,
     substructure::PreparedTarget,
+    topology::{AtomIndex, Molecule, RepeatedSeparation, Topology},
 };
 use std::{collections::BTreeSet, path::Path};
 
@@ -55,48 +56,114 @@ impl ModelIdentity {
 }
 
 /// The perceived private copy of an explicit-hydrogen molecule that
-/// [`NaglModel`] charges, prepared with [`kekule::perception::prepare`] as
-/// OpenFF NAGL reads a molecule that RDKit sanitized: a nitrogen is
-/// charge-separated as often as RDKit separates it, which must keep the
-/// total charge, and radicals are refused.
+/// [`NaglModel`] charges, and the input atom each of its atoms stands for.
+///
+/// The copy is prepared with [`kekule::perception::prepare`] as OpenFF NAGL
+/// reads a molecule that RDKit sanitized: a nitrogen is charge-separated as
+/// often as RDKit separates it, which must keep the total charge, and
+/// radicals are refused. Its atom `k` is input atom `atoms[k]`, so failures
+/// name the input's atoms.
 ///
 /// `kekule-mm`'s OpenFF parameterization prepares its copies with the same
 /// policy, so a change here changes both NAGL charges and Rosemary
 /// parameterizations.
-pub(crate) fn prepare_molecule(molecule: &Molecule) -> Result<Molecule> {
-    let policy = PreparationPolicy::default()
+#[derive(Debug, Clone)]
+pub(crate) struct Prepared {
+    pub(crate) topology: Topology,
+    pub(crate) atoms: Vec<AtomIndex>,
+}
+
+impl Prepared {
+    /// The input atoms that `local` copy atoms stand for.
+    pub(crate) fn named(&self, local: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
+        local
+            .into_iter()
+            .map(|atom| self.atoms[atom.index()])
+            .collect()
+    }
+}
+
+fn policy() -> PreparationPolicy {
+    PreparationPolicy::default()
         .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
-        .with_radicals_rejected(true);
-    prepare(molecule, policy).map_err(|error| match error {
+        .with_radicals_rejected(true)
+}
+
+/// The prepared copy of `molecule`; see [`Prepared`].
+pub(crate) fn prepare_molecule(molecule: Molecule<'_>) -> Result<Prepared> {
+    let topology = prepare(molecule, policy()).map_err(preparation_error)?;
+    Ok(Prepared {
+        topology,
+        atoms: molecule.atoms().to_vec(),
+    })
+}
+
+fn preparation_error(error: PreparationError) -> Error {
+    match error {
         PreparationError::ImplicitHydrogens(_) | PreparationError::Radicals(_) => {
             let atoms = error.atoms().to_vec();
             Error::new(ErrorKind::UnsupportedMolecule, &error).with_atoms(atoms)
         }
         _ => Error::chemistry("Cannot prepare the molecule.", error),
-    })
+    }
 }
 
 // OpenFF Toolkit's Molecule representation does not retain isotopic masses.
 // NAGL lookup selection and graph correspondence must use that same
 // representation, while the caller's Kekule graph retains them.
-pub(crate) fn lookup_molecule(input: &Molecule) -> Result<Molecule> {
-    if !input.atoms().any(|(_, a)| a.isotope().is_some()) {
+pub(crate) fn lookup_molecule(input: Molecule<'_>) -> Result<Prepared> {
+    let topology = input.topology();
+    let isotope = |atom: AtomIndex| {
+        topology
+            .atom(atom)
+            .expect("molecule atoms belong to its topology")
+            .isotope()
+            .is_some()
+    };
+    if !input.atoms().iter().any(|&atom| isotope(atom)) {
         return prepare_molecule(input);
     }
-    let mut editor = input.to_editor();
-    for (id, atom) in input.atoms() {
-        if atom.isotope().is_some() {
+    let (copy, _) = input.to_topology();
+    let mut editor = copy.into_editor();
+    for (local, &atom) in input.atoms().iter().enumerate() {
+        if isotope(atom) {
             editor
-                .atom_mut(id)
-                .expect("atom IDs come from this molecule")
+                .atom_mut(AtomIndex::new(
+                    u32::try_from(local).expect("copy atoms fit the atom index width"),
+                ))
+                .expect("the copy's atom k is the molecule's atom k")
                 .set_isotope(None);
         }
     }
-    prepare_molecule(
-        &editor
-            .finish()
-            .map_err(|e| Error::chemistry("Cannot remove the isotopes of the molecule.", e))?,
-    )
+    let (stripped, _) = editor
+        .finish()
+        .map_err(|e| Error::chemistry("Cannot remove the isotopes of the molecule.", e))?;
+    let molecule = stripped
+        .molecule(0)
+        .expect("a copy of one molecule is one molecule");
+    // The copy's atoms are numbered from 0; failures name the input's.
+    let prepared = prepare(molecule, policy()).map_err(|error| {
+        let named = |atoms: &[AtomIndex]| -> Box<[AtomIndex]> {
+            atoms
+                .iter()
+                .map(|atom| input.atoms()[atom.index()])
+                .collect()
+        };
+        preparation_error(match error {
+            PreparationError::ImplicitHydrogens(atoms) => {
+                PreparationError::ImplicitHydrogens(named(&atoms))
+            }
+            PreparationError::Radicals(atoms) => PreparationError::Radicals(named(&atoms)),
+            PreparationError::Perception(error) => {
+                PreparationError::Perception(error.mapped(input.atoms(), input.bonds()))
+            }
+            other => other,
+        })
+    })?;
+    Ok(Prepared {
+        topology: prepared,
+        atoms: input.atoms().to_vec(),
+    })
 }
 
 fn model_error(detail: impl std::fmt::Display) -> Error {
@@ -254,11 +321,10 @@ impl NaglModel {
         // Entries input preparation rejects can never be selected. Ash's ten
         // pairs of entries sharing one molecule carry identical charges.
         let graphs = lookup.iter().enumerate().filter_map(|(position, entry)| {
-            let mut components = kekule::smiles::to_molecules(&entry.mapped_smiles).ok()?;
-            (components.len() == 1)
-                .then(|| prepare_molecule(&components.remove(0)).ok())
-                .flatten()
-                .map(|graph| (graph, position))
+            let topology = kekule::smiles::to_topology(&entry.mapped_smiles).ok()?;
+            let molecule = topology.molecule(0).filter(|_| topology.is_connected())?;
+            let prepared = prepare_molecule(molecule).ok()?;
+            Some((prepared.topology, position))
         });
         let index = identity::LookupIndex::new(graphs)?;
         Ok(Self {
@@ -303,18 +369,18 @@ impl NaglModel {
         self.lookup.len()
     }
     #[cfg(test)]
-    pub(crate) fn lookup_key(&self, molecule: &Molecule) -> Result<Option<&str>> {
+    pub(crate) fn lookup_key(&self, molecule: Molecule<'_>) -> Result<Option<&str>> {
         let molecule = lookup_molecule(molecule)?;
-        if molecule.atom_count() > self.max_lookup_atoms {
+        if molecule.topology.atom_count() > self.max_lookup_atoms {
             return Ok(None);
         }
         Ok(self
             .index
-            .select(&molecule)?
+            .select(&molecule.topology)?
             .map(|position| self.lookup[position].inchi.as_str()))
     }
     #[cfg(test)]
-    pub(crate) fn atom_features(&self, molecule: &Molecule) -> Result<Vec<Vec<f32>>> {
+    pub(crate) fn atom_features(&self, molecule: Molecule<'_>) -> Result<Vec<Vec<f32>>> {
         let m = prepare_molecule(molecule)?;
         self.check_domain(&m)?;
         Ok(features::features(&m, &self.features)?
@@ -325,9 +391,11 @@ impl NaglModel {
     }
     /// Charges for one explicit-hydrogen molecule: the model's lookup table
     /// first, otherwise neural inference, corrected to conserve the formal
-    /// charge. Charges follow the molecule's atom order. A force field's
-    /// library charges are not consulted; OpenFF parameterization applies them
-    /// first. There is no molecule size limit.
+    /// charge. Charges follow the molecule's atom order
+    /// ([`Molecule::atoms`]), and failures name atoms by their indices in the
+    /// molecule's topology. A force field's library charges are not
+    /// consulted; OpenFF parameterization applies them first. There is no
+    /// molecule size limit.
     ///
     /// # Errors
     ///
@@ -340,32 +408,33 @@ impl NaglModel {
     /// - [`NaglErrorKind::ResourceLimit`] if a bounded search exceeds its limit.
     /// - [`NaglErrorKind::Charges`] if charge equilibration is singular or yields
     ///   nonfinite charges.
-    pub fn assign_charges(&self, molecule: &Molecule) -> Result<NaglCharges> {
-        let molecule = lookup_molecule(molecule)?;
+    pub fn assign_charges(&self, molecule: Molecule<'_>) -> Result<NaglCharges> {
+        let prepared = lookup_molecule(molecule)?;
+        let molecule = &prepared.topology;
         // A full-graph lookup hit must have one charge for every input atom.
         if molecule.atom_count() > self.max_lookup_atoms {
-            return self.infer_prepared(&molecule);
+            return self.infer_prepared(&prepared);
         }
-        if let Some(position) = self.index.select(&molecule)? {
+        if let Some(position) = self.index.select(molecule)? {
             let entry = &self.lookup[position];
-            let mut components =
-                kekule::smiles::to_molecules(&entry.mapped_smiles).map_err(|e| {
-                    Error::caused(
-                        NaglErrorKind::Model,
-                        format!(
-                            "Cannot read the SMILES {:?} of a lookup entry.",
-                            entry.mapped_smiles
-                        ),
-                        e,
-                    )
-                })?;
-            if components.len() != 1 {
+            let components = kekule::smiles::to_topology(&entry.mapped_smiles).map_err(|e| {
+                Error::caused(
+                    NaglErrorKind::Model,
+                    format!(
+                        "Cannot read the SMILES {:?} of a lookup entry.",
+                        entry.mapped_smiles
+                    ),
+                    e,
+                )
+            })?;
+            let Some(component) = components.molecule(0).filter(|_| components.is_connected())
+            else {
                 return Err(model_error(format!(
                     "The lookup entry {:?} is not one connected molecule.",
                     entry.mapped_smiles
                 )));
-            }
-            let reference = prepare_molecule(&components.remove(0))?;
+            };
+            let reference = prepare_molecule(component)?.topology;
             let tags = reference
                 .atoms()
                 .filter_map(|(_, a)| a.atom_map().map(std::num::NonZeroU32::get))
@@ -379,12 +448,12 @@ impl NaglModel {
                     entry.charges.len()
                 )));
             }
-            let mapping = identity::mapping(&molecule, &reference)?;
+            let mapping = identity::mapping(molecule, &reference)?;
             let mut values = Vec::new();
             for atom in mapping {
                 let map = reference
                     .atom(atom)
-                    .expect("atom IDs come from this molecule")
+                    .expect("mapped atoms come from the entry")
                     .atom_map()
                     .ok_or_else(|| {
                         model_error(format!(
@@ -409,13 +478,14 @@ impl NaglModel {
                 &self.identity,
             );
         }
-        self.infer_prepared(&molecule)
+        self.infer_prepared(&prepared)
     }
     #[cfg(test)]
-    pub(crate) fn infer_charges(&self, molecule: &Molecule) -> Result<NaglCharges> {
+    pub(crate) fn infer_charges(&self, molecule: Molecule<'_>) -> Result<NaglCharges> {
         self.infer_prepared(&prepare_molecule(molecule)?)
     }
-    fn check_domain(&self, molecule: &Molecule) -> Result<()> {
+    fn check_domain(&self, prepared: &Prepared) -> Result<()> {
+        let molecule = &prepared.topology;
         let outside: Vec<_> = molecule
             .atoms()
             .filter(|(_, atom)| !self.supports_element(atom.element()))
@@ -428,7 +498,7 @@ impl NaglModel {
                 .into_iter()
                 .map(|element| element.symbol())
                 .collect::<Vec<_>>();
-            let atoms: Vec<_> = outside.iter().map(|(id, _)| *id).collect();
+            let atoms = prepared.named(outside.iter().map(|(id, _)| *id));
             return Err(Error::new(
                 NaglErrorKind::UnsupportedMolecule,
                 match elements.as_slice() {
@@ -462,7 +532,7 @@ impl NaglModel {
                     .collect(),
                 Err(_) => first.atoms().iter().copied().collect(),
             };
-            let atoms: Vec<_> = atoms.into_iter().collect();
+            let atoms = prepared.named(atoms);
             return Err(Error::new(
                 NaglErrorKind::UnsupportedMolecule,
                 format!(
@@ -475,9 +545,10 @@ impl NaglModel {
         }
         Ok(())
     }
-    fn infer_prepared(&self, molecule: &Molecule) -> Result<NaglCharges> {
-        self.check_domain(molecule)?;
-        let x = features::features(molecule, &self.features)?;
+    fn infer_prepared(&self, prepared: &Prepared) -> Result<NaglCharges> {
+        self.check_domain(prepared)?;
+        let molecule = &prepared.topology;
+        let x = features::features(prepared, &self.features)?;
         let neighbors = features::adjacency(molecule)?;
         let values = self
             .network

@@ -1,15 +1,11 @@
 use kekule::diagnostics::{DiagnosticKind, LimitExceeded, Resource, SourceLocation};
 use kekule::{
-    molecule::*,
-    perception::{
-        aromaticity::{self, AromaticityModel},
-        rings::{RingBasisModel, RingBasisState},
-        Perception,
-    },
+    molecule::{Atom, BondOrder, Element},
+    perception::aromaticity::{self, AromaticityModel},
     smarts::{self, SmartsParseOptions},
     smiles,
     substructure::*,
-    topology::Topology,
+    topology::{AtomIndex, Topology, TopologyEditor},
 };
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -18,7 +14,7 @@ use std::sync::Arc;
 fn connected_query_extensions_scale_with_local_adjacency() {
     // Visiting length-three windows must not retry every remote atom at each
     // extension. This bounded test used to exhaust its search-state budget.
-    let m = smiles::to_molecules(&"C".repeat(1500)).unwrap().remove(0);
+    let m = smiles::to_topology(&"C".repeat(1500)).unwrap();
     let q = smarts::parse_str("[#6:1]~[#6:2]~[#6:3]", Default::default()).unwrap();
     let matches = PreparedTarget::new(&m)
         .all(
@@ -44,10 +40,20 @@ fn connected_query_extensions_scale_with_local_adjacency() {
     assert_eq!(actual, expected);
 }
 
-fn molecule(source: &str) -> Molecule {
-    let mut m = smiles::to_molecules(source).unwrap().pop().unwrap();
+fn molecule(source: &str) -> Topology {
+    let mut m = smiles::to_topology(source).unwrap();
     m.perceive().unwrap();
     m
+}
+/// One perceived topology holding `parts` in order.
+fn combined(parts: &[Topology]) -> Arc<Topology> {
+    let mut editor = TopologyEditor::new();
+    for part in parts {
+        editor.append(part).unwrap();
+    }
+    let (mut topology, _) = editor.finish().unwrap();
+    topology.perceive().unwrap();
+    Arc::new(topology)
 }
 fn options() -> SubstructureMatchOptions {
     SubstructureMatchOptions::default()
@@ -155,7 +161,7 @@ fn tags_are_outputs_and_do_not_match_target_map_values() {
     let result = tagged
         .find_matches(&PreparedTarget::new(&m), options(), TupleMode::Distinct)
         .unwrap();
-    assert_eq!(result, vec![vec![AtomId::new(1), AtomId::new(0)]]);
+    assert_eq!(result, vec![vec![AtomIndex::new(1), AtomIndex::new(0)]]);
     for (source, error) in [
         ("[C:0]", TaggedMatchError::ZeroTag),
         ("[C:1][C:1]", TaggedMatchError::DuplicateTag(1)),
@@ -255,7 +261,7 @@ fn complete_enumeration_never_silently_truncates() {
 #[test]
 fn recursive_limits_errors_and_prerequisites_survive_negation() {
     let q = smarts::parse_str("[!$([H3])]", Default::default()).unwrap();
-    let unperceived = smiles::to_molecules("CC").unwrap().pop().unwrap();
+    let unperceived = smiles::to_topology("CC").unwrap();
     assert!(matches!(
         PreparedTarget::new(&unperceived).first(&q, Default::default()),
         Err(SubstructureMatchError::MissingPerception(
@@ -308,9 +314,8 @@ fn recursive_limits_errors_and_prerequisites_survive_negation() {
 }
 
 #[test]
-fn topology_disconnected_queries_keep_instances_and_snapshot() {
-    let molecules = vec![molecule("CC"), molecule("C")];
-    let topology = Arc::new(Topology::from_molecules(molecules.clone()).unwrap());
+fn topology_disconnected_queries_keep_molecules_and_snapshot() {
+    let topology = combined(&[molecule("CC"), molecule("C")]);
     let prepared = PreparedTopologyTarget::new(&topology);
     let q = smarts::parse_str("[#6:1].[#6:2]", Default::default()).unwrap();
     let matches = prepared.all(&q, options()).unwrap();
@@ -321,7 +326,10 @@ fn topology_disconnected_queries_keep_instances_and_snapshot() {
     assert_eq!(
         matches
             .iter()
-            .filter(|m| m.atoms()[0].instance() != m.atoms()[1].instance())
+            .filter(|m| {
+                let molecule = |atom| topology.molecule_of(atom).unwrap().index();
+                molecule(m.atoms()[0]) != molecule(m.atoms()[1])
+            })
             .count(),
         4
     );
@@ -377,53 +385,59 @@ fn mdl_aromaticity_is_explicit_and_does_not_rewrite_chemistry() {
 
 #[test]
 fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
-    {
-        let mut m = molecule("C1CC1");
-        let rings = m.perception().rings().unwrap();
-        let state = Perception::builder()
-            .with_rings(
-                rings.membership().clone(),
-                Some(RingBasisState::with_depth_first_fallback(
-                    RingBasisModel::FiguerasSssrLike,
-                    rings.ring_set().unwrap().clone(),
-                )),
-            )
-            .build();
-        m.install_perception(state).unwrap();
-        let before = m.perception().clone();
-        assert!(matches!(
-            PreparedTarget::new(&m).first(
-                &smarts::parse_str("[R1]", Default::default()).unwrap(),
-                Default::default()
-            ),
-            Err(SubstructureMatchError::IncompatiblePerception(
-                QueryPerception::RingBasis
-            ))
-        ));
-        assert!(aromaticity::perceive_aromaticity(
-            &mut m,
-            AromaticityModel::Mdl,
-            Default::default()
-        )
-        .is_err());
-        assert_eq!(m.perception(), &before);
-        assert_eq!(
-            PreparedTarget::new(&m)
-                .all(
-                    &smarts::parse_str("[R]", Default::default()).unwrap(),
-                    options()
-                )
+    // In a cage where every atom has four ring bonds, as in this K5 of
+    // carbons, the ring basis falls back to depth-first cycles, which the
+    // SSSR-like ring primitives and MDL aromaticity cannot use.
+    let mut editor = TopologyEditor::new();
+    let atoms = (0..5)
+        .map(|_| {
+            editor
+                .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
                 .unwrap()
-                .len(),
-            3
-        );
+        })
+        .collect::<Vec<_>>();
+    for (i, left) in atoms.iter().enumerate() {
+        for right in &atoms[i + 1..] {
+            editor.add_bond(*left, *right, BondOrder::Single).unwrap();
+        }
     }
+    let (mut m, _) = editor.finish().unwrap();
+    m.perceive().unwrap();
+    assert!(m
+        .perception()
+        .rings()
+        .and_then(|rings| rings.basis())
+        .is_some_and(|basis| basis.used_depth_first_fallback()));
+    let before = m.perception().clone();
+    assert!(matches!(
+        PreparedTarget::new(&m).first(
+            &smarts::parse_str("[R1]", Default::default()).unwrap(),
+            Default::default()
+        ),
+        Err(SubstructureMatchError::IncompatiblePerception(
+            QueryPerception::RingBasis
+        ))
+    ));
+    assert!(
+        aromaticity::perceive_aromaticity(&mut m, AromaticityModel::Mdl, Default::default())
+            .is_err()
+    );
+    assert_eq!(m.perception(), &before);
+    assert_eq!(
+        PreparedTarget::new(&m)
+            .all(
+                &smarts::parse_str("[R]", Default::default()).unwrap(),
+                options()
+            )
+            .unwrap()
+            .len(),
+        5
+    );
 }
 
 #[test]
 fn topology_reuses_connected_matches_and_shares_budgets() {
-    let ethane = Arc::new(molecule("CC"));
-    let topology = Arc::new(Topology::from_molecules(vec![ethane; 100]).unwrap());
+    let topology = combined(&vec![molecule("CC"); 100]);
     let query = smarts::parse_str("[#6:1]-[#6:2]", Default::default()).unwrap();
     let small_budget = options()
         .with_max_candidate_pairs(4)
@@ -449,9 +463,8 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
 }
 
 #[test]
-fn recursive_disconnected_environment_can_span_topology_instances() {
-    let topology =
-        Arc::new(Topology::from_molecules([molecule("C"), molecule("C")].clone()).unwrap());
+fn recursive_disconnected_environment_can_span_topology_molecules() {
+    let topology = combined(&[molecule("C"), molecule("C")]);
     let query = smarts::parse_str("[$(C.C)]", Default::default()).unwrap();
     assert_eq!(
         PreparedTopologyTarget::new(&topology)

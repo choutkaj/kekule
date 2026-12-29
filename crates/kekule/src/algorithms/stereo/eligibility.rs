@@ -1,9 +1,13 @@
 use super::atom_hydrogen_count;
 use crate::molecule::*;
+use crate::topology::Topology;
 
 /// Local tetrahedral carrier geometry. Bond multiplicity changes electron
 /// counting, not the number of ligand directions (for example a phosphoryl O).
-pub(super) fn tetrahedral_carriers(mol: &Molecule, center: AtomId) -> Option<Vec<StereoCarrier>> {
+pub(super) fn tetrahedral_carriers(
+    mol: &Topology,
+    center: AtomIndex,
+) -> Option<Vec<StereoCarrier>> {
     let atom = mol.atom(center)?;
     if atom.element.symbol() == "H" {
         return None;
@@ -44,7 +48,7 @@ pub(super) fn tetrahedral_carriers(mol: &Molecule, center: AtomId) -> Option<Vec
     (carriers.len() == 4).then_some(carriers)
 }
 
-pub(super) fn unclassified_tetrahedral_geometry(mol: &Molecule, center: AtomId) -> bool {
+pub(super) fn unclassified_tetrahedral_geometry(mol: &Topology, center: AtomIndex) -> bool {
     tetrahedral_carriers(mol, center).is_none()
         && atom_hydrogen_count(mol, center) <= 1
         && !super::nitrogen::classified(mol, center)
@@ -90,8 +94,8 @@ struct TerminalLigand {
 /// terminal hydrogens. General branch and ring equivalence needs a separate
 /// symmetry analysis. Atom maps are annotations, not chemical distinctions.
 pub(super) fn has_repeated_terminal_ligands(
-    mol: &Molecule,
-    center: AtomId,
+    mol: &Topology,
+    center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
     let mut known = Vec::new();
@@ -115,7 +119,11 @@ pub(super) fn has_repeated_terminal_ligands(
     false
 }
 
-fn terminal_ligand(mol: &Molecule, center: AtomId, carrier: AtomId) -> Option<TerminalLigand> {
+fn terminal_ligand(
+    mol: &Topology,
+    center: AtomIndex,
+    carrier: AtomIndex,
+) -> Option<TerminalLigand> {
     if let Some(atom) = interchangeable_chalcogen(mol, center, carrier) {
         return Some(TerminalLigand {
             atom,
@@ -166,9 +174,9 @@ fn terminal_ligand(mol: &Molecule, center: AtomId, carrier: AtomId) -> Option<Te
 /// the isotope and a radical are kept, so a phosphorothioate's O and S, or
 /// an ¹⁸O label, still differ.
 pub(super) fn interchangeable_chalcogen(
-    mol: &Molecule,
-    center: AtomId,
-    ligand: AtomId,
+    mol: &Topology,
+    center: AtomIndex,
+    ligand: AtomIndex,
 ) -> Option<AtomIdentity> {
     let atom = mol.atom(ligand)?;
     if !matches!(atom.element.symbol(), "O" | "S" | "Se" | "Te")

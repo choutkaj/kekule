@@ -18,13 +18,22 @@ use kekule::smiles::{self, SmilesWriteMode, SmilesWriteOptions};
 use kekule::structure::{
     Forces, Geometry, Positions, Structure, StructureSet, StructureView, Velocities,
 };
-use kekule::topology::Topology;
+use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::{Length, Time};
 
-fn molecule(source: &str) -> kekule::molecule::Molecule {
-    let mut molecules = smiles::to_molecules(source).expect("SMILES interprets");
-    assert_eq!(molecules.len(), 1);
-    molecules.pop().unwrap()
+fn molecule(source: &str) -> Topology {
+    let topology = smiles::to_topology(source).expect("SMILES interprets");
+    assert_eq!(topology.molecule_count(), 1);
+    topology
+}
+
+/// One topology of `parts` in order, as a host joins molecules.
+fn joined<'a>(parts: impl IntoIterator<Item = &'a Topology>) -> Topology {
+    let mut editor = TopologyEditor::new();
+    for part in parts {
+        editor.append(part).unwrap();
+    }
+    editor.finish().unwrap().0
 }
 
 fn structure(source: &str, points: &[[f64; 3]]) -> Structure {
@@ -41,13 +50,9 @@ fn structure(source: &str, points: &[[f64; 3]]) -> Structure {
 
 fn classifications(structure: &Structure) -> MmcifEntityClassifications {
     let mut classifications = MmcifEntityClassifications::new();
-    for instance in structure
-        .topology()
-        .instances()
-        .map(|molecule| molecule.id())
-    {
+    for molecule in structure.topology().molecules() {
         classifications
-            .insert(instance, EntityKind::NonPolymer)
+            .insert(molecule.index(), EntityKind::NonPolymer)
             .unwrap();
     }
     classifications
@@ -79,10 +84,8 @@ impl Write for BoundedChunkWriter {
 fn smiles_writes_molecules_and_repeated_topology_instances_in_authoritative_order() {
     let water = molecule("O");
     let sodium = molecule("[Na+]");
-    let shared = Arc::new(water.clone());
-    let topology =
-        Topology::from_molecules([Arc::clone(&shared), shared, Arc::new(sodium.clone())]).unwrap();
-    assert_eq!(topology.definition_count(), 2);
+    let topology = joined([&water, &water, &sodium]);
+    assert_eq!(topology.unique_molecules().len(), 2);
 
     assert_eq!(
         smiles::write(&water, SmilesWriteOptions::default())
@@ -308,9 +311,9 @@ fn molfile_v3000_continues_records_past_80_columns() {
     );
     let reread = molfile::parse_str(&text, Default::default()).unwrap();
     let reread = reread.interpret(Default::default()).unwrap();
-    let atom = reread.topology().atoms().next().unwrap();
-    assert_eq!(atom.atom().formal_charge(), -1);
-    assert_eq!(atom.atom().isotope().map(|mass| mass.get()), Some(13));
+    let (_, atom) = reread.topology().atoms().next().unwrap();
+    assert_eq!(atom.formal_charge(), -1);
+    assert_eq!(atom.isotope().map(|mass| mass.get()), Some(13));
     // Positions convert units when read, so the written numbers do as well.
     let written = structure("[13CH3-]", &[[stored.x, stored.y, stored.z]]);
     assert_eq!(
@@ -364,7 +367,7 @@ fn automatic_molfile_version_writes_what_explicit_v3000_writes_when_v2000_cannot
     let enhanced = structure("C[C@H](N)O |&1:1|", &layout);
     let sodium = molecule("[Na+]");
     let large = Structure::new(
-        Topology::from_molecules(vec![sodium; 1_000]).unwrap(),
+        joined(std::iter::repeat_n(&sodium, 1_000)),
         Positions::zeros(1_000),
     )
     .unwrap();
@@ -399,7 +402,7 @@ fn molfile_structure_flattens_disconnected_topology_and_preserves_coordinates() 
         .interpret(Default::default())
         .unwrap();
     let round_trip_structure = interpreted.into_structure();
-    assert_eq!(round_trip_structure.topology().instance_count(), 2);
+    assert_eq!(round_trip_structure.topology().molecule_count(), 2);
     for (index, expected) in [
         Point3::new(1.25, 2.5, 3.75),
         Point3::new(2.0, 2.5, 3.75),
@@ -422,8 +425,7 @@ fn molfile_structure_flattens_disconnected_topology_and_preserves_coordinates() 
 #[test]
 fn molfile_version_policy_promotes_counts_and_explicit_v2000_fails() {
     let sodium = molecule("[Na+]");
-    let molecules = vec![sodium; 1_000];
-    let topology = Topology::from_molecules(molecules.clone()).unwrap();
+    let topology = joined(std::iter::repeat_n(&sodium, 1_000));
     let structure = Structure::new(topology, Positions::zeros(1_000)).unwrap();
 
     let error = molfile::write(
@@ -444,7 +446,7 @@ fn molfile_version_policy_promotes_counts_and_explicit_v2000_fails() {
             .unwrap()
             .into_structure()
             .topology()
-            .instance_count(),
+            .molecule_count(),
         1_000
     );
 }
@@ -599,6 +601,7 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
             .atoms()
             .next()
             .unwrap()
+            .1
             .element()
             .symbol(),
         "C"
@@ -610,6 +613,7 @@ fn sdf_writes_independent_structures_and_set_geometries_in_order() {
             .atoms()
             .next()
             .unwrap()
+            .1
             .element()
             .symbol(),
         "O"
@@ -1607,7 +1611,7 @@ fn sdf_explicit_records_preserve_title_and_data_fields() {
     assert_eq!(records[0].title(), "named record");
     assert_eq!(records[0].data_fields()[0].name(), "SOURCE");
     assert_eq!(records[0].data_fields()[0].value(), "round trip");
-    assert_eq!(records[0].structure().topology().instance_count(), 2);
+    assert_eq!(records[0].structure().topology().molecule_count(), 2);
 }
 
 #[test]
@@ -1780,11 +1784,11 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
         .iter()
         .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     let topology = parsed.structure_set().topology();
-    assert_eq!(topology.instance_count(), 1);
+    assert_eq!(topology.molecule_count(), 1);
     assert_eq!(
         topology
             .atoms()
-            .map(|atom| atom.element().symbol())
+            .map(|(_, atom)| atom.element().symbol())
             .collect::<Vec<_>>(),
         ["C", "O"]
     );
@@ -1852,34 +1856,28 @@ fn mmcif_structure_is_one_block_with_coordinate_model_one_and_automatic_classifi
 }
 
 #[test]
-fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() {
-    use kekule::molecule::{Atom, Element, MoleculeEditor};
-    use kekule::topology::edit::TopologyEditor;
-    use kekule::topology::AtomSiteMetadata;
+fn mmcif_export_writes_dense_order_with_repeated_molecules_and_unassigned_atoms() {
+    use kekule::molecule::{Atom, Element};
 
-    let water = Arc::new(molecule("O"));
-    let oxygen = water.atom_ids().next().unwrap();
+    let water = molecule("O");
+    let oxygen = AtomIndex::new(0);
     let mut editor = TopologyEditor::new();
     let waters = (0..3)
-        .map(|_| editor.add_molecule(Arc::clone(&water)).unwrap())
+        .map(|_| editor.append(&water).unwrap().atom(oxygen).unwrap())
         .collect::<Vec<_>>();
     let sodium = Atom::new(Element::from_symbol("Na").unwrap()).with_formal_charge(1);
-    let mut ion = MoleculeEditor::new();
-    ion.add_atom(sodium).unwrap();
-    editor.add_molecule(ion.finish().unwrap()).unwrap();
+    editor.add_atom(sodium).unwrap();
     let chain = editor.add_chain("W", Some("solvent".into())).unwrap();
-    // Repeated local AtomIds resolve through their instances; hierarchy order
-    // intentionally differs from topology dense order.
+    // Hierarchy order intentionally differs from topology atom order.
     for index in [2, 0, 1] {
         let residue = editor
             .add_residue(chain, "HOH", None, Some((index + 1).to_string()), None)
             .unwrap();
         editor
-            .add_atom_site(
-                residue,
-                waters[index].atoms()[&oxygen],
-                AtomSiteMetadata::default().with_label_atom_id(Some("O".to_owned())),
-            )
+            .set_atom_residue(waters[index], Some(residue))
+            .unwrap();
+        editor
+            .set_label_atom_name(waters[index], Some("O"))
             .unwrap();
     }
     let positions = Positions::from_angstrom(
@@ -1888,15 +1886,12 @@ fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() 
             .collect::<Vec<_>>(),
     )
     .unwrap();
-    let mut structure = Structure::new(editor.finish().unwrap(), positions).unwrap();
-    for index in 0..3 {
-        let row = structure
-            .topology()
-            .atom_index(structure.topology().atom_ids()[index])
-            .unwrap();
+    let mut structure = Structure::new(editor.finish().unwrap().0, positions).unwrap();
+    for (index, &atom) in waters.iter().enumerate() {
+        assert_eq!(atom, AtomIndex::new(index as u32));
         structure
             .geometry_mut()
-            .set_occupancy(row, Some((index + 1) as f64 / 10.0))
+            .set_occupancy(atom, Some((index + 1) as f64 / 10.0))
             .unwrap();
     }
     let text = mmcif::write([&structure], MmcifWriteOptions::default())
@@ -2019,25 +2014,23 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
     assert_eq!(source.topology().bond_count(), 11);
     // Three copies, 20 Å apart, as a host merges copies of one structure or
     // a crystal's symmetry mates: chains A and B, three times.
-    let mut editor = source.to_editor();
+    let mut editor = source.topology().edit();
+    let mut added = Vec::new();
     for copy in 1..3 {
-        let appended = editor.append_structure(&source).unwrap();
-        for &atom in source.topology().atom_ids() {
-            let draft = appended.atom(atom).unwrap();
+        editor.append(source.topology()).unwrap();
+        for atom in source.topology().atom_ids() {
             let point = source
                 .position(atom)
                 .unwrap()
                 .scaled(Length::from_nm(1.0).as_angstrom());
-            editor
-                .set_position(
-                    draft,
-                    (point + Vector3::new(20.0 * copy as f64, 0.0, 0.0))
-                        .scaled(Length::from_angstrom(1.0).as_nm()),
-                )
-                .unwrap();
+            added.push(
+                (point + Vector3::new(20.0 * copy as f64, 0.0, 0.0))
+                    .scaled(Length::from_angstrom(1.0).as_nm()),
+            );
         }
     }
-    let merged = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let merged = source.edited(topology, &map, &added).unwrap();
     let labels = |structure: &Structure| {
         structure
             .topology()
@@ -2116,30 +2109,24 @@ fn mmcif_writes_appended_copies_as_chains_of_their_own_that_keep_author_names() 
 
 #[test]
 fn mmcif_export_still_rejects_a_partially_assigned_molecule() {
-    use kekule::topology::edit::TopologyEditor;
-    use kekule::topology::AtomSiteMetadata;
-
     let molecule = molecule("CO");
     let atoms = molecule.atom_ids().collect::<Vec<_>>();
     let mut editor = TopologyEditor::new();
-    let instance = editor.add_molecule(molecule).unwrap();
+    let map = editor.append(&molecule).unwrap();
     let chain = editor.add_chain("A", None).unwrap();
     let residue = editor.add_residue(chain, "UNL", None, None, None).unwrap();
     // Put only the second atom in hierarchy so testing the first atom alone
     // cannot incorrectly choose the hierarchy-free output path.
     editor
-        .add_atom_site(
-            residue,
-            instance.atoms()[&atoms[1]],
-            AtomSiteMetadata::default(),
-        )
+        .set_atom_residue(map.atom(atoms[1]).unwrap(), Some(residue))
         .unwrap();
-    let (topology, ids) = editor.finish_with_correspondence().unwrap();
-    let (first, _) = ids.atom(instance.atoms()[&atoms[0]]).unwrap();
+    let draft_first = map.atom(atoms[0]).unwrap();
+    let (topology, ids) = editor.finish().unwrap();
+    let first = ids.atom(draft_first).unwrap();
     let structure = Structure::new(topology, Positions::zeros(2)).unwrap();
     assert_eq!(
         mmcif_issue(mmcif::write([&structure], MmcifWriteOptions::default()).map(|(text, _)| text)),
-        Some(MmcifWriteErrorKind::MissingAtomSite(first))
+        Some(MmcifWriteErrorKind::MissingResidue(first))
     );
 }
 
@@ -2376,7 +2363,7 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
     let ethanol = molecule("CCO");
     let positioned = structure("CCO", &[[0.0; 3], [1.5, 0.0, 0.0], [2.0, 1.0, 0.0]]);
     for source in [
-        molfile::MolfileSource::molecule(&ethanol),
+        molfile::MolfileSource::topology(&ethanol),
         molfile::MolfileSource::structure(&positioned),
     ] {
         let text = molfile::write(source.with_title("ethanol 1"), Default::default())
@@ -2394,7 +2381,8 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         );
     }
 
-    let named = smiles::SmilesSource::molecule(&ethanol).with_name("ethanol 1");
+    let named =
+        smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap()).with_name("ethanol 1");
     let line = smiles::write(named, SmilesWriteOptions::default())
         .map(|(text, _)| text)
         .unwrap();
@@ -2415,7 +2403,8 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         assert_eq!(
             described(
                 smiles::write(
-                    smiles::SmilesSource::molecule(&ethanol).with_name(name),
+                    smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap())
+                        .with_name(name),
                     SmilesWriteOptions::default()
                 )
                 .map(|(text, _)| text)
@@ -2960,23 +2949,23 @@ fn atom_field_messages_agree_with_their_subjects() {
     };
     assert_eq!(
         message("[CH4]", true),
-        "Cannot write the mmCIF output. The fixed implicit hydrogen count of atom 0 of instance 0 has no mmCIF representation."
+        "Cannot write the mmCIF output. The fixed implicit hydrogen count of atom 0 has no mmCIF representation."
     );
     assert_eq!(
         message("[CH3]", true),
-        "Cannot write the mmCIF output. The radical electrons of atom 0 of instance 0 have no mmCIF representation."
+        "Cannot write the mmCIF output. The radical electrons of atom 0 have no mmCIF representation."
     );
     assert_eq!(
         message("[13CH4]", true),
-        "Cannot write the mmCIF output. The isotope of atom 0 of instance 0 has no mmCIF representation."
+        "Cannot write the mmCIF output. The isotope of atom 0 has no mmCIF representation."
     );
     assert_eq!(
         message("[CH3]", false),
-        "Cannot write the PDB output. The radical electrons of atom 0 of instance 0 have no PDB representation."
+        "Cannot write the PDB output. The radical electrons of atom 0 have no PDB representation."
     );
     assert_eq!(
         message("[CH4]", false),
-        "Cannot write the PDB output. The fixed implicit hydrogen count of atom 0 of instance 0 has no PDB representation."
+        "Cannot write the PDB output. The fixed implicit hydrogen count of atom 0 has no PDB representation."
     );
 }
 
@@ -3068,7 +3057,7 @@ fn methane_set(count: usize) -> StructureSet {
 /// omission that reports it.
 fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmission)> {
     use kekule::properties::{PropertyKey, PropertyValue};
-    use kekule::topology::{TopologyAtomIndex, TopologyBondIndex};
+    use kekule::topology::{AtomIndex, BondIndex};
 
     let base = structure("CO", &[[0.0; 3], [1.4, 0.0, 0.0]]);
     let key = || PropertyKey::new("note").unwrap();
@@ -3091,22 +3080,14 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(
-            key(),
-            TopologyAtomIndex::new(1),
-            Some(PropertyValue::Int(1)),
-        )
+        .set_value(key(), AtomIndex::new(1), Some(PropertyValue::Int(1)))
         .unwrap();
     let mut bonds = base.clone();
     bonds
         .geometry_mut()
         .properties_mut()
         .bonds_mut()
-        .set_value(
-            key(),
-            TopologyBondIndex::new(0),
-            Some(PropertyValue::Int(2)),
-        )
+        .set_value(key(), BondIndex::new(0), Some(PropertyValue::Int(2)))
         .unwrap();
     let mut owner = base.clone();
     owner
@@ -3437,7 +3418,7 @@ fn writers_refuse_or_report_own_geometry_properties() {
 #[test]
 fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
     use kekule::properties::{PropertyKey, PropertyValue};
-    use kekule::topology::TopologyAtomIndex;
+    use kekule::topology::AtomIndex;
     let omit = UnrepresentablePolicy::Omit;
     let key = || PropertyKey::new("note").unwrap();
     let state = |field, geometries| WriteOmission::GeometryState { field, geometries };
@@ -3490,11 +3471,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .unwrap()
         .properties_mut()
         .atoms_mut()
-        .set_value(
-            key(),
-            TopologyAtomIndex::new(0),
-            Some(PropertyValue::Int(3)),
-        )
+        .set_value(key(), AtomIndex::new(0), Some(PropertyValue::Int(3)))
         .unwrap();
     let error = pdb::write(&set, PdbWriteOptions::default()).unwrap_err();
     assert_eq!(
@@ -3540,7 +3517,7 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
     // A reader infers no hydrogen on an aromatic p, n, o, or s, so every
     // writer brackets one that carries hydrogen. The Kekule sources leave
     // their hydrogens to inference.
-    let profile = |molecule: &kekule::molecule::Molecule| {
+    let profile = |molecule: &Topology| {
         let mut atoms = molecule
             .atoms()
             .map(|(id, atom)| {
@@ -3588,10 +3565,8 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
             let written = smiles::write(&original, options)
                 .map(|(text, _)| text)
                 .unwrap();
-            let mut restored = smiles::to_molecules(&written)
-                .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"))
-                .pop()
-                .unwrap();
+            let mut restored = smiles::to_topology(&written)
+                .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"));
             restored.perceive().unwrap();
             assert_eq!(
                 profile(&restored),

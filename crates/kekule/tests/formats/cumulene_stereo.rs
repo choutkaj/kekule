@@ -2,10 +2,9 @@
 
 use kekule::diagnostics::Severity;
 use kekule::math::Point3;
-use kekule::molecule::Molecule;
 use kekule::stereo::{AlleneStereo, StereoElementKind, StereoGroupKind};
 use kekule::structure::Structure;
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::{AtomIndex, Topology};
 use kekule::{molfile, native, smiles as smiles_api};
 
 use crate::support::{
@@ -13,19 +12,19 @@ use crate::support::{
     positions as test_positions, read_smiles_with_report,
 };
 
-fn canonical(molecule: &Molecule) -> String {
+fn canonical(molecule: &Topology) -> String {
     smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }
 
-fn isomeric(molecule: &Molecule) -> String {
+fn isomeric(molecule: &Topology) -> String {
     smiles_api::write(molecule, smiles_api::SmilesWriteOptions::isomeric())
         .map(|(text, _)| text)
         .unwrap()
 }
 
-fn allenes(molecule: &Molecule) -> Vec<AlleneStereo> {
+fn allenes(molecule: &Topology) -> Vec<AlleneStereo> {
     molecule
         .stereo_elements()
         .filter_map(|(_, element)| match &element.kind {
@@ -35,29 +34,22 @@ fn allenes(molecule: &Molecule) -> Vec<AlleneStereo> {
         .collect()
 }
 
-fn read_molfile(input: &str) -> Result<Molecule, Box<dyn std::error::Error>> {
-    let mut molecules = molfile::parse_str(input, Default::default())?
+fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    let topology = molfile::parse_str(input, Default::default())?
         .interpret(Default::default())?
-        .into_molecules();
-    assert_eq!(molecules.len(), 1, "one molecule");
-    Ok(molecules.pop().unwrap())
+        .into_topology();
+    assert_eq!(topology.molecule_count(), 1, "one molecule");
+    Ok(std::sync::Arc::unwrap_or_clone(topology))
 }
 
 fn read_molfile_with_report(
     input: &str,
-) -> Result<(Molecule, molfile::MolfileInterpretationReport), Box<dyn std::error::Error>> {
-    let (structure, mut reports, _) = molfile::parse_str(input, Default::default())?
+) -> Result<(Topology, molfile::MolfileInterpretationReport), Box<dyn std::error::Error>> {
+    let (structure, report, _) = molfile::parse_str(input, Default::default())?
         .interpret(Default::default())?
         .into_parts();
-    assert_eq!(reports.len(), 1, "one component");
-    let molecule = structure
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .molecule()
-        .clone();
-    Ok((molecule, reports.pop().unwrap()))
+    assert_eq!(structure.topology().molecule_count(), 1, "one molecule");
+    Ok((structure.topology().clone(), report))
 }
 
 /// An error with its chain of causes.
@@ -143,7 +135,7 @@ fn smiles_round_trips_keep_the_axis() {
         ]
     );
     assert_eq!(report.issues()[0].severity(), Severity::Note);
-    assert_eq!(report.issues()[0].atoms(), [TopologyAtomIndex::new(1)]);
+    assert_eq!(report.issues()[0].atoms(), [AtomIndex::new(1)]);
 }
 
 #[test]
@@ -188,7 +180,7 @@ fn enhanced_groups_hold_allenes() {
 }
 
 fn structure(source: &str, points: Vec<Point3>) -> Structure {
-    Structure::from_molecule(molecule(source), &test_positions(points)).unwrap()
+    Structure::new(molecule(source), test_positions(points)).unwrap()
 }
 
 fn molfiles(structure: &Structure) -> [String; 2] {
@@ -299,7 +291,7 @@ fn native_files_keep_allenes_and_cumulenes() {
             .0;
         let decoded = native::read(bytes.as_slice(), native::NativeReadOptions::default())
             .unwrap()
-            .into_molecule()
+            .into_topology()
             .unwrap();
         assert_eq!(
             decoded.stereo_elements().collect::<Vec<_>>(),

@@ -7,25 +7,26 @@
 //! whose open valence RDKit makes a radical, follow this model's
 //! documentation.
 
+use kekule::topology::Topology;
 use std::error::Error;
 
-use kekule::molecule::{AtomId, BondOrder, Element, ImplicitHydrogens, Molecule};
-use kekule::perception::aromaticity::AromaticityModel;
-use kekule::perception::conjugation::ConjugationModel;
+use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
+use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel};
+use kekule::perception::conjugation::{perceive_conjugation, ConjugationModel};
 use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
-use kekule::perception::PerceptionBuilder;
 use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
+use kekule::topology::AtomIndex;
 
 use Hybridization::{Sp, Sp2, Sp3, Sp3d, Sp3d2, Unspecified, S};
 
-fn perceived(text: &str) -> Molecule {
-    let mut molecule = smiles::to_molecules(text).unwrap().remove(0);
+fn perceived(text: &str) -> Topology {
+    let mut molecule = smiles::to_topology(text).unwrap();
     molecule.perceive().unwrap();
     molecule
 }
 
-fn of(molecule: &Molecule) -> Vec<Hybridization> {
+fn of(molecule: &Topology) -> Vec<Hybridization> {
     let hybridizations = atom_hybridizations(molecule, HybridizationModel::RdkitLike).unwrap();
     assert_eq!(hybridizations.model(), HybridizationModel::RdkitLike);
     assert_eq!(hybridizations.len(), molecule.atom_count());
@@ -36,7 +37,7 @@ fn of(molecule: &Molecule) -> Vec<Hybridization> {
         assert_eq!(hybridizations.as_slice()[atom.index()], hybridization);
     }
     let absent = u32::try_from(molecule.atom_count()).unwrap();
-    assert_eq!(hybridizations.atom(AtomId::new(absent)), None);
+    assert_eq!(hybridizations.atom(AtomIndex::new(absent)), None);
     hybridizations.iter().map(|(_, h)| h).collect()
 }
 
@@ -46,23 +47,31 @@ fn hybridizations(text: &str) -> Vec<Hybridization> {
 
 /// `text` with every bond between a metal and a non-metal made `order`,
 /// perceived after the edit.
-fn with_metal_bonds(text: &str, order: BondOrder) -> Molecule {
+fn with_metal_bonds(text: &str, order: BondOrder) -> Topology {
     with_bonds(text, order, |a, b| a.is_metal() != b.is_metal())
 }
 
-fn with_bonds(text: &str, order: BondOrder, pick: impl Fn(Element, Element) -> bool) -> Molecule {
-    let molecule = smiles::to_molecules(text).unwrap().remove(0);
-    let mut editor = molecule.to_editor();
+fn with_bonds(text: &str, order: BondOrder, pick: impl Fn(Element, Element) -> bool) -> Topology {
+    let molecule = smiles::to_topology(text).unwrap();
+    let mut editor = molecule.edit();
     for (id, bond) in molecule.bonds() {
         let (a, b) = bond.endpoints();
         let element = |atom| molecule.atom(atom).unwrap().element();
         if pick(element(a), element(b)) {
-            editor.bond_mut(id).unwrap().set_order(order);
+            editor.set_bond_order(id, order).unwrap();
         }
     }
-    let mut molecule = editor.finish().unwrap();
+    let (mut molecule, _) = editor.finish().unwrap();
     molecule.perceive().unwrap();
     molecule
+}
+
+/// Installs aromaticity and conjugation of a molecule whose hydrogen counts
+/// are all fixed, without valence perception.
+fn without_valence(molecule: &mut Topology) {
+    perceive_aromaticity(molecule, AromaticityModel::RdkitLike, Default::default()).unwrap();
+    perceive_conjugation(molecule, ConjugationModel::RdkitLike).unwrap();
+    assert!(molecule.perception().valence().is_none());
 }
 
 #[test]
@@ -250,20 +259,20 @@ fn a_zero_order_bond_is_left_out_of_the_orbital_count() {
 fn radicals_are_read_as_represented() {
     // A carbon with three bonds and a fixed count of zero hydrogens keeps
     // its open valence: three orbitals, where RDKit would make it a radical.
-    let molecule = smiles::to_molecules("CC(C)C").unwrap().remove(0);
-    let mut editor = molecule.to_editor();
+    let molecule = smiles::to_topology("CC(C)C").unwrap();
+    let mut editor = molecule.edit();
     editor
-        .atom_mut(AtomId::new(1))
+        .atom_mut(AtomIndex::new(1))
         .unwrap()
         .set_hydrogens(ImplicitHydrogens::Fixed(0));
-    let mut molecule = editor.finish().unwrap();
+    let (mut molecule, _) = editor.finish().unwrap();
     molecule.perceive().unwrap();
     assert_eq!(of(&molecule), [Sp3, Sp2, Sp3, Sp3]);
 }
 
 #[test]
 fn hybridization_needs_conjugation_and_hydrogen_counts() {
-    let molecule = smiles::to_molecules("CC").unwrap().remove(0);
+    let molecule = smiles::to_topology("CC").unwrap();
     let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
     assert_eq!(error.step(), PerceptionStep::Hybridization);
     assert_eq!(
@@ -276,34 +285,8 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     );
     assert!(error.source().is_none());
 
-    // Atom 0's count is fixed and known; atom 1's is inferred and unknown.
-    let mut molecule = smiles::to_molecules("[CH3]C").unwrap().remove(0);
-    let perception = PerceptionBuilder::default()
-        .with_aromaticity(AromaticityModel::RdkitLike, Vec::new(), Vec::new())
-        .unwrap()
-        .with_conjugation(ConjugationModel::RdkitLike, Vec::new(), Vec::new())
-        .unwrap()
-        .build();
-    molecule.install_perception(perception).unwrap();
-    let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
-    let PerceptionErrorKind::UnknownHydrogenCount(unknown) = error.kind() else {
-        panic!("{error:?}");
-    };
-    assert_eq!(unknown.atom(), AtomId::new(1));
-    assert_eq!(
-        error.to_string(),
-        "Cannot assign hybridization because the hydrogen count of atom 1 is unknown. \
-         Perceive valence first, with permissive validation if strict validation fails."
-    );
-
     // Fixed counts need no valence perception.
-    let mut molecule = smiles::to_molecules("[CH3][CH3]").unwrap().remove(0);
-    let perception = PerceptionBuilder::default()
-        .with_aromaticity(AromaticityModel::RdkitLike, Vec::new(), Vec::new())
-        .unwrap()
-        .with_conjugation(ConjugationModel::RdkitLike, Vec::new(), Vec::new())
-        .unwrap()
-        .build();
-    molecule.install_perception(perception).unwrap();
+    let mut molecule = smiles::to_topology("[CH3][CH3]").unwrap();
+    without_valence(&mut molecule);
     assert_eq!(of(&molecule), [Sp3, Sp3]);
 }

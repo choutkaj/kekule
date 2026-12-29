@@ -3,7 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::SMILES_WRITE;
-use crate::molecule::{AtomId, Molecule, StereoElementKind, StereoGroupKind};
+use crate::molecule::{StereoElementKind, StereoGroupKind};
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Emission {
@@ -15,7 +17,7 @@ pub(super) struct Emission {
 }
 
 impl Emission {
-    pub(crate) fn new(mol: &Molecule, text: String, order: &[AtomId]) -> Self {
+    pub(crate) fn new(mol: &Topology, text: String, order: &[AtomIndex]) -> Self {
         let indices: BTreeMap<_, _> = order.iter().enumerate().map(|(i, &a)| (a, i)).collect();
         let centers: BTreeMap<_, _> = mol
             .stereo_elements()
@@ -164,7 +166,7 @@ impl Emission {
     }
 }
 
-pub(super) fn validate_groups(mol: &Molecule) -> Result<(), FormatError> {
+pub(super) fn validate_groups(mol: &Topology) -> Result<(), FormatError> {
     let mut relative = 0;
     for (_, group) in mol.stereo_groups() {
         if group.kind == StereoGroupKind::Racemic {

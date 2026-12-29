@@ -30,11 +30,10 @@
 //! use kekule::math::Point3;
 //! use kekule::structure::{Positions, Geometry, StructureSet};
 //! use kekule::units::Length;
-//! use kekule::{smiles, topology::Topology};
+//! use kekule::smiles;
 //! use kekule::traj::io::{read_structure_set, write_structure_set};
 //!
-//! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
-//! let topology = Arc::new(Topology::from_molecule(molecule)?);
+//! let topology = Arc::new(smiles::to_topology("[He]")?);
 //! let points = vec![Point3::new(1.5, 0.0, 0.0)];
 //! let geometry = Geometry::new(Positions::from_angstrom(points)?);
 //! let frames = StructureSet::from_geometries(Arc::clone(&topology), [geometry])?;

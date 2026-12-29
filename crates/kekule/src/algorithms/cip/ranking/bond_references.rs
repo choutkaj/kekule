@@ -6,10 +6,10 @@ use crate::molecule::UnknownHydrogenCount;
 /// The caller supplies a live bond. Missing coordinate-bearing neighbors are
 /// normal absence; implicit hydrogens and phantom atoms are never references.
 pub(crate) fn bond_reference_atoms(
-    mol: &Molecule,
-    bond: BondId,
+    mol: &Topology,
+    bond: BondIndex,
     options: CipAssignmentOptions,
-) -> RankingResult<Option<[AtomId; 4]>> {
+) -> RankingResult<Option<[AtomIndex; 4]>> {
     let (mut b, mut c) = mol.bond(bond).expect("validated bond").endpoints();
     if c < b {
         std::mem::swap(&mut b, &mut c);
@@ -68,12 +68,12 @@ pub(crate) fn bond_reference_atoms(
 }
 
 fn reference(
-    mol: &Molecule,
-    root: AtomId,
-    candidates: &[AtomId],
+    mol: &Topology,
+    root: AtomIndex,
+    candidates: &[AtomIndex],
     options: CipAssignmentOptions,
     mancude_atoms: &[Option<MancudeAtom>],
-) -> RankingResult<AtomId> {
+) -> RankingResult<AtomIndex> {
     if candidates.len() == 1 {
         return Ok(candidates[0]);
     }
@@ -147,8 +147,8 @@ fn reference(
 
 fn signatures(
     context: &LigandBuildContext<'_>,
-    root: AtomId,
-    candidates: &[AtomId],
+    root: AtomIndex,
+    candidates: &[AtomIndex],
 ) -> RankingResult<Vec<(StereoCarrier, LigandSignature)>> {
     expansion::maximal_carrier_signatures(
         context,

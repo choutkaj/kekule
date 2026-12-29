@@ -1,516 +1,373 @@
-//! The published topology.
-
-use super::builder::TopologyBuildError;
-use super::builder::TopologyBuilder;
-use super::dense_order::DenseOrder;
-use super::entity_views::{AtomView, BondView};
-use super::hierarchy::Hierarchy;
-use super::hierarchy::{AtomSiteId, ChainId, ResidueId};
-use super::hierarchy_index::HierarchyIndex;
-use super::hierarchy_index::SiteNames;
-use super::properties::{TopologyProperties, TopologyPropertiesMut};
-use super::{
-    AtomSiteView, ChainView, InstanceAtomId, InstanceBondId, InstanceView, MoleculeClass,
-    MoleculeDefinition, MoleculeDefinitionId, MoleculeInstance, MoleculeInstanceId, ResidueView,
-    TopologyAtomIndex, TopologyBondIndex,
-};
-use crate::fixed_u32_id::FixedId;
-use crate::molecule::Molecule;
-use std::collections::BTreeMap;
+//! The [`Topology`] owner and its non-structural state: perception,
+//! properties, and the layout token.
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-/// The most atoms, and the most bonds, one topology holds.
-pub(crate) const TOPOLOGY_CAPACITY: usize = super::dense_order::ABSENT as usize;
+use super::graph::{Graph, SlotLiveness};
+use super::hierarchy::Hierarchy;
+use super::molecules::Components;
+use super::properties::{TopologyProperties, TopologyPropertiesMut};
+use super::{AtomIndex, BondIndex, TopologyEditor};
+use crate::molecule::{
+    AromaticityModel, AromaticityPerception, BondOrder, CipPerception, Perception, RingBasisState,
+    RingMembership, RingPerception, StereoDescriptor, StereoElementId, ValenceModel,
+    ValencePerception, ValenceValidation,
+};
 
-/// A coordinate-free molecular system with immutable structure.
+/// The represented chemistry of a system: atoms, bonds, represented stereo,
+/// and an optional residue and chain hierarchy.
 ///
-/// `Topology` owns reusable molecule definitions, explicit instances of those
-/// definitions, topology-global dense atom and bond order, one system
-/// hierarchy of chains, residues, and atom sites, and topology-scoped
-/// properties. It does not own coordinates.
-/// Attach positions through [`crate::structure::Structure`] or another structure
-/// type.
+/// Atoms and bonds are flat columns addressed by their dense [`AtomIndex`]
+/// and [`BondIndex`]. A topology may be empty or disconnected; its molecules,
+/// the connected components of its bonds, are derived on request
+/// ([`Self::molecules`]). Perception installed by [`Self::perceive`] and
+/// [`TopologyProperties`] annotations live beside the represented chemistry
+/// and never change it.
 ///
-/// Local [`crate::molecule::AtomId`] and [`crate::molecule::BondId`] values identify
-/// entities inside one definition. At system scope they are qualified with a
-/// [`MoleculeInstanceId`] as [`InstanceAtomId`] and [`InstanceBondId`]. This
-/// distinction matters whenever a definition is reused.
+/// [`TopologyEditor`] builds and changes topologies ([`Self::edit`]). Each
+/// build or chemical edit mints a new layout token; perception, property
+/// edits, and clones keep it ([`Self::shares_layout`]). Equality compares
+/// atoms, bonds, stereo, and hierarchy in order, without perception or
+/// properties.
 ///
-/// Dense atom order is stored explicitly and chosen at publication; it need not
-/// keep an instance's atoms contiguous. Format interpretations keep source
-/// atom-row order, so coordinate-file index `i` is dense atom `i`. Editors
-/// and subsets keep surviving atoms in their source order and append added
-/// atoms in the order they were added. Dense bond
-/// order is instance order, then local bond ID. Both orders map to and from
-/// qualified IDs in constant time.
-///
-/// Shared ownership conventionally uses [`std::sync::Arc<Topology>`].
-///
-/// Every publication mints a new layout identity. [`Self::perceived`] (and
-/// structure, ensemble, or trajectory perception) installs new chemistry in a
-/// new snapshot that keeps the same layout identity, because perception never
-/// changes atoms, bonds, IDs, dense order, or hierarchy. Clones and annotation
-/// edits through [`Self::properties_mut`] keep it as well. Consumers that only
-/// address atoms and bonds by index, such as selections, structures, frame
-/// buffers, readers, alignment, and potentials, accept any snapshot sharing
-/// their layout ([`Self::shares_layout`]). Consumers that read perception, such
-/// as prepared substructure targets, bind the exact snapshot. Independently
-/// published topologies never share a layout, even when [`Self::same_layout`]
-/// reports equal contents. Structure-changing operations return new values.
-#[derive(Debug, Clone)]
+/// ```
+/// let topology = kekule::smiles::to_topology("CCO.[OH2]")?;
+/// assert_eq!(topology.atom_count(), 4);
+/// assert_eq!(topology.molecule_count(), 2);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone)]
 pub struct Topology {
-    pub(super) definitions: Vec<MoleculeDefinition>,
-    pub(super) instances: Vec<MoleculeInstance>,
-    // Static state a perception snapshot shares instead of copying.
-    pub(super) atom_order: Arc<DenseOrder<InstanceAtomId>>,
-    pub(super) bond_order: Arc<DenseOrder<InstanceBondId>>,
-    // Residue nodes record their own explicit classes.
-    pub(super) hierarchy: Arc<Hierarchy>,
-    // Derived from `hierarchy` and `atom_order` at publication.
-    pub(super) hierarchy_index: Arc<HierarchyIndex>,
-    // Retain explicit assignment intent separately from inferred class values.
-    // It affects future editing policy, not current topology layout equality.
-    pub(super) molecule_class_overrides: BTreeMap<MoleculeDefinitionId, MoleculeClass>,
-    // Shared with perception snapshots until edited.
-    pub(super) properties: Arc<TopologyProperties>,
-    pub(super) layout: LayoutId,
+    pub(crate) graph: Graph,
+    pub(crate) hierarchy: Hierarchy,
+    pub(crate) perception: Perception,
+    pub(crate) properties: TopologyProperties,
+    pub(crate) layout: LayoutId,
+    /// The connected components, computed on first use.
+    pub(crate) components: OnceLock<Arc<Components>>,
 }
 
-/// The identity of one published topology layout.
-///
-/// Minted once per publication and kept by every snapshot that preserves
-/// atoms, bonds, IDs, dense order, and hierarchy.
+/// The components cache is derived on first use, so it is left out: a
+/// topology reads the same before and after a query fills it.
+impl std::fmt::Debug for Topology {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Topology")
+            .field("graph", &self.graph)
+            .field("hierarchy", &self.hierarchy)
+            .field("perception", &self.perception)
+            .field("properties", &self.properties)
+            .field("layout", &self.layout)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for Topology {
+    fn eq(&self, other: &Self) -> bool {
+        self.graph == other.graph && self.hierarchy == other.hierarchy
+    }
+}
+
+impl Default for Topology {
+    fn default() -> Self {
+        Self::from_parts(
+            Graph::default(),
+            Hierarchy::default(),
+            TopologyProperties::default(),
+        )
+    }
+}
+
+/// The identity of one topology layout: minted by each build or chemical
+/// edit and kept by perception, property edits, and clones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct LayoutId(u64);
+pub(crate) struct LayoutId(u64);
 
 impl LayoutId {
-    pub(super) fn mint() -> Self {
+    pub(crate) fn mint() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
     }
 }
 
 impl Topology {
-    /// Builds a topology containing one explicit instance of `molecule`.
-    ///
-    /// The molecule is installed as its own definition and instance. No
-    /// hierarchy is fabricated and no chemical perception is run.
-    ///
-    /// # Errors
-    ///
-    /// A [`TopologyBuildError`] when publication fails, as for
-    /// [`Self::from_molecules`].
-    pub fn from_molecule(molecule: Molecule) -> Result<Self, TopologyBuildError> {
-        Self::from_molecules([molecule])
-    }
-
-    /// Builds a topology containing one explicit instance per input molecule.
-    ///
-    /// Input order becomes authoritative instance order. Inputs that are one
-    /// shared [`Arc`] become instances of one definition; every other input
-    /// is a definition of its own. No hierarchy is fabricated and no chemical
-    /// perception is run.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    /// use kekule::topology::Topology;
-    ///
-    /// let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().remove(0));
-    /// let topology = Topology::from_molecules(vec![Arc::clone(&water); 3]).unwrap();
-    /// assert_eq!((topology.definition_count(), topology.instance_count()), (1, 3));
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`TopologyBuildError::NoMoleculeInstances`] for empty input,
-    /// [`TopologyBuildError::CapacityExceeded`] when an ID space
-    /// overflows, or another [`TopologyBuildError`] when publication fails.
-    pub fn from_molecules<M: Into<Arc<Molecule>>>(
-        molecules: impl IntoIterator<Item = M>,
-    ) -> Result<Self, TopologyBuildError> {
-        let molecules = molecules.into_iter();
-        let mut builder = TopologyBuilder::new();
-        builder.reserve_instances(molecules.size_hint().0)?;
-        let mut definitions = std::collections::HashMap::new();
-        for molecule in molecules {
-            let molecule = molecule.into();
-            let definition = match definitions.entry(Arc::as_ptr(&molecule)) {
-                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
-                std::collections::hash_map::Entry::Vacant(entry) => {
-                    *entry.insert(builder.add_shared_definition(molecule, false)?)
-                }
-            };
-            builder.add_instance(definition)?;
+    /// A topology of a new layout from checked parts, without perception.
+    pub(crate) fn from_parts(
+        graph: Graph,
+        hierarchy: Hierarchy,
+        properties: TopologyProperties,
+    ) -> Self {
+        Self {
+            graph,
+            hierarchy,
+            perception: Perception::default(),
+            properties,
+            layout: LayoutId::mint(),
+            components: OnceLock::new(),
         }
-        builder.build()
     }
 
-    /// Returns whether two topologies have the same complete static layout.
-    ///
-    /// Layout equality includes chemical and hierarchy content, definition and
-    /// instance partitioning, semantic identifiers, and authoritative dense
-    /// atom and bond order. Layout identity is deliberately excluded, as are
-    /// installed perception and generic properties: independently published
-    /// equal topologies have the same layout without sharing it.
-    ///
-    /// This is stricter than order-independent structural equivalence. It does
-    /// not perform graph isomorphism, reorder definitions or instances, or
-    /// resolve repeated indistinguishable content.
-    pub fn same_layout(&self, other: &Self) -> bool {
-        self.shares_layout(other)
-            || (self.definitions == other.definitions
-                && self.instances == other.instances
-                && self.atom_order == other.atom_order
-                && self.bond_order == other.bond_order
-                && self.hierarchy.same_layout(&other.hierarchy))
+    /// Starts an editor whose draft is this topology: atom `i` of the draft
+    /// is atom `i` here, and so for bonds, residues, and chains.
+    pub fn edit(&self) -> TopologyEditor {
+        TopologyEditor::from_topology(self.clone())
     }
 
-    /// Returns whether both values are snapshots of one published layout.
-    ///
-    /// This holds for one topology, its clones, and snapshots derived from it
-    /// by perception or property edits, which preserve every atom, bond, ID,
-    /// dense index, and the hierarchy. Index-based consumers accept any
-    /// snapshot sharing their layout. Independently published topologies never
-    /// share a layout, even with equal contents; compare those with
-    /// [`Self::same_layout`].
+    /// [`Self::edit`] without copying this topology.
+    pub fn into_editor(self) -> TopologyEditor {
+        TopologyEditor::from_topology(self)
+    }
+
+    /// The represented chemistry.
+    pub(crate) fn graph(&self) -> &Graph {
+        &self.graph
+    }
+
+    /// Whether both values carry one layout token: one topology, its clones,
+    /// and the snapshots perception and property edits derive from it.
+    /// Values that address atoms by index accept any topology sharing their
+    /// layout.
     ///
     /// ```
-    /// use std::sync::Arc;
-    /// use kekule::{smiles, topology::{AtomSelection, Topology}};
+    /// use kekule::smiles;
     ///
     /// let source = smiles::to_topology("c1ccccc1")?;
-    /// let selection = AtomSelection::all(source.clone());
-    /// let perceived = Arc::new(source.perceived()?);
+    /// let perceived = source.perceived()?;
     /// assert!(perceived.shares_layout(&source));
-    /// // Selections stay usable with the perceived snapshot.
-    /// assert!(selection.ensure_compatible(&perceived).is_ok());
-    ///
     /// let rebuilt = smiles::to_topology("c1ccccc1")?;
-    /// assert!(rebuilt.same_layout(&source) && !rebuilt.shares_layout(&source));
+    /// assert!(rebuilt == source && !rebuilt.shares_layout(&source));
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn shares_layout(&self, other: &Self) -> bool {
         self.layout == other.layout
     }
 
-    /// One reusable definition, or `None` when `id` names no definition here.
-    pub fn definition(&self, id: MoleculeDefinitionId) -> Option<&MoleculeDefinition> {
-        self.definitions.get(id.index())
-    }
-
-    /// Reusable definitions in definition-ID order.
-    pub fn definitions(&self) -> impl ExactSizeIterator<Item = &MoleculeDefinition> {
-        self.definitions.iter()
-    }
-
-    /// The number of reusable definitions.
-    pub fn definition_count(&self) -> usize {
-        self.definitions.len()
-    }
-
-    /// Expands values given per atom of each definition to one value per
-    /// topology atom, in dense order: each atom takes the value of its atom
-    /// ID in its instance's definition.
-    ///
-    /// `per_definition` holds one list per definition, in definition order,
-    /// each with one value per atom of the definition in atom ID order, as a
-    /// model that types or charges each definition once returns them.
-    /// Instances need not be contiguous in dense order.
-    ///
-    /// ```
-    /// let topology = kekule::smiles::to_topology("[H]O[H].[Na+]")?;
-    /// let symbols: Vec<Vec<&str>> = topology
-    ///     .definitions()
-    ///     .map(|d| d.molecule().atoms().map(|(_, a)| a.element().symbol()).collect())
-    ///     .collect();
-    /// assert_eq!(topology.expand_definition_values(&symbols)?, ["H", "O", "H", "Na"]);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`LengthMismatch`](crate::diagnostics::LengthMismatch) of molecule
-    /// definitions, or of values when a list does not have one value per atom
-    /// of its definition.
-    pub fn expand_definition_values<T: Clone>(
-        &self,
-        per_definition: &[impl AsRef<[T]>],
-    ) -> Result<Vec<T>, crate::failure::LengthMismatch> {
-        use crate::failure::{Countable, LengthMismatch};
-        if per_definition.len() != self.definitions.len() {
-            return Err(LengthMismatch::new(
-                Countable::MoleculeDefinition,
-                self.definitions.len(),
-                per_definition.len(),
-            ));
-        }
-        for (definition, values) in self.definitions.iter().zip(per_definition) {
-            let atoms = definition.molecule().atom_count();
-            if values.as_ref().len() != atoms {
-                return Err(LengthMismatch::new(
-                    Countable::Value,
-                    atoms,
-                    values.as_ref().len(),
-                ));
-            }
-        }
-        Ok(self
-            .atom_ids()
-            .iter()
-            .map(|atom| {
-                let definition = self.instances[atom.instance().index()].definition();
-                per_definition[definition.index()].as_ref()[atom.atom().index()].clone()
-            })
-            .collect())
-    }
-
-    /// The number of molecule instances.
-    pub fn instance_count(&self) -> usize {
-        self.instances.len()
-    }
-
-    /// One molecule instance, or `None` when `id` names no
-    /// instance here.
-    pub fn instance(&self, id: MoleculeInstanceId) -> Option<InstanceView<'_>> {
-        (id.index() < self.instances.len()).then(|| InstanceView::new(self, id))
-    }
-
-    /// Molecule instances in authoritative instance order.
-    pub fn instances(
-        &self,
-    ) -> impl ExactSizeIterator<Item = InstanceView<'_>> + DoubleEndedIterator {
-        self.instances
-            .iter()
-            .map(|instance| InstanceView::new(self, instance.id))
-    }
-
-    /// Instances of one definition in instance order.
-    pub fn instances_of(
-        &self,
-        definition: MoleculeDefinitionId,
-    ) -> impl Iterator<Item = InstanceView<'_>> {
-        self.instances()
-            .filter(move |molecule| molecule.definition_id() == definition)
-    }
-
-    /// The one authoritative system-level hierarchy storage.
-    pub(crate) fn hierarchy(&self) -> &Hierarchy {
-        &self.hierarchy
-    }
-
-    /// The site placing a qualified atom, or `None` when it has none or is
-    /// not in this topology. Constant time.
-    pub(crate) fn atom_site_of(&self, atom: InstanceAtomId) -> Option<AtomSiteView<'_>> {
-        let site = self.hierarchy_index.atom_site(self.atom_index(atom)?)?;
-        Some(AtomSiteView::new(self, site))
-    }
-
-    /// The dense atom of every hierarchy atom site, by site ID.
-    pub(crate) fn site_atoms(&self) -> &[TopologyAtomIndex] {
-        self.hierarchy_index.site_atoms()
-    }
-
-    /// The atom names of the hierarchy's sites, numbered on first use and
-    /// shared by every snapshot of this layout.
-    pub(crate) fn site_names(&self) -> &SiteNames {
-        self.hierarchy_index.names(&self.hierarchy)
-    }
-
-    /// Whether `definition`'s class was assigned explicitly.
-    pub(crate) fn definition_class_is_explicit(&self, definition: MoleculeDefinitionId) -> bool {
-        self.molecule_class_overrides.contains_key(&definition)
-    }
-
-    /// Static annotations: owner values plus dense rows for molecule
-    /// instances, atoms, bonds, chains, residues, and atom sites.
+    /// Annotations: owner values plus one row per atom, bond, residue, and
+    /// chain.
     pub fn properties(&self) -> &TopologyProperties {
         &self.properties
     }
 
-    /// Length-preserving mutable access to static annotations.
-    ///
-    /// Annotations do not define atoms, bonds, IDs, dense order, or hierarchy,
-    /// so editing them keeps this topology's layout identity, as perception
-    /// does. Shared topologies are edited through [`std::sync::Arc::make_mut`]
-    /// or the owning structure or collection, which replace a shared value with
-    /// an edited snapshot.
-    ///
-    /// ```
-    /// use std::sync::Arc;
-    /// use kekule::{properties::{PropertyKey, PropertyValue}, smiles, topology::AtomSelection};
-    ///
-    /// let mut topology = smiles::to_topology("CCO")?;
-    /// let selection = AtomSelection::all(topology.clone());
-    /// let key = PropertyKey::new("source")?;
-    /// Arc::make_mut(&mut topology)
-    ///     .properties_mut()
-    ///     .owner_mut()
-    ///     .insert(key.clone(), PropertyValue::String("example".into()))?;
-    ///
-    /// // The selection keeps its unedited snapshot of the same layout.
-    /// assert_eq!(selection.topology().properties().owner().get(&key), None);
-    /// assert_eq!(
-    ///     topology.properties().owner().get(&key),
-    ///     Some(&PropertyValue::String("example".into()))
-    /// );
-    /// assert!(selection.ensure_compatible(&topology).is_ok());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
+    /// Length-preserving mutable access to the annotations. Property edits
+    /// keep perception and the layout.
     pub fn properties_mut(&mut self) -> TopologyPropertiesMut<'_> {
-        TopologyPropertiesMut::new(Arc::make_mut(&mut self.properties))
+        TopologyPropertiesMut::new(&mut self.properties)
     }
 
-    /// Every hierarchy chain in hierarchy order.
-    pub fn chains(&self) -> impl ExactSizeIterator<Item = ChainView<'_>> {
-        self.hierarchy
-            .chain_ids()
-            .map(move |id| ChainView::new(self, id))
+    /// The installed perception; sections not yet perceived are absent.
+    pub fn perception(&self) -> &Perception {
+        &self.perception
     }
 
-    /// Every hierarchy residue in hierarchy order.
-    pub fn residues(&self) -> impl ExactSizeIterator<Item = ResidueView<'_>> {
-        self.hierarchy
-            .residue_ids()
-            .map(move |id| ResidueView::new(self, id))
+    /// Removes all installed perception without changing represented
+    /// chemistry or the layout.
+    pub fn clear_perception(&mut self) {
+        self.perception = Perception::default();
     }
 
-    /// Every hierarchy atom site in hierarchy order.
-    pub fn atom_sites(&self) -> impl ExactSizeIterator<Item = AtomSiteView<'_>> {
-        self.hierarchy
-            .atom_site_ids()
-            .map(move |id| AtomSiteView::new(self, id))
+    /// Counts explicit hydrogen atoms among this atom's neighbors, without
+    /// perception. A hydrogen joined by a zero-order or dative bond, which
+    /// valence does not count, is not counted. `None` when `atom` names no
+    /// atom.
+    pub fn explicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
+        explicit_hydrogen_count(&self.graph, atom)
     }
 
-    /// One hierarchy chain, or `None` when `id` names no chain here.
-    pub fn chain(&self, id: ChainId) -> Option<ChainView<'_>> {
-        self.hierarchy
-            .has_chain(id)
-            .then(|| ChainView::new(self, id))
+    /// Counts implicit hydrogens. Fixed counts need no perception; for
+    /// inferred counts, `None` means valence is not perceived. `None` also
+    /// when `atom` names no atom. Never runs perception.
+    pub fn implicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
+        implicit_hydrogen_count(&self.graph, &self.perception, atom)
     }
 
-    /// One hierarchy residue, or `None` when `id` names no residue here.
-    pub fn residue(&self, id: ResidueId) -> Option<ResidueView<'_>> {
-        self.hierarchy
-            .has_residue(id)
-            .then(|| ResidueView::new(self, id))
+    /// Explicit plus implicit hydrogens; `None` when the implicit count is
+    /// unresolved or `atom` names no atom.
+    pub fn total_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
+        Some(self.explicit_hydrogens(atom)? + self.implicit_hydrogens(atom)?)
     }
 
-    /// One hierarchy atom site, or `None` when `id` names no site here.
-    pub fn atom_site(&self, id: AtomSiteId) -> Option<AtomSiteView<'_>> {
-        self.hierarchy
-            .has_atom_site(id)
-            .then(|| AtomSiteView::new(self, id))
+    /// Whether `atom` is a polar hydrogen: a hydrogen bonded to nitrogen,
+    /// oxygen, or sulfur, as the selection language's `polar_hydrogen`
+    /// counts it.
+    pub fn is_polar_hydrogen(&self, atom: AtomIndex) -> bool {
+        self.atom(atom)
+            .is_some_and(|value| value.element.atomic_number() == 1)
+            && self.neighbors(atom).into_iter().flatten().any(|neighbor| {
+                self.atom(neighbor)
+                    .is_some_and(|other| matches!(other.element.atomic_number(), 7 | 8 | 16))
+            })
     }
 
-    /// The atom site placing the atom at a dense index, or `None` when the
-    /// atom has no site or `index` is not below [`Self::atom_count`]. Constant
-    /// time; `atom_at(index)?.atom_site()` also reads the atom.
-    pub fn atom_site_at(&self, index: TopologyAtomIndex) -> Option<AtomSiteView<'_>> {
-        (index.index() < self.atom_count())
-            .then(|| self.hierarchy_index.atom_site(index))
-            .flatten()
-            .map(|site| AtomSiteView::new(self, site))
+    /// Whether perception found `atom` aromatic; `None` without installed
+    /// aromaticity.
+    pub fn atom_is_aromatic(&self, atom: AtomIndex) -> Option<bool> {
+        self.perception
+            .aromaticity()
+            .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
     }
 
-    /// One atom by qualified ID, or `None` when the atom is not in this topology.
-    pub fn atom(&self, id: InstanceAtomId) -> Option<AtomView<'_>> {
-        self.atom_index(id).map(|index| AtomView::new(self, index))
+    /// Whether perception found `bond` aromatic; `None` without installed
+    /// aromaticity.
+    pub fn bond_is_aromatic(&self, bond: BondIndex) -> Option<bool> {
+        self.perception
+            .aromaticity()
+            .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
     }
 
-    /// One atom by dense index, or `None` when `index` is not below
-    /// [`Self::atom_count`].
-    pub fn atom_at(&self, index: TopologyAtomIndex) -> Option<AtomView<'_>> {
-        (index.index() < self.atom_count()).then(|| AtomView::new(self, index))
+    pub(crate) fn invalidate_cip(&mut self) {
+        self.perception.cip = None;
     }
 
-    /// One bond by qualified ID, or `None` when the bond is not in this topology.
-    pub fn bond(&self, id: InstanceBondId) -> Option<BondView<'_>> {
-        self.bond_index(id).map(|index| BondView::new(self, index))
+    fn invalidate_aromaticity(&mut self) {
+        self.perception.aromaticity = None;
+        self.perception.conjugation = None;
+        self.perception.resonance = None;
+        self.invalidate_cip();
     }
 
-    /// One bond by dense index, or `None` when `index` is not below
-    /// [`Self::bond_count`].
-    pub fn bond_at(&self, index: TopologyBondIndex) -> Option<BondView<'_>> {
-        (index.index() < self.bond_count()).then(|| BondView::new(self, index))
+    pub(crate) fn install_valence(
+        &mut self,
+        model: ValenceModel,
+        validation: ValenceValidation,
+        inferred_hydrogens: BTreeMap<AtomIndex, u8>,
+    ) {
+        self.perception.valence = Some(ValencePerception {
+            model,
+            revision: model.revision(),
+            validation,
+            inferred_hydrogens,
+        });
+        self.invalidate_aromaticity();
     }
 
-    /// Atoms in authoritative dense order.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = AtomView<'_>> + DoubleEndedIterator {
-        (0..self.atom_count())
-            .map(|index| AtomView::new(self, TopologyAtomIndex::from_index(index)))
+    /// Overrides one inferred count of a private projection copy, keeping the
+    /// installed provenance. A copy without valence takes the permissive
+    /// RDKit-like provenance under which projected counts are written.
+    pub(crate) fn set_inferred_hydrogens(&mut self, atom: AtomIndex, count: u8) {
+        self.perception
+            .valence
+            .get_or_insert_with(|| ValencePerception {
+                model: ValenceModel::RdkitLike,
+                revision: ValenceModel::RdkitLike.revision(),
+                validation: ValenceValidation::Permissive,
+                inferred_hydrogens: BTreeMap::new(),
+            })
+            .inferred_hydrogens
+            .insert(atom, count);
+        self.invalidate_aromaticity();
     }
 
-    /// Bonds in authoritative dense order.
-    pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondView<'_>> + DoubleEndedIterator {
-        (0..self.bond_count())
-            .map(|index| BondView::new(self, TopologyBondIndex::from_index(index)))
+    pub(crate) fn install_ring_membership(&mut self, membership: RingMembership) {
+        self.perception.rings = Some(RingPerception {
+            membership,
+            basis: None,
+        });
+        self.invalidate_aromaticity();
     }
 
-    /// The number of atoms across all instances.
-    pub fn atom_count(&self) -> usize {
-        self.atom_order.len()
+    pub(crate) fn install_ring_basis(&mut self, membership: RingMembership, basis: RingBasisState) {
+        self.perception.rings = Some(RingPerception {
+            membership,
+            basis: Some(basis),
+        });
+        self.invalidate_aromaticity();
     }
 
-    /// The number of bonds across all instances.
-    pub fn bond_count(&self) -> usize {
-        self.bond_order.len()
+    pub(crate) fn begin_aromaticity(&mut self, model: AromaticityModel) {
+        self.perception.conjugation = None;
+        self.perception.resonance = None;
+        self.perception.aromaticity = Some(AromaticityPerception {
+            model,
+            revision: model.revision(),
+            atoms: BTreeSet::new(),
+            bonds: BTreeSet::new(),
+        });
+        self.perception.cip = None;
     }
 
-    /// Qualified atom IDs in authoritative dense order.
-    pub fn atom_ids(&self) -> &[InstanceAtomId] {
-        self.atom_order.order()
+    pub(crate) fn set_atom_aromatic(&mut self, atom: AtomIndex, aromatic: bool) {
+        let Some(state) = self.perception.aromaticity.as_mut() else {
+            return;
+        };
+        if aromatic {
+            state.atoms.insert(atom);
+        } else {
+            state.atoms.remove(&atom);
+        }
     }
 
-    /// Qualified bond IDs in authoritative dense order.
-    pub fn bond_ids(&self) -> &[InstanceBondId] {
-        self.bond_order.order()
+    pub(crate) fn set_bond_aromatic(&mut self, bond: BondIndex, aromatic: bool) {
+        let Some(state) = self.perception.aromaticity.as_mut() else {
+            return;
+        };
+        if aromatic {
+            state.bonds.insert(bond);
+        } else {
+            state.bonds.remove(&bond);
+        }
     }
 
-    /// The dense index of a qualified atom, or `None` when it is not in this
-    /// topology. Constant time.
-    pub fn atom_index(&self, atom: InstanceAtomId) -> Option<TopologyAtomIndex> {
-        self.atom_order
-            .index(atom)
-            .map(TopologyAtomIndex::from_index)
+    pub(crate) fn install_cip_descriptor(
+        &mut self,
+        element: StereoElementId,
+        descriptor: StereoDescriptor,
+    ) {
+        self.perception
+            .cip
+            .get_or_insert_default()
+            .cip_descriptors
+            .insert(element, descriptor);
     }
 
-    /// The qualified atom at a dense index, or `None` when `index` is not below
-    /// [`Self::atom_count`].
-    pub fn atom_id(&self, index: TopologyAtomIndex) -> Option<InstanceAtomId> {
-        self.atom_order.id(index.index())
+    pub(crate) fn replace_cip_perception(
+        &mut self,
+        state: Option<CipPerception>,
+    ) -> Option<CipPerception> {
+        std::mem::replace(&mut self.perception.cip, state)
     }
 
-    /// The dense index of a qualified bond, or `None` when it is not in this
-    /// topology. Constant time.
-    pub fn bond_index(&self, bond: InstanceBondId) -> Option<TopologyBondIndex> {
-        self.bond_order
-            .index(bond)
-            .map(TopologyBondIndex::from_index)
+    /// Replaces the whole installed perception, for perception algorithms
+    /// that restore it after a failure.
+    pub(crate) fn replace_perception(&mut self, perception: Perception) -> Perception {
+        std::mem::replace(&mut self.perception, perception)
     }
+}
 
-    /// The qualified bond at a dense index, or `None` when `index` is not below
-    /// [`Self::bond_count`].
-    pub fn bond_id(&self, index: TopologyBondIndex) -> Option<InstanceBondId> {
-        self.bond_order.id(index.index())
-    }
+crate::topology::reads::graph_reads!(Topology);
 
-    /// Stored instance records in instance order.
-    pub(crate) fn instance_records(
-        &self,
-    ) -> impl ExactSizeIterator<Item = (MoleculeInstanceId, &MoleculeInstance)> {
-        self.instances
-            .iter()
-            .map(|instance| (instance.id, instance))
-    }
+/// [`Topology::explicit_hydrogens`] for a published or draft graph.
+pub(crate) fn explicit_hydrogen_count<L: SlotLiveness>(
+    graph: &Graph<L>,
+    atom: AtomIndex,
+) -> Option<usize> {
+    Some(
+        graph
+            .incident_bonds(atom)?
+            .filter(|(_, bond)| {
+                // Valence counts neither bond, so neither does the count.
+                !matches!(bond.order, BondOrder::Zero | BondOrder::Dative)
+                    && graph
+                        .atom(bond.other_atom(atom))
+                        .expect("bonds join live atoms")
+                        .element
+                        .atomic_number()
+                        == 1
+            })
+            .count(),
+    )
+}
 
-    pub(crate) fn instance_record(&self, id: MoleculeInstanceId) -> Option<&MoleculeInstance> {
-        self.instances.get(id.index())
-    }
-
-    /// The definition molecule of one valid instance.
-    pub(crate) fn definition_molecule(&self, instance: MoleculeInstanceId) -> &Molecule {
-        let definition = self.instances[instance.index()].definition;
-        self.definitions[definition.index()].molecule()
-    }
+/// [`Topology::implicit_hydrogens`] for a published or draft graph and its
+/// perception.
+pub(crate) fn implicit_hydrogen_count<L: SlotLiveness>(
+    graph: &Graph<L>,
+    perception: &Perception,
+    atom: AtomIndex,
+) -> Option<usize> {
+    graph.atom(atom)?.hydrogens.resolve(
+        perception
+            .valence()
+            .and_then(|valence| valence.inferred_hydrogen_count(atom)),
+    )
 }

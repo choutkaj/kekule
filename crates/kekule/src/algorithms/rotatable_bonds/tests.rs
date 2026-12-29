@@ -1,15 +1,16 @@
 use crate::descriptors;
-use crate::molecule::{AtomId, BondId, BondOrder, ValenceModel, ValenceValidation};
+use crate::molecule::{BondOrder, ValenceModel, ValenceValidation};
 use crate::perception::rings::RingPerceptionOptions;
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
+use crate::topology::{AtomIndex, BondIndex};
 
 use crate::descriptors::RotatableBondOptions;
 
-fn detected(smiles: &str) -> Vec<BondId> {
+fn detected(smiles: &str) -> Vec<BondIndex> {
     detected_with_options(smiles, RotatableBondOptions::STRICT)
 }
 
-fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<BondId> {
+fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<BondIndex> {
     let molecule = read_smiles(smiles).expect("rotatable-bond test SMILES should interpret");
     descriptors::rotatable_bonds(&molecule, options)
         .unwrap()
@@ -19,7 +20,7 @@ fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<Bon
 
 #[test]
 fn rdkit_strict_handles_empty_single_and_linear_molecules() {
-    let empty = crate::molecule::MoleculeEditor::new();
+    let empty = crate::topology::TopologyEditor::new();
     let empty = empty.into_unchecked();
     assert!(
         descriptors::rotatable_bonds(&empty, RotatableBondOptions::STRICT)
@@ -27,9 +28,9 @@ fn rdkit_strict_handles_empty_single_and_linear_molecules() {
             .is_empty()
     );
 
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::topology::TopologyEditor::new();
     builder.add_atom(carbon()).expect("single carbon");
-    let single = builder.finish().expect("single atom is connected");
+    let single = builder.finish().expect("single atom is connected").0;
     assert!(
         descriptors::rotatable_bonds(&single, RotatableBondOptions::STRICT)
             .unwrap()
@@ -38,7 +39,7 @@ fn rdkit_strict_handles_empty_single_and_linear_molecules() {
 
     assert!(detected("CC").is_empty());
     assert!(detected("CCC").is_empty());
-    assert_eq!(detected("CCCC"), vec![BondId::new(1)]);
+    assert_eq!(detected("CCCC"), vec![BondIndex::new(1)]);
 }
 
 #[test]
@@ -49,13 +50,13 @@ fn result_is_self_describing_ordered_and_searchable() {
     assert_eq!(result.options(), RotatableBondOptions::STRICT);
     assert_eq!(
         result.bond_ids(),
-        &[BondId::new(1), BondId::new(2), BondId::new(3),]
+        &[BondIndex::new(1), BondIndex::new(2), BondIndex::new(3),]
     );
     assert_eq!(result.len(), 3);
     assert!(!result.is_empty());
-    assert!(result.contains(BondId::new(2)));
-    assert!(!result.contains(BondId::new(0)));
-    assert!(!result.contains(BondId::new(999)));
+    assert!(result.contains(BondIndex::new(2)));
+    assert!(!result.contains(BondIndex::new(0)));
+    assert!(!result.contains(BondIndex::new(999)));
 }
 
 #[test]
@@ -70,8 +71,8 @@ fn strict_resonance_exclusions_keep_only_unrestricted_neighboring_axes() {
     assert!(detected("CC(=O)NC").is_empty());
     assert!(detected("CC(=O)OC").is_empty());
     assert!(detected("CC(=S)SC").is_empty());
-    assert_eq!(detected("CC(=O)OCC"), vec![BondId::new(3)]);
-    assert_eq!(detected("CC(=O)NCC"), vec![BondId::new(3)]);
+    assert_eq!(detected("CC(=O)OCC"), vec![BondIndex::new(3)]);
+    assert_eq!(detected("CC(=O)NCC"), vec![BondIndex::new(3)]);
     assert!(detected("CC(=[NH2+])NC").is_empty());
 }
 
@@ -86,7 +87,7 @@ fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
     ] {
         let mut molecule = read_smiles(smiles).expect("valid imidate or amidine");
         let axis = molecule
-            .bond_between(AtomId::new(1), AtomId::new(3))
+            .bond_between(AtomIndex::new(1), AtomIndex::new(3))
             .expect("valid atoms");
         for materialize in [false, true] {
             if materialize {
@@ -111,7 +112,7 @@ fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
     }
     // The restriction does not extend to the following alkyl bond.
     for smiles in ["CC(=[NH2+])OCC", "CC(=[NH2+])SCC"] {
-        assert_eq!(detected(smiles), vec![BondId::new(3)]);
+        assert_eq!(detected(smiles), vec![BondIndex::new(3)]);
     }
 }
 
@@ -122,7 +123,7 @@ fn localized_aromatic_ring_bonds_do_not_create_false_resonance_exclusions() {
     let expected_endpoints = [(3, 11), (5, 7), (7, 8), (11, 12), (12, 13)];
     let mut expected = expected_endpoints.map(|(left, right)| {
         graph
-            .bond_between(AtomId::new(left), AtomId::new(right))
+            .bond_between(AtomIndex::new(left), AtomIndex::new(right))
             .expect("valid atom IDs")
     });
     expected.sort_unstable();
@@ -141,7 +142,7 @@ fn localized_five_member_aromatic_rings_do_not_hide_exocyclic_axes() {
     let graph = molecule;
     let mut expected = [(1, 2), (6, 7)].map(|(left, right)| {
         graph
-            .bond_between(AtomId::new(left), AtomId::new(right))
+            .bond_between(AtomIndex::new(left), AtomIndex::new(right))
             .expect("valid atom IDs")
     });
     expected.sort_unstable();
@@ -156,9 +157,9 @@ fn localized_five_member_aromatic_rings_do_not_hide_exocyclic_axes() {
 
 #[test]
 fn resonance_exclusions_use_aromaticity_not_local_conjugation() {
-    assert_eq!(detected("CCSC1=NC=C[N+]1(C)C"), vec![BondId::new(1)]);
+    assert_eq!(detected("CCSC1=NC=C[N+]1(C)C"), vec![BondIndex::new(1)]);
     for source in ["CC(=O)Nc1ncc[se]1", "CC(=O)Nc1nccs1"] {
-        assert_eq!(detected(source), vec![BondId::new(3)], "{source}");
+        assert_eq!(detected(source), vec![BondIndex::new(3)], "{source}");
     }
 }
 
@@ -181,7 +182,7 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
         BondOrder::Quadruple,
         BondOrder::Dative,
     ] {
-        let mut builder = crate::molecule::MoleculeEditor::new();
+        let mut builder = crate::topology::TopologyEditor::new();
         let atoms = (0..4)
             .map(|index| {
                 // Sulfur accommodates the high represented valence when the
@@ -203,7 +204,7 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
         builder
             .add_bond(atoms[2], atoms[3], BondOrder::Single)
             .expect("right terminal bond");
-        let molecule = builder.finish().expect("chain should be connected");
+        let molecule = builder.finish().expect("chain should be connected").0;
 
         assert!(
             descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
@@ -218,7 +219,7 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
 fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     let mut molecule = read_smiles("CCOCC").expect("ether should interpret");
     let expected = detected("CCOCC");
-    assert_eq!(expected, vec![BondId::new(1), BondId::new(2)]);
+    assert_eq!(expected, vec![BondIndex::new(1), BondIndex::new(2)]);
 
     molecule.perceive().expect("ether should perceive");
     molecule
@@ -288,17 +289,14 @@ fn resonance_detection_is_independent_of_installed_perception() {
             .valence()
             .unwrap()
             .inferred_hydrogens()
-            .map(|(id, count)| (id, if id == AtomId::new(0) { 0 } else { count }))
-            .collect::<Vec<_>>();
-        let neutral = crate::perception::Perception::builder()
-            .with_valence(
-                ValenceModel::RdkitLike,
-                ValenceValidation::Permissive,
-                assignments,
-            )
-            .unwrap()
-            .build();
-        molecule.install_perception(neutral).unwrap();
+            .map(|(id, count)| (id, if id == AtomIndex::new(0) { 0 } else { count }))
+            .collect();
+        molecule.replace_perception(crate::perception::Perception::default());
+        molecule.install_valence(
+            ValenceModel::RdkitLike,
+            ValenceValidation::Permissive,
+            assignments,
+        );
         assert_eq!(
             molecule
                 .perception()
@@ -328,15 +326,15 @@ fn general_enables_every_optional_category() {
     );
     assert_eq!(
         detected_with_options("CC", RotatableBondOptions::GENERAL),
-        vec![BondId::new(0)]
+        vec![BondIndex::new(0)]
     );
     assert_eq!(
         detected_with_options("CC(=O)NC", RotatableBondOptions::GENERAL),
-        vec![BondId::new(0), BondId::new(2), BondId::new(3)]
+        vec![BondIndex::new(0), BondIndex::new(2), BondIndex::new(3)]
     );
     assert_eq!(
         detected_with_options("C1CCCCC1", RotatableBondOptions::GENERAL),
-        (0..6).map(BondId::new).collect::<Vec<_>>()
+        (0..6).map(BondIndex::new).collect::<Vec<_>>()
     );
 }
 
@@ -347,28 +345,28 @@ fn each_option_independently_relaxes_strict_detection() {
             "CC",
             RotatableBondOptions::STRICT.with_include_terminal_bonds(true),
         ),
-        vec![BondId::new(0)]
+        vec![BondIndex::new(0)]
     );
     assert_eq!(
         detected_with_options(
             "CC(=O)NC",
             RotatableBondOptions::STRICT.with_include_resonance_restricted_bonds(true),
         ),
-        vec![BondId::new(2)]
+        vec![BondIndex::new(2)]
     );
     assert_eq!(
         detected_with_options(
             "FC(F)(F)CC",
             RotatableBondOptions::STRICT.with_include_symmetric_bonds(true),
         ),
-        vec![BondId::new(3)]
+        vec![BondIndex::new(3)]
     );
     assert_eq!(
         detected_with_options(
             "C1CCCCC1",
             RotatableBondOptions::STRICT.with_include_ring_bonds(true),
         ),
-        (0..6).map(BondId::new).collect::<Vec<_>>()
+        (0..6).map(BondIndex::new).collect::<Vec<_>>()
     );
 }
 
@@ -376,7 +374,7 @@ fn each_option_independently_relaxes_strict_detection() {
 fn resonance_filter_also_applies_when_ring_bonds_are_enabled() {
     let molecule = read_smiles("O=C1NCCC1").expect("lactam should interpret");
     let amide = molecule
-        .bond_between(AtomId::new(1), AtomId::new(2))
+        .bond_between(AtomIndex::new(1), AtomIndex::new(2))
         .expect("valid atom IDs");
     let rings_without_restricted = descriptors::rotatable_bonds(
         &molecule,

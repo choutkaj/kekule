@@ -3,7 +3,7 @@
 use std::fmt;
 
 use kekule::diagnostics::{IndexOutOfRange, LengthMismatch, TopologyMismatch};
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 
 /// A parameter of a molecular-mechanics system that must be finite, and for
 /// some parameters non-negative or positive.
@@ -169,7 +169,7 @@ pub enum MmSystemError {
     /// A term or pair names an atom index that the topology does not have.
     InvalidAtom(IndexOutOfRange),
     /// A term names one atom more than once.
-    RepeatedAtom(TopologyAtomIndex),
+    RepeatedAtom(AtomIndex),
     /// A per-atom array, of [`Countable::VdwParameter`]s,
     /// [`Countable::PartialCharge`]s or [`Countable::Mass`]es, does not have
     /// one entry per topology atom.
@@ -179,10 +179,10 @@ pub enum MmSystemError {
     /// [`Countable::Mass`]: kekule::diagnostics::Countable::Mass
     ParameterCountMismatch(LengthMismatch),
     /// An exclusion or scaled pair names the same atom twice.
-    SelfPair(TopologyAtomIndex),
+    SelfPair(AtomIndex),
     /// An atom pair appears more than once among the exclusions and scaled
     /// pairs.
-    DuplicatePair([TopologyAtomIndex; 2]),
+    DuplicatePair([AtomIndex; 2]),
     /// Charges were replaced, with [`MmSystem::with_charges`], on a system
     /// that has no electrostatics. Replacing charges keeps a system's terms;
     /// add electrostatics to a system built without

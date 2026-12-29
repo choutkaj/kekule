@@ -6,12 +6,13 @@ use kekule::alignment::{
 };
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, Topology};
+use kekule::topology::AtomSelection;
+use kekule::topology::TopologyEditor;
 
 fn structure(points: &[Point3]) -> Structure {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in points {
         let atom = editor
@@ -23,7 +24,7 @@ fn structure(points: &[Point3]) -> Structure {
         previous = Some(atom);
     }
     Structure::new(
-        Topology::from_molecule(editor.finish().unwrap().clone()).unwrap(),
+        editor.finish().unwrap().0,
         Positions::from_nm(points).unwrap(),
     )
     .unwrap()
@@ -52,8 +53,8 @@ fn pairs(
         reference.shared_topology(),
         order.iter().map(|&(a, b)| {
             (
-                moving.topology().atom_ids()[a],
-                reference.topology().atom_ids()[b],
+                moving.topology().atom_ids().nth(a).unwrap(),
+                reference.topology().atom_ids().nth(b).unwrap(),
             )
         }),
     )
@@ -168,10 +169,10 @@ fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_u
     let order = [(3, 3), (0, 1), (2, 0), (1, 4)];
     let correspondence = pairs(&moving, &reference, &order);
     assert_eq!(
-        correspondence.atom_pairs().collect::<Vec<_>>(),
+        correspondence.index_pairs(),
         order.map(|(a, b)| (
-            moving.topology().atom_ids()[a],
-            reference.topology().atom_ids()[b]
+            moving.topology().atom_ids().nth(a).unwrap(),
+            reference.topology().atom_ids().nth(b).unwrap()
         ))
     );
     let fit = kekule::alignment::fit(

@@ -21,9 +21,10 @@ use std::sync::{Arc, Barrier};
 use std::time::Instant;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 use kekule::traj::io::xtc::XtcWriter;
 use kekule::traj::io::{
     open_indexed_trajectory, IndexedFileTrajectoryReader, TrajectoryWriteOptions,
@@ -195,17 +196,17 @@ fn benchmark(
 
 /// A chain of `atoms` carbons.
 fn topology(atoms: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
-    let mut molecule = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Element::from_symbol("C").ok_or("carbon is a built-in element")?;
     let mut previous = None;
     for _ in 0..atoms {
-        let atom = molecule.add_atom(Atom::new(carbon))?;
+        let atom = editor.add_atom(Atom::new(carbon))?;
         if let Some(previous) = previous {
-            molecule.add_bond(previous, atom, BondOrder::Single)?;
+            editor.add_bond(previous, atom, BondOrder::Single)?;
         }
         previous = Some(atom);
     }
-    Ok(Arc::new(Topology::from_molecule(molecule.finish()?)?))
+    Ok(Arc::new(editor.finish()?.0))
 }
 
 /// `frames` frames of the atoms on a grid, each moved by a fixed

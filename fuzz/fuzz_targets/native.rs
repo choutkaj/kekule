@@ -1,6 +1,5 @@
 #![no_main]
 use kekule::mmcif::{MmcifBlockSource, MmcifWriteOptions};
-use kekule::molecule::Molecule;
 use kekule::molfile::{MolfileWriteOptions, MolfileWriteVersion};
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
 use kekule::pdb::PdbSource;
@@ -13,11 +12,10 @@ use libfuzzer_sys::fuzz_target;
 fn encode(object: &NativeObject) -> Option<Vec<u8>> {
     let options = NativeWriteOptions::default();
     let bytes = match object {
-        NativeObject::Molecule(value) => native::write(value.as_ref(), options),
-        NativeObject::Topology(value) => native::write(value, options),
-        NativeObject::Structure(value) => native::write(value, options),
+        NativeObject::Topology(value) => native::write(value.as_ref(), options),
+        NativeObject::Structure(value) => native::write(value.as_ref(), options),
         NativeObject::SourcedStructure(value) => native::write(value.as_ref(), options),
-        NativeObject::StructureSet(value) => native::write(value, options),
+        NativeObject::StructureSet(value) => native::write(value.as_ref(), options),
         NativeObject::SourcedStructureSet(value) => native::write(value.as_ref(), options),
         _ => return None,
     };
@@ -36,10 +34,10 @@ fn topology(object: &NativeObject) -> Option<&Topology> {
     })
 }
 
-/// Sends a restored molecule through the paths that read its chemistry. A
-/// restored molecule may break rules that publication enforces today, and
+/// Sends a restored topology through the paths that read its chemistry. A
+/// restored topology may break rules that publication enforces today, and
 /// none of these paths may panic on it.
-fn exercise(molecule: &Molecule) {
+fn exercise(molecule: &Topology) {
     let _ = kekule::smiles::write(molecule, SmilesWriteOptions::isomeric());
     let _ = kekule::smiles::write(molecule, SmilesWriteOptions::canonical());
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
@@ -63,7 +61,7 @@ fn exercise(molecule: &Molecule) {
 /// Sends a restored topology through perception and an editor round trip.
 fn exercise_topology(topology: &Topology) {
     let _ = topology.perceived();
-    let _ = topology.to_editor().finish();
+    let _ = topology.edit().finish();
 }
 
 /// Writes a restored topology without coordinates at the origin, since the
@@ -111,18 +109,13 @@ fuzz_target!(|data: &[u8]| {
         encode(&again).as_ref() == Some(&bytes),
         "re-encoding is not a fixed point"
     );
-    match &object {
-        NativeObject::Molecule(molecule) => exercise(molecule),
-        object => {
-            for definition in topology(object).into_iter().flat_map(Topology::definitions) {
-                exercise(definition.molecule());
-            }
-        }
+    if let Some(topology) = topology(&object) {
+        exercise(topology);
     }
     match &object {
-        NativeObject::Structure(value) => write_structure(value),
+        NativeObject::Structure(value) => write_structure(value.as_ref()),
         NativeObject::SourcedStructure(value) => write_structure(value.as_ref()),
-        NativeObject::StructureSet(value) => write_structure(value),
+        NativeObject::StructureSet(value) => write_structure(value.as_ref()),
         NativeObject::SourcedStructureSet(value) => write_structure(value.as_ref()),
         NativeObject::Topology(value) => write_at_origin(value),
         _ => {}

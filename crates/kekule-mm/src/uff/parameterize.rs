@@ -1,21 +1,21 @@
 //! The parameterization entry point.
-use std::collections::BTreeMap;
-
-use kekule::molecule::AtomId;
 use kekule::structure::StructureView;
-use kekule::topology::InstanceAtomId;
+use kekule::topology::AtomIndex;
 
 use crate::uff::atom_types::UffAtomType;
 use crate::uff::error::UffError;
 use crate::uff::parameters::{UffAngle, UffBond, UffInversion, UffParameters, UffTorsion};
-use crate::uff::terms::{Angle, DefinitionTerms};
+use crate::uff::terms::{Angle, MoleculeTerms};
 use crate::uff::typing::Prepared;
 
 /// Assigns UFF atom types and parameters to every atom and interaction of a
 /// structure's topology.
 ///
-/// Each molecule definition is typed once, on a private perceived copy, and
-/// its terms are repeated for every instance. Typing reads only the
+/// Each unique molecule
+/// ([`Topology::unique_molecules`](kekule::topology::Topology::unique_molecules))
+/// is typed once, on a
+/// private perceived copy of its first molecule, and its terms are repeated
+/// for every molecule equal to it. Typing reads only the
 /// topology's chemistry. The coordinates matter only at centers with opposite
 /// neighbors, such as the phosphorus of PF5 and the platinum of PtCl4(2-),
 /// where the bonds whose directions are most nearly opposite are axial or
@@ -39,21 +39,24 @@ use crate::uff::typing::Prepared;
 ///
 /// # Errors
 ///
-/// Every error names the molecule definition that failed:
+/// Every error names the molecule that failed, the first of its unique
+/// molecule, and its atoms by their topology indices:
 ///
 /// - [`UffError::Preparation`] if an atom has implicit hydrogens, or the
-///   definition's chemistry cannot be prepared.
+///   molecule's chemistry cannot be prepared.
 /// - [`UffError::UnsupportedBond`] for a zero-order bond, or a dative bond
 ///   that does not join exactly one metal.
 /// - [`UffError::UntypedAtoms`] if an atom's element has no row in the UFF
 ///   parameter table.
 pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffError> {
     let topology = structure.shared_topology();
-    let mut definitions = BTreeMap::new();
-    for definition in topology.definitions() {
-        let id = definition.id();
-        let prepared = Prepared::new(definition.molecule(), id)?;
-        definitions.insert(id, DefinitionTerms::new(prepared, id)?);
+    let unique = topology.unique_molecules();
+    let mut classes = Vec::with_capacity(unique.len());
+    for class in unique.classes() {
+        let representative = topology
+            .molecule(class.representative())
+            .expect("a class names a molecule");
+        classes.push(MoleculeTerms::new(Prepared::new(representative)?)?);
     }
 
     let mut result = UffParameters {
@@ -66,9 +69,17 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
         inversions: Vec::new(),
         excluded: Vec::new(),
     };
-    for instance in topology.instances() {
-        let terms = &definitions[&instance.definition_id()];
-        let qualify = |atom: AtomId| InstanceAtomId::new(instance.id(), atom);
+    // Terms follow molecule order.
+    let mut members = vec![None; topology.molecule_count()];
+    for (class, unique_molecule) in unique.classes().iter().enumerate() {
+        for member in unique_molecule.members() {
+            members[member.molecule()] = Some((class, member));
+        }
+    }
+    for member in members {
+        let (class, member) = member.expect("every molecule is a member of one class");
+        let terms = &classes[class];
+        let qualify = |atom: AtomIndex| member.atoms()[atom.index()];
         result.bonds.extend(terms.bonds.iter().map(|bond| UffBond {
             atoms: bond.atoms.map(qualify),
             order: bond.order,
@@ -90,11 +101,11 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
         for (center, pairs) in bipyramids.chain(oriented) {
             let origin = structure
                 .position(qualify(center))
-                .expect("instance atoms have positions");
-            let direction = |atom: AtomId| {
+                .expect("topology atoms have positions");
+            let direction = |atom: AtomIndex| {
                 let point = structure
                     .position(qualify(atom))
-                    .expect("instance atoms have positions");
+                    .expect("topology atoms have positions");
                 let v = point - origin;
                 let norm = v.norm();
                 if norm > 0.0 {
@@ -128,10 +139,9 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
             .excluded
             .extend(terms.excluded.iter().map(|pair| pair.map(qualify)));
     }
-    let (types, approximated): (Vec<Vec<_>>, Vec<Vec<_>>) = topology
-        .definitions()
-        .map(|definition| {
-            let terms = &definitions[&definition.id()];
+    let (types, approximated): (Vec<Vec<_>>, Vec<Vec<_>>) = classes
+        .iter()
+        .map(|terms| {
             let types = terms
                 .types
                 .iter()
@@ -142,17 +152,16 @@ pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffEr
             (types.collect(), approximated.collect())
         })
         .unzip();
-    result.atom_types = topology
-        .expand_definition_values(&types)
-        .expect("every definition has one type per atom");
-    let approximated = topology
-        .expand_definition_values(&approximated)
-        .expect("every definition has one flag per atom");
+    result.atom_types = unique
+        .expand_atom_values(&topology, &types)
+        .expect("every class has one type per atom");
+    let approximated = unique
+        .expand_atom_values(&topology, &approximated)
+        .expect("every class has one flag per atom");
     result.approximated = topology
         .atom_ids()
-        .iter()
         .zip(approximated)
-        .filter_map(|(&atom, approximate)| approximate.then_some(atom))
+        .filter_map(|(atom, approximate)| approximate.then_some(atom))
         .collect();
     Ok(result)
 }

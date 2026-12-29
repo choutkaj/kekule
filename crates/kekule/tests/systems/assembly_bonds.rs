@@ -81,11 +81,10 @@ fn disulfides(structure: &Structure) -> Vec<[String; 2]> {
     let topology = structure.topology();
     topology
         .bonds()
-        .filter_map(|bond| {
-            let [a, b] = bond.atoms().map(|atom| atom.atom_site().unwrap());
-            (a.metadata().label_atom_id() == Some("SG")
-                && b.metadata().label_atom_id() == Some("SG"))
-            .then(|| [a, b].map(|site| site.residue().chain().label_id().to_owned()))
+        .filter_map(|(_, bond)| {
+            let [a, b] = [bond.a(), bond.b()];
+            (topology.label_atom_name(a) == Some("SG") && topology.label_atom_name(b) == Some("SG"))
+                .then(|| [a, b].map(|atom| topology.chain_of(atom).unwrap().label_id().to_owned()))
         })
         .collect()
 }
@@ -105,7 +104,7 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     // The copies are one molecule, whose atoms still name theirs: the bond
     // joins one source sulfur under both operations.
     let correspondence = built.correspondence();
-    assert_eq!(built.structure().topology().instance_count(), 1);
+    assert_eq!(built.structure().topology().molecule_count(), 1);
     let [first, second] =
         (built.report().created_bonds()[0].atoms()).map(|atom| correspondence.atom(atom).unwrap());
     assert_eq!(first.0, second.0);
@@ -117,9 +116,10 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     // Neither sulfur keeps a hydrogen.
     let mut perceived = built.clone();
     perceived.perceive().unwrap();
-    for atom in perceived.topology().atoms() {
-        if atom.atom().element().symbol() == "S" {
-            assert_eq!(atom.total_hydrogens(), Some(0));
+    let topology = perceived.topology();
+    for (index, atom) in topology.atoms() {
+        if atom.element().symbol() == "S" {
+            assert_eq!(topology.total_hydrogens(index), Some(0));
         }
     }
 }
@@ -216,40 +216,26 @@ fn stereo_across_generators_is_reported_lost() {
     let topology = structure.topology();
     let named = |chain: &str, name: &str| {
         topology
-            .atom_sites()
-            .find(|site| {
-                site.residue().chain().label_id() == chain
-                    && site.metadata().label_atom_id() == Some(name)
+            .atom_ids()
+            .find(|&atom| {
+                topology.chain_of(atom).unwrap().label_id() == chain
+                    && topology.label_atom_name(atom) == Some(name)
             })
             .unwrap()
-            .atom()
-            .id()
     };
     let [sulfur_a, sulfur_b, carbon_a, carbon_b] =
         [("A", "SG"), ("B", "SG"), ("A", "CB"), ("B", "CB")]
             .map(|(chain, name)| named(chain, name));
-    let instance = sulfur_a.instance();
-    let axis = topology
-        .instance(instance)
-        .unwrap()
-        .molecule()
-        .bond_between(sulfur_a.atom(), sulfur_b.atom())
-        .unwrap();
+    let axis = topology.bond_between(sulfur_a, sulfur_b).unwrap();
     let helicity = StereoElement::new(StereoElementKind::Axis(AxisStereo::new(
         axis,
-        [
-            StereoCarrier::Atom(carbon_a.atom()),
-            StereoCarrier::Atom(carbon_b.atom()),
-        ],
+        [StereoCarrier::Atom(carbon_a), StereoCarrier::Atom(carbon_b)],
         Some(AxisOrientation::Clockwise),
     )));
-    let mut draft = topology.instance(instance).unwrap().molecule().to_editor();
-    draft.add_stereo_element(helicity).unwrap();
-    let mut editor = structure.to_editor();
-    editor
-        .replace_source_instance_stereo(instance, &draft.finish().unwrap())
-        .unwrap();
-    let stated = editor.finish().unwrap();
+    let mut editor = topology.edit();
+    editor.add_stereo_element(helicity).unwrap();
+    let (stated, map) = editor.finish().unwrap();
+    let stated = structure.edited(stated, &map, &[]).unwrap();
     let assembly = &interpretation.provenance().assemblies()[0];
     let built = assembly.to_structure(&stated).unwrap();
     assert!(built.report().cut_bonds().is_empty());

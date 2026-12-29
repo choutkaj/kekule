@@ -8,7 +8,6 @@
 //! formats stays at this level.
 
 mod component_interpretation;
-mod definition_reuse;
 mod detect;
 mod lines;
 mod macromolecular;
@@ -81,9 +80,8 @@ pub use sdf::{
     SDF_ENERGY_FIELD,
 };
 pub use smiles::{
-    SmilesAtomMapping, SmilesBondMapping, SmilesComponentInterpretation, SmilesDocument,
-    SmilesInterpretOptions, SmilesInterpretation, SmilesInterpretationReport, SmilesParseOptions,
-    SmilesRecords,
+    SmilesAtomMapping, SmilesBondMapping, SmilesDocument, SmilesInterpretOptions,
+    SmilesInterpretation, SmilesInterpretationReport, SmilesParseOptions, SmilesRecords,
 };
 pub(crate) use source_stereo::{
     has_specified_double_bond_stereo, molfile_double_bond_geometry_marks, normalize_source_stereo,

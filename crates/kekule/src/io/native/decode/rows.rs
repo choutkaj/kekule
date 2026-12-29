@@ -1,5 +1,5 @@
 //! Distinct rows of string columns: the decoder keeps each distinct row of
-//! atom-site metadata or residue labels once, and each node its row's key.
+//! residue labels once, and each residue its row's key.
 
 use std::collections::HashMap;
 use std::rc::Rc;

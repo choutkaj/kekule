@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 
 use crate::math::{Lattice, PeriodicCellError, Point3};
-use crate::topology::{InstanceBondId, Topology};
+use crate::topology::{BondIndex, Topology};
 
 use super::geometry_edit::publish;
 use super::{CoordinateError, Structure};
@@ -13,32 +13,31 @@ use super::{CoordinateError, Structure};
 /// The bonded molecules of one topology layout, by dense atom index, and a
 /// traversal of the bonds of each.
 pub(crate) struct MoleculePlan {
-    /// The atoms of each molecule, in instance order.
+    /// The atoms of each molecule, in molecule order.
     pub(crate) groups: Vec<Vec<usize>>,
     /// The position in [`Self::groups`] of each atom's molecule.
     pub(crate) atom_group: Vec<usize>,
     /// Parent, child, and the bond joining them, parents first.
     tree: Vec<(usize, usize, usize)>,
-    bonds: Vec<(InstanceBondId, usize, usize)>,
+    bonds: Vec<(BondIndex, usize, usize)>,
 }
 
 impl MoleculePlan {
     pub(crate) fn new(topology: &Topology) -> Self {
         let mut adjacency = vec![Vec::new(); topology.atom_count()];
         let mut bonds = Vec::with_capacity(topology.bond_count());
-        for bond in topology.bonds() {
-            let id = bond.id();
-            let [a, b] = bond.atoms().map(|atom| atom.index().index());
+        for (id, bond) in topology.bonds() {
+            let (a, b) = (bond.a().index(), bond.b().index());
             adjacency[a].push((b, bonds.len()));
             adjacency[b].push((a, bonds.len()));
             bonds.push((id, a, b));
         }
-        let mut groups = Vec::with_capacity(topology.instance_count());
+        let mut groups = Vec::with_capacity(topology.molecule_count());
         let mut atom_group = vec![0; topology.atom_count()];
         let mut tree = Vec::new();
         let mut visited = vec![false; topology.atom_count()];
-        for molecule in topology.instances() {
-            let atoms: Vec<_> = molecule.atoms().map(|atom| atom.index().index()).collect();
+        for molecule in topology.molecules() {
+            let atoms: Vec<_> = molecule.atoms().iter().map(|atom| atom.index()).collect();
             for &atom in &atoms {
                 atom_group[atom] = groups.len();
             }

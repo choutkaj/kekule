@@ -11,18 +11,18 @@
 //! use kekule_nagl::NaglModel;
 //! use kekule_mm::openff::ForceField;
 //!
-//! let mut molecule = smiles::to_molecules("CCO")?.remove(0);
-//! molecule.perceive()?;
-//! molecule.add_hydrogens(Default::default())?;
-//! let atoms = molecule.atom_count();
+//! let mut topology = smiles::to_topology("CCO")?;
+//! topology.perceive()?;
+//! topology.add_hydrogens(Default::default())?;
+//! let atoms = topology.atom_count();
 //! let model = NaglModel::ash()?;
-//! let parameters = ForceField::rosemary()?.parameterize_molecule(molecule, &model)?;
+//! let parameters = ForceField::rosemary()?.parameterize(topology, &model)?;
 //! assert_eq!(parameters.charges().len(), atoms);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! For systems, [`ForceField::parameterize`] takes a shared topology and
-//! parameterizes each reusable definition once. Charges come from complete
+//! [`ForceField::parameterize`] takes a shared topology and parameterizes
+//! each unique molecule once. Charges come from complete
 //! LibraryCharges, then the [`ChargeMethod`]: a charge model, charges the
 //! caller supplies, or none, for library-charged systems. There is no
 //! molecule size limit: work grows linearly with the molecule, and bounded

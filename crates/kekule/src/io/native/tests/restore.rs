@@ -1,565 +1,257 @@
-//! The restore checks: one rejected case for each check of
-//! [`Violation`], and accepted cases at each boundary.
-//!
-//! The checks are frozen. Removing a check is allowed, and adding one is a
-//! format break: files that loaded before would fail to load. A check of a
-//! new element kind is the exception, since no earlier file holds one.
-
-use std::collections::BTreeSet;
+//! The restore path: each check a stored topology can fail, with the
+//! diagnostic kind a read reports, and the indices a restored topology
+//! keeps.
 
 use super::provenance::{find, read, resealed};
 use crate::diagnostics::DiagnosticKind;
-use crate::io::native::restore::{self, DefinitionParts, MoleculeParts, TopologyParts, Violation};
+use crate::io::native::restore::{self, ChainParts, ResidueParts, TopologyParts, Violation};
 use crate::molecule::{
-    AlleneStereo, Atom, AtomId, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
-    DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeEditor,
-    MoleculeProperties, StereoCarrier, StereoElementId, StereoElementKind, StereoGroup,
-    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    Atom, Bond, BondOrder, Element, StereoElementId, StereoGroup, StereoGroupKind,
 };
 use crate::native::{self, NativeWriteOptions};
 use crate::test_fixtures::{chain_text, read_smiles};
 use crate::topology::{
-    AtomSiteId, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeDefinitionId,
-    MoleculeInstanceId, RawAtomSites, RawChain, RawHierarchyError, RawResidues, ResidueClass,
-    ResidueId, ResidueLabels, Topology, TopologyProperties,
+    AtomIndex, ChainIndex, ResidueIndex, ResidueLabels, TopologyEditError, TopologyProperties,
 };
 
-/// The name of each check. The match is exhaustive, so a new check needs a
-/// name here and a case below.
-fn check(violation: &Violation) -> &'static str {
-    match violation {
-        Violation::NoAtoms => "no atoms",
-        Violation::BondAtomMissing { .. } => "bond atom missing",
-        Violation::SelfBond { .. } => "self bond",
-        Violation::DuplicateBond { .. } => "duplicate bond",
-        Violation::AdjacencyOrder { .. } => "adjacency order",
-        Violation::Disconnected { .. } => "disconnected",
-        Violation::StereoAtomMissing { .. } => "stereo atom missing",
-        Violation::StereoBondMissing { .. } => "stereo bond missing",
-        Violation::DuplicateFocus { .. } => "duplicate focus",
-        Violation::DuplicateCarrier { .. } => "duplicate carrier",
-        Violation::CarrierNotBonded { .. } => "carrier not bonded",
-        Violation::NeighborNotCarrier { .. } => "neighbor not carrier",
-        Violation::HydrogenCarriers { .. } => "hydrogen carriers",
-        Violation::NotDouble { .. } => "not double",
-        Violation::FocusNotBondEnds { .. } => "focus not bond ends",
-        Violation::NotAlleneCenter { .. } => "not allene center",
-        Violation::LonePairCarrier { .. } => "lone pair carrier",
-        Violation::CarrierIsFocus { .. } => "carrier is focus",
-        Violation::CarrierNotOnEndpoint { .. } => "carrier not on endpoint",
-        Violation::NoHydrogenToCarry { .. } => "no hydrogen to carry",
-        Violation::Overcoordinated { .. } => "overcoordinated",
-        Violation::AxisCarrierNotAtom { .. } => "axis carrier not atom",
-        Violation::AxisCarrierNotOnOneEnd { .. } => "axis carrier not on one end",
-        Violation::AxisCarriersOnOneEnd { .. } => "axis carriers on one end",
-        Violation::EmptyGroup { .. } => "empty group",
-        Violation::GroupMemberMissing { .. } => "group member missing",
-        Violation::DuplicateGroupMember { .. } => "duplicate group member",
-        Violation::ElementInTwoGroups { .. } => "element in two groups",
-        Violation::NoInstances => "no instances",
-        Violation::InstanceDefinitionMissing { .. } => "instance definition missing",
-        Violation::DefinitionUnused { .. } => "definition unused",
-        Violation::AtomOrderLength { .. } => "atom order length",
-        Violation::AtomOrderAtomMissing { .. } => "atom order atom missing",
-        Violation::AtomOrderDuplicate { .. } => "atom order duplicate",
-        Violation::Hierarchy(error) => match error {
-            RawHierarchyError::ResidueColumns => "residue columns",
-            RawHierarchyError::AtomSiteColumns => "site columns",
-            RawHierarchyError::CapacityExceeded(_) => "hierarchy capacity",
-            RawHierarchyError::InvalidResidue(_) => "chain lists a missing residue",
-            RawHierarchyError::ResidueListedTwice(_) => "residue listed twice",
-            RawHierarchyError::InvalidAtomSite(_) => "residue lists a missing site",
-            RawHierarchyError::AtomSiteListedTwice(_) => "site listed twice",
-            RawHierarchyError::ResidueUnlisted(_) => "residue unlisted",
-            RawHierarchyError::AtomSiteUnlisted(_) => "site unlisted",
-            RawHierarchyError::DuplicateAtomPlacement(_) => "atom placed twice",
-        },
-        Violation::SiteAtomMissing { .. } => "site atom missing",
+fn bond(a: u32, b: u32) -> Bond {
+    Bond::new(AtomIndex::new(a), AtomIndex::new(b), BondOrder::Single)
+}
+
+fn residue(chain: u32, name: &str) -> ResidueParts {
+    ResidueParts {
+        chain: ChainIndex::new(chain),
+        labels: ResidueLabels::new(name.to_owned(), Some(1), Some("1".to_owned()), None),
     }
 }
 
-/// The number of checks, one per arm of [`check`]. Hierarchy capacity is a
-/// resource limit, not a check: no test input of 2³² nodes is built.
-const CHECKS: usize = 44;
-
-fn atom(symbol: &str) -> Atom {
-    Atom::new(Element::from_symbol(symbol).unwrap())
+fn chain(label: &str) -> ChainParts {
+    ChainParts {
+        label_id: label.to_owned(),
+        author_id: None,
+    }
 }
 
-fn bond(a: u32, b: u32, order: BondOrder) -> Bond {
-    Bond::new(AtomId::new(a), AtomId::new(b), order)
-}
-
-fn on(raw: u32) -> StereoCarrier {
-    StereoCarrier::Atom(AtomId::new(raw))
-}
-
-const H: StereoCarrier = StereoCarrier::ImplicitHydrogen;
-const LONE_PAIR: StereoCarrier = StereoCarrier::ImplicitLonePair;
-
-fn molecule(atoms: Vec<Atom>, bonds: Vec<Bond>) -> MoleculeParts {
-    let properties = MoleculeProperties::new(atoms.len(), bonds.len());
-    MoleculeParts {
-        atoms,
-        bonds,
-        adjacency: None,
+/// Methanol and water: one chain of two residues, the first holding the
+/// methanol atoms and the second the water; `change` edits the parts. The
+/// property tables are sized to the changed parts.
+fn parts(change: impl FnOnce(&mut TopologyParts<'static>)) -> TopologyParts<'static> {
+    let mut parts = TopologyParts {
+        atoms: vec![
+            Atom::new(Element::C),
+            Atom::new(Element::O),
+            Atom::new(Element::O),
+        ],
+        bonds: vec![bond(0, 1)],
         stereo: Vec::new(),
         groups: Vec::new(),
-        properties,
-    }
-}
-
-/// Atom 0 bonded to atoms 1, 2, and 3, with `hydrogens` on atom 0.
-fn center(hydrogens: ImplicitHydrogens) -> MoleculeParts {
-    let single = BondOrder::Single;
-    molecule(
-        vec![
-            atom("C").with_hydrogens(hydrogens),
-            atom("F"),
-            atom("Cl"),
-            atom("Br"),
-        ],
-        vec![bond(0, 1, single), bond(0, 2, single), bond(0, 3, single)],
-    )
-}
-
-fn tetrahedral(carriers: [StereoCarrier; 4]) -> StereoElementKind {
-    StereoElementKind::Tetrahedral(TetrahedralStereo {
-        center: AtomId::new(0),
-        carriers,
-        orientation: Some(TetrahedralOrientation::Clockwise),
-    })
-}
-
-/// `F/C=C/F`: atoms 0 and 3 are fluorines, and bond 1 is the double bond.
-fn alkene() -> MoleculeParts {
-    molecule(
-        vec![atom("F"), atom("C"), atom("C"), atom("F")],
-        vec![
-            bond(0, 1, BondOrder::Single),
-            bond(1, 2, BondOrder::Double),
-            bond(2, 3, BondOrder::Single),
-        ],
-    )
-}
-
-fn double_bond(left: StereoCarrier, right: StereoCarrier) -> DoubleBondStereo {
-    DoubleBondStereo {
-        bond: BondId::new(1),
-        left: AtomId::new(1),
-        right: AtomId::new(2),
-        left_carrier: left,
-        right_carrier: right,
-        orientation: Some(DoubleBondOrientation::Opposite),
-    }
-}
-
-fn double(left: StereoCarrier, right: StereoCarrier) -> StereoElementKind {
-    StereoElementKind::DoubleBond(double_bond(left, right))
-}
-
-/// Bond 2 joins atoms 1 and 2 as an axis, with atom 0 on atom 1 and atoms 3
-/// and 4 on atom 2.
-fn axial() -> MoleculeParts {
-    let single = BondOrder::Single;
-    molecule(
-        vec![atom("C"), atom("C"), atom("C"), atom("C"), atom("C")],
-        vec![
-            bond(0, 1, single),
-            bond(2, 3, single),
-            bond(1, 2, single),
-            bond(2, 4, single),
-        ],
-    )
-}
-
-fn axis(carriers: [StereoCarrier; 2]) -> StereoElementKind {
-    StereoElementKind::Axis(AxisStereo {
-        axis: BondId::new(2),
-        carriers,
-        orientation: None,
-    })
-}
-
-fn with_stereo(mut parts: MoleculeParts, stereo: Vec<StereoElementKind>) -> MoleculeParts {
-    parts.stereo = stereo;
-    parts
-}
-
-fn group(members: &[u32]) -> StereoGroup {
-    StereoGroup {
-        kind: StereoGroupKind::Relative,
-        members: members
-            .iter()
-            .map(|&raw| StereoElementId::new(raw))
-            .collect(),
-    }
-}
-
-/// [`axial`] with one valid axis element and `groups`.
-fn grouped(groups: Vec<StereoGroup>) -> MoleculeParts {
-    let mut parts = with_stereo(axial(), vec![axis([on(0), on(3)])]);
-    parts.groups = groups;
-    parts
-}
-
-/// The molecules restore rejects, one per molecule check, in check order.
-fn rejected_molecules() -> Vec<MoleculeParts> {
-    let single = BondOrder::Single;
-    let fixed = ImplicitHydrogens::Fixed;
-    let mut misordered = alkene();
-    misordered.adjacency = Some(vec![
-        vec![BondId::new(0)],
-        vec![BondId::new(1), BondId::new(1)],
-        vec![BondId::new(1), BondId::new(2)],
-        vec![BondId::new(2)],
-    ]);
-    let mut not_double = alkene();
-    not_double.bonds[1].order = single;
-    let mut hydrogen_ended = alkene();
-    hydrogen_ended.atoms[2] = atom("C").with_hydrogens(fixed(0));
-    let mut crowded = alkene();
-    crowded.atoms.extend([atom("Cl"), atom("Br")]);
-    crowded
-        .bonds
-        .extend([bond(1, 4, single), bond(1, 5, single)]);
-    let mut extra_neighbor = center(fixed(1));
-    extra_neighbor.atoms.push(atom("I"));
-    extra_neighbor.bonds.push(bond(3, 4, single));
-    vec![
-        molecule(Vec::new(), Vec::new()),
-        molecule(vec![atom("C")], vec![bond(0, 1, single)]),
-        molecule(vec![atom("C")], vec![bond(0, 0, single)]),
-        molecule(
-            vec![atom("C"), atom("O")],
-            vec![bond(0, 1, single), bond(1, 0, BondOrder::Double)],
-        ),
-        misordered,
-        molecule(vec![atom("C"), atom("O")], Vec::new()),
-        with_stereo(
-            center(fixed(0)),
-            vec![tetrahedral([on(1), on(2), on(3), on(7)])],
-        ),
-        with_stereo(
-            alkene(),
-            vec![StereoElementKind::DoubleBond(DoubleBondStereo {
-                bond: BondId::new(9),
-                ..double_bond(on(0), on(3))
-            })],
-        ),
-        with_stereo(
-            center(fixed(1)),
-            vec![
-                tetrahedral([on(1), on(2), on(3), H]),
-                tetrahedral([H, on(1), on(2), on(3)]),
-            ],
-        ),
-        with_stereo(
-            center(fixed(1)),
-            vec![tetrahedral([on(1), on(1), on(3), H])],
-        ),
-        with_stereo(extra_neighbor, vec![tetrahedral([on(1), on(2), on(4), H])]),
-        with_stereo(
-            center(fixed(2)),
-            vec![tetrahedral([on(1), on(2), H, LONE_PAIR])],
-        ),
-        with_stereo(
-            center(fixed(0)),
-            vec![tetrahedral([on(1), on(2), on(3), H])],
-        ),
-        with_stereo(not_double, vec![double(on(0), on(3))]),
-        with_stereo(
-            alkene(),
-            vec![StereoElementKind::DoubleBond(DoubleBondStereo {
-                left: AtomId::new(0),
-                ..double_bond(on(1), on(3))
-            })],
-        ),
-        // The middle atom of an alkene is no allene center.
-        with_stereo(
-            alkene(),
-            vec![StereoElementKind::Allene(AlleneStereo {
-                center: AtomId::new(1),
-                left: AtomId::new(0),
-                right: AtomId::new(2),
-                left_carrier: on(1),
-                right_carrier: on(3),
-                orientation: Some(AxisOrientation::Clockwise),
-            })],
-        ),
-        with_stereo(alkene(), vec![double(LONE_PAIR, on(3))]),
-        with_stereo(alkene(), vec![double(on(2), on(3))]),
-        with_stereo(alkene(), vec![double(on(3), on(3))]),
-        with_stereo(hydrogen_ended, vec![double(on(0), H)]),
-        with_stereo(crowded, vec![double(on(0), on(3))]),
-        with_stereo(axial(), vec![axis([H, on(3)])]),
-        with_stereo(axial(), vec![axis([on(2), on(3)])]),
-        with_stereo(axial(), vec![axis([on(3), on(4)])]),
-        grouped(vec![group(&[])]),
-        grouped(vec![group(&[1])]),
-        grouped(vec![group(&[0, 0])]),
-        grouped(vec![group(&[0]), group(&[0])]),
-    ]
-}
-
-/// Molecules at the boundaries of the checks, which restore accepts.
-fn accepted_molecules() -> Vec<MoleculeParts> {
-    let fixed = ImplicitHydrogens::Fixed;
-    let mut ordered = alkene();
-    ordered.adjacency = Some(vec![
-        vec![BondId::new(0)],
-        vec![BondId::new(1), BondId::new(0)],
-        vec![BondId::new(2), BondId::new(1)],
-        vec![BondId::new(2)],
-    ]);
-    let orders = [
-        BondOrder::Single,
-        BondOrder::Double,
-        BondOrder::Double,
-        BondOrder::Double,
-    ];
-    let unnormalized = molecule(
-        std::iter::once(atom("Cl"))
-            .chain((0..4).map(|_| atom("O")))
-            .collect(),
-        (1..=4)
-            .zip(orders)
-            .map(|(oxygen, order)| bond(0, oxygen, order))
-            .collect(),
-    );
-    let mut substituted = alkene();
-    substituted.atoms.push(atom("Cl"));
-    substituted.bonds.push(bond(1, 4, BondOrder::Single));
-    vec![
-        // One atom and no bonds.
-        molecule(vec![atom("C")], Vec::new()),
-        ordered,
-        // Perchlorate with oxo double bonds, which publication normalizes.
-        unnormalized,
-        // A fixed count equal to the implicit-hydrogen carriers.
-        with_stereo(
-            center(fixed(1)),
-            vec![tetrahedral([on(1), on(2), on(3), H])],
-        ),
-        // An inferred count, with an implicit-hydrogen carrier.
-        with_stereo(
-            center(ImplicitHydrogens::Inferred),
-            vec![tetrahedral([on(1), on(2), on(3), H])],
-        ),
-        // A lone pair stands for no hydrogen.
-        with_stereo(
-            center(fixed(0)),
-            vec![tetrahedral([on(1), on(2), on(3), LONE_PAIR])],
-        ),
-        // Two substituents on an endpoint, and an implicit-hydrogen carrier
-        // on an endpoint whose count is inferred.
-        with_stereo(substituted, vec![double(on(0), H)]),
-        // Two substituents on an axis end, and a group of one.
-        grouped(vec![group(&[0])]),
-    ]
-}
-
-fn atom_of(instance: u32, atom: u32) -> InstanceAtomId {
-    InstanceAtomId::new(MoleculeInstanceId::new(instance), AtomId::new(atom))
-}
-
-/// Methanol and water, one instance each, with one chain of one residue
-/// placing the oxygen of methanol; `change` edits the parts.
-fn topology_parts(change: impl FnOnce(&mut TopologyParts)) -> TopologyParts {
-    let definition = |smiles: &str| DefinitionParts {
-        molecule: read_smiles(smiles).unwrap(),
-        class: MoleculeClass::SmallMolecule,
-        explicit: false,
-    };
-    let mut parts = TopologyParts {
-        definitions: vec![definition("CO"), definition("O")],
-        instances: vec![MoleculeDefinitionId::new(0), MoleculeDefinitionId::new(1)],
-        atom_order: None,
-        chains: vec![RawChain {
+        chains: vec![ChainParts {
             label_id: "A".to_owned(),
-            author_id: None,
-            residues: vec![ResidueId::new(0)],
+            author_id: Some("Z".to_owned()),
         }],
-        residues: RawResidues {
-            label_keys: vec![0],
-            labels: vec![ResidueLabels::new("HOH".to_owned(), None, None, None)],
-            classes: vec![ResidueClass::Water],
-            explicit: vec![false],
-            site_starts: vec![0, 1],
-            sites: vec![AtomSiteId::new(0)],
-        },
-        sites: RawAtomSites {
-            atoms: vec![atom_of(0, 1)],
-            metadata_keys: vec![0],
-            metadata: vec![AtomSiteMetadata::default()],
-        },
+        residues: vec![residue(0, "MOH"), residue(0, "HOH")],
+        atom_residues: vec![
+            Some(ResidueIndex::new(0)),
+            Some(ResidueIndex::new(0)),
+            Some(ResidueIndex::new(1)),
+        ],
+        label_names: vec![Some("C1"), Some("O1"), Some("O")],
+        author_names: vec![None, Some("OH"), None],
         properties: TopologyProperties::default(),
     };
     change(&mut parts);
+    parts.properties = TopologyProperties::with_rows(
+        parts.atoms.len(),
+        parts.bonds.len(),
+        parts.chains.len(),
+        parts.residues.len(),
+    );
     parts
 }
 
-/// The topologies restore rejects, one per topology check, in check order.
-fn rejected_topologies() -> Vec<TopologyParts> {
-    vec![
-        topology_parts(|parts| {
-            parts.instances.clear();
-            parts.definitions.clear();
-        }),
-        topology_parts(|parts| parts.instances[1] = MoleculeDefinitionId::new(2)),
-        topology_parts(|parts| parts.instances.truncate(1)),
-        topology_parts(|parts| parts.atom_order = Some(vec![atom_of(0, 0)])),
-        topology_parts(|parts| {
-            parts.atom_order = Some(vec![atom_of(0, 0), atom_of(0, 1), atom_of(1, 1)]);
-        }),
-        topology_parts(|parts| {
-            parts.atom_order = Some(vec![atom_of(0, 0), atom_of(0, 0), atom_of(1, 0)]);
-        }),
-        topology_parts(|parts| parts.residues.explicit.push(false)),
-        topology_parts(|parts| parts.sites.metadata_keys[0] = 1),
-        topology_parts(|parts| parts.chains[0].residues[0] = ResidueId::new(1)),
-        topology_parts(|parts| parts.chains[0].residues.push(ResidueId::new(0))),
-        topology_parts(|parts| parts.residues.sites[0] = AtomSiteId::new(1)),
-        topology_parts(|parts| {
-            parts.residues.sites.push(AtomSiteId::new(0));
-            parts.residues.site_starts[1] = 2;
-        }),
-        topology_parts(|parts| {
-            let residues = &mut parts.residues;
-            residues.label_keys.push(0);
-            residues.classes.push(ResidueClass::Water);
-            residues.explicit.push(false);
-            residues.site_starts.push(1);
-        }),
-        topology_parts(|parts| {
-            parts.sites.atoms.push(atom_of(0, 0));
-            parts.sites.metadata_keys.push(0);
-        }),
-        topology_parts(|parts| two_sites(parts, atom_of(0, 1))),
-        topology_parts(|parts| parts.sites.atoms[0] = atom_of(1, 4)),
-    ]
+#[test]
+fn restore_keeps_every_stored_index_and_label() {
+    let topology = restore::topology(parts(|_| {})).unwrap();
+    assert_eq!(topology.atom_count(), 3);
+    assert_eq!(topology.bond_count(), 1);
+    assert_eq!(topology.perception(), &Default::default());
+    let first = topology.chain(ChainIndex::new(0)).unwrap();
+    assert_eq!((first.label_id(), first.author_id()), ("A", Some("Z")));
+    let names = topology
+        .residues()
+        .map(|residue| residue.name())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["MOH", "HOH"]);
+    let water = AtomIndex::new(2);
+    assert_eq!(
+        topology.residue_of(water).map(|residue| residue.index()),
+        Some(ResidueIndex::new(1))
+    );
+    assert_eq!(topology.label_atom_name(water), Some("O"));
+    assert_eq!(topology.author_atom_name(AtomIndex::new(1)), Some("OH"));
+    assert_eq!(topology.author_atom_name(AtomIndex::new(0)), None);
+
+    // An atom in no residue, and residues of two chains in chain order.
+    let topology = restore::topology(parts(|parts| {
+        parts.chains.push(chain("B"));
+        parts.residues[1].chain = ChainIndex::new(1);
+        parts.atom_residues[1] = None;
+    }))
+    .unwrap();
+    assert!(topology.residue_of(AtomIndex::new(1)).is_none());
+    assert_eq!(
+        topology.chain_of(AtomIndex::new(2)).unwrap().label_id(),
+        "B"
+    );
 }
 
-/// The residue places a second site, of `atom`.
-fn two_sites(parts: &mut TopologyParts, atom: InstanceAtomId) {
-    parts.sites.atoms.push(atom);
-    parts.sites.metadata_keys.push(0);
-    parts.residues.sites.push(AtomSiteId::new(1));
-    parts.residues.site_starts[1] = 2;
+/// A rejected part, a test of the violation it must fail with, and its kind.
+type Rejected = (
+    TopologyParts<'static>,
+    fn(&Violation) -> bool,
+    DiagnosticKind,
+);
+
+/// The parts restore rejects, each with what it must fail with.
+fn rejected() -> Vec<Rejected> {
+    use DiagnosticKind::{Chemistry, Inconsistent, InvalidReference};
+    vec![
+        (
+            parts(|parts| parts.bonds.push(bond(1, 5))),
+            |violation| {
+                matches!(
+                    violation,
+                    Violation::Edit(TopologyEditError::InvalidAtom(_))
+                )
+            },
+            InvalidReference,
+        ),
+        (
+            parts(|parts| parts.bonds.push(bond(2, 2))),
+            |violation| matches!(violation, Violation::Edit(TopologyEditError::SelfBond(_))),
+            Chemistry,
+        ),
+        (
+            parts(|parts| parts.bonds.push(bond(1, 0))),
+            |violation| {
+                matches!(
+                    violation,
+                    Violation::Edit(TopologyEditError::DuplicateBond { .. })
+                )
+            },
+            Chemistry,
+        ),
+        (
+            parts(|parts| {
+                parts.groups.push(StereoGroup::new(
+                    StereoGroupKind::Absolute,
+                    vec![StereoElementId::new(0)],
+                ));
+            }),
+            |violation| {
+                matches!(
+                    violation,
+                    Violation::Edit(TopologyEditError::InvalidStereoElement(_))
+                )
+            },
+            InvalidReference,
+        ),
+        (
+            parts(|parts| parts.residues[1].chain = ChainIndex::new(3)),
+            |violation| {
+                matches!(
+                    violation,
+                    Violation::Edit(TopologyEditError::InvalidChain(_))
+                )
+            },
+            InvalidReference,
+        ),
+        (
+            parts(|parts| parts.atom_residues[2] = Some(ResidueIndex::new(5))),
+            |violation| {
+                matches!(
+                    violation,
+                    Violation::Edit(TopologyEditError::InvalidResidue(_))
+                )
+            },
+            InvalidReference,
+        ),
+        (
+            parts(|parts| parts.atom_residues[2] = Some(ResidueIndex::new(0))),
+            |violation| *violation == Violation::EmptyResidue(ResidueIndex::new(1)),
+            Inconsistent,
+        ),
+        (
+            parts(|parts| parts.chains.push(chain("B"))),
+            |violation| *violation == Violation::EmptyChain(ChainIndex::new(1)),
+            Inconsistent,
+        ),
+        (
+            parts(|parts| {
+                parts.chains.push(chain("B"));
+                parts.residues[0].chain = ChainIndex::new(1);
+            }),
+            |violation| *violation == Violation::ResidueOrder(ResidueIndex::new(0)),
+            Inconsistent,
+        ),
+    ]
 }
 
 #[test]
 fn every_restore_check_rejects_its_case() {
-    // Removing a check is allowed, and adding one is a format break.
-    let mut seen = BTreeSet::new();
-    for (index, parts) in rejected_molecules().into_iter().enumerate() {
-        let Err(violation) = restore::molecule(parts) else {
-            panic!("molecule case {index} restores");
-        };
-        assert!(seen.insert(check(&violation)), "{index}: {violation}");
-    }
-    for (index, parts) in rejected_topologies().into_iter().enumerate() {
+    for (index, (parts, expected, kind)) in rejected().into_iter().enumerate() {
         let Err(violation) = restore::topology(parts) else {
-            panic!("topology case {index} restores");
+            panic!("case {index} restores");
         };
-        assert!(seen.insert(check(&violation)), "{index}: {violation}");
+        assert!(expected(&violation), "case {index}: {violation:?}");
+        assert_eq!(violation.kind(), kind, "case {index}: {violation}");
     }
-    assert_eq!(seen.len(), CHECKS, "{seen:?}");
 }
 
 #[test]
-fn restore_accepts_each_boundary() {
-    for (index, parts) in accepted_molecules().into_iter().enumerate() {
-        if let Err(violation) = restore::molecule(parts) {
-            panic!("molecule case {index}: {violation}");
-        }
-    }
-    let topology = restore::topology(topology_parts(|_| {})).unwrap();
-    assert_eq!(topology.atom_ids().len(), 3);
-    // No hierarchy; a chain without residues; a residue without sites; two
-    // sites of different atoms in one residue.
-    let changes: [fn(&mut TopologyParts); 4] = [
-        |parts: &mut TopologyParts| {
-            parts.chains.clear();
-            parts.residues = RawResidues {
-                label_keys: Vec::new(),
-                labels: Vec::new(),
-                classes: Vec::new(),
-                explicit: Vec::new(),
-                site_starts: vec![0],
-                sites: Vec::new(),
-            };
-            parts.sites = RawAtomSites {
-                atoms: Vec::new(),
-                metadata_keys: Vec::new(),
-                metadata: Vec::new(),
-            };
-        },
-        |parts: &mut TopologyParts| {
-            parts.chains.push(RawChain {
-                label_id: "B".to_owned(),
-                author_id: None,
-                residues: Vec::new(),
-            });
-        },
-        |parts: &mut TopologyParts| {
-            let residues = &mut parts.residues;
-            residues.label_keys.push(0);
-            residues.classes.push(ResidueClass::Water);
-            residues.explicit.push(true);
-            residues.site_starts.push(1);
-            parts.chains[0].residues.push(ResidueId::new(1));
-        },
-        |parts: &mut TopologyParts| two_sites(parts, atom_of(0, 0)),
+fn restore_violations_read_as_plain_sentences() {
+    let cases = [
+        (
+            Violation::EmptyResidue(ResidueIndex::new(1)),
+            "Residue 1 holds no atoms.",
+        ),
+        (
+            Violation::EmptyChain(ChainIndex::new(2)),
+            "Chain 2 holds no residues.",
+        ),
+        (
+            Violation::ResidueOrder(ResidueIndex::new(0)),
+            "Residue 0 is out of chain order. Residues are numbered chain by chain.",
+        ),
+        (
+            Violation::StereoLost { stored: 4, kept: 3 },
+            "The topology keeps 3 of its 4 stored stereo elements.",
+        ),
     ];
-    for change in changes {
-        if let Err(violation) = restore::topology(topology_parts(change)) {
-            panic!("{violation}");
-        }
+    for (violation, text) in cases {
+        assert_eq!(violation.to_string(), text);
     }
-    let reordered = restore::topology(topology_parts(|parts| {
-        parts.atom_order = Some(vec![atom_of(1, 0), atom_of(0, 0), atom_of(0, 1)]);
-    }))
-    .unwrap();
-    assert_eq!(reordered.atom_ids()[0], atom_of(1, 0));
 }
 
 #[test]
 fn reads_report_restore_violations_with_their_kind() {
-    let disconnected = {
-        let mut editor = MoleculeEditor::new();
-        editor.add_atom(atom("C")).unwrap();
-        editor.add_atom(atom("O")).unwrap();
-        editor.into_unchecked()
-    };
-    let bytes = native::write(&disconnected, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    let error = read(&bytes).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Chemistry, "{error}");
-    let text = chain_text(&error);
-    assert!(
-        text.contains("The stored chemistry does not form a molecule.")
-            && text.contains("The molecule is not connected. It has 2 components."),
-        "{text}"
-    );
-
-    let topology =
-        Topology::from_molecules(vec![read_smiles("C").unwrap(), read_smiles("O").unwrap()])
-            .unwrap();
+    let topology = read_smiles("CO").unwrap();
     let bytes = native::write(&topology, NativeWriteOptions::default())
         .unwrap()
         .0;
-    // The definition count, two classes, the explicit flags, the instance
-    // count, then the instances' definitions.
-    let instances = find(&bytes, b"TOPO") + 8 + 4 + 2 + 1 + 4;
-    assert_eq!(bytes[instances..instances + 8], [0, 0, 0, 0, 1, 0, 0, 0]);
+    // The tag and block length, the atom count, twelve bytes of columns per
+    // atom, then the bond count and the first bond's first atom.
+    let atom = find(&bytes, b"TOPO") + 8 + 4 + 12 * topology.atom_count() + 4;
+    assert_eq!(bytes[atom - 4..atom], 1u32.to_le_bytes(), "one bond");
+    assert_eq!(bytes[atom..atom + 4], 0u32.to_le_bytes());
     let mut missing = bytes.clone();
-    missing[instances + 4] = 2;
+    missing[atom] = 9;
     let error = read(&resealed(missing)).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::InvalidReference, "{error}");
+    let text = chain_text(&error);
     assert!(
-        chain_text(&error).contains("The stored topology is not valid."),
-        "{error}"
+        text.contains("The stored topology is not valid.")
+            && text.contains("Atom 9 does not exist."),
+        "{text}"
     );
 }

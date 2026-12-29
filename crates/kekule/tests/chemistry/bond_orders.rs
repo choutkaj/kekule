@@ -2,16 +2,17 @@
 //! coordinates.
 
 use kekule::bond_orders::{
-    assign_bond_orders, assign_structure_bond_orders, infer_bond_orders, BondOrderError,
+    assign_bond_orders, assign_listed_bond_orders, infer_bond_orders, BondOrderError,
     BondOrderIssue, BondOrderOptions, HydrogenCompleteness,
 };
 use kekule::diagnostics::Severity;
 use kekule::formats::StructureInterpretOptions;
 use kekule::math::Point3;
-use kekule::molecule::{BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::pdb;
 use kekule::structure::Structure;
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
+use kekule::topology::Topology;
 use kekule::xyz::{self, XyzInterpretOptions, XyzInterpretationReport};
 
 use crate::support::{self, issue_messages, read_smiles, CoordinateCase};
@@ -44,7 +45,7 @@ fn frame(atoms: &[(&str, [f64; 3])]) -> String {
     support::xyz_frame(atoms)
 }
 
-fn canonical(molecule: &Molecule) -> String {
+fn canonical(molecule: &Topology) -> String {
     support::stated_hydrogen_smiles(molecule)
 }
 
@@ -84,15 +85,20 @@ fn perceived(text: &str, options: BondOrderOptions) -> String {
 fn molecules(structure: &Structure) -> String {
     let topology = structure.topology();
     let mut parts = topology
-        .instances()
-        .map(|instance| canonical(instance.molecule()))
+        .molecules()
+        .map(|molecule| canonical(&molecule.to_topology().0))
         .collect::<Vec<_>>();
     parts.sort();
     parts.join(".")
 }
 
-fn index(row: usize) -> TopologyAtomIndex {
-    TopologyAtomIndex::new(u32::try_from(row).unwrap())
+/// The first molecule of `topology`, copied out.
+fn first_molecule(topology: &Topology) -> Topology {
+    topology.molecule(0).unwrap().to_topology().0
+}
+
+fn index(row: usize) -> AtomIndex {
+    AtomIndex::new(u32::try_from(row).unwrap())
 }
 
 /// A displacement of at most `size` along each axis, the same for the same
@@ -325,7 +331,7 @@ fn no_radical_is_invented() {
     let complete = BondOrderOptions::default().with_hydrogens(HydrogenCompleteness::Complete);
     let carbon = |structure: &Structure| {
         let topology = structure.topology();
-        let molecule = topology.instances().next().unwrap().molecule();
+        let molecule = first_molecule(topology);
         let (_, atom) = molecule.atoms().next().unwrap();
         assert_eq!(atom.element(), Element::C);
         (atom.radical(), atom.formal_charge(), atom.hydrogens())
@@ -395,7 +401,7 @@ fn hydrogens_that_do_not_account_for_the_geometry_are_read_as_incomplete() {
         assert_eq!(molecules(&structure), canonical_smiles("C"));
     }
     assert_eq!(
-        BondOrderIssue::<TopologyAtomIndex>::HydrogensIncomplete.to_string(),
+        BondOrderIssue::<AtomIndex>::HydrogensIncomplete.to_string(),
         "The hydrogen atoms do not account for the geometry. Atoms took implicit hydrogens."
     );
 
@@ -471,7 +477,7 @@ fn a_total_charge_chooses_the_protonation_state() {
         assert_eq!(unreachable, !reached, "{requested}");
     }
     assert_eq!(
-        BondOrderIssue::<TopologyAtomIndex>::TotalChargeUnreachable {
+        BondOrderIssue::<AtomIndex>::TotalChargeUnreachable {
             requested: 3,
             assigned: 0,
         }
@@ -535,7 +541,7 @@ fn a_tautomer_that_fits_as_well_is_reported_as_an_alternative() {
         .map(|atom| (atom.atom(), atom.implicit_hydrogens()))
         .collect::<Vec<_>>();
     oxygens.sort();
-    let chosen = |atom: TopologyAtomIndex| {
+    let chosen = |atom: AtomIndex| {
         assignment
             .atoms()
             .iter()
@@ -599,7 +605,7 @@ fn donors_of_a_metal_take_the_charge_of_their_anion_and_coordination_stays() {
         .inferred_bonds()
         .iter()
         .all(|bond| bond.order() == BondOrder::Dative));
-    let molecule = structure.topology().instances().next().unwrap().molecule();
+    let molecule = first_molecule(structure.topology());
     assert_eq!(molecule.formal_charge(), -4);
 
     // An acetate on a zinc through one oxygen, with its hydrogens.
@@ -651,8 +657,8 @@ fn donors_of_a_metal_take_the_charge_of_their_anion_and_coordination_stays() {
 #[test]
 fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
     let (structure, _) = interpret(&case("acetone").with_hydrogens(), Default::default());
-    let instance = structure.topology().instances().next().unwrap();
-    let molecule = instance.molecule().clone();
+    assert_eq!(structure.topology().molecule_count(), 1);
+    let molecule = structure.topology().clone();
     let positions = structure.positions();
     let options = BondOrderOptions::default();
 
@@ -668,11 +674,11 @@ fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
         1
     );
 
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     let assigned = assign_bond_orders(&mut editor, positions, &options).unwrap();
     assert_eq!(assigned, inferred);
     assert_eq!(
-        canonical(&editor.finish().unwrap()),
+        canonical(&editor.finish().unwrap().0),
         canonical_smiles("CC(C)=O")
     );
 }
@@ -680,16 +686,11 @@ fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
 #[test]
 fn molecule_assignment_fails_without_changing_the_draft() {
     let (structure, _) = interpret(&case("coronene").with_hydrogens(), Default::default());
-    let molecule = structure
-        .topology()
-        .instances()
-        .next()
-        .unwrap()
-        .molecule()
-        .clone();
+    assert_eq!(structure.topology().molecule_count(), 1);
+    let molecule = structure.topology().clone();
     let positions = structure.positions();
     let options = BondOrderOptions::default();
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     let before = editor.clone();
 
     let short = support::positions(vec![Point3::new(0.0, 0.0, 0.0)]);
@@ -732,10 +733,12 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
     );
     let (structure, _) = interpret(&frame(&atoms), Default::default());
 
-    let mut editor = structure.to_editor();
-    let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+    let positions = structure.positions();
+    let mut editor = structure.topology().edit();
+    let ids = editor.atom_ids().collect::<Vec<_>>();
     let options = BondOrderOptions::default();
-    let assignment = assign_structure_bond_orders(&mut editor, &ids[first..], &options).unwrap();
+    let assignment =
+        assign_listed_bond_orders(&mut editor, positions, &ids[first..], &options).unwrap();
     assert_eq!(assignment.atoms().len(), 3);
     assert_eq!(
         assignment
@@ -748,35 +751,35 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
     // The acetone keeps its single bonds.
     assert_eq!(
         editor
-            .topology()
             .bonds()
-            .filter(|(_, bond)| bond.order != BondOrder::Single)
+            .filter(|(_, bond)| bond.order() != BondOrder::Single)
             .count(),
         1
     );
 
-    let mut all = structure.to_editor();
-    let ids = all.topology().atom_ids().collect::<Vec<_>>();
-    assign_structure_bond_orders(&mut all, &ids, &options).unwrap();
+    let mut all = structure.topology().edit();
+    let ids = all.atom_ids().collect::<Vec<_>>();
+    assign_listed_bond_orders(&mut all, positions, &ids, &options).unwrap();
+    let (topology, map) = all.finish().unwrap();
     assert_eq!(
-        molecules(&all.finish().unwrap()),
+        molecules(&structure.edited(topology, &map, &[]).unwrap()),
         canonical_set(&["CC#N", "CC(C)=O"])
     );
 
     // An atom listed twice is refused, and the draft is unchanged.
-    let mut editor = structure.to_editor();
-    let ids = editor.topology().atom_ids().collect::<Vec<_>>();
+    let mut editor = structure.topology().edit();
+    let ids = editor.atom_ids().collect::<Vec<_>>();
     let error =
-        assign_structure_bond_orders(&mut editor, &[ids[0], ids[1], ids[0]], &options).unwrap_err();
+        assign_listed_bond_orders(&mut editor, positions, &[ids[0], ids[1], ids[0]], &options)
+            .unwrap_err();
     assert_eq!(error, BondOrderError::InvalidAtom { index: 2 });
     assert_eq!(
         error.to_string(),
-        "Listed atom 3 is not in the structure draft, or is listed twice."
+        "Listed atom 3 is not in the topology, or is listed twice."
     );
     assert!(editor
-        .topology()
         .bonds()
-        .all(|(_, bond)| bond.order == BondOrder::Single));
+        .all(|(_, bond)| bond.order() == BondOrder::Single));
 }
 
 #[test]
@@ -786,22 +789,25 @@ fn bonds_to_atoms_out_of_scope_keep_their_order_and_count_as_valence() {
     // stay single and the carbonyl is found.
     let amide = case("n_methylacetamide");
     let (structure, _) = interpret(&amide.without_hydrogens(), Default::default());
-    let mut editor = structure.to_editor();
+    let mut editor = structure.topology().edit();
     let listed = editor
-        .topology()
         .atoms()
         .filter(|(id, atom)| {
             atom.element() == Element::O
-                || editor.topology().neighbors(*id).is_ok_and(|mut neighbors| {
-                    neighbors
-                        .any(|other| editor.topology().atom(other).unwrap().element() == Element::O)
+                || editor.neighbors(*id).is_some_and(|mut neighbors| {
+                    neighbors.any(|other| editor.atom(other).unwrap().element() == Element::O)
                 })
         })
         .map(|(id, _)| id)
         .collect::<Vec<_>>();
     assert_eq!(listed.len(), 2);
-    let assignment =
-        assign_structure_bond_orders(&mut editor, &listed, &BondOrderOptions::default()).unwrap();
+    let assignment = assign_listed_bond_orders(
+        &mut editor,
+        structure.positions(),
+        &listed,
+        &BondOrderOptions::default(),
+    )
+    .unwrap();
     assert_eq!(assignment.atoms().len(), 2);
     assert_eq!(assignment.bonds().len(), 1);
     assert_eq!(assignment.bonds()[0].order(), BondOrder::Double);
@@ -863,7 +869,7 @@ fn a_cage_of_fused_rings_is_assigned_within_the_default_limit() {
     let complete = BondOrderOptions::default().with_hydrogens(HydrogenCompleteness::Complete);
     let (structure, report) = interpret(&text, perceiving(complete));
     let topology = structure.topology();
-    let molecule = topology.instances().next().unwrap().molecule();
+    let molecule = first_molecule(topology);
     assert_eq!(molecule.atom_count(), 60);
     assert_eq!(
         molecule
@@ -884,10 +890,7 @@ fn a_cage_of_fused_rings_is_assigned_within_the_default_limit() {
     // lack a hydrogen; that reading is found as fast.
     let (structure, _) = interpret(&text, perceiving(BondOrderOptions::default()));
     let topology = structure.topology();
-    assert_eq!(
-        topology.instances().next().unwrap().molecule().atom_count(),
-        60
-    );
+    assert_eq!(first_molecule(topology).atom_count(), 60);
 }
 
 #[test]
@@ -899,7 +902,7 @@ fn a_ring_sulfur_keeps_two_single_bonds() {
     for text in [thiophene.with_hydrogens(), thiophene.without_hydrogens()] {
         let (structure, _) = interpret(&text, perceiving(BondOrderOptions::default()));
         let topology = structure.topology();
-        let molecule = topology.instances().next().unwrap().molecule();
+        let molecule = first_molecule(topology);
         let (sulfur, _) = molecule
             .atoms()
             .find(|(_, atom)| atom.element() == Element::S)
@@ -1169,22 +1172,24 @@ fn read_residue(excerpt: &str, sequence_id: &str, options: BondOrderOptions) -> 
         .interpret(StructureInterpretOptions::default())
         .unwrap()
         .into_structure();
-    let mut editor = structure.to_editor();
-    let topology = editor.topology();
+    let topology = structure.topology();
     let mut atoms = Vec::new();
-    for (_, site) in topology.atom_sites() {
-        let residue = topology.residue(site.residue()).unwrap();
+    for residue in topology.residues() {
         if residue.author_seq_id() == Some(sequence_id) {
-            let name = site.metadata().auth_atom_id().unwrap().to_owned();
-            atoms.push((site.atom(), name));
+            for &atom in residue.atoms() {
+                let name = topology.author_atom_name(atom).unwrap().to_owned();
+                atoms.push((atom, name));
+            }
         }
     }
+    let mut editor = topology.edit();
     let name = |atom| {
         let found = atoms.iter().find(|(id, _)| *id == atom);
         found.map_or_else(|| "?".to_owned(), |(_, name)| name.clone())
     };
     let ids = atoms.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-    let assignment = assign_structure_bond_orders(&mut editor, &ids, &options).unwrap();
+    let assignment =
+        assign_listed_bond_orders(&mut editor, structure.positions(), &ids, &options).unwrap();
     assert_eq!(assignment.unresolved_atoms().count(), 0);
     let mut charged = Vec::new();
     let mut implicit = Vec::new();
@@ -1200,7 +1205,7 @@ fn read_residue(excerpt: &str, sequence_id: &str, options: BondOrderOptions) -> 
     for bond in assignment.bonds() {
         if bond.order() != BondOrder::Single {
             assert_eq!(bond.order(), BondOrder::Double);
-            let (a, b) = editor.topology().bond(bond.bond()).unwrap().endpoints();
+            let (a, b) = editor.bond(bond.bond()).unwrap().endpoints();
             double.push(format!("{}={}", name(a), name(b)));
         }
     }

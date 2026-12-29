@@ -232,6 +232,9 @@ impl QueryGraph {
         }
         seen.into_iter().all(|s| s)
     }
+
+    /// Whether every match lies in one connected component of a target:
+    /// a connected query whose recursive predicates are component-local too.
     pub(crate) fn is_component_local(&self) -> bool {
         self.is_connected()
             && self.atoms.iter().all(|a| {

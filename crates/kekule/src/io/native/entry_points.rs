@@ -58,6 +58,8 @@ pub fn write_to<'a>(
 /// for what only a newer Kekule wrote: a format version above
 /// [`NATIVE_FORMAT_VERSION`](crate::native::NATIVE_FORMAT_VERSION)
 /// ([`NativeReadErrorKind::Version`](super::NativeReadErrorKind::Version)),
+/// which also names a version below
+/// [`NATIVE_FORMAT_OLDEST`](crate::native::NATIVE_FORMAT_OLDEST),
 /// an unknown critical chunk
 /// ([`NativeReadErrorKind::Chunk`](super::NativeReadErrorKind::Chunk)),
 /// or an unknown object kind, and for the pre-release format
@@ -65,8 +67,8 @@ pub fn write_to<'a>(
 /// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
 /// when `options` is exceeded, and `InvalidValue`, `InvalidReference`,
 /// `Inconsistent`, or `Chemistry` when stored values do not reconstruct
-/// a valid owner or the checksum does not match. Stored perception that does
-/// not fit the decoded molecule is discarded, never failing the read.
+/// a valid owner or the checksum does not match. The decoded topology has
+/// no perception: the format stores none.
 pub fn read(
     mut reader: impl std::io::Read,
     options: NativeReadOptions,

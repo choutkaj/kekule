@@ -1,13 +1,9 @@
-//! Molecule and residue classes, and how a class was assigned.
+//! Molecule and residue classes.
 
-#[cfg(doc)]
-use super::{edit, Topology};
-/// Broad intrinsic classification of one reusable topology molecule definition.
-///
-/// The class is inferred when a [`Topology`] is published, may use hierarchy
-/// context, and is shared by every instance of the definition. It is distinct
-/// from contextual roles such as ligand or receptor and from format-specific
-/// categories such as mmCIF entity kinds.
+/// Broad intrinsic class of one molecule, derived on request
+/// ([`Molecule::class`](super::Molecule::class)) from its atoms, bonds, and
+/// residues. It is distinct from contextual roles such as ligand or receptor
+/// and from format-specific categories such as mmCIF entity kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum MoleculeClass {
@@ -44,12 +40,10 @@ named_enum! {
     }
 }
 
-/// Broad canonical classification of one topology-owned hierarchy residue.
-///
-/// Residue classes are inferred during topology publication and can be
-/// explicitly assigned through
-/// [`TopologyEditor::set_residue_class`](edit::TopologyEditor::set_residue_class). They describe component
-/// identity rather than contextual roles or source-format entity semantics.
+/// Broad class of one residue, derived on request
+/// ([`ResidueView::class`](super::ResidueView::class)) from its component
+/// identifier and atoms. It describes component identity rather than
+/// contextual roles or source-format entity semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum ResidueClass {
@@ -80,42 +74,5 @@ named_enum! {
         Water => "water",
         Ion => "ion",
         Other => "other",
-    }
-}
-
-/// A published class and whether it was assigned explicitly or inferred.
-///
-/// Explicit assignments keep their class through later publication whatever
-/// the evidence; inferred classes are reevaluated when their evidence
-/// changes. Builders and editors clear an explicit assignment
-/// (`clear_molecule_class`, `clear_residue_class`) to return to inference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum ClassAssignment<C> {
-    /// Assigned explicitly by a builder or editor.
-    Explicit(C),
-    /// Inferred at publication.
-    Inferred(C),
-}
-
-impl<C: Copy> ClassAssignment<C> {
-    pub(crate) const fn new(class: C, explicit: bool) -> Self {
-        if explicit {
-            Self::Explicit(class)
-        } else {
-            Self::Inferred(class)
-        }
-    }
-
-    /// The class, however it was assigned.
-    pub const fn class(self) -> C {
-        match self {
-            Self::Explicit(class) | Self::Inferred(class) => class,
-        }
-    }
-
-    /// Whether the class was assigned explicitly rather than inferred.
-    pub const fn is_explicit(self) -> bool {
-        matches!(self, Self::Explicit(_))
     }
 }

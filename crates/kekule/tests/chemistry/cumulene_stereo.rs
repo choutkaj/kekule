@@ -3,25 +3,25 @@
 
 use kekule::diagnostics::Severity;
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomId, BondOrder, Element, Molecule};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::smiles as smiles_api;
 use kekule::stereo::coordinates::state_coordinate_stereo;
 use kekule::stereo::{self as stereo_api, AlleneStereo, StereoElementKind};
 use kekule::structure::{Positions, Structure};
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::{AtomIndex, Topology};
 
 use crate::support::{
     cip_atom_labels as labels, issue_messages, perceived_smiles as molecule,
     positions as test_positions, read_smiles, read_smiles_with_report,
 };
 
-fn canonical(molecule: &Molecule) -> String {
+fn canonical(molecule: &Topology) -> String {
     smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }
 
-fn allenes(molecule: &Molecule) -> Vec<AlleneStereo> {
+fn allenes(molecule: &Topology) -> Vec<AlleneStereo> {
     molecule
         .stereo_elements()
         .filter_map(|(_, element)| match &element.kind {
@@ -149,7 +149,7 @@ fn an_end_with_two_equal_substituents_has_no_axis() {
         assert_eq!(report.issues()[0].severity(), Severity::Note, "{source}");
         assert_eq!(
             report.issues()[0].atoms(),
-            [TopologyAtomIndex::new(omitted)],
+            [AtomIndex::new(omitted)],
             "{source}"
         );
     }
@@ -257,11 +257,11 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         (Point3::new(2.0, -1.1, 0.0), None),
         (Point3::new(2.0, -1.1, 1.0e-4), None),
     ] {
-        let mut editor = read_smiles("CC=C=CC").unwrap().to_editor();
+        let mut editor = read_smiles("CC=C=CC").unwrap().edit();
         let statement =
             state_coordinate_stereo(&mut editor, &pentadiene_positions(c5), Default::default())
                 .unwrap();
-        let stated = editor.finish().unwrap();
+        let (stated, _) = editor.finish().unwrap();
         match expected {
             Some(expected) => {
                 assert_eq!(statement.created_elements().len(), 1, "{c5:?}");
@@ -271,7 +271,7 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         }
     }
     // A stored configuration the coordinates contradict is inverted.
-    let mut editor = read_smiles("CC=[C@]=CC").unwrap().to_editor();
+    let mut editor = read_smiles("CC=[C@]=CC").unwrap().edit();
     let statement = state_coordinate_stereo(
         &mut editor,
         &pentadiene_positions(Point3::new(2.0, 0.0, 1.1)),
@@ -280,7 +280,7 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
     .unwrap();
     assert_eq!(statement.inverted_elements().len(), 1);
     assert_eq!(
-        canonical(&editor.finish().unwrap()),
+        canonical(&editor.finish().unwrap().0),
         canonical(&molecule("CC=[C@@]=CC"))
     );
 }
@@ -298,9 +298,9 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         ])
     };
     for (c6_y, expected) in [(1.1, Some(r"C/C=C=C=C\C")), (-1.1, Some("C/C=C=C=C/C"))] {
-        let mut editor = read_smiles("CC=C=C=CC").unwrap().to_editor();
+        let mut editor = read_smiles("CC=C=C=CC").unwrap().edit();
         state_coordinate_stereo(&mut editor, &positions(c6_y), Default::default()).unwrap();
-        let stated = editor.finish().unwrap();
+        let (stated, _) = editor.finish().unwrap();
         assert_eq!(
             canonical(&stated),
             canonical(&molecule(expected.unwrap())),
@@ -308,31 +308,33 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         );
     }
     // A carrier along the axis gives nothing.
-    let mut editor = read_smiles("CC=C=C=CC").unwrap().to_editor();
+    let mut editor = read_smiles("CC=C=C=CC").unwrap().edit();
     let mut points = (0..6)
         .map(|index| Point3::new(1.3 * index as f64, 0.0, 0.0))
         .collect::<Vec<_>>();
     points[5] = Point3::new(7.8, 1.0e-4, 0.0);
     state_coordinate_stereo(&mut editor, &test_positions(points), Default::default()).unwrap();
-    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
 }
 
 #[test]
 fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
     let source = molecule("CC=[C@]=CC");
     // A chain bond made single leaves no allene.
-    let mut editor = source.to_editor();
-    let bond = source.bond_between(AtomId::new(2), AtomId::new(3)).unwrap();
+    let mut editor = source.edit();
+    let bond = source
+        .bond_between(AtomIndex::new(2), AtomIndex::new(3))
+        .unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
-    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
-    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+    assert_eq!(editor.take_pruned_stereo().len(), 1);
+    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
     // An end's hydrogen made a methyl repeats a substituent.
-    let mut editor = source.to_editor();
+    let mut editor = source.edit();
     let carbon = editor.add_atom(carbon_atom()).unwrap();
     editor
-        .add_bond(AtomId::new(1), carbon, BondOrder::Single)
+        .add_bond(AtomIndex::new(1), carbon, BondOrder::Single)
         .unwrap();
-    let edited = editor.finish().unwrap();
+    let (edited, _) = editor.finish().unwrap();
     assert_eq!(
         edited.stereo_elements().count(),
         0,
@@ -340,51 +342,46 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
         canonical(&edited)
     );
     // An ethyl in place of a methyl keeps the axis.
-    let mut editor = source.to_editor();
+    let mut editor = source.edit();
     let carbon = editor.add_atom(carbon_atom()).unwrap();
     editor
-        .add_bond(AtomId::new(4), carbon, BondOrder::Single)
+        .add_bond(AtomIndex::new(4), carbon, BondOrder::Single)
         .unwrap();
-    assert_eq!(editor.take_pruned_stereo_elements(), []);
-    let edited = editor.finish().unwrap();
+    assert_eq!(editor.take_pruned_stereo(), []);
+    let (edited, _) = editor.finish().unwrap();
     assert_eq!(allenes(&edited).len(), 1);
     // An end's single bond made double lengthens the chain to a butatriene.
-    let mut editor = source.to_editor();
-    let bond = source.bond_between(AtomId::new(0), AtomId::new(1)).unwrap();
+    let mut editor = source.edit();
+    let bond = source
+        .bond_between(AtomIndex::new(0), AtomIndex::new(1))
+        .unwrap();
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
-    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
+    assert_eq!(editor.take_pruned_stereo().len(), 1);
     // Removing the middle atom ends the chain.
-    let mut editor = source.to_editor();
-    editor.delete_atom(AtomId::new(2)).unwrap();
-    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
+    let mut editor = source.edit();
+    editor.delete_atom(AtomIndex::new(2)).unwrap();
+    assert_eq!(editor.take_pruned_stereo().len(), 1);
     // A hexatriene's middle bond made single leaves two alkenes without
     // stereo.
     let triene = molecule(r"C/C=C=C=C\C");
-    let mut editor = triene.to_editor();
-    let bond = triene.bond_between(AtomId::new(2), AtomId::new(3)).unwrap();
+    let mut editor = triene.edit();
+    let bond = triene
+        .bond_between(AtomIndex::new(2), AtomIndex::new(3))
+        .unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
-    assert_eq!(editor.take_pruned_stereo_elements().len(), 1);
+    assert_eq!(editor.take_pruned_stereo().len(), 1);
 }
 
 #[test]
-fn a_structure_instance_takes_allene_stereo_stated_from_its_coordinates() {
+fn a_structure_takes_allene_stereo_stated_from_its_coordinates() {
     let positions = pentadiene_positions(Point3::new(2.0, 0.0, 1.1));
-    let structure = Structure::from_molecule(read_smiles("CC=C=CC").unwrap(), &positions).unwrap();
-    let instance = structure.topology().instances().next().unwrap().id();
-    let mut draft = structure
-        .topology()
-        .instance(instance)
-        .unwrap()
-        .molecule()
-        .to_editor();
-    state_coordinate_stereo(&mut draft, &positions, Default::default()).unwrap();
-    let stated = draft.finish().unwrap();
-    let mut editor = structure.to_editor();
-    editor
-        .replace_source_instance_stereo(instance, &stated)
-        .unwrap();
-    let edited = editor.finish().unwrap();
-    let molecule = edited.topology().instance(instance).unwrap().molecule();
+    let structure = Structure::new(read_smiles("CC=C=CC").unwrap(), positions.clone()).unwrap();
+    let mut editor = structure.topology().edit();
+    state_coordinate_stereo(&mut editor, &positions, Default::default()).unwrap();
+    let (stated, map) = editor.finish().unwrap();
+    let edited = structure.edited(stated, &map, &[]).unwrap();
+    assert_eq!(edited.positions(), structure.positions());
+    let molecule = edited.topology();
     assert_eq!(allenes(molecule).len(), 1);
     assert_eq!(
         canonical(molecule),

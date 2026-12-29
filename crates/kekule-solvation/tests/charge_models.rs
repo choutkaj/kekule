@@ -5,23 +5,22 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{assert_close, charges, golden, golden_eeq_graph, structure};
+use common::{assert_close, charges, combined, golden, golden_eeq_graph, structure};
 use kekule::charges::{assign, ChargeModelName, ChargeOrigin, EeqGraph, Gasteiger, PartialCharges};
-use kekule::molecule::{AtomId, Molecule};
 use kekule::perception::PreparationError;
-use kekule::topology::{
-    InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology, TopologyAtomIndex,
-};
+use kekule::topology::{AtomIndex, Topology};
 use kekule_nagl::{ModelIdentity, NaglModel, NaglOrigin, NaglSource};
 use kekule_potentials::Potential;
 use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential, SolvationErrorKind};
 
-/// The molecules of a SMILES string, one instance each.
+/// The molecules of a SMILES string, one after another, each perceived and
+/// with its hydrogens after its own atoms.
 fn topology(smiles: &str, hydrogens: bool) -> Arc<Topology> {
-    let molecules = kekule::smiles::to_molecules(smiles).unwrap();
-    let molecules: Vec<Molecule> = molecules
-        .into_iter()
-        .map(|mut molecule| {
+    let read = kekule::smiles::to_topology(smiles).unwrap();
+    let molecules: Vec<Topology> = read
+        .molecules()
+        .map(|molecule| {
+            let (mut molecule, _) = molecule.to_topology();
             molecule.perceive().unwrap();
             if hydrogens {
                 molecule.add_hydrogens(Default::default()).unwrap();
@@ -29,7 +28,7 @@ fn topology(smiles: &str, hydrogens: bool) -> Arc<Topology> {
             molecule
         })
         .collect();
-    Arc::new(Topology::from_molecules(molecules).unwrap())
+    Arc::new(combined(&molecules))
 }
 
 /// The potential, or what kind of failure refused it.
@@ -52,7 +51,7 @@ fn charges_must_come_from_the_model_of_the_parameters() {
     assert_eq!(
         prepare(&gasteiger, &ash).unwrap_err(),
         SolvationErrorKind::ChargeModel {
-            instance: MoleculeInstanceId::new(1),
+            molecule: 1,
             charges: "kekule.gasteiger".into(),
             parameters: "openff-gnn-am1bcc-1.0.0".into(),
         }
@@ -68,7 +67,7 @@ fn the_shipped_sets_do_not_take_each_others_charges() {
     let ash = assign(&NaglModel::ash().unwrap(), Arc::clone(&topology)).unwrap();
     let eeq_graph = assign(&EeqGraph, topology).unwrap();
     let refused = |charges: &str, parameters: &str| SolvationErrorKind::ChargeModel {
-        instance: MoleculeInstanceId::new(0),
+        molecule: 0,
         charges: charges.into(),
         parameters: parameters.into(),
     };
@@ -90,7 +89,7 @@ fn the_eeq_graph_set_names_an_element_it_lacks() {
     assert_eq!(
         prepare(&charges, &AlpbParameters::eeq_graph()).unwrap_err(),
         SolvationErrorKind::MissingParameter {
-            atom: InstanceAtomId::new(MoleculeInstanceId::new(0), AtomId::new(1)),
+            atom: AtomIndex::new(1),
             atom_type: "Si".into(),
         }
     );
@@ -109,7 +108,7 @@ fn assert_ash_takes(origin: ChargeOrigin, refused: Option<&str>) {
     let ash = AlpbParameters::ash();
     let charges = water_from(origin);
     let expected = refused.map(|model| SolvationErrorKind::ChargeModel {
-        instance: MoleculeInstanceId::new(0),
+        molecule: 0,
         charges: model.into(),
         parameters: "openff-gnn-am1bcc-1.0.0".into(),
     });
@@ -199,14 +198,12 @@ fn molecules_the_model_cannot_take_are_named() {
     let error = AlpbPotential::new(&values, &ash, options).unwrap_err();
     assert_eq!(
         error.kind(),
-        &SolvationErrorKind::Preparation {
-            definition: MoleculeDefinitionId::new(0),
-        }
+        &SolvationErrorKind::Preparation { molecule: 0 }
     );
     assert_eq!(
         error.preparation_error(),
         Some(&PreparationError::ImplicitHydrogens(
-            [AtomId::new(0), AtomId::new(1)].into()
+            [AtomIndex::new(0), AtomIndex::new(1)].into()
         ))
     );
 
@@ -217,7 +214,7 @@ fn molecules_the_model_cannot_take_are_named() {
             .unwrap_err()
             .kind(),
         &SolvationErrorKind::MissingParameter {
-            atom: InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(0)),
+            atom: AtomIndex::new(1),
             atom_type: "Si".into(),
         }
     );
@@ -230,14 +227,13 @@ fn pentavalent_nitrogen_takes_the_types_of_its_charge_separated_form() {
     let options = AlpbOptions::default().with_any_charge_model(true);
     let ash = AlpbParameters::ash();
     let types = |smiles: &str| {
-        let molecule = kekule::smiles::to_molecules(smiles).unwrap().remove(0);
-        let topology = Arc::new(Topology::from_molecule(molecule).unwrap());
+        let topology = Arc::new(kekule::smiles::to_topology(smiles).unwrap());
         let values = charges(&topology, vec![0.0; 7], "test.zero");
         let potential = AlpbPotential::new(&values, &ash, options).unwrap();
         (0..7)
             .map(|i| {
                 potential
-                    .atom_type_at(TopologyAtomIndex::new(i))
+                    .atom_type_at(AtomIndex::new(i))
                     .unwrap()
                     .to_owned()
             })

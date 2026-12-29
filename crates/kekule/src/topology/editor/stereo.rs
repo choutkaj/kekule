@@ -1,54 +1,61 @@
-//! Represented stereo through graph edits: carriers that follow a deleted
-//! hydrogen or a bond that takes an implicit hydrogen's place, and the
-//! elements edits remove, reported by handle.
-use super::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor};
-use crate::molecule::{
-    DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation,
-};
+//! Represented stereo: the one validator that explicit stereo edits,
+//! publication, and [`TopologyEditor::validate`] share, canonical carrier
+//! storage, and the pruning that graph edits apply.
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::failure::Countable;
+use crate::fixed_u32_id::checked_id;
+
+use super::super::graph::{Graph, SlotLiveness};
+use super::{AtomIndex, BondIndex, TopologyEditError, TopologyEditor};
+use crate::molecule::*;
 
 /// A represented stereo element an edit removed because it no longer
-/// describes valid stereo, named by the handles of what it was about.
-/// Handles of atoms and bonds the edit deleted name nothing live.
+/// describes valid stereo, named by the draft indices of what it was about.
+/// Indices of atoms and bonds the edit deleted name nothing live.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PrunedStereo {
     /// The stereo of a tetrahedral center.
     Tetrahedral {
         /// The center.
-        center: EditAtomId,
+        center: AtomIndex,
     },
     /// The stereo of a double bond or an odd cumulene.
     DoubleBond {
         /// The bond's endpoints, or the cumulene's ends.
-        atoms: [EditAtomId; 2],
+        atoms: [AtomIndex; 2],
     },
     /// The stereo of an allene or another even cumulene.
     Allene {
         /// The middle atom of the cumulated chain.
-        center: EditAtomId,
+        center: AtomIndex,
         /// The chain's ends.
-        ends: [EditAtomId; 2],
+        ends: [AtomIndex; 2],
     },
     /// The stereo of an axis.
     Axis {
         /// The axis bond.
-        bond: EditBondId,
+        bond: BondIndex,
     },
 }
 
-/// A tetrahedral stereo carrier named by handle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CenterCarrier {
-    Atom(EditAtomId),
-    ImplicitHydrogen,
-    ImplicitLonePair,
-}
-
-/// The specified tetrahedral stereo stored at a center, by handle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StoredCenter {
-    pub(crate) carriers: [CenterCarrier; 4],
-    pub(crate) orientation: TetrahedralOrientation,
+impl PrunedStereo {
+    fn of(element: &StereoElement) -> Self {
+        match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => Self::Tetrahedral {
+                center: stereo.center,
+            },
+            StereoElementKind::DoubleBond(stereo) => Self::DoubleBond {
+                atoms: [stereo.left, stereo.right],
+            },
+            StereoElementKind::Axis(stereo) => Self::Axis { bond: stereo.axis },
+            StereoElementKind::Allene(stereo) => Self::Allene {
+                center: stereo.center,
+                ends: [stereo.left, stereo.right],
+            },
+        }
+    }
 }
 
 impl TopologyEditor {
@@ -62,247 +69,1217 @@ impl TopologyEditor {
     /// and a bond to an atom whose stereo has a lone pair takes the lone
     /// pair's place.
     ///
-    /// The stereo that chemistry edits made non-stereogenic, or left at a
-    /// focus in no valence state its element and charge allow, is checked
-    /// once the edits are complete, by [`Self::take_pruned_stereo`] and at
-    /// publication
-    /// ([`MoleculeEditor::prune_ineligible_stereo`](crate::molecule::MoleculeEditor::prune_ineligible_stereo)),
-    /// so steps between two checks through such a state, such as an S=O
-    /// bond made single before the charges of a sulfonium, keep it.
-    pub fn pruned_stereo(&self) -> &[PrunedStereo] {
-        &self.pruned_stereo
+    /// The stereo that chemistry edits made non-stereogenic is checked once
+    /// the edits are complete, by [`Self::take_pruned_stereo`] and at
+    /// publication ([`Self::prune_ineligible_stereo`]), so steps between two
+    /// checks through such a state, such as an S=O bond made single before
+    /// the charges of a sulfonium, keep it.
+    pub fn pruned_stereo(&self) -> Vec<PrunedStereo> {
+        self.pruned_values.iter().map(PrunedStereo::of).collect()
     }
 
     /// Checks the stereo that chemistry edits made non-stereogenic
-    /// ([`MoleculeEditor::prune_ineligible_stereo`](crate::molecule::MoleculeEditor::prune_ineligible_stereo)),
-    /// then returns [`Self::pruned_stereo`] and clears the record, so a
-    /// caller can report one edit at a time.
+    /// ([`Self::prune_ineligible_stereo`]), then returns
+    /// [`Self::pruned_stereo`] and clears the record, so a caller can report
+    /// one edit at a time.
     pub fn take_pruned_stereo(&mut self) -> Vec<PrunedStereo> {
-        self.settle_stereo();
+        if self.has_pending_stereo_recheck() {
+            self.prune_ineligible_stereo();
+        }
+        let pruned = self.pruned_stereo();
+        self.take_pruned_record();
+        pruned
+    }
+
+    /// Clears the record of pruned stereo without a check.
+    pub(crate) fn take_pruned_record(&mut self) -> Vec<StereoElementId> {
+        self.pruned_values.clear();
         std::mem::take(&mut self.pruned_stereo)
     }
 
-    /// Whether the represented configuration of the double bond `bond` puts
-    /// the bonds that take a hydrogen's place at its two atoms on opposite
-    /// sides; `None` when the bond has no specified configuration.
-    pub(crate) fn hydrogen_places_opposite(
-        &self,
-        bond: EditBondId,
-    ) -> Result<Option<bool>, TopologyEditError> {
-        let loc = self.bond_location(bond)?;
-        let molecule = self.molecule(loc.group);
-        let is_hydrogen = |carrier: StereoCarrier| match carrier {
-            StereoCarrier::ImplicitHydrogen => true,
-            StereoCarrier::Atom(atom) => molecule
-                .atom(atom)
-                .is_some_and(|atom| atom.element.atomic_number() == 1),
-            _ => false,
-        };
-        for (_, element) in molecule.stereo_elements() {
-            let StereoElementKind::DoubleBond(stereo) = &element.kind else {
-                continue;
-            };
-            if stereo.bond != loc.local {
-                continue;
-            }
-            let Some(orientation) = stereo.orientation else {
-                return Ok(None);
-            };
-            // A carrier other than a hydrogen stands opposite the hydrogen's
-            // place at its atom.
-            let flipped = is_hydrogen(stereo.left_carrier) != is_hydrogen(stereo.right_carrier);
-            let opposite = orientation == DoubleBondOrientation::Opposite;
-            return Ok(Some(opposite != flipped));
-        }
-        Ok(None)
+    /// The draft graph before the first chemistry edit since stored stereo
+    /// was last checked, when it held stereo.
+    pub(crate) fn stereo_baseline(&self) -> Option<&DraftGraph> {
+        self.baseline.as_deref()
     }
 
-    /// Inverts the stereo stored at `focus` in its molecule's draft, keeping
-    /// its group: the tetrahedral element of an atom, or the double-bond
-    /// element of a bond. Returns whether there was one; an explicitly
-    /// unknown configuration stays unknown.
-    pub(crate) fn invert_stored_stereo(
-        &mut self,
-        focus: Result<EditAtomId, EditBondId>,
-    ) -> Result<bool, TopologyEditError> {
-        let (group, found) = match focus {
-            Ok(atom) => {
-                let loc = self.atom_location(atom)?;
-                let found = self
-                    .molecule(loc.group)
-                    .stereo_elements()
-                    .find_map(|(id, element)| match &element.kind {
-                        StereoElementKind::Tetrahedral(stereo) if stereo.center == loc.local => {
-                            Some((id, element.inverted()))
-                        }
-                        _ => None,
-                    });
-                (loc.group, found)
-            }
-            Err(bond) => {
-                let loc = self.bond_location(bond)?;
-                let found = self
-                    .molecule(loc.group)
-                    .stereo_elements()
-                    .find_map(|(id, element)| match &element.kind {
-                        StereoElementKind::DoubleBond(stereo) if stereo.bond == loc.local => {
-                            Some((id, element.inverted()))
-                        }
-                        _ => None,
-                    });
-                (loc.group, found)
-            }
-        };
-        let Some((id, inverted)) = found else {
-            return Ok(false);
-        };
-        self.draft_mut(group).replace_stereo_element(id, inverted)?;
-        self.changed();
-        Ok(true)
+    /// Records that stored stereo was checked.
+    pub(crate) fn clear_stereo_baseline(&mut self) {
+        self.baseline = None;
     }
 
-    /// The specified tetrahedral stereo stored at `atom`, its carriers named
-    /// by handle; `None` when it has none or its configuration is unknown.
-    pub(crate) fn stored_center(
-        &self,
-        atom: EditAtomId,
-    ) -> Result<Option<StoredCenter>, TopologyEditError> {
-        let loc = self.atom_location(atom)?;
-        for (_, element) in self.molecule(loc.group).stereo_elements() {
-            let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
-                continue;
-            };
-            if stereo.center != loc.local {
-                continue;
-            }
-            let Some(orientation) = stereo.orientation else {
-                return Ok(None);
-            };
-            return Ok(Some(StoredCenter {
-                carriers: stereo.carriers.map(|carrier| match carrier {
-                    StereoCarrier::Atom(local) => {
-                        CenterCarrier::Atom(self.group_atom(loc.group, local))
-                    }
-                    StereoCarrier::ImplicitHydrogen => CenterCarrier::ImplicitHydrogen,
-                    StereoCarrier::ImplicitLonePair => CenterCarrier::ImplicitLonePair,
-                }),
-                orientation,
-            }));
-        }
-        Ok(None)
-    }
-
-    /// Prunes the stereo that chemistry edits made non-stereogenic in every
-    /// draft ([`MoleculeEditor::prune_ineligible_stereo`]) and records it.
+    /// Adds a represented stereo element after validating it against the draft
+    /// graph, and returns its draft ID. The element is stored in canonical
+    /// carrier order, and installed CIP descriptors are cleared.
     ///
-    /// [`MoleculeEditor::prune_ineligible_stereo`]: crate::molecule::MoleculeEditor::prune_ineligible_stereo
-    pub(crate) fn settle_stereo(&mut self) {
-        for group in 0..self.groups.len() {
-            let super::GroupSlot::Live(stored) = &mut self.groups[group] else {
-                continue;
-            };
-            let super::GroupChemistry::Draft(draft) = &mut stored.chemistry else {
-                continue;
-            };
-            if draft.has_pending_stereo_recheck() {
-                draft.prune_ineligible_stereo();
-                self.record_pruned(group);
-            }
-        }
-    }
-
-    /// Trades the implicit hydrogen and lone pair carriers of the centers
-    /// whose implicit hydrogens edits changed, in every draft
-    /// ([`MoleculeEditor::trade_stereo_carriers`]), so placement finds them
-    /// where the stereo puts them.
+    /// # Errors
     ///
-    /// [`MoleculeEditor::trade_stereo_carriers`]: crate::molecule::MoleculeEditor::trade_stereo_carriers
-    pub(crate) fn trade_stereo_carriers(&mut self) {
-        for group in &mut self.groups {
-            let super::GroupSlot::Live(stored) = group else {
-                continue;
-            };
-            if let super::GroupChemistry::Draft(draft) = &mut stored.chemistry {
-                draft.trade_stereo_carriers();
+    /// - [`TopologyEditError::InvalidAtom`] or [`TopologyEditError::InvalidBond`]
+    ///   when the element names a missing focus or carrier.
+    /// - [`TopologyEditError::InvalidStereo`] when the element already
+    ///   names a group (use [`Self::add_stereo_group`]), its carriers are
+    ///   duplicated, non-adjacent or incomplete, its focus bond has the wrong
+    ///   order, or another element already describes the same focus.
+    /// - [`TopologyEditError::CapacityExceeded`] when no stereo element
+    ///   ID is left.
+    pub fn add_stereo_element(
+        &mut self,
+        mut element: StereoElement,
+    ) -> Result<StereoElementId, TopologyEditError> {
+        let pending = self.graph.next_stereo_element_id();
+        if element.group.is_some() {
+            return Err(TopologyEditError::invalid_stereo(
+                StereoViolation::GroupMembershipOutsideGroupEdit { element: pending },
+            ));
+        }
+        self.graph.validate_stereo_element(pending, &element)?;
+        self.graph
+            .validate_unique_stereo_focus(pending, &element, None)?;
+        self.graph.canonicalize_stereo_element(&mut element);
+        checked_id::<StereoElementId>(
+            self.graph.stereo_elements.slot_count(),
+            Countable::StereoElement,
+        )
+        .map_err(TopologyEditError::CapacityExceeded)?;
+        let id = self.graph.push_stereo_element(element);
+        self.changed = true;
+        self.invalidate_cip();
+        Ok(id)
+    }
+
+    /// Adds a stereo element copied, with its atoms and bonds, from a
+    /// topology or draft, without validating it: a copy keeps the stereo its
+    /// source holds, even stereo a recheck is about to prune. The caller
+    /// remaps it onto atoms and bonds of this draft.
+    pub(crate) fn copy_stereo_element(
+        &mut self,
+        mut element: StereoElement,
+    ) -> Result<StereoElementId, TopologyEditError> {
+        debug_assert!(
+            element.group.is_none(),
+            "a copied element joins its group later"
+        );
+        self.graph.canonicalize_stereo_element(&mut element);
+        checked_id::<StereoElementId>(
+            self.graph.stereo_elements.slot_count(),
+            Countable::StereoElement,
+        )
+        .map_err(TopologyEditError::CapacityExceeded)?;
+        let id = self.graph.push_stereo_element(element);
+        self.changed = true;
+        self.invalidate_cip();
+        Ok(id)
+    }
+
+    /// Replaces a stereo element under the same validation as
+    /// [`Self::add_stereo_element`] and returns the previous element. Group
+    /// membership cannot change here: the replacement must name the same
+    /// group as the current element.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidStereoElement`] when `id` names no element;
+    /// otherwise as [`Self::add_stereo_element`], including
+    /// [`TopologyEditError::InvalidStereo`] for a changed group.
+    pub fn replace_stereo_element(
+        &mut self,
+        id: StereoElementId,
+        mut replacement: StereoElement,
+    ) -> Result<StereoElement, TopologyEditError> {
+        let current = self.graph.require_stereo_element(id)?;
+        if replacement.group != current.group {
+            return Err(TopologyEditError::invalid_stereo(
+                StereoViolation::GroupMembershipOutsideGroupEdit { element: id },
+            ));
+        }
+        self.graph.validate_stereo_element(id, &replacement)?;
+        self.graph
+            .validate_unique_stereo_focus(id, &replacement, Some(id))?;
+        self.graph.canonicalize_stereo_element(&mut replacement);
+        let previous = std::mem::replace(
+            self.graph
+                .stereo_element_mut(id)
+                .expect("validated stereo element should remain live"),
+            replacement,
+        );
+        self.changed = true;
+        self.invalidate_cip();
+        Ok(previous)
+    }
+
+    /// Stores `element` in place of element `id` without validation or
+    /// canonicalization, for hydrogen transforms that rename a carrier while
+    /// its graph atom is about to change; publication validates the result.
+    pub(crate) fn set_stereo_element_unchecked(
+        &mut self,
+        id: StereoElementId,
+        element: StereoElement,
+    ) {
+        *self
+            .graph
+            .stereo_element_mut(id)
+            .expect("live stereo element") = element;
+        self.invalidate_cip();
+    }
+
+    /// Removes a stereo element, drops it from its group, and returns it with
+    /// no group. The removal is not listed among the elements
+    /// [`Self::take_pruned_stereo_elements`] returns.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidStereoElement`] when `id` names no element.
+    pub fn remove_stereo_element(
+        &mut self,
+        id: StereoElementId,
+    ) -> Result<StereoElement, TopologyEditError> {
+        let mut element = self
+            .graph
+            .take_stereo_element(id)
+            .ok_or(TopologyEditError::InvalidStereoElement(id))?;
+        self.changed = true;
+        self.invalidate_cip();
+        element.group = None;
+        Ok(element)
+    }
+
+    /// Adds an enhanced stereo group, assigns its members to it, and returns
+    /// its draft ID.
+    ///
+    /// # Errors
+    ///
+    /// - [`TopologyEditError::InvalidStereo`] when the group is empty,
+    ///   lists a member twice, or a member already belongs to a group.
+    /// - [`TopologyEditError::InvalidStereoElement`] when a member names no
+    ///   element.
+    /// - [`TopologyEditError::CapacityExceeded`] when no stereo group ID
+    ///   is left.
+    pub fn add_stereo_group(
+        &mut self,
+        group: StereoGroup,
+    ) -> Result<StereoGroupId, TopologyEditError> {
+        let pending = self.graph.next_stereo_group_id();
+        validate_group_members(pending, &group)?;
+        for &member in &group.members {
+            if let Some(group) = self.graph.require_stereo_element(member)?.group {
+                return Err(TopologyEditError::invalid_stereo(
+                    StereoViolation::StereoElementAlreadyGrouped {
+                        element: member,
+                        group,
+                    },
+                ));
             }
         }
-    }
-
-    /// Records the elements the draft of `group` pruned, while the group still
-    /// maps every local ID the edit touched to its handle.
-    pub(super) fn record_pruned(&mut self, group: usize) {
-        let super::GroupSlot::Live(stored) = &mut self.groups[group] else {
-            return;
-        };
-        let super::GroupChemistry::Draft(draft) = &mut stored.chemistry else {
-            return;
-        };
-        let pruned = draft.take_pruned_stereo();
-        for element in pruned {
-            let entry = self.pruned_entry(group, &element);
-            self.pruned_stereo.push(entry);
+        checked_id::<StereoGroupId>(
+            self.graph.stereo_groups.slot_count(),
+            Countable::StereoGroup,
+        )
+        .map_err(TopologyEditError::CapacityExceeded)?;
+        let members = group.members.clone();
+        let id = self.graph.push_stereo_group(group);
+        for member in members {
+            self.graph
+                .stereo_element_mut(member)
+                .expect("validated stereo group member should remain live")
+                .group = Some(id);
         }
+        self.changed = true;
+        self.invalidate_cip();
+        Ok(id)
     }
 
-    pub(super) fn pruned_entry(&self, group: usize, element: &StereoElement) -> PrunedStereo {
-        match &element.kind {
-            StereoElementKind::Tetrahedral(stereo) => PrunedStereo::Tetrahedral {
-                center: self.group_atom(group, stereo.center),
-            },
-            StereoElementKind::DoubleBond(stereo) => PrunedStereo::DoubleBond {
-                atoms: [stereo.left, stereo.right].map(|atom| self.group_atom(group, atom)),
-            },
-            StereoElementKind::Axis(stereo) => PrunedStereo::Axis {
-                bond: self.group_bond(group, stereo.axis),
-            },
-            StereoElementKind::Allene(stereo) => PrunedStereo::Allene {
-                center: self.group_atom(group, stereo.center),
-                ends: [stereo.left, stereo.right].map(|atom| self.group_atom(group, atom)),
-            },
-        }
-    }
-
-    /// Before `hydrogen`, bonded to `atom`, is deleted with no hydrogen in its
-    /// place: a lone pair takes its place among the carriers of `atom`'s
-    /// stereo, as it does when an implicit hydrogen goes. The stereo check
-    /// judges whether that lone pair makes a center.
-    pub(super) fn hand_carrier_to_lone_pair(
+    /// Removes an enhanced stereo group and returns it. Its member elements
+    /// remain, ungrouped.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidStereoGroup`] when `id` names no group.
+    pub fn remove_stereo_group(
         &mut self,
-        atom: EditAtomId,
-        hydrogen: EditAtomId,
-    ) -> Result<(), TopologyEditError> {
-        let center = self.atom_location(atom)?;
-        let loc = self.atom_location(hydrogen)?;
-        if center.group != loc.group {
-            return Ok(());
+        id: StereoGroupId,
+    ) -> Result<StereoGroup, TopologyEditError> {
+        let group = self
+            .graph
+            .take_stereo_group(id)
+            .ok_or(TopologyEditError::InvalidStereoGroup(id))?;
+        for &member in &group.members {
+            if let Some(element) = self.graph.stereo_element_mut(member) {
+                if element.group == Some(id) {
+                    element.group = None;
+                }
+            }
         }
-        let draft = self.draft_mut(loc.group);
-        let elements = draft
+        self.changed = true;
+        self.invalidate_cip();
+        Ok(group)
+    }
+
+    /// Replaces a relation group without changing its ID. All membership checks
+    /// precede mutation, and members already in another group are rejected.
+    pub fn replace_stereo_group(
+        &mut self,
+        id: StereoGroupId,
+        replacement: StereoGroup,
+    ) -> Result<StereoGroup, TopologyEditError> {
+        let previous = self.graph.require_stereo_group(id)?.clone();
+        validate_group_members(id, &replacement)?;
+        for &member in &replacement.members {
+            if let Some(group) = self
+                .graph
+                .require_stereo_element(member)?
+                .group
+                .filter(|&group| group != id)
+            {
+                return Err(TopologyEditError::invalid_stereo(
+                    StereoViolation::StereoElementAlreadyGrouped {
+                        element: member,
+                        group,
+                    },
+                ));
+            }
+        }
+        if previous == replacement {
+            return Ok(previous);
+        }
+        for member in &previous.members {
+            self.graph
+                .stereo_element_mut(*member)
+                .expect("validated group member")
+                .group = None;
+        }
+        for member in &replacement.members {
+            self.graph
+                .stereo_element_mut(*member)
+                .expect("validated replacement member")
+                .group = Some(id);
+        }
+        *self
+            .graph
+            .stereo_group_mut(id)
+            .expect("validated stereo group") = replacement;
+        self.changed = true;
+        self.invalidate_cip();
+        Ok(previous)
+    }
+
+    /// The four carriers of a tetrahedral assertion read from a source, or the
+    /// error inserting an element with this many carriers reports.
+    pub(crate) fn tetrahedral_carriers(
+        &self,
+        center: AtomIndex,
+        carriers: Vec<StereoCarrier>,
+    ) -> Result<[StereoCarrier; 4], TopologyEditError> {
+        let carrier_count = carriers.len();
+        carriers.try_into().map_err(|_| {
+            TopologyEditError::invalid_stereo(StereoViolation::InvalidTetrahedralCarrierCount {
+                element: self.graph.next_stereo_element_id(),
+                center,
+                carrier_count,
+            })
+        })
+    }
+
+    /// Restores canonical carrier order on every stored element, as
+    /// publication does after graph edits changed the references, and returns
+    /// whether any element changed.
+    pub(crate) fn canonicalize_stored_stereo_elements(&mut self) -> bool {
+        let replacements = self
+            .graph
             .stereo_elements()
-            .filter_map(|(id, element)| match &element.kind {
-                StereoElementKind::Tetrahedral(stereo)
-                    if stereo.center == center.local
-                        && stereo.carriers.contains(&StereoCarrier::Atom(loc.local))
-                        && !stereo.carriers.contains(&StereoCarrier::ImplicitLonePair) =>
-                {
-                    let mut element = element.clone();
-                    if let StereoElementKind::Tetrahedral(stereo) = &mut element.kind {
-                        for carrier in &mut stereo.carriers {
-                            if *carrier == StereoCarrier::Atom(loc.local) {
-                                *carrier = StereoCarrier::ImplicitLonePair;
+            .filter_map(|(id, element)| {
+                let mut canonical = element.clone();
+                self.graph.canonicalize_stereo_element(&mut canonical);
+                (&canonical != element).then_some((id, canonical))
+            })
+            .collect::<Vec<_>>();
+        if replacements.is_empty() {
+            return false;
+        }
+        for (id, element) in replacements {
+            *self.graph.stereo_element_mut(id).expect("live element") = element;
+        }
+        self.invalidate_cip();
+        true
+    }
+
+    /// Removes the stereo elements that a bond between `atoms` (added, or
+    /// deleted as `bond`) leaves invalid, recording them as pruned.
+    ///
+    /// Validity depends only on the neighbors of focus atoms, on
+    /// carrier-focus adjacency and on the cumulated chain between a
+    /// cumulene's or allene's ends, so the edit can invalidate only elements
+    /// whose focus atoms, axis endpoints, focus bond, or carriers include its
+    /// endpoints, and cumulenes and allenes, whose interior atoms they do not
+    /// reference. Every other element is untouched, valid or not.
+    pub(super) fn prune_invalid_stereo_at(&mut self, atoms: [AtomIndex; 2], bond: BondIndex) {
+        let graph = &self.graph;
+        let involves = |element: &StereoElement| {
+            element.references_bond(bond)
+                || atoms.iter().any(|&atom| element.references_atom(atom))
+                || spans_chain(graph, element)
+                || matches!(&element.kind, StereoElementKind::Axis(axis)
+                if graph.bond(axis.axis).is_some_and(|axis| {
+                    atoms.iter().any(|&atom| axis.a() == atom || axis.b() == atom)
+                }))
+        };
+        let removed = graph
+            .stereo_elements()
+            .filter_map(|(id, element)| {
+                (involves(element) && graph.validate_stereo_element_refs(id, element).is_err())
+                    .then_some(id)
+            })
+            .collect::<Vec<_>>();
+        self.remove_pruned_stereo(removed);
+    }
+
+    /// Removes and records the cumulene and allene elements whose chain no
+    /// longer runs between their ends, as after a chain bond's order
+    /// changed.
+    pub(super) fn prune_invalid_cumulenes(&mut self) {
+        let graph = &self.graph;
+        let removed = graph
+            .stereo_elements()
+            .filter_map(|(id, element)| {
+                (spans_chain(graph, element)
+                    && graph.validate_stereo_element_refs(id, element).is_err())
+                .then_some(id)
+            })
+            .collect::<Vec<_>>();
+        self.remove_pruned_stereo(removed);
+    }
+
+    /// Removes and records the stereo elements that reference `atom`.
+    pub(super) fn prune_stereo_for_atom(&mut self, atom: AtomIndex) {
+        let removed = self
+            .graph
+            .stereo_elements()
+            .filter_map(|(id, element)| element.references_atom(atom).then_some(id))
+            .collect();
+        self.remove_pruned_stereo(removed);
+    }
+
+    /// Removes and records the stereo elements focused on `bond`.
+    pub(crate) fn prune_stereo_for_bond(&mut self, bond: BondIndex) {
+        let removed = self
+            .graph
+            .stereo_elements()
+            .filter_map(|(id, element)| element.references_bond(bond).then_some(id))
+            .collect();
+        self.remove_pruned_stereo(removed);
+    }
+
+    /// Before `atom` is deleted: at each neighbor it joins by a single bond,
+    /// the stereo that names it as a carrier, and names no implicit hydrogen
+    /// there yet, names the implicit hydrogen that takes its place instead,
+    /// as a substituent deleted from a center leaves a hydrogen in its
+    /// place. The check after the edits removes the element when the
+    /// neighbor holds no such hydrogen then, or when the hydrogen makes it
+    /// degenerate; a second carrier deleted at the same neighbor prunes it.
+    pub(super) fn hand_places_to_implicit_hydrogens(&mut self, atom: AtomIndex) {
+        let graph = &self.graph;
+        let single = |neighbor: AtomIndex| {
+            graph
+                .bond_between(atom, neighbor)
+                .and_then(|bond| graph.bond(bond))
+                .is_some_and(|bond| bond.order == BondOrder::Single)
+        };
+        let deleted = StereoCarrier::Atom(atom);
+        let replacements = graph
+            .stereo_elements()
+            .filter_map(|(id, element)| {
+                let mut element = element.clone();
+                let mut changed = false;
+                match &mut element.kind {
+                    StereoElementKind::Tetrahedral(stereo) => {
+                        if single(stereo.center)
+                            && !stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen)
+                        {
+                            for carrier in &mut stereo.carriers {
+                                if *carrier == deleted {
+                                    *carrier = StereoCarrier::ImplicitHydrogen;
+                                    changed = true;
+                                }
                             }
                         }
                     }
-                    Some((id, element))
+                    StereoElementKind::DoubleBond(DoubleBondStereo {
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        ..
+                    })
+                    | StereoElementKind::Allene(AlleneStereo {
+                        left,
+                        right,
+                        left_carrier,
+                        right_carrier,
+                        ..
+                    }) => {
+                        for (end, carrier) in [(*left, left_carrier), (*right, right_carrier)] {
+                            if *carrier == deleted && single(end) {
+                                *carrier = StereoCarrier::ImplicitHydrogen;
+                                changed = true;
+                            }
+                        }
+                    }
+                    StereoElementKind::Axis(_) => {}
                 }
-                _ => None,
+                changed.then_some((id, element))
             })
             .collect::<Vec<_>>();
-        // The hydrogen goes next, so the element is complete again before
-        // any other edit can prune it.
-        for (id, element) in elements {
-            draft.set_stereo_element_unchecked(id, element);
+        for (id, element) in replacements {
+            self.set_stereo_element_unchecked(id, element);
+        }
+    }
+
+    /// Keeps the draft as it is before a chemistry edit, as the baseline the
+    /// next stereo check compares against, unless a baseline is kept already
+    /// or the draft holds no stereo. Returns whether it took one.
+    pub(super) fn take_stereo_baseline(&mut self) -> bool {
+        if self.baseline.is_some() || self.graph.stereo_elements().next().is_none() {
+            return false;
+        }
+        self.baseline = Some(Box::new(self.graph.clone()));
+        true
+    }
+
+    /// Whether `atom`, which was `before`, has another element, isotope,
+    /// charge, radical, or implicit-hydrogen count.
+    pub(super) fn atom_chemistry_changed(&self, atom: AtomIndex, before: &Atom) -> bool {
+        let Some(after) = self.graph.atom(atom) else {
+            return true;
+        };
+        let implicit = |value: &Atom| match value.hydrogens {
+            ImplicitHydrogens::Fixed(count) => count,
+            ImplicitHydrogens::Inferred => {
+                valence_model::rdkit_inferred_hydrogen_count(&self.graph, atom, value)
+            }
+        };
+        before.element != after.element
+            || before.isotope != after.isotope
+            || before.formal_charge != after.formal_charge
+            || before.radical != after.radical
+            || (before.hydrogens != after.hydrogens && implicit(before) != implicit(after))
+    }
+
+    /// Sets the hydrogen declaration of `atom` for a hydrogen transform,
+    /// which changes how hydrogens are represented and carries the stereo of
+    /// their atoms across itself, so it schedules no stereo recheck.
+    pub(crate) fn declare_transformed_hydrogens(
+        &mut self,
+        atom: AtomIndex,
+        hydrogens: ImplicitHydrogens,
+    ) -> Result<(), TopologyEditError> {
+        self.graph.require_atom(atom)?;
+        self.chemistry_changed();
+        self.graph.atom_mut(atom).expect("checked atom").hydrogens = hydrogens;
+        Ok(())
+    }
+
+    pub(crate) fn remove_pruned_stereo(&mut self, removed: Vec<StereoElementId>) {
+        for &id in &removed {
+            if let Some(element) = self.graph.take_stereo_element(id) {
+                self.pruned_values.push(element);
+            }
+        }
+        self.invalidate_cip();
+        self.pruned_stereo.extend(removed);
+    }
+}
+
+impl<L: SlotLiveness> Graph<L> {
+    /// Checks `element`, which has or receives ID `id`, completely: its
+    /// graph references and the hydrogen declarations its implicit-hydrogen
+    /// carriers rely on. Explicit stereo edits and publication use this;
+    /// graph-edit pruning checks references alone, because hydrogen
+    /// transforms change a carrier and its declaration in separate steps.
+    pub(crate) fn validate_stereo_element(
+        &self,
+        id: StereoElementId,
+        element: &StereoElement,
+    ) -> Result<(), TopologyEditError> {
+        self.validate_stereo_element_refs(id, element)?;
+        let invalid = |issue| Err(TopologyEditError::invalid_stereo(issue));
+        match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => {
+                let center = stereo.center;
+                let carried = stereo
+                    .carriers
+                    .iter()
+                    .filter(|carrier| **carrier == StereoCarrier::ImplicitHydrogen)
+                    .count();
+                if let Some(hydrogens) = self.carried_implicit_hydrogens(center)? {
+                    if usize::from(hydrogens) != carried {
+                        return invalid(StereoViolation::ImplicitHydrogenCarrierMismatch {
+                            element: id,
+                            atom: center,
+                            implicit_hydrogens: hydrogens,
+                        });
+                    }
+                }
+            }
+            StereoElementKind::DoubleBond(DoubleBondStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            })
+            | StereoElementKind::Allene(AlleneStereo {
+                left,
+                right,
+                left_carrier,
+                right_carrier,
+                ..
+            }) => {
+                for (endpoint, carrier) in [(*left, *left_carrier), (*right, *right_carrier)] {
+                    if carrier == StereoCarrier::ImplicitHydrogen
+                        && self.carried_implicit_hydrogens(endpoint)? == Some(0)
+                    {
+                        return invalid(StereoViolation::ImplicitHydrogenCarrierMismatch {
+                            element: id,
+                            atom: endpoint,
+                            implicit_hydrogens: 0,
+                        });
+                    }
+                }
+            }
+            StereoElementKind::Axis(_) => {}
         }
         Ok(())
+    }
+
+    /// The implicit hydrogens of `atom` that its implicit-hydrogen carriers
+    /// stand for: its fixed count, or the valence model's inference on the
+    /// graph; `None` when the graph is outside the model at the atom.
+    fn carried_implicit_hydrogens(&self, atom: AtomIndex) -> Result<Option<u8>, TopologyEditError> {
+        let value = self.require_atom(atom)?;
+        Ok(match value.hydrogens() {
+            ImplicitHydrogens::Fixed(count) => Some(count),
+            ImplicitHydrogens::Inferred => {
+                valence_model::rdkit_strict_inferred_hydrogen_count(self, atom, value)
+            }
+        })
+    }
+
+    /// Checks the references of `element`, which has or receives ID `id`,
+    /// against the represented graph.
+    pub(crate) fn validate_stereo_element_refs(
+        &self,
+        id: StereoElementId,
+        element: &StereoElement,
+    ) -> Result<(), TopologyEditError> {
+        let invalid = |issue| Err(TopologyEditError::invalid_stereo(issue));
+        match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => {
+                let center = stereo.center;
+                self.require_atom(center)?;
+                for (index, &carrier) in stereo.carriers.iter().enumerate() {
+                    if stereo.carriers[..index].contains(&carrier) {
+                        return invalid(StereoViolation::DuplicateTetrahedralCarrier {
+                            element: id,
+                            center,
+                            carrier,
+                        });
+                    }
+                }
+                self.validate_stereo_carriers(&stereo.carriers)?;
+                for &carrier in &stereo.carriers {
+                    if !self.carrier_is_adjacent(center, None, carrier)? {
+                        return invalid(StereoViolation::TetrahedralCarrierNotAdjacent {
+                            element: id,
+                            center,
+                            carrier,
+                        });
+                    }
+                }
+                if let Some(neighbor) = self
+                    .require_neighbors(center)?
+                    .find(|neighbor| !stereo.carriers.contains(&StereoCarrier::Atom(*neighbor)))
+                {
+                    return invalid(StereoViolation::UnrepresentedTetrahedralNeighbor {
+                        element: id,
+                        center,
+                        neighbor,
+                    });
+                }
+            }
+            StereoElementKind::DoubleBond(stereo) => {
+                let bond = self.require_bond(stereo.bond)?;
+                if bond.order != BondOrder::Double {
+                    return invalid(StereoViolation::InvalidDoubleBondOrder {
+                        element: id,
+                        bond: stereo.bond,
+                        order: bond.order,
+                    });
+                }
+                let Some([left, right]) = self.double_bond_stereo_ends(stereo) else {
+                    return invalid(StereoViolation::DoubleBondFocusMismatch {
+                        element: id,
+                        bond: stereo.bond,
+                        left: stereo.left,
+                        right: stereo.right,
+                    });
+                };
+                for (endpoint, carrier) in [
+                    (stereo.left, stereo.left_carrier),
+                    (stereo.right, stereo.right_carrier),
+                ] {
+                    if carrier == StereoCarrier::ImplicitLonePair {
+                        return invalid(StereoViolation::UnsupportedDoubleBondCarrier {
+                            element: id,
+                            endpoint,
+                            carrier,
+                        });
+                    }
+                }
+                self.validate_stereo_carriers(&[stereo.left_carrier, stereo.right_carrier])?;
+                for ((endpoint, inner), carrier) in
+                    [(left, stereo.left_carrier), (right, stereo.right_carrier)]
+                {
+                    if carrier == StereoCarrier::Atom(inner) {
+                        return invalid(StereoViolation::DoubleBondCarrierIsFocusAtom {
+                            element: id,
+                            endpoint,
+                            carrier: inner,
+                        });
+                    }
+                    if !self.carrier_is_adjacent(endpoint, Some(inner), carrier)? {
+                        return invalid(StereoViolation::DoubleBondCarrierNotAdjacent {
+                            element: id,
+                            endpoint,
+                            carrier,
+                        });
+                    }
+                }
+                for (endpoint, inner) in [left, right] {
+                    let substituent_count = self
+                        .require_neighbors(endpoint)?
+                        .filter(|neighbor| *neighbor != inner)
+                        .count();
+                    if substituent_count > 2 {
+                        return invalid(StereoViolation::DoubleBondEndpointOvercoordinated {
+                            element: id,
+                            endpoint,
+                            substituent_count,
+                        });
+                    }
+                }
+            }
+            StereoElementKind::Allene(stereo) => {
+                self.require_atom(stereo.center)?;
+                let Some([left, right]) = self.allene_stereo_ends(stereo) else {
+                    return invalid(StereoViolation::AlleneChainMismatch {
+                        element: id,
+                        center: stereo.center,
+                        left: stereo.left,
+                        right: stereo.right,
+                    });
+                };
+                for (endpoint, carrier) in [
+                    (stereo.left, stereo.left_carrier),
+                    (stereo.right, stereo.right_carrier),
+                ] {
+                    if carrier == StereoCarrier::ImplicitLonePair {
+                        return invalid(StereoViolation::UnsupportedAlleneCarrier {
+                            element: id,
+                            end: endpoint,
+                            carrier,
+                        });
+                    }
+                }
+                self.validate_stereo_carriers(&[stereo.left_carrier, stereo.right_carrier])?;
+                for ((end, inner), carrier) in
+                    [(left, stereo.left_carrier), (right, stereo.right_carrier)]
+                {
+                    if !self.carrier_is_adjacent(end, Some(inner), carrier)? {
+                        return invalid(StereoViolation::AlleneCarrierNotAdjacent {
+                            element: id,
+                            end,
+                            carrier,
+                        });
+                    }
+                }
+                for (end, inner) in [left, right] {
+                    let substituent_count = self
+                        .require_neighbors(end)?
+                        .filter(|neighbor| *neighbor != inner)
+                        .count();
+                    if substituent_count > 2 {
+                        return invalid(StereoViolation::AlleneEndOvercoordinated {
+                            element: id,
+                            end,
+                            substituent_count,
+                        });
+                    }
+                }
+            }
+            StereoElementKind::Axis(stereo) => {
+                let axis = self.require_bond(stereo.axis)?;
+                self.validate_stereo_carriers(&stereo.carriers)?;
+                let mut endpoints = [false; 2];
+                for &carrier in &stereo.carriers {
+                    let StereoCarrier::Atom(atom) = carrier else {
+                        return invalid(StereoViolation::UnsupportedAxisCarrier {
+                            element: id,
+                            axis: stereo.axis,
+                            carrier,
+                        });
+                    };
+                    let adjacent = [
+                        atom != axis.b() && self.require_bond_between(axis.a(), atom)?.is_some(),
+                        atom != axis.a() && self.require_bond_between(axis.b(), atom)?.is_some(),
+                    ];
+                    if adjacent[0] == adjacent[1] {
+                        return invalid(StereoViolation::AxisCarrierNotAdjacent {
+                            element: id,
+                            axis: stereo.axis,
+                            carrier,
+                        });
+                    }
+                    let endpoint = usize::from(adjacent[1]);
+                    if endpoints[endpoint] {
+                        return invalid(StereoViolation::AxisCarrierEndpointMismatch {
+                            element: id,
+                            axis: stereo.axis,
+                        });
+                    }
+                    endpoints[endpoint] = true;
+                }
+                for (endpoint, other) in [(axis.a(), axis.b()), (axis.b(), axis.a())] {
+                    let substituent_count = self
+                        .require_neighbors(endpoint)?
+                        .filter(|neighbor| *neighbor != other)
+                        .count();
+                    if substituent_count > 2 {
+                        return invalid(StereoViolation::AxisEndpointOvercoordinated {
+                            element: id,
+                            endpoint,
+                            substituent_count,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_unique_stereo_focus(
+        &self,
+        id: StereoElementId,
+        element: &StereoElement,
+        replacing: Option<StereoElementId>,
+    ) -> Result<(), TopologyEditError> {
+        if let Some((previous, _)) = self.stereo_elements().find(|(stored_id, stored)| {
+            Some(*stored_id) != replacing && stored.kind.focus() == element.kind.focus()
+        }) {
+            return Err(TopologyEditError::invalid_stereo(
+                StereoViolation::DuplicateStereoFocus {
+                    element: id,
+                    previous,
+                },
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn canonicalize_stereo_element(&self, element: &mut StereoElement) {
+        match &mut element.kind {
+            StereoElementKind::Tetrahedral(stereo) => {
+                if sort_stereo_carriers(&mut stereo.carriers) {
+                    stereo.orientation = stereo.orientation.map(TetrahedralOrientation::inverted);
+                }
+            }
+            StereoElementKind::DoubleBond(stereo) => self.canonicalize_double_bond_stereo(stereo),
+            StereoElementKind::Axis(stereo) => self.canonicalize_axis_stereo(stereo),
+            StereoElementKind::Allene(stereo) => self.canonicalize_allene_stereo(stereo),
+        }
+    }
+
+    fn canonicalize_double_bond_stereo(&self, stereo: &mut DoubleBondStereo) {
+        let Some(ends) = self.double_bond_stereo_ends(stereo) else {
+            return;
+        };
+        let (left, right, left_carrier, right_carrier, odd) =
+            self.canonical_end_references(ends, None, (stereo.left_carrier, stereo.right_carrier));
+        stereo.left = left;
+        stereo.right = right;
+        stereo.left_carrier = left_carrier;
+        stereo.right_carrier = right_carrier;
+        if odd {
+            stereo.orientation = stereo.orientation.map(DoubleBondOrientation::inverted);
+        }
+    }
+
+    fn canonicalize_allene_stereo(&self, stereo: &mut AlleneStereo) {
+        let Some(ends) = self.allene_stereo_ends(stereo) else {
+            return;
+        };
+        let (left, right, left_carrier, right_carrier, odd) =
+            self.canonical_end_references(ends, None, (stereo.left_carrier, stereo.right_carrier));
+        stereo.left = left;
+        stereo.right = right;
+        stereo.left_carrier = left_carrier;
+        stereo.right_carrier = right_carrier;
+        if odd {
+            stereo.orientation = stereo.orientation.map(AxisOrientation::inverted);
+        }
+    }
+
+    /// The ends of a cis/trans or allene assertion in ascending ID order with
+    /// their canonical references, and whether an odd number of references
+    /// changed. Exchanging both end labels and their references preserves
+    /// both the together/opposite relation and the axial handedness; only
+    /// changing one reference flips either.
+    fn canonical_end_references(
+        &self,
+        [(left, left_inner), (right, right_inner)]: [(AtomIndex, AtomIndex); 2],
+        focus: Option<BondIndex>,
+        (left_carrier, right_carrier): (StereoCarrier, StereoCarrier),
+    ) -> (AtomIndex, AtomIndex, StereoCarrier, StereoCarrier, bool) {
+        let (mut first, mut second) = if left <= right {
+            (
+                (left, left_inner, left_carrier),
+                (right, right_inner, right_carrier),
+            )
+        } else {
+            (
+                (right, right_inner, right_carrier),
+                (left, left_inner, left_carrier),
+            )
+        };
+        let mut reference_changes = 0;
+        for (end, inner, carrier) in [&mut first, &mut second] {
+            if let Some(canonical) =
+                self.canonical_endpoint_reference(*end, *inner, focus, *carrier)
+            {
+                reference_changes += usize::from(canonical != *carrier);
+                *carrier = canonical;
+            }
+        }
+        (
+            first.0,
+            second.0,
+            first.2,
+            second.2,
+            reference_changes % 2 == 1,
+        )
+    }
+
+    fn canonical_endpoint_reference(
+        &self,
+        endpoint: AtomIndex,
+        inner: AtomIndex,
+        focus: Option<BondIndex>,
+        current: StereoCarrier,
+    ) -> Option<StereoCarrier> {
+        let atom_references = self.atom_stereo_references(endpoint, inner, focus);
+        match current {
+            StereoCarrier::Atom(atom) if atom_references.contains(&StereoCarrier::Atom(atom)) => {
+                atom_references.first().copied()
+            }
+            StereoCarrier::ImplicitHydrogen => atom_references
+                .first()
+                .copied()
+                .or(Some(StereoCarrier::ImplicitHydrogen)),
+            StereoCarrier::Atom(_) | StereoCarrier::ImplicitLonePair => None,
+        }
+    }
+
+    fn canonicalize_axis_stereo(&self, stereo: &mut AxisStereo) {
+        if stereo.carriers.len() != 2 {
+            return;
+        }
+        let Some(axis) = self.bond(stereo.axis) else {
+            return;
+        };
+        // Reversing the axis exchanges both endpoint reference vectors as
+        // well, leaving the stored handedness unchanged.
+        let (left, right) = sorted_atom_pair(axis.a(), axis.b());
+        let Some(mut left_carrier) =
+            self.axis_reference_on_endpoint(left, right, stereo.axis, &stereo.carriers)
+        else {
+            return;
+        };
+        let Some(mut right_carrier) =
+            self.axis_reference_on_endpoint(right, left, stereo.axis, &stereo.carriers)
+        else {
+            return;
+        };
+
+        let mut reference_changes = 0;
+        if let Some(canonical) = self.canonical_axis_reference(left, right, stereo.axis) {
+            reference_changes += usize::from(canonical != left_carrier);
+            left_carrier = canonical;
+        }
+        if let Some(canonical) = self.canonical_axis_reference(right, left, stereo.axis) {
+            reference_changes += usize::from(canonical != right_carrier);
+            right_carrier = canonical;
+        }
+
+        stereo.carriers = [left_carrier, right_carrier];
+        if reference_changes % 2 == 1 {
+            stereo.orientation = stereo.orientation.map(AxisOrientation::inverted);
+        }
+    }
+
+    fn canonical_axis_reference(
+        &self,
+        endpoint: AtomIndex,
+        other_endpoint: AtomIndex,
+        axis: BondIndex,
+    ) -> Option<StereoCarrier> {
+        self.atom_stereo_references(endpoint, other_endpoint, Some(axis))
+            .into_iter()
+            .find(|carrier| {
+                matches!(carrier, StereoCarrier::Atom(atom)
+                if self.bond_between(other_endpoint, *atom).is_none())
+            })
+    }
+
+    fn axis_reference_on_endpoint(
+        &self,
+        endpoint: AtomIndex,
+        other_endpoint: AtomIndex,
+        axis: BondIndex,
+        carriers: &[StereoCarrier],
+    ) -> Option<StereoCarrier> {
+        let references = self.atom_stereo_references(endpoint, other_endpoint, Some(axis));
+        let matches = carriers
+            .iter()
+            .copied()
+            .filter(|carrier| references.contains(carrier))
+            .collect::<Vec<_>>();
+        if matches.len() == 1 {
+            Some(matches[0])
+        } else {
+            None
+        }
+    }
+
+    fn atom_stereo_references(
+        &self,
+        endpoint: AtomIndex,
+        other_endpoint: AtomIndex,
+        focus: Option<BondIndex>,
+    ) -> Vec<StereoCarrier> {
+        let mut references = self
+            .incident_bonds(endpoint)
+            .into_iter()
+            .flatten()
+            .filter_map(|(bond_id, bond)| {
+                if Some(bond_id) == focus {
+                    return None;
+                }
+                let atom = bond.other_atom(endpoint);
+                (atom != other_endpoint).then_some(StereoCarrier::Atom(atom))
+            })
+            .collect::<Vec<_>>();
+        references.sort_by_key(|carrier| match carrier {
+            StereoCarrier::Atom(atom) => {
+                let is_hydrogen = self
+                    .atom(*atom)
+                    .is_some_and(|atom| atom.element.atomic_number() == 1);
+                (u8::from(is_hydrogen), atom.raw())
+            }
+            StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => {
+                unreachable!("represented atom references contain only atom carriers")
+            }
+        });
+        references.dedup();
+        references
+    }
+
+    fn validate_stereo_carriers(
+        &self,
+        carriers: &[StereoCarrier],
+    ) -> Result<(), TopologyEditError> {
+        for carrier in carriers {
+            if let StereoCarrier::Atom(atom) = carrier {
+                self.require_atom(*atom)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an atom carrier, other than `excluded`, is bonded to `center`;
+    /// non-atom carriers always are.
+    fn carrier_is_adjacent(
+        &self,
+        center: AtomIndex,
+        excluded: Option<AtomIndex>,
+        carrier: StereoCarrier,
+    ) -> Result<bool, TopologyEditError> {
+        Ok(match carrier {
+            StereoCarrier::Atom(atom) => {
+                Some(atom) != excluded && self.require_bond_between(center, atom)?.is_some()
+            }
+            _ => true,
+        })
+    }
+}
+
+/// The one validator of represented stereo: every element's references and
+/// hydrogen declarations, unique foci, and consistent groups. Each element or
+/// group reports at most its first issue; the result lists every failing one
+/// in element order, then group order.
+pub(crate) fn stereo_violations<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<StereoViolation> {
+    let mut issues = Vec::new();
+    let mut foci = BTreeMap::new();
+    for (element_id, element) in molecule.stereo_elements() {
+        if let Some(previous) = foci.insert(element.kind.focus(), element_id) {
+            issues.push(StereoViolation::DuplicateStereoFocus {
+                element: element_id,
+                previous,
+            });
+            continue;
+        }
+        if let Err(error) = molecule.validate_stereo_element(element_id, element) {
+            issues.push(match error {
+                TopologyEditError::InvalidStereo(issue) => *issue,
+                TopologyEditError::InvalidBond(bond) => StereoViolation::MissingStereoBond {
+                    element: element_id,
+                    bond,
+                },
+                TopologyEditError::InvalidAtom(atom) => StereoViolation::MissingStereoAtom {
+                    element: element_id,
+                    atom,
+                },
+                error => unreachable!("stereo references fail only on atoms and bonds: {error}"),
+            });
+            continue;
+        }
+        if let Some(group_id) = element.group {
+            match molecule.stereo_group(group_id) {
+                None => issues.push(StereoViolation::MissingStereoGroup {
+                    element: element_id,
+                    group: group_id,
+                }),
+                Some(group) if !group.members.contains(&element_id) => {
+                    issues.push(StereoViolation::InconsistentStereoGroupMembership {
+                        group: group_id,
+                        element: element_id,
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    for (group_id, group) in molecule.stereo_groups() {
+        if let Err(issue) = validate_stereo_group(molecule, group_id, group) {
+            issues.push(issue);
+        }
+    }
+    issues
+}
+
+fn validate_stereo_group<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    group_id: StereoGroupId,
+    group: &StereoGroup,
+) -> Result<(), StereoViolation> {
+    if group.members.is_empty() {
+        return Err(StereoViolation::EmptyStereoGroup { group: group_id });
+    }
+    let mut seen = BTreeSet::new();
+    for &element_id in &group.members {
+        if !seen.insert(element_id) {
+            return Err(StereoViolation::DuplicateStereoGroupMember {
+                group: group_id,
+                element: element_id,
+            });
+        }
+        let element = molecule.stereo_element(element_id).ok_or({
+            StereoViolation::MissingStereoGroupMember {
+                group: group_id,
+                element: element_id,
+            }
+        })?;
+        if element.group != Some(group_id) {
+            return Err(StereoViolation::InconsistentStereoGroupMembership {
+                group: group_id,
+                element: element_id,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// [`stereo_violations`] as a result for callers that need valid
+/// represented stereo.
+pub(crate) fn validate_represented_stereo<L: SlotLiveness>(
+    molecule: &Graph<L>,
+) -> Result<(), StereoValidationError> {
+    let issues = stereo_violations(molecule);
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(StereoValidationError { violations: issues })
+    }
+}
+
+/// Checks that a group's members are present and unique; `group` names it.
+pub(crate) fn validate_group_members(
+    group_id: StereoGroupId,
+    group: &StereoGroup,
+) -> Result<(), TopologyEditError> {
+    if group.members.is_empty() {
+        return Err(TopologyEditError::invalid_stereo(
+            StereoViolation::EmptyStereoGroup { group: group_id },
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for &member in &group.members {
+        if !seen.insert(member) {
+            return Err(TopologyEditError::invalid_stereo(
+                StereoViolation::DuplicateStereoGroupMember {
+                    group: group_id,
+                    element: member,
+                },
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn sort_stereo_carriers(carriers: &mut [StereoCarrier]) -> bool {
+    let mut indexed = carriers.iter().copied().enumerate().collect::<Vec<_>>();
+    indexed.sort_by_key(|(_, carrier)| carrier.canonical_order_key());
+
+    // The orientation changes sign exactly for an odd permutation from the
+    // caller's carrier order to the canonical order.
+    let mut odd_permutation = false;
+    for left in 0..indexed.len() {
+        for right in (left + 1)..indexed.len() {
+            if indexed[left].0 > indexed[right].0 {
+                odd_permutation = !odd_permutation;
+            }
+        }
+    }
+    for (slot, (_, carrier)) in carriers.iter_mut().zip(indexed) {
+        *slot = carrier;
+    }
+    odd_permutation
+}
+
+fn sorted_atom_pair(left: AtomIndex, right: AtomIndex) -> (AtomIndex, AtomIndex) {
+    if left <= right {
+        (left, right)
+    } else {
+        (right, left)
+    }
+}
+
+/// Whether `element` relates the ends of a cumulated chain: an allene, or an
+/// odd cumulene's double-bond element, whose ends its middle bond does not
+/// join. It references neither the chain's other atoms nor its other bonds.
+fn spans_chain<L: SlotLiveness>(graph: &Graph<L>, element: &StereoElement) -> bool {
+    match &element.kind {
+        StereoElementKind::Allene(_) => true,
+        StereoElementKind::DoubleBond(stereo) => graph
+            .bond(stereo.bond)
+            .is_none_or(|bond| !bond.connects(stereo.left, stereo.right)),
+        StereoElementKind::Tetrahedral(_) | StereoElementKind::Axis(_) => false,
     }
 }

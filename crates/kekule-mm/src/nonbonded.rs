@@ -1,6 +1,6 @@
 //! Nonbonded settings and pairs of a molecular-mechanics system.
 
-use kekule::topology::TopologyAtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::units::Length;
 
 use crate::error::{finite, positive, MmParameter, MmSystemError};
@@ -162,7 +162,7 @@ fn switched(start: Length, end: Length) -> Result<(f64, f64), MmSystemError> {
 /// listed nowhere interacts at full strength; an excluded pair not at all.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScaledPair {
-    atoms: [TopologyAtomIndex; 2],
+    atoms: [AtomIndex; 2],
     vdw_scale: f64,
     electrostatics_scale: f64,
 }
@@ -181,7 +181,7 @@ impl ScaledPair {
     ///
     /// [`MmSystemError::InvalidParameter`] for a scale that is not finite.
     pub fn new(
-        atoms: [TopologyAtomIndex; 2],
+        atoms: [AtomIndex; 2],
         vdw_scale: f64,
         electrostatics_scale: f64,
     ) -> Result<Self, MmSystemError> {
@@ -196,7 +196,7 @@ impl ScaledPair {
     }
 
     /// The two atoms.
-    pub const fn atoms(&self) -> [TopologyAtomIndex; 2] {
+    pub const fn atoms(&self) -> [AtomIndex; 2] {
         self.atoms
     }
 

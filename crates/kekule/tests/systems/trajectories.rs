@@ -6,16 +6,17 @@ use kekule::diagnostics::IndexOutOfRange;
 use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{
     Forces, Geometry, Positions, StructureSet, StructureSetError, StructureView, Velocities,
 };
-use kekule::topology::{AtomSelection, Topology, TopologyBondIndex};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomSelection, BondIndex, Topology};
 use kekule::units::Time;
 
 fn chain(atoms: usize) -> Arc<Topology> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atoms {
         let atom = editor
@@ -26,7 +27,7 @@ fn chain(atoms: usize) -> Arc<Topology> {
         }
         previous = Some(atom);
     }
-    Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap())
+    Arc::new(editor.finish().unwrap().0)
 }
 
 fn timed(picoseconds: f64, step: u64) -> (Option<Time>, Option<u64>) {
@@ -193,7 +194,7 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
                 .insert(key.clone(), PropertyColumn::Int(vec![None; 2]))
                 .unwrap();
             bonds
-                .set_value(key, TopologyBondIndex::new(1), Some(PropertyValue::Int(9)))
+                .set_value(key, BondIndex::new(1), Some(PropertyValue::Int(9)))
                 .unwrap();
         }
         geometry.set_positions(&[Point3::origin(); 3]).unwrap();

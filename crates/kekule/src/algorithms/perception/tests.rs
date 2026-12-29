@@ -4,8 +4,8 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomId, BondId, BondOrder, Element, ImplicitHydrogens, Perception,
-    RingBasisModel, RingMembership, StereoElementKind, ValenceModel, ValenceValidation,
+    AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, Perception, RingBasisModel,
+    RingMembership, StereoElementKind, ValenceModel, ValenceValidation,
 };
 use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api,
@@ -17,6 +17,7 @@ use crate::test_fixtures::{
     assert_all_stale, carbon, chain_text, charged_atom, element_atom, mark_all_fresh, oxygen,
     read_smiles, read_smiles_with_report, CanonicalizeFixture,
 };
+use crate::topology::{AtomIndex, BondIndex};
 use crate::{perception as perception_api, stereo as stereo_api};
 
 #[test]
@@ -33,7 +34,7 @@ fn interpretation_and_default_perception_are_separate() {
         small
             .perception()
             .valence()
-            .and_then(|valence| valence.inferred_hydrogen_count(AtomId::new(2))),
+            .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(2))),
         Some(1)
     );
 }
@@ -117,7 +118,7 @@ fn normalization_preserves_unknown_double_bond_stereo() {
 
 #[test]
 fn default_perception_does_not_assign_coordinate_only_stereo() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_carrier = mol
@@ -138,7 +139,7 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
         Point3::new(1.0, -1.0, 0.0),
     ])
     .unwrap();
-    let mut molecule = mol.finish().expect("valid molecule");
+    let mut molecule = mol.finish().expect("valid molecule").0;
 
     molecule
         .perceive()
@@ -152,7 +153,7 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
     assert_eq!(inferred.elements.len(), 1);
     assert_eq!(molecule.stereo_elements().count(), 0);
 
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     let materialized = stereo_api::coordinates::materialize_coordinate_stereo(
         &mut editor,
         &positions,
@@ -160,13 +161,13 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
     )
     .expect("explicit coordinate materialization should succeed");
     assert_eq!(materialized.created_elements.len(), 1);
-    let molecule = editor.finish().expect("materialized molecule publishes");
+    let molecule = editor.finish().expect("materialized molecule publishes").0;
     assert_eq!(molecule.stereo_elements().count(), 1);
 }
 
 #[test]
 fn failed_source_stereo_normalization_is_transactional() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let bond = mol.add_bond(a, b, BondOrder::Double).expect("bond");
@@ -195,7 +196,7 @@ fn failed_source_stereo_normalization_is_transactional() {
 
 #[test]
 fn normalization_treats_conflicting_wedges_as_nonfatal_ambiguity() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let mut marked_bonds = Vec::new();
     for symbol in ["F", "Cl", "Br", "I"] {
@@ -237,7 +238,7 @@ fn normalization_treats_conflicting_wedges_as_nonfatal_ambiguity() {
 
 #[test]
 fn failed_default_valence_perception_is_transactional() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let carbon = mol.add_atom(carbon()).expect("atom identifier capacity");
     for _ in 0..5 {
         let hydrogen = mol
@@ -313,7 +314,7 @@ fn successful_default_perception_is_idempotent() {
 
 #[test]
 fn normalization_cleanup_invalidates_preexisting_perception() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let chlorine = mol
         .add_atom(Atom::new(Element::from_symbol("Cl").expect("chlorine")))
         .expect("atom identifier capacity");
@@ -342,14 +343,14 @@ fn normalization_cleanup_invalidates_preexisting_perception() {
         0
     );
     assert_eq!(
-        molecule.bond(BondId::new(0)).expect("bond").order,
+        molecule.bond(BondIndex::new(0)).expect("bond").order,
         BondOrder::Single
     );
 }
 
 #[test]
 fn valence_reports_excess_common_valence() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let c = mol
         .add_atom(Atom::new(Element::from_symbol("C").expect("C")))
         .expect("atom identifier capacity");
@@ -383,7 +384,7 @@ fn valence_reports_excess_common_valence() {
 
 #[test]
 fn failed_strict_valence_perception_preserves_complete_previous_perception_state() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let carbon = mol
         .add_atom(element_atom("C"))
         .expect("atom identifier capacity");
@@ -394,28 +395,18 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
         mol.add_bond(carbon, hydrogen, BondOrder::Single)
             .expect("bond");
     }
-    let previous = Perception::builder()
-        .with_valence(
-            ValenceModel::RdkitLike,
-            ValenceValidation::Strict,
-            mol.atom_ids()
-                .map(|atom| (atom, if atom == carbon { 2 } else { 0 }))
-                .collect(),
-        )
-        .expect("previous valence")
-        .with_rings(
-            RingMembership::from_flags(
-                vec![false; mol.atom_count()],
-                vec![false; mol.bond_count()],
-            ),
-            None,
-        )
-        .with_aromaticity(AromaticityModel::RdkitLike, Vec::new(), Vec::new())
-        .expect("previous aromaticity")
-        .build();
+    let inferred = mol
+        .atom_ids()
+        .map(|atom| (atom, if atom == carbon { 2 } else { 0 }))
+        .collect();
     let mut mol = mol.into_unchecked();
-    mol.install_perception(previous.clone())
-        .expect("previous perception");
+    mol.install_valence(ValenceModel::RdkitLike, ValenceValidation::Strict, inferred);
+    mol.install_ring_membership(RingMembership::from_flags(
+        vec![false; mol.atom_count()],
+        vec![false; mol.bond_count()],
+    ));
+    mol.begin_aromaticity(AromaticityModel::RdkitLike);
+    let previous = mol.perception().clone();
 
     let error =
         valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default())
@@ -436,7 +427,7 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
 
 #[test]
 fn valence_charge_adjustment_clamps_to_the_rdkit_periodic_table() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let carbon = molecule
         .add_atom(charged_atom("C", 7))
         .expect("atom identifier capacity");
@@ -470,7 +461,7 @@ fn valence_charge_adjustment_clamps_to_the_rdkit_periodic_table() {
 
 #[test]
 fn valence_counts_high_degree_atoms_without_narrowing_or_panicking() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let carbon = mol
         .add_atom(element_atom("C"))
         .expect("atom identifier capacity");
@@ -511,7 +502,7 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
         ("As", -2, 3, 4),
         ("Se", -1, 5, 6),
     ] {
-        let mut accepted_mol = crate::molecule::MoleculeEditor::new();
+        let mut accepted_mol = crate::topology::TopologyEditor::new();
         let accepted_center = accepted_mol
             .add_atom(charged_atom(symbol, charge))
             .expect("atom identifier capacity");
@@ -534,7 +525,7 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
             "{symbol}{charge:+} valence {accepted}"
         );
 
-        let mut rejected_mol = crate::molecule::MoleculeEditor::new();
+        let mut rejected_mol = crate::topology::TopologyEditor::new();
         let rejected_center = rejected_mol
             .add_atom(charged_atom(symbol, charge))
             .expect("atom identifier capacity");
@@ -565,7 +556,7 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
 
 #[test]
 fn valence_accepts_rdkit_phosphorus_minus_one_and_hydride_compatibility_cases() {
-    let mut hexafluorophosphate = crate::molecule::MoleculeEditor::new();
+    let mut hexafluorophosphate = crate::topology::TopologyEditor::new();
     let phosphorus = hexafluorophosphate
         .add_atom(charged_atom("P", -1))
         .expect("atom identifier capacity");
@@ -585,7 +576,7 @@ fn valence_accepts_rdkit_phosphorus_minus_one_and_hydride_compatibility_cases() 
     )
     .is_ok());
 
-    let mut bridged_hydride = crate::molecule::MoleculeEditor::new();
+    let mut bridged_hydride = crate::topology::TopologyEditor::new();
     let mut hydride = charged_atom("H", -1);
     hydride.hydrogens = ImplicitHydrogens::Fixed(0);
     let hydrogen = bridged_hydride
@@ -628,7 +619,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
         ("S", -2, 0),
         ("Se", -2, 0),
     ] {
-        let mut mol = crate::molecule::MoleculeEditor::new();
+        let mut mol = crate::topology::TopologyEditor::new();
         let atom_id = mol
             .add_atom(charged_atom(symbol, charge))
             .expect("atom identifier capacity");
@@ -648,7 +639,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
     }
 
     for symbol in ["Ac", "Cf"] {
-        let mut mol = crate::molecule::MoleculeEditor::new();
+        let mut mol = crate::topology::TopologyEditor::new();
         let atom_id = mol
             .add_atom(element_atom(symbol))
             .expect("atom identifier capacity");
@@ -670,7 +661,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
         );
     }
 
-    let mut mercury_cyanide = crate::molecule::MoleculeEditor::new();
+    let mut mercury_cyanide = crate::topology::TopologyEditor::new();
     let mercury = mercury_cyanide
         .add_atom(charged_atom("Hg", -2))
         .expect("atom identifier capacity");
@@ -703,7 +694,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
         Some(0)
     );
 
-    let mut covalent_aluminum = crate::molecule::MoleculeEditor::new();
+    let mut covalent_aluminum = crate::topology::TopologyEditor::new();
     let aluminum = covalent_aluminum
         .add_atom(element_atom("Al"))
         .expect("atom identifier capacity");
@@ -735,7 +726,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
         Some(0)
     );
 
-    let mut neutral_magnesium = crate::molecule::MoleculeEditor::new();
+    let mut neutral_magnesium = crate::topology::TopologyEditor::new();
     let magnesium = neutral_magnesium
         .add_atom(element_atom("Mg"))
         .expect("atom identifier capacity");
@@ -771,7 +762,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
 #[test]
 fn default_section_checks_reject_other_models_policies_and_revisions() {
     use super::{default_ring_set, has_default_aromaticity, has_default_valence};
-    use crate::molecule::{PerceptionSection, RingBasisState};
+    use crate::molecule::{RingBasisState, RingPerception};
 
     let mut perceived = read_smiles("c1ccccc1O").expect("smiles should parse");
     perceived.perceive().expect("phenol perception");
@@ -780,39 +771,40 @@ fn default_section_checks_reject_other_models_policies_and_revisions() {
     assert!(has_default_aromaticity(perception));
     assert!(default_ring_set(perception).is_some());
 
-    for section in [
-        PerceptionSection::Valence,
-        PerceptionSection::Rings,
-        PerceptionSection::Aromaticity,
-    ] {
+    // Each sets the revision of one section: valence, rings, aromaticity.
+    let sections: [fn(&mut Perception, u16); 3] = [
+        |stored, revision| stored.valence.as_mut().expect("valence").revision = revision,
+        |stored, revision| {
+            (stored.rings.as_mut())
+                .and_then(|rings| rings.basis.as_mut())
+                .expect("ring basis")
+                .revision = revision;
+        },
+        |stored, revision| {
+            stored.aromaticity.as_mut().expect("aromaticity").revision = revision;
+        },
+    ];
+    for (section, set_revision) in sections.into_iter().enumerate() {
         for revision in [0, u16::MAX] {
             let mut stored = perception.clone();
-            stored.set_revision(section, revision);
-            assert_eq!(
-                has_default_valence(&stored),
-                section != PerceptionSection::Valence
-            );
-            assert_eq!(
-                default_ring_set(&stored).is_some(),
-                section != PerceptionSection::Rings
-            );
-            assert_eq!(
-                has_default_aromaticity(&stored),
-                section != PerceptionSection::Aromaticity
-            );
+            set_revision(&mut stored, revision);
+            assert_eq!(has_default_valence(&stored), section != 0);
+            assert_eq!(default_ring_set(&stored).is_some(), section != 1);
+            assert_eq!(has_default_aromaticity(&stored), section != 2);
         }
     }
 
     let rings = perception.rings().expect("rings perceived");
-    let fallback = Perception::builder()
-        .with_rings(
-            rings.membership().clone(),
-            Some(RingBasisState::with_depth_first_fallback(
+    let fallback = Perception {
+        rings: Some(RingPerception {
+            membership: rings.membership().clone(),
+            basis: Some(RingBasisState::with_depth_first_fallback(
                 RingBasisModel::FiguerasSssrLike,
                 rings.ring_set().expect("ring set perceived").clone(),
             )),
-        )
-        .build();
+        }),
+        ..Perception::default()
+    };
     assert!(default_ring_set(&fallback).is_none());
 
     let mut permissive = read_smiles("c1ccccc1O").expect("smiles should parse");

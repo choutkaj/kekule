@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
 use crate::structure::{StructureError, StructureView};
-use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
+use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
 use super::{
@@ -17,7 +17,7 @@ use super::{
 };
 
 /// Moving/reference topology atom index pairs.
-pub(crate) type Pairs = Vec<(TopologyAtomIndex, TopologyAtomIndex)>;
+pub(crate) type Pairs = Vec<(AtomIndex, AtomIndex)>;
 
 pub(super) const MIN_FIT_ATOMS: usize = 3;
 
@@ -287,7 +287,7 @@ pub(crate) fn check_fit_count(pairs: usize) -> Result<(), AlignmentError> {
 pub(super) fn measure_pairs(
     moving: Coordinates<'_>,
     reference: Coordinates<'_>,
-    pairs: &[(TopologyAtomIndex, TopologyAtomIndex)],
+    pairs: &[(AtomIndex, AtomIndex)],
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
     transform: Option<RigidTransform>,
@@ -318,7 +318,7 @@ pub(super) fn measure_pairs(
 pub(super) fn kabsch_pairs(
     moving: Coordinates<'_>,
     reference: Coordinates<'_>,
-    pairs: &[(TopologyAtomIndex, TopologyAtomIndex)],
+    pairs: &[(AtomIndex, AtomIndex)],
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
 ) -> Result<RigidAlignment, AlignmentError> {
@@ -485,7 +485,7 @@ pub enum AlignmentError {
         /// The position of the pair in the input.
         pair_index: usize,
         /// The absent atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// A pair repeats an atom already paired on the same side.
     DuplicateAtom {
@@ -494,7 +494,7 @@ pub enum AlignmentError {
         /// The position of the repeating pair in the input.
         pair_index: usize,
         /// The repeated atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
     },
     /// Hierarchy labels name more than one selected atom on a side
     /// ([`AtomCorrespondence::from_labels`]).
@@ -528,7 +528,7 @@ pub enum AlignmentError {
     /// symmetry search cannot compare it.
     UnknownHydrogenCount {
         /// The atom with the unknown count.
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
     },
     /// Fewer than three atoms were selected.
     InsufficientSelectedAtoms {

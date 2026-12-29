@@ -20,7 +20,10 @@ fuzz_target!(|data: &[u8]| {
             let canonical = expression.to_string();
             let reparsed = select::parse(&canonical, options)
                 .unwrap_or_else(|error| panic!("canonical {canonical:?} fails: {error}"));
-            assert!(reparsed == expression, "canonical {canonical:?} changes meaning");
+            assert!(
+                reparsed == expression,
+                "canonical {canonical:?} changes meaning"
+            );
             assert_eq!(reparsed.to_string(), canonical);
         }
         Err(error) => {

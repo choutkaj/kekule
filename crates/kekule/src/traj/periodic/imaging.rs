@@ -9,7 +9,7 @@ use crate::structure::{
     AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, Positions, StructureSet,
     StructureSetError,
 };
-use crate::topology::{AtomSelection, InstanceBondId, TopologyAtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, BondIndex};
 
 use super::{MoleculeImager, TrajectoryUnwrapper};
 
@@ -45,7 +45,7 @@ pub enum PeriodicError {
         /// The frame index.
         frame: usize,
         /// The bond whose images are inconsistent.
-        bond: InstanceBondId,
+        bond: BondIndex,
     },
     /// The periodic axes of the cell change between unwrapped frames.
     PeriodicAxesChanged {
@@ -57,7 +57,7 @@ pub enum PeriodicError {
         /// The frame index.
         frame: usize,
         /// The atom whose displacement is ambiguous.
-        atom: TopologyAtomIndex,
+        atom: AtomIndex,
         /// The cell axis (0, 1 or 2) of the ambiguity.
         axis: usize,
     },

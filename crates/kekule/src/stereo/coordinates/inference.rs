@@ -1,15 +1,18 @@
 //! Stereo inferred from positions, and its materialization.
 
+use std::collections::BTreeMap;
+
 use crate::algorithms::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
-    double_bond_orientation_at, perceived_for_stereo, stereo_cleanup_plan, stereogenic_axes,
-    tetrahedral_orientation_at, AtomPositionSource, StereoCandidate, StereoError,
+    double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, stereo_cleanup_plan,
+    stereogenic_axes, tetrahedral_orientation_at, AtomPositionSource, StereoCandidate, StereoError,
     StereoSearchOptions,
 };
 use crate::failure::{Countable, LengthMismatch};
 use crate::math::Point3;
 use crate::molecule::*;
 use crate::structure::Positions;
+use crate::topology::{Topology, TopologyEditor};
 
 mod stated;
 pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
@@ -116,7 +119,7 @@ impl CoordinateStereoMaterializationReport {
 /// - The errors of [`detect_stereo_candidates`] when perceiving a temporary
 ///   copy or detecting candidates fails.
 pub fn infer_coordinate_stereo(
-    mol: &Molecule,
+    mol: &Topology,
     positions: &Positions,
     options: CoordinateStereoOptions,
 ) -> Result<CoordinateStereoResult, StereoError> {
@@ -155,14 +158,14 @@ pub fn infer_coordinate_stereo(
 /// coordinates has the canonical SMILES of the molecule read from its
 /// SMILES. Keeps every inference when the analysis fails.
 fn without_dependent_configurations(
-    mol: &Molecule,
+    mol: &Topology,
     elements: Vec<StereoElement>,
     options: StereoSearchOptions,
 ) -> Vec<StereoElement> {
     if elements.is_empty() {
         return elements;
     }
-    let mut staged = mol.to_editor();
+    let mut staged = mol.edit();
     let mut ids = Vec::with_capacity(elements.len());
     for element in &elements {
         match staged.add_stereo_element(element.clone()) {
@@ -200,16 +203,19 @@ fn without_dependent_configurations(
 /// inferred element; and [`StereoError::InvalidStereo`] when the
 /// result fails stereo validation.
 pub fn materialize_coordinate_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     positions: &Positions,
     options: CoordinateStereoOptions,
 ) -> Result<CoordinateStereoMaterializationReport, StereoError> {
-    let (snapshot, compaction) = editor.snapshot();
+    let (snapshot, draft) = DraftIndices::of(editor);
     let inferred = infer_coordinate_stereo(&snapshot, positions, options)?;
     let mut staged = editor.clone();
     let mut created_elements = Vec::with_capacity(inferred.elements.len());
     for mut element in inferred.elements {
-        compaction.restore_draft_references(&mut element);
+        element.map_references(
+            |atom| draft.atoms[atom.index()],
+            |bond| draft.bonds[bond.index()],
+        );
         let id = staged
             .add_stereo_element(element)
             .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))?;
@@ -222,9 +228,69 @@ pub fn materialize_coordinate_stereo(
         disagreements: inferred
             .disagreements
             .into_iter()
-            .map(|id| compaction.draft_stereo_element(id))
+            .map(|id| draft.element(id))
             .collect(),
     })
+}
+
+/// The draft indices of the atoms, bonds, stereo elements, and stereo groups
+/// of an editor's dense snapshot.
+pub(super) struct DraftIndices {
+    atoms: Vec<AtomIndex>,
+    bonds: Vec<BondIndex>,
+    elements: BTreeMap<StereoElementId, StereoElementId>,
+    groups: BTreeMap<StereoGroupId, StereoGroupId>,
+}
+
+impl DraftIndices {
+    /// The dense snapshot of `editor` and the draft indices of its parts.
+    pub(super) fn of(editor: &TopologyEditor) -> (Topology, Self) {
+        let (snapshot, map) = editor.snapshot();
+        let bonds = (map.bonds().iter().enumerate())
+            .filter(|(_, new)| new.is_some())
+            .map(|(old, _)| BondIndex::new(old as u32))
+            .collect();
+        let pairs = mapped_stereo_elements(editor.graph(), &map, &snapshot);
+        let groups = pairs
+            .iter()
+            .filter_map(|&(draft, dense)| {
+                let draft = editor.stereo_element(draft)?.group?;
+                let dense = snapshot.stereo_element(dense)?.group?;
+                Some((dense, draft))
+            })
+            .collect();
+        let elements = pairs
+            .into_iter()
+            .map(|(draft, dense)| (dense, draft))
+            .collect();
+        let indices = Self {
+            atoms: map
+                .inverse_atoms()
+                .into_iter()
+                .map(|atom| atom.expect("every published atom has a draft atom"))
+                .collect(),
+            bonds,
+            elements,
+            groups,
+        };
+        (snapshot, indices)
+    }
+
+    /// The draft element of a snapshot element.
+    pub(super) fn element(&self, dense: StereoElementId) -> StereoElementId {
+        *self
+            .elements
+            .get(&dense)
+            .expect("a snapshot element comes from a draft element")
+    }
+
+    /// The draft group of a snapshot group.
+    pub(super) fn group(&self, dense: StereoGroupId) -> StereoGroupId {
+        *self
+            .groups
+            .get(&dense)
+            .expect("a snapshot group comes from a draft group")
+    }
 }
 
 struct MoleculePositions<'a> {
@@ -233,11 +299,11 @@ struct MoleculePositions<'a> {
 }
 
 impl<'a> MoleculePositions<'a> {
-    fn new(molecule: &Molecule, positions: &'a Positions) -> Self {
+    fn new(molecule: &Topology, positions: &'a Positions) -> Self {
         debug_assert_eq!(molecule.atom_count(), positions.len());
         let capacity = molecule
             .atom_ids()
-            .map(AtomId::index)
+            .map(AtomIndex::index)
             .max()
             .map_or(0, |index| index + 1);
         let mut atom_to_dense = vec![None; capacity];
@@ -252,14 +318,14 @@ impl<'a> MoleculePositions<'a> {
 }
 
 impl AtomPositionSource for MoleculePositions<'_> {
-    fn position_value(&self, atom: AtomId) -> Option<Point3> {
+    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
         let index = self.atom_to_dense.get(atom.index()).copied().flatten()?;
         self.positions.get(index)
     }
 }
 
 fn infer_coordinate_stereo_elements(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     axes: &[StereoCandidate],
     candidates: &[StereoCandidate],
@@ -273,7 +339,7 @@ fn infer_coordinate_stereo_elements(
 }
 
 fn infer_coordinate_allenes(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     candidates: &[StereoCandidate],
 ) -> Vec<StereoElement> {
@@ -315,7 +381,7 @@ fn infer_coordinate_allenes(
 }
 
 fn infer_coordinate_tetrahedral(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     candidates: &[StereoCandidate],
 ) -> Vec<StereoElement> {
@@ -346,7 +412,7 @@ fn infer_coordinate_tetrahedral(
 }
 
 fn infer_coordinate_double_bonds(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     candidates: &[StereoCandidate],
 ) -> Vec<StereoElement> {
@@ -388,7 +454,7 @@ fn infer_coordinate_double_bonds(
 }
 
 fn infer_coordinate_axes(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     axes: &[StereoCandidate],
 ) -> Vec<StereoElement> {
@@ -426,7 +492,7 @@ fn infer_coordinate_axes(
     assigned
 }
 
-fn first_atom_carrier(carriers: &[StereoCarrier]) -> Option<AtomId> {
+fn first_atom_carrier(carriers: &[StereoCarrier]) -> Option<AtomIndex> {
     carriers.iter().find_map(|carrier| match carrier {
         StereoCarrier::Atom(atom) => Some(*atom),
         StereoCarrier::ImplicitHydrogen | StereoCarrier::ImplicitLonePair => None,

@@ -1,10 +1,9 @@
 //! Native fixture files of every generation.
 //!
 //! `tests/fixtures/native/<generation>/` holds the files of one fixture
-//! generation: `v1/`, then `v1-2/`, `v1-3/`, and so on. A builder here gives
+//! generation: `v2/`, then `v2-2/`, `v2-3/`, and so on. A builder here gives
 //! the object of each file. Builders built by hand must keep giving the
-//! newest files; builders that run perception or interpretation serve only
-//! to record files.
+//! newest files; builders that run interpretation serve only to record files.
 //!
 //! A generation whose folder holds a `RELEASED` file is frozen: its files
 //! are never written again. Until a generation is released, a layout change
@@ -18,39 +17,29 @@ use std::sync::Arc;
 
 use kekule::diagnostics::DiagnosticKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{
-    Atom, AtomId, AtomRadical, BondId, BondOrder, Element, ImplicitHydrogens, Molecule,
-};
+use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb;
-use kekule::perception::aromaticity::AromaticityModel;
-use kekule::perception::rings::{RingBasisModel, RingBasisState, RingMembership, RingSet};
-use kekule::perception::valence::{ValenceModel, ValenceValidation};
-use kekule::perception::Perception;
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::smiles;
 use kekule::stereo::{
-    AxisOrientation, AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
-    StereoGroup, StereoGroupKind,
+    AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
+    StereoGroupKind,
 };
 use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{
-    edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
-    ResidueClass, Topology, TopologyAtomIndex,
-};
+use kekule::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use kekule::units::{Area, Time};
 
 use super::support::fixture;
 
-/// One fixture file: its name, the kind, whether it stores perception, how
-/// its bytes are built, and what reading them gives.
+/// One fixture file: its name, the kind, how its bytes are built, and what
+/// reading them gives.
 struct Fixture {
     name: &'static str,
     kind: NativeKind,
-    perception: bool,
     build: Build,
     reads: Reads,
 }
@@ -59,8 +48,8 @@ struct Fixture {
 enum Build {
     /// By hand: the builder keeps giving the newest file.
     Stable(fn() -> Vec<u8>),
-    /// By perception or interpretation, whose output may change: the builder
-    /// only records new files.
+    /// By interpretation, whose output may change: the builder only records
+    /// new files.
     Recorded(fn() -> Vec<u8>),
     /// By the unit test `record_every_code`, from a report that only the
     /// crate can build.
@@ -81,7 +70,6 @@ const fn stable(name: &'static str, kind: NativeKind, build: fn() -> Vec<u8>) ->
     Fixture {
         name,
         kind,
-        perception: true,
         build: Build::Stable(build),
         reads: Reads::Itself,
     }
@@ -91,49 +79,29 @@ const fn recorded(name: &'static str, kind: NativeKind, build: fn() -> Vec<u8>) 
     Fixture {
         name,
         kind,
-        perception: true,
         build: Build::Recorded(build),
         reads: Reads::Itself,
     }
 }
 
 const FIXTURES: &[Fixture] = &[
-    stable("molecule", NativeKind::Molecule, || {
-        write(&perceived_molecule(), true)
+    stable("topology", NativeKind::Topology, || write(&topology())),
+    stable("topology_codes", NativeKind::Topology, || {
+        write(&coded_topology())
     }),
-    Fixture {
-        perception: false,
-        ..stable("molecule_plain", NativeKind::Molecule, || {
-            write(&plain_molecule(), false)
-        })
-    },
-    recorded("molecule_perceived", NativeKind::Molecule, || {
-        write(&fully_perceived_molecule(), true)
+    stable("topology_rewired", NativeKind::Topology, || {
+        write(&rewired_topology())
     }),
-    stable("molecule_codes", NativeKind::Molecule, || {
-        write(&coded_molecule(), true)
+    stable("topology_long_string", NativeKind::Topology, || {
+        write(&long_string_topology())
     }),
-    stable("molecule_rewired", NativeKind::Molecule, || {
-        write(&rewired_molecule(), true)
+    stable("topology_cumulenes", NativeKind::Topology, || {
+        write(&cumulene_topology())
     }),
-    stable("molecule_long_string", NativeKind::Molecule, || {
-        write(&long_string_molecule(), true)
-    }),
-    stable("molecule_cumulenes", NativeKind::Molecule, || {
-        write(&cumulene_molecule(), true)
-    }),
-    stable("topology", NativeKind::Topology, || {
-        write(&topology(), true)
-    }),
-    stable("topology_classes", NativeKind::Topology, || {
-        write(&classified_topology(), true)
-    }),
-    stable("structure", NativeKind::Structure, || {
-        write(&structure(), true)
-    }),
+    stable("structure", NativeKind::Structure, || write(&structure())),
     recorded("sourced_structure", NativeKind::SourcedStructure, || {
         let interpretation = pdb_entry(false).interpret(Default::default()).unwrap();
-        write(&interpretation, true)
+        write(&interpretation)
     }),
     recorded(
         "sourced_structure_assemblies",
@@ -144,23 +112,22 @@ const FIXTURES: &[Fixture] = &[
                 .unwrap();
             assert!(!interpretation.provenance().assemblies().is_empty());
             assert!(!interpretation.report().alternate_locations().is_empty());
-            write(&interpretation, true)
+            write(&interpretation)
         },
     ),
     Fixture {
         name: "sourced_structure_every_code",
         kind: NativeKind::SourcedStructure,
-        perception: true,
         build: Build::Unit,
         reads: Reads::Itself,
     },
     stable("structure_set", NativeKind::StructureSet, || {
-        write(&structure_set(), true)
+        write(&structure_set())
     }),
     stable(
         "structure_set_geometry_values",
         NativeKind::StructureSet,
-        || write(&structure_set_geometry_values(), true),
+        || write(&structure_set_geometry_values()),
     ),
     recorded(
         "sourced_structure_set",
@@ -169,49 +136,45 @@ const FIXTURES: &[Fixture] = &[
             let interpretation = pdb_entry(true)
                 .interpret_structure_set(Default::default())
                 .unwrap();
-            write(&interpretation, true)
+            write(&interpretation)
         },
     ),
     Fixture {
-        reads: Reads::Same("molecule"),
-        ..stable("unknown_ancillary_chunks", NativeKind::Molecule, || {
+        reads: Reads::Same("structure"),
+        ..stable("unknown_ancillary_chunks", NativeKind::Structure, || {
             with_unknown_chunks(*b"xtra")
         })
     },
     Fixture {
         reads: Reads::Refused("The input holds a \"Xtra\" chunk written by a newer Kekule."),
-        ..stable("unknown_critical_chunk", NativeKind::Molecule, || {
+        ..stable("unknown_critical_chunk", NativeKind::Structure, || {
             with_unknown_chunks(*b"Xtra")
         })
     },
     Fixture {
-        reads: Reads::Same("molecule"),
-        ..stable("trailing_bytes", NativeKind::Molecule, with_trailing_bytes)
+        reads: Reads::Same("topology"),
+        ..stable("trailing_bytes", NativeKind::Topology, with_trailing_bytes)
     },
     Fixture {
         reads: Reads::Refused("The input is in an early pre-release Kekule format"),
-        ..stable("pre_release", NativeKind::Molecule, pre_release)
+        ..stable("pre_release", NativeKind::Topology, pre_release)
     },
 ];
 
-fn write<'a>(source: impl Into<NativeSource<'a>>, perception: bool) -> Vec<u8> {
-    native::write(
-        source,
-        NativeWriteOptions::default().with_perception(perception),
-    )
-    .unwrap()
-    .0
+fn write<'a>(source: impl Into<NativeSource<'a>>) -> Vec<u8> {
+    native::write(source, NativeWriteOptions::default())
+        .unwrap()
+        .0
 }
 
 /// Encodes a decoded object again with the current writer.
-fn encode(object: &NativeObject, perception: bool) -> Vec<u8> {
+fn encode(object: &NativeObject) -> Vec<u8> {
     match object {
-        NativeObject::Molecule(value) => write(value.as_ref(), perception),
-        NativeObject::Topology(value) => write(value, perception),
-        NativeObject::Structure(value) => write(value, perception),
-        NativeObject::SourcedStructure(value) => write(value.as_ref(), perception),
-        NativeObject::StructureSet(value) => write(value, perception),
-        NativeObject::SourcedStructureSet(value) => write(value.as_ref(), perception),
+        NativeObject::Topology(value) => write(value.as_ref()),
+        NativeObject::Structure(value) => write(value.as_ref()),
+        NativeObject::SourcedStructure(value) => write(value.as_ref()),
+        NativeObject::StructureSet(value) => write(value.as_ref()),
+        NativeObject::SourcedStructureSet(value) => write(value.as_ref()),
         _ => unreachable!("every kind is listed"),
     }
 }
@@ -347,7 +310,7 @@ fn files_of_every_generation_read_as_the_newest_files() {
                     continue;
                 }
             };
-            let encoded = encode(&decode(&bytes, fixture, &label), fixture.perception);
+            let encoded = encode(&decode(&bytes, fixture, &label));
             if encoded != read(newest, expected.name) {
                 mismatches.push(format!(
                     "{label} does not encode to {}/{}",
@@ -381,7 +344,6 @@ fn the_newest_generation_covers_every_object_kind() {
         .map(|fixture| fixture.kind)
         .collect::<Vec<_>>();
     for kind in [
-        NativeKind::Molecule,
         NativeKind::Topology,
         NativeKind::Structure,
         NativeKind::SourcedStructure,
@@ -409,10 +371,7 @@ fn the_newest_generation_holds_every_chunk() {
         .flat_map(|(_, bytes)| chunks(bytes))
         .map(|chunk| chunk.tag)
         .collect::<Vec<_>>();
-    for tag in [
-        b"MOLE", b"pval", b"prng", b"paro", b"pcnj", b"pres", b"pcip", b"TOPO", b"GEOM", b"SSET",
-        b"PROV", b"KEND",
-    ] {
+    for tag in [b"TOPO", b"GEOM", b"SSET", b"PROV", b"KEND"] {
         assert!(
             tags.contains(tag),
             "no fixture holds a \"{}\" chunk",
@@ -474,7 +433,7 @@ fn record() {
                 Some(previous) if path(previous, fixture.name).is_file() => {
                     let bytes = read(previous, fixture.name);
                     let label = format!("{}/{}", generation_name(previous), fixture.name);
-                    encode(&decode(&bytes, fixture, &label), fixture.perception)
+                    encode(&decode(&bytes, fixture, &label))
                 }
                 _ => build(),
             },
@@ -583,12 +542,12 @@ fn unknown_chunk(tag: [u8; 4]) -> Vec<u8> {
     chunk
 }
 
-/// The `molecule` file with a chunk tagged `tag` before its first chunk,
+/// The `structure` file with a chunk tagged `tag` before its first chunk,
 /// between its chunks, and before its end marker.
 fn with_unknown_chunks(tag: [u8; 4]) -> Vec<u8> {
-    let bytes = write(&perceived_molecule(), true);
+    let bytes = write(&structure());
     let unknown = unknown_chunk(tag);
-    let mut places = [13, chunk(&bytes, b"pval"), bytes.len() - 8];
+    let mut places = [13, chunk(&bytes, b"GEOM"), bytes.len() - 8];
     places.sort_unstable();
     let mut file = Vec::new();
     let mut start = 0;
@@ -601,12 +560,12 @@ fn with_unknown_chunks(tag: [u8; 4]) -> Vec<u8> {
     resealed(file)
 }
 
-/// The `molecule` file with bytes a newer Kekule might write after the
-/// fields of its `MOLE` chunk, in a block of their own.
+/// The `topology` file with bytes a newer Kekule might write after the
+/// fields of its `TOPO` chunk, in a block of their own.
 fn with_trailing_bytes() -> Vec<u8> {
-    let bytes = write(&perceived_molecule(), true);
-    // The `MOLE` chunk ends with a zero length before the `pval` chunk.
-    let end = chunk(&bytes, b"pval") - 4;
+    let bytes = write(&topology());
+    // The `TOPO` chunk ends with a zero length before the end marker.
+    let end = chunk(&bytes, b"KEND") - 4;
     let mut file = bytes[..end].to_vec();
     let trailing = b"trailing";
     file.extend_from_slice(&(trailing.len() as u32).to_le_bytes());
@@ -621,18 +580,20 @@ fn pre_release() -> Vec<u8> {
     let mut file = vec![0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
     file.extend_from_slice(&10u32.to_le_bytes());
     file.extend_from_slice(&[1, 0, 0, 0]);
-    file.extend_from_slice(&write(&perceived_molecule(), true)[13..]);
+    file.extend_from_slice(&write(&topology())[13..]);
     file
 }
 
 #[test]
 fn hand_built_files_read_as_stated() {
-    let molecule = write(&perceived_molecule(), true);
+    let structure = write(&structure());
     let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default());
     for tag in [*b"xtra", *b"xTRA", *b"xxxx"] {
         let decoded = read(&with_unknown_chunks(tag)).unwrap();
-        assert!(encode(&decoded, true) == molecule);
+        assert!(encode(&decoded) == structure);
     }
+    let decoded = read(&with_trailing_bytes()).unwrap();
+    assert!(encode(&decoded) == write(&topology()));
     let error = read(&with_unknown_chunks(*b"Xtra")).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(
@@ -662,45 +623,66 @@ fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
-/// Phenol with valence, ring, and aromaticity perception installed as
-/// stated, and properties at every molecule scope.
-fn perceived_molecule() -> Molecule {
-    let mut molecule = smiles::to_molecules("OC1=CC=CC=C1").unwrap().remove(0);
-    let ring = (1..7).map(AtomId::new).collect::<Vec<_>>();
-    let ring_bonds = (1..7).map(BondId::new).collect::<Vec<_>>();
-    let hydrogens = [(0, 1), (1, 0), (2, 1), (3, 1), (4, 1), (5, 1), (6, 1)]
-        .map(|(atom, count)| (AtomId::new(atom), count));
-    let mut flags = vec![true; 7];
-    flags[0] = false;
-    let perception = Perception::builder()
-        .with_valence(
-            ValenceModel::RdkitLike,
-            ValenceValidation::Strict,
-            hydrogens.to_vec(),
-        )
-        .unwrap()
-        .with_rings(RingMembership::from_flags(flags.clone(), flags), None)
-        .with_aromaticity(AromaticityModel::RdkitLike, ring, ring_bonds)
-        .unwrap()
-        .build();
-    molecule.install_perception(perception).unwrap();
-    let mut properties = molecule.properties_mut();
+/// Two waters and an acetate, in an interleaved atom order, with chains,
+/// residues, both atom names, and properties at every topology scope.
+fn topology() -> Topology {
+    let water = smiles::to_topology("O").unwrap();
+    let acetate = smiles::to_topology("CC(=O)[O-]").unwrap();
+    let oxygen = AtomIndex::new(0);
+    let mut editor = TopologyEditor::new();
+    let first = editor.append(&water).unwrap().atom(oxygen).unwrap();
+    let ligand = editor.append(&acetate).unwrap();
+    let second = editor.append(&water).unwrap().atom(oxygen).unwrap();
+    let chain = editor.add_chain("B", Some("A".into())).unwrap();
+    let residue = editor
+        .add_residue(chain, "ACT", Some(1), Some("101".into()), Some("A".into()))
+        .unwrap();
+    editor
+        .set_residue_component_ids(residue, Some("ACT".into()), Some("LIG".into()))
+        .unwrap();
+    let solvent = editor.add_chain("W", None).unwrap();
+    let number = |number: u32| Some(number.to_string());
+    // The later water's residue comes first in its chain.
+    let late = editor
+        .add_residue(solvent, "HOH", None, number(201), None)
+        .unwrap();
+    let early = editor
+        .add_residue_after(late, "HOH", None, number(200), None)
+        .unwrap();
+    for index in 0..4 {
+        let atom = ligand.atom(AtomIndex::new(index)).unwrap();
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
+        editor
+            .set_label_atom_name(atom, Some(&format!("C{index}")))
+            .unwrap();
+        editor
+            .set_author_atom_name(atom, Some(&format!("X{index}")))
+            .unwrap();
+    }
+    for (residue, atom) in [(late, second), (early, first)] {
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
+        editor.set_label_atom_name(atom, Some("O")).unwrap();
+    }
+    let (mut topology, _) = editor.finish().unwrap();
+    let residue = topology.residue_of(AtomIndex::new(1)).unwrap();
+    let (chain, residue) = (residue.chain().index(), residue.index());
+    let mut properties = topology.properties_mut();
+    properties
+        .owner_mut()
+        .insert(key("title"), PropertyValue::String("fixture".into()))
+        .unwrap();
     properties
         .owner_mut()
         .insert(
             key("mass"),
-            PropertyValue::real(94.11, PropertyUnit::Dalton).unwrap(),
+            PropertyValue::real(95.07, PropertyUnit::Dalton).unwrap(),
         )
-        .unwrap();
-    properties
-        .owner_mut()
-        .insert(key("name"), PropertyValue::String("phenol".into()))
         .unwrap();
     properties
         .atoms_mut()
         .set_value(
             key("charge"),
-            AtomId::new(0),
+            AtomIndex::new(4),
             Some(PropertyValue::real(-0.5, PropertyUnit::ElementaryCharge).unwrap()),
         )
         .unwrap();
@@ -708,124 +690,13 @@ fn perceived_molecule() -> Molecule {
         .bonds_mut()
         .set_value(
             key("rotatable"),
-            BondId::new(0),
+            BondIndex::new(0),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
-    molecule
-}
-
-/// Zwitterionic alanine with a stereocenter, an isotope, and an atom map,
-/// stored without perception.
-fn plain_molecule() -> Molecule {
-    let mut molecule = smiles::to_molecules("[13CH3:5][C@H]([NH3+])C(=O)[O-]")
-        .unwrap()
-        .remove(0);
-    molecule
-        .properties_mut()
-        .owner_mut()
-        .insert(key("index"), PropertyValue::Int(-3))
-        .unwrap();
-    molecule
-}
-
-/// A phenylalanine-like zwitterion with two stereo groups and every
-/// perception section: valence, rings with their basis, aromaticity,
-/// conjugation, resonance, and CIP descriptors.
-fn fully_perceived_molecule() -> Molecule {
-    let mut molecule = smiles::to_molecules("N[C@@H](Cc1ccccc1)[C@@H](C)C(=O)[O-] |&1:1,o1:9|")
-        .unwrap()
-        .remove(0);
-    molecule.perceive().unwrap();
-    kekule::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    assert_eq!(molecule.stereo_groups().count(), 2);
-    let perception = molecule.perception();
-    assert!(perception.rings().and_then(|rings| rings.basis()).is_some());
-    assert!(perception.conjugation().is_some());
-    assert!(perception.resonance().is_some());
-    assert!(perception.cip().is_some());
-    molecule
-}
-
-/// Two waters of one definition and an acetate, in an interleaved atom order,
-/// with a chain, residues, atom sites, explicit classes, and properties.
-fn topology() -> Topology {
-    let water = Arc::new(smiles::to_molecules("O").unwrap().remove(0));
-    let acetate = smiles::to_molecules("CC(=O)[O-]").unwrap().remove(0);
-    // Publication keeps a residue's atoms together, so the acetate's first
-    // atom starts its residue, and its others wait in a residue placed after
-    // the waters until a second edit moves their sites in, which empties and
-    // so removes the waiting residue. Sites are numbered in creation order.
-    let mut editor = TopologyEditor::new();
-    let first = editor.add_molecule(Arc::clone(&water)).unwrap().atoms()[&AtomId::new(0)];
-    let ligand = editor.add_molecule(acetate).unwrap().atoms().clone();
-    let second = editor.add_molecule(water).unwrap().atoms()[&AtomId::new(0)];
-    let chain = editor.add_chain("B", Some("A".into())).unwrap();
-    let residue = editor
-        .add_residue(chain, "ACT", Some(1), Some("101".into()), Some("A".into()))
-        .unwrap();
-    let solvent = editor.add_chain("W", None).unwrap();
-    let number = |number: u32| Some(number.to_string());
-    let late = editor
-        .add_residue(solvent, "HOH", None, number(201), None)
-        .unwrap();
-    let early = editor
-        .add_residue_after(late, "HOH", None, number(200), None)
-        .unwrap();
-    let waiting = editor
-        .add_residue_after(early, "UNK", None, None, None)
-        .unwrap();
-    for index in 0..4 {
-        let metadata = AtomSiteMetadata::default()
-            .with_label_atom_id(Some(format!("C{index}")))
-            .with_type_symbol(Some("C".into()));
-        let place = if index == 0 { residue } else { waiting };
-        editor
-            .add_atom_site(place, ligand[&AtomId::new(index)], metadata)
-            .unwrap();
-    }
-    for (residue, atom) in [(late, second), (early, first)] {
-        let metadata = AtomSiteMetadata::default().with_label_atom_id(Some("O".into()));
-        editor.add_atom_site(residue, atom, metadata).unwrap();
-    }
-    let staged = editor.finish().unwrap();
-    let ligand = MoleculeInstanceId::new(1);
-    let mut editor = TopologyEditor::from_topology(staged);
-    let residue = editor.residues().next().unwrap().0;
-    let waiting = editor.residues().last().unwrap().0;
-    let sites = editor
-        .atom_sites()
-        .filter(|(_, site)| site.residue() == waiting);
-    for site in sites.map(|(site, _)| site).collect::<Vec<_>>() {
-        editor.set_atom_site_residue(site, residue).unwrap();
-    }
-    editor
-        .set_residue_class(residue, ResidueClass::Other)
-        .unwrap();
-    let atom = editor
-        .atom_handle(InstanceAtomId::new(ligand, AtomId::new(0)))
-        .unwrap();
-    editor
-        .set_molecule_class(atom, MoleculeClass::Other)
-        .unwrap();
-    let mut topology = editor.finish().unwrap();
-    let residue = topology
-        .atom_site_at(TopologyAtomIndex::new(0))
-        .unwrap()
-        .residue()
-        .id();
-    let mut properties = topology.properties_mut();
     properties
-        .owner_mut()
-        .insert(key("title"), PropertyValue::String("fixture".into()))
-        .unwrap();
-    properties
-        .molecule_instances_mut()
-        .set_value(
-            key("tag"),
-            MoleculeInstanceId::new(0),
-            Some(PropertyValue::Int(7)),
-        )
+        .chains_mut()
+        .set_value(key("tag"), chain, Some(PropertyValue::Int(7)))
         .unwrap();
     properties
         .residues_mut()
@@ -839,7 +710,7 @@ fn topology() -> Topology {
 }
 
 fn water_topology() -> Arc<Topology> {
-    Arc::new(Topology::from_molecules(smiles::to_molecules("O.O").unwrap()).unwrap())
+    Arc::new(smiles::to_topology("O.O").unwrap())
 }
 
 fn positions(seed: f64) -> Positions {
@@ -1049,19 +920,17 @@ REMARK 350   BIOMT3   2  0.000000  0.000000  1.000000        0.00000
     pdb::parse_str(&text, Default::default()).unwrap()
 }
 
-/// A molecule with every code of represented chemistry: every bond order,
+/// A topology with every code of represented chemistry: every bond order,
 /// stereo element kind, carrier, orientation, and group kind, a radical with
 /// and without a spin, charges, an isotope, fixed hydrogens, and an atom
-/// map. Every CIP descriptor and the valence, ring, and aromaticity models
-/// the other files lack are installed by hand.
-fn coded_molecule() -> Molecule {
-    let skeleton = smiles::to_molecules(
+/// map.
+fn coded_topology() -> Topology {
+    let skeleton = smiles::to_topology(
         "F/C=C/C=C\\C[C@H](Cl)[C@@H](Br)[C@](F)(I)C[S@@](=O)C/C=C/C/C=C\\[13CH2:4]CCCCC#N",
     )
-    .unwrap()
-    .remove(0);
+    .unwrap();
     let carbon = Element::from_symbol("C").unwrap();
-    let other_neighbor = |atom: AtomId, except: AtomId| {
+    let other_neighbor = |atom: AtomIndex, except: AtomIndex| {
         skeleton
             .neighbors(atom)
             .unwrap()
@@ -1145,7 +1014,7 @@ fn coded_molecule() -> Molecule {
     }
     // Zero, quadruple, and dative bonds, charges, and radicals.
     let rhenium = || Atom::new(Element::from_symbol("Re").unwrap());
-    let last = AtomId::new(skeleton.atom_count() as u32 - 1);
+    let last = AtomIndex::new(u32::try_from(skeleton.atom_count()).unwrap() - 1);
     let first_metal = editor.add_atom(rhenium().with_formal_charge(-1)).unwrap();
     editor.add_bond(last, first_metal, BondOrder::Zero).unwrap();
     let second_metal = editor.add_atom(rhenium()).unwrap();
@@ -1174,8 +1043,8 @@ fn coded_molecule() -> Molecule {
             .add_bond(second_metal, atom, BondOrder::Single)
             .unwrap();
     }
-    let mut molecule = editor.finish().unwrap();
-    let codes = molecule
+    let (mut topology, _) = editor.finish().unwrap();
+    let codes = topology
         .stereo_elements()
         .map(|(_, element)| match &element.kind {
             StereoElementKind::Tetrahedral(stereo) => {
@@ -1200,46 +1069,8 @@ fn coded_molecule() -> Molecule {
             "no stereo element has {code}: {codes}"
         );
     }
-
-    let descriptors = [
-        (tetrahedral[0], StereoDescriptor::R),
-        (tetrahedral[1], StereoDescriptor::S),
-        (tetrahedral[2], StereoDescriptor::LowerR),
-        (tetrahedral[3], StereoDescriptor::LowerS),
-        (double[0], StereoDescriptor::E),
-        (double[1], StereoDescriptor::Z),
-        (double[2], StereoDescriptor::SeqCis),
-        (double[3], StereoDescriptor::SeqTrans),
-        (axial[0], StereoDescriptor::M),
-        (axial[1], StereoDescriptor::P),
-        (axial[2], StereoDescriptor::LowerM),
-        (axial[3], StereoDescriptor::LowerP),
-    ];
-    let atoms = molecule.atom_count();
-    let bonds = molecule.bond_count();
-    let perception = Perception::builder()
-        .with_valence(
-            ValenceModel::RdkitLike,
-            ValenceValidation::Permissive,
-            (0..atoms as u32)
-                .map(|atom| (AtomId::new(atom), 0))
-                .collect(),
-        )
-        .unwrap()
-        .with_rings(
-            RingMembership::from_flags(vec![false; atoms], vec![false; bonds]),
-            Some(RingBasisState::with_depth_first_fallback(
-                RingBasisModel::FiguerasSssrLike,
-                RingSet::from_rings(Vec::new()),
-            )),
-        )
-        .with_aromaticity(AromaticityModel::Mdl, Vec::new(), Vec::new())
-        .unwrap()
-        .with_cip_descriptors(descriptors.to_vec())
-        .unwrap()
-        .build();
-    molecule.install_perception(perception).unwrap();
-    let mut properties = molecule.properties_mut();
+    assert_eq!(topology.stereo_groups().count(), 5);
+    let mut properties = topology.properties_mut();
     properties
         .owner_mut()
         .insert(key("checked"), PropertyValue::Bool(false))
@@ -1248,31 +1079,24 @@ fn coded_molecule() -> Molecule {
         .atoms_mut()
         .set_value(
             key("rank"),
-            AtomId::new(2),
+            AtomIndex::new(2),
             Some(PropertyValue::Int(i64::MIN)),
         )
         .unwrap();
-    molecule
+    topology
 }
 
-/// Butane with its first bond moved to the third carbon, so that carbon's
-/// bonds are not in ascending order, and real properties in bohr and
-/// picometres.
-fn rewired_molecule() -> Molecule {
-    let mut editor = smiles::to_molecules("CCCC")
-        .unwrap()
-        .remove(0)
-        .into_editor();
+/// Butane with its first bond moved to the third carbon, so its bonds are
+/// not in atom order, and real properties in bohr and picometres.
+fn rewired_topology() -> Topology {
+    let mut editor = smiles::to_topology("CCCC").unwrap().into_editor();
     editor
-        .set_bond_endpoints(BondId::new(0), AtomId::new(0), AtomId::new(2))
+        .set_bond_endpoints(BondIndex::new(0), AtomIndex::new(0), AtomIndex::new(2))
         .unwrap();
-    let mut molecule = editor.finish().unwrap();
-    let neighbors = molecule
-        .neighbors(AtomId::new(2))
-        .unwrap()
-        .collect::<Vec<_>>();
-    assert_eq!(neighbors, [1, 3, 0].map(AtomId::new));
-    let mut properties = molecule.properties_mut();
+    let (mut topology, _) = editor.finish().unwrap();
+    let bond = topology.bond(BondIndex::new(0)).unwrap();
+    assert_eq!((bond.a(), bond.b()), (AtomIndex::new(0), AtomIndex::new(2)));
+    let mut properties = topology.properties_mut();
     properties
         .owner_mut()
         .insert(
@@ -1284,20 +1108,19 @@ fn rewired_molecule() -> Molecule {
         .atoms_mut()
         .set_value(
             key("reach"),
-            AtomId::new(2),
+            AtomIndex::new(2),
             Some(PropertyValue::real(0.5, PropertyUnit::Picometer).unwrap()),
         )
         .unwrap();
-    molecule
+    topology
 }
 
 /// Two allenes, one with an unknown configuration, and a hexatriene's
 /// cis/trans on its middle bond.
-fn cumulene_molecule() -> Molecule {
-    let molecule = smiles::to_molecules("CC=[C@]=CC/C=C=C=C/CC=[C@@]=C(F)C")
+fn cumulene_topology() -> Topology {
+    let mut editor = smiles::to_topology("CC=[C@]=CC/C=C=C=C/CC=[C@@]=C(F)C")
         .unwrap()
-        .remove(0);
-    let mut editor = molecule.into_editor();
+        .into_editor();
     let (id, mut element) = editor
         .stereo_elements()
         .filter(|(_, element)| matches!(element.kind, StereoElementKind::Allene(_)))
@@ -1309,67 +1132,19 @@ fn cumulene_molecule() -> Molecule {
     };
     stereo.orientation = None;
     editor.replace_stereo_element(id, element).unwrap();
-    let molecule = editor.finish().unwrap();
-    assert_eq!(molecule.stereo_elements().count(), 3);
-    molecule
+    let (topology, _) = editor.finish().unwrap();
+    assert_eq!(topology.stereo_elements().count(), 3);
+    topology
 }
 
 /// Methane with a string property longer than a block.
-fn long_string_molecule() -> Molecule {
-    let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
+fn long_string_topology() -> Topology {
+    let mut topology = smiles::to_topology("C").unwrap();
     let text = "0123456789abcdef".repeat(4_200);
-    molecule
+    topology
         .properties_mut()
         .owner_mut()
         .insert(key("notes"), PropertyValue::String(text))
         .unwrap();
-    molecule
-}
-
-/// A topology of nine one-atom molecules, eight with each molecule class set
-/// explicitly, and of a chain whose residues have each residue class, all
-/// but one set explicitly.
-fn classified_topology() -> Topology {
-    let mut editor = TopologyEditor::new();
-    let classes = [
-        MoleculeClass::Protein,
-        MoleculeClass::Dna,
-        MoleculeClass::Rna,
-        MoleculeClass::Carbohydrate,
-        MoleculeClass::Water,
-        MoleculeClass::Ion,
-        MoleculeClass::SmallMolecule,
-        MoleculeClass::Other,
-    ];
-    for (index, symbol) in ["C", "N", "O", "S", "P", "F", "Cl", "Br", "I"]
-        .into_iter()
-        .enumerate()
-    {
-        let molecule = smiles::to_molecules(symbol).unwrap().remove(0);
-        let added = editor.add_molecule(molecule).unwrap();
-        if let Some(&class) = classes.get(index) {
-            let atom = added.atoms()[&AtomId::new(0)];
-            editor.set_molecule_class(atom, class).unwrap();
-        }
-    }
-    let chain = editor.add_chain("A", None).unwrap();
-    let classes = [
-        Some(ResidueClass::AminoAcid),
-        Some(ResidueClass::DnaNucleotide),
-        Some(ResidueClass::RnaNucleotide),
-        Some(ResidueClass::Carbohydrate),
-        Some(ResidueClass::Water),
-        Some(ResidueClass::Ion),
-        Some(ResidueClass::Other),
-        None,
-    ];
-    for (number, class) in classes.into_iter().enumerate() {
-        let residue = editor
-            .add_residue(chain, "UNK", Some(number as i32 + 1), None, None)
-            .unwrap();
-        if let Some(class) = class {
-            editor.set_residue_class(residue, class).unwrap();
-        }
-    }
-    editor.finish().unwrap()
+    topology
 }

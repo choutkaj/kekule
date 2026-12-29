@@ -15,7 +15,6 @@ use kekule::perception::rings::{self, RingPerceptionOptions};
 use kekule::descriptors::RotatableBondOptions;
 use kekule::stereo::{self, cleanup::StereoCandidate};
 use kekule::substructure::{PreparedTopologyTarget, SubstructureMatchOptions};
-use kekule::topology::Topology;
 use kekule::{descriptors, molfile, sdf, smiles};
 use kekule::{
     molecule::BondOrder,
@@ -65,7 +64,7 @@ pub(crate) fn observe(
         "symmetry" => symmetry(&components, &mut facts),
         "formula" => formula(&components, &mut facts)?,
         "rotatable" => rotatable(&components, &mut facts)?,
-        "smarts" => smarts(components, options, &mut facts)?,
+        "smarts" => smarts(&components, options, &mut facts)?,
         "uff" => uff::facts(&components, &mut facts)?,
         other => {
             return Err(Failure::new(
@@ -78,11 +77,11 @@ pub(crate) fn observe(
 }
 
 fn prepare(component: &mut Component) -> Result<(), Failure> {
-    let molecule = &mut component.molecule;
-    molecule
+    let topology = &mut component.topology;
+    topology
         .perceive()
         .map_err(|e| Failure::new("perception", e))?;
-    let mut editor = molecule.to_editor();
+    let mut editor = topology.edit();
     stereo::cleanup::cleanup_stereo(&mut editor, Default::default())
         .map_err(|e| Failure::new("stereo", e))?;
     if let Some(positions) = &component.positions {
@@ -95,8 +94,9 @@ fn prepare(component: &mut Component) -> Result<(), Failure> {
         stereo::cleanup::cleanup_stereo(&mut editor, Default::default())
             .map_err(|e| Failure::new("stereo", e))?;
     }
-    *molecule = editor.finish().map_err(|e| Failure::new("stereo", e))?;
-    molecule
+    // Stereo edits keep every atom, so atom indices still key `source`.
+    (*topology, _) = editor.finish().map_err(|e| Failure::new("stereo", e))?;
+    topology
         .perceive()
         .map_err(|e| Failure::new("perception", e))
 }
@@ -128,10 +128,10 @@ fn min_atom(component: &Component) -> usize {
 
 fn parse(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
-        let molecule = &component.molecule;
-        for (id, atom) in molecule.atoms() {
+        let topology = &component.topology;
+        for (id, atom) in topology.atoms() {
             let i = component.atom(id);
-            let hydrogens = molecule.total_hydrogens(id);
+            let hydrogens = topology.total_hydrogens(id);
             let radicals = atom.radical().map(|r| r.electron_count()).unwrap_or(0);
             facts.push(json!(["atom", i, "element", atom.element().symbol()]));
             facts.push(json!(["atom", i, "isotope", atom.isotope()]));
@@ -140,7 +140,7 @@ fn parse(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
             facts.push(json!(["atom", i, "hydrogens", hydrogens]));
             facts.push(json!(["atom", i, "map", atom.atom_map()]));
         }
-        for (_, bond) in molecule.bonds() {
+        for (_, bond) in topology.bonds() {
             let [a, b] = ends(component, bond);
             facts.push(json!(["bond", a, b, "order", order(bond.order())]));
         }
@@ -158,7 +158,7 @@ fn coordinates(components: &[Component], facts: &mut Facts) -> Result<(), Failur
         let Some(positions) = &component.positions else {
             continue;
         };
-        for id in component.molecule.atom_ids() {
+        for id in component.topology.atom_ids() {
             let point = positions
                 .get(id.index())
                 .expect("indices are within the positions")
@@ -188,11 +188,11 @@ fn permutation_parity(values: &[i64]) -> u8 {
 /// double-bond and atropisomer reference carriers.
 fn reference_carrier(
     component: &Component,
-    center: kekule::molecule::AtomId,
-    other: kekule::molecule::AtomId,
+    center: kekule::topology::AtomIndex,
+    other: kekule::topology::AtomIndex,
 ) -> Result<i64, Failure> {
     Ok(component
-        .molecule
+        .topology
         .neighbors(center)
         .ok_or_else(|| Failure::new("stereo", "missing atom"))?
         .filter(|id| *id != other)
@@ -204,7 +204,7 @@ fn reference_carrier(
 /// Stereo as canonical parity over source indices. Carriers -1 and -2 are an
 /// implicit hydrogen and an implicit lone pair.
 fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure> {
-    let molecule = &component.molecule;
+    let topology = &component.topology;
     let carrier = |c: &StereoCarrier| match c {
         StereoCarrier::Atom(id) => component.atom(*id) as i64,
         StereoCarrier::ImplicitHydrogen => -1,
@@ -212,7 +212,7 @@ fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure>
         other => unimplemented!("the observer does not report {other:?}"),
     };
     let mut members: BTreeMap<StereoElementId, Value> = BTreeMap::new();
-    for (id, element) in molecule.stereo_elements() {
+    for (id, element) in topology.stereo_elements() {
         let (kind, focus, carriers, parity) = match &element.kind {
             StereoElementKind::Tetrahedral(s) => {
                 let mut carriers = s.carriers.iter().map(carrier).collect::<Vec<_>>();
@@ -247,7 +247,7 @@ fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure>
                 ("double_bond", focus.to_vec(), reference.to_vec(), parity)
             }
             StereoElementKind::Axis(s) => {
-                let bond = molecule
+                let bond = topology
                     .bond(s.axis)
                     .ok_or_else(|| Failure::new("stereo", "missing bond"))?;
                 let selected = s.carriers.iter().map(carrier).collect::<Vec<_>>();
@@ -274,14 +274,14 @@ fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure>
                 // Each end's reference is its lowest-numbered neighbor
                 // outside the chain, as at an axis.
                 let chain_neighbor = |end| {
-                    molecule
+                    topology
                         .neighbors(end)
                         .into_iter()
                         .flatten()
                         .find(|&n| {
-                            molecule
+                            topology
                                 .bond_between(end, n)
-                                .and_then(|b| molecule.bond(b))
+                                .and_then(|b| topology.bond(b))
                                 .is_some_and(|b| b.order() == BondOrder::Double)
                         })
                         .ok_or_else(|| Failure::new("stereo", "allene end without a double bond"))
@@ -312,7 +312,7 @@ fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure>
         facts.push(json!(["stereo", kind, focus, "parity", parity]));
         members.insert(id, json!([kind, focus]));
     }
-    for (_, group) in molecule.stereo_groups() {
+    for (_, group) in topology.stereo_groups() {
         let mut group_members = group
             .members
             .iter()
@@ -344,22 +344,22 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
     let mut sizes = BTreeMap::<usize, usize>::new();
     for component in components.iter_mut() {
         rings::perceive_rings(
-            &mut component.molecule,
+            &mut component.topology,
             RingPerceptionOptions::membership_only(),
         )
         .expect("membership perception cannot fail");
         let membership = component
-            .molecule
+            .topology
             .perception()
             .rings()
             .map(|rings| rings.membership())
             .expect("rings installed")
             .clone();
-        let ring_options = RingPerceptionOptions::for_molecule(&component.molecule);
-        rings::perceive_rings(&mut component.molecule, ring_options)
+        let ring_options = RingPerceptionOptions::for_molecule(&component.topology);
+        rings::perceive_rings(&mut component.topology, ring_options)
             .map_err(|e| Failure::new("rings", e))?;
         let ring_set = component
-            .molecule
+            .topology
             .perception()
             .rings()
             .and_then(|rings| rings.ring_set())
@@ -368,8 +368,8 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
         for ring in ring_set.rings() {
             *sizes.entry(ring.atoms().len()).or_default() += 1;
         }
-        let molecule = &component.molecule;
-        for id in molecule.atom_ids() {
+        let topology = &component.topology;
+        for id in topology.atom_ids() {
             facts.push(json!([
                 "atom",
                 component.atom(id),
@@ -377,7 +377,7 @@ fn ring_facts(components: &mut [Component], facts: &mut Facts) -> Result<(), Fai
                 membership.atom_in_ring(id)
             ]));
         }
-        for (id, bond) in molecule.bonds() {
+        for (id, bond) in topology.bonds() {
             let [a, b] = ends(component, bond);
             facts.push(json!([
                 "bond",
@@ -408,20 +408,20 @@ fn aromaticity_facts(
     };
     for component in components.iter_mut() {
         if model != AromaticityModel::RdkitLike {
-            aromaticity::perceive_aromaticity(&mut component.molecule, model, Default::default())
+            aromaticity::perceive_aromaticity(&mut component.topology, model, Default::default())
                 .map_err(|e| Failure::new("aromaticity", e))?;
         }
-        let molecule = &component.molecule;
-        for id in molecule.atom_ids() {
-            let aromatic = molecule
+        let topology = &component.topology;
+        for id in topology.atom_ids() {
+            let aromatic = topology
                 .perception()
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(id));
             facts.push(json!(["atom", component.atom(id), "aromatic", aromatic]));
         }
-        for (id, bond) in molecule.bonds() {
+        for (id, bond) in topology.bonds() {
             let [a, b] = ends(component, bond);
-            let aromatic = molecule
+            let aromatic = topology
                 .perception()
                 .aromaticity()
                 .map(|aromaticity| aromaticity.bond_is_aromatic(id));
@@ -433,10 +433,10 @@ fn aromaticity_facts(
 
 fn conjugation(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
-        let molecule = &component.molecule;
-        for (id, bond) in molecule.bonds() {
+        let topology = &component.topology;
+        for (id, bond) in topology.bonds() {
             let [a, b] = ends(component, bond);
-            let conjugated = molecule
+            let conjugated = topology
                 .perception()
                 .conjugation()
                 .map(|conjugation| conjugation.bond_is_conjugated(id));
@@ -450,8 +450,8 @@ fn conjugation(components: &[Component], facts: &mut Facts) -> Result<(), Failur
 /// contributor is identified by its nonzero charges and non-single bonds.
 fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components.iter() {
-        let molecule = &component.molecule;
-        let structures = resonance::enumerate_resonance(molecule, Default::default())
+        let topology = &component.topology;
+        let structures = resonance::enumerate_resonance(topology, Default::default())
             .map_err(|e| Failure::new("resonance", e))?;
         for group in structures.groups() {
             let mut atoms = group
@@ -463,7 +463,7 @@ fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Fa
             let mut bonds = group
                 .bonds()
                 .iter()
-                .map(|&id| molecule.bond(id).map(|bond| ends(component, bond)))
+                .map(|&id| topology.bond(id).map(|bond| ends(component, bond)))
                 .collect::<Option<Vec<_>>>()
                 .ok_or_else(|| Failure::new("resonance", "missing bond"))?;
             bonds.sort_unstable();
@@ -481,7 +481,7 @@ fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Fa
             let mut bonds = Vec::new();
             for (id, bond_order) in contributor.bond_orders() {
                 if bond_order != BondOrder::Single {
-                    let bond = molecule
+                    let bond = topology
                         .bond(id)
                         .ok_or_else(|| Failure::new("resonance", "missing bond"))?;
                     bonds.push((ends(component, bond), order(bond_order).to_string()));
@@ -519,8 +519,8 @@ fn resonance_facts(components: &[Component], facts: &mut Facts) -> Result<(), Fa
 
 fn candidates(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
-        let molecule = &component.molecule;
-        for candidate in stereo::cleanup::detect_stereo_candidates(molecule, Default::default())
+        let topology = &component.topology;
+        for candidate in stereo::cleanup::detect_stereo_candidates(topology, Default::default())
             .map_err(|e| Failure::new("stereo", e))?
         {
             match candidate {
@@ -534,7 +534,7 @@ fn candidates(components: &[Component], facts: &mut Facts) -> Result<(), Failure
                     ]));
                 }
                 StereoCandidate::DoubleBond { bond, .. } => {
-                    let bond = molecule
+                    let bond = topology
                         .bond(bond)
                         .ok_or_else(|| Failure::new("stereo", "missing bond"))?;
                     facts.push(json!([
@@ -586,12 +586,12 @@ fn descriptor(descriptor: StereoDescriptor) -> &'static str {
 /// labels both on the bond.
 fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components.iter_mut() {
-        stereo::cip::assign_cip_descriptors(&mut component.molecule, Default::default())
+        stereo::cip::assign_cip_descriptors(&mut component.topology, Default::default())
             .map_err(|e| Failure::new("cip", e))?;
         let component = &*component;
-        let molecule = &component.molecule;
-        for (id, element) in molecule.stereo_elements() {
-            let Some(label) = molecule
+        let topology = &component.topology;
+        for (id, element) in topology.stereo_elements() {
+            let Some(label) = topology
                 .perception()
                 .cip()
                 .and_then(|cip| cip.cip_descriptor(id))
@@ -606,7 +606,7 @@ fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
                     ("bond", focus)
                 }
                 StereoElementKind::Axis(s) => {
-                    let bond = molecule
+                    let bond = topology
                         .bond(s.axis)
                         .ok_or_else(|| Failure::new("cip", "missing bond"))?;
                     ("bond", ends(component, bond).to_vec())
@@ -623,7 +623,7 @@ fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
 /// Atom equivalence classes within each component.
 fn symmetry(components: &[Component], facts: &mut Facts) {
     for component in components {
-        let ranking = descriptors::canonical_atom_ranking(&component.molecule);
+        let ranking = descriptors::canonical_atom_ranking(&component.topology);
         let mut classes = BTreeMap::<u32, Vec<usize>>::new();
         for (atom, rank) in ranking.iter() {
             classes.entry(rank).or_default().push(component.atom(atom));
@@ -638,7 +638,7 @@ fn symmetry(components: &[Component], facts: &mut Facts) {
 fn formula(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
         let formula =
-            molecular_formula(&component.molecule).map_err(|e| Failure::new("formula", e))?;
+            molecular_formula(&component.topology).map_err(|e| Failure::new("formula", e))?;
         let first = min_atom(component);
         for (element, isotope, count) in formula.terms() {
             facts.push(json!([
@@ -657,11 +657,11 @@ fn formula(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
 
 fn rotatable(components: &[Component], facts: &mut Facts) -> Result<(), Failure> {
     for component in components {
-        let molecule = &component.molecule;
-        let detected = descriptors::rotatable_bonds(molecule, RotatableBondOptions::STRICT)
+        let topology = &component.topology;
+        let detected = descriptors::rotatable_bonds(topology, RotatableBondOptions::STRICT)
             .map_err(|e| Failure::new("rotatable", e))?;
         for &id in detected.bond_ids() {
-            let bond = molecule
+            let bond = topology
                 .bond(id)
                 .ok_or_else(|| Failure::new("rotatable", "missing bond"))?;
             let [a, b] = ends(component, bond);
@@ -673,18 +673,17 @@ fn rotatable(components: &[Component], facts: &mut Facts) -> Result<(), Failure>
 
 /// Every query in `options.queries` against this record as one target. Each
 /// match lists source atom indices in query atom order.
-fn smarts(components: Vec<Component>, options: &Value, facts: &mut Facts) -> Result<(), Failure> {
+fn smarts(components: &[Component], options: &Value, facts: &mut Facts) -> Result<(), Failure> {
     let queries = options["queries"]
         .as_array()
         .ok_or_else(|| Failure::new("request", "smarts needs options.queries"))?;
-    let sources = components
-        .iter()
-        .map(|component| component.source.clone())
+    let combined = input::combine(components, "smarts")?;
+    let sources = combined
+        .topology
+        .atom_ids()
+        .map(|atom| combined.source(components, atom))
         .collect::<Vec<_>>();
-    let topology = Arc::new(
-        Topology::from_molecules(components.into_iter().map(|c| c.molecule))
-            .map_err(|e| Failure::new("smarts", e))?,
-    );
+    let topology = Arc::new(combined.topology);
     let target = PreparedTopologyTarget::new(&topology);
     let match_options = SubstructureMatchOptions::default()
         .with_max_matches(MAX_MATCHES)
@@ -712,7 +711,7 @@ fn smarts(components: Vec<Component>, options: &Value, facts: &mut Facts) -> Res
                 found
                     .atoms()
                     .iter()
-                    .map(|atom| sources[atom.instance().index()][atom.atom().index()])
+                    .map(|atom| sources[atom.index()])
                     .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
@@ -732,8 +731,7 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
             for component in &mut components {
                 prepare(component)?;
             }
-            let topology = Topology::from_molecules(components.into_iter().map(|c| c.molecule))
-                .map_err(|e| Failure::new("write", e))?;
+            let topology = input::combine(&components, "write")?.topology;
             let mode = if target == "smiles-canonical" {
                 smiles::SmilesWriteMode::Canonical
             } else {

@@ -1,9 +1,9 @@
 //! [`NaglModel`] as a [`ChargeModel`] of Kekule's charge contract, and the
 //! origin detail of its charges.
 use kekule::charges::{
-    ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, ChargeSystem,
-    ComputedCharges, DefinitionCharges,
+    ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges,
 };
+use kekule::topology::Molecule;
 
 use crate::{ModelIdentity, NaglCharges, NaglModel, NaglSource};
 
@@ -76,22 +76,21 @@ impl NaglCharges {
     }
 }
 
-/// Charges each molecule definition once with [`NaglModel::assign_charges`].
+/// Charges a molecule with [`NaglModel::assign_charges`].
 ///
-/// The model is named `openff.nagl`, needs no coordinates, and gives each
-/// instance the [`ChargeOrigin`] of its definition's [`NaglOrigin`].
-/// A definition the model cannot charge fails as [`ChargeError::Model`]
-/// naming it, with the [`crate::NaglError`] as the source.
+/// The model is named `openff.nagl`, needs no coordinates, and gives the
+/// molecule the [`ChargeOrigin`] of its [`NaglOrigin`].
+/// [`kekule::charges::assign`] charges each unique molecule once. A molecule
+/// the model cannot charge fails as [`ChargeError::Model`] naming it, with
+/// the [`crate::NaglError`] as the source.
 impl ChargeModel for NaglModel {
     fn name(&self) -> ChargeModelName {
         NAME
     }
 
-    fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        ComputedCharges::per_definition(system.topology(), |definition| {
-            let assigned = self.assign_charges(definition.molecule())?;
-            let origin = ChargeOrigin::from(assigned.origin());
-            Ok::<_, crate::NaglError>(DefinitionCharges::new(assigned.charges, origin))
-        })
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+        let assigned = self.assign_charges(molecule).map_err(ChargeError::model)?;
+        let origin = ChargeOrigin::from(assigned.origin());
+        Ok(MoleculeCharges::new(assigned.charges, origin))
     }
 }

@@ -5,7 +5,7 @@ use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::structure::observation::{merged_total, next_total, observations, observe_each};
 use crate::structure::{AsStructureView, MergeMismatch, ObservationError, StructureSet};
-use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
+use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
 /// The share `w / (W + w)` of a weight `w` added to a total `W`, and the
@@ -97,7 +97,7 @@ fn update_moments(
 /// that does not wait on the one before. Otherwise the new extent is twice
 /// the largest magnitude, so that coordinates moving a little further keep it
 /// too.
-fn observed_extent(extent: f64, atoms: &[TopologyAtomIndex], positions: &[Point3]) -> Option<f64> {
+fn observed_extent(extent: f64, atoms: &[AtomIndex], positions: &[Point3]) -> Option<f64> {
     let within = atoms.iter().fold(true, |within, atom| {
         let p = positions[atom.index()];
         within & (p.x.abs() <= extent) & (p.y.abs() <= extent) & (p.z.abs() <= extent)
@@ -201,7 +201,7 @@ fn combine_into(
 /// }
 /// let result = rmsf.finish()?;
 /// for (atom, fluctuation) in result.atoms() {
-///     let residue = result.selection().topology().atom(atom).and_then(|atom| atom.residue());
+///     let residue = result.selection().topology().residue_of(atom);
 ///     // Atom identity, optional residue, and the unit-bearing value stay associated.
 ///     # let _ = (residue, fluctuation);
 /// }
@@ -297,7 +297,7 @@ impl RmsfAccumulator {
         if let Err(slot) = updated {
             return Err(ObservationError::NumericalFailure {
                 index,
-                atom: self.atom_id(slot),
+                atom: self.atom(slot),
             });
         }
         self.extent = extent.unwrap_or(f64::INFINITY);
@@ -358,7 +358,7 @@ impl RmsfAccumulator {
             );
             if let Err(slot) = updated {
                 return Err(ObservationError::MergeNumericalFailure {
-                    atom: self.atom_id(slot),
+                    atom: self.atom(slot),
                 });
             }
             self.extent = extent;
@@ -368,11 +368,8 @@ impl RmsfAccumulator {
         Ok(())
     }
 
-    fn atom_id(&self, slot: usize) -> InstanceAtomId {
-        self.selection
-            .topology()
-            .atom_id(self.selection.indices()[slot])
-            .expect("validated selection")
+    fn atom(&self, slot: usize) -> AtomIndex {
+        self.selection.indices()[slot]
     }
 
     /// The number of structures observed so far.
@@ -440,10 +437,12 @@ impl RmsfResult {
     }
 
     /// Resolves each value to its source atom. Residues can be obtained through
-    /// `result.selection().topology().atom(atom).and_then(|atom| atom.residue())`.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (InstanceAtomId, Length)> + '_ {
+    /// `result.selection().topology().residue_of(atom)`.
+    pub fn atoms(&self) -> impl ExactSizeIterator<Item = (AtomIndex, Length)> + '_ {
         self.selection
-            .atom_ids()
+            .indices()
+            .iter()
+            .copied()
             .zip(self.values.iter().map(|value| Length::from_nm(*value)))
     }
 }

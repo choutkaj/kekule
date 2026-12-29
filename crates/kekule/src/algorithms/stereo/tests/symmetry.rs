@@ -1,8 +1,10 @@
 use crate::molecule::{
-    AtomId, BondId, DoubleBondOrientation, DoubleBondStereo, MoleculeEditor, StereoCarrier,
-    StereoElement, StereoElementKind, StereoGroupKind,
+    DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
+    StereoGroupKind,
 };
 use crate::test_fixtures::read_smiles;
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::{stereo as stereo_api, stereo::cleanup::StereoCandidate};
 
 #[test]
@@ -25,7 +27,7 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
             let mut order: Vec<_> = original.atoms().collect();
             order.reverse();
             order.rotate_left(shift);
-            let mut editor = MoleculeEditor::new();
+            let mut editor = TopologyEditor::new();
             let atoms: BTreeMap<_, _> = order
                 .into_iter()
                 .map(|(id, atom)| (id, editor.add_atom(atom.clone()).unwrap()))
@@ -72,7 +74,7 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
                 }
                 editor.add_stereo_element(element).unwrap();
             }
-            let reordered = editor.finish().unwrap();
+            let reordered = editor.finish().unwrap().0;
             let expected: BTreeSet<_> = expected
                 .iter()
                 .map(|candidate| match candidate {
@@ -103,7 +105,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
     // after the edit, its assertion stays until cleanup.
     let mut trimmed = read_smiles("F[C@](CC)(CCC)C[C@H](Cl)Br |&1:1,8|")
         .unwrap()
-        .to_editor();
+        .edit();
     let groups: Vec<_> = trimmed.stereo_groups().map(|(id, _)| id).collect();
     for group in groups {
         trimmed.remove_stereo_group(group).unwrap();
@@ -113,7 +115,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         .into_iter()
         .map(|id| trimmed.remove_stereo_element(id).unwrap())
         .collect();
-    trimmed.delete_atom(AtomId::new(6)).unwrap();
+    trimmed.delete_atom(AtomIndex::new(6)).unwrap();
     let members = stated
         .into_iter()
         .map(|mut element| {
@@ -127,7 +129,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
             members,
         })
         .unwrap();
-    let mut molecule = trimmed.finish().unwrap();
+    let mut molecule = trimmed.finish().unwrap().0;
     molecule.perceive().unwrap();
     assert_eq!(
         molecule.stereo_elements().count(),
@@ -139,7 +141,7 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         .stereo_elements()
         .map(|(id, element)| (id, element.clone()))
         .collect();
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     for options in [
         stereo_api::StereoSearchOptions::default()
             .with_max_atoms(1)
@@ -156,15 +158,15 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
     }
     let report = stereo_api::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
     assert_eq!(report.removed_elements, vec![elements[0].0]);
-    let (cleaned, ids) = editor.finish_with_correspondence().unwrap();
+    let (cleaned, _) = editor.finish().unwrap();
     assert_eq!(cleaned.stereo_elements().count(), 1);
     // The removed element's slot is dropped; the survivor is renumbered.
-    let survivor = ids.stereo_element(elements[1].0).unwrap();
+    let (survivor, kept) = cleaned.stereo_elements().next().unwrap();
     assert_eq!(survivor, elements[0].0);
+    let (group_id, group) = cleaned.stereo_groups().next().unwrap();
     let mut expected = elements[1].1.clone();
-    expected.group = expected.group.and_then(|group| ids.stereo_group(group));
-    assert_eq!(cleaned.stereo_element(survivor).unwrap(), &expected);
-    let group = cleaned.stereo_groups().next().unwrap().1;
+    expected.group = Some(group_id);
+    assert_eq!(kept, &expected);
     assert_eq!(group.kind, StereoGroupKind::And);
     assert_eq!(group.members, vec![survivor]);
     assert!(cleaned.perception().valence().is_some());
@@ -190,26 +192,26 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
     let id = editor
         .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
             DoubleBondStereo {
-                bond: BondId::new(0),
-                left: AtomId::new(0),
-                right: AtomId::new(1),
-                left_carrier: StereoCarrier::Atom(AtomId::new(5)),
-                right_carrier: StereoCarrier::Atom(AtomId::new(2)),
+                bond: BondIndex::new(0),
+                left: AtomIndex::new(0),
+                right: AtomIndex::new(1),
+                left_carrier: StereoCarrier::Atom(AtomIndex::new(5)),
+                right_carrier: StereoCarrier::Atom(AtomIndex::new(2)),
                 orientation: Some(DoubleBondOrientation::Together),
             },
         )))
         .unwrap();
-    let mut molecule = editor.finish().unwrap();
+    let mut molecule = editor.finish().unwrap().0;
     molecule.perceive().unwrap();
     assert!(molecule.stereo_element(id).is_some());
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     assert_eq!(
         stereo_api::cleanup::cleanup_stereo(&mut editor, Default::default())
             .unwrap()
             .removed_elements,
         vec![id]
     );
-    assert_eq!(editor.finish().unwrap().stereo_elements().count(), 0);
+    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
     assert_eq!(molecule.stereo_elements().count(), 1);
 }
 
@@ -217,13 +219,13 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
 fn stereo_cleanup_preserves_and_reports_unclassified_geometry() {
     let molecule = read_smiles("C([Sb@](F)Cl)([Sb@@](F)Cl)(Br)I").unwrap();
     let before = molecule.clone();
-    let mut editor = molecule.to_editor();
+    let mut editor = molecule.edit();
     let result = stereo_api::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
     assert!(result.removed_elements.is_empty());
     assert_eq!(result.unclassified_elements.len(), 2);
-    assert_eq!(editor.finish().unwrap(), before);
+    assert_eq!(editor.finish().unwrap().0, before);
     let candidates =
         stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
     assert!(candidates.iter().any(|candidate| matches!(candidate,
-        StereoCandidate::Tetrahedral { center, .. } if *center == AtomId::new(0))));
+        StereoCandidate::Tetrahedral { center, .. } if *center == AtomIndex::new(0))));
 }

@@ -37,11 +37,11 @@ Sister crates add the rest of the workspace:
 
 ## Concepts
 
-`Molecule` is the foundational type storing one molecule without its geometry. `Molecule` must be a connected graph. Its graph of atoms, bonds and represented stereo owns authoritative chemistry, while its `Perception` stores derived chemical perception such as rings and aromaticity. `Topology` is a collection of one or more `Molecule`s together with their hierarchy of chains, residues, and atom sites, read through `ChainView`, `ResidueView`, and `AtomSiteView`. `Molecule`s in `Topology` are not stored naively, but as `MoleculeDefinition`s and instances. For example, a hundred water molecules will be stored as one definition and a hundred instances. Coordinates are detached from `Molecule` and `Topology`: they live in a `Geometry`, which is where the atoms are plus the per-atom state recorded at that arrangement: `Positions`, an optional periodic cell, and geometry properties, with velocities and forces where a source records them.
+`Topology` is the foundational type: the chemistry of a system without its geometry. It stores atoms, bonds and represented stereo in flat columns indexed by `AtomIndex` and `BondIndex`, together with a hierarchy of chains and residues, read through `ChainView` and `ResidueView`, and its `Perception`, derived chemistry such as rings and aromaticity. A topology may be disconnected. Its molecules are its connected components, derived on request: `molecules()` gives `Molecule` views that borrow the topology, and `unique_molecules()` groups equal molecules, so work such as perception or partial charges is done once for a hundred waters and copied to each. Coordinates are detached from `Topology`: they live in a `Geometry`, which is where the atoms are plus the per-atom state recorded at that arrangement: `Positions`, an optional periodic cell, and geometry properties, with velocities and forces where a source records them. A `TopologyEditor` edits a topology and returns the edited one with an `EditMap` from old to new indices.
 ```text
-Molecule  = Graph + Perception + Properties
-Topology  = collection of Molecules (stored as definitions and instances) + Hierarchy
-Hierarchy = Chain -> Residue -> AtomSite
+Topology  = atoms + bonds + stereo + Hierarchy + Perception + properties
+Molecule  = a view of one connected component of a Topology
+Hierarchy = Chain -> Residue -> atoms
 ```
 Higher, modeling-oriented objects are built around `Topology` and contain actual instances of molecules including their coordinates. A `Structure` is a topology with one geometry of it. A `StructureSet` holds many geometries of one system in memory. Each geometry carries its own time and step and its own properties, such as the energy of an optimization step or the coordinate of a scan point, and `StructureSet::column` reads one such property across the set; the set itself gives its order no meaning. Optional log weights, one natural log per geometry as a plain slice, weigh a set's geometries in RMSF, contact occupancy, and clustering, and a `Clustering` groups some of its geometries into clusters, each with a representative. Both are values beside the set, indexed by its geometries; reweighting, landscapes, and sampling records belong to the host. `StructureSet::select` copies chosen geometries, such as every tenth frame. An indexed trajectory file (`traj::io::open_indexed_trajectory(..)?.into_indexed_trajectory()`, a `traj::IndexedTrajectory`) reads any geometry by index and loads chosen ones into a set; streaming readers fill one reused `Geometry` frame by frame, and RMSF and contact-occupancy accumulators observe each frame in turn.
 
@@ -84,8 +84,8 @@ use kekule::{
 
 fn main() -> Result<(), Box<dyn Error>> {
     // A dot-free SMILES produces one connected molecule.
-    let mut molecules = smiles::to_molecules("C[C@@H](C(=O)O)N")?;
-    let mut molecule = molecules.pop().expect("SMILES contains one molecule");
+    let mut molecule = smiles::to_topology("C[C@@H](C(=O)O)N")?;
+    assert!(molecule.is_connected());
     molecule.perceive()?;
 
     println!("atoms: {}", molecule.atom_count());
@@ -128,13 +128,13 @@ use std::{
 use kekule::{
     mmcif::{self, MmcifBlockSource, MmcifWriteOptions},
     sdf::{self, SdfWriteOptions},
-    structure::{Structure, StructureEditor},
+    structure::Structure,
 };
 
 fn print_structure(label: &str, structure: &Structure) {
     println!(
         "{label}: {} molecules, {} atoms, {} bonds",
-        structure.topology().instance_count(),
+        structure.topology().molecule_count(),
         structure.atom_count(),
         structure.topology().bond_count(),
     );
@@ -145,7 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let sdf_document = sdf::parse_str(&fs::read_to_string("ligand.sdf")?, Default::default())?;
     let sdf_record = sdf_document.records().first().expect("SDF has a record");
     let sdf_structure = sdf_record.interpret(Default::default())?.into_structure();
-    assert_eq!(sdf_structure.topology().instance_count(), 1);
+    assert!(sdf_structure.topology().is_connected());
     print_structure("SDF structure", &sdf_structure);
     sdf::write_to(
         &mut File::create("ligand-copy.sdf")?,
@@ -158,7 +158,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let cif_document = mmcif::parse_str(&fs::read_to_string("cofactor.cif")?, Default::default())?;
     let cif_interpretation = cif_document.interpret(Default::default())?;
     let cif_structure = cif_interpretation.structure();
-    assert_eq!(cif_structure.topology().instance_count(), 1);
+    assert!(cif_structure.topology().is_connected());
     print_structure("mmCIF structure", cif_structure);
     // Writing with the provenance keeps the source entity semantics.
     let block = MmcifBlockSource::from(&cif_interpretation);
@@ -168,17 +168,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         MmcifWriteOptions::default(),
     )?;
 
-    // Combine both structures in one structure editor
-    let mut editor = StructureEditor::new();
-    editor.add_molecule(
-        sdf_structure.topology().instances().next().unwrap().molecule().clone(),
-        sdf_structure.positions(),
-    )?;
-    editor.add_molecule(
-        cif_structure.topology().instances().next().unwrap().molecule().clone(),
-        cif_structure.positions(),
-    )?;
-    let combined = editor.finish()?;
+    // Append the cofactor to the ligand's topology, then give the edited
+    // structure the cofactor's positions for the atoms it added.
+    let mut editor = sdf_structure.topology().edit();
+    editor.append(cif_structure.topology())?;
+    let (topology, map) = editor.finish()?;
+    let combined = sdf_structure.edited(topology, &map, cif_structure.positions().values())?;
     print_structure("combined structure", &combined);
 
     // Write the combined Structure into mmCIF file

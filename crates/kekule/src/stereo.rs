@@ -1,10 +1,10 @@
 //! Represented stereochemistry, its validation, and stereo algorithms.
 //!
-//! The root holds the stereo elements and groups a [`Molecule`](crate::molecule::Molecule)
-//! represents, the [`CumulatedChain`] of double bonds that an allene's or a
+//! The root holds the stereo elements and groups a
+//! [`Topology`](crate::topology::Topology) represents, the [`CumulatedChain`] of double bonds that an allene's or a
 //! cumulene's stereo spans, the issues stereo validation reports, and the
 //! shared symmetry-search bounds. Edits, publication, and
-//! [`MoleculeEditor::validate`](crate::molecule::MoleculeEditor::validate)
+//! [`TopologyEditor::validate`](crate::topology::TopologyEditor::validate)
 //! share one validator.
 //! Expert algorithms live in submodules: [`cip`] assigns
 //! opt-in CIP descriptors, [`coordinates`] infers
@@ -19,7 +19,7 @@
 //! use kekule::stereo::{cip, StereoDescriptor};
 //!
 //! // L-alanine.
-//! let mut alanine = smiles::to_molecules("C[C@H](N)C(=O)O")?.remove(0);
+//! let mut alanine = smiles::to_topology("C[C@H](N)C(=O)O")?;
 //! assert_eq!(alanine.stereo_elements().count(), 1);
 //!
 //! alanine.perceive()?;

@@ -113,19 +113,7 @@ fn read_mmcif(text: &str) -> StructureInterpretation {
 
 /// The evidence of each bond between two `SG` atoms.
 fn disulfides(result: &StructureInterpretation) -> Vec<BondEvidence> {
-    let atoms = result
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .collect::<Vec<_>>();
-    let name = |atom| {
-        atoms
-            .iter()
-            .find(|candidate| candidate.atom() == atom)
-            .unwrap()
-            .atom_name()
-    };
+    let name = |atom| result.provenance().atom(atom).unwrap().atom_name();
     result
         .report()
         .bonds()
@@ -142,7 +130,7 @@ fn perceived(result: &StructureInterpretation) -> (Structure, Vec<i8>) {
     let charges = structure
         .topology()
         .atoms()
-        .map(|atom| atom.formal_charge())
+        .map(|(_, atom)| atom.formal_charge())
         .filter(|&charge| charge != 0)
         .collect();
     (structure, charges)
@@ -151,12 +139,12 @@ fn perceived(result: &StructureInterpretation) -> (Structure, Vec<i8>) {
 /// Asserts one molecule of neutral atoms, none with implicit hydrogens.
 fn assert_neutral_with_explicit_hydrogens(result: &StructureInterpretation) {
     let (structure, charges) = perceived(result);
-    assert_eq!(structure.topology().instance_count(), 1);
+    assert_eq!(structure.topology().molecule_count(), 1);
     assert_eq!(charges, Vec::<i8>::new());
-    assert!(structure
-        .topology()
-        .atoms()
-        .all(|atom| atom.implicit_hydrogens() == Some(0)));
+    let topology = structure.topology();
+    assert!(topology
+        .atom_ids()
+        .all(|atom| topology.implicit_hydrogens(atom) == Some(0)));
 }
 
 fn inferred(result: &StructureInterpretation) -> usize {
@@ -254,7 +242,7 @@ fn cyx_residues_read_with_the_amber_template() {
         let doubles = structure
             .topology()
             .bonds()
-            .filter(|bond| bond.bond().order() == BondOrder::Double)
+            .filter(|(_, bond)| bond.order() == BondOrder::Double)
             .count();
         assert_eq!(doubles, 2);
     }
@@ -277,7 +265,7 @@ fn heavy_atom_cysteines_within_bonding_distance_are_bonded() {
     let result = read_pdb(&cystine_pdb("CYS", false, 0.0, &[]), Default::default());
     assert_eq!(disulfides(&result), vec![BondEvidence::Disulfide]);
     assert_eq!(inferred(&result), 1);
-    assert_eq!(result.topology().instance_count(), 1);
+    assert_eq!(result.topology().molecule_count(), 1);
 }
 
 #[test]
@@ -295,7 +283,7 @@ fn cysteines_without_a_disulfide_or_their_hg_stay_neutral() {
         assert_eq!(disulfides(&result), vec![]);
         assert_eq!(inferred(&result), 0);
         let (structure, charges) = perceived(&result);
-        assert_eq!(structure.topology().instance_count(), 2);
+        assert_eq!(structure.topology().molecule_count(), 2);
         assert_eq!(charges, Vec::<i8>::new());
         let missing = result
             .report()

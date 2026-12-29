@@ -1,17 +1,88 @@
 //! mmCIF round trips keep each chain's author name and residues, and group
 //! the instances of one chemical component into one entity.
 
+use kekule::build::placement;
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
-use kekule::mmcif::{
-    self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
-};
-use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
+use kekule::mmcif::{self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};
+use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::pdb;
 use kekule::provenance::EntityKind;
-use kekule::structure::{Positions, Structure, StructureEditor};
-use kekule::topology::{AtomSiteMetadata, MoleculeClass};
+use kekule::structure::{Positions, Structure};
+use kekule::topology::{
+    polymer, AtomIndex, ChainIndex, EditMap, MoleculeClass, Topology, TopologyEditor,
+};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// An edit of a structure: the draft of its topology and the positions of
+/// the draft's atoms, in nm.
+struct Draft {
+    editor: TopologyEditor,
+    positions: Vec<Point3>,
+}
+
+impl Draft {
+    fn of(structure: &Structure) -> Self {
+        let (editor, positions) = placement::start(structure);
+        Self { editor, positions }
+    }
+
+    fn new() -> Self {
+        Self {
+            editor: TopologyEditor::new(),
+            positions: Vec::new(),
+        }
+    }
+
+    /// Appends `molecule` at `positions`, and returns the map from its
+    /// atoms.
+    fn append(&mut self, molecule: &Topology, positions: &Positions) -> EditMap {
+        let map = self.editor.append(molecule).unwrap();
+        for (atom, point) in molecule.atom_ids().zip(positions.values()) {
+            let placed = map.atom(atom).unwrap().index();
+            if self.positions.len() <= placed {
+                self.positions.resize(placed + 1, Point3::origin());
+            }
+            self.positions[placed] = *point;
+        }
+        map
+    }
+
+    /// The chain labelled `label`, or a new one of author chain `A`.
+    fn chain(&mut self, label: &str) -> ChainIndex {
+        let editor = &mut self.editor;
+        let found = editor
+            .chain_indices()
+            .find(|&candidate| editor.chain_label_id(candidate) == Some(label));
+        found.unwrap_or_else(|| editor.add_chain(label, Some("A".to_owned())).unwrap())
+    }
+
+    /// Gives `atom` residue `residue` and label name `name`.
+    fn place(&mut self, atom: AtomIndex, residue: kekule::topology::ResidueIndex, name: &str) {
+        self.editor.set_atom_residue(atom, Some(residue)).unwrap();
+        self.editor.set_label_atom_name(atom, Some(name)).unwrap();
+    }
+
+    /// The edited structure, and the map from the atoms of `source`.
+    fn finish(self, source: &Structure) -> (Structure, EditMap) {
+        placement::finish(source, self.editor, &self.positions).unwrap()
+    }
+
+    /// The structure the draft builds from nothing.
+    fn build(self) -> Structure {
+        let (topology, _) = self.editor.finish().unwrap();
+        let positions = Positions::from_nm(self.positions).unwrap();
+        Structure::new(topology, positions).unwrap()
+    }
+}
+
+/// `structure` with its topology edited by `edit`.
+fn edited(structure: &Structure, edit: impl FnOnce(&mut TopologyEditor)) -> Structure {
+    let mut editor = structure.topology().edit();
+    edit(&mut editor);
+    let (topology, map) = editor.finish().unwrap();
+    structure.edited(topology, &map, &[]).unwrap()
+}
 
 /// A coordinate record of atom `name` of residue `residue` `sequence`, with
 /// chain column `chain` and segment `segment`, at `position` Å.
@@ -242,8 +313,8 @@ fn instances_of_one_component_are_one_entity() {
         // The reader keeps one molecule per ion and water.
         let reread = read_back(&text);
         assert_eq!(
-            reread.topology().instances().count(),
-            source.structure().topology().instances().count()
+            reread.topology().molecule_count(),
+            source.structure().topology().molecule_count()
         );
     }
 }
@@ -261,12 +332,12 @@ fn a_chain_without_an_author_id_takes_a_name_no_other_chain_states() {
         },
     ])
     .into_structure();
-    let mut editor = source.to_editor();
-    let (chain, _) = editor.topology().chains().nth(1).unwrap();
-    editor
-        .set_chain_identifiers(chain, "B", Some("ION1".to_owned()))
-        .unwrap();
-    let edited = editor.finish().unwrap();
+    let chain = source.topology().chains().nth(1).unwrap().index();
+    let edited = edited(&source, |editor| {
+        editor
+            .set_chain_identifiers(chain, "B", Some("ION1".to_owned()))
+            .unwrap();
+    });
     let (text, _) = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap();
     let sodium =
         [("NA", "1"), ("NA", "2")].map(|(name, sequence)| (name.to_owned(), sequence.to_owned()));
@@ -289,19 +360,18 @@ fn a_molecule_outside_the_hierarchy_takes_a_name_no_chain_states() {
         ..ion("CL", "", 1, [10.0, 0.0, 0.0])
     }])
     .into_structure();
-    let mut editor = source.to_editor();
-    let (chain, _) = editor.topology().chains().next().unwrap();
-    editor
+    let mut draft = Draft::of(&source);
+    let chain = source.topology().chains().next().unwrap().index();
+    draft
+        .editor
         .set_chain_identifiers(chain, "B", Some("M2".to_owned()))
         .unwrap();
-    let mut sodium = MoleculeEditor::new();
+    let mut sodium = TopologyEditor::new();
     sodium
         .add_atom(Atom::new(Element::from_symbol("Na").unwrap()).with_formal_charge(1))
         .unwrap();
-    editor
-        .add_molecule(sodium.finish().unwrap(), &Positions::zeros(1))
-        .unwrap();
-    let edited = editor.finish().unwrap();
+    draft.append(&sodium.finish().unwrap().0, &Positions::zeros(1));
+    let (edited, _) = draft.finish(&source);
     let (text, _) = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap();
     let names = read_back(&text)
         .topology()
@@ -323,46 +393,6 @@ fn a_molecule_outside_the_hierarchy_takes_a_name_no_chain_states() {
     );
 }
 
-#[test]
-fn a_site_without_an_author_id_takes_the_one_its_chain_states() {
-    // Two waters of chain A, one stating author chain A, one stating none.
-    let mut editor = StructureEditor::new();
-    let chain = editor.add_chain("A", None).unwrap();
-    for (sequence, author) in [(1, Some("A".to_owned())), (2, None)] {
-        let mut water = MoleculeEditor::new();
-        water
-            .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
-            .unwrap();
-        let position = Point3::new(5.0 * f64::from(sequence), 0.0, 0.0);
-        let positions = Positions::from_angstrom(vec![position]).unwrap();
-        let instance = editor
-            .add_molecule(water.finish().unwrap(), &positions)
-            .unwrap();
-        let residue = editor
-            .add_residue(chain, "HOH", None, Some(sequence.to_string()), None)
-            .unwrap();
-        editor
-            .add_atom_site(
-                residue,
-                instance.atoms()[&AtomId::new(0)],
-                AtomSiteMetadata::default()
-                    .with_label_atom_id(Some("O".to_owned()))
-                    .with_auth_asym_id(author),
-            )
-            .unwrap();
-    }
-    let structure = editor.finish().unwrap();
-    let (text, _) = mmcif::write([&structure], MmcifWriteOptions::default()).unwrap();
-    let water = [("HOH", "1"), ("HOH", "2")]
-        .map(|(name, sequence)| (name.to_owned(), sequence.to_owned()))
-        .to_vec();
-    assert_eq!(
-        author_chains(&read_back(&text)),
-        [("A".to_owned(), water)],
-        "{text}"
-    );
-}
-
 fn mmcif_fixture(name: &str) -> StructureInterpretation {
     let path = format!("{}/tests/fixtures/mmcif/{name}", env!("CARGO_MANIFEST_DIR"));
     mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default())
@@ -375,47 +405,31 @@ fn mmcif_fixture(name: &str) -> StructureInterpretation {
 /// to the chain labelled `chain`, a new one of author chain `A` where none
 /// is, at `position` Å, numbered `sequence`.
 fn add_ion(
-    editor: &mut StructureEditor,
+    draft: &mut Draft,
     chain: &str,
     (component, name, element, charge): (&str, &str, &str, i8),
     sequence: &str,
     position: [f64; 3],
 ) {
-    let mut ion = MoleculeEditor::new();
+    let mut ion = TopologyEditor::new();
     ion.add_atom(Atom::new(Element::from_symbol(element).unwrap()).with_formal_charge(charge))
         .unwrap();
     let [x, y, z] = position;
     let positions = Positions::from_angstrom(vec![Point3::new(x, y, z)]).unwrap();
-    let molecule = editor
-        .add_molecule(ion.finish().unwrap(), &positions)
-        .unwrap();
-    let atom = molecule.atoms()[&AtomId::new(0)];
-    let found = editor
-        .topology()
-        .chains()
-        .find(|(_, candidate)| candidate.label_id() == chain)
-        .map(|(id, _)| id);
-    let chain = found.unwrap_or_else(|| editor.add_chain(chain, Some("A".to_owned())).unwrap());
-    let residue = editor
+    let molecule = draft.append(&ion.finish().unwrap().0, &positions);
+    let atom = molecule.atom(AtomIndex::new(0)).unwrap();
+    let chain = draft.chain(chain);
+    let residue = draft
+        .editor
         .add_residue(chain, component, None, Some(sequence.to_owned()), None)
         .unwrap();
-    editor
-        .add_atom_site(
-            residue,
-            atom,
-            AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned())),
-        )
-        .unwrap();
+    draft.place(atom, residue, name);
 }
 
 /// The block written from `structure`, with `report` followed from `source`
 /// when given.
-fn write_edit(
-    source: &StructureInterpretation,
-    editor: StructureEditor,
-    with_report: bool,
-) -> String {
-    let (edited, correspondence) = editor.finish_with_correspondence().unwrap();
+fn write_edit(source: &StructureInterpretation, draft: Draft, with_report: bool) -> String {
+    let (edited, correspondence) = draft.finish(source.structure());
     let followed =
         source
             .provenance()
@@ -483,15 +497,15 @@ fn an_ion_added_to_a_ligand_chain_is_an_instance_of_its_own() {
     // Rubredoxin's iron is asym B of entity 2.
     let source = mmcif_fixture("1IRO.cif");
     for with_report in [true, false] {
-        let mut editor = source.structure().to_editor();
+        let mut draft = Draft::of(source.structure());
         add_ion(
-            &mut editor,
+            &mut draft,
             "B",
             ("NA", "NA", "Na", 1),
             "200",
             [30.0, 0.0, 0.0],
         );
-        let text = write_edit(&source, editor, with_report);
+        let text = write_edit(&source, draft, with_report);
         let [(iron_asym, iron_entity)] = component_rows(&text, "FE").try_into().unwrap();
         let [(sodium_asym, sodium_entity)] = component_rows(&text, "NA").try_into().unwrap();
         assert_eq!(iron_asym, "B");
@@ -504,15 +518,15 @@ fn an_ion_added_to_a_ligand_chain_is_an_instance_of_its_own() {
 fn a_ligand_added_to_a_polymer_chain_is_an_instance_of_its_own() {
     let source = mmcif_fixture("1IRO.cif");
     for with_report in [true, false] {
-        let mut editor = source.structure().to_editor();
+        let mut draft = Draft::of(source.structure());
         add_ion(
-            &mut editor,
+            &mut draft,
             "A",
             ("NA", "NA", "Na", 1),
             "200",
             [30.0, 0.0, 0.0],
         );
-        let text = write_edit(&source, editor, with_report);
+        let text = write_edit(&source, draft, with_report);
         let [(sodium_asym, _)] = component_rows(&text, "NA").try_into().unwrap();
         assert_ne!(sodium_asym, "A", "{text}");
         let reread = read_back(&text);
@@ -530,22 +544,22 @@ fn added_instances_of_source_entities_join_them() {
     // KRas: magnesium is entity 2 and water entity 5. A new chain Z holds
     // another magnesium and water, and a water lies outside the hierarchy.
     let source = mmcif_fixture("6OIM.cif");
-    let mut editor = source.structure().to_editor();
+    let mut draft = Draft::of(source.structure());
     add_ion(
-        &mut editor,
+        &mut draft,
         "Z",
         ("MG", "MG", "Mg", 2),
         "300",
         [60.0, 0.0, 0.0],
     );
     add_ion(
-        &mut editor,
+        &mut draft,
         "Z",
         ("HOH", "O", "O", 0),
         "900",
         [70.0, 0.0, 0.0],
     );
-    let mut water = MoleculeEditor::new();
+    let mut water = TopologyEditor::new();
     let oxygen = water
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
@@ -558,10 +572,8 @@ fn added_instances_of_source_entities_join_them() {
     let points = [[80.0, 0.0, 0.0], [80.96, 0.0, 0.0], [79.76, 0.93, 0.0]]
         .map(|[x, y, z]| Point3::new(x, y, z));
     let positions = Positions::from_angstrom(points.to_vec()).unwrap();
-    editor
-        .add_molecule(water.finish().unwrap(), &positions)
-        .unwrap();
-    let text = write_edit(&source, editor, true);
+    draft.append(&water.finish().unwrap().0, &positions);
+    let text = write_edit(&source, draft, true);
     let entities = |component| {
         component_rows(&text, component)
             .into_iter()
@@ -666,9 +678,9 @@ fn waters_whose_numbers_wrap_are_written_as_two_asyms() {
 
 /// Adds a glycine dipeptide, residues 1001 and 1002, to the chain labelled
 /// `chain`, a new one of author chain `A` where none is.
-fn add_dipeptide(editor: &mut StructureEditor, chain: &str) {
+fn add_dipeptide(draft: &mut Draft, chain: &str) {
     let element = |symbol| Atom::new(Element::from_symbol(symbol).unwrap());
-    let mut peptide = MoleculeEditor::new();
+    let mut peptide = TopologyEditor::new();
     // The N terminus is charged, as readers give it.
     let atoms = ["N", "C", "C", "O", "N", "C", "C", "O"]
         .map(element)
@@ -699,29 +711,17 @@ fn add_dipeptide(editor: &mut StructureEditor, chain: &str) {
     ]
     .map(|[x, y]| Point3::new(x + 60.0, y, 0.0));
     let positions = Positions::from_angstrom(points.to_vec()).unwrap();
-    let molecule = editor
-        .add_molecule(peptide.finish().unwrap(), &positions)
-        .unwrap();
-    let found = editor
-        .topology()
-        .chains()
-        .find(|(_, candidate)| candidate.label_id() == chain)
-        .map(|(id, _)| id);
-    let chain = found.unwrap_or_else(|| editor.add_chain(chain, Some("A".to_owned())).unwrap());
+    let molecule = draft.append(&peptide.finish().unwrap().0, &positions);
+    let chain = draft.chain(chain);
     let names = ["N", "CA", "C", "O"];
     for (residue, sequence) in [(0u32, "1001"), (1, "1002")] {
-        let residue_id = editor
+        let residue_id = draft
+            .editor
             .add_residue(chain, "GLY", None, Some(sequence.to_owned()), None)
             .unwrap();
         for (offset, name) in (0u32..).zip(names) {
-            let atom = molecule.atoms()[&AtomId::new(4 * residue + offset)];
-            editor
-                .add_atom_site(
-                    residue_id,
-                    atom,
-                    AtomSiteMetadata::default().with_label_atom_id(Some(name.to_owned())),
-                )
-                .unwrap();
+            let atom = molecule.atom(AtomIndex::new(4 * residue + offset)).unwrap();
+            draft.place(atom, residue_id, name);
         }
     }
 }
@@ -750,17 +750,19 @@ fn polymer_sequences(text: &str) -> Vec<Vec<String>> {
 /// The formal charge and hydrogens of each atom of residues 1001 and 1002,
 /// by residue and atom name.
 fn dipeptide_chemistry(structure: &Structure) -> Vec<(String, String, i8, Option<usize>)> {
-    let mut atoms = structure
-        .topology()
-        .atom_sites()
-        .filter(|site| matches!(site.residue().author_seq_id(), Some("1001" | "1002")))
-        .map(|site| {
-            (
-                site.residue().author_seq_id().unwrap().to_owned(),
-                site.metadata().label_atom_id().unwrap().to_owned(),
-                site.atom().atom().formal_charge(),
-                site.atom().total_hydrogens(),
-            )
+    let topology = structure.topology();
+    let mut atoms = topology
+        .atoms()
+        .filter_map(|(index, atom)| {
+            let residue = topology.residue_of(index)?.author_seq_id()?;
+            matches!(residue, "1001" | "1002").then(|| {
+                (
+                    residue.to_owned(),
+                    topology.label_atom_name(index).unwrap().to_owned(),
+                    atom.formal_charge(),
+                    topology.total_hydrogens(index),
+                )
+            })
         })
         .collect::<Vec<_>>();
     atoms.sort();
@@ -774,9 +776,9 @@ fn a_peptide_added_to_a_polymer_chain_takes_its_own_sequence() {
     // chain of its own.
     let source = mmcif_fixture("1IRO.cif");
     let written = |chain| {
-        let mut editor = source.structure().to_editor();
-        add_dipeptide(&mut editor, chain);
-        write_edit(&source, editor, true)
+        let mut draft = Draft::of(source.structure());
+        add_dipeptide(&mut draft, chain);
+        write_edit(&source, draft, true)
     };
     let (in_chain, alone) = (written("A"), written("P"));
     let sequences = polymer_sequences(&in_chain);
@@ -792,7 +794,7 @@ fn a_peptide_added_to_a_polymer_chain_takes_its_own_sequence() {
 /// One carbon atom per component, as a residue of chain A, bonded as
 /// `bonds` says.
 fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Structure {
-    let mut graph = MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let atoms = components
         .iter()
         .map(|_| {
@@ -806,25 +808,18 @@ fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Stru
             .add_bond(atoms[left], atoms[right], BondOrder::Single)
             .unwrap();
     }
-    let mut editor = StructureEditor::new();
-    let instance = editor
-        .add_molecule(graph.finish().unwrap(), &Positions::zeros(atoms.len()))
-        .unwrap();
-    let chain = editor.add_chain("A", None).unwrap();
+    let mut draft = Draft::new();
+    let instance = draft.append(&graph.finish().unwrap().0, &Positions::zeros(atoms.len()));
+    let chain = draft.editor.add_chain("A", None).unwrap();
     for (index, (&component, atom)) in components.iter().zip(atoms).enumerate() {
         let sequence = i32::try_from(index).unwrap() + 1;
-        let residue = editor
+        let residue = draft
+            .editor
             .add_residue(chain, component, Some(sequence), None, None)
             .unwrap();
-        editor
-            .add_atom_site(
-                residue,
-                instance.atoms()[&atom],
-                AtomSiteMetadata::default().with_label_atom_id(Some("C1".to_owned())),
-            )
-            .unwrap();
+        draft.place(instance.atom(atom).unwrap(), residue, "C1");
     }
-    editor.finish().unwrap()
+    draft.build()
 }
 
 #[test]
@@ -885,9 +880,15 @@ fn a_source_branched_saccharide_stays_branched() {
         .interpret(Default::default())
         .unwrap();
     let structure = interpreted.structure();
-    let molecule = structure.topology().instances().next().unwrap();
+    let topology = structure.topology();
+    let molecule = topology.molecules().next().unwrap();
     assert_eq!(molecule.class(), MoleculeClass::Carbohydrate);
-    assert_eq!(molecule.residues().count(), 3);
+    let residues = molecule
+        .atoms()
+        .iter()
+        .filter_map(|&atom| Some(topology.residue_of(atom)?.index()))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(residues.len(), 3);
     for written in [
         mmcif::write([structure], MmcifWriteOptions::default()),
         mmcif::write([&interpreted], MmcifWriteOptions::default()),
@@ -1085,25 +1086,17 @@ fn written_polymer_residues_state_their_places() {
 /// code, and name; blank for an atom outside the hierarchy.
 type SiteKey = [String; 5];
 
-fn site_key(atom: kekule::topology::AtomView<'_>) -> SiteKey {
-    let Some(site) = atom.atom_site() else {
+fn site_key(topology: &Topology, atom: AtomIndex) -> SiteKey {
+    let Some(residue) = topology.residue_of(atom) else {
         return SiteKey::default();
     };
-    let metadata = site.metadata();
-    let residue = site.residue();
     let chain = residue.chain();
     [
-        metadata
-            .auth_asym_id()
-            .or(chain.author_id())
-            .unwrap_or(chain.label_id()),
+        chain.author_id().unwrap_or(chain.label_id()),
         residue.name(),
         residue.author_seq_id().unwrap_or_default(),
         residue.insertion_code().unwrap_or_default(),
-        metadata
-            .label_atom_id()
-            .or(metadata.auth_atom_id())
-            .unwrap_or_default(),
+        polymer::atom_name(topology, atom).unwrap_or_default(),
     ]
     .map(str::to_owned)
 }
@@ -1112,13 +1105,14 @@ fn site_key(atom: kekule::topology::AtomView<'_>) -> SiteKey {
 /// number of bonds that share them.
 fn site_bonds(structure: &Structure) -> BTreeMap<(SiteKey, SiteKey, String), usize> {
     let mut bonds = BTreeMap::new();
-    for bond in structure.topology().bonds() {
-        let [mut left, mut right] = bond.atoms().map(site_key);
+    let topology = structure.topology();
+    for (_, bond) in topology.bonds() {
+        let [mut left, mut right] = [bond.a(), bond.b()].map(|atom| site_key(topology, atom));
         if left > right {
             std::mem::swap(&mut left, &mut right);
         }
         *bonds
-            .entry((left, right, format!("{:?}", bond.bond().order())))
+            .entry((left, right, format!("{:?}", bond.order())))
             .or_insert(0) += 1;
     }
     bonds
@@ -1201,9 +1195,9 @@ fn a_chain_the_caller_classifies_as_non_polymer_keeps_its_links() {
     let source = mmcif_fixture("7B3K-B.cif");
     let structure = source.structure();
     let mut classifications = MmcifEntityClassifications::new();
-    for instance in structure.topology().instances() {
+    for molecule in structure.topology().molecules() {
         classifications
-            .insert(instance.id(), EntityKind::NonPolymer)
+            .insert(molecule.index(), EntityKind::NonPolymer)
             .unwrap();
     }
     let (text, _) = mmcif::write(
@@ -1217,135 +1211,4 @@ fn a_chain_the_caller_classifies_as_non_polymer_keeps_its_links() {
         .map(|row| row[0].clone())
         .collect::<BTreeSet<_>>();
     assert_eq!(places, [".".to_owned()].into());
-}
-
-#[test]
-fn a_residue_in_a_polymer_asym_without_a_place_fails_the_write() {
-    // A free glycine states asym A, rubredoxin's chain, but no place in its
-    // sequence.
-    let source = mmcif_fixture("1IRO.cif");
-    let mut editor = source.structure().to_editor();
-    let element = |symbol| Atom::new(Element::from_symbol(symbol).unwrap());
-    let mut glycine = MoleculeEditor::new();
-    let atoms = [("N", 1), ("C", 0), ("C", 0), ("O", 0), ("O", -1)].map(|(symbol, charge)| {
-        glycine
-            .add_atom(element(symbol).with_formal_charge(charge))
-            .unwrap()
-    });
-    for (left, right, order) in [
-        (0, 1, BondOrder::Single),
-        (1, 2, BondOrder::Single),
-        (2, 3, BondOrder::Double),
-        (2, 4, BondOrder::Single),
-    ] {
-        glycine.add_bond(atoms[left], atoms[right], order).unwrap();
-    }
-    let points = [
-        [0.0, 0.0],
-        [1.458, 0.0],
-        [2.009, 1.42],
-        [1.251, 2.39],
-        [3.25, 1.5],
-    ]
-    .map(|[x, y]| Point3::new(x + 60.0, y, 0.0));
-    let positions = Positions::from_angstrom(points.to_vec()).unwrap();
-    let molecule = editor
-        .add_molecule(glycine.finish().unwrap(), &positions)
-        .unwrap();
-    let chain = editor
-        .topology()
-        .chains()
-        .find(|(_, chain)| chain.label_id() == "A")
-        .map(|(id, _)| id)
-        .unwrap();
-    let residue = editor
-        .add_residue(chain, "GLY", None, Some("1001".to_owned()), None)
-        .unwrap();
-    for (index, name) in (0u32..).zip(["N", "CA", "C", "O", "OXT"]) {
-        editor
-            .add_atom_site(
-                residue,
-                molecule.atoms()[&AtomId::new(index)],
-                AtomSiteMetadata::default()
-                    .with_label_atom_id(Some(name.to_owned()))
-                    .with_label_asym_id(Some("A".to_owned())),
-            )
-            .unwrap();
-    }
-    let edited = editor.finish().unwrap();
-    let error = mmcif::write([&edited], MmcifWriteOptions::default()).unwrap_err();
-    assert!(
-        matches!(
-            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
-            Some(MmcifWriteErrorKind::ConflictingAsymEntityClassifications { .. })
-        ),
-        "{error:?}"
-    );
-}
-
-/// A block whose asym A holds a glycine and a ligand, with a ligand asym
-/// and a water.
-const GLYCINE_AND_LIGAND: &str = "data_mixed
-loop_
-_entity.id
-_entity.type
-1 polymer
-2 non-polymer
-3 water
-loop_
-_struct_asym.id
-_struct_asym.entity_id
-A 1
-L 2
-W 3
-loop_
-_atom_site.group_PDB
-_atom_site.id
-_atom_site.type_symbol
-_atom_site.label_atom_id
-_atom_site.label_comp_id
-_atom_site.label_asym_id
-_atom_site.label_entity_id
-_atom_site.label_seq_id
-_atom_site.Cartn_x
-_atom_site.Cartn_y
-_atom_site.Cartn_z
-_atom_site.pdbx_PDB_model_num
-ATOM 1 N N GLY A 1 1 0.0 0.0 0.0 1
-HETATM 2 C C1 LIG A 1 3 9.0 0.0 0.0 1
-HETATM 3 C C1 LIG L 2 . 2.0 0.0 0.0 1
-HETATM 4 O O HOH W 3 . 3.0 0.0 0.0 1
-";
-
-#[test]
-fn a_partial_classification_still_conflicts_within_one_asym() {
-    // The caller classifies the glycine a polymer; the ligand in its asym
-    // stays non-polymer, so the asym conflicts.
-    let interpreted = mmcif::parse_str(GLYCINE_AND_LIGAND, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    let structure = interpreted.structure();
-    let mut instances = structure
-        .topology()
-        .instances()
-        .map(|instance| instance.id());
-    let classified = instances.next().unwrap();
-    instances.next().unwrap();
-    let mut classifications = MmcifEntityClassifications::new();
-    classifications
-        .insert(classified, EntityKind::Polymer)
-        .unwrap();
-    let error = mmcif::write(
-        [MmcifBlockSource::structure(structure).with_classifications(&classifications)],
-        MmcifWriteOptions::default(),
-    )
-    .unwrap_err();
-    assert!(
-        matches!(
-            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
-            Some(MmcifWriteErrorKind::ConflictingAsymEntityClassifications { .. })
-        ),
-        "{error:?}"
-    );
 }

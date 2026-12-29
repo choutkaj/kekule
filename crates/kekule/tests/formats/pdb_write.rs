@@ -10,11 +10,11 @@ use kekule::diagnostics::{
 };
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{AtomId, BondOrder};
+use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
-use kekule::provenance::StructureProvenance;
+use kekule::provenance::{AtomProvenance, StructureProvenance};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::{Length, Time};
 use kekule::{mmcif, smiles};
 
@@ -34,12 +34,12 @@ fn interpret(text: &str) -> Structure {
 fn bonds(topology: &Topology) -> BTreeSet<(usize, usize, String)> {
     topology
         .bonds()
-        .map(|bond| {
-            let [left, right] = bond.atoms().map(|atom| atom.index().index());
+        .map(|(_, bond)| {
+            let (left, right) = (bond.a().index(), bond.b().index());
             (
                 left.min(right),
                 left.max(right),
-                format!("{:?}", bond.bond().order()),
+                format!("{:?}", bond.order()),
             )
         })
         .collect()
@@ -63,7 +63,7 @@ fn deposited_entries_round_trip_through_the_writer() {
         let (left, right) = (reread.topology(), structure.topology());
         assert_eq!(left.atom_count(), right.atom_count(), "{name}");
         assert_eq!(bonds(left), bonds(right), "{name}");
-        assert_eq!(left.instance_count(), right.instance_count(), "{name}");
+        assert_eq!(left.molecule_count(), right.molecule_count(), "{name}");
         for (a, b) in left.residues().zip(right.residues()) {
             assert_eq!(
                 (a.name(), a.author_seq_id(), a.insertion_code()),
@@ -164,11 +164,8 @@ fn chains_named_by_segment_round_trip_under_the_segment_policy() {
 
 /// Methane solvated in a 1.5 nm padded cube of water at 0.15 M salt.
 fn solvated() -> Structure {
-    let mut structure = Structure::from_molecule(
-        smiles::to_molecules("C").unwrap().remove(0),
-        &Positions::zeros(1),
-    )
-    .unwrap();
+    let mut structure =
+        Structure::new(smiles::to_topology("C").unwrap(), Positions::zeros(1)).unwrap();
     build::add_periodic_box(
         &mut structure,
         &BoxSizing::Padding {
@@ -194,11 +191,14 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
         .map(|chain| chain.label_id().to_owned())
         .collect::<Vec<_>>();
     assert_eq!(solvent, ["SOL1", "ION1", "ION2"]);
-    // Solvent counts no implicit hydrogen, as PDB and mmCIF readers infer.
-    for instance in structure.topology().instances().skip(1) {
-        let molecule = instance.definition().molecule();
-        for (atom, _) in molecule.atoms() {
-            assert_eq!(molecule.implicit_hydrogens(atom), Some(0));
+    // Solvent counts no implicit hydrogen, as PDB and mmCIF readers infer:
+    // its counts are inferred, so valence perception gives them.
+    let mut perceived = structure.topology().clone();
+    perceived.perceive().unwrap();
+    let topology = &perceived;
+    for molecule in topology.molecules().skip(1) {
+        for &atom in molecule.atoms() {
+            assert_eq!(topology.implicit_hydrogens(atom), Some(0));
         }
     }
     // By default PDB refuses the chain identifiers, and nothing else.
@@ -263,12 +263,14 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
 
 #[test]
 fn chain_ids_longer_than_a_segment_fail_under_the_segment_policy() {
-    let mut editor = solvated().to_editor();
-    let (solvent, _) = editor.topology().chains().next().unwrap();
+    let source = solvated();
+    let mut editor = source.topology().edit();
+    let solvent = editor.chain_indices().next().unwrap();
     editor
         .set_chain_identifiers(solvent, "SOLVENT", None)
         .unwrap();
-    let renamed = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let renamed = source.edited(topology, &map, &[]).unwrap();
     let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
     let error = pdb::write(&renamed, options).unwrap_err();
     assert!(matches!(
@@ -431,32 +433,103 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
 }
 
 #[test]
-fn residues_must_be_consecutive_in_dense_order() {
-    // Two waters, the second's first hydrogen between the first's atoms:
-    // SMILES keeps the written atom order across its components.
-    let topology = smiles::to_topology("[H]1.[H]2.O1[H].O2[H]").unwrap();
-    let [first, second] = [0, 1].map(MoleculeInstanceId::new);
-    let atom = |instance, index| InstanceAtomId::new(instance, AtomId::new(index));
+fn interleaved_residues_are_written_each_in_one_run() {
+    // Two methanols, the second's hydroxyl hydrogen between the first's
+    // atoms: SMILES keeps the written atom order across its components.
+    let topology = smiles::to_topology("[H]1.[H]2.O1C.O2C").unwrap();
+    let molecules = topology
+        .molecules()
+        .map(|molecule| {
+            molecule
+                .atoms()
+                .iter()
+                .map(|atom| atom.index())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(molecules, [vec![0, 2, 3], vec![1, 4, 5]]);
+    let points = [
+        Point3::new(0.96, 0.0, 0.0),
+        Point3::new(10.96, 0.0, 0.0),
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(-0.48, 1.35, 0.0),
+        Point3::new(10.0, 0.0, 0.0),
+        Point3::new(9.52, 1.35, 0.0),
+    ];
+    let structure =
+        Structure::new(topology, Positions::from_angstrom(points.to_vec()).unwrap()).unwrap();
+    let omit = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let (written, _) = pdb::write(&structure, omit).unwrap();
+    let reread = interpret(&written);
+    let topology = reread.topology();
+    // Each methanol's atoms in atom order, the methanols in order of their
+    // first atom.
+    let order = [0, 2, 3, 1, 4, 5];
+    let read = topology
+        .atom_ids()
+        .map(|atom| {
+            let residue = topology.residue_of(atom).unwrap();
+            (
+                residue.index(),
+                residue.name().to_owned(),
+                residue.author_seq_id().unwrap().to_owned(),
+                topology.author_atom_name(atom).unwrap().to_owned(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(read.len(), order.len());
+    let residues = read
+        .iter()
+        .map(|(residue, ..)| *residue)
+        .collect::<Vec<_>>();
+    assert_eq!(residues[0], residues[1]);
+    assert_eq!(residues[0], residues[2]);
+    assert_eq!(residues[3], residues[4]);
+    assert_eq!(residues[3], residues[5]);
+    assert_ne!(residues[0], residues[3]);
+    assert_eq!(topology.residues().count(), 2);
+    let labels = read
+        .iter()
+        .map(|(_, name, number, atom)| (name.as_str(), number.as_str(), atom.as_str()))
+        .collect::<Vec<_>>();
     assert_eq!(
-        topology.atom_ids(),
+        labels,
         [
-            atom(first, 0),
-            atom(second, 0),
-            atom(first, 1),
-            atom(first, 2),
-            atom(second, 1),
-            atom(second, 2),
+            ("MOL", "1", "H1"),
+            ("MOL", "1", "O2"),
+            ("MOL", "1", "C3"),
+            ("MOL", "2", "H1"),
+            ("MOL", "2", "O2"),
+            ("MOL", "2", "C3"),
         ]
     );
-    let structure = Structure::new(topology, Positions::zeros(6)).unwrap();
-    let omit = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
-    let error = pdb::write(&structure, omit)
-        .map(|(text, _)| text)
-        .unwrap_err();
-    assert!(matches!(
-        issue(&error),
-        PdbWriteErrorKind::NonContiguousResidue { .. }
-    ));
+    // `CONECT` names each bond's atoms by their records.
+    let single = |left: usize, right: usize| (left, right, "Single".to_owned());
+    assert_eq!(
+        bonds(topology),
+        BTreeSet::from([single(0, 1), single(1, 2), single(3, 4), single(4, 5)])
+    );
+    let read_atoms = topology.atom_ids().collect::<Vec<_>>();
+    let source_atoms = structure.topology().atom_ids().collect::<Vec<_>>();
+    for (atom, &source) in order.iter().enumerate() {
+        let [read_point, source_point] = [
+            reread.positions().get(atom),
+            structure.positions().get(source),
+        ]
+        .map(|point| point.unwrap().scaled(Length::from_nm(1.0).as_angstrom()));
+        assert!(
+            (read_point - source_point).norm() < 1e-9,
+            "atom {atom}: {read_point:?} {source_point:?}"
+        );
+        assert_eq!(
+            topology.atom(read_atoms[atom]).unwrap().element(),
+            structure
+                .topology()
+                .atom(source_atoms[source])
+                .unwrap()
+                .element()
+        );
+    }
 }
 
 /// Geometries of `positions` on `topology`, unordered.
@@ -469,7 +542,7 @@ fn geometries(
 
 #[test]
 fn structure_sets_write_one_model_per_geometry() {
-    let topology = smiles::to_topology("C").unwrap();
+    let topology = Arc::new(smiles::to_topology("C").unwrap());
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let set = geometries(Arc::clone(&topology), [positions(0.0), positions(1.0)]);
     let written = pdb::write(&set, Default::default())
@@ -509,7 +582,7 @@ fn structure_sets_write_one_model_per_geometry() {
 
 #[test]
 fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
-    let topology = smiles::to_topology("C").unwrap();
+    let topology = Arc::new(smiles::to_topology("C").unwrap());
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let scan = StructureSet::from_geometries(
         Arc::clone(&topology),
@@ -636,7 +709,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
 
 #[test]
 fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
-    let topology = smiles::to_topology("C").unwrap();
+    let topology = Arc::new(smiles::to_topology("C").unwrap());
     let cell = |lengths: Vector3, periodic: [bool; 3]| {
         PeriodicCell::orthorhombic(lengths * Length::from_angstrom(1.0).as_nm(), periodic).unwrap()
     };
@@ -683,7 +756,7 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
 
 #[test]
 fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
-    let topology = smiles::to_topology("C").unwrap();
+    let topology = Arc::new(smiles::to_topology("C").unwrap());
     let cell = PeriodicCell::orthorhombic(
         (Vector3::new(10.0, 20.0, 30.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
@@ -746,14 +819,9 @@ type Partner = (String, String, String, String);
 
 /// The coordination a source states, each pair of partners once and in
 /// sorted order.
-fn coordination(provenance: &StructureProvenance) -> BTreeSet<[Partner; 2]> {
+fn coordination(topology: &Topology, provenance: &StructureProvenance) -> BTreeSet<[Partner; 2]> {
     let partner = |atom| {
-        let source = provenance
-            .instances()
-            .iter()
-            .flat_map(|instance| instance.atoms())
-            .find(|candidate| candidate.atom() == atom)
-            .unwrap();
+        let source = provenance.atom(atom).unwrap();
         (
             source.auth_asym_id().unwrap_or(source.asym_id()).to_owned(),
             source.author_sequence_id().unwrap_or_default().to_owned(),
@@ -761,8 +829,8 @@ fn coordination(provenance: &StructureProvenance) -> BTreeSet<[Partner; 2]> {
                 .auth_component_id()
                 .unwrap_or(source.component_id())
                 .to_owned(),
-            source
-                .auth_atom_name()
+            topology
+                .author_atom_name(atom)
                 .unwrap_or(source.atom_name())
                 .to_owned(),
         )
@@ -776,6 +844,23 @@ fn coordination(provenance: &StructureProvenance) -> BTreeSet<[Partner; 2]> {
             pair
         })
         .collect()
+}
+
+/// The coordination an interpretation's source states; see [`coordination`].
+fn coordination_of(result: &StructureInterpretation) -> BTreeSet<[Partner; 2]> {
+    coordination(result.topology(), result.provenance())
+}
+
+/// The first atom whose source identity `holds`.
+fn source_atom(
+    result: &StructureInterpretation,
+    holds: impl Fn(&AtomProvenance) -> bool,
+) -> AtomIndex {
+    result
+        .topology()
+        .atom_ids()
+        .find(|&atom| holds(result.provenance().atom(atom).unwrap()))
+        .unwrap()
 }
 
 fn interpretation(text: &str) -> StructureInterpretation {
@@ -795,7 +880,7 @@ fn records<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
 fn metal_coordination_round_trips_as_link_records() {
     // Rubredoxin's iron is bound to four cysteines by LINK records.
     let source = interpretation(RUBREDOXIN);
-    let iron = coordination(source.provenance());
+    let iron = coordination_of(&source);
     assert_eq!(iron.len(), 4);
     // The reader records each pair once, though LINK and CONECT both list it.
     assert_eq!(source.provenance().coordination().len(), 4);
@@ -823,7 +908,7 @@ fn metal_coordination_round_trips_as_link_records() {
     assert!(written.find("LINK") < written.find("ATOM"));
     assert!(written.find("SEQRES") < written.find("LINK"));
     let reread = interpretation(&written);
-    assert_eq!(coordination(reread.provenance()), iron);
+    assert_eq!(coordination_of(&reread), iron);
     // PDB -> interpretation -> PDB is a fixed point.
     assert_eq!(pdb::write(&reread, Default::default()).unwrap().0, written);
 
@@ -831,7 +916,7 @@ fn metal_coordination_round_trips_as_link_records() {
     let (bare, report) = pdb::write(source.structure(), Default::default()).unwrap();
     assert!(report.omissions().is_empty());
     assert!(records(&bare, "LINK").is_empty());
-    assert!(coordination(interpretation(&bare).provenance()).is_empty());
+    assert!(coordination_of(&interpretation(&bare)).is_empty());
     assert_eq!(
         written
             .lines()
@@ -848,70 +933,47 @@ fn mmcif_metal_coordination_round_trips_through_pdb() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let stated = coordination(source.provenance());
+    let stated = coordination_of(&source);
     assert_eq!(stated.len(), 2);
     // PDB's three residue-name columns cannot hold the inhibitor's code,
     // A1L9E, so it is written as the unknown ligand UNL.
-    let inhibitor = source
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| atom.component_id() == "A1L9E")
-        .unwrap()
-        .atom();
-    let mut editor = source.structure().to_editor();
-    let handle = editor.topology().atom_handle(inhibitor).unwrap();
-    let site = editor
-        .topology()
-        .atom_site_for_atom(handle)
-        .unwrap()
-        .unwrap();
-    let residue = editor.topology().atom_site(site).unwrap().residue();
-    let label = editor
-        .topology()
-        .residue(residue)
-        .unwrap()
-        .label_comp_id()
-        .map(str::to_owned);
+    let inhibitor = source_atom(&source, |atom| atom.component_id() == "A1L9E");
+    let topology = source.topology();
+    let residue = topology.residue_of(inhibitor).unwrap();
+    let label = residue.label_comp_id().map(str::to_owned);
+    let mut editor = topology.edit();
     editor
-        .set_residue_component_ids(residue, label, Some("UNL".to_owned()))
+        .set_residue_component_ids(residue.index(), label, Some("UNL".to_owned()))
         .unwrap();
-    let structure = editor.finish().unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let structure = source.structure().edited(topology, &map, &[]).unwrap();
     let source =
         PdbSource::structure(&structure).with_provenance(std::slice::from_ref(source.provenance()));
     let (written, report) = pdb::write(source, Default::default()).unwrap();
     assert!(report.omissions().is_empty(), "{:?}", report.omissions());
     assert_eq!(records(&written, "LINK").len(), 2);
-    assert_eq!(coordination(interpretation(&written).provenance()), stated);
+    assert_eq!(coordination_of(&interpretation(&written)), stated);
 }
 
 #[test]
 fn coordination_the_entry_cannot_state_is_reported() {
     let source = interpretation(RUBREDOXIN);
     let provenance = std::slice::from_ref(source.provenance());
-    let iron = source
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| atom.atom_name() == "FE")
-        .unwrap()
-        .atom();
-    let cysteine_6 = source
-        .provenance()
-        .instances()
-        .iter()
-        .flat_map(|instance| instance.atoms())
-        .find(|atom| atom.atom_name() == "SG" && atom.author_sequence_id() == Some("6"))
-        .unwrap()
-        .atom();
+    let iron = source_atom(&source, |atom| atom.atom_name() == "FE");
+    let cysteine_6 = source_atom(&source, |atom| {
+        atom.atom_name() == "SG" && atom.author_sequence_id() == Some("6")
+    });
+    let edited = |edit: &dyn Fn(&mut TopologyEditor)| {
+        let mut editor = source.topology().edit();
+        edit(&mut editor);
+        let (topology, map) = editor.finish().unwrap();
+        source.structure().edited(topology, &map, &[]).unwrap()
+    };
 
     // A partner the structure no longer has.
-    let mut editor = source.structure().to_editor();
-    let handle = editor.topology().atom_handle(iron).unwrap();
-    editor.delete_atom(handle).unwrap();
-    let without_iron = editor.finish().unwrap();
+    let without_iron = edited(&|editor| {
+        editor.delete_atom(iron).unwrap();
+    });
     let (written, report) = pdb::write(
         PdbSource::structure(&without_iron).with_provenance(provenance),
         Default::default(),
@@ -924,21 +986,9 @@ fn coordination_the_entry_cannot_state_is_reported() {
     );
 
     // A partner whose atom site the report does not name so.
-    let mut editor = source.structure().to_editor();
-    let site = editor
-        .topology()
-        .atom_site_for_atom(editor.topology().atom_handle(cysteine_6).unwrap())
-        .unwrap()
-        .unwrap();
-    let metadata = editor
-        .topology()
-        .atom_site(site)
-        .unwrap()
-        .metadata()
-        .clone()
-        .with_auth_atom_id(Some("SX".to_owned()));
-    editor.set_atom_site_metadata(site, metadata).unwrap();
-    let renamed = editor.finish().unwrap();
+    let renamed = edited(&|editor| {
+        editor.set_author_atom_name(cysteine_6, Some("SX")).unwrap();
+    });
     let (written, report) = pdb::write(
         PdbSource::structure(&renamed).with_provenance(provenance),
         Default::default(),
@@ -952,18 +1002,13 @@ fn coordination_the_entry_cannot_state_is_reported() {
     );
 
     // A chain written as a segment identifier, which LINK cannot name.
-    let mut editor = source.structure().to_editor();
-    let sites = editor
-        .topology()
-        .atom_sites()
-        .map(|(id, site)| (id, site.metadata().clone()))
-        .collect::<Vec<_>>();
-    for (id, metadata) in sites {
-        editor
-            .set_atom_site_metadata(id, metadata.with_auth_asym_id(Some("RUBR".to_owned())))
-            .unwrap();
-    }
-    let segmented = editor.finish().unwrap();
+    let segmented = edited(&|editor| {
+        for chain in source.topology().chains() {
+            editor
+                .set_chain_identifiers(chain.index(), chain.label_id(), Some("RUBR".to_owned()))
+                .unwrap();
+        }
+    });
     let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
     let (written, report) = pdb::write(
         PdbSource::structure(&segmented).with_provenance(provenance),
@@ -1022,7 +1067,7 @@ metalc1 metalc A ZN ZN B ZN ZN
         report.omissions(),
         [WriteOmission::Coordination { records: 1 }]
     );
-    assert_eq!(interpretation(&written).topology().instance_count(), 2);
+    assert_eq!(interpretation(&written).topology().molecule_count(), 2);
 
     // One report per structure.
     let error = pdb::write(
@@ -1083,8 +1128,8 @@ fn coordination_link_records_would_not_select_is_reported() {
     assert_eq!(records(&written, "LINK").len(), 1);
     assert!(report.omissions().is_empty());
     assert_eq!(
-        coordination(interpretation(&written).provenance()),
-        coordination(source.provenance())
+        coordination_of(&interpretation(&written)),
+        coordination_of(&source)
     );
 }
 
@@ -1106,7 +1151,7 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
             .map(|(_, line)| format!("{line}\n"))
             .collect::<String>(),
     );
-    assert_eq!(coordination(partial.provenance()).len(), 3);
+    assert_eq!(coordination_of(&partial).len(), 3);
     assert_eq!(
         partial.structure().atom_count(),
         full.structure().atom_count()
@@ -1163,7 +1208,10 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
         assert_eq!(geometry.positions(), source.positions());
     }
     for provenance in reread.provenance() {
-        assert_eq!(coordination(provenance), coordination(partial.provenance()));
+        assert_eq!(
+            coordination(reread.structure_set().topology(), provenance),
+            coordination_of(&partial)
+        );
     }
     // The order of the provenance does not matter.
     let reversed = [partial.provenance().clone(), full.provenance().clone()];
@@ -1188,5 +1236,51 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
             2,
             1
         ))
+    );
+}
+
+#[test]
+fn writing_grows_linearly_with_a_molecule_s_atoms() {
+    // A per-atom pass over the atom's whole molecule makes four times the
+    // atoms cost sixteen times the time; linear writing costs four. The
+    // chain is one molecule of four-carbon residues, and the best of five
+    // runs keeps scheduling noise out of the ratio.
+    let best = |carbons: usize| {
+        let mut text = String::new();
+        for index in 0..carbons {
+            let name = format!(" C{}", index % 4 + 1);
+            text += &format!(
+                "HETATM{:>5} {name:<4} UNL A{:>4}    {:>8.3}{:>8.3}{:>8.3}  1.00  0.00           C\n",
+                index + 1,
+                index / 4 + 1,
+                (index % 1000) as f64 * 1.5,
+                (index / 1000) as f64 * 1.5,
+                0.0,
+            );
+        }
+        for index in 1..carbons {
+            text += &format!("CONECT{index:>5}{:>5}\n", index + 1);
+        }
+        let read = pdb::parse_str(&text, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap();
+        assert_eq!(read.structure().topology().molecule_count(), 1);
+        let options =
+            PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+        (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                pdb::write(read.structure(), options.clone()).unwrap();
+                start.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    let (small, large) = (best(1_000), best(4_000));
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 10.0,
+        "{small:?} for 1,000 atoms, {large:?} for 4,000"
     );
 }

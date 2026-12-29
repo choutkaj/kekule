@@ -490,15 +490,9 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
     let links = interpretation.provenance().symmetry_links();
     assert_eq!(links.len(), 1);
     let topology = interpretation.structure().topology();
-    let elements = links[0].atoms().map(|atom| {
-        topology
-            .atom(atom)
-            .unwrap()
-            .atom()
-            .element()
-            .symbol()
-            .to_owned()
-    });
+    let elements = links[0]
+        .atoms()
+        .map(|atom| topology.atom(atom).unwrap().element().symbol().to_owned());
     assert_eq!(elements, ["O", "Zn"]);
     assert_eq!(
         links[0].copies().map(|copy| copy.to_string()),
@@ -510,7 +504,7 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
     let crystal = interpretation.provenance().crystal().unwrap();
     let positions = interpretation.structure().positions();
     let placed = [0, 1].map(|partner| {
-        let index = topology.atom_index(links[0].atoms()[partner]).unwrap();
+        let index = links[0].atoms()[partner];
         crystal
             .image(
                 links[0].copies()[partner],
@@ -753,7 +747,6 @@ _struct_conn.ptnr2_symmetry
 /// in order, by one issue that names the record, the copies, and the
 /// distance.
 fn symmetry_links(interpretation: &StructureInterpretation) -> Vec<(String, [String; 2], f64)> {
-    let topology = interpretation.structure().topology();
     let positions = interpretation.structure().positions().values();
     let crystal = interpretation.provenance().crystal().expect("a crystal");
     let links = interpretation
@@ -762,7 +755,7 @@ fn symmetry_links(interpretation: &StructureInterpretation) -> Vec<(String, [Str
         .iter()
         .map(|link| {
             let [left, right] = [0, 1].map(|partner| {
-                let index = topology.atom_index(link.atoms()[partner]).unwrap();
+                let index = link.atoms()[partner];
                 crystal
                     .image(link.copies()[partner], positions[index.index()])
                     .unwrap()

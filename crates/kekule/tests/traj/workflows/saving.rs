@@ -836,12 +836,11 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
 fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
     use kekule::structure::{Geometry, StructureError};
-    use kekule::topology::Topology;
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
-    let water = Arc::new(kekule::smiles::to_molecules("[H]O[H]").unwrap().remove(0));
-    let topology = Arc::new(Topology::from_molecules(vec![water; waters]).unwrap());
+    let topology =
+        Arc::new(kekule::smiles::to_topology(&vec!["[H]O[H]"; waters].join(".")).unwrap());
     assert_eq!(topology.bond_count(), 2 * waters);
     let points = (0..topology.atom_count())
         .map(|atom| {
@@ -901,7 +900,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
 fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
     use kekule::structure::{Geometry, StructureError};
 
-    let ethanol = kekule::smiles::to_topology("CCO").unwrap();
+    let ethanol = Arc::new(kekule::smiles::to_topology("CCO").unwrap());
     let water = kekule::smiles::to_topology("O").unwrap();
     let points = (0..ethanol.atom_count())
         .map(|atom| kekule::math::Point3::new(atom as f64, 0.5, -0.25))

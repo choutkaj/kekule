@@ -17,7 +17,7 @@ use kekule::molecule::BondOrder;
 use kekule::pdb::{PdbWriteErrorKind, PdbWriteOptions};
 use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{ResidueClass, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, ResidueClass};
 use kekule::{mmcif, pdb, smiles};
 
 use crate::support::{issue_containing, issue_messages};
@@ -73,7 +73,7 @@ fn elements(structure: &Structure) -> Vec<&'static str> {
     structure
         .topology()
         .atoms()
-        .map(|atom| atom.atom().element().symbol())
+        .map(|(_, atom)| atom.element().symbol())
         .collect()
 }
 
@@ -82,9 +82,9 @@ fn bonds(structure: &Structure) -> Vec<(usize, usize, BondOrder)> {
     let mut bonds = structure
         .topology()
         .bonds()
-        .map(|bond| {
-            let [left, right] = bond.atoms().map(|atom| atom.index().index());
-            (left.min(right), left.max(right), bond.bond().order())
+        .map(|(_, bond)| {
+            let (left, right) = (bond.a().index(), bond.b().index());
+            (left.min(right), left.max(right), bond.order())
         })
         .collect::<Vec<_>>();
     bonds.sort_unstable_by_key(|&(left, right, _)| (left, right));
@@ -96,7 +96,7 @@ fn charges(structure: &Structure) -> Vec<i8> {
     structure
         .topology()
         .atoms()
-        .map(|atom| atom.atom().formal_charge())
+        .map(|(_, atom)| atom.formal_charge())
         .collect()
 }
 
@@ -254,8 +254,8 @@ fn metal_bonds_of_a_residue_without_hydrogens_are_covalent_and_reported() {
     perceived.perceive().unwrap();
     let hydrogens = perceived
         .topology()
-        .atoms()
-        .map(|atom| atom.implicit_hydrogens())
+        .atom_ids()
+        .map(|atom| perceived.topology().implicit_hydrogens(atom))
         .collect::<Vec<_>>();
     assert_eq!(hydrogens[3..], [Some(0), Some(0)]);
     // Without hydrogens the file cannot tell dative from covalent bonds.
@@ -384,9 +384,9 @@ fn explicit_hydrogens_tell_dative_metal_bonds_from_covalent_ones() {
     perceived.perceive().unwrap();
     let implicit = perceived
         .topology()
-        .atoms()
+        .atom_ids()
         .take(5)
-        .map(|atom| atom.implicit_hydrogens())
+        .map(|atom| perceived.topology().implicit_hydrogens(atom))
         .collect::<Vec<_>>();
     assert_eq!(implicit, [Some(0); 5]);
     assert!(unstated_metal_bonds(&read).is_empty());
@@ -493,17 +493,12 @@ fn charges_readers_derive_differently_are_not_written_silently() {
     // A neutral lysine NZ without hydrogens: readers ignore its stated 0
     // and give it the template's +1.
     let source = read_mmcif(STATED_ZERO_LYSINE).into_structure();
-    let nz = source.topology().atom_ids()[8];
-    let mut editor = source.into_editor();
-    let handle = editor.topology().atom_handle(nz).unwrap();
-    let neutral = editor
-        .topology()
-        .atom(handle)
-        .unwrap()
-        .clone()
-        .with_formal_charge(0);
-    editor.replace_atom(handle, neutral).unwrap();
-    let structure = editor.finish().unwrap();
+    let nz = AtomIndex::new(8);
+    let mut editor = source.topology().edit();
+    let neutral = editor.atom(nz).unwrap().clone().with_formal_charge(0);
+    editor.replace_atom(nz, neutral).unwrap();
+    let (topology, map) = editor.finish().unwrap();
+    let structure = source.edited(topology, &map, &[]).unwrap();
     assert_eq!(charges(&structure)[8], 0);
 
     let error = pdb::write(&structure, Default::default()).unwrap_err();
@@ -596,10 +591,9 @@ fn molecular_dynamics_water_and_ions_are_never_polymer() {
     lines.push(format!("TER   {:>5}       CL I   2", lines.len() + 1));
     let read = read(&entry(&lines));
     let kinds = read
-        .provenance()
-        .instances()
-        .iter()
-        .map(|instance| instance.entity_kinds().to_vec())
+        .topology()
+        .molecules()
+        .map(|molecule| read.provenance().entity_kinds(molecule))
         .collect::<Vec<_>>();
     assert_eq!(
         kinds,
@@ -1476,7 +1470,7 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
             (4, 5, BondOrder::Single),
         ]
     );
-    assert_eq!(structure.topology().instances().count(), 2);
+    assert_eq!(structure.topology().molecule_count(), 2);
     let residue =
         SourceResidueId::from_parts("1", "", SourceResiduePosition::Author("0".into()), None);
     assert_eq!(
@@ -1493,7 +1487,7 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
     // The records that repeat a name, at lines 2, 4, 5 and 6, are its atoms.
     for line in [2, 4, 5, 6] {
         assert!(
-            repeated.atoms().contains(&TopologyAtomIndex::new(line - 1)),
+            repeated.atoms().contains(&AtomIndex::new(line - 1)),
             "{:?}",
             repeated.atoms()
         );

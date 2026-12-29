@@ -3,7 +3,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::diagnostics::TopologyMismatch;
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
+use crate::topology::{AtomIndex, Topology};
 
 use super::AlignmentError;
 
@@ -20,8 +20,8 @@ pub use sequence::SequenceCorrespondence;
 /// This describes an explicit geometric correspondence, not chemical equivalence
 /// or a mapping for transferring topology, hierarchy, or annotations.
 ///
-/// Pairs come from the caller ([`Self::from_pairs`]), from dense order when
-/// both sides share a layout ([`Self::from_same_layout`]), from equal
+/// Pairs come from the caller ([`Self::from_pairs`]), from atom order when
+/// both sides have one layout ([`Self::from_same_layout`]), from equal
 /// hierarchy labels: chain, residue number, insertion code, and atom name
 /// ([`Self::from_labels`]), or from aligned chain sequences and atom names
 /// ([`Self::from_sequence`]).
@@ -33,7 +33,7 @@ pub use sequence::SequenceCorrespondence;
 pub struct AtomCorrespondence {
     moving: Arc<Topology>,
     reference: Arc<Topology>,
-    pairs: Vec<(TopologyAtomIndex, TopologyAtomIndex)>,
+    pairs: Vec<(AtomIndex, AtomIndex)>,
 }
 
 impl AtomCorrespondence {
@@ -52,7 +52,7 @@ impl AtomCorrespondence {
     pub fn from_pairs(
         moving: impl Into<Arc<Topology>>,
         reference: impl Into<Arc<Topology>>,
-        pairs: impl IntoIterator<Item = (InstanceAtomId, InstanceAtomId)>,
+        pairs: impl IntoIterator<Item = (AtomIndex, AtomIndex)>,
     ) -> Result<Self, AlignmentError> {
         let moving = &moving.into();
         let reference = &reference.into();
@@ -61,21 +61,21 @@ impl AtomCorrespondence {
         let mut indices = Vec::new();
         for (pair_index, (moving_atom, reference_atom)) in pairs.into_iter().enumerate() {
             let resolve = |side, topology: &Topology, atom, seen: &mut BTreeSet<_>| {
-                let index = topology
-                    .atom_index(atom)
-                    .ok_or(AlignmentError::InvalidAtom {
+                if topology.atom(atom).is_none() {
+                    return Err(AlignmentError::InvalidAtom {
                         side,
                         pair_index,
                         atom,
-                    })?;
-                if !seen.insert(index) {
+                    });
+                }
+                if !seen.insert(atom) {
                     return Err(AlignmentError::DuplicateAtom {
                         side,
                         pair_index,
                         atom,
                     });
                 }
-                Ok(index)
+                Ok(atom)
             };
             let left = resolve(
                 CorrespondenceSide::Moving,
@@ -98,7 +98,9 @@ impl AtomCorrespondence {
         })
     }
 
-    /// Pairs all atoms by dense order after checking [`Topology::same_layout`].
+    /// Pairs all atoms by index when the topologies share a layout
+    /// ([`Topology::shares_layout`]) or are equal: the same atoms, bonds,
+    /// stereo, and hierarchy, in order.
     ///
     /// This is useful for independent imports of the same record. It does not
     /// infer graph isomorphism, reorder atoms, or resolve symmetry. Perception,
@@ -114,20 +116,13 @@ impl AtomCorrespondence {
     ) -> Result<Self, AlignmentError> {
         let moving = &moving.into();
         let reference = &reference.into();
-        if !moving.same_layout(reference) {
+        if !moving.shares_layout(reference) && **moving != **reference {
             return Err(AlignmentError::LayoutMismatch);
         }
         Ok(Self {
             moving: Arc::clone(moving),
             reference: Arc::clone(reference),
-            pairs: moving
-                .atom_ids()
-                .iter()
-                .map(|&atom| {
-                    let index = moving.atom_index(atom).expect("published atom index");
-                    (index, index)
-                })
-                .collect(),
+            pairs: moving.atom_ids().map(|atom| (atom, atom)).collect(),
         })
     }
 
@@ -151,24 +146,11 @@ impl AtomCorrespondence {
         self.pairs.is_empty()
     }
 
-    /// Validated dense pairs in caller order, bound to this value's topologies.
-    /// Check [`Self::ensure_compatible`] before indexing another owner's arrays.
-    pub fn index_pairs(&self) -> &[(TopologyAtomIndex, TopologyAtomIndex)] {
+    /// Validated moving/reference atom pairs in caller order, bound to this
+    /// value's topologies. Check [`Self::ensure_compatible`] before indexing
+    /// another owner's arrays.
+    pub fn index_pairs(&self) -> &[(AtomIndex, AtomIndex)] {
         &self.pairs
-    }
-
-    /// Semantic moving/reference atom pairs in caller order.
-    pub fn atom_pairs(
-        &self,
-    ) -> impl ExactSizeIterator<Item = (InstanceAtomId, InstanceAtomId)> + '_ {
-        self.pairs.iter().map(|&(moving, reference)| {
-            (
-                self.moving.atom_id(moving).expect("validated moving atom"),
-                self.reference
-                    .atom_id(reference)
-                    .expect("validated reference atom"),
-            )
-        })
     }
 
     /// Checks, independently on each side, that a topology shares the layout

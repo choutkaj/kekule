@@ -6,7 +6,7 @@ use kekule::structure::Structure;
 use kekule::topology::polymer::{
     atom_name, backbone_role, BackboneOptions, BackboneRole, PolymerKind,
 };
-use kekule::topology::ResidueView;
+use kekule::topology::{ResidueView, Topology};
 
 use crate::support::fixture;
 
@@ -28,11 +28,11 @@ fn read_mmcif(name: &str) -> Structure {
         .into_structure()
 }
 
-fn names(residue: ResidueView<'_>, options: BackboneOptions) -> Vec<String> {
+fn names(topology: &Topology, residue: ResidueView<'_>, options: BackboneOptions) -> Vec<String> {
     residue
         .backbone_atoms(options)
         .into_iter()
-        .map(|site| atom_name(site.metadata()).unwrap().to_owned())
+        .map(|atom| atom_name(topology, atom).unwrap().to_owned())
         .collect()
 }
 
@@ -92,27 +92,30 @@ fn amino_acids_have_a_backbone_of_n_ca_c_o_and_a_ca_guide() {
     for residue in &residues {
         assert_eq!(residue.polymer_kind(), Some(PolymerKind::Peptide));
         assert_eq!(
-            names(*residue, BackboneOptions::default()),
+            names(topology, *residue, BackboneOptions::default()),
             ["N", "CA", "C", "O"]
         );
         let guide = residue.guide_atom().unwrap();
-        assert_eq!(atom_name(guide.metadata()), Some("CA"));
-        assert_eq!(
-            residue
-                .backbone_atom(BackboneRole::Ca)
-                .map(|site| site.id()),
-            Some(guide.id())
-        );
+        assert_eq!(atom_name(topology, guide), Some("CA"));
+        assert_eq!(residue.backbone_atom(BackboneRole::Ca), Some(guide));
         assert!(residue.backbone_atom(BackboneRole::P).is_none());
     }
     // Only the C terminus has OXT, which the terminal option adds.
     let last = residues[45];
     assert_eq!(
-        names(last, BackboneOptions::default().with_terminal(true)),
+        names(
+            topology,
+            last,
+            BackboneOptions::default().with_terminal(true)
+        ),
         ["N", "CA", "C", "O", "OXT"]
     );
     assert_eq!(
-        names(residues[0], BackboneOptions::default().with_terminal(true)),
+        names(
+            topology,
+            residues[0],
+            BackboneOptions::default().with_terminal(true)
+        ),
         ["N", "CA", "C", "O"]
     );
 }
@@ -127,21 +130,20 @@ fn backbone_hydrogens_are_those_bonded_to_backbone_atoms() {
         .residues()
         .filter(|residue| residue.polymer_kind() == Some(PolymerKind::Peptide))
     {
-        let heavy = residue
-            .backbone_atoms(BackboneOptions::default())
-            .into_iter()
-            .map(|site| site.atom_index())
-            .collect::<Vec<_>>();
-        for site in residue.backbone_atoms(BackboneOptions::default().with_hydrogens(true)) {
-            if heavy.contains(&site.atom_index()) {
+        let heavy = residue.backbone_atoms(BackboneOptions::default());
+        for atom in residue.backbone_atoms(BackboneOptions::default().with_hydrogens(true)) {
+            if heavy.contains(&atom) {
                 continue;
             }
-            let atom = site.atom();
-            assert_eq!(atom.atom().element(), kekule::molecule::Element::H);
-            assert!(atom
-                .neighbors()
-                .any(|neighbor| heavy.contains(&neighbor.index())));
-            let name = atom_name(site.metadata()).unwrap();
+            assert_eq!(
+                topology.atom(atom).unwrap().element(),
+                kekule::molecule::Element::H
+            );
+            assert!(topology
+                .neighbors(atom)
+                .unwrap()
+                .any(|neighbor| heavy.contains(&neighbor)));
+            let name = atom_name(topology, atom).unwrap();
             assert!(!name.starts_with("HB"), "{name}");
             amide_and_alpha += usize::from(matches!(name, "H" | "HA"));
         }
@@ -160,12 +162,12 @@ fn nucleotides_have_a_sugar_phosphate_backbone_and_a_phosphorus_guide() {
     // 76 residues, of which modified nucleotides are classified otherwise.
     assert_eq!(nucleotides.len(), 62);
     for residue in &nucleotides {
-        let backbone = names(*residue, BackboneOptions::default());
+        let backbone = names(topology, *residue, BackboneOptions::default());
         for name in ["O5'", "C5'", "C4'", "C3'", "O3'"] {
             assert!(backbone.iter().any(|found| found == name), "{backbone:?}");
         }
         let guide = residue.guide_atom().unwrap();
-        let guide_name = atom_name(guide.metadata()).unwrap();
+        let guide_name = atom_name(topology, guide).unwrap();
         let has_phosphorus = residue.backbone_atom(BackboneRole::P).is_some();
         assert_eq!(guide_name, if has_phosphorus { "P" } else { "O5'" });
     }

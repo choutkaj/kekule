@@ -2,11 +2,11 @@ use super::*;
 use crate::math::PeriodicCell;
 use crate::molecule::{Atom, BondOrder, Element};
 use crate::structure::{Positions, Structure};
-use crate::topology::{AtomSelection, Topology, TopologyBuilder};
+use crate::topology::{AtomSelection, Topology, TopologyEditor};
 use std::sync::Arc;
 
 fn topology(atom_count: usize) -> Arc<Topology> {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atom_count {
         let atom = graph
@@ -17,11 +17,7 @@ fn topology(atom_count: usize) -> Arc<Topology> {
         }
         previous = Some(atom);
     }
-    let molecule = graph.finish().unwrap();
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(molecule).unwrap();
-    builder.add_instance(definition).unwrap();
-    Arc::new(builder.build().unwrap())
+    Arc::new(graph.finish().unwrap().0)
 }
 
 fn structure(topology: &Arc<Topology>, points: &[Point3]) -> Structure {
@@ -38,7 +34,7 @@ fn structures(moving: &[Point3], reference: &[Point3]) -> (Arc<Topology>, Struct
 }
 
 fn all(topology: &Arc<Topology>) -> AtomSelection {
-    AtomSelection::from_atoms(topology.clone(), topology.atom_ids().iter().copied()).unwrap()
+    AtomSelection::from_atoms(topology.clone(), topology.atom_ids()).unwrap()
 }
 
 fn fixture_points() -> [Point3; 5] {
@@ -196,8 +192,7 @@ fn subset_fit_ignores_unselected_atoms() {
     reference[4] = Point3::new(-70.0, 60.0, -30.0);
     let (topology, moving_structure, reference_structure) = structures(&moving, &reference);
     let selection =
-        AtomSelection::from_atoms(topology.clone(), topology.atom_ids()[..3].iter().copied())
-            .unwrap();
+        AtomSelection::from_atoms(topology.clone(), topology.atom_ids().take(3)).unwrap();
 
     let result = crate::alignment::fit(
         moving_structure.as_structure_view(),
@@ -301,7 +296,7 @@ fn explicit_weights_follow_selection_indices_order_not_semantic_id_insertion_ord
     reference[0].x += 1.7;
     reference[4].x -= 1.9;
     let (topology, moving_structure, reference_structure) = structures(&moving, &reference);
-    let atom_ids = topology.atom_ids();
+    let atom_ids = topology.atom_ids().collect::<Vec<_>>();
     let selection = AtomSelection::from_atoms(
         topology.clone(),
         [atom_ids[4], atom_ids[1], atom_ids[3], atom_ids[0]],
@@ -496,11 +491,8 @@ fn fewer_than_three_selected_atoms_are_structured_failures() {
     let points = fixture_points();
     let (topology, moving, reference) = structures(&points, &points);
     for count in 0..3 {
-        let selection = AtomSelection::from_atoms(
-            topology.clone(),
-            topology.atom_ids()[..count].iter().copied(),
-        )
-        .unwrap();
+        let selection =
+            AtomSelection::from_atoms(topology.clone(), topology.atom_ids().take(count)).unwrap();
         assert_eq!(
             crate::alignment::fit(
                 moving.as_structure_view(),
@@ -599,7 +591,8 @@ fn exact_shared_topology_is_required_for_views_and_selection() {
     let points = fixture_points();
     let topology_a = topology(points.len());
     let topology_b = topology(points.len());
-    assert!(topology_a.same_layout(&topology_b));
+    assert_eq!(*topology_a, *topology_b);
+    assert!(!topology_a.shares_layout(&topology_b));
     assert!(!Arc::ptr_eq(&topology_a, &topology_b));
     let moving_a = structure(&topology_a, &points);
     let reference_a = structure(&topology_a, &points);

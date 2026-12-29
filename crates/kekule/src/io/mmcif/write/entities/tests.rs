@@ -21,7 +21,7 @@ fn residues_coordinated_or_linked_to_a_polymer_are_entities_of_their_own() {
     let glycan = |residues| ResidueRole {
         monomer: false,
         chained: false,
-        glycan: Some((ResidueId::new(0), residues)),
+        glycan: Some((ResidueIndex::new(0), residues)),
     };
     for (molecule, class, role, expected) in [
         (Polymer, ResidueClass::AminoAcid, monomer, Polymer),

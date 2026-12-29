@@ -1,8 +1,7 @@
 use std::sync::Arc;
 
 use crate::math::Point3;
-use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::Area;
+use crate::topology::{AtomIndex, Topology};
 
 use super::geometry_validation::{check_bound, is_bound};
 use super::{Geometry, Structure, StructureError};
@@ -113,106 +112,13 @@ impl<'a> StructureView<'a> {
     }
 
     /// The position of one atom, or `None` when `atom` is not in the topology.
-    pub fn position(self, atom: InstanceAtomId) -> Option<Point3> {
-        self.geometry
-            .positions()
-            .get(self.topology.atom_index(atom)?.index())
-    }
-
-    /// One atom with its topology identity and geometry state.
-    pub fn atom(self, atom: InstanceAtomId) -> Option<StructureAtomView<'a>> {
-        let atom = self.topology.atom(atom)?;
-        Some(StructureAtomView {
-            atom,
-            structure: self,
-        })
-    }
-
-    /// One atom by dense index.
-    pub fn atom_at(self, index: TopologyAtomIndex) -> Option<StructureAtomView<'a>> {
-        let atom = self.topology.atom_at(index)?;
-        Some(StructureAtomView {
-            atom,
-            structure: self,
-        })
-    }
-
-    /// Atoms with their geometry state, in dense order.
-    pub fn atoms(self) -> impl ExactSizeIterator<Item = StructureAtomView<'a>> + 'a {
-        self.topology.atoms().map(move |atom| StructureAtomView {
-            atom,
-            structure: self,
-        })
+    pub fn position(self, atom: AtomIndex) -> Option<Point3> {
+        self.geometry.positions().get(atom.index())
     }
 
     /// Materializes this borrowed structure as an owned structure sharing the
     /// topology and the geometry's storage.
     pub fn to_structure(self) -> Structure {
         Structure::bound(Arc::clone(self.topology), self.geometry.clone())
-    }
-}
-
-/// One atom of a structure: its topology view (through `Deref`) plus the
-/// coordinate-dependent state stored for it.
-///
-/// ```
-/// use kekule::{smiles, structure::{Structure, Positions}};
-/// let structure = Structure::new(smiles::to_topology("CO")?, Positions::zeros(2))?;
-/// let oxygen = structure.atoms().find(|atom| atom.element().symbol() == "O").unwrap();
-/// assert_eq!(oxygen.occupancy(), None);
-/// assert_eq!(oxygen.position(), kekule::math::Point3::origin());
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
-#[derive(Debug, Clone, Copy)]
-pub struct StructureAtomView<'a> {
-    atom: crate::topology::AtomView<'a>,
-    structure: StructureView<'a>,
-}
-
-impl<'a> std::ops::Deref for StructureAtomView<'a> {
-    type Target = crate::topology::AtomView<'a>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.atom
-    }
-}
-
-impl<'a> StructureAtomView<'a> {
-    /// The topology view with the structure's full lifetime.
-    pub const fn topology_atom(self) -> crate::topology::AtomView<'a> {
-        self.atom
-    }
-
-    /// The atom's stored position, in nm.
-    pub fn position(self) -> Point3 {
-        self.structure
-            .payload()
-            .positions()
-            .get(self.atom.index().index())
-            .expect("bound structures cover every atom")
-    }
-
-    /// The atom's occupancy, or `None` when it was never recorded.
-    pub fn occupancy(self) -> Option<f64> {
-        self.structure.occupancy(self.atom.index())
-    }
-
-    /// The atom's isotropic B-factor, or `None` when it was never recorded.
-    pub fn b_factor(self) -> Option<Area> {
-        self.structure.b_factor(self.atom.index())
-    }
-
-    /// One geometry annotation of this atom. Static annotations are
-    /// available through [`crate::topology::AtomView::property`].
-    pub fn geometry_property(
-        self,
-        key: &crate::properties::PropertyKey,
-    ) -> Option<crate::properties::PropertyValue> {
-        self.structure
-            .payload()
-            .properties()
-            .atoms()
-            .value(key, self.atom.index())
-            .expect("bound structures cover every atom")
     }
 }

@@ -36,7 +36,7 @@ use kekule::diagnostics::{Cancelled, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Progress, Run};
 use kekule::structure::{DenseArrayError, Positions, Structure, StructureError, StructureView};
-use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 
 use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
@@ -193,11 +193,11 @@ impl Default for MinimizeOptions {
 /// ```
 /// use kekule::math::Point3;
 /// use kekule::smiles;
-/// use kekule::topology::AtomSelection;
+/// use kekule::topology::{AtomIndex, AtomSelection};
 /// use kekule_potentials::MinimizationScope;
 ///
 /// let topology = smiles::to_topology("CCO")?;
-/// let oxygen = topology.atom_ids()[2];
+/// let oxygen = AtomIndex::new(2);
 /// let scope = MinimizationScope::moving(AtomSelection::from_atoms(topology, [oxygen])?)
 ///     .with_position_restraint(
 ///         oxygen,
@@ -212,8 +212,6 @@ impl Default for MinimizeOptions {
 pub struct MinimizationScope {
     moving: AtomSelection,
     restraints: Vec<PositionRestraint>,
-    /// Dense atom index of each restraint, parallel to `restraints`.
-    restraint_indices: Vec<usize>,
 }
 
 impl MinimizationScope {
@@ -231,7 +229,6 @@ impl MinimizationScope {
         Self {
             moving: selection,
             restraints: Vec::new(),
-            restraint_indices: Vec::new(),
         }
     }
 
@@ -248,16 +245,14 @@ impl MinimizationScope {
     /// and non-negative.
     pub fn with_position_restraint(
         mut self,
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         reference: Point3,
         force_constant: f64,
     ) -> Result<Self, MinimizationError> {
         let invalid = |problem| MinimizationError::InvalidRestraint { atom, problem };
-        let index = self
-            .moving
-            .topology()
-            .atom_index(atom)
-            .ok_or(invalid(RestraintProblem::UnknownAtom))?;
+        if atom.index() >= self.moving.topology().atom_count() {
+            return Err(invalid(RestraintProblem::UnknownAtom));
+        }
         if ![reference.x, reference.y, reference.z]
             .iter()
             .all(|v| v.is_finite())
@@ -272,7 +267,6 @@ impl MinimizationScope {
             reference,
             force_constant,
         });
-        self.restraint_indices.push(index.index());
         Ok(self)
     }
 
@@ -290,14 +284,14 @@ impl MinimizationScope {
 /// A harmonic restraint `k/2 |r - reference|^2` holding one atom near a point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PositionRestraint {
-    atom: InstanceAtomId,
+    atom: AtomIndex,
     reference: Point3,
     force_constant: f64,
 }
 
 impl PositionRestraint {
     /// The restrained atom.
-    pub const fn atom(&self) -> InstanceAtomId {
+    pub const fn atom(&self) -> AtomIndex {
         self.atom
     }
 
@@ -720,10 +714,9 @@ impl Objective {
         let restraints = scope
             .restraints
             .iter()
-            .zip(&scope.restraint_indices)
-            .map(|(restraint, &index)| ActiveRestraint {
-                index,
-                slot: moving.binary_search(&index).ok(),
+            .map(|restraint| ActiveRestraint {
+                index: restraint.atom.index(),
+                slot: moving.binary_search(&restraint.atom.index()).ok(),
                 reference: restraint.reference,
                 force_constant: restraint.force_constant,
             })
@@ -1097,7 +1090,7 @@ pub enum MinimizationError {
     /// A position restraint is unusable.
     InvalidRestraint {
         /// The restrained atom.
-        atom: InstanceAtomId,
+        atom: AtomIndex,
         /// What is wrong with the restraint.
         problem: RestraintProblem,
     },

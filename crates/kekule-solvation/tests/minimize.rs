@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use common::{golden, structure, Golden};
-use kekule::topology::Topology;
 use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
 use kekule_nagl::NaglModel;
@@ -46,7 +45,7 @@ fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel)
         .with_max_iterations(20_000);
     let mut molecule = golden.molecule.clone();
     molecule.perceive().unwrap();
-    let topology = Arc::new(Topology::from_molecule(molecule).unwrap());
+    let topology = Arc::new(molecule);
     let Ok(solute) = force_field.parameterize(Arc::clone(&topology), ash) else {
         return false;
     };

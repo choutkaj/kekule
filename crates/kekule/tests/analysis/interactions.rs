@@ -12,7 +12,7 @@ use kekule::interactions::{
     InteractionSide,
 };
 use kekule::structure::{ObservationError, Structure};
-use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 
 fn load(entry: &str) -> Structure {
     let path = format!(
@@ -27,14 +27,13 @@ fn load(entry: &str) -> Structure {
 }
 
 /// `RES<seq>:<atom>` by author residue number and label atom name.
-fn label(topology: &Topology, atom: TopologyAtomIndex) -> String {
-    let site = topology.atom_at(atom).unwrap().atom_site().unwrap();
-    let residue = site.residue();
+fn label(topology: &Topology, atom: AtomIndex) -> String {
+    let residue = topology.residue_of(atom).unwrap();
     format!(
         "{}{}:{}",
         residue.name(),
         residue.author_seq_id().unwrap_or_default(),
-        site.metadata().label_atom_id().unwrap_or_default()
+        topology.label_atom_name(atom).unwrap_or_default()
     )
 }
 
@@ -54,17 +53,17 @@ fn of_ligand(structure: &Structure, ligand: &str) -> Found {
     let topology = structure.shared_topology();
     let features = InteractionFeatures::new(Arc::clone(&topology));
     let unperceived = features
-        .unperceived_definitions()
+        .unperceived_molecules()
         .iter()
-        .map(|&definition| {
-            let instance = topology.instances_of(definition).next().unwrap();
-            let atom = instance.atoms().next().unwrap();
-            atom.residue().unwrap().name().to_owned()
+        .map(|&molecule| {
+            let atom = topology.molecule(molecule).unwrap().atoms()[0];
+            topology.residue_of(atom).unwrap().name().to_owned()
         })
         .collect::<Vec<_>>();
     assert!(unperceived.is_empty(), "{unperceived:?}");
-    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        atom.residue()
+    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+        topology
+            .residue_of(atom)
             .is_some_and(|residue| residue.name() == ligand)
     });
     let all = AtomSelection::all(Arc::clone(&topology));
@@ -272,8 +271,9 @@ fn hydrophobic_contacts_do_not_depend_on_reporting_pi_stacking() {
     let structure = load("1ACJ");
     let topology = structure.shared_topology();
     let features = InteractionFeatures::new(Arc::clone(&topology));
-    let tacrine = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        atom.residue()
+    let tacrine = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+        topology
+            .residue_of(atom)
             .is_some_and(|residue| residue.name() == "THA")
     });
     let all = AtomSelection::all(Arc::clone(&topology));
@@ -377,8 +377,9 @@ fn split_structures_give_the_same_interactions() {
     let structure = load("9UOH");
     let topology = structure.shared_topology();
     let features = InteractionFeatures::new(Arc::clone(&topology));
-    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        atom.residue()
+    let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
+        topology
+            .residue_of(atom)
             .is_some_and(|residue| residue.name() == "A1L9E")
     });
     let rest = ligand.complement();
@@ -404,25 +405,24 @@ fn split_structures_give_the_same_interactions() {
     .unwrap();
 
     // Subsets keep source order, so a subset's atom i is the i-th selected.
-    let source = |selection: &AtomSelection, atoms: &[TopologyAtomIndex]| {
+    let source = |selection: &AtomSelection, atoms: &[AtomIndex]| {
         atoms
             .iter()
             .map(|atom| selection.indices()[atom.index()])
             .collect::<Vec<_>>()
     };
-    let key =
-        |interaction: &Interaction, first: &[TopologyAtomIndex], second: &[TopologyAtomIndex]| {
-            (
-                interaction.kind(),
-                first.to_vec(),
-                second.to_vec(),
-                interaction.distance().as_angstrom(),
-                interaction
-                    .angles()
-                    .map(|(kind, value)| (kind, value.as_degrees()))
-                    .collect::<Vec<_>>(),
-            )
-        };
+    let key = |interaction: &Interaction, first: &[AtomIndex], second: &[AtomIndex]| {
+        (
+            interaction.kind(),
+            first.to_vec(),
+            second.to_vec(),
+            interaction.distance().as_angstrom(),
+            interaction
+                .angles()
+                .map(|(kind, value)| (kind, value.as_degrees()))
+                .collect::<Vec<_>>(),
+        )
+    };
     let mut expected = within
         .interactions()
         .iter()
@@ -445,20 +445,11 @@ fn split_structures_give_the_same_interactions() {
             )
         })
         .collect::<Vec<_>>();
-    let order = |a: &(
-        InteractionKind,
-        Vec<TopologyAtomIndex>,
-        Vec<TopologyAtomIndex>,
-        f64,
-        Vec<_>,
-    ),
-                 b: &(
-        InteractionKind,
-        Vec<TopologyAtomIndex>,
-        Vec<TopologyAtomIndex>,
-        f64,
-        Vec<_>,
-    )| { (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2)) };
+    let order =
+        |a: &(InteractionKind, Vec<AtomIndex>, Vec<AtomIndex>, f64, Vec<_>),
+         b: &(InteractionKind, Vec<AtomIndex>, Vec<AtomIndex>, f64, Vec<_>)| {
+            (a.0, &a.1, &a.2).cmp(&(b.0, &b.1, &b.2))
+        };
     expected.sort_by(order);
     actual.sort_by(order);
     assert!(expected.len() > 10, "{}", expected.len());

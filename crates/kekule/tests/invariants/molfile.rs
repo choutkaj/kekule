@@ -1,18 +1,18 @@
 //! Molfile and SDF output re-reads to the same chemistry in the same atom order.
 
 use kekule::math::Point3;
-use kekule::molecule::Molecule;
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::sdf;
 use kekule::structure::{Positions, Structure};
+use kekule::topology::Topology;
 use kekule::units::Length;
 
-use crate::corpus::{assert_invariant, molecules};
+use crate::corpus::{assert_invariant, components, molecules};
 use crate::support::cip_labels;
 
 /// Element, isotope, charge, radical and total hydrogens of every atom, and
 /// every bond as sorted endpoints with its localized order, in storage order.
-fn chemistry(molecule: &Molecule) -> String {
+fn chemistry(molecule: &Topology) -> String {
     let atoms = molecule
         .atom_ids()
         .map(|id| {
@@ -54,7 +54,7 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
             None if sample.molecule.stereo_elements().next().is_none() => {
                 let zeros = vec![Point3::origin(); sample.molecule.atom_count()];
                 let positions = Positions::from_angstrom(zeros).unwrap();
-                Structure::from_molecule(sample.molecule.clone(), &positions).unwrap()
+                Structure::new(sample.molecule.clone(), positions).unwrap()
             }
             None => continue,
         };
@@ -139,11 +139,7 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
                     continue;
                 }
             };
-            let mut molecules = reread
-                .topology()
-                .instances()
-                .map(|instance| instance.molecule().clone())
-                .collect::<Vec<_>>();
+            let mut molecules = components(reread.topology());
             if molecules.len() != 1 {
                 fail(format!("{format}: {} components", molecules.len()));
                 continue;

@@ -1,9 +1,9 @@
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::math::Point3;
 use crate::molecule::{
-    Atom, AtomId, AtomRadical, BondId, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
-    ImplicitHydrogens, Molecule, MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
+    Atom, AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
+    ImplicitHydrogens, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
+    TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::structure::{Positions, Structure};
@@ -12,6 +12,7 @@ use crate::test_fixtures::{
     read_molfile_with_report, read_smiles, test_positions, FailureStage,
     MolfileInterpretationTestExt, SdfRecordTestExt,
 };
+use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::units::Length;
 use crate::{molfile, sdf, smiles as smiles_api, stereo as stereo_api};
 use std::num::{NonZeroU16, NonZeroU32};
@@ -21,9 +22,9 @@ fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
     for source in ["[CH4]", "[NH4+]", "[nH]1cccc1", "F[C@H](Cl)Br"] {
         let original = read_smiles(source).unwrap();
         let written = if source == "F[C@H](Cl)Br" {
-            let structure = Structure::from_molecule(
+            let structure = Structure::new(
                 original.clone(),
-                &test_positions(vec![
+                test_positions(vec![
                     Point3::new(1.0, 0.0, 0.0),
                     Point3::origin(),
                     Point3::new(-1.0, 0.0, 0.0),
@@ -50,7 +51,7 @@ fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
         assert!(!written.contains("HCOUNT="), "{written}");
         assert!(written.contains("VAL="), "{written}");
         let actual = read_molfile(&written).unwrap();
-        let hydrogens = |molecule: &Molecule| {
+        let hydrogens = |molecule: &Topology| {
             molecule
                 .atoms()
                 .map(|(_, atom)| atom.hydrogens)
@@ -65,7 +66,7 @@ fn v3000_stereo_projection_uses_unrounded_coordinates() {
     let source = "small drawing\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 4 3 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 F -0.00001 0.00001 0 0\nM  V30 2 C 0 0 0 0\nM  V30 3 C 0.00001 0 0 0\nM  V30 4 F 0.00002 -0.00001 0 0\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 1 1 2\nM  V30 2 2 2 3\nM  V30 3 1 3 4\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n";
     let document = molfile::parse_str(source, Default::default()).unwrap();
     let interpreted = document.interpret(Default::default()).unwrap();
-    let molecule = interpreted.molecules().next().unwrap();
+    let molecule = interpreted.topology();
     let expected = &molecule.stereo_elements().next().unwrap().1.kind;
     assert!(
         matches!(expected, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
@@ -212,7 +213,7 @@ fn v3000_atom_cfg_yields_to_contradicting_3d_coordinates() {
                     issue.location(),
                     Some(crate::diagnostics::SourceLocation::at_line(8))
                 );
-                assert_eq!(issue.atoms(), [crate::topology::TopologyAtomIndex::new(0)]);
+                assert_eq!(issue.atoms(), [crate::topology::AtomIndex::new(0)]);
             }
             issues => panic!("CFG={cfg}: {issues:?}"),
         }
@@ -330,8 +331,7 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
             Point3::new(1.0, 0.0, 0.0),
             Point3::new(2.0, last_y, 0.0),
         ];
-        let structure =
-            Structure::from_molecule(molecule.clone(), &test_positions(points.clone())).unwrap();
+        let structure = Structure::new(molecule.clone(), test_positions(points.clone())).unwrap();
         let original = structure.clone();
         for output in [
             molfile::write(
@@ -383,8 +383,7 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
             let mut invalid_points = points.clone();
             invalid_points[3].y = invalid_y;
             let structure =
-                Structure::from_molecule(molecule.clone(), &test_positions(invalid_points))
-                    .unwrap();
+                Structure::new(molecule.clone(), test_positions(invalid_points)).unwrap();
             for output in [
                 molfile::write(
                     &structure,
@@ -415,7 +414,7 @@ fn molfile_structure_preserves_drawn_stereo_on_large_ring_imines() {
             Point3::new(angle.cos(), angle.sin(), 0.0)
         })
         .collect();
-    let structure = Structure::from_molecule(molecule.clone(), &test_positions(points)).unwrap();
+    let structure = Structure::new(molecule.clone(), test_positions(points)).unwrap();
     for output in [
         molfile::write(
             &structure,
@@ -469,9 +468,9 @@ fn molfile_drawn_double_bond_unknown_annotations_override_coordinates() {
     }
 
     let molecule = read_smiles("F/C=C/Cl").unwrap();
-    let structure = Structure::from_molecule(
+    let structure = Structure::new(
         molecule.clone(),
-        &test_positions(vec![
+        test_positions(vec![
             Point3::new(-1.0, 1.0, 0.0),
             Point3::new(0.0, 0.0, 0.0),
             Point3::new(1.0, 0.0, 0.0),
@@ -511,9 +510,9 @@ fn molfile_drawn_double_bond_unknown_annotations_override_coordinates() {
 fn molfile_structure_does_not_promote_unasserted_alkene_geometry_to_specified_stereo() {
     let molecule = read_smiles("FC=CCl").unwrap();
     assert_eq!(molecule.stereo_elements().count(), 0);
-    let structure = Structure::from_molecule(
+    let structure = Structure::new(
         molecule.clone(),
-        &test_positions(vec![
+        test_positions(vec![
             Point3::new(-1.0, 1.0, 0.0),
             Point3::new(0.0, 0.0, 0.0),
             Point3::new(1.0, 0.0, 0.0),
@@ -586,11 +585,11 @@ fn molfile_coordinates_specify_e_z_only_at_locally_eligible_double_bonds() {
     // 3D isotopologue, whose 2H and methyl share a side. A flat drawing, like
     // a conformation, gives E/Z only to a bond that can have it.
     let together = DoubleBondStereo {
-        bond: BondId::new(0),
-        left: AtomId::new(0),
-        right: AtomId::new(1),
-        left_carrier: StereoCarrier::Atom(AtomId::new(3)),
-        right_carrier: StereoCarrier::Atom(AtomId::new(2)),
+        bond: BondIndex::new(0),
+        left: AtomIndex::new(0),
+        right: AtomIndex::new(1),
+        left_carrier: StereoCarrier::Atom(AtomIndex::new(3)),
+        right_carrier: StereoCarrier::Atom(AtomIndex::new(2)),
         orientation: Some(DoubleBondOrientation::Together),
     };
     for (deuterium, methyl_z, expected) in [
@@ -644,23 +643,22 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
             );
         }
 
-        let mut asserted = interpretation.molecules().next().unwrap().clone();
-        let mut editor = asserted.to_editor();
+        let mut editor = interpretation.topology().edit();
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
                 DoubleBondStereo {
-                    bond: BondId::new(0),
-                    left: AtomId::new(0),
-                    right: AtomId::new(1),
-                    left_carrier: StereoCarrier::Atom(AtomId::new(3)),
-                    right_carrier: StereoCarrier::Atom(AtomId::new(2)),
+                    bond: BondIndex::new(0),
+                    left: AtomIndex::new(0),
+                    right: AtomIndex::new(1),
+                    left_carrier: StereoCarrier::Atom(AtomIndex::new(3)),
+                    right_carrier: StereoCarrier::Atom(AtomIndex::new(2)),
                     orientation: Some(DoubleBondOrientation::Together),
                 },
             )))
             .unwrap();
-        asserted = editor.finish().unwrap();
+        let asserted = editor.finish().unwrap().0;
         let structure =
-            Structure::from_molecule(asserted, interpretation.structure().positions()).unwrap();
+            Structure::new(asserted, interpretation.structure().positions().clone()).unwrap();
         let error =
             molfile::write(&structure, molfile::MolfileWriteOptions::default()).unwrap_err();
         assert_eq!(
@@ -683,13 +681,7 @@ fn molfile_drawings_of_double_bonds_without_e_z_round_trip_unmarked() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    assert!(interpretation
-        .molecules()
-        .next()
-        .unwrap()
-        .stereo_elements()
-        .next()
-        .is_none());
+    assert!(interpretation.topology().stereo_elements().next().is_none());
     let written = molfile::write(interpretation.structure(), Default::default())
         .unwrap()
         .0;
@@ -703,7 +695,7 @@ fn molfile_drawings_of_double_bonds_without_e_z_round_trip_unmarked() {
 /// 3D positions in which `molecule` has the configurations its tetrahedral
 /// stereo asserts: the atoms on a circle, each stereocenter lifted above or
 /// below it, in the first pattern of lifts the coordinates do not contradict.
-fn lifted_conformation(molecule: &Molecule) -> Positions {
+fn lifted_conformation(molecule: &Topology) -> Positions {
     let centers = molecule
         .stereo_elements()
         .filter_map(|(_, element)| match &element.kind {
@@ -755,8 +747,7 @@ fn sdf_conformations_of_smiles_with_e_z_marks_at_bonds_without_e_z_round_trip() 
                 .all(|(_, element)| matches!(element.kind, StereoElementKind::Tetrahedral(_))),
             "{source}"
         );
-        let structure =
-            Structure::from_molecule(molecule.clone(), &lifted_conformation(&molecule)).unwrap();
+        let structure = Structure::new(molecule.clone(), lifted_conformation(&molecule)).unwrap();
         let (text, report) = sdf::write([&structure], Default::default()).unwrap();
         assert!(report.is_empty(), "{source}");
         let document = sdf::parse_str(&text, Default::default()).unwrap();
@@ -817,9 +808,9 @@ fn molfile_structure_e_z_preserves_explicit_carrier_pairs_and_explicit_hydrogen(
         let expected = stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
             .unwrap()
             .assigned;
-        let structure = Structure::from_molecule(
+        let structure = Structure::new(
             molecule.clone(),
-            &test_positions(vec![
+            test_positions(vec![
                 Point3::new(-1.0, 1.0, 0.0),
                 Point3::new(0.0, 0.0, 0.0),
                 Point3::new(-1.0, -1.0, 0.0),
@@ -901,17 +892,17 @@ M  END
         .owner()
         .get(&PropertyKey::new("sdf.title").unwrap())
         .is_none());
-    let atom0 = mol.atom(AtomId::new(0)).expect("atom exists");
-    let atom1 = mol.atom(AtomId::new(1)).expect("atom exists");
-    let atom2 = mol.atom(AtomId::new(2)).expect("atom exists");
+    let atom0 = mol.atom(AtomIndex::new(0)).expect("atom exists");
+    let atom1 = mol.atom(AtomIndex::new(1)).expect("atom exists");
+    let atom2 = mol.atom(AtomIndex::new(2)).expect("atom exists");
     assert_eq!(atom0.element.symbol(), "N");
     assert_eq!(atom0.formal_charge, 1);
     assert_eq!(atom0.radical, AtomRadical::new(1, Some(2)));
     assert_eq!(atom0.atom_map, NonZeroU32::new(7));
     assert_eq!(atom1.isotope, NonZeroU16::new(13));
     assert_eq!(atom2.formal_charge, -1);
-    let bond0 = mol.bond(BondId::new(0)).expect("bond exists");
-    let bond1 = mol.bond(BondId::new(1)).expect("bond exists");
+    let bond0 = mol.bond(BondIndex::new(0)).expect("bond exists");
+    let bond1 = mol.bond(BondIndex::new(1)).expect("bond exists");
     assert_eq!(bond0.order, BondOrder::Single);
     assert_eq!(bond1.order, BondOrder::Double);
     assert_eq!(mol.atom_count(), 3);
@@ -948,7 +939,7 @@ M  END
 
         assert_eq!(
             parsed
-                .atom(AtomId::new(0))
+                .atom(AtomIndex::new(0))
                 .expect("stereo center")
                 .hydrogens,
             ImplicitHydrogens::Fixed(1)
@@ -1064,7 +1055,7 @@ M  END
         .interpret(Default::default())
         .expect("VAL can be interpreted from source semantics")
         .into_molecule();
-    let carbon = molecule.atom(AtomId::new(0)).expect("carbon");
+    let carbon = molecule.atom(AtomIndex::new(0)).expect("carbon");
     assert_eq!(carbon.hydrogens, ImplicitHydrogens::Fixed(4));
     assert!(molecule.perception().valence().is_none());
 
@@ -1075,7 +1066,7 @@ M  END
         .interpret(Default::default())
         .expect("zero-count sentinels have exact source semantics")
         .into_molecule();
-    let carbon = molecule.atom(AtomId::new(0)).expect("carbon");
+    let carbon = molecule.atom(AtomIndex::new(0)).expect("carbon");
     assert_eq!(carbon.hydrogens, ImplicitHydrogens::Fixed(0));
 
     let undeclared = valence.replace(" VAL=4", "");
@@ -1086,7 +1077,7 @@ M  END
         .expect("undeclared hydrogen policy interprets")
         .into_molecule();
     assert_eq!(
-        molecule.atom(AtomId::new(0)).expect("carbon").hydrogens,
+        molecule.atom(AtomIndex::new(0)).expect("carbon").hydrogens,
         ImplicitHydrogens::Inferred
     );
 
@@ -1125,7 +1116,7 @@ M  END
     let mol = small;
 
     assert_eq!(
-        mol.bond(BondId::new(0)).expect("bond").order,
+        mol.bond(BondIndex::new(0)).expect("bond").order,
         BondOrder::Double
     );
     assert_all_stale(&mol);
@@ -1276,7 +1267,7 @@ fn mol_v3000_bond_block_is_optional_without_declared_bonds() {
             )
             .unwrap()
             .into_structure();
-        assert_eq!(structure.topology().instance_count(), charges.len());
+        assert_eq!(structure.topology().molecule_count(), charges.len());
         assert_eq!(structure.topology().bond_count(), 0);
     }
 }
@@ -1325,7 +1316,7 @@ M  END
 
 #[test]
 fn mol_v3000_writer_round_trips_supported_metadata() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     molecule
         .properties_mut()
         .owner_mut()
@@ -1394,19 +1385,22 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
         .get(&PropertyKey::new("sdf.title").unwrap())
         .is_none());
     assert_eq!(
-        reparsed.atom(AtomId::new(0)).expect("atom").formal_charge,
+        reparsed
+            .atom(AtomIndex::new(0))
+            .expect("atom")
+            .formal_charge,
         1
     );
     assert_eq!(
-        reparsed.atom(AtomId::new(0)).expect("atom").radical,
+        reparsed.atom(AtomIndex::new(0)).expect("atom").radical,
         AtomRadical::new(1, Some(2))
     );
     assert_eq!(
-        reparsed.atom(AtomId::new(0)).expect("atom").atom_map,
+        reparsed.atom(AtomIndex::new(0)).expect("atom").atom_map,
         NonZeroU32::new(42)
     );
     assert_eq!(
-        reparsed.atom(AtomId::new(1)).expect("atom").isotope,
+        reparsed.atom(AtomIndex::new(1)).expect("atom").isotope,
         NonZeroU16::new(13)
     );
     assert_eq!(reparsed.atom_count(), 3);
@@ -1422,9 +1416,9 @@ fn mol_writers_reject_radical_states_that_require_guessing_or_losing_spin() {
         let mut atom = carbon();
         atom.radical = Some(radical);
         atom.hydrogens = ImplicitHydrogens::Fixed(0);
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
-        let molecule = editor.finish().unwrap();
+        let molecule = editor.finish().unwrap().0;
         for result in [
             molfile::write(
                 &molecule,
@@ -1515,7 +1509,7 @@ fn v3000_explicit_zero_radical_matches_the_default() {
 
 #[test]
 fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -1537,7 +1531,7 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
     .message()
     .contains("needs coordinates"));
 
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -1585,9 +1579,8 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
         .remove_stereo_element(element)
         .expect("remove stereo element");
     molecule
-        .bond_mut(bond)
-        .expect("bond")
-        .set_order(BondOrder::Quadruple);
+        .set_order_unsettled(bond, BondOrder::Quadruple)
+        .expect("bond");
     assert!(molfile::write(
         &molecule.snapshot().0,
         molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000)

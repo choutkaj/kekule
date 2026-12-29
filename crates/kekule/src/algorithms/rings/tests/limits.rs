@@ -1,5 +1,5 @@
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::{AromaticityModel, AtomId, BondOrder, ValenceModel};
+use crate::molecule::{AromaticityModel, BondOrder, ValenceModel};
 use crate::perception::{
     aromaticity as aromaticity_api, aromaticity::AromaticityOptions, rings as rings_api,
     rings::RingPerceptionOptions, valence as valence_api,
@@ -7,6 +7,7 @@ use crate::perception::{
 use crate::perception::{PerceptionError, PerceptionErrorKind, PerceptionStep};
 use crate::smiles as smiles_api;
 use crate::test_fixtures::{carbon, read_smiles, ring_molecule, CanonicalizeFixture};
+use crate::topology::AtomIndex;
 
 #[test]
 fn ring_set_reports_symmetric_cycles_for_fused_rings() {
@@ -29,7 +30,7 @@ fn ring_set_reports_symmetric_cycles_for_fused_rings() {
     });
     crate::test_fixtures::edit(&mut mol, |editor| {
         editor
-            .add_bond_unpruned(AtomId::new(0), a, BondOrder::Single)
+            .add_bond_unpruned(AtomIndex::new(0), a, BondOrder::Single)
             .expect("bond");
     });
     crate::test_fixtures::edit(&mut mol, |editor| {
@@ -39,7 +40,7 @@ fn ring_set_reports_symmetric_cycles_for_fused_rings() {
     });
     crate::test_fixtures::edit(&mut mol, |editor| {
         editor
-            .add_bond_unpruned(b, AtomId::new(3), BondOrder::Single)
+            .add_bond_unpruned(b, AtomIndex::new(3), BondOrder::Single)
             .expect("bond");
     });
 
@@ -58,7 +59,7 @@ fn ring_set_reports_symmetric_cycles_for_fused_rings() {
 
 #[test]
 fn long_chain_ring_and_smiles_traversals_are_stack_safe() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let mut previous = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -139,7 +140,7 @@ fn ring_input_and_work_limits_return_actionable_errors() {
 
 #[test]
 fn symmetric_cage_returns_named_candidate_limit_error() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = (0..4)
         .map(|_| mol.add_atom(carbon()).expect("atom identifier capacity"))
         .collect::<Vec<_>>();
@@ -172,7 +173,7 @@ fn symmetric_cage_returns_named_candidate_limit_error() {
 
 #[test]
 fn theta_graph_with_acyclic_tail_is_deterministic() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     for _ in 0..3 {
@@ -215,7 +216,7 @@ fn theta_graph_with_acyclic_tail_is_deterministic() {
 
 #[test]
 fn decorated_theta_graph_does_not_overenumerate_equal_path_cycles() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let atoms = (0..9)
         .map(|_| mol.add_atom(carbon()).expect("atom identifier capacity"))
         .collect::<Vec<_>>();
@@ -269,7 +270,7 @@ fn decorated_theta_graph_does_not_overenumerate_equal_path_cycles() {
 
 #[test]
 fn focused_ring_resource_errors_are_transactional() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let atoms = (0..3)
         .map(|_| {
             molecule

@@ -17,7 +17,7 @@ use super::Capitalized;
 /// ```
 /// use kekule::diagnostics::ErrorChain;
 ///
-/// let error = kekule::smiles::to_molecules("C1CC").unwrap_err();
+/// let error = kekule::smiles::to_topology("C1CC").unwrap_err();
 /// let message = ErrorChain::new(&error).to_string();
 /// assert!(message.starts_with("Cannot parse the SMILES input"));
 /// assert!(message.ends_with('.'));
