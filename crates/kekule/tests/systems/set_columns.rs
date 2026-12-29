@@ -203,7 +203,7 @@ impl StructureSetRead for Overlong {
         Some(&self.columns)
     }
 
-    fn peek(&self, index: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, index: usize) -> Option<GeometryView<'_>> {
         self.set.peek(index)
     }
 
@@ -594,7 +594,7 @@ impl StructureSetRead for Labelled {
         Some(self.0.columns())
     }
 
-    fn peek(&self, _: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, _: usize) -> Option<GeometryView<'_>> {
         None
     }
 

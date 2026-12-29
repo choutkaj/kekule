@@ -935,7 +935,7 @@ impl StructureSetRead for DecodingReader {
         self.set.order()
     }
 
-    fn peek(&self, _: usize) -> Option<GeometryView<'_, dyn StructureSetRead>> {
+    fn peek(&self, _: usize) -> Option<GeometryView<'_>> {
         None
     }
 
