@@ -17,35 +17,23 @@
 //!   ([`Geometry::remap`], [`Structure::edited`]); [`Structure::subset`]
 //!   keeps the atoms of a selection. [`crate::build`] places the atoms an
 //!   edit adds.
-//! - [`StructureSet`]: many geometries of one shared topology, with an
-//!   optional [`Order`] that places every geometry ([`TimeAxis`], steps, or
-//!   coordinate values; [`OrderPlace`]). A trajectory, a scan, and the conformers of
-//!   a search are structure sets. Its columns ([`StructureSet::columns`],
-//!   [`SetColumnsMut`]) hold one value per geometry ([`GeometryIndex`]), such
-//!   as a bias energy, and [`ColumnRef`] names one to read as numbers.
-//!   [`GeometryView`] and [`SetGeometryMut`] read and edit the geometries, and
-//!   [`RowView`] reads one geometry's row; the set's
-//!   operations fail with a [`StructureSetError`]. A set holds its geometries
-//!   in memory, or reads them on demand from a file
-//!   ([`crate::traj::io::IndexedFile`]). Every set, and a host's own readers,
-//!   read through
-//!   [`StructureSetRead`], which fails with [`StructureSetReadError`];
-//!   [`StructureSet::from_reader`] loads chosen geometries of any reader into
-//!   memory. File codecs and streaming live in [`crate::traj`]. A
-//!   [`StructureSetDescription`] is a set without its geometries, for a set
-//!   whose geometries are kept elsewhere.
+//! - [`StructureSet`]: many geometries of one shared topology in a stable
+//!   order, with set properties; its operations fail with a
+//!   [`StructureSetError`]. A trajectory, a scan, and the conformers of a
+//!   search are structure sets. Times, steps, and per-geometry scalars are
+//!   each geometry's own, and [`StructureSet::column`] reads one scalar
+//!   across the set. File codecs, streaming, and out-of-core access live in
+//!   [`crate::traj`].
 //! - Weighted reductions: a set's RMSF
 //!   ([`crate::alignment::RmsfAccumulator`]), contact occupancy
 //!   ([`crate::interactions::ContactOccupancyAccumulator`]), and clustering
 //!   ([`crate::clustering`]) take one optional natural-log weight per
 //!   geometry; accumulators fail with [`ObservationError`], and weights that
 //!   do not fit the set with [`LogWeightError`].
-//! - Borrowed access: [`StructureView`] is the common input of coordinate-dependent
-//!   kernels. Structures, geometries ([`GeometryView`]), and codec frames
-//!   ([`crate::traj::FrameView`]) all borrow as one without copying
-//!   ([`AsStructureView`]). [`StructureView::kind`] says whether a view borrows a structure
-//!   or a geometry of a set ([`StructureKind`]); a geometry's [`SetContext`]
-//!   reports its place, so that state is never silently dropped.
+//! - Borrowed access: [`StructureView`] is the common input of
+//!   coordinate-dependent kernels. Structures, the geometries of a set, and
+//!   trajectory frames all borrow as one without copying
+//!   ([`AsStructureView`]).
 //! - [`measure`]: checked distances, angles, dihedrals, bond dihedrals,
 //!   distance-based selections, and neighbor searches within a cutoff.
 //! - [`validation`]: valences, charges, bond lengths, clashes, and angles a
@@ -149,13 +137,7 @@ pub use geometry_edit::{AngleEdit, DihedralEdit, DistanceEdit};
 pub use observation::{LogWeightError, MergeMismatch, ObservationError};
 pub use owned::Structure;
 pub use positions::{DenseArrayError, Positions};
-pub use properties::{GeometryProperties, GeometryPropertiesMut};
-pub(crate) use structure_set::{check_bound, visit_geometry, FileGeometries, Periods, Storage};
-pub use structure_set::{
-    ColumnRef, GeometryIndex, GeometryIter, GeometryView, Order, OrderPlace, RowView,
-    SetColumnsMut, SetContext, SetGeometryMut, SetRequirement, StructureSet,
-    StructureSetDescription, StructureSetError, StructureSetRead, StructureSetReadError, TimeAxis,
-};
-pub(crate) use view::sealed::Sealed as StructureViewSealed;
-pub use view::{AsStructureView, StructureKind, StructureView};
+pub use properties::{GeometryProperties, GeometryPropertiesMut, OwnerPropertiesMut};
+pub use structure_set::{GeometryIter, StructureSet, StructureSetError};
+pub use view::{AsStructureView, StructureView};
 pub(crate) use whole_molecules::MoleculePlan;

@@ -30,6 +30,8 @@ pub enum StructureError {
         /// The number of added atoms.
         added: usize,
     },
+    /// A geometry's time is not finite.
+    NonFiniteTime,
     /// Bound bond property rows have the wrong length.
     BondCountMismatch(LengthMismatch),
     /// The structure or geometry cannot hold more atoms or residues.
@@ -54,6 +56,7 @@ impl fmt::Display for StructureError {
                 crate::diagnostics::Capitalized(atom)
             ),
             Self::Positions(error) => error.fmt(formatter),
+            Self::NonFiniteTime => formatter.write_str("The time is not finite."),
             Self::AddedPositionCountMismatch(error) | Self::BondCountMismatch(error) => {
                 error.fmt(formatter)
             }
@@ -79,6 +82,7 @@ impl std::error::Error for StructureError {
             Self::InvalidAtomId(_)
             | Self::AddedPositionCountMismatch(_)
             | Self::AddedAtomDynamics { .. }
+            | Self::NonFiniteTime
             | Self::BondCountMismatch(_)
             | Self::CapacityExceeded(_) => None,
         }

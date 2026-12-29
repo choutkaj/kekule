@@ -7,182 +7,65 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::structure::{
-    Geometry, GeometryView, Order, OrderPlace, Positions, StructureSet, StructureSetError, TimeAxis,
-};
+use kekule::structure::{Geometry, StructureSet, StructureView};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdEndian;
 use kekule::traj::{
-    FrameBuffer, FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
-    TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
+    TrajectoryIoOperation, TrajectoryReader,
 };
-use kekule::units::Time;
 
-/// A set's geometry as it leaves the set, carrying its row's cells as owner
-/// values, as a frame streamed from the set does.
-pub(crate) fn detached(view: GeometryView<'_>) -> Geometry {
-    Geometry::from_structure(view.to_structure())
-}
-
-/// A frame a test expects or a reader decodes: a geometry with its time and
+/// A frame a test expects or a reader decodes: a geometry, with its time and
 /// MD step, compared as a whole.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Frame {
-    pub(crate) geometry: Geometry,
-    pub(crate) time: Option<Time>,
-    pub(crate) step: Option<u64>,
+pub(crate) type Frame = Geometry;
+
+/// How tests build and view frames.
+pub(crate) trait FrameExt: Sized {
+    /// The frame `geometry` holds.
+    fn of(geometry: &Geometry) -> Geometry;
+
+    /// The frame a view shows.
+    fn of_view(view: StructureView<'_>) -> Geometry;
+
+    /// The frame with the annotation rows of `topology`, as a set or a
+    /// reader binds a geometry.
+    #[must_use]
+    fn bound(self, topology: &Arc<Topology>) -> Self;
+
+    /// The bound frame as a writer takes it.
+    fn view<'a>(&'a self, topology: &'a Arc<Topology>) -> StructureView<'a>;
 }
 
-impl Frame {
-    /// A frame of `positions` without a cell, time, or step.
-    pub(crate) fn new(positions: Positions) -> Self {
-        Self::of_geometry(Geometry::new(positions))
+impl FrameExt for Geometry {
+    fn of(geometry: &Geometry) -> Geometry {
+        geometry.clone()
     }
 
-    /// A frame of `geometry` without a time or step.
-    pub(crate) fn of_geometry(geometry: Geometry) -> Self {
-        Self {
-            geometry,
-            time: None,
-            step: None,
-        }
+    fn of_view(view: StructureView<'_>) -> Geometry {
+        view.payload().clone()
     }
 
-    /// The frame a buffer holds.
-    pub(crate) fn of(buffer: &FrameBuffer) -> Self {
-        Self::of_view(buffer.frame_view())
-    }
-
-    /// The frame a frame view shows.
-    pub(crate) fn of_view(frame: FrameView<'_>) -> Self {
-        Self {
-            geometry: frame.payload().clone(),
-            time: frame.time(),
-            step: frame.step(),
-        }
-    }
-
-    /// A geometry of a set as a frame: the time and step of a time order,
-    /// and its row's cells as owner values.
-    pub(crate) fn of_set_geometry(view: GeometryView<'_>) -> Self {
-        let (time, step) = match view.place() {
-            Some(OrderPlace::Time { time, step }) => (time, step),
-            _ => (None, None),
-        };
-        Self {
-            geometry: detached(view),
-            time,
-            step,
-        }
-    }
-
-    #[must_use]
-    pub(crate) fn with_cell(mut self, cell: kekule::math::PeriodicCell) -> Self {
-        self.geometry = self.geometry.with_cell(cell);
+    fn bound(mut self, topology: &Arc<Topology>) -> Self {
+        self.bind(topology).unwrap();
         self
     }
 
-    /// Sets the time; a time that is not finite fails, as for a frame
-    /// buffer.
-    pub(crate) fn set_time(&mut self, time: Option<Time>) -> Result<(), Box<StructureSetError>> {
-        self.time = match time {
-            None => None,
-            Some(time) => {
-                if !time.is_finite() {
-                    return Err(Box::new(StructureSetError::NonFiniteTime));
-                }
-                Some(time)
-            }
-        };
-        Ok(())
-    }
-
-    pub(crate) fn set_step(&mut self, step: Option<u64>) {
-        self.step = step;
-    }
-
-    pub(crate) const fn time(&self) -> Option<Time> {
-        self.time
-    }
-
-    pub(crate) const fn step(&self) -> Option<u64> {
-        self.step
-    }
-
-    /// The frame with the annotation rows of `topology`, as a set or a
-    /// buffer binds a geometry.
-    #[must_use]
-    pub(crate) fn bound(self, topology: &Arc<Topology>) -> Self {
-        let mut geometry = self.geometry;
-        geometry.bind(topology).unwrap();
-        Self { geometry, ..self }
-    }
-
-    /// The bound frame as a writer takes it.
-    pub(crate) fn view<'a>(&'a self, topology: &'a Arc<Topology>) -> FrameView<'a> {
-        FrameView::new(topology, &self.geometry, self.time, self.step).unwrap()
+    fn view<'a>(&'a self, topology: &'a Arc<Topology>) -> StructureView<'a> {
+        StructureView::new(topology, self).unwrap()
     }
 }
 
-impl std::ops::Deref for Frame {
-    type Target = Geometry;
-
-    fn deref(&self) -> &Geometry {
-        &self.geometry
-    }
-}
-
-impl std::ops::DerefMut for Frame {
-    fn deref_mut(&mut self) -> &mut Geometry {
-        &mut self.geometry
-    }
-}
-
-/// Frames in a time order whose columns the first frame's time and step
-/// give, as a reader of them returns them.
+/// The set of `frames`, as a reader of them returns them.
 pub(crate) fn time_ordered(
     topology: impl Into<Arc<Topology>>,
     frames: impl IntoIterator<Item = Frame>,
 ) -> StructureSet {
-    let mut set = StructureSet::new(topology);
-    for (index, frame) in frames.into_iter().enumerate() {
-        if index == 0 {
-            let axis = TimeAxis::new(
-                frame.time.map(|_| Vec::new()),
-                frame.step.map(|_| Vec::new()),
-            )
-            .unwrap();
-            set.set_order(Some(Order::Time(axis))).unwrap();
-        }
-        let place = OrderPlace::Time {
-            time: frame.time,
-            step: frame.step,
-        };
-        set.push(frame.geometry, Some(place)).unwrap();
-    }
-    set
+    StructureSet::from_geometries(topology, frames).unwrap()
 }
 
 /// The frames of a set, in set order.
 pub(crate) fn frames_of(set: &StructureSet) -> Vec<Frame> {
-    set.iter().map(Frame::of_set_geometry).collect()
-}
-
-/// Reject another topology context without changing its buffer or consuming input.
-/// Call before reading and checking the first expected frame in the caller.
-pub(crate) fn assert_rejects_unrelated_buffer(reader: &mut impl TrajectoryReader) {
-    let mut wrong = FrameBuffer::new(linear_carbon_topology(reader.topology().atom_count()));
-    wrong.set_step(Some(99));
-    let before = buffer_snapshot(&wrong);
-    assert!(matches!(
-        reader.read_next(&mut wrong),
-        Err(error) if error.kind() == TrajectoryIoErrorKind::TopologyMismatch
-    ));
-    assert_eq!(buffer_snapshot(&wrong), before);
-    assert!(Arc::ptr_eq(
-        &reader.shared_topology(),
-        &reader.frame_buffer().shared_topology()
-    ));
+    set.geometries().to_vec()
 }
 
 pub(crate) fn topology(symbols: &[&str], bonds: &[(usize, usize)]) -> Arc<Topology> {
@@ -292,7 +175,7 @@ pub(crate) fn codec_error(
     }
 }
 
-pub(crate) fn x_coordinates(buffer: &FrameBuffer) -> Vec<f64> {
+pub(crate) fn x_coordinates(buffer: &Geometry) -> Vec<f64> {
     buffer
         .positions()
         .values()
@@ -301,7 +184,7 @@ pub(crate) fn x_coordinates(buffer: &FrameBuffer) -> Vec<f64> {
         .collect()
 }
 
-pub(crate) fn buffer_snapshot(buffer: &FrameBuffer) -> String {
+pub(crate) fn buffer_snapshot(buffer: &Geometry) -> String {
     format!("{buffer:#?}")
 }
 
@@ -324,7 +207,7 @@ pub(crate) fn assert_indexes_every_frame_from_its_start(
     reader: &mut impl SeekableTrajectoryReader,
     expected: &[Frame],
 ) {
-    let mut destination = FrameBuffer::new(reader.shared_topology());
+    let mut destination = Geometry::default();
     assert_eq!(reader.frame_count(), Some(expected.len()));
     assert!(reader.read_next(&mut destination).unwrap());
     assert_eq!(Frame::of(&destination), expected[0]);
@@ -341,7 +224,7 @@ pub(crate) fn assert_indexes_every_frame_from_its_start(
 
 /// Every frame a sequential reader decodes, in order.
 pub(crate) fn read_all(reader: &mut impl TrajectoryReader) -> Vec<Frame> {
-    let mut destination = FrameBuffer::new(reader.shared_topology());
+    let mut destination = Geometry::default();
     let mut frames = Vec::new();
     while reader.read_next(&mut destination).unwrap() {
         frames.push(Frame::of(&destination));

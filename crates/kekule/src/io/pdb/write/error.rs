@@ -175,8 +175,7 @@ pub enum PdbWriteErrorKind {
         atoms: [AtomIndex; 2],
     },
     /// The 1-based geometry `geometry` of a structure set has state PDB cannot
-    /// carry, with [`PdbWriteOptions::geometry_metadata`] set to fail. A
-    /// bare time order is reported for the first geometry.
+    /// carry, with [`PdbWriteOptions::geometry_metadata`] set to fail.
     UnrepresentableGeometry {
         /// The 1-based geometry number.
         geometry: usize,
@@ -185,10 +184,6 @@ pub enum PdbWriteErrorKind {
     },
     /// The structure set has no geometries.
     EmptyStructureSet,
-    /// The structure set reads its geometries from a file on demand; load
-    /// them with [`StructureSet::from_reader`](crate::structure::StructureSet::from_reader)
-    /// first.
-    GeometriesNotInMemory,
     /// The number of provenance records does not match the number of
     /// structures: one for a structure, one per geometry or item.
     ProvenanceCountMismatch(LengthMismatch),
@@ -317,9 +312,6 @@ impl fmt::Display for PdbWriteErrorKind {
                 f.write_str(&unrepresentable_state("PDB", *field, Some(*geometry)))
             }
             Self::EmptyStructureSet => f.write_str("The structure set has no geometries."),
-            Self::GeometriesNotInMemory => {
-                f.write_str("The structure set needs its geometries in memory.")
-            }
             Self::ProvenanceCountMismatch(error) => error.fmt(f),
         }
     }

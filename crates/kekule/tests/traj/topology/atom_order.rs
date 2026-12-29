@@ -113,7 +113,7 @@ fn mmcif_topology_reads_external_coordinates_in_atom_site_order() {
     .unwrap();
 
     let loaded = read_structure_set(&path.0, Arc::clone(&topology), Default::default()).unwrap();
-    let frame = loaded.get(0).unwrap().as_structure_view();
+    let frame = loaded.get(0).unwrap();
     assert_eq!(row_x(frame.positions().values()), ROW_X);
     for (atom, element) in topology.atom_ids().iter().zip(ROW_ELEMENTS) {
         assert_eq!(

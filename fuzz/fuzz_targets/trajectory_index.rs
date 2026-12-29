@@ -6,24 +6,24 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::TopologyEditor;
-use kekule::structure::{Geometry, OrderPlace};
+use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule::traj::io::{open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenOptions};
 use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
 use libfuzzer_sys::fuzz_target;
 
-/// One indexed file: its path, topology, canonical index, and every frame.
+/// One indexed file: its path, topology, canonical index, and every frame,
+/// each with its time and step.
 struct Case {
     path: PathBuf,
     topology: Arc<Topology>,
     index: TrajectoryFrameIndex,
-    frames: Vec<(Geometry, OrderPlace)>,
+    frames: Vec<Geometry>,
 }
 
 fn topology(symbols: &[&str]) -> Arc<Topology> {
-    let mut graph = TopologyEditor::new();
+    let mut graph = MoleculeEditor::new();
     let mut previous = None;
     for symbol in symbols {
         let atom = graph
@@ -82,11 +82,10 @@ fn cases() -> &'static [Case] {
                 let mut reader =
                     open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
                         .expect("fixture indexes");
-                let mut buffer = reader.frame_buffer();
+                let mut buffer = Geometry::default();
                 let mut frames = Vec::new();
                 while reader.read_next(&mut buffer).expect("fixture frame") {
-                    let frame = buffer.frame_view();
-                    frames.push((frame.payload().clone(), frame.place()));
+                    frames.push(buffer.clone());
                 }
                 Case {
                     path,
@@ -188,13 +187,10 @@ fuzz_target!(|data: &[u8]| {
     ) else {
         return;
     };
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     for frame in 0..reader.frame_count().unwrap_or(0) {
         if reader.read_frame(frame, &mut buffer).is_ok() {
-            let frame = buffer.frame_view();
-            assert!(case
-                .frames
-                .contains(&(frame.payload().clone(), frame.place())));
+            assert!(case.frames.contains(&buffer));
         }
     }
 });

@@ -7,10 +7,11 @@ use std::sync::Arc;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::structure::{Forces, Geometry, Positions, StructureView, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
-use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
+use kekule::traj::{TrajectoryFormat, TrajectoryWriter};
 use kekule::units::Time;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -41,35 +42,34 @@ fn main() -> Result<(), Box<dyn Error>> {
         ],
         [true; 3],
     )?;
-    let mut frame = FrameBuffer::new(topology);
     for (step, shift) in [(0, 0.0), (1, 0.1)] {
-        frame.geometry_mut().set_positions(&[
+        let mut frame = Geometry::new(Positions::from_nm([
             Point3::new(0.0 + shift, 0.1, 0.2),
             Point3::new(0.3 + shift, 0.4, 0.5),
             Point3::new(0.6 + shift, 0.7, 0.8),
-        ])?;
-        frame.geometry_mut().set_cell(Some(cell));
-        frame.set_velocities(Some(&[
+        ])?)
+        .with_cell(cell);
+        frame.bind(&topology)?;
+        frame.set_velocities(Some(Velocities::new([
             Vector3::new(1.0, 2.0, 3.0),
             Vector3::new(4.0, 5.0, 6.0),
             Vector3::new(7.0, 8.0, 9.0),
-        ]))?;
-        frame.set_forces(Some(&[
+        ])?))?;
+        frame.set_forces(Some(Forces::new([
             Vector3::new(10.0, 20.0, 30.0),
             Vector3::new(40.0, 50.0, 60.0),
             Vector3::new(70.0, 80.0, 90.0),
-        ]))?;
+        ])?))?;
         frame.set_time(Some(Time::from_ps(step as f64 * 0.25)))?;
         frame.set_step(Some(step));
-        frame.geometry_mut().properties_mut().owner_mut().clear();
-        frame.geometry_mut().properties_mut().owner_mut().insert(
+        frame.properties_mut().owner_mut().insert(
             PropertyKey::new("gromacs.trr.lambda")?,
             PropertyValue::Real {
                 value: 0.125 + step as f64 * 0.125,
                 unit: PropertyUnit::Dimensionless,
             },
         )?;
-        writer.write_frame(frame.frame_view())?;
+        writer.write_frame(StructureView::new(&topology, &frame)?)?;
     }
     writer.finish()?;
     Ok(())

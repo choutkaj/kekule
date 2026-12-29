@@ -5,29 +5,26 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::TopologyEditor;
-use kekule::properties::{
-    PropertyColumn, PropertyError, PropertyKey, PropertyValue, PropertyValueRef,
-};
+use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
 use kekule::structure::{
-    DenseArrayError, Geometry, GeometryIndex, Positions, Structure, StructureError, StructureSet,
+    DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSet,
 };
 use kekule::topology::{
-    AtomSelection, AtomIndex, MoleculeInstanceId, Topology, AtomIndex,
-    BondIndex,
+    AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
+    TopologyBondIndex,
 };
 
-const ATOM0: AtomIndex = AtomIndex::new(0);
-const BOND0: BondIndex = BondIndex::new(0);
+const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
+const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
 }
 
 /// Carbon monoxide at the origin and 1 nm along x, and its carbon.
-fn carbon_monoxide() -> (Structure, AtomIndex) {
-    let mut editor = TopologyEditor::new();
+fn carbon_monoxide() -> (Structure, InstanceAtomId) {
+    let mut editor = MoleculeEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -40,7 +37,7 @@ fn carbon_monoxide() -> (Structure, AtomIndex) {
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
-        AtomIndex::new(instance, carbon),
+        InstanceAtomId::new(instance, carbon),
     )
 }
 
@@ -69,21 +66,22 @@ fn detached_geometries_get_bond_rows_only_when_bound() {
     let stored = set.get(0).unwrap();
     assert_eq!(stored.properties().atoms().len(), 2);
     assert_eq!(stored.properties().bonds().len(), 1);
-    assert!(stored.properties().owner().is_empty());
     assert_eq!(
-        stored.row().unwrap().get(&label),
-        Some(PropertyValueRef::Int(7))
+        stored.properties().owner().get(&label),
+        Some(&PropertyValue::Int(7))
     );
 
     let mut editor = set.get_mut(0).unwrap();
     let before = editor.properties().clone();
     assert!(editor
-        .bond_properties_mut()
+        .properties_mut()
+        .bonds_mut()
         .insert(label.clone(), PropertyColumn::Int(vec![Some(8); 2]))
         .is_err());
     assert_eq!(editor.properties(), &before);
     editor
-        .bond_properties_mut()
+        .properties_mut()
+        .bonds_mut()
         .insert(label.clone(), PropertyColumn::Int(vec![Some(8)]))
         .unwrap();
     assert_eq!(
@@ -100,11 +98,13 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
         let mut member = set.get_mut(0).unwrap();
         let properties = member.properties().clone();
         assert!(member
-            .atom_properties_mut()
+            .properties_mut()
+            .atoms_mut()
             .insert(key("short"), PropertyColumn::Int(vec![Some(1)]))
             .is_err());
         assert!(member
-            .bond_properties_mut()
+            .properties_mut()
+            .bonds_mut()
             .insert(key("long"), PropertyColumn::Int(vec![Some(1); 2]))
             .is_err());
         assert_eq!(member.properties(), &properties);
@@ -117,7 +117,7 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
         assert_eq!(member.positions().len(), 2);
     }
     let member = set.get(0).unwrap();
-    assert_eq!(member.as_structure_view().positions().len(), 2);
+    assert_eq!(member.positions().len(), 2);
     assert_eq!(member.to_structure().properties().bonds().len(), 1);
 }
 
@@ -138,19 +138,19 @@ fn set_and_geometry_properties_are_separate() {
     set.properties_mut()
         .insert(key("collection"), PropertyValue::Bool(true))
         .unwrap();
-    set.columns_mut()
-        .set_value(
-            key("member"),
-            GeometryIndex::new(0),
-            Some(PropertyValue::Int(1)),
-        )
+    set.get_mut(0)
+        .unwrap()
+        .properties_mut()
+        .owner_mut()
+        .insert(key("member"), PropertyValue::Int(1))
         .unwrap();
     assert!(!set.properties().is_empty());
+    assert_eq!(set.properties().get(&key("member")), None);
     let member = set.get(0).unwrap();
-    assert!(member.properties().owner().is_empty());
+    assert_eq!(member.properties().owner().get(&key("collection")), None);
     assert_eq!(
-        member.row().unwrap().get(&key("member")),
-        Some(PropertyValueRef::Int(1))
+        member.properties().owner().get(&key("member")),
+        Some(&PropertyValue::Int(1))
     );
     assert_eq!(
         member
@@ -174,5 +174,8 @@ fn set_and_geometry_properties_are_separate() {
     let selection = AtomSelection::from_atoms(set.shared_topology(), [atom]).unwrap();
     let subset = set.subset(&selection).unwrap();
     assert!(subset.properties().is_empty());
-    assert_eq!(subset.columns(), set.columns());
+    assert_eq!(
+        subset.get(0).unwrap().properties().owner(),
+        set.get(0).unwrap().properties().owner()
+    );
 }

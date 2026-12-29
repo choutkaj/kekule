@@ -51,6 +51,24 @@ pub(crate) fn is_bound(atoms: usize, properties: &GeometryProperties, topology: 
     atoms == topology.atom_count() && properties.bonds().len() == topology.bond_count()
 }
 
+/// Fails unless `geometry` is bound to `topology`.
+pub(crate) fn check_bound(
+    topology: &Topology,
+    geometry: &super::Geometry,
+) -> Result<(), StructureError> {
+    let atoms = geometry.atom_count();
+    let properties = geometry.properties();
+    validate_binding(atoms, properties, topology)?;
+    if !is_bound(atoms, properties, topology) {
+        return Err(StructureError::BondCountMismatch(LengthMismatch::new(
+            Countable::Row,
+            topology.bond_count(),
+            properties.bonds().len(),
+        )));
+    }
+    Ok(())
+}
+
 /// Checks that a replacement keeps the current atom and bond row counts.
 pub(crate) fn check_property_rows(
     atoms: usize,

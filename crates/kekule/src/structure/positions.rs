@@ -214,12 +214,6 @@ impl Positions {
         Ok(())
     }
 
-    /// The coordinates for writing in place, copied first when a clone
-    /// shares them. The caller keeps every value finite.
-    pub(crate) fn as_mut_slice(&mut self) -> &mut [Point3] {
-        Arc::make_mut(&mut self.values).as_mut_slice()
-    }
-
     pub(crate) fn copy_from_validated(&mut self, source: &[Point3], factor: f64) {
         let values = Arc::make_mut(&mut self.values);
         for (destination, source) in values.iter_mut().zip(source.iter().copied()) {

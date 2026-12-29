@@ -239,11 +239,7 @@ impl<R: BufRead + Seek> IndexedCodec for XyzReader<R> {
         error
     }
 
-    fn publish_frame(
-        &self,
-        (): (),
-        destination: &mut FrameBuffer,
-    ) -> Result<(), TrajectoryIoError> {
+    fn publish_frame(&self, (): (), destination: &mut Geometry) -> Result<(), TrajectoryIoError> {
         self.publish(destination)
     }
 

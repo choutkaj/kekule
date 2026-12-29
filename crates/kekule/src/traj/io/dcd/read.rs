@@ -654,7 +654,7 @@ impl<R: Read + Seek> DcdReader<R> {
         &self,
         positions: &[Point3],
         decoded: DcdDecodedFrame,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
         let mut data = FrameData::scaled(positions, NM_PER_ANGSTROM).with_step(decoded.step);
         if let Some(cell) = decoded.cell {
@@ -665,7 +665,7 @@ impl<R: Read + Seek> DcdReader<R> {
         {
             data = data.with_time(time * unit);
         }
-        destination.replace_from_data(data).map_err(Into::into)
+        data.fill(destination, self.topology()).map_err(Into::into)
     }
 
     pub(super) fn position(
@@ -728,12 +728,7 @@ impl<R: Read + Seek> TrajectoryReader for DcdReader<R> {
         Arc::clone(&self.topology)
     }
 
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError> {
-        if !self.topology().shares_layout(destination.topology()) {
-            return Err(TrajectoryIoError::new(
-                TrajectoryIoErrorKind::TopologyMismatch,
-            ));
-        }
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError> {
         let offset = self.reader.stream_position().map_err(|error| {
             io_context(
                 TrajectoryIoOperation::ReadFrame,

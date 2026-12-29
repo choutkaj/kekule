@@ -14,7 +14,7 @@ use std::io::{ErrorKind, Read};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 
-use super::chunks::{self, Tag, GEOM, GEXT, KEND, KNOWN, MAX_BLOCK_BYTES, PROV, SSET, TOPO};
+use super::chunks::{self, Tag, GEOM, KEND, KNOWN, MAX_BLOCK_BYTES, PROV, SSET, TOPO};
 use super::encode::ABSENT_STRING;
 use super::restore::{self, ChainParts, ResidueParts, TopologyParts};
 use super::{
@@ -31,16 +31,15 @@ use crate::molecule::{
     TetrahedralStereo,
 };
 use crate::properties::{
-    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit,
-    PropertyValue, RawPropertyTable,
+    OwnerProperties, PropertyColumn, PropertyKey, PropertyUnit, PropertyValue, RawPropertyTable,
 };
 use crate::structure::{
-    Forces, Geometry, GeometryProperties, Order, Periods, Positions, Structure, StructureSet,
-    StructureSetDescription, TimeAxis, Velocities,
+    Forces, Geometry, GeometryProperties, Positions, Structure, StructureSet, Velocities,
 };
 use crate::topology::{
     AtomIndex, BondIndex, ChainIndex, ResidueIndex, ResidueLabels, Topology, TopologyProperties,
 };
+use crate::units::Time;
 
 mod provenance;
 mod rows;
@@ -527,14 +526,6 @@ impl<R: Read> Decoder<'_, R> {
 
     fn u32_array(&mut self, count: usize) -> Result<Vec<u32>> {
         self.fixed(count, u32::from_le_bytes)
-    }
-
-    fn u64_array(&mut self, count: usize) -> Result<Vec<u64>> {
-        self.fixed(count, u64::from_le_bytes)
-    }
-
-    fn f64_array(&mut self, count: usize) -> Result<Vec<f64>> {
-        self.fixed(count, |raw| f64::from_bits(u64::from_le_bytes(raw)))
     }
 
     /// A string column of `count` entries; absent entries are rejected when
@@ -1223,7 +1214,9 @@ impl<R: Read> Decoder<'_, R> {
             return Err(self.invalid(format!("The periodic axes {axes:#04x} are not valid.")));
         }
         let vectors = [vectors[0], vectors[1], vectors[2]];
+        let origin = self.points(1)?[0];
         PeriodicCell::new(vectors, [axes & 1 != 0, axes & 2 != 0, axes & 4 != 0])
+            .and_then(|cell| cell.with_origin(origin))
             .map(Some)
             .map_err(|error| {
                 self.invalid("The stored periodic cell is not valid.")
@@ -1265,9 +1258,8 @@ impl<R: Read> Decoder<'_, R> {
         Structure::from_parts(topology, geometry).map_err(|error| self.structure_error(error))
     }
 
-    /// One geometry bound to `topology`: its positions, cell, site values,
-    /// properties, velocities, forces, and its cell's origin, the coordinate
-    /// origin when the field is absent.
+    /// One geometry bound to `topology`: its positions, cell with its origin,
+    /// site values, properties, velocities, forces, time, and step.
     fn geometry(&mut self, topology: &Topology) -> Result<Geometry> {
         let (atoms, bonds) = (topology.atom_count(), topology.bond_count());
         let positions = self.positions(atoms)?;
@@ -1287,15 +1279,15 @@ impl<R: Read> Decoder<'_, R> {
         } else {
             None
         };
-        let cell = match cell {
-            Some(cell) if self.more()? => {
-                let origin = self.points(1)?[0];
-                Some(cell.with_origin(origin).map_err(|error| {
-                    self.invalid("The stored cell origin is not valid.")
-                        .with_source(error)
-                })?)
-            }
-            cell => cell,
+        let time = if self.tag("time")? {
+            Some(Time::from_ps(self.f64()?))
+        } else {
+            None
+        };
+        let step = if self.tag("step")? {
+            Some(self.u64()?)
+        } else {
+            None
         };
         let mut geometry = Geometry::new(positions);
         geometry
@@ -1317,49 +1309,25 @@ impl<R: Read> Decoder<'_, R> {
         geometry
             .set_forces(forces)
             .map_err(|error| self.structure_error(error))?;
+        geometry
+            .set_time(time)
+            .map_err(|error| self.structure_error(error))?;
+        geometry.set_step(step);
         Ok(geometry)
     }
 
-    /// A structure set: its topology, its `SSET` chunk, and either `GEXT`
-    /// or its geometries and, optionally, one provenance per geometry.
+    /// A structure set: its topology, its `SSET` chunk, its geometries,
+    /// and, optionally, one provenance per geometry.
     fn structure_set(&mut self) -> Result<NativeObject> {
         let topology = Arc::new(self.topology()?);
         let head = self.chunk(SSET, Self::set_record)?;
-        if self.peek()? == GEXT {
-            if head.provenance {
-                return Err(self.invalid("A structure set description states provenance."));
-            }
-            self.chunk(GEXT, |_| Ok(()))?;
-            let description = StructureSetDescription::new(topology, head.count)
-                .with_properties(head.owner)
-                .with_order(head.order)
-                .and_then(|description| description.with_columns(head.columns))
-                .and_then(|description| {
-                    description.with_periods(Periods::from_entries(head.periods))
-                })
-                .map_err(|error| self.structure_error(error))?;
-            return Ok(NativeObject::StructureSetDescription(Box::new(description)));
-        }
         let mut geometries = Vec::with_capacity(head.count.min(CHUNK_BYTES));
         for _ in 0..head.count {
-            let geometry = self.chunk(GEOM, |decoder| decoder.geometry(&topology))?;
-            if !geometry.properties().owner().is_empty() {
-                return Err(self.invalid(
-                    "A geometry of the structure set has values of its own. The set's columns hold them.",
-                ));
-            }
-            geometries.push(geometry);
+            geometries.push(self.chunk(GEOM, |decoder| decoder.geometry(&topology))?);
         }
         let mut set = StructureSet::from_geometries(topology, geometries)
             .map_err(|error| self.structure_error(error))?;
         *set.properties_mut() = head.owner;
-        set.set_order(head.order)
-            .map_err(|error| self.structure_error(error))?;
-        set.set_columns(head.columns);
-        for (key, period) in head.periods {
-            set.set_period(key, Some(period))
-                .map_err(|error| self.structure_error(error))?;
-        }
         if !head.provenance {
             return Ok(NativeObject::StructureSet(set));
         }
@@ -1377,70 +1345,12 @@ impl<R: Read> Decoder<'_, R> {
     fn set_record(&mut self) -> Result<SetRecord> {
         let owner = self.owner()?;
         let count = self.count(self.options.max_items(), Resource::Records)?;
-        let order = self.order(count)?;
-        let columns = PropertyTable::from_raw(self.table(count)?);
         let provenance = self.bool()?;
-        let periods = if self.more()? {
-            self.periods()?
-        } else {
-            Vec::new()
-        };
         Ok(SetRecord {
             owner,
             count,
-            order,
-            columns,
             provenance,
-            periods,
         })
-    }
-
-    /// The periods of a set's periodic columns, in ascending key order.
-    fn periods(&mut self) -> Result<Vec<(PropertyKey, Period)>> {
-        let count = self.count(self.options.max_items(), Resource::Values)?;
-        let mut periods: Vec<(PropertyKey, Period)> = Vec::with_capacity(count.min(CHUNK_BYTES));
-        for _ in 0..count {
-            let key = self.key(periods.last().map(|(key, _)| key))?;
-            let unit = self.unit()?;
-            let (min, max) = (self.f64()?, self.f64()?);
-            let period = Period::new(min, max, unit).map_err(|error| {
-                self.invalid("A stored column period is not valid.")
-                    .with_source(error)
-            })?;
-            periods.push((key, period));
-        }
-        Ok(periods)
-    }
-
-    /// The order of a set of `count` geometries.
-    fn order(&mut self, count: usize) -> Result<Option<Order>> {
-        Ok(Some(match self.u8()? {
-            0 => return Ok(None),
-            1 => {
-                let times = if self.tag("times")? {
-                    Some(self.f64_array(count)?)
-                } else {
-                    None
-                };
-                let steps = if self.tag("steps")? {
-                    Some(self.u64_array(count)?)
-                } else {
-                    None
-                };
-                let axis =
-                    TimeAxis::new(times, steps).map_err(|error| self.structure_error(error))?;
-                Order::Time(axis)
-            }
-            2 => Order::Step(self.u64_array(count)?),
-            3 => {
-                let unit = self.unit()?;
-                Order::Coordinate {
-                    unit,
-                    values: self.f64_array(count)?,
-                }
-            }
-            other => return Err(self.invalid(format!("The order kind {other} is unknown."))),
-        }))
     }
 }
 
@@ -1448,12 +1358,8 @@ impl<R: Read> Decoder<'_, R> {
 struct SetRecord {
     owner: OwnerProperties,
     count: usize,
-    order: Option<Order>,
-    columns: PropertyTable<crate::structure::GeometryIndex>,
     /// Whether one provenance per geometry follows the geometries.
     provenance: bool,
-    /// The periods of the periodic columns, in ascending key order.
-    periods: Vec<(PropertyKey, Period)>,
 }
 
 fn bond_order(code: u8) -> Option<BondOrder> {

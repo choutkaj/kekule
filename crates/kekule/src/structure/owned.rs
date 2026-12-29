@@ -6,7 +6,7 @@ use crate::topology::TopologyPropertiesMut;
 use crate::topology::{AtomIndex, AtomSelection, EditMap, Topology};
 
 use super::geometry_validation::is_bound;
-use super::view::{StructureKind, StructureView};
+use super::view::StructureView;
 use super::{DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
 
 /// One concrete structure of one topology.
@@ -21,9 +21,8 @@ use super::{DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
 /// Geometry state reads through `Deref` (`structure.positions()`,
 /// `structure.cell()`, ...) and changes through the guard
 /// [`Self::geometry_mut`] (`structure.geometry_mut().set_cell(..)`), a
-/// [`GeometryMut`] that keeps the geometry bound to the topology. A
-/// structure set lends a
-/// [`SetGeometryMut`](crate::structure::SetGeometryMut) instead.
+/// [`GeometryMut`] that keeps the geometry bound to the topology, as a
+/// structure set lends one for each of its geometries.
 /// [`Self::into_parts`] and [`Self::from_parts`] move the topology and the
 /// geometry out and back in. Static annotations live on [`Self::topology`].
 ///
@@ -173,8 +172,7 @@ impl Structure {
 
     /// Borrows this structure as the common kernel input without copying.
     pub fn as_structure_view(&self) -> StructureView<'_> {
-        self.geometry
-            .structure_view(&self.topology, StructureKind::Standalone)
+        StructureView::bound(&self.topology, &self.geometry)
     }
 
     /// Installs default perception through a new topology snapshot.

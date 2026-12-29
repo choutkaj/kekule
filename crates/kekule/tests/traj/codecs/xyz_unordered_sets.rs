@@ -8,14 +8,15 @@ use kekule::diagnostics::{
 };
 use kekule::math::{PeriodicCell, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{GeometryIndex, Order, StructureSet, TimeAxis, Velocities};
+use kekule::structure::{StructureSet, Velocities};
 use kekule::traj::io::xyz::XyzWriter;
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::TrajectoryWriter;
 use kekule::units::Area;
+use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
 
-use crate::support::{self, Frame};
+use crate::support::{self, Frame, FrameExt as _};
 
 const WATERS: &str = "3
 first
@@ -103,14 +104,17 @@ fn a_set_writes_one_frame_per_geometry_and_reads_back() {
          3\nsample\nO 0.000 0.000 0.200\nH 0.957 0.000 0.200\nH -0.240 0.927 0.200\n"
     );
 
-    // Reading the file back gives the geometries without an order.
+    // Reading the file back gives the geometries without times or steps.
     let read = kekule::xyz::parse_str(&text, Default::default())
         .unwrap()
         .interpret_structure_set(Default::default())
         .unwrap()
         .into_structure_set();
     assert_eq!(read.len(), set.len());
-    assert_eq!(read.order(), None);
+    assert!(read
+        .geometries()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     for (written, read) in set.iter().zip(&read) {
         let written = written.positions().values();
         let read = read.positions().values();
@@ -231,17 +235,19 @@ fn properties_are_rejected_or_omitted_at_every_level() {
     );
 
     let mut set = waters();
-    set.columns_mut()
-        .set_value(key(), GeometryIndex::new(1), Some(value()))
+    set.get_mut(1)
+        .unwrap()
+        .properties_mut()
+        .owner_mut()
+        .insert(key(), value())
         .unwrap();
-    // A geometry's values are the set's columns, refused at the first
-    // geometry with cells.
-    assert_rejects(&set, options(), GeometryField::SetColumns, Some(2));
+    // A geometry's own values are refused at the first geometry with them.
+    assert_rejects(&set, options(), GeometryField::Properties, Some(2));
     let (text, report) = write(&set, omit_properties()).unwrap();
     assert_eq!(text, plain());
     assert_eq!(
         report.omissions(),
-        [BONDS, state_omission(GeometryField::SetColumns, 1)]
+        [BONDS, state_omission(GeometryField::Properties, 1)]
     );
 }
 
@@ -324,11 +330,13 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
         .unwrap();
     let mut labelled = waters();
     labelled
-        .columns_mut()
-        .set_value(
+        .get_mut(1)
+        .unwrap()
+        .properties_mut()
+        .owner_mut()
+        .insert(
             PropertyKey::new("label").unwrap(),
-            GeometryIndex::new(1),
-            Some(PropertyValue::Bool(true)),
+            PropertyValue::Bool(true),
         )
         .unwrap();
     let plain = plain();
@@ -348,11 +356,11 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
             [BONDS, WriteOmission::Occupancies { structures: 1 }]
         );
 
-        // The set's columns are refused under either policy, at the first
-        // geometry with cells.
+        // A geometry's own values are refused under either policy, at the
+        // first geometry with them.
         assert_eq!(
             failure(write(&labelled, options()).unwrap_err()),
-            refused(GeometryField::SetColumns, Some(2))
+            refused(GeometryField::Properties, Some(2))
         );
 
         // A cell is refused or dropped by the cell policy.
@@ -378,31 +386,21 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
 fn geometry_state_xyz_cannot_hold_is_rejected_or_omitted_with_a_report() {
     let plain = plain();
 
-    // A time order.
+    // Geometries with times.
     let mut timed = waters();
-    timed
-        .set_order(Some(Order::Time(
-            TimeAxis::new(Some(vec![0.0, 1.0, 2.0]), None).unwrap(),
-        )))
-        .unwrap();
+    for index in 0..3 {
+        timed
+            .get_mut(index)
+            .unwrap()
+            .set_time(Some(Time::from_ps(index as f64)))
+            .unwrap();
+    }
     assert_rejects(&timed, options(), GeometryField::Time, Some(1));
     let (text, report) = write(&timed, omit()).unwrap();
     assert_eq!(text, plain);
     assert_eq!(
         report.omissions(),
         [BONDS, state_omission(GeometryField::Time, 3)]
-    );
-
-    // A time order without times or steps reads back unordered.
-    let mut bare = waters();
-    bare.set_order(Some(Order::Time(TimeAxis::new(None, None).unwrap())))
-        .unwrap();
-    assert_rejects(&bare, options(), GeometryField::Order, None);
-    let (text, report) = write(&bare, omit()).unwrap();
-    assert_eq!(text, plain);
-    assert_eq!(
-        report.omissions(),
-        [BONDS, state_omission(GeometryField::Order, 3)]
     );
 
     // Velocities on one geometry.

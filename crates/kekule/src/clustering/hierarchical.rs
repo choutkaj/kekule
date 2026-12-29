@@ -5,9 +5,10 @@ use crate::alignment::{
     AlignedRmsdOptions, AlignmentError, AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights,
     Pairs, PeriodicPolicy, RmsdScope,
 };
+use crate::diagnostics::{Countable, IndexOutOfRange};
 use crate::math::DisjointSets;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
-use crate::structure::{StructureSet, StructureSetRead};
+use crate::structure::StructureSet;
 use crate::units::Length;
 
 use super::driver::{undirected, Clustered, FittedAtoms};
@@ -478,8 +479,6 @@ impl PairFits<'_, '_> {
 /// [`aligned_rmsd`](crate::alignment::aligned_rmsd) over it gives a
 /// [`DistanceMatrix`].
 ///
-/// `reader` is a [`StructureSet`] or any other [`StructureSetRead`], such as
-/// a set read from a file or a [`Processed`](crate::traj::Processed) reader.
 /// Every geometry is a member unless [`Self::indices`] lists some; member
 /// `i` of the matrix is the `i`th listed geometry. To match
 /// [`StructureSet::cluster_hierarchical`] or
@@ -491,9 +490,9 @@ impl PairFits<'_, '_> {
 /// layout, so each distance is the same whichever member moves; an
 /// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is rejected.
 /// Each unordered pair is measured once, lower member moving, so the cost is
-/// `n (n - 1) / 2` measurements (times symmetry permutations). Each member is
-/// lent or read once and only its paired atoms are kept, so memory grows with
-/// the members times the paired atoms, and a set over a file works too.
+/// `n (n - 1) / 2` measurements (times symmetry permutations). Only each
+/// member's paired atoms are kept, so the kernel's memory grows with the
+/// members times the paired atoms.
 ///
 /// Under a [`Run`] (the `_with` functions), members load in ranges on its
 /// executor, and the pairs split, in condensed order, into contiguous ranges
@@ -522,7 +521,7 @@ impl PairFits<'_, '_> {
 ///         Point3::new(1.5 * stretch, 0.0, 0.0),
 ///         Point3::new(2.0, 1.2, 0.0),
 ///     ];
-///     set.push(Geometry::new(Positions::from_angstrom(points)?), None)?;
+///     set.push(Geometry::new(Positions::from_angstrom(points)?))?;
 /// }
 /// // Geometries 1 to 4 weigh the same; geometry 0 is left out.
 /// let log_weights = [None, Some(0.0), Some(0.0), Some(0.0), Some(0.0)];
@@ -560,22 +559,19 @@ impl PairFits<'_, '_> {
 /// - [`ClusteringError::PairRmsd`] naming both geometries when one pair's
 ///   fit or measurement fails;
 /// - [`ClusteringError::MatrixTooLarge`] when the pair count overflows;
-/// - [`ClusteringError::Read`] when a member cannot be read, the first
-///   failing member in order;
+/// - [`ClusteringError::IndexOutOfRange`] for the first listed index past
+///   the set's geometries;
 /// - [`ClusteringError::Cancelled`] once a run's cancellation is requested.
 #[derive(Clone)]
 pub struct AllPairs<'a> {
-    reader: &'a dyn StructureSetRead,
+    set: &'a StructureSet,
     indices: Option<Vec<usize>>,
 }
 
 impl<'a> AllPairs<'a> {
-    /// Every pair of `reader`'s geometries.
-    pub fn new(reader: &'a dyn StructureSetRead) -> Self {
-        Self {
-            reader,
-            indices: None,
-        }
+    /// Every pair of `set`'s geometries.
+    pub fn new(set: &'a StructureSet) -> Self {
+        Self { set, indices: None }
     }
 
     /// Pairs only the geometries `indices` lists; member `i` of the matrix
@@ -594,7 +590,14 @@ impl<'a> AllPairs<'a> {
     ) -> Result<DistanceMatrix, ClusteringError> {
         let members = self
             .indices
-            .unwrap_or_else(|| (0..self.reader.len()).collect());
+            .unwrap_or_else(|| (0..self.set.len()).collect());
+        if let Some(&index) = members.iter().find(|&&index| index >= self.set.len()) {
+            return Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
+                Countable::Geometry,
+                index,
+                self.set.len(),
+            )));
+        }
         let pairings = match measured {
             PairMeasured::Direct(atoms, _) | PairMeasured::Fitted(atoms, _) => {
                 vec![undirected(atoms)?]
@@ -612,7 +615,7 @@ impl<'a> AllPairs<'a> {
                 values: Vec::new(),
             });
         };
-        let fitted = FittedAtoms::new(self.reader, first, &pairings)?;
+        let fitted = FittedAtoms::new(self.set, first, &pairings)?;
         let pair_count = pairings.iter().map(|atoms| atoms.pair_count()).sum();
         let (kernel, policy) = match measured {
             PairMeasured::Direct(atoms, options) => {
@@ -652,7 +655,7 @@ impl<'a> AllPairs<'a> {
             }
         };
         let tracker = Tracker::start(run, expected, pair_count)?;
-        let loaded = fitted.load(self.reader, &members, &tracker)?;
+        let loaded = fitted.load(self.set, &members, &tracker)?;
         let coordinates = FittedAtoms::coordinates(&loaded);
         let fits = PairFits { kernel, policy };
         let values = fits.all_pairs(&coordinates, &members, &tracker)?;
@@ -666,7 +669,7 @@ impl<'a> AllPairs<'a> {
 impl std::fmt::Debug for AllPairs<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AllPairs")
-            .field("len", &self.reader.len())
+            .field("len", &self.set.len())
             .field("indices", &self.indices)
             .finish()
     }

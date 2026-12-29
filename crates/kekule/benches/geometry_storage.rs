@@ -1,6 +1,6 @@
-//! Informational cost of reading geometries from an XTC file through a structure
-//! set, against the indexed reader it wraps, and of processing them as they
-//! are read, against the streaming adapters.
+//! Informational cost of reading geometries from an XTC file through an
+//! indexed trajectory, against the indexed reader it wraps, and of processing
+//! them as they are read, from the reader and from the indexed trajectory.
 //! Run: cargo bench -p kekule --bench geometry_storage -- SYSTEM.cif [TRAJECTORY.xtc]
 //! The topology comes from an external mmCIF structure, in its cell or a box
 //! around its atoms. The frames come from an external XTC file of the same
@@ -14,20 +14,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use kekule::alignment::superpose;
+use kekule::alignment::fit;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif;
-use kekule::structure::{Geometry, StructureSetRead};
+use kekule::structure::{Geometry, StructureView};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::io::{
     create_trajectory_stream_writer, open_indexed_trajectory, IndexedFileTrajectoryReader,
     TrajectoryWriteOptions,
 };
 use kekule::traj::periodic::MoleculeImager;
-use kekule::traj::{
-    FitReference, FrameBuffer, Processed, ProcessingSteps, SeekableTrajectoryReader,
-    TrajectoryFormat, TrajectoryReader, TrajectoryWriter,
-};
+use kekule::traj::{SeekableTrajectoryReader, TrajectoryFormat, TrajectoryWriter};
 use kekule::units::Time;
 
 /// Frames written when no trajectory is supplied.
@@ -64,10 +61,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         None => {
             std::fs::create_dir_all(&scratch)?;
             let path = scratch.join("repeated.xtc");
-            let mut frame = FrameBuffer::from_geometry(
-                Arc::clone(&topology),
-                Geometry::new(structure.positions().clone()).with_cell(cell),
-            )?;
+            let mut frame = Geometry::new(structure.positions().clone()).with_cell(cell);
+            frame.bind(&topology)?;
             let file = std::io::BufWriter::new(std::fs::File::create(&path)?);
             let mut writer = create_trajectory_stream_writer(
                 file,
@@ -77,7 +72,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             for index in 0..FRAMES {
                 frame.set_step(Some(index as u64));
                 frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
-                writer.write_frame(frame.frame_view())?;
+                writer.write_frame(StructureView::new(&topology, &frame)?)?;
             }
             writer.finish()?;
             path
@@ -94,7 +89,7 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
     let reads = frames * PASSES;
     let per_frame = |start: Instant| start.elapsed().as_secs_f64() * 1.0e6 / reads as f64;
 
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     let start = Instant::now();
     for _ in 0..PASSES {
         for index in 0..frames {
@@ -104,12 +99,12 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
     }
     let raw = per_frame(start);
 
-    let set = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
-        .map(IndexedFileTrajectoryReader::into_structure_set)?;
+    let trajectory = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)?;
     let start = Instant::now();
     for _ in 0..PASSES {
         for index in 0..frames {
-            black_box(set.read(index)?.positions().len());
+            black_box(trajectory.read(index)?.positions().len());
         }
     }
     let read = per_frame(start);
@@ -117,11 +112,12 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
     let start = Instant::now();
     std::thread::scope(|scope| {
         for thread in 0..THREADS {
-            let set = &set;
+            let trajectory = &trajectory;
             scope.spawn(move || {
                 for _ in 0..PASSES {
                     for index in (thread..frames).step_by(THREADS) {
-                        black_box(set.read(index).expect("benchmark read").positions().len());
+                        let geometry = trajectory.read(index).expect("benchmark read");
+                        black_box(geometry.positions().len());
                     }
                 }
             });
@@ -134,27 +130,38 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
     reader.read_frame(0, &mut buffer)?;
     imager.make_whole(0, &mut buffer)?;
     let reference = buffer.clone();
-    let reference = reference.frame_view();
-    let reference = reference.as_structure_view();
+    let reference = StructureView::new(topology, &reference)?;
     let start = Instant::now();
     for _ in 0..PASSES {
         for index in 0..frames {
             reader.read_frame(index, &mut buffer)?;
             imager.make_whole(index, &mut buffer)?;
-            superpose(&mut buffer, reference, &atoms, Default::default())?;
+            let alignment = fit(
+                StructureView::new(topology, &buffer)?,
+                reference,
+                &atoms,
+                Default::default(),
+            )?;
+            buffer.apply_rigid_transform(&alignment.transform())?;
             black_box(buffer.positions().len());
         }
     }
     let streamed = per_frame(start);
 
-    let steps = ProcessingSteps::default()
-        .with_whole(true)
-        .with_fit(atoms, FitReference::Geometry(0));
-    let processed = Processed::new(&set, steps)?;
+    // The same processing of each geometry the indexed trajectory reads.
     let start = Instant::now();
     for _ in 0..PASSES {
         for index in 0..frames {
-            black_box(processed.read(index)?.positions().len());
+            let mut geometry = trajectory.read(index)?;
+            imager.make_whole(index, &mut geometry)?;
+            let alignment = fit(
+                StructureView::new(topology, &geometry)?,
+                reference,
+                &atoms,
+                Default::default(),
+            )?;
+            geometry.apply_rigid_transform(&alignment.transform())?;
+            black_box(geometry.positions().len());
         }
     }
     let lazily = per_frame(start);
@@ -166,7 +173,7 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
         std::thread::available_parallelism()?.get()
     );
     println!(
-        "| atoms | frames | indexed reader us/frame | structure set read us/frame | overhead us/frame | {THREADS} threads us/frame | streaming whole+fit us/frame | processed whole+fit us/frame |"
+        "| atoms | frames | indexed reader us/frame | indexed trajectory read us/frame | overhead us/frame | {THREADS} threads us/frame | streaming whole+fit us/frame | indexed trajectory whole+fit us/frame |"
     );
     println!("|---:|---:|---:|---:|---:|---:|---:|---:|");
     println!(

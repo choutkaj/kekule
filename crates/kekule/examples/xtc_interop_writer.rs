@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::Topology;
 use kekule::traj::io::xtc::XtcWriteOptions;
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
-use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
+use kekule::traj::{TrajectoryFormat, TrajectoryWriter};
 use kekule::units::Time;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -42,7 +43,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         ],
         [true; 3],
     )?;
-    let mut frame = FrameBuffer::new(topology);
     for (step, shift) in [(0, 0.0), (1, 0.01)] {
         let positions = (0..12)
             .map(|index| {
@@ -54,11 +54,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 )
             })
             .collect::<Vec<_>>();
-        frame.geometry_mut().set_positions(&positions)?;
-        frame.geometry_mut().set_cell(Some(cell));
+        let mut frame = Geometry::new(Positions::from_nm(positions)?).with_cell(cell);
+        frame.bind(&topology)?;
         frame.set_time(Some(Time::from_ps(step as f64 * 0.25)))?;
         frame.set_step(Some(step));
-        writer.write_frame(frame.frame_view())?;
+        writer.write_frame(StructureView::new(&topology, &frame)?)?;
     }
     writer.finish()?;
     Ok(())

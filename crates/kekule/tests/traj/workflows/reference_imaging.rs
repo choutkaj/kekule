@@ -3,13 +3,12 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{Forces, Positions, StructureSet, Velocities};
+use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError};
-use kekule::traj::{FrameBuffer, FrameView};
 use kekule::units::Time;
 
-use crate::support::{self, time_ordered, topology, Frame};
+use crate::support::{self, time_ordered, topology, Frame, FrameExt};
 
 fn cubic() -> PeriodicCell {
     PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap()
@@ -40,7 +39,7 @@ fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Frame
     frame
 }
 
-fn points(buffer: &FrameBuffer) -> Vec<Point3> {
+fn points(buffer: &Geometry) -> Vec<Point3> {
     buffer.positions().values().to_vec()
 }
 
@@ -52,18 +51,11 @@ fn close(actual: &[Point3], expected: &[[f64; 3]]) {
     }
 }
 
-/// Images `set[frame]` onto `set[reference]` through a buffer, checking that
-/// the buffer keeps the frame's cell and atom count.
-fn imaged(
-    set: &StructureSet,
-    frame: usize,
-    reference: usize,
-) -> Result<FrameBuffer, PeriodicError> {
+/// Images a copy of `set[frame]` onto `set[reference]`, checking that the
+/// copy keeps the frame's cell and atom count.
+fn imaged(set: &StructureSet, frame: usize, reference: usize) -> Result<Geometry, PeriodicError> {
     let imager = MoleculeImager::new(set.shared_topology());
-    let mut buffer = FrameBuffer::new(set.shared_topology());
-    buffer
-        .copy_from(FrameView::from_geometry(set.get(frame).unwrap()).unwrap())
-        .unwrap();
+    let mut buffer = set.geometries()[frame].clone();
     imager.image_onto(frame, &mut buffer, &set.get(reference).unwrap())?;
     let original = set.get(frame).unwrap();
     assert_eq!(buffer.cell(), original.cell());
@@ -107,13 +99,11 @@ fn a_molecule_crossing_the_boundary_is_imaged_onto_references_before_and_after_i
     for (buffer, index) in [(&forward, 1), (&backward, 0)] {
         let original = set.get(index).unwrap();
         assert_eq!(buffer.cell(), original.cell());
-        assert_eq!(Some(buffer.frame_view().place()), original.place());
+        assert_eq!(buffer.time(), original.time());
+        assert_eq!(buffer.step(), original.step());
         assert_eq!(buffer.velocities(), original.velocities());
         assert_eq!(buffer.forces(), original.forces());
-        assert_eq!(
-            buffer.properties(),
-            support::detached(original).properties()
-        );
+        assert_eq!(buffer.properties(), original.properties());
     }
 
     // The in-memory form matches the streaming form frame by frame.
@@ -138,15 +128,12 @@ fn a_molecule_crossing_the_boundary_is_imaged_onto_references_before_and_after_i
         let streamed = imaged(&set, index, 0).unwrap();
         assert_eq!(
             Frame::of(&streamed),
-            Frame::of_set_geometry(loaded.get(index).unwrap())
+            Frame::of_view(loaded.get(index).unwrap())
         );
     }
     // Imaging is idempotent: a frame imaged onto itself is unchanged.
     let itself = imaged(&set, 1, 1).unwrap();
-    assert_eq!(
-        Frame::of(&itself),
-        Frame::of_set_geometry(set.get(1).unwrap())
-    );
+    assert_eq!(Frame::of(&itself), Frame::of_view(set.get(1).unwrap()));
 }
 
 #[test]
@@ -200,10 +187,7 @@ fn imaging_onto_a_reference_requires_the_frame_cell_and_is_transactional() {
     let imager = MoleculeImager::new(topology.clone());
 
     // A frame without a cell has no lattice to image by.
-    let mut buffer = FrameBuffer::new(topology.clone());
-    buffer
-        .copy_from(FrameView::from_geometry(set.get(1).unwrap()).unwrap())
-        .unwrap();
+    let mut buffer = set.geometries()[1].clone();
     let snapshot = format!("{buffer:?}");
     assert_eq!(
         imager.image_onto(1, &mut buffer, &set.get(0).unwrap()),
@@ -224,24 +208,22 @@ fn imaging_onto_a_reference_requires_the_frame_cell_and_is_transactional() {
         &[[1.0, 0.5, 0.5], [1.15, 0.5, 0.5]],
     );
 
-    // Foreign layouts fail without changing the buffer.
+    // Foreign layouts and unbound frames fail without changing the frame.
     let foreign = time_ordered(
         support::topology(&["C", "C"], &[(0, 1)]),
         [frame(&[[0.0; 3], [0.15, 0.0, 0.0]], Some(cubic()), 0)],
     );
-    let mut buffer = FrameBuffer::new(topology);
-    buffer
-        .copy_from(FrameView::from_geometry(set.get(0).unwrap()).unwrap())
-        .unwrap();
+    let mut buffer = set.geometries()[0].clone();
     let snapshot = format!("{buffer:?}");
     assert_eq!(
         imager.image_onto(0, &mut buffer, &foreign.get(0).unwrap()),
         Err(PeriodicError::TopologyMismatch(TopologyMismatch::Reference))
     );
-    let mut foreign_buffer = FrameBuffer::new(foreign.shared_topology());
+    let mut unbound = Geometry::new(Positions::zeros(3));
     assert_eq!(
-        imager.image_onto(4, &mut foreign_buffer, &set.get(0).unwrap()),
+        imager.image_onto(4, &mut unbound, &set.get(0).unwrap()),
         Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(4)))
     );
+    assert_eq!(unbound, Geometry::new(Positions::zeros(3)));
     assert_eq!(format!("{buffer:?}"), snapshot);
 }

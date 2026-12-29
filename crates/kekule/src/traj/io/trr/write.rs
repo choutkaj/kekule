@@ -144,7 +144,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
         Arc::clone(&self.topology)
     }
 
-    fn write_frame(&mut self, frame: FrameView<'_>) -> Result<(), TrajectoryIoError> {
+    fn write_frame(&mut self, frame: StructureView<'_>) -> Result<(), TrajectoryIoError> {
         require_no_partial_frame(
             self.partial,
             TrajectoryIoOperation::WriteFrame,
@@ -157,9 +157,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
             ));
         }
         let properties = frame.properties();
-        // A frame of a set's geometry carries its row's cells, its lambda
-        // among them, as frame properties.
-        let owner = frame_owner(properties.owner(), frame.row());
+        let owner = properties.owner();
         let tables = properties.atoms().has_data() || properties.bonds().has_data();
         let mut omitted = check_frame_state(
             TrajectoryFormat::Trr,
@@ -168,20 +166,13 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
             frame,
             self.options.state_policies(),
         )?;
-        if self.options.properties == UnrepresentablePolicy::Omit {
-            let policy = self.options.lambda_policy;
-            let row = frame.row().map(RowView::to_properties).unwrap_or_default();
-            for (values, field) in [
-                (properties.owner(), GeometryField::Properties),
-                (&row, GeometryField::SetColumns),
-            ] {
-                if has_unwritten_owner_properties(values, policy) {
-                    omitted.push(WriteOmission::GeometryState {
-                        field,
-                        geometries: 1,
-                    });
-                }
-            }
+        if self.options.properties == UnrepresentablePolicy::Omit
+            && has_unwritten_owner_properties(owner, self.options.lambda_policy)
+        {
+            omitted.push(WriteOmission::GeometryState {
+                field: GeometryField::Properties,
+                geometries: 1,
+            });
         }
         if self.frame_count == usize::MAX {
             return Err(writer_limit(
@@ -227,7 +218,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
         })?;
         let time = time.as_ps();
         let lambda = writer_lambda(
-            &owner,
+            owner,
             tables,
             self.options.lambda_policy,
             self.options.properties,
@@ -602,23 +593,6 @@ pub(super) fn has_unwritten_owner_properties(
             owner.len() > usize::from(owner.get(&trr_lambda_key()).is_some())
         }
         TrrLambdaPolicy::RequireZero => !owner.is_empty(),
-    }
-}
-
-/// A frame's own values with its row's cells, which replace own values of
-/// the same key. A frame without row cells borrows its own values.
-fn frame_owner<'a>(own: &'a OwnerProperties, row: Option<RowView<'_>>) -> Cow<'a, OwnerProperties> {
-    match row.filter(|row| !row.is_empty()) {
-        None => Cow::Borrowed(own),
-        Some(row) => {
-            let mut owner = own.clone();
-            for (key, value) in row.iter() {
-                owner
-                    .insert(key.clone(), value.to_value())
-                    .expect("stored cells are valid");
-            }
-            Cow::Owned(owner)
-        }
     }
 }
 

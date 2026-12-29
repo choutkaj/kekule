@@ -503,7 +503,6 @@ pub(crate) fn geometry_atoms(set: &StructureSet) -> Vec<Vec<(&'static str, [f64;
     set.iter()
         .map(|geometry| {
             geometry
-                .as_structure_view()
                 .atoms()
                 .map(|atom| {
                     let position = atom.position();

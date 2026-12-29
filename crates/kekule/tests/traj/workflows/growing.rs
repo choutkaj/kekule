@@ -22,13 +22,13 @@ use kekule::traj::io::{
     TrajectoryFileFingerprint, TrajectoryOpenNote, TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
-    FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
     TrajectoryWriter,
 };
 use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
 
-use crate::support::{self, linear_carbon_topology, time_ordered, Frame};
+use crate::support::{self, linear_carbon_topology, time_ordered, Frame, FrameExt};
 
 const FORMATS: [TrajectoryFormat; 4] = [
     TrajectoryFormat::Xtc,
@@ -136,7 +136,7 @@ fn encoded(format: TrajectoryFormat, set: &StructureSet) -> Vec<u8> {
 
 /// Every indexed frame, read at random.
 fn frames(reader: &mut IndexedFileTrajectoryReader) -> Vec<Frame> {
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     (0..reader.frame_count().unwrap())
         .map(|index| {
             reader.read_frame(index, &mut buffer).unwrap();
@@ -185,9 +185,7 @@ fn every_format_follows_a_file_its_writer_appends_to() {
         )
         .unwrap();
         for frame in written.iter().take(2) {
-            writer
-                .write_frame(FrameView::from_geometry(frame).unwrap())
-                .unwrap();
+            writer.write_frame(frame).unwrap();
         }
         writer.flush().unwrap();
 
@@ -195,16 +193,14 @@ fn every_format_follows_a_file_its_writer_appends_to() {
         assert_eq!(reader.frame_count(), Some(2), "{format}");
         assert_eq!(reader.pending_byte_count(), 0, "{format}");
         // Sequential reads end with the indexed frames.
-        let mut buffer = reader.frame_buffer();
+        let mut buffer = Geometry::default();
         assert!(reader.read_next(&mut buffer).unwrap());
         assert!(reader.read_next(&mut buffer).unwrap());
         assert!(!reader.read_next(&mut buffer).unwrap(), "{format}");
         assert_eq!(reader.refresh().unwrap(), 0, "{format}");
 
         for frame in written.iter().skip(2) {
-            writer
-                .write_frame(FrameView::from_geometry(frame).unwrap())
-                .unwrap();
+            writer.write_frame(frame).unwrap();
         }
         writer.flush().unwrap();
         assert_eq!(reader.refresh().unwrap(), 4, "{format}");
@@ -674,9 +670,7 @@ fn every_flush_leaves_a_complete_trajectory_a_strict_reader_opens() {
         )
         .unwrap();
         for (count, frame) in written.iter().enumerate() {
-            writer
-                .write_frame(FrameView::from_geometry(frame).unwrap())
-                .unwrap();
+            writer.write_frame(frame).unwrap();
             writer.flush().unwrap();
             let read = scanned(&path);
             assert_eq!(read.len(), count + 1, "{format}");
@@ -710,9 +704,7 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
             .unwrap();
             let written = trajectory(0..FRAMES);
             for (index, frame) in written.iter().enumerate() {
-                writer
-                    .write_frame(FrameView::from_geometry(frame).unwrap())
-                    .unwrap();
+                writer.write_frame(frame).unwrap();
                 if index % 3 != 1 {
                     writer.flush().unwrap();
                 }
@@ -726,7 +718,7 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
         first_frame.recv().unwrap();
         let mut reader = open_indexed_trajectory(&path, topology(), growing())
             .unwrap_or_else(|error| panic!("{format}: {error}"));
-        let mut buffer = reader.frame_buffer();
+        let mut buffer = Geometry::default();
         let mut seen = 0;
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {

@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::structure::{Forces, OrderPlace, Positions, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, Topology, AtomIndex};
+use kekule::structure::{Forces, Positions, StructureSet, Velocities};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::periodic::{self, PeriodicError};
 use kekule::units::Time;
 
@@ -102,7 +102,8 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
     source
         .get_mut(0)
         .unwrap()
-        .bond_properties_mut()
+        .properties_mut()
+        .bonds_mut()
         .insert(
             PropertyKey::new("bond").unwrap(),
             PropertyColumn::Int(vec![Some(3)]),
@@ -127,14 +128,10 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
     assert_eq!(transformed.cell(), original.cell());
     assert_eq!(transformed.velocities(), original.velocities());
     assert_eq!(transformed.forces(), original.forces());
-    assert_eq!(transformed.place(), original.place());
-    assert_eq!(
-        transformed.place(),
-        Some(OrderPlace::Time {
-            time: Some(Time::from_ps(2.5)),
-            step: Some(25)
-        })
-    );
+    assert_eq!(transformed.time(), original.time());
+    assert_eq!(transformed.step(), original.step());
+    assert_eq!(transformed.time(), Some(Time::from_ps(2.5)));
+    assert_eq!(transformed.step(), Some(25));
     assert_eq!(transformed.properties(), original.properties());
     let velocity_pointer = source
         .get(0)
@@ -296,7 +293,7 @@ fn imaging_expands_anchor_atoms_to_molecules_and_centers_complete_groups() {
     let mut set = time_ordered(topology.clone(), [source]);
     let anchors = AtomSelection::from_indices(
         Arc::clone(&topology),
-        [AtomIndex::new(0), AtomIndex::new(3)],
+        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(3)],
     )
     .unwrap();
     let before = format!("{set:?}");

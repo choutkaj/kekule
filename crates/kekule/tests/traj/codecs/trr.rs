@@ -21,13 +21,15 @@ use kekule::traj::io::{
     TrajectoryOpenNote, TrajectoryOpenOptions, ZeroBoxPolicy,
 };
 use kekule::traj::{
-    FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryReader, TrajectoryWriter,
 };
 use kekule::units::Time;
 use sha2::{Digest, Sha256};
 
 use crate::support;
+use crate::support::FrameExt as _;
+use kekule::structure::{Forces, Geometry, Velocities};
 use support::{
     buffer_snapshot, codec_error, codec_kind, seen, topology as build_topology,
     x_coordinates as xs, Frame, GuardedCursor, RestoreSeekFailure,
@@ -48,7 +50,7 @@ fn lambda(value: f64) -> PropertyValue {
     }
 }
 
-fn assert_xs_close(buffer: &FrameBuffer, expected: &[f64]) {
+fn assert_xs_close(buffer: &Geometry, expected: &[f64]) {
     let actual = xs(buffer);
     assert_eq!(actual.len(), expected.len());
     for (actual, expected) in actual.into_iter().zip(expected) {
@@ -59,10 +61,9 @@ fn assert_xs_close(buffer: &FrameBuffer, expected: &[f64]) {
     }
 }
 
-fn populated_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuffer {
-    let mut frame = FrameBuffer::new(Arc::clone(topology));
+fn populated_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> Geometry {
+    let mut frame = super::blank(topology);
     frame
-        .geometry_mut()
         .set_positions(&[
             Point3::new(0.0 + shift, 1.0, 2.0),
             Point3::new(3.0 + shift, 4.0, 5.0),
@@ -70,20 +71,26 @@ fn populated_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuff
         ])
         .unwrap();
     frame
-        .set_velocities(Some(&[
-            Vector3::new(1.0, 2.0, 3.0),
-            Vector3::new(4.0, 5.0, 6.0),
-            Vector3::new(7.0, 8.0, 9.0),
-        ]))
+        .set_velocities(Some(
+            Velocities::new([
+                Vector3::new(1.0, 2.0, 3.0),
+                Vector3::new(4.0, 5.0, 6.0),
+                Vector3::new(7.0, 8.0, 9.0),
+            ])
+            .unwrap(),
+        ))
         .unwrap();
     frame
-        .set_forces(Some(&[
-            Vector3::new(10.0, 20.0, 30.0),
-            Vector3::new(40.0, 50.0, 60.0),
-            Vector3::new(70.0, 80.0, 90.0),
-        ]))
+        .set_forces(Some(
+            Forces::new([
+                Vector3::new(10.0, 20.0, 30.0),
+                Vector3::new(40.0, 50.0, 60.0),
+                Vector3::new(70.0, 80.0, 90.0),
+            ])
+            .unwrap(),
+        ))
         .unwrap();
-    frame.geometry_mut().set_cell(Some(
+    frame.set_cell(Some(
         PeriodicCell::new(
             [
                 Vector3::new(2.0, 0.0, 0.0),
@@ -99,7 +106,6 @@ fn populated_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuff
         .unwrap();
     frame.set_step(Some(step));
     frame
-        .geometry_mut()
         .properties_mut()
         .owner_mut()
         .insert(lambda_key(), lambda(0.125))
@@ -131,13 +137,13 @@ fn trr_cell_validation_uses_the_encoded_precision_before_appending_bytes() {
         .unwrap();
         let mut frame = populated_frame(&topology, 0.0, 0);
         let ordinary_cell = frame.cell().copied();
-        writer.write_frame(frame.frame_view()).unwrap();
+        writer.write_frame(frame.view(&topology)).unwrap();
         frame.set_step(Some(1));
-        frame.geometry_mut().set_cell(Some(cell));
+        frame.set_cell(Some(cell));
         let before = writer.writer().clone();
         if precision == TrrScalarPrecision::Float32 {
             assert_eq!(
-                writer.write_frame(frame.frame_view()).map_err(seen),
+                writer.write_frame(frame.view(&topology)).map_err(seen),
                 Err(codec_error(
                     TrajectoryIoErrorKind::InvalidFrame,
                     TrajectoryIoOperation::WriteFrame,
@@ -149,19 +155,19 @@ fn trr_cell_validation_uses_the_encoded_precision_before_appending_bytes() {
                 .with_source("The periodic cell is invalid."))
             );
             assert_eq!(writer.writer(), &before);
-            frame.geometry_mut().set_cell(ordinary_cell);
+            frame.set_cell(ordinary_cell);
         }
-        writer.write_frame(frame.frame_view()).unwrap();
+        writer.write_frame(frame.view(&topology)).unwrap();
         let mut reader = TrrReader::new(
             Cursor::new(writer.finish().unwrap().into_inner()),
             Arc::clone(&topology),
             TrrReadOptions::default(),
         )
         .unwrap();
-        let mut destination = reader.frame_buffer();
+        let mut destination = Geometry::default();
         for step in [0, 1] {
             assert!(reader.read_next(&mut destination).unwrap());
-            assert_eq!(destination.frame_view().step(), Some(step));
+            assert_eq!(destination.step(), Some(step));
         }
         if precision == TrrScalarPrecision::Float64 {
             assert_eq!(destination.cell(), Some(&cell));
@@ -188,17 +194,16 @@ fn trr_aggregate_scratch_limits_cover_raw_growth_and_indexed_reuse() {
         .unwrap();
         let mut frame = populated_frame(&topology, step as f64, step);
         if step == 1 {
-            frame.geometry_mut().set_cell(None);
-            frame.clear_velocities();
-            frame.clear_forces();
+            frame.set_cell(None);
+            frame.set_velocities(None).unwrap();
+            frame.set_forces(None).unwrap();
         }
         frame
-            .geometry_mut()
             .properties_mut()
             .owner_mut()
             .insert(lambda_key(), lambda(step as f64 * 0.125))
             .unwrap();
-        writer.write_frame(frame.frame_view()).unwrap();
+        writer.write_frame(frame.view(&topology)).unwrap();
         combined.extend(writer.finish().unwrap().into_inner());
     }
     let open = |limit| {
@@ -282,26 +287,24 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         )
         .unwrap();
         let first = populated_frame(&topology, 0.0, 4);
-        writer.write_frame(first.frame_view()).unwrap();
+        writer.write_frame(first.view(&topology)).unwrap();
         let mut second = populated_frame(&topology, 1.0, 5);
-        second.geometry_mut().set_cell(None);
+        second.set_cell(None);
         second.set_velocities(None).unwrap();
         second.set_forces(None).unwrap();
         second
-            .geometry_mut()
             .properties_mut()
             .owner_mut()
             .insert(lambda_key(), lambda(0.25))
             .unwrap();
-        writer.write_frame(second.frame_view()).unwrap();
+        writer.write_frame(second.view(&topology)).unwrap();
         let mut third = populated_frame(&topology, 2.0, 6);
         third
-            .geometry_mut()
             .properties_mut()
             .owner_mut()
             .insert(lambda_key(), lambda(0.375))
             .unwrap();
-        writer.write_frame(third.frame_view()).unwrap();
+        writer.write_frame(third.view(&topology)).unwrap();
         let bytes = writer.finish().unwrap().into_inner();
 
         let mut reader = TrrReader::new(
@@ -312,23 +315,15 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
                 .with_source_label("memory.trr"),
         )
         .unwrap();
-        support::assert_rejects_unrelated_buffer(&mut reader);
-        let mut destination = FrameBuffer::new(Arc::clone(&topology));
+        let mut destination = super::blank(&topology);
         let pointer = destination.positions().values().as_ptr();
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.0, 3.0, 6.0]);
-        assert_eq!(destination.frame_view().step(), Some(4));
-        assert_eq!(destination.frame_view().time().unwrap().as_ps(), 1.0);
+        assert_eq!(destination.step(), Some(4));
+        assert_eq!(destination.time().unwrap().as_ps(), 1.0);
         assert!(destination.cell().is_some());
-        assert!(destination.frame_view().velocities().is_some());
-        assert!(destination.frame_view().forces().is_some());
-        let velocity_pointer = destination
-            .frame_view()
-            .velocities()
-            .unwrap()
-            .values()
-            .as_ptr();
-        let force_pointer = destination.frame_view().forces().unwrap().values().as_ptr();
+        assert!(destination.velocities().is_some());
+        assert!(destination.forces().is_some());
         assert_eq!(
             destination.properties().owner().get(&lambda_key()),
             Some(&lambda(0.125))
@@ -336,8 +331,8 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[1.0, 4.0, 7.0]);
         assert!(destination.cell().is_none());
-        assert!(destination.frame_view().velocities().is_none());
-        assert!(destination.frame_view().forces().is_none());
+        assert!(destination.velocities().is_none());
+        assert!(destination.forces().is_none());
         assert_eq!(
             destination.properties().owner().get(&lambda_key()),
             Some(&lambda(0.25))
@@ -345,19 +340,8 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         assert_eq!(destination.positions().values().as_ptr(), pointer);
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[2.0, 5.0, 8.0]);
-        assert_eq!(
-            destination
-                .frame_view()
-                .velocities()
-                .unwrap()
-                .values()
-                .as_ptr(),
-            velocity_pointer
-        );
-        assert_eq!(
-            destination.frame_view().forces().unwrap().values().as_ptr(),
-            force_pointer
-        );
+        assert_eq!(destination.velocities(), third.velocities());
+        assert_eq!(destination.forces(), third.forces());
         assert_eq!(
             destination.properties().owner().get(&lambda_key()),
             Some(&lambda(0.375))
@@ -390,10 +374,10 @@ fn trr_exact_frame_and_index_limits_still_allow_clean_eof() {
     )
     .unwrap();
     writer
-        .write_frame(populated_frame(&topology, 0.0, 4).frame_view())
+        .write_frame(populated_frame(&topology, 0.0, 4).view(&topology))
         .unwrap();
     writer
-        .write_frame(populated_frame(&topology, 1.0, 5).frame_view())
+        .write_frame(populated_frame(&topology, 1.0, 5).view(&topology))
         .unwrap();
     let bytes = writer.finish().unwrap().into_inner();
     let limits = TrajectoryIoLimits::default()
@@ -408,7 +392,7 @@ fn trr_exact_frame_and_index_limits_still_allow_clean_eof() {
             .with_source_label("exact-limit.trr"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
@@ -434,10 +418,10 @@ fn indexed_trr_restoration_failure_does_not_publish_or_change_destination() {
     )
     .unwrap();
     writer
-        .write_frame(populated_frame(&topology, 0.0, 0).frame_view())
+        .write_frame(populated_frame(&topology, 0.0, 0).view(&topology))
         .unwrap();
     writer
-        .write_frame(populated_frame(&topology, 1.0, 1).frame_view())
+        .write_frame(populated_frame(&topology, 1.0, 1).view(&topology))
         .unwrap();
     let (stream, control) = RestoreSeekFailure::new(writer.finish().unwrap().into_inner());
     let mut indexed = IndexedTrrReader::new(
@@ -450,7 +434,6 @@ fn indexed_trr_restoration_failure_does_not_publish_or_change_destination() {
     .unwrap();
     let mut destination = populated_frame(&topology, 9.0, 99);
     destination
-        .geometry_mut()
         .properties_mut()
         .owner_mut()
         .insert(
@@ -475,11 +458,11 @@ fn trr_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     )
     .unwrap();
     writer
-        .write_frame(populated_frame(&topology, 0.0, 0).frame_view())
+        .write_frame(populated_frame(&topology, 0.0, 0).view(&topology))
         .unwrap();
     let second_offset = writer.writer().position();
     writer
-        .write_frame(populated_frame(&topology, 1.0, 1).frame_view())
+        .write_frame(populated_frame(&topology, 1.0, 1).view(&topology))
         .unwrap();
     let bytes = writer.finish().unwrap().into_inner();
 
@@ -492,7 +475,7 @@ fn trr_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
             .with_source_label("guarded-sequential.trr"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
     assert_eq!(
         codec_kind(&reader.read_next(&mut destination).unwrap_err()),
@@ -539,7 +522,7 @@ fn trr_lambda_policy_and_writer_contract_are_explicit() {
     )
     .unwrap();
     assert_eq!(
-        writer.write_frame(frame.frame_view()).map_err(seen),
+        writer.write_frame(frame.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::UnsupportedField,
             TrajectoryIoOperation::WriteFrame,
@@ -550,8 +533,8 @@ fn trr_lambda_policy_and_writer_contract_are_explicit() {
         )
         .with_field(GeometryField::Properties))
     );
-    frame.geometry_mut().properties_mut().owner_mut().clear();
-    writer.write_frame(frame.frame_view()).unwrap();
+    frame.properties_mut().owner_mut().clear();
+    writer.write_frame(frame.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
     let mut reader = TrrReader::new(
         Cursor::new(bytes),
@@ -563,7 +546,7 @@ fn trr_lambda_policy_and_writer_contract_are_explicit() {
         .with_source_label("zero.trr"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(topology);
+    let mut destination = Geometry::default();
     reader.read_next(&mut destination).unwrap();
     assert!(destination.properties().is_empty());
 }
@@ -579,8 +562,8 @@ fn trr_malformed_sizes_truncation_limits_and_eof_are_transactional() {
     .unwrap();
     let first = populated_frame(&topology, 0.0, 0);
     let second = populated_frame(&topology, 1.0, 1);
-    writer.write_frame(first.frame_view()).unwrap();
-    writer.write_frame(second.frame_view()).unwrap();
+    writer.write_frame(first.view(&topology)).unwrap();
+    writer.write_frame(second.view(&topology)).unwrap();
     let valid = writer.finish().unwrap().into_inner();
 
     let mut invalid_size = valid.clone();
@@ -609,7 +592,7 @@ fn trr_malformed_sizes_truncation_limits_and_eof_are_transactional() {
             .with_source_label("truncated.trr"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
     let before = xs(&destination);
     let error = reader.read_next(&mut destination).unwrap_err();
@@ -653,7 +636,7 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
                 .with_source_label("triplets.trr"),
         )
         .unwrap();
-        writer.write_frame(first.frame_view()).unwrap();
+        writer.write_frame(first.view(&topology)).unwrap();
         let valid = writer.finish().unwrap().into_inner();
         for (field_index, field) in ["position", "velocity", "force"].into_iter().enumerate() {
             let mut invalid = valid.clone();
@@ -687,11 +670,14 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
         let huge_vectors = [Vector3::new(0.0, 0.0, 1.0e39); 3];
         match field {
             "position" => frame
-                .geometry_mut()
                 .set_positions(&[Point3::new(0.0, 0.0, 1.0e39); 3])
                 .unwrap(),
-            "velocity" => frame.set_velocities(Some(&huge_vectors)).unwrap(),
-            "force" => frame.set_forces(Some(&huge_vectors)).unwrap(),
+            "velocity" => frame
+                .set_velocities(Some(Velocities::new(huge_vectors).unwrap()))
+                .unwrap(),
+            "force" => frame
+                .set_forces(Some(Forces::new(huge_vectors).unwrap()))
+                .unwrap(),
             _ => unreachable!(),
         }
         let mut writer = TrrWriter::new(
@@ -704,7 +690,7 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
         )
         .unwrap();
         assert_eq!(
-            writer.write_frame(frame.frame_view()).map_err(seen),
+            writer.write_frame(frame.view(&topology)).map_err(seen),
             Err(codec_error(
                 TrajectoryIoErrorKind::InvalidFrame,
                 TrajectoryIoOperation::WriteFrame,
@@ -729,7 +715,6 @@ fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
     .unwrap();
     let mut frame = populated_frame(&topology, 0.0, 0);
     frame
-        .geometry_mut()
         .set_positions(&[
             Point3::new(1.0e39, 0.0, 0.0),
             Point3::new(1.0, 1.0, 1.0),
@@ -737,7 +722,7 @@ fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
         ])
         .unwrap();
     assert_eq!(
-        writer.write_frame(frame.frame_view()).map_err(seen),
+        writer.write_frame(frame.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::InvalidFrame,
             TrajectoryIoOperation::WriteFrame,
@@ -751,7 +736,6 @@ fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
 
     let mut bond_annotated = populated_frame(&topology, 0.0, 0);
     bond_annotated
-        .geometry_mut()
         .properties_mut()
         .bonds_mut()
         .insert(
@@ -764,7 +748,7 @@ fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
         .unwrap();
     assert_eq!(
         writer
-            .write_frame(bond_annotated.frame_view())
+            .write_frame(bond_annotated.view(&topology))
             .map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::UnsupportedField,
@@ -795,7 +779,7 @@ fn indexed_trr_accepts_per_frame_precision_and_verifies_both_payloads() {
         )
         .unwrap();
         let frame = populated_frame(&topology, shift, step);
-        writer.write_frame(frame.frame_view()).unwrap();
+        writer.write_frame(frame.view(&topology)).unwrap();
         combined.extend(writer.finish().unwrap().into_inner());
     }
     let mut reader = IndexedTrrReader::new(
@@ -806,7 +790,7 @@ fn indexed_trr_accepts_per_frame_precision_and_verifies_both_payloads() {
             .with_source_label("mixed.trr"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(topology);
+    let mut destination = Geometry::default();
     assert_eq!(reader.frame_count(), Some(2));
     reader.read_frame(1, &mut destination).unwrap();
     assert_xs_close(&destination, &[1.0, 4.0, 7.0]);
@@ -823,7 +807,7 @@ fn indexed_trr_addresses_frames_from_the_stream_position_it_was_opened_at() {
     .unwrap();
     for step in 0..3 {
         writer
-            .write_frame(populated_frame(&topology, step as f64, step).frame_view())
+            .write_frame(populated_frame(&topology, step as f64, step).view(&topology))
             .unwrap();
     }
     let bytes = writer.finish().unwrap().into_inner();
@@ -867,7 +851,7 @@ fn format_agnostic_trr_metadata_tracks_mixed_precision_sequentially_and_indexed(
         )
         .unwrap();
         writer
-            .write_frame(populated_frame(&topology, shift, step).frame_view())
+            .write_frame(populated_frame(&topology, shift, step).view(&topology))
             .unwrap();
         combined.extend(writer.finish().unwrap().into_inner());
     }
@@ -891,7 +875,7 @@ fn format_agnostic_trr_metadata_tracks_mixed_precision_sequentially_and_indexed(
             precision: ScalarPrecision::Float32
         }
     );
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(sequential.read_next(&mut destination).unwrap());
     assert_eq!(
         sequential.metadata().coordinate_encoding(),
@@ -938,20 +922,20 @@ fn independently_generated_mdanalysis_trr_preserves_all_supported_fields() {
             .with_source_label("mdanalysis-2.9.0-three-atoms.trr"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(topology);
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert_xs_close(&buffer, &[0.0, 0.3, 0.6]);
     assert!(buffer.cell().is_some());
-    assert!(buffer.frame_view().velocities().is_some());
-    assert!(buffer.frame_view().forces().is_some());
-    assert_eq!(buffer.frame_view().step(), Some(0));
+    assert!(buffer.velocities().is_some());
+    assert!(buffer.forces().is_some());
+    assert_eq!(buffer.step(), Some(0));
     assert_eq!(
         buffer.properties().owner().get(&lambda_key()),
         Some(&lambda(0.125))
     );
     assert!(reader.read_next(&mut buffer).unwrap());
     assert_xs_close(&buffer, &[0.1, 0.4, 0.7]);
-    assert_eq!(buffer.frame_view().step(), Some(1));
+    assert_eq!(buffer.step(), Some(1));
     assert_eq!(
         buffer.properties().owner().get(&lambda_key()),
         Some(&lambda(0.25))
@@ -1019,7 +1003,7 @@ fn trr_zero_box_reads_as_a_frame_without_a_cell_under_the_no_cell_policy() {
         TrajectoryOpenOptions::default().with_source_label("zero-box.trr"),
     )
     .unwrap();
-    let mut buffer = strict.frame_buffer();
+    let mut buffer = Geometry::default();
     let error = strict.read_next(&mut buffer).unwrap_err();
     assert_eq!(
         codec_kind(&error),
@@ -1035,7 +1019,7 @@ fn trr_zero_box_reads_as_a_frame_without_a_cell_under_the_no_cell_policy() {
         options.clone(),
     )
     .unwrap();
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(buffer.cell().is_none());
     assert!(reader.read_next(&mut buffer).unwrap());
@@ -1065,7 +1049,7 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
         TrajectoryOpenOptions::default().with_source_label("velocities.trr"),
     )
     .unwrap();
-    let mut buffer = strict.frame_buffer();
+    let mut buffer = Geometry::default();
     assert!(strict.read_next(&mut buffer).unwrap());
     let error = strict.read_next(&mut buffer).unwrap_err();
     assert_eq!(
@@ -1099,7 +1083,7 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
     let mut steps = Vec::new();
     let mut velocities = Vec::new();
     while reader.read_next(&mut buffer).unwrap() {
-        let view = buffer.frame_view();
+        let view = buffer.view(&topology);
         steps.push(view.step().unwrap());
         velocities.push(view.velocities().unwrap().values()[0].y);
     }
@@ -1115,9 +1099,9 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
     .unwrap();
     assert_eq!(indexed.frame_count(), Some(2));
     indexed.read_frame(1, &mut buffer).unwrap();
-    assert_eq!(buffer.frame_view().step(), Some(15));
+    assert_eq!(buffer.step(), Some(15));
     indexed.read_frame(0, &mut buffer).unwrap();
-    assert_eq!(buffer.frame_view().step(), Some(0));
+    assert_eq!(buffer.step(), Some(0));
 
     // The open report counts the frames skipped, those after the last
     // frame with positions included.
@@ -1159,7 +1143,7 @@ fn trr_frames_without_positions_count_against_the_frame_limit() {
         options(4),
     )
     .unwrap();
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
     let mut indexed = IndexedTrrReader::new(
@@ -1170,7 +1154,7 @@ fn trr_frames_without_positions_count_against_the_frame_limit() {
     .unwrap();
     assert_eq!(indexed.frame_count(), Some(1));
     indexed.read_frame(0, &mut buffer).unwrap();
-    assert_eq!(buffer.frame_view().step(), Some(3));
+    assert_eq!(buffer.step(), Some(3));
 
     // With a limit of two, both readers stop before the third frame.
     let (stream, control) = GuardedCursor::new(bytes.clone(), third_offset);
@@ -1323,10 +1307,8 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
             .open_report()
             .notes()
             .contains(&TrajectoryOpenNote::TrrFramesWithoutPositions(1));
-        let mut buffer = reader.frame_buffer();
-        let read = reader
-            .read_frame(1, &mut buffer)
-            .map(|_| buffer.frame_view().step());
+        let mut buffer = Geometry::default();
+        let read = reader.read_frame(1, &mut buffer).map(|_| buffer.step());
         (noted, read.ok().flatten())
     });
     // Options that reject frames without positions refuse the index, and a
@@ -1357,8 +1339,8 @@ fn a_trr_reopened_from_its_index_keeps_the_frames_without_positions_it_covers() 
 }
 
 #[test]
-fn a_shared_trr_structure_set_refreshes_with_the_frames_its_index_skipped() {
-    // A clone of the set shares its reader, so the refresh forks one.
+fn a_shared_indexed_trr_trajectory_refreshes_with_the_frames_its_index_skipped() {
+    // A clone of the trajectory shares its reader, so the refresh forks one.
     let topology = topology();
     let mut bytes = raw_frame(0, None, false, true);
     bytes.extend(raw_frame(5, None, true, true));
@@ -1368,14 +1350,14 @@ fn a_shared_trr_structure_set_refreshes_with_the_frames_its_index_skipped() {
     let options = skipping_options()
         .with_growing(true)
         .with_limits(TrajectoryIoLimits::default().with_max_frames(2));
-    let mut set = open_indexed_trajectory(&path, Arc::clone(&topology), options)
-        .map(IndexedFileTrajectoryReader::into_structure_set)
+    let mut trajectory = open_indexed_trajectory(&path, Arc::clone(&topology), options)
+        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
-    let shared = set.clone();
+    let shared = trajectory.clone();
     bytes.extend(raw_frame(10, None, true, true));
     fs::write(&path, &bytes).unwrap();
-    let refreshed = set.refresh();
-    drop((set, shared));
+    let refreshed = trajectory.refresh();
+    drop((trajectory, shared));
     fs::remove_file(&path).unwrap();
     assert_eq!(
         refreshed.err().map(|error| error.kind()),
@@ -1395,10 +1377,10 @@ fn trr_steps_read_as_the_unsigned_low_32_bits_gromacs_writes() {
         TrajectoryOpenOptions::default(),
     )
     .unwrap();
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     let mut steps = Vec::new();
     while reader.read_next(&mut buffer).unwrap() {
-        steps.push(buffer.frame_view().step().unwrap());
+        steps.push(buffer.step().unwrap());
     }
     assert_eq!(steps, [(1 << 31) - 1, 1 << 31, u64::from(u32::MAX)]);
 
@@ -1412,7 +1394,7 @@ fn trr_steps_read_as_the_unsigned_low_32_bits_gromacs_writes() {
         .unwrap();
         match written {
             Some(written) => {
-                writer.write_frame(frame.frame_view()).unwrap();
+                writer.write_frame(frame.view(&topology)).unwrap();
                 let bytes = writer.finish().unwrap().into_inner();
                 // The step follows the version string and ten block sizes.
                 let at = 12 + 12 + 40 + 4;
@@ -1422,7 +1404,7 @@ fn trr_steps_read_as_the_unsigned_low_32_bits_gromacs_writes() {
                 );
             }
             None => assert_eq!(
-                codec_kind(&writer.write_frame(frame.frame_view()).unwrap_err()),
+                codec_kind(&writer.write_frame(frame.view(&topology)).unwrap_err()),
                 Some(TrajectoryIoErrorKind::NegativeOrUnrepresentableStep)
             ),
         }
@@ -1434,7 +1416,7 @@ fn trr_writer_refuses_cells_outside_the_gromacs_orientation() {
     let topology = topology();
     let mut frame = populated_frame(&topology, 0.0, 0);
     // The cell of the populated frame turned by 90 degrees about z.
-    frame.geometry_mut().set_cell(Some(
+    frame.set_cell(Some(
         PeriodicCell::new(
             [
                 Vector3::new(0.0, 2.0, 0.0),
@@ -1451,7 +1433,7 @@ fn trr_writer_refuses_cells_outside_the_gromacs_orientation() {
         TrajectoryWriteOptions::from(TrrWriteOptions::default()).with_source_label("rotated.trr"),
     )
     .unwrap();
-    let error = writer.write_frame(frame.frame_view()).unwrap_err();
+    let error = writer.write_frame(frame.view(&topology)).unwrap_err();
     assert_eq!(
         codec_kind(&error),
         Some(TrajectoryIoErrorKind::UnsupportedVariant)

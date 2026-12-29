@@ -1,18 +1,14 @@
 //! Readers that interpret structure sets: what each format states of the
-//! order, and the sets they build.
+//! geometries, and the sets they build.
 
-use kekule::diagnostics::{
-    DiagnosticKind, FormatErrorDetail, UnrepresentablePolicy, WriteOmission,
-};
+use kekule::diagnostics::{DiagnosticKind, UnrepresentablePolicy, WriteOmission};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::{self, MmcifWriteOptions};
 use kekule::pdb::{self, PdbWriteOptions};
-use kekule::properties::PropertyUnit;
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
-use kekule::structure::{
-    Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
-};
-use kekule::topology::{AtomSelection, AtomIndex};
+use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
+use kekule::topology::{AtomSelection, TopologyAtomIndex};
 use kekule::units::{Length, Time};
 
 const WATERS: &str = "3
@@ -73,7 +69,10 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
         .unwrap();
     assert_eq!(set.reports().len(), 2);
     assert_eq!(set.structure_set().len(), 2);
-    assert_eq!(set.structure_set().order(), None);
+    assert!(set
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert_waters(set.structure_set());
     // The interpretation writes back the same entry, losing nothing.
     let (written, report) = pdb::write(&set, PdbWriteOptions::default()).unwrap();
@@ -109,7 +108,10 @@ fn pdb_and_mmcif_structure_sets_are_their_models() {
         .interpret_structure_set(Default::default())
         .unwrap();
     assert_eq!(set.reports().len(), 2);
-    assert_eq!(set.structure_set().order(), None);
+    assert!(set
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert_waters(set.structure_set());
     let block = &document.blocks()[0];
     let from_block = block.interpret_structure_set(Default::default()).unwrap();
@@ -170,140 +172,113 @@ fn methanes() -> StructureSet {
     StructureSet::from_structures(structures).unwrap()
 }
 
-/// How a three-geometry methane set is ordered.
-#[derive(Debug, Clone, Copy)]
-enum Axis {
-    /// By steps 0, 4, and 8.
-    Step,
-    /// By coordinates -60, -30, and 0 in a unit.
-    Coordinate(PropertyUnit),
+fn key(name: &str) -> PropertyKey {
+    PropertyKey::new(name).unwrap()
 }
 
-/// A three-geometry set of one methane carbon along `axis`.
-fn methane_series(axis: Axis) -> StructureSet {
+/// A three-geometry set of one methane carbon, geometry `i` with the own
+/// properties `step` 4 i and `angle` 30 i - 60 degrees.
+fn methane_series() -> StructureSet {
     let topology = kekule::smiles::to_topology("C").unwrap();
-    let mut set =
-        StructureSet::from_geometries(topology, (0..3).map(|_| Geometry::new(Positions::zeros(1))))
+    let geometries = (0..3_i32).map(|index| {
+        let mut geometry = Geometry::new(Positions::zeros(1));
+        geometry
+            .properties_mut()
+            .owner_mut()
+            .insert(key("step"), PropertyValue::Int(i64::from(index) * 4))
             .unwrap();
-    let order = match axis {
-        Axis::Step => Order::Step((0..3).map(|index| index * 4).collect()),
-        Axis::Coordinate(unit) => Order::Coordinate {
-            unit,
-            values: (0..3).map(|index| f64::from(index) * 30.0 - 60.0).collect(),
-        },
-    };
-    set.set_order(Some(order)).unwrap();
-    set
+        geometry
+            .properties_mut()
+            .owner_mut()
+            .insert(
+                key("angle"),
+                PropertyValue::Real {
+                    value: f64::from(index) * 30.0 - 60.0,
+                    unit: PropertyUnit::Degree,
+                },
+            )
+            .unwrap();
+        geometry
+    });
+    StructureSet::from_geometries(topology, geometries).unwrap()
+}
+
+/// The data fields of each record, as name and value.
+fn record_fields(records: &[SdfRecordInterpretation]) -> Vec<Vec<(String, String)>> {
+    records
+        .iter()
+        .map(|record| {
+            record
+                .data_fields()
+                .iter()
+                .map(|field| (field.name().to_owned(), field.value().to_owned()))
+                .collect()
+        })
+        .collect()
 }
 
 #[test]
-fn sdf_structure_sets_are_the_orders_of_their_records() {
-    // An unordered set's records read back as an unordered set of the same
-    // positions.
+fn sdf_structure_sets_carry_the_properties_of_their_geometries() {
+    // A set of geometries without properties reads back as a set of the same
+    // positions without properties.
     let set = methanes();
     let text = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
     assert!(!text.contains("kekule."), "{text}");
     let records = interpret_records(&text);
     assert!(records.iter().all(|record| record.data_fields().is_empty()));
     let read = sdf::structure_set(&records).unwrap();
-    assert_eq!(read.order(), None);
     assert_eq!(read.len(), 2);
     for (left, right) in read.iter().zip(&set) {
         assert_eq!(left.positions(), right.positions());
+        assert!(left.properties().owner().is_empty());
     }
 
-    // Steps or coordinates make the order.
-    for (axis, fields) in [
-        (
-            Axis::Step,
-            vec![
-                vec![(sdf::STEP_FIELD, "0")],
-                vec![(sdf::STEP_FIELD, "4")],
-                vec![(sdf::STEP_FIELD, "8")],
-            ],
-        ),
-        (
-            Axis::Coordinate(PropertyUnit::Degree),
-            ["-60", "-30", "0"]
-                .map(|value| {
-                    vec![
-                        (sdf::COORDINATE_FIELD, value),
-                        (sdf::COORDINATE_UNIT_FIELD, "deg"),
-                    ]
-                })
-                .to_vec(),
-        ),
-    ] {
-        let series = methane_series(axis);
-        let text = sdf::write(&series, SdfWriteOptions::default()).unwrap().0;
-        let records = interpret_records(&text);
-        let written = records
-            .iter()
-            .map(|record| {
-                record
-                    .data_fields()
-                    .iter()
-                    .map(|field| (field.name().to_owned(), field.value().to_owned()))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
-        let fields = fields
-            .iter()
-            .map(|record| {
-                record
-                    .iter()
-                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(written, fields, "{axis:?}");
-        let set = sdf::structure_set(&records).unwrap();
-        assert_eq!(set.order(), series.order(), "{axis:?}");
-        assert!(matches!(
-            (axis, set.order()),
-            (Axis::Step, Some(Order::Step(_)))
-                | (Axis::Coordinate(_), Some(Order::Coordinate { .. }))
-        ));
-        for (left, right) in set.iter().zip(series.iter()) {
-            assert_eq!(left.payload(), right.payload());
-        }
-    }
-}
-
-#[test]
-fn sdf_records_that_do_not_form_an_order_are_refused() {
-    let series = methane_series(Axis::Step);
+    // Each geometry's own properties are its record's data fields, in key
+    // order, a real's unit beside it, and they read back as the geometry's
+    // own properties.
+    let series = methane_series();
     let text = sdf::write(&series, SdfWriteOptions::default()).unwrap().0;
-    let mut records = interpret_records(&text);
-    // A record without the step its neighbours have.
-    let stepless = interpret_records(
+    let records = interpret_records(&text);
+    let expected = [("-60.0", "0"), ("-30.0", "4"), ("0.0", "8")]
+        .map(|(angle, step)| {
+            [("angle", angle), ("angle.unit", "deg"), ("step", step)]
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                .to_vec()
+        })
+        .to_vec();
+    assert_eq!(record_fields(&records), expected);
+    let set = sdf::structure_set(&records).unwrap();
+    assert_eq!(set.len(), 3);
+    for (left, right) in set.iter().zip(series.iter()) {
+        assert_eq!(left.payload(), right.payload());
+        assert_eq!(left.properties().owner(), right.properties().owner());
+    }
+    // The set writes back the same records.
+    assert_eq!(
+        sdf::write(&set, SdfWriteOptions::default()).unwrap().0,
+        text
+    );
+
+    // A record without a field its neighbours have gives its geometry no
+    // such property.
+    let mut records = records;
+    let bare = interpret_records(
         &sdf::write(
             [sdf::SdfRecordSource::structure(
-                &series.get(0).unwrap().to_structure(),
+                &methanes().get(0).unwrap().to_structure(),
             )],
             SdfWriteOptions::default(),
         )
         .unwrap()
         .0,
     );
-    records.push(stepless[0].clone());
-    let error = sdf::structure_set(&records).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
-    assert_eq!(
-        error.to_string(),
-        "Cannot interpret the SDF input in record 4. The data field \"kekule.step\" is missing. Other records have it."
-    );
-
-    // Steps and coordinates together.
-    let scan = methane_series(Axis::Coordinate(PropertyUnit::Angstrom));
-    let mut mixed = interpret_records(&sdf::write(&scan, SdfWriteOptions::default()).unwrap().0);
-    mixed.extend(interpret_records(&text));
-    let error = sdf::structure_set(&mixed).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
-    assert!(matches!(
-        error.detail(),
-        Some(FormatErrorDetail::DataField { .. })
-    ));
+    records.push(bare[0].clone());
+    let set = sdf::structure_set(&records).unwrap();
+    assert_eq!(set.len(), 4);
+    for (left, right) in set.iter().zip(series.iter()) {
+        assert_eq!(left.properties().owner(), right.properties().owner());
+    }
+    assert!(set.get(3).unwrap().properties().owner().is_empty());
 }
 
 #[test]
@@ -348,11 +323,19 @@ fn sdf_round_trip(set: &StructureSet, options: SdfWriteOptions) -> StructureSet 
 
 #[test]
 fn sdf_structure_sets_state_only_what_the_records_state() {
-    // Records without place fields give an unordered set.
+    // Records without data fields give geometries without times, steps, or
+    // properties.
     let bare = [methane_record(0.0, &[]), methane_record(1.0, &[])];
     let set = sdf::structure_set(&bare).unwrap();
-    assert_eq!(set.order(), None);
     assert_eq!(set.len(), 2);
+    let plain = |set: &StructureSet| {
+        set.iter().all(|geometry| {
+            geometry.time().is_none()
+                && geometry.step().is_none()
+                && geometry.properties().owner().is_empty()
+        })
+    };
+    assert!(plain(&set));
     let close = |(left, right): (f64, f64), expected: (f64, f64)| {
         (left - expected.0).abs() <= 1e-12 && (right - expected.1).abs() <= 1e-12
     };
@@ -367,36 +350,73 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
     };
     assert!(close((x(&set, 0), x(&set, 1)), (0.0, 1.0)));
     let read = sdf_round_trip(&set, SdfWriteOptions::default());
-    assert_eq!(read.order(), None);
     assert_eq!(read.len(), 2);
+    assert!(plain(&read));
     assert!(close((x(&read, 0), x(&read, 1)), (0.0, 1.0)));
 
-    // Fields named for states and representatives are ordinary data: the
-    // records form the same unordered set, whatever the fields hold.
+    // Fields named for states and representatives are ordinary data: they
+    // become the geometries' own properties, typed as every record's value
+    // reads, and give no time or step.
+    let text = |value: &str| PropertyValue::String(value.to_owned());
     let old = [
-        [
-            methane_record(
-                0.0,
-                &[("kekule.state", "0"), ("kekule.representative", "true")],
-            ),
-            methane_record(1.0, &[("kekule.state", "0")]),
-        ],
-        [
-            methane_record(0.0, &[("kekule.temperature.K", "300")]),
-            methane_record(1.0, &[("kekule.temperature.K", "310")]),
-        ],
-        [
-            methane_record(0.0, &[("kekule.weight", "2")]),
-            methane_record(
-                1.0,
-                &[("kekule.weight", "heavy"), ("kekule.member", "true")],
-            ),
-        ],
+        (
+            [
+                methane_record(
+                    0.0,
+                    &[("kekule.state", "0"), ("kekule.representative", "true")],
+                ),
+                methane_record(1.0, &[("kekule.state", "0")]),
+            ],
+            [
+                vec![
+                    ("kekule.representative", PropertyValue::Bool(true)),
+                    ("kekule.state", PropertyValue::Int(0)),
+                ],
+                vec![("kekule.state", PropertyValue::Int(0))],
+            ],
+        ),
+        (
+            [
+                methane_record(0.0, &[("kekule.temperature.K", "300")]),
+                methane_record(1.0, &[("kekule.temperature.K", "310")]),
+            ],
+            [
+                vec![("kekule.temperature.K", PropertyValue::Int(300))],
+                vec![("kekule.temperature.K", PropertyValue::Int(310))],
+            ],
+        ),
+        (
+            [
+                methane_record(0.0, &[("kekule.weight", "2")]),
+                methane_record(
+                    1.0,
+                    &[("kekule.weight", "heavy"), ("kekule.member", "true")],
+                ),
+            ],
+            [
+                vec![("kekule.weight", text("2"))],
+                vec![
+                    ("kekule.member", PropertyValue::Bool(true)),
+                    ("kekule.weight", text("heavy")),
+                ],
+            ],
+        ),
     ];
-    for records in &old {
+    for (records, expected) in &old {
         let set = sdf::structure_set(records).unwrap();
-        assert_eq!(set.order(), None);
+        assert!(set
+            .iter()
+            .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
         assert!(close((x(&set, 0), x(&set, 1)), (0.0, 1.0)));
+        for (geometry, expected) in set.iter().zip(expected) {
+            let properties = geometry
+                .properties()
+                .owner()
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.clone()))
+                .collect::<Vec<_>>();
+            assert_eq!(properties, *expected);
+        }
         assert!(records.iter().all(|record| record
             .data_fields()
             .iter()
@@ -404,96 +424,66 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
     }
 }
 
-/// A two-geometry methane set ordered by coordinates in `unit`.
-fn coordinate_set(unit: PropertyUnit) -> StructureSet {
+/// A two-geometry methane set whose geometries have the own real `angle`
+/// -1.5 and 0.25 in `unit`.
+fn angle_set(unit: PropertyUnit) -> StructureSet {
     let topology = kekule::smiles::to_topology("C").unwrap();
-    let mut set = StructureSet::from_geometries(
-        topology,
-        [0.0, 1.0]
-            .map(|x| Geometry::new(Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap())),
-    )
-    .unwrap();
-    set.set_order(Some(Order::Coordinate {
-        unit,
-        values: vec![-1.5, 0.25],
-    }))
-    .unwrap();
-    set
+    let geometries = [(0.0, -1.5), (1.0, 0.25)].map(|(x, value)| {
+        let mut geometry =
+            Geometry::new(Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap());
+        geometry
+            .properties_mut()
+            .owner_mut()
+            .insert(key("angle"), PropertyValue::Real { value, unit })
+            .unwrap();
+        geometry
+    });
+    StructureSet::from_geometries(topology, geometries).unwrap()
 }
 
 #[test]
-fn sdf_coordinate_units_are_the_unit_constants() {
+fn sdf_property_units_are_the_unit_constants() {
     for &unit in PropertyUnit::ALL {
-        let set = coordinate_set(unit);
+        let set = angle_set(unit);
         let read = sdf_round_trip(&set, SdfWriteOptions::default());
-        assert_eq!(read.order(), set.order(), "{unit}");
-        let Some(Order::Coordinate {
-            unit: read_unit, ..
-        }) = read.order()
-        else {
-            panic!("{unit} gives a coordinate order");
-        };
-        assert_eq!(read_unit.to_string(), unit.to_string());
+        assert_eq!(read.len(), 2, "{unit}");
+        for (left, right) in read.iter().zip(&set) {
+            assert_eq!(
+                left.properties().owner(),
+                right.properties().owner(),
+                "{unit}"
+            );
+            let Some(PropertyValue::Real {
+                unit: read_unit, ..
+            }) = left.properties().owner().get(&key("angle"))
+            else {
+                panic!("{unit} gives a real property");
+            };
+            assert_eq!(read_unit.to_string(), unit.to_string());
+        }
     }
 }
 
 #[test]
-fn sdf_coordinate_units_must_match_the_first_record() {
+fn sdf_unit_fields_that_differ_between_records_name_no_unit() {
     let records = [
-        methane_record(
-            0.0,
-            &[
-                (sdf::COORDINATE_FIELD, "1"),
-                (sdf::COORDINATE_UNIT_FIELD, "A"),
-            ],
-        ),
-        methane_record(
-            1.0,
-            &[
-                (sdf::COORDINATE_FIELD, "2"),
-                (sdf::COORDINATE_UNIT_FIELD, "nm"),
-            ],
-        ),
+        methane_record(0.0, &[("angle", "1"), ("angle.unit", "A")]),
+        methane_record(1.0, &[("angle", "2"), ("angle.unit", "nm")]),
     ];
-    assert_eq!(
-        sdf::structure_set(&records).unwrap_err().to_string(),
-        "Cannot interpret the SDF input in record 2. The data field \"kekule.coordinate.unit\" \
-         differs from that of record 1."
-    );
-}
-
-#[test]
-fn sdf_place_fields_appear_once_per_record() {
-    for (name, value) in [
-        (sdf::STEP_FIELD, "4"),
-        (sdf::COORDINATE_FIELD, "1.5"),
-        (sdf::COORDINATE_UNIT_FIELD, "A"),
-    ] {
-        let mut fields = vec![
-            (sdf::COORDINATE_FIELD, "1.5"),
-            (sdf::COORDINATE_UNIT_FIELD, "A"),
-        ];
-        if name == sdf::STEP_FIELD {
-            fields = vec![(sdf::STEP_FIELD, "4")];
-        }
-        let first = methane_record(0.0, &fields);
-        fields.push((name, value));
-        let records = [first, methane_record(1.0, &fields)];
-        let error = sdf::structure_set(&records).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
-        assert_eq!(error.record(), Some(2), "{error}");
-        assert!(error.to_string().contains("appears twice."), "{error}");
+    let set = sdf::structure_set(&records).unwrap();
+    for (geometry, (angle, unit)) in set.iter().zip([(1, "A"), (2, "nm")]) {
+        let owner = geometry.properties().owner();
+        assert_eq!(owner.len(), 2);
+        assert_eq!(owner.get(&key("angle")), Some(&PropertyValue::Int(angle)));
         assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::DataField {
-                name: name.to_owned()
-            })
+            owner.get(&key("angle.unit")),
+            Some(&PropertyValue::String(unit.to_owned()))
         );
     }
 }
 
 #[test]
-fn xyz_structure_sets_have_no_order() {
+fn xyz_structure_sets_carry_no_times_or_steps() {
     let document = kekule::xyz::parse_str(WATERS, Default::default()).unwrap();
     let set = document
         .interpret_structure_set(Default::default())
@@ -506,7 +496,10 @@ fn xyz_structure_sets_have_no_order() {
             .collect::<Vec<_>>(),
         [(0, "first"), (1, "second")]
     );
-    assert_eq!(set.structure_set().order(), None);
+    assert!(set
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert_waters(set.structure_set());
 }
 
@@ -527,8 +520,6 @@ fn water_frames() -> StructureSet {
     )
     .unwrap();
     let mut frames = StructureSet::new(structure.shared_topology());
-    let axis = TimeAxis::new(Some(Vec::new()), Some(Vec::new())).unwrap();
-    frames.set_order(Some(Order::Time(axis))).unwrap();
     for index in 0..4_u32 {
         let shift = f64::from(index) * 0.25;
         let points = structure
@@ -543,36 +534,38 @@ fn water_frames() -> StructureSet {
                 Velocities::new([Vector3::new(1.0, 2.0, 3.0); 3]).unwrap(),
             ))
             .unwrap();
-        let place = OrderPlace::Time {
-            time: Some(Time::from_ps(f64::from(index))),
-            step: Some(u64::from(index) * 10),
-        };
-        frames.push(geometry, Some(place)).unwrap();
+        geometry
+            .set_time(Some(Time::from_ps(f64::from(index))))
+            .unwrap();
+        geometry.set_step(Some(u64::from(index) * 10));
+        frames.push(geometry).unwrap();
     }
     frames
 }
 
-/// The frames `[3, 1, 3]` as an unordered set without velocities, built with
-/// the calls that replace `Trajectory::to_ensemble`, as the changelog states
-/// them.
+/// The frames `[3, 1, 3]` as a set without times, steps, or velocities.
 fn ensemble_of_frames(frames: &StructureSet, atoms: Option<&AtomSelection>) -> StructureSet {
-    let mut ensemble = StructureSet::from_reader(frames, [3, 1, 3]).unwrap();
-    ensemble.set_order(None).unwrap();
-    ensemble.clear_velocities_and_forces().unwrap();
+    let mut ensemble = frames.select([3, 1, 3]).unwrap();
+    ensemble.clear_velocities_and_forces();
+    for index in 0..ensemble.len() {
+        let mut geometry = ensemble.get_mut(index).unwrap();
+        geometry.set_time(None).unwrap();
+        geometry.set_step(None);
+    }
     if let Some(atoms) = atoms {
         ensemble = ensemble.subset(atoms).unwrap();
     }
     ensemble
 }
 
-/// The calls replacing `Trajectory::to_ensemble` write one model per sampled
-/// frame, its positions shifted as the frame's.
+/// A selection of trajectory frames writes one model per sampled frame, its
+/// positions shifted as the frame's.
 #[test]
 fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
     let frames = water_frames();
     let atoms = AtomSelection::from_indices(
         frames.shared_topology(),
-        [AtomIndex::new(0), AtomIndex::new(1)],
+        [TopologyAtomIndex::new(0), TopologyAtomIndex::new(1)],
     )
     .unwrap();
     let omit = UnrepresentablePolicy::Omit;
@@ -591,7 +584,9 @@ fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
     let shifts = [7.5, 2.5, 7.5];
     for (ensemble, atoms, omissions) in cases {
         assert_eq!(ensemble.len(), 3);
-        assert_eq!(ensemble.order(), None);
+        assert!(ensemble
+            .iter()
+            .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
         let pdb_options = PdbWriteOptions::default().with_implicit_hydrogens(omit);
         let mmcif_options = MmcifWriteOptions::default().with_implicit_hydrogens(omit);
         let (text, report) = pdb::write(&ensemble, pdb_options).unwrap();

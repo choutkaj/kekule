@@ -16,7 +16,7 @@ mod restore;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError};
 use crate::io::{StructureInterpretation, StructureSetInterpretation};
 use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
-use crate::structure::{Structure, StructureSet, StructureSetDescription};
+use crate::structure::{Structure, StructureSet};
 use crate::topology::Topology;
 
 pub(crate) use decode::read_native;
@@ -94,7 +94,7 @@ impl NativeKind {
 /// The object a native writer encodes, borrowed from its owner.
 ///
 /// Converts from a borrowed [`Topology`], [`Structure`],
-/// [`StructureSet`], [`StructureSetDescription`], [`SourcedStructure`], [`SourcedStructureSet`],
+/// [`StructureSet`], [`SourcedStructure`], [`SourcedStructureSet`],
 /// [`StructureInterpretation`], or [`StructureSetInterpretation`]. The report
 /// of an interpretation is not stored.
 /// [`Self::sourced_structure`] and [`Self::sourced_structure_set`]
@@ -111,7 +111,6 @@ pub(super) enum NativeContent<'a> {
     SourcedStructure(&'a Structure, &'a StructureProvenance),
     StructureSet(&'a StructureSet),
     SourcedStructureSet(&'a StructureSet, &'a [StructureProvenance]),
-    StructureSetDescription(&'a StructureSetDescription),
 }
 
 impl<'a> NativeSource<'a> {
@@ -148,9 +147,7 @@ impl<'a> NativeSource<'a> {
             NativeContent::Topology(_) => NativeKind::Topology,
             NativeContent::Structure(_) => NativeKind::Structure,
             NativeContent::SourcedStructure(..) => NativeKind::SourcedStructure,
-            NativeContent::StructureSet(_) | NativeContent::StructureSetDescription(_) => {
-                NativeKind::StructureSet
-            }
+            NativeContent::StructureSet(_) => NativeKind::StructureSet,
             NativeContent::SourcedStructureSet(..) => NativeKind::SourcedStructureSet,
         }
     }
@@ -168,7 +165,7 @@ macro_rules! native_source_from {
     )*};
 }
 
-native_source_from!(Topology, Structure, StructureSet, StructureSetDescription);
+native_source_from!(Topology, Structure, StructureSet);
 
 /// Stores the structure and its provenance; the report of its interpretation
 /// is not stored.
@@ -216,9 +213,6 @@ pub enum NativeObject {
     StructureSet(StructureSet),
     /// A structure set with its topology and one provenance per geometry.
     SourcedStructureSet(Box<SourcedStructureSet>),
-    /// A structure set record that stores the number of its geometries, not the
-    /// geometries: its topology, properties, and order.
-    StructureSetDescription(Box<StructureSetDescription>),
 }
 
 impl NativeObject {
@@ -228,7 +222,7 @@ impl NativeObject {
             Self::Topology(_) => NativeKind::Topology,
             Self::Structure(_) => NativeKind::Structure,
             Self::SourcedStructure(_) => NativeKind::SourcedStructure,
-            Self::StructureSet(_) | Self::StructureSetDescription(_) => NativeKind::StructureSet,
+            Self::StructureSet(_) => NativeKind::StructureSet,
             Self::SourcedStructureSet(_) => NativeKind::SourcedStructureSet,
         }
     }
@@ -295,14 +289,11 @@ impl NativeObject {
     /// # Errors
     ///
     /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`NativeReadErrorKind::Kind`] when the object is of another kind,
-    /// and with [`NativeReadErrorKind::ExternalGeometries`] for a record
-    /// that stores its geometries elsewhere.
+    /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_structure_set(self) -> Result<StructureSet, FormatError> {
         match self {
             Self::StructureSet(value) => Ok(value),
             Self::SourcedStructureSet(value) => Ok(value.into_structure_set()),
-            Self::StructureSetDescription(description) => Err(external_geometries(&description)),
             other => Err(other.kind_error(NativeKind::StructureSet)),
         }
     }
@@ -320,53 +311,6 @@ impl NativeObject {
             other => Err(other.kind_error(NativeKind::SourcedStructureSet)),
         }
     }
-
-    /// What the decoded structure set states besides its geometries: of a record
-    /// that stores only their number, or of any structure set, whose geometries
-    /// and provenance it drops.
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] of kind [`DiagnosticKind::Inconsistent`] with
-    /// [`NativeReadErrorKind::Kind`] when the object is no structure set.
-    ///
-    /// ```
-    /// use kekule::native::{self, NativeReadOptions};
-    /// use kekule::structure::{Order, StructureSetDescription};
-    ///
-    /// let topology = kekule::smiles::to_topology("O")?;
-    /// let description = StructureSetDescription::new(topology, 3)
-    ///     .with_order(Some(Order::Step(vec![0, 10, 20])))?;
-    /// let bytes = native::write(&description, Default::default())?.0;
-    /// let read = native::read(bytes.as_slice(), NativeReadOptions::default())?;
-    /// let read = read.into_structure_set_description()?;
-    /// assert_eq!(read.geometry_count(), 3);
-    /// assert_eq!(read.order(), description.order());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn into_structure_set_description(self) -> Result<StructureSetDescription, FormatError> {
-        match self {
-            Self::StructureSetDescription(value) => Ok(*value),
-            Self::StructureSet(set) => Ok(StructureSetDescription::of(&set)),
-            Self::SourcedStructureSet(value) => {
-                Ok(StructureSetDescription::of(value.structure_set()))
-            }
-            other => Err(other.kind_error(NativeKind::StructureSet)),
-        }
-    }
-}
-
-fn external_geometries(description: &StructureSetDescription) -> FormatError {
-    let geometries = description.geometry_count();
-    FormatError::interpret(
-        Format::Native,
-        DiagnosticKind::Inconsistent,
-        format!(
-            "The input's structure set stores its {} elsewhere.",
-            crate::diagnostics::counted(geometries, "geometry", "geometries")
-        ),
-    )
-    .with_format_detail(NativeReadErrorKind::ExternalGeometries { geometries })
 }
 
 /// Options of the native writer. The format stores everything its objects

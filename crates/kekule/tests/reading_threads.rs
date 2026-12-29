@@ -14,12 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::topology::TopologyEditor;
-use kekule::structure::{
-    Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetRead, TimeAxis,
-    Velocities,
-};
+use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
@@ -27,7 +23,7 @@ use kekule::traj::io::{
     open_indexed_trajectory, write_structure_set, IndexedFileTrajectoryReader,
     TrajectoryWriteOptions,
 };
-use kekule::traj::TrajectoryFormat;
+use kekule::traj::{IndexedTrajectory, TrajectoryFormat};
 use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
 
@@ -107,7 +103,7 @@ unsafe impl GlobalAlloc for Tagging {
 static SERIAL: Mutex<()> = Mutex::new(());
 
 fn topology() -> Arc<Topology> {
-    let mut molecule = TopologyEditor::new();
+    let mut molecule = MoleculeEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let mut previous = None;
     for _ in 0..ATOMS {
@@ -122,12 +118,10 @@ fn topology() -> Arc<Topology> {
     Arc::new(Topology::from_molecule(molecule.finish().unwrap()).unwrap())
 }
 
-/// Three geometries of a moving chain in a cell, in time order, with
+/// Three geometries of a moving chain in a cell, with times and steps, and
 /// velocities and forces when `with_vectors` is set.
 fn trajectory(topology: &Arc<Topology>, with_vectors: bool) -> StructureSet {
     let mut set = StructureSet::new(Arc::clone(topology));
-    let axis = TimeAxis::new(Some(Vec::new()), Some(Vec::new())).unwrap();
-    set.set_order(Some(Order::Time(axis))).unwrap();
     for step in 0..3_u32 {
         let shift = f64::from(step);
         let points = (0..ATOMS)
@@ -144,11 +138,9 @@ fn trajectory(topology: &Arc<Topology>, with_vectors: bool) -> StructureSet {
                 .set_forces(Some(Forces::new(vectors).unwrap()))
                 .unwrap();
         }
-        let place = OrderPlace::Time {
-            time: Some(Time::from_ps(shift)),
-            step: Some(u64::from(step)),
-        };
-        set.push(geometry, Some(place)).unwrap();
+        geometry.set_time(Some(Time::from_ps(shift))).unwrap();
+        geometry.set_step(Some(u64::from(step)));
+        set.push(geometry).unwrap();
     }
     set
 }
@@ -201,6 +193,13 @@ fn the_tagging_allocator_counts_an_array_freed_on_another_thread() {
     assert_eq!(CROSS_THREAD_FREES.load(Ordering::Relaxed), before + 1);
 }
 
+/// Threads share one indexed trajectory, or each takes a clone of it.
+#[test]
+fn an_indexed_trajectory_is_shared_across_threads() {
+    fn shared<T: Send + Sync>() {}
+    shared::<IndexedTrajectory>();
+}
+
 #[test]
 fn a_read_on_another_thread_frees_only_its_own_arrays() {
     let _serial = SERIAL
@@ -214,16 +213,17 @@ fn a_read_on_another_thread_frees_only_its_own_arrays() {
         TrajectoryFormat::Xtc,
     ] {
         let file = File::write(&topology, format);
-        let set = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
-            .map(IndexedFileTrajectoryReader::into_structure_set)
-            .unwrap();
+        let trajectory =
+            open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
+                .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
+                .unwrap();
         // One thread at a time, so both reads take the pool's one reader.
         std::thread::scope(|scope| {
-            scope.spawn(|| drop(set.read(0).unwrap()));
+            scope.spawn(|| drop(trajectory.read(0).unwrap()));
         });
         let before = CROSS_THREAD_FREES.load(Ordering::Relaxed);
         std::thread::scope(|scope| {
-            scope.spawn(|| drop(set.read(1).unwrap()));
+            scope.spawn(|| drop(trajectory.read(1).unwrap()));
         });
         assert_eq!(
             CROSS_THREAD_FREES.load(Ordering::Relaxed),
@@ -294,17 +294,14 @@ fn a_failed_read_keeps_no_array_for_the_next() {
         TrajectoryFormat::Xtc,
     ] {
         let file = File::write(&topology, format);
-        let set = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
-            .map(IndexedFileTrajectoryReader::into_structure_set)
-            .unwrap();
-        spoil_frame_2(
-            &file.0,
-            format,
-            set.indexed_file().unwrap().frame_index().frame_offsets()[2],
-        );
-        on_thread(|| assert!(set.read(2).is_err(), "{format}"));
+        let trajectory =
+            open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
+                .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
+                .unwrap();
+        spoil_frame_2(&file.0, format, trajectory.frame_index().frame_offsets()[2]);
+        on_thread(|| assert!(trajectory.read(2).is_err(), "{format}"));
         let before = CROSS_THREAD_FREES.load(Ordering::Relaxed);
-        on_thread(|| drop(set.read(1).unwrap()));
+        on_thread(|| drop(trajectory.read(1).unwrap()));
         assert_eq!(
             CROSS_THREAD_FREES.load(Ordering::Relaxed),
             before,
@@ -377,15 +374,15 @@ fn a_dcd_with_fixed_atoms_frees_only_its_own_arrays() {
     ));
     std::fs::write(&path, fixed_atom_dcd()).unwrap();
     let file = File(path);
-    let set = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
-        .map(IndexedFileTrajectoryReader::into_structure_set)
+    let trajectory = open_indexed_trajectory(&file.0, Arc::clone(&topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
-    assert_eq!(set.len(), 3);
+    assert_eq!(trajectory.len(), 3);
     // Frame 1 first, then frame 0, then frame 2: each on a thread of its own.
-    on_thread(|| drop(set.read(1).unwrap()));
+    on_thread(|| drop(trajectory.read(1).unwrap()));
     for index in [0, 2] {
         let before = CROSS_THREAD_FREES.load(Ordering::Relaxed);
-        on_thread(|| drop(set.read(index).unwrap()));
+        on_thread(|| drop(trajectory.read(index).unwrap()));
         assert_eq!(
             CROSS_THREAD_FREES.load(Ordering::Relaxed),
             before,

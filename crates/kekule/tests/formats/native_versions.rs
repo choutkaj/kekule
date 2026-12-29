@@ -10,7 +10,7 @@
 //! are never written again. Until a generation is released, a layout change
 //! or a new or edited fixture rewrites its files and their fuzz seeds:
 //! `cargo test -p kekule --test formats native_versions::record -- --ignored`,
-//! then `cargo test -p kekule --lib record_every_issue -- --ignored`. Once
+//! then `cargo test -p kekule --lib record_every_code -- --ignored`. Once
 //! the newest generation is released, the same commands record the next one.
 
 use std::path::{Path, PathBuf};
@@ -29,23 +29,18 @@ use kekule::perception::aromaticity::AromaticityModel;
 use kekule::perception::rings::{RingBasisModel, RingBasisState, RingMembership, RingSet};
 use kekule::perception::valence::{ValenceModel, ValenceValidation};
 use kekule::perception::Perception;
-use kekule::properties::{
-    Period, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
-};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::smiles;
 use kekule::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
     StereoGroup, StereoGroupKind,
 };
-use kekule::structure::{
-    Forces, Geometry, GeometryIndex, Order, Positions, Structure, StructureSet,
-    StructureSetDescription, TimeAxis, Velocities,
-};
+use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, AtomIndex, MoleculeClass, MoleculeInstanceId,
     ResidueClass, Topology, AtomIndex,
 };
-use kekule::units::Area;
+use kekule::units::{Area, Time};
 
 use super::support::fixture;
 
@@ -66,7 +61,7 @@ enum Build {
     /// By perception or interpretation, whose output may change: the builder
     /// only records new files.
     Recorded(fn() -> Vec<u8>),
-    /// By the unit test `record_every_issue`, from a report that only the
+    /// By the unit test `record_every_code`, from a report that only the
     /// crate can build.
     Unit,
 }
@@ -161,21 +156,11 @@ const FIXTURES: &[Fixture] = &[
     stable("structure_set", NativeKind::StructureSet, || {
         write(&structure_set(), true)
     }),
-    stable("structure_set_times", NativeKind::StructureSet, || {
-        write(&structure_set_times(), true)
-    }),
-    stable("structure_set_time_steps", NativeKind::StructureSet, || {
-        write(&structure_set_time_steps(), true)
-    }),
-    stable("structure_set_steps", NativeKind::StructureSet, || {
-        write(&structure_set_steps(), true)
-    }),
-    stable("structure_set_columns", NativeKind::StructureSet, || {
-        write(&structure_set_columns(), true)
-    }),
-    stable("structure_set_periods", NativeKind::StructureSet, || {
-        write(&structure_set_periods(), true)
-    }),
+    stable(
+        "structure_set_geometry_values",
+        NativeKind::StructureSet,
+        || write(&structure_set_geometry_values(), true),
+    ),
     recorded(
         "sourced_structure_set",
         NativeKind::SourcedStructureSet,
@@ -185,16 +170,6 @@ const FIXTURES: &[Fixture] = &[
                 .unwrap();
             write(&interpretation, true)
         },
-    ),
-    stable(
-        "structure_set_description",
-        NativeKind::StructureSet,
-        || write(&structure_set_description(), true),
-    ),
-    stable(
-        "structure_set_description_columns",
-        NativeKind::StructureSet,
-        || write(&structure_set_description_columns(), true),
     ),
     Fixture {
         reads: Reads::Same("molecule"),
@@ -236,7 +211,6 @@ fn encode(object: &NativeObject, perception: bool) -> Vec<u8> {
         NativeObject::SourcedStructure(value) => write(value.as_ref(), perception),
         NativeObject::StructureSet(value) => write(value, perception),
         NativeObject::SourcedStructureSet(value) => write(value.as_ref(), perception),
-        NativeObject::StructureSetDescription(value) => write(value.as_ref(), perception),
         _ => unreachable!("every kind is listed"),
     }
 }
@@ -436,7 +410,7 @@ fn the_newest_generation_holds_every_chunk() {
         .collect::<Vec<_>>();
     for tag in [
         b"MOLE", b"pval", b"prng", b"paro", b"pcnj", b"pres", b"pcip", b"TOPO", b"GEOM", b"SSET",
-        b"GEXT", b"PROV", b"KEND",
+        b"PROV", b"KEND",
     ] {
         assert!(
             tags.contains(tag),
@@ -924,124 +898,78 @@ fn structure() -> Structure {
     Structure::from_parts(water_topology(), rich_geometry(0.25)).unwrap()
 }
 
-/// Three water geometries, the first with every field, in a time order with
-/// times and steps, and set properties.
+/// Three water geometries, the first with every field, with times and steps,
+/// and set properties.
 fn structure_set() -> StructureSet {
-    let geometries = vec![
+    let geometries = [
         rich_geometry(0.5),
         Geometry::new(positions(1.0)),
         Geometry::new(positions(f64::MIN_POSITIVE)),
-    ];
+    ]
+    .into_iter()
+    .zip([(0.0, 0), (0.002, 1), (0.004, u64::MAX)])
+    .map(|(mut geometry, (time, step))| {
+        geometry.set_time(Some(Time::from_ps(time))).unwrap();
+        geometry.set_step(Some(step));
+        geometry
+    });
     let mut set = StructureSet::from_geometries(water_topology(), geometries).unwrap();
     set.properties_mut()
         .insert(key("method"), PropertyValue::String("REMD".into()))
         .unwrap();
-    let times = vec![0.0, 0.002, 0.004];
-    set.set_order(Some(Order::Time(
-        TimeAxis::new(Some(times), Some(vec![0, 1, u64::MAX])).unwrap(),
-    )))
-    .unwrap();
     set
 }
 
-/// Three water geometries in a step order.
-fn structure_set_steps() -> StructureSet {
-    let geometries = [0.75, -1.0, 2.0].map(|seed| Geometry::new(positions(seed)));
-    let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
-    set.set_order(Some(Order::Step(vec![u64::MAX, 0, 7])))
-        .unwrap();
-    set
-}
-
-/// Four geometries kept elsewhere, in a coordinate order.
-fn structure_set_description() -> StructureSetDescription {
-    StructureSetDescription::new(water_topology(), 4)
-        .with_properties({
-            let mut properties = kekule::properties::OwnerProperties::new();
-            properties
-                .insert(key("source"), PropertyValue::String("scan.xtc".into()))
-                .unwrap();
-            properties
-        })
-        .with_order(Some(Order::Coordinate {
-            unit: PropertyUnit::Degree,
-            values: vec![-0.0, 30.0, 60.0, 90.0],
-        }))
-        .unwrap()
-}
-
-/// A column of every type, each with a missing cell, for three geometries.
-fn columns_table() -> PropertyTable<GeometryIndex> {
-    let mut set = StructureSet::from_geometries(
-        water_topology(),
-        [0.0, 1.0, 2.0].map(|seed| Geometry::new(positions(seed))),
-    )
-    .unwrap();
-    let mut columns = set.columns_mut();
-    for (name, column) in [
-        (
-            "bias",
-            PropertyColumn::Real {
-                unit: PropertyUnit::KilojoulePerMole,
-                values: vec![Some(-0.0), None, Some(1e-300)],
-            },
-        ),
-        (
-            "replica",
-            PropertyColumn::Int(vec![None, Some(i64::MIN), Some(3)]),
-        ),
-        (
-            "accepted",
-            PropertyColumn::Bool(vec![Some(true), None, Some(false)]),
-        ),
-        (
-            "stage",
-            PropertyColumn::String(vec![Some("nvt".into()), Some("npt".into()), None]),
-        ),
-    ] {
-        columns.insert(key(name), column).unwrap();
-    }
-    set.columns().clone()
-}
-
-/// Three water geometries in a step order, with columns.
-fn structure_set_columns() -> StructureSet {
-    let mut set = structure_set_steps();
-    let mut columns = set.columns_mut();
-    for (key, column) in columns_table().iter() {
-        columns.insert(key.clone(), column.clone()).unwrap();
-    }
-    set
-}
-
-/// The set with columns and the periods of two dihedral columns, one of
-/// which holds no values.
-fn structure_set_periods() -> StructureSet {
-    let mut set = structure_set_columns();
-    set.columns_mut()
-        .insert(
-            key("cv.phi"),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Degree,
-                values: vec![Some(-179.5), None, Some(180.0)],
-            },
-        )
-        .unwrap();
-    let period = |min, max| Period::new(min, max, PropertyUnit::Degree).unwrap();
-    set.set_period(key("cv.phi"), Some(period(-180.0, 180.0)))
-        .unwrap();
-    set.set_period(key("cv.psi"), Some(period(0.0, 360.0)))
-        .unwrap();
-    set
-}
-
-/// Three geometries kept elsewhere, in a step order, with columns.
-fn structure_set_description_columns() -> StructureSetDescription {
-    StructureSetDescription::new(water_topology(), 3)
-        .with_order(Some(Order::Step(vec![10, 20, 30])))
-        .unwrap()
-        .with_columns(columns_table())
-        .unwrap()
+/// Three water geometries, each with or without a time and a step, and with
+/// own values of every type, each missing on one geometry.
+fn structure_set_geometry_values() -> StructureSet {
+    let times = [Some(-0.0), None, Some(1.0)];
+    let steps = [Some(u64::MAX), Some(0), None];
+    let values = [
+        [
+            (
+                "bias",
+                Some(PropertyValue::real(-0.0, PropertyUnit::KilojoulePerMole).unwrap()),
+            ),
+            ("replica", None),
+            ("accepted", Some(PropertyValue::Bool(true))),
+            ("stage", Some(PropertyValue::String("nvt".into()))),
+        ],
+        [
+            ("bias", None),
+            ("replica", Some(PropertyValue::Int(i64::MIN))),
+            ("accepted", None),
+            ("stage", Some(PropertyValue::String("npt".into()))),
+        ],
+        [
+            (
+                "bias",
+                Some(PropertyValue::real(1e-300, PropertyUnit::KilojoulePerMole).unwrap()),
+            ),
+            ("replica", Some(PropertyValue::Int(3))),
+            ("accepted", Some(PropertyValue::Bool(false))),
+            ("stage", None),
+        ],
+    ];
+    let geometries = [0.75, -1.0, 2.0]
+        .into_iter()
+        .enumerate()
+        .map(|(index, seed)| {
+            let mut geometry = Geometry::new(positions(seed));
+            geometry.set_time(times[index].map(Time::from_ps)).unwrap();
+            geometry.set_step(steps[index]);
+            for (name, value) in values[index].clone() {
+                if let Some(value) = value {
+                    geometry
+                        .properties_mut()
+                        .owner_mut()
+                        .insert(key(name), value)
+                        .unwrap();
+                }
+            }
+            geometry
+        });
+    StructureSet::from_geometries(water_topology(), geometries).unwrap()
 }
 
 /// A peptide of two glycines and a water, in one model or in two.
@@ -1443,25 +1371,4 @@ fn classified_topology() -> Topology {
         }
     }
     editor.finish().unwrap()
-}
-
-/// Two water geometries in a time order with times only.
-fn structure_set_times() -> StructureSet {
-    let geometries = [0.25, 0.5].map(|seed| Geometry::new(positions(seed)));
-    let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
-    let times = vec![0.0, 1.0];
-    set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None).unwrap())))
-        .unwrap();
-    set
-}
-
-/// Two water geometries in a time order with steps only.
-fn structure_set_time_steps() -> StructureSet {
-    let geometries = [0.25, 0.5].map(|seed| Geometry::new(positions(seed)));
-    let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
-    set.set_order(Some(Order::Time(
-        TimeAxis::new(None, Some(vec![5, 10])).unwrap(),
-    )))
-    .unwrap();
-    set
 }

@@ -3,7 +3,7 @@
 //! a set's geometries share one entry point per measure.
 
 use crate::parallel::{Progress, Run};
-use crate::structure::{AsStructureView, StructureSetRead, StructureView};
+use crate::structure::{AsStructureView, StructureSet, StructureView};
 use crate::units::Length;
 
 use super::collection::{geometry_values, Measured};
@@ -185,13 +185,11 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// Listed geometries of a set, each measured against one reference: one
 /// value per geometry, in list order.
 ///
-/// `reader` is a [`StructureSet`](crate::structure::StructureSet) or any
-/// other [`StructureSetRead`], such as a set read from a file or a
-/// [`Processed`](crate::traj::Processed) reader; `reference` is one of its
-/// geometry indices or any borrowed view. Every geometry is measured unless
-/// [`Self::indices`] lists some. Each geometry is lent when the reader lends
-/// it and read otherwise, one at a time, so memory stays that of one
-/// geometry; they are measured on the calling thread. The list is read when
+/// `reference` is one of the set's geometry indices or any borrowed view.
+/// Every geometry is measured unless [`Self::indices`] lists some, on the
+/// calling thread. To measure a trajectory too large for memory, load
+/// chunks of an [`IndexedTrajectory`](crate::traj::IndexedTrajectory) in
+/// turn. The list is read when
 /// the RMSD runs, polling a [`Run`]'s cancellation, so a long or endless list
 /// stops when cancelled.
 ///
@@ -205,7 +203,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.1, 0.2, 0.3] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0), Point3::new(0.0, 0.1, 0.0)];
-///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
+///     set.push(Geometry::new(Positions::from_nm(points)?))?;
 /// }
 /// let atoms = AtomSelection::all(topology);
 /// let all = rmsd(Geometries::new(&set, 0), &atoms, Default::default())?;
@@ -215,19 +213,16 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct Geometries<'a> {
-    reader: &'a dyn StructureSetRead,
+    set: &'a StructureSet,
     indices: Option<Box<dyn Iterator<Item = usize> + 'a>>,
     reference: AlignmentReference<'a>,
 }
 
 impl<'a> Geometries<'a> {
-    /// Every geometry of `reader`, measured against `reference`.
-    pub fn new(
-        reader: &'a dyn StructureSetRead,
-        reference: impl Into<AlignmentReference<'a>>,
-    ) -> Self {
+    /// Every geometry of `set`, measured against `reference`.
+    pub fn new(set: &'a StructureSet, reference: impl Into<AlignmentReference<'a>>) -> Self {
         Self {
-            reader,
+            set,
             indices: None,
             reference: reference.into(),
         }
@@ -242,17 +237,15 @@ impl<'a> Geometries<'a> {
     }
 
     fn measure(self, measured: Measured<'_, '_>, run: Run<'_>) -> Result<Vec<f64>, AlignmentError> {
-        let indices = self
-            .indices
-            .unwrap_or_else(|| Box::new(0..self.reader.len()));
-        geometry_values(self.reader, indices, self.reference, measured, run)
+        let indices = self.indices.unwrap_or_else(|| Box::new(0..self.set.len()));
+        geometry_values(self.set, indices, self.reference, measured, run)
     }
 }
 
 impl std::fmt::Debug for Geometries<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Geometries")
-            .field("len", &self.reader.len())
+            .field("len", &self.set.len())
             .field("listed", &self.indices.is_some())
             .field("reference", &self.reference)
             .finish()
@@ -315,8 +308,8 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
 /// - [`AlignmentError::EmptySelection`] when there are no pairs.
 /// - [`AlignmentError::NumericalFailure`] when a value is not finite.
 /// - Over [`Geometries`]: [`AlignmentError::ReferenceOutOfRange`] for a
-///   reference index past the last geometry, [`AlignmentError::Read`] when a
-///   geometry cannot be read, and [`AlignmentError::Item`] wrapping the
+///   reference index past the last geometry, [`AlignmentError::GeometryOutOfRange`]
+///   for a listed geometry past the last, and [`AlignmentError::Item`] wrapping the
 ///   failure of the first failing geometry, named by its index.
 /// - Over [`AllPairs`](crate::clustering::AllPairs): the
 ///   [`ClusteringError`](crate::clustering::ClusteringError) equivalents.
@@ -429,8 +422,10 @@ pub fn aligned_rmsd_with<'a, S: RmsdScope<'a>>(
 /// - [`StructureSet`](crate::structure::StructureSet): every geometry, against
 ///   a geometry index of the set or any borrowed view; the report holds one
 ///   alignment per geometry.
-/// - [`FrameBuffer`](crate::traj::FrameBuffer): the buffered frame, against a
-///   borrowed view; the report is its alignment.
+/// - [`Structure`](crate::structure::Structure): the structure, against a
+///   borrowed view; the report is its alignment. A streamed frame is fitted
+///   with [`fit`](super::fit) and moved with
+///   [`Geometry::apply_rigid_transform`](crate::structure::Geometry::apply_rigid_transform).
 ///
 /// The trait is sealed.
 pub trait Superpose<'a>: sealed::Sealed {
@@ -470,7 +465,7 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.5] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(x + 0.1, 0.0, 0.0), Point3::new(x, 0.1, 0.0)];
-///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
+///     set.push(Geometry::new(Positions::from_nm(points)?))?;
 /// }
 /// let atoms = AtomSelection::all(topology);
 /// let report = superpose(&mut set, 0, &atoms, Default::default())?;
@@ -486,8 +481,7 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// [`AlignmentError::Item`] with the geometry index for a set;
 /// [`AlignmentError::Transform`] when a fitted transform cannot be applied.
 /// For a set, [`AlignmentError::ReferenceOutOfRange`] for a reference index
-/// beyond it, and [`AlignmentError::Missing`] for a set whose geometries are
-/// not in memory.
+/// beyond it.
 pub fn superpose<'a, T: Superpose<'a> + ?Sized>(
     target: &mut T,
     reference: impl Into<T::Reference>,

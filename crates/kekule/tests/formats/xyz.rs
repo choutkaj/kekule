@@ -258,9 +258,11 @@ fn frames_of_the_same_connectivity_form_a_structure_set() {
     assert_eq!(interpretation.reports()[1].comment(), "stretched");
     let x = set.get(1).unwrap().positions().get(1).unwrap();
     assert!((x.scaled(Length::from_nm(1.0).as_angstrom()).x - 1.0).abs() < 1e-12);
-    // An XYZ file states no order; each frame's coordinates are its
+    // An XYZ file states no time or step; each frame's coordinates are its
     // geometry's.
-    assert_eq!(set.order(), None);
+    assert!(set
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert_eq!(set.topology().atom_count(), 3);
     assert_eq!(set.topology().bond_count(), 2);
     let frames = [
@@ -560,7 +562,9 @@ fn documents_built_from_atoms_interpret_as_parsed_files() {
     }
     for interpretation in [&from_atoms, &from_text] {
         let set = interpretation.structure_set();
-        assert_eq!(set.order(), None);
+        assert!(set
+            .iter()
+            .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
         assert_eq!(set.topology().bond_count(), 2);
         assert_points(
             set.get(1).unwrap().positions(),

@@ -1,101 +1,50 @@
-use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use std::sync::Arc;
 
+use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use crate::math::RigidTransform;
 use crate::parallel::Run;
-use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
+use crate::properties::{OwnerProperties, PropertyColumn, PropertyKey, PropertyValue};
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
-use super::{DenseArrayError, Geometry, GeometryData, Positions, Structure, StructureError};
+use super::properties::ScalarKinds;
+use super::{
+    DenseArrayError, Geometry, GeometryData, GeometryMut, Positions, Structure, StructureError,
+    StructureView,
+};
 
-mod columns;
-mod context;
-mod description;
 mod error;
-mod order;
-mod periods;
-mod read;
-mod storage;
-mod views;
 
-pub(crate) use columns::move_owner_values;
-pub use columns::{ColumnRef, GeometryIndex, RowView, SetColumnsMut};
-pub use context::SetContext;
-pub use description::StructureSetDescription;
-pub use error::{SetRequirement, StructureSetError};
-pub use order::{Order, OrderPlace, TimeAxis};
-pub(crate) use periods::Periods;
-pub(crate) use read::visit_geometry;
-pub use read::{StructureSetRead, StructureSetReadError};
-pub(crate) use storage::{FileGeometries, Storage};
-pub(crate) use views::check_bound;
-pub use views::{GeometryIter, GeometryView, SetGeometryMut};
+pub use error::StructureSetError;
 
-/// Geometries of one shared topology: many coordinate sets of one system,
-/// with an optional [`Order`].
+/// Geometries of one shared topology in a stable order: a trajectory, a
+/// scan, the conformers of a search.
 ///
-/// The order says what the order of the geometries means: a path in time
-/// ([`Order::Time`], a trajectory's frames), numbered steps ([`Order::Step`],
-/// an optimization's history or a path's images), or the values of a scanned
-/// coordinate ([`Order::Coordinate`]). Its values belong to it, one per
-/// geometry; a geometry taken out of the set claims no place. Without an
-/// order, geometry order carries no meaning. Per-geometry scalars, such as
-/// an energy or a collective variable per frame, are the set's
-/// [`columns`](Self::columns), one row per geometry, kept with the
-/// geometries as the order is. They have no other home: a geometry entering
-/// a set in memory moves its owner values into its row, and a geometry taken
-/// out ([`GeometryView::to_structure`], [`Self::remove`],
-/// [`Self::into_geometries`]) carries its row's cells as owner values again.
-/// An order is recorded by the
-/// source, so it belongs to the set; weights of the geometries are inferred
-/// by an analysis, so they are values beside the set: the log weights a
-/// reduction or clustering takes. Operations
-/// ask for what they need and fail with [`StructureSetError::Missing`]
-/// naming it ([`SetRequirement`]).
+/// A set is an `Arc<Topology>`, a `Vec<Geometry>`, and set properties, all in
+/// memory. It knows nothing about what its order means: times, steps, and
+/// per-geometry scalars such as an energy are fields and owner properties
+/// of each geometry, and [`Self::column`] reads one scalar across the set.
+/// Weights and clusterings are values beside the set, indexed by its
+/// geometries. Out-of-core access is
+/// [`IndexedTrajectory`](crate::traj::IndexedTrajectory).
 ///
-/// A set keeps its geometries in memory, or reads them from a file. A set in
-/// memory lends its geometries by reference, and reading them cannot fail. A
-/// set over an indexed trajectory file
-/// ([`IndexedFileTrajectoryReader::into_structure_set`](crate::traj::io::IndexedFileTrajectoryReader::into_structure_set))
-/// holds no geometry in memory: it is read through [`StructureSetRead`], which
-/// returns owned geometries and can fail, and its file is reached through
-/// [`Self::indexed_file`]. Both share the topology, the set properties, the
-/// order, the columns, and the operations on them. Operations that lend or
-/// edit geometries in place need them in memory: [`Self::get`],
-/// [`Self::get_mut`], and [`Self::iter`] lend none of a set read from a file,
-/// and its edits fail with [`StructureSetError::Missing`]
-/// ([`SetRequirement::InMemory`]); [`Self::from_reader`] loads its geometries
-/// into memory. A geometry read from a
-/// file keeps its codec's per-frame values, such as a TRR frame's lambda, as
-/// its own owner values; they are not columns until
-/// [`Self::from_reader`] moves them there.
-///
-/// Each geometry's state is shared storage (see [`Geometry`]), so cloning a
-/// set copies its order but no coordinates; editing one geometry then copies
-/// that geometry alone, and the other set is unaffected. [`Self::select`]
-/// shares the selected geometries in the same way.
-///
-/// Geometries are validated against the shared topology on insertion, so they
-/// can be read as [`super::StructureView`]s without further checks. Geometries are
-/// stored in a stable order: editing them never reorders them, so geometry
-/// indices held elsewhere stay valid.
+/// Geometries are bound to the shared topology on insertion, so they read as
+/// [`StructureView`]s without further checks. Editing them never reorders
+/// them, so geometry indices held elsewhere stay valid. Each geometry's state
+/// is shared storage (see [`Geometry`]), so cloning a set copies no
+/// coordinates, and [`Self::select`] shares the selected geometries.
 ///
 /// ```
-/// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
+/// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::units::Time;
+///
 /// let topology = kekule::smiles::to_topology("O")?;
-/// let atoms = topology.atom_count();
-/// let mut set = StructureSet::new(topology);
-/// let times = Vec::new();
-/// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
+/// let mut set = StructureSet::new(topology.clone());
 /// for picoseconds in [0.0, 2.0, 4.0] {
-///     let place = OrderPlace::Time { time: Some(Time::from_ps(picoseconds)), step: None };
-///     set.push(Geometry::new(Positions::zeros(atoms)), Some(place))?;
+///     let mut geometry = Geometry::new(Positions::zeros(topology.atom_count()));
+///     geometry.set_time(Some(Time::from_ps(picoseconds)))?;
+///     set.push(geometry)?;
 /// }
-/// assert_eq!(
-///     set.get(2).unwrap().place(),
-///     Some(OrderPlace::Time { time: Some(Time::from_ps(4.0)), step: None }),
-/// );
+/// assert_eq!(set.get(2).unwrap().time(), Some(Time::from_ps(4.0)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -110,30 +59,68 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 #[derive(Debug, Clone)]
 pub struct StructureSet {
     topology: Arc<Topology>,
+    /// Each bound to `topology`.
+    geometries: Vec<Geometry>,
     properties: OwnerProperties,
-    storage: Storage,
-    order: Option<Order>,
-    columns: PropertyTable<GeometryIndex>,
-    periods: Periods,
+    /// The one type and unit of each own property key of the geometries.
+    kinds: ScalarKinds,
 }
 
 impl StructureSet {
-    /// A set of `storage`'s geometries, whose order, already checked against
-    /// them, is given.
-    pub(crate) fn from_storage(
-        topology: Arc<Topology>,
-        storage: Storage,
-        order: Option<Order>,
-    ) -> Self {
-        let columns = PropertyTable::new(storage.geometry_count());
+    /// An empty set of one shared topology.
+    pub fn new(topology: impl Into<Arc<Topology>>) -> Self {
         Self {
-            topology,
+            topology: topology.into(),
+            geometries: Vec::new(),
             properties: OwnerProperties::new(),
-            storage,
-            order,
-            columns,
-            periods: Periods::default(),
+            kinds: ScalarKinds::default(),
         }
+    }
+
+    /// Validates and collects each geometry in order, binding its bond
+    /// property rows. Fails on the first invalid geometry.
+    pub fn from_geometries(
+        topology: impl Into<Arc<Topology>>,
+        geometries: impl IntoIterator<Item = Geometry>,
+    ) -> Result<Self, StructureSetError> {
+        let mut set = Self::new(topology);
+        for geometry in geometries {
+            set.push(geometry)?;
+        }
+        Ok(set)
+    }
+
+    /// Collects structures of one topology layout as the geometries of a
+    /// set, on the first structure's topology snapshot. Each structure's
+    /// geometry moves without copying.
+    ///
+    /// Every structure's topology must share the first one's layout
+    /// ([`Topology::shares_layout`]) or equal it, so structures read from
+    /// separate files are accepted as well as structures sharing one
+    /// published topology. Only the first topology is kept.
+    ///
+    /// # Errors
+    ///
+    /// [`StructureSetError::EmptySource`] without structures, and
+    /// [`StructureSetError::TopologyMismatch`] for a structure of another
+    /// layout.
+    pub fn from_structures(
+        structures: impl IntoIterator<Item = Structure>,
+    ) -> Result<Self, StructureSetError> {
+        let mut structures = structures.into_iter();
+        let first = structures.next().ok_or(StructureSetError::EmptySource)?;
+        let mut set = Self::new(first.shared_topology());
+        set.push(Geometry::from_structure(first))?;
+        for structure in structures {
+            let topology = structure.topology();
+            if !topology.shares_layout(&set.topology) && *topology != *set.topology {
+                return Err(StructureSetError::TopologyMismatch(
+                    TopologyMismatch::Structure,
+                ));
+            }
+            set.push(Geometry::from_structure(structure))?;
+        }
+        Ok(set)
     }
 
     /// The topology shared by every geometry.
@@ -147,73 +134,123 @@ impl StructureSet {
         Arc::clone(&self.topology)
     }
 
-    /// Whether the set holds its geometries in memory, rather than reading
-    /// them from a file.
-    pub fn is_in_memory(&self) -> bool {
-        matches!(self.storage, Storage::Memory(_))
-    }
-
-    /// Where the geometries are kept.
-    pub(crate) const fn storage(&self) -> &Storage {
-        &self.storage
-    }
-
     /// Set-level annotations.
     pub fn properties(&self) -> &OwnerProperties {
         &self.properties
     }
 
-    /// Mutable set-level annotations. Geometry properties of a set in memory
-    /// are edited through [`StructureSet::get_mut`].
+    /// Mutable set-level annotations. Geometry properties are edited through
+    /// [`Self::get_mut`].
     pub fn properties_mut(&mut self) -> &mut OwnerProperties {
         &mut self.properties
     }
 
-    /// Number of geometries, in memory or in the file a set reads them from.
-    /// [`Self::get`] and [`Self::iter`] lend only geometries in memory; code
-    /// that accepts any set reads them through [`StructureSetRead`].
+    /// Number of geometries.
     pub fn len(&self) -> usize {
-        self.storage.geometry_count()
+        self.geometries.len()
     }
 
     /// Whether the set has no geometries.
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.geometries.is_empty()
     }
 
-    /// The order of the geometries, or `None` when the set is unordered.
-    pub fn order(&self) -> Option<&Order> {
-        self.order.as_ref()
+    /// The geometries in set order, each bound to the topology.
+    pub fn geometries(&self) -> &[Geometry] {
+        &self.geometries
     }
 
-    /// Checks that every time is non-decreasing.
+    /// One geometry by stable index, viewed with the topology, or `None`
+    /// past the last.
+    pub fn get(&self, index: usize) -> Option<StructureView<'_>> {
+        self.geometries
+            .get(index)
+            .map(|geometry| StructureView::bound(&self.topology, geometry))
+    }
+
+    /// A dimension-preserving editor for one geometry, or `None` past the
+    /// last. Whole-geometry replacement goes through [`Self::replace`].
     ///
-    /// # Errors
-    ///
-    /// `Missing(TimeOrder)` for a set without a time order,
-    /// `Missing(Times)` for one whose axis has no times, and
-    /// [`StructureSetError::NonMonotonicTime`] for the first geometry earlier
-    /// than the one before it.
-    pub fn validate_monotonic_time(&self) -> Result<(), StructureSetError> {
-        let Some(Order::Time(axis)) = &self.order else {
-            return Err(SetRequirement::TimeOrder.into());
-        };
-        let times = axis.times().ok_or(SetRequirement::Times)?;
-        match times.windows(2).position(|pair| pair[1] < pair[0]) {
-            Some(previous) => Err(StructureSetError::NonMonotonicTime {
-                geometry: previous + 1,
-            }),
-            None => Ok(()),
+    /// The editor keeps each of the geometry's own property keys at the type
+    /// and unit the key has in the other geometries of the set.
+    pub fn get_mut(&mut self, index: usize) -> Option<GeometryMut<'_>> {
+        let kinds = &mut self.kinds;
+        self.geometries
+            .get_mut(index)
+            .map(|geometry| GeometryMut::in_set(geometry, kinds))
+    }
+
+    /// The geometries in set order, viewed with the topology.
+    pub fn iter(&self) -> GeometryIter<'_> {
+        GeometryIter {
+            topology: &self.topology,
+            geometries: self.geometries.iter(),
         }
+    }
+
+    /// The own property under `key` of every geometry, as one column with a
+    /// cell per geometry; a geometry without the key has a missing cell.
+    /// `None` when no geometry has the key. A set keeps each key at one type
+    /// and unit across its geometries, so the column always exists.
+    ///
+    /// ```
+    /// use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+    /// use kekule::structure::{Geometry, Positions, StructureSet};
+    ///
+    /// let topology = kekule::smiles::to_topology("O")?;
+    /// let energy = PropertyKey::new("energy")?;
+    /// let mut first = Geometry::new(Positions::zeros(topology.atom_count()));
+    /// let value = PropertyValue::real(-1.5, PropertyUnit::KilojoulePerMole)?;
+    /// first.properties_mut().owner_mut().insert(energy.clone(), value)?;
+    /// let second = Geometry::new(Positions::zeros(topology.atom_count()));
+    /// let set = StructureSet::from_geometries(topology, [first, second])?;
+    /// assert_eq!(
+    ///     set.column(&energy),
+    ///     Some(PropertyColumn::Real { unit: PropertyUnit::KilojoulePerMole, values: vec![Some(-1.5), None] }),
+    /// );
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn column(&self, key: &PropertyKey) -> Option<PropertyColumn> {
+        let values = self
+            .geometries
+            .iter()
+            .map(|geometry| geometry.properties().owner().get(key))
+            .collect::<Vec<_>>();
+        // Every value of the key has the first one's type and unit.
+        macro_rules! cells {
+            ($variant:ident) => {
+                values
+                    .iter()
+                    .map(|value| match value {
+                        Some(PropertyValue::$variant(value)) => Some(value.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            };
+        }
+        Some(match values.iter().flatten().next()? {
+            PropertyValue::Bool(_) => PropertyColumn::Bool(cells!(Bool)),
+            PropertyValue::Int(_) => PropertyColumn::Int(cells!(Int)),
+            PropertyValue::String(_) => PropertyColumn::String(cells!(String)),
+            PropertyValue::Real { unit, .. } => PropertyColumn::Real {
+                unit: *unit,
+                values: values
+                    .iter()
+                    .map(|value| match value {
+                        Some(PropertyValue::Real { value, .. }) => Some(*value),
+                        _ => None,
+                    })
+                    .collect(),
+            },
+        })
     }
 
     /// Installs default perception through one new shared topology snapshot.
     ///
-    /// Delegates to [`Topology::perceived`] once and keeps every geometry, the
-    /// order, and the set properties without copying.
-    /// Failure leaves the set unchanged. The new snapshot shares the
-    /// original layout, so selections, buffers, and prepared potentials stay
-    /// usable.
+    /// Delegates to [`Topology::perceived`] once and keeps every geometry and
+    /// the set properties without copying. Failure leaves the set unchanged.
+    /// The new snapshot shares the original layout, so selections, buffers,
+    /// and prepared potentials stay usable.
     pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
         self.topology = Arc::new(self.topology.perceived()?);
         Ok(())
@@ -244,419 +281,44 @@ impl StructureSet {
         Arc::make_mut(&mut self.topology).properties_mut()
     }
 
-    /// The storage, for changing what it holds.
-    pub(crate) fn storage_mut(&mut self) -> &mut Storage {
-        &mut self.storage
-    }
-
-    /// The geometries held in memory.
+    /// Validates and appends one geometry, binding its bond property rows,
+    /// and returns its index. Failure changes nothing.
     ///
     /// # Errors
     ///
-    /// `Missing(InMemory)` for a set that reads its geometries from a file.
-    fn memory(&self) -> Result<&Vec<Geometry>, StructureSetError> {
-        match &self.storage {
-            Storage::Memory(geometries) => Ok(geometries),
-            Storage::File(_) => Err(SetRequirement::InMemory.into()),
-        }
-    }
-
-    /// The geometries held in memory, mutably; see [`Self::memory`].
-    fn memory_mut(&mut self) -> Result<&mut Vec<Geometry>, StructureSetError> {
-        match &mut self.storage {
-            Storage::Memory(geometries) => Ok(geometries),
-            Storage::File(_) => Err(SetRequirement::InMemory.into()),
-        }
-    }
-
-    /// Takes `columns`, one row per geometry, which keep the periodic columns
-    /// real numbers of their periods' dimensions.
-    pub(crate) fn set_columns(&mut self, columns: PropertyTable<GeometryIndex>) {
-        debug_assert_eq!(columns.len(), self.len());
-        debug_assert!(self.periods.check_columns(&columns).is_ok());
-        self.columns = columns;
-    }
-
-    /// The periods of the periodic columns.
-    pub(crate) const fn periods_record(&self) -> &Periods {
-        &self.periods
-    }
-
-    /// Takes `order`, checked against the geometries, after the storage
-    /// grew; the new geometries' cells are missing.
-    pub(crate) fn grown(&mut self, order: Option<Order>) {
-        debug_assert!(order
-            .as_ref()
-            .is_none_or(|order| order.validate(self.len()).is_ok()));
-        self.order = order;
-        self.columns.resize_missing(self.len());
-    }
-
-    /// An empty, unordered set of one shared topology, in memory.
-    pub fn new(topology: impl Into<Arc<Topology>>) -> Self {
-        Self::from_storage(topology.into(), Storage::Memory(Vec::new()), None)
-    }
-
-    /// Reads the geometries `indices` of `reader` into a set in memory, in the
-    /// requested order: a faithful copy. Each picked geometry is kept whole,
-    /// with its velocities, forces, occupancies, and B-factors; the set
-    /// keeps the reader's order values and column rows for the picked
-    /// geometries, and the reader's set properties, when it has them. A geometry's own owner values, such as a trajectory
-    /// codec's per-frame values, move into its row as [`Self::push`] moves
-    /// them.
-    ///
-    /// Ranges and strides can be written as `(start..end).step_by(stride)`,
-    /// and every geometry as `0..reader.len()`. Indices may repeat and come in
-    /// any order. A repeated index is read once and its geometry shared.
-    /// Geometries picked out of ascending order keep their times, so
-    /// [`Self::validate_monotonic_time`] refuses the set when a time
-    /// decreases. The reader can be a [`Processed`](crate::traj::Processed)
-    /// one, so its steps, such as an atom subset or a fit, run on each
-    /// geometry as it is read. A host that needs progress or cancellation
-    /// reads geometry by geometry through [`StructureSetRead`] and builds the set
-    /// itself.
-    ///
-    /// Samples of trajectory frames, such as those for a structure format,
-    /// drop what the frames have and the format does not:
-    ///
-    /// ```
-    /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-    /// use kekule::units::Time;
-    ///
-    /// let topology = kekule::smiles::to_topology("O")?;
-    /// let mut frames = StructureSet::new(topology.clone());
-    /// frames.set_order(Some(Order::Time(TimeAxis::new(
-    ///     Some(Vec::new()),
-    ///     None,
-    /// )?)))?;
-    /// for index in 0..10 {
-    ///     let time = Some(Time::from_ps(f64::from(index)));
-    ///     let geometry = Geometry::new(Positions::zeros(topology.atom_count()));
-    ///     frames.push(geometry, Some(OrderPlace::Time { time, step: None }))?;
-    /// }
-    /// // Leave out two geometries of equilibration, then take every third.
-    /// let mut samples = StructureSet::from_reader(&frames, (2..10).step_by(3))?;
-    /// assert_eq!(samples.len(), 3);
-    /// samples.set_order(None)?;
-    /// samples.clear_velocities_and_forces()?;
-    /// assert!(samples.order().is_none());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetReadError::IndexOutOfRange`] for the first index not below
-    /// `reader.len()`, before anything is read;
-    /// [`StructureSetReadError::ColumnRows`] for a reader whose columns do not
-    /// have one row per geometry, also before anything is read;
-    /// [`StructureSetReadError::Geometry`] for a geometry the reader does not bind
-    /// to its topology; [`StructureSetReadError::ColumnTypeMismatch`] for an
-    /// owner value that does not fit its column, or a value of a column with
-    /// a period that is not a real number of the period's dimension; and
-    /// otherwise the first failure to read a geometry.
-    pub fn from_reader<R: StructureSetRead + ?Sized>(
-        reader: &R,
-        indices: impl IntoIterator<Item = usize>,
-    ) -> Result<Self, StructureSetReadError> {
-        let indices = indices.into_iter().collect::<Vec<_>>();
-        let len = reader.len();
-        if let Some(&index) = indices.iter().find(|&&index| index >= len) {
-            return Err(StructureSetReadError::IndexOutOfRange(
-                IndexOutOfRange::new(Countable::Geometry, index, len),
-            ));
-        }
-        if let Some(columns) = reader.columns().filter(|columns| columns.len() != len) {
-            return Err(StructureSetReadError::ColumnRows {
-                rows: columns.len(),
-                geometries: len,
-            });
-        }
-        // Each geometry with its owner values taken out, for its row.
-        let read = |index: usize| {
-            let mut geometry = reader.read(index)?;
-            check_bound(reader.topology(), &geometry).map_err(|source| {
-                StructureSetReadError::Geometry {
-                    geometry: index,
-                    source,
-                }
-            })?;
-            let owner = geometry.take_owner_values();
-            Ok((geometry, owner))
-        };
-        let picked = if indices.windows(2).all(|pair| pair[0] < pair[1]) {
-            indices
-                .iter()
-                .map(|&index| read(index))
-                .collect::<Result<Vec<_>, StructureSetReadError>>()?
-        } else {
-            // Each index once, then a shared clone wherever it is asked for.
-            let mut unique = indices.clone();
-            unique.sort_unstable();
-            unique.dedup();
-            let picked = unique
-                .iter()
-                .map(|&index| read(index))
-                .collect::<Result<Vec<_>, StructureSetReadError>>()?;
-            indices
-                .iter()
-                .map(|index| {
-                    let slot = unique.binary_search(index).expect("every index was read");
-                    picked[slot].clone()
-                })
-                .collect()
-        };
-        let mut columns = match reader.columns() {
-            Some(columns) => columns
-                .select_rows(&indices)
-                .expect("the columns have a row per geometry"),
-            None => PropertyTable::new(indices.len()),
-        };
-        let periods = Periods::from_entries(reader.periods().iter().cloned());
-        let mut geometries = Vec::with_capacity(picked.len());
-        for (row, ((geometry, owner), &index)) in picked.into_iter().zip(&indices).enumerate() {
-            move_owner_values(&mut columns, &periods, row, &owner).map_err(
-                |error| match error {
-                    StructureSetError::ColumnTypeMismatch { key, .. } => {
-                        StructureSetReadError::ColumnTypeMismatch {
-                            key,
-                            geometry: index,
-                        }
-                    }
-                    StructureSetError::Column(error) => StructureSetReadError::Geometry {
-                        geometry: index,
-                        source: StructureError::Property(error),
-                    },
-                    _ => unreachable!("moving owner values fails on a column alone"),
-                },
-            )?;
-            geometries.push(geometry);
-        }
-        let mut set = Self::from_storage(
-            Arc::clone(reader.topology()),
-            Storage::Memory(geometries),
-            reader.order().map(|order| order.select(&indices)),
-        );
-        if let Some(properties) = reader.properties() {
-            set.properties_mut().clone_from(properties);
-        }
-        set.columns = columns;
-        // A reader keeps its periodic columns real numbers of the periods'
-        // dimensions; one that does not fails at a geometry with a value.
-        if let Err(StructureSetError::PeriodColumn { key }) = periods.check_columns(&set.columns) {
-            let column = set.columns.get(&key).expect("a refused column is present");
-            let row = (0..set.len())
-                .find(|&row| column.value_ref(row).is_ok_and(|value| value.is_some()))
-                .expect("a present column has a value");
-            return Err(StructureSetReadError::ColumnTypeMismatch {
-                key,
-                geometry: indices[row],
-            });
-        }
-        set.periods = periods;
-        Ok(set)
-    }
-
-    /// Validates and collects each geometry in order, binding its bond
-    /// property rows, into an unordered set; give it an order with
-    /// [`Self::set_order`]. Each geometry's owner values move into its row
-    /// of the columns, as [`Self::push`] moves them. Fails on the first
-    /// invalid geometry.
-    pub fn from_geometries(
-        topology: impl Into<Arc<Topology>>,
-        geometries: impl IntoIterator<Item = Geometry>,
-    ) -> Result<Self, StructureSetError> {
-        let mut set = Self::new(topology);
-        for geometry in geometries {
-            set.push(geometry, None)?;
-        }
-        Ok(set)
-    }
-
-    /// Collects structures of one topology layout as the geometries of an
-    /// unordered set, on the first structure's topology snapshot. Each
-    /// structure's positions, cell, occupancies, B-factors, and atom and
-    /// bond properties become its geometry, moving without copying; its
-    /// owner values move into its row of the columns, as [`Self::push`]
-    /// moves them.
-    ///
-    /// Every structure's topology must share the first one's layout
-    /// ([`Topology::shares_layout`]) or equal it, so structures read from
-    /// separate files are accepted as well as structures sharing one
-    /// published topology. Only the
-    /// first topology is kept.
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetError::EmptySource`] without structures,
-    /// [`StructureSetError::TopologyMismatch`] for a structure of another
-    /// layout, and [`StructureSetError::ColumnTypeMismatch`] for an owner
-    /// value that does not fit the column an earlier structure made.
-    pub fn from_structures(
-        structures: impl IntoIterator<Item = Structure>,
-    ) -> Result<Self, StructureSetError> {
-        let mut structures = structures.into_iter();
-        let first = structures.next().ok_or(StructureSetError::EmptySource)?;
-        let mut set = Self::new(first.shared_topology());
-        set.take(Geometry::from_structure(first))?;
-        for structure in structures {
-            let topology = structure.topology();
-            if !topology.shares_layout(&set.topology) && *topology != *set.topology {
-                return Err(StructureSetError::TopologyMismatch(
-                    TopologyMismatch::Structure,
-                ));
-            }
-            set.take(Geometry::from_structure(structure))?;
-        }
-        Ok(set)
-    }
-
-    /// One topology-bound geometry by stable index, or `None` when there is
-    /// none at `index` or the set reads its geometries from a file.
-    ///
-    /// Code that accepts any set, in memory or over a file, reads through
-    /// [`StructureSetRead`] ([`StructureSetRead::read`]) instead.
-    pub fn get(&self, index: usize) -> Option<GeometryView<'_>> {
-        self.memory()
-            .ok()?
-            .get(index)
-            .map(|geometry| GeometryView::of_set(self, index, geometry))
-    }
-
-    /// A dimension-preserving editor for one geometry. It edits everything
-    /// but owner values, which are the geometry's row of the
-    /// [`columns`](Self::columns_mut). Whole-geometry replacement goes
-    /// through [`Self::replace`]. `None` when there is no geometry at
-    /// `index` or the set reads its geometries from a file.
-    pub fn get_mut(&mut self, index: usize) -> Option<SetGeometryMut<'_>> {
-        self.memory_mut()
-            .ok()?
-            .get_mut(index)
-            .map(SetGeometryMut::new)
-    }
-
-    /// Topology-bound geometries in set order: every geometry of a set in
-    /// memory, and none of a set that reads its geometries from a file.
-    ///
-    /// Code that accepts any set, in memory or over a file, reads through
-    /// [`StructureSetRead`] ([`StructureSetRead::read`]) instead.
-    pub fn iter(&self) -> GeometryIter<'_> {
-        GeometryIter::new(self)
-    }
-
-    /// Replaces or clears the order. Failure changes nothing.
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetError::OrderLengthMismatch`] when the order has another
-    /// number of values than the set has geometries, and
-    /// [`StructureSetError::NonFiniteOrderValue`] for a coordinate that is not
-    /// finite, and `Missing(InMemory)` for a set that reads its geometries
-    /// from a file, whose order is the file's.
-    pub fn set_order(&mut self, order: Option<Order>) -> Result<(), StructureSetError> {
-        self.memory()?;
-        if let Some(order) = &order {
-            order.validate(self.len())?;
-        }
-        self.order = order;
-        Ok(())
-    }
-
-    /// Moves one geometry to `place` in the order; see [`Self::push`] for
-    /// what a place must state. Failure changes nothing.
-    pub fn set_place(
-        &mut self,
-        index: usize,
-        place: Option<OrderPlace>,
-    ) -> Result<(), StructureSetError> {
-        self.check_index(index)?;
-        self.memory()?;
-        match &mut self.order {
-            Some(order) => {
-                let stored = order.check(place, index)?;
-                order.set(index, stored);
-                Ok(())
-            }
-            None if place.is_none() => Ok(()),
-            None => Err(StructureSetError::PlaceMismatch { geometry: index }),
-        }
-    }
-
-    /// Validates and appends one geometry at `place` in the order, returning
-    /// its index.
-    ///
-    /// The geometry's owner values move into its row of the set's columns:
-    /// a new key adds a column whose earlier cells are missing, a real value
-    /// converts to its column's unit, and the row's other cells are missing.
-    /// The geometry in the set has no owner values.
-    ///
-    /// The place must fit the order: none in an unordered set or on a time
-    /// axis without columns, [`OrderPlace::Time`] with a time and step exactly
-    /// when the axis has those columns, [`OrderPlace::Step`] on a step order, and
-    /// [`OrderPlace::Coordinate`] on a coordinate order, converted to its unit.
-    /// Failure changes nothing.
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetError::ColumnTypeMismatch`] for an owner value of
-    /// another type or unit than its column, besides the errors of a place
-    /// or geometry that does not fit.
-    pub fn push(
-        &mut self,
-        geometry: Geometry,
-        place: Option<OrderPlace>,
-    ) -> Result<usize, StructureSetError> {
-        self.push_with_row(geometry, place, None)
-    }
-
-    /// Appends `geometry` at `place` as [`Self::push`] does, `row`'s cells
-    /// joining its owner values in its new row and replacing values of the
-    /// same key. The geometry stays shared, as a frame's payload is.
-    pub(crate) fn push_with_row(
-        &mut self,
-        mut geometry: Geometry,
-        place: Option<OrderPlace>,
-        row: Option<RowView<'_>>,
-    ) -> Result<usize, StructureSetError> {
-        let index = self.memory()?.len();
-        let stored = self.check_place(place, index)?;
+    /// [`StructureSetError::Geometry`] for a geometry that does not bind to
+    /// the topology, and [`StructureSetError::PropertyTypeMismatch`] for an
+    /// own property of another type or unit than in the other geometries.
+    pub fn push(&mut self, mut geometry: Geometry) -> Result<usize, StructureSetError> {
         self.bind(&mut geometry)?;
-        self.append_with_row(geometry, stored, row)?;
-        Ok(index)
+        self.check_kinds(&geometry, None, self.geometries.len())?;
+        self.kinds.add(geometry.properties().owner());
+        self.geometries.push(geometry);
+        Ok(self.geometries.len() - 1)
     }
 
     /// Validates and replaces one geometry, returning the previous one. The
-    /// geometry keeps its place and its column row; its owner values move
-    /// into the row as [`Self::push`] moves them, replacing the cells of
-    /// their keys; a cell whose key the geometry lacks stays. The previous
-    /// geometry carries the row's cells from before as owner values. The index is checked first; failure leaves the set
-    /// unchanged.
+    /// index is checked first; failure leaves the set unchanged.
     pub fn replace(
         &mut self,
         index: usize,
         mut geometry: Geometry,
     ) -> Result<Geometry, StructureSetError> {
         self.check_index(index)?;
-        self.memory()?;
         self.bind(&mut geometry)?;
-        let row = self.row_properties(index);
-        let owner = geometry.take_owner_values();
-        move_owner_values(&mut self.columns, &self.periods, index, &owner)?;
-        let previous = std::mem::replace(&mut self.memory_mut()?[index], geometry);
-        Ok(previous.with_owner_values(row))
+        let previous = self.geometries[index].properties().owner();
+        self.check_kinds(&geometry, Some(previous), index)?;
+        self.kinds.remove(previous);
+        self.kinds.add(geometry.properties().owner());
+        Ok(std::mem::replace(&mut self.geometries[index], geometry))
     }
 
-    /// Removes and returns one geometry with its place and column row,
-    /// shifting later geometries down. The geometry carries its row's cells
-    /// as owner values.
+    /// Removes and returns one geometry, shifting later geometries down.
     pub fn remove(&mut self, index: usize) -> Result<Geometry, StructureSetError> {
         self.check_index(index)?;
-        let row = self.row_properties(index);
-        let geometry = self.memory_mut()?.remove(index);
-        if let Some(order) = &mut self.order {
-            order.remove(index);
-        }
-        self.columns.remove_row(index);
-        Ok(geometry.with_owner_values(row))
+        let removed = self.geometries.remove(index);
+        self.kinds.remove(removed.properties().owner());
+        Ok(removed)
     }
 
     /// Replaces the positions of every geometry transactionally, in order.
@@ -665,28 +327,23 @@ impl StructureSet {
         &mut self,
         positions: impl IntoIterator<Item = Positions>,
     ) -> Result<(), StructureSetError> {
-        let count = self.memory()?.len();
+        let count = self.geometries.len();
         let positions = positions.into_iter().collect::<Vec<_>>();
         if positions.len() != count {
             return Err(StructureSetError::GeometryCountMismatch(
                 LengthMismatch::new(Countable::Geometry, count, positions.len()),
             ));
         }
-        for values in &positions {
-            if values.len() != self.topology.atom_count() {
-                return Err(
-                    StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
-                        LengthMismatch::new(
-                            Countable::Row,
-                            self.topology.atom_count(),
-                            values.len(),
-                        ),
-                    )))
-                    .into(),
-                );
-            }
+        let atoms = self.topology.atom_count();
+        if let Some(values) = positions.iter().find(|values| values.len() != atoms) {
+            return Err(
+                StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
+                    LengthMismatch::new(Countable::Row, atoms, values.len()),
+                )))
+                .into(),
+            );
         }
-        for (geometry, positions) in self.memory_mut()?.iter_mut().zip(positions) {
+        for (geometry, positions) in self.geometries.iter_mut().zip(positions) {
             GeometryData::replace_positions(geometry.data_mut(), positions);
         }
         Ok(())
@@ -696,89 +353,72 @@ impl StructureSet {
     /// geometry's state. Ranges and strides can be written as
     /// `(start..end).step_by(stride)`; duplicates and reordering are
     /// allowed. Set properties are kept.
-    ///
-    /// Each geometry keeps its order value, which then need not increase,
-    /// and its column row.
     pub fn select(
         &self,
         indices: impl IntoIterator<Item = usize>,
     ) -> Result<Self, StructureSetError> {
-        let indices = indices
+        let geometries = indices
             .into_iter()
-            .map(|index| self.check_index(index).map(|()| index))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.memory()?;
-        Ok(self.copy(
-            &indices,
-            self.order.as_ref().map(|order| order.select(&indices)),
-        ))
+            .map(|index| {
+                self.check_index(index)?;
+                Ok(self.geometries[index].clone())
+            })
+            .collect::<Result<Vec<_>, StructureSetError>>()?;
+        let mut kinds = ScalarKinds::default();
+        for geometry in &geometries {
+            kinds.add(geometry.properties().owner());
+        }
+        Ok(Self {
+            topology: self.shared_topology(),
+            geometries,
+            properties: self.properties.clone(),
+            kinds,
+        })
     }
 
     /// Publishes one induced topology subset and projects every geometry onto
-    /// it. Set properties are dropped; the order and the columns still
-    /// describe the geometries and are kept.
+    /// it, keeping each geometry's own fields: its time, step, and own
+    /// properties, and the rows of the kept atoms and bonds. Set properties
+    /// are dropped.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureSetError> {
         let (topology, map) = self.topology.subset(selection)?;
         let geometries = self
-            .memory()?
+            .geometries
             .iter()
             .map(|geometry| geometry.remap(&map, &topology, &[]))
             .collect::<Result<Vec<_>, StructureError>>()?;
         Ok(Self {
             topology: Arc::new(topology),
+            geometries,
             properties: OwnerProperties::new(),
-            storage: Storage::Memory(geometries),
-            order: self.order.clone(),
-            columns: self.columns.clone(),
-            periods: self.periods.clone(),
+            kinds: self.kinds.clone(),
         })
     }
 
     /// Removes the velocities and forces of every geometry. A geometry without
     /// them stays shared.
-    ///
-    /// # Errors
-    ///
-    /// `Missing(InMemory)` for a set that reads its geometries from a file.
-    pub fn clear_velocities_and_forces(&mut self) -> Result<(), StructureSetError> {
-        for geometry in self.memory_mut()? {
+    pub fn clear_velocities_and_forces(&mut self) {
+        for geometry in &mut self.geometries {
             geometry.take_velocities();
             geometry.take_forces();
         }
-        Ok(())
     }
 
     /// Consumes the set, returning its geometries in order and dropping the
-    /// topology, the order, and the set properties.
-    /// Each geometry carries its row's cells as owner values.
-    ///
-    /// # Errors
-    ///
-    /// `Missing(InMemory)` for a set that reads its geometries from a file;
-    /// load them with [`Self::from_reader`] first.
-    pub fn into_geometries(self) -> Result<Vec<Geometry>, StructureSetError> {
-        let Storage::Memory(geometries) = self.storage else {
-            return Err(SetRequirement::InMemory.into());
-        };
-        let columns = self.columns;
-        Ok(geometries
-            .into_iter()
-            .enumerate()
-            .map(|(index, geometry)| geometry.with_row(RowView::new(&columns, index)))
-            .collect())
+    /// topology and the set properties.
+    pub fn into_geometries(self) -> Vec<Geometry> {
+        self.geometries
     }
 
     /// Applies one rigid transform per geometry transactionally: positions
-    /// and cells move; velocities and forces rotate. The geometries are in
-    /// memory.
+    /// and cells move; velocities and forces rotate.
     pub(crate) fn transform_geometries(
         &mut self,
         transforms: &[RigidTransform],
     ) -> Result<(), StructureError> {
         debug_assert_eq!(transforms.len(), self.len());
         let geometries = self
-            .memory()
-            .expect("transformed geometries are in memory")
+            .geometries
             .iter()
             .zip(transforms)
             .map(|(geometry, transform)| {
@@ -787,91 +427,8 @@ impl StructureSet {
                 ))
             })
             .collect::<Result<Vec<_>, StructureError>>()?;
-        *self
-            .memory_mut()
-            .expect("transformed geometries are in memory") = geometries;
+        self.geometries = geometries;
         Ok(())
-    }
-
-    /// A copy of the geometries `indices` (checked) with an order of that
-    /// copy.
-    fn copy(&self, indices: &[usize], order: Option<Order>) -> Self {
-        Self {
-            topology: self.shared_topology(),
-            properties: self.properties.clone(),
-            storage: Storage::Memory({
-                let geometries = self.memory().expect("a copied set is in memory");
-                indices
-                    .iter()
-                    .map(|index| geometries[*index].clone())
-                    .collect()
-            }),
-            order,
-            columns: self
-                .columns
-                .select_rows(indices)
-                .expect("the indices are checked"),
-            periods: self.periods.clone(),
-        }
-    }
-
-    /// Checks `place` for a new or moved geometry `geometry`.
-    fn check_place(
-        &self,
-        place: Option<OrderPlace>,
-        geometry: usize,
-    ) -> Result<Option<order::Stored>, StructureSetError> {
-        match &self.order {
-            Some(order) => order.check(place, geometry).map(Some),
-            None if place.is_none() => Ok(None),
-            None => Err(StructureSetError::PlaceMismatch { geometry }),
-        }
-    }
-
-    /// Appends a bound geometry at a checked place, moving its owner values
-    /// into its new row. Failure changes nothing.
-    fn append(
-        &mut self,
-        geometry: Geometry,
-        place: Option<order::Stored>,
-    ) -> Result<(), StructureSetError> {
-        self.append_with_row(geometry, place, None)
-    }
-
-    fn append_with_row(
-        &mut self,
-        mut geometry: Geometry,
-        place: Option<order::Stored>,
-        row: Option<RowView<'_>>,
-    ) -> Result<(), StructureSetError> {
-        let index = self.memory()?.len();
-        let mut owner = geometry.take_owner_values();
-        for (key, value) in row.into_iter().flat_map(RowView::iter) {
-            owner
-                .insert(key.clone(), value.to_value())
-                .expect("stored cells are finite");
-        }
-        self.columns.resize_missing(index + 1);
-        if let Err(error) = move_owner_values(&mut self.columns, &self.periods, index, &owner) {
-            self.columns.remove_row(index);
-            return Err(error);
-        }
-        self.memory_mut()?.push(geometry);
-        if let (Some(order), Some(place)) = (&mut self.order, place) {
-            order.push(place);
-        }
-        Ok(())
-    }
-
-    /// Appends a bound geometry to an unordered set.
-    fn take(&mut self, geometry: Geometry) -> Result<(), StructureSetError> {
-        debug_assert!(self.order.is_none());
-        self.append(geometry, None)
-    }
-
-    /// The cells of geometry `index`'s row, as owner values.
-    fn row_properties(&self, index: usize) -> OwnerProperties {
-        RowView::new(&self.columns, index).map_or_else(OwnerProperties::new, RowView::to_properties)
     }
 
     fn check_index(&self, index: usize) -> Result<(), StructureSetError> {
@@ -888,56 +445,58 @@ impl StructureSet {
     fn bind(&self, geometry: &mut Geometry) -> Result<(), StructureSetError> {
         Ok(GeometryData::bind(geometry.data_mut(), &self.topology)?)
     }
+
+    /// Checks that the own properties of `geometry`, entering at `index` in
+    /// place of a geometry with `replacing`, keep one type and unit per key.
+    fn check_kinds(
+        &self,
+        geometry: &Geometry,
+        replacing: Option<&OwnerProperties>,
+        index: usize,
+    ) -> Result<(), StructureSetError> {
+        match self
+            .kinds
+            .mismatch(geometry.properties().owner(), replacing)
+        {
+            Some(key) => Err(StructureSetError::PropertyTypeMismatch {
+                key: key.clone(),
+                geometry: index,
+            }),
+            None => Ok(()),
+        }
+    }
 }
 
+/// Iterator over the geometries of a [`StructureSet`], in set order, each
+/// viewed with the set's topology.
+#[derive(Debug, Clone)]
+pub struct GeometryIter<'a> {
+    topology: &'a Arc<Topology>,
+    geometries: std::slice::Iter<'a, Geometry>,
+}
+
+impl<'a> Iterator for GeometryIter<'a> {
+    type Item = StructureView<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let topology = self.topology;
+        self.geometries
+            .next()
+            .map(|geometry| StructureView::bound(topology, geometry))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.geometries.size_hint()
+    }
+}
+
+impl ExactSizeIterator for GeometryIter<'_> {}
+
 impl<'a> IntoIterator for &'a StructureSet {
-    type Item = GeometryView<'a>;
+    type Item = StructureView<'a>;
     type IntoIter = GeometryIter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
-    }
-}
-
-impl StructureSetRead for StructureSet {
-    fn topology(&self) -> &Arc<Topology> {
-        &self.topology
-    }
-
-    fn len(&self) -> usize {
-        self.storage.geometry_count()
-    }
-
-    fn order(&self) -> Option<&Order> {
-        self.order.as_ref()
-    }
-
-    fn properties(&self) -> Option<&OwnerProperties> {
-        Some(&self.properties)
-    }
-
-    fn columns(&self) -> Option<&PropertyTable<GeometryIndex>> {
-        Some(&self.columns)
-    }
-
-    fn periods(&self) -> &[(PropertyKey, Period)] {
-        self.periods.as_slice()
-    }
-
-    fn peek(&self, index: usize) -> Option<GeometryView<'_>> {
-        self.get(index)
-    }
-
-    fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
-        let len = self.storage.geometry_count();
-        if index >= len {
-            return Err(StructureSetReadError::IndexOutOfRange(
-                IndexOutOfRange::new(Countable::Geometry, index, len),
-            ));
-        }
-        match &self.storage {
-            Storage::Memory(geometries) => Ok(geometries[index].clone()),
-            Storage::File(file) => file.read(index),
-        }
     }
 }

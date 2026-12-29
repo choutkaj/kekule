@@ -7,12 +7,10 @@ use std::sync::Arc;
 use kekule::alignment::{superpose, RmsfAccumulator};
 use kekule::math::Point3;
 use kekule::smiles;
-use kekule::structure::Positions;
+use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::AtomSelection;
 use kekule::traj::io::{open_trajectory, write_structure_set};
-use kekule::traj::{
-    FrameBuffer, FrameView, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryReader,
-};
+use kekule::traj::TrajectoryReader;
 
 use crate::support::{time_ordered, Frame};
 
@@ -35,12 +33,12 @@ fn ring_frame(offset: f64) -> Frame {
 }
 
 #[test]
-fn selections_buffers_and_accumulators_survive_set_perception() {
+fn selections_frames_and_accumulators_survive_set_perception() {
     let topology = smiles::to_topology("c1ccccc1").unwrap();
     let mut set = time_ordered(Arc::clone(&topology), [ring_frame(0.0), ring_frame(0.5)]);
     let selection = AtomSelection::all(Arc::clone(&topology));
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
     let mut rmsf = RmsfAccumulator::new(&selection).unwrap();
+    let mut streamed = RmsfAccumulator::new(&selection).unwrap();
 
     set.perceive().unwrap();
     assert!(!Arc::ptr_eq(&set.shared_topology(), &topology));
@@ -55,29 +53,30 @@ fn selections_buffers_and_accumulators_survive_set_perception() {
     }
     assert_eq!(rmsf.finish().unwrap().observation_count(), 2);
 
-    // Streaming through a reader bound to the perceived snapshot fills the
-    // buffer bound to the original one, which keeps its own snapshot.
+    // A reader bound to the perceived snapshot fills a geometry that the
+    // original topology views, and the accumulator made before perception
+    // observes it.
     let path = TemporaryPath(std::env::temp_dir().join(format!(
         "kekule-perception-bindings-{}.xyz",
         std::process::id()
     )));
     write_structure_set(&path.0, &set, Default::default()).unwrap();
     let mut reader = open_trajectory(&path.0, set.shared_topology(), Default::default()).unwrap();
+    let mut frame = Geometry::default();
     let mut frames = 0;
-    while reader.read_next(&mut buffer).unwrap() {
+    while reader.read_next(&mut frame).unwrap() {
+        let view = StructureView::new(&topology, &frame).unwrap();
+        streamed.observe(frames, &view, 1.0).unwrap();
         frames += 1;
     }
     assert_eq!(frames, 2);
-    assert!(Arc::ptr_eq(&buffer.shared_topology(), &topology));
+    assert_eq!(streamed.finish().unwrap().observation_count(), 2);
 
-    // An independently published equal topology is still a different layout.
+    // An independently published equal topology is still a different layout,
+    // so an accumulator of its atoms refuses a geometry of the set.
     let independent = smiles::to_topology("c1ccccc1").unwrap();
     assert!(independent.same_layout(&topology));
-    assert_eq!(
-        FrameBuffer::new(independent)
-            .copy_from(FrameView::from_geometry(set.get(0).unwrap()).unwrap()),
-        Err(TrajectoryIoError::new(
-            TrajectoryIoErrorKind::TopologyMismatch
-        ))
-    );
+    assert!(!independent.shares_layout(&topology));
+    let mut unrelated = RmsfAccumulator::new(&AtomSelection::all(independent)).unwrap();
+    assert!(unrelated.observe(0, &set.get(0).unwrap(), 1.0).is_err());
 }

@@ -9,8 +9,8 @@ use kekule::alignment::{
 use kekule::clustering::{AllPairs, ClusteringError};
 use kekule::math::Point3;
 use kekule::parallel::{Progress, Run};
-use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
-use kekule::topology::{AtomSelection, AtomIndex};
+use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
+use kekule::topology::{AtomSelection, TopologyAtomIndex};
 
 /// Five geometries of one pentanol backbone, each turned, moved and bent
 /// differently, so no two are related by a rigid motion.
@@ -40,7 +40,7 @@ fn set() -> StructureSet {
             })
             .collect::<Vec<_>>();
         let positions = Positions::from_angstrom(points).unwrap();
-        set.push(Geometry::new(positions), None).unwrap();
+        set.push(Geometry::new(positions)).unwrap();
     }
     set
 }
@@ -50,13 +50,13 @@ fn selection(set: &StructureSet, atoms: &[usize]) -> AtomSelection {
         set.shared_topology(),
         atoms
             .iter()
-            .map(|&atom| AtomIndex::new(atom as u32)),
+            .map(|&atom| TopologyAtomIndex::new(atom as u32)),
     )
     .unwrap()
 }
 
 /// Every geometry of `set`, in order.
-fn views(set: &StructureSet) -> Vec<GeometryView<'_>> {
+fn views(set: &StructureSet) -> Vec<StructureView<'_>> {
     (0..set.len())
         .map(|index| set.get(index).unwrap())
         .collect()
@@ -78,8 +78,8 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
     let fitted = fitted_rmsd(Geometries::new(&set, 2), &backbone, options).unwrap();
     let moved = aligned_rmsd(Geometries::new(&set, 2), &backbone, &hydroxyl, aligned).unwrap();
     for index in 0..set.len() {
-        let moving = views[index].as_structure_view();
-        let reference = views[2].as_structure_view();
+        let moving = views[index];
+        let reference = views[2];
         let pair = Pair::new(&views[index], &views[2]);
         assert_eq!(direct[index], rmsd(pair, &all, options).unwrap().as_nm());
         // The fitted RMSD is the post-fit RMSD of the fit, bit for bit.

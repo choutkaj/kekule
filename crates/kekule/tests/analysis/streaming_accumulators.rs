@@ -3,9 +3,8 @@ use std::sync::Arc;
 use kekule::alignment::RmsfAccumulator;
 use kekule::interactions::ContactOccupancyAccumulator;
 use kekule::math::Point3;
-use kekule::structure::Positions;
+use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::AtomSelection;
-use kekule::traj::{FrameBuffer, FrameView};
 use kekule::units::Length;
 
 use crate::traj_support::{linear_carbon_topology, time_ordered, Frame};
@@ -28,16 +27,13 @@ fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {
 
     let mut rmsf = RmsfAccumulator::new(&all).unwrap();
     let mut contacts = ContactOccupancyAccumulator::new(&top, pairs, cutoff).unwrap();
-    let mut buffer = FrameBuffer::new(t.shared_topology());
+    let topology = t.shared_topology();
+    let mut buffer = Geometry::default();
     for (index, frame) in t.iter().enumerate() {
-        buffer
-            .copy_from(FrameView::from_geometry(frame).unwrap())
-            .unwrap();
-        rmsf.observe(index, &buffer.as_structure_view(), 1.0)
-            .unwrap();
-        contacts
-            .observe(index, &buffer.as_structure_view(), 1.0)
-            .unwrap();
+        buffer.clone_from(frame.payload());
+        let view = StructureView::new(&topology, &buffer).unwrap();
+        rmsf.observe(index, &view, 1.0).unwrap();
+        contacts.observe(index, &view, 1.0).unwrap();
     }
     assert_eq!(
         rmsf.finish().unwrap().values(),

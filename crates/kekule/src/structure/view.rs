@@ -3,21 +3,19 @@ use std::sync::Arc;
 use crate::math::Point3;
 use crate::topology::{AtomIndex, Topology};
 
-use super::geometry_validation::is_bound;
-use super::{Geometry, SetContext, Structure};
+use super::geometry_validation::{check_bound, is_bound};
+use super::{Geometry, Structure, StructureError};
 
 pub(crate) mod sealed {
     /// Restricts [`super::AsStructureView`] to Kekule's structure owners and views.
     pub trait Sealed {}
 }
 
-/// Anything that can be borrowed as a [`StructureView`] without copying: structures,
-/// views, geometries, and trajectory frames.
+/// Anything that can be borrowed as a [`StructureView`] without copying: a
+/// structure or a view.
 ///
 /// Each implementor also has an inherent `as_structure_view` method, so the trait
-/// only needs importing for generic code. This trait is sealed; other
-/// structure-like types, such as a [`crate::traj::FrameBuffer`], are passed
-/// through their own `as_structure_view()`.
+/// only needs importing for generic code. This trait is sealed.
 pub trait AsStructureView: sealed::Sealed {
     /// Borrows the structure as a [`StructureView`] without copying.
     fn as_structure_view(&self) -> StructureView<'_>;
@@ -44,36 +42,18 @@ impl<'a> From<&'a Structure> for StructureView<'a> {
     }
 }
 
-/// What a [`StructureView`] borrows: a structure, or one geometry of a structure
-/// set or trajectory frame source with what its source records about it.
-///
-/// Kernels that only need coordinates ignore it. Writers and reductions read
-/// it so that a geometry's place and its set's properties and columns are written,
-/// rejected, or deliberately omitted, never silently dropped.
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub enum StructureKind<'a> {
-    /// A [`Structure`], or a view materialized as one: a structure held on its
-    /// own, with no set around it.
-    Standalone,
-    /// A geometry of a [`StructureSet`](super::StructureSet), a trajectory frame,
-    /// or a frame buffer, with its [`SetContext`].
-    InSet(SetContext<'a>),
-}
-
 /// A borrowed topology plus the [`Geometry`] bound to it: the common input
 /// contract of coordinate-dependent kernels.
 ///
-/// Structures, geometries, trajectory frames, and frame buffers all borrow as a
-/// view, and [`Self::kind`] says whether it is a structure or a geometry.
-/// Geometry state reads through `Deref` (`view.positions()`,
-/// `view.velocities()`, ...), and [`Self::payload`] lends the geometry with
-/// the view's full lifetime. Views preserve exact topology identity.
+/// Structures, the geometries of a set, and trajectory frames all borrow as
+/// a view. Geometry state reads through `Deref` (`view.positions()`,
+/// `view.velocities()`, `view.time()`, ...), and [`Self::payload`] lends
+/// the geometry with the view's full lifetime. Views preserve exact
+/// topology identity.
 #[derive(Debug, Clone, Copy)]
 pub struct StructureView<'a> {
     topology: &'a Arc<Topology>,
     geometry: &'a Geometry,
-    kind: StructureKind<'a>,
 }
 
 impl std::ops::Deref for StructureView<'_> {
@@ -85,35 +65,31 @@ impl std::ops::Deref for StructureView<'_> {
 }
 
 impl<'a> StructureView<'a> {
-    /// Only owners that already enforce binding may use this.
-    pub(crate) fn bound(
+    /// A view of `geometry` bound to `topology`, such as a frame a
+    /// streaming reader filled.
+    ///
+    /// # Errors
+    ///
+    /// [`StructureError::Positions`] when the geometry has another atom
+    /// count than `topology`, and [`StructureError::BondCountMismatch`] when
+    /// it has no property row per bond; bind it first with
+    /// [`Geometry::bind`].
+    pub fn new(
         topology: &'a Arc<Topology>,
         geometry: &'a Geometry,
-        kind: StructureKind<'a>,
-    ) -> Self {
+    ) -> Result<Self, StructureError> {
+        check_bound(topology, geometry)?;
+        Ok(Self { topology, geometry })
+    }
+
+    /// Only owners that already enforce binding may use this.
+    pub(crate) fn bound(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Self {
         debug_assert!(is_bound(
             geometry.atom_count(),
             geometry.properties(),
             topology
         ));
-        Self {
-            topology,
-            geometry,
-            kind,
-        }
-    }
-
-    /// Whether this view borrows a structure or a geometry, with the geometry's
-    /// place.
-    ///
-    /// ```
-    /// use kekule::{smiles, structure::{Structure, Positions, StructureKind}};
-    /// let structure = Structure::new(smiles::to_topology("O")?, Positions::zeros(1))?;
-    /// assert_eq!(structure.as_structure_view().kind(), StructureKind::Standalone);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub const fn kind(self) -> StructureKind<'a> {
-        self.kind
+        Self { topology, geometry }
     }
 
     /// The topology the viewed structure belongs to.
@@ -141,18 +117,8 @@ impl<'a> StructureView<'a> {
     }
 
     /// Materializes this borrowed structure as an owned structure sharing the
-    /// topology and the geometry's storage, dropping the set context reported
-    /// by [`Self::kind`] but its row: the cells of a set geometry's row
-    /// become owner values, replacing own values of the same key, and then
-    /// the geometry is copied once.
+    /// topology and the geometry's storage.
     pub fn to_structure(self) -> Structure {
-        let row = match self.kind {
-            StructureKind::InSet(context) => context.row(),
-            StructureKind::Standalone => None,
-        };
-        Structure::bound(
-            Arc::clone(self.topology),
-            self.geometry.clone().with_row(row),
-        )
+        Structure::bound(Arc::clone(self.topology), self.geometry.clone())
     }
 }

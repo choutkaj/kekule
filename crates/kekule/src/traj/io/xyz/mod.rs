@@ -32,20 +32,21 @@
 //! use kekule::smiles;
 //! use kekule::traj::io::xyz::{XyzReadOptions, XyzReader, XyzWriter};
 //! use kekule::xyz::XyzWriteOptions;
-//! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
+//! use kekule::structure::{Geometry, Positions, StructureView};
+//! use kekule::traj::{TrajectoryReader, TrajectoryWriter};
 //!
 //! let topology = Arc::new(smiles::to_topology("[He]")?);
-//! let mut frame = FrameBuffer::new(Arc::clone(&topology));
-//! frame.geometry_mut().set_positions(&[Point3::new(0.15, 0.0, 0.0)])?;
+//! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
+//! frame.set_positions(&[Point3::new(0.15, 0.0, 0.0)])?;
 //!
 //! let options = XyzWriteOptions::default().with_decimal_places(3)?.with_comment("helium")?;
 //! let mut writer = XyzWriter::new(Vec::new(), Arc::clone(&topology), options)?;
-//! writer.write_frame(frame.frame_view())?;
+//! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //! assert_eq!(String::from_utf8(bytes.clone())?, "1\nhelium\nHe 1.500 0.000 0.000\n");
 //!
 //! let mut reader = XyzReader::new(Cursor::new(bytes), topology, XyzReadOptions::default())?;
-//! let mut frame = reader.frame_buffer();
+//! let mut frame = Geometry::default();
 //! assert!(reader.read_next(&mut frame)?);
 //! let position = frame.positions().get(0).unwrap().scaled(Length::from_nm(1.0).as_angstrom());
 //! assert_eq!(position, Point3::new(1.5, 0.0, 0.0));
@@ -55,7 +56,7 @@
 
 use crate::diagnostics::{LimitExceeded, Resource, UnsupportedContent, WriteOmission, WriteReport};
 use crate::io::xyz::atom_line::element_of_token;
-use crate::traj::FrameView;
+use crate::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{self, BufRead, Seek, SeekFrom, Write};
 use std::sync::Arc;
@@ -65,8 +66,8 @@ use crate::structure::Positions;
 use crate::topology::Topology;
 use crate::traj::io::DecodedGeometry;
 use crate::traj::{
-    FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryReader, TrajectoryWriter,
 };
 
 use super::codec::frame_error;

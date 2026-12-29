@@ -10,14 +10,12 @@ use kekule::diagnostics::{
 };
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::BondOrder;
-use kekule::topology::AtomIndex;
+use kekule::molecule::{AtomId, BondOrder};
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
-use kekule::properties::PropertyUnit;
 use kekule::provenance::StructureProvenance;
-use kekule::structure::{Geometry, Order, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};
-use kekule::units::Length;
+use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
+use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
+use kekule::units::{Length, Time};
 use kekule::{mmcif, smiles};
 
 const CRAMBIN: &str = include_str!("../fixtures/pdb/1CRN.pdb");
@@ -438,7 +436,7 @@ fn residues_must_be_consecutive_in_dense_order() {
     // SMILES keeps the written atom order across its components.
     let topology = smiles::to_topology("[H]1.[H]2.O1[H].O2[H]").unwrap();
     let [first, second] = [0, 1].map(MoleculeInstanceId::new);
-    let atom = |instance, index| AtomIndex::new(instance, AtomIndex::new(index));
+    let atom = |instance, index| InstanceAtomId::new(instance, AtomId::new(index));
     assert_eq!(
         topology.atom_ids(),
         [
@@ -494,7 +492,10 @@ fn structure_sets_write_one_model_per_geometry() {
         .interpret_structure_set(Default::default())
         .unwrap();
     assert_eq!(reread.structure_set().len(), 2);
-    assert_eq!(reread.structure_set().order(), None);
+    assert!(reread
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     for (geometry, source) in reread.structure_set().iter().zip(&set) {
         assert_eq!(geometry.positions(), source.positions());
     }
@@ -507,37 +508,38 @@ fn structure_sets_write_one_model_per_geometry() {
 }
 
 #[test]
-fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
+fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     let topology = smiles::to_topology("C").unwrap();
     let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
-    let mut scan = StructureSet::from_geometries(
+    let scan = StructureSet::from_geometries(
         Arc::clone(&topology),
-        (0..3).map(|index| Geometry::new(positions(f64::from(index)))),
+        (0..3).map(|index| {
+            let mut geometry = Geometry::new(positions(f64::from(index)));
+            geometry
+                .set_time(Some(Time::from_ps(120.0 * f64::from(index))))
+                .unwrap();
+            geometry
+        }),
     )
-    .unwrap();
-    scan.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Degree,
-        values: vec![0.0, 120.0, 240.0],
-    }))
     .unwrap();
     let error = pdb::write(&scan, Default::default()).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnrepresentableGeometry {
             geometry: 1,
-            field: GeometryField::OrderCoordinate
+            field: GeometryField::Time
         }
     ));
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The order coordinate of geometry 1 has no PDB representation."
+        "Cannot write the PDB output. The time of geometry 1 has no PDB representation."
     );
     let options = PdbWriteOptions::default().with_geometry_metadata(UnrepresentablePolicy::Omit);
     let (written, report) = pdb::write(&scan, options.clone()).unwrap();
     assert_eq!(
         report.omissions(),
         [WriteOmission::GeometryState {
-            field: GeometryField::OrderCoordinate,
+            field: GeometryField::Time,
             geometries: 3
         }]
     );
@@ -552,7 +554,8 @@ fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
             "HETATM    1  C1  MOL     1    {x:>8.3}   0.000   0.000                       C0"
         ))
     );
-    // The models read back as an unordered set of the geometries' positions.
+    // The models read back as a set of the geometries' positions, without
+    // times.
     let reread = pdb::parse_str(&written, Default::default())
         .unwrap()
         .interpret_structure_set(Default::default())
@@ -560,21 +563,23 @@ fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
     assert_eq!(reread.reports().len(), 3);
     let read = reread.structure_set();
     assert_eq!(read.len(), 3);
-    assert_eq!(read.order(), None);
+    assert!(read
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     for (geometry, source) in read.iter().zip(&scan) {
         assert_eq!(geometry.positions(), source.positions());
     }
 
-    // A step order fails on its steps, and a lone geometry on its own.
-    let mut history =
-        StructureSet::from_geometries(topology, [Geometry::new(positions(0.0))]).unwrap();
-    history.set_order(Some(Order::Step(vec![3]))).unwrap();
+    // An MD step fails, and a lone geometry fails on its own.
+    let mut step = Geometry::new(positions(0.0));
+    step.set_step(Some(3));
+    let history = StructureSet::from_geometries(topology, [step]).unwrap();
     let error = pdb::write(&history, Default::default()).unwrap_err();
     assert!(matches!(
         issue(&error),
         PdbWriteErrorKind::UnrepresentableGeometry {
             geometry: 1,
-            field: GeometryField::OrderStep
+            field: GeometryField::Step
         }
     ));
     let lone = history.get(0).unwrap();
@@ -582,18 +587,18 @@ fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
     assert_eq!(
         error.detail(),
         Some(&FormatErrorDetail::UnrepresentableState(
-            GeometryField::OrderStep
+            GeometryField::Step
         ))
     );
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The order step of the geometry has no PDB representation."
+        "Cannot write the PDB output. The MD step of the structure has no PDB representation."
     );
     let (_, report) = pdb::write(pdb::PdbSource::structure(&lone), options.clone()).unwrap();
     assert_eq!(
         report.omissions(),
         [WriteOmission::GeometryState {
-            field: GeometryField::OrderStep,
+            field: GeometryField::Step,
             geometries: 1
         }]
     );
@@ -616,7 +621,7 @@ fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
     let error = pdb::write(pdb::PdbSource::structure(&lone), Default::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The velocities of the geometry have no PDB representation."
+        "Cannot write the PDB output. The velocities of the structure have no PDB representation."
     );
 
     // An empty structure set is no entry.

@@ -43,19 +43,19 @@ fn index_hard_capacity_uses_the_smallest_configured_bound() {
     assert_eq!(next_index_capacity(125, 125, 125), None);
 }
 
-/// Cloning a set over a file reads nothing and shares the frame index;
+/// Cloning an indexed trajectory reads nothing and shares the frame index;
 /// reading a geometry of the clone reads the file.
 #[test]
-fn a_clone_of_a_set_over_a_file_reads_nothing() {
+fn a_clone_of_an_indexed_trajectory_reads_nothing() {
     use crate::math::Point3;
-    use crate::structure::{Geometry, Positions, StructureSet, StructureSetRead};
+    use crate::structure::{Geometry, Positions, StructureSet};
 
     let topology = std::sync::Arc::new(crate::smiles::to_topology("CC").unwrap());
     let mut set = StructureSet::new(std::sync::Arc::clone(&topology));
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];
         let positions = Positions::from_nm(points).unwrap();
-        set.push(Geometry::new(positions), None).unwrap();
+        set.push(Geometry::new(positions)).unwrap();
     }
     let path = std::env::temp_dir().join(format!(
         "kekule-clone-reads-nothing-{}.xyz",
@@ -68,7 +68,7 @@ fn a_clone_of_a_set_over_a_file_reads_nothing() {
     )
     .unwrap();
     let opened = open_indexed_trajectory(&path, topology, TrajectoryOpenOptions::default())
-        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     let reads = || super::shared_file::READS.with(std::cell::Cell::get);
 
@@ -76,19 +76,10 @@ fn a_clone_of_a_set_over_a_file_reads_nothing() {
     let copy = opened.clone();
     assert_eq!(reads(), before);
     assert_eq!(copy.len(), 3);
-    assert_eq!(copy.order(), opened.order());
+    assert_eq!(copy.path(), opened.path());
     assert_eq!(
-        copy.indexed_file()
-            .unwrap()
-            .frame_index()
-            .frame_offsets()
-            .as_ptr(),
-        opened
-            .indexed_file()
-            .unwrap()
-            .frame_index()
-            .frame_offsets()
-            .as_ptr()
+        copy.frame_index().frame_offsets().as_ptr(),
+        opened.frame_index().frame_offsets().as_ptr()
     );
     assert_eq!(copy.read(2).unwrap(), opened.read(2).unwrap());
     assert!(reads() > before);
@@ -101,9 +92,7 @@ fn a_clone_of_a_set_over_a_file_reads_nothing() {
 #[test]
 fn a_release_waits_for_the_reads_running() {
     use crate::math::Point3;
-    use crate::structure::{
-        Geometry, Positions, StructureSet, StructureSetRead, StructureSetReadError,
-    };
+    use crate::structure::{Geometry, Positions, StructureSet};
     use crate::traj::TrajectoryIoErrorKind;
 
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -115,7 +104,7 @@ fn a_release_waits_for_the_reads_running() {
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];
         let positions = Positions::from_nm(points).unwrap();
-        set.push(Geometry::new(positions), None).unwrap();
+        set.push(Geometry::new(positions)).unwrap();
     }
     let path =
         std::env::temp_dir().join(format!("kekule-release-waits-{}.xyz", std::process::id()));
@@ -126,7 +115,7 @@ fn a_release_waits_for_the_reads_running() {
     )
     .unwrap();
     let opened = open_indexed_trajectory(&path, topology, TrajectoryOpenOptions::default())
-        .map(IndexedFileTrajectoryReader::into_structure_set)
+        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         .unwrap();
     let expected = opened.read(1).unwrap();
 
@@ -152,7 +141,7 @@ fn a_release_waits_for_the_reads_running() {
         };
         paused.recv_timeout(Duration::from_secs(60)).unwrap();
         let releasing = scope.spawn(|| {
-            opened.indexed_file().unwrap().release();
+            opened.release();
             resumed.load(Ordering::SeqCst)
         });
         // The release has time to return, if it does not wait.
@@ -164,13 +153,9 @@ fn a_release_waits_for_the_reads_running() {
             "the release returned during the read"
         );
     });
-    let Err(StructureSetReadError::Reader { source, .. }) = opened.read(0) else {
-        panic!("a read after the release fails");
-    };
-    let error = source
-        .downcast_ref::<crate::traj::TrajectoryIoError>()
-        .unwrap();
+    let error = opened.read(0).unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::Released);
+    assert_eq!(error.frame(), Some(0));
     drop(opened);
     std::fs::remove_file(&path).unwrap();
 }

@@ -102,16 +102,12 @@ pub enum TrajectoryIoErrorKind {
     /// [`crate::traj::io::TrajectoryOpenOptions::with_growing`]). Open it again
     /// once its writer has written more.
     Incomplete,
-    /// A structure set over the file released it
-    /// ([`IndexedFile::release`](crate::traj::io::IndexedFile::release)), so
+    /// An indexed trajectory released its file
+    /// ([`IndexedTrajectory::release`](crate::traj::IndexedTrajectory::release)), so
     /// nothing reads the file until
-    /// [`IndexedFile::reopen`](crate::traj::io::IndexedFile::reopen) opens it
+    /// [`IndexedTrajectory::reopen`](crate::traj::IndexedTrajectory::reopen) opens it
     /// again.
     Released,
-    /// A structure set over a file lends no geometry to write; load it with
-    /// [`StructureSet::from_reader`](crate::structure::StructureSet::from_reader)
-    /// first.
-    NotInMemory,
 }
 
 impl fmt::Display for TrajectoryIoErrorKind {
@@ -141,7 +137,6 @@ impl fmt::Display for TrajectoryIoErrorKind {
             Self::IndexMismatch => "trajectory frame index does not match the file",
             Self::Incomplete => "trajectory file holds no complete frame yet",
             Self::Released => "trajectory file is released",
-            Self::NotInMemory => "structure set geometries are not in memory",
         };
         formatter.write_str(description)
     }
@@ -512,7 +507,6 @@ impl fmt::Display for TrajectoryIoError {
                 Kind::IndexMismatch => "The frame index does not match the file.".to_owned(),
                 Kind::Incomplete => "The file holds no complete frame yet.".to_owned(),
                 Kind::Released => "The file is closed.".to_owned(),
-                Kind::NotInMemory => "The structure set needs its geometries in memory.".to_owned(),
             },
         };
         write!(formatter, "{separator}{body}")?;

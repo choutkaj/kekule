@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::Point3;
 use kekule::smiles;
-use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
-use kekule::topology::{AtomSelection, Topology, AtomIndex};
+use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
+use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::Length;
 
 /// Atoms on a cubic lattice of this many points a side.
@@ -33,7 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         AtomSelection::from_sorted_indices(
             Arc::clone(&topology),
             (r * RESIDUE..(r + 1) * RESIDUE)
-                .map(|index| AtomIndex::new(index as u32))
+                .map(|index| TopologyAtomIndex::new(index as u32))
                 .collect(),
         )
     };
@@ -227,7 +227,7 @@ fn frames(topology: &Arc<Topology>, atoms: usize) -> Result<StructureSet, Box<dy
 /// The median time of one observation, alternating the frames.
 fn observe(
     trajectory: &StructureSet,
-    mut observe: impl FnMut(usize, &GeometryView<'_>),
+    mut observe: impl FnMut(usize, &StructureView<'_>),
 ) -> Duration {
     let mut times = (0..PASSES)
         .map(|pass| {

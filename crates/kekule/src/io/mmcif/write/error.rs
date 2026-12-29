@@ -186,13 +186,8 @@ pub enum MmcifWriteErrorKind {
     },
     /// The structure set has no geometries.
     EmptyStructureSet,
-    /// A structure set reads its geometries from a file on demand; load
-    /// them with [`StructureSet::from_reader`](crate::structure::StructureSet::from_reader)
-    /// first.
-    GeometriesNotInMemory,
     /// The 1-based geometry `geometry` of a structure set has state mmCIF cannot
-    /// represent, with [`MmcifWriteOptions::geometry_metadata`] set to fail. A
-    /// bare time order is reported for the first geometry.
+    /// represent, with [`MmcifWriteOptions::geometry_metadata`] set to fail.
     UnrepresentableGeometry {
         /// The 1-based geometry number.
         geometry: usize,
@@ -223,8 +218,7 @@ impl MmcifWriteErrorKind {
             | Self::AmbiguousConnectionSelector(_)
             | Self::UnsupportedTextValue { .. }
             | Self::UnrepresentableGeometry { .. }
-            | Self::UnrepresentableCell { .. }
-            | Self::GeometriesNotInMemory => DiagnosticKind::Unsupported,
+            | Self::UnrepresentableCell { .. } => DiagnosticKind::Unsupported,
             Self::MissingEntityClassification(_)
             | Self::DuplicateEntityClassification(_)
             | Self::ConflictingEntityClassifications { .. }
@@ -383,7 +377,6 @@ impl fmt::Display for MmcifWriteErrorKind {
             ),
             Self::UnrepresentableCell { reason } => reason.fmt(f),
             Self::EmptyStructureSet => f.write_str("The structure set has no geometries."),
-            Self::GeometriesNotInMemory => f.write_str("The structure set needs its geometries in memory."),
             Self::UnrepresentableGeometry { geometry, field } => {
                 f.write_str(&unrepresentable_state("mmCIF", *field, Some(*geometry)))
             }

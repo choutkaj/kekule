@@ -426,9 +426,7 @@ fn references_preserve_instance_identity_and_work_on_ensemble_views() {
         .with_cell(PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap());
     let ensemble = StructureSet::from_geometries(structure.shared_topology(), [member]).unwrap();
     assert_eq!(
-        selected
-            .measure(ensemble.get(0).unwrap().as_structure_view())
-            .unwrap(),
+        selected.measure(ensemble.get(0).unwrap()).unwrap(),
         expected
     );
 }

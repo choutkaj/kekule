@@ -20,13 +20,12 @@ use kekule::diagnostics::Cancellation;
 use kekule::interactions::{ContactOccupancyResult, GroupContactOccupancyResult};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::parallel::{Progress, Run, ScopedThreads};
-use kekule::properties::PropertyUnit;
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{
-    Geometry, LogWeightError, ObservationError, Order, Positions, Structure, StructureSet,
-    StructureView, TimeAxis, Velocities,
+    Geometry, LogWeightError, ObservationError, Positions, Structure, StructureSet, Velocities,
 };
-use kekule::topology::{AtomSelection, AtomIndex, Topology};
-use kekule::units::Length;
+use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
+use kekule::units::{Length, Time};
 
 const ATOMS: usize = 6;
 
@@ -167,24 +166,50 @@ fn trajectory() -> StructureSet {
             .set_velocities(Some(Velocities::new(velocities).unwrap()))
             .unwrap();
         geometry
+            .set_time(Some(Time::from_ps(2.0 * index as f64)))
+            .unwrap();
+        geometry
     });
-    let mut set = StructureSet::from_geometries(topology(), geometries).unwrap();
-    let times = (0..8).map(|index| 2.0 * index as f64).collect::<Vec<_>>();
-    let axis = TimeAxis::new(Some(times), None).unwrap();
-    set.set_order(Some(Order::Time(axis))).unwrap();
+    StructureSet::from_geometries(topology(), geometries).unwrap()
+}
+
+/// The key of the scanned angle of [`series`].
+fn angle() -> PropertyKey {
+    PropertyKey::new("angle").unwrap()
+}
+
+/// Six geometries of a scan of one angle, each with its angle.
+fn series() -> StructureSet {
+    let mut set = unordered(6);
+    for index in 0..6 {
+        set.get_mut(index)
+            .unwrap()
+            .properties_mut()
+            .owner_mut()
+            .insert(
+                angle(),
+                PropertyValue::Real {
+                    value: 30.0 * index as f64,
+                    unit: PropertyUnit::Degree,
+                },
+            )
+            .unwrap();
+    }
     set
 }
 
-/// Six geometries of a scan of one angle.
-fn series() -> StructureSet {
-    let mut set = unordered(6);
-    let values = (0..6).map(|index| 30.0 * index as f64).collect();
-    set.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Degree,
-        values,
-    }))
-    .unwrap();
-    set
+/// What a geometry of `set` states besides its coordinates: its time,
+/// step, and own properties.
+fn annotations(set: &StructureSet) -> Vec<(Option<Time>, Option<u64>, String)> {
+    set.iter()
+        .map(|geometry| {
+            (
+                geometry.time(),
+                geometry.step(),
+                format!("{:?}", geometry.properties().owner()),
+            )
+        })
+        .collect()
 }
 
 /// The positions of geometry `index` of `set`, in nanometres.
@@ -231,8 +256,9 @@ fn assert_holds_points(set: &StructureSet, count: usize) {
 fn fixtures_hold_their_geometries_order_and_weights() {
     let (set, weights) = weighted();
     assert_holds_points(&set, 8);
-    assert_eq!(set.order(), None);
-    assert!(set.iter().all(|g| g.velocities().is_none()));
+    assert!(set
+        .iter()
+        .all(|g| g.time().is_none() && g.velocities().is_none()));
     assert_eq!(samples(&weights), (0..8).collect::<Vec<_>>());
     for (geometry, weight) in WEIGHTS.iter().enumerate() {
         assert_eq!(weights[geometry], Some(weight.ln()));
@@ -240,10 +266,10 @@ fn fixtures_hold_their_geometries_order_and_weights() {
 
     let trajectory = trajectory();
     assert_holds_points(&trajectory, 8);
-    let Some(Order::Time(axis)) = trajectory.order() else {
-        panic!("{:?}", trajectory.order());
-    };
-    let times = axis.times().unwrap();
+    let times = trajectory
+        .iter()
+        .map(|geometry| geometry.time().unwrap().as_ps())
+        .collect::<Vec<_>>();
     assert_eq!(times, [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0]);
     for index in 0..8 {
         let expected = (0..ATOMS)
@@ -255,10 +281,10 @@ fn fixtures_hold_their_geometries_order_and_weights() {
     let series = series();
     assert_holds_points(&series, 6);
     assert_eq!(
-        series.order(),
-        Some(&Order::Coordinate {
+        series.column(&angle()),
+        Some(PropertyColumn::Real {
             unit: PropertyUnit::Degree,
-            values: vec![0.0, 30.0, 60.0, 90.0, 120.0, 150.0],
+            values: [0.0, 30.0, 60.0, 90.0, 120.0, 150.0].map(Some).to_vec(),
         })
     );
 
@@ -319,7 +345,7 @@ fn group_contact_values(result: &GroupContactOccupancyResult) -> impl Debug + Pa
 
 const CONTACT_PAIRS: [(usize, usize); 3] = [(0, 5), (1, 4), (0, 1)];
 
-fn contact_pairs(topology: &Topology) -> Vec<(AtomIndex, AtomIndex)> {
+fn contact_pairs(topology: &Topology) -> Vec<(InstanceAtomId, InstanceAtomId)> {
     let ids = topology.atom_ids();
     CONTACT_PAIRS
         .iter()
@@ -546,7 +572,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
     for geometry in 0..fixture.len() {
         let before = nanometers(fixture, geometry);
         let moving = fixture.get(geometry).unwrap();
-        let moving: StructureView<'_> = moving.as_structure_view();
+
         // The RMSD is measured as stored, without fitting.
         let direct = direct_rmsd(&before, &reference_points, &[0, 1, 2, 3]);
         assert_close(rmsd[geometry], direct, 1.0e-12);
@@ -614,14 +640,14 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
             1.0e-12,
         );
     }
-    // The order is kept.
-    assert_eq!(set.order(), fixture.order());
+    // The times, steps, and own properties are kept.
+    assert_eq!(annotations(&set), annotations(fixture));
 }
 
 #[test]
 fn structure_set_alignments_match_each_geometry_fitted_alone() {
     let structure = Structure::new(topology(), positions(points(11))).unwrap();
-    // Velocities rotate with the frames, and the order is kept.
+    // Velocities rotate with the frames, and times and properties are kept.
     for fixture in [unordered(8), trajectory(), series()] {
         // A geometry of the set, and an independent view.
         let own = Structure::new(topology(), positions(points(3))).unwrap();
@@ -658,14 +684,14 @@ fn structure_set_alignments_match_each_geometry_fitted_alone() {
 }
 
 #[test]
-fn structure_set_alignment_covers_every_geometry_and_keeps_the_order() {
-    // A fit moves every geometry and keeps the order.
+fn structure_set_alignment_covers_every_geometry_and_keeps_the_times() {
+    // A fit moves every geometry and keeps the times.
     let mut set = trajectory();
     let atoms = all(set.shared_topology());
-    let order = set.order().cloned();
+    let before = annotations(&set);
     let report = superpose(&mut set, 0, &atoms, Default::default()).unwrap();
     assert_eq!(report.len(), 8);
-    assert_eq!(set.order().cloned(), order);
+    assert_eq!(annotations(&set), before);
     let rmsd = rmsd(Geometries::new(&set, 0), &atoms, Default::default()).unwrap();
     assert_eq!(rmsd.len(), 8);
 
@@ -748,9 +774,10 @@ fn set_statistics_weigh_every_geometry_or_their_samples() {
 fn samples_alone(set: &StructureSet, weights: &[Option<f64>]) -> (StructureSet, Weights) {
     let samples = samples(weights);
     let mut alone = set.select(samples.iter().copied()).unwrap();
-    alone.set_order(None).unwrap();
     for index in 0..alone.len() {
-        alone.get_mut(index).unwrap().take_velocities();
+        let mut geometry = alone.get_mut(index).unwrap();
+        geometry.set_time(None).unwrap();
+        geometry.take_velocities();
     }
     (alone, select(weights, samples))
 }
@@ -936,8 +963,8 @@ impl Clustered<'_> {
 /// moving.
 fn fitted(set: &StructureSet, moving: usize, reference: usize, atoms: &AtomSelection) -> f64 {
     alignment::fit(
-        set.get(moving).unwrap().as_structure_view(),
-        set.get(reference).unwrap().as_structure_view(),
+        set.get(moving).unwrap(),
+        set.get(reference).unwrap(),
         atoms,
         Default::default(),
     )
@@ -1059,12 +1086,8 @@ fn clusterings(
         assert_eq!(matrix.get(first, first).unwrap().as_nm(), 0.0);
         for second in first + 1..count {
             let fit = alignment::fit(
-                subject.set.get(members[first]).unwrap().as_structure_view(),
-                subject
-                    .set
-                    .get(members[second])
-                    .unwrap()
-                    .as_structure_view(),
+                subject.set.get(members[first]).unwrap(),
+                subject.set.get(members[second]).unwrap(),
                 &atoms,
                 Default::default(),
             )
@@ -1252,8 +1275,8 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     assert_eq!(matrix.member_count(), 5);
     // Entry (0, 1) is between the first two samples, geometries 2 and 3.
     let fit = alignment::fit(
-        set.get(2).unwrap().as_structure_view(),
-        set.get(3).unwrap().as_structure_view(),
+        set.get(2).unwrap(),
+        set.get(3).unwrap(),
         &atoms,
         Default::default(),
     )

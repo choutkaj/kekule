@@ -1,13 +1,10 @@
-//! Superposition of the geometries of a [`StructureSet`] in memory, and RMSD
-//! over listed geometries of any [`StructureSetRead`] through one loop.
+//! Superposition of the geometries of a [`StructureSet`], and RMSD over
+//! listed geometries of a set through one loop.
 
 use crate::diagnostics::{Cancellation, Countable, IndexOutOfRange, TopologyMismatch};
 use crate::math::RigidTransform;
 use crate::parallel::{Progress, Run};
-use crate::structure::{
-    visit_geometry, AsStructureView, Geometry, GeometryView, SetRequirement, StructureSet,
-    StructureSetRead, StructureView,
-};
+use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use crate::topology::{AtomSelection, Topology};
 
 use super::scope::sealed::{self, Token};
@@ -274,43 +271,25 @@ impl<'r, 'w> Measurement<'r, 'w> {
     }
 }
 
-/// The RMSD of each of `geometries` of `reader` to the reference, each lent
-/// or read in turn, polling `run`'s cancellation before starting, while
-/// listing the geometries, and before each, and reporting the geometries
-/// measured.
+/// The RMSD of each of `geometries` of `set` to the reference, polling
+/// `run`'s cancellation before starting, while listing the geometries, and
+/// before each, and reporting the geometries measured.
 pub(super) fn geometry_values(
-    reader: &dyn StructureSetRead,
+    set: &StructureSet,
     geometries: impl IntoIterator<Item = usize>,
     reference: AlignmentReference<'_>,
     measured: Measured<'_, '_>,
     run: Run<'_>,
 ) -> Result<Vec<f64>, AlignmentError> {
     run.check().map_err(AlignmentError::Cancelled)?;
-    let read_error = |error| AlignmentError::Read(error);
-    let held: Geometry;
+    let out_of_range = |index| IndexOutOfRange::new(Countable::Structure, index, set.len());
     let reference = match reference {
         AlignmentReference::View(view) => view,
-        AlignmentReference::Index(index) => {
-            let len = reader.len();
-            if index >= len {
-                return Err(AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
-                    Countable::Structure,
-                    index,
-                    len,
-                )));
-            }
-            match reader.peek(index) {
-                Some(view) => view.as_structure_view(),
-                None => {
-                    held = reader.read(index).map_err(read_error)?;
-                    GeometryView::new(reader, index, &held)
-                        .map_err(read_error)?
-                        .as_structure_view()
-                }
-            }
-        }
+        AlignmentReference::Index(index) => set
+            .get(index)
+            .ok_or_else(|| AlignmentError::ReferenceOutOfRange(out_of_range(index)))?,
     };
-    let topology = reader.topology();
+    let topology = set.topology();
     // The list is counted for progress; a long or endless one stops when
     // cancelled.
     let cancellation = run.cancellation();
@@ -330,20 +309,21 @@ pub(super) fn geometry_values(
     for (done, &index) in geometries.iter().enumerate() {
         run.report(Progress::of(done, geometries.len()));
         run.check().map_err(AlignmentError::Cancelled)?;
-        let value = visit_geometry(reader, index, read_error, |moving| {
-            let measurement = match &measurement {
-                Some(measurement) => measurement,
-                None => measurement.insert(Measurement::new(
-                    topology,
-                    Some(moving),
-                    reference,
-                    measured,
-                )?),
-            };
-            measurement
-                .measure(moving)
-                .map_err(|source| item_error(index, source))
-        })?;
+        let moving = set
+            .get(index)
+            .ok_or_else(|| AlignmentError::GeometryOutOfRange(out_of_range(index)))?;
+        let measurement = match &measurement {
+            Some(measurement) => measurement,
+            None => measurement.insert(Measurement::new(
+                topology,
+                Some(moving),
+                reference,
+                measured,
+            )?),
+        };
+        let value = measurement
+            .measure(moving)
+            .map_err(|source| item_error(index, source))?;
         values.push(value);
     }
     run.report(Progress::of(values.len(), values.len()));
@@ -447,18 +427,36 @@ impl<'a> Superpose<'a> for StructureSet {
         options: AlignmentOptions<'_>,
         _: Token,
     ) -> Result<SuperpositionReport, AlignmentError> {
-        if !self.is_in_memory() {
-            return Err(AlignmentError::Missing(SetRequirement::InMemory));
-        }
         let report = {
-            let items = self
-                .iter()
-                .map(|s| s.as_structure_view())
-                .collect::<Vec<_>>();
+            let items = self.iter().collect::<Vec<_>>();
             fit_items(self.topology(), &items, reference, atoms, options)?
         };
         self.transform_geometries(&transforms(&report))
             .map_err(AlignmentError::Transform)?;
         Ok(report)
+    }
+}
+
+impl sealed::Sealed for Structure {}
+
+/// A structure moves onto a borrowed view: its positions, cell, velocities
+/// and forces transform together, and it changes only when the whole
+/// transformed geometry is valid.
+impl<'a> Superpose<'a> for Structure {
+    type Reference = StructureView<'a>;
+    type Report = RigidAlignment;
+
+    fn superpose(
+        &mut self,
+        reference: StructureView<'a>,
+        atoms: FitAtoms<'a>,
+        options: AlignmentOptions<'_>,
+        _: Token,
+    ) -> Result<RigidAlignment, AlignmentError> {
+        let alignment = super::fit(self.as_structure_view(), reference, atoms, options)?;
+        self.geometry_mut()
+            .apply_rigid_transform(&alignment.transform())
+            .map_err(AlignmentError::Transform)?;
+        Ok(alignment)
     }
 }

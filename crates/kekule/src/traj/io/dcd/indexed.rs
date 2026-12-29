@@ -199,7 +199,7 @@ impl<R: Read + Seek> IndexedCodec for DcdReader<R> {
     fn publish_frame(
         &self,
         frame: DcdDecodedFrame,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
         self.publish(&self.positions, frame, destination)
     }

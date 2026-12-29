@@ -15,16 +15,13 @@ use kekule::native::{
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb::PdbWriteOptions;
-use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
-use kekule::structure::{
-    Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet,
-    StructureSetDescription, TimeAxis, Velocities,
-};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, AtomIndex, MoleculeClass, MoleculeInstanceId,
     ResidueClass, Topology, AtomIndex,
 };
-use kekule::units::Area;
+use kekule::units::{Area, Time};
 use kekule::{mmcif, pdb, smiles};
 
 use super::support::{fixture, hierarchy_record};
@@ -47,9 +44,6 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         NativeObject::Topology(value) => native::write(value, NativeWriteOptions::default()),
         NativeObject::Structure(value) => native::write(value, NativeWriteOptions::default()),
         NativeObject::StructureSet(value) => native::write(value, NativeWriteOptions::default()),
-        NativeObject::StructureSetDescription(value) => {
-            native::write(value.as_ref(), NativeWriteOptions::default())
-        }
         NativeObject::SourcedStructure(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
@@ -683,9 +677,13 @@ fn interpreted_conformations_keep_one_provenance_per_geometry() {
         interpretation.provenance()[0],
         interpretation.provenance()[1]
     );
-    // The conformations are two unordered geometries of one topology.
+    // The conformations are two geometries of one topology, without times
+    // or steps.
     assert_eq!(interpretation.structure_set().len(), 2);
-    assert_eq!(interpretation.structure_set().order(), None);
+    assert!(interpretation
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
 
     let decoded = round_trip(&interpretation)
         .into_sourced_structure_set()
@@ -806,9 +804,30 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
             bits(left.payload().positions().values()),
             bits(right.payload().positions().values())
         );
+        assert_eq!(time_bits(left.time()), time_bits(right.time()));
+        assert_eq!(left.step(), right.step());
+        assert_eq!(left.properties().owner(), right.properties().owner());
+        assert_eq!(
+            real_bits(left.properties().owner()),
+            real_bits(right.properties().owner())
+        );
     }
-    assert_eq!(decoded.order(), source.order());
-    assert_eq!(decoded.columns(), source.columns());
+}
+
+/// The bits of a time in ps, which keep the sign of a zero.
+fn time_bits(time: Option<Time>) -> Option<u64> {
+    time.map(|time| time.as_ps().to_bits())
+}
+
+/// The bits of each real owner value, which keep the sign of a zero.
+fn real_bits(properties: &kekule::properties::OwnerProperties) -> Vec<(String, u64)> {
+    properties
+        .iter()
+        .filter_map(|(key, value)| match value {
+            PropertyValue::Real { value, .. } => Some((key.as_str().to_owned(), value.to_bits())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Asserts that the native header of `bytes` is the current version of
@@ -820,8 +839,9 @@ fn assert_header(bytes: &[u8], kind: u8) {
 }
 
 /// Three water geometries with every per-geometry field: a cell, occupancies, B
-/// factors, properties, velocities, and forces on the first, none on the
-/// second, and velocities alone on the third.
+/// factors, own properties, velocities, and forces on the first, an own
+/// string alone on the second, and velocities and an own real alone on the
+/// third.
 fn rich_geometries() -> Vec<Geometry> {
     let mut first = Geometry::new(positions(0.5)).with_cell(cell());
     first.set_occupancies(Some(vec![Some(0.5), None])).unwrap();
@@ -845,9 +865,28 @@ fn rich_geometries() -> Vec<Geometry> {
             Forces::new(vec![Vector3::new(-1.0, 0.5, 1e-300); 2]).unwrap(),
         ))
         .unwrap();
+    let mut second = Geometry::new(positions(1.0));
+    second
+        .properties_mut()
+        .owner_mut()
+        .insert(key("stage"), PropertyValue::String("npt".into()))
+        .unwrap();
     let mut third = Geometry::new(positions(f64::MIN_POSITIVE));
     third.set_velocities(Some(velocities())).unwrap();
-    vec![first, Geometry::new(positions(1.0)), third]
+    for (geometry, bias) in [(&mut first, 1.5), (&mut third, -0.0)] {
+        geometry
+            .properties_mut()
+            .owner_mut()
+            .insert(
+                key("bias"),
+                PropertyValue::Real {
+                    value: bias,
+                    unit: PropertyUnit::KilojoulePerMole,
+                },
+            )
+            .unwrap();
+    }
+    vec![first, second, third]
 }
 
 fn rich_set() -> StructureSet {
@@ -855,76 +894,64 @@ fn rich_set() -> StructureSet {
     set.properties_mut()
         .insert(key("method"), PropertyValue::String("REMD".into()))
         .unwrap();
-    let mut columns = set.columns_mut();
-    columns
-        .insert(
-            key("bias"),
-            PropertyColumn::Real {
-                unit: PropertyUnit::KilojoulePerMole,
-                values: vec![Some(1.5), None, Some(-0.0)],
-            },
-        )
-        .unwrap();
-    columns
-        .insert(
-            key("stage"),
-            PropertyColumn::String(vec![None, Some("npt".into()), None]),
-        )
-        .unwrap();
+    set
+}
+
+/// `set` with the times `times` in ps and the steps `steps` of its
+/// geometries, `None` leaving a geometry without one.
+fn with_times_and_steps(
+    mut set: StructureSet,
+    times: [Option<f64>; 3],
+    steps: [Option<u64>; 3],
+) -> StructureSet {
+    for (index, (time, step)) in times.into_iter().zip(steps).enumerate() {
+        let mut geometry = set.get_mut(index).unwrap();
+        geometry.set_time(time.map(Time::from_ps)).unwrap();
+        geometry.set_step(step);
+    }
     set
 }
 
 #[test]
-fn structure_sets_keep_every_order_kind_and_geometry_field() {
-    let times = |values: Vec<f64>| Some(values);
-    let orders = [
-        None,
-        Some(Order::Time(
-            TimeAxis::new(times(vec![0.0, 0.002, -0.0]), Some(vec![0, 1, u64::MAX])).unwrap(),
-        )),
-        Some(Order::Time(
-            TimeAxis::new(times(vec![1.0, 2.0, 3.0]), None).unwrap(),
-        )),
-        Some(Order::Time(
-            TimeAxis::new(None, Some(vec![5, 10, 15])).unwrap(),
-        )),
-        Some(Order::Time(TimeAxis::new(None, None).unwrap())),
-        Some(Order::Step(vec![u64::MAX, 0, 7])),
-        Some(Order::Coordinate {
-            unit: PropertyUnit::Degree,
-            values: vec![-0.0, 1e-300, -90.5],
-        }),
+fn structure_sets_keep_every_geometry_time_step_and_field() {
+    let cases = [
+        ([None; 3], [None; 3]),
+        (
+            [Some(0.0), Some(0.002), Some(-0.0)],
+            [Some(0), Some(1), Some(u64::MAX)],
+        ),
+        ([Some(1.0), Some(2.0), Some(3.0)], [None; 3]),
+        ([None; 3], [Some(5), Some(10), Some(15)]),
+        ([Some(1e-300), None, Some(-90.5)], [None, Some(7), None]),
     ];
-    for order in orders {
-        let mut set = rich_set();
-        set.set_order(order.clone()).unwrap();
+    for (times, steps) in cases {
+        let set = with_times_and_steps(rich_set(), times, steps);
         let decoded = round_trip(&set).into_structure_set().unwrap();
         assert_same_structure_set(&decoded, &set);
-        assert_eq!(decoded.order(), order.as_ref());
+        for (geometry, (time, step)) in decoded.iter().zip(times.into_iter().zip(steps)) {
+            assert_eq!(time_bits(geometry.time()), time.map(f64::to_bits));
+            assert_eq!(geometry.step(), step);
+        }
     }
-    // A coordinate keeps its sign bit and unit.
-    let mut scan = rich_set();
-    scan.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Degree,
-        values: vec![-0.0, 1.0, 2.0],
-    }))
-    .unwrap();
-    let decoded = round_trip(&scan).into_structure_set().unwrap();
-    let Some(Order::Coordinate { unit, values }) = decoded.order() else {
-        panic!("a coordinate order");
+    // An own real keeps its sign bit and unit.
+    let decoded = round_trip(&rich_set()).into_structure_set().unwrap();
+    let Some(PropertyValue::Real { value, unit }) = decoded.geometries()[2]
+        .properties()
+        .owner()
+        .get(&key("bias"))
+    else {
+        panic!("a real own property");
     };
     assert_eq!(
-        (*unit, values[0].to_bits()),
-        (PropertyUnit::Degree, (-0.0_f64).to_bits())
+        (*unit, value.to_bits()),
+        (PropertyUnit::KilojoulePerMole, (-0.0_f64).to_bits())
     );
 
-    // An empty set keeps its order.
+    // An empty set keeps its properties.
     let mut empty = StructureSet::new(water_topology());
     empty
-        .set_order(Some(Order::Coordinate {
-            unit: PropertyUnit::Angstrom,
-            values: Vec::new(),
-        }))
+        .properties_mut()
+        .insert(key("method"), PropertyValue::String("REMD".into()))
         .unwrap();
     let decoded = round_trip(&empty).into_structure_set().unwrap();
     assert_same_structure_set(&decoded, &empty);
@@ -1007,152 +1034,35 @@ fn sourced_structure_sets_keep_one_provenance_per_geometry() {
 }
 
 #[test]
-fn structure_set_descriptions_store_the_number_of_geometries() {
-    let mut set = rich_set();
-    set.set_order(Some(Order::Step(vec![1, 2, 3]))).unwrap();
-    let description = StructureSetDescription::of(&set);
-    assert_eq!(description.geometry_count(), 3);
-    let decoded = round_trip(&description);
-    assert_eq!(decoded.kind(), NativeKind::StructureSet);
-    let error = decoded.clone().into_structure_set().unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
-    assert_eq!(
-        error.format_detail::<kekule::native::NativeReadErrorKind>(),
-        Some(&kekule::native::NativeReadErrorKind::ExternalGeometries { geometries: 3 })
-    );
-    assert_eq!(
-        error.to_string(),
-        "Cannot interpret the native input. The input's structure set stores its 3 geometries elsewhere."
-    );
-    let decoded = decoded.into_structure_set_description().unwrap();
-    assert_same_topology(decoded.topology(), set.topology());
-    assert_eq!(decoded.properties(), set.properties());
-    assert_eq!(decoded.geometry_count(), 3);
-    assert_eq!(decoded.order(), set.order());
-    assert_eq!(decoded.columns(), set.columns());
-
-    // A full record describes itself too.
-    let full = native::read(
-        native::write(&set, NativeWriteOptions::default())
-            .unwrap()
-            .0
-            .as_slice(),
-        NativeReadOptions::default(),
-    )
-    .unwrap()
-    .into_structure_set_description()
-    .unwrap();
-    assert_eq!(full.geometry_count(), 3);
-    assert_eq!(full.order(), set.order());
-    assert_eq!(full.columns(), set.columns());
-
-    // The count is bounded like stored geometries, and the order is checked
-    // against it.
-    let bytes = native::write(&description, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    let limited = NativeReadOptions::default().with_max_items(2).unwrap();
-    let error = native::read(bytes.as_slice(), limited).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::Limit);
-    assert!(StructureSetDescription::new(water_topology(), 2)
-        .with_order(Some(Order::Step(vec![1, 2, 3])))
-        .is_err());
-    for len in 0..bytes.len() {
-        assert!(native::read(&bytes[..len], NativeReadOptions::default()).is_err());
-    }
-}
-
-#[test]
-fn stored_column_periods_are_checked() {
-    let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default());
-    let period = |min, max| Period::new(min, max, PropertyUnit::Degree).unwrap();
-    // Periods of the absent columns "p" and "q", beside an integer column
-    // "n".
-    let mut set = StructureSet::from_geometries(water_topology(), rich_geometries()).unwrap();
-    set.columns_mut()
-        .insert(key("n"), PropertyColumn::Int(vec![Some(1), None, Some(3)]))
-        .unwrap();
-    set.set_period(key("p"), Some(period(-180.0, 180.0)))
-        .unwrap();
-    set.set_period(key("q"), Some(period(0.0, 360.0))).unwrap();
-    let bytes = native::write(&set, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    assert_eq!(
-        read(&bytes)
-            .unwrap()
-            .into_structure_set()
-            .unwrap()
-            .periods(),
-        set.periods()
-    );
-    // The periods end the set record, so each needle's last occurrence.
-    let last = |needle: &[u8]| {
-        bytes
-            .windows(needle.len())
-            .rposition(|window| window == needle)
-            .unwrap()
-    };
-    let invalid = |damaged: Vec<u8>, message: &str| {
-        let error = read(&resealed(damaged)).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
-        assert!(error.to_string().contains(message), "{error}");
-    };
-
-    // Bounds of no circle: reversed, or not finite.
-    let bound = |value: f64| value.to_le_bytes();
-    let min = last(&bound(-180.0));
-    assert_eq!(&bytes[min + 8..min + 16], bound(180.0));
-    let mut reversed = bytes.clone();
-    reversed[min..min + 8].copy_from_slice(&bound(180.0));
-    reversed[min + 8..min + 16].copy_from_slice(&bound(-180.0));
-    invalid(reversed, "A stored column period is not valid.");
-    let mut endless = bytes.clone();
-    endless[min + 8..min + 16].copy_from_slice(&bound(f64::INFINITY));
-    invalid(endless, "A stored column period is not valid.");
-
-    // Keys out of order.
-    let q = last(b"\x01\x00\x00\x00q");
-    let mut unordered = bytes.clone();
-    unordered[q + 4] = b'p';
-    invalid(unordered, "not in ascending order");
-
-    // A period of a column that holds integers.
-    let p = last(b"\x01\x00\x00\x00p");
-    let mut integers = bytes.clone();
-    integers[p + 4] = b'n';
-    let error = read(&resealed(integers)).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
-    let source = std::error::Error::source(&error).map(ToString::to_string);
-    assert_eq!(
-        source.as_deref(),
-        Some("The column \"n\" holds no real numbers of the period's dimension.")
-    );
-}
-
-#[test]
-fn structure_sets_of_every_order_are_one_kind() {
+fn structure_sets_of_every_geometry_state_are_one_kind() {
     let mut site = StructureSet::from_geometries(water_topology(), water_geometries()).unwrap();
     site.properties_mut()
         .insert(key("method"), PropertyValue::String("REMD".into()))
         .unwrap();
-    let mut timed = StructureSet::from_geometries(
+    let timed = StructureSet::from_geometries(
         water_topology(),
-        (0..2u32).map(|index| Geometry::new(positions(f64::from(index)))),
+        (0..2u32).map(|index| {
+            let mut geometry = Geometry::new(positions(f64::from(index)));
+            geometry
+                .set_time(Some(Time::from_ps(f64::from(index))))
+                .unwrap();
+            geometry
+        }),
     )
     .unwrap();
-    timed
-        .set_order(Some(Order::Time(
-            TimeAxis::new(Some(vec![0.0, 1.0]), None).unwrap(),
-        )))
+    let mut angle = Geometry::new(positions(0.0));
+    angle
+        .properties_mut()
+        .owner_mut()
+        .insert(
+            key("angle"),
+            PropertyValue::Real {
+                value: -0.0,
+                unit: PropertyUnit::Degree,
+            },
+        )
         .unwrap();
-    let mut scan =
-        StructureSet::from_geometries(water_topology(), [Geometry::new(positions(0.0))]).unwrap();
-    scan.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Degree,
-        values: vec![-0.0],
-    }))
-    .unwrap();
+    let scan = StructureSet::from_geometries(water_topology(), [angle]).unwrap();
     for set in [&site, &timed, &scan] {
         let bytes = native::write(set, NativeWriteOptions::default()).unwrap().0;
         assert_header(&bytes, 4);
@@ -1215,7 +1125,7 @@ fn round_trip_set(set: &StructureSet) -> StructureSet {
 }
 
 #[test]
-fn time_orders_keep_time_step_velocities_and_forces() {
+fn geometries_keep_time_step_velocities_and_forces() {
     let geometries = (0..3u32).map(|index| {
         let mut geometry = Geometry::new(positions(f64::from(index)));
         if index != 1 {
@@ -1232,65 +1142,62 @@ fn time_orders_keep_time_step_velocities_and_forces() {
                 .unwrap();
         }
         geometry
+            .set_time(Some(Time::from_ps(f64::from(index) * 0.002)))
+            .unwrap();
+        geometry.set_step(Some(u64::MAX - u64::from(index)));
+        geometry
     });
     let mut set = StructureSet::from_geometries(water_topology(), geometries).unwrap();
-    let times = (0..3u32).map(|index| f64::from(index) * 0.002).collect();
-    let steps = (0..3u64).map(|index| u64::MAX - index).collect();
-    set.set_order(Some(Order::Time(
-        TimeAxis::new(Some(times), Some(steps)).unwrap(),
-    )))
-    .unwrap();
     set.get_mut(2)
         .unwrap()
-        .atom_properties_mut()
+        .properties_mut()
+        .atoms_mut()
         .set_value(
             key("flag"),
             kekule::topology::AtomIndex::new(1),
             Some(PropertyValue::Bool(true)),
         )
         .unwrap();
-    round_trip_set(&set);
+    let decoded = round_trip_set(&set);
+    assert_eq!(decoded.get(2).unwrap().step(), Some(u64::MAX - 2));
+    assert_eq!(decoded.get(1).unwrap().time(), Some(Time::from_ps(0.002)));
 
-    // A time order without times or steps keeps having none.
-    let mut untimed = StructureSet::from_geometries(
+    // Geometries without times or steps keep having none.
+    let untimed = StructureSet::from_geometries(
         water_topology(),
         [Geometry::new(positions(0.0)), Geometry::new(positions(1.0))],
     )
     .unwrap();
-    untimed
-        .set_order(Some(Order::Time(TimeAxis::new(None, None).unwrap())))
-        .unwrap();
     let decoded = round_trip_set(&untimed);
-    assert!(decoded.iter().all(|geometry| geometry.place()
-        == Some(OrderPlace::Time {
-            time: None,
-            step: None
-        })));
+    assert!(decoded
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
 }
 
 #[test]
-fn step_and_coordinate_orders_keep_places_cells_and_values() {
+fn geometry_steps_and_own_properties_keep_cells_and_values() {
     // An optimization history: steps, energies, a cell, and atom values.
-    let geometries = (0..3).map(|index| {
-        let mut geometry = Geometry::new(positions(f64::from(index)));
-        if index == 1 {
-            geometry = geometry.with_cell(cell());
-        }
-        geometry
-            .properties_mut()
-            .owner_mut()
-            .insert(
-                key("energy"),
-                PropertyValue::real(-1.5 - f64::from(index), PropertyUnit::KilojoulePerMole)
-                    .unwrap(),
-            )
-            .unwrap();
-        geometry
-    });
+    let geometries = [0, 7, u64::MAX]
+        .into_iter()
+        .enumerate()
+        .map(|(index, step)| {
+            let seed = f64::from(u32::try_from(index).unwrap());
+            let mut geometry = Geometry::new(positions(seed));
+            if index == 1 {
+                geometry = geometry.with_cell(cell());
+            }
+            geometry
+                .properties_mut()
+                .owner_mut()
+                .insert(
+                    key("energy"),
+                    PropertyValue::real(-1.5 - seed, PropertyUnit::KilojoulePerMole).unwrap(),
+                )
+                .unwrap();
+            geometry.set_step(Some(step));
+            geometry
+        });
     let mut history = StructureSet::from_geometries(water_topology(), geometries).unwrap();
-    history
-        .set_order(Some(Order::Step(vec![0, 7, u64::MAX])))
-        .unwrap();
     history
         .properties_mut()
         .insert(key("converged"), PropertyValue::Bool(true))
@@ -1298,7 +1205,8 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
     history
         .get_mut(2)
         .unwrap()
-        .atom_properties_mut()
+        .properties_mut()
+        .atoms_mut()
         .set_value(
             key("flag"),
             kekule::topology::AtomIndex::new(1),
@@ -1306,38 +1214,45 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
         )
         .unwrap();
     let decoded = round_trip_set(&history);
-    assert_eq!(
-        decoded.get(2).unwrap().place(),
-        Some(OrderPlace::Step(u64::MAX))
-    );
+    assert_eq!(decoded.get(2).unwrap().step(), Some(u64::MAX));
 
     // A relaxed scan in degrees, swept back, with a negative zero.
-    let mut scan = StructureSet::from_geometries(
+    let scan = StructureSet::from_geometries(
         water_topology(),
-        (0..4).map(|index| Geometry::new(positions(f64::from(index)))),
+        [-0.0, 1e-300, 180.0, -90.5]
+            .into_iter()
+            .enumerate()
+            .map(|(index, angle)| {
+                let mut geometry =
+                    Geometry::new(positions(f64::from(u32::try_from(index).unwrap())));
+                geometry
+                    .properties_mut()
+                    .owner_mut()
+                    .insert(
+                        key("angle"),
+                        PropertyValue::Real {
+                            value: angle,
+                            unit: PropertyUnit::Degree,
+                        },
+                    )
+                    .unwrap();
+                geometry
+            }),
     )
     .unwrap();
-    scan.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Degree,
-        values: vec![-0.0, 1e-300, 180.0, -90.5],
-    }))
-    .unwrap();
     let decoded = round_trip_set(&scan);
-    let Some(OrderPlace::Coordinate { value, unit }) = decoded.get(0).unwrap().place() else {
-        panic!("a coordinate order places its geometries by coordinate");
+    let Some(PropertyValue::Real { value, unit }) = decoded.geometries()[0]
+        .properties()
+        .owner()
+        .get(&key("angle"))
+    else {
+        panic!("a scan geometry keeps its angle");
     };
     assert_eq!(value.to_bits(), (-0.0_f64).to_bits());
-    assert_eq!(unit, PropertyUnit::Degree);
+    assert_eq!(*unit, PropertyUnit::Degree);
 
-    // An empty set keeps its order's unit.
-    let mut empty = StructureSet::new(water_topology());
-    empty
-        .set_order(Some(Order::Coordinate {
-            unit: PropertyUnit::Angstrom,
-            values: Vec::new(),
-        }))
-        .unwrap();
-    let decoded = round_trip_set(&empty);
+    // An empty set stays empty.
+    let decoded = round_trip_set(&StructureSet::new(water_topology()));
     assert!(decoded.is_empty());
 
     // The geometry count is bounded; every truncation fails cleanly.
@@ -1399,7 +1314,7 @@ fn structures_keep_cells_occupancies_b_factors_and_geometry_properties() {
 }
 
 #[test]
-fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
+fn cells_keep_their_origin_which_every_cell_stores() {
     let at_origin = Structure::new(water_topology(), positions(0.25))
         .unwrap()
         .with_cell(cell());
@@ -1415,9 +1330,11 @@ fn cells_keep_their_origin_and_cells_at_the_coordinate_origin_their_bytes() {
         let written = native::write(&moved, NativeWriteOptions::default())
             .unwrap()
             .0;
-        assert_eq!(written.len(), bytes.len() + 24, "{origin:?}");
+        // Every cell stores its origin, so only the origin's bytes differ.
+        assert_eq!(written.len(), bytes.len(), "{origin:?}");
+        assert!(written != bytes, "{origin:?}");
     }
-    // A cell placed at the coordinate origin writes no origin.
+    // A cell placed at the coordinate origin is the cell at it.
     let zero = cell().with_origin(Point3::origin()).unwrap();
     let written = native::write(
         &at_origin.clone().with_cell(zero),

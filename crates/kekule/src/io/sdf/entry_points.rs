@@ -2,7 +2,7 @@
 
 use crate::diagnostics::FormatError;
 use crate::io::{
-    SdfDocument, SdfParseOptions, SdfRecordInterpretation, SdfRecordSource, SdfRecords,
+    SdfDocument, SdfParseOptions, SdfRecordInterpretation, SdfRecords, SdfWriteInput,
     SdfWriteOptions,
 };
 
@@ -11,35 +11,24 @@ use crate::io::{
 /// `i`. Sibling records never form a set implicitly, and the set states
 /// only what the records state.
 ///
-/// A record's data fields stay with its interpretation, and they become the
-/// set's columns: each field named by a
-/// [`PropertyKey`](crate::properties::PropertyKey), other than the place
-/// fields below, that no record repeats. A column holds integers, reals, or
-/// booleans (`true`, `false`) when every value reads as one, and the trimmed
-/// text otherwise, so a field whose type differs between records reads as
-/// text. A record without the field, or with an empty value, has a missing
-/// cell. In a field of numbers, `NaN`, `N/A`, and `NA`, in any case, are
-/// missing cells too, so one `N/A` keeps a score column numeric; a field
-/// of only such values gives no column. A real field `<name>` whose
-/// records, and only those, carry `<name>.unit` with one symbol of a unit
-/// constant holds reals in that unit, as [`write()`] writes them. SDF
-/// carries no types: a text cell that reads as a number or a boolean comes
-/// back as one, and [`write()`] leaves a missing cell's field out of its
-/// record. No field says how much a geometry weighs or which cluster it
-/// belongs to: log weights and a
+/// A record's data fields stay with its interpretation, and they become its
+/// geometry's own properties: each field named by a
+/// [`PropertyKey`](crate::properties::PropertyKey) that no record repeats.
+/// A field holds integers, reals, or booleans (`true`, `false`) when every
+/// record's value reads as one, and the trimmed text otherwise, so a field
+/// whose type differs between records reads as text. A record without the
+/// field, or with an empty value, has no value. In a field of numbers,
+/// `NaN`, `N/A`, and `NA`, in any case, are no value too, so one `N/A` keeps
+/// a score field numeric. A real field `<name>` whose records, and only
+/// those, carry `<name>.unit` with one symbol of a unit constant holds reals
+/// in that unit, as [`write()`] writes them. No field says how much a
+/// geometry weighs or which cluster it belongs to: log weights and a
 /// [`Clustering`](crate::clustering::Clustering) of the set say that.
-///
-/// When the records carry [`STEP_FIELD`](crate::sdf::STEP_FIELD), or
-/// [`COORDINATE_FIELD`](crate::sdf::COORDINATE_FIELD) with
-/// [`COORDINATE_UNIT_FIELD`](crate::sdf::COORDINATE_UNIT_FIELD), as
-/// [`write()`] emits for geometries of a step
-/// or coordinate order, the geometries are ordered by them. The unit is the
-/// symbol of a [`PropertyUnit`](crate::properties::PropertyUnit).
 ///
 /// ```
 /// use kekule::math::Point3;
 /// use kekule::sdf;
-/// use kekule::structure::{Structure, Order, Positions};
+/// use kekule::structure::{Structure, Positions};
 ///
 /// let water = kekule::smiles::to_topology("O")?;
 /// let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;
@@ -52,7 +41,6 @@ use crate::io::{
 ///     .collect::<Result<Vec<_>, _>>()?;
 /// let set = sdf::structure_set(&records)?;
 /// assert_eq!(set.len(), 2);
-/// assert_eq!(set.order(), None);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -60,12 +48,8 @@ use crate::io::{
 ///
 /// Returns a [`FormatError`] of kind
 /// [`DiagnosticKind::Inconsistent`](crate::diagnostics::DiagnosticKind::Inconsistent)
-/// when the records do not form a structure set (none, or differing
-/// topologies), a field is repeated, some records carry a step or
-/// coordinate and others do not, steps and coordinates are mixed, or
-/// coordinate units differ, and
-/// [`DiagnosticKind::InvalidValue`](crate::diagnostics::DiagnosticKind::InvalidValue)
-/// when a field is not a valid step, coordinate, or unit.
+/// when the records do not form a structure set: none, or differing
+/// topologies.
 pub fn structure_set<'a>(
     records: impl IntoIterator<Item = &'a SdfRecordInterpretation>,
 ) -> Result<crate::structure::StructureSet, FormatError> {
@@ -116,11 +100,14 @@ pub fn parse_reader(
 /// structures' cells, geometry state, occupancies, B factors, and
 /// properties ([`SdfWriteOptions::molfile`]), counted over all records.
 ///
-/// Records convert from structures, geometries of a structure set, and
-/// trajectory frames (`sdf::write(&set, options)` writes one record per
-/// geometry, which [`structure_set`] reads back with its step or
-/// coordinate), or
-/// interpreted records, which keep their titles and data fields.
+/// Records convert from structures, structure views
+/// ([`SdfRecordSource::structure`](crate::sdf::SdfRecordSource::structure)), or interpreted records, which keep
+/// their titles and data fields. A structure set (`sdf::write(&set,
+/// options)`) writes one record per geometry, which [`structure_set`] reads
+/// back with its properties; the set's own properties fail the write or are
+/// reported omitted under
+/// [`MolfileWriteOptions::properties`](crate::molfile::MolfileWriteOptions::properties)
+/// ([`GeometryField::SetProperties`](crate::diagnostics::GeometryField::SetProperties)).
 ///
 /// # Errors
 ///
@@ -130,8 +117,8 @@ pub fn parse_reader(
 /// or
 /// [`DiagnosticKind::Inconsistent`](crate::diagnostics::DiagnosticKind::Inconsistent)
 /// for a title or data field the format cannot hold.
-pub fn write<'a, R: Into<SdfRecordSource<'a>>>(
-    records: impl IntoIterator<Item = R>,
+pub fn write<'a>(
+    records: impl SdfWriteInput<'a>,
     options: SdfWriteOptions,
 ) -> Result<(String, crate::diagnostics::WriteReport), FormatError> {
     crate::io::write_sdf(records, options)
@@ -146,9 +133,9 @@ pub fn write<'a, R: Into<SdfRecordSource<'a>>>(
 /// The errors of [`write()`]; records before the failing one have already
 /// reached `writer`. A failing `writer` gives
 /// [`DiagnosticKind::Io`](crate::diagnostics::DiagnosticKind::Io).
-pub fn write_to<'a, R: Into<SdfRecordSource<'a>>>(
+pub fn write_to<'a>(
     writer: &mut impl std::io::Write,
-    records: impl IntoIterator<Item = R>,
+    records: impl SdfWriteInput<'a>,
     options: SdfWriteOptions,
 ) -> Result<crate::diagnostics::WriteReport, FormatError> {
     crate::io::write_sdf_to(writer, records, options)

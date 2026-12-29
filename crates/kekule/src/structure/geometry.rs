@@ -1,41 +1,38 @@
 //! [`Geometry`], the one owned coordinate payload of structures, structure
-//! sets, and frame buffers, and its guard [`GeometryMut`].
+//! sets, and trajectory frames, and its guard [`GeometryMut`].
 
 mod data;
 
-pub(crate) use data::{transform_cell, GeometryData};
+pub(crate) use data::GeometryData;
 
 use std::sync::Arc;
 
-use crate::math::{PeriodicCell, Point3, RigidTransform, Vector3};
-use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
+use crate::math::{PeriodicCell, Point3, RigidTransform};
+use crate::properties::PropertyError;
+use crate::structure::properties::ScalarKinds;
 use crate::structure::{GeometryProperties, GeometryPropertiesMut, StructureError};
-use crate::topology::{AtomIndex, BondIndex, EditMap, Topology};
-use crate::units::Area;
+use crate::topology::{AtomIndex, EditMap, Topology};
+use crate::units::{Area, Time};
 
 use super::geometry_validation::check_property_rows;
 use super::scalars::{b_factor_quantities, b_factor_quantity, canonical_b_factor};
-use super::{
-    DenseArrayError, Forces, Positions, Structure, StructureKind, StructureView, Velocities,
-};
+use super::{Forces, Positions, Structure, Velocities};
 
 /// One arrangement of a topology's atoms: positions in dense topology atom
 /// order, an optional periodic cell, geometry properties, and, only when
-/// stated, occupancies, B-factors, velocities, and forces.
+/// stated, occupancies, B-factors, velocities, forces, a time, and an MD
+/// step.
 ///
-/// A geometry is the one owned coordinate payload. A [`Structure`] is a
-/// topology and one geometry, and reads it through `Deref`; a
-/// [`StructureSet`](super::StructureSet) is a topology and many, and a
-/// [`FrameBuffer`](crate::traj::FrameBuffer) holds one for a stream. Owners
-/// that keep a geometry bound hand out a [`GeometryMut`] to edit it.
+/// A [`Structure`] is a topology and one geometry, and reads it through
+/// `Deref`; a [`StructureSet`](super::StructureSet) is a topology and many.
+/// A trajectory frame is a geometry with its time and step, and a streaming
+/// reader fills a caller's geometry frame by frame. Per-geometry scalars,
+/// such as an energy, are the geometry's owner properties.
 ///
-/// A geometry has no place and no weight: an order's values belong to the
-/// set and weights are values beside it (log weights a set reduction
-/// takes), so a geometry taken out of its
-/// set claims neither. The geometry carries no topology. It is *bound* to one when
-/// it has a property row per atom and bond of that topology: a set binds the
-/// geometries it takes, and [`Self::bind`] binds a geometry outside a set, as a
-/// [`FrameView`](crate::traj::FrameView) of it needs.
+/// The geometry carries no topology. It is *bound* to one when it has a
+/// position and a property row per atom and a property row per bond of that
+/// topology: a set binds the geometries it takes, and [`Self::bind`] binds a
+/// geometry outside a set.
 ///
 /// Its state is shared storage: cloning a geometry, and therefore a set,
 /// copies no coordinates. Editing a geometry whose storage is shared copies
@@ -53,19 +50,18 @@ use super::{
 /// assert_eq!(geometry.occupancies(), None);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Geometry {
     data: Arc<GeometryData>,
 }
 
 impl Geometry {
     /// A non-periodic geometry without properties, occupancies, B-factors,
-    /// velocities, or forces.
+    /// velocities, forces, time, or step.
     ///
     /// The geometry is bound to no topology: it has no bond rows. A set binds
-    /// it when it takes it; bind it with [`Self::bind`] to use it outside a
-    /// set, such as in a [`FrameView`](crate::traj::FrameView) of a topology
-    /// with bonds.
+    /// it when it takes it; bind it with [`Self::bind`] to view it with a
+    /// topology that has bonds.
     pub fn new(positions: Positions) -> Self {
         Self::from_data(GeometryData::new(positions))
     }
@@ -83,15 +79,14 @@ impl Geometry {
     /// geometry stays as it is, sharing its storage.
     ///
     /// ```
-    /// use kekule::structure::{Positions, Geometry};
-    /// use kekule::traj::FrameView;
+    /// use std::sync::Arc;
+    /// use kekule::structure::{Positions, Geometry, StructureView};
     ///
-    /// let topology = kekule::smiles::to_topology("CO")?;
+    /// let topology = Arc::new(kekule::smiles::to_topology("CO")?);
     /// let mut geometry = Geometry::new(Positions::zeros(topology.atom_count()));
-    /// assert!(FrameView::new(&topology, &geometry, None, None).is_err());
+    /// assert!(StructureView::new(&topology, &geometry).is_err());
     /// geometry.bind(&topology)?;
-    /// let frame = FrameView::new(&topology, &geometry, None, Some(0))?;
-    /// assert_eq!(frame.step(), Some(0));
+    /// assert_eq!(StructureView::new(&topology, &geometry)?.atom_count(), 2);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -153,53 +148,6 @@ impl Geometry {
         Ok(Self::from_data(self.data.remap(map, topology, added)?))
     }
 
-    /// The positions for writing in place: a state shared with a clone
-    /// is copied first, once. The caller keeps every value finite.
-    pub(crate) fn positions_in_place(&mut self) -> &mut [Point3] {
-        Arc::make_mut(&mut self.data).positions.as_mut_slice()
-    }
-
-    /// Moves every position by `shift` in place, copying a shared state
-    /// once; the cell, velocities, and forces do not change under a
-    /// translation. On failure some positions have moved, so the caller
-    /// drops the geometry.
-    pub(crate) fn translate_in_place(&mut self, shift: Vector3) -> Result<(), StructureError> {
-        for (index, point) in self.positions_in_place().iter_mut().enumerate() {
-            *point = *point + shift;
-            if !point.is_finite() {
-                return Err(DenseArrayError::NonFinite { index }.into());
-            }
-        }
-        Ok(())
-    }
-
-    /// Applies a rigid transform in place, as
-    /// [`Self::apply_rigid_transform`] does, copying a shared state
-    /// once. On failure the geometry is partly transformed, so the caller
-    /// drops it.
-    pub(crate) fn transform_in_place(
-        &mut self,
-        transform: &RigidTransform,
-    ) -> Result<(), StructureError> {
-        let cell = transform_cell(self.data.cell, *transform)?;
-        let data = Arc::make_mut(&mut self.data);
-        data.cell = cell;
-        for (index, point) in data.positions.as_mut_slice().iter_mut().enumerate() {
-            *point = transform.transform_point(*point);
-            if !point.is_finite() {
-                return Err(DenseArrayError::NonFinite { index }.into());
-            }
-        }
-        let rotate = |vector| transform.transform_vector(vector);
-        if let Some(velocities) = &mut data.velocities {
-            velocities.rotate_in_place(rotate)?;
-        }
-        if let Some(forces) = &mut data.forces {
-            forces.rotate_in_place(rotate)?;
-        }
-        Ok(())
-    }
-
     /// Returns this geometry with a periodic cell.
     #[must_use]
     pub fn with_cell(mut self, cell: PeriodicCell) -> Self {
@@ -259,13 +207,37 @@ impl Geometry {
         b_factor_quantities(&self.data.b_factors)
     }
 
-    /// Borrows this geometry, bound to `topology`, as a structure view.
-    pub(crate) fn structure_view<'a>(
-        &'a self,
-        topology: &'a Arc<Topology>,
-        kind: StructureKind<'a>,
-    ) -> StructureView<'a> {
-        StructureView::bound(topology, self, kind)
+    /// The simulation time, when stated.
+    pub fn time(&self) -> Option<Time> {
+        self.data.time
+    }
+
+    /// The MD step, when stated.
+    pub fn step(&self) -> Option<u64> {
+        self.data.step
+    }
+
+    /// Sets or clears the simulation time.
+    ///
+    /// # Errors
+    ///
+    /// [`StructureError::NonFiniteTime`] for a time that is not finite; the
+    /// geometry is then unchanged.
+    pub fn set_time(&mut self, time: Option<Time>) -> Result<(), StructureError> {
+        if time.is_some_and(|time| !time.is_finite()) {
+            return Err(StructureError::NonFiniteTime);
+        }
+        if self.data.time != time {
+            Arc::make_mut(&mut self.data).time = time;
+        }
+        Ok(())
+    }
+
+    /// Sets or clears the MD step.
+    pub fn set_step(&mut self, step: Option<u64>) {
+        if self.data.step != step {
+            Arc::make_mut(&mut self.data).step = step;
+        }
     }
 
     /// Per-atom velocities (nm/ps), or `None` when the geometry has none.
@@ -415,40 +387,6 @@ impl Geometry {
         Ok(())
     }
 
-    /// Takes the owner values out of the geometry, as a set does with a
-    /// geometry it takes. A geometry without them stays shared.
-    pub(crate) fn take_owner_values(&mut self) -> OwnerProperties {
-        if self.data.properties.owner().is_empty() {
-            return OwnerProperties::new();
-        }
-        std::mem::take(Arc::make_mut(&mut self.data).properties.owner_mut())
-    }
-
-    /// The geometry with `row`'s cells among its owner values, replacing
-    /// values of the same key, as a geometry taken out of its set carries
-    /// them. A geometry without a row or cells stays shared.
-    pub(crate) fn with_row(self, row: Option<super::structure_set::RowView<'_>>) -> Self {
-        match row.filter(|row| !row.is_empty()) {
-            Some(row) => self.with_owner_values(row.to_properties()),
-            None => self,
-        }
-    }
-
-    /// The geometry with `values` among its owner values, replacing values
-    /// of the same key. Without values it stays shared.
-    pub(crate) fn with_owner_values(mut self, values: OwnerProperties) -> Self {
-        if values.is_empty() {
-            return self;
-        }
-        let owner = Arc::make_mut(&mut self.data).properties.owner_mut();
-        for (key, value) in values.iter() {
-            owner
-                .insert(key.clone(), value.clone())
-                .expect("owner values are valid");
-        }
-        self
-    }
-
     /// Runs an edit that changes nothing when it fails. A shared state is
     /// edited as a copy that replaces it only on success, so a failed edit
     /// keeps the state shared.
@@ -469,37 +407,35 @@ impl Geometry {
 /// Dimension-preserving mutable access to a geometry its owner keeps bound
 /// to a topology: the geometry of a [`Structure`]
 /// ([`Structure::geometry_mut`]) or of a
-/// [`FrameBuffer`](crate::traj::FrameBuffer). A
-/// [`StructureSet`](super::StructureSet) lends a
-/// [`SetGeometryMut`](super::SetGeometryMut), which wraps this guard without
-/// its owner values.
+/// [`StructureSet`](super::StructureSet) ([`super::StructureSet::get_mut`]).
 ///
 /// Reads use `Deref`. There is deliberately no `DerefMut`, so no edit changes
 /// the atom count or the bond rows; replace a whole geometry through its
 /// owner, such as [`super::StructureSet::replace`] or
-/// [`Structure::from_parts`]. A set geometry's place belongs to the set
-/// ([`super::StructureSet::set_place`]) and its scalars to the set's
-/// columns; it has no weight.
+/// [`Structure::from_parts`].
+///
+/// A geometry of a set keeps each of its own property keys at the one type
+/// and unit the key has in the other geometries of the set.
 #[derive(Debug)]
 pub struct GeometryMut<'a> {
     geometry: &'a mut Geometry,
+    kinds: Option<&'a mut ScalarKinds>,
 }
 
 impl<'a> GeometryMut<'a> {
     pub(crate) fn new(geometry: &'a mut Geometry) -> Self {
-        Self { geometry }
+        Self {
+            geometry,
+            kinds: None,
+        }
     }
 
-    /// Mutable topology-atom columns, copying a shared geometry first.
-    pub(crate) fn atom_properties_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
-        let properties = &mut Arc::make_mut(&mut self.geometry.data).properties;
-        PropertyTableMut::new(properties.atom_table_mut(), LiveRows::All, None)
-    }
-
-    /// Mutable topology-bond columns, copying a shared geometry first.
-    pub(crate) fn bond_properties_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
-        let properties = &mut Arc::make_mut(&mut self.geometry.data).properties;
-        PropertyTableMut::new(properties.bond_table_mut(), LiveRows::All, None)
+    /// A geometry of a set whose own property keys keep `kinds`.
+    pub(crate) fn in_set(geometry: &'a mut Geometry, kinds: &'a mut ScalarKinds) -> Self {
+        Self {
+            geometry,
+            kinds: Some(kinds),
+        }
     }
 }
 
@@ -512,6 +448,16 @@ impl std::ops::Deref for GeometryMut<'_> {
 }
 
 impl GeometryMut<'_> {
+    /// Sets or clears the time; see [`Geometry::set_time`].
+    pub fn set_time(&mut self, time: Option<Time>) -> Result<(), StructureError> {
+        self.geometry.set_time(time)
+    }
+
+    /// Sets or clears the MD step; see [`Geometry::set_step`].
+    pub fn set_step(&mut self, step: Option<u64>) {
+        self.geometry.set_step(step);
+    }
+
     /// Sets or clears velocities; see [`Geometry::set_velocities`].
     pub fn set_velocities(&mut self, velocities: Option<Velocities>) -> Result<(), StructureError> {
         self.geometry.set_velocities(velocities)
@@ -562,14 +508,40 @@ impl GeometryMut<'_> {
     }
 
     /// Replaces every geometry annotation; see [`Geometry::set_properties`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Geometry::set_properties`], and, in a set,
+    /// [`StructureError::Property`] with [`PropertyError::SetTypeMismatch`]
+    /// for an own value of another type or unit than the key has in the
+    /// other geometries; nothing changes.
     pub fn set_properties(&mut self, properties: GeometryProperties) -> Result<(), StructureError> {
-        self.geometry.set_properties(properties)
+        if let Some(kinds) = self.kinds.as_deref() {
+            if let Some(key) =
+                kinds.mismatch(properties.owner(), Some(self.geometry.properties().owner()))
+            {
+                return Err(StructureError::Property(Box::new(
+                    PropertyError::SetTypeMismatch { key: key.clone() },
+                )));
+            }
+        }
+        let previous = self.geometry.properties().owner().clone();
+        self.geometry.set_properties(properties)?;
+        if let Some(kinds) = self.kinds.as_deref_mut() {
+            kinds.remove(&previous);
+            kinds.add(self.geometry.properties().owner());
+        }
+        Ok(())
     }
 
     /// Length-preserving mutable access to geometry annotations; see
-    /// [`Geometry::properties_mut`].
+    /// [`Geometry::properties_mut`]. In a set, its own values keep one type
+    /// and unit per key across the set.
     pub fn properties_mut(&mut self) -> GeometryPropertiesMut<'_> {
-        self.geometry.properties_mut()
+        GeometryPropertiesMut::in_set(
+            &mut Arc::make_mut(&mut self.geometry.data).properties,
+            self.kinds.as_deref_mut(),
+        )
     }
 
     /// Sets or clears one occupancy; see [`Geometry::set_occupancy`].
