@@ -13,8 +13,8 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 | Collection item view `to_structure()`, `payload().clone()` | Materialize an owned structure or payload while retaining the collection. |
 | `Structure::to_editor()`, `Topology::to_editor()` | Clone into a mutable draft. |
 | `Structure::into_editor()`, `Topology::into_editor()` | Consume the owner into a mutable draft. |
-| `FrameBuffer::into_geometry()` | Consume a buffer; its geometry and place move without copying. |
-| `MemoryTrajectoryWriter::into_structure_set()` | Transfer writer ownership. |
+| `StructureSet::into_geometries()` | Consume a set; its geometries move without copying. |
+| `IndexedFileTrajectoryReader::into_indexed_trajectory()` | Consume a reader into random access by geometry index. |
 | `as_structure_view()` (`AsStructureView`), `PropertyKey::as_str()` | Return borrowed projections. |
 
 Enums that applications show or store, such as `BondOrder`, `MoleculeClass` and

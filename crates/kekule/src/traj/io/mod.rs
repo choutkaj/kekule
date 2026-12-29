@@ -1,19 +1,20 @@
 //! Bounded pure-Rust file codecs for fixed-topology trajectories.
 //!
-//! The codecs implement the reusable frame-buffer streaming contracts of
-//! [`crate::traj`] and use the rest of Kekule only for topology, structural
-//! state, geometry, and units.
+//! The codecs implement the streaming contracts of [`crate::traj`], filling
+//! a caller's [`Geometry`](crate::structure::Geometry) frame by frame, and
+//! use the rest of Kekule only for topology, structural state, geometry, and
+//! units.
 //!
-//! Start with [`read_structure_set`] to load an entire file into an in-memory
-//! [`crate::structure::StructureSet`] in a time order, and [`write_structure_set`]
-//! to save one atomically. The writers also take a set without an order,
-//! which reads back in a time order. Every operation takes its options,
-//! which set the codec and field policies; the defaults detect the format.
-//! Use [`open_trajectory`] for sequential processing with
-//! a reusable frame buffer, and [`open_indexed_trajectory`] for verified random
-//! access, from a cached frame index when the options hold one; its reader
-//! becomes a structure set that reads each geometry from the file when asked
-//! ([`IndexedFile`]). Use [`create_trajectory_writer`] for atomic path-backed writing, or
+//! Start with [`read_structure_set`] to load an entire file into a
+//! [`crate::structure::StructureSet`], each geometry with its frame's time
+//! and step, and [`write_structure_set`] to save one atomically. Every
+//! operation takes its options, which set the codec and field policies; the
+//! defaults detect the format. Use [`open_trajectory`] for sequential
+//! processing into one reused geometry, and [`open_indexed_trajectory`] for
+//! verified random access, from a cached frame index when the options hold
+//! one; its reader becomes an
+//! [`IndexedTrajectory`](crate::traj::IndexedTrajectory) that reads geometry
+//! `i` when asked and loads chosen geometries into a set. Use [`create_trajectory_writer`] for atomic path-backed writing, or
 //! [`create_trajectory_stream_writer`] and [`write_structure_set_to`] for writing
 //! into a host's stream, so that the host places the file. Each operation
 //! takes a topology directly or from its structure set. Path readers expose opening
@@ -77,7 +78,7 @@
 //! O(file-size) index build, store bounded checked offsets with capped geometric
 //! growth, and then decode one complete frame per random read. Decoding
 //! validates into reusable private scratch and publishes transactionally into
-//! the caller's [`crate::traj::FrameBuffer`]. Random reads restore all sequential reader
+//! the caller's [`Geometry`](crate::structure::Geometry). Random reads restore all sequential reader
 //! state before publication. Clean EOF is accepted only between frames,
 //! including through a bounded probe at exact frame/index limits.
 //!
@@ -179,8 +180,8 @@ mod file_reader;
 mod file_writer;
 mod frame_index;
 mod frame_state;
-mod indexed_file;
 mod indexed_reader;
+pub(crate) mod indexed_trajectory;
 mod limits;
 mod metadata;
 mod options;
@@ -207,7 +208,6 @@ pub use file_writer::{
 };
 pub use frame_index::{TrajectoryFileFingerprint, TrajectoryFrameIndex};
 pub use frame_state::FrameTimingPolicy;
-pub use indexed_file::IndexedFile;
 pub use limits::TrajectoryIoLimits;
 pub use metadata::{
     CoordinateEncoding, FieldAvailability, FileTrajectoryMetadata, RandomAccessCapability,

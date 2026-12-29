@@ -257,11 +257,9 @@ pub enum GeometryField {
     /// The origin of a geometry's or frame's periodic cell, the corner its
     /// vectors start from, where it is not the coordinate origin.
     CellOrigin,
-    /// A structure set's time order without times or steps.
-    Order,
-    /// A geometry's or frame's time in a time order.
+    /// A geometry's or frame's time.
     Time,
-    /// A geometry's or frame's MD step in a time order.
+    /// A geometry's or frame's MD step.
     Step,
     /// A geometry's or frame's velocities.
     Velocities,
@@ -275,19 +273,10 @@ pub enum GeometryField {
     Properties,
     /// A structure set's own properties.
     SetProperties,
-    /// A structure set's columns: one value per geometry.
-    SetColumns,
-    /// The periods of a structure set's periodic columns
-    /// ([`StructureSet::period`](crate::structure::StructureSet::period)).
-    SetPeriods,
     /// A structure's crystallographic occupancies.
     Occupancies,
     /// A structure's crystallographic B factors.
     BFactors,
-    /// A geometry's step in a step order.
-    OrderStep,
-    /// A geometry's coordinate in a coordinate order.
-    OrderCoordinate,
 }
 
 impl GeometryField {
@@ -301,8 +290,6 @@ impl GeometryField {
             | GeometryField::BondProperties
             | GeometryField::Properties
             | GeometryField::SetProperties
-            | GeometryField::SetColumns
-            | GeometryField::SetPeriods
             | GeometryField::Occupancies
             | GeometryField::BFactors => "have",
             _ => "has",
@@ -315,7 +302,6 @@ impl fmt::Display for GeometryField {
         formatter.write_str(match self {
             Self::Cell => "periodic cell",
             Self::CellOrigin => "cell origin",
-            Self::Order => "geometry order",
             Self::Time => "time",
             Self::Step => "MD step",
             Self::Velocities => "velocities",
@@ -324,12 +310,8 @@ impl fmt::Display for GeometryField {
             Self::BondProperties => "per-bond geometry properties",
             Self::Properties => "geometry properties",
             Self::SetProperties => "structure set properties",
-            Self::SetColumns => "structure set columns",
-            Self::SetPeriods => "structure set column periods",
             Self::Occupancies => "occupancies",
             Self::BFactors => "B factors",
-            Self::OrderStep => "order step",
-            Self::OrderCoordinate => "order coordinate",
         })
     }
 }

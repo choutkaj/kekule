@@ -7,13 +7,10 @@ use crate::diagnostics::{
     LimitExceeded, Omissions, Resource, UnrepresentablePolicy, WriteOmission, WriteReport,
 };
 use crate::io::write_policy::{
-    check_geometry_state, geometries_with_cells, record_multi_model_structure_set, set_fields,
-    Carries, StatePolicies,
+    check_geometry_state, record_multi_model_structure_set, Carries, StatePolicies,
 };
 use crate::math::Point3;
-use crate::structure::{
-    AsStructureView, GeometryView, Positions, Structure, StructureSet, StructureView,
-};
+use crate::structure::{AsStructureView, Positions, Structure, StructureSet, StructureView};
 use crate::topology::Topology;
 use crate::units::LengthUnit;
 
@@ -30,7 +27,6 @@ const STRUCTURE_CARRIES: Carries = Carries {
 /// What [`write_xyz_to`] checks of each geometry of a set: its cell and
 /// properties. The set checks the geometries' other state.
 const GEOMETRY_CARRIES: Carries = Carries {
-    place: true,
     time: true,
     step: true,
     velocities: true,
@@ -222,10 +218,9 @@ impl XyzWriteOptions {
     }
 
     /// The state of a geometry or frame beyond positions, cells, and
-    /// properties, which XYZ cannot carry: its time, step, or place on an
-    /// order, velocities, and forces, and a frame's occupancies and B
-    /// factors. By default one with any of them fails to write, and so does
-    /// a set with a time order without times or steps. [`write()`](crate::xyz::write)
+    /// properties, which XYZ cannot carry: its time, step, velocities, and
+    /// forces, and a frame's occupancies and B factors. By default one with
+    /// any of them fails to write. [`write()`](crate::xyz::write)
     /// leaves the occupancies and B factors of structures and geometries out
     /// under every policy.
     pub const fn geometry_metadata(&self) -> UnrepresentablePolicy {
@@ -234,8 +229,8 @@ impl XyzWriteOptions {
 
     /// The atom, bond, and own properties of a structure, geometry, or frame,
     /// which XYZ cannot carry; by default one with any of them fails to
-    /// write. So do a structure set's own properties and columns, which an
-    /// omission counts once per geometry.
+    /// write. So do a structure set's own properties, which an omission
+    /// counts once per geometry.
     pub const fn properties(&self) -> UnrepresentablePolicy {
         self.properties
     }
@@ -258,10 +253,6 @@ impl XyzWriteOptions {
 
 /// What [`write()`](crate::xyz::write) writes: one structure as one frame, or
 /// a structure set as one frame per geometry, in geometry order.
-///
-/// A file of several frames reads back as a structure set without an order,
-/// so a set's order is lost: a geometry's place in it follows
-/// [`XyzWriteOptions::geometry_metadata`], with its velocities and forces.
 #[derive(Debug, Clone, Copy)]
 pub struct XyzSource<'a>(Content<'a>);
 
@@ -296,9 +287,9 @@ impl<'a> From<&'a StructureSet> for XyzSource<'a> {
     }
 }
 
-impl<'a> From<GeometryView<'a>> for XyzSource<'a> {
-    fn from(geometry: GeometryView<'a>) -> Self {
-        Self(Content::Structure(geometry.as_structure_view()))
+impl<'a> From<StructureView<'a>> for XyzSource<'a> {
+    fn from(view: StructureView<'a>) -> Self {
+        Self(Content::Structure(view))
     }
 }
 
@@ -349,7 +340,7 @@ fn unrepresentable(field: GeometryField, geometry: usize) -> FormatError {
     )
     .with_detail(FormatErrorDetail::UnrepresentableState(field));
     match field {
-        GeometryField::Order | GeometryField::SetProperties | GeometryField::SetPeriods => error,
+        GeometryField::SetProperties => error,
         _ => error.in_record(geometry),
     }
 }
@@ -399,26 +390,18 @@ pub(crate) fn write_xyz_to<'a>(
                     "The structure set has no geometries.",
                 ));
             }
-            if !set.is_in_memory() {
-                return Err(fail(
-                    DiagnosticKind::Unsupported,
-                    "The structure set needs its geometries in memory.",
-                ));
-            }
-            // The set's properties and columns fail once for the whole set.
-            // Omitted, the check of each geometry below records them.
-            if let Some(&field) = set_fields(set).first() {
-                if options.properties == UnrepresentablePolicy::Fail {
-                    // The columns fail at the first geometry with cells.
-                    let geometry = geometries_with_cells(set).next().unwrap_or(0);
-                    return Err(unrepresentable(field, geometry + 1));
-                }
-            }
+            // The set's properties fail or are left out once for the set.
             let mut omitted = Vec::new();
-            let views = set
-                .iter()
-                .map(|geometry| geometry.as_structure_view())
-                .collect::<Vec<_>>();
+            if !set.properties().is_empty() {
+                if options.properties == UnrepresentablePolicy::Fail {
+                    return Err(unrepresentable(GeometryField::SetProperties, 1));
+                }
+                omitted.push(WriteOmission::GeometryState {
+                    field: GeometryField::SetProperties,
+                    geometries: set.len(),
+                });
+            }
+            let views = set.iter().collect::<Vec<_>>();
             // The set-level check below decides about the rest.
             for (record, &view) in (1..).zip(&views) {
                 omitted.extend(

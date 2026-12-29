@@ -789,7 +789,7 @@ fn push_geometry(
     let factor = unit.nm_per_unit();
     let positions =
         Positions::from_scaled(points, factor).map_err(|error| geometry_error(error, frame))?;
-    set.push(Geometry::new(positions), None)
+    set.push(Geometry::new(positions))
         .map(|_| ())
         .map_err(|error| geometry_error(error, frame))
 }

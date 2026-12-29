@@ -196,61 +196,6 @@ impl Clustering {
             .collect())
     }
 
-    /// The clustering of a set of the geometries `indices`, in that order,
-    /// as [`StructureSet::select`](crate::structure::StructureSet::select)
-    /// copies them. Every cluster with a listed geometry stays, in cluster
-    /// order, represented by the first copy of its representative or, when
-    /// that is not listed, by its first listed geometry. A geometry listed
-    /// twice is in its cluster twice.
-    ///
-    /// # Errors
-    ///
-    /// [`ClusteringError::IndexOutOfRange`] for the first index outside the
-    /// clustering.
-    pub fn select(
-        &self,
-        indices: impl IntoIterator<Item = usize>,
-    ) -> Result<Self, ClusteringError> {
-        let indices = indices
-            .into_iter()
-            .map(|geometry| self.check(geometry))
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut renumbered = vec![None; self.cluster_count()];
-        for geometry in &indices {
-            if let Some(cluster) = self.cluster_of[*geometry] {
-                renumbered[cluster] = Some(0);
-            }
-        }
-        let mut count = 0;
-        for cluster in renumbered.iter_mut().flatten() {
-            *cluster = count;
-            count += 1;
-        }
-        let cluster_of = indices
-            .iter()
-            .map(|geometry| self.cluster_of[*geometry].and_then(|cluster| renumbered[cluster]))
-            .collect::<Vec<_>>();
-        let mut representatives = vec![None; count];
-        for (copy, geometry) in indices.iter().enumerate() {
-            if let Some(old) = self.cluster_of[*geometry] {
-                if self.representatives[old] == *geometry {
-                    representatives[cluster_of[copy].expect("a listed cluster stays")]
-                        .get_or_insert(copy);
-                }
-            }
-        }
-        for (copy, cluster) in cluster_of.iter().enumerate() {
-            if let Some(cluster) = cluster {
-                representatives[*cluster].get_or_insert(copy);
-            }
-        }
-        let representatives = representatives
-            .into_iter()
-            .map(|copy| copy.expect("every kept cluster has a listed geometry"))
-            .collect();
-        Ok(Self::from_parts_unchecked(cluster_of, representatives))
-    }
-
     /// The geometries of the clusters `clusters`, in that order, each
     /// cluster's by increasing index: what selecting whole clusters keeps.
     /// A cluster listed twice is listed twice.
@@ -272,16 +217,5 @@ impl Clustering {
             geometries.extend(self.members(cluster));
         }
         Ok(geometries)
-    }
-
-    fn check(&self, geometry: usize) -> Result<usize, ClusteringError> {
-        if geometry >= self.len() {
-            return Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
-                Countable::Geometry,
-                geometry,
-                self.len(),
-            )));
-        }
-        Ok(geometry)
     }
 }

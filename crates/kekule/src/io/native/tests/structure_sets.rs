@@ -1,35 +1,12 @@
-//! Rejection of hostile structure set files, kind 4: stored provenance and
-//! values of a geometry of its own are checked.
+//! Rejection of hostile structure set files, kind 4: stored provenance is
+//! checked.
 
 use super::provenance::{find, parts, provenance, read, resealed};
 use crate::diagnostics::{DiagnosticKind, Format};
-use crate::math::Point3;
 use crate::native::{self, NativeSource, NativeWriteOptions};
-use crate::structure::{Geometry, Order, Positions, StructureSet};
 
-/// Steps that mark where the order is stored.
-const STEPS: [u64; 3] = [
-    0x1111_2222_3333_4444,
-    0x1111_2222_3333_4445,
-    0x1111_2222_3333_4446,
-];
-const X: [f64; 3] = [0.111_111, 0.222_222, 0.333_333];
-/// Three one-atom geometries at [`X`] nm in `order`.
-fn geometries(order: Order) -> StructureSet {
-    let topology = crate::smiles::to_topology("O").unwrap();
-    let geometries =
-        X.map(|x| Geometry::new(Positions::from_nm([Point3::new(x, 0.0, 0.0)]).unwrap()));
-    let mut set = StructureSet::from_geometries(topology, geometries).unwrap();
-    set.set_order(Some(order)).unwrap();
-    set
-}
-
-/// `bytes` with `patch` at `offset`, resealed.
-fn patched(bytes: &[u8], offset: usize, patch: &[u8]) -> Vec<u8> {
-    let mut corrupted = bytes.to_vec();
-    corrupted[offset..offset + patch.len()].copy_from_slice(patch);
-    resealed(corrupted)
-}
+/// Steps that mark where the geometries' steps are stored.
+const STEPS: [u64; 2] = [0x1111_2222_3333_4444, 0x1111_2222_3333_4445];
 
 /// `bytes` cut at `offset`, with the trailer, resealed.
 fn cut(bytes: &[u8], offset: usize) -> Vec<u8> {
@@ -38,26 +15,13 @@ fn cut(bytes: &[u8], offset: usize) -> Vec<u8> {
     resealed(cut)
 }
 
-/// Asserts that `bytes` fail to read as an invalid value whose message
-/// contains `message`.
-fn assert_invalid(bytes: &[u8], message: &str, case: &str) {
-    let error = read(bytes).unwrap_err();
-    assert_eq!(error.format(), Format::Native, "{case}: {error}");
-    assert_eq!(
-        error.kind(),
-        DiagnosticKind::InvalidValue,
-        "{case}: {error}"
-    );
-    assert!(error.to_string().contains(message), "{case}: {error}");
-}
-
 #[test]
 fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     let (_, mut set) = parts();
-    set.set_order(Some(Order::Step(STEPS[..2].to_vec())))
-        .unwrap();
     assert_eq!(set.len(), 2);
-    assert_eq!(set.order(), Some(&Order::Step(STEPS[..2].to_vec())));
+    for (index, step) in STEPS.into_iter().enumerate() {
+        set.get_mut(index).unwrap().set_step(Some(step));
+    }
     let provenances = vec![provenance(false), provenance(false)];
     let bytes = native::write(
         NativeSource::sourced_structure_set(&set, &provenances),
@@ -72,22 +36,34 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
         .0;
     assert_eq!(plain[12], 4);
 
-    // An empty column table follows the two steps, the provenance flag ends
-    // the set record, and the set chunk ends. The first geometry's chunk
+    // The set record holds no owner values, the two geometries, and the
+    // provenance flag, and the set chunk ends. The first geometry's chunk
     // follows, its positions first.
-    let steps = find(&bytes, &STEPS[0].to_le_bytes());
-    assert_eq!(bytes[steps + 8..steps + 16], STEPS[1].to_le_bytes());
-    assert_eq!(bytes[steps + 16..steps + 20], 2u32.to_le_bytes(), "rows");
-    assert_eq!(bytes[steps + 20..steps + 24], 0u32.to_le_bytes(), "columns");
-    assert_eq!((bytes[steps + 24], plain[steps + 24]), (1, 0), "provenance");
-    assert_eq!(bytes[steps + 25..steps + 29], 0u32.to_le_bytes(), "the end");
-    let flag = steps + 24;
+    let record = find(&bytes, b"SSET") + 8;
+    assert_eq!(bytes[record - 4..record], 9u32.to_le_bytes(), "the block");
+    assert_eq!(
+        bytes[record..record + 4],
+        0u32.to_le_bytes(),
+        "owner values"
+    );
+    assert_eq!(
+        bytes[record + 4..record + 8],
+        2u32.to_le_bytes(),
+        "geometries"
+    );
+    assert_eq!((bytes[record + 8], plain[record + 8]), (1, 0), "provenance");
+    assert_eq!(
+        bytes[record + 9..record + 13],
+        0u32.to_le_bytes(),
+        "the end"
+    );
+    let flag = record + 8;
     assert_eq!(bytes[..flag], plain[..flag]);
     assert_eq!(
         bytes[flag + 1..plain.len() - 8],
         plain[flag + 1..plain.len() - 8]
     );
-    let geometry = steps + 29;
+    let geometry = record + 13;
     assert_eq!(&bytes[geometry..geometry + 4], b"GEOM");
     let first = set.get(0).unwrap().positions().values()[0];
     let stored = [first.x, first.y, first.z]
@@ -95,15 +71,13 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
         .flat_map(|value| value.to_le_bytes())
         .collect::<Vec<_>>();
     assert_eq!(bytes[geometry + 8..geometry + 32], stored);
-    // A description has no provenance.
-    let error = read(&patched(&bytes, geometry, b"GEXT")).unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
-    assert!(
-        error
-            .to_string()
-            .contains("A structure set description states provenance."),
-        "{error}"
-    );
+    // Each geometry's step follows its absent time, and ends its record
+    // without a cell origin.
+    for step in STEPS {
+        let at = find(&bytes, &step.to_le_bytes());
+        assert_eq!(bytes[at - 2..at], [0, 1], "no time, then a step");
+        assert_eq!(bytes[at + 8..at + 12], 0u32.to_le_bytes(), "the end");
+    }
     // A plain set does not take provenance.
     let mut unflagged = bytes.clone();
     unflagged[flag] = 0;
@@ -120,40 +94,4 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     extra.extend_from_slice(one);
     extra.extend_from_slice(&bytes[bytes.len() - 8..]);
     assert_eq!(read(&resealed(extra)).unwrap_err().format(), Format::Native);
-}
-
-/// [`geometries`] in a step order of [`STEPS`], whose geometries 0 and 1
-/// hold the owner value `replica` as `first` and `second`, past the set's
-/// checks.
-fn with_owner_values(
-    first: crate::properties::PropertyValue,
-    second: crate::properties::PropertyValue,
-) -> StructureSet {
-    let mut set = geometries(Order::Step(STEPS.to_vec()));
-    let key = crate::properties::PropertyKey::new("replica").unwrap();
-    let crate::structure::Storage::Memory(stored) = set.storage_mut() else {
-        unreachable!("the set is in memory")
-    };
-    for (geometry, value) in stored.iter_mut().zip([first, second]) {
-        geometry
-            .properties_mut()
-            .owner_mut()
-            .insert(key.clone(), value)
-            .unwrap();
-    }
-    set
-}
-
-#[test]
-fn a_set_geometry_with_values_of_its_own_fails_to_read() {
-    use crate::properties::PropertyValue;
-    let set = with_owner_values(PropertyValue::Int(4), PropertyValue::Int(5));
-    let bytes = native::write(&set, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    assert_invalid(
-        &bytes,
-        "A geometry of the structure set has values of its own. The set's columns hold them.",
-        "values of a geometry",
-    );
 }

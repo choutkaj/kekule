@@ -159,7 +159,7 @@ fn assemble(
     let shared_atom_identity = provenance_identity(&first.provenance);
     let mut set = StructureSet::new(Arc::clone(&shared_topology));
     let (first_structure, first_provenance, first_report) = first.into_parts();
-    set.push(Geometry::from_structure(first_structure), None)
+    set.push(Geometry::from_structure(first_structure))
         .map_err(assembly_error)?;
     let mut provenances = vec![first_provenance];
     let mut reports = vec![first_report];
@@ -193,7 +193,7 @@ fn assemble(
         {
             return Err(inconsistent_dense_atom_order(model_id));
         }
-        set.push(Geometry::from_structure(structure), None)
+        set.push(Geometry::from_structure(structure))
             .map_err(assembly_error)?;
         provenances.push(provenance);
         reports.push(report);

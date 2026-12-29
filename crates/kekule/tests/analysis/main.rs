@@ -18,7 +18,6 @@ mod rmsd_scopes;
 mod sequence_correspondence;
 mod streaming_accumulators;
 mod streaming_bond_dihedrals;
-mod structure_set_readers;
 mod structure_sets;
 #[path = "../support/mod.rs"]
 mod support;

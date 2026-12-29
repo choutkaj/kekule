@@ -843,7 +843,10 @@ fn coordinate_models_become_geometries() {
         .interpret_structure_set(Default::default())
         .unwrap();
     assert_eq!(set.structure_set().len(), 2);
-    assert_eq!(set.structure_set().order(), None);
+    assert!(set
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     // One water topology; each model's coordinates are its geometry's, the
     // second shifted by 5 A along x.
     let topology = set.structure_set().topology();
@@ -2059,7 +2062,9 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     let set = StructureSet::from_structures([first, second]).unwrap();
     assert!(std::sync::Arc::ptr_eq(&set.shared_topology(), &topology));
     assert_eq!(set.len(), 2);
-    assert_eq!(set.order(), None);
+    assert!(set
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     for (geometry, structure) in set.iter().zip(&expected) {
         assert_eq!(geometry.positions(), structure.positions());
         assert_eq!(geometry.cell(), structure.cell());
@@ -2073,9 +2078,8 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
             geometry.properties().bonds(),
             structure.properties().bonds()
         );
-        assert!(geometry.properties().owner().is_empty());
         assert_eq!(
-            &geometry.row().unwrap().to_properties(),
+            geometry.properties().owner(),
             structure.properties().owner()
         );
     }

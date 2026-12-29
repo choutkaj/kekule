@@ -7,7 +7,7 @@ use crate::diagnostics::{
 use std::fmt;
 
 use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
-use crate::structure::{SetRequirement, StructureError, StructureSetReadError, StructureView};
+use crate::structure::{StructureError, StructureView};
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
 use crate::units::Length;
 
@@ -580,12 +580,8 @@ pub enum AlignmentError {
     },
     /// A fitted transform could not be applied to one item's state.
     Transform(StructureError),
-    /// A geometry cannot be read; see the source.
-    Read(StructureSetReadError),
-    /// The structure set lacks what the operation needs: superposing a set
-    /// edits its geometries, so they must be in memory
-    /// ([`SetRequirement::InMemory`]).
-    Missing(SetRequirement),
+    /// A listed geometry index does not exist.
+    GeometryOutOfRange(IndexOutOfRange),
     /// The measurement was cancelled.
     Cancelled(Cancelled),
 }
@@ -687,8 +683,7 @@ impl fmt::Display for AlignmentError {
             Self::ReferenceOutOfRange(error) => error.fmt(formatter),
             Self::Item { index, .. } => write!(formatter, "Cannot align structure {index}."),
             Self::Transform(_) => formatter.write_str("Cannot apply the fitted transform."),
-            Self::Read(error) => fmt::Display::fmt(error, formatter),
-            Self::Missing(requirement) => write!(formatter, "The structure set {requirement}."),
+            Self::GeometryOutOfRange(error) => error.fmt(formatter),
             Self::Cancelled(error) => fmt::Display::fmt(error, formatter),
         }
     }
@@ -711,8 +706,6 @@ impl std::error::Error for AlignmentError {
             Self::InvalidRigidTransform(error) => Some(error),
             Self::Item { source, .. } => Some(source.as_ref()),
             Self::Transform(error) => Some(error),
-            Self::Read(error) => std::error::Error::source(error),
-            Self::Missing(_) => None,
             _ => None,
         }
     }

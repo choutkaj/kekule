@@ -2,7 +2,7 @@
 //! frame, and temporal unwrapping.
 //!
 //! These operations change positions only, in place. The shared topology, cells,
-//! velocities, forces, order, columns, and all properties are retained.
+//! velocities, forces, times, steps, and all properties are retained.
 //! Set functions publish only after every geometry succeeds; clone the set first
 //! to keep the original. Every processed geometry must have a periodic cell.
 //!
@@ -14,9 +14,9 @@
 //! search permits up to one million candidates per displacement and fails explicitly
 //! for cells requiring more; it never substitutes an approximate image silently.
 //!
-//! Set functions operate on an in-memory [`StructureSet`], whose geometries they
-//! call frames; [`MoleculeImager`] and [`TrajectoryUnwrapper`] apply the same
-//! operations to streamed [`FrameBuffer`](crate::traj::FrameBuffer)s.
+//! Set functions operate on a [`StructureSet`], whose geometries they call
+//! frames; [`MoleculeImager`] and [`TrajectoryUnwrapper`] apply the same
+//! operations to streamed [`Geometry`](crate::structure::Geometry) frames.
 //!
 //! # Examples
 //!
@@ -82,7 +82,7 @@
 //! let topology = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?
 //!     .interpret(Default::default())?.into_topology();
 //! let mut reader = open_trajectory("trajectory.xtc", topology.clone(), Default::default())?;
-//! let mut frame = reader.frame_buffer();
+//! let mut frame = kekule::structure::Geometry::default();
 //! let imager = MoleculeImager::new(topology.clone());
 //! let mut unwrapper = TrajectoryUnwrapper::new(topology);
 //! let mut index = 0;

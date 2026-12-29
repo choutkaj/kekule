@@ -19,15 +19,17 @@ use kekule::traj::io::{
     TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
-    FrameBuffer, FrameData, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
-    TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
+    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
 use kekule::units::{Length, LengthUnit, Time};
 use kekule::xyz::{XyzParseOptions, XyzWriteOptions};
 use sha2::{Digest, Sha256};
 
 use crate::support;
+use crate::support::FrameExt as _;
 use kekule::structure::Positions;
+use kekule::structure::{Geometry, Velocities};
 use support::{
     codec_error, codec_kind, seen, topology as build_topology, x_coordinates as point_xs,
     GuardedCursor,
@@ -44,7 +46,7 @@ fn water_topology() -> Arc<Topology> {
     build_topology(&["O", "H", "H"], &[(0, 1), (0, 2)])
 }
 
-fn assert_xs_close(buffer: &FrameBuffer, expected: &[f64]) {
+fn assert_xs_close(buffer: &Geometry, expected: &[f64]) {
     let actual = point_xs(buffer);
     assert_eq!(actual.len(), expected.len());
     for (actual, expected) in actual.into_iter().zip(expected) {
@@ -95,22 +97,19 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
             .with_source_label("memory.xyz"),
     )
     .unwrap();
-    support::assert_rejects_unrelated_buffer(&mut reader);
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     let pointer = buffer.positions().values().as_ptr();
-    buffer.geometry_mut().set_cell(Some(
+    buffer.set_cell(Some(
         PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap(),
     ));
     buffer
-        .set_velocities(Some(&[
-            Vector3::new(1.0, 0.0, 0.0),
-            Vector3::new(2.0, 0.0, 0.0),
-        ]))
+        .set_velocities(Some(
+            Velocities::new([Vector3::new(1.0, 0.0, 0.0), Vector3::new(2.0, 0.0, 0.0)]).unwrap(),
+        ))
         .unwrap();
     buffer.set_time(Some(Time::from_ps(1.0))).unwrap();
     buffer.set_step(Some(7));
     buffer
-        .geometry_mut()
         .properties_mut()
         .owner_mut()
         .insert(
@@ -123,9 +122,9 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
     assert_xs_close(&buffer, &[0.0, 0.3]);
     assert_eq!(buffer.positions().values().as_ptr(), pointer);
     assert!(buffer.cell().is_none());
-    assert!(buffer.frame_view().velocities().is_none());
-    assert!(buffer.frame_view().time().is_none());
-    assert!(buffer.frame_view().step().is_none());
+    assert!(buffer.velocities().is_none());
+    assert!(buffer.time().is_none());
+    assert!(buffer.step().is_none());
     assert!(buffer.properties().is_empty());
 
     assert!(reader.read_next(&mut buffer).unwrap());
@@ -149,7 +148,7 @@ fn xyz_units_elements_limits_and_late_failures_are_explicit() {
         .with_source_label("nanometers.xyz"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     reader.read_next(&mut buffer).unwrap();
     assert_xs_close(&buffer, &[0.1, 0.4]);
 
@@ -176,14 +175,11 @@ fn xyz_units_elements_limits_and_late_failures_are_explicit() {
                 .with_source_label("bad.xyz"),
         )
         .unwrap();
-        let mut destination = FrameBuffer::new(Arc::clone(&topology));
-        destination
-            .replace_from_data(FrameData::new(
-                &Positions::from_angstrom([Point3::new(9.0, 0.0, 0.0), Point3::new(8.0, 0.0, 0.0)])
-                    .unwrap()
-                    .into_values(),
-            ))
-            .unwrap();
+        let mut destination = Geometry::new(
+            Positions::from_angstrom([Point3::new(9.0, 0.0, 0.0), Point3::new(8.0, 0.0, 0.0)])
+                .unwrap(),
+        )
+        .bound(&topology);
         let before = point_xs(&destination);
         let error = reader.read_next(&mut destination).unwrap_err();
         assert_eq!(codec_kind(&error), Some(expected));
@@ -200,11 +196,7 @@ fn xyz_units_elements_limits_and_late_failures_are_explicit() {
     )
     .unwrap();
     assert_eq!(
-        codec_kind(
-            &reader
-                .read_next(&mut FrameBuffer::new(topology))
-                .unwrap_err()
-        ),
+        codec_kind(&reader.read_next(&mut super::blank(&topology)).unwrap_err()),
         Some(TrajectoryIoErrorKind::LimitExceeded)
     );
 }
@@ -221,7 +213,7 @@ fn indexed_xyz_matches_sequential_and_random_reads_preserve_cursor() {
     )
     .unwrap();
     assert_eq!(reader.frame_count(), Some(2));
-    let mut buffer = FrameBuffer::new(topology);
+    let mut buffer = super::blank(&topology);
 
     reader.read_frame(1, &mut buffer).unwrap();
     assert_xs_close(&buffer, &[0.1, 0.4]);
@@ -279,12 +271,7 @@ H 4.0 5.0 6.0
 fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
     let topology = topology();
     let points = [Point3::new(1.25, 2.5, 3.75), Point3::new(4.0, 5.0, 6.0)];
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
-    buffer
-        .replace_from_data(FrameData::new(
-            &Positions::from_angstrom(points).unwrap().into_values(),
-        ))
-        .unwrap();
+    let mut buffer = Geometry::new(Positions::from_angstrom(points).unwrap()).bound(&topology);
 
     let mut writer = XyzWriter::new(
         Vec::new(),
@@ -299,8 +286,8 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
         .with_source_label("memory.xyz"),
     )
     .unwrap();
-    writer.write_frame(buffer.frame_view()).unwrap();
-    writer.write_frame(buffer.frame_view()).unwrap();
+    writer.write_frame(buffer.view(&topology)).unwrap();
+    writer.write_frame(buffer.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap();
 
     let mut reader = XyzReader::new(
@@ -311,7 +298,7 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
             .with_source_label("round-trip.xyz"),
     )
     .unwrap();
-    let mut decoded = FrameBuffer::new(Arc::clone(&topology));
+    let mut decoded = super::blank(&topology);
     assert!(reader.read_next(&mut decoded).unwrap());
     assert_eq!(decoded.positions().values(), buffer.positions().values());
     assert!(reader.read_next(&mut decoded).unwrap());
@@ -320,17 +307,16 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
     buffer.set_step(Some(1));
     let mut strict = XyzWriter::new(
         Vec::new(),
-        topology,
+        Arc::clone(&topology),
         TrajectoryWriteOptions::new(TrajectoryFormat::Xyz).with_source_label("strict.xyz"),
     )
     .unwrap();
     assert_eq!(
-        codec_kind(&strict.write_frame(buffer.frame_view()).unwrap_err()),
+        codec_kind(&strict.write_frame(buffer.view(&topology)).unwrap_err()),
         Some(TrajectoryIoErrorKind::UnsupportedField)
     );
     buffer.set_step(None);
     buffer
-        .geometry_mut()
         .properties_mut()
         .bonds_mut()
         .insert(
@@ -342,7 +328,7 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
         )
         .unwrap();
     assert_eq!(
-        codec_kind(&strict.write_frame(buffer.frame_view()).unwrap_err()),
+        codec_kind(&strict.write_frame(buffer.view(&topology)).unwrap_err()),
         Some(TrajectoryIoErrorKind::UnsupportedField)
     );
 }
@@ -372,9 +358,7 @@ fn path_detection_metadata_indexing_and_atomic_finish_are_bounded() {
         sequential.metadata().random_access(),
         RandomAccessCapability::SequentialOnly
     );
-    assert!(sequential
-        .read_next(&mut FrameBuffer::new(Arc::clone(&topology)))
-        .unwrap());
+    assert!(sequential.read_next(&mut super::blank(&topology)).unwrap());
 
     let indexed = open_indexed_trajectory(
         &path,
@@ -413,19 +397,14 @@ fn path_detection_metadata_indexing_and_atomic_finish_are_bounded() {
 
     let output = temporary_path(Some("xyz"));
     let points = [Point3::new(1.0, 2.0, 3.0), Point3::new(4.0, 5.0, 6.0)];
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
-    buffer
-        .replace_from_data(FrameData::new(
-            &Positions::from_angstrom(points).unwrap().into_values(),
-        ))
-        .unwrap();
+    let buffer = Geometry::new(Positions::from_angstrom(points).unwrap()).bound(&topology);
     let mut writer = create_trajectory_writer(
         &output,
         Arc::clone(&topology),
         TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
     )
     .unwrap();
-    writer.write_frame(buffer.frame_view()).unwrap();
+    writer.write_frame(buffer.view(&topology)).unwrap();
     assert!(!output.exists());
     writer.finish().unwrap();
     assert!(output.exists());
@@ -440,11 +419,11 @@ fn path_detection_metadata_indexing_and_atomic_finish_are_bounded() {
     {
         let mut writer = create_trajectory_writer(
             &unfinished,
-            topology,
+            Arc::clone(&topology),
             TrajectoryWriteOptions::new(TrajectoryFormat::Xyz),
         )
         .unwrap();
-        writer.write_frame(buffer.frame_view()).unwrap();
+        writer.write_frame(buffer.view(&topology)).unwrap();
     }
     assert!(!unfinished.exists());
 
@@ -503,7 +482,7 @@ fn xyz_exact_frame_and_index_limits_still_allow_clean_eof() {
             .with_source_label("exact-limit.xyz"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
@@ -541,7 +520,7 @@ fn xyz_frame_byte_limit_charges_exact_source_bytes_including_terminators() {
                     .with_source_label("frame-bytes.xyz"),
             )
             .unwrap();
-            let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+            let mut buffer = super::blank(&topology);
             let first = reader.read_next(&mut buffer);
             (first, point_xs(&buffer), reader.read_next(&mut buffer))
         };
@@ -579,7 +558,7 @@ fn read_first_xyz_frame<R: BufRead>(
     stream: R,
     topology: &Arc<Topology>,
     max_scratch_bytes: usize,
-) -> (Result<bool, TrajectoryIoError>, FrameBuffer) {
+) -> (Result<bool, TrajectoryIoError>, Geometry) {
     let mut reader = XyzReader::new(
         stream,
         Arc::clone(topology),
@@ -588,7 +567,7 @@ fn read_first_xyz_frame<R: BufRead>(
             .with_source_label("scratch.xyz"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(topology));
+    let mut destination = Geometry::default();
     let result = reader.read_next(&mut destination);
     if result == Ok(true) {
         assert_eq!(reader.read_next(&mut destination), Ok(false));
@@ -617,7 +596,7 @@ fn xyz_line_buffer_shares_the_scratch_budget_with_positions() {
             ),
         )
     };
-    let untouched = support::buffer_snapshot(&FrameBuffer::new(Arc::clone(&topology)));
+    let untouched = support::buffer_snapshot(&Geometry::default());
 
     // A seven-byte buffer splits the comment across many chunks; the result
     // must not depend on how the stream is buffered.
@@ -676,7 +655,7 @@ fn xyz_limits_probe_but_do_not_parse_or_consume_frame_n_plus_one() {
             .with_source_label("guarded-sequential.xyz"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
     assert_eq!(
         codec_kind(&reader.read_next(&mut destination).unwrap_err()),
@@ -751,7 +730,7 @@ fn independently_generated_ase_fixture_matches_expected_frames() {
             .with_source_label("ase-3.26.0-water.xyz"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(topology);
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert_xs_close(&buffer, &[0.0, 0.09572, -0.0239987]);
     assert!(reader.read_next(&mut buffer).unwrap());
@@ -775,7 +754,7 @@ fn xyz_streams_debug_their_options_and_progress_without_their_stream() {
         open_options.clone(),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert_eq!(
         format!("{reader:?}"),
@@ -836,7 +815,7 @@ fn interpreted_xyz_topology_streams_every_frame_of_its_file() {
         XyzReadOptions::default(),
     )
     .unwrap();
-    let mut frame = reader.frame_buffer();
+    let mut frame = Geometry::default();
     let mut z = Vec::new();
     while reader.read_next(&mut frame).unwrap() {
         z.push(
@@ -855,15 +834,10 @@ fn interpreted_xyz_topology_streams_every_frame_of_its_file() {
 /// Writes one all-zero frame of `topology` and returns the text and report.
 fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
     let points = vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()];
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
-    buffer
-        .replace_from_data(FrameData::new(
-            &Positions::from_angstrom(points).unwrap().into_values(),
-        ))
-        .unwrap();
+    let buffer = Geometry::new(Positions::from_angstrom(points).unwrap()).bound(&topology);
     let mut writer = XyzWriter::new(
         Vec::new(),
-        topology,
+        Arc::clone(&topology),
         TrajectoryWriteOptions::from(
             XyzWriteOptions::default()
                 .with_decimal_places(1)
@@ -874,7 +848,7 @@ fn write_one_frame(topology: Arc<Topology>) -> (String, WriteReport) {
         .with_source_label("report.xyz"),
     )
     .unwrap();
-    writer.write_frame(buffer.frame_view()).unwrap();
+    writer.write_frame(buffer.view(&topology)).unwrap();
     let report = writer.report().clone();
     let text = String::from_utf8(writer.finish().unwrap()).unwrap();
     (text, report)
@@ -1094,7 +1068,7 @@ fn frame_xs(text: &str, options: &XyzReadOptions) -> Result<Vec<Vec<f64>>, Traje
         Arc::clone(&topology),
         TrajectoryOpenOptions::from(options.clone()),
     )?;
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     let mut frames = Vec::new();
     while reader.read_next(&mut buffer)? {
         frames.push(point_xs(&buffer));
@@ -1209,7 +1183,7 @@ fn xyz_trajectories_reject_the_frames_the_structure_parser_rejects() {
             strict(),
         )
         .unwrap();
-        let mut buffer = reader.frame_buffer();
+        let mut buffer = Geometry::default();
         let error = loop {
             match reader.read_next(&mut buffer) {
                 Ok(true) => {}

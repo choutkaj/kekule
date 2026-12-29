@@ -32,27 +32,28 @@
 //! use kekule::traj::io::trr::{
 //!     TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrWriteOptions, TrrWriter,
 //! };
-//! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
+//! use kekule::structure::{Geometry, Positions, StructureView};
+//! use kekule::traj::{TrajectoryReader, TrajectoryWriter};
 //!
 //! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
-//! let mut frame = FrameBuffer::new(Arc::clone(&topology));
+//! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! let points = vec![Point3::new(0.25, 0.5, 0.0)];
-//! frame.geometry_mut().set_positions(&points)?;
+//! frame.set_positions(&points)?;
 //! let velocity = Vector3::new(1.0, 0.0, 0.0);
-//! frame.set_velocities(Some(&[velocity]))?;
+//! frame.set_velocities(Some(kekule::structure::Velocities::new([velocity])?))?;
 //! frame.set_step(Some(500));
 //! frame.set_time(Some(Time::from_ps(1.0)))?;
 //!
 //! // Frames without a lambda property need the RequireZero policy.
 //! let options = TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
 //! let mut writer = TrrWriter::new(Vec::new(), Arc::clone(&topology), options)?;
-//! writer.write_frame(frame.frame_view())?;
+//! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //!
 //! let read_options = TrrReadOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
 //! let mut reader = TrrReader::new(Cursor::new(bytes), topology, read_options)?;
-//! let mut buffer = reader.frame_buffer();
+//! let mut buffer = Geometry::default();
 //! assert!(reader.read_next(&mut buffer)?);
 //! assert_eq!(buffer.step(), Some(500));
 //! assert_eq!(buffer.time().unwrap().as_ps(), 1.0);
@@ -66,7 +67,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::traj::FrameView;
+use crate::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
@@ -78,14 +79,12 @@ use crate::diagnostics::{
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::properties::PropertyUnit;
 use crate::properties::{OwnerProperties, PropertyValue};
-use crate::structure::RowView;
 use crate::topology::Topology;
 use crate::traj::io::DecodedGeometry;
 use crate::traj::{
-    FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryReader, TrajectoryWriter,
 };
-use std::borrow::Cow;
 
 use super::cell::{gromacs_cell, standard_orientation};
 use super::codec::{

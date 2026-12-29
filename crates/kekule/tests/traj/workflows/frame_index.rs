@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use kekule::diagnostics::{Cancellation, Cancelled};
 use kekule::math::Point3;
 use kekule::parallel::{Progress, Run};
-use kekule::structure::Positions;
+use kekule::structure::{Geometry, Positions};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::{DcdReadOptions, DcdTimePolicy};
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrScalarPrecision, TrrWriteOptions, TrrWriter};
@@ -19,12 +19,12 @@ use kekule::traj::io::{
 };
 use kekule::traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    TrajectoryIoOperation, TrajectoryWriter,
 };
 use kekule::units::Time;
 
 use crate::support;
-use support::{linear_carbon_topology, topology, Frame};
+use support::{linear_carbon_topology, topology, Frame, FrameExt};
 
 /// A scratch directory removed on drop.
 struct Directory(PathBuf);
@@ -84,7 +84,7 @@ fn fixtures() -> [(&'static str, Arc<Topology>); 4] {
 }
 
 fn frames(reader: &mut IndexedFileTrajectoryReader) -> Vec<Frame> {
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     (0..reader.frame_count().unwrap())
         .map(|index| {
             reader.read_frame(index, &mut buffer).unwrap();
@@ -254,7 +254,7 @@ fn exported_indexes_reopen_every_format_with_identical_frames_and_metadata() {
             }]
         );
         // Random reads in any order, then sequential reads, match the scan.
-        let mut buffer = reopened.frame_buffer();
+        let mut buffer = Geometry::default();
         for index in (0..expected.len()).rev() {
             reopened.read_frame(index, &mut buffer).unwrap();
             assert_eq!(Frame::of(&buffer), expected[index], "{name}");
@@ -553,7 +553,7 @@ fn forged_offsets_fail_the_frames_they_misplace_and_no_other() {
                 let mut forged = starts.clone();
                 forged[moved] = forged[moved].checked_add_signed(delta).unwrap();
                 let mut reader = reopen(&path, &topology, &forge(&index, &forged)).unwrap();
-                let mut buffer = reader.frame_buffer();
+                let mut buffer = Geometry::default();
                 for (frame, expected) in expected.iter().enumerate() {
                     let result = reader.read_frame(frame, &mut buffer);
                     if frame == moved - 1 {
@@ -600,7 +600,7 @@ fn a_dcd_index_missing_a_frame_fails_the_frame_it_misplaces() {
     let bytes = forge(&index, &index.frame_offsets()[..1]);
     let mut reader = reopen(&path, &topology, &bytes).unwrap();
     assert_eq!(reader.frame_count(), Some(1));
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     assert_eq!(
         reader.read_frame(0, &mut buffer).unwrap_err().kind(),
         TrajectoryIoErrorKind::IndexMismatch
@@ -651,7 +651,7 @@ fn forged_times_and_steps_fail_their_frame_and_no_other() {
             forged[table + 8 * frame] ^= 1;
             reencode(&mut forged);
             let mut reader = reopen(&path, topology, &forged).unwrap();
-            let mut buffer = reader.frame_buffer();
+            let mut buffer = Geometry::default();
             for (index, expected) in expected.iter().enumerate() {
                 let result = reader.read_frame(index, &mut buffer);
                 if index == frame {
@@ -847,7 +847,7 @@ fn trr_indexes_keep_mixed_precision_and_verify_it_per_frame() {
     uniform[13] &= !1;
     reencode(&mut uniform);
     let mut reader = reopen(&path, &topology, &uniform).unwrap();
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     reader.read_frame(0, &mut buffer).unwrap();
     reader.read_frame(2, &mut buffer).unwrap();
     let error = reader.read_frame(1, &mut buffer).unwrap_err();

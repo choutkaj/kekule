@@ -1,5 +1,6 @@
-//! Structure sets: what an operation needs, error texts, orders and places,
-//! empty selections, reading from another set or a reader, and copy on write.
+//! Structure sets: error texts, geometry times and steps, columns of
+//! geometry properties, empty selections, selecting from another set, and
+//! copy on write.
 
 use std::sync::Arc;
 
@@ -8,11 +9,10 @@ use kekule::diagnostics::{
 };
 use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{
-    DenseArrayError, Forces, Geometry, GeometryView, Order, OrderPlace, Positions, SetRequirement,
-    Structure, StructureError, StructureKind, StructureSet, StructureSetError, StructureSetRead,
-    StructureSetReadError, TimeAxis, Velocities,
+    DenseArrayError, Forces, Geometry, Positions, Structure, StructureError, StructureSet,
+    StructureSetError, Velocities,
 };
 use kekule::topology::{
     InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
@@ -96,24 +96,10 @@ fn shares_every_geometry(a: &StructureSet, b: &StructureSet) -> bool {
 }
 
 #[test]
-fn requirements_read_as_they_are() {
-    assert_eq!(SetRequirement::TimeOrder.to_string(), "needs a time order");
-    assert_eq!(
-        StructureSetError::Missing(SetRequirement::TimeOrder).to_string(),
-        "The structure set needs a time order."
-    );
-    let set = set_at(&[0.0]);
-    assert_eq!(
-        set.validate_monotonic_time(),
-        Err(StructureSetError::Missing(SetRequirement::TimeOrder))
-    );
-}
-
-#[test]
 fn any_geometry_may_carry_site_fields_and_dynamics() {
     let mut set = set_at(&[0.0]);
-    set.set_order(Some(Order::Step(vec![0]))).unwrap();
     let mut geometry = set.get_mut(0).unwrap();
+    geometry.set_step(Some(0));
     geometry.set_occupancies(Some(vec![Some(0.5)])).unwrap();
     geometry.set_velocities(Some(velocities(1.0))).unwrap();
     assert_eq!(
@@ -124,23 +110,12 @@ fn any_geometry_may_carry_site_fields_and_dynamics() {
     );
     let view = set.get(0).unwrap();
     assert_eq!(view.occupancy(ATOM0), Some(0.5));
-    let StructureKind::InSet(context) = view.as_structure_view().kind() else {
-        panic!("a geometry's view is a geometry");
-    };
-    assert_eq!(context.place(), Some(OrderPlace::Step(0)));
-    assert_eq!(
-        view.as_structure_view().velocities(),
-        Some(&velocities(1.0))
-    );
-    assert_eq!(view.as_structure_view().forces(), None);
-    assert_eq!(view.as_structure_view().occupancy(ATOM0), Some(0.5));
-    // A structure keeps the geometry, velocities included, and drops its
-    // context.
+    assert_eq!(view.step(), Some(0));
+    assert_eq!(view.velocities(), Some(&velocities(1.0)));
+    assert_eq!(view.forces(), None);
+    // A structure keeps the whole geometry, its step and velocities included.
     let structure = view.to_structure();
-    assert_eq!(
-        structure.as_structure_view().kind(),
-        StructureKind::Standalone
-    );
+    assert_eq!(structure.step(), Some(0));
     assert_eq!(structure.occupancy(ATOM0), Some(0.5));
     assert_eq!(structure.velocities(), Some(&velocities(1.0)));
     // A rigid motion rotates the velocities with the positions.
@@ -187,14 +162,21 @@ fn geometry_views_write_the_sdf_records_they_always_wrote() {
         carbon_record("0.0000", "") + &carbon_record("1.0000", "")
     );
 
-    // A geometry on a coordinate order writes its coordinate and its unit
-    // as data fields.
+    // A geometry writes its own properties, a real with its unit, as data
+    // fields.
     let mut scan = set_at(&[0.0]);
-    scan.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Degree,
-        values: vec![30.0],
-    }))
-    .unwrap();
+    scan.get_mut(0)
+        .unwrap()
+        .properties_mut()
+        .owner_mut()
+        .insert(
+            key("angle"),
+            PropertyValue::Real {
+                value: 30.0,
+                unit: PropertyUnit::Degree,
+            },
+        )
+        .unwrap();
     let views = scan.iter().collect::<Vec<_>>();
     let written = kekule::sdf::write(
         views.iter().map(kekule::sdf::SdfRecordSource::structure),
@@ -204,21 +186,21 @@ fn geometry_views_write_the_sdf_records_they_always_wrote() {
     .0;
     assert_eq!(
         written,
-        carbon_record(
-            "0.0000",
-            ">  <kekule.coordinate>\n30\n\n>  <kekule.coordinate.unit>\ndeg\n\n"
-        )
+        carbon_record("0.0000", ">  <angle>\n30.0\n\n>  <angle.unit>\ndeg\n\n")
     );
 }
 
 #[test]
-fn replacing_a_geometry_keeps_its_place() {
+fn replacing_a_geometry_replaces_its_time_and_step_too() {
     let mut set = set_at(&[0.0, 1.0]);
-    set.set_order(Some(Order::Step(vec![3, 4]))).unwrap();
-    let previous = set.replace(1, Geometry::new(single_position(5.0))).unwrap();
-    assert_eq!(previous, Geometry::new(single_position(1.0)));
+    set.get_mut(1).unwrap().set_step(Some(4));
+    let mut replacement = Geometry::new(single_position(5.0));
+    replacement.set_time(Some(Time::from_ps(2.0))).unwrap();
+    let previous = set.replace(1, replacement).unwrap();
+    assert_eq!(previous.step(), Some(4));
     assert_eq!(xs(&set), [0.0, 5.0]);
-    assert_eq!(set.get(1).unwrap().place(), Some(OrderPlace::Step(4)));
+    assert_eq!(set.get(1).unwrap().step(), None);
+    assert_eq!(set.get(1).unwrap().time(), Some(Time::from_ps(2.0)));
 
     let before = set.clone();
     // Two atoms do not bind to a one-atom topology.
@@ -235,42 +217,35 @@ fn replacing_a_geometry_keeps_its_place() {
         )))
     );
     assert!(shares_every_geometry(&set, &before));
-    assert_eq!(set.order(), before.order());
 }
 
 #[test]
 fn empty_selections() {
     let mut frames = set_at(&[0.0, 1.0]);
-    frames.set_order(Some(Order::Step(vec![0, 1]))).unwrap();
+    frames
+        .properties_mut()
+        .insert(key("run"), PropertyValue::Int(7))
+        .unwrap();
     let none = frames.select([]).unwrap();
     assert!(none.is_empty());
-    assert_eq!(none.order(), Some(&Order::Step(Vec::new())));
+    assert_eq!(none.properties(), frames.properties());
+    assert_eq!(none.column(&key("run")), None);
     frames.remove(1).unwrap();
     frames.remove(0).unwrap();
     assert!(frames.is_empty());
-    assert_eq!(frames.order(), Some(&Order::Step(Vec::new())));
+    assert_eq!(
+        frames.remove(0),
+        Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
+            Countable::Geometry,
+            0,
+            0
+        )))
+    );
 }
 
 #[test]
 fn every_error_reads_as_a_sentence() {
     use StructureSetError as E;
-    let requirements = [
-        (SetRequirement::TimeOrder, "needs a time order"),
-        (SetRequirement::AnyOrder, "needs an order"),
-        (SetRequirement::Times, "needs times"),
-        (
-            SetRequirement::Cell,
-            "needs a periodic cell on every geometry",
-        ),
-        (SetRequirement::InMemory, "needs its geometries in memory"),
-    ];
-    for (requirement, text) in requirements {
-        assert_eq!(requirement.to_string(), text);
-        assert_eq!(
-            E::Missing(requirement).to_string(),
-            format!("The structure set {text}.")
-        );
-    }
     let errors = [
         (E::EmptySource, "There are no structures to collect."),
         (
@@ -286,48 +261,11 @@ fn every_error_reads_as_a_sentence() {
             "There is 1 geometry instead of 3.",
         ),
         (
-            E::OrderLengthMismatch(LengthMismatch::new(Countable::OrderValue, 2, 1)),
-            "There is 1 order value instead of 2.",
-        ),
-        (
-            E::TimeAxisMismatch { times: 1, steps: 2 },
-            "The time axis has 1 time and 2 steps.",
-        ),
-        (
-            E::NonFiniteOrderValue { geometry: 1 },
-            "The order value of geometry 1 is not finite.",
-        ),
-        (
-            E::PlaceMismatch { geometry: 1 },
-            "The place of geometry 1 is not on the order of the structure set.",
-        ),
-        (
-            E::MissingTime { geometry: 1 },
-            "Geometry 1 has no time, but the other geometries have one.",
-        ),
-        (
-            E::UnexpectedTime { geometry: 1 },
-            "Geometry 1 has a time, but the other geometries have none.",
-        ),
-        (
-            E::MissingStep { geometry: 1 },
-            "Geometry 1 has no step, but the other geometries have one.",
-        ),
-        (
-            E::UnexpectedStep { geometry: 1 },
-            "Geometry 1 has a step, but the other geometries have none.",
-        ),
-        (
-            E::NonMonotonicTime { geometry: 2 },
-            "Geometry 2 is earlier than the geometry before it.",
-        ),
-        (E::NonFiniteTime, "The time is not finite."),
-        (
-            E::CoverageMismatch {
-                covered: 2,
-                geometries: 1,
+            E::PropertyTypeMismatch {
+                key: key("energy"),
+                geometry: 2,
             },
-            "The description covers 2 geometries, but the structure set has 1.",
+            "The property \"energy\" of geometry 2 has another type or unit than in the other geometries.",
         ),
         (
             E::Geometry(StructureError::CapacityExceeded(CapacityExceeded::new(
@@ -338,14 +276,6 @@ fn every_error_reads_as_a_sentence() {
         (
             E::Subset(kekule::topology::TopologySubsetError::EmptySelection),
             "Cannot subset the structure set.",
-        ),
-        (
-            E::PlaceUnitMismatch {
-                geometry: 2,
-                order: PropertyUnit::Degree,
-                place: PropertyUnit::Angstrom,
-            },
-            "The place of geometry 2 is in A, which does not convert to deg, the unit of the order.",
         ),
     ];
     for (error, text) in errors {
@@ -388,7 +318,6 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     )
     .unwrap()
     .into_geometries()
-    .unwrap()
     .remove(0);
     bound_elsewhere
         .properties_mut()
@@ -401,16 +330,13 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
         DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 1)),
     )));
     assert_eq!(set.replace(0, replacement.clone()), Err(expected.clone()));
-    assert_eq!(set.push(replacement, None), Err(expected));
+    assert_eq!(set.push(replacement), Err(expected));
     assert_eq!(set.len(), 1);
     let member = set.get(0).unwrap();
     assert_eq!(member.payload(), &original);
-    assert_eq!(
-        member.as_structure_view().positions().len(),
-        topology.atom_count()
-    );
+    assert_eq!(member.positions().len(), topology.atom_count());
     // Same bond count: a payload bound elsewhere with matching rows is accepted.
-    set.push(bound_elsewhere, None).unwrap();
+    set.push(bound_elsewhere).unwrap();
     assert_eq!(set.len(), 2);
     set.remove(1).unwrap();
 
@@ -439,7 +365,7 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
 }
 
 #[test]
-fn geometry_replacement_preserves_order_and_publishes_the_whole_geometry() {
+fn geometry_replacement_publishes_the_whole_geometry() {
     let (structure, _, _) = carbon_monoxide();
     let topology = structure.shared_topology();
     let original = Geometry::new(structure.positions().clone());
@@ -472,9 +398,8 @@ fn geometry_replacement_preserves_order_and_publishes_the_whole_geometry() {
     assert!(Arc::ptr_eq(&member.shared_topology(), &topology));
     assert_eq!(member.positions(), replacement.positions());
     assert_eq!(member.cell(), replacement.cell());
-    assert!(member.properties().owner().is_empty());
     assert_eq!(
-        &member.row().unwrap().to_properties(),
+        member.properties().owner(),
         replacement.properties().owner()
     );
     assert_eq!(
@@ -487,7 +412,7 @@ fn geometry_replacement_preserves_order_and_publishes_the_whole_geometry() {
 }
 
 #[test]
-fn sets_read_chosen_geometries_of_another_set_without_consuming_it() {
+fn sets_select_chosen_geometries_of_another_set_without_consuming_it() {
     let (structure, carbon, _) = carbon_monoxide();
     let frames = (0..5).map(|index| {
         let mut geometry = Geometry::new(
@@ -504,14 +429,12 @@ fn sets_read_chosen_geometries_of_another_set_without_consuming_it() {
         .unwrap();
     // The copy keeps the set properties.
     assert_eq!(
-        StructureSet::from_reader(&trajectory, [2])
-            .unwrap()
-            .properties(),
+        trajectory.select([2]).unwrap().properties(),
         trajectory.properties()
     );
 
     // Leave out equilibration and take every second geometry.
-    let sampled = StructureSet::from_reader(&trajectory, (1..5).step_by(2)).unwrap();
+    let sampled = trajectory.select((1..5).step_by(2)).unwrap();
     assert_eq!(trajectory.len(), 5);
     let geometries = sampled
         .iter()
@@ -525,16 +448,13 @@ fn sets_read_chosen_geometries_of_another_set_without_consuming_it() {
 
     let atoms =
         kekule::topology::AtomSelection::from_atoms(structure.shared_topology(), [carbon]).unwrap();
-    let subset = StructureSet::from_reader(&trajectory, [4])
-        .unwrap()
-        .subset(&atoms)
-        .unwrap();
+    let subset = trajectory.select([4]).unwrap().subset(&atoms).unwrap();
     assert_eq!(subset.topology().atom_count(), 1);
     assert_eq!(subset.get(0).unwrap().positions().len(), 1);
 
     assert_eq!(
-        StructureSet::from_reader(&trajectory, [5]).unwrap_err(),
-        StructureSetReadError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 5, 5))
+        trajectory.select([5]).unwrap_err(),
+        StructureSetError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 5, 5))
     );
 }
 
@@ -673,358 +593,227 @@ fn ps(value: f64) -> Time {
     Time::from_ps(value)
 }
 
-fn timed(time: f64, step: u64) -> Option<OrderPlace> {
-    Some(OrderPlace::Time {
-        time: Some(ps(time)),
-        step: Some(step),
-    })
-}
-
-fn time_axis(times: Vec<f64>, steps: Vec<u64>) -> Order {
-    Order::Time(TimeAxis::new(Some(times), Some(steps)).unwrap())
+/// The times and steps of the geometries of `set`.
+fn times_and_steps(set: &StructureSet) -> Vec<(Option<Time>, Option<u64>)> {
+    set.iter()
+        .map(|geometry| (geometry.time(), geometry.step()))
+        .collect()
 }
 
 #[test]
-fn an_order_has_one_value_per_geometry_in_every_column() {
-    let mut set = set_at(&[0.0, 1.0]);
-    assert_eq!(
-        set.set_order(Some(Order::Step(vec![0]))),
-        Err(StructureSetError::OrderLengthMismatch(LengthMismatch::new(
-            Countable::OrderValue,
-            2,
-            1
-        )))
-    );
-    assert_eq!(
-        set.set_order(Some(Order::Coordinate {
-            unit: PropertyUnit::Degree,
-            values: vec![0.0, f64::NAN],
-        })),
-        Err(StructureSetError::NonFiniteOrderValue { geometry: 1 })
-    );
-    assert_eq!(set.order(), None);
-    assert_eq!(
-        TimeAxis::new(Some(vec![0.0]), Some(vec![0, 1])),
-        Err(StructureSetError::TimeAxisMismatch { times: 1, steps: 2 })
-    );
-    let axis = TimeAxis::new(Some(vec![1.0, 2.0]), None).unwrap();
-    assert_eq!(axis.times().unwrap(), &[1.0, 2.0]);
-    assert_eq!(axis.step(0), None);
-    set.set_order(Some(Order::Time(axis))).unwrap();
-    assert_eq!(
-        set.get(1).unwrap().place(),
-        Some(OrderPlace::Time {
-            time: Some(ps(2.0)),
-            step: None
-        })
-    );
-
-    // A new geometry states exactly the columns the axis has.
-    let before = set.clone();
-    let geometry = || Geometry::new(single_position(2.0));
-    assert_eq!(
-        set.push(geometry(), None),
-        Err(StructureSetError::PlaceMismatch { geometry: 2 })
-    );
-    assert_eq!(
-        set.push(
-            geometry(),
-            Some(OrderPlace::Time {
-                time: None,
-                step: None
-            })
-        ),
-        Err(StructureSetError::MissingTime { geometry: 2 })
-    );
-    assert_eq!(
-        set.push(geometry(), timed(3.0, 7)),
-        Err(StructureSetError::UnexpectedStep { geometry: 2 })
-    );
-    assert_eq!(
-        set.push(geometry(), Some(OrderPlace::Step(2))),
-        Err(StructureSetError::PlaceMismatch { geometry: 2 })
-    );
-    assert_eq!(set.len(), before.len());
-    assert_eq!(set.order(), before.order());
-    let place = Some(OrderPlace::Time {
-        time: Some(ps(3.0)),
-        step: None,
-    });
-    assert_eq!(set.push(geometry(), place), Ok(2));
-    assert_eq!(set.get(2).unwrap().place(), place);
-    // An axis of steps alone takes a step and no time.
-    let mut stepped = set_at(&[0.0]);
-    stepped
-        .set_order(Some(Order::Time(
-            TimeAxis::new(None, Some(vec![0])).unwrap(),
-        )))
-        .unwrap();
-    assert_eq!(
-        stepped.push(
-            geometry(),
-            Some(OrderPlace::Time {
-                time: None,
-                step: None
-            })
-        ),
-        Err(StructureSetError::MissingStep { geometry: 1 })
-    );
-    assert_eq!(
-        stepped.push(geometry(), timed(1.0, 1)),
-        Err(StructureSetError::UnexpectedTime { geometry: 1 })
-    );
-    assert_eq!(stepped.len(), 1);
-
-    // A coordinate converts to the order's unit.
-    let mut scan = set_at(&[0.0]);
-    scan.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Nanometer,
-        values: vec![0.1],
-    }))
-    .unwrap();
-    scan.push(
-        Geometry::new(single_position(1.0)),
-        Some(OrderPlace::Coordinate {
-            value: 2.0,
-            unit: PropertyUnit::Angstrom,
-        }),
-    )
-    .unwrap();
-    let Some(Order::Coordinate { unit, values }) = scan.order() else {
-        panic!("the scan keeps its coordinate order");
-    };
-    assert_eq!(*unit, PropertyUnit::Nanometer);
-    assert!((values[1] - 0.2).abs() < 1e-12);
-    assert!(matches!(
-        scan.push(
-            Geometry::new(single_position(1.0)),
-            Some(OrderPlace::Coordinate {
-                value: 2.0,
-                unit: PropertyUnit::Picosecond
-            }),
-        ),
-        Err(StructureSetError::PlaceUnitMismatch { .. })
-    ));
-    // An unordered set takes no place.
-    let mut unordered = set_at(&[0.0]);
-    assert_eq!(
-        unordered.push(
-            Geometry::new(single_position(1.0)),
-            Some(OrderPlace::Step(1))
-        ),
-        Err(StructureSetError::PlaceMismatch { geometry: 1 })
-    );
-    assert_eq!(unordered.get(0).unwrap().place(), None);
-}
-
-#[test]
-fn order_values_belong_to_the_set_not_to_its_geometries() {
+fn each_geometry_carries_its_own_time_and_step() {
     let mut set = set_at(&[0.0, 1.0, 2.0]);
-    set.set_order(Some(time_axis(vec![0.0, 2.0, 4.0], vec![0, 10, 20])))
-        .unwrap();
-    // Selecting keeps each geometry's value, in the requested order.
+    for (index, (time, step)) in [(0.0, 0), (2.0, 10), (4.0, 20)].into_iter().enumerate() {
+        let mut geometry = set.get_mut(index).unwrap();
+        geometry.set_time(Some(ps(time))).unwrap();
+        geometry.set_step(Some(step));
+    }
+    // A time must be finite; a refused time changes nothing.
+    for time in [f64::NAN, f64::INFINITY] {
+        assert_eq!(
+            set.get_mut(0).unwrap().set_time(Some(ps(time))),
+            Err(StructureError::NonFiniteTime)
+        );
+    }
+    assert_eq!(set.get(0).unwrap().time(), Some(ps(0.0)));
+    // Selecting and removing carry each geometry's time and step along.
     let reversed = set.select([2, 0]).unwrap();
     assert_eq!(xs(&reversed), [2.0, 0.0]);
-    assert_eq!(reversed.get(0).unwrap().place(), timed(4.0, 20));
-    assert_eq!(reversed.get(1).unwrap().place(), timed(0.0, 0));
     assert_eq!(
-        reversed.validate_monotonic_time(),
-        Err(StructureSetError::NonMonotonicTime { geometry: 1 })
+        times_and_steps(&reversed),
+        [(Some(ps(4.0)), Some(20)), (Some(ps(0.0)), Some(0))]
     );
-    assert_eq!(set.validate_monotonic_time(), Ok(()));
-    // A removed geometry claims no place; the later geometries keep theirs.
     let removed = set.remove(1).unwrap();
-    assert_eq!(removed, Geometry::new(single_position(1.0)));
-    assert_eq!(set.get(1).unwrap().place(), timed(4.0, 20));
-    set.set_place(1, timed(3.0, 30)).unwrap();
-    assert_eq!(set.order(), Some(&time_axis(vec![0.0, 3.0], vec![0, 30])));
+    assert_eq!((removed.time(), removed.step()), (Some(ps(2.0)), Some(10)));
     assert_eq!(
-        set.set_place(1, Some(OrderPlace::Step(1))),
-        Err(StructureSetError::PlaceMismatch { geometry: 1 })
+        times_and_steps(&set),
+        [(Some(ps(0.0)), Some(0)), (Some(ps(4.0)), Some(20))]
     );
-    // A time order without times cannot be checked for monotonic time.
-    let mut untimed = set_at(&[0.0]);
-    untimed
-        .set_order(Some(Order::Time(TimeAxis::default())))
+    // A new geometry states whatever it has, each geometry on its own.
+    let mut untimed = Geometry::new(single_position(3.0));
+    untimed.set_step(Some(30));
+    assert_eq!(set.push(untimed), Ok(2));
+    assert_eq!(set.get(2).unwrap().time(), None);
+    set.get_mut(2).unwrap().set_step(None);
+    assert_eq!(set.get(2).unwrap().step(), None);
+    // A time and a step are part of the geometry.
+    let mut timed = Geometry::new(single_position(0.0));
+    timed.set_time(Some(ps(1.0))).unwrap();
+    assert_ne!(timed, Geometry::new(single_position(0.0)));
+}
+
+/// A one-atom geometry at `x` with its own property `energy`.
+fn with_energy(x: f64, value: PropertyValue) -> Geometry {
+    let mut geometry = Geometry::new(single_position(x));
+    geometry
+        .properties_mut()
+        .owner_mut()
+        .insert(key("energy"), value)
         .unwrap();
+    geometry
+}
+
+fn kilojoules(value: f64) -> PropertyValue {
+    PropertyValue::Real {
+        value,
+        unit: PropertyUnit::KilojoulePerMole,
+    }
+}
+
+#[test]
+fn each_own_property_key_has_one_type_and_unit_across_the_set() {
+    let energy = key("energy");
+    let topology = Arc::new(single_atom_topology());
+    let mut set = StructureSet::from_geometries(
+        Arc::clone(&topology),
+        [
+            with_energy(0.0, kilojoules(0.0)),
+            Geometry::new(single_position(1.0)),
+            with_energy(2.0, kilojoules(2.0)),
+        ],
+    )
+    .unwrap();
+    // A column reads the key across the set; a geometry without it is a gap.
     assert_eq!(
-        untimed.validate_monotonic_time(),
-        Err(StructureSetError::Missing(SetRequirement::Times))
-    );
-    untimed
-        .push(Geometry::new(single_position(1.0)), None)
-        .unwrap();
-    assert_eq!(
-        untimed.get(1).unwrap().place(),
-        Some(OrderPlace::Time {
-            time: None,
-            step: None
+        set.column(&energy),
+        Some(PropertyColumn::Real {
+            unit: PropertyUnit::KilojoulePerMole,
+            values: vec![Some(0.0), None, Some(2.0)],
         })
     );
-}
+    // Set properties are no geometry properties.
+    set.properties_mut()
+        .insert(key("run"), PropertyValue::Int(7))
+        .unwrap();
+    assert_eq!(set.column(&key("run")), None);
 
-#[test]
-fn places_are_set_only_on_an_order_and_inside_the_set() {
-    let mut set = set_at(&[0.0]);
-    assert_eq!(set.set_place(0, None), Ok(()));
-    assert_eq!(
-        set.set_place(0, Some(OrderPlace::Step(1))),
-        Err(StructureSetError::PlaceMismatch { geometry: 0 })
-    );
-    assert_eq!(
-        set.set_place(1, None),
-        Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
-            Countable::Geometry,
-            1,
-            1
-        )))
-    );
-    set.set_order(Some(Order::Step(vec![0]))).unwrap();
-    assert_eq!(
-        set.set_place(3, Some(OrderPlace::Step(1))),
-        Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
-            Countable::Geometry,
-            3,
-            1
-        )))
-    );
-    assert_eq!(
-        set.set_place(0, None),
-        Err(StructureSetError::PlaceMismatch { geometry: 0 })
-    );
-    assert_eq!(set.order(), Some(&Order::Step(vec![0])));
-}
-
-/// A reader of three geometries on a step order that decodes a fresh
-/// geometry on every read, even past its length, and counts its reads.
-#[derive(Debug)]
-struct DecodingReader {
-    set: StructureSet,
-    reads: std::sync::atomic::AtomicUsize,
-}
-
-impl DecodingReader {
-    fn new() -> Self {
-        let (structure, _, _) = carbon_monoxide();
-        let mut set =
-            StructureSet::from_geometries(structure.shared_topology(), (0..3).map(Self::decode))
-                .unwrap();
-        set.set_order(Some(Order::Step(vec![10, 11, 12]))).unwrap();
-        Self {
-            set,
-            reads: std::sync::atomic::AtomicUsize::new(0),
+    // An edit to another type or unit, even a convertible one, is refused
+    // and changes nothing.
+    let before = format!("{set:?}");
+    let kilocalories = PropertyValue::Real {
+        value: 1.0,
+        unit: PropertyUnit::KilocaloriePerMole,
+    };
+    for value in [PropertyValue::Int(3), kilocalories.clone()] {
+        for index in [0, 1] {
+            assert_eq!(
+                set.get_mut(index)
+                    .unwrap()
+                    .properties_mut()
+                    .owner_mut()
+                    .insert(energy.clone(), value.clone()),
+                Err(PropertyError::SetTypeMismatch {
+                    key: energy.clone()
+                })
+            );
         }
     }
+    let other = with_energy(1.0, PropertyValue::Int(3)).properties().clone();
+    assert!(matches!(
+        set.get_mut(1).unwrap().set_properties(other),
+        Err(StructureError::Property(error))
+            if *error == PropertyError::SetTypeMismatch { key: energy.clone() }
+    ));
+    assert_eq!(format!("{set:?}"), before);
 
-    fn decode(index: usize) -> Geometry {
-        let mut geometry = Geometry::new(
-            Positions::from_nm([Point3::new(index as f64, 0.0, 0.0), Point3::origin()]).unwrap(),
-        );
-        geometry.set_velocities(Some(Velocities::zeros(2))).unwrap();
-        geometry
-            .set_occupancies(Some(vec![Some(0.5), None]))
-            .unwrap();
-        geometry
-    }
-
-    fn reads(&self) -> usize {
-        self.reads.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
-impl StructureSetRead for DecodingReader {
-    fn topology(&self) -> &Arc<Topology> {
-        StructureSetRead::topology(&self.set)
-    }
-
-    fn len(&self) -> usize {
-        self.set.len()
-    }
-
-    fn order(&self) -> Option<&Order> {
-        self.set.order()
-    }
-
-    fn peek(&self, _: usize) -> Option<GeometryView<'_>> {
-        None
-    }
-
-    fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
-        self.reads
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut geometry = Self::decode(index);
-        geometry.bind(self.set.topology()).unwrap();
-        Ok(geometry)
-    }
-}
-
-#[test]
-fn sets_read_from_a_reader_are_faithful_copies_reading_each_geometry_once() {
-    let reader = DecodingReader::new();
-
-    // Each picked geometry whole, with its order value; a repeated index is
-    // read once and shared.
-    let set = StructureSet::from_reader(&reader, [2, 0, 2, 2]).unwrap();
-    assert_eq!(reader.reads(), 2);
-    assert_eq!(set.order(), Some(&Order::Step(vec![12, 10, 12, 12])));
-    let first = set.get(0).unwrap();
-    for index in [2, 3] {
-        assert!(set.get(index).unwrap().shares_storage_with(&first));
-    }
-    assert!(!set.get(1).unwrap().shares_storage_with(&first));
-    assert_eq!(first.positions().values()[0].x, 2.0);
-    assert_eq!(set.get(1).unwrap().positions().values()[0].x, 0.0);
-    assert!(first.velocities().is_some());
-    assert_eq!(first.occupancies(), Some([Some(0.5), None].as_slice()));
-
-    // Ascending indices are read in turn.
-    let set = StructureSet::from_reader(&reader, [0, 1, 2]).unwrap();
-    assert_eq!(reader.reads(), 5);
-    assert_eq!(set.order(), reader.order());
-
-    // Every index is checked before anything is read, so a reader that
-    // reads past its length fails cleanly rather than selecting order
-    // values it does not have.
+    // A geometry entering with another type is refused.
+    let mismatched = with_energy(3.0, PropertyValue::Int(3));
     assert_eq!(
-        StructureSet::from_reader(&reader, [1, 4]).unwrap_err(),
-        StructureSetReadError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 4, 3))
+        set.push(mismatched.clone()),
+        Err(StructureSetError::PropertyTypeMismatch {
+            key: energy.clone(),
+            geometry: 3,
+        })
     );
-    assert_eq!(reader.reads(), 5);
+    assert_eq!(
+        set.replace(1, mismatched.clone()),
+        Err(StructureSetError::PropertyTypeMismatch {
+            key: energy.clone(),
+            geometry: 1,
+        })
+    );
+    assert_eq!(
+        StructureSet::from_geometries(
+            Arc::clone(&topology),
+            [with_energy(0.0, kilojoules(0.0)), mismatched.clone()],
+        )
+        .unwrap_err(),
+        StructureSetError::PropertyTypeMismatch {
+            key: energy.clone(),
+            geometry: 1,
+        }
+    );
+    assert_eq!(format!("{set:?}"), before);
 
-    // Geometries out of ascending order keep their times.
-    let mut timed = StructureSet::new(StructureSetRead::topology(&reader.set).clone());
-    timed
-        .set_order(Some(Order::Time(
-            TimeAxis::new(Some(Vec::new()), None).unwrap(),
-        )))
+    // A key that one geometry alone has may change type there, and a key no
+    // geometry has any longer may take any type.
+    set.remove(2).unwrap();
+    set.get_mut(0)
+        .unwrap()
+        .properties_mut()
+        .owner_mut()
+        .insert(energy.clone(), PropertyValue::Int(5))
         .unwrap();
-    for index in 0..2 {
-        let place = OrderPlace::Time {
-            time: Some(Time::from_ps(index as f64)),
-            step: None,
-        };
-        timed
-            .push(DecodingReader::decode(index), Some(place))
-            .unwrap();
-    }
-    let reversed = StructureSet::from_reader(&timed, [1, 0]).unwrap();
     assert_eq!(
-        reversed.validate_monotonic_time(),
-        Err(StructureSetError::NonMonotonicTime { geometry: 1 })
+        set.column(&energy),
+        Some(PropertyColumn::Int(vec![Some(5), None]))
     );
+    set.get_mut(0).unwrap().properties_mut().clear();
+    assert_eq!(set.column(&energy), None);
+    set.push(with_energy(2.0, kilocalories)).unwrap();
+    assert_eq!(
+        set.replace(2, mismatched),
+        Ok(with_energy(
+            2.0,
+            PropertyValue::Real {
+                value: 1.0,
+                unit: PropertyUnit::KilocaloriePerMole,
+            }
+        ))
+    );
+    // A selection keeps the rule for the geometries it holds.
+    let mut alone = set.select([0]).unwrap();
+    alone
+        .get_mut(0)
+        .unwrap()
+        .properties_mut()
+        .owner_mut()
+        .insert(energy.clone(), kilojoules(1.0))
+        .unwrap();
+    assert_eq!(
+        set.get_mut(0)
+            .unwrap()
+            .properties_mut()
+            .owner_mut()
+            .insert(energy.clone(), kilojoules(1.0)),
+        Err(PropertyError::SetTypeMismatch { key: energy })
+    );
+}
+
+/// Geometries with velocities and occupancies, decoded fresh on every call.
+fn decoded(index: usize) -> Geometry {
+    let mut geometry = Geometry::new(
+        Positions::from_nm([Point3::new(index as f64, 0.0, 0.0), Point3::origin()]).unwrap(),
+    );
+    geometry.set_velocities(Some(Velocities::zeros(2))).unwrap();
+    geometry
+        .set_occupancies(Some(vec![Some(0.5), None]))
+        .unwrap();
+    geometry
 }
 
 #[test]
 fn clearing_velocities_and_forces_keeps_geometries_without_them_shared() {
-    let reader = DecodingReader::new();
-    let mut set = StructureSet::from_reader(&reader, [0, 1]).unwrap();
+    let (structure, _, _) = carbon_monoxide();
+    let mut set =
+        StructureSet::from_geometries(structure.shared_topology(), (0..2).map(decoded)).unwrap();
     set.get_mut(1).unwrap().take_velocities();
     let bare = set.get(1).unwrap().payload().clone();
     set.get_mut(0)
         .unwrap()
         .set_forces(Some(Forces::zeros(2)))
         .unwrap();
-    set.clear_velocities_and_forces().unwrap();
+    set.clear_velocities_and_forces();
     for geometry in &set {
         assert!(geometry.velocities().is_none() && geometry.forces().is_none());
     }
@@ -1036,62 +825,32 @@ fn clearing_velocities_and_forces_keeps_geometries_without_them_shared() {
 }
 
 #[test]
-fn structure_views_report_which_structure_they_borrow() {
+fn structure_views_borrow_their_geometry_whole() {
     let topology = Arc::new(single_atom_topology());
-    let structure = Structure::new(Arc::clone(&topology), single_position(0.0)).unwrap();
-    assert_eq!(
-        structure.as_structure_view().kind(),
-        StructureKind::Standalone
-    );
-
     let mut geometry = Geometry::new(single_position(0.0));
     geometry.set_velocities(Some(Velocities::zeros(1))).unwrap();
+    geometry.set_step(Some(4));
     let set = StructureSet::from_geometries(
         Arc::clone(&topology),
         [Geometry::new(single_position(0.0)), geometry],
     )
     .unwrap();
-    let view = set.get(1).unwrap().as_structure_view();
-    let StructureKind::InSet(context) = view.kind() else {
-        panic!("a geometry of a set is in the set");
-    };
-    assert_eq!(context.place(), None);
+    let view = set.get(1).unwrap();
+    assert!(Arc::ptr_eq(&view.shared_topology(), &topology));
     assert_eq!(view.velocities(), Some(&Velocities::zeros(1)));
     assert_eq!(view.forces(), None);
-    let geometry = set.get(0).unwrap();
-    assert_eq!(geometry.as_structure_view().velocities(), None);
-    // Materializing a geometry as a structure drops its set context and
-    // keeps its velocities.
-    assert_eq!(
-        geometry.to_structure().as_structure_view().kind(),
-        StructureKind::Standalone
-    );
-    let structure = set.get(1).unwrap().to_structure();
+    assert_eq!(view.step(), Some(4));
+    assert_eq!(set.get(0).unwrap().velocities(), None);
+    // Materializing a geometry as a structure keeps all of it.
+    let structure = view.to_structure();
     assert_eq!(structure.velocities(), Some(&Velocities::zeros(1)));
-    assert_eq!(
-        structure.as_structure_view().velocities(),
-        Some(&Velocities::zeros(1))
-    );
-
-    let mut trajectory = StructureSet::new(topology);
-    trajectory
-        .set_order(Some(Order::Time(
-            TimeAxis::new(None, Some(Vec::new())).unwrap(),
-        )))
-        .unwrap();
-    let place = OrderPlace::Time {
-        time: None,
-        step: Some(4),
-    };
-    trajectory
-        .push(Geometry::new(single_position(0.0)), Some(place))
-        .unwrap();
-    let frame = trajectory.get(0).unwrap();
-    let StructureKind::InSet(context) = frame.as_structure_view().kind() else {
-        panic!("a frame is a geometry");
-    };
-    assert_eq!(context.place(), Some(place));
-    assert_eq!(frame.as_structure_view().forces(), None);
+    assert_eq!(structure.step(), Some(4));
+    assert_eq!(structure.as_structure_view().step(), Some(4));
+    // A view binds only a geometry of the topology's atoms.
+    assert!(matches!(
+        kekule::structure::StructureView::new(&topology, &Geometry::new(Positions::zeros(2))),
+        Err(StructureError::Positions(_))
+    ));
 }
 
 #[test]
@@ -1173,7 +932,6 @@ fn structures_reject_rows_of_other_dimensions() {
     let bound = StructureSet::from_structures([structure])
         .unwrap()
         .into_geometries()
-        .unwrap()
         .pop()
         .unwrap();
     assert_eq!(bound.properties().bonds().len(), 1);
@@ -1239,9 +997,6 @@ fn rigid_transforms_move_structures_and_geometries_with_their_cells() {
         [Geometry::new(single_position(1.0)).with_cell(box_cell)],
     )
     .unwrap();
-    trajectory
-        .set_order(Some(Order::Time(TimeAxis::default())))
-        .unwrap();
 
     structure
         .geometry_mut()
@@ -1266,10 +1021,7 @@ fn rigid_transforms_move_structures_and_geometries_with_their_cells() {
             Vector3::new(0.0, 0.0, 3.0),
         ]
     );
-    for view in [
-        members.get(0).unwrap().as_structure_view(),
-        trajectory.get(0).unwrap().as_structure_view(),
-    ] {
+    for view in [members.get(0).unwrap(), trajectory.get(0).unwrap()] {
         assert_eq!(view.positions(), structure.positions());
         assert_eq!(view.cell(), structure.cell());
     }

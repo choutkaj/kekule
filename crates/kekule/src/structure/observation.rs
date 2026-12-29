@@ -14,7 +14,7 @@ use std::fmt;
 use crate::diagnostics::TopologyMismatch;
 use crate::topology::{InstanceAtomId, SelectionError};
 
-use super::{visit_geometry, StructureSetRead, StructureSetReadError, StructureView};
+use super::{StructureSet, StructureView};
 
 /// Invalid inputs of a weighted accumulator, or a failed observation.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,8 +83,6 @@ pub enum ObservationError {
         /// The atom whose value overflowed.
         atom: InstanceAtomId,
     },
-    /// A geometry cannot be read; see the source.
-    Read(StructureSetReadError),
     /// The log weights do not fit the set; see the cause.
     LogWeights(LogWeightError),
 }
@@ -158,7 +156,6 @@ impl fmt::Display for ObservationError {
             Self::MergeNumericalFailure { atom } => {
                 write!(f, "The merged statistic of {atom} overflows.")
             }
-            Self::Read(error) => fmt::Display::fmt(error, f),
             Self::LogWeights(error) => fmt::Display::fmt(error, f),
         }
     }
@@ -168,7 +165,6 @@ impl std::error::Error for ObservationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Selection(error) => Some(error),
-            Self::Read(error) => std::error::Error::source(error),
             Self::LogWeights(error) => Some(error),
             _ => None,
         }
@@ -307,22 +303,19 @@ pub(crate) fn observations(
         .collect())
 }
 
-/// Reads `observations` of `reader` in order and observes each through
-/// `observe` with its geometry index, its structure, and its weight: the one
-/// reading loop behind every reduction of a set. A geometry the reader lends
-/// is not read.
-pub(crate) fn observe_each<E: From<ObservationError>>(
-    reader: &dyn StructureSetRead,
+/// Observes `observations` of `set` in order through `observe` with its
+/// geometry index, its structure, and its weight: the one loop behind every
+/// reduction of a set.
+pub(crate) fn observe_each<E>(
+    set: &StructureSet,
     observations: &[(usize, f64)],
     mut observe: impl FnMut(usize, StructureView<'_>, f64) -> Result<(), E>,
 ) -> Result<(), E> {
     for &(index, weight) in observations {
-        visit_geometry(
-            reader,
-            index,
-            |error| ObservationError::Read(error).into(),
-            |structure| observe(index, structure, weight),
-        )?;
+        let structure = set
+            .get(index)
+            .expect("observations name geometries of the set");
+        observe(index, structure, weight)?;
     }
     Ok(())
 }

@@ -8,9 +8,7 @@ use std::sync::Arc;
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, PointGrid};
 use crate::structure::observation::{merged_total, next_total, observations, observe_each};
-use crate::structure::{
-    AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
-};
+use crate::structure::{AsStructureView, MergeMismatch, ObservationError, StructureSet};
 use crate::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology, TopologyAtomIndex};
 use crate::units::Length;
 
@@ -778,7 +776,7 @@ impl StructureSet {
     /// let mut set = StructureSet::new(topology.clone());
     /// for x in [0.0, 1.0] {
     ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
-    ///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
+    ///     set.push(Geometry::new(Positions::from_nm(points)?))?;
     /// }
     /// // The pair is within 0.2 nm only in the first geometry, carrying 3/4
     /// // of the weight.
@@ -797,8 +795,7 @@ impl StructureSet {
     ///
     /// Returns [`ObservationError::LogWeights`] when `log_weights` do not fit
     /// the set, [`ObservationError::NoObservations`] when no geometry is
-    /// observed, [`ObservationError::Read`] when a geometry cannot be read,
-    /// and the errors of [`ContactOccupancyAccumulator::new`] and
+    /// observed, and the errors of [`ContactOccupancyAccumulator::new`] and
     /// [`ContactOccupancyAccumulator::observe`].
     pub fn contact_occupancy(
         &self,
@@ -808,7 +805,7 @@ impl StructureSet {
     ) -> Result<ContactOccupancyResult, ObservationError> {
         let observations = observations(self.len(), log_weights)?;
         let mut accumulator =
-            ContactOccupancyAccumulator::new(StructureSetRead::topology(self), pairs, cutoff)?;
+            ContactOccupancyAccumulator::new(&self.shared_topology(), pairs, cutoff)?;
         observe_each(self, &observations, |index, structure, weight| {
             accumulator.observe(index, &structure, weight)
         })?;
@@ -823,8 +820,7 @@ impl StructureSet {
     ///
     /// Returns [`ObservationError::LogWeights`] when `log_weights` do not fit
     /// the set, [`ObservationError::NoObservations`] when no geometry is
-    /// observed, [`ObservationError::Read`] when a geometry cannot be read,
-    /// and the errors of [`GroupContactOccupancyAccumulator::new`] and
+    /// observed, and the errors of [`GroupContactOccupancyAccumulator::new`] and
     /// [`GroupContactOccupancyAccumulator::observe`].
     pub fn group_contact_occupancy(
         &self,
@@ -834,12 +830,8 @@ impl StructureSet {
         log_weights: Option<&[Option<f64>]>,
     ) -> Result<GroupContactOccupancyResult, ObservationError> {
         let observations = observations(self.len(), log_weights)?;
-        let mut accumulator = GroupContactOccupancyAccumulator::new(
-            StructureSetRead::topology(self),
-            groups,
-            pairs,
-            cutoff,
-        )?;
+        let mut accumulator =
+            GroupContactOccupancyAccumulator::new(&self.shared_topology(), groups, pairs, cutoff)?;
         observe_each(self, &observations, |index, structure, weight| {
             accumulator.observe(index, &structure, weight)
         })?;

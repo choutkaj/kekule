@@ -11,13 +11,15 @@ use kekule::traj::io::dcd::{
 };
 use kekule::traj::io::{TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions};
 use kekule::traj::{
-    FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryReader, TrajectoryWriter,
 };
 use kekule::units::{Length, Time};
 use sha2::{Digest, Sha256};
 
 use crate::support;
+use crate::support::FrameExt as _;
+use kekule::structure::Geometry;
 use kekule::structure::Positions;
 use support::{
     buffer_snapshot, codec_error, codec_kind, fixed_atom_fixture, seen, topology as build_topology,
@@ -28,7 +30,7 @@ fn topology() -> Arc<Topology> {
     build_topology(&["C", "H", "O"], &[(0, 1), (0, 2)])
 }
 
-fn assert_xs_close(buffer: &FrameBuffer, expected: &[f64]) {
+fn assert_xs_close(buffer: &Geometry, expected: &[f64]) {
     let actual = xs(buffer);
     assert_eq!(actual.len(), expected.len());
     for (actual, expected) in actual.into_iter().zip(expected) {
@@ -37,14 +39,13 @@ fn assert_xs_close(buffer: &FrameBuffer, expected: &[f64]) {
 }
 
 fn set_frame(
-    buffer: &mut FrameBuffer,
+    buffer: &mut Geometry,
     coordinates: [[f64; 3]; 3],
     step: u64,
     time: Option<f64>,
     cell: Option<PeriodicCell>,
 ) {
     buffer
-        .geometry_mut()
         .set_positions(
             &Positions::from_angstrom(coordinates.map(|[x, y, z]| Point3::new(x, y, z)))
                 .unwrap()
@@ -53,7 +54,7 @@ fn set_frame(
         .unwrap();
     buffer.set_step(Some(step));
     buffer.set_time(time.map(Time::from_ps)).unwrap();
-    buffer.geometry_mut().set_cell(cell);
+    buffer.set_cell(cell);
 }
 
 #[test]
@@ -72,7 +73,7 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
         )
         .unwrap();
         let mut cells = Vec::new();
-        let mut frame = FrameBuffer::new(Arc::clone(&topology));
+        let mut frame = super::blank(&topology);
         for (step, angle) in [0.5_f64, 1.0, 1.5, 90.0].into_iter().enumerate() {
             let cosine = angle.to_radians().cos();
             let sine = angle.to_radians().sin();
@@ -90,7 +91,7 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
             .unwrap();
             cells.push(cell);
             set_frame(&mut frame, [[0.0; 3]; 3], step as u64, None, Some(cell));
-            writer.write_frame(frame.frame_view()).unwrap();
+            writer.write_frame(frame.view(&topology)).unwrap();
         }
         // Even a valid input cell can lose its nonzero angle in f64 cosine
         // storage. That representation must fail before appending frame bytes.
@@ -106,9 +107,9 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
         )
         .unwrap();
         frame.set_step(Some(4));
-        frame.geometry_mut().set_cell(Some(unrepresentable));
+        frame.set_cell(Some(unrepresentable));
         assert_eq!(
-            writer.write_frame(frame.frame_view()).map_err(seen),
+            writer.write_frame(frame.view(&topology)).map_err(seen),
             Err(codec_error(
                 TrajectoryIoErrorKind::InvalidFrame,
                 TrajectoryIoOperation::WriteFrame,
@@ -126,10 +127,10 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
             DcdReadOptions::default(),
         )
         .unwrap();
-        let mut destination = reader.frame_buffer();
+        let mut destination = Geometry::default();
         for (step, expected) in cells.into_iter().enumerate() {
             assert!(reader.read_next(&mut destination).unwrap());
-            assert_eq!(destination.frame_view().step(), Some(step as u64));
+            assert_eq!(destination.step(), Some(step as u64));
             for (actual, expected) in destination
                 .cell()
                 .unwrap()
@@ -160,10 +161,10 @@ fn dcd_scratch_limit_includes_records_fixed_atoms_and_indexed_reuse() {
                 TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("scratch.dcd"),
             )
             .unwrap();
-            let mut frame = FrameBuffer::new(Arc::clone(&topology));
+            let mut frame = super::blank(&topology);
             for step in 0..2 {
                 set_frame(&mut frame, [[step as f64, 1.0, 2.0]; 3], step, None, None);
-                writer.write_frame(frame.frame_view()).unwrap();
+                writer.write_frame(frame.view(&topology)).unwrap();
             }
             writer.finish().unwrap().into_inner()
         };
@@ -198,7 +199,7 @@ fn dcd_scratch_limit_includes_records_fixed_atoms_and_indexed_reuse() {
             Some(TrajectoryIoErrorKind::LimitExceeded)
         );
         let mut sequential = open(required).unwrap();
-        let mut destination = sequential.frame_buffer();
+        let mut destination = Geometry::default();
         let mut expected = Vec::new();
         while sequential.read_next(&mut destination).unwrap() {
             expected.push(Frame::of(&destination));
@@ -224,9 +225,9 @@ fn dcd_record_growth_is_bounded_before_reading_or_publishing_coordinates() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("growth.dcd"),
     )
     .unwrap();
-    let mut frame = FrameBuffer::new(Arc::clone(&topology));
+    let mut frame = super::blank(&topology);
     frame.set_step(Some(0));
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
     let dense_bytes = topology.atom_count() * std::mem::size_of::<Point3>();
     let required = dense_bytes + topology.atom_count() * std::mem::size_of::<f32>();
@@ -238,7 +239,7 @@ fn dcd_record_growth_is_bounded_before_reading_or_publishing_coordinates() {
             .with_limits(TrajectoryIoLimits::default().with_max_scratch_bytes(required - 1)),
     )
     .unwrap();
-    let mut destination = reader.frame_buffer();
+    let mut destination = Geometry::default();
     destination.set_step(Some(99));
     let before = buffer_snapshot(&destination);
     assert_eq!(
@@ -258,7 +259,7 @@ fn dcd_record_growth_is_bounded_before_reading_or_publishing_coordinates() {
     )
     .unwrap();
     reader.read_frame(0, &mut destination).unwrap();
-    assert_eq!(destination.frame_view().step(), Some(0));
+    assert_eq!(destination.step(), Some(0));
 }
 
 #[test]
@@ -271,7 +272,7 @@ fn failed_random_dcd_read_cannot_poison_sequential_fixed_atom_reconstruction() {
         DcdReadOptions::default(),
     )
     .unwrap();
-    let mut destination = reader.frame_buffer();
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
     let before = buffer_snapshot(&destination);
     // The first full frame begins at 208. Alter a fixed atom's x, then fail
@@ -284,7 +285,7 @@ fn failed_random_dcd_read_cannot_poison_sequential_fixed_atom_reconstruction() {
     );
     assert_eq!(buffer_snapshot(&destination), before);
     assert!(reader.read_next(&mut destination).unwrap());
-    assert_eq!(destination.frame_view().step(), Some(1));
+    assert_eq!(destination.step(), Some(1));
     assert_xs_close(&destination, &[0.0, 1.0, 0.2]);
     assert!(!reader.read_next(&mut destination).unwrap());
 }
@@ -309,7 +310,7 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
         [true; 3],
     )
     .unwrap();
-    let mut frame = FrameBuffer::new(Arc::clone(&topology));
+    let mut frame = super::blank(&topology);
     set_frame(
         &mut frame,
         [[0.0, 9.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
@@ -317,7 +318,7 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
         None,
         Some(canonical),
     );
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     frame.set_step(Some(1));
     let before = writer.writer().clone();
     for vectors in [
@@ -344,7 +345,7 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
             Vector3::new(0.0, 0.0, -30.0),
         ],
     ] {
-        frame.geometry_mut().set_cell(Some(
+        frame.set_cell(Some(
             PeriodicCell::new(
                 vectors.map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
                 [true; 3],
@@ -352,7 +353,7 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
             .unwrap(),
         ));
         assert_eq!(
-            writer.write_frame(frame.frame_view()).map_err(seen),
+            writer.write_frame(frame.view(&topology)).map_err(seen),
             Err(codec_error(
                 TrajectoryIoErrorKind::UnsupportedVariant,
                 TrajectoryIoOperation::WriteFrame,
@@ -364,8 +365,8 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
         );
         assert_eq!(writer.writer(), &before);
     }
-    frame.geometry_mut().set_cell(Some(canonical));
-    writer.write_frame(frame.frame_view()).unwrap();
+    frame.set_cell(Some(canonical));
+    writer.write_frame(frame.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
     let mut reader = DcdReader::new(
         Cursor::new(bytes),
@@ -373,10 +374,10 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
         DcdReadOptions::default(),
     )
     .unwrap();
-    let mut destination = reader.frame_buffer();
+    let mut destination = Geometry::default();
     for step in [0, 1] {
         assert!(reader.read_next(&mut destination).unwrap());
-        assert_eq!(destination.frame_view().step(), Some(step));
+        assert_eq!(destination.step(), Some(step));
         for (actual, expected) in destination
             .cell()
             .unwrap()
@@ -425,7 +426,7 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
             [true; 3],
         )
         .unwrap();
-        let mut source = FrameBuffer::new(Arc::clone(&topology));
+        let mut source = super::blank(&topology);
         set_frame(
             &mut source,
             [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]],
@@ -433,7 +434,7 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
             Some(5.0),
             Some(cell),
         );
-        writer.write_frame(source.frame_view()).unwrap();
+        writer.write_frame(source.view(&topology)).unwrap();
         set_frame(
             &mut source,
             [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]],
@@ -441,7 +442,7 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
             Some(6.0),
             Some(cell),
         );
-        writer.write_frame(source.frame_view()).unwrap();
+        writer.write_frame(source.view(&topology)).unwrap();
         let bytes = writer.finish().unwrap().into_inner();
 
         let options = DcdReadOptions::default()
@@ -457,16 +458,15 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
                 .with_source_label("memory.dcd"),
         )
         .unwrap();
-        support::assert_rejects_unrelated_buffer(&mut reader);
-        let mut destination = FrameBuffer::new(Arc::clone(&topology));
+        let mut destination = Geometry::default();
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.0, 0.3, 0.6]);
-        assert_eq!(destination.frame_view().step(), Some(10));
-        assert_eq!(destination.frame_view().time().unwrap().as_ps(), 5.0);
+        assert_eq!(destination.step(), Some(10));
+        assert_eq!(destination.time().unwrap().as_ps(), 5.0);
         assert!(destination.cell().is_some());
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.1, 0.4, 0.7]);
-        assert_eq!(destination.frame_view().step(), Some(12));
+        assert_eq!(destination.step(), Some(12));
         assert!(!reader.read_next(&mut destination).unwrap());
 
         let mut indexed = IndexedDcdReader::new(
@@ -497,10 +497,10 @@ fn fixed_atom_dcd_reconstructs_complete_frames_and_random_access() {
             .with_source_label("fixed.dcd"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(topology);
+    let mut buffer = super::blank(&topology);
     reader.read_frame(1, &mut buffer).unwrap();
     assert_xs_close(&buffer, &[0.0, 1.0, 0.2]);
-    assert_eq!(buffer.frame_view().step(), Some(1));
+    assert_eq!(buffer.step(), Some(1));
     reader.read_frame(0, &mut buffer).unwrap();
     assert_xs_close(&buffer, &[0.0, 0.1, 0.2]);
 }
@@ -527,7 +527,7 @@ fn fixed_atom_dcd_reopened_from_its_index_reconstructs_later_frames_first() {
     .unwrap();
     // The fixed atoms' reference coordinates come from frame 0, which
     // opening verified and decoded.
-    let mut buffer = FrameBuffer::new(topology);
+    let mut buffer = super::blank(&topology);
     reader.read_frame(1, &mut buffer).unwrap();
     assert_xs_close(&buffer, &[0.0, 1.0, 0.2]);
     assert!(reader.read_next(&mut buffer).unwrap());
@@ -544,7 +544,7 @@ fn indexed_dcd_addresses_frames_from_the_stream_position_it_was_opened_at() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("memory.dcd"),
     )
     .unwrap();
-    let mut source = FrameBuffer::new(Arc::clone(&topology));
+    let mut source = super::blank(&topology);
     for step in 0..3 {
         let shift = step as f64;
         set_frame(
@@ -554,7 +554,7 @@ fn indexed_dcd_addresses_frames_from_the_stream_position_it_was_opened_at() {
             None,
             None,
         );
-        writer.write_frame(source.frame_view()).unwrap();
+        writer.write_frame(source.view(&topology)).unwrap();
     }
     let bytes = writer.finish().unwrap().into_inner();
     let expected = support::read_all(
@@ -597,7 +597,7 @@ fn dcd_exact_frame_and_index_limits_still_allow_clean_eof() {
             .with_source_label("exact-limit.dcd"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
@@ -631,7 +631,7 @@ fn dcd_frames_are_counted_in_the_file_whatever_nset_declares() {
                 .with_source_label("declared-sequential.dcd"),
         )
         .unwrap();
-        let mut destination = FrameBuffer::new(Arc::clone(&topology));
+        let mut destination = Geometry::default();
         assert!(
             sequential.read_next(&mut destination).unwrap(),
             "NSET {declared}"
@@ -687,7 +687,7 @@ fn indexed_dcd_restoration_failure_does_not_publish_or_change_destination() {
             .with_source_label("restore-failure.dcd"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(topology);
+    let mut destination = super::blank(&topology);
     set_frame(
         &mut destination,
         [[9.0, 8.0, 7.0], [6.0, 5.0, 4.0], [3.0, 2.0, 1.0]],
@@ -696,7 +696,6 @@ fn indexed_dcd_restoration_failure_does_not_publish_or_change_destination() {
         None,
     );
     destination
-        .geometry_mut()
         .properties_mut()
         .owner_mut()
         .insert(
@@ -721,7 +720,7 @@ fn dcd_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
         TrajectoryWriteOptions::from(options).with_source_label("guarded.dcd"),
     )
     .unwrap();
-    let mut frame = FrameBuffer::new(Arc::clone(&topology));
+    let mut frame = super::blank(&topology);
     set_frame(
         &mut frame,
         [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]],
@@ -729,7 +728,7 @@ fn dcd_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
         None,
         None,
     );
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     let second_offset = writer.writer().position();
     set_frame(
         &mut frame,
@@ -738,7 +737,7 @@ fn dcd_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
         None,
         None,
     );
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
 
     let sequential_limits = TrajectoryIoLimits::default().with_max_frames(1);
@@ -751,7 +750,7 @@ fn dcd_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
             .with_source_label("guarded-sequential.dcd"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
     assert_eq!(
         codec_kind(&reader.read_next(&mut destination).unwrap_err()),
@@ -793,11 +792,11 @@ fn dcd_ordinary_frames_do_not_require_backward_eof_probe_seeks() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("no-probe.dcd"),
     )
     .unwrap();
-    let mut frame = FrameBuffer::new(Arc::clone(&topology));
+    let mut frame = super::blank(&topology);
     set_frame(&mut frame, [[0.0; 3], [1.0; 3], [2.0; 3]], 0, None, None);
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     set_frame(&mut frame, [[3.0; 3], [4.0; 3], [5.0; 3]], 1, None, None);
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
 
     let (stream, control) = NoBackwardSeekCursor::new(bytes);
@@ -810,7 +809,7 @@ fn dcd_ordinary_frames_do_not_require_backward_eof_probe_seeks() {
     )
     .unwrap();
     control.arm();
-    let mut destination = FrameBuffer::new(topology);
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
     assert!(reader.read_next(&mut destination).unwrap());
 }
@@ -830,7 +829,7 @@ fn dcd_truncation_marker_counts_limits_and_publication_are_strict() {
             .with_source_label("marker.dcd"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     let before = xs(&buffer);
     let error = reader.read_next(&mut buffer).unwrap_err();
@@ -894,7 +893,7 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
         [true; 3],
     )
     .unwrap();
-    let mut frame = FrameBuffer::new(Arc::clone(&topology));
+    let mut frame = super::blank(&topology);
     set_frame(
         &mut frame,
         [[f64::MAX, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]],
@@ -903,7 +902,7 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
         Some(cell),
     );
     assert_eq!(
-        writer.write_frame(frame.frame_view()).map_err(seen),
+        writer.write_frame(frame.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::InvalidFrame,
             TrajectoryIoOperation::WriteFrame,
@@ -915,7 +914,7 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
     );
     assert_eq!(writer.writer().get_ref().len(), header_bytes);
 
-    let mut bond_annotated = FrameBuffer::new(Arc::clone(&topology));
+    let mut bond_annotated = super::blank(&topology);
     set_frame(
         &mut bond_annotated,
         [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]],
@@ -924,7 +923,6 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
         Some(cell),
     );
     bond_annotated
-        .geometry_mut()
         .properties_mut()
         .bonds_mut()
         .insert(
@@ -937,7 +935,7 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
         .unwrap();
     assert_eq!(
         writer
-            .write_frame(bond_annotated.frame_view())
+            .write_frame(bond_annotated.view(&topology))
             .map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::UnsupportedField,
@@ -973,7 +971,7 @@ fn independently_generated_mdanalysis_fixture_is_interoperable() {
             .with_source_label("mdanalysis-2.9.0-three-atoms.dcd"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(topology);
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert_xs_close(&buffer, &[0.0, 0.3, 0.6]);
     assert!(buffer.cell().is_some());
@@ -1006,7 +1004,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
     )
     .unwrap();
     let coordinates = [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]];
-    let mut source = FrameBuffer::new(Arc::clone(&topology));
+    let mut source = super::blank(&topology);
     for step in [0, 1000, 2000] {
         set_frame(
             &mut source,
@@ -1015,7 +1013,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
             Some(step as f64 * TIMESTEP),
             None,
         );
-        writer.write_frame(source.frame_view()).unwrap();
+        writer.write_frame(source.view(&topology)).unwrap();
     }
     // A time off by more than f32 precision still contradicts DELTA.
     set_frame(
@@ -1026,7 +1024,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
         None,
     );
     assert_eq!(
-        writer.write_frame(source.frame_view()).map_err(seen),
+        writer.write_frame(source.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::InconsistentMetadata,
             TrajectoryIoOperation::WriteFrame,
@@ -1040,16 +1038,16 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
 
     let mut reader = DcdReader::new(
         Cursor::new(bytes),
-        topology,
+        Arc::clone(&topology),
         DcdReadOptions::default()
             .with_time_policy(time_policy)
             .unwrap(),
     )
     .unwrap();
-    let mut destination = reader.frame_buffer();
+    let mut destination = Geometry::default();
     let mut read = Vec::new();
     while reader.read_next(&mut destination).unwrap() {
-        let frame = destination.frame_view();
+        let frame = destination.view(&topology);
         read.push((frame.step(), frame.time().map(|time| time.as_ps())));
     }
     let stored = f64::from(TIMESTEP as f32);

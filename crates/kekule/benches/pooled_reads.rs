@@ -1,7 +1,7 @@
-//! Informational cost of reading one structure set over an XTC file in bursts
-//! from a fixed pool of threads, as a host's thread pool reads it: each
-//! burst reads one frame on every thread and waits for all of them, so the
-//! set's pooled readers move between threads from burst to burst.
+//! Informational cost of reading one indexed trajectory of an XTC file in
+//! bursts from a fixed pool of threads, as a host's thread pool reads it:
+//! each burst reads one frame on every thread and waits for all of them, so
+//! the trajectory's pooled readers move between threads from burst to burst.
 //!
 //! The bench's allocator tags every block with the thread that allocated
 //! it and counts the geometry arrays (blocks of one frame's positions) that
@@ -22,13 +22,13 @@ use std::time::Instant;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
-use kekule::structure::StructureSetRead;
+use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::Topology;
 use kekule::traj::io::xtc::XtcWriter;
 use kekule::traj::io::{
     open_indexed_trajectory, IndexedFileTrajectoryReader, TrajectoryWriteOptions,
 };
-use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
+use kekule::traj::{TrajectoryFormat, TrajectoryWriter};
 use kekule::units::Time;
 
 /// Atoms when none are requested.
@@ -139,9 +139,9 @@ fn benchmark(
     topology: &Arc<Topology>,
     threads: usize,
 ) -> Result<(), Box<dyn Error>> {
-    let set = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
-        .map(IndexedFileTrajectoryReader::into_structure_set)?;
-    let frames = set.len();
+    let trajectory = open_indexed_trajectory(path, Arc::clone(topology), Default::default())
+        .map(IndexedFileTrajectoryReader::into_indexed_trajectory)?;
+    let frames = trajectory.len();
     let reads = frames * PASSES;
     COUNTED_BYTES.store(
         topology.atom_count() * std::mem::size_of::<Point3>(),
@@ -151,7 +151,7 @@ fn benchmark(
     let start = Instant::now();
     for _ in 0..PASSES {
         for index in 0..frames {
-            black_box(set.read(index)?);
+            black_box(trajectory.read(index)?);
         }
     }
     let sequential = start.elapsed().as_secs_f64() * 1.0e6 / reads as f64;
@@ -163,14 +163,14 @@ fn benchmark(
     let start = Instant::now();
     std::thread::scope(|scope| {
         for thread in 0..threads {
-            let (set, start_burst, end_burst) = (&set, &start_burst, &end_burst);
+            let (trajectory, start_burst, end_burst) = (&trajectory, &start_burst, &end_burst);
             scope.spawn(move || {
                 for _ in 0..PASSES {
                     for burst in 0..bursts {
                         start_burst.wait();
                         let index = burst * threads + thread;
                         if index < frames {
-                            black_box(set.read(index).expect("benchmark read"));
+                            black_box(trajectory.read(index).expect("benchmark read"));
                         }
                         end_burst.wait();
                     }
@@ -224,13 +224,7 @@ fn write(
         Arc::clone(topology),
         TrajectoryWriteOptions::new(TrajectoryFormat::Xtc).with_source_label("bench.xtc"),
     )?;
-    let mut frame = FrameBuffer::new(Arc::clone(topology));
-    frame
-        .geometry_mut()
-        .set_cell(Some(PeriodicCell::orthorhombic(
-            Vector3::new(edge, edge, edge),
-            [true; 3],
-        )?));
+    let cell = PeriodicCell::orthorhombic(Vector3::new(edge, edge, edge), [true; 3])?;
     let mut state = 0x2545_f491_4f6c_dd1d_u64;
     let mut noise = move || {
         state ^= state << 13;
@@ -249,10 +243,11 @@ fn write(
                 )
             })
             .collect::<Vec<_>>();
-        frame.geometry_mut().set_positions(&positions)?;
+        let mut frame = Geometry::new(Positions::from_nm(positions)?).with_cell(cell);
+        frame.bind(topology)?;
         frame.set_step(Some(index as u64));
         frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
-        writer.write_frame(frame.frame_view())?;
+        writer.write_frame(StructureView::new(topology, &frame)?)?;
     }
     writer.finish()?.flush()?;
     Ok(())

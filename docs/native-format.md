@@ -3,10 +3,8 @@
 Kekule's native format is the exact persistence of one canonical owner: a
 `Molecule`, `Topology`, `Structure`, or `StructureSet`. A structure or
 structure set may carry the provenance of its source, which makes it a
-`SourcedStructure` or a `SourcedStructureSet`. A structure set may store only
-the number of its geometries, kept elsewhere, which makes it a
-`StructureSetDescription`. Analysis results, such as weights and clusterings,
-are not native objects: the host that computes them persists them. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
+`SourcedStructure` or a `SourcedStructureSet`. Analysis results, such as
+weights and clusterings, are not native objects: the host that computes them persists them. Scientific formats (SMILES, Molfile, mmCIF, PDB, trajectory codecs) are
 interchange formats, not native persistence; see
 [Identity and reconstruction](../SPEC.md#identity-and-reconstruction). The
 API lives in [`kekule::native`](../crates/kekule/src/lib.rs); the codec is in
@@ -25,8 +23,8 @@ not by the file name.
   classifications with whether each was assigned explicitly. It also
   preserves properties at every scope with their units, molecular adjacency
   order, every geometry of a structure or structure set with its positions,
-  cell, occupancies, B factors, velocities, and forces, a set's order, columns,
-  column periods, and owner properties.
+  cell, occupancies, B factors, velocities, forces, time, MD step, and own
+  properties, and a set's owner properties.
   Provenance round-trips field by field and compares equal. It is what the
   source states about the structure: identifiers, coordination, sequences, and
   assemblies. How an interpretation went, with its issues, choices, and bond
@@ -120,8 +118,7 @@ read, so an older reader cannot guess it.
 Structural enums refuse the file on an unknown code: the object kind (as
 written by a newer Kekule), bond order, stereo element kind, carrier,
 orientation, and group kind, atomic number, radical, hydrogen declaration,
-order kind, packed width, reference mode, and every presence, option, and
-boolean byte. A perception chunk's codes (models, valence validation, CIP
+packed width, reference mode, and every presence, option, and boolean byte. A perception chunk's codes (models, valence validation, CIP
 descriptors) are structural within it, but a section with an unknown code is
 discarded with its chunk, never rejecting the file. A property value or column
 of an unknown type is dropped.
@@ -253,8 +250,7 @@ decoded object is returned only after the checksum matches
 | `pcip` | ancillary | The molecule's CIP descriptors |
 | `TOPO` | critical | A topology's definition classes, instances, atom order, hierarchy, and properties |
 | `GEOM` | critical | One geometry |
-| `SSET` | critical | A structure set's properties, geometry count, order, columns, and column periods |
-| `GEXT` | critical | Marks a structure set whose geometries are stored elsewhere; empty payload |
+| `SSET` | critical | A structure set's properties, geometry count, and whether it has provenance |
 | `PROV` | critical | The provenance of one structure or geometry |
 
 No tag is retired.
@@ -265,7 +261,7 @@ Each object kind has one chunk grammar:
 molecule kind       := molecule
 topology kind       := topology
 structure kind      := topology GEOM PROV?
-structure set kind  := topology SSET (GEXT | GEOM{n} PROV{n}?)
+structure set kind  := topology SSET GEOM{n} PROV{n}?
 
 molecule            := MOLE pval? prng? paro? pcnj? pres? pcip?
 topology            := molecule{d} TOPO
@@ -275,9 +271,8 @@ topology            := molecule{d} TOPO
 states, at least one. A structure set stores either no provenance or one per
 geometry, in geometry order, as its `provenance` flag states, so a set of no
 geometries keeps whether it has provenance. A structure with provenance decodes
-as a `SourcedStructure`, a structure set with provenance as a
-`SourcedStructureSet`, and a structure set with `GEXT` as a
-`StructureSetDescription`. `GEXT` excludes provenance.
+as a `SourcedStructure`, and a structure set with provenance as a
+`SourcedStructureSet`.
 
 The writer emits chunks in this order and nothing else. The reader requires
 every known chunk, critical or ancillary, at its place in this order, and
@@ -476,56 +471,30 @@ stored, explicit or inferred, without classifying again.
 
 ```text
 GEOM         := positions cell:opt cell occupancies b_factors geometry_properties
-                velocities:opt vectors forces:opt vectors [origin]
+                velocities:opt vectors forces:opt vectors time:opt f64
+                step:opt u64
 positions    := (x:f64 y:f64 z:f64)[atom_count]
 vectors      := (x:f64 y:f64 z:f64)[atom_count]
-cell         := (x:f64 y:f64 z:f64)[3] periodic_axes:u8
+cell         := (x:f64 y:f64 z:f64)[3] periodic_axes:u8 origin
 origin       := x:f64 y:f64 z:f64
 occupancies  := scalars
 b_factors    := scalars
 scalars      := 0 (absent) | 1 present:bits(atom_count) f64[populated]
 
-SSET         := owner geometry_count:count order columns:table(geometry_count)
-                provenance:bool [periods]
-order        := 0                                  (none)
-              | 1 times:opt [f64; geometry_count] steps:opt [u64; geometry_count]
-                                                   (time)
-              | 2 [u64; geometry_count]            (steps)
-              | 3 unit [f64; geometry_count]       (a coordinate in that unit)
-periods      := count (key:str unit min:f64 max:f64)[count]
-GEXT         := (empty)
+SSET         := owner geometry_count:count provenance:bool
 ```
 
 Values are in Kekule's fixed units: positions and cell vectors in nm,
 B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), and time in
-ps. Cell vectors are
-the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. `origin` is a
-trailing field: the corner the cell vectors start from. It stands only when
-the geometry has a cell, and the writer leaves it out when every component
-is +0.0, before any later trailing field. Without it the cell starts at the
-coordinate origin. An older reader that drops it keeps the cell's lattice and
-the atoms' positions, and places the cell at the coordinate origin. Positions and
+ps. `time` is the geometry's simulation time and `step` its MD step. Cell
+vectors are the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c.
+`origin` is the corner the cell vectors start from. Positions and
 vectors have exactly the topology's atom count, and geometry property tables
 have one row per topology atom and bond.
 
 A structure set stores its geometries in set order, each as a structure's
-`GEOM`. A time order stores times, steps, or both, each for every geometry; a
-step order a step per geometry; a coordinate order a coordinate per geometry
-in its unit. A set's columns are a property table with one row per geometry,
-in geometry order. They hold the geometries' scalars, so a set's `GEOM` has
-an empty owner map.
-
-`periods` is a trailing field: the period of each periodic column, such as a
-dihedral's from −180° to 180°, in strictly ascending key order, with its
-bounds in its unit. The writer leaves it out when no column has a period.
-Without it no column is periodic. An older reader that drops it keeps every
-value of the columns and reads them as not periodic.
-
-With `GEXT`, the record is a `StructureSetDescription`: its
-`geometry_count` bounds its order and columns as stored geometries would.
-`StructureSetDescription::of` describes a set in memory or read from a
-trajectory file, so a host stores a file's order and columns beside the
-file.
+`GEOM`, with its time, MD step, and own properties. The set's owner map holds
+the properties of the set as a whole.
 
 ### Provenance
 
@@ -722,8 +691,8 @@ Decoder checks:
 | --- | --- |
 | Molecule | Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Known bond orders, stereo kinds, carriers, orientations, and group kinds. |
 | Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units named by a known symbol. |
-| Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
-| Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Column periods finite, start below end, keys valid and strictly ascending; a periodic column the set holds is a real column of the period's dimension. Provenance, when the set states it, numbers one per geometry; a description states none. |
+| Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies, B factors, and the time finite. |
+| Structure set | Provenance, when the set states it, numbers one per geometry. |
 | Provenance | Known structural codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |
 
 Stored perception is checked against the decoded graph section by section,

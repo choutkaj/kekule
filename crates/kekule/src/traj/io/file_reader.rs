@@ -11,9 +11,10 @@ use crate::diagnostics::{LimitExceeded, Resource};
 use crate::parallel::Run;
 use crate::structure::{Geometry, StructureSet};
 use crate::traj::{
-    FrameBuffer, MemoryTrajectoryWriter, SeekableTrajectoryReader, TrajectoryFormat,
-    TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
+    TrajectoryIoOperation, TrajectoryReader,
 };
+use crate::units::Time;
 
 use super::indexed_reader::{IndexFacts, IndexedSource};
 use super::limits::index_hard_capacity;
@@ -92,7 +93,7 @@ impl TrajectoryReader for SequentialFileTrajectoryReader {
         self.inner.reader().shared_topology()
     }
 
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError> {
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError> {
         let read = self.inner.reader_mut().read_next(destination)?;
         if let SequentialReaderInner::Trr(reader) = &self.inner {
             self.metadata
@@ -369,7 +370,12 @@ impl IndexedFileTrajectoryReader {
     /// verifies it, moving the decoded arrays into the geometry.
     pub(crate) fn read_geometry(&mut self, index: usize) -> Result<Geometry, TrajectoryIoError> {
         let decoded = self.inner.source_mut().read_decoded(index)?;
-        Ok(decoded.into_geometry(self.topology())?)
+        let mut geometry = decoded.into_geometry(self.topology())?;
+        let offsets = self.inner.source().offsets();
+        let time = offsets.times().map(|times| Time::from_ps(times[index]));
+        geometry.set_time(time)?;
+        geometry.set_step(offsets.steps().map(|steps| steps[index]));
+        Ok(geometry)
     }
 
     /// The error for a read of frame `index` that failed with `error`: one
@@ -451,7 +457,7 @@ impl IndexedFileTrajectoryReader {
     /// // The trajectory of a running simulation.
     /// let options = TrajectoryOpenOptions::default().with_growing(true);
     /// let mut reader = open_indexed_trajectory("run.xtc", topology, options)?;
-    /// let mut frame = reader.frame_buffer();
+    /// let mut frame = kekule::structure::Geometry::default();
     /// loop {
     ///     let added = reader.refresh()?;
     ///     let count = reader.frame_count().unwrap_or(0);
@@ -610,7 +616,7 @@ impl TrajectoryReader for IndexedFileTrajectoryReader {
         self.inner.source().shared_topology()
     }
 
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError> {
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError> {
         self.inner.source_mut().read_next(destination)
     }
 }
@@ -623,29 +629,27 @@ impl SeekableTrajectoryReader for IndexedFileTrajectoryReader {
     fn read_frame(
         &mut self,
         index: usize,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
         self.inner.source_mut().read_frame(index, destination)
     }
 }
 
 /// Reads an entire trajectory file into a structure set in memory, one geometry
-/// per frame in file frame order: the frames' times and steps become a time
-/// order, and each frame's positions, cell, properties, velocities, and
-/// forces its geometry's.
+/// per frame in file frame order, each with the frame's positions, cell,
+/// properties, velocities, forces, time, and step.
 ///
 /// Accepts an owned topology or a shared `Arc<Topology>` and detects the format
 /// automatically. File coordinates must follow the topology's dense atom order;
 /// counts and available format metadata are checked, but matching counts alone
-/// cannot establish atom identity. All decoded frame fields are retained, and
-/// a supplied shared topology retains its exact allocation.
+/// cannot establish atom identity. A supplied shared topology retains its
+/// exact allocation.
 ///
 /// This consumes the sequential reader through clean EOF. Any open or decoding
 /// error is returned without publishing a partial set. Memory usage grows
 /// with the number of frames and atoms; use [`open_trajectory`] to process
-/// large files one frame at a time or inspect file metadata and opening
-/// diagnostics, and [`open_indexed_trajectory`] with
-/// [`IndexedFileTrajectoryReader::into_structure_set`] to read geometries on
+/// large files one frame at a time, and [`open_indexed_trajectory`] with
+/// [`IndexedFileTrajectoryReader::into_indexed_trajectory`] to read frames on
 /// demand.
 ///
 /// `options` sets the format policies and limits; frame limits cause an error
@@ -655,16 +659,10 @@ impl SeekableTrajectoryReader for IndexedFileTrajectoryReader {
 ///
 /// # Errors
 ///
-/// Returns the errors of [`open_trajectory`], the first decoding, validation
-/// or [`TrajectoryIoErrorKind::Io`] error of any frame, and
-/// [`TrajectoryIoErrorKind::InconsistentMetadata`] for the first frame
-/// without a time or step that the first frame has, or with one the first
-/// frame lacks, with [`TrajectoryIoError::frame`] its index; the
-/// [`StructureSetError`](crate::structure::StructureSetError) is the source.
+/// Returns the errors of [`open_trajectory`] and the first decoding,
+/// validation or [`TrajectoryIoErrorKind::Io`] error of any frame.
 ///
 /// [`TrajectoryIoErrorKind::Io`]: crate::traj::TrajectoryIoErrorKind::Io
-/// [`TrajectoryIoErrorKind::InconsistentMetadata`]:
-///     crate::traj::TrajectoryIoErrorKind::InconsistentMetadata
 ///
 /// ```no_run
 /// use kekule::mmcif;
@@ -681,30 +679,13 @@ pub fn read_structure_set(
     topology: impl Into<Arc<Topology>>,
     options: TrajectoryOpenOptions,
 ) -> Result<StructureSet, TrajectoryIoError> {
-    let path = path.as_ref();
-    let label = options.path_label(path);
     let mut reader = open_trajectory(path, topology, options)?;
-    let mut buffer = reader.frame_buffer();
-    let mut writer = MemoryTrajectoryWriter::new(reader.shared_topology());
-    let format = reader.metadata().format();
-    let mut index = 0;
-    while reader.read_next(&mut buffer)? {
-        writer.collect(buffer.frame_view()).map_err(|error| {
-            TrajectoryIoError::codec(
-                TrajectoryIoErrorKind::InconsistentMetadata,
-                TrajectoryIoOperation::ReadFrame,
-                Some(format),
-            )
-            .with_source_label(&label)
-            .with_frame(index)
-            .with_reason(Reason::new(
-                "The frame has a time or step the first frame lacks, or lacks one it has.",
-            ))
-            .with_source(error)
-        })?;
-        index += 1;
+    let mut set = StructureSet::new(reader.shared_topology());
+    let mut frame = Geometry::default();
+    while reader.read_next(&mut frame)? {
+        set.push(std::mem::take(&mut frame))?;
     }
-    Ok(writer.into_structure_set())
+    Ok(set)
 }
 
 /// Opens one fast sequential path-backed trajectory reader without loading all frames.
@@ -733,10 +714,11 @@ pub fn read_structure_set(
 ///
 /// let molecule = smiles::to_molecules("CC")?.pop().unwrap();
 /// let topology = Topology::from_molecule(molecule)?;
-/// let mut reader = open_trajectory("ethane.xyz", topology, Default::default())?;
-/// let mut frame = reader.frame_buffer();
+/// let topology = std::sync::Arc::new(topology);
+/// let mut reader = open_trajectory("ethane.xyz", topology.clone(), Default::default())?;
+/// let mut frame = kekule::structure::Geometry::default();
 /// while reader.read_next(&mut frame)? {
-///     let structure = frame.as_structure_view();
+///     let structure = kekule::structure::StructureView::new(&topology, &frame)?;
 ///     assert_eq!(structure.atom_count(), 2);
 /// }
 /// println!("{:?}", reader.open_report().selected_format());
@@ -828,8 +810,9 @@ pub fn open_trajectory(
 /// frames are indexed, a final frame still being written is
 /// [pending](IndexedFileTrajectoryReader::pending_byte_count), and
 /// [`IndexedFileTrajectoryReader::refresh`] indexes the frames written
-/// later. [`IndexedFileTrajectoryReader::into_structure_set`] gives a
-/// structure set that reads each geometry from the file when asked.
+/// later. [`IndexedFileTrajectoryReader::into_indexed_trajectory`] gives an
+/// [`IndexedTrajectory`](crate::traj::IndexedTrajectory) that reads each
+/// frame from any thread when asked.
 ///
 /// The bytes the file holds when it is opened must not change during the
 /// scan, though more may be appended. The reader fingerprints the indexed
@@ -886,7 +869,6 @@ pub fn open_trajectory(
 /// [`TrajectoryIoErrorKind::UnsupportedVariant`]: crate::traj::TrajectoryIoErrorKind::UnsupportedVariant
 ///
 /// ```no_run
-/// use kekule::structure::StructureSetRead;
 /// use kekule::traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
 ///
 /// let topology = kekule::smiles::to_topology("CC")?;
@@ -894,8 +876,9 @@ pub fn open_trajectory(
 /// // Keep the index to open the file again without scanning it.
 /// let index = reader.to_frame_index().to_bytes();
 /// let options = TrajectoryOpenOptions::default().with_frame_index(index);
-/// let set = open_indexed_trajectory("run.xtc", topology, options)?.into_structure_set();
-/// let geometry = set.read(set.len() - 1)?;
+/// let trajectory =
+///     open_indexed_trajectory("run.xtc", topology, options)?.into_indexed_trajectory();
+/// let geometry = trajectory.read(trajectory.len() - 1)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn open_indexed_trajectory(

@@ -32,6 +32,8 @@ pub enum StructureError {
         /// The editor atom.
         atom: Option<EditAtomId>,
     },
+    /// A geometry's time is not finite.
+    NonFiniteTime,
     /// An added instance's positions do not match its molecule's atom count.
     InstancePositionCountMismatch(LengthMismatch),
     /// Bound bond property rows have the wrong length.
@@ -81,6 +83,7 @@ impl fmt::Display for StructureError {
             Self::NonFinitePosition { atom: None } => {
                 formatter.write_str("The position of the added atom is not finite.")
             }
+            Self::NonFiniteTime => formatter.write_str("The time is not finite."),
             Self::InstancePositionCountMismatch(error) | Self::BondCountMismatch(error) => {
                 error.fmt(formatter)
             }
@@ -113,6 +116,7 @@ impl std::error::Error for StructureError {
             Self::Hierarchy(error) => Some(error),
             Self::InvalidAtomId(_)
             | Self::NonFinitePosition { .. }
+            | Self::NonFiniteTime
             | Self::InstancePositionCountMismatch(_)
             | Self::BondCountMismatch(_)
             | Self::CapacityExceeded(_)

@@ -865,15 +865,15 @@ impl<R: Read + Seek> XtcReader<R> {
         &self,
         positions: &[Point3],
         info: &XtcFrameInfo,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
-        let mut data = FrameData::new(positions)
+        let mut data = FrameData::scaled(positions, 1.0)
             .with_time(Time::from_ps(info.time))
             .with_step(info.step);
         if let Some(cell) = info.cell {
             data = data.with_cell(cell);
         }
-        destination.replace_from_data(data).map_err(Into::into)
+        data.fill(destination, self.topology()).map_err(Into::into)
     }
 
     pub(super) fn position(
@@ -907,12 +907,7 @@ impl<R: Read + Seek> TrajectoryReader for XtcReader<R> {
         Arc::clone(&self.topology)
     }
 
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError> {
-        if !self.topology().shares_layout(destination.topology()) {
-            return Err(TrajectoryIoError::new(
-                TrajectoryIoErrorKind::TopologyMismatch,
-            ));
-        }
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError> {
         let offset = self.pending_info.as_ref().map_or_else(
             || {
                 self.adapter.reader.stream_position().map_err(|error| {

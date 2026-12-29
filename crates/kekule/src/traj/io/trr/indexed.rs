@@ -298,7 +298,7 @@ impl<R: Read + Seek> IndexedCodec for TrrReader<R> {
     fn publish_frame(
         &self,
         frame: TrrDecodedFrame,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
         self.publish(
             &self.positions,

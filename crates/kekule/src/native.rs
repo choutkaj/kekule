@@ -7,7 +7,7 @@
 //! chemistry, definitions and instances, semantic IDs, dense order,
 //! hierarchy, classifications with their explicit or inferred assignment,
 //! properties at every scope with units, coordinates as exact bits, and every
-//! structure, geometry, order, and column field. A structure or structure
+//! structure, geometry, and structure set field. A structure or structure
 //! set may carry its source's provenance: write a
 //! [`StructureInterpretation`](crate::formats::StructureInterpretation)
 //! or [`StructureSetInterpretation`](crate::formats::StructureSetInterpretation),
@@ -17,9 +17,7 @@
 //! and read them back with
 //! [`NativeObject::into_sourced_structure`]
 //! or [`NativeObject::into_sourced_structure_set`].
-//! A [`StructureSetDescription`](crate::structure::StructureSetDescription) stores a structure
-//! set whose geometries are kept elsewhere: its topology, properties, order,
-//! and the number of its geometries. Analysis results such as weights and
+//! Analysis results such as weights and
 //! clusterings are not native objects; their owners persist them.
 //! Installed perception is stored with its provenance unless
 //! [`NativeWriteOptions::with_perception`]

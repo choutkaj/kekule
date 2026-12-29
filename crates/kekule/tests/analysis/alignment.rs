@@ -14,10 +14,8 @@ use kekule::alignment::{
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef};
-use kekule::structure::{
-    Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
-};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::units::{Length, Time};
 
@@ -210,8 +208,12 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
 
     let mut reference_frame = frame(&reference);
     reference_frame.set_cell(Some(reference_cell));
+    reference_frame.set_time(Some(Time::from_ps(0.0))).unwrap();
+    reference_frame.set_step(Some(0));
     let mut moving_frame = frame(&moving);
     moving_frame.set_cell(Some(moving_cell));
+    moving_frame.set_time(Some(Time::from_ps(2.5))).unwrap();
+    moving_frame.set_step(Some(25));
     moving_frame
         .set_velocities(Some(
             Velocities::new(vec![Vector3::new(1.0, 0.0, 0.0); 4]).unwrap(),
@@ -243,8 +245,6 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
     let mut trajectory =
         StructureSet::from_geometries(Arc::clone(&topology), [reference_frame, moving_frame])
             .unwrap();
-    let axis = TimeAxis::new(Some(vec![0.0, 2.5]), Some(vec![0, 25])).unwrap();
-    trajectory.set_order(Some(Order::Time(axis))).unwrap();
     let expected_properties = trajectory.get(1).unwrap().properties().clone();
 
     let report = superpose(
@@ -270,17 +270,12 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
     for force in aligned.forces().unwrap().values().iter() {
         assert_vector_close(*force, Vector3::new(-1.0, 0.0, 0.0), 2.0e-12);
     }
-    assert_eq!(
-        aligned.place(),
-        Some(OrderPlace::Time {
-            time: Some(Time::from_ps(2.5)),
-            step: Some(25),
-        })
-    );
+    assert_eq!(aligned.time(), Some(Time::from_ps(2.5)));
+    assert_eq!(aligned.step(), Some(25));
     assert_eq!(aligned.properties(), &expected_properties);
     assert_eq!(
-        aligned.row().unwrap().get(&label),
-        Some(PropertyValueRef::String("moving"))
+        aligned.properties().owner().get(&label),
+        Some(&PropertyValue::String("moving".into()))
     );
 }
 
@@ -578,7 +573,7 @@ fn sets_share_the_collection_contract() {
     // The free kernel and collection items share one view contract.
     let item = ensemble.get(0).unwrap();
     let fit = alignment::fit(
-        item.as_structure_view(),
+        item,
         structure.as_structure_view(),
         &all,
         Default::default(),
@@ -674,6 +669,10 @@ fn correspondence_fixture() -> (
             ))
             .unwrap();
         frame.set_cell(Some(periodic_cell(20.0)));
+        frame
+            .set_time(Some(Time::from_ps(2.0 + index as f64)))
+            .unwrap();
+        frame.set_step(Some(20 + index as u64));
         let mut properties = frame.properties_mut();
         properties
             .owner_mut()
@@ -693,8 +692,6 @@ fn correspondence_fixture() -> (
         frame
     });
     let mut trajectory = StructureSet::from_geometries(topology, frames).unwrap();
-    let axis = TimeAxis::new(Some(vec![2.0, 3.0]), Some(vec![20, 21])).unwrap();
-    trajectory.set_order(Some(Order::Time(axis))).unwrap();
     trajectory
         .properties_mut()
         .insert(
@@ -726,7 +723,8 @@ fn correspondence_superposition_keeps_identity_and_transforms_every_vector_field
     assert_eq!(aligned.properties(), trajectory.properties());
     for (actual, source) in aligned.iter().zip(trajectory.iter()) {
         assert_eq!(actual.properties(), source.properties());
-        assert_eq!(actual.place(), source.place());
+        assert_eq!(actual.time(), source.time());
+        assert_eq!(actual.step(), source.step());
         for (p, q) in actual
             .positions()
             .values()
@@ -824,13 +822,10 @@ fn correspondence_fit_and_measurement_are_independent_and_weighted_in_pair_order
 fn correspondence_failures_preserve_whole_collections() {
     let (mut trajectory, reference, fit, measurement) = correspondence_fixture();
     let atoms = trajectory.topology().atom_count();
-    let place = OrderPlace::Time {
-        time: Some(Time::from_ps(4.0)),
-        step: Some(22),
-    };
-    trajectory
-        .push(Geometry::new(Positions::zeros(atoms)), Some(place))
-        .unwrap();
+    let mut collapsed = Geometry::new(Positions::zeros(atoms));
+    collapsed.set_time(Some(Time::from_ps(4.0))).unwrap();
+    collapsed.set_step(Some(22));
+    trajectory.push(collapsed).unwrap();
     let before = payloads(&trajectory);
     assert!(matches!(
         superpose(&mut trajectory, &reference, &fit, Default::default()),

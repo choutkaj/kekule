@@ -77,8 +77,8 @@ pub(crate) use sdf::{
 };
 pub use sdf::{
     SdfDataField, SdfDocument, SdfParseOptions, SdfRecord, SdfRecordInterpretation,
-    SdfRecordInterpretationReport, SdfRecordSource, SdfRecords, SdfWriteOptions,
-    SDF_COORDINATE_FIELD, SDF_COORDINATE_UNIT_FIELD, SDF_ENERGY_FIELD, SDF_STEP_FIELD,
+    SdfRecordInterpretationReport, SdfRecordSource, SdfRecords, SdfWriteInput, SdfWriteOptions,
+    SDF_ENERGY_FIELD,
 };
 pub use smiles::{
     SmilesAtomMapping, SmilesBondMapping, SmilesComponentInterpretation, SmilesDocument,

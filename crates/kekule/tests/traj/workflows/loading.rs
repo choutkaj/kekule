@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
-use kekule::structure::{StructureSet, StructureSetRead};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::traj::io::trr::{
     TrrLambdaPolicy, TrrReadOptions, TrrWriteOptions, TRR_LAMBDA_PROPERTY,
 };
@@ -18,7 +17,7 @@ use kekule::traj::{TrajectoryFormat, TrajectoryIoErrorKind};
 use kekule::units::LengthUnit;
 
 use crate::support;
-use support::{codec_kind, frames_of, linear_carbon_topology, topology, Frame};
+use support::{codec_kind, frames_of, linear_carbon_topology, topology};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -109,7 +108,7 @@ fn loading_retains_trr_cell_vectors_time_step_and_properties() {
 }
 
 #[test]
-fn geometries_read_from_a_trr_file_keep_their_lambda_until_a_set_takes_them() {
+fn geometries_read_from_a_trr_file_keep_their_lambda_as_their_own_value() {
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
     let lambda_key = PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap();
     let lambda = |index: usize| PropertyValue::Real {
@@ -121,10 +120,9 @@ fn geometries_read_from_a_trr_file_keep_their_lambda_until_a_set_takes_them() {
         topology,
         Default::default(),
     )
-    .map(IndexedFileTrajectoryReader::into_structure_set)
+    .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
     .unwrap();
-    // The file's geometries hold the codec's lambda as their own value.
-    assert!(!file.columns().has_data());
+    // Each geometry read holds the codec's lambda as its own value.
     for index in 0..file.len() {
         let geometry = file.read(index).unwrap();
         assert_eq!(
@@ -132,23 +130,26 @@ fn geometries_read_from_a_trr_file_keep_their_lambda_until_a_set_takes_them() {
             Some(&lambda(index))
         );
     }
-    // A set in memory holds it as a column.
-    let loaded = StructureSet::from_reader(&file, 0..file.len()).unwrap();
+    // A loaded set keeps it on each geometry, and reads it as a column.
+    let loaded = file.load(0..file.len()).unwrap();
+    assert!(loaded.properties().is_empty());
     for (index, geometry) in loaded.iter().enumerate() {
-        assert!(geometry.properties().owner().is_empty());
         assert_eq!(
-            geometry
-                .row()
-                .unwrap()
-                .get(&lambda_key)
-                .map(|value| value.to_value()),
-            Some(lambda(index))
+            geometry.properties().owner().get(&lambda_key),
+            Some(&lambda(index))
         );
     }
+    assert_eq!(
+        loaded.column(&lambda_key),
+        Some(PropertyColumn::Real {
+            values: vec![Some(0.125), Some(0.25)],
+            unit: PropertyUnit::Dimensionless,
+        })
+    );
 }
 
 #[test]
-fn a_lambda_column_written_to_trr_reads_back_as_the_column() {
+fn a_lambda_written_to_trr_reads_back_on_each_geometry() {
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
     let lambda_key = PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap();
     let loaded = read_structure_set(
@@ -157,7 +158,7 @@ fn a_lambda_column_written_to_trr_reads_back_as_the_column() {
         Default::default(),
     )
     .unwrap();
-    let lambdas = loaded.columns().get(&lambda_key).unwrap();
+    let lambdas = loaded.column(&lambda_key).unwrap();
     let mut stream = std::io::Cursor::new(Vec::new());
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr).with_trr_options(
         TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::FrameProperty),
@@ -168,7 +169,7 @@ fn a_lambda_column_written_to_trr_reads_back_as_the_column() {
         .with_format_hint(TrajectoryFormatHint::Explicit(TrajectoryFormat::Trr));
     let reread = read_structure_set(&written.0, topology, trr).unwrap();
     assert_eq!(reread.len(), loaded.len());
-    assert_eq!(reread.columns().get(&lambda_key), Some(lambdas));
+    assert_eq!(reread.column(&lambda_key), Some(lambdas));
 }
 
 #[test]
@@ -197,9 +198,8 @@ fn loading_accepts_owned_topology_and_honors_format_units_and_sequential_limits(
         assert!(frame.cell().is_none());
         assert!(frame.velocities().is_none());
         assert!(frame.forces().is_none());
-        let stamped = Frame::of_set_geometry(frame);
-        assert!(stamped.time().is_none());
-        assert!(stamped.step().is_none());
+        assert!(frame.time().is_none());
+        assert!(frame.step().is_none());
         assert!(frame.properties().is_empty());
     }
 }
