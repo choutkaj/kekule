@@ -124,7 +124,8 @@ fn state(topology: &Topology, atom: AtomIndex) -> State {
 }
 
 /// Whether `atom` belongs to a polymer, whose chain ends and breaks leave
-/// atoms short of valence where a residue or atom is missing.
+/// atoms short of valence where a residue or atom is missing. A molecule of
+/// another class joins polymers of different kinds.
 fn in_polymer(topology: &Topology, atom: AtomIndex) -> bool {
     matches!(
         topology.molecule_of(atom).map(|molecule| molecule.class()),
@@ -133,6 +134,7 @@ fn in_polymer(topology: &Topology, atom: AtomIndex) -> bool {
                 | MoleculeClass::Dna
                 | MoleculeClass::Rna
                 | MoleculeClass::Carbohydrate
+                | MoleculeClass::Other
         )
     )
 }
@@ -274,7 +276,10 @@ impl Scope<'_> {
                 let other = bond.other_atom(atom);
                 let other_index = other.index();
                 // Each bond once: a bond of two targets from its lower atom.
-                if self.targeted[other_index] && other_index < target {
+                // Coordination's length depends on the metal's environment.
+                if (self.targeted[other_index] && other_index < target)
+                    || bond.order == BondOrder::Dative
+                {
                     continue;
                 }
                 let ideal = ideal_bond_length(

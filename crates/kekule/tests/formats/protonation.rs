@@ -616,22 +616,23 @@ fn metal_coordination_replaces_a_hydrogen() {
             residue("A", 1)
         )));
 
-    // PDB states the coordination as LINK records, from which readers give
-    // the histidine the same tautomer. Without them it would read as the
-    // NE2-protonated tautomer, so PDB cannot carry its bonds.
-    let (text, _) = kekule::pdb::write(&result, Default::default()).unwrap();
-    let reread = kekule::pdb::parse_str(&text, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    assert_eq!(bond(&reread, "B", "ND1", "CE1").0, BondOrder::Single);
-    assert_eq!(bond(&reread, "B", "CE1", "NE2").0, BondOrder::Double);
-    assert_eq!(charges(&reread), charges(&result));
-    let error = kekule::pdb::write(result.structure(), Default::default()).unwrap_err();
-    assert!(matches!(
-        error.format_detail::<kekule::pdb::PdbWriteErrorKind>(),
-        Some(kekule::pdb::PdbWriteErrorKind::DictionaryBondConflict { .. })
-    ));
+    // PDB states the coordination's dative bonds as CONECT records, from
+    // which readers give the histidine the same tautomer, with or without
+    // the report.
+    for text in [
+        kekule::pdb::write(&result, Default::default()).unwrap().0,
+        kekule::pdb::write(result.structure(), Default::default())
+            .unwrap()
+            .0,
+    ] {
+        let reread = kekule::pdb::parse_str(&text, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap();
+        assert_eq!(bond(&reread, "B", "ND1", "CE1").0, BondOrder::Single);
+        assert_eq!(bond(&reread, "B", "CE1", "NE2").0, BondOrder::Double);
+        assert_eq!(charges(&reread), charges(&result));
+    }
 }
 
 #[test]

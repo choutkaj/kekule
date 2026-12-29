@@ -170,9 +170,8 @@ fn is_representability_limit(issue: &PdbWriteErrorKind) -> bool {
     )
 }
 
-/// Writes, rereads, and rewrites one interpreted structure with its report,
-/// whose metal coordination becomes `LINK` records; `Err` when PDB cannot
-/// represent it.
+/// Writes, rereads, and rewrites one interpreted structure with its report;
+/// `Err` when PDB cannot represent it.
 fn round_trip_structure(
     interpretation: &StructureInterpretation,
     label: &str,

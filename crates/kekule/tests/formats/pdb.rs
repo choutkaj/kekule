@@ -243,20 +243,6 @@ fn atom_named(result: &StructureInterpretation, name: &str) -> AtomIndex {
         .unwrap()
 }
 
-/// Coordination records by their partners' atom names and connection type.
-fn coordination(result: &StructureInterpretation) -> Vec<(&str, &str, &str)> {
-    let name = |atom| result.provenance().atom(atom).unwrap().atom_name();
-    result
-        .provenance()
-        .coordination()
-        .iter()
-        .map(|record| {
-            let [a, b] = record.atoms().map(name);
-            (a, b, record.connection_type())
-        })
-        .collect()
-}
-
 /// The messages of the report's issues other than those of protonation and
 /// missing atoms, which `protonation.rs` tests: tests of records leave them
 /// out.
@@ -661,9 +647,9 @@ fn link_and_ssbond_records_bond_their_partners() {
         )
     };
     let cases = [
-        // A link to a metal is coordination, recorded rather than bonded,
-        // so the ion is a molecule of its own; a CONECT record repeating it,
-        // as wwPDB files write, adds nothing.
+        // A link to a metal is coordination, a dative bond, so the ion and
+        // the cysteine are one molecule; a CONECT record repeating it, as
+        // wwPDB files write, adds nothing.
         (
             [
                 cysteine_a(),
@@ -675,9 +661,8 @@ fn link_and_ssbond_records_bond_their_partners() {
                 ],
             ]
             .concat(),
-            None,
-            Some(("SG", "ZN", "LINK")),
-            2,
+            Some(("SG", "ZN", BondOrder::Dative, connection(None, "LINK"))),
+            1,
             vec![],
         ),
         // CONECT alone, between a metal and a non-metal of different
@@ -692,9 +677,8 @@ fn link_and_ssbond_records_bond_their_partners() {
                 ],
             ]
             .concat(),
-            None,
-            Some(("SG", "ZN", "CONECT")),
-            2,
+            Some(("SG", "ZN", BondOrder::Dative, connection(None, "CONECT"))),
+            1,
             vec![],
         ),
         (
@@ -710,7 +694,6 @@ fn link_and_ssbond_records_bond_their_partners() {
                 BondOrder::Single,
                 connection(Some("1"), "SSBOND"),
             )),
-            None,
             1,
             vec![],
         ),
@@ -718,7 +701,6 @@ fn link_and_ssbond_records_bond_their_partners() {
         // mate cannot be placed.
         (
             [cysteine_a(), vec![zinc.clone(), zinc_link("2555")]].concat(),
-            None,
             None,
             2,
             vec![
@@ -728,7 +710,7 @@ fn link_and_ssbond_records_bond_their_partners() {
             ],
         ),
     ];
-    for (lines, linked, coordinated, molecules, issues) in cases {
+    for (lines, linked, molecules, issues) in cases {
         let interpreted = interpret(&entry(&lines));
         let connections = bonds(&interpreted)
             .into_iter()
@@ -740,18 +722,17 @@ fn link_and_ssbond_records_bond_their_partners() {
             .into_iter()
             .collect::<Vec<_>>();
         assert_eq!(connections, expected);
-        assert_eq!(coordination(&interpreted), Vec::from_iter(coordinated));
         assert_eq!(interpreted.topology().molecule_count(), molecules);
         assert_eq!(
             interpreted.report().applied_connections(),
-            usize::from(linked.is_some() || coordinated.is_some())
+            usize::from(linked.is_some())
         );
         assert_eq!(record_issues(&interpreted), issues);
     }
 }
 
 #[test]
-fn dative_bonds_between_residues_write_as_coordination() {
+fn dative_bonds_between_residues_round_trip_through_conect() {
     let zinc = site(
         "HETATM",
         "7",
@@ -785,16 +766,24 @@ fn dative_bonds_between_residues_write_as_coordination() {
     let bonded = structure.edited(topology, &map, &[]).unwrap();
     assert_eq!(bonded.topology().molecule_count(), 1);
 
-    // CONECT states the bond, which readers record as coordination, and the
-    // report says so.
+    // CONECT states the bond, which readers read back as a dative bond.
     let (text, report) = pdb::write(&bonded, Default::default()).unwrap();
-    assert_eq!(
-        report.omissions(),
-        [kekule::diagnostics::WriteOmission::CoordinationBonds { bonds: 1 }]
-    );
+    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
     let reread = interpret(&text);
-    assert_eq!(reread.topology().molecule_count(), 2);
-    assert_eq!(coordination(&reread), [("SG", "ZN", "CONECT")]);
+    assert_eq!(reread.topology().molecule_count(), 1);
+    let zinc_bonds = bonds(&reread)
+        .into_iter()
+        .filter(|(a, b, _, _)| a == "ZN" || b == "ZN")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        zinc_bonds,
+        [(
+            "SG".to_owned(),
+            "ZN".to_owned(),
+            BondOrder::Dative,
+            connection(None, "CONECT")
+        )]
+    );
 }
 
 #[test]
@@ -1283,9 +1272,15 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
         .into_iter()
         .map(|(a, b, order, _)| (a, b, order))
         .collect::<Vec<_>>();
-    // The zinc's coordination is recorded, not bonded.
-    assert!(source_bonds.iter().all(|(a, b, _)| a != "ZN" && b != "ZN"));
-    assert_eq!(coordination(&interpreted), [("O", "ZN", "LINK")]);
+    // The zinc's coordination is a dative bond.
+    let zinc_bonds = source_bonds
+        .iter()
+        .filter(|(a, b, _)| a == "ZN" || b == "ZN")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        zinc_bonds,
+        [&("O".to_owned(), "ZN".to_owned(), BondOrder::Dative)]
+    );
 
     // Residues by component, label asym, author asym, entity, and kind.
     let residues = |result: &StructureInterpretation| {
@@ -1333,13 +1328,12 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
     };
     // Source provenance and canonical classification plan the same asyms;
     // entities without source identifiers are numbered by each plan.
-    // Only the report carries the coordination, written as `metalc`.
-    for (written, entities, coordinated) in [
+    // Both state the coordination as `metalc`.
+    for (written, entities) in [
         (
             kekule::mmcif::write([&interpreted], kekule::mmcif::MmcifWriteOptions::default())
                 .map(|(text, _)| text),
             ["K1", "K2", "K3", "K4"],
-            vec![("O", "ZN", "metalc")],
         ),
         (
             kekule::mmcif::write(
@@ -1348,10 +1342,11 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
             )
             .map(|(text, _)| text),
             ["1", "2", "3", "4"],
-            vec![],
         ),
     ] {
-        let reread = kekule::mmcif::parse_str(&written.unwrap(), Default::default())
+        let written = written.unwrap();
+        assert_eq!(written.matches(" metalc ").count(), 1, "{written}");
+        let reread = kekule::mmcif::parse_str(&written, Default::default())
             .unwrap()
             .interpret(Default::default())
             .unwrap();
@@ -1361,7 +1356,6 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
             .map(|(a, b, order, _)| (a, b, order))
             .collect::<Vec<_>>();
         assert_eq!(reread_bonds, source_bonds);
-        assert_eq!(coordination(&reread), coordinated);
     }
 }
 

@@ -553,22 +553,28 @@ fn atom_label(
     )
 }
 
-/// The coordination records of a source as their partners' components and
-/// atom names.
-fn coordination_labels(
-    provenance: &kekule::provenance::StructureProvenance,
+/// The dative bonds of an interpretation as their partners' components and
+/// atom names, each pair sorted.
+fn dative_labels(
+    interpretation: &kekule::formats::StructureInterpretation,
 ) -> Vec<[(String, String); 2]> {
-    provenance
-        .coordination()
-        .iter()
-        .map(|record| record.atoms().map(|atom| atom_label(provenance, atom)))
+    let provenance = interpretation.provenance();
+    interpretation
+        .topology()
+        .bonds()
+        .filter(|(_, bond)| bond.order() == kekule::molecule::BondOrder::Dative)
+        .map(|(_, bond)| {
+            let mut pair = [bond.a(), bond.b()].map(|atom| atom_label(provenance, atom));
+            pair.sort();
+            pair
+        })
         .collect()
 }
 
 #[test]
-fn metal_coordination_between_residues_is_recorded_not_bonded() {
+fn metal_coordination_between_residues_is_a_dative_bond() {
     use kekule::descriptors::molecular_formula;
-    use kekule::topology::MoleculeClass;
+    use kekule::topology::{AtomSelection, MoleculeClass};
 
     // KRas G12C with GDP, Mg2+, and the non-covalent inhibitor ASP2453
     // (A1L9E): the file lists Ser17 OG-Mg and GDP O2B-Mg as `metalc`.
@@ -579,32 +585,23 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         .interpret(Default::default())
         .unwrap();
     let provenance = interpreted.provenance();
-    let expected = [
-        [
-            ("SER".to_owned(), "OG".to_owned()),
-            ("MG".to_owned(), "MG".to_owned()),
-        ],
-        [
-            ("GDP".to_owned(), "O2B".to_owned()),
-            ("MG".to_owned(), "MG".to_owned()),
-        ],
+    let label = |component: &str, atom: &str| (component.to_owned(), atom.to_owned());
+    let mut expected = [
+        [label("MG", "MG"), label("SER", "OG")],
+        [label("GDP", "O2B"), label("MG", "MG")],
     ];
-    assert_eq!(coordination_labels(provenance), expected);
-    assert_eq!(
-        provenance
-            .coordination()
-            .iter()
-            .map(|record| (record.connection_id(), record.connection_type()))
-            .collect::<Vec<_>>(),
-        [(Some("metalc1"), "metalc"), (Some("metalc2"), "metalc")]
-    );
+    expected.sort();
+    let mut labels = dative_labels(&interpreted);
+    labels.sort();
+    assert_eq!(labels, expected);
 
-    // The protein, GDP, the ion, and the inhibitor are separate molecules.
+    // The protein, GDP, and the ion they coordinate are one molecule; the
+    // inhibitor is another.
     let mut structure = interpreted.structure().clone();
     structure.perceive().unwrap();
+    let topology = structure.shared_topology();
     let molecule_of = |component: &str| {
-        let molecules = structure
-            .topology()
+        let molecules = topology
             .molecules()
             .filter(|molecule| {
                 molecule
@@ -618,58 +615,52 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         };
         molecule
     };
+    // The formula of the atoms of `component`'s residues alone.
     let formula = |component: &str| {
-        let (mut copy, _) = molecule_of(component).to_topology();
+        let atoms =
+            AtomSelection::from_predicate(std::sync::Arc::clone(&topology), |_, atom, _| {
+                provenance.atom(atom).unwrap().component_id() == component
+            });
+        let (mut copy, _) = topology.subset(&atoms).unwrap();
         copy.perceive().unwrap();
         molecular_formula(&copy).unwrap().to_string()
     };
     let protein = molecule_of("SER");
     assert_eq!(protein.class(), MoleculeClass::Protein);
-    assert_ne!(protein.index(), molecule_of("GDP").index());
-    assert_ne!(protein.index(), molecule_of("MG").index());
-    assert_eq!(molecule_of("GDP").class(), MoleculeClass::SmallMolecule);
+    assert_eq!(protein.index(), molecule_of("GDP").index());
+    assert_eq!(protein.index(), molecule_of("MG").index());
     // GDP is a nucleotide without model hydrogens: its three phosphate
     // hydroxyls take their pH 7 state, and O2B binds the magnesium.
     assert_eq!(formula("GDP"), "C10H12N5O11P2-3");
-    assert_eq!(molecule_of("MG").class(), MoleculeClass::Ion);
     assert_eq!(formula("MG"), "Mg+2");
     assert_eq!(molecule_of("A1L9E").class(), MoleculeClass::SmallMolecule);
     assert_eq!(formula("A1L9E"), "C40H48F3N7O4");
-    assert!(protein
-        .atoms()
-        .iter()
-        .all(|&atom| { structure.topology().atom(atom).unwrap().element().symbol() != "Mg" }));
 
-    // Written with its report, the block states the coordination as
-    // `metalc` again, and reading it back records the same partners.
-    let (written, write_report) = mmcif::write(
-        [mmcif::MmcifBlockSource::from(&interpreted)],
-        Default::default(),
-    )
-    .unwrap();
-    assert!(write_report.omissions().is_empty());
-    assert_eq!(written.matches(" metalc ").count(), 2);
-    let reread = mmcif::parse_str(&written, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    assert_eq!(coordination_labels(reread.provenance()), expected);
-    assert_eq!(
-        reread.topology().molecule_count(),
-        interpreted.topology().molecule_count()
-    );
-    assert_eq!(
-        reread.topology().bond_count(),
-        interpreted.topology().bond_count()
-    );
-
-    // The structure alone carries no coordination.
-    let (structure_only, _) = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())],
-        Default::default(),
-    )
-    .unwrap();
-    assert!(!structure_only.contains("metalc"));
+    // The block states the dative bonds as `metalc` rows, with or without
+    // the provenance, and reading it back gives the same bonds.
+    for source in [
+        mmcif::MmcifBlockSource::from(&interpreted),
+        mmcif::MmcifBlockSource::structure(interpreted.structure()),
+    ] {
+        let (written, write_report) = mmcif::write([source], Default::default()).unwrap();
+        assert!(write_report.omissions().is_empty());
+        assert_eq!(written.matches(" metalc ").count(), 2);
+        let reread = mmcif::parse_str(&written, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap();
+        let mut labels = dative_labels(&reread);
+        labels.sort();
+        assert_eq!(labels, expected);
+        assert_eq!(
+            reread.topology().molecule_count(),
+            interpreted.topology().molecule_count()
+        );
+        assert_eq!(
+            reread.topology().bond_count(),
+            interpreted.topology().bond_count()
+        );
+    }
 }
 
 #[test]
@@ -678,7 +669,8 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     use kekule::topology::Topology;
     use std::collections::BTreeMap;
 
-    // 9UOH: one protein, GDP, Mg2+, the inhibitor, a sulfate, and waters.
+    // 9UOH: one protein, which coordinates Mg2+ and through it GDP and some
+    // waters, the inhibitor, a sulfate, and the other waters.
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/9UOH.cif");
     let text = std::fs::read_to_string(path).unwrap();
     let interpreted = mmcif::parse_str(&text, Default::default())
@@ -708,18 +700,11 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     listed.sort();
     assert_eq!(
         listed,
-        [
-            ("A1L9E", 1),
-            ("GDP", 1),
-            ("HOH", waters),
-            ("MET", 1),
-            ("MG", 1),
-            ("SO4", 1),
-        ]
-        .map(|(component, count)| (component.to_owned(), count))
+        [("A1L9E", 1), ("HOH", waters), ("MET", 1), ("SO4", 1),]
+            .map(|(component, count)| (component.to_owned(), count))
     );
-    assert_eq!(unique.len(), 6);
-    assert_eq!(topology.molecule_count(), waters + 5);
+    assert_eq!(unique.len(), 4);
+    assert_eq!(topology.molecule_count(), waters + 3);
 
     // Members of one unique molecule map atom for atom: each water's
     // molecule atom 0 is its oxygen, named in its own source row.
@@ -765,7 +750,7 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     let edited_structure = perceived.edited(topology, &map, &[]).unwrap();
     let topology = edited_structure.topology();
     let unique = topology.unique_molecules();
-    assert_eq!(unique.len(), 7);
+    assert_eq!(unique.len(), 5);
     let published = |atom| map.atom(atom).unwrap();
     let charge = |atom| topology.atom(published(atom)).unwrap().formal_charge();
     assert_eq!(charge(edited_oxygen), -1);

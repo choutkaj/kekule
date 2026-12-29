@@ -17,7 +17,7 @@ pub enum MoleculeClass {
     Carbohydrate,
     /// A water molecule.
     Water,
-    /// A free ion.
+    /// A free ion, with any waters it coordinates.
     Ion,
     /// Any other recognized small molecule, such as a ligand or solvent.
     SmallMolecule,

@@ -406,8 +406,6 @@ the main branch migrates by the table under "From the SampleSet API".
   stereo.
 - `PdbWriteOptions::with_chain_ids(PdbChainIdPolicy::SegmentId)` writes chain
   identifiers of up to four characters as segment identifiers.
-- The PDB writer states metal coordination as `LINK` records
-  (`PdbSource::with_provenance`, `WriteOmission::Coordination`).
 - `diagnostics::Cancellation` (`from_flag`, `check`) cancels mmCIF and PDB
   interpretation (`with_cancellation`, `DiagnosticKind::Cancelled`) and
   perception (`perceive_with`, `PerceptionError::Cancelled`).
@@ -910,6 +908,24 @@ the main branch migrates by the table under "From the SampleSet API".
     `AtomMut` has setters only.
   - The hierarchy holds label and author atom names. Residues and chains are
     never empty: an edit that empties one removes it.
+  - Metal coordination a connection record states between residues (mmCIF
+    `metalc`, PDB `LINK` and `CONECT` from a metal to a non-metal) is a
+    `Dative` bond of the topology, so a metal and the residues that
+    coordinate it are one molecule. The mmCIF writer states such bonds as
+    `metalc` rows and the PDB writer as `CONECT` records, and both read
+    back as the same bonds. `CoordinationProvenance`,
+    `StructureProvenance::coordination`, the PDB writer's `LINK` records,
+    and `WriteOmission::Coordination` and `CoordinationBonds` are removed.
+    A molecule of ions and the waters they coordinate is an ion. A molecule
+    of class other, such as a protein and an RNA a metal bridges, writes its
+    monomers as polymer residues, and its sequences leave out residues only
+    coordination joins to a chain. Assemblies form disulfides from sulfurs
+    with only dative bonds outside their residue. The mmCIF writer's
+    `UnresolvedCanonicalEntityClassification` is removed.
+  - `SourcedStructure::from_parts` and native decoding check every atom,
+    chain, residue, and symmetry operation stored provenance names
+    (`SourcedStructureError::UnknownOperation`); decoding fails as
+    `Inconsistent` rather than keeping provenance of another structure.
   - `MoleculeClass` and `ResidueClass` are derived on request; class
     overrides and `ClassAssignment` are removed.
   - `PartialEq` on `Topology` compares content, and `shares_layout` is the

@@ -5,8 +5,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::ccd::{dictionary_code, ComponentLibrary, ComponentLinking, TemplateSources};
+use crate::molecule::BondOrder;
 use crate::topology::polymer::PolymerKind;
-use crate::topology::ResidueView;
+use crate::topology::{AtomIndex, ResidueView, Topology};
 
 /// Where a residue's one-letter code comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -149,18 +150,24 @@ pub(super) fn candidate_code(
     sources.code(residue_component(residue), residue_unknown(residue))
 }
 
-/// The other residues of the molecules holding a residue's atoms, in order.
+/// The other residues a residue's atoms reach through bonds other than
+/// dative ones, in order. A coordinated metal joins residues into one
+/// molecule, but no polymer chains through it.
 fn other_residues(residue: ResidueView<'_>) -> Vec<ResidueView<'_>> {
     let topology = residue.topology();
-    let mut others = molecules(residue)
+    let mut seen = residue.atoms().to_vec();
+    let mut pending = seen.clone();
+    while let Some(atom) = pending.pop() {
+        for neighbour in covalent_neighbours(topology, atom) {
+            if !seen.contains(&neighbour) {
+                seen.push(neighbour);
+                pending.push(neighbour);
+            }
+        }
+    }
+    let mut others = seen
         .into_iter()
-        .flat_map(|molecule| {
-            topology
-                .molecule(molecule)
-                .expect("a residue's molecules are the topology's")
-                .atoms()
-        })
-        .filter_map(|&atom| topology.residue_of(atom))
+        .filter_map(|atom| topology.residue_of(atom))
         .filter(|other| other.index() != residue.index())
         .map(|other| other.index())
         .collect::<Vec<_>>();
@@ -172,20 +179,52 @@ fn other_residues(residue: ResidueView<'_>) -> Vec<ResidueView<'_>> {
         .collect()
 }
 
-/// The positions of the molecules a residue's atoms belong to, usually one.
-pub(super) fn molecules(residue: ResidueView<'_>) -> Vec<usize> {
-    let topology = residue.topology();
-    let mut molecules = Vec::<usize>::new();
+/// The component of each atom, by atom index, in the graph without its
+/// dative bonds ([`other_residues`]).
+pub(super) fn covalent_components(topology: &Topology) -> Vec<usize> {
+    let mut components = vec![usize::MAX; topology.atom_count()];
+    let mut count = 0;
+    for start in topology.atom_ids() {
+        if components[start.index()] != usize::MAX {
+            continue;
+        }
+        components[start.index()] = count;
+        let mut pending = vec![start];
+        while let Some(atom) = pending.pop() {
+            for neighbour in covalent_neighbours(topology, atom) {
+                if components[neighbour.index()] == usize::MAX {
+                    components[neighbour.index()] = count;
+                    pending.push(neighbour);
+                }
+            }
+        }
+        count += 1;
+    }
+    components
+}
+
+/// The positions of the components ([`covalent_components`]) a residue's
+/// atoms belong to, usually one.
+pub(super) fn residue_components(residue: ResidueView<'_>, components: &[usize]) -> Vec<usize> {
+    let mut found = Vec::<usize>::new();
     for &atom in residue.atoms() {
-        let molecule = topology
-            .molecule_of(atom)
-            .expect("residue atoms are topology atoms")
-            .index();
-        if !molecules.contains(&molecule) {
-            molecules.push(molecule);
+        let component = components[atom.index()];
+        if !found.contains(&component) {
+            found.push(component);
         }
     }
-    molecules
+    found
+}
+
+fn covalent_neighbours(
+    topology: &Topology,
+    atom: AtomIndex,
+) -> impl Iterator<Item = AtomIndex> + '_ {
+    topology
+        .incident_bonds(atom)
+        .expect("residue atoms are topology atoms")
+        .filter(|(_, bond)| bond.order() != BondOrder::Dative)
+        .map(move |(_, bond)| bond.other_atom(atom))
 }
 
 /// Whether no atom of a residue has a bond, as in a Cα trace, so that bonds

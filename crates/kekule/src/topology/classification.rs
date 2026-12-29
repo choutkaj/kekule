@@ -82,7 +82,18 @@ fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
     if payloads.len() == 1 && payloads[0].formal_charge != 0 {
         return Some(MoleculeClass::Ion);
     }
-    if all_in(ResidueClass::Ion, &mut class_of) {
+    // A metal ion with the waters it coordinates, as in hexaaquamagnesium,
+    // is still an ion.
+    if !touched_residues.is_empty()
+        && touched_residues
+            .iter()
+            .any(|&residue| class_of(residue) == ResidueClass::Ion)
+        && atoms.iter().all(|&atom| {
+            residue_of(atom).is_some_and(|residue| {
+                matches!(class_of(residue), ResidueClass::Ion | ResidueClass::Water)
+            })
+        })
+    {
         return Some(MoleculeClass::Ion);
     }
 

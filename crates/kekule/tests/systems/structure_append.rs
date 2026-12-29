@@ -826,8 +826,10 @@ fn kras() -> Structure {
 fn appended_copies_share_unique_molecules() {
     let (first, second) = (kras(), kras());
     let source = first.topology();
+    // The protein, which coordinates Mg2+ and through it GDP, the
+    // inhibitor, a sulfate, and water.
     let classes = source.unique_molecules().len();
-    assert_eq!(classes, 6);
+    assert_eq!(classes, 4);
     let molecules = source.molecule_count();
     let (merged, _) = append(
         &empty(),

@@ -180,8 +180,8 @@ issue says so.
 More would be right, and is not done:
 
 - **In a materialized environment the link is a bond.** `to_structure` could
-  bond a disulfide or a glycosidic link between the model and the copy and
-  record coordination across it. It does not, so the two sulfurs of a
+  bond a disulfide, a glycosidic link, or a metal's coordination between the
+  model and the copy. It does not, so the two sulfurs of a
   disulfide across a twofold axis keep their hydrogens as the residue
   templates give them, and callers that care must read `symmetry_links`.
 - **Protonation follows links.** A cysteine whose only disulfide is to a

@@ -983,9 +983,11 @@ impl<'o> Plan<'o> {
             .molecule_of(atom_id)
             .expect("every atom is in a molecule");
         let class = molecule.class();
+        // A molecule of another class joins polymers of different kinds,
+        // such as a protein and an RNA a metal bridges.
         let polymer = matches!(
             class,
-            MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna
+            MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna | MoleculeClass::Other
         );
         let generated_name = || {
             let local = molecule

@@ -300,12 +300,12 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     assert_eq!(
         bonds(&zinc),
         as_strings(&[
+            ("SG", "ZN", BondOrder::Dative, metalc),
             ("N", "CA", BondOrder::Single, cysteine.clone()),
             ("CA", "C", BondOrder::Single, cysteine.clone()),
             ("CA", "CB", BondOrder::Single, cysteine.clone()),
             ("C", "O", BondOrder::Double, cysteine.clone()),
             ("CB", "SG", BondOrder::Single, cysteine),
-            ("SG", "ZN", BondOrder::Dative, metalc),
         ])
     );
     assert_eq!(

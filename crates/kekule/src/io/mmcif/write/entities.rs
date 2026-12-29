@@ -1391,19 +1391,16 @@ fn canonical_entity_kind(
         .molecule(molecule)
         .ok_or_else(|| invalid_molecule(molecule))?
         .class();
+    // A molecule of another class joins polymers of different kinds, such as
+    // a protein and an RNA a metal bridges; its residues' classes name their
+    // polymers.
     match class {
-        MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna => {
+        MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna | MoleculeClass::Other => {
             Ok(AssignedEntityKind::Polymer)
         }
         MoleculeClass::Water => Ok(AssignedEntityKind::Water),
         MoleculeClass::Ion | MoleculeClass::SmallMolecule => Ok(AssignedEntityKind::NonPolymer),
         MoleculeClass::Carbohydrate => carbohydrate_entity_kind(topology, molecule),
-        MoleculeClass::Other => Err(fail(
-            MmcifWriteErrorKind::UnresolvedCanonicalEntityClassification {
-                molecule,
-                classification: class,
-            },
-        )),
     }
 }
 
