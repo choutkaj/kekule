@@ -30,6 +30,17 @@ pub enum StructureError {
         /// The number of added atoms.
         added: usize,
     },
+    /// An appended structure's periodic cell differs from the cell of the
+    /// parts before it.
+    IncompatibleAppendCell {
+        /// The position of the source among the appended ones.
+        source: usize,
+    },
+    /// Some appended parts with atoms have velocities or forces and others
+    /// lack them.
+    MixedAppendDynamics,
+    /// A geometry's time is not finite.
+    NonFiniteTime,
     /// Bound bond property rows have the wrong length.
     BondCountMismatch(LengthMismatch),
     /// The structure or geometry cannot hold more atoms or residues.
@@ -54,12 +65,20 @@ impl fmt::Display for StructureError {
                 crate::diagnostics::Capitalized(atom)
             ),
             Self::Positions(error) => error.fmt(formatter),
+            Self::NonFiniteTime => formatter.write_str("The time is not finite."),
             Self::AddedPositionCountMismatch(error) | Self::BondCountMismatch(error) => {
                 error.fmt(formatter)
             }
             Self::AddedAtomDynamics { added } => write!(
                 formatter,
                 "The geometry has velocities or forces, which the {added} added atoms lack. Remove them before adding atoms."
+            ),
+            Self::IncompatibleAppendCell { source } => write!(
+                formatter,
+                "Appended structure {source} has another periodic cell than the structure it joins. Give both the same cell before appending."
+            ),
+            Self::MixedAppendDynamics => formatter.write_str(
+                "Some appended structures have velocities or forces and others lack them. Remove them from every structure or give them to every one before appending.",
             ),
             Self::CapacityExceeded(error) => error.fmt(formatter),
             Self::Property(error) => error.fmt(formatter),
@@ -79,6 +98,9 @@ impl std::error::Error for StructureError {
             Self::InvalidAtomId(_)
             | Self::AddedPositionCountMismatch(_)
             | Self::AddedAtomDynamics { .. }
+            | Self::IncompatibleAppendCell { .. }
+            | Self::MixedAppendDynamics
+            | Self::NonFiniteTime
             | Self::BondCountMismatch(_)
             | Self::CapacityExceeded(_) => None,
         }

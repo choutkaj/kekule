@@ -67,6 +67,24 @@ impl EditMap {
         map
     }
 
+    /// This map followed by `next`, a map from this map's target: an entry
+    /// either map drops is `None`.
+    pub(crate) fn then(&self, next: &Self) -> Self {
+        fn compose<T: Copy>(first: &[Option<T>], next: impl Fn(T) -> Option<T>) -> Vec<Option<T>> {
+            first.iter().map(|entry| entry.and_then(&next)).collect()
+        }
+        let mut map = Self::new(
+            compose(&self.atoms, |atom| next.atom(atom)),
+            compose(&self.bonds, |bond| next.bond(bond)),
+            self.source_atoms,
+        );
+        map.set_hierarchy((
+            compose(&self.chains, |chain| next.chain(chain)),
+            compose(&self.residues, |residue| next.residue(residue)),
+        ));
+        map
+    }
+
     pub(crate) fn set_hierarchy(
         &mut self,
         (chains, residues): (Vec<Option<ChainIndex>>, Vec<Option<ResidueIndex>>),

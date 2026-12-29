@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, Element};
+use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::{DcdReader, DcdWriteOptions, DcdWriter, IndexedDcdReader};
 use kekule::traj::io::trr::{
@@ -17,7 +18,7 @@ use kekule::traj::io::xtc::{IndexedXtcReader, XtcReader, XtcWriter};
 use kekule::traj::io::xyz::{IndexedXyzReader, XyzReader, XyzWriter};
 use kekule::traj::io::{TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions};
 use kekule::traj::TrajectoryFormat;
-use kekule::traj::{FrameBuffer, SeekableTrajectoryReader, TrajectoryReader, TrajectoryWriter};
+use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader, TrajectoryWriter};
 use kekule::units::Time;
 
 #[derive(Clone, Copy)]
@@ -82,7 +83,6 @@ fn benchmark_xyz(profile: Profile) -> Result<(), Box<dyn Error>> {
     benchmark_readers(
         "XYZ",
         profile,
-        &topology,
         &bytes,
         writer_elapsed,
         || {
@@ -119,7 +119,6 @@ fn benchmark_dcd(profile: Profile) -> Result<(), Box<dyn Error>> {
     benchmark_readers(
         "DCD",
         profile,
-        &topology,
         &bytes,
         writer_elapsed,
         || {
@@ -156,7 +155,6 @@ fn benchmark_trr(profile: Profile) -> Result<(), Box<dyn Error>> {
     benchmark_readers(
         "TRR-f32",
         profile,
-        &topology,
         &bytes,
         writer_elapsed,
         || {
@@ -197,7 +195,6 @@ fn benchmark_xtc(profile: Profile) -> Result<(), Box<dyn Error>> {
     benchmark_readers(
         "XTC-0.001nm",
         profile,
-        &topology,
         &bytes,
         writer_elapsed,
         || {
@@ -227,7 +224,6 @@ fn benchmark_xtc(profile: Profile) -> Result<(), Box<dyn Error>> {
 fn benchmark_readers<Sequential, Indexed, MakeSequential, MakeIndexed>(
     codec: &str,
     profile: Profile,
-    topology: &Arc<Topology>,
     bytes: &[u8],
     writer_elapsed: Duration,
     mut make_sequential: MakeSequential,
@@ -239,14 +235,14 @@ where
     MakeSequential: FnMut() -> Sequential,
     MakeIndexed: FnMut() -> Indexed,
 {
-    let mut destination = FrameBuffer::new(Arc::clone(topology));
+    let mut destination = Geometry::default();
     let sequential_start = Instant::now();
     let mut decoded_frames = 0_usize;
     for _ in 0..profile.passes {
         let mut reader = make_sequential();
         while reader.read_next(&mut destination)? {
             decoded_frames += 1;
-            black_box(destination.frame_view());
+            black_box(&destination);
         }
     }
     let sequential_elapsed = sequential_start.elapsed();
@@ -267,7 +263,7 @@ where
             .wrapping_add(1);
         let index = (state % profile.frames as u64) as usize;
         indexed.read_frame(index, &mut destination)?;
-        black_box(destination.frame_view());
+        black_box(&destination);
     }
     let random_elapsed = random_start.elapsed();
 
@@ -317,15 +313,15 @@ fn positions(topology: &Topology) -> Vec<Point3> {
         .collect()
 }
 
-fn base_frame(topology: &Arc<Topology>) -> Result<FrameBuffer, Box<dyn Error>> {
-    let mut frame = FrameBuffer::new(Arc::clone(topology));
-    frame.geometry_mut().set_positions(&positions(topology))?;
+fn base_frame(topology: &Arc<Topology>) -> Result<Geometry, Box<dyn Error>> {
+    let mut frame = Geometry::new(Positions::from_nm(positions(topology))?);
+    frame.bind(topology)?;
     Ok(frame)
 }
 
-fn dynamic_frame(topology: &Arc<Topology>) -> Result<FrameBuffer, Box<dyn Error>> {
+fn dynamic_frame(topology: &Arc<Topology>) -> Result<Geometry, Box<dyn Error>> {
     let mut frame = base_frame(topology)?;
-    frame.geometry_mut().set_cell(Some(PeriodicCell::new(
+    frame.set_cell(Some(PeriodicCell::new(
         [
             Vector3::new(5.0, 0.0, 0.0),
             Vector3::new(0.2, 5.1, 0.0),
@@ -346,7 +342,7 @@ fn encode_xyz(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
     )?;
     let frame = base_frame(topology)?;
     for _ in 0..frames {
-        writer.write_frame(frame.frame_view())?;
+        writer.write_frame(StructureView::new(topology, &frame)?)?;
     }
     Ok(writer.finish()?.into_inner())
 }
@@ -361,7 +357,7 @@ fn encode_dcd(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
     let mut frame = base_frame(topology)?;
     for index in 0..frames {
         frame.set_step(Some(index as u64));
-        writer.write_frame(frame.frame_view())?;
+        writer.write_frame(StructureView::new(topology, &frame)?)?;
     }
     Ok(writer.finish()?.into_inner())
 }
@@ -379,7 +375,7 @@ fn encode_trr(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
     for index in 0..frames {
         frame.set_step(Some(index as u64));
         frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
-        writer.write_frame(frame.frame_view())?;
+        writer.write_frame(StructureView::new(topology, &frame)?)?;
     }
     Ok(writer.finish()?.into_inner())
 }
@@ -394,7 +390,7 @@ fn encode_xtc(topology: &Arc<Topology>, frames: usize) -> Result<Vec<u8>, Box<dy
     for index in 0..frames {
         frame.set_step(Some(index as u64));
         frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
-        writer.write_frame(frame.frame_view())?;
+        writer.write_frame(StructureView::new(topology, &frame)?)?;
     }
     Ok(writer.finish()?.into_inner())
 }

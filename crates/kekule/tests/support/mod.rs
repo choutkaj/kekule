@@ -519,8 +519,7 @@ pub(crate) fn error_detail<T>(
 pub(crate) fn geometry_atoms(set: &StructureSet) -> Vec<Vec<(&'static str, [f64; 3])>> {
     let angstroms = |nanometers: f64| (nanometers * 1.0e10).round() / 1.0e9;
     set.iter()
-        .map(|geometry| {
-            let view = geometry.as_structure_view();
+        .map(|view| {
             view.topology()
                 .atoms()
                 .map(|(id, atom)| {

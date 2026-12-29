@@ -15,8 +15,8 @@
 //! - [`fit_pruned`] fits, leaves out the pairs beyond a cutoff, and fits
 //!   again until none is, as superposing two related proteins needs.
 //! - [`superpose`] fits a [`StructureSet`](crate::structure::StructureSet) or
-//!   a [`FrameBuffer`](crate::traj::FrameBuffer) onto a reference and moves it
-//!   in place.
+//!   a [`Structure`](crate::structure::Structure) onto a reference and moves
+//!   it in place.
 //!
 //! RMSD is one family over a scope ([`RmsdScope`]):
 //!
@@ -29,7 +29,7 @@
 //! | Scope | Gives |
 //! | --- | --- |
 //! | [`Pair`]: two views | one value |
-//! | [`Geometries`]: listed geometries of any [`StructureSetRead`](crate::structure::StructureSetRead) against an [`AlignmentReference`] | one value per geometry |
+//! | [`Geometries`]: listed geometries of a [`StructureSet`](crate::structure::StructureSet) against an [`AlignmentReference`] | one value per geometry |
 //! | [`AllPairs`](crate::clustering::AllPairs): every pair of listed geometries | a [`DistanceMatrix`](crate::clustering::DistanceMatrix) |
 //!
 //! Each has a `_with` form that runs under a [`Run`](crate::parallel::Run).

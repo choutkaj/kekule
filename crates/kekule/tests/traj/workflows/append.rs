@@ -12,7 +12,7 @@ use kekule::diagnostics::{Cancellation, UnrepresentablePolicy};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::{Progress, Run};
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
-use kekule::structure::Positions;
+use kekule::structure::{Geometry, Positions};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrScalarPrecision, TrrWriteOptions};
@@ -23,8 +23,7 @@ use kekule::traj::io::{
     TrajectoryOpenOptions, TrajectoryWriteOptions, ZeroBoxPolicy,
 };
 use kekule::traj::{
-    FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
-    TrajectoryWriter,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryWriter,
 };
 use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
@@ -127,9 +126,7 @@ fn options(format: TrajectoryFormat) -> TrajectoryWriteOptions {
 fn write_frames(writer: &mut impl TrajectoryWriter, frames: impl IntoIterator<Item = Frame>) {
     let set = time_ordered(topology(), frames);
     for frame in &set {
-        writer
-            .write_frame(FrameView::from_geometry(frame).unwrap())
-            .unwrap();
+        writer.write_frame(frame).unwrap();
         writer.flush().unwrap();
     }
 }
@@ -415,13 +412,13 @@ fn a_reader_following_the_file_sees_the_cut_and_then_the_appended_frames() {
         drop(writer.finish().unwrap());
         assert_eq!(reader.refresh().unwrap(), 0, "{format}");
 
-        let mut buffer = reader.frame_buffer();
+        let mut buffer = Geometry::default();
         let expected = (0..6)
             .map(|index| frame_with(index, if index < 2 { 0.0 } else { 0.5 }))
             .collect::<Vec<_>>();
         for (index, expected) in expected.iter().enumerate() {
             reader.read_frame(index, &mut buffer).unwrap();
-            let read = buffer.frame_view().positions().values()[3];
+            let read = buffer.positions().values()[3];
             let written = expected.positions().values()[3];
             assert!(
                 (read - written).norm() < 2e-3,

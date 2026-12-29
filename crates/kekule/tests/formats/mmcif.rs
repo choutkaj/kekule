@@ -237,7 +237,10 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     );
     // The one model is the set's one geometry: two carbons 1 A apart.
     assert_eq!(set.structure_set().len(), 1);
-    assert_eq!(set.structure_set().order(), None);
+    assert!(set
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert_eq!(set.topology().atom_count(), 2);
     assert_eq!(set.topology().bond_count(), 1);
     let geometry = set.structure_set().get(0).unwrap();

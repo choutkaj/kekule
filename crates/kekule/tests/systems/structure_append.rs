@@ -1,18 +1,20 @@
-//! Appending structures: [`TopologyEditor::append`] copies a topology into a
-//! draft, and [`Structure::edited`] carries the destination's geometry
-//! through the publication with the appended atoms' positions.
+//! Appending structures: [`Structure::appended`] copies other structures'
+//! topologies and geometry rows into one, and [`TopologyEditor::append`]
+//! with [`Structure::edited`] composes an append with other edits.
 
-use kekule::math::Point3;
+use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, Element};
 use kekule::properties::{
     PropertyColumn, PropertyDomain, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
 };
-use kekule::structure::{Positions, Structure, StructureSet, StructureView};
+use kekule::structure::{
+    Forces, Positions, Structure, StructureError, StructureSet, StructureView, Velocities,
+};
 use kekule::topology::{
     AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology, TopologyEditError,
     TopologyEditor,
 };
-use kekule::units::Area;
+use kekule::units::{Area, Length, Time};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -115,17 +117,21 @@ fn publish(
 /// `destination` with each of `sources` appended, and where each source's
 /// entities landed.
 fn append(destination: &Structure, sources: &[StructureView<'_>]) -> (Structure, Vec<Landing>) {
-    let (editor, maps, added) = appended(destination, sources);
-    let (target, published) = publish(destination, editor, &added);
-    let landings = maps
-        .iter()
-        .map(|map| Landing::new(map, &published))
-        .collect();
-    (target, landings)
+    let (target, maps) = destination.appended(sources).unwrap();
+    // The same append through a draft gives the same topology and lands
+    // every entity in the same place.
+    let (editor, drafted, _) = appended(destination, sources);
+    let (through_draft, published) = editor.finish().unwrap();
+    assert_eq!(*target.topology(), through_draft);
+    for (map, drafted) in maps.iter().zip(&drafted) {
+        assert_eq!(Landing::of(map), Landing::new(drafted, &published));
+    }
+    (target, maps.iter().map(Landing::of).collect())
 }
 
 /// Where the atoms, bonds, chains, and residues of an appended topology
 /// landed in the published one.
+#[derive(Debug, PartialEq)]
 struct Landing {
     atoms: Vec<AtomIndex>,
     bonds: Vec<BondIndex>,
@@ -134,6 +140,20 @@ struct Landing {
 }
 
 impl Landing {
+    /// The landing of a map in which every appended entity survives.
+    fn of(map: &EditMap) -> Self {
+        Self {
+            atoms: map.atoms().iter().map(|atom| atom.unwrap()).collect(),
+            bonds: map.bonds().iter().map(|bond| bond.unwrap()).collect(),
+            chains: map.chains().iter().map(|chain| chain.unwrap()).collect(),
+            residues: map
+                .residues()
+                .iter()
+                .map(|residue| residue.unwrap())
+                .collect(),
+        }
+    }
+
     /// Composes the append map with the publication map; every appended
     /// entity survives.
     fn new(appended: &EditMap, published: &EditMap) -> Self {
@@ -692,20 +712,16 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
 }
 
 #[test]
-fn a_set_member_appends_into_an_empty_draft_without_an_intermediate_structure() {
+fn a_set_member_appends_into_an_empty_structure_without_an_intermediate_one() {
     let source = annotated(None);
     let set = StructureSet::from_structures([source.clone()]).unwrap();
     let member = set.iter().next().unwrap();
-    let (editor, maps, added) = appended(&empty(), &[member.as_structure_view()]);
-    for id in source.topology().atom_ids() {
-        assert_eq!(
-            added[&maps[0].atom(id).unwrap()],
-            source.position(id).unwrap()
-        );
-    }
-    let (result, published) = publish(&empty(), editor, &added);
+    let (result, landings) = append(&empty(), &[member]);
     assert_eq!(result.atom_count(), source.atom_count());
     assert_eq!(result.positions(), source.positions());
+    assert_eq!(result.occupancies(), source.occupancies());
+    assert_eq!(result.b_factors(), source.b_factors());
+    assert_eq!(result.properties().atoms(), source.properties().atoms());
     assert_eq!(
         result.topology().unique_molecules().len(),
         source.topology().unique_molecules().len()
@@ -714,7 +730,7 @@ fn a_set_member_appends_into_an_empty_draft_without_an_intermediate_structure() 
         result.topology().properties().atoms(),
         source.topology().properties().atoms()
     );
-    assert_import(&source, &result, &Landing::new(&maps[0], &published));
+    assert_import(&source, &result, &landings[0]);
 }
 
 #[test]
@@ -941,4 +957,183 @@ fn renamed_copies_keep_their_labels_and_atom_names() {
     for (index, names) in merged_atoms.iter().enumerate() {
         assert_eq!(names, &atoms[index % atoms.len()], "atom {index}");
     }
+}
+
+fn geometry_value(structure: &Structure, atom: AtomIndex, name: &PropertyKey) -> Option<PropertyValue> {
+    structure.properties().atoms().value(name, atom).unwrap()
+}
+
+#[test]
+fn geometry_rows_follow_their_atoms_with_units_converted() {
+    let mut destination = structure("CC");
+    let mut source = structure("CO");
+    let first = AtomIndex::new(0);
+    let mut geometry = destination.geometry_mut();
+    geometry.set_occupancy(first, Some(0.5)).unwrap();
+    geometry
+        .properties_mut()
+        .atoms_mut()
+        .set_value(
+            key("distance"),
+            first,
+            Some(PropertyValue::real(10.0, PropertyUnit::Angstrom).unwrap()),
+        )
+        .unwrap();
+    geometry
+        .properties_mut()
+        .owner_mut()
+        .insert(key("model"), PropertyValue::String("receptor".into()))
+        .unwrap();
+    geometry.set_time(Some(Time::from_ps(4.0))).unwrap();
+    geometry.set_step(Some(7));
+    let mut geometry = source.geometry_mut();
+    geometry
+        .set_b_factor(AtomIndex::new(1), Some(Area::from_angstrom2(20.0)))
+        .unwrap();
+    geometry
+        .properties_mut()
+        .atoms_mut()
+        .set_value(
+            key("distance"),
+            AtomIndex::new(1),
+            Some(PropertyValue::real(2.0, PropertyUnit::Nanometer).unwrap()),
+        )
+        .unwrap();
+    geometry
+        .properties_mut()
+        .owner_mut()
+        .insert(key("ligand"), PropertyValue::Bool(true))
+        .unwrap();
+    geometry.set_time(Some(Time::from_ps(9.0))).unwrap();
+    let (target, _) = append(&destination, &[source.as_structure_view()]);
+    assert_eq!(target.occupancies(), Some(&[Some(0.5), None, None, None][..]));
+    assert_eq!(
+        target.b_factor(AtomIndex::new(3)).map(Area::as_angstrom2),
+        Some(20.0)
+    );
+    assert_eq!(target.b_factor(AtomIndex::new(2)), None);
+    for (atom, expected) in [(0, Some(1.0)), (1, None), (2, None), (3, Some(2.0))] {
+        let value = geometry_value(&target, AtomIndex::new(atom), &key("distance")).map(|value| {
+            let PropertyValue::Real { value, unit } = value else {
+                panic!("real value")
+            };
+            value * unit.conversion_factor_to(PropertyUnit::Nanometer).unwrap()
+        });
+        match (value, expected) {
+            (Some(value), Some(expected)) => assert!((value - expected).abs() < 1e-12),
+            (value, expected) => assert_eq!(value, expected),
+        }
+    }
+    // The destination's owner values, time, and step describe the result;
+    // the source's describe only its part.
+    let owner = target.properties().owner();
+    assert_eq!(
+        owner.get(&key("model")),
+        Some(&PropertyValue::String("receptor".into()))
+    );
+    assert_eq!(owner.get(&key("ligand")), None);
+    assert_eq!(target.time(), Some(Time::from_ps(4.0)));
+    assert_eq!(target.step(), Some(7));
+    // A column of another type rejects the append.
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .remove(&key("distance"))
+        .unwrap();
+    source
+        .geometry_mut()
+        .properties_mut()
+        .atoms_mut()
+        .set_value(key("distance"), AtomIndex::new(0), Some(PropertyValue::Bool(true)))
+        .unwrap();
+    assert!(matches!(
+        destination.appended(&[source.as_structure_view()]),
+        Err(StructureError::Property(_))
+    ));
+}
+
+fn cell(size: f64, axes: [bool; 3]) -> PeriodicCell {
+    PeriodicCell::orthorhombic(Vector3::new(size, size, size), axes).unwrap()
+}
+
+#[test]
+fn periodic_cells_must_agree_unless_a_part_has_none() {
+    let source = structure("CO").with_cell(cell(4.0, [true; 3]));
+    // An empty structure without a cell takes the source's.
+    let (adopted, _) = append(&empty(), &[source.as_structure_view()]);
+    assert_eq!(adopted.cell(), source.cell());
+    // A structure with atoms and no cell does not.
+    let destination = structure("C");
+    let error = destination
+        .appended(&[source.as_structure_view()])
+        .unwrap_err();
+    assert_eq!(error, StructureError::IncompatibleAppendCell { source: 0 });
+    assert_eq!(
+        error.to_string(),
+        "Appended structure 0 has another periodic cell than the structure it joins. Give both the same cell before appending."
+    );
+    // The same cell, written in other units, agrees.
+    let destination = destination.with_cell(
+        PeriodicCell::orthorhombic(
+            Vector3::new(40.0, 40.0, 40.0) * Length::from_angstrom(1.0).as_nm(),
+            [true; 3],
+        )
+        .unwrap(),
+    );
+    let (joined, _) = append(&destination, &[source.as_structure_view()]);
+    assert_eq!(joined.cell(), destination.cell());
+    let moved = cell(4.0, [true; 3])
+        .with_origin(Point3::new(0.5, 0.0, 0.0))
+        .unwrap();
+    for wrong in [
+        cell(5.0, [true; 3]),
+        cell(4.0 + 1e-10, [true; 3]),
+        cell(4.0, [true, true, false]),
+        moved,
+    ] {
+        let wrong = structure("CO").with_cell(wrong);
+        assert_eq!(
+            destination.appended(&[source.as_structure_view(), wrong.as_structure_view()]),
+            Err(StructureError::IncompatibleAppendCell { source: 1 })
+        );
+    }
+    // A source without a cell takes the destination's.
+    let (joined, _) = append(&destination, &[structure("CO").as_structure_view()]);
+    assert_eq!(joined.cell(), destination.cell());
+}
+
+#[test]
+fn velocities_and_forces_append_only_when_every_part_has_them() {
+    let dynamic = |smiles: &str, scale: f64| {
+        let mut structure = structure(smiles);
+        let count = structure.atom_count();
+        let vectors = (0..count)
+            .map(|i| Vector3::new(scale * (i as f64 + 1.0), 0.0, 0.0))
+            .collect::<Vec<_>>();
+        let mut geometry = structure.geometry_mut();
+        geometry
+            .set_velocities(Some(Velocities::new(vectors.clone()).unwrap()))
+            .unwrap();
+        geometry
+            .set_forces(Some(Forces::new(vectors).unwrap()))
+            .unwrap();
+        structure
+    };
+    let destination = dynamic("CC", 1.0);
+    let source = dynamic("O", 10.0);
+    let (target, _) = append(&destination, &[source.as_structure_view(), empty().as_structure_view()]);
+    let expected = [1.0, 2.0, 10.0].map(|x| Vector3::new(x, 0.0, 0.0));
+    assert_eq!(target.velocities().unwrap().values(), expected);
+    assert_eq!(target.forces().unwrap().values(), expected);
+    let error = destination
+        .appended(&[structure("O").as_structure_view()])
+        .unwrap_err();
+    assert_eq!(error, StructureError::MixedAppendDynamics);
+    assert_eq!(
+        error.to_string(),
+        "Some appended structures have velocities or forces and others lack them. Remove them from every structure or give them to every one before appending."
+    );
+    let (still, _) = append(&structure("CC"), &[structure("O").as_structure_view()]);
+    assert!(still.velocities().is_none() && still.forces().is_none());
 }

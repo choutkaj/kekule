@@ -46,11 +46,7 @@ fuzz_target!(|data: &[u8]| {
             }
         }
         if let Ok(interpreted) = document.interpret_structure_set(Default::default()) {
-            for view in interpreted
-                .structure_set()
-                .iter()
-                .map(|geometry| geometry.as_structure_view())
-            {
+            for view in interpreted.structure_set().iter() {
                 for atom in view.topology().atom_ids() {
                     let _ = view.topology().atom(atom);
                     let _ = view.position(atom);

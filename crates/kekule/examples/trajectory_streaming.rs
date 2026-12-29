@@ -7,7 +7,8 @@
 
 use std::{error::Error, fs};
 
-use kekule::alignment::superpose;
+use kekule::alignment::fit;
+use kekule::structure::{Geometry, StructureView};
 use kekule::traj::{
     io::{
         create_trajectory_writer, open_trajectory,
@@ -32,26 +33,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         .interpret(Default::default())?
         .into_topology();
     let mut reader = open_trajectory(input, topology.clone(), Default::default())?;
-    let mut buffer = reader.frame_buffer();
+    let mut buffer = Geometry::default();
     if !reader.read_next(&mut buffer)? {
         return Err("input has no frames".into());
     }
 
     // Retain one complete reference before the reusable input buffer advances.
-    let reference = buffer.frame_view().to_structure();
+    let reference = buffer.clone();
     let atoms = AtomSelection::all(topology.clone());
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
         .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float64));
     let mut writer = create_trajectory_writer(output, topology.clone(), options)?;
     let mut index = 0;
     loop {
-        superpose(
-            &mut buffer,
-            reference.as_structure_view(),
+        let alignment = fit(
+            StructureView::new(&topology, &buffer)?,
+            StructureView::new(&topology, &reference)?,
             &atoms,
             Default::default(),
         )?;
-        writer.write_frame(buffer.frame_view())?;
+        buffer.apply_rigid_transform(&alignment.transform())?;
+        writer.write_frame(StructureView::new(&topology, &buffer)?)?;
         index += 1;
         if !reader.read_next(&mut buffer)? {
             break;

@@ -10,7 +10,7 @@ use crate::io::write_policy::{
 };
 use crate::math::{PeriodicCell, PeriodicCellError};
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
-use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};
+use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::sync::Arc;
@@ -353,7 +353,7 @@ impl MmcifEntityClassifications {
 /// One mmCIF data block to write: a structure or a structure set, plus the
 /// entity semantics used for its `_entity` and asymmetry assignments.
 ///
-/// Convert from `&Structure`, `&StructureSet`, [`GeometryView`],
+/// Convert from `&Structure`, `&StructureSet`, [`StructureView`],
 /// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
 /// or `&StructureSetInterpretation`; all but the first three keep their
 /// source's provenance. [`Self::structure`] accepts any
@@ -528,10 +528,10 @@ impl<'a> From<&'a StructureSet> for MmcifBlockSource<'a> {
     }
 }
 
-impl<'a> From<GeometryView<'a>> for MmcifBlockSource<'a> {
-    fn from(geometry: GeometryView<'a>) -> Self {
+impl<'a> From<StructureView<'a>> for MmcifBlockSource<'a> {
+    fn from(view: StructureView<'a>) -> Self {
         Self {
-            content: BlockContent::Structure(geometry.as_structure_view()),
+            content: BlockContent::Structure(view),
             entities: EntitySemantics::Canonical,
             block_name: None,
         }
@@ -611,11 +611,6 @@ pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
             duplicate.clone(),
         )));
     }
-    if blocks.iter().any(
-        |block| matches!(block.content, BlockContent::StructureSet(set) if !set.is_in_memory()),
-    ) {
-        return Err(fail(MmcifWriteErrorKind::GeometriesNotInMemory));
-    }
     for (block, block_name) in blocks.into_iter().zip(names) {
         let block_options = MmcifWriteOptions {
             block_name,
@@ -626,10 +621,7 @@ pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
                 write_model_block_to(writer, view, block.entities, &block_options, &mut omissions)?
             }
             BlockContent::StructureSet(set) => {
-                let views = set
-                    .iter()
-                    .map(|geometry| geometry.as_structure_view())
-                    .collect::<Vec<_>>();
+                let views = set.iter().collect::<Vec<_>>();
                 let record_state = |state: &mut Omissions| {
                     let unrepresentable = |(geometry, field)| {
                         fail(MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field })

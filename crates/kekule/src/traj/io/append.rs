@@ -174,7 +174,7 @@ struct Kept {
 /// );
 /// # let frames = kekule::structure::StructureSet::new(writer.shared_topology());
 /// for geometry in &frames {
-///     writer.write_frame(kekule::traj::FrameView::from_geometry(geometry)?)?;
+///     writer.write_frame(geometry)?;
 ///     writer.flush()?;
 /// }
 /// writer.finish()?;

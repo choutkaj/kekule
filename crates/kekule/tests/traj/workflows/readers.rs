@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule::traj::io::{
     open_indexed_trajectory, open_trajectory, FieldAvailability, RandomAccessCapability,
@@ -20,10 +21,10 @@ fn topology() -> Arc<Topology> {
 }
 
 #[test]
-fn geometries_and_buffers_reject_mismatched_annotation_rows() {
-    use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+fn geometries_reject_mismatched_annotation_rows() {
+    use kekule::properties::{PropertyColumn, PropertyKey};
     use kekule::structure::{Geometry, Positions};
-    use kekule::traj::{FrameBuffer, FrameData, FrameView};
+    use support::FrameExt;
 
     let topology = topology();
     let key = PropertyKey::new("tag").unwrap();
@@ -33,33 +34,18 @@ fn geometries_and_buffers_reject_mismatched_annotation_rows() {
     larger
         .properties_mut()
         .atoms_mut()
-        .insert(key.clone(), PropertyColumn::Int(vec![Some(7), Some(8)]))
+        .insert(key, PropertyColumn::Int(vec![Some(7), Some(8)]))
         .unwrap();
     let foreign = larger.properties().clone();
     let mut frame = Geometry::new(positions.clone());
     let original = frame.properties().clone();
     assert!(frame.set_properties(foreign.clone()).is_err());
     assert_eq!(frame.properties(), &original);
-    let mut buffer = FrameBuffer::new(topology);
-    assert!(buffer.geometry_mut().set_properties(foreign).is_err());
-    let ethane = support::time_ordered(
-        kekule::smiles::to_topology("CC").unwrap(),
-        [support::Frame::of_geometry(larger)],
-    );
-    assert!(buffer
-        .replace_from_data(FrameData::from_frame_view(
-            FrameView::from_geometry(ethane.get(0).unwrap()).unwrap()
-        ))
-        .is_err());
-    assert_eq!(buffer.properties(), &original);
-    assert_eq!(buffer.positions(), &positions);
-    // Owner annotations publish with the decoded frame.
-    let mut owner = kekule::properties::OwnerProperties::new();
-    owner.insert(key.clone(), PropertyValue::Int(3)).unwrap();
-    buffer
-        .replace_from_data(FrameData::new(positions.values()).with_owner_properties(&owner))
-        .unwrap();
-    assert_eq!(buffer.properties().owner(), &owner);
+    let mut bound = Geometry::new(positions.clone()).bound(&topology);
+    let original = bound.properties().clone();
+    assert!(bound.set_properties(foreign).is_err());
+    assert_eq!(bound.properties(), &original);
+    assert_eq!(bound.positions(), &positions);
 }
 
 fn temporary_xyz() -> PathBuf {
@@ -92,8 +78,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
         sequential.metadata().random_access(),
         RandomAccessCapability::SequentialOnly
     );
-    let mut destination = sequential.frame_buffer();
-    assert!(Arc::ptr_eq(&topology, &destination.shared_topology()));
+    let mut destination = Geometry::default();
     assert!(sequential.read_next(&mut destination).unwrap());
     assert!(!sequential.read_next(&mut destination).unwrap());
 
@@ -113,23 +98,12 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
         default_sequential.open_report().selected_format(),
         TrajectoryFormat::Xyz
     );
-    let mut owned_buffer = default_sequential.frame_buffer();
-    assert!(Arc::ptr_eq(
-        &default_sequential.shared_topology(),
-        &owned_buffer.shared_topology()
-    ));
-    // A separately owned topology remains a different buffer context, even at
-    // the same atom count. Rejection must not consume the pending frame.
-    assert!(matches!(
-        default_sequential.read_next(&mut destination),
-        Err(error) if error.kind() == TrajectoryIoErrorKind::TopologyMismatch
-    ));
-    assert!(default_sequential.read_next(&mut owned_buffer).unwrap());
-    assert_eq!(
-        owned_buffer.positions().values(),
-        destination.positions().values()
-    );
-    assert!(!default_sequential.read_next(&mut owned_buffer).unwrap());
+    // A geometry filled by a reader of a separately owned topology takes
+    // this reader's frame alike.
+    let indexed_frame = destination.clone();
+    assert!(default_sequential.read_next(&mut destination).unwrap());
+    assert_eq!(destination, indexed_frame);
+    assert!(!default_sequential.read_next(&mut destination).unwrap());
 
     let mut default_indexed =
         open_indexed_trajectory(&path, Arc::clone(&topology), Default::default()).unwrap();

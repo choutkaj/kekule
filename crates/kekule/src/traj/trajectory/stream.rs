@@ -1,16 +1,29 @@
-use std::fmt;
 use std::sync::Arc;
 
-use crate::structure::{Order, StructureSet, StructureSetError, TimeAxis};
+use crate::structure::{Geometry, StructureView};
 use crate::topology::Topology;
 
-use super::buffer::FrameBuffer;
-use super::{FrameView, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
+use super::TrajectoryIoError;
 
-/// Sequential reader that publishes complete frames into reusable storage.
+/// Sequential reader that fills a caller's [`Geometry`] frame by frame.
 ///
 /// `read_next` returns `Ok(false)` only at clean end-of-stream. Implementations
-/// validate a frame completely before replacing the destination buffer.
+/// validate a frame completely before replacing the destination, and reuse
+/// its allocations. The frame's time and step are the geometry's.
+///
+/// ```no_run
+/// use kekule::structure::{Geometry, StructureView};
+/// use kekule::traj::{io::open_trajectory, TrajectoryReader};
+///
+/// let topology = kekule::smiles::to_topology("CC")?;
+/// let mut reader = open_trajectory("ethane.xyz", topology.clone(), Default::default())?;
+/// let mut frame = Geometry::default();
+/// while reader.read_next(&mut frame)? {
+///     let structure = StructureView::new(&topology, &frame)?;
+///     assert_eq!(structure.atom_count(), 2);
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Implementing this trait
 ///
@@ -18,9 +31,9 @@ use super::{FrameView, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOpe
 /// implementation must keep this contract:
 ///
 /// - [`Self::topology`] and [`Self::shared_topology`] return the same snapshot
-///   for the reader's whole life, and every published frame belongs to it.
-/// - [`Self::read_next`] rejects a destination whose topology does not share
-///   that layout, and on any error leaves the destination unchanged.
+///   for the reader's whole life, and every published frame is bound to it.
+/// - [`Self::read_next`] replaces every field of the destination, whatever it
+///   held, and on any error leaves the destination unchanged.
 /// - A frame is published only after every field it carries has been decoded
 ///   and validated; coordinates are stored in nm.
 /// - `Ok(false)` means a clean end of stream with no partial frame; a
@@ -32,11 +45,6 @@ pub trait TrajectoryReader {
     /// A shared handle to [`Self::topology`].
     fn shared_topology(&self) -> Arc<Topology>;
 
-    /// Creates reusable frame storage sharing this reader's exact topology.
-    fn frame_buffer(&self) -> FrameBuffer {
-        FrameBuffer::new(self.shared_topology())
-    }
-
     /// Reads the next frame into `destination`.
     ///
     /// Returns `Ok(true)` when a frame was published and `Ok(false)` at a
@@ -44,19 +52,17 @@ pub trait TrajectoryReader {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::TopologyMismatch`] when `destination`
-    /// does not share the reader's layout, and a decoding, validation or
-    /// [`TrajectoryIoErrorKind::Io`] error when the frame cannot be read; on
-    /// error `destination` is unchanged.
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError>;
+    /// Returns a decoding, validation or
+    /// [`TrajectoryIoErrorKind::Io`](super::TrajectoryIoErrorKind::Io) error
+    /// when the frame cannot be read; on error `destination` is unchanged.
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError>;
 }
 
-/// Trajectory reader with random frame access into a reused [`FrameBuffer`].
+/// Trajectory reader with random frame access into a caller's [`Geometry`].
 ///
 /// It reads a codec's frames through one cursor. Geometries read by index
-/// from any thread go through a structure set over the file
-/// ([`IndexedFileTrajectoryReader::into_structure_set`](crate::traj::io::IndexedFileTrajectoryReader::into_structure_set))
-/// and [`StructureSetRead`](crate::structure::StructureSetRead).
+/// from any thread go through an
+/// [`IndexedTrajectory`](crate::traj::IndexedTrajectory).
 ///
 /// Implementations may build an index eagerly; callers should inspect
 /// format-specific metadata when index construction cost matters.
@@ -87,19 +93,20 @@ pub trait SeekableTrajectoryReader: TrajectoryReader {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::FrameIndexOutOfRange`] when no frame
-    /// has `index`, [`TrajectoryIoErrorKind::TopologyMismatch`] when
-    /// `destination` does not share the reader's layout, and a decoding or
-    /// [`TrajectoryIoErrorKind::Io`] error when the frame cannot be read; on
-    /// error `destination` is unchanged.
+    /// Returns
+    /// [`TrajectoryIoErrorKind::FrameIndexOutOfRange`](super::TrajectoryIoErrorKind::FrameIndexOutOfRange)
+    /// when no frame has `index`, and a decoding or
+    /// [`TrajectoryIoErrorKind::Io`](super::TrajectoryIoErrorKind::Io) error
+    /// when the frame cannot be read; on error `destination` is unchanged.
     fn read_frame(
         &mut self,
         index: usize,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError>;
 }
 
-/// Streaming writer for topology-bound frames ([`FrameView`]).
+/// Streaming writer of frames: geometries of one topology, each with its
+/// time and step, borrowed as a [`StructureView`].
 ///
 /// Writers reject topology mismatches and unsupported frame state rather than
 /// silently dropping data. A rejected frame writes nothing, so the writer
@@ -152,12 +159,15 @@ pub trait TrajectoryWriter {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::TopologyMismatch`] when the frame's
-    /// topology does not share the writer's layout,
-    /// [`TrajectoryIoErrorKind::UnsupportedField`] when the format cannot store
-    /// a field the frame carries, another validation kind when the frame
-    /// cannot be encoded, and [`TrajectoryIoErrorKind::Io`] when writing fails.
-    fn write_frame(&mut self, frame: FrameView<'_>) -> Result<(), TrajectoryIoError>;
+    /// Returns
+    /// [`TrajectoryIoErrorKind::TopologyMismatch`](super::TrajectoryIoErrorKind::TopologyMismatch)
+    /// when the frame's topology does not share the writer's layout,
+    /// [`TrajectoryIoErrorKind::UnsupportedField`](super::TrajectoryIoErrorKind::UnsupportedField)
+    /// when the format cannot store a field the frame carries, another
+    /// validation kind when the frame cannot be encoded, and
+    /// [`TrajectoryIoErrorKind::Io`](super::TrajectoryIoErrorKind::Io) when
+    /// writing fails.
+    fn write_frame(&mut self, frame: StructureView<'_>) -> Result<(), TrajectoryIoError>;
 
     /// Makes every frame written so far reach the destination whole, so
     /// that a reader of it sees them; see the trait documentation. More
@@ -165,107 +175,12 @@ pub trait TrajectoryWriter {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::InvalidFrame`] after an earlier
-    /// write left a partial frame, and [`TrajectoryIoErrorKind::Io`] when
+    /// Returns
+    /// [`TrajectoryIoErrorKind::InvalidFrame`](super::TrajectoryIoErrorKind::InvalidFrame)
+    /// after an earlier write left a partial frame, and
+    /// [`TrajectoryIoErrorKind::Io`](super::TrajectoryIoErrorKind::Io) when
     /// the stream fails.
     fn flush(&mut self) -> Result<(), TrajectoryIoError> {
         Ok(())
     }
 }
-
-/// In-memory writer collecting frames into a time-ordered
-/// [`StructureSet`], keeping every frame field.
-///
-/// Useful as a [`TrajectoryWriter`] destination for streaming pipelines. To
-/// load a complete file directly, use [`crate::traj::io::read_structure_set`].
-/// Each frame's geometry is shared with the frame, not copied; a
-/// [`FrameBuffer`] it came from copies its geometry once on its next edit.
-///
-/// The first frame decides the columns of the set's [`TimeAxis`]: times
-/// when it has a time, and steps when it has a step. Every later frame must
-/// have the same.
-pub struct MemoryTrajectoryWriter {
-    set: StructureSet,
-}
-
-impl fmt::Debug for MemoryTrajectoryWriter {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("MemoryTrajectoryWriter")
-            .field("frame_count", &self.set.len())
-            .finish_non_exhaustive()
-    }
-}
-
-impl MemoryTrajectoryWriter {
-    /// An empty writer collecting frames of `topology`.
-    pub fn new(topology: impl Into<Arc<Topology>>) -> Self {
-        Self {
-            set: StructureSet::new(topology),
-        }
-    }
-
-    /// The frames written so far, in write order: a set with a time order, or
-    /// an empty, unordered set when no frame was written.
-    pub fn into_structure_set(self) -> StructureSet {
-        self.set
-    }
-
-    /// Appends a frame of a topology sharing the set's layout.
-    pub(crate) fn collect(&mut self, frame: FrameView<'_>) -> Result<(), StructureSetError> {
-        if self.set.order().is_none() {
-            let axis = TimeAxis::from_columns(
-                frame.time().map(|_| Vec::new()),
-                frame.step().map(|_| Vec::new()),
-            );
-            self.set.set_order(Some(Order::Time(axis)))?;
-        }
-        // The frame's row joins the set's row, as its own values do, and
-        // the payload stays shared.
-        self.set
-            .push_with_row(frame.payload().clone(), Some(frame.place()), frame.row())?;
-        Ok(())
-    }
-}
-
-impl TrajectoryWriter for MemoryTrajectoryWriter {
-    fn topology(&self) -> &Topology {
-        self.set.topology()
-    }
-
-    fn shared_topology(&self) -> Arc<Topology> {
-        self.set.shared_topology()
-    }
-
-    /// # Errors
-    ///
-    /// As [`TrajectoryWriter::write_frame`], and
-    /// [`TrajectoryIoErrorKind::InconsistentMetadata`] for a frame without a
-    /// time or step that the first frame has, or with one the first frame
-    /// lacks, with [`TrajectoryIoError::frame`] its index; the
-    /// [`StructureSetError`] is the source.
-    fn write_frame(&mut self, frame: FrameView<'_>) -> Result<(), TrajectoryIoError> {
-        if !self.set.topology().shares_layout(frame.topology()) {
-            return Err(TrajectoryIoError::new(
-                TrajectoryIoErrorKind::TopologyMismatch,
-            ));
-        }
-        let index = self.set.len();
-        self.collect(frame).map_err(|error| match error {
-            StructureSetError::Geometry(error) => error.into(),
-            error => TrajectoryIoError::codec(
-                TrajectoryIoErrorKind::InconsistentMetadata,
-                TrajectoryIoOperation::WriteFrame,
-                None,
-            )
-            .with_frame(index)
-            .with_reason(super::reason::Reason::new(
-                "The frame has a time or step the first frame lacks, or lacks one it has.",
-            ))
-            .with_source(error),
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests;

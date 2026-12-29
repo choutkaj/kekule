@@ -632,7 +632,11 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         ("N", [2.4, 0.0, 0.0]),
     ];
     assert_eq!(geometry_atoms(result.structure_set()), [b.clone(), a, b]);
-    assert_eq!(result.structure_set().order(), None);
+    // The models carry no time or step.
+    assert!(result
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     let detached = document(
         &CROSSED
             .replace("B 0.1 2.4 2.4 0 1", "B 0.1 10 0 0 1")

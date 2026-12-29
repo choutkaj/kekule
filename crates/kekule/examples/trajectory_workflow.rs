@@ -10,7 +10,6 @@
 use std::{error::Error, fs};
 
 use kekule::alignment::{rmsd, superpose, Geometries};
-use kekule::structure::{Order, OrderPlace};
 use kekule::traj::io::{read_structure_set, write_structure_set};
 use kekule::traj::periodic;
 use kekule::units::Length;
@@ -61,10 +60,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             .filter(|frame| frame.cell().is_some())
             .count()
     );
-    if let Some(Order::Time(axis)) = trajectory.order() {
-        if axis.times().is_some() {
-            trajectory.validate_monotonic_time()?;
-        }
+    let times = trajectory
+        .iter()
+        .filter_map(|frame| frame.time())
+        .collect::<Vec<_>>();
+    if times.windows(2).any(|pair| pair[1] < pair[0]) {
+        return Err("the trajectory's frame times decrease".into());
     }
 
     if make_whole {
@@ -90,10 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .collect();
 
     for (index, (frame, rmsd)) in trajectory.iter().zip(rmsd).enumerate() {
-        let (time, step) = match frame.place() {
-            Some(OrderPlace::Time { time, step }) => (time, step),
-            _ => (None, None),
-        };
+        let (time, step) = (frame.time(), frame.step());
         let time_ps = time.map(|time| time.as_ps());
         println!("Frame {index}: time_ps={time_ps:?}, step={step:?}, fitted RMSD={rmsd:.3} A");
     }

@@ -61,22 +61,6 @@ impl<R> PropertyTable<R> {
         &mut self.raw
     }
 
-    /// Grows or shrinks the table to `len` rows; new rows are missing.
-    pub(crate) fn resize_missing(&mut self, len: usize) {
-        self.raw.resize_missing(len);
-    }
-
-    /// Removes row `index`, shifting later rows down. A column left without
-    /// values is dropped.
-    pub(crate) fn remove_row(&mut self, index: usize) {
-        self.raw.remove_row(index);
-    }
-
-    /// The rows `indices`, each checked, in the given order; rows may repeat.
-    pub(crate) fn select_rows(&self, indices: &[usize]) -> Result<Self, PropertyError> {
-        self.raw.select_indices(indices).map(Self::from_raw)
-    }
-
     /// Number of rows fixed by the owner.
     pub fn len(&self) -> usize {
         self.raw.len()

@@ -2,17 +2,16 @@ use kekule::diagnostics::TopologyMismatch;
 use std::sync::Arc;
 
 use kekule::alignment::{
-    superpose, AlignmentError, AlignmentOptions, AtomCorrespondence, Weighting,
+    fit, superpose, AlignmentError, AlignmentOptions, AtomCorrespondence, Weighting,
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::{Forces, OrderPlace, Positions, Structure, StructureSet, Velocities};
+use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::AtomSelection;
 use kekule::traj::periodic::{self, MoleculeImager, PeriodicError, TrajectoryUnwrapper};
-use kekule::traj::{FrameBuffer, FrameView};
 use kekule::units::Time;
 
-use crate::support::{self, linear_carbon_topology, time_ordered, Frame};
+use crate::support::{self, linear_carbon_topology, time_ordered, Frame, FrameExt};
 
 /// The x coordinate of atom 0 in each frame of [`source`].
 const XS: [f64; 5] = [0.9, 0.1, 0.4, 0.8, 0.2];
@@ -96,9 +95,9 @@ fn whole(set: &StructureSet) -> StructureSet {
     whole
 }
 
-/// Geometry `index` of `set` as a frame.
-fn frame_of(set: &StructureSet, index: usize) -> FrameView<'_> {
-    FrameView::from_geometry(set.get(index).unwrap()).unwrap()
+/// A copy of geometry `index` of `set`, as a reader fills a frame.
+fn frame_of(set: &StructureSet, index: usize) -> Geometry {
+    set.geometries()[index].clone()
 }
 
 #[test]
@@ -130,31 +129,20 @@ fn streaming_and_loaded_whole_image_and_unwrap_preserve_identical_complete_frame
         [[x, 0.2, 0.2], [x + 0.2, 0.2, 0.2], [x, 0.4, 0.2]]
     });
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
-    let mut buffer = FrameBuffer::new(set.shared_topology());
     for index in 0..set.len() {
-        buffer.copy_from(frame_of(&set, index)).unwrap();
+        let mut buffer = frame_of(&set, index);
         let mut image = buffer.clone();
         imager.image(index, &mut image, &anchors).unwrap();
-        assert_eq!(
-            *image,
-            support::detached(expected_image.get(index).unwrap())
-        );
+        assert_eq!(image, expected_image.geometries()[index]);
         imager.make_whole(index, &mut buffer).unwrap();
-        assert_eq!(
-            *buffer,
-            support::detached(expected_whole.get(index).unwrap())
-        );
+        assert_eq!(buffer, expected_whole.geometries()[index]);
         unwrapper.unwrap(index, &mut buffer).unwrap();
-        assert_eq!(
-            *buffer,
-            support::detached(expected_unwrap.get(index).unwrap())
-        );
+        assert_eq!(buffer, expected_unwrap.geometries()[index]);
         // The same unwrapper survives processing-chunk boundaries.
         assert_eq!(unwrapper.last_frame_index(), Some(index));
-        buffer.copy_from(frame_of(&set, index)).unwrap();
+        let mut buffer = frame_of(&set, index);
         imager.image(index, &mut buffer, &anchors).unwrap();
-        assert_eq!(*buffer, *image);
-        assert!(Arc::ptr_eq(&buffer.shared_topology(), &topology));
+        assert_eq!(buffer, image);
     }
 }
 
@@ -163,10 +151,9 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     let set = source();
     let topology = set.shared_topology();
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
-    let mut buffer = FrameBuffer::new(topology.clone());
-    buffer.copy_from(frame_of(&set, 0)).unwrap();
+    let mut buffer = frame_of(&set, 0);
     unwrapper.unwrap(10, &mut buffer).unwrap();
-    buffer.copy_from(frame_of(&set, 1)).unwrap();
+    let mut buffer = frame_of(&set, 1);
     let before = format!("{buffer:?}");
     for index in [10, 9, 12] {
         assert_eq!(
@@ -180,7 +167,7 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
         assert_eq!(unwrapper.last_frame_index(), Some(10));
     }
     let cell = buffer.cell().copied();
-    buffer.geometry_mut().set_cell(None);
+    buffer.set_cell(None);
     let missing = format!("{buffer:?}");
     assert_eq!(
         unwrapper.unwrap(11, &mut buffer),
@@ -188,15 +175,16 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     );
     assert_eq!(format!("{buffer:?}"), missing);
     assert_eq!(unwrapper.last_frame_index(), Some(10));
-    buffer.geometry_mut().set_cell(cell);
+    buffer.set_cell(cell);
     unwrapper.unwrap(11, &mut buffer).unwrap();
     assert_eq!(unwrapper.last_frame_index(), Some(11));
     unwrapper.reset();
-    buffer.copy_from(frame_of(&set, 0)).unwrap();
-    let before = (*buffer).clone();
+    let mut buffer = frame_of(&set, 0);
+    let before = buffer.clone();
     unwrapper.unwrap(100, &mut buffer).unwrap();
-    assert_eq!((*buffer).clone(), before);
-    let mut foreign = FrameBuffer::new(linear_carbon_topology(3));
+    assert_eq!(buffer, before);
+    // A frame not bound to the topology, of another atom count, is refused.
+    let mut foreign = Geometry::new(Positions::zeros(4)).bound(&linear_carbon_topology(4));
     assert_eq!(
         unwrapper.unwrap(101, &mut foreign),
         Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(
@@ -213,14 +201,11 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
 #[test]
 fn unwrapping_checks_that_time_increases_transactionally() {
     let mut set = source();
-    set.set_place(
-        2,
-        Some(OrderPlace::Time {
-            time: Some(Time::from_ps(-1.0)),
-            step: Some(20),
-        }),
-    )
-    .unwrap();
+    {
+        let mut geometry = set.get_mut(2).unwrap();
+        geometry.set_time(Some(Time::from_ps(-1.0))).unwrap();
+        geometry.set_step(Some(20));
+    }
     let before = format!("{set:?}");
     assert_eq!(
         periodic::unwrap_trajectory(&mut set),
@@ -234,14 +219,13 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
     let set = source();
     let topology = set.shared_topology();
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
-    let mut buffer = FrameBuffer::new(topology);
-    buffer.copy_from(frame_of(&set, 0)).unwrap();
+    let mut buffer = frame_of(&set, 0);
     unwrapper.unwrap(0, &mut buffer).unwrap();
-    buffer.copy_from(frame_of(&set, 1)).unwrap();
+    let mut buffer = frame_of(&set, 1);
     let mut points = buffer.positions().values().to_vec();
     points[0].x = 1.4; // Half a cell from the previous x = 0.9.
-    buffer.geometry_mut().set_positions(&points).unwrap();
-    let before = (*buffer).clone();
+    buffer.set_positions(&points).unwrap();
+    let before = buffer.clone();
     assert!(matches!(
         unwrapper.unwrap(1, &mut buffer),
         Err(PeriodicError::AmbiguousDisplacement {
@@ -250,20 +234,20 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
             ..
         })
     ));
-    assert_eq!((*buffer).clone(), before);
+    assert_eq!(buffer, before);
     assert_eq!(unwrapper.last_frame_index(), Some(0));
-    buffer.copy_from(frame_of(&set, 1)).unwrap();
-    buffer.geometry_mut().set_cell(Some(
+    let mut buffer = frame_of(&set, 1);
+    buffer.set_cell(Some(
         PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true, true, false]).unwrap(),
     ));
-    let before = (*buffer).clone();
+    let before = buffer.clone();
     assert_eq!(
         unwrapper.unwrap(1, &mut buffer),
         Err(PeriodicError::PeriodicAxesChanged { frame: 1 })
     );
-    assert_eq!((*buffer).clone(), before);
+    assert_eq!(buffer, before);
     assert_eq!(unwrapper.last_frame_index(), Some(0));
-    buffer.copy_from(frame_of(&set, 1)).unwrap();
+    let mut buffer = frame_of(&set, 1);
     unwrapper.unwrap(1, &mut buffer).unwrap();
     let mut unwrapped = set.clone();
     periodic::unwrap_trajectory(&mut unwrapped).unwrap();
@@ -276,11 +260,11 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
         let (x, x1) = (atom_0_xs[index], atom_1_xs[index]);
         [[x, 0.2, 0.2], [x1, 0.2, 0.2], [x, 0.4, 0.2]]
     });
-    assert_eq!(*buffer, support::detached(unwrapped.get(1).unwrap()));
+    assert_eq!(buffer, unwrapped.geometries()[1]);
 }
 
 #[test]
-fn superposition_streams_the_same_transforms_and_metadata_and_keeps_failed_buffers() {
+fn superposition_streams_the_same_transforms_and_metadata_and_refuses_degenerate_frames() {
     let set = whole(&source());
     let topology = set.shared_topology();
     let selection = AtomSelection::all(Arc::clone(&topology));
@@ -299,30 +283,34 @@ fn superposition_streams_the_same_transforms_and_metadata_and_keeps_failed_buffe
         assert_cell(&expected, index, [X, Y, Z]);
     }
     let reference = set.get(0).unwrap();
-    let reference = reference.as_structure_view();
-    let mut buffer = FrameBuffer::new(topology.clone());
-    for (index, frame) in set.iter().enumerate() {
-        buffer
-            .copy_from(FrameView::from_geometry(frame).unwrap())
-            .unwrap();
-        let report = superpose(&mut buffer, reference, &selection, Default::default()).unwrap();
-        assert_eq!(&report, reports.alignment(index).unwrap());
-        assert_eq!(*buffer, support::detached(expected.get(index).unwrap()));
-    }
-    buffer
-        .geometry_mut()
-        .set_positions(&[Point3::origin(); 3])
+    for index in 0..set.len() {
+        let mut buffer = frame_of(&set, index);
+        let report = fit(
+            buffer.view(&topology),
+            reference,
+            &selection,
+            Default::default(),
+        )
         .unwrap();
-    let before = format!("{buffer:?}");
+        assert_eq!(&report, reports.alignment(index).unwrap());
+        buffer.apply_rigid_transform(&report.transform()).unwrap();
+        assert_eq!(buffer, expected.geometries()[index]);
+    }
+    let mut buffer = frame_of(&set, 1);
+    buffer.set_positions(&[Point3::origin(); 3]).unwrap();
     assert!(matches!(
-        superpose(&mut buffer, reference, &selection, Default::default()),
+        fit(
+            buffer.view(&topology),
+            reference,
+            &selection,
+            Default::default()
+        ),
         Err(AlignmentError::DegenerateGeometry { .. })
     ));
-    assert_eq!(format!("{buffer:?}"), before);
 }
 
 #[test]
-fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffers() {
+fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_frames() {
     let set = whole(&source());
     let moving = set.shared_topology();
     let first = set.get(0).unwrap().positions().values().to_vec();
@@ -340,7 +328,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
     )
     .unwrap();
     let reference_ids = reference.topology().atom_ids().collect::<Vec<_>>();
-    let fit = AtomCorrespondence::from_pairs(
+    let correspondence = AtomCorrespondence::from_pairs(
         Arc::clone(&moving),
         reference.shared_topology(),
         [(0, 1), (1, 3), (2, 0)].map(|(a, b)| (moving.atom_ids().nth(a).unwrap(), reference_ids[b])),
@@ -348,7 +336,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
     .unwrap();
     let options = AlignmentOptions::default().with_weighting(Weighting::Explicit(&[4.0, 1.0, 2.0]));
     let mut loaded = set.clone();
-    superpose(&mut loaded, &reference, &fit, options).unwrap();
+    superpose(&mut loaded, &reference, &correspondence, options).unwrap();
     // Every whole frame is frame 0 translated, and the paired reference
     // atoms are frame 0 turned rigidly, so every frame lands on them.
     assert_positions(&loaded, |_| {
@@ -358,16 +346,22 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
     for index in 0..loaded.len() {
         assert_cell(&loaded, index, [Y, -X, Z]);
     }
-    let mut buffer = FrameBuffer::new(set.shared_topology());
     let mut index = 0;
     for frame in set.iter() {
-        buffer
-            .copy_from(FrameView::from_geometry(frame).unwrap())
-            .unwrap();
-        let source = (*buffer).clone();
+        let mut buffer = Frame::of_view(frame);
+        let source = buffer.clone();
         let (time, step) = (buffer.time(), buffer.step());
-        superpose(&mut buffer, reference.as_structure_view(), &fit, options).unwrap();
-        assert_eq!(*buffer, support::detached(loaded.get(index).unwrap()));
+        let alignment = kekule::alignment::fit(
+            buffer.view(&moving),
+            reference.as_structure_view(),
+            &correspondence,
+            options,
+        )
+        .unwrap();
+        buffer
+            .apply_rigid_transform(&alignment.transform())
+            .unwrap();
+        assert_eq!(buffer, loaded.geometries()[index]);
         assert_eq!(buffer.properties(), source.properties());
         assert_eq!((buffer.time(), buffer.step()), (time, step));
         assert!(time.is_some() && step.is_some());
@@ -381,11 +375,14 @@ fn correspondence_streaming_matches_loaded_superposition_and_keeps_failed_buffer
         assert!((*actual - expected).norm() < 1.0e-12);
     }
 
-    let mut collapsed = FrameBuffer::new(moving);
-    let before = format!("{collapsed:?}");
+    let collapsed = Geometry::new(Positions::zeros(3)).bound(&moving);
     assert!(matches!(
-        superpose(&mut collapsed, reference.as_structure_view(), &fit, options),
+        kekule::alignment::fit(
+            collapsed.view(&moving),
+            reference.as_structure_view(),
+            &correspondence,
+            options
+        ),
         Err(AlignmentError::DegenerateGeometry { .. })
     ));
-    assert_eq!(format!("{collapsed:?}"), before);
 }

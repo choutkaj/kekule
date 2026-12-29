@@ -4,18 +4,19 @@ use std::io::Cursor;
 use std::sync::{Arc, OnceLock};
 
 use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
 use kekule::traj::io::xtc::XtcReader;
 use kekule::traj::io::TrajectoryIoLimits;
 use kekule::traj::io::TrajectoryOpenOptions;
-use kekule::traj::{FrameBuffer, TrajectoryReader};
+use kekule::traj::TrajectoryReader;
 use libfuzzer_sys::fuzz_target;
 
 fn topology() -> &'static Arc<Topology> {
     static TOPOLOGY: OnceLock<Arc<Topology>> = OnceLock::new();
     TOPOLOGY.get_or_init(|| {
-        let mut graph = TopologyEditor::new();
+        let mut graph = MoleculeEditor::new();
         let mut previous = None;
         for _ in 0..12 {
             let atom = graph
@@ -50,7 +51,7 @@ fuzz_target!(|data: &[u8]| {
             .with_limits(limits)
             .with_source_label("fuzz-input.xtc"),
     ) {
-        let mut buffer = FrameBuffer::new(Arc::clone(topology));
+        let mut buffer = Geometry::default();
         for _ in 0..8 {
             match reader.read_next(&mut buffer) {
                 Ok(true) => {}

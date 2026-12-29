@@ -9,7 +9,7 @@ use std::{
 
 use kekule::alignment::superpose;
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
-use kekule::structure::{Forces, GeometryIndex, GeometryView, Positions, StructureSet, Velocities};
+use kekule::structure::{Forces, Positions, StructureSet, StructureView, Velocities};
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
 use kekule::traj::io::{
@@ -17,12 +17,12 @@ use kekule::traj::io::{
     TrajectoryFormatHint, TrajectoryOpenOptions, TrajectoryWriteOptions,
 };
 use kekule::traj::{
-    FrameView, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryWriter,
 };
 
 use crate::support::{
-    codec_error, frames_of, linear_carbon_topology, seen, time_ordered, topology, Frame,
+    codec_error, frames_of, linear_carbon_topology, seen, time_ordered, topology, Frame, FrameExt,
 };
 use kekule::units::Time;
 
@@ -68,8 +68,8 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 /// Geometry `index` of `set` as the frame a writer takes.
-fn frame(set: &StructureSet, index: usize) -> FrameView<'_> {
-    FrameView::from_geometry(set.get(index).unwrap()).unwrap()
+fn frame(set: &StructureSet, index: usize) -> StructureView<'_> {
+    set.get(index).unwrap()
 }
 
 /// The MD steps of a set's geometries.
@@ -77,11 +77,9 @@ fn steps(set: &StructureSet) -> Vec<Option<u64>> {
     frames_of(set).iter().map(Frame::step).collect()
 }
 
-fn same_frame(actual: GeometryView<'_>, expected: GeometryView<'_>, tolerance: f64) {
+fn same_frame(actual: StructureView<'_>, expected: StructureView<'_>, tolerance: f64) {
     // Codec precision and unit conversions permit numerical rounding. Field
     // presence, dimensions, units, steps, and every property remain exact.
-    let actual = FrameView::from_geometry(actual).unwrap();
-    let expected = FrameView::from_geometry(expected).unwrap();
     let close =
         |a: f64, b: f64| assert!((a - b).abs() <= tolerance * b.abs().max(1.0), "{a} != {b}");
     assert_eq!(actual.positions().len(), expected.positions().len());
@@ -224,9 +222,7 @@ fn explicit_format_overrides_extension_and_precision_is_preserved() {
     )
     .unwrap();
     for geometry in &trajectory {
-        writer
-            .write_frame(FrameView::from_geometry(geometry).unwrap())
-            .unwrap();
+        writer.write_frame(geometry).unwrap();
     }
     writer.finish().unwrap();
     assert_eq!(fs::read(&streamed).unwrap(), fs::read(&saved).unwrap());
@@ -481,7 +477,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     use kekule::traj::{TrajectoryReader, TrajectoryWriter};
     use kekule::{
         math::{PeriodicCell, Vector3},
-        structure::{Order, TimeAxis},
+        structure::Geometry,
         topology::AtomSelection,
     };
     let directory = Directory::new();
@@ -494,17 +490,12 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     .unwrap();
     let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
     let count = source.len();
-    source
-        .set_order(Some(Order::Time(
-            TimeAxis::new(
-                Some((0..count).map(|index| index as f64).collect()),
-                Some((0..count).map(|index| index as u64 * 5).collect()),
-            )
-            .unwrap(),
-        )))
-        .unwrap();
     for index in 0..count {
         let mut geometry = source.get_mut(index).unwrap();
+        geometry
+            .set_time(Some(Time::from_ps(index as f64)))
+            .unwrap();
+        geometry.set_step(Some(index as u64 * 5));
         geometry.set_cell(Some(cell));
         geometry.set_velocities(Some(Velocities::zeros(3))).unwrap();
         geometry.set_forces(Some(Forces::zeros(3))).unwrap();
@@ -521,14 +512,16 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     let topology = selected.shared_topology();
     for index in 0..selected.len() {
         selected
-            .columns_mut()
-            .set_value(
+            .get_mut(index)
+            .unwrap()
+            .properties_mut()
+            .owner_mut()
+            .insert(
                 PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap(),
-                GeometryIndex::new(index),
-                Some(PropertyValue::Real {
+                PropertyValue::Real {
                     value: 0.0,
                     unit: PropertyUnit::Dimensionless,
-                }),
+                },
             )
             .unwrap();
     }
@@ -581,25 +574,26 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     write_structure_set(&loaded_output, &expected, options.clone()).unwrap();
 
     let mut reader = open_trajectory(&input, topology.clone(), Default::default()).unwrap();
-    let mut frame = reader.frame_buffer();
+    let mut frame = Geometry::default();
     let imager = MoleculeImager::new(topology.clone());
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
     assert!(reader.read_next(&mut frame).unwrap());
     imager.make_whole(0, &mut frame).unwrap();
     unwrapper.unwrap(0, &mut frame).unwrap();
-    let reference = frame.as_structure_view().to_structure();
+    let reference = frame.view(&topology).to_structure();
     let streamed_output = directory.file("streamed.trr");
     let mut writer = create_trajectory_writer(&streamed_output, topology.clone(), options).unwrap();
     let mut index = 0;
     loop {
-        superpose(
-            &mut frame,
+        let alignment = kekule::alignment::fit(
+            frame.view(&topology),
             reference.as_structure_view(),
             &atoms,
             Default::default(),
         )
         .unwrap();
-        writer.write_frame(frame.frame_view()).unwrap();
+        frame.apply_rigid_transform(&alignment.transform()).unwrap();
+        writer.write_frame(frame.view(&topology)).unwrap();
         index += 1;
         if !reader.read_next(&mut frame).unwrap() {
             break;
@@ -730,11 +724,9 @@ fn stream_writers_write_from_the_stream_position_what_path_writers_publish() {
 }
 
 /// A set saves as every format and reads back as the set it saved, to the
-/// format's precision, with a time order.
+/// format's precision.
 #[test]
 fn structure_sets_save_and_load_as_every_format() {
-    use kekule::structure::Order;
-
     let directory = Directory::new();
     let set = dcd_fixture();
     assert_eq!(set.topology().atom_count(), 3);
@@ -760,7 +752,6 @@ fn structure_sets_save_and_load_as_every_format() {
             "{format}"
         );
         let read = read_structure_set(&path, set.shared_topology(), Default::default()).unwrap();
-        assert!(matches!(read.order(), Some(Order::Time(_))), "{format}");
         assert_eq!(read.len(), set.len(), "{format}");
         assert!(read.properties().is_empty(), "{format}");
         for (index, (read, stored)) in read.iter().zip(&set).enumerate() {
@@ -779,30 +770,6 @@ fn structure_sets_save_and_load_as_every_format() {
             }
             assert!(read.velocities().is_none() && read.forces().is_none());
         }
-    }
-
-    // A step or coordinate order has no trajectory representation; nothing
-    // is written.
-    let mut stepped = set.clone();
-    stepped
-        .set_order(Some(Order::Step((0..set.len() as u64).collect())))
-        .unwrap();
-    let mut scanned = set.clone();
-    scanned
-        .set_order(Some(Order::Coordinate {
-            unit: PropertyUnit::Angstrom,
-            values: (0..set.len()).map(|index| index as f64).collect(),
-        }))
-        .unwrap();
-    for (refused, field) in [
-        (stepped, GeometryField::OrderStep),
-        (scanned, GeometryField::OrderCoordinate),
-    ] {
-        let path = directory.file("refused.dcd");
-        let error = write_structure_set(&path, &refused, Default::default()).unwrap_err();
-        assert_eq!(error.kind(), TrajectoryIoErrorKind::UnsupportedField);
-        assert_eq!(error.field(), Some(field));
-        assert!(!path.exists());
     }
 }
 
@@ -868,8 +835,7 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
 #[test]
 fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
-    use kekule::structure::{Geometry, StructureError, StructureSetError};
-    use kekule::topology::Topology;
+    use kekule::structure::{Geometry, StructureError};
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
@@ -886,12 +852,8 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     let cell = PeriodicCell::orthorhombic(Vector3::new(30.0, 3.0, 3.0), [true; 3]).unwrap();
     let mut geometry = Geometry::new(positions.clone()).with_cell(cell);
     assert_eq!(
-        FrameView::new(&topology, &geometry, None, Some(5)).unwrap_err(),
-        StructureSetError::Geometry(StructureError::BondCountMismatch(LengthMismatch::new(
-            Countable::Row,
-            2 * waters,
-            0
-        )))
+        StructureView::new(&topology, &geometry).unwrap_err(),
+        StructureError::BondCountMismatch(LengthMismatch::new(Countable::Row, 2 * waters, 0))
     );
     let stored = geometry.positions().values().as_ptr();
     geometry.bind(&topology).unwrap();
@@ -907,8 +869,10 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Xtc),
     )
     .unwrap();
+    geometry.set_time(Some(time)).unwrap();
+    geometry.set_step(Some(5));
     writer
-        .write_frame(FrameView::new(&topology, &geometry, Some(time), Some(5)).unwrap())
+        .write_frame(StructureView::new(&topology, &geometry).unwrap())
         .unwrap();
     writer.finish().unwrap();
     let read = read_structure_set(
@@ -920,6 +884,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     assert_eq!(read.len(), 1);
     let frame = read.get(0).unwrap();
     assert_eq!(frame.atom_count(), topology.atom_count());
+    assert_eq!((frame.time(), frame.step()), (Some(time), Some(5)));
     for (read, written) in frame
         .positions()
         .values()
@@ -932,7 +897,7 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
 
 #[test]
 fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
-    use kekule::structure::{Geometry, StructureError, StructureSetError};
+    use kekule::structure::{Geometry, StructureError};
 
     let ethanol = Arc::new(kekule::smiles::to_topology("CCO").unwrap());
     let water = kekule::smiles::to_topology("O").unwrap();
@@ -977,14 +942,14 @@ fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
     assert!(!copy.shares_storage_with(&before));
     assert_eq!(copy.positions(), before.positions());
     assert_eq!(
-        FrameView::new(&ethanol, &before, None, None).unwrap_err(),
-        StructureSetError::Geometry(StructureError::BondCountMismatch(LengthMismatch::new(
+        StructureView::new(&ethanol, &before).unwrap_err(),
+        StructureError::BondCountMismatch(LengthMismatch::new(
             Countable::Row,
             ethanol.bond_count(),
             0
-        )))
+        ))
     );
-    assert!(FrameView::new(&ethanol, &copy, None, None).is_ok());
+    assert!(StructureView::new(&ethanol, &copy).is_ok());
     assert_eq!(before.positions().values().as_ptr(), stored);
 }
 

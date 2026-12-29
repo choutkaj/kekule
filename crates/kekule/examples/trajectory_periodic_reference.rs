@@ -8,7 +8,6 @@ use kekule::structure::StructureSet;
 use kekule::traj::{
     io::read_structure_set,
     periodic::{self, MoleculeImager, TrajectoryUnwrapper},
-    FrameBuffer, FrameView,
 };
 use kekule::{
     molecule::{Atom, BondOrder, Element},
@@ -155,18 +154,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     periodic::unwrap_trajectory(&mut unwrapped)?;
     let imager = MoleculeImager::new(topology.clone());
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
-    let mut buffer = FrameBuffer::new(topology.clone());
     for (index, frame) in source.iter().enumerate() {
         let expected = whole.get(index).unwrap();
-        buffer.copy_from(FrameView::from_geometry(frame)?)?;
+        let mut buffer = frame.payload().clone();
         imager.make_whole(index, &mut buffer)?;
-        assert_eq!(*buffer, *expected.payload());
-        buffer.copy_from(FrameView::from_geometry(frame)?)?;
+        assert_eq!(buffer, *expected.payload());
+        let mut buffer = frame.payload().clone();
         imager.image(index, &mut buffer, &anchors)?;
-        assert_eq!(*buffer, *imaged.get(index).unwrap().payload());
-        buffer.copy_from(FrameView::from_geometry(frame)?)?;
+        assert_eq!(buffer, *imaged.get(index).unwrap().payload());
+        let mut buffer = frame.payload().clone();
         unwrapper.unwrap(index, &mut buffer)?;
-        assert_eq!(*buffer, *unwrapped.get(index).unwrap().payload());
+        assert_eq!(buffer, *unwrapped.get(index).unwrap().payload());
         // Every non-position field survives each operation unchanged.
         for output in [
             expected,
@@ -177,7 +175,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             assert_eq!(output.cell(), frame.cell());
             assert_eq!(output.velocities(), frame.velocities());
             assert_eq!(output.forces(), frame.forces());
-            assert_eq!(output.place(), frame.place());
+            assert_eq!(output.time(), frame.time());
+            assert_eq!(output.step(), frame.step());
         }
     }
     let mut errors = serde_json::Map::new();

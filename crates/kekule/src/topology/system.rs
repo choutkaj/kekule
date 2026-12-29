@@ -37,7 +37,7 @@ use crate::molecule::{
 /// assert_eq!(topology.molecule_count(), 2);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Topology {
     pub(crate) graph: Graph,
     pub(crate) hierarchy: Hierarchy,
@@ -46,6 +46,21 @@ pub struct Topology {
     pub(crate) layout: LayoutId,
     /// The connected components, computed on first use.
     pub(crate) components: OnceLock<Arc<Components>>,
+}
+
+/// The components cache is derived on first use, so it is left out: a
+/// topology reads the same before and after a query fills it.
+impl std::fmt::Debug for Topology {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Topology")
+            .field("graph", &self.graph)
+            .field("hierarchy", &self.hierarchy)
+            .field("perception", &self.perception)
+            .field("properties", &self.properties)
+            .field("layout", &self.layout)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PartialEq for Topology {

@@ -2,15 +2,13 @@ use crate::diagnostics::TopologyMismatch;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::structure::{
-    AsStructureView, MoleculePlan, Positions, StructureSetError, StructureView,
+    AsStructureView, Geometry, MoleculePlan, Positions, StructureSetError, StructureView,
 };
 use crate::topology::{AtomIndex, AtomSelection, Topology};
 
 use super::imaging::{cell_error, checked_image, frame_lattice, positions, whole_error};
 use super::PeriodicError;
-use crate::traj::{FrameBuffer, FrameView};
 use crate::units::Time;
 
 /// A reusable bond traversal for making molecules whole and imaging them.
@@ -47,46 +45,47 @@ impl MoleculeImager {
         &self.topology
     }
 
-    /// Makes every bonded molecule of the buffered frame whole.
+    /// Makes every bonded molecule of `frame` whole.
     ///
     /// # Errors
     ///
-    /// Returns [`PeriodicError::TopologyMismatch`] when the frame does not
-    /// share the imager's layout, and otherwise the per-frame errors of
-    /// [`super::make_molecules_whole`]. On error the buffer is unchanged.
+    /// Returns [`PeriodicError::TopologyMismatch`] when the frame is not
+    /// bound to the imager's layout, and otherwise the per-frame errors of
+    /// [`super::make_molecules_whole`]. On error the frame is unchanged.
     pub fn make_whole(
         &self,
         frame_index: usize,
-        frame: &mut FrameBuffer,
+        frame: &mut Geometry,
     ) -> Result<(), PeriodicError> {
-        let positions = self.frame_positions(frame_index, frame.as_structure_view(), None)?;
-        publish_buffer(frame, &positions)
+        let view = bound_frame(&self.topology, frame, frame_index)?;
+        let positions = self.frame_positions(frame_index, view, None)?;
+        publish_frame(frame, &positions)
     }
 
-    /// Images whole molecules of the buffered frame around the selected anchors.
+    /// Images whole molecules of `frame` around the selected anchors.
     ///
     /// # Errors
     ///
     /// Returns [`PeriodicError::TopologyMismatch`] or
     /// [`PeriodicError::EmptyAnchors`] for mismatched inputs, and otherwise the per-frame errors of
-    /// [`super::image_molecules`]. On error the buffer is unchanged.
+    /// [`super::image_molecules`]. On error the frame is unchanged.
     pub fn image(
         &self,
         frame_index: usize,
-        frame: &mut FrameBuffer,
+        frame: &mut Geometry,
         anchors: &AtomSelection,
     ) -> Result<(), PeriodicError> {
         let anchors = self.anchor_groups(anchors)?;
-        let positions =
-            self.frame_positions(frame_index, frame.as_structure_view(), Some(&anchors))?;
-        publish_buffer(frame, &positions)
+        let view = bound_frame(&self.topology, frame, frame_index)?;
+        let positions = self.frame_positions(frame_index, view, Some(&anchors))?;
+        publish_frame(frame, &positions)
     }
 
-    /// Moves each molecule of the buffered frame to its periodic image nearest
-    /// the same molecule in `reference`, as [`super::image_onto`] does.
+    /// Moves each molecule of `frame` to its periodic image nearest the same
+    /// molecule in `reference`, as [`super::image_onto`] does.
     ///
     /// The reference is any borrowed structure of the same layout, such as a
-    /// trajectory frame or another buffer's [`FrameBuffer::frame_view`], from
+    /// geometry of a set or a view of another streamed frame, from
     /// before or after this frame: frames can be imaged onto each other in any
     /// order. To image a window of frames onto frame `i`, image each of them
     /// onto a view of frame `i`.
@@ -97,7 +96,7 @@ impl MoleculeImager {
     /// use kekule::math::{PeriodicCell, Point3, Vector3};
     /// use kekule::structure::{Positions, Geometry, StructureSet};
     /// use kekule::smiles;
-    /// use kekule::traj::{periodic::MoleculeImager, FrameBuffer, FrameView};
+    /// use kekule::traj::periodic::MoleculeImager;
     ///
     /// let topology = Arc::new(smiles::to_topology("[He]")?);
     /// let lengths = Vector3::new(1.0, 1.0, 1.0);
@@ -111,8 +110,7 @@ impl MoleculeImager {
     /// let trajectory = StructureSet::from_geometries(Arc::clone(&topology), frames)?;
     ///
     /// let imager = MoleculeImager::new(Arc::clone(&topology));
-    /// let mut frame = FrameBuffer::new(topology);
-    /// frame.copy_from(FrameView::from_geometry(trajectory.get(1).unwrap())?)?;
+    /// let mut frame = trajectory.geometries()[1].clone();
     /// imager.image_onto(1, &mut frame, &trajectory.get(0).unwrap())?;
     /// let x = frame.positions().get(0).unwrap().x;
     /// assert!((x - 1.05).abs() < 1.0e-12);
@@ -121,21 +119,19 @@ impl MoleculeImager {
     ///
     /// # Errors
     ///
-    /// Returns [`PeriodicError::TopologyMismatch`] when the frame does not
-    /// share the imager's layout, and otherwise the errors of
-    /// [`super::image_onto`]. On error the buffer is unchanged.
+    /// Returns [`PeriodicError::TopologyMismatch`] when the frame is not
+    /// bound to the imager's layout, and otherwise the errors of
+    /// [`super::image_onto`]. On error the frame is unchanged.
     pub fn image_onto(
         &self,
         frame_index: usize,
-        frame: &mut FrameBuffer,
+        frame: &mut Geometry,
         reference: &(impl AsStructureView + ?Sized),
     ) -> Result<(), PeriodicError> {
-        let positions = self.reference_positions(
-            frame_index,
-            frame.as_structure_view(),
-            reference.as_structure_view(),
-        )?;
-        publish_buffer(frame, &positions)
+        let view = bound_frame(&self.topology, frame, frame_index)?;
+        let positions =
+            self.reference_positions(frame_index, view, reference.as_structure_view())?;
+        publish_frame(frame, &positions)
     }
 
     pub(crate) fn reference_positions(
@@ -200,62 +196,13 @@ impl MoleculeImager {
         }
         positions(points, frame_index)
     }
-
-    /// Makes every molecule of `points` whole in place, the positions of
-    /// frame `frame_index` of the imager's layout in `cell`, and images
-    /// the molecules around `anchors` ([`Self::anchor_groups`]), as
-    /// [`Self::frame_positions`] does. On failure the points may have
-    /// moved, so the caller drops them.
-    pub(crate) fn whole_in_place(
-        &self,
-        frame_index: usize,
-        cell: PeriodicCell,
-        points: &mut [Point3],
-        anchors: Option<&[bool]>,
-    ) -> Result<(), PeriodicError> {
-        let lattice = frame_lattice(Some(cell), frame_index)?;
-        self.plan
-            .make_whole(points, &lattice)
-            .map_err(|error| whole_error(error, frame_index))?;
-        if let Some(anchors) = anchors {
-            self.plan.image(points, &lattice, frame_index, anchors)?;
-        }
-        check_finite(points, frame_index)
-    }
-
-    /// Adds `points`, the positions of frame `frame_index` in `cell` with
-    /// each molecule moved to its image nearest `reference`, as
-    /// [`Self::reference_positions`] moves them, to `sum`, atom by atom.
-    pub(crate) fn add_imaged_onto(
-        &self,
-        frame_index: usize,
-        cell: PeriodicCell,
-        points: &[Point3],
-        reference: &[Point3],
-        sum: &mut [Vector3],
-    ) -> Result<(), PeriodicError> {
-        let lattice = frame_lattice(Some(cell), frame_index)?;
-        self.plan
-            .add_imaged_onto(points, reference, &lattice, frame_index, sum)
-    }
-}
-
-/// Fails unless every point is finite.
-fn check_finite(points: &[Point3], frame: usize) -> Result<(), PeriodicError> {
-    match points.iter().position(|point| !point.is_finite()) {
-        Some(index) => Err(PeriodicError::Position {
-            frame,
-            source: Box::new(crate::structure::DenseArrayError::NonFinite { index }),
-        }),
-        None => Ok(()),
-    }
 }
 
 /// Sequential fractional-coordinate unwrapping with memory proportional to atom count.
 ///
-/// Retain this object across buffers and processing chunks. The first source index
+/// Retain this object across frames and processing chunks. The first source index
 /// may be any value; subsequent indices must be consecutive. Failed operations
-/// change neither the caller's buffer nor the unwrapping state, so a corrected
+/// change neither the caller's frame nor the unwrapping state, so a corrected
 /// frame can be retried. Use [`Self::reset`] for a new independent sequence.
 /// Available times must not decrease; missing times are allowed. This follows the
 /// scientific convention and sampling assumptions of [`super::unwrap_trajectory`].
@@ -313,22 +260,23 @@ impl TrajectoryUnwrapper {
         self.previous = None;
     }
 
-    /// Transactionally unwraps a reusable buffer and advances the sequence
-    /// only on success.
+    /// Transactionally unwraps `frame`, using its time, and advances the
+    /// sequence only on success.
     ///
     /// # Errors
     ///
-    /// Returns [`PeriodicError::TopologyMismatch`] when the frame does not
-    /// share the unwrapper's layout, [`PeriodicError::NonSequentialFrame`]
+    /// Returns [`PeriodicError::TopologyMismatch`] when the frame is not
+    /// bound to the unwrapper's layout, [`PeriodicError::NonSequentialFrame`]
     /// when `frame_index` does not follow [`Self::last_frame_index`], and
     /// otherwise the per-frame errors of [`super::unwrap_trajectory`].
     pub fn unwrap(
         &mut self,
         frame_index: usize,
-        frame: &mut FrameBuffer,
+        frame: &mut Geometry,
     ) -> Result<(), PeriodicError> {
-        let step = self.prepare(frame_index, frame.frame_view())?;
-        publish_buffer(frame, &step.positions)?;
+        let view = bound_frame(&self.topology, frame, frame_index)?;
+        let step = self.prepare(frame_index, view)?;
+        publish_frame(frame, &step.positions)?;
         self.commit(step);
         Ok(())
     }
@@ -336,7 +284,7 @@ impl TrajectoryUnwrapper {
     pub(super) fn next_positions(
         &mut self,
         frame_index: usize,
-        source: FrameView<'_>,
+        source: StructureView<'_>,
     ) -> Result<Positions, PeriodicError> {
         let step = self.prepare(frame_index, source)?;
         Ok(self.commit(step))
@@ -350,7 +298,7 @@ impl TrajectoryUnwrapper {
     fn prepare(
         &self,
         frame_index: usize,
-        source: FrameView<'_>,
+        source: StructureView<'_>,
     ) -> Result<UnwrapStep, PeriodicError> {
         if !self.topology().shares_layout(source.topology()) {
             return Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(
@@ -419,9 +367,19 @@ impl TrajectoryUnwrapper {
     }
 }
 
-fn publish_buffer(frame: &mut FrameBuffer, positions: &Positions) -> Result<(), PeriodicError> {
+/// `frame` viewed under `topology`, or a topology mismatch of frame
+/// `frame_index` when it is not bound to it.
+fn bound_frame<'a>(
+    topology: &'a Arc<Topology>,
+    frame: &'a Geometry,
+    frame_index: usize,
+) -> Result<StructureView<'a>, PeriodicError> {
+    StructureView::new(topology, frame)
+        .map_err(|_| PeriodicError::TopologyMismatch(TopologyMismatch::Frame(frame_index)))
+}
+
+fn publish_frame(frame: &mut Geometry, positions: &Positions) -> Result<(), PeriodicError> {
     frame
-        .geometry_mut()
         .set_positions(positions.values())
         .map_err(|error| PeriodicError::Publication(StructureSetError::Geometry(error)))
 }

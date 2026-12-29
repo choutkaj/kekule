@@ -1169,7 +1169,9 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
             vec![("C", [5.0, 0.0, 0.0]), ("O", [6.2, 0.0, 0.0])],
         ]
     );
-    assert_eq!(set.order(), None);
+    assert!(set
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     assert!(set.properties().is_empty());
     assert_eq!(set.len(), 2);
     assert_eq!(interpreted.reports().len(), 2);
@@ -2122,12 +2124,7 @@ fn mmcif_scalar_categories_support_document_block_and_structure_set_paths() {
     assert_eq!(interpreted.topology(), expected.topology());
 
     assert_eq!(
-        interpreted
-            .structure_set()
-            .get(0)
-            .unwrap()
-            .as_structure_view()
-            .positions(),
+        interpreted.structure_set().get(0).unwrap().positions(),
         expected.structure().positions()
     );
     let options = MmcifParseOptions::default().with_max_atom_site_rows(0);

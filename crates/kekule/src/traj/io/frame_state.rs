@@ -2,9 +2,10 @@
 
 use crate::diagnostics::{GeometryField, WriteOmission, WriteReport};
 use crate::io::write_policy::StatePolicies;
+use crate::structure::StructureView;
 use crate::traj::trajectory::reason::Reason;
 use crate::traj::{
-    FrameView, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
 };
 use crate::units::Time;
 
@@ -82,11 +83,11 @@ pub(crate) fn check_frame_state(
     format: TrajectoryFormat,
     source_label: &str,
     index: usize,
-    frame: FrameView<'_>,
+    frame: StructureView<'_>,
     policies: StatePolicies,
 ) -> Result<Vec<WriteOmission>, TrajectoryIoError> {
     policies
-        .check(frame.as_structure_view())
+        .check(frame)
         .map_err(|field| writer_field_error(format, source_label, index, field))
 }
 

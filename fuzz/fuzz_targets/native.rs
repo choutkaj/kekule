@@ -17,7 +17,6 @@ fn encode(object: &NativeObject) -> Option<Vec<u8>> {
         NativeObject::SourcedStructure(value) => native::write(value.as_ref(), options),
         NativeObject::StructureSet(value) => native::write(value, options),
         NativeObject::SourcedStructureSet(value) => native::write(value.as_ref(), options),
-        NativeObject::StructureSetDescription(value) => native::write(value.as_ref(), options),
         _ => return None,
     };
     Some(bytes.expect("a decoded object encodes").0)
@@ -31,7 +30,6 @@ fn topology(object: &NativeObject) -> Option<&Topology> {
         NativeObject::SourcedStructure(value) => value.structure().topology(),
         NativeObject::StructureSet(value) => value.topology(),
         NativeObject::SourcedStructureSet(value) => value.structure_set().topology(),
-        NativeObject::StructureSetDescription(value) => value.topology(),
         _ => return None,
     })
 }
@@ -120,7 +118,6 @@ fuzz_target!(|data: &[u8]| {
         NativeObject::StructureSet(value) => write_structure(value),
         NativeObject::SourcedStructureSet(value) => write_structure(value.as_ref()),
         NativeObject::Topology(value) => write_at_origin(value),
-        NativeObject::StructureSetDescription(value) => write_at_origin(value.topology()),
         _ => {}
     }
     if let Some(topology) = topology(&object) {

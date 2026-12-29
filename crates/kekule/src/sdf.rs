@@ -7,11 +7,11 @@
 //! merged into one structure or reinterpreted as a structure set.
 //!
 //! [`sdf::structure_set`](crate::sdf::structure_set) reads the records'
-//! data fields as the set's columns, and [`sdf::write`](crate::sdf::write)
-//! writes a set geometry's cells as data fields. SDF carries no types: text
-//! that reads as a number or a boolean comes back as one. In a field of
-//! numbers, an empty value, `NaN`, `N/A`, or `NA` is a missing cell, and the
-//! writer leaves a missing cell's field out of its record.
+//! data fields as each geometry's own properties, and
+//! [`sdf::write`](crate::sdf::write) writes a geometry's own properties as
+//! data fields. SDF carries no types: text that reads as a number or a
+//! boolean comes back as one. In a field of numbers, an empty value, `NaN`,
+//! `N/A`, or `NA` is a missing value.
 //!
 //! ```
 //! use kekule::math::Point3;
@@ -36,7 +36,6 @@ pub use crate::io::sdf::entry_points::{
 };
 pub use crate::io::{
     SdfDataField, SdfDocument, SdfParseOptions, SdfRecord, SdfRecordInterpretation,
-    SdfRecordInterpretationReport, SdfRecordSource, SdfRecords, SdfWriteOptions,
-    SDF_COORDINATE_FIELD as COORDINATE_FIELD, SDF_COORDINATE_UNIT_FIELD as COORDINATE_UNIT_FIELD,
-    SDF_ENERGY_FIELD as ENERGY_FIELD, SDF_STEP_FIELD as STEP_FIELD,
+    SdfRecordInterpretationReport, SdfRecordSource, SdfRecords, SdfWriteInput, SdfWriteOptions,
+    SDF_ENERGY_FIELD as ENERGY_FIELD,
 };

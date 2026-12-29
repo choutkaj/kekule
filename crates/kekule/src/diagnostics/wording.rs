@@ -5,19 +5,15 @@ use super::GeometryField;
 use crate::molecule::BondOrder;
 
 /// The sentence for the `field` of a geometry that `format` cannot carry: of
-/// the 1-based geometry `geometry` of a set, or of a lone geometry for `None`. The
-/// order belongs to the whole set.
+/// the 1-based geometry `geometry` of a set, or of a lone geometry for `None`.
+/// Set properties belong to the whole set.
 pub(crate) fn unrepresentable_state(
     format: impl std::fmt::Display,
     field: GeometryField,
     geometry: Option<usize>,
 ) -> String {
     match (field, geometry) {
-        (GeometryField::Order, _) => format!("The geometry order has no {format} representation."),
-        // Set columns are a geometry's cells: they name the geometry when
-        // a set's writer knows it.
-        (GeometryField::SetProperties | GeometryField::SetPeriods, _)
-        | (GeometryField::SetColumns, None) => {
+        (GeometryField::SetProperties, _) => {
             let verb = field.verb();
             format!("The {field} {verb} no {format} representation.")
         }

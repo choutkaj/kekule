@@ -11,6 +11,7 @@ use crate::structure::{
     DenseArrayError, Forces, GeometryProperties, Positions, StructureError, Velocities,
 };
 use crate::topology::{EditMap, Topology};
+use crate::units::Time;
 
 use super::Geometry;
 
@@ -26,6 +27,9 @@ pub(crate) struct GeometryData {
     pub(crate) properties: GeometryProperties,
     pub(crate) velocities: Option<Velocities>,
     pub(crate) forces: Option<Forces>,
+    /// Finite, in ps.
+    pub(crate) time: Option<Time>,
+    pub(crate) step: Option<u64>,
 }
 
 impl Default for GeometryData {
@@ -55,6 +59,8 @@ impl GeometryData {
             properties,
             velocities: None,
             forces: None,
+            time: None,
+            step: None,
         }
     }
 
@@ -77,6 +83,8 @@ impl GeometryData {
                 .as_ref()
                 .map(|values| values.rotated(rotate))
                 .transpose()?,
+            time: self.time,
+            step: self.step,
         })
     }
 
@@ -95,6 +103,8 @@ impl GeometryData {
                     properties: shared.properties.clone(),
                     velocities: shared.velocities.clone(),
                     forces: shared.forces.clone(),
+                    time: shared.time,
+                    step: shared.step,
                 });
             }
         }
@@ -199,6 +209,8 @@ impl GeometryData {
             properties: self.properties.remap(&rows, &bonds)?,
             velocities: self.velocities.as_ref().map(|values| values.select(&kept)),
             forces: self.forces.as_ref().map(|values| values.select(&kept)),
+            time: self.time,
+            step: self.step,
         })
     }
 }

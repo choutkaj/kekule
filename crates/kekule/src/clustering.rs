@@ -67,7 +67,7 @@
 //!         Point3::new(2.2, o3, 0.5),
 //!     ];
 //!     let positions = Positions::from_angstrom(points)?;
-//!     conformers.push(Geometry::new(positions), None)?;
+//!     conformers.push(Geometry::new(positions))?;
 //! }
 //! // Boltzmann log weights, -E / RT, at 298.15 K.
 //! let rt = 8.314_462_618e-3 * 298.15;

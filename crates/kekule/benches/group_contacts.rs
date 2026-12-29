@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::Point3;
 use kekule::smiles;
-use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
+use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 use kekule::units::Length;
 
@@ -229,7 +229,7 @@ fn frames(topology: &Arc<Topology>, atoms: usize) -> Result<StructureSet, Box<dy
 /// The median time of one observation, alternating the frames.
 fn observe(
     trajectory: &StructureSet,
-    mut observe: impl FnMut(usize, &GeometryView<'_>),
+    mut observe: impl FnMut(usize, &StructureView<'_>),
 ) -> Duration {
     let mut times = (0..PASSES)
         .map(|pass| {

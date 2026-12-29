@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Point3::new(cos * x - sin * y + offset, sin * x + cos * y, z - offset)
             })
             .collect::<Vec<_>>();
-        set.push(Geometry::new(Positions::from_angstrom(moved)?), None)?;
+        set.push(Geometry::new(Positions::from_angstrom(moved)?))?;
     }
 
     let executor = ScopedThreads::new(threads);

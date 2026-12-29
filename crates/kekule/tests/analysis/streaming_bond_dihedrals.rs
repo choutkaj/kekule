@@ -45,7 +45,7 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
     let angles = trajectory
         .iter()
         .map(|frame| {
-            let view = frame.as_structure_view();
+            let view = frame;
             let prepared = definition.measure(view).unwrap();
             assert_eq!(prepared, measure::bond_dihedral(view, axis).unwrap());
             assert_eq!(

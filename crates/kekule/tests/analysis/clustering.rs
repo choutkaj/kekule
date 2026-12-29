@@ -81,11 +81,6 @@ fn restricted(weights: &[Option<f64>], kept: &[usize]) -> Weights {
         .collect()
 }
 
-/// The log weights of the geometries at `indices`, in their order.
-fn picked(weights: &[Option<f64>], indices: &[usize]) -> Weights {
-    indices.iter().map(|&index| weights[index]).collect()
-}
-
 /// Asserts that each value is within a few ulps of its expected value.
 fn assert_close(actual: &[f64], expected: &[f64]) {
     assert_eq!(actual.len(), expected.len());
@@ -124,8 +119,8 @@ fn two_shapes() -> (Arc<Topology>, StructureSet, Weights) {
 /// The fitted RMSD between the two shapes.
 fn shape_distance(set: &StructureSet, atoms: &AtomSelection) -> f64 {
     alignment::fit(
-        set.get(0).unwrap().as_structure_view(),
-        set.get(2).unwrap().as_structure_view(),
+        set.get(0).unwrap(),
+        set.get(2).unwrap(),
         atoms,
         Default::default(),
     )
@@ -351,7 +346,7 @@ fn cluster_populations_sum_their_members_weights() {
 }
 
 #[test]
-fn clusters_select_by_geometry_and_cluster() {
+fn clusters_give_populations_and_geometries_by_cluster() {
     // Clusters of weights 1, 3 + 1, and 2; geometry 4 in none.
     let clusters = Clustering::new(
         vec![Some(0), Some(1), Some(2), Some(1), None],
@@ -379,36 +374,6 @@ fn clusters_select_by_geometry_and_cluster() {
         clusters.log_populations(&some).unwrap()[0],
         None,
         "cluster 0 has no samples"
-    );
-
-    // Selecting renumbers the kept clusters in cluster order; a cluster
-    // whose representative is not selected is represented by its first
-    // selected geometry, and a duplicate is in its cluster twice.
-    let selected = clusters.select([3, 4, 2, 3]).unwrap();
-    assert_eq!(
-        selected,
-        Clustering::new(vec![Some(0), None, Some(1), Some(0)], vec![0, 2]).unwrap()
-    );
-    assert_eq!(
-        clusters.select([1, 1]).unwrap(),
-        Clustering::new(vec![Some(0), Some(0)], vec![0]).unwrap()
-    );
-    assert_eq!(
-        clusters.select([5]),
-        Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
-            Countable::Geometry,
-            5,
-            5
-        )))
-    );
-    // Selected weights and clustering agree with the selected set.
-    let indices = [3, 2, 3];
-    assert_close(
-        &log_populations(
-            &clusters.select(indices).unwrap(),
-            &picked(&weights, &indices),
-        ),
-        &[2.0 / 4.0, 2.0 / 4.0].map(f64::ln),
     );
 }
 
@@ -649,8 +614,8 @@ fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
     assert_eq!(matrix.member_count(), 4);
     let fit = |first: usize, second: usize| {
         alignment::fit(
-            set.get(first).unwrap().as_structure_view(),
-            set.get(second).unwrap().as_structure_view(),
+            set.get(first).unwrap(),
+            set.get(second).unwrap(),
             &atoms,
             Default::default(),
         )

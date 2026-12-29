@@ -222,11 +222,7 @@ fn round_trip_structure_set(interpretation: &StructureSetInterpretation, label: 
     let reread_set = reread.structure_set();
     assert_eq!(reread_set.len(), structures.len(), "{label}: structures");
     for (index, (left, right)) in reread_set.iter().zip(structures.iter()).enumerate() {
-        assert_same_structure(
-            left.as_structure_view(),
-            right.as_structure_view(),
-            &format!("{label} model {index}"),
-        );
+        assert_same_structure(left, right, &format!("{label} model {index}"));
     }
     let again = pdb::write(&reread, Default::default())
         .map(|(text, _)| text)

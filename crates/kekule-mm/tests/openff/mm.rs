@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 use kekule::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::structure::{Geometry, Order, StructureSet, TimeAxis};
+use kekule::structure::{Geometry, StructureSet};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
-use kekule::traj::FrameBuffer;
+use kekule::units::Time;
 use kekule_mm::openff::{ForceField, OpenffErrorKind, ParameterizedTopology};
 use kekule_mm::{MmPotential, MmSystemError};
 use kekule_potentials::{
@@ -320,7 +320,7 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     );
     let set = StructureSet::from_structures([periodic]).unwrap();
     assert_eq!(
-        potential.evaluate(set.get(0).unwrap().as_structure_view()),
+        potential.evaluate(set.get(0).unwrap()),
         Err(EvaluationError::UnsupportedPeriodicCell)
     );
 }
@@ -333,32 +333,18 @@ fn set_members_and_trajectory_frames_evaluate_like_structures() {
     let expected = potential.evaluate(structure.as_structure_view()).unwrap();
 
     let set = StructureSet::from_structures([structure.clone()]).unwrap();
+    assert_eq!(potential.evaluate(set.get(0).unwrap()).unwrap(), expected);
+    let mut frame = Geometry::new(structure.positions().clone());
+    frame.set_time(Some(Time::from_ps(0.0))).unwrap();
+    let trajectory = StructureSet::from_geometries(Arc::clone(&topology), [frame.clone()]).unwrap();
     assert_eq!(
-        potential
-            .evaluate(set.get(0).unwrap().as_structure_view())
-            .unwrap(),
+        potential.evaluate(trajectory.get(0).unwrap()).unwrap(),
         expected
     );
-    let frame = Geometry::new(structure.positions().clone());
-    let mut trajectory = StructureSet::from_geometries(Arc::clone(&topology), [frame]).unwrap();
-    trajectory
-        .set_order(Some(Order::Time(TimeAxis::default())))
-        .unwrap();
-    assert_eq!(
-        potential
-            .evaluate(trajectory.get(0).unwrap().as_structure_view())
-            .unwrap(),
-        expected
-    );
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
-    buffer
-        .geometry_mut()
-        .set_positions(structure.positions().values())
-        .unwrap();
-    assert_eq!(
-        potential.evaluate(buffer.as_structure_view()).unwrap(),
-        expected
-    );
+    // A streamed frame, bound to its topology as a reader binds it.
+    frame.bind(&topology).unwrap();
+    let view = StructureView::new(&topology, &frame).unwrap();
+    assert_eq!(potential.evaluate(view).unwrap(), expected);
 }
 
 #[test]

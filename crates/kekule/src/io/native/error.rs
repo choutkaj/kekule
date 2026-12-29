@@ -6,7 +6,7 @@ use std::fmt;
 use crate::{
     diagnostics::{DiagnosticKind, FormatError},
     provenance::{SourcedStructure, SourcedStructureSet},
-    structure::{Structure, StructureSet, StructureSetDescription},
+    structure::{Structure, StructureSet},
     topology::Topology,
 };
 
@@ -21,8 +21,7 @@ pub enum NativeKind {
     /// A [`Structure`] with its source's provenance, a
     /// [`SourcedStructure`].
     SourcedStructure,
-    /// A [`StructureSet`], with its geometries or with only their number
-    /// ([`StructureSetDescription`]).
+    /// A [`StructureSet`].
     StructureSet,
     /// A [`StructureSet`] with one provenance per geometry, a
     /// [`SourcedStructureSet`].
@@ -86,11 +85,5 @@ pub enum NativeReadErrorKind {
         expected: NativeKind,
         /// The kind the input holds.
         found: NativeKind,
-    },
-    /// A structure set record stores its geometries elsewhere, so it has
-    /// none to give; the kind is [`DiagnosticKind::Inconsistent`].
-    ExternalGeometries {
-        /// The number of geometries the record describes.
-        geometries: usize,
     },
 }

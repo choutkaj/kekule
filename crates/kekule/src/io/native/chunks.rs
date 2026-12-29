@@ -8,18 +8,15 @@ pub(super) type Tag = [u8; 4];
 pub(super) const TOPO: Tag = *b"TOPO";
 /// One geometry.
 pub(super) const GEOM: Tag = *b"GEOM";
-/// A structure set's properties, geometry count, order, columns, and column
-/// periods.
+/// A structure set's properties and geometry count.
 pub(super) const SSET: Tag = *b"SSET";
-/// Marks a structure set whose geometries are stored elsewhere.
-pub(super) const GEXT: Tag = *b"GEXT";
 /// The provenance of one structure.
 pub(super) const PROV: Tag = *b"PROV";
 /// The end marker, followed by the checksum. It is no chunk.
 pub(super) const KEND: Tag = *b"KEND";
 
 /// Every chunk tag this Kekule reads, in no particular order.
-pub(super) const KNOWN: [Tag; 5] = [TOPO, GEOM, SSET, GEXT, PROV];
+pub(super) const KNOWN: [Tag; 4] = [TOPO, GEOM, SSET, PROV];
 
 /// The payload bytes of every block of a chunk but its last.
 pub(super) const BLOCK_BYTES: usize = 65_536;
