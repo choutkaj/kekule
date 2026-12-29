@@ -25,7 +25,7 @@ use kekule::traj::{
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
 use kekule::units::{
-    Quantity, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER, PICOSECOND,
+    Quantity, Time, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER,
 };
 use sha2::{Digest, Sha256};
 
@@ -109,7 +109,7 @@ fn populated_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuff
         .unwrap(),
     ));
     frame
-        .set_time(Some(Quantity::new(step as f64 * 0.25, PICOSECOND)))
+        .set_time(Some(Time::from_ps(step as f64 * 0.25)))
         .unwrap();
     frame.set_step(Some(step));
     frame
@@ -335,7 +335,7 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.0, 3.0, 6.0]);
         assert_eq!(destination.frame_view().step(), Some(4));
-        assert_eq!(destination.frame_view().time().unwrap().value(), &1.0);
+        assert_eq!(destination.frame_view().time().unwrap().as_ps(), 1.0);
         assert!(destination.cell().is_some());
         assert!(destination.frame_view().velocities().is_some());
         assert!(destination.frame_view().forces().is_some());

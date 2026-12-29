@@ -22,7 +22,7 @@ use kekule::traj::{
     FrameBuffer, FrameData, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
     TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, ANGSTROM, CANONICAL_VELOCITY_UNIT, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, ANGSTROM, CANONICAL_VELOCITY_UNIT, NANOMETER, PICOSECOND};
 use kekule::xyz::{XyzParseOptions, XyzWriteOptions};
 use sha2::{Digest, Sha256};
 
@@ -110,9 +110,7 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
             CANONICAL_VELOCITY_UNIT,
         )))
         .unwrap();
-    buffer
-        .set_time(Some(Quantity::new(1.0, PICOSECOND)))
-        .unwrap();
+    buffer.set_time(Some(Time::from_ps(1.0))).unwrap();
     buffer.set_step(Some(7));
     buffer
         .geometry_mut()

@@ -15,7 +15,7 @@ use kekule::topology::{
     AtomSiteMetadata, AtomView, ChainId, InstanceAtomId, ResidueId, Topology, TopologyAtomIndex,
     TopologyBondIndex,
 };
-use kekule::units::{Quantity, ANGSTROM, SQUARE_ANGSTROM};
+use kekule::units::{Area, Quantity, ANGSTROM};
 
 /// Ethanol, benzene, two waters and a sodium ion, each a residue; the first
 /// three in chain A, the rest in chain B.
@@ -422,8 +422,7 @@ fn describe(structure: &Structure) -> String {
                 .position(atom.id())
                 .map(|p| p.value_in(ANGSTROM).unwrap()),
             view.occupancy(atom.index()),
-            view.b_factor(atom.index())
-                .map(|b| b.value_in(SQUARE_ANGSTROM).unwrap()),
+            view.b_factor(atom.index()).map(|b| b.as_angstrom2()),
         )
         .unwrap();
     }
@@ -474,7 +473,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
         let handle = seeded.topology().atom_handle(*atom).unwrap();
         seeded.set_occupancy(handle, Some(0.5)).unwrap();
         seeded
-            .set_b_factor(handle, Some(Quantity::new(20.0, SQUARE_ANGSTROM)))
+            .set_b_factor(handle, Some(Area::from_angstrom2(20.0)))
             .unwrap();
     }
     let structure = seeded.finish().unwrap();
@@ -527,7 +526,7 @@ fn edits_through_shared_state_leave_the_source_structure_unchanged() {
                 .unwrap();
             editor.set_occupancy(handle, None).unwrap();
             editor
-                .set_b_factor(handle, Some(Quantity::new(1.0, SQUARE_ANGSTROM)))
+                .set_b_factor(handle, Some(Area::from_angstrom2(1.0)))
                 .unwrap();
         }),
         ("merge two molecules", |editor, atom| {

@@ -27,7 +27,7 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::math::{Point3, Vector3};
-//! use kekule::units::{Quantity, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND};
+//! use kekule::units::{Quantity, Time, NANOMETER, NANOMETER_PER_PICOSECOND};
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::trr::{
 //!     TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrWriteOptions, TrrWriter,
@@ -42,7 +42,7 @@
 //! let velocity = Vector3::new(1.0, 0.0, 0.0);
 //! frame.set_velocities(Some(Quantity::new([velocity], NANOMETER_PER_PICOSECOND)))?;
 //! frame.set_step(Some(500));
-//! frame.set_time(Some(Quantity::new(1.0, PICOSECOND)))?;
+//! frame.set_time(Some(Time::from_ps(1.0)))?;
 //!
 //! // Frames without a lambda property need the RequireZero policy.
 //! let options = TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
@@ -55,7 +55,7 @@
 //! let mut buffer = reader.frame_buffer();
 //! assert!(reader.read_next(&mut buffer)?);
 //! assert_eq!(buffer.step(), Some(500));
-//! assert_eq!(buffer.time().unwrap().value_in(PICOSECOND)?, 1.0);
+//! assert_eq!(buffer.time().unwrap().as_ps(), 1.0);
 //! let position = buffer.positions().get(0).unwrap().value_in(NANOMETER)?;
 //! assert_eq!(position, Point3::new(0.25, 0.5, 0.0));
 //! let read_velocities = buffer.velocities().unwrap().clone().into_values();
@@ -86,7 +86,7 @@ use crate::traj::{
 };
 use crate::units::{
     Quantity, CANONICAL_LENGTH_UNIT, DIMENSIONLESS, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER,
-    NANOMETER_PER_PICOSECOND, PICOSECOND,
+    NANOMETER_PER_PICOSECOND,
 };
 use std::borrow::Cow;
 

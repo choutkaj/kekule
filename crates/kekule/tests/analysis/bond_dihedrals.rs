@@ -15,7 +15,7 @@ use kekule::{
         CoordinateError, Geometry, Positions, Structure, StructureEditor, StructureSet,
     },
     topology::{InstanceAtomId, InstanceBondId, MoleculeInstanceId},
-    units::{Quantity, DEGREE, NANOMETER},
+    units::{Quantity, NANOMETER},
 };
 
 fn make_structure(smiles: &str, perceive: bool) -> Structure {
@@ -153,8 +153,7 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
         .measure(structure.as_structure_view())
         .unwrap()
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap();
+        .as_degrees();
     assert!((angle + 90.0).abs() < 1e-10);
 }
 

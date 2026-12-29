@@ -38,7 +38,7 @@ fn charges(molecule: &Molecule, iterations: u32) -> Vec<f64> {
     );
     for (atom, _) in molecule.atoms() {
         assert_eq!(
-            charges.atom(atom).unwrap().into_value(),
+            charges.atom(atom).unwrap().as_e(),
             charges.atom_charges().value()[atom.index()]
         );
     }
@@ -214,7 +214,7 @@ fn an_atom_collected_twice_breaks_conservation_and_the_model_refuses_it() {
         panic!("{error}");
     };
     assert_eq!(*formal, 1);
-    assert!((sum.into_value() - 1.0).abs() > 1e-3);
+    assert!((sum.as_e() - 1.0).abs() > 1e-3);
     assert!(error
         .to_string()
         .starts_with("The charges of instance 0 sum to 0.6"));

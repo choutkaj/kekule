@@ -530,15 +530,17 @@ frame's potential energy, bias, or collective variable, are the set's
 columns, and nothing else: a geometry a set in memory holds has no owner
 values.
 
-Kekule uses one runtime unit system. Every public value with a physical
-dimension, accepted or returned, is a `Quantity` in a compatible unit; internal
-state uses the library-wide canonical units. Mass and amount are distinct
-dimensions. Unit conversion rejects unrepresentable dimensions or scales, and
-checked numerical storage rejects nonfinite values. The typed scalars
-`Length`, `Area`, `Angle`, `Time`, `MolarEnergy`, `Charge` and `Temperature`
-each hold one `f64` in the fixed unit of their kind (nm, nm², rad, ps,
-kJ/mol, e, K), convert only through named constructors and readers, and are
-replacing scalar `Quantity` values in the public API. See
+A single physical value in kekule's API is a typed scalar: `Length`, `Area`,
+`Angle`, `Time`, `MolarEnergy`, `Charge` or `Temperature`. Each holds one `f64`
+in the fixed unit of its kind (nm, nm², rad, ps, kJ/mol, e, K) and converts
+only through named constructors and readers, so a value of the wrong kind does
+not compile. Quantities without a scalar type are plain `f64` in a unit their
+documentation states: masses in Da, concentrations in mol/L, volumes in nm³,
+polarizabilities in nm³ and XTC precision in 1/nm. Bulk values (positions,
+time axes, property columns) are still `Quantity` in a compatible unit; their
+internal state uses the library-wide canonical units, unit conversion rejects
+unrepresentable dimensions or scales, and checked numerical storage rejects
+nonfinite values. See
 [units](crates/kekule/src/units.rs) and
 [properties](crates/kekule/src/properties.rs).
 
@@ -928,7 +930,7 @@ classifies one topology's interaction features once per reusable definition
 and is reused for every structure sharing that layout; it never changes the
 topology. A search reads one structure or two and returns a snapshot of
 interactions addressed by dense indices of each side's topology, with criteria
-as a plain options value in `Quantity` units. Hydrogen-bond occupancy is a
+as a plain options value of typed lengths and angles. Hydrogen-bond occupancy is a
 weighted, mergeable accumulator with the rules of the weighted reductions. See
 [interactions](crates/kekule/src/interactions/mod.rs).
 
@@ -1583,7 +1585,7 @@ twin takes text known only at run time.
 ### Units, topology handles, and traits
 
 **Units.** Every public value with a physical dimension, input or output, is a
-`Quantity` (see Properties and units). One implementor-side buffer is the
+typed scalar or a `Quantity` (see Properties and units). One implementor-side buffer is the
 exception: `kekule_potentials::Workspace::begin` and `begin_split` lend a
 potential its gradient buffer as a bare slice in the canonical gradient unit,
 kJ/(mol nm),

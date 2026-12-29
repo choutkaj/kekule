@@ -4,7 +4,7 @@ use crate::algorithms::{bond_reference_atoms, CipAssignmentOptions, StereoError}
 use crate::diagnostics::{Capitalized, TopologyMismatch};
 use crate::structure::StructureView;
 use crate::topology::{InstanceAtomId, InstanceBondId, Topology};
-use crate::units::Quantity;
+use crate::units::Angle;
 
 use super::{dihedral, ConnectivityCheck};
 use crate::structure::CoordinateError;
@@ -138,10 +138,7 @@ impl BondDihedral {
     /// differences, or collinear defining triples. Invalid topology and numerical
     /// overflow remain errors. Periodic cells are ignored; signed angles retain
     /// the ordinary -pi/pi branch cut. No angular unwrapping is applied.
-    pub fn measure(
-        &self,
-        view: StructureView<'_>,
-    ) -> Result<Option<Quantity<f64>>, BondDihedralError> {
+    pub fn measure(&self, view: StructureView<'_>) -> Result<Option<Angle>, BondDihedralError> {
         if !self.topology.shares_layout(view.topology()) {
             return Err(BondDihedralError::TopologyMismatch(
                 TopologyMismatch::Structure,
@@ -164,7 +161,7 @@ impl BondDihedral {
 pub fn bond_dihedral(
     view: StructureView<'_>,
     bond: InstanceBondId,
-) -> Result<Option<Quantity<f64>>, BondDihedralError> {
+) -> Result<Option<Angle>, BondDihedralError> {
     BondDihedral::new(
         view.shared_topology(),
         bond,
@@ -177,12 +174,8 @@ pub fn bond_dihedral(
 /// and individual errors. Bonds without a defined dihedral are not filtered out.
 pub fn bond_dihedrals(
     view: StructureView<'_>,
-) -> impl ExactSizeIterator<
-    Item = (
-        InstanceBondId,
-        Result<Option<Quantity<f64>>, BondDihedralError>,
-    ),
-> + '_ {
+) -> impl ExactSizeIterator<Item = (InstanceBondId, Result<Option<Angle>, BondDihedralError>)> + '_
+{
     view.topology()
         .bond_ids()
         .iter()

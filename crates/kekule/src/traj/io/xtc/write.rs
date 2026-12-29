@@ -222,16 +222,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                 Reason::new("The frame has no time. XTC frames need one."),
             )
         })?;
-        let time = time.value_in(PICOSECOND).map_err(|error| {
-            codec_context(
-                TrajectoryIoErrorKind::InconsistentMetadata,
-                TrajectoryIoOperation::WriteFrame,
-                Some(FORMAT),
-                &self.source_label,
-                Reason::new("The XTC time unit is incompatible."),
-            )
-            .with_source(error)
-        })?;
+        let time = time.as_ps();
         let time = finite_f32(time, &self.source_label, "time")?;
         let mut boxvec = [0.0_f32; 9];
         match (frame.cell().copied(), self.options.zero_box) {

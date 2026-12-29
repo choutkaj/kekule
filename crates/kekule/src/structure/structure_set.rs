@@ -83,19 +83,19 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 ///
 /// ```
 /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-/// use kekule::units::{Quantity, PICOSECOND};
+/// use kekule::units::{Quantity, Time, PICOSECOND};
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let atoms = topology.atom_count();
 /// let mut set = StructureSet::new(topology);
 /// let times = Quantity::new(Vec::new(), PICOSECOND);
 /// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None)?)))?;
 /// for picoseconds in [0.0, 2.0, 4.0] {
-///     let place = OrderPlace::Time { time: Some(Quantity::new(picoseconds, PICOSECOND)), step: None };
+///     let place = OrderPlace::Time { time: Some(Time::from_ps(picoseconds)), step: None };
 ///     set.push(Geometry::new(Positions::zeros(atoms)), Some(place))?;
 /// }
 /// assert_eq!(
 ///     set.get(2).unwrap().place(),
-///     Some(OrderPlace::Time { time: Some(Quantity::new(4.0, PICOSECOND)), step: None }),
+///     Some(OrderPlace::Time { time: Some(Time::from_ps(4.0)), step: None }),
 /// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -322,7 +322,7 @@ impl StructureSet {
     ///
     /// ```
     /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-    /// use kekule::units::{Quantity, PICOSECOND};
+    /// use kekule::units::{Quantity, Time, PICOSECOND};
     ///
     /// let topology = kekule::smiles::to_topology("O")?;
     /// let mut frames = StructureSet::new(topology.clone());
@@ -331,7 +331,7 @@ impl StructureSet {
     ///     None,
     /// )?)))?;
     /// for index in 0..10 {
-    ///     let time = Some(Quantity::new(f64::from(index), PICOSECOND));
+    ///     let time = Some(Time::from_ps(f64::from(index)));
     ///     let geometry = Geometry::new(Positions::zeros(topology.atom_count()));
     ///     frames.push(geometry, Some(OrderPlace::Time { time, step: None }))?;
     /// }

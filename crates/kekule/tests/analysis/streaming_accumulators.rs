@@ -6,7 +6,7 @@ use kekule::math::Point3;
 use kekule::structure::Positions;
 use kekule::topology::AtomSelection;
 use kekule::traj::{FrameBuffer, FrameView};
-use kekule::units::{Quantity, NANOMETER};
+use kekule::units::{Length, Quantity, NANOMETER};
 
 use crate::traj_support::{linear_carbon_topology, time_ordered, Frame};
 
@@ -16,7 +16,7 @@ fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {
     let ids = top.atom_ids();
     let pairs = [(ids[0], ids[1]), (ids[1], ids[2])];
     let all = AtomSelection::all(Arc::clone(&top));
-    let cutoff = Quantity::new(2.0, NANOMETER);
+    let cutoff = Length::from_nm(2.0);
     let rows = [[0.0, 1.0, 20.0], [2.0, 5.0, 20.0], [4.0, 6.0, 20.0]];
     let t = time_ordered(
         top.clone(),

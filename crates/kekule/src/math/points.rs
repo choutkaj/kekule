@@ -2,14 +2,13 @@
 //! and fitted planes.
 
 use super::{Matrix3, Point3, Vector3};
-use crate::units::{Quantity, CANONICAL_ANGLE_UNIT};
+use crate::units::Angle;
 
 /// How small the second principal variance of points may be, relative to the
 /// first, before they span no plane.
 const PLANE_RELATIVE_TOLERANCE: f64 = 1.0e-12;
 
-/// The angle `a`–`vertex`–`b` at `vertex`, from 0 to π, in the canonical
-/// angle unit (radians).
+/// The angle `a`–`vertex`–`b` at `vertex`, from 0 to π.
 ///
 /// The value is `atan2(|u × v|, u · v)` of the unit arms `u` and `v`, which
 /// stays accurate near 0 and π.
@@ -27,20 +26,16 @@ const PLANE_RELATIVE_TOLERANCE: f64 = 1.0e-12;
 ///     Point3::origin(),
 ///     Point3::new(0.0, 2.0, 0.0),
 /// );
-/// assert_eq!(right.map(|angle| angle.into_value()), Some(std::f64::consts::FRAC_PI_2));
+/// assert_eq!(right.map(|angle| angle.as_radians()), Some(std::f64::consts::FRAC_PI_2));
 /// assert_eq!(angle(Point3::origin(), Point3::origin(), Point3::new(1.0, 0.0, 0.0)), None);
 /// ```
-pub fn angle(a: Point3, vertex: Point3, b: Point3) -> Option<Quantity<f64>> {
+pub fn angle(a: Point3, vertex: Point3, b: Point3) -> Option<Angle> {
     let u = (a - vertex).normalized()?;
     let v = (b - vertex).normalized()?;
-    Some(Quantity::new(
-        u.cross(v).norm().atan2(u.dot(v)),
-        CANONICAL_ANGLE_UNIT,
-    ))
+    Some(Angle::from_radians(u.cross(v).norm().atan2(u.dot(v))))
 }
 
-/// The signed dihedral angle `a`–`b`–`c`–`d` about `b`–`c`, from −π to π, in
-/// the canonical angle unit (radians).
+/// The signed dihedral angle `a`–`b`–`c`–`d` about `b`–`c`, from −π to π.
 ///
 /// With the unit bond vectors `u`, `v` and `w` and the unit normals
 /// `n₀ = u × v` and `n₁ = v × w`, the value is
@@ -61,18 +56,15 @@ pub fn angle(a: Point3, vertex: Point3, b: Point3) -> Option<Quantity<f64>> {
 ///     Point3::new(1.0, 0.0, 0.0),
 ///     Point3::new(1.0, -1.0, 0.0),
 /// );
-/// assert_eq!(trans.map(|angle| angle.into_value()), Some(std::f64::consts::PI));
+/// assert_eq!(trans.map(|angle| angle.as_radians()), Some(std::f64::consts::PI));
 /// ```
-pub fn dihedral(a: Point3, b: Point3, c: Point3, d: Point3) -> Option<Quantity<f64>> {
+pub fn dihedral(a: Point3, b: Point3, c: Point3, d: Point3) -> Option<Angle> {
     let u = (b - a).normalized()?;
     let v = (c - b).normalized()?;
     let w = (d - c).normalized()?;
     let n0 = u.cross(v).normalized()?;
     let n1 = v.cross(w).normalized()?;
-    Some(Quantity::new(
-        n0.cross(n1).dot(v).atan2(n0.dot(n1)),
-        CANONICAL_ANGLE_UNIT,
-    ))
+    Some(Angle::from_radians(n0.cross(n1).dot(v).atan2(n0.dot(n1))))
 }
 
 /// The mean of `points`; `None` when there are none.

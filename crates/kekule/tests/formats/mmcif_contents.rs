@@ -17,7 +17,7 @@ use kekule::provenance::EntityKind;
 use kekule::structure::Structure;
 
 use kekule::topology::{MoleculeInstanceId, TopologyAtomIndex};
-use kekule::units::{Quantity, DIMENSIONLESS, SQUARE_NANOMETER};
+use kekule::units::{Area, DIMENSIONLESS};
 
 const MIXED: &str = r#"
 data_mixed
@@ -1225,8 +1225,7 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
             let atom = TopologyAtomIndex::new(index as u32);
             assert_eq!(member.occupancy(atom), Some(expected_occupancies[index]));
             let b_factor = member.b_factor(atom).expect("B-factor");
-            assert_eq!(b_factor.unit(), SQUARE_NANOMETER);
-            assert!((b_factor.into_value() - expected_b_factors[index]).abs() < 1.0e-15);
+            assert!((b_factor.as_nm2() - expected_b_factors[index]).abs() < 1.0e-15);
         }
     }
 }
@@ -2017,7 +2016,7 @@ covale A N 1 A CA 1 doub
         .unwrap();
     original
         .geometry_mut()
-        .set_b_factor(first_atom, Some(Quantity::new(0.125, SQUARE_NANOMETER)))
+        .set_b_factor(first_atom, Some(Area::from_nm2(0.125)))
         .unwrap();
     original
         .geometry_mut()

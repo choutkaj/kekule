@@ -14,7 +14,7 @@ use kekule::interactions::{
 use kekule::math::{CellParameters, PeriodicCell, Point3};
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
-use kekule::units::{Quantity, ANGSTROM, DEGREE};
+use kekule::units::{Length, Quantity, ANGSTROM, DEGREE};
 
 fn operation(text: &str) -> SymmetryOperation {
     text.parse().unwrap()
@@ -282,7 +282,7 @@ fn the_identity_may_be_listed_anywhere() {
     // atoms at the same places under other names.
     let structure = small_model();
     let lattice = cell([10.0, 12.0, 14.0], [90.0, 105.0, 90.0]);
-    let distance = Quantity::new(6.0, ANGSTROM);
+    let distance = Length::from_angstrom(6.0);
     let search = |group: SpaceGroup| {
         let crystal = Crystal::new(lattice, group).unwrap();
         let mates = symmetry_mates(&structure, &crystal, distance).unwrap();
@@ -487,7 +487,7 @@ fn mates_are_the_images_a_direct_search_finds() {
         let crystal = crystal_of(lengths, angles, group);
         for distance in [3.0, 6.0, 12.5] {
             let mates =
-                symmetry_mates(&structure, &crystal, Quantity::new(distance, ANGSTROM)).unwrap();
+                symmetry_mates(&structure, &crystal, Length::from_angstrom(distance)).unwrap();
             let expected = direct_search(&structure, &crystal, distance);
             let found = found(&mates);
             assert_eq!(found.len(), expected.len(), "{group} at {distance} Å");
@@ -527,7 +527,7 @@ fn an_atom_on_a_symmetry_axis_is_not_its_own_mate() {
         .concat(),
     );
     let crystal = crystal_of([30.0, 31.0, 32.0], [90.0, 100.0, 90.0], "C 1 2 1");
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(5.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(5.0)).unwrap();
     let special = mates
         .special_positions()
         .iter()
@@ -545,7 +545,7 @@ fn an_atom_on_a_symmetry_axis_is_not_its_own_mate() {
     // them are the ion, and a farther copy comes back once, not four times.
     let ion = read_structure(&hetatm(1, "NA", " NA", 1, [0.05, 0.05, 0.0]));
     let orthorhombic = crystal_of([4.0, 30.0, 30.0], [90.0; 3], "P 2 2 2");
-    let mates = symmetry_mates(&ion, &orthorhombic, Quantity::new(4.5, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&ion, &orthorhombic, Length::from_angstrom(4.5)).unwrap();
     assert_eq!(mates.special_positions().len(), 3);
     let copies = found(&mates)
         .into_iter()
@@ -581,7 +581,7 @@ fn the_search_does_not_depend_on_the_threads() {
     let structure = read_structure(&records);
     assert_eq!(structure.atom_count(), 6000);
     let crystal = crystal_of([64.0, 64.0, 49.0], [90.0, 90.0, 120.0], "P 61 2 2");
-    let distance = Quantity::new(8.0, ANGSTROM);
+    let distance = Length::from_angstrom(8.0);
     let single = symmetry_mates(&structure, &crystal, distance).unwrap();
     assert!(single.atom_count() > 1000);
     for threads in [1, 2, 12] {
@@ -619,14 +619,10 @@ fn a_search_needs_a_positive_distance() {
     let crystal = crystal_of_monoclinic();
     for distance in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         let error =
-            symmetry_mates(&structure, &crystal, Quantity::new(distance, ANGSTROM)).unwrap_err();
-        assert_eq!(error, CrystalError::Distance(None));
+            symmetry_mates(&structure, &crystal, Length::from_angstrom(distance)).unwrap_err();
+        assert_eq!(error, CrystalError::Distance);
         assert_eq!(error.to_string(), "The distance is not a positive length.");
     }
-    assert!(matches!(
-        symmetry_mates(&structure, &crystal, Quantity::new(5.0, DEGREE)),
-        Err(CrystalError::Distance(Some(_)))
-    ));
 }
 
 /// Two waters with hydrogens. Water 2 donates to the copy of water 1 under
@@ -654,7 +650,7 @@ fn waters() -> (Structure, Crystal) {
 fn the_environment_is_the_model_then_the_residues_of_its_mates() {
     let (structure, crystal) = waters();
     assert_eq!(structure.atom_count(), 6);
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(3.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(3.0)).unwrap();
     // Water 1 under 2_555 lies near water 2, and water 2 under 2_545 near
     // water 1, but for its second hydrogen, 3.2 Å away.
     let listed = mates
@@ -770,7 +766,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
     .unwrap();
     assert!(within.interactions().is_empty());
 
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(6.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(6.0)).unwrap();
     let environment = mates.to_structure(&structure, MateScope::Residues).unwrap();
     let built = environment.structure();
     let features = InteractionFeatures::new(built.shared_topology());
@@ -815,7 +811,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
 #[test]
 fn an_environment_takes_whole_molecules_and_refuses_mirror_images() {
     let (structure, crystal) = waters();
-    let mates = symmetry_mates(&structure, &crystal, Quantity::new(3.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(3.0)).unwrap();
     let molecules = mates
         .to_structure(&structure, MateScope::Molecules)
         .unwrap();
@@ -832,7 +828,7 @@ fn an_environment_takes_whole_molecules_and_refuses_mirror_images() {
         SpaceGroup::from_name("P -1").unwrap(),
     )
     .unwrap();
-    let mates = symmetry_mates(&structure, &centred, Quantity::new(6.0, ANGSTROM)).unwrap();
+    let mates = symmetry_mates(&structure, &centred, Length::from_angstrom(6.0)).unwrap();
     assert!(mates.atom_count() > 0);
     let error = mates
         .to_structure(&structure, MateScope::Residues)

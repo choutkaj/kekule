@@ -1,5 +1,6 @@
 use super::*;
 use crate::traj::trajectory::reason::Reason;
+use crate::units::Time;
 
 pub(super) struct CheckedXtcReaderAdapter<R> {
     pub(super) reader: R,
@@ -867,7 +868,7 @@ impl<R: Read + Seek> XtcReader<R> {
         destination: &mut FrameBuffer,
     ) -> Result<(), TrajectoryIoError> {
         let mut data = FrameData::new(Quantity::new(positions, NANOMETER))
-            .with_time(Quantity::new(info.time, PICOSECOND))
+            .with_time(Time::from_ps(info.time))
             .with_step(info.step);
         if let Some(cell) = info.cell {
             data = data.with_cell(cell);

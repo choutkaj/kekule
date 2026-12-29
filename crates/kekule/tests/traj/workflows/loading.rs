@@ -15,7 +15,7 @@ use kekule::traj::io::{
     TrajectoryWriteOptions,
 };
 use kekule::traj::{TrajectoryFormat, TrajectoryIoErrorKind};
-use kekule::units::{DIMENSIONLESS, NANOMETER, PICOSECOND};
+use kekule::units::{DIMENSIONLESS, NANOMETER};
 
 use crate::support;
 use support::{codec_kind, frames_of, linear_carbon_topology, topology, Frame};
@@ -96,10 +96,7 @@ fn loading_retains_trr_cell_vectors_time_step_and_properties() {
         assert_eq!(forces.values().value().len(), 3);
         assert!((velocities.values().value()[0].x - (index + 0.5) * 0.1).abs() < 1.0e-6);
         assert!((forces.values().value()[0].x - (index + 1.0) * 10.0).abs() < 1.0e-5);
-        assert_eq!(
-            frame.time().unwrap().value_in(PICOSECOND).unwrap(),
-            index * 0.25
-        );
+        assert_eq!(frame.time().unwrap().as_ps(), index * 0.25);
         assert_eq!(frame.step(), Some(index as u64));
         assert_eq!(
             frame.properties().owner().get(&lambda_key),

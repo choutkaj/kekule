@@ -1,7 +1,6 @@
 //! The radii and screening factors of the atoms.
 
 use kekule::molecule::{Atom, Element, Molecule, VanDerWaalsRadiusSource};
-use kekule::units::NANOMETER;
 
 const HYDROGEN: u8 = 1;
 const NITROGEN: u8 = 7;
@@ -70,7 +69,7 @@ fn tabulated_radius(element: Element) -> Option<f64> {
     element
         .van_der_waals_radius(VanDerWaalsRadiusSource::Bondi)
         .or_else(|| element.van_der_waals_radius(VanDerWaalsRadiusSource::Alvarez))
-        .map(|radius| radius.value_in(NANOMETER).expect("a radius is a length"))
+        .map(|radius| radius.as_nm())
 }
 
 /// The screening factors of Hawkins, Cramer and Truhlar as Amber and OpenMM

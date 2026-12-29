@@ -9,7 +9,7 @@ use kekule::structure::{
     DenseArrayError, Positions, Structure, StructureError, StructureSet, StructureSetError,
 };
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{Quantity, ANGSTROM, KELVIN, NANOMETER, SQUARE_ANGSTROM, SQUARE_NANOMETER};
+use kekule::units::{Area, Quantity, ANGSTROM, NANOMETER};
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
 
@@ -89,7 +89,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
         .unwrap();
     structure
         .geometry_mut()
-        .set_b_factor(ATOM0, Some(Quantity::new(12.5, SQUARE_ANGSTROM)))
+        .set_b_factor(ATOM0, Some(Area::from_angstrom2(12.5)))
         .unwrap();
     // No reserved names: a generic property may use the same key.
     structure
@@ -101,8 +101,7 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
     assert_eq!(structure.occupancy(ATOM0), Some(0.75));
     assert_eq!(structure.occupancies(), Some([Some(0.75), None].as_slice()));
     let b_factor = structure.b_factor(ATOM0).unwrap();
-    assert_eq!(b_factor.unit(), SQUARE_NANOMETER);
-    assert!((b_factor.into_value() - 0.125).abs() < 1.0e-12);
+    assert!((b_factor.as_nm2() - 0.125).abs() < 1.0e-12);
     assert_eq!(
         structure
             .properties()
@@ -121,12 +120,6 @@ fn occupancies_and_b_factors_are_typed_and_independent_of_generic_properties() {
             DenseArrayError::NonFinite { index: 0 }
         )))
     );
-    assert!(matches!(
-        structure
-            .geometry_mut()
-            .set_b_factor(ATOM0, Some(Quantity::new(1.0, KELVIN))),
-        Err(StructureError::Unit(_))
-    ));
     assert_eq!(
         structure
             .geometry_mut()

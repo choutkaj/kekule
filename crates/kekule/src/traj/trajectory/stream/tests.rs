@@ -7,7 +7,7 @@ use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use crate::structure::{Forces, Geometry, OrderPlace, Positions, Velocities};
 use crate::topology::TopologyBuilder;
 use crate::traj::TrajectoryIoErrorKind;
-use crate::units::{Quantity, NANOMETER, PICOSECOND};
+use crate::units::{Quantity, Time, NANOMETER, PICOSECOND};
 
 use super::*;
 
@@ -140,7 +140,7 @@ fn annotated() -> StructureSet {
             )
             .unwrap();
         let place = OrderPlace::Time {
-            time: Some(Quantity::new(index as f64 * 0.5, PICOSECOND)),
+            time: Some(Time::from_ps(index as f64 * 0.5)),
             step: Some(index * 10),
         };
         set.push(geometry, Some(place)).unwrap();

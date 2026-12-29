@@ -13,7 +13,6 @@ use kekule::interactions::{
 };
 use kekule::structure::{ObservationError, Structure};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{ANGSTROM, DEGREE};
 
 fn load(entry: &str) -> Structure {
     let path = format!(
@@ -111,7 +110,7 @@ fn expect<'a>(
         summary(found)
     );
     let interaction = &matches[0].3;
-    let measured = interaction.distance().value_in(ANGSTROM).unwrap();
+    let measured = interaction.distance().as_angstrom();
     assert!(
         (measured - distance).abs() < 5e-4,
         "{kind} {first} -- {second}: {measured}"
@@ -128,13 +127,7 @@ fn summary(found: &[(InteractionKind, String, String, Interaction)]) -> Vec<Stri
 }
 
 fn angle(interaction: &Interaction, index: usize) -> f64 {
-    interaction
-        .angles()
-        .nth(index)
-        .unwrap()
-        .1
-        .value_in(DEGREE)
-        .unwrap()
+    interaction.angles().nth(index).unwrap().1.as_degrees()
 }
 
 #[test]
@@ -220,7 +213,7 @@ fn acetylcholinesterase_tacrine_1acj() {
         3.7682,
     );
     assert!((angle(phenylalanine, 0) - 22.737).abs() < 1e-3);
-    let offset = phenylalanine.offset().unwrap().value_in(ANGSTROM).unwrap();
+    let offset = phenylalanine.offset().unwrap().as_angstrom();
     assert!((offset - 0.2602).abs() < 1e-4);
     assert!(found.iter().any(|(kind, _, ring, _)| {
         *kind == InteractionKind::PiStackingParallel && ring.starts_with("TRP84:")
@@ -327,7 +320,7 @@ fn acetylcholinesterase_decamethonium_1acl() {
         "TRP84:CE3,TRP84:CZ3,TRP84:CH2,TRP84:CZ2,TRP84:CE2,TRP84:CD2",
         4.2925,
     );
-    let offset = cation.offset().unwrap().value_in(ANGSTROM).unwrap();
+    let offset = cation.offset().unwrap().as_angstrom();
     assert!((offset - 0.9205).abs() < 1e-4);
     assert_eq!(cation.first().role(), InteractionRole::Cation);
     assert!(found.iter().any(|(kind, cation, ring, _)| {
@@ -423,10 +416,10 @@ fn split_structures_give_the_same_interactions() {
                 interaction.kind(),
                 first.to_vec(),
                 second.to_vec(),
-                interaction.distance().value_in(ANGSTROM).unwrap(),
+                interaction.distance().as_angstrom(),
                 interaction
                     .angles()
-                    .map(|(kind, value)| (kind, value.value_in(DEGREE).unwrap()))
+                    .map(|(kind, value)| (kind, value.as_degrees()))
                     .collect::<Vec<_>>(),
             )
         };

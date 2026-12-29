@@ -18,7 +18,7 @@ use kekule::mmcif;
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::AtomSelection;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::{Length, Quantity, ANGSTROM};
 
 /// Geometries when none are requested.
 const GEOMETRIES: usize = 400;
@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let executor = ScopedThreads::new(threads);
     let run = || Run::default().with_executor(&executor);
-    let radius = Quantity::new(1.0, ANGSTROM);
+    let radius = Length::from_angstrom(1.0);
     let mut checksum = DefaultHasher::new();
 
     let mut matrix_ms = f64::INFINITY;

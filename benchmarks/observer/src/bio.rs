@@ -9,7 +9,7 @@ use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
 use kekule::molecule::BondOrder;
 use kekule::topology::{AtomSelection, InstanceAtomId, ResidueClass, ResidueId};
-use kekule::units::{ANGSTROM, DEGREE, KILOCALORIE_PER_MOLE, SQUARE_ANGSTROM};
+use kekule::units::ANGSTROM;
 use serde_json::{json, Value};
 
 use crate::{Facts, Failure};
@@ -126,11 +126,7 @@ fn hierarchy(document: &MmcifDocument) -> Result<Facts, Failure> {
                 .position()
                 .value_in(ANGSTROM)
                 .map_err(|e| Failure::new("units", e))?;
-            let b_factor = view
-                .b_factor()
-                .map(|b| b.value_in(SQUARE_ANGSTROM))
-                .transpose()
-                .map_err(|e| Failure::new("units", e))?;
+            let b_factor = view.b_factor().map(|b| b.as_angstrom2());
             facts.push(json!([
                 "site",
                 atom.atom_site_id().unwrap_or("?"),
@@ -252,7 +248,7 @@ fn partner(
                         .label_sequence_id()
                         .map_or("?".to_owned(), |s| s.to_string())
                 )),
-                json!(bond.energy().value_in(KILOCALORIE_PER_MOLE).ok()),
+                json!(bond.energy().as_kcal_per_mol()),
             )
         }
         None => (Value::Null, Value::Null),
@@ -288,14 +284,10 @@ fn secondary_structure(document: &MmcifDocument) -> Result<Facts, Failure> {
                 } else {
                     code.to_string()
                 },
-                residue.phi().and_then(|angle| angle.value_in(DEGREE).ok()),
-                residue.psi().and_then(|angle| angle.value_in(DEGREE).ok()),
-                residue
-                    .kappa()
-                    .and_then(|angle| angle.value_in(DEGREE).ok()),
-                residue
-                    .alpha()
-                    .and_then(|angle| angle.value_in(DEGREE).ok()),
+                residue.phi().map(|angle| angle.as_degrees()),
+                residue.psi().map(|angle| angle.as_degrees()),
+                residue.kappa().map(|angle| angle.as_degrees()),
+                residue.alpha().map(|angle| angle.as_degrees()),
                 residue.tco(),
                 acceptor_1.0,
                 acceptor_1.1,

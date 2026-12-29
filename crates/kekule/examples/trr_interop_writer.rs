@@ -12,7 +12,7 @@ use kekule::traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
 use kekule::units::{
-    Quantity, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER, PICOSECOND,
+    Quantity, Time, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER,
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             ],
             CANONICAL_FORCE_UNIT,
         )))?;
-        frame.set_time(Some(Quantity::new(step as f64 * 0.25, PICOSECOND)))?;
+        frame.set_time(Some(Time::from_ps(step as f64 * 0.25)))?;
         frame.set_step(Some(step));
         frame.geometry_mut().properties_mut().owner_mut().clear();
         frame.geometry_mut().properties_mut().owner_mut().insert(

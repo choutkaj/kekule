@@ -314,7 +314,7 @@ impl Atom<'_> {
     fn b_factor(&self) -> Option<f64> {
         self.structure
             .b_factor(self.view.index())
-            .and_then(|value| value.value_in(kekule::units::SQUARE_ANGSTROM).ok())
+            .map(|value| value.as_angstrom2())
     }
 
     fn position(&self) -> Point3 {

@@ -6,7 +6,7 @@ use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass,
     MoleculeInstanceId, ResidueClass, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Quantity, ANGSTROM, KELVIN, NANOMETER, SQUARE_ANGSTROM};
+use kekule::units::{Area, Quantity, ANGSTROM, KELVIN, NANOMETER};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -21,7 +21,7 @@ fn index(structure: &Structure, atom: InstanceAtomId) -> TopologyAtomIndex {
 fn occupancy(structure: &Structure, atom: InstanceAtomId) -> Option<f64> {
     structure.occupancy(index(structure, atom))
 }
-fn b_factor(structure: &Structure, atom: InstanceAtomId) -> Option<Quantity<f64>> {
+fn b_factor(structure: &Structure, atom: InstanceAtomId) -> Option<Area> {
     structure.b_factor(index(structure, atom))
 }
 fn atom_value(
@@ -251,7 +251,7 @@ fn annotated(conflict: Option<&str>) -> Structure {
             .unwrap();
         structure
             .geometry_mut()
-            .set_b_factor(row, Some(Quantity::new(15.0 + i as f64, SQUARE_ANGSTROM)))
+            .set_b_factor(row, Some(Area::from_angstrom2(15.0 + i as f64)))
             .unwrap();
     }
     structure

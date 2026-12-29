@@ -50,14 +50,11 @@ pub(super) fn solvate(
     if shortest < WATER_RADIUS {
         return Err(SystemBuildError::NoSolventSpace);
     }
-    let ionic_strength = options.ionic_strength.into_unit(MOLAR)?.into_value();
+    let ionic_strength = options.ionic_strength;
     if !ionic_strength.is_finite() || ionic_strength < 0.0 {
         return Err(SystemBuildError::InvalidIonicStrength);
     }
-    let ion_separation = options
-        .ion_separation
-        .into_unit(CANONICAL_LENGTH_UNIT)?
-        .into_value();
+    let ion_separation = options.ion_separation.as_nm();
     if !ion_separation.is_finite() || ion_separation <= 0.0 {
         return Err(SystemBuildError::InvalidIonSeparation);
     }

@@ -14,7 +14,7 @@ use kekule::structure::{
 };
 use kekule::topology::{AtomSelection, Topology, TopologyBondIndex};
 use kekule::traj::FrameView;
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER, PICOSECOND};
 
 fn chain(atoms: usize) -> Arc<Topology> {
     let mut editor = MoleculeEditor::new();
@@ -33,7 +33,7 @@ fn chain(atoms: usize) -> Arc<Topology> {
 
 fn timed(picoseconds: f64, step: u64) -> Option<OrderPlace> {
     Some(OrderPlace::Time {
-        time: Some(Quantity::new(picoseconds, PICOSECOND)),
+        time: Some(Time::from_ps(picoseconds)),
         step: Some(step),
     })
 }

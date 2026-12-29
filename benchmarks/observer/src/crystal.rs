@@ -32,7 +32,7 @@ use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterp
 use kekule::math::Point3;
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::{Length, Quantity, ANGSTROM};
 use kekule::{mmcif, pdb};
 use serde_json::{json, Value};
 
@@ -276,7 +276,7 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
             })
             .collect();
     }
-    let distance = Quantity::new(options.distance, ANGSTROM);
+    let distance = Length::from_angstrom(options.distance);
     let mut runs = Vec::new();
     let mut first: Option<SymmetryMates> = None;
     for &threads in &options.threads {

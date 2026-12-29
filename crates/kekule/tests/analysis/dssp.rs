@@ -6,7 +6,6 @@ use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::mmcif;
 use kekule::parallel::Run;
 use kekule::topology::ResidueId;
-use kekule::units::{DEGREE, KILOCALORIE_PER_MOLE};
 
 use crate::support::{Interleaved, Reversed};
 
@@ -41,26 +40,8 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
         residues[1].secondary_structure(),
         DsspSecondaryStructure::ExtendedStrand
     );
-    assert!(
-        (residues[1]
-            .phi()
-            .expect("defined phi")
-            .value_in(DEGREE)
-            .unwrap()
-            - -107.8)
-            .abs()
-            < 0.15
-    );
-    assert!(
-        (residues[1]
-            .psi()
-            .expect("defined psi")
-            .value_in(DEGREE)
-            .unwrap()
-            - 144.3)
-            .abs()
-            < 0.15
-    );
+    assert!((residues[1].phi().expect("defined phi").as_degrees() - -107.8).abs() < 0.15);
+    assert!((residues[1].psi().expect("defined psi").as_degrees() - 144.3).abs() < 0.15);
 
     let residue_three = residues[2];
     let strongest_acceptor = residue_three.acceptors()[0].expect("reference acceptor");
@@ -73,15 +54,7 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
             .label_sequence_id(),
         Some(33)
     );
-    assert!(
-        (strongest_acceptor
-            .energy()
-            .value_in(KILOCALORIE_PER_MOLE)
-            .unwrap()
-            - -2.4)
-            .abs()
-            < 0.05
-    );
+    assert!((strongest_acceptor.energy().as_kcal_per_mol() - -2.4).abs() < 0.05);
     assert_eq!(
         result
             .get(strongest_donor.partner())
@@ -90,15 +63,7 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
             .label_sequence_id(),
         Some(33)
     );
-    assert!(
-        (strongest_donor
-            .energy()
-            .value_in(KILOCALORIE_PER_MOLE)
-            .unwrap()
-            - -2.8)
-            .abs()
-            < 0.05
-    );
+    assert!((strongest_donor.energy().as_kcal_per_mol() - -2.8).abs() < 0.05);
 }
 
 #[test]

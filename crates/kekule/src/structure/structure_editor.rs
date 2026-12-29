@@ -22,7 +22,7 @@ use crate::topology::{
     AtomSiteMetadata, MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass,
     TopologyAtomIndex,
 };
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Area, Quantity, CANONICAL_LENGTH_UNIT};
 use std::sync::Arc;
 
 /// Detached structural editing for one geometry-bearing molecular system.
@@ -459,28 +459,26 @@ impl StructureEditor {
     }
     /// The draft B-factor of one atom; `None` when it is unset or `id` names
     /// no live atom.
-    pub fn b_factor(&self, id: EditAtomId) -> Option<Quantity<f64>> {
+    pub fn b_factor(&self, id: EditAtomId) -> Option<Area> {
         b_factor_quantity(
             self.slots
                 .b_factors
                 .get(atom_row(self.topology.atom_slot(id).ok()?)),
         )
     }
-    /// Sets or, with `None`, clears the draft isotropic B-factor of one atom,
-    /// accepting any area unit.
+    /// Sets or, with `None`, clears the draft isotropic B-factor of one atom.
     ///
     /// # Errors
     ///
     /// Returns [`StructureError::Topology`] when `id` names no live atom and
-    /// [`StructureError::Unit`] or [`StructureError::Positions`] when the unit is
-    /// not an area or the value is not finite.
+    /// [`StructureError::Positions`] when the value is not finite.
     pub fn set_b_factor(
         &mut self,
         id: EditAtomId,
-        value: Option<Quantity<f64>>,
+        value: Option<Area>,
     ) -> Result<(), StructureError> {
         let slot = self.topology.atom_slot(id)?;
-        let value = canonical_b_factor(value)?;
+        let value = canonical_b_factor(value);
         let len = self.slots.positions.len();
         self.slots.b_factors.set(atom_row(slot), len, value)
     }

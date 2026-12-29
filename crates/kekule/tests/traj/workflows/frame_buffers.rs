@@ -20,7 +20,7 @@ use kekule::traj::{
     FrameBuffer, FrameView, MemoryTrajectoryWriter, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND, SQUARE_NANOMETER};
+use kekule::units::{Quantity, Time, NANOMETER, SQUARE_NANOMETER};
 
 use crate::support;
 
@@ -131,9 +131,7 @@ fn a_memory_writer_refuses_frames_whose_time_or_step_columns_differ() {
     let topology = support::topology(&["C", "H"], &[(0, 1)]);
     let mut writer = MemoryTrajectoryWriter::new(Arc::clone(&topology));
     let mut buffer = FrameBuffer::new(Arc::clone(&topology));
-    buffer
-        .set_time(Some(Quantity::new(1.0, PICOSECOND)))
-        .unwrap();
+    buffer.set_time(Some(Time::from_ps(1.0))).unwrap();
     writer.write_frame(buffer.frame_view()).unwrap();
 
     buffer.set_time(None).unwrap();
@@ -152,9 +150,7 @@ fn a_memory_writer_refuses_frames_whose_time_or_step_columns_differ() {
          lacks, or lacks one it has."
     );
 
-    buffer
-        .set_time(Some(Quantity::new(2.0, PICOSECOND)))
-        .unwrap();
+    buffer.set_time(Some(Time::from_ps(2.0))).unwrap();
     buffer.set_step(Some(2));
     let error = writer.write_frame(buffer.frame_view()).unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::InconsistentMetadata);

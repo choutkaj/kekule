@@ -245,7 +245,7 @@ fn a_frame_is_read_single_bonded_unless_perception_is_asked_for() {
         .collect::<Vec<_>>();
     assert_eq!(double.len(), 3);
     for bond in double {
-        let length = bond.length().value_in(kekule::units::ANGSTROM).unwrap();
+        let length = bond.length().as_angstrom();
         assert!((1.35..1.45).contains(&length), "{length}");
     }
     assert!(assignment.coordination_bonds().is_empty());

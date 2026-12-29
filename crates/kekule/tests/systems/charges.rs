@@ -67,12 +67,9 @@ fn checked_charges_keep_the_topology_and_dense_order() {
     assert_eq!(*charges.charges().value(), values.as_slice());
     assert_eq!(charges.to_quantity().into_value(), values);
     let nitrogen = InstanceAtomId::new(MoleculeInstanceId::new(1), AtomId::new(1));
-    assert_eq!(charges.atom(nitrogen).unwrap().into_value(), -0.2);
+    assert_eq!(charges.atom(nitrogen).unwrap().as_e(), -0.2);
     assert_eq!(
-        charges
-            .atom_at(TopologyAtomIndex::new(0))
-            .unwrap()
-            .into_value(),
+        charges.atom_at(TopologyAtomIndex::new(0)).unwrap().as_e(),
         0.4
     );
     assert!(charges.atom_at(TopologyAtomIndex::new(8)).is_none());
@@ -120,7 +117,7 @@ fn each_instance_sums_to_its_formal_charge_and_is_never_rescaled() {
     let close = vec![0.4, -0.8, 0.4, 0.3, -0.2, 0.3, 0.3, 0.3 + 5e-7];
     let charges = charges::assign(&Fixed::new(close.clone()), Arc::clone(&topology)).unwrap();
     assert_eq!(*charges.charges().value(), close.as_slice());
-    assert_eq!(CHARGE_SUM_TOLERANCE.into_value(), 1e-6);
+    assert_eq!(CHARGE_SUM_TOLERANCE.as_e(), 1e-6);
 
     // Charges whose total is right but whose instances are not.
     let shifted = vec![0.5, -0.8, 0.4, 0.3, -0.3, 0.3, 0.3, 0.3];
@@ -134,7 +131,7 @@ fn each_instance_sums_to_its_formal_charge_and_is_never_rescaled() {
         panic!("{error}");
     };
     assert_eq!(instance.index(), 0);
-    assert!((sum.into_value() - 0.1).abs() < 1e-12);
+    assert!((sum.as_e() - 0.1).abs() < 1e-12);
     assert_eq!(*formal, 0);
     assert_eq!(
         error.to_string(),
@@ -397,7 +394,7 @@ fn per_definition_charges_expand_to_interleaved_instances() {
         let mean = (0..size).map(|i| i as f64).sum::<f64>() / size as f64 / 1000.0;
         let expected = atom.atom().index() as f64 / 1000.0 - mean;
         assert_eq!(charges.charges().value()[index], expected, "{atom}");
-        assert_eq!(charges.atom(*atom).unwrap().into_value(), expected);
+        assert_eq!(charges.atom(*atom).unwrap().as_e(), expected);
     }
     assert_eq!(charges.origins().len(), 3);
     for origin in charges.origins() {

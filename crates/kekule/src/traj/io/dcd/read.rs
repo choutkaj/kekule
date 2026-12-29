@@ -622,10 +622,7 @@ impl<R: Read + Seek> DcdReader<R> {
             })?;
         let time = if let DcdTimePolicy::HeaderDelta { unit } = self.options.time_policy {
             let time = (step as f64) * f64::from(self.header.delta);
-            if !Quantity::new(time, unit)
-                .value_in(CANONICAL_TIME_UNIT)
-                .is_ok_and(f64::is_finite)
-            {
+            if !(time * unit).is_finite() {
                 return Err(frame_error(
                     FORMAT,
                     TrajectoryIoErrorKind::InvalidFrame,
@@ -647,8 +644,7 @@ impl<R: Read + Seek> DcdReader<R> {
         let (step, time) = self.step_and_time(frame)?;
         let unit = header_delta_unit(self.options.time_policy);
         Ok(FrameStamp {
-            time: time
-                .and_then(|time| Quantity::new(time, unit).value_in(CANONICAL_TIME_UNIT).ok()),
+            time: time.map(|time| (time * unit).as_ps()),
             step: Some(step),
         })
     }
@@ -666,7 +662,7 @@ impl<R: Read + Seek> DcdReader<R> {
         if let (Some(time), DcdTimePolicy::HeaderDelta { unit }) =
             (decoded.time, self.options.time_policy)
         {
-            data = data.with_time(Quantity::new(time, unit));
+            data = data.with_time(time * unit);
         }
         destination.replace_from_data(data).map_err(Into::into)
     }

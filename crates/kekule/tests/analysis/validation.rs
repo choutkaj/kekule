@@ -11,7 +11,7 @@ use kekule::structure::validation::{
 };
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
-use kekule::units::{Quantity, ANGSTROM, DEGREE};
+use kekule::units::{Angle, Length, Quantity, ANGSTROM};
 
 fn structure(smiles: &str, points: &[[f64; 3]]) -> Structure {
     let points = points
@@ -62,8 +62,8 @@ fn indices(atoms: &[TopologyAtomIndex]) -> Vec<usize> {
     atoms.iter().map(|atom| atom.index()).collect()
 }
 
-fn angstrom(length: &Quantity<f64>) -> f64 {
-    length.value_in(ANGSTROM).unwrap()
+fn angstrom(length: &Length) -> f64 {
+    length.as_angstrom()
 }
 
 /// Methane's hydrogens at 1.09 Å, tetrahedral, after its carbon.
@@ -130,7 +130,7 @@ fn a_misplaced_hydrogen_stretches_its_bond_and_squeezes_its_angles() {
         };
         assert_eq!(atoms[1].index(), 0, "the carbon is the centre");
         assert!(atoms.iter().any(|atom| atom.index() == 1));
-        assert!((ideal.value_in(DEGREE).unwrap() - 109.471).abs() < 1e-3);
+        assert!((ideal.as_degrees() - 109.471).abs() < 1e-3);
     }
     // Worst first within a kind.
     assert!(found[1..]
@@ -454,7 +454,7 @@ fn options_and_selections_are_checked() {
     );
     assert_eq!(
         ValidationOptions::default()
-            .with_angle_tolerance(Quantity::new(1.0, ANGSTROM))
+            .with_angle_tolerance(Angle::from_degrees(200.0))
             .unwrap_err()
             .to_string(),
         "The angle tolerance is not an angle from 0 to 180 degrees."
@@ -462,10 +462,10 @@ fn options_and_selections_are_checked() {
     let options = ValidationOptions::default()
         .with_metal_clash_fraction(0.5)
         .unwrap()
-        .with_angle_tolerance(Quantity::new(30.0, DEGREE))
+        .with_angle_tolerance(Angle::from_degrees(30.0))
         .unwrap();
     assert_eq!(options.metal_clash_fraction(), 0.5);
-    assert!((options.angle_tolerance().value_in(DEGREE).unwrap() - 30.0).abs() < 1e-12);
+    assert!((options.angle_tolerance().as_degrees() - 30.0).abs() < 1e-12);
 
     // A tighter bond tolerance reports a bond the default allows.
     let long = structure("CC", &[[0.0, 0.0, 0.0], [1.7, 0.0, 0.0]]);
@@ -535,7 +535,7 @@ fn water_on_acetate(water: &str, at: f64) -> Structure {
 
 fn with_allowance(angstroms: f64) -> ValidationOptions {
     ValidationOptions::default()
-        .with_hydrogen_bond_allowance(Some(Quantity::new(angstroms, ANGSTROM)))
+        .with_hydrogen_bond_allowance(Some(Length::from_angstrom(angstroms)))
         .unwrap()
 }
 
@@ -649,7 +649,7 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
     let kept = pairs(
         &strict
             .clone()
-            .with_hydrogen_bond_allowance(Some(Quantity::new(0.6, ANGSTROM)))
+            .with_hydrogen_bond_allowance(Some(Length::from_angstrom(0.6)))
             .unwrap(),
     );
     assert!(kept.iter().all(|pair| all.contains(pair)));
@@ -690,19 +690,19 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
 fn the_hydrogen_bond_allowance_is_checked() {
     assert_eq!(
         ValidationOptions::default()
-            .with_hydrogen_bond_allowance(Some(Quantity::new(-0.1, ANGSTROM)))
+            .with_hydrogen_bond_allowance(Some(Length::from_angstrom(-0.1)))
             .unwrap_err(),
         ValidationError::InvalidOption(ValidationOption::HydrogenBondAllowance)
     );
     assert_eq!(
         ValidationOptions::default()
-            .with_hydrogen_bond_allowance(Some(Quantity::new(0.6, DEGREE)))
+            .with_hydrogen_bond_allowance(Some(Length::from_angstrom(f64::NAN)))
             .unwrap_err()
             .to_string(),
         "The hydrogen-bond allowance is not a length of zero or more."
     );
     assert!(ValidationOptions::default()
-        .with_hydrogen_bond_allowance(Some(Quantity::new(f64::INFINITY, ANGSTROM)))
+        .with_hydrogen_bond_allowance(Some(Length::from_angstrom(f64::INFINITY)))
         .is_err());
     let options = with_allowance(0.6)
         .with_hydrogen_bond_allowance(None)

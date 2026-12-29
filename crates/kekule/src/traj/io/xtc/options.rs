@@ -9,7 +9,7 @@ use crate::traj::trajectory::reason::Reason;
 use crate::traj::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
 };
-use crate::units::{Quantity, PER_NANOMETER, PICOSECOND};
+use crate::units::Time;
 
 /// Supported XTC magic and compressed-byte-count profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,7 +72,7 @@ pub struct XtcWriteOptions {
     pub(super) geometry_metadata: UnrepresentablePolicy,
     pub(super) properties: UnrepresentablePolicy,
     pub(super) frame_timing: FrameTimingPolicy,
-    pub(super) frame_interval: Quantity<f64>,
+    pub(super) frame_interval: Time,
 }
 
 impl Default for XtcWriteOptions {
@@ -84,7 +84,7 @@ impl Default for XtcWriteOptions {
             geometry_metadata: UnrepresentablePolicy::Fail,
             properties: UnrepresentablePolicy::Fail,
             frame_timing: FrameTimingPolicy::Require,
-            frame_interval: Quantity::new(1.0, PICOSECOND),
+            frame_interval: Time::from_ps(1.0),
         }
     }
 }
@@ -97,26 +97,17 @@ impl XtcWriteOptions {
         self
     }
 
-    /// Sets the coordinate scale, an inverse length such as `1000 1/nm`.
+    /// Sets the coordinate scale in inverse nanometres, such as 1000.
     ///
-    /// Compressed coordinates have nominal resolution `1 / precision`. The
-    /// scale is stored as an `f32` in inverse nanometres, as XTC records it.
+    /// Compressed coordinates have nominal resolution `1 / precision` nm. The
+    /// scale is stored as an `f32`, as XTC records it.
     ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InvalidPrecision`] when `precision` is
-    /// not an inverse length or is not finite and positive as an `f32`.
-    pub fn with_precision(mut self, precision: Quantity<f64>) -> Result<Self, TrajectoryIoError> {
-        let invalid = || {
-            codec_context(
-                TrajectoryIoErrorKind::InvalidPrecision,
-                TrajectoryIoOperation::Open,
-                Some(FORMAT),
-                "XTC writer options",
-                Reason::new("The XTC precision is not an inverse length."),
-            )
-        };
-        let precision = precision.value_in(PER_NANOMETER).map_err(|_| invalid())? as f32;
+    /// not finite and positive as an `f32`.
+    pub fn with_precision(mut self, precision: f64) -> Result<Self, TrajectoryIoError> {
+        let precision = precision as f32;
         validate_precision(precision, "XTC writer options")?;
         self.precision = precision;
         Ok(self)
@@ -156,10 +147,7 @@ impl XtcWriteOptions {
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
     /// `interval` is not a finite, nonnegative time.
-    pub fn with_frame_interval(
-        mut self,
-        interval: Quantity<f64>,
-    ) -> Result<Self, TrajectoryIoError> {
+    pub fn with_frame_interval(mut self, interval: Time) -> Result<Self, TrajectoryIoError> {
         self.frame_interval = frame_interval(TrajectoryFormat::Xtc, interval)?;
         Ok(self)
     }
@@ -170,8 +158,8 @@ impl XtcWriteOptions {
     }
 
     /// The coordinate scale, in inverse nanometres; 1000 by default.
-    pub fn precision(self) -> Quantity<f64> {
-        Quantity::new(f64::from(self.precision), PER_NANOMETER)
+    pub fn precision(self) -> f64 {
+        f64::from(self.precision)
     }
 
     /// How a frame without a cell is written, mirroring the reader's
@@ -204,7 +192,7 @@ impl XtcWriteOptions {
 
     /// The time between frames [`FrameTimingPolicy::Number`] gives; 1 ps by
     /// default.
-    pub const fn frame_interval(self) -> Quantity<f64> {
+    pub const fn frame_interval(self) -> Time {
         self.frame_interval
     }
 

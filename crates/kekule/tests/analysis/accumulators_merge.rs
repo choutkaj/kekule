@@ -12,7 +12,7 @@ use kekule::math::Point3;
 use kekule::parallel::{Executor, ScopedThreads};
 use kekule::structure::{Geometry, MergeMismatch, ObservationError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
-use kekule::units::{Quantity, ANGSTROM, NANOMETER};
+use kekule::units::{Length, Quantity, NANOMETER};
 
 const ATOMS: usize = 8;
 const OBSERVATIONS: usize = 240;
@@ -181,7 +181,7 @@ fn merged_contact_occupancy_depends_on_the_split_alone_and_matches_serial_observ
         .flat_map(|a| (a + 1..ATOMS).map(move |b| (a, b)))
         .map(|(a, b)| (ids[a], ids[b]))
         .collect::<Vec<_>>();
-    let cutoff = Quantity::new(0.45, NANOMETER);
+    let cutoff = Length::from_nm(0.45);
     let (frames, weights) = weighted_frames(&top, 0.0);
     // Weights of one sum exactly; fractional weights sum up to rounding.
     for weights in [vec![1.0; OBSERVATIONS], weights] {
@@ -259,12 +259,9 @@ fn contacts_near_the_cutoff_follow_the_distance() {
     let ids = top.atom_ids();
     let mut numbers = Numbers(0x9e37_79b9_7f4a_7c15);
     for cutoff in [0.0, 1e-170, 0.3, 0.45, 2.0, 1e160] {
-        let accumulator = ContactOccupancyAccumulator::new(
-            &top,
-            [(ids[0], ids[1])],
-            Quantity::new(cutoff, NANOMETER),
-        )
-        .unwrap();
+        let accumulator =
+            ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], Length::from_nm(cutoff))
+                .unwrap();
         let mut directions = vec![(1.0, 0.0, 0.0), (0.0, 0.6, 0.8), (0.48, 0.6, 0.64)];
         for _ in 0..200 {
             let (x, y, z) = (
@@ -332,12 +329,9 @@ fn contacts_of(
     cutoff: f64,
     rows: &[([f64; ATOMS], f64)],
 ) -> ContactOccupancyAccumulator {
-    let mut contacts = ContactOccupancyAccumulator::new(
-        top,
-        pairs.iter().copied(),
-        Quantity::new(cutoff, NANOMETER),
-    )
-    .unwrap();
+    let mut contacts =
+        ContactOccupancyAccumulator::new(top, pairs.iter().copied(), Length::from_nm(cutoff))
+            .unwrap();
     for (index, (x, weight)) in rows.iter().enumerate() {
         contacts
             .observe(index, &frame(top, *x).get(0).unwrap(), *weight)
@@ -474,7 +468,7 @@ fn incompatible_or_overflowing_merges_fail_with_typed_errors_and_change_nothing(
     }
     // The same cutoff in another unit is the same cutoff.
     let angstrom =
-        ContactOccupancyAccumulator::new(&top, pairs, Quantity::new(1.5, ANGSTROM)).unwrap();
+        ContactOccupancyAccumulator::new(&top, pairs, Length::from_angstrom(1.5)).unwrap();
     contacts.merge(&angstrom).unwrap();
     assert_eq!(contact_state(&contacts), before);
     let heavy = contacts_of(&top, &pairs, 0.15, &[(rows[0].0, f64::MAX)]);
@@ -597,7 +591,7 @@ const GROUP_PAIRS: [(usize, usize); 3] = [(0, 1), (1, 2), (0, 2)];
 fn merged_group_contacts_depend_on_the_split_alone_and_match_serial_observation() {
     let top = chain_topology();
     let (frames, weights) = weighted_frames(&top, 0.0);
-    let cutoff = Quantity::new(0.2, NANOMETER);
+    let cutoff = Length::from_nm(0.2);
     for weights in [vec![1.0; OBSERVATIONS], weights] {
         let empty = || {
             GroupContactOccupancyAccumulator::new(
@@ -687,7 +681,7 @@ fn incompatible_or_overflowing_group_merges_fail_with_typed_errors_and_change_no
             top,
             groups_of(top, groups),
             pairs.iter().copied(),
-            Quantity::new(cutoff, NANOMETER),
+            Length::from_nm(cutoff),
         )
         .unwrap();
         for (index, (x, weight)) in rows.iter().enumerate() {

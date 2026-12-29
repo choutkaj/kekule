@@ -12,7 +12,7 @@ use kekule::math::Point3;
 use kekule::smiles;
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{Quantity, NANOMETER};
+use kekule::units::{Length, Quantity, NANOMETER};
 
 /// Atoms on a cubic lattice of this many points a side.
 const SIDE: usize = 47;
@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     println!("| case | groups | pairs | grouped atoms | µs per observation |");
     println!("|---|---:|---:|---:|---:|");
-    let cutoff = Quantity::new(CUTOFF, NANOMETER);
+    let cutoff = Length::from_nm(CUTOFF);
 
     let mut groups = vec![ligand.clone()];
     groups.extend(

@@ -28,7 +28,7 @@ use kekule::traj::io::{
     TrajectoryWriteOptions,
 };
 use kekule::traj::{FitReference, Processed, ProcessingSteps, TrajectoryFormat, TrajectoryIoError};
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Length, Quantity, NANOMETER, PICOSECOND};
 
 const ATOMS: usize = 6;
 
@@ -148,7 +148,7 @@ const CUTOFF: f64 = 0.45;
 /// the same reduction of `held`, a set in memory, with `log_weights`.
 fn statistics_match(read: &StructureSet, held: &StructureSet, log_weights: Option<&[Option<f64>]>) {
     let topology = read.shared_topology();
-    let cutoff = Quantity::new(CUTOFF, NANOMETER);
+    let cutoff = Length::from_nm(CUTOFF);
     for atoms in [
         AtomSelection::all(Arc::clone(&topology)),
         selection(&topology, &[1, 4, 5]),

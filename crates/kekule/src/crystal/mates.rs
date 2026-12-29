@@ -8,7 +8,7 @@ use crate::math::{bounding_box, Point3, PointGrid};
 use crate::parallel::{map_ranges, Run};
 use crate::structure::{Positions, Structure};
 use crate::topology::{Topology, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::lattice::Placement;
 use super::{Crystal, CrystalError, SymmetryCopy};
@@ -160,13 +160,13 @@ impl SpecialPosition {
 ///
 /// # Errors
 ///
-/// [`CrystalError::Distance`] when `distance` is not a positive, finite
-/// length, and [`CrystalError::CopyLimit`] when more than a million copies
+/// [`CrystalError::Distance`] when `distance` is not positive and finite,
+/// and [`CrystalError::CopyLimit`] when more than a million copies
 /// can reach the structure.
 pub fn symmetry_mates(
     structure: &Structure,
     crystal: &Crystal,
-    distance: Quantity<f64>,
+    distance: Length,
 ) -> Result<SymmetryMates, CrystalError> {
     symmetry_mates_with(structure, crystal, distance, Run::default())
 }
@@ -181,14 +181,12 @@ pub fn symmetry_mates(
 pub fn symmetry_mates_with(
     structure: &Structure,
     crystal: &Crystal,
-    distance: Quantity<f64>,
+    distance: Length,
     run: Run<'_>,
 ) -> Result<SymmetryMates, CrystalError> {
-    let cutoff = distance
-        .value_in(CANONICAL_LENGTH_UNIT)
-        .map_err(|error| CrystalError::Distance(Some(error)))?;
+    let cutoff = distance.as_nm();
     if !cutoff.is_finite() || cutoff <= 0.0 {
-        return Err(CrystalError::Distance(None));
+        return Err(CrystalError::Distance);
     }
     let points = structure.positions().values().into_value();
     let found = search(points, crystal, cutoff, run, MIN_ATOMS_PER_THREAD)?;

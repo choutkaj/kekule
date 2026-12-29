@@ -92,7 +92,7 @@
 //! [`AngleEdit`]) once for repeated absolute targets on the same topology:
 //! ```
 //! use kekule::{smiles, math::Point3, structure::{Structure, Positions, DihedralEdit},
-//!     units::{Quantity, ANGSTROM, DEGREE}};
+//!     units::{Angle, Length, Quantity, ANGSTROM}};
 //! let topology = smiles::to_topology("CCCC")?;
 //! let positions = Positions::new(Quantity::new([
 //!     Point3::new(0.0, 1.0, 0.0), Point3::origin(),
@@ -100,11 +100,11 @@
 //! ], ANGSTROM))?;
 //! let mut structure = Structure::new(topology, positions)?;
 //! let [a, b, c, d] = structure.topology().atom_ids().try_into().unwrap();
-//! structure.set_distance(b, c, Quantity::new(1.6, ANGSTROM))?;
+//! structure.set_distance(b, c, Length::from_angstrom(1.6))?;
 //! let edit = DihedralEdit::new(structure.shared_topology(), [a, b, c, d])?;
 //! for degrees in [-180.0, -60.0, 60.0, 180.0] {
 //!     let mut scanned = structure.clone();
-//!     edit.apply(&mut scanned, Quantity::new(degrees, DEGREE))?;
+//!     edit.apply(&mut scanned, Angle::from_degrees(degrees))?;
 //!     // Evaluate or collect scanned; structure remains the scan baseline.
 //! }
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -113,13 +113,13 @@
 //! Explicit selections can intentionally deform rings or boundary bonds:
 //! ```
 //! use kekule::{structure::{AngleEdit, Structure}, topology::AtomSelection,
-//!     units::{Quantity, DEGREE}};
+//!     units::{Angle, Quantity}};
 //! # fn example(structure: &mut Structure) -> Result<(), Box<dyn std::error::Error>> {
 //! let [a, b, c] = structure.topology().atom_ids()[..3].try_into().unwrap();
 //! let topology = structure.shared_topology();
 //! let moving = AtomSelection::from_atoms(topology.clone(), [c])?;
 //! let edit = AngleEdit::with_moving_atoms(topology.clone(), [a, b, c], &moving)?;
-//! edit.apply(structure, Quantity::new(120.0, DEGREE))?;
+//! edit.apply(structure, Angle::from_degrees(120.0))?;
 //! // Only C moves; bonds to other unselected neighbors can deform.
 //! # Ok(())
 //! # }

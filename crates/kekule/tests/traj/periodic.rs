@@ -6,9 +6,7 @@ use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, OrderPlace, Positions, StructureSet, Velocities};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::periodic::{self, PeriodicError};
-use kekule::units::{
-    Quantity, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, NANOMETER, PICOSECOND,
-};
+use kekule::units::{Quantity, Time, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, NANOMETER};
 
 use crate::support::{linear_carbon_topology, time_ordered, topology, Frame};
 
@@ -86,9 +84,7 @@ fn close(actual: Point3, expected: [f64; 3]) {
 fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_place() {
     let topology = linear_carbon_topology(2);
     let mut source_frame = frame(&[[0.9, 0.2, 0.3], [0.1, 0.2, 0.3]], Some(cell(1.0)));
-    source_frame
-        .set_time(Some(Quantity::new(2.5, PICOSECOND)))
-        .unwrap();
+    source_frame.set_time(Some(Time::from_ps(2.5))).unwrap();
     source_frame.set_step(Some(25));
     source_frame
         .set_velocities(Some(
@@ -154,7 +150,7 @@ fn making_whole_preserves_complete_metadata_source_and_topology_and_supports_in_
     assert_eq!(
         transformed.place(),
         Some(OrderPlace::Time {
-            time: Some(Quantity::new(2.5, PICOSECOND)),
+            time: Some(Time::from_ps(2.5)),
             step: Some(25)
         })
     );

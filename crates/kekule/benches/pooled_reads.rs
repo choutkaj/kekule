@@ -29,7 +29,7 @@ use kekule::traj::io::{
     open_indexed_trajectory, IndexedFileTrajectoryReader, TrajectoryWriteOptions,
 };
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::{Quantity, Time, NANOMETER};
 
 /// Atoms when none are requested.
 const ATOMS: usize = 100_000;
@@ -253,7 +253,7 @@ fn write(
             .geometry_mut()
             .set_positions(Quantity::new(positions, NANOMETER))?;
         frame.set_step(Some(index as u64));
-        frame.set_time(Some(Quantity::new(index as f64 * 0.002, PICOSECOND)))?;
+        frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
         writer.write_frame(frame.frame_view())?;
     }
     writer.finish()?.flush()?;

@@ -20,7 +20,7 @@ use crate::structure::StructureView;
 use crate::topology::{
     AtomSiteView, InstanceAtomId, MoleculeDefinition, MoleculeInstance, ResidueId,
 };
-use crate::units::{Quantity, UnitError, ANGSTROM, SQUARE_ANGSTROM};
+use crate::units::{Area, ANGSTROM};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -553,9 +553,7 @@ fn collect_macro_rows(
             occupancy: structure.occupancy(dense_index(structure, qualified)?),
             b_factor: structure
                 .b_factor(dense_index(structure, qualified)?)
-                .map(written_b_factor)
-                .transpose()
-                .map_err(|error| invalid_b_factor(qualified).with_source(error))?,
+                .map(written_b_factor),
             formal_charge: atom.formal_charge,
             auth_seq_id: residue
                 .author_seq_id()
@@ -621,9 +619,7 @@ fn collect_small_rows(
             occupancy: structure.occupancy(dense_index(structure, qualified)?),
             b_factor: structure
                 .b_factor(dense_index(structure, qualified)?)
-                .map(written_b_factor)
-                .transpose()
-                .map_err(|error| invalid_b_factor(qualified).with_source(error))?,
+                .map(written_b_factor),
             formal_charge: atom.formal_charge,
             auth_seq_id: None,
             auth_comp_id: component_id.to_owned(),
@@ -984,17 +980,16 @@ fn validate_atom_identities(rows: &[AtomRow]) -> Result<(), FormatError> {
 /// A B factor in Å²: rounded to 15 significant digits where that reads back
 /// as the same stored value, so that the noise of the unit conversion does not
 /// show (`13.77`, not `13.769999999999998`).
-fn written_b_factor(stored: Quantity<f64>) -> Result<f64, UnitError> {
-    let value = stored.value_in(SQUARE_ANGSTROM)?;
+fn written_b_factor(stored: Area) -> f64 {
+    let value = stored.as_angstrom2();
     let rounded = format!("{value:.14e}")
         .parse()
         .expect("a formatted number reads back");
-    let read = Quantity::new(rounded, SQUARE_ANGSTROM).value_in(stored.unit())?;
-    Ok(if read == stored.into_value() {
+    if Area::from_angstrom2(rounded) == stored {
         rounded
     } else {
         value
-    })
+    }
 }
 
 fn missing_position(atom: InstanceAtomId) -> FormatError {
@@ -1003,10 +998,6 @@ fn missing_position(atom: InstanceAtomId) -> FormatError {
 
 fn invalid_position(atom: InstanceAtomId) -> FormatError {
     invalid_structure(format!("The position of {atom} is invalid."))
-}
-
-fn invalid_b_factor(atom: InstanceAtomId) -> FormatError {
-    invalid_structure(format!("The B factor of {atom} is invalid."))
 }
 
 pub(super) fn validate_geometry(

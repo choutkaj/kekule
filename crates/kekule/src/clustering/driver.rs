@@ -18,7 +18,7 @@ use crate::structure::{
     visit_geometry, LogWeightError, StructureSet, StructureSetRead, StructureSetReadError,
 };
 use crate::topology::TopologyAtomIndex;
-use crate::units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT};
+use crate::units::{Length, UnitError};
 
 /// The geometries a clustering groups, in member order: the geometries with
 /// a log weight by increasing index, or every geometry without log weights.
@@ -120,13 +120,13 @@ impl Clustered {
     fn cluster_by_radius(
         &self,
         reader: &dyn StructureSetRead,
-        radius: Quantity<f64>,
+        radius: Length,
         atoms: FitAtoms<'_>,
         options: AlignmentOptions<'_>,
         run: Run<'_>,
     ) -> Result<Clustering, ClusteringError> {
         let atoms = undirected(atoms)?;
-        let radius = radius.value_in(CANONICAL_LENGTH_UNIT)?;
+        let radius = radius.as_nm();
         if !(radius.is_finite() && radius >= 0.0) {
             return Err(ClusteringError::InvalidRadius);
         }
@@ -166,7 +166,7 @@ impl Clustered {
                     source: Box::new(source),
                 })?
                 .rmsd()
-                .into_value();
+                .as_nm();
                 if rmsd <= radius && nearest.is_none_or(|(_, best)| rmsd < best) {
                     nearest = Some((first_cluster + offset, rmsd));
                 }
@@ -397,8 +397,8 @@ impl StructureSet {
     ///
     /// - [`ClusteringError::LogWeights`] when `log_weights` do not fit the
     ///   set.
-    /// - [`ClusteringError::Unit`] when `radius` is not a length, and
-    ///   [`ClusteringError::InvalidRadius`] when it is negative or not finite.
+    /// - [`ClusteringError::InvalidRadius`] when `radius` is negative or not
+    ///   finite.
     /// - [`ClusteringError::DirectedCorrespondence`] when `atoms` is an
     ///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence).
     /// - [`ClusteringError::Alignment`] when `atoms` does not belong to this
@@ -408,7 +408,7 @@ impl StructureSet {
     /// - [`ClusteringError::Read`] when a member cannot be read.
     pub fn cluster_by_radius<'a>(
         &self,
-        radius: Quantity<f64>,
+        radius: Length,
         atoms: impl Into<FitAtoms<'a>>,
         log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,
@@ -434,7 +434,7 @@ impl StructureSet {
     /// once `run`'s cancellation is requested.
     pub fn cluster_by_radius_with<'a>(
         &self,
-        radius: Quantity<f64>,
+        radius: Length,
         atoms: impl Into<FitAtoms<'a>>,
         log_weights: Option<&[Option<f64>]>,
         options: AlignmentOptions<'_>,

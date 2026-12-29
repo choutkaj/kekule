@@ -29,7 +29,7 @@
 //! let length = measure::distance(
 //!     structure.as_structure_view(), c, o, ConnectivityCheck::ConsecutiveBonds,
 //! )?;
-//! assert_eq!(length.into_unit(NANOMETER)?.into_value(), 0.125);
+//! assert_eq!(length.as_nm(), 0.125);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -39,7 +39,7 @@
 //!     molecule::Element,
 //!     structure::{measure, Structure},
 //!     topology::AtomSelection,
-//!     units::{Quantity, ANGSTROM},
+//!     units::{Length, Quantity, ANGSTROM},
 //! };
 //! # fn pocket(structure: &Structure) -> Result<Structure, Box<dyn std::error::Error>> {
 //! let topology = structure.shared_topology();
@@ -50,7 +50,7 @@
 //! )?;
 //! let candidates = AtomSelection::all(topology.clone()).difference(&hydrogen)?;
 //! let atoms = measure::within(
-//!     structure.as_structure_view(), &candidates, &reference, Quantity::new(5.0, ANGSTROM),
+//!     structure.as_structure_view(), &candidates, &reference, Length::from_angstrom(5.0),
 //! )?.expand_to_residues();
 //! let pocket = structure.subset(&atoms)?;
 //! # Ok(pocket)

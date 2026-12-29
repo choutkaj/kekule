@@ -84,20 +84,20 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
         let pair = Pair::new(&views[index], &views[2]);
         assert_eq!(
             direct.value()[index],
-            rmsd(pair, &all, options).unwrap().into_value()
+            rmsd(pair, &all, options).unwrap().as_nm()
         );
         // The fitted RMSD is the post-fit RMSD of the fit, bit for bit.
         let expected = fit(moving, reference, &backbone, options).unwrap();
-        assert_eq!(fitted.value()[index], expected.rmsd().into_value());
+        assert_eq!(fitted.value()[index], expected.rmsd().as_nm());
         assert_eq!(
             fitted.value()[index],
-            fitted_rmsd(pair, &backbone, options).unwrap().into_value()
+            fitted_rmsd(pair, &backbone, options).unwrap().as_nm()
         );
         assert_eq!(
             moved.value()[index],
             aligned_rmsd(pair, &backbone, &hydroxyl, aligned)
                 .unwrap()
-                .into_value()
+                .as_nm()
         );
     }
     assert_eq!(direct.value()[2], 0.0);
@@ -116,25 +116,25 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
         for second in first + 1..listed.len() {
             let (moving, reference) = (listed[first], listed[second]);
             let value = |matrix: &kekule::clustering::DistanceMatrix| {
-                matrix.get(first, second).unwrap().into_value()
+                matrix.get(first, second).unwrap().as_nm()
             };
             assert_eq!(
                 value(&direct),
                 rmsd(pair(moving, reference), &all, options)
                     .unwrap()
-                    .into_value()
+                    .as_nm()
             );
             assert_eq!(
                 value(&fitted),
                 fitted_rmsd(pair(moving, reference), &backbone, options)
                     .unwrap()
-                    .into_value()
+                    .as_nm()
             );
             assert_eq!(
                 value(&moved),
                 aligned_rmsd(pair(moving, reference), &backbone, &hydroxyl, aligned)
                     .unwrap()
-                    .into_value()
+                    .as_nm()
             );
         }
     }

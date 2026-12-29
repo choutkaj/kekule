@@ -2,7 +2,7 @@
 //! geometry's place in it.
 
 use crate::diagnostics::{Countable, LengthMismatch};
-use crate::units::{Quantity, Unit, CANONICAL_TIME_UNIT};
+use crate::units::{Quantity, Time, Unit, CANONICAL_TIME_UNIT};
 
 use super::StructureSetError;
 
@@ -125,9 +125,9 @@ impl TimeAxis {
     }
 
     /// One geometry's time, or `None` without times or out of range.
-    pub fn time(&self, geometry: usize) -> Option<Quantity<f64>> {
+    pub fn time(&self, geometry: usize) -> Option<Time> {
         let time = *self.times.as_ref()?.get(geometry)?;
-        Some(Quantity::new(time, CANONICAL_TIME_UNIT))
+        Some(Time::from_ps(time))
     }
 
     /// One geometry's MD step, or `None` without steps or out of range.
@@ -152,7 +152,7 @@ pub enum OrderPlace {
     /// exactly when the axis has that column.
     Time {
         /// The geometry's time.
-        time: Option<Quantity<f64>>,
+        time: Option<Time>,
         /// The geometry's MD step.
         step: Option<u64>,
     },
@@ -221,7 +221,7 @@ impl Order {
             (Self::Time(axis), Some(OrderPlace::Time { time, step })) => {
                 let time = match (axis.times.is_some(), time) {
                     (true, Some(time)) => {
-                        let time = time.value_in(CANONICAL_TIME_UNIT)?;
+                        let time = time.as_ps();
                         if !time.is_finite() {
                             return Err(StructureSetError::NonFiniteOrderValue { geometry });
                         }

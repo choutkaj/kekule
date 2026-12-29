@@ -9,7 +9,7 @@ use crate::diagnostics::LengthMismatch;
 use crate::molecule::AtomId;
 use crate::perception::{PerceptionError, PreparationError};
 use crate::topology::{MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex};
-use crate::units::{Quantity, UnitError};
+use crate::units::{Charge, UnitError};
 
 /// Why partial charges cannot be assigned or built.
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ pub enum ChargeError {
         /// The instance.
         instance: MoleculeInstanceId,
         /// The sum of its charges.
-        sum: Quantity<f64>,
+        sum: Charge,
         /// Its formal charge, in elementary charges.
         formal: i64,
     },
@@ -83,7 +83,7 @@ impl fmt::Display for ChargeError {
             } => write!(
                 f,
                 "The charges of {instance} sum to {:.6} e, not to its formal charge {formal} e.",
-                sum.value()
+                sum.as_e()
             ),
             Self::Model {
                 definition: Some(definition),
