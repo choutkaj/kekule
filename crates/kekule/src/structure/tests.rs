@@ -1,7 +1,8 @@
 use super::*;
 use crate::diagnostics::{Countable, LengthMismatch, TopologyMismatch};
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use crate::molecule::{Atom, BondOrder, Element};
+use crate::topology::TopologyEditor;
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::topology::{AtomIndex, BondIndex, TopologyBuilder};
 use crate::units::{Area, Length};
@@ -19,7 +20,7 @@ fn structure_fixture() -> (
     crate::topology::AtomIndex,
     crate::topology::BondIndex,
 ) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -41,7 +42,7 @@ fn structure_fixture() -> (
 }
 
 fn single_atom_topology() -> crate::topology::Topology {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();

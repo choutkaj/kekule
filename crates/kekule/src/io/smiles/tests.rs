@@ -1,11 +1,9 @@
 use super::cx::{SmilesCxFieldKind, SmilesCxStereoGroupKind};
 use super::parse::SmilesDocumentTokenKind;
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
-use crate::molecule::{
-    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
-    ImplicitHydrogens, Molecule, MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{Atom, AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::smiles::{SmilesInterpretOptions, SmilesParseOptions};
 use crate::test_fixtures::{
     assert_all_stale, byte_offset, canonical_smiles_round_trip, carbon, chain_text, element_atom,
@@ -1390,7 +1388,7 @@ fn canonical_smiles_brackets_atoms_whose_hydrogens_are_not_inferred() {
 
 #[test]
 fn smiles_writer_rejects_lossy_bonds_and_stereo() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -1538,7 +1536,7 @@ fn all_smiles_writers_require_perception_for_bracketed_inferred_hydrogens() {
     // The isotope forces a bracket, which must spell out the inferred count.
     let mut atom = carbon();
     atom.isotope = NonZeroU16::new(13);
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     graph.add_atom(atom).expect("carbon");
     let molecule = graph.finish().expect("single atom molecule");
 
@@ -1585,7 +1583,7 @@ fn all_smiles_writers_preserve_implicit_hydrogen_counts() {
     ] {
         let mut atom = Atom::new(Element::from_symbol(symbol).unwrap());
         atom.hydrogens = hydrogens;
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let id = editor.add_atom(atom).unwrap();
         let mut molecule = editor.finish().unwrap();
         perceive(&mut molecule).unwrap();
@@ -1750,7 +1748,7 @@ fn smiles_writers_reject_brackets_that_would_change_radical_occupancy() {
         let mut atom = carbon();
         atom.hydrogens = ImplicitHydrogens::Fixed(hydrogens);
         atom.radical = radical;
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
         let molecule = editor.finish().unwrap();
         for result in [
@@ -2025,7 +2023,7 @@ fn isomeric_smiles_writes_implicit_carrier_double_bond_elements() {
             DoubleBondOrientation::Opposite,
         ),
     ] {
-        let mut molecule = crate::molecule::MoleculeEditor::new();
+        let mut molecule = crate::molecule::TopologyEditor::new();
         let left = molecule
             .add_atom(carbon())
             .expect("atom identifier capacity");
@@ -2089,7 +2087,7 @@ fn isomeric_smiles_writes_implicit_carrier_double_bond_elements() {
 
 #[test]
 fn smiles_writer_reuses_ring_labels_after_closure() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let atoms = (0..16)
         .map(|_| {
             molecule

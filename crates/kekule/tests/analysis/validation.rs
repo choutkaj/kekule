@@ -3,7 +3,8 @@
 
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
+use kekule::topology::TopologyEditor;
 use kekule::smiles;
 use kekule::structure::validation::{
     validate, ValidationError, ValidationIssue, ValidationIssueKind, ValidationOption,
@@ -210,7 +211,7 @@ fn valences_and_charges_outside_the_builder_table_are_reported() {
     );
 
     // An ethyl radical without its radical: CH3–CH2 with fixed counts.
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let [a, b] = [3, 2].map(|hydrogens| {
         editor
             .add_atom(Atom::new(Element::C).with_hydrogens(ImplicitHydrogens::Fixed(hydrogens)))

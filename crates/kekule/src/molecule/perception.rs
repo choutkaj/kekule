@@ -3,8 +3,11 @@ use std::fmt;
 
 use crate::fixed_u32_id::ids_fit;
 
-use super::{AtomIndex, BondIndex, Molecule, StereoDescriptor, StereoElementId, StereoElementKind};
+use super::{AtomIndex, BondIndex, StereoDescriptor, StereoElementId, StereoElementKind};
+use crate::topology::Topology;
 mod error;
+mod merge;
+pub(crate) use merge::PerceptionPart;
 pub use error::{PerceptionError, PerceptionErrorKind, PerceptionStep};
 
 use super::{
@@ -237,36 +240,36 @@ impl RingSet {
 /// search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingBasisState {
-    pub(super) model: RingBasisModel,
-    pub(super) revision: u16,
-    pub(super) depth_first_fallback: bool,
-    pub(super) rings: RingSet,
+    pub(crate) model: RingBasisModel,
+    pub(crate) revision: u16,
+    pub(crate) depth_first_fallback: bool,
+    pub(crate) rings: RingSet,
 }
 
 /// Installed valence: the inferred implicit-hydrogen counts and the model and
 /// validation policy that produced them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValencePerception {
-    pub(super) model: ValenceModel,
-    pub(super) revision: u16,
-    pub(super) validation: ValenceValidation,
-    pub(super) inferred_hydrogens: BTreeMap<AtomIndex, u8>,
+    pub(crate) model: ValenceModel,
+    pub(crate) revision: u16,
+    pub(crate) validation: ValenceValidation,
+    pub(crate) inferred_hydrogens: BTreeMap<AtomIndex, u8>,
 }
 
 /// Installed ring membership and, when requested, a selected ring basis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingPerception {
-    pub(super) membership: RingMembership,
-    pub(super) basis: Option<RingBasisState>,
+    pub(crate) membership: RingMembership,
+    pub(crate) basis: Option<RingBasisState>,
 }
 
 /// Installed aromatic atoms and bonds and the model that perceived them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AromaticityPerception {
-    pub(super) model: AromaticityModel,
-    pub(super) revision: u16,
-    pub(super) atoms: BTreeSet<AtomIndex>,
-    pub(super) bonds: BTreeSet<BondIndex>,
+    pub(crate) model: AromaticityModel,
+    pub(crate) revision: u16,
+    pub(crate) atoms: BTreeSet<AtomIndex>,
+    pub(crate) bonds: BTreeSet<BondIndex>,
 }
 
 /// Installed stereo-derived perception, currently CIP descriptor assignments.
@@ -278,8 +281,8 @@ pub struct AromaticityPerception {
 /// nonstereogenic ones are.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CipPerception {
-    pub(super) revision: u16,
-    pub(super) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,
+    pub(crate) revision: u16,
+    pub(crate) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,
 }
 
 impl Default for CipPerception {
@@ -312,12 +315,12 @@ impl Default for CipPerception {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Perception {
-    pub(super) valence: Option<ValencePerception>,
-    pub(super) rings: Option<RingPerception>,
-    pub(super) aromaticity: Option<AromaticityPerception>,
+    pub(crate) valence: Option<ValencePerception>,
+    pub(crate) rings: Option<RingPerception>,
+    pub(crate) aromaticity: Option<AromaticityPerception>,
     pub(crate) conjugation: Option<ConjugationPerception>,
     pub(crate) resonance: Option<ResonancePerception>,
-    pub(super) cip: Option<CipPerception>,
+    pub(crate) cip: Option<CipPerception>,
 }
 
 impl ValencePerception {
@@ -342,7 +345,7 @@ impl ValencePerception {
 
     /// The model's inferred count for one atom. It is the implicit count of
     /// an atom whose count is inferred and zero for a fixed count; chemical
-    /// callers use [`Molecule::implicit_hydrogens`], which resolves both.
+    /// callers use [`Topology::implicit_hydrogens`], which resolves both.
     pub fn inferred_hydrogen_count(&self, atom: AtomIndex) -> Option<u8> {
         self.inferred_hydrogens.get(&atom).copied()
     }
@@ -823,7 +826,7 @@ impl PerceptionBuilder {
         Ok(self)
     }
 
-    /// Finishes detached construction. Molecule-specific validation occurs on install.
+    /// Finishes detached construction. Topology-specific validation occurs on install.
     pub fn build(self) -> Perception {
         self.state
     }
@@ -1012,7 +1015,7 @@ fn check_install_component_capacity(
 }
 
 pub(super) fn validate_perception(
-    molecule: &Molecule,
+    molecule: &Topology,
     state: &Perception,
 ) -> Result<(), PerceptionError> {
     validate_delocalization(molecule, state)?;
@@ -1094,7 +1097,7 @@ pub(super) fn validate_perception(
     Ok(())
 }
 
-fn validate_delocalization(mol: &Molecule, state: &Perception) -> Result<(), PerceptionError> {
+fn validate_delocalization(mol: &Topology, state: &Perception) -> Result<(), PerceptionError> {
     let bad =
         |violation| PerceptionError::install(PerceptionErrorKind::InvalidDelocalization(violation));
     if let Some(conjugation) = &state.conjugation {
@@ -1186,7 +1189,7 @@ fn validate_delocalization(mol: &Molecule, state: &Perception) -> Result<(), Per
     Ok(())
 }
 
-fn validate_ring_state(molecule: &Molecule, state: &RingPerception) -> Result<(), PerceptionError> {
+fn validate_ring_state(molecule: &Topology, state: &RingPerception) -> Result<(), PerceptionError> {
     let membership = &state.membership;
     let atom_slots = membership.atom_flags().len();
     let bond_slots = membership.bond_flags().len();
@@ -1268,7 +1271,7 @@ fn validate_ring_state(molecule: &Molecule, state: &RingPerception) -> Result<()
 }
 
 fn validate_installed_ring(
-    molecule: &Molecule,
+    molecule: &Topology,
     ring_index: usize,
     ring: &Ring,
 ) -> Result<(), PerceptionError> {

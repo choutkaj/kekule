@@ -1,7 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::molecule::PerceptionError;
-use crate::molecule::{AtomIndex, Bond, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule};
+use crate::molecule::{Bond, BondOrder, Element, ImplicitHydrogens};
+use crate::topology::Topology;
+use crate::topology::{AtomIndex, BondIndex};
 
 use super::rings::compute_ring_membership;
 
@@ -165,7 +167,7 @@ impl RotatableBondSet {
 /// When resonance exclusions apply, the [`PerceptionError`] of strict valence
 /// validation or of the default perception profile on the temporary copy.
 pub fn rotatable_bonds(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: RotatableBondOptions,
 ) -> Result<RotatableBondSet, PerceptionError> {
     let mut perceived;
@@ -264,7 +266,7 @@ fn endpoint_is_resonance_restricted(
 }
 
 fn atom_profiles(
-    molecule: &Molecule,
+    molecule: &Topology,
     ring_membership: &crate::molecule::RingMembership,
     options: RotatableBondOptions,
 ) -> BTreeMap<AtomIndex, AtomProfile> {
@@ -334,7 +336,7 @@ fn atom_profiles(
     profiles
 }
 
-fn is_trihalomethyl_center(molecule: &Molecule, atom: AtomIndex) -> bool {
+fn is_trihalomethyl_center(molecule: &Topology, atom: AtomIndex) -> bool {
     let mut fluorine = 0usize;
     let mut chlorine = 0usize;
     let mut bromine = 0usize;
@@ -359,7 +361,7 @@ fn is_trihalomethyl_center(molecule: &Molecule, atom: AtomIndex) -> bool {
 }
 
 fn is_methyl_like(
-    molecule: &Molecule,
+    molecule: &Topology,
     atom_id: AtomIndex,
     profiles: &BTreeMap<AtomIndex, AtomProfile>,
 ) -> bool {
@@ -410,7 +412,7 @@ fn is_methyl_like(
 }
 
 fn resonance_restricted_atoms(
-    molecule: &Molecule,
+    molecule: &Topology,
     ring_membership: &crate::molecule::RingMembership,
     profiles: &BTreeMap<AtomIndex, AtomProfile>,
     include_ring_bonds: bool,

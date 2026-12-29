@@ -1,9 +1,8 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{
-    BondIndex, DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
-};
+use crate::molecule::{DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind};
+use crate::topology::BondIndex;
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,7 +22,7 @@ pub(super) struct AtomFacts {
 
 #[derive(Debug)]
 pub(super) struct TargetAtom<'a> {
-    pub molecule: &'a Molecule,
+    pub molecule: &'a Topology,
     pub local: AtomIndex,
     pub instance: usize,
     pub neighbors: Vec<(usize, BondIndex)>,
@@ -36,7 +35,7 @@ pub(super) struct TargetData<'a> {
 }
 
 impl<'a> TargetData<'a> {
-    pub(crate) fn new(molecules: impl IntoIterator<Item = &'a Molecule>) -> Self {
+    pub(crate) fn new(molecules: impl IntoIterator<Item = &'a Topology>) -> Self {
         let mut atoms = Vec::new();
         let mut facts_cache = BTreeMap::new();
         for (instance, molecule) in molecules.into_iter().enumerate() {
@@ -48,7 +47,7 @@ impl<'a> TargetData<'a> {
                 .collect();
             for local in molecule.atom_ids() {
                 let facts = facts_cache
-                    .entry((molecule as *const Molecule as usize, local))
+                    .entry((molecule as *const Topology as usize, local))
                     .or_insert_with(|| {
                         // Unperceived targets retain the existing partial-facts
                         // policy: an unresolved inferred count counts as zero.
@@ -187,7 +186,7 @@ impl Context<'_, '_> {
         }
         let mut molecules = BTreeMap::new();
         for a in &self.data.atoms {
-            molecules.insert(a.molecule as *const Molecule as usize, a.molecule);
+            molecules.insert(a.molecule as *const Topology as usize, a.molecule);
         }
         for atom in query.atom_ids() {
             for p in query
@@ -726,7 +725,7 @@ struct Search<'a> {
     visitor: &'a mut dyn FnMut(&[usize]) -> bool,
 }
 
-fn require_atom_perception(m: &Molecule, p: &AtomPredicate) -> Result<(), SubstructureMatchError> {
+fn require_atom_perception(m: &Topology, p: &AtomPredicate) -> Result<(), SubstructureMatchError> {
     let requirement = match p {
         AtomPredicate::TotalHydrogens(_)
         | AtomPredicate::ImplicitHydrogens(_)
@@ -773,7 +772,7 @@ fn require_atom_perception(m: &Molecule, p: &AtomPredicate) -> Result<(), Substr
     Ok(())
 }
 
-fn bond_matches(target: &Molecule, id: BondIndex, query: &QueryBond) -> bool {
+fn bond_matches(target: &Topology, id: BondIndex, query: &QueryBond) -> bool {
     query
         .expression()
         .possible_with::<()>(|p| match p {
@@ -782,7 +781,7 @@ fn bond_matches(target: &Molecule, id: BondIndex, query: &QueryBond) -> bool {
         })
         .expect("infallible bond predicate")
 }
-fn bond_predicate(target: &Molecule, id: BondIndex, p: &BondPredicate) -> bool {
+fn bond_predicate(target: &Topology, id: BondIndex, p: &BondPredicate) -> bool {
     let bond = target.bond(id).expect("target bond");
     match p {
         BondPredicate::Direction(_) => unreachable!("direction requires a complete mapping"),

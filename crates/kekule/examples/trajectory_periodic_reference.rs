@@ -11,7 +11,7 @@ use kekule::traj::{
     FrameBuffer, FrameView,
 };
 use kekule::{
-    molecule::{Atom, BondOrder, Element, MoleculeEditor},
+    molecule::{Atom, BondOrder, Element, TopologyEditor},
     topology::{AtomSelection, Topology},
 };
 use serde_json::{json, Value};
@@ -71,7 +71,7 @@ fn topology(path: &Path) -> Result<Arc<Topology>, Box<dyn Error>> {
     let mut words = input.split_whitespace();
     let atoms: usize = words.next().ok_or("missing atom count")?.parse()?;
     let bonds: usize = words.next().ok_or("missing bond count")?.parse()?;
-    let mut molecule = MoleculeEditor::new();
+    let mut molecule = TopologyEditor::new();
     let mut ids = Vec::with_capacity(atoms);
     for _ in 0..atoms {
         let element = Element::from_symbol(words.next().ok_or("missing element")?)

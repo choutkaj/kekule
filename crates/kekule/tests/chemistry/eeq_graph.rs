@@ -6,7 +6,8 @@
 use std::error::Error;
 
 use kekule::charges::{self, ChargeError, ChargeModelError, EeqGraph, PartialCharges};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::topology::Topology;
@@ -80,7 +81,7 @@ fn bond_orders_and_the_place_of_a_formal_charge_do_not_matter() {
     assert!((acetate[5] - acetate[6]).abs() < 1e-12);
     // Nor does it matter whether ammonia's bond to zinc is dative or single.
     let ammine = |order, nitrogen_charge, zinc_charge| {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let mut add = |number, charge| {
             let element = Element::from_atomic_number(number).unwrap();
             editor
@@ -142,7 +143,7 @@ fn hydrogens_must_be_atoms() {
 #[test]
 fn a_cluster_without_equilibrium_charges_fails() {
     const EDGE: usize = 6;
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let [iron, oxygen] = [26, 8].map(|number| Element::from_atomic_number(number).unwrap());
     let mut atoms = Vec::new();
     for index in 0..EDGE.pow(3) {

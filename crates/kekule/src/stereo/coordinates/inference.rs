@@ -116,7 +116,7 @@ impl CoordinateStereoMaterializationReport {
 /// - The errors of [`detect_stereo_candidates`] when perceiving a temporary
 ///   copy or detecting candidates fails.
 pub fn infer_coordinate_stereo(
-    mol: &Molecule,
+    mol: &Topology,
     positions: &Positions,
     options: CoordinateStereoOptions,
 ) -> Result<CoordinateStereoResult, StereoError> {
@@ -155,7 +155,7 @@ pub fn infer_coordinate_stereo(
 /// coordinates has the canonical SMILES of the molecule read from its
 /// SMILES. Keeps every inference when the analysis fails.
 fn without_dependent_configurations(
-    mol: &Molecule,
+    mol: &Topology,
     elements: Vec<StereoElement>,
     options: StereoSearchOptions,
 ) -> Vec<StereoElement> {
@@ -200,7 +200,7 @@ fn without_dependent_configurations(
 /// inferred element; and [`StereoError::InvalidStereo`] when the
 /// result fails stereo validation.
 pub fn materialize_coordinate_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     positions: &Positions,
     options: CoordinateStereoOptions,
 ) -> Result<CoordinateStereoMaterializationReport, StereoError> {
@@ -233,7 +233,7 @@ struct MoleculePositions<'a> {
 }
 
 impl<'a> MoleculePositions<'a> {
-    fn new(molecule: &Molecule, positions: &'a Positions) -> Self {
+    fn new(molecule: &Topology, positions: &'a Positions) -> Self {
         debug_assert_eq!(molecule.atom_count(), positions.len());
         let capacity = molecule
             .atom_ids()
@@ -259,7 +259,7 @@ impl AtomPositionSource for MoleculePositions<'_> {
 }
 
 fn infer_coordinate_stereo_elements(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     axes: &[StereoCandidate],
     candidates: &[StereoCandidate],
@@ -273,7 +273,7 @@ fn infer_coordinate_stereo_elements(
 }
 
 fn infer_coordinate_allenes(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     candidates: &[StereoCandidate],
 ) -> Vec<StereoElement> {
@@ -315,7 +315,7 @@ fn infer_coordinate_allenes(
 }
 
 fn infer_coordinate_tetrahedral(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     candidates: &[StereoCandidate],
 ) -> Vec<StereoElement> {
@@ -346,7 +346,7 @@ fn infer_coordinate_tetrahedral(
 }
 
 fn infer_coordinate_double_bonds(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     candidates: &[StereoCandidate],
 ) -> Vec<StereoElement> {
@@ -388,7 +388,7 @@ fn infer_coordinate_double_bonds(
 }
 
 fn infer_coordinate_axes(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     axes: &[StereoCandidate],
 ) -> Vec<StereoElement> {

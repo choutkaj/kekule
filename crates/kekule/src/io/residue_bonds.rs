@@ -15,7 +15,8 @@ use crate::ccd::{
 };
 use crate::diagnostics::{Format, FormatError};
 use crate::math::Point3;
-use crate::molecule::{AtomIndex, BondOrder, Element, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::molecule::{BondOrder, Element, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
 mod disulfides;

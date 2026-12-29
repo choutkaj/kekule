@@ -1,6 +1,6 @@
 use kekule::{
     charges::{ChargeError, ChargeOrigin, PartialCharges},
-    molecule::AtomIndex,
+    topology::AtomIndex,
     topology::{AtomIndex, Topology},
     units::{Angle, Length, MolarEnergy},
 };

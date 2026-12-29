@@ -19,11 +19,9 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
-use crate::molecule::{
-    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, Graph, ImplicitHydrogens, Molecule,
-    MoleculeEditor, SlotLiveness, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
-    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{Atom, AtomRadical, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, SlotLiveness, StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::molecule::{PerceptionError, PerceptionErrorKind};
 use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
 use crate::topology::{Topology, AtomIndex};
@@ -138,7 +136,7 @@ fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
 }
 
 fn apply_molfile_declared_valence(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     atom: AtomIndex,
     declaration: &MolfileAtom,
     declared_valence: u8,
@@ -208,7 +206,7 @@ fn apply_molfile_declared_valence(
 
 /// The represented graph before component partitioning and publication.
 struct StagedMolfile {
-    editor: MoleculeEditor,
+    editor: TopologyEditor,
     geometry: StagedCoordinates,
     source_stereo: Vec<SourceStereoBondMark>,
     /// Staged atoms whose drawing leaves their charge implicit.
@@ -262,7 +260,7 @@ impl ImplicitCharge {
 /// atom order, then gives the metal donors ([`is_metal_donor`]) no hydrogens,
 /// and finds the main-group metals at a valence their element does not allow.
 fn assign_implicit_charges(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     document: &MolfileDocument,
 ) -> BTreeMap<AtomIndex, Vec<ImplicitCharge>> {
     let atoms = editor
@@ -322,7 +320,7 @@ fn assign_implicit_charges(
     found
 }
 
-fn set_charge(editor: &mut MoleculeEditor, atom: AtomIndex, charge: i8) {
+fn set_charge(editor: &mut TopologyEditor, atom: AtomIndex, charge: i8) {
     editor
         .atom_mut(atom)
         .expect("staged atoms are live")
@@ -332,7 +330,7 @@ fn set_charge(editor: &mut MoleculeEditor, atom: AtomIndex, charge: i8) {
 /// Builds the represented graph from decoded atoms and bonds in source order,
 /// so staging IDs index the document's atom and bond blocks.
 fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatError> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut geometry =
         StagedCoordinates::with_atom_capacity(document.atoms().len(), LengthUnit::Angstrom)
             .map_err(chemistry)?;
@@ -1293,7 +1291,7 @@ pub(crate) fn interpret_molfile_document(
 /// parity at an atom without tetrahedral carriers marks no stereocenter and
 /// is skipped.
 fn install_v3000_atom_cfg(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     atom_map: &BTreeMap<AtomIndex, AtomIndex>,
     declarations: &[(AtomIndex, MolfileAtomParity, SourceLocation)],
     geometry: &dyn crate::algorithms::AtomPositionSource,
@@ -1407,7 +1405,7 @@ fn install_v3000_atom_cfg(
 }
 
 fn install_molfile_stereo_groups(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     atom_map: &BTreeMap<AtomIndex, AtomIndex>,
     groups: &[MolfileStereoGroup],
 ) -> Result<(), FormatError> {
@@ -1492,7 +1490,7 @@ pub(super) fn molfile_stereo_group_members_at_atom<L: SlotLiveness>(
 }
 
 pub(super) fn materialize_molfile_stereo_hydrogens(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     centers: impl IntoIterator<Item = AtomIndex>,
 ) {
     for center in centers {
@@ -1626,7 +1624,7 @@ pub(super) fn molfile_coordinate_stereo(
 }
 
 struct RawMolfileComponent {
-    editor: MoleculeEditor,
+    editor: TopologyEditor,
     geometry: StagedCoordinates,
     source_stereo: Vec<SourceStereoBondMark>,
     old_atoms: Vec<AtomIndex>,
@@ -1635,7 +1633,7 @@ struct RawMolfileComponent {
 }
 
 fn partition_molfile_staging(
-    staging: MoleculeEditor,
+    staging: TopologyEditor,
     geometry: &StagedCoordinates,
     source_stereo: &[SourceStereoBondMark],
 ) -> Result<Vec<RawMolfileComponent>, FormatError> {
@@ -1643,7 +1641,7 @@ fn partition_molfile_staging(
     let mut result = Vec::new();
     for old_atoms in graph.connected_components() {
         let atom_set = old_atoms.iter().copied().collect::<BTreeSet<_>>();
-        let mut editor = crate::molecule::MoleculeEditor::new();
+        let mut editor = crate::molecule::TopologyEditor::new();
         let mut atom_map = BTreeMap::new();
         let mut component_geometry =
             StagedCoordinates::with_atom_capacity(old_atoms.len(), geometry.unit())

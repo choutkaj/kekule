@@ -8,7 +8,8 @@ use kekule::diagnostics::{DiagnosticKind, Format, Resource};
 use kekule::formats::{AltLocPolicy, StructureSetInterpretOptions};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::MmcifWriteOptions;
-use kekule::molecule::{AtomIndex, Molecule};
+use kekule::molecule::Molecule;
+use kekule::topology::AtomIndex;
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,

@@ -1,5 +1,6 @@
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, AtomIndex, BondOrder, Element};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::AtomIndex;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue};
 use kekule::structure::{Positions, Structure, StructureEditor, StructureError, StructureSet};
 use kekule::topology::{

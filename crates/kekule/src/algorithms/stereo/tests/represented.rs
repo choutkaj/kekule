@@ -1,11 +1,8 @@
 //! Validation, candidate detection and installation of represented stereo.
 
-use crate::molecule::{
-    AtomIndex, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
-    ImplicitHydrogens, MoleculeError, Perception, PerceptionError, PerceptionErrorKind,
-    StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
-    TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, Perception, PerceptionError, PerceptionErrorKind, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::TopologyEditError;
+use crate::topology::AtomIndex;
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, mark_all_fresh, oxygen,
     perceive, read_smiles,
@@ -17,7 +14,7 @@ use crate::{
 
 #[test]
 fn stereo_validation_reports_invalid_local_elements_without_mutating() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let a = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let b = mol
@@ -69,7 +66,7 @@ fn stereo_validation_reports_invalid_local_elements_without_mutating() {
 
 #[test]
 fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
-    let mut tetrahedral = crate::molecule::MoleculeEditor::new();
+    let mut tetrahedral = crate::molecule::TopologyEditor::new();
     let center = tetrahedral
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -119,7 +116,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
     crate::molecule::validate_represented_stereo(tetrahedral.graph())
         .expect("implicit lone-pair availability is chemically interpretive");
 
-    let mut double_bond = crate::molecule::MoleculeEditor::new();
+    let mut double_bond = crate::molecule::TopologyEditor::new();
     let left = double_bond
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -152,7 +149,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
         }]
     );
 
-    let mut axis = crate::molecule::MoleculeEditor::new();
+    let mut axis = crate::molecule::TopologyEditor::new();
     let axis_left = axis.add_atom(carbon()).expect("atom identifier capacity");
     let axis_right = axis.add_atom(carbon()).expect("atom identifier capacity");
     let axis_bond = axis
@@ -401,7 +398,7 @@ fn perception_installation_rejects_a_descriptor_for_the_wrong_stereo_geometry() 
 
 #[test]
 fn stereo_validation_accepts_structural_axis_elements() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_carrier = mol
@@ -458,7 +455,7 @@ fn stereo_validation_accepts_structural_axis_elements() {
 
 #[test]
 fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
-    let mut editor = crate::molecule::MoleculeEditor::new();
+    let mut editor = crate::molecule::TopologyEditor::new();
     let center = editor
         .add_atom(carbon().with_hydrogens(ImplicitHydrogens::Fixed(1)))
         .expect("atom identifier capacity");
@@ -508,7 +505,7 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
     // the ID it would receive after the removed slot.
     assert_eq!(
         editor.add_stereo_element(element.clone()),
-        Err(MoleculeError::InvalidStereoReference(
+        Err(TopologyEditError::invalid_stereo(
             StereoViolation::ImplicitHydrogenCarrierMismatch {
                 element: StereoElementId::new(1),
                 atom: center,

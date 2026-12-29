@@ -28,7 +28,8 @@ fn a_missing_bundle_names_its_file() {
 mod ash {
     use kekule::charges::{self, ChargeError};
     use kekule::diagnostics::ErrorChain;
-    use kekule::molecule::{AtomIndex, Element, Molecule};
+    use kekule::molecule::{Element, Molecule};
+    use kekule::topology::AtomIndex;
     use kekule::smiles;
     use kekule::topology::{MoleculeInstanceId, Topology};
     use kekule_nagl::{NaglError, NaglErrorKind, NaglModel, NaglOrigin, NaglSource};

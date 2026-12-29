@@ -11,7 +11,7 @@ pub struct PreparedTarget<'a> {
 }
 impl<'a> PreparedTarget<'a> {
     /// Prepares `target` for repeated queries. No perception is run.
-    pub fn new(target: &'a Molecule) -> Self {
+    pub fn new(target: &'a Topology) -> Self {
         Self {
             data: engine::TargetData::new([target]),
         }

@@ -9,7 +9,7 @@
 //! use kekule::prelude::*;
 //! use kekule::math::Point3;
 //!
-//! let mut editor = MoleculeEditor::new();
+//! let mut editor = TopologyEditor::new();
 //! let carbon = editor.add_atom(Atom::new(Element::from_symbol("C").unwrap()))?;
 //! let oxygen = Atom::new(Element::O).with_hydrogens(ImplicitHydrogens::Fixed(1));
 //! let oxygen = editor.add_atom(oxygen)?;
@@ -25,8 +25,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::molecule::{
-    Atom, Bond, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
-};
+pub use crate::molecule::{Atom, Bond, BondOrder, Element, ImplicitHydrogens, Molecule};
+pub use crate::topology::TopologyEditor;
 pub use crate::structure::{Positions, Structure};
 pub use crate::topology::Topology;

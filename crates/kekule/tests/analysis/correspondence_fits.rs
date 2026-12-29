@@ -6,12 +6,13 @@ use kekule::alignment::{
 };
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology};
 
 fn structure(points: &[Point3]) -> Structure {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in points {
         let atom = editor

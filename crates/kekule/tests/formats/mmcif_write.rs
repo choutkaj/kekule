@@ -5,7 +5,8 @@ use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
-use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, AtomRadical, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::provenance::EntityKind;
 use kekule::sdf;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
@@ -188,7 +189,7 @@ fn omitted_stereo_reads_back_from_the_coordinates() {
 }
 
 fn atom_structure(atom: Atom) -> Structure {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom).unwrap();
     let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
     Structure::new(topology, Positions::zeros(1)).unwrap()
@@ -251,7 +252,7 @@ fn atom_maps_and_zero_order_bonds_fail_unless_omitted() {
     let (_, report) = mmcif::write([&mapped], omit_chemistry()).unwrap();
     assert_eq!(report.omissions(), [WriteOmission::AtomMaps { atoms: 1 }]);
 
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let ions = [("Na", 1), ("Cl", -1)].map(|(symbol, charge)| {
         let atom = Atom::new(Element::from_symbol(symbol).unwrap()).with_formal_charge(charge);
         editor.add_atom(atom).unwrap()
@@ -275,7 +276,7 @@ fn atom_maps_and_zero_order_bonds_fail_unless_omitted() {
 
 /// Two carbons joined by a bond of `order`, as one non-polymer molecule.
 fn carbon_pair(order: BondOrder) -> (Structure, MmcifEntityClassifications) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let [left, right] = [(); 2].map(|()| {
         editor
             .add_atom(Atom::new(Element::from_symbol("C").unwrap()))

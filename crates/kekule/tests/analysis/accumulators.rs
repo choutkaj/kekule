@@ -391,7 +391,7 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
         ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1]), (ids[1], ids[0])], cutoff),
         Err(ObservationError::DuplicatePair { pair: 1 })
     ));
-    let invalid = AtomIndex::new(ids[0].instance(), kekule::molecule::AtomIndex::new(99));
+    let invalid = AtomIndex::new(ids[0].instance(), kekule::topology::AtomIndex::new(99));
     assert!(matches!(
         ContactOccupancyAccumulator::new(&top, [(ids[0], invalid)], cutoff),
         Err(ObservationError::Selection(SelectionError::InvalidAtomId(

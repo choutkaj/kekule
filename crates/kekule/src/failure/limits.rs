@@ -36,7 +36,7 @@ pub enum Resource {
     Bonds,
     /// Hydrogen atoms an operation would add.
     Hydrogens,
-    /// Molecule definitions or instances.
+    /// Molecules of a topology.
     Components,
     /// Nodes of a query expression or of all expressions of a query.
     ExpressionNodes,

@@ -46,7 +46,7 @@ impl ValenceOptions {
 /// whose [`violations`](PerceptionError::violations) hold one [`ValenceViolation`]
 /// per atom whose valence or hydrogen state is invalid.
 pub fn perceive_valence(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     model: ValenceModel,
     options: ValenceOptions,
 ) -> Result<(), PerceptionError> {
@@ -58,7 +58,7 @@ pub fn perceive_valence(
 }
 
 pub(crate) fn rdkit_valence_assignments(
-    mol: &Molecule,
+    mol: &Topology,
     options: ValenceOptions,
 ) -> Result<BTreeMap<AtomIndex, u8>, PerceptionError> {
     let mut assignments = BTreeMap::new();

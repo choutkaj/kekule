@@ -1,9 +1,9 @@
 use std::fmt;
 
 use crate::algorithms::canonicalize_represented_chemistry;
-use crate::molecule::{
-    AtomIndex, BondIndex, MoleculeEditor, MoleculeError, StereoElementId, StereoViolation,
-};
+use crate::molecule::{StereoElementId, StereoViolation};
+use crate::topology::{TopologyEditor, TopologyEditError};
+use crate::topology::{AtomIndex, BondIndex};
 
 use super::source_stereo::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
@@ -105,7 +105,7 @@ pub(crate) enum SourceStereoNormalizationIssue {
         kind: SourceStereoBondMarkKind,
     },
     InvalidStereo(StereoViolation),
-    CouldNotCreateStereoElement(MoleculeError),
+    CouldNotCreateStereoElement(TopologyEditError),
 }
 
 /// Collected failure to canonicalize source-declared stereochemistry.
@@ -255,7 +255,7 @@ impl SourceStereoNormalizationError {
 /// canonicalization clears all derived perception state so interpretation
 /// publishes represented chemistry only.
 pub(crate) fn canonicalize_molecule_for_publication(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     geometry: Option<&dyn crate::algorithms::AtomPositionSource>,
     source_stereo: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, NormalizationError> {

@@ -1,5 +1,6 @@
 use crate::descriptors;
-use crate::molecule::{AtomIndex, BondIndex, BondOrder, ValenceModel, ValenceValidation};
+use crate::molecule::{BondOrder, ValenceModel, ValenceValidation};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::rings::RingPerceptionOptions;
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
 
@@ -19,7 +20,7 @@ fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<Bon
 
 #[test]
 fn rdkit_strict_handles_empty_single_and_linear_molecules() {
-    let empty = crate::molecule::MoleculeEditor::new();
+    let empty = crate::molecule::TopologyEditor::new();
     let empty = empty.into_unchecked();
     assert!(
         descriptors::rotatable_bonds(&empty, RotatableBondOptions::STRICT)
@@ -27,7 +28,7 @@ fn rdkit_strict_handles_empty_single_and_linear_molecules() {
             .is_empty()
     );
 
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     builder.add_atom(carbon()).expect("single carbon");
     let single = builder.finish().expect("single atom is connected");
     assert!(
@@ -181,7 +182,7 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
         BondOrder::Quadruple,
         BondOrder::Dative,
     ] {
-        let mut builder = crate::molecule::MoleculeEditor::new();
+        let mut builder = crate::molecule::TopologyEditor::new();
         let atoms = (0..4)
             .map(|index| {
                 // Sulfur accommodates the high represented valence when the

@@ -6,15 +6,14 @@ use crate::query::*;
 use crate::smarts::{self, SmartsParseOptions};
 use crate::substructure::{self, *};
 
-use crate::molecule::{
-    Atom, BondOrder, DoubleBondOrientation, Element, Molecule, TetrahedralOrientation,
-};
+use crate::molecule::{Atom, BondOrder, DoubleBondOrientation, Element, TetrahedralOrientation};
+use crate::topology::Topology;
 use crate::perception::rings::RingPerceptionOptions;
 use crate::test_fixtures::{
     byte_offset, carbon, deterministic_text_mutations, perceive, read_smiles,
 };
 
-fn perceived(input: &str) -> Molecule {
+fn perceived(input: &str) -> Topology {
     let mut molecule = read_smiles(input).expect("test target should parse");
     perceive(&mut molecule).expect("test target should perceive");
     molecule
@@ -637,7 +636,7 @@ fn total_connectivity_counts_graph_declared_and_inferred_hydrogens() {
 #[test]
 fn connectivity_includes_zero_and_dative_graph_neighbors() {
     for order in [BondOrder::Zero, BondOrder::Dative] {
-        let mut editor = crate::molecule::MoleculeEditor::new();
+        let mut editor = crate::molecule::TopologyEditor::new();
         let nitrogen = editor
             .add_atom(Atom::new(Element::from_symbol("N").unwrap()))
             .unwrap();
@@ -952,7 +951,7 @@ fn programmatic_bond_predicates_keep_their_represented_meaning() {
 
 #[test]
 fn matcher_requires_only_the_perception_used_by_the_ir() {
-    let mut raw = crate::molecule::MoleculeEditor::new();
+    let mut raw = crate::molecule::TopologyEditor::new();
     let first = raw.add_atom(carbon()).expect("atom identifier capacity");
     let second = raw.add_atom(carbon()).expect("atom identifier capacity");
     raw.add_bond(first, second, BondOrder::Single).unwrap();

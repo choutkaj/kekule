@@ -507,7 +507,7 @@ fn saturated_and_unsupported_parts_do_not_hide_supported_groups() {
 
 #[test]
 fn edited_ids_compact_before_reconstruction_and_enumeration() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let dead = editor.add_atom(carbon.clone()).unwrap();
     editor.delete_atom(dead).unwrap();
@@ -526,7 +526,7 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
     let [a, b, c, d] = [a, b, c, d].map(|atom| ids.atom(atom).unwrap());
     assert_eq!(
         [a, b, c, d],
-        [0, 1, 2, 3].map(kekule::molecule::AtomIndex::new)
+        [0, 1, 2, 3].map(kekule::topology::AtomIndex::new)
     );
     m.perceive().unwrap();
     let state = m.perception().clone();
@@ -546,8 +546,8 @@ fn edited_ids_compact_before_reconstruction_and_enumeration() {
         .unwrap()
         .with_conjugation(
             ConjugationModel::RdkitLike,
-            vec![a, kekule::molecule::AtomIndex::new(4)],
-            vec![kekule::molecule::BondIndex::new(3)],
+            vec![a, kekule::topology::AtomIndex::new(4)],
+            vec![kekule::topology::BondIndex::new(3)],
         )
         .unwrap()
         .build();

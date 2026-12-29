@@ -2,7 +2,9 @@
 //! with its enhanced stereo groups kept.
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomIndex, Molecule, MoleculeEditor};
+use kekule::molecule::Molecule;
+use kekule::topology::TopologyEditor;
+use kekule::topology::AtomIndex;
 use kekule::stereo::cleanup::detect_stereo_candidates;
 use kekule::stereo::coordinates::{
     infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
@@ -99,7 +101,7 @@ fn asserted(
     stored: &[StereoElementKind],
     grouped: usize,
     group: StereoGroupKind,
-) -> (MoleculeEditor, Vec<StereoElementId>) {
+) -> (TopologyEditor, Vec<StereoElementId>) {
     let mut editor = read_smiles(BARE).unwrap().to_editor();
     let ids = stored
         .iter()
@@ -117,7 +119,7 @@ fn asserted(
     (editor, ids)
 }
 
-fn kinds_of(editor: &MoleculeEditor) -> Vec<StereoElementKind> {
+fn kinds_of(editor: &TopologyEditor) -> Vec<StereoElementKind> {
     let mut kinds = editor
         .stereo_elements()
         .map(|(_, element)| element.kind.clone())
@@ -126,7 +128,7 @@ fn kinds_of(editor: &MoleculeEditor) -> Vec<StereoElementKind> {
     kinds
 }
 
-fn groups_of(editor: &MoleculeEditor) -> Vec<(StereoGroupKind, Vec<usize>)> {
+fn groups_of(editor: &TopologyEditor) -> Vec<(StereoGroupKind, Vec<usize>)> {
     editor
         .stereo_groups()
         .map(|(_, group)| {

@@ -4,7 +4,8 @@ use kekule::diagnostics::TopologyMismatch;
 use std::error::Error;
 use std::sync::Arc;
 
-use kekule::molecule::{Atom, Element, Molecule, MoleculeEditor, MoleculePublicationError};
+use kekule::molecule::{Atom, Element, Molecule};
+use kekule::topology::{TopologyEditor, TopologyEditError};
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::TopologySubsetError;
 use kekule::topology::{SelectionError, Topology};
@@ -14,7 +15,7 @@ fn atom(symbol: &str) -> Atom {
 }
 
 fn oxygen() -> Molecule {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom("O")).unwrap();
     editor.finish().unwrap()
 }
@@ -112,8 +113,8 @@ fn topology_subset_errors_expose_wrapped_causes() {
         SelectionError::TopologyMismatch(TopologyMismatch::Selection).to_string()
     );
     assert!(error.source().is_none());
-    let error = TopologySubsetError::Publication(MoleculePublicationError::EmptyGraph);
-    assert!(error.source().unwrap().is::<MoleculePublicationError>());
+    let error = TopologySubsetError::Publication(TopologyEditError::EmptyGraph);
+    assert!(error.source().unwrap().is::<TopologyEditError>());
     assert!(TopologySubsetError::EmptySelection.source().is_none());
 }
 

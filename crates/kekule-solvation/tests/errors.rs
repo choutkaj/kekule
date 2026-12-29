@@ -4,7 +4,8 @@ use std::error::Error;
 
 use kekule::charges::{assign, FormalCharges};
 use kekule::diagnostics::ErrorChain;
-use kekule::molecule::{AtomIndex, Element};
+use kekule::molecule::Element;
+use kekule::topology::AtomIndex;
 use kekule::perception::PreparationError;
 use kekule::topology::{AtomIndex, MoleculeDefinitionId, MoleculeInstanceId};
 use kekule_solvation::{AlpbParameters, GbsaPotential, SolvationError, SolvationErrorKind};

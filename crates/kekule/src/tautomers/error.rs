@@ -4,7 +4,8 @@ use std::fmt;
 use crate::algorithms::HydrogenTransformError;
 use crate::diagnostics::FormatError;
 use crate::failure::{Cancelled, LimitExceeded};
-use crate::molecule::{AtomIndex, MoleculePublicationError};
+use crate::topology::TopologyEditError;
+use crate::topology::AtomIndex;
 
 /// Tautomers could not be enumerated.
 #[derive(Debug, Clone)]
@@ -23,7 +24,7 @@ pub enum TautomerError {
     /// see the source.
     Identity(Box<FormatError>),
     /// A tautomer could not be published; see the source.
-    Publication(MoleculePublicationError),
+    Publication(TopologyEditError),
     /// Ranking the atoms of a tautomer exceeded a built-in limit.
     LimitExceeded(LimitExceeded),
     /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped

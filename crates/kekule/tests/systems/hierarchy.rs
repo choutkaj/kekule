@@ -1,4 +1,5 @@
-use kekule::molecule::{Atom, Element, MoleculeEditor};
+use kekule::molecule::{Atom, Element};
+use kekule::topology::TopologyEditor;
 use kekule::topology::{
     edit::TopologyEditor, AtomSiteId, AtomSiteMetadata, AtomSiteView, ChainIndex, ChainView,
     HierarchyIdKind, AtomIndex, MoleculeClass, ResidueIndex, ResidueView, AtomIndex,
@@ -10,7 +11,7 @@ fn atom(symbol: &str) -> Atom {
 
 #[test]
 fn hierarchy_views_read_what_the_editor_staged() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atom = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();

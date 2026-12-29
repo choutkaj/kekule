@@ -13,7 +13,7 @@ pub use violation::{StereoValidationError, StereoViolation};
 /// Parser provenance and source-format marks are deliberately not canonical
 /// stereo payload.
 /// Each atom or bond focus has at most one assertion; changing a configuration
-/// uses [`MoleculeEditor::replace_stereo_element`].
+/// uses [`TopologyEditor::replace_stereo_element`].
 /// Structural equality compares the stored assertion and group ID. It does not
 /// identify equivalent enhanced-group representatives under joint inversion;
 /// canonical SMILES normalizes that equivalence for supported encodings.
@@ -28,17 +28,17 @@ pub struct StereoElement {
 impl StereoElement {
     /// Creates an ungrouped stereo assertion for checked molecule insertion.
     ///
-    /// [`MoleculeEditor::add_stereo_element`] canonicalizes carrier and endpoint
+    /// [`TopologyEditor::add_stereo_element`] canonicalizes carrier and endpoint
     /// conventions before storing it.
     pub fn new(kind: StereoElementKind) -> Self {
         Self { kind, group: None }
     }
 
-    /// Owning relation group, assigned only by [`MoleculeEditor::add_stereo_group`].
+    /// Owning relation group, assigned only by [`TopologyEditor::add_stereo_group`].
     ///
     /// An element read from a molecule reports its group;
-    /// [`MoleculeEditor::add_stereo_element`] rejects a grouped element, and
-    /// [`MoleculeEditor::remove_stereo_element`] returns the element ungrouped.
+    /// [`TopologyEditor::add_stereo_element`] rejects a grouped element, and
+    /// [`TopologyEditor::remove_stereo_element`] returns the element ungrouped.
     pub const fn group(&self) -> Option<StereoGroupId> {
         self.group
     }

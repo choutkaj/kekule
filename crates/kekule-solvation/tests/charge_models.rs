@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use common::{assert_close, charges, golden, golden_eeq_graph, structure};
 use kekule::charges::{assign, ChargeModelName, ChargeOrigin, EeqGraph, Gasteiger, PartialCharges};
-use kekule::molecule::{AtomIndex, Molecule};
+use kekule::molecule::Molecule;
+use kekule::topology::AtomIndex;
 use kekule::perception::PreparationError;
 use kekule::topology::{
     AtomIndex, MoleculeDefinitionId, MoleculeInstanceId, Topology, AtomIndex,

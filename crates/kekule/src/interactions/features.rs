@@ -10,7 +10,9 @@ use crate::algorithms::{
     default_ring_set, has_default_aromaticity, has_default_valence, is_metal, perceive_molecule,
 };
 use crate::math::{self, Point3, Vector3};
-use crate::molecule::{AtomIndex, BondOrder, Element, Molecule};
+use crate::molecule::{BondOrder, Element};
+use crate::topology::Topology;
+use crate::topology::AtomIndex;
 use crate::structure::AsStructureView;
 use crate::topology::{AtomIndex, MoleculeDefinitionId, Topology, AtomIndex};
 
@@ -540,7 +542,7 @@ impl Site {
 }
 
 impl Local {
-    fn classify(molecule: &Molecule, perceived: bool) -> Self {
+    fn classify(molecule: &Topology, perceived: bool) -> Self {
         let aromaticity = molecule.perception().aromaticity();
         let sites = molecule
             .atom_ids()

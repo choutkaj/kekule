@@ -11,10 +11,10 @@ use crate::algorithms::{
 use crate::failure::{Countable, LengthMismatch, LimitExceeded, Resource};
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{
-    Atom, AtomIndex, BondIndex, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, MoleculeEditor,
-    MoleculeError, SlotLiveness,
-};
+use crate::molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::topology::Topology;
+use crate::topology::{TopologyEditor, TopologyEditError};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::structure::{Positions, StructureEditor, StructureError};
 use crate::topology::edit::{AtomIndex, BondIndex};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
@@ -490,7 +490,7 @@ pub enum BondOrderError {
     /// the molecule in parts.
     SearchLimit(LimitExceeded),
     /// The molecule draft rejected an assigned order; see the source.
-    Molecule(MoleculeError),
+    Topology(TopologyEditError),
     /// The structure draft rejected an assigned order, charge or hydrogen
     /// count; see the source.
     Structure(StructureError),
@@ -507,7 +507,7 @@ impl fmt::Display for BondOrderError {
             ),
             Self::SearchLimit(_) => formatter
                 .write_str("Bond order assignment exceeds its search limit. Raise the limit."),
-            Self::Molecule(_) | Self::Structure(_) => {
+            Self::Topology(_) | Self::Structure(_) => {
                 formatter.write_str("Cannot apply the assigned bond orders and charges.")
             }
         }
@@ -519,7 +519,7 @@ impl std::error::Error for BondOrderError {
         match self {
             Self::PositionCountMismatch(_) | Self::InvalidAtom { .. } => None,
             Self::SearchLimit(error) => Some(error),
-            Self::Molecule(error) => Some(error),
+            Self::Topology(error) => Some(error),
             Self::Structure(error) => Some(error),
         }
     }
@@ -960,7 +960,7 @@ fn graph_sites<L: SlotLiveness>(
 /// - [`BondOrderError::SearchLimit`] when the search exceeds
 ///   [`BondOrderOptions::max_search_states`].
 pub fn infer_bond_orders(
-    molecule: &Molecule,
+    molecule: &Topology,
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<BondOrderAssignment, BondOrderError> {
@@ -986,10 +986,10 @@ pub fn infer_bond_orders(
 ///
 /// # Errors
 ///
-/// The errors of [`infer_bond_orders`], and [`BondOrderError::Molecule`]
+/// The errors of [`infer_bond_orders`], and [`BondOrderError::Topology`]
 /// when the draft rejects an assigned order.
 pub fn assign_bond_orders(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     positions: &Positions,
     options: &BondOrderOptions,
 ) -> Result<BondOrderAssignment, BondOrderError> {
@@ -1002,7 +1002,7 @@ pub fn assign_bond_orders(
         if assignment.order(index).is_some() {
             staged
                 .set_bond_order(sites.bond_ids[index], order)
-                .map_err(BondOrderError::Molecule)?;
+                .map_err(BondOrderError::Topology)?;
         }
         for atom in bond.atoms {
             valence[atom] += usize::from(kept_valence(order));

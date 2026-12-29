@@ -6,7 +6,8 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::structure::{Geometry, OrderPlace};
 use kekule::topology::Topology;
 use kekule::traj::io::{open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits, TrajectoryOpenOptions};
@@ -22,7 +23,7 @@ struct Case {
 }
 
 fn topology(symbols: &[&str]) -> Arc<Topology> {
-    let mut graph = MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let mut previous = None;
     for symbol in symbols {
         let atom = graph

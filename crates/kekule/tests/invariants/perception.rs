@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use kekule::smiles::{self, SmilesWriteOptions};
-use kekule::{molecule::AtomIndex, perception::Perception};
+use kekule::{topology::AtomIndex, perception::Perception};
 
 use crate::corpus::{assert_invariant, molecules};
 use crate::support::{cip_labels, try_cip_labels};

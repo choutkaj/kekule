@@ -188,8 +188,8 @@ fn permutation_parity(values: &[i64]) -> u8 {
 /// double-bond and atropisomer reference carriers.
 fn reference_carrier(
     component: &Component,
-    center: kekule::molecule::AtomIndex,
-    other: kekule::molecule::AtomIndex,
+    center: kekule::topology::AtomIndex,
+    other: kekule::topology::AtomIndex,
 ) -> Result<i64, Failure> {
     Ok(component
         .molecule

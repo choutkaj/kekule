@@ -1,10 +1,8 @@
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::math::Point3;
-use crate::molecule::{
-    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
-    ImplicitHydrogens, Molecule, MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{Atom, AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::structure::{Positions, Structure};
 use crate::test_fixtures::{
@@ -1325,7 +1323,7 @@ M  END
 
 #[test]
 fn mol_v3000_writer_round_trips_supported_metadata() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     molecule
         .properties_mut()
         .owner_mut()
@@ -1422,7 +1420,7 @@ fn mol_writers_reject_radical_states_that_require_guessing_or_losing_spin() {
         let mut atom = carbon();
         atom.radical = Some(radical);
         atom.hydrogens = ImplicitHydrogens::Fixed(0);
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
         let molecule = editor.finish().unwrap();
         for result in [
@@ -1515,7 +1513,7 @@ fn v3000_explicit_zero_radical_matches_the_default() {
 
 #[test]
 fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -1537,7 +1535,7 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
     .message()
     .contains("needs coordinates"));
 
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");

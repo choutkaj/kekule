@@ -10,9 +10,8 @@ use crate::ccd::is_cysteine;
 use crate::diagnostics::Cancellation;
 use crate::math::Point3;
 use crate::molecule::valence_model::is_s_block_metal;
-use crate::molecule::{
-    AtomIndex, BondOrder, Element, Molecule, StereoCarrier, StereoElement, StereoElementKind,
-};
+use crate::molecule::{BondOrder, Element, Molecule, StereoCarrier, StereoElement, StereoElementKind};
+use crate::topology::AtomIndex;
 use crate::parallel::Run;
 use crate::structure::{Structure, StructureEditor, StructureError};
 use crate::topology::edit::{AtomIndex, EditCorrespondence};

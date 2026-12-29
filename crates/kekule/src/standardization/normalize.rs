@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 
 use super::error::StandardizationError;
 use super::mixture::{Edit, Edited, Mixture, Part, StandardizationChange};
-use crate::molecule::{AtomIndex, BondOrder};
+use crate::molecule::BondOrder;
+use crate::topology::AtomIndex;
 use crate::query::QueryGraph;
 use crate::smarts;
 

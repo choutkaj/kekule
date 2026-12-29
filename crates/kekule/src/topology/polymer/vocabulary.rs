@@ -1,7 +1,6 @@
 //! Polymer kinds, backbone roles, the atom-name aliases they accept, and
 //! the atom name they read.
 
-use crate::topology::AtomSiteMetadata;
 
 /// The kind of polymer a monomer links into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,13 +139,6 @@ pub fn backbone_role(kind: PolymerKind, name: &str) -> Option<BackboneRole> {
         .chain(ALIASES)
         .find(|&(wanted, role)| role.kind() == kind && names_match(name, wanted))
         .map(|(_, role)| role)
-}
-
-/// The atom name of an atom site that polymer roles read: its label atom
-/// name, which follows the Chemical Component Dictionary, else its author
-/// atom name.
-pub fn atom_name(metadata: &AtomSiteMetadata) -> Option<&str> {
-    metadata.label_atom_id().or(metadata.auth_atom_id())
 }
 
 /// Whether `name` spells `wanted`, ignoring ASCII case, with `*` and `’`

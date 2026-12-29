@@ -21,7 +21,8 @@ use std::sync::{Arc, Barrier};
 use std::time::Instant;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::structure::StructureSetRead;
 use kekule::topology::Topology;
 use kekule::traj::io::xtc::XtcWriter;
@@ -195,7 +196,7 @@ fn benchmark(
 
 /// A chain of `atoms` carbons.
 fn topology(atoms: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
-    let mut molecule = MoleculeEditor::new();
+    let mut molecule = TopologyEditor::new();
     let carbon = Element::from_symbol("C").ok_or("carbon is a built-in element")?;
     let mut previous = None;
     for _ in 0..atoms {

@@ -2,7 +2,8 @@
 
 use crate::diagnostics::{Countable, IndexOutOfRange};
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use crate::molecule::{Atom, BondOrder, Element};
+use crate::topology::TopologyEditor;
 use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use crate::structure::{Forces, Geometry, OrderPlace, Positions, Velocities};
 use crate::topology::TopologyBuilder;
@@ -72,7 +73,7 @@ impl SeekableTrajectoryReader for MemoryTrajectoryReader<'_> {
 }
 
 fn linear_carbon_topology(atom_count: usize) -> Arc<Topology> {
-    let mut graph = MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let atoms = (0..atom_count)
         .map(|_| {
             graph

@@ -6,7 +6,8 @@
 //! Release_2026_03_3; see THIRD_PARTY.md.
 use std::collections::BTreeSet;
 
-use kekule::molecule::{AtomIndex, BondIndex, BondOrder, Molecule};
+use kekule::molecule::{BondOrder, Molecule};
+use kekule::topology::{AtomIndex, BondIndex};
 use kekule::perception::hybridization::Hybridization;
 use kekule::topology::MoleculeDefinitionId;
 

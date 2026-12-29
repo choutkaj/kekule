@@ -145,7 +145,7 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
 #[test]
 fn mmcif_writer_rejects_ambiguous_atom_identity() {
     let carbon = Element::from_symbol("C").unwrap();
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let left = graph
         .add_atom(Atom::new(carbon))
         .expect("atom identifier capacity");
@@ -444,7 +444,7 @@ fn provenance_with_entity_kinds(
 }
 
 fn small_single_atom_structure(element: &str) -> Structure {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     graph
         .add_atom(Atom::new(Element::from_symbol(element).unwrap()))
         .unwrap();
@@ -460,7 +460,7 @@ fn hierarchical_single_atom_structure(
     atom_name: &str,
     element: &str,
 ) -> Structure {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let atom = graph
         .add_atom(Atom::new(Element::from_symbol(element).unwrap()))
         .unwrap();
@@ -491,7 +491,7 @@ fn hierarchical_single_atom_structure(
 }
 
 fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Structure {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let atoms = components
         .iter()
         .map(|_| {

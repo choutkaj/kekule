@@ -22,7 +22,9 @@ use crate::ccd::{
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
-use crate::molecule::{AtomIndex, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
+use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 
 use crate::io::macromolecular as raw;
 
@@ -113,7 +115,7 @@ pub(super) fn record_evidence(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn complete_editor_connectivity<'a>(
     catalog: &ConnectivityCatalog,
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     atoms: impl IntoIterator<Item = StagedAtomProvenance<'a>>,
     listed: &[ListedBond],
     coordination: &BTreeMap<AtomIndex, usize>,
@@ -626,7 +628,7 @@ type DictionaryResidueCharges = (Option<BTreeMap<AtomIndex, Option<i8>>>, Vec<(S
 
 /// Whether an atom with inferred hydrogens has an allowed valence with
 /// `charge` at its bonds.
-fn holds_charge(graph: &MoleculeEditor, atom_id: AtomIndex, charge: i8) -> bool {
+fn holds_charge(graph: &TopologyEditor, atom_id: AtomIndex, charge: i8) -> bool {
     graph.atom(atom_id).is_some_and(|atom| {
         let mut charged = atom.clone();
         charged.formal_charge = charge;
@@ -636,8 +638,8 @@ fn holds_charge(graph: &MoleculeEditor, atom_id: AtomIndex, charge: i8) -> bool 
 
 struct Resolver<'r, 'g> {
     catalog: &'r ConnectivityCatalog,
-    graph: &'g mut MoleculeEditor,
-    source_aromatic_bonds: &'g mut BTreeSet<crate::molecule::BondIndex>,
+    graph: &'g mut TopologyEditor,
+    source_aromatic_bonds: &'g mut BTreeSet<crate::topology::BondIndex>,
     evidence: &'g mut BondEvidenceMap,
     issues: &'g mut Vec<raw::Finding>,
     /// Metal coordination records between residues, counted per atom.
@@ -2781,11 +2783,11 @@ fn resolve_branch_residue<'a>(
 }
 
 fn add_bond_if_missing(
-    graph: &mut MoleculeEditor,
+    graph: &mut TopologyEditor,
     left: AtomIndex,
     right: AtomIndex,
     source_order: SourceBondOrder,
-    source_aromatic_bonds: &mut BTreeSet<crate::molecule::BondIndex>,
+    source_aromatic_bonds: &mut BTreeSet<crate::topology::BondIndex>,
 ) -> Result<(), FormatError> {
     let existing = graph
         .require_bond_between(left, right)

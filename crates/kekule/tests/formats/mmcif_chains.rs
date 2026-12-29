@@ -6,7 +6,9 @@ use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
-use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
+use kekule::topology::AtomIndex;
 use kekule::pdb;
 use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure, StructureEditor};
@@ -294,7 +296,7 @@ fn a_molecule_outside_the_hierarchy_takes_a_name_no_chain_states() {
     editor
         .set_chain_identifiers(chain, "B", Some("M2".to_owned()))
         .unwrap();
-    let mut sodium = MoleculeEditor::new();
+    let mut sodium = TopologyEditor::new();
     sodium
         .add_atom(Atom::new(Element::from_symbol("Na").unwrap()).with_formal_charge(1))
         .unwrap();
@@ -329,7 +331,7 @@ fn a_site_without_an_author_id_takes_the_one_its_chain_states() {
     let mut editor = StructureEditor::new();
     let chain = editor.add_chain("A", None).unwrap();
     for (sequence, author) in [(1, Some("A".to_owned())), (2, None)] {
-        let mut water = MoleculeEditor::new();
+        let mut water = TopologyEditor::new();
         water
             .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
             .unwrap();
@@ -381,7 +383,7 @@ fn add_ion(
     sequence: &str,
     position: [f64; 3],
 ) {
-    let mut ion = MoleculeEditor::new();
+    let mut ion = TopologyEditor::new();
     ion.add_atom(Atom::new(Element::from_symbol(element).unwrap()).with_formal_charge(charge))
         .unwrap();
     let [x, y, z] = position;
@@ -545,7 +547,7 @@ fn added_instances_of_source_entities_join_them() {
         "900",
         [70.0, 0.0, 0.0],
     );
-    let mut water = MoleculeEditor::new();
+    let mut water = TopologyEditor::new();
     let oxygen = water
         .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
         .unwrap();
@@ -668,7 +670,7 @@ fn waters_whose_numbers_wrap_are_written_as_two_asyms() {
 /// `chain`, a new one of author chain `A` where none is.
 fn add_dipeptide(editor: &mut StructureEditor, chain: &str) {
     let element = |symbol| Atom::new(Element::from_symbol(symbol).unwrap());
-    let mut peptide = MoleculeEditor::new();
+    let mut peptide = TopologyEditor::new();
     // The N terminus is charged, as readers give it.
     let atoms = ["N", "C", "C", "O", "N", "C", "C", "O"]
         .map(element)
@@ -792,7 +794,7 @@ fn a_peptide_added_to_a_polymer_chain_takes_its_own_sequence() {
 /// One carbon atom per component, as a residue of chain A, bonded as
 /// `bonds` says.
 fn carbohydrate_structure(components: &[&str], bonds: &[(usize, usize)]) -> Structure {
-    let mut graph = MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let atoms = components
         .iter()
         .map(|_| {
@@ -1226,7 +1228,7 @@ fn a_residue_in_a_polymer_asym_without_a_place_fails_the_write() {
     let source = mmcif_fixture("1IRO.cif");
     let mut editor = source.structure().to_editor();
     let element = |symbol| Atom::new(Element::from_symbol(symbol).unwrap());
-    let mut glycine = MoleculeEditor::new();
+    let mut glycine = TopologyEditor::new();
     let atoms = [("N", 1), ("C", 0), ("C", 0), ("O", 0), ("O", -1)].map(|(symbol, charge)| {
         glycine
             .add_atom(element(symbol).with_formal_charge(charge))

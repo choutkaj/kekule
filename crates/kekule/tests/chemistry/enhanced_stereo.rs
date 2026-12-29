@@ -217,7 +217,7 @@ fn topology_edits_reject_separating_correlated_groups() {
                 kekule::topology::edit::TopologyEditError::Molecule(error)
                     if matches!(
                         *error,
-                        kekule::molecule::MoleculeError::InvalidStereoReference(
+                        kekule::molecule::TopologyEditError::invalid_stereo(
                             kekule::stereo::StereoViolation::SplitCorrelatedStereoGroup { .. }
                         )
                     )
@@ -328,7 +328,7 @@ fn topology_matching_does_not_correlate_reused_definitions() {
 
 fn renumber(source: &Molecule, shift: usize) -> Molecule {
     use std::collections::BTreeMap;
-    let mut edit = MoleculeEditor::new();
+    let mut edit = TopologyEditor::new();
     let mut order = source.atom_ids().collect::<Vec<_>>();
     let len = order.len();
     order.rotate_left(shift % len);

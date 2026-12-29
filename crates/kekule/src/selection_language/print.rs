@@ -50,7 +50,7 @@ pub(crate) fn node(formatter: &mut fmt::Formatter<'_>, node: &Node, required: u8
             formatter.write_str(match level {
                 Level::Residue => "byres ",
                 Level::Chain => "bychain ",
-                Level::Molecule => "bymolecule ",
+                Level::Topology => "bymolecule ",
             })?;
             self::node(formatter, inner, 3)?;
         }

@@ -1,7 +1,8 @@
 //! Named fragments with ideal 3D coordinates and an attachment atom.
 use super::PlacementError;
 use crate::math::Point3;
-use crate::molecule::{AtomIndex, BondIndex, BondOrder, Molecule};
+use crate::molecule::{BondOrder, Molecule};
+use crate::topology::{AtomIndex, BondIndex};
 use std::collections::BTreeSet;
 
 /// What a [`Fragment`] is.

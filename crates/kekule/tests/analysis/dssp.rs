@@ -184,7 +184,7 @@ fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
 #[test]
 fn dssp_instance_membership_handles_many_reused_solvent_instances() {
     use kekule::math::Point3;
-    use kekule::molecule::AtomIndex;
+    use kekule::topology::AtomIndex;
     use kekule::structure::Positions;
     use kekule::topology::AtomSiteMetadata;
 
@@ -227,7 +227,7 @@ fn dssp_instance_membership_handles_many_reused_solvent_instances() {
 #[test]
 fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
     use kekule::math::Point3;
-    use kekule::molecule::AtomIndex;
+    use kekule::topology::AtomIndex;
     use kekule::structure::{Positions, Structure};
     use kekule::topology::edit::TopologyEditor;
     use kekule::topology::AtomSiteMetadata;

@@ -13,11 +13,12 @@
 //! ```
 //! use kekule::bond_orders::{assign_bond_orders, BondOrderOptions};
 //! use kekule::math::Point3;
-//! use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+//! use kekule::molecule::{Atom, BondOrder, Element};
+//! use kekule::topology::TopologyEditor;
 //! use kekule::structure::Positions;
 //!
 //! // Formaldehyde with its hydrogens, every bond drawn single.
-//! let mut editor = MoleculeEditor::new();
+//! let mut editor = TopologyEditor::new();
 //! let carbon = editor.add_atom(Atom::new(Element::C))?;
 //! let oxygen = editor.add_atom(Atom::new(Element::O))?;
 //! let carbonyl = editor.add_bond(carbon, oxygen, BondOrder::Single)?;

@@ -3,7 +3,7 @@ use crate::molecule::*;
 
 /// Local tetrahedral carrier geometry. Bond multiplicity changes electron
 /// counting, not the number of ligand directions (for example a phosphoryl O).
-pub(super) fn tetrahedral_carriers(mol: &Molecule, center: AtomIndex) -> Option<Vec<StereoCarrier>> {
+pub(super) fn tetrahedral_carriers(mol: &Topology, center: AtomIndex) -> Option<Vec<StereoCarrier>> {
     let atom = mol.atom(center)?;
     if atom.element.symbol() == "H" {
         return None;
@@ -44,7 +44,7 @@ pub(super) fn tetrahedral_carriers(mol: &Molecule, center: AtomIndex) -> Option<
     (carriers.len() == 4).then_some(carriers)
 }
 
-pub(super) fn unclassified_tetrahedral_geometry(mol: &Molecule, center: AtomIndex) -> bool {
+pub(super) fn unclassified_tetrahedral_geometry(mol: &Topology, center: AtomIndex) -> bool {
     tetrahedral_carriers(mol, center).is_none()
         && atom_hydrogen_count(mol, center) <= 1
         && !super::nitrogen::classified(mol, center)
@@ -90,7 +90,7 @@ struct TerminalLigand {
 /// terminal hydrogens. General branch and ring equivalence needs a separate
 /// symmetry analysis. Atom maps are annotations, not chemical distinctions.
 pub(super) fn has_repeated_terminal_ligands(
-    mol: &Molecule,
+    mol: &Topology,
     center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
@@ -115,7 +115,7 @@ pub(super) fn has_repeated_terminal_ligands(
     false
 }
 
-fn terminal_ligand(mol: &Molecule, center: AtomIndex, carrier: AtomIndex) -> Option<TerminalLigand> {
+fn terminal_ligand(mol: &Topology, center: AtomIndex, carrier: AtomIndex) -> Option<TerminalLigand> {
     if let Some(atom) = interchangeable_chalcogen(mol, center, carrier) {
         return Some(TerminalLigand {
             atom,
@@ -166,7 +166,7 @@ fn terminal_ligand(mol: &Molecule, center: AtomIndex, carrier: AtomIndex) -> Opt
 /// the isotope and a radical are kept, so a phosphorothioate's O and S, or
 /// an ¹⁸O label, still differ.
 pub(super) fn interchangeable_chalcogen(
-    mol: &Molecule,
+    mol: &Topology,
     center: AtomIndex,
     ligand: AtomIndex,
 ) -> Option<AtomIdentity> {

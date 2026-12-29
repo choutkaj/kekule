@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use crate::support::classed_instances;
-use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::TopologyEditor;
+use kekule::topology::AtomIndex;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::{
     edit::{AtomIndex, TopologyEditor},
@@ -36,7 +38,7 @@ fn molecule(text: &str) -> Molecule {
 }
 
 fn single_atom(symbol: &str) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom(symbol)).unwrap();
     editor.finish().unwrap()
 }
@@ -435,7 +437,7 @@ fn uninformative_and_unrelated_appends_preserve_complete_entity_cached_classes()
 }
 
 fn oxygen() -> Molecule {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom("O")).unwrap();
     editor.finish().unwrap()
 }

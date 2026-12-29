@@ -15,7 +15,7 @@ pub(crate) trait AtomPositionSource {
 /// opposite configuration. Unknown configurations and degenerate geometry are
 /// not contradictions.
 pub(crate) fn coordinates_contradict(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     kind: &StereoElementKind,
 ) -> bool {
@@ -274,7 +274,7 @@ fn agreed_reading<L: SlotLiveness>(
 /// handedness is unchanged when both endpoint roles swap, so it does not depend
 /// on which endpoint the first carrier is attached to.
 fn axis_orientation_at(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     stereo: &AxisStereo,
 ) -> Option<AxisOrientation> {
@@ -295,7 +295,7 @@ fn axis_orientation_at(
 /// The handedness of an axis with these references that every pair of
 /// substituents across it agrees on, as for a double bond.
 pub(crate) fn axis_orientation_in(
-    mol: &Molecule,
+    mol: &Topology,
     coordinates: &dyn AtomPositionSource,
     axis_bond: &Bond,
     left_reference: AtomIndex,

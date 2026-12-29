@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::molecule::MoleculePublicationError;
+use crate::topology::TopologyEditError;
 use crate::molecule::PerceptionError;
 use crate::substructure::SubstructureMatchError;
 
@@ -27,7 +27,7 @@ pub enum StandardizationError {
         /// Its index among the molecules given.
         molecule: usize,
         /// Why.
-        source: Box<MoleculePublicationError>,
+        source: Box<TopologyEditError>,
     },
 }
 

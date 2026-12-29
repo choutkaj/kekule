@@ -10,9 +10,10 @@ use super::score::score;
 use super::transforms::TautomerTransform;
 use crate::bond_orders::hydrogen_declaration;
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    AtomIndex, BondIndex, BondOrder, ImplicitHydrogens, Molecule, MoleculePublicationError, StereoElement,
-};
+use crate::molecule::{BondOrder, ImplicitHydrogens, StereoElement};
+use crate::topology::Topology;
+use crate::topology::TopologyEditError;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::parallel::Run;
 
 /// Whether an enumeration found every tautomer.
@@ -86,7 +87,7 @@ impl MovedHydrogen {
 /// One tautomer of a molecule.
 #[derive(Debug, Clone)]
 pub struct Tautomer {
-    molecule: Molecule,
+    molecule: Topology,
     atom_map: Vec<Option<AtomIndex>>,
     canonical_smiles: Option<String>,
     score: i32,
@@ -96,12 +97,12 @@ pub struct Tautomer {
 
 impl Tautomer {
     /// The tautomer. It carries no perception.
-    pub const fn molecule(&self) -> &Molecule {
+    pub const fn molecule(&self) -> &Topology {
         &self.molecule
     }
 
     /// Takes the tautomer out of the report.
-    pub fn into_molecule(self) -> Molecule {
+    pub fn into_molecule(self) -> Topology {
         self.molecule
     }
 
@@ -199,7 +200,7 @@ impl TautomerSet {
 ///   a tautomer.
 /// - [`TautomerError::Publication`] when a tautomer cannot be published.
 pub fn enumerate_tautomers(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<TautomerSet, TautomerError> {
     enumerate_tautomers_with(molecule, options, Run::default())
@@ -213,7 +214,7 @@ pub fn enumerate_tautomers(
 ///
 /// As [`enumerate_tautomers`], and [`TautomerError::Cancelled`].
 pub fn enumerate_tautomers_with(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
     run: Run<'_>,
 ) -> Result<TautomerSet, TautomerError> {
@@ -243,7 +244,7 @@ pub fn enumerate_tautomers_with(
 ///
 /// As [`enumerate_tautomers`].
 pub fn canonical_tautomer(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
 ) -> Result<CanonicalTautomer, TautomerError> {
     let closure = Closure::find(molecule, options, Run::default())?;
@@ -303,7 +304,7 @@ impl Closure {
 
 /// Builds molecules from the members of a closure.
 struct Publisher<'a> {
-    input: &'a Molecule,
+    input: &'a Topology,
     closure: &'a Closure,
     /// The input atom of each frame atom.
     atoms: Vec<AtomIndex>,
@@ -315,7 +316,7 @@ struct Publisher<'a> {
 }
 
 impl<'a> Publisher<'a> {
-    fn new(input: &'a Molecule, closure: &'a Closure) -> Self {
+    fn new(input: &'a Topology, closure: &'a Closure) -> Self {
         // Correspondences ascend in source ID and publication keeps order.
         let ids = closure.removal.correspondence();
         let mut hydrogens = BTreeMap::<_, Vec<_>>::new();
@@ -414,7 +415,7 @@ impl<'a> Publisher<'a> {
         &self,
         index: usize,
         moved: &[MovedHydrogen],
-    ) -> Result<(Molecule, Vec<Option<AtomIndex>>), MoleculePublicationError> {
+    ) -> Result<(Topology, Vec<Option<AtomIndex>>), TopologyEditError> {
         let input = &self.closure.members[0].state;
         let state = &self.closure.members[index].state;
         let mut editor = self.input.to_editor();

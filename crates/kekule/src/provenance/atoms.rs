@@ -1,5 +1,5 @@
 //! The source identity of each interpreted atom and molecule instance.
-use crate::topology::{AtomIndex, MoleculeInstanceId};
+//! use crate::topology::{AtomIndex, MoleculeInstanceId};
 
 use super::EntityKind;
 

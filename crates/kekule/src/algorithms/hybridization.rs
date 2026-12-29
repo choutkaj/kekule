@@ -5,10 +5,9 @@
 
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::rdkit_outer_electrons;
-use crate::molecule::{
-    AtomIndex, Bond, BondOrder, ConjugationPerception, Molecule, PerceptionError, PerceptionErrorKind,
-    PerceptionStep,
-};
+use crate::molecule::{Bond, BondOrder, ConjugationPerception, PerceptionError, PerceptionErrorKind, PerceptionStep};
+use crate::topology::Topology;
+use crate::topology::AtomIndex;
 
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs
 /// occupy.
@@ -151,10 +150,10 @@ impl AtomHybridizations {
 /// chemical edit leaves an earlier result stale.
 /// It needs installed conjugation, of any model or revision, and a known
 /// implicit hydrogen count at every atom: a fixed count, or an inferred one
-/// that valence perception installed. [`Molecule::perceive`] installs both.
+/// that valence perception installed. [`Topology::perceive`] installs both.
 /// Explicit and implicit hydrogens count alike, so a molecule assigns the
 /// same hybridizations to its atoms before and after
-/// [`Molecule::add_hydrogens`].
+/// [`Topology::add_hydrogens`].
 ///
 /// ```
 /// use kekule::perception::hybridization::{
@@ -183,7 +182,7 @@ impl AtomHybridizations {
 /// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn atom_hybridizations(
-    molecule: &Molecule,
+    molecule: &Topology,
     model: HybridizationModel,
 ) -> Result<AtomHybridizations, PerceptionError> {
     let conjugation = molecule
@@ -237,7 +236,7 @@ pub fn atom_hybridizations(
 /// at the non-metal of a dative bond to a metal or either end of a
 /// zero-order bond, and the valence it contributes there. Every dative bond
 /// has exactly one metal endpoint.
-fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomIndex) -> (bool, i32) {
+fn bond_at(molecule: &Topology, bond: &Bond, atom: AtomIndex) -> (bool, i32) {
     match bond.order {
         BondOrder::Zero => (true, 0),
         BondOrder::Dative => {
@@ -261,7 +260,7 @@ fn bond_at(molecule: &Molecule, bond: &Bond, atom: AtomIndex) -> (bool, i32) {
 /// RDKit's `setHybridization` for one atom with `hydrogens` implicit
 /// hydrogens.
 fn rdkit_hybridization(
-    molecule: &Molecule,
+    molecule: &Topology,
     conjugation: &ConjugationPerception,
     atom: AtomIndex,
     hydrogens: usize,

@@ -13,7 +13,8 @@ use kekule::alignment::{
 };
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef};
 use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
@@ -22,7 +23,7 @@ use kekule::topology::{AtomSelection, Topology, AtomIndex};
 use kekule::units::{Length, Time};
 
 fn chain(atoms: usize) -> Arc<Topology> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atoms {
         let atom = editor

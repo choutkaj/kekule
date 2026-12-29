@@ -14,7 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetRead, TimeAxis,
     Velocities,
@@ -106,7 +107,7 @@ unsafe impl GlobalAlloc for Tagging {
 static SERIAL: Mutex<()> = Mutex::new(());
 
 fn topology() -> Arc<Topology> {
-    let mut molecule = MoleculeEditor::new();
+    let mut molecule = TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let mut previous = None;
     for _ in 0..ATOMS {

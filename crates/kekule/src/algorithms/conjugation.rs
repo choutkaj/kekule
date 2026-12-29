@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 /// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn perceive_conjugation(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     model: ConjugationModel,
 ) -> Result<(), PerceptionError> {
     let aromaticity = mol

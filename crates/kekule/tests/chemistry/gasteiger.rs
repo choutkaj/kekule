@@ -9,7 +9,8 @@ use kekule::charges::{
     self, gasteiger_charges, ChargeError, ChargeModel, ChargeModelError, Gasteiger,
     GasteigerOptions,
 };
-use kekule::molecule::{AtomIndex, Molecule};
+use kekule::molecule::Molecule;
+use kekule::topology::AtomIndex;
 use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::Topology;

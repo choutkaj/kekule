@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use crate::algorithms::is_metal;
 use crate::math::{self, Point3, PointGrid, Vector3};
-use crate::molecule::{AtomIndex, Element};
+use crate::molecule::Element;
+use crate::topology::AtomIndex;
 use crate::structure::{AsStructureView, StructureView};
 use crate::topology::{
     AtomSelection, AtomIndex, MoleculeInstanceId, ResidueIndex, Topology, AtomIndex,
@@ -164,14 +165,14 @@ struct Candidate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ContactGroup {
     Residue(ResidueIndex),
-    Molecule(MoleculeInstanceId),
+    Topology(MoleculeInstanceId),
 }
 
 impl ContactGroup {
     fn of(topology: &Topology, atom: AtomIndex) -> Self {
         match topology.atom_site_at(atom) {
             Some(site) => Self::Residue(site.residue().id()),
-            None => Self::Molecule(
+            None => Self::Topology(
                 topology
                     .atom_id(atom)
                     .expect("interaction atoms are topology atoms")

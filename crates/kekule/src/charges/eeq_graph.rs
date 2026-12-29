@@ -11,7 +11,8 @@ use super::{
     ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin, ChargeSystem,
     ComputedCharges, DefinitionCharges,
 };
-use crate::molecule::{AtomIndex, Molecule};
+use crate::molecule::Molecule;
+use crate::topology::AtomIndex;
 use crate::perception::{prepare, PreparationPolicy};
 use parameters::{parameters, Parameters};
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use common::{assert_close, charges, floats, golden, norm, structure, Golden};
 use kekule::charges::{assign, EeqGraph, FormalCharges, Gasteiger};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::AtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::structure::Structure;
 use kekule::topology::{
     AtomIndex, MoleculeDefinitionId, MoleculeInstanceId, AtomIndex,

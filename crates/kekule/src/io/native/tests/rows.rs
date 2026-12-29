@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use super::provenance::{read, resealed};
 use crate::diagnostics::Format;
 use crate::math::Point3;
-use crate::molecule::AtomIndex;
+use crate::topology::AtomIndex;
 use crate::native::{self, NativeReadOptions, NativeWriteOptions};
 use crate::properties::PropertyUnit;
 use crate::properties::{PropertyKey, PropertyValue};

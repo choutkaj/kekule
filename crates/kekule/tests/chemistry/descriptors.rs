@@ -4,9 +4,9 @@ use kekule::descriptors::{
     MolecularDescriptorError, RotatableBondOptions,
 };
 use kekule::diagnostics::UnknownHydrogenCount;
-use kekule::molecule::{
-    Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
-};
+use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::topology::TopologyEditor;
+use kekule::topology::AtomIndex;
 use kekule::perception::aromaticity::{self as aromaticity_api, AromaticityModel};
 use kekule::perception::rings::{self as rings_api, RingPerceptionOptions};
 use kekule::perception::valence::{
@@ -57,7 +57,7 @@ fn inferred_hydrogens_are_counted_or_the_formula_fails() {
 #[test]
 fn fixed_counts_need_no_perception_and_inferred_ones_do() {
     let fixed = Atom::new(element("C")).with_hydrogens(ImplicitHydrogens::Fixed(3));
-    let mut graph = MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let fixed = graph.add_atom(fixed).expect("fixed carbon");
     let inferred = graph.add_atom(Atom::new(element("C"))).expect("carbon");
     graph

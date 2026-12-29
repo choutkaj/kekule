@@ -1,7 +1,8 @@
 //! Failures name every atom they concern, and the charge model's failures
 //! keep its error as their source.
 
-use kekule::molecule::{AtomIndex, Molecule};
+use kekule::molecule::Molecule;
+use kekule::topology::AtomIndex;
 use kekule::smiles;
 use kekule_mm::openff::{ChargeMethod, ForceField, OpenffErrorKind};
 

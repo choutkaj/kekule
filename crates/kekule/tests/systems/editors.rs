@@ -1,6 +1,7 @@
 use crate::support::hierarchy_record;
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor, MoleculeError};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::{TopologyEditor, TopologyEditError};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::stereo::{
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId, StereoGroupKind,
@@ -665,7 +666,7 @@ fn unchanged_molecule_publication_keeps_perception_and_columns_round_trip() {
         editor.properties_mut().atoms_mut().remove(&key("tag")),
         Some(column)
     );
-    assert!(MoleculeEditor::new().finish().is_err());
+    assert!(TopologyEditor::new().finish().is_err());
 }
 
 #[test]
@@ -1717,7 +1718,7 @@ fn stereo_element_replacement_is_atomic_and_keeps_positions() {
     let mut dropped = molecule.to_editor();
     assert!(matches!(
         dropped.replace_stereo_element(grouped.0, StereoElement::new(grouped.1.kind.clone())),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
 
     let mut editor = original.to_editor();
@@ -1953,12 +1954,12 @@ fn stereo_restatement_refuses_another_molecule() {
     let instance = source.instances().next().unwrap().id();
     let mut other = molecule.to_editor();
     let atom = other
-        .atom(kekule::molecule::AtomIndex::new(0))
+        .atom(kekule::topology::AtomIndex::new(0))
         .unwrap()
         .clone()
         .with_isotope(NonZeroU16::new(13));
     other
-        .replace_atom(kekule::molecule::AtomIndex::new(0), atom)
+        .replace_atom(kekule::topology::AtomIndex::new(0), atom)
         .unwrap();
     let other = other.finish().unwrap();
 

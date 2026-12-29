@@ -1,7 +1,8 @@
 //! Molfile stereo marks and the chiral flag at interpretation.
 
 use kekule::diagnostics::{DiagnosticKind, Severity, SourceLocation};
-use kekule::molecule::{AtomIndex, ImplicitHydrogens, Molecule};
+use kekule::molecule::{ImplicitHydrogens, Molecule};
+use kekule::topology::AtomIndex;
 use kekule::molfile::{
     self, MolfileInterpretation, MolfileInterpretationReport, UnrepresentableStereoReason,
 };

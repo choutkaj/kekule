@@ -14,11 +14,9 @@ use crate::io::{
     canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo, NormalizationError,
     NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
-use crate::molecule::{
-    AlleneStereo, Atom, AtomIndex, AtomRadical, AxisOrientation, BondIndex, BondOrder, Element, Graph,
-    ImplicitHydrogens, Molecule, MoleculeEditor, SlotLiveness, StereoCarrier, StereoElement,
-    StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{AlleneStereo, Atom, AtomRadical, AxisOrientation, BondOrder, Element, Graph, ImplicitHydrogens, Molecule, SlotLiveness, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::topology::{
     AtomIndex, Topology, AtomIndex, TopologyBuildError, TopologyBuilder,
 };
@@ -514,7 +512,7 @@ fn interpret_smiles_program_component(
     validate_smiles_source_aromaticity(program, component, source)?;
     let end_offset = source.len();
 
-    let mut editor = crate::molecule::MoleculeEditor::new();
+    let mut editor = crate::molecule::TopologyEditor::new();
     let mut source_to_atom = BTreeMap::<usize, AtomIndex>::new();
     let mut atom_mappings = Vec::new();
     for &index in &component.atoms {
@@ -957,7 +955,7 @@ const fn interpret_smiles_direction(direction: SmilesDirectionToken) -> SourceSt
 }
 
 fn add_smiles_bond(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     left: AtomIndex,
     right: AtomIndex,
     order: BondOrder,
@@ -980,7 +978,7 @@ fn add_smiles_bond(
 /// second neighbor to the third, seen from the first, as at a tetrahedral
 /// center.
 fn add_smiles_chirality_elements(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     source_to_atom: &BTreeMap<usize, AtomIndex>,
     centers: &[PendingChirality],
     program: &SmilesProgram,
@@ -1108,7 +1106,7 @@ fn multiple_bond_partner<L: SlotLiveness>(molecule: &Graph<L>, atom: AtomIndex) 
 /// Adds the allene element of the mark `pending` at `center`, or returns
 /// false when an end has not two distinct substituents to carry it.
 fn add_smiles_allene_element(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     source_to_atom: &BTreeMap<usize, AtomIndex>,
     program: &SmilesProgram,
     pending: &PendingChirality,

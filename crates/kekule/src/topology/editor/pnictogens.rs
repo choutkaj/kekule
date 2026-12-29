@@ -4,8 +4,9 @@
 //! `MolOps.cpp`; see LICENSE-RDKit.
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::*;
+use crate::topology::{TopologyEditError, TopologyEditor};
 
-/// Whether [`MoleculeEditor::normalize_pnictogens`] separates the N≡N of a
+/// Whether [`TopologyEditor::normalize_pnictogens`] separates the N≡N of a
 /// nitrogen whose N=O it has just separated. `O=N#N` is the smallest
 /// molecule where it matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19,7 +20,7 @@ pub enum RepeatedSeparation {
     LikeRdkit,
 }
 
-impl MoleculeEditor {
+impl TopologyEditor {
     /// Rewrites neutral nitrogen and phosphorus drawn with five bonds as
     /// charge-separated forms, by the rules of RDKit's sanitization.
     /// Publication accepts either form, so only a consumer that needs this
@@ -39,7 +40,7 @@ impl MoleculeEditor {
     /// perception, like any chemistry edit.
     ///
     /// ```
-    /// use kekule::molecule::RepeatedSeparation;
+    /// use kekule::topology::RepeatedSeparation;
     /// use kekule::smiles;
     ///
     /// let mut editor = smiles::to_molecules("CN(=O)=O")?.remove(0).to_editor();
@@ -116,7 +117,7 @@ impl MoleculeEditor {
                 .expect("live atom")
                 .set_formal_charge(charge);
         }
-        self.bond_mut(bond).expect("live bond").set_order(order);
+        self.set_order_unsettled(bond, order).expect("live bond");
     }
 }
 

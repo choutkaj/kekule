@@ -6,7 +6,8 @@ use kekule::diagnostics::IndexOutOfRange;
 use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetError, TimeAxis,
@@ -17,7 +18,7 @@ use kekule::traj::FrameView;
 use kekule::units::Time;
 
 fn chain(atoms: usize) -> Arc<Topology> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atoms {
         let atom = editor

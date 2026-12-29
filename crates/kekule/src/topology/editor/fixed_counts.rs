@@ -168,15 +168,16 @@ pub(super) struct FixedCount {
 impl TopologyEditor {
     /// The bond valence of `atom` in the draft.
     pub(super) fn bond_valence(&self, atom: AtomIndex) -> Result<usize, TopologyEditError> {
-        let mut valence = 0;
-        for bond in self.incident_bonds(atom)?.collect::<Vec<_>>() {
-            valence += bond_valence(self.require_bond(bond)?.order);
-        }
-        Ok(valence)
+        Ok(self
+            .graph
+            .require_incident_bonds(atom)?
+            .map(|(_, bond)| bond_valence(bond.order))
+            .sum())
     }
 
     /// The fixed counts `changes` give, checked before the edit is applied;
-    /// see [`settle`]. Inferred counts are left to perception.
+    /// see [`settle`]. Inferred counts are left to perception, and a draft
+    /// that does not settle counts changes none.
     ///
     /// # Errors
     ///
@@ -187,8 +188,11 @@ impl TopologyEditor {
         changes: &ValenceChanges,
     ) -> Result<Vec<FixedCount>, TopologyEditError> {
         let mut counts = Vec::new();
+        if !self.settles {
+            return Ok(counts);
+        }
         for (&atom, &change) in &changes.0 {
-            let value = self.require_atom(atom)?;
+            let value = self.graph.require_atom(atom)?;
             let before = self.bond_valence(atom)?;
             let after = before.saturating_add_signed(change);
             let owed = self.hydrogen_deficits.get(&atom).copied().unwrap_or(0);
@@ -202,24 +206,28 @@ impl TopologyEditor {
     }
 
     /// Writes counts from [`Self::fixed_counts_after`] once the edit that
-    /// changed the bonds is applied, and records the stereo the edit pruned.
+    /// changed the bonds is applied.
     pub(super) fn set_fixed_counts(
         &mut self,
         counts: Vec<FixedCount>,
     ) -> Result<(), TopologyEditError> {
+        if counts.is_empty() {
+            return Ok(());
+        }
         for FixedCount { atom, settled } in counts {
-            let loc = self.atom_location(atom)?;
-            {
-                let mut value = self.draft_mut(loc.group).require_atom_mut(loc.local)?;
-                value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
-                value.radical = settled.radical;
-            }
+            let value = self
+                .graph
+                .atom_mut(atom)
+                .ok_or(TopologyEditError::InvalidAtom(atom))?;
+            value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
+            value.radical = settled.radical;
             if settled.owed == 0 {
                 self.hydrogen_deficits.remove(&atom);
             } else {
                 self.hydrogen_deficits.insert(atom, settled.owed);
             }
         }
+        self.chemistry_changed();
         // A center whose count the edit changed holds its new implicit
         // hydrogen, or a lone pair, where the other stood.
         self.trade_stereo_carriers();
@@ -228,20 +236,20 @@ impl TopologyEditor {
 
     /// Keeps of what `atom` owes only what its replaced state still owes;
     /// see [`owed_after_replace`].
-    pub(super) fn settle_replaced_deficit(
-        &mut self,
-        atom: AtomIndex,
-    ) -> Result<(), TopologyEditError> {
+    pub(super) fn settle_replaced_deficit(&mut self, atom: AtomIndex) {
         let Some(&owed) = self.hydrogen_deficits.get(&atom) else {
-            return Ok(());
+            return;
         };
-        let owed = owed_after_replace(self.require_atom(atom)?, owed, self.bond_valence(atom)?);
+        let (Some(value), Ok(valence)) = (self.graph.atom(atom), self.bond_valence(atom)) else {
+            self.hydrogen_deficits.remove(&atom);
+            return;
+        };
+        let owed = owed_after_replace(value, owed, valence);
         if owed == 0 {
             self.hydrogen_deficits.remove(&atom);
         } else {
             self.hydrogen_deficits.insert(atom, owed);
         }
-        Ok(())
     }
 
     /// Fails for the first atom that still owes hydrogens.

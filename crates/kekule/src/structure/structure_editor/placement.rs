@@ -8,7 +8,8 @@ use crate::ccd::TemplateSources;
 use crate::diagnostics::{LimitExceeded, Resource};
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{Atom, AtomIndex, BondOrder, Element};
+use crate::molecule::{Atom, BondOrder, Element};
+use crate::topology::AtomIndex;
 use crate::structure::placement::{
     builder_max_valence, fragment_names, free_sites, ideal_bond_length, name_prefix,
     perceive_domains, residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment,

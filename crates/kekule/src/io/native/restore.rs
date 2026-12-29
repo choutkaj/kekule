@@ -13,11 +13,8 @@ use std::sync::Arc;
 
 use crate::diagnostics::{Capitalized, DiagnosticKind};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{
-    Atom, AtomIndex, Bond, BondIndex, BondOrder, Graph, ImplicitHydrogens, Molecule, MoleculeProperties,
-    Slots, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
-    StereoGroupId,
-};
+use crate::molecule::{Atom, Bond, BondOrder, Graph, ImplicitHydrogens, Molecule, MoleculeProperties, Slots, StereoCarrier, StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::Perception;
 use crate::topology::{
     AtomSiteId, HierarchyBuilder, AtomIndex, MoleculeClass, MoleculeDefinitionId,

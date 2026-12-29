@@ -1,8 +1,9 @@
 //! The one error of molecular descriptors.
 
 #[cfg(doc)]
-use crate::molecule::Molecule;
-use crate::molecule::{AtomIndex, Element, UnknownHydrogenCount};
+use crate::topology::Topology;
+use crate::molecule::{Element, UnknownHydrogenCount};
+use crate::topology::AtomIndex;
 use std::error::Error;
 use std::fmt;
 
@@ -11,7 +12,7 @@ use std::fmt;
 #[non_exhaustive]
 pub enum MolecularDescriptorError {
     /// An atom's count is inferred and valence perception is not installed,
-    /// as before [`Molecule::perceive`] or after a chemical edit.
+    /// as before [`Topology::perceive`] or after a chemical edit.
     UnknownHydrogenCount(UnknownHydrogenCount),
     /// No AME 2020 atomic mass is available for an asserted isotope label.
     UnknownIsotope {

@@ -3,7 +3,8 @@
 
 use kekule::diagnostics::Severity;
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, Molecule};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::AtomIndex;
 use kekule::smiles as smiles_api;
 use kekule::stereo::coordinates::state_coordinate_stereo;
 use kekule::stereo::{self as stereo_api, AlleneStereo, StereoElementKind};

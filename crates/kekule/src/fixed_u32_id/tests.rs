@@ -1,5 +1,6 @@
 use super::*;
-use crate::molecule::{AtomIndex, BondIndex, StereoElementId, StereoGroupId};
+use crate::molecule::{StereoElementId, StereoGroupId};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::query::{QueryAtomId, QueryBondId};
 use crate::topology::{
     AtomSiteId, ChainIndex, MoleculeDefinitionId, MoleculeInstanceId, ResidueIndex, AtomIndex,

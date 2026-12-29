@@ -1,5 +1,6 @@
 use kekule::descriptors::molecular_formula;
-use kekule::molecule::{Atom, Element, ImplicitHydrogens, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, Element, ImplicitHydrogens, Molecule};
+use kekule::topology::TopologyEditor;
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::sdf::{self, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles;
@@ -58,7 +59,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             .with_atom_map(map.and_then(NonZeroU32::new))
             .with_isotope(isotope.and_then(std::num::NonZeroU16::new))
             .with_formal_charge(charge);
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
         let mut original = editor.finish().unwrap();
         for options in [
@@ -148,7 +149,7 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
 
 #[test]
 fn canonical_bracket_hydrogens_are_materialized_after_explicit_perception() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap()).with_atom_map(NonZeroU32::new(7));
     editor.add_atom(carbon).unwrap();
     let mut methane = editor.finish().unwrap();
@@ -202,7 +203,7 @@ fn minimum_formal_charge_round_trips_without_overflow() {
     let atom = Atom::new(Element::from_symbol("C").unwrap())
         .with_formal_charge(i8::MIN)
         .with_hydrogens(ImplicitHydrogens::Fixed(0));
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom).unwrap();
     let constructed = editor.finish().unwrap();
     for original in [parsed, constructed] {
@@ -329,7 +330,7 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
 fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_reused_instances() {
     let atom =
         Atom::new(Element::from_symbol("C").unwrap()).with_hydrogens(ImplicitHydrogens::Fixed(0));
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom).unwrap();
     let carbon = Arc::new(editor.finish().unwrap());
     let topology = Topology::from_molecules(vec![carbon; 1_000]).unwrap();

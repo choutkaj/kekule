@@ -11,10 +11,10 @@ use crate::algorithms::{
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    AromaticityModel, Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens,
-    Molecule, MoleculeEditor, StereoElementId, StereoElementKind, ValenceModel, ValenceValidation,
-};
+use crate::molecule::{AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, StereoElementId, StereoElementKind, ValenceModel, ValenceValidation};
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 
 /// A represented stereo element and what must not change for it to stay.
 #[derive(Debug)]
@@ -25,7 +25,7 @@ pub(super) struct Label {
 }
 
 impl Label {
-    pub(super) fn all_of(molecule: &Molecule) -> Vec<Self> {
+    pub(super) fn all_of(molecule: &Topology) -> Vec<Self> {
         molecule
             .stereo_elements()
             .map(|(id, element)| {
@@ -135,7 +135,7 @@ pub(super) fn canonical_key(
             hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
     }
     let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-    let perceive_hydrogens = |projected: &mut Molecule| {
+    let perceive_hydrogens = |projected: &mut Topology| {
         perceive_valence(projected, ValenceModel::RdkitLike, permissive)
             .map_err(|error| TautomerError::Perception(Box::new(error)))
     };
@@ -168,7 +168,7 @@ pub(super) fn canonical_key(
         perceive_hydrogens(&mut projected)?;
         restore_aromaticity(&mut projected, &ends);
     }
-    let write = |molecule: &Molecule| {
+    let write = |molecule: &Topology| {
         smiles::write(molecule, SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .map_err(|error| TautomerError::Identity(Box::new(error)))
@@ -204,7 +204,7 @@ pub(super) fn canonical_key(
 
 /// Installs the aromatic bonds between `ends` after an edit. Atoms keep their
 /// IDs, but replaced bonds renumber the others.
-fn restore_aromaticity(molecule: &mut Molecule, ends: &[(AtomIndex, AtomIndex)]) {
+fn restore_aromaticity(molecule: &mut Topology, ends: &[(AtomIndex, AtomIndex)]) {
     molecule.begin_aromaticity(AromaticityModel::RdkitLike);
     for &(a, b) in ends {
         let bond = molecule.bond_between(a, b).expect("a kept bond");
@@ -214,7 +214,7 @@ fn restore_aromaticity(molecule: &mut Molecule, ends: &[(AtomIndex, AtomIndex)])
     }
 }
 
-fn has_unwritable_bonds(molecule: &Molecule) -> bool {
+fn has_unwritable_bonds(molecule: &Topology) -> bool {
     molecule
         .bonds()
         .any(|(_, bond)| matches!(bond.order(), BondOrder::Zero | BondOrder::Dative))
@@ -222,7 +222,7 @@ fn has_unwritable_bonds(molecule: &Molecule) -> bool {
 
 /// Replaces every zero-order bond by a marker atom and every dative bond by
 /// two that tell donor from acceptor.
-fn mark_unwritable_bonds(editor: &mut MoleculeEditor) {
+fn mark_unwritable_bonds(editor: &mut TopologyEditor) {
     let bonds = editor
         .graph()
         .bonds()

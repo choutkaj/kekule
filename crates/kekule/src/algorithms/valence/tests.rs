@@ -1,7 +1,7 @@
-use crate::molecule::{
-    AromaticityModel, Atom, AtomIndex, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule,
-    MoleculeEditor, Perception, RingMembership, ValenceModel, ValenceValidation,
-};
+use crate::molecule::{AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception, RingMembership, ValenceModel, ValenceValidation};
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
     valence as valence_api, valence::ValenceOptions,
@@ -13,7 +13,7 @@ use crate::test_fixtures::{read_smiles, represented_molecule_snapshot, Canonical
 fn quadruple_bonds_contribute_four_to_both_endpoint_valences() {
     // RDKit 2026.03.3 UpdatePropertyCache(strict=True) assigns explicit valence
     // four and zero implicit H to both carbons connected by a QUADRUPLE bond.
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let left = editor.add_atom(carbon.clone()).unwrap();
     let right = editor.add_atom(carbon).unwrap();
@@ -54,8 +54,8 @@ fn isolated_valence_state(
     formal_charge: i8,
     radical: Option<AtomRadical>,
     hydrogens: ImplicitHydrogens,
-) -> (Molecule, AtomIndex) {
-    let mut editor = MoleculeEditor::new();
+) -> (Topology, AtomIndex) {
+    let mut editor = TopologyEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).unwrap());
     atom.formal_charge = formal_charge;
     atom.radical = radical;
@@ -71,8 +71,8 @@ fn valence_state_with_graph_hydrogens(
     formal_charge: i8,
     radical: Option<AtomRadical>,
     graph_hydrogens: usize,
-) -> (Molecule, AtomIndex) {
-    let mut editor = MoleculeEditor::new();
+) -> (Topology, AtomIndex) {
+    let mut editor = TopologyEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).unwrap());
     atom.formal_charge = formal_charge;
     atom.radical = radical;
@@ -272,7 +272,7 @@ fn assert_aromatic_valence_pipeline(
 
 fn assert_aromatic_valence_pipeline_for_molecule(
     label: &str,
-    mut molecule: Molecule,
+    mut molecule: Topology,
     expected_inferred_hydrogens: &[u8],
     expected_aromatic_atoms: usize,
 ) {
@@ -544,7 +544,7 @@ fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
     assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(1)), 2);
     assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(2)), 1);
     assert!(molecule.perception().valence().is_none());
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut nitrogen = Atom::new(Element::from_symbol("N").unwrap());
     nitrogen.hydrogens = ImplicitHydrogens::Fixed(3);
     let left = editor.add_atom(nitrogen).unwrap();

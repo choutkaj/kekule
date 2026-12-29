@@ -586,7 +586,7 @@ fn every_assembly_atom_names_its_source_atom_and_copy() {
     let built = assembly.to_structure(interpretation.structure()).unwrap();
     let beyond = kekule::topology::AtomIndex::new(
         kekule::topology::MoleculeInstanceId::new(u32::MAX),
-        kekule::molecule::AtomIndex::new(0),
+        kekule::topology::AtomIndex::new(0),
     );
     assert!(built.correspondence().atom(beyond).is_none());
 }

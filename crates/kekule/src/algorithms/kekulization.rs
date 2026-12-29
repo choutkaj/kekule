@@ -12,9 +12,9 @@ use std::fmt;
 use std::ops::ControlFlow;
 
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::{
-    Atom, AtomIndex, BondIndex, BondOrder, Graph, ImplicitHydrogens, MoleculeEditor, SlotLiveness,
-};
+use crate::molecule::{Atom, BondOrder, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 
 /// The atom that a branch of [`search_matchings`] pairs next.
 #[derive(Debug, Clone, Copy)]
@@ -214,7 +214,7 @@ impl std::error::Error for AromaticLocalizationError {}
 /// syntax outside [`BondOrder`] while reusing the deterministic
 /// representation-localization rules.
 pub(crate) fn localize_source_aromatic_bonds(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     aromatic_bonds: &BTreeSet<BondIndex>,
 ) -> Result<(), AromaticLocalizationError> {
     for component in source_aromatic_bond_components(molecule.graph(), aromatic_bonds) {
@@ -242,7 +242,7 @@ pub(crate) fn localize_source_aromatic_bonds(
 /// with the fewest unpaired neighbors is paired first, with the lowest atom
 /// and bond IDs first among equals.
 fn try_localize_aromatic_component_with_limit(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     component: &[AtomIndex],
     aromatic_bonds: &BTreeSet<BondIndex>,
     max_matching_states: usize,

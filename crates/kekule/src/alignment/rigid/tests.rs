@@ -6,7 +6,7 @@ use crate::topology::{AtomSelection, Topology, TopologyBuilder};
 use std::sync::Arc;
 
 fn topology(atom_count: usize) -> Arc<Topology> {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atom_count {
         let atom = graph

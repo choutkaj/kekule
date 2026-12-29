@@ -1,8 +1,8 @@
 //! The dense copy of a draft, and the invariants of draft storage.
 use crate::fixed_u32_id::FixedId;
 
-use super::super::*;
-use super::MoleculeEditor;
+use super::super::system::LayoutId;
+use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 
 /// An internal graph-storage invariant violation. The public API cannot
 /// produce one, so publication checks it only in debug builds.
@@ -19,7 +19,7 @@ pub(super) enum GraphValidationError {
     MissingAdjacencyEntry { atom: AtomIndex, bond: BondIndex },
 }
 
-impl MoleculeEditor {
+impl TopologyEditor {
     /// Asserts, in debug builds, that the draft's storage is consistent.
     pub(crate) fn debug_assert_storage(&self) {
         debug_assert_eq!(
@@ -30,67 +30,66 @@ impl MoleculeEditor {
     }
 
     /// A dense copy of the draft without publication's checks or
-    /// canonicalization, for internal algorithms that need a [`Molecule`]
-    /// reading a draft. It may be empty or disconnected and must not escape
-    /// the crate. IDs are renumbered as at publication; a draft without
+    /// canonicalization, for internal algorithms that read a draft as a
+    /// topology. Indices are renumbered as at publication; a draft without
     /// deleted slots keeps them.
-    pub(crate) fn snapshot(&self) -> (Molecule, SlotCompaction) {
+    pub(crate) fn snapshot(&self) -> (Topology, EditMap) {
         self.clone().into_dense()
     }
 
     /// Publishes without checks or canonicalization, for tests that perceive
     /// or inject what publication would reject.
     #[cfg(test)]
-    pub(crate) fn into_unchecked(self) -> Molecule {
+    pub(crate) fn into_unchecked(self) -> Topology {
         self.into_dense().0
     }
 
     /// [`Self::snapshot`] of a draft that has deleted no atoms or bonds, so
-    /// the copy keeps their IDs.
-    pub(crate) fn snapshot_keeping_ids(&self) -> Molecule {
+    /// the copy keeps their indices.
+    pub(crate) fn snapshot_keeping_ids(&self) -> Topology {
         debug_assert!(!self.graph.atoms.has_deleted() && !self.graph.bonds.has_deleted());
         self.snapshot().0
     }
 
-    /// Renumbers the draft densely. Renumbered atoms or bonds clear
-    /// perception, which their deletion already invalidated; renumbered stereo
-    /// elements clear only CIP state.
-    pub(crate) fn into_dense(self) -> (Molecule, SlotCompaction) {
-        let atoms_changed = self.graph.atoms.has_deleted();
-        let bonds_changed = self.graph.bonds.has_deleted();
+    /// Renumbers the draft densely. Renumbered stereo elements clear CIP
+    /// state; deleted atoms and bonds already dropped perception.
+    pub(crate) fn into_dense(self) -> (Topology, EditMap) {
         let elements_changed = self.graph.stereo_elements.has_deleted();
         let mut perception = self.perception;
-        let mut properties = self.properties;
-        let (graph, compaction) = self.graph.into_dense();
-        if atoms_changed {
-            *properties.atoms_mut() = properties
-                .atoms()
-                .raw()
-                .select_indices(&compaction.live_atom_slots())
-                .expect("draft atom properties match atom slots");
-        }
-        if bonds_changed {
-            *properties.bonds_mut() = properties
-                .bonds()
-                .raw()
-                .select_indices(&compaction.live_bond_slots())
-                .expect("draft bond properties match bond slots");
-        }
-        if atoms_changed || bonds_changed {
-            perception = Perception::default();
-        } else if elements_changed {
+        if elements_changed {
             perception.cip = None;
         }
-        let molecule = Molecule {
+        let (graph, compaction) = self.graph.into_dense();
+        let atoms = compaction.live_atom_slots();
+        let bonds = compaction.live_bond_slots();
+        let (hierarchy, chains, residues, hierarchy_map) = self.hierarchy.publish(&atoms);
+        let properties = self
+            .properties
+            .select(&atoms, &bonds, &chains, &residues)
+            .expect("draft properties have one row per slot");
+        let layout = match self.source {
+            Some(source) if !self.changed => source.layout,
+            _ => LayoutId::mint(),
+        };
+        let topology = Topology {
             graph,
+            hierarchy,
             perception,
             properties,
+            layout,
+            components: std::sync::OnceLock::new(),
         };
-        (molecule, compaction)
+        let mut map = EditMap::new(
+            compaction.atoms,
+            compaction.bonds,
+            self.source.map_or(0, |source| source.atoms),
+        );
+        map.set_hierarchy(hierarchy_map);
+        (topology, map)
     }
 }
 
-pub(super) fn validate_graph(editor: &MoleculeEditor) -> Result<(), GraphValidationError> {
+pub(super) fn validate_graph(editor: &TopologyEditor) -> Result<(), GraphValidationError> {
     let graph = &editor.graph;
     if editor.properties.atoms().len() != graph.atom_slot_count() {
         return Err(GraphValidationError::AtomPropertySlotCount {

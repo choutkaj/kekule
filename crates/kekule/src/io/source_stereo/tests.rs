@@ -8,11 +8,9 @@ use crate::io::{
     SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
-use crate::molecule::{
-    AtomIndex, AxisOrientation, BondIndex, BondOrder, DoubleBondOrientation, ImplicitHydrogens, Molecule,
-    MoleculeEditor, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
-    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{AxisOrientation, BondOrder, DoubleBondOrientation, ImplicitHydrogens, Molecule, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::structure::Structure;
 use crate::test_fixtures::{
     carbon, element_atom, implicit_h_wedge_geometry_molblock, perceive,
@@ -69,7 +67,7 @@ fn equivalent_smiles_direction_tokens_publish_equivalent_canonical_stereo() {
 #[test]
 fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() {
     let source_graph = || {
-        let mut molecule = crate::molecule::MoleculeEditor::new();
+        let mut molecule = crate::molecule::TopologyEditor::new();
         let left = molecule
             .add_atom(carbon())
             .expect("atom identifier capacity");
@@ -114,7 +112,7 @@ fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() 
         )
     };
 
-    let canonicalize = |mut molecule: MoleculeEditor, marks: &[SourceStereoBondMark]| {
+    let canonicalize = |mut molecule: TopologyEditor, marks: &[SourceStereoBondMark]| {
         let report = canonicalize_molecule_for_publication(&mut molecule, None, marks)
             .expect("paired directional source marks should canonicalize");
         assert_eq!(report.created_stereo_elements.len(), 1);
@@ -280,7 +278,7 @@ fn canonical_tetrahedral_stereo_is_identical_across_smiles_molfile_and_manual_so
         assert_eq!(actual, &expected);
     }
 
-    let mut manual = crate::molecule::MoleculeEditor::new();
+    let mut manual = crate::molecule::TopologyEditor::new();
     let fluorine = manual
         .add_atom(element_atom("F"))
         .expect("atom identifier capacity");
@@ -419,7 +417,7 @@ fn alternate_tetrahedral_wedge_carriers_publish_identical_canonical_stereo() {
 
 #[test]
 fn source_stereo_rejects_an_origin_outside_the_marked_bond() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -512,7 +510,7 @@ fn a_wedge_without_coordinates_does_not_define_atom_order_parity() {
 
 #[test]
 fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_element() {
-    let mut marked = crate::molecule::MoleculeEditor::new();
+    let mut marked = crate::molecule::TopologyEditor::new();
     let a = marked.add_atom(carbon()).expect("atom identifier capacity");
     let b = marked.add_atom(carbon()).expect("atom identifier capacity");
     let bond = marked.add_bond(a, b, BondOrder::Single).expect("bond");
@@ -539,7 +537,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
     assert!(marked_report.created_stereo_elements.is_empty());
     assert!(marked.stereo_elements().next().is_none());
 
-    let mut unsupported = crate::molecule::MoleculeEditor::new();
+    let mut unsupported = crate::molecule::TopologyEditor::new();
     let c = unsupported
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -564,7 +562,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
         })
     ));
 
-    let mut unknown = crate::molecule::MoleculeEditor::new();
+    let mut unknown = crate::molecule::TopologyEditor::new();
     let left = unknown
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -602,7 +600,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
             if stereo.bond == unknown_bond && stereo.orientation.is_none()
     ));
 
-    let mut absent = crate::molecule::MoleculeEditor::new();
+    let mut absent = crate::molecule::TopologyEditor::new();
     let x = absent.add_atom(carbon()).expect("atom identifier capacity");
     let y = absent.add_atom(carbon()).expect("atom identifier capacity");
     absent.add_bond(x, y, BondOrder::Single).expect("bond");

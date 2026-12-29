@@ -11,7 +11,7 @@ fn element(symbol: &str) -> Element {
 
 #[test]
 fn hill_order_isotope_order_and_accessors_are_stable() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let mut carbon_13_atom = Atom::new(element("C"));
     carbon_13_atom.isotope = std::num::NonZeroU16::new(13);
     carbon_13_atom.hydrogens = ImplicitHydrogens::Fixed(0);
@@ -68,7 +68,7 @@ fn formal_charge_applies_electron_mass_correction() {
 
 #[test]
 fn radicals_need_no_mass_correction_beyond_charge() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let mut carbon = Atom::new(element("C"));
     carbon.radical = AtomRadical::new(1, Some(2));
     carbon.hydrogens = ImplicitHydrogens::Fixed(0);
@@ -107,7 +107,7 @@ fn unavailable_weights_and_isotopes_are_structured_errors() {
     assert_eq!(average, monoisotopic);
     assert!((average - 98.906_249_681).abs() < 1.0e-12);
 
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let mut impossible = Atom::new(element("C"));
     impossible.isotope = std::num::NonZeroU16::new(999);
     graph
@@ -125,7 +125,7 @@ fn unavailable_weights_and_isotopes_are_structured_errors() {
 
 #[test]
 fn empty_molecule_has_empty_formula_and_zero_masses() {
-    let molecule = crate::molecule::MoleculeEditor::new();
+    let molecule = crate::molecule::TopologyEditor::new();
     let molecule = molecule.into_unchecked();
     let formula = molecular_formula(&molecule).expect("formula");
     assert!(formula.is_empty());

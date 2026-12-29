@@ -10,10 +10,9 @@ use crate::diagnostics::{DiagnosticKind, FormatError, Issue, Severity};
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::PerceptionErrorKind;
-use crate::molecule::{
-    Atom, BondIndex, BondOrder, ImplicitHydrogens, Molecule, MoleculeEditor, StereoDescriptor,
-    StereoElementKind,
-};
+use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, Molecule, StereoDescriptor, StereoElementKind};
+use crate::topology::TopologyEditor;
+use crate::topology::BondIndex;
 use crate::stereo::coordinates::materialize_coordinate_stereo;
 use crate::structure::{Positions, Structure, StructureBuilder};
 use crate::topology::{AtomSiteMetadata, AtomIndex, Topology, AtomIndex};
@@ -444,7 +443,7 @@ fn build_molecule(
 ) -> Result<(Molecule, Positions), FormatError> {
     let failed = || failed(component, "molecule");
     let state = hydrogen_state(component);
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut staged =
         StagedCoordinates::with_atom_capacity(component.atoms.len(), LengthUnit::Angstrom)
             .map_err(|error| failed().with_source(error))?;

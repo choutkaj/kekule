@@ -525,7 +525,7 @@ fn enumerate_group(
 }
 
 fn prepare(
-    mol: &Molecule,
+    mol: &Topology,
     group: &ResonanceGroup,
     orders: &BTreeMap<BondIndex, BondOrder>,
     charge: i32,
@@ -647,7 +647,7 @@ fn prepare(
 }
 
 pub(super) fn enumerate(
-    mol: &Molecule,
+    mol: &Topology,
     groups: &[ResonanceGroup],
     options: ResonanceOptions,
 ) -> Result<Vec<ResonanceContributor>, PerceptionError> {

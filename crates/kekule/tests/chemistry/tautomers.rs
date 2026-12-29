@@ -3,7 +3,9 @@
 use std::collections::BTreeSet;
 
 use kekule::diagnostics::Cancellation;
-use kekule::molecule::{AtomIndex, Molecule, MoleculeEditor};
+use kekule::molecule::Molecule;
+use kekule::topology::TopologyEditor;
+use kekule::topology::AtomIndex;
 use kekule::parallel::Run;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::tautomers::{
@@ -347,7 +349,7 @@ fn deuterium_stays_where_it_is() {
 
 #[test]
 fn bonds_smiles_cannot_state_do_not_stop_enumeration() {
-    let mut editor: MoleculeEditor = parse("CC(=O)NC.[Zn+2]").to_editor();
+    let mut editor: TopologyEditor = parse("CC(=O)NC.[Zn+2]").to_editor();
     // A zinc coordinated by the carbonyl oxygen.
     editor = {
         let mut amide = parse("CC(=O)NC").to_editor();

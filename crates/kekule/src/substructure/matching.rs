@@ -3,7 +3,8 @@
 use std::fmt;
 
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::{AtomIndex, Molecule};
+use crate::topology::Topology;
+use crate::topology::AtomIndex;
 use crate::query::{QueryAtomId, QueryGraph};
 
 mod engine;

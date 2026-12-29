@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use kekule::topology::{BondIndex, Topology};
 use kekule::{
-    molecule::{Atom, AtomIndex, Bond, BondIndex, BondOrder, Element, Molecule, MoleculeError},
+    molecule::{Atom, AtomIndex, Bond, BondIndex, BondOrder, Element, Molecule, TopologyEditError},
     stereo::{
         AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId,
         StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralStereo,
@@ -304,11 +304,11 @@ fn checked_stereo_boundaries_reject_nonadjacent_carriers_transactionally() {
         let before = format!("{editor:?}");
         assert!(matches!(
             editor.add_stereo_element(invalid.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert!(matches!(
             editor.replace_stereo_element(id, invalid),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert_eq!(format!("{editor:?}"), before);
         assert_eq!(editor.finish().unwrap(), source);
@@ -333,11 +333,11 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
         let mut editor = source.to_editor();
         assert!(matches!(
             editor.add_stereo_element(element.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert!(matches!(
             editor.replace_stereo_element(id, element),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert_eq!(editor.finish().unwrap(), source);
     }
@@ -348,7 +348,7 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
     let mut editor = source.to_editor();
     assert!(matches!(
         editor.add_stereo_group(group),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     assert_eq!(editor.finish().unwrap(), source);
 }
@@ -381,7 +381,7 @@ fn foci(molecule: &Molecule) -> Vec<String> {
         .collect()
 }
 
-fn set_element(editor: &mut kekule::molecule::MoleculeEditor, atom: u32, symbol: &str) {
+fn set_element(editor: &mut kekule::molecule::TopologyEditor, atom: u32, symbol: &str) {
     editor
         .atom_mut(AtomIndex::new(atom))
         .unwrap()
@@ -393,7 +393,7 @@ fn chemistry_edits_prune_stereo_whose_focus_they_remove() {
     use kekule::molecule::ImplicitHydrogens::Fixed;
     // (R)-butan-2-ol, C[C@@H](O)CC: atom 1 is the center, with a fixed
     // hydrogen, and atom 2 the oxygen.
-    type Edit = fn(&mut kekule::molecule::MoleculeEditor);
+    type Edit = fn(&mut kekule::molecule::TopologyEditor);
     let edits: [(&str, Edit, Option<&str>); 5] = [
         // Butan-2-one: a carbonyl carbon is no center.
         (
@@ -471,7 +471,7 @@ fn edits_that_leave_a_focus_outside_its_valences_prune_it_at_publication() {
     // A pentavalent carbon, a neutral four-valent nitrogen, and a neutral
     // three-valent carbon whose hydrogen became a lone pair are in no
     // valence state their element and charge allow when the edits end.
-    type Edit = fn(&mut kekule::molecule::MoleculeEditor);
+    type Edit = fn(&mut kekule::molecule::TopologyEditor);
     let edits: [(&str, Edit); 3] = [
         ("C-O made double with the hydrogen kept", |editor| {
             let bond = editor.bond_between(AtomIndex::new(1), AtomIndex::new(2)).unwrap();
@@ -517,7 +517,7 @@ fn edits_that_leave_a_focus_outside_its_valences_prune_it_at_publication() {
 fn publication_prunes_stereo_that_chemistry_edits_leave_without_a_focus() {
     let source = molecule("C[C@@H](O)CC");
     let bond = source.bond_between(AtomIndex::new(1), AtomIndex::new(2)).unwrap();
-    let ketone = |editor: &mut kekule::molecule::MoleculeEditor| {
+    let ketone = |editor: &mut kekule::molecule::TopologyEditor| {
         editor.set_bond_order(bond, BondOrder::Double).unwrap();
         editor
             .atom_mut(AtomIndex::new(1))
@@ -649,7 +649,7 @@ fn implicit_hydrogen_carriers_must_match_inferred_counts() {
     ));
     assert_eq!(
         editor.add_stereo_element(element),
-        Err(MoleculeError::InvalidStereoReference(
+        Err(TopologyEditError::invalid_stereo(
             kekule::stereo::StereoViolation::ImplicitHydrogenCarrierMismatch {
                 element: StereoElementId::new(0),
                 atom: center,
@@ -779,7 +779,7 @@ fn center_element(molecule: &Molecule, center: u32) -> Option<StereoElement> {
         .map(|(_, element)| element.clone())
 }
 
-fn add_methyl(editor: &mut kekule::molecule::MoleculeEditor, atom: u32) -> AtomIndex {
+fn add_methyl(editor: &mut kekule::molecule::TopologyEditor, atom: u32) -> AtomIndex {
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -823,7 +823,7 @@ fn edits_never_prune_stereo_the_rules_refused_before() {
     ] {
         let count = source.stereo_elements().count();
         assert!(count > 0, "{text}");
-        type Edit = fn(&mut kekule::molecule::MoleculeEditor, u32);
+        type Edit = fn(&mut kekule::molecule::TopologyEditor, u32);
         let edits: [(&str, Edit); 3] = [
             ("methyl", |editor, atom| {
                 add_methyl(editor, atom);
@@ -851,7 +851,7 @@ fn edits_never_prune_stereo_the_rules_refused_before() {
 
 #[test]
 fn edits_prune_a_center_their_symmetry_removes_however_far() {
-    type Edit = fn(&mut kekule::molecule::MoleculeEditor);
+    type Edit = fn(&mut kekule::molecule::TopologyEditor);
     let cases: [(&str, &str, Edit); 5] = [
         ("[2H]C[C@H](C)O", "D made protium", |editor| {
             editor.atom_mut(AtomIndex::new(0)).unwrap().set_isotope(None);
@@ -955,7 +955,7 @@ fn a_conversion_keeps_its_stereo_when_it_is_complete_at_the_check() {
     // A sulfoxide made a sulfonium oxide in one draft: the S=O bond single,
     // then the charges.
     let source = molecule("C[S@](=O)CC");
-    let single = |editor: &mut kekule::molecule::MoleculeEditor| {
+    let single = |editor: &mut kekule::molecule::TopologyEditor| {
         let bond = editor.bond_between(AtomIndex::new(1), AtomIndex::new(2)).unwrap();
         editor.set_bond_order(bond, BondOrder::Single).unwrap();
     };

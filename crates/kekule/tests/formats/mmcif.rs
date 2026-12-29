@@ -772,7 +772,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
             .instance(instance)
             .unwrap()
             .molecule()
-            .total_hydrogens(kekule::molecule::AtomIndex::new(0))
+            .total_hydrogens(kekule::topology::AtomIndex::new(0))
             .unwrap()
     };
     assert!(water_instances
@@ -789,7 +789,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
             .topology()
             .atom_handle(kekule::topology::AtomIndex::new(
                 instance,
-                kekule::molecule::AtomIndex::new(0),
+                kekule::topology::AtomIndex::new(0),
             ))
             .unwrap()
     });
@@ -798,7 +798,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
         .instance(edited)
         .unwrap()
         .molecule()
-        .atom(kekule::molecule::AtomIndex::new(0))
+        .atom(kekule::topology::AtomIndex::new(0))
         .unwrap()
         .element();
     editor
@@ -812,7 +812,7 @@ fn identical_molecules_share_one_definition_and_edit_alone() {
             .instance(instance)
             .unwrap()
             .molecule()
-            .atom(kekule::molecule::AtomIndex::new(0))
+            .atom(kekule::topology::AtomIndex::new(0))
             .unwrap()
             .formal_charge()
     };

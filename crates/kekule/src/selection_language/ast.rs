@@ -78,7 +78,7 @@ pub(crate) enum DistanceUnit {
 pub(crate) enum Level {
     Residue,
     Chain,
-    Molecule,
+    Topology,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

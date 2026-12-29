@@ -5,7 +5,7 @@ use crate::molecule::{AxisOrientation, AxisStereo, StereoCarrier};
 fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
     // This represented graph tests source-member identity, independently
     // of the chemical stability or coordinate perception of either axis.
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = (0..5)
         .map(|_| {
             editor

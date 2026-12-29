@@ -1,9 +1,8 @@
 //! Edits keep represented chemistry: hydrogen counts follow lost and gained
 //! bond valence, and stereo carriers follow deleted hydrogens.
 use kekule::math::{Point3, Vector3};
-use kekule::molecule::{
-    Atom, AtomIndex, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule,
-};
+use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::topology::AtomIndex;
 use kekule::perception::valence::open_valences;
 use kekule::structure::placement::AttachmentSite;
 use kekule::structure::StructureEditor;

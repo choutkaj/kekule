@@ -7,14 +7,14 @@ fn first_unsupported_slot() -> usize {
 
 #[test]
 fn capacity_rejection_does_not_mutate_molecule_state() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let before = molecule.clone();
     assert_eq!(
         molecule.add_atom_at_slot(
             Atom::new(Element::from_atomic_number(6).expect("carbon")),
             first_unsupported_slot(),
         ),
-        Err(MoleculeError::CapacityExceeded(CapacityExceeded::new(
+        Err(TopologyEditError::CapacityExceeded(CapacityExceeded::new(
             Countable::Atom
         )))
     );

@@ -1,8 +1,8 @@
 //! The polymer reads of a residue: its kind, backbone atoms, and guide atom.
 
-use super::{atom_name, backbone_role, BackboneRole, PolymerKind};
+use super::{backbone_role, BackboneRole, PolymerKind};
 use crate::molecule::Element;
-use crate::topology::{AtomSiteView, ResidueClass, ResidueView};
+use crate::topology::{AtomIndex, ResidueClass, ResidueView};
 
 /// Which atoms [`ResidueView::backbone_atoms`] returns besides the backbone
 /// heavy atoms of every monomer of its kind. The default adds neither.
@@ -54,48 +54,55 @@ impl<'a> ResidueView<'a> {
         }
     }
 
-    /// The backbone role of `site`'s atom name in this residue, which holds
-    /// it, by [`backbone_role`] and [`atom_name`].
-    fn role_of(self, kind: PolymerKind, site: AtomSiteView<'a>) -> Option<BackboneRole> {
-        backbone_role(kind, atom_name(site.metadata())?)
+    /// The backbone role of `atom`'s name in this residue, which holds it,
+    /// by [`backbone_role`].
+    fn role_of(self, kind: PolymerKind, atom: AtomIndex) -> Option<BackboneRole> {
+        backbone_role(kind, self.topology().atom_name(atom)?)
     }
 
-    /// The first site of this residue with backbone role `role`, in residue
+    /// The first atom of this residue with backbone role `role`, in atom
     /// order; `None` when the residue is no monomer of the role's kind or
     /// has no atom of that role.
-    pub fn backbone_atom(self, role: BackboneRole) -> Option<AtomSiteView<'a>> {
+    pub fn backbone_atom(self, role: BackboneRole) -> Option<AtomIndex> {
         let kind = self.polymer_kind().filter(|&kind| kind == role.kind())?;
-        self.atom_sites()
-            .find(|&site| self.role_of(kind, site) == Some(role))
+        self.atoms()
+            .iter()
+            .copied()
+            .find(|&atom| self.role_of(kind, atom) == Some(role))
     }
 
-    /// The backbone atoms of this residue in residue order: the sites whose
-    /// atom name has a [`BackboneRole`] of the residue's
+    /// The backbone atoms of this residue in atom order: the atoms whose
+    /// name has a [`BackboneRole`] of the residue's
     /// [`polymer kind`](Self::polymer_kind), with terminal roles and bonded
     /// hydrogens as `options` say. A residue of no polymer kind has none.
-    pub fn backbone_atoms(self, options: BackboneOptions) -> Vec<AtomSiteView<'a>> {
+    pub fn backbone_atoms(self, options: BackboneOptions) -> Vec<AtomIndex> {
         let Some(kind) = self.polymer_kind() else {
             return Vec::new();
         };
+        let topology = self.topology();
         let heavy = self
-            .atom_sites()
-            .filter(|&site| {
-                self.role_of(kind, site)
+            .atoms()
+            .iter()
+            .copied()
+            .filter(|&atom| {
+                self.role_of(kind, atom)
                     .is_some_and(|role| options.terminal || !role.is_terminal())
             })
-            .map(AtomSiteView::atom_index)
             .collect::<Vec<_>>();
-        self.atom_sites()
-            .filter(|&site| {
-                let index = site.atom_index();
-                heavy.contains(&index)
-                    || options.hydrogens && {
-                        let atom = site.atom();
-                        atom.atom().element() == Element::H
-                            && atom
-                                .neighbors()
-                                .any(|neighbor| heavy.contains(&neighbor.index()))
-                    }
+        self.atoms()
+            .iter()
+            .copied()
+            .filter(|&atom| {
+                heavy.contains(&atom)
+                    || options.hydrogens
+                        && topology
+                            .atom(atom)
+                            .is_some_and(|value| value.element() == Element::H)
+                        && topology
+                            .neighbors(atom)
+                            .into_iter()
+                            .flatten()
+                            .any(|neighbor| heavy.contains(&neighbor))
             })
             .collect()
     }
@@ -104,7 +111,7 @@ impl<'a> ResidueView<'a> {
     /// and a nucleotide's `P`, else at a 5' end without a phosphate its
     /// `O5'`, else its `C5'`. `None` for a residue of no polymer kind or
     /// without such an atom.
-    pub fn guide_atom(self) -> Option<AtomSiteView<'a>> {
+    pub fn guide_atom(self) -> Option<AtomIndex> {
         match self.polymer_kind()? {
             PolymerKind::Peptide => self.backbone_atom(BackboneRole::Ca),
             PolymerKind::NucleicAcid => [

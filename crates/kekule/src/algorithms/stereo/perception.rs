@@ -72,7 +72,7 @@ impl Default for StereoSearchOptions {
 /// `mol` with the default profile's valence, rings and aromaticity: itself
 /// when they are installed at this Kekule's revisions, otherwise a perceived
 /// copy.
-pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoError> {
+pub(crate) fn prepared(mol: &Topology) -> Result<Cow<'_, Topology>, StereoError> {
     let perception = mol.perception();
     if crate::algorithms::has_default_valence(perception)
         && crate::algorithms::has_default_aromaticity(perception)
@@ -154,7 +154,7 @@ pub(crate) fn prepared(mol: &Molecule) -> Result<Cow<'_, Molecule>, StereoError>
 /// - [`StereoError::Perception`] when perceiving the temporary copy
 ///   fails.
 pub fn detect_stereo_candidates(
-    mol: &Molecule,
+    mol: &Topology,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
     if mol.atom_count() > options.max_atoms {
@@ -211,7 +211,7 @@ impl StereoCleanupReport {
 /// The errors of [`detect_stereo_candidates`] for the editor's working
 /// molecule.
 pub fn cleanup_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     options: StereoSearchOptions,
 ) -> Result<StereoCleanupReport, StereoError> {
     let report = stereo_cleanup_plan(editor, options)?;
@@ -230,7 +230,7 @@ pub fn cleanup_stereo(
 /// The assertions [`cleanup_stereo`] removes from `editor` and those it
 /// leaves unclassified, without changing the editor.
 pub(crate) fn stereo_cleanup_plan(
-    editor: &MoleculeEditor,
+    editor: &TopologyEditor,
     options: StereoSearchOptions,
 ) -> Result<StereoCleanupReport, StereoError> {
     let (snapshot, compaction) = editor.snapshot();

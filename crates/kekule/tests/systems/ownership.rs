@@ -3,7 +3,9 @@ use kekule::diagnostics::IndexOutOfRange;
 use std::error::Error;
 
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, BondIndex};
 use kekule::properties::{
     PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef,
 };
@@ -15,7 +17,7 @@ use kekule::topology::{AtomIndex, MoleculeInstanceId, AtomIndex};
 use kekule::units::Length;
 
 fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomIndex, AtomIndex, BondIndex) {
-    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let mut graph = kekule::molecule::TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = graph
         .add_atom(Atom::new(carbon))
@@ -249,7 +251,7 @@ fn copy_view_materialization_retains_owner_and_creates_independent_geometry() {
 
 #[test]
 fn failed_publication_returns_the_editor_by_ownership_transfer() {
-    let failed = MoleculeEditor::new().try_finish().unwrap_err();
+    let failed = TopologyEditor::new().try_finish().unwrap_err();
     let mut editor = failed.into_draft();
     editor
         .append_molecule(&smiles::to_molecules("C").unwrap().pop().unwrap())
@@ -259,7 +261,7 @@ fn failed_publication_returns_the_editor_by_ownership_transfer() {
 
 #[test]
 fn positions_convert_source_units_before_structure_construction() {
-    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let mut graph = kekule::molecule::TopologyEditor::new();
     let atom = graph
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .expect("atom identifier capacity");

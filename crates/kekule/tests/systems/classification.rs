@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use crate::support::classed_instances;
 
-use kekule::molecule::{
-    Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor,
-};
+use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::topology::TopologyEditor;
+use kekule::topology::AtomIndex;
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::{
     edit::TopologyEditor, AtomSelection, AtomSiteMetadata, AtomIndex, MoleculeClass,
@@ -18,9 +18,9 @@ fn atom(symbol: &str) -> Atom {
 fn linear_residue_topology(
     residue_names: &[&str],
     atom_names: (&str, &str),
-) -> (Topology, Vec<[kekule::molecule::AtomIndex; 2]>) {
-    let mut editor = MoleculeEditor::new();
-    let mut residue_atoms: Vec<[kekule::molecule::AtomIndex; 2]> = Vec::new();
+) -> (Topology, Vec<[kekule::topology::AtomIndex; 2]>) {
+    let mut editor = TopologyEditor::new();
+    let mut residue_atoms: Vec<[kekule::topology::AtomIndex; 2]> = Vec::new();
     for _ in residue_names {
         let first = editor.add_atom(atom("C")).unwrap();
         let second = editor.add_atom(atom("N")).unwrap();
@@ -95,7 +95,7 @@ fn ordinary_connected_molecule_defaults_to_small_molecule() {
 
 #[test]
 fn water_and_monoatomic_ions_use_strong_local_evidence() {
-    let mut water_editor = MoleculeEditor::new();
+    let mut water_editor = TopologyEditor::new();
     let oxygen = atom("O").with_hydrogens(ImplicitHydrogens::Fixed(2));
     water_editor.add_atom(oxygen).unwrap();
     let explicit_water = Topology::from_molecule(water_editor.finish().unwrap().clone()).unwrap();
@@ -104,7 +104,7 @@ fn water_and_monoatomic_ions_use_strong_local_evidence() {
         MoleculeClass::Water
     );
 
-    let mut oxygen_only = MoleculeEditor::new();
+    let mut oxygen_only = TopologyEditor::new();
     oxygen_only.add_atom(atom("O")).unwrap();
     let (oxygen_only, residue) = one_residue_topology(&oxygen_only.finish().unwrap(), "HOH");
     assert_eq!(
@@ -116,7 +116,7 @@ fn water_and_monoatomic_ions_use_strong_local_evidence() {
         MoleculeClass::Water
     );
 
-    let mut ion_editor = MoleculeEditor::new();
+    let mut ion_editor = TopologyEditor::new();
     let sodium = atom("Na").with_formal_charge(1);
     ion_editor.add_atom(sodium).unwrap();
     let ion = Topology::from_molecule(ion_editor.finish().unwrap().clone()).unwrap();
@@ -172,7 +172,7 @@ fn dna_rna_and_modified_backbones_classify_from_phosphodiester_links() {
 
 #[test]
 fn recognized_carbohydrate_component_classifies_its_molecule() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     editor.add_atom(atom("C")).unwrap();
     let (topology, residue) = one_residue_topology(&editor.finish().unwrap(), "GLC");
     assert_eq!(
@@ -307,7 +307,7 @@ fn append_preserves_class_and_structural_subset_reinfers() {
 
 #[test]
 fn subsets_reuse_compact_definitions_and_preserve_only_complete_entity_classes() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let removed = editor.add_atom(atom("C")).unwrap();
     let first = editor.add_atom(atom("C")).unwrap();
     let second = editor.add_atom(atom("C")).unwrap();
@@ -450,7 +450,7 @@ fn generic_mmcif_writing_maps_canonical_protein_water_and_small_molecule_classes
         .unwrap();
     assert!(written.contains("1 polymer"));
 
-    let mut water_editor = MoleculeEditor::new();
+    let mut water_editor = TopologyEditor::new();
     water_editor.add_atom(atom("O")).unwrap();
     let (water, _) = one_residue_topology(&water_editor.finish().unwrap(), "HOH");
     let water = Structure::new(water, Positions::zeros(1)).unwrap();

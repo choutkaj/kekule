@@ -4,10 +4,8 @@ use crate::fixed_u32_id::FixedId;
 use std::fmt;
 use std::iter::{DoubleEndedIterator, Enumerate};
 
-use super::{
-    Atom, AtomIndex, Bond, BondIndex, MoleculeError, StereoElement, StereoElementId, StereoGroup,
-    StereoGroupId,
-};
+use super::{AtomIndex, BondIndex, TopologyEditError};
+use crate::molecule::{Atom, Bond, StereoElement, StereoElementId, StereoGroup, StereoGroupId};
 use sealed::Value;
 
 mod sealed {
@@ -23,7 +21,7 @@ mod sealed {
 ///
 /// A [`Dense`] graph belongs to a published [`Molecule`](super::Molecule) and
 /// numbers every identifier space `0..n`. A [`Sparse`] graph, the
-/// [`DraftGraph`] of a [`MoleculeEditor`](super::MoleculeEditor), keeps the
+/// [`DraftGraph`] of a [`TopologyEditor`](super::TopologyEditor), keeps the
 /// slots of deleted atoms, bonds, and stereo so draft IDs stay stable until
 /// publication renumbers them. Reads skip deleted slots under either policy.
 /// The trait is sealed.
@@ -37,7 +35,7 @@ pub(crate) trait SlotLiveness: sealed::Sealed + 'static {
 pub(crate) enum Dense {}
 
 /// Deleted slots remain until publication: the graph of a
-/// [`MoleculeEditor`](super::MoleculeEditor) draft.
+/// [`TopologyEditor`](super::TopologyEditor) draft.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Sparse {}
 
@@ -246,7 +244,7 @@ impl<T: Value, L: SlotLiveness> ExactSizeIterator for LiveSlots<'_, T, L> {}
 /// represented stereochemistry.
 ///
 /// A published [`Molecule`](super::Molecule) owns a dense `Graph`; a
-/// [`MoleculeEditor`](super::MoleculeEditor) owns a [`DraftGraph`] whose
+/// [`TopologyEditor`](super::TopologyEditor) owns a [`DraftGraph`] whose
 /// deleted slots publication removes by renumbering every identifier space
 /// densely (see [`SlotLiveness`]). Both answer the same reads. Counts are
 /// constant time and iteration is exact-size, in ascending ID order.
@@ -258,7 +256,7 @@ pub(crate) struct Graph<L: SlotLiveness = Dense> {
     pub(crate) stereo_groups: Slots<StereoGroup, L>,
 }
 
-/// The graph of a [`MoleculeEditor`](super::MoleculeEditor) draft, which may
+/// The graph of a [`TopologyEditor`](super::TopologyEditor) draft, which may
 /// hold deleted slots and be empty or disconnected.
 pub(crate) type DraftGraph = Graph<Sparse>;
 
@@ -515,30 +513,30 @@ impl<L: SlotLiveness> Graph<L> {
     }
 
     /// [`Self::atom`] for staging code that reports a missing atom.
-    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, MoleculeError> {
-        self.atom(id).ok_or(MoleculeError::InvalidAtomId(id))
+    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, TopologyEditError> {
+        self.atom(id).ok_or(TopologyEditError::InvalidAtom(id))
     }
 
     /// [`Self::bond`] for staging code that reports a missing bond.
-    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, MoleculeError> {
-        self.bond(id).ok_or(MoleculeError::InvalidBondId(id))
+    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, TopologyEditError> {
+        self.bond(id).ok_or(TopologyEditError::InvalidBond(id))
     }
 
     /// [`Self::neighbors`] for staging code that reports a missing atom.
     pub(crate) fn require_neighbors(
         &self,
         id: AtomIndex,
-    ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, MoleculeError> {
-        self.neighbors(id).ok_or(MoleculeError::InvalidAtomId(id))
+    ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, TopologyEditError> {
+        self.neighbors(id).ok_or(TopologyEditError::InvalidAtom(id))
     }
 
     /// [`Self::incident_bonds`] for staging code that reports a missing atom.
     pub(crate) fn require_incident_bonds(
         &self,
         id: AtomIndex,
-    ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, MoleculeError> {
+    ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, TopologyEditError> {
         self.incident_bonds(id)
-            .ok_or(MoleculeError::InvalidAtomId(id))
+            .ok_or(TopologyEditError::InvalidAtom(id))
     }
 
     /// [`Self::bond_between`] for staging code that reports a missing atom.
@@ -546,7 +544,7 @@ impl<L: SlotLiveness> Graph<L> {
         &self,
         a: AtomIndex,
         b: AtomIndex,
-    ) -> Result<Option<BondIndex>, MoleculeError> {
+    ) -> Result<Option<BondIndex>, TopologyEditError> {
         self.require_atom(a)?;
         self.require_atom(b)?;
         Ok(self.bond_between(a, b))
@@ -556,26 +554,26 @@ impl<L: SlotLiveness> Graph<L> {
     pub(crate) fn require_stereo_element(
         &self,
         id: StereoElementId,
-    ) -> Result<&StereoElement, MoleculeError> {
+    ) -> Result<&StereoElement, TopologyEditError> {
         self.stereo_element(id)
-            .ok_or(MoleculeError::InvalidStereoElementId(id))
+            .ok_or(TopologyEditError::InvalidStereoElement(id))
     }
 
     /// [`Self::stereo_group`] for staging code that reports a missing group.
     pub(crate) fn require_stereo_group(
         &self,
         id: StereoGroupId,
-    ) -> Result<&StereoGroup, MoleculeError> {
+    ) -> Result<&StereoGroup, TopologyEditError> {
         self.stereo_group(id)
-            .ok_or(MoleculeError::InvalidStereoGroupId(id))
+            .ok_or(TopologyEditError::InvalidStereoGroup(id))
     }
 }
 
 impl<L: SlotLiveness> Graph<L> {
-    /// A dense copy as a [`Molecule`](super::Molecule) without perception,
-    /// properties or publication's checks, for crate algorithms that perceive
-    /// a draft. It may be empty or disconnected and must not escape the crate.
-    pub(crate) fn to_molecule(&self) -> (super::Molecule, SlotCompaction) {
+    /// A dense copy as a [`Topology`](super::Topology) without perception,
+    /// hierarchy, properties or publication's checks, for crate algorithms
+    /// that perceive a draft. It must not escape the crate.
+    pub(crate) fn to_topology(&self) -> (super::Topology, SlotCompaction) {
         let draft = DraftGraph {
             atoms: self.atoms.to_sparse(),
             bonds: self.bonds.to_sparse(),
@@ -585,13 +583,9 @@ impl<L: SlotLiveness> Graph<L> {
         };
         let (graph, compaction) = draft.into_dense();
         let properties =
-            crate::molecule::MoleculeProperties::new(graph.atom_count(), graph.bond_count());
-        let molecule = super::Molecule {
-            graph,
-            perception: super::Perception::default(),
-            properties,
-        };
-        (molecule, compaction)
+            super::TopologyProperties::with_rows(graph.atom_count(), graph.bond_count(), 0, 0);
+        let hierarchy = super::Hierarchy::empty(graph.atom_count());
+        (super::Topology::from_parts(graph, hierarchy, properties), compaction)
     }
 }
 
@@ -627,7 +621,7 @@ impl Graph {
     }
 }
 
-/// Storage primitives for [`MoleculeEditor`](super::MoleculeEditor), which
+/// Storage primitives for [`TopologyEditor`](super::TopologyEditor), which
 /// checks identifier capacity and keeps stereo, perception, and properties
 /// consistent around them.
 impl DraftGraph {

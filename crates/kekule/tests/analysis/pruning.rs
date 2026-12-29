@@ -7,14 +7,15 @@ use kekule::alignment::{
     Weighting,
 };
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Length;
 
 /// A topology of `atoms` carbons in a chain.
 fn chain(atoms: usize) -> Arc<Topology> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atoms {
         let atom = editor

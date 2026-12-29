@@ -169,7 +169,7 @@ pub enum RingPerceptionScope {
 /// bond scans, and ring comparisons during pruning and symmetrization.
 ///
 /// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Molecule::perceive`] installs, uses [`Self::for_molecule`], whose bounds
+/// [`Topology::perceive`] installs, uses [`Self::for_molecule`], whose bounds
 /// grow with the molecule.
 pub struct RingPerceptionOptions {
     scope: RingPerceptionScope,
@@ -352,7 +352,7 @@ impl RingPerceptionOptions {
 
     /// The bounds the default perception profile uses for `molecule`:
     /// [`Self::for_graph`] over its atom and bond storage slots.
-    pub fn for_molecule(molecule: &Molecule) -> Self {
+    pub fn for_molecule(molecule: &Topology) -> Self {
         Self::for_graph(
             molecule.graph.atom_slot_count(),
             molecule.graph.bond_slot_count(),
@@ -385,7 +385,7 @@ impl RingPerceptionOptions {
 /// [`PerceptionErrorKind::IncompleteRingCoverage`] when even the fallback
 /// basis leaves a cyclic bond uncovered.
 pub fn perceive_rings(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: RingPerceptionOptions,
 ) -> Result<(), PerceptionError> {
     perceive_rings_cancellable(mol, options, None)
@@ -393,7 +393,7 @@ pub fn perceive_rings(
 
 /// [`perceive_rings`], polling `cancellation` as the basis search works.
 pub(crate) fn perceive_rings_cancellable(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: RingPerceptionOptions,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
@@ -446,11 +446,11 @@ struct ActiveRingGraph {
 }
 
 impl ActiveRingGraph {
-    fn new(mol: &Molecule) -> Self {
+    fn new(mol: &Topology) -> Self {
         Self::with_ring_bonds(mol, &compute_ring_membership(mol.graph()))
     }
 
-    fn with_ring_bonds(mol: &Molecule, membership: &RingMembership) -> Self {
+    fn with_ring_bonds(mol: &Topology, membership: &RingMembership) -> Self {
         let mut adjacency = vec![Vec::new(); mol.atom_slot_count()];
         let mut active_bonds = vec![false; mol.bond_slot_count()];
         let mut atom_degrees = vec![0usize; mol.atom_slot_count()];
@@ -527,7 +527,7 @@ impl ActiveRingGraph {
 }
 
 fn figueras_sssr_candidates(
-    mol: &Molecule,
+    mol: &Topology,
     membership: &RingMembership,
     tracker: &mut RingWorkTracker,
 ) -> Result<(Vec<Ring>, Vec<Ring>), PerceptionError> {
@@ -648,7 +648,7 @@ fn figueras_sssr_candidates(
     Ok((all_sssr, all_extras))
 }
 
-fn active_fragments(mol: &Molecule, graph: &ActiveRingGraph) -> Vec<Vec<AtomIndex>> {
+fn active_fragments(mol: &Topology, graph: &ActiveRingGraph) -> Vec<Vec<AtomIndex>> {
     let mut seen = vec![false; mol.atom_slot_count()];
     let mut fragments = Vec::new();
     for start in mol.atom_ids() {
@@ -1052,7 +1052,7 @@ fn mark_discovered_ring(ring: &Ring, membership: &mut RingMembership) {
 }
 
 fn recover_connecting_cycles(
-    mol: &Molecule,
+    mol: &Topology,
     fragment: &[AtomIndex],
     rings: &mut Vec<Ring>,
     invariants: &mut BTreeSet<Vec<AtomIndex>>,
@@ -1124,7 +1124,7 @@ fn recover_connecting_cycles(
 }
 
 fn depth_first_ring_basis(
-    mol: &Molecule,
+    mol: &Topology,
     tracker: &mut RingWorkTracker,
 ) -> Result<Vec<Ring>, PerceptionError> {
     struct Frame {
@@ -1195,7 +1195,7 @@ fn depth_first_ring_basis(
 }
 
 fn uncovered_ring_bonds(
-    mol: &Molecule,
+    mol: &Topology,
     membership: &RingMembership,
     rings: &[Ring],
 ) -> Vec<BondIndex> {

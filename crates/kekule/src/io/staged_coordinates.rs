@@ -4,7 +4,8 @@ use std::fmt;
 
 use crate::algorithms::AtomPositionSource;
 use crate::math::Point3;
-use crate::molecule::{AtomIndex, Molecule};
+use crate::molecule::Molecule;
+use crate::topology::AtomIndex;
 use crate::structure::{DenseArrayError, Positions};
 use crate::units::LengthUnit;
 

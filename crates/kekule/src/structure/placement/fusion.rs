@@ -9,7 +9,8 @@
 //! keeps the target bond's order, then the one that keeps the most fragment
 //! double bonds.
 use crate::algorithms::{search_matchings, MatchOrder};
-use crate::molecule::{AtomIndex, BondIndex, BondOrder, Molecule};
+use crate::molecule::{BondOrder, Molecule};
+use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::ops::ControlFlow;

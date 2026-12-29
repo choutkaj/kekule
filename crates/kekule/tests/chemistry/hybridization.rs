@@ -9,7 +9,8 @@
 
 use std::error::Error;
 
-use kekule::molecule::{AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::molecule::{BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::topology::AtomIndex;
 use kekule::perception::aromaticity::AromaticityModel;
 use kekule::perception::conjugation::ConjugationModel;
 use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 
 use kekule::components::ComponentLibrary;
 use kekule::math::Point3;
-use kekule::molecule::{AtomIndex, BondOrder, Molecule};
+use kekule::molecule::{BondOrder, Molecule};
+use kekule::topology::AtomIndex;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::{cleanup_stereo, detect_stereo_candidates, StereoCandidate};
 use kekule::stereo::coordinates::{

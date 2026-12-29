@@ -88,7 +88,7 @@
 //!
 //! | Task | Interface | Publication |
 //! | --- | --- | --- |
-//! | Construct or edit one connected molecule | [`molecule::MoleculeEditor`] | `finish()` |
+//! | Construct or edit one connected molecule | [`molecule::TopologyEditor`] | `finish()` |
 //! | Build or edit system atoms, bonds, components, and hierarchy | [`topology::edit::TopologyEditor`] | `finish()` |
 //! | Build or edit a system together with its coordinates | [`structure::StructureEditor`] | `finish()` |
 //! | Change geometry or structure annotations | [`structure::Structure`] setters | Immediate checked update |

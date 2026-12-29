@@ -13,7 +13,8 @@ use super::{
     AtomSelection, HierarchyError, AtomIndex, BondIndex, ResidueIndex, SelectionError,
     Topology, AtomIndex, BondIndex, TopologyBuildError, TopologyBuilder,
 };
-use crate::molecule::{AtomIndex, BondIndex, MoleculeError, MoleculePublicationError};
+use crate::topology::{TopologyEditError, TopologyEditError};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::properties::PropertyError;
 
 /// Result of hierarchy-aware structural subsetting.
@@ -386,9 +387,9 @@ pub enum TopologySubsetError {
     /// The selection does not match the topology; see the source.
     Selection(SelectionError),
     /// Extracting a selected molecule fragment failed; see the source.
-    Molecule(Box<MoleculeError>),
+    Molecule(Box<TopologyEditError>),
     /// A selected molecule fragment could not be published; see the source.
-    Publication(MoleculePublicationError),
+    Publication(TopologyEditError),
     /// Building the subset hierarchy failed; see the source.
     Hierarchy(HierarchyError),
     /// Publishing the subset topology failed; see the source.
@@ -430,13 +431,13 @@ impl From<SelectionError> for TopologySubsetError {
         Self::Selection(error)
     }
 }
-impl From<MoleculeError> for TopologySubsetError {
-    fn from(error: MoleculeError) -> Self {
+impl From<TopologyEditError> for TopologySubsetError {
+    fn from(error: TopologyEditError) -> Self {
         Self::Molecule(Box::new(error))
     }
 }
-impl From<MoleculePublicationError> for TopologySubsetError {
-    fn from(error: MoleculePublicationError) -> Self {
+impl From<TopologyEditError> for TopologySubsetError {
+    fn from(error: TopologyEditError) -> Self {
         Self::Publication(error)
     }
 }

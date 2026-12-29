@@ -9,11 +9,9 @@ use crate::io::{
     SourceStereoBondMark,
 };
 use crate::math::Point3;
-use crate::molecule::{
-    AromaticityModel, Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens,
-    Molecule, MoleculeEditor, Perception, StereoElement, StereoElementId, StereoElementKind,
-    StereoGroup, StereoGroupId, ValenceModel,
-};
+use crate::molecule::{AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule, Perception, StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId, ValenceModel};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::{rings as rings_api, rings::RingPerceptionOptions, valence as valence_api};
 use crate::sdf::{SdfParseOptions, SdfRecordInterpretation};
 use crate::smiles::SmilesInterpretationReport;
@@ -150,7 +148,7 @@ pub(crate) trait CanonicalizeFixture {
 
 /// Applies a structural edit to a published test molecule in place, without
 /// publication's checks, as crate code once could on the molecule directly.
-pub(crate) fn edit<R>(molecule: &mut Molecule, edit: impl FnOnce(&mut MoleculeEditor) -> R) -> R {
+pub(crate) fn edit<R>(molecule: &mut Molecule, edit: impl FnOnce(&mut TopologyEditor) -> R) -> R {
     let mut editor = molecule.clone().into_editor();
     let result = edit(&mut editor);
     *molecule = editor.into_unchecked();
@@ -159,7 +157,7 @@ pub(crate) fn edit<R>(molecule: &mut Molecule, edit: impl FnOnce(&mut MoleculeEd
 
 /// Runs `f` on a draft that has deleted nothing, through an unchecked
 /// published copy whose IDs equal the draft's, keeping what `f` installs.
-pub(crate) fn on_draft<R>(editor: &mut MoleculeEditor, f: impl FnOnce(&mut Molecule) -> R) -> R {
+pub(crate) fn on_draft<R>(editor: &mut TopologyEditor, f: impl FnOnce(&mut Molecule) -> R) -> R {
     assert!(
         !editor.graph().has_deleted(),
         "draft IDs must survive publication"
@@ -185,7 +183,7 @@ impl CanonicalizeFixture for Molecule {
     }
 }
 
-impl CanonicalizeFixture for MoleculeEditor {
+impl CanonicalizeFixture for TopologyEditor {
     fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, NormalizationError> {
         canonicalize_molecule_for_publication(self, None, &[])
     }
@@ -361,7 +359,7 @@ pub(crate) fn charged_atom(symbol: &str, formal_charge: i8) -> Atom {
 pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Molecule, Positions, BondIndex) {
     // Explicit sp2 endpoints: Br-C(=O)-C(=S)-Cl. This tests the opted-in
     // coordinate axis geometry without inventing aromatic perception flags.
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol
         .add_atom(aromatic_carbon_no_hydrogens())
         .expect("atom identifier capacity");
@@ -421,7 +419,7 @@ pub(crate) fn ring_molecule(
     orders: &[BondOrder],
 ) -> (Molecule, Vec<AtomIndex>, Vec<BondIndex>) {
     assert_eq!(symbols.len(), orders.len());
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let atoms = symbols
         .iter()
         .map(|symbol| {
@@ -576,7 +574,7 @@ pub(crate) fn assert_all_stale(mol: &Molecule) {
     assert_perception_stale(mol.perception());
 }
 
-pub(crate) fn assert_draft_stale(editor: &MoleculeEditor) {
+pub(crate) fn assert_draft_stale(editor: &TopologyEditor) {
     assert_perception_stale(editor.perception());
 }
 
@@ -587,8 +585,8 @@ fn assert_perception_stale(perception: &Perception) {
     assert!(perception.cip().is_none());
 }
 
-pub(crate) fn tetrahedral_marked_graph() -> (MoleculeEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+pub(crate) fn tetrahedral_marked_graph() -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let carriers = ["F", "Cl", "Br", "I"]
         .into_iter()
@@ -607,7 +605,7 @@ pub(crate) fn tetrahedral_marked_graph() -> (MoleculeEditor, AtomIndex, Vec<Atom
 
 /// Bypasses checked insertion so validation can observe malformed stereo.
 pub(crate) fn insert_unchecked_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     element: StereoElement,
 ) -> StereoElementId {
     editor.graph_mut().push_stereo_element(element)

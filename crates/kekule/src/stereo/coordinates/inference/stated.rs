@@ -71,7 +71,7 @@ impl CoordinateStereoStatement {
 /// The errors of [`infer_coordinate_stereo`] and
 /// [`materialize_coordinate_stereo`].
 pub fn state_coordinate_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     positions: &Positions,
     options: CoordinateStereoOptions,
 ) -> Result<CoordinateStereoStatement, StereoError> {

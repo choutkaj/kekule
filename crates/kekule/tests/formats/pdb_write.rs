@@ -10,7 +10,8 @@ use kekule::diagnostics::{
 };
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{AtomIndex, BondOrder};
+use kekule::molecule::BondOrder;
+use kekule::topology::AtomIndex;
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 use kekule::properties::PropertyUnit;
 use kekule::provenance::StructureProvenance;

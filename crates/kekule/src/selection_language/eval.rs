@@ -14,7 +14,8 @@ use super::{
 };
 use crate::diagnostics::{Cancellation, Cancelled};
 use crate::math::Point3;
-use crate::molecule::{Element, Molecule};
+use crate::molecule::Element;
+use crate::topology::Topology;
 use crate::parallel::Run;
 use crate::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use crate::structure::StructureView;
@@ -265,7 +266,7 @@ impl<'a> Evaluator<'a> {
         SelectEvaluateError::MissingPerception { term, span }
     }
 
-    fn atom(&self, index: usize) -> (AtomIndex, &'a Molecule) {
+    fn atom(&self, index: usize) -> (AtomIndex, &'a Topology) {
         let topology: &'a Topology = self.topology;
         let id = topology.atom_ids()[index];
         (id, topology.definition_molecule(id.instance()))
@@ -351,7 +352,7 @@ impl<'a> Evaluator<'a> {
                 let level = match level {
                     Level::Residue => Expansion::Residues,
                     Level::Chain => Expansion::Chains,
-                    Level::Molecule => Expansion::Instances,
+                    Level::Topology => Expansion::Instances,
                 };
                 expand_mask(self.topology, &mut bits.words, level);
                 bits

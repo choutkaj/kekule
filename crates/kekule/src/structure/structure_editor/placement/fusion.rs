@@ -5,7 +5,8 @@ use super::{
     CLEARANCE_TIE, CLEAR_CONTACT,
 };
 use crate::math::{Point3, Vector3};
-use crate::molecule::{AtomIndex, BondOrder, Molecule};
+use crate::molecule::{BondOrder, Molecule};
+use crate::topology::AtomIndex;
 use crate::structure::placement::{
     fusion_dropped, fusion_orders, single_heavy_neighbor, unit, Fragment, FusedFragment, FusionEnd,
     FusionOrders, NameAllocator, PlacementError, Rotation,

@@ -1,6 +1,6 @@
 use super::{PerceptionError, PerceptionErrorKind as Kind};
 use crate::molecule::valence_model::ValenceViolation;
-use crate::molecule::AtomIndex;
+use crate::topology::AtomIndex;
 
 #[test]
 fn messages_name_the_step_with_or_without_a_definition() {

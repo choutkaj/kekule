@@ -1,7 +1,6 @@
-use crate::molecule::{
-    AtomIndex, BondIndex, DoubleBondOrientation, DoubleBondStereo, MoleculeEditor, StereoCarrier,
-    StereoElement, StereoElementKind, StereoGroupKind,
-};
+use crate::molecule::{DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroupKind};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::test_fixtures::read_smiles;
 use crate::{stereo as stereo_api, stereo::cleanup::StereoCandidate};
 
@@ -25,7 +24,7 @@ fn stereo_symmetry_is_invariant_to_atom_and_bond_numbering() {
             let mut order: Vec<_> = original.atoms().collect();
             order.reverse();
             order.rotate_left(shift);
-            let mut editor = MoleculeEditor::new();
+            let mut editor = TopologyEditor::new();
             let atoms: BTreeMap<_, _> = order
                 .into_iter()
                 .map(|(id, atom)| (id, editor.add_atom(atom.clone()).unwrap()))

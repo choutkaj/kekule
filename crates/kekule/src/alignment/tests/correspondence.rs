@@ -1,12 +1,14 @@
 use crate::alignment::*;
 use crate::diagnostics::TopologyMismatch;
 use crate::math::Point3;
-use crate::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
+use crate::molecule::{Atom, BondOrder, Element};
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomIndex, Topology};
 
 fn structure(points: &[Point3]) -> Structure {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in points {
         let atom = editor

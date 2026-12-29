@@ -537,7 +537,7 @@ impl Parser<'_> {
                 let level = match word {
                     "byres" => Level::Residue,
                     "bychain" => Level::Chain,
-                    _ => Level::Molecule,
+                    _ => Level::Topology,
                 };
                 self.position += 1;
                 self.expand(start, level)?
@@ -547,7 +547,7 @@ impl Parser<'_> {
                 let level = match self.peek_keyword() {
                     Some("residue") => Level::Residue,
                     Some("chain") => Level::Chain,
-                    Some("molecule") => Level::Molecule,
+                    Some("molecule") => Level::Topology,
                     _ => {
                         let span = self
                             .peek()

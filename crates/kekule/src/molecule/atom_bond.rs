@@ -1,9 +1,10 @@
 use super::*;
+use std::num::{NonZeroU16, NonZeroU32};
 
 /// The represented chemistry of one atom.
 ///
 /// Construct an atom with [`Atom::new`] and the `with_*` builders; change an
-/// atom in a molecule through [`AtomMut`](super::AtomMut).
+/// atom in a molecule through [`AtomMut`](crate::topology::AtomMut).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Atom {
     pub(crate) element: Element,
@@ -104,16 +105,16 @@ impl Atom {
 /// Specifies how an atom's implicit (non-graph) hydrogen count is determined.
 ///
 /// Explicit hydrogens are separate graph atoms and are never counted here.
-/// Use [`Molecule::implicit_hydrogens`] for the resolved implicit count and
-/// [`Molecule::total_hydrogens`] to include explicit hydrogen neighbors.
+/// Use [`Topology::implicit_hydrogens`] for the resolved implicit count and
+/// [`Topology::total_hydrogens`] to include explicit hydrogen neighbors.
 ///
 /// An atom's implicit count is either wholly fixed or wholly inferred. Chemical
 /// edits preserve a fixed count and invalidate an inferred one; reperception
 /// never overwrites a fixed count. In particular, SMILES `[C]` fixes the count
 /// at zero, `[CH3]` fixes it at three, and `C` infers it.
 ///
-/// [`Molecule::implicit_hydrogens`]: super::Molecule::implicit_hydrogens
-/// [`Molecule::total_hydrogens`]: super::Molecule::total_hydrogens
+/// [`Topology::implicit_hydrogens`]: super::Topology::implicit_hydrogens
+/// [`Topology::total_hydrogens`]: super::Topology::total_hydrogens
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum ImplicitHydrogens {
@@ -227,7 +228,7 @@ impl AtomRadical {
 ///
 /// Endpoint order carries no chemical meaning. The endpoints are fixed once
 /// the bond exists; change the order of a bond in a molecule through
-/// [`BondMut`](super::BondMut) or [`MoleculeEditor`](super::MoleculeEditor).
+/// [`BondMut`](super::BondMut) or [`TopologyEditor`](super::TopologyEditor).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bond {
     pub(crate) a: AtomIndex,
@@ -277,7 +278,7 @@ impl Bond {
     }
 }
 
-/// A canonical localized bond order stored in a [`Molecule`](super::Molecule).
+/// A canonical localized bond order stored in a [`Topology`](super::Topology).
 ///
 /// Aromaticity is perceived state, not a represented bond order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

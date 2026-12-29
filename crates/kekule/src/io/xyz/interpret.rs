@@ -16,7 +16,9 @@ use crate::diagnostics::{
 };
 use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
-use crate::molecule::{Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
+use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 use crate::structure::{Geometry, Positions, Structure, StructureBuilder, StructureSet};
 use crate::topology::{AtomSiteMetadata, AtomIndex, Topology, AtomIndex};
 use crate::units::{Length, LengthUnit};
@@ -1004,7 +1006,7 @@ impl Frame {
             bonds_by_component[component_of[row]].push(bond);
         }
         for (component, rows) in components.iter().enumerate() {
-            let mut editor = MoleculeEditor::new();
+            let mut editor = TopologyEditor::new();
             let mut local = HashMap::with_capacity(rows.len());
             for &row in rows {
                 // XYZ lists every atom, so no hydrogen is implicit unless

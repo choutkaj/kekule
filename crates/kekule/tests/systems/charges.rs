@@ -11,7 +11,7 @@ use kekule::charges::{
     CHARGE_SUM_TOLERANCE,
 };
 use kekule::diagnostics::{Countable, LengthMismatch};
-use kekule::molecule::AtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology, AtomIndex};

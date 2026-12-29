@@ -2,38 +2,11 @@ use crate::algorithms::{
     perceive_aromaticity_in_place, perceive_conjugation, perceive_resonance_cancellable,
     perceive_rings_cancellable, perceive_valence, RingPerceptionOptions, ValenceOptions,
 };
-use crate::molecule::{AromaticityModel, Molecule, Perception, RingBasisModel, RingSet};
+use crate::molecule::{AromaticityModel, Perception, RingBasisModel, RingSet};
+use crate::topology::Topology;
 use crate::molecule::{ConjugationModel, ResonanceModel, ValenceModel, ValenceValidation};
 use crate::molecule::{PerceptionError, PerceptionStep};
 use crate::parallel::{Progress, Run};
-
-impl Molecule {
-    /// Install default valence, rings, aromaticity, conjugation and resonance
-    /// delocalization transactionally.
-    ///
-    /// This derives perception from the canonical represented chemistry and
-    /// never rewrites atoms, bonds, or represented stereochemistry.
-    ///
-    /// Interpretation publishes canonical represented chemistry directly;
-    /// there is no separate public normalization step before perception.
-    pub fn perceive(&mut self) -> Result<(), PerceptionError> {
-        perceive_molecule(self)
-    }
-
-    /// [`Self::perceive`] under a [`Run`], on the calling thread. Its
-    /// cancellation is also polled during ring and resonance perception,
-    /// which dominate on large molecules. Progress counts the stages done,
-    /// of five: valence, rings, aromaticity, conjugation, and resonance.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::perceive`], and a [`PerceptionError`] of kind
-    /// [`Cancelled`](crate::perception::PerceptionErrorKind::Cancelled) once
-    /// `run`'s cancellation is requested.
-    pub fn perceive_with(&mut self, run: Run<'_>) -> Result<(), PerceptionError> {
-        perceive_molecule_with(self, run)
-    }
-}
 
 /// Install the default discrete perception state on canonical chemistry.
 ///
@@ -41,7 +14,7 @@ impl Molecule {
 /// the default deterministic ring set, RDKit-like aromaticity and conjugation,
 /// and charge-move resonance delocalization. The complete
 /// operation is transactional and never rewrites represented chemistry.
-pub(crate) fn perceive_molecule(molecule: &mut Molecule) -> Result<(), PerceptionError> {
+pub(crate) fn perceive_molecule(molecule: &mut Topology) -> Result<(), PerceptionError> {
     perceive_molecule_with(molecule, Run::default())
 }
 
@@ -86,7 +59,7 @@ const STAGES: usize = 5;
 /// stages and during ring and resonance perception, which dominate on large
 /// molecules, and reporting the stages done.
 pub(crate) fn perceive_molecule_with(
-    molecule: &mut Molecule,
+    molecule: &mut Topology,
     run: Run<'_>,
 ) -> Result<(), PerceptionError> {
     let previous = molecule.perception().clone();
@@ -101,7 +74,7 @@ pub(crate) fn perceive_molecule_with(
 }
 
 fn perceive_molecule_in_place(
-    molecule: &mut Molecule,
+    molecule: &mut Topology,
     run: Run<'_>,
 ) -> Result<(), PerceptionError> {
     let cancellation = run.cancellation();

@@ -14,7 +14,8 @@ use crate::diagnostics::{Capitalized, Format, FormatError};
 use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use crate::io::residue_bonds::{link_sides, reads_as_metal_donor, writer_templates};
 use crate::math::Point3;
-use crate::molecule::{Atom, AtomIndex, BondOrder, ImplicitHydrogens};
+use crate::molecule::{Atom, BondOrder, ImplicitHydrogens};
+use crate::topology::AtomIndex;
 use crate::structure::placement::ResidueNames;
 use crate::structure::StructureView;
 use crate::topology::{

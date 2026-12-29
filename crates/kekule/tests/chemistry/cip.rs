@@ -6,7 +6,8 @@
 
 use std::collections::BTreeMap;
 
-use kekule::molecule::{AtomIndex, Molecule};
+use kekule::molecule::Molecule;
+use kekule::topology::AtomIndex;
 use kekule::smiles;
 use kekule::stereo::cip::{
     assign_cip_descriptors, assign_rankable_cip_descriptors, CipAssignmentFailure,

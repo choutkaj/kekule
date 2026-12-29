@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use kekule::{
     math::{PeriodicCell, Point3, Vector3},
-    molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, MoleculeEditor},
+    molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, TopologyEditor},
     smiles,
     stereo::{
         cip::{assign_cip_descriptors, CipAssignmentOptions},
@@ -152,7 +152,7 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
 
 #[test]
 fn id_ties_ignore_bond_insertion_order_and_endpoint_orientation() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = (0..6)
         .map(|_| {
             editor

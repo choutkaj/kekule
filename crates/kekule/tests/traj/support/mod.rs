@@ -186,7 +186,7 @@ pub(crate) fn assert_rejects_unrelated_buffer(reader: &mut impl TrajectoryReader
 }
 
 pub(crate) fn topology(symbols: &[&str], bonds: &[(usize, usize)]) -> Arc<Topology> {
-    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let mut graph = kekule::molecule::TopologyEditor::new();
     let atoms = symbols
         .iter()
         .map(|symbol| {

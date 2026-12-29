@@ -17,7 +17,7 @@ fn molecule(record: &Value) -> Molecule {
         .remove(0)
 }
 
-fn map(molecule: &Molecule, atom: kekule::molecule::AtomIndex) -> u64 {
+fn map(molecule: &Molecule, atom: kekule::topology::AtomIndex) -> u64 {
     molecule
         .atom(atom)
         .unwrap()

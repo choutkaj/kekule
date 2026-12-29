@@ -6,10 +6,8 @@ use crate::algorithms::{is_metal, onium_hydrogens, AtomPositionSource};
 use crate::io::{project_molfile_stereo_bond_marks, SourceStereoBondMarkKind};
 use crate::math::Point3;
 use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens};
-use crate::molecule::{
-    Atom, AtomIndex, BondIndex, BondOrder, ImplicitHydrogens, Molecule, StereoElementKind,
-    StereoGroupKind,
-};
+use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, Molecule, StereoElementKind, StereoGroupKind};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::structure::StructureView;
 use crate::topology::{AtomIndex, MoleculeInstanceId};
 use crate::units::ANGSTROM_PER_NM;

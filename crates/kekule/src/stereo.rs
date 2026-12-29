@@ -4,7 +4,7 @@
 //! represents, the [`CumulatedChain`] of double bonds that an allene's or a
 //! cumulene's stereo spans, the issues stereo validation reports, and the
 //! shared symmetry-search bounds. Edits, publication, and
-//! [`MoleculeEditor::validate`](crate::molecule::MoleculeEditor::validate)
+//! [`TopologyEditor::validate`](crate::molecule::TopologyEditor::validate)
 //! share one validator.
 //! Expert algorithms live in submodules: [`cip`] assigns
 //! opt-in CIP descriptors, [`coordinates`] infers

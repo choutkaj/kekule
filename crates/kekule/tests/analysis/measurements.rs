@@ -361,7 +361,7 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
     let structure = structure(right_angle(), Positions::from_nm);
     let [a, b, c, _] = <[AtomIndex; 4]>::try_from(structure.topology().atom_ids()).unwrap();
     for invalid in [
-        AtomIndex::new(a.instance(), kekule::molecule::AtomIndex::new(99)),
+        AtomIndex::new(a.instance(), kekule::topology::AtomIndex::new(99)),
         AtomIndex::new(kekule::topology::MoleculeInstanceId::new(99), a.atom()),
     ] {
         let error = CoordinateError::InvalidAtomId(invalid);
@@ -561,7 +561,7 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         ),
         Err(CoordinateError::DegenerateGeometry)
     );
-    let invalid = AtomIndex::new(a[0].instance(), kekule::molecule::AtomIndex::new(99));
+    let invalid = AtomIndex::new(a[0].instance(), kekule::topology::AtomIndex::new(99));
     assert!(matches!(
         measure::distance(
             line.as_structure_view(),

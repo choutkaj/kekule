@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use kekule::alignment::{self, aligned_rmsd, superpose, AlignmentOptions, Geometries};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef};
 use kekule::structure::{
     AsStructureView, Geometry, GeometryView, Order, OrderPlace, Positions, Structure,
@@ -18,7 +19,7 @@ use kekule::structure::{
 use kekule::topology::{AtomSelection, Topology};
 
 fn chain(atoms: usize) -> Arc<Topology> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for _ in 0..atoms {
         let atom = editor

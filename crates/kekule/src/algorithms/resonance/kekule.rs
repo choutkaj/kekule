@@ -14,7 +14,7 @@ use crate::molecule::{
 /// The canonical atom ranks [`orders`] kekulizes by, indexed by atom, for
 /// callers that choose the atoms of double bonds themselves.
 pub(crate) fn canonical_kekule_ranks(
-    mol: &Molecule,
+    mol: &Topology,
     max_work: usize,
 ) -> Result<Vec<usize>, LimitExceeded> {
     ranks(mol, &mut super::search::Work::new(max_work)).map_err(|error| match error.kind() {
@@ -23,7 +23,7 @@ pub(crate) fn canonical_kekule_ranks(
     })
 }
 
-fn ranks(mol: &Molecule, work: &mut super::search::Work) -> Result<Vec<usize>, PerceptionError> {
+fn ranks(mol: &Topology, work: &mut super::search::Work) -> Result<Vec<usize>, PerceptionError> {
     let atoms: Vec<_> = mol.atom_ids().collect();
     let n = mol.graph.atom_slot_count();
     let mut rank = vec![0; n];
@@ -121,7 +121,7 @@ fn ranks(mol: &Molecule, work: &mut super::search::Work) -> Result<Vec<usize>, P
     }
 }
 
-fn bond_stereo(mol: &Molecule, bond: BondIndex) -> u8 {
+fn bond_stereo(mol: &Topology, bond: BondIndex) -> u8 {
     mol.stereo_elements()
         .find_map(|(_, e)| match &e.kind {
             StereoElementKind::Axis(s) if s.axis == bond => Some(match s.orientation {
@@ -139,7 +139,7 @@ fn bond_stereo(mol: &Molecule, bond: BondIndex) -> u8 {
         .unwrap_or(0)
 }
 
-fn atom_stereo(mol: &Molecule, atom: AtomIndex, rank: &[usize]) -> (bool, u8) {
+fn atom_stereo(mol: &Topology, atom: AtomIndex, rank: &[usize]) -> (bool, u8) {
     for (_, e) in mol.stereo_elements() {
         if matches!(&e.kind, StereoElementKind::Allene(s) if s.center == atom) {
             return (true, 0);
@@ -183,7 +183,7 @@ fn atom_stereo(mol: &Molecule, atom: AtomIndex, rank: &[usize]) -> (bool, u8) {
 }
 
 fn activate(
-    mol: &Molecule,
+    mol: &Topology,
     changed: &[AtomIndex],
     order: &[AtomIndex],
     rank: &[usize],
@@ -203,7 +203,7 @@ fn activate(
 }
 
 pub(super) fn orders(
-    mol: &Molecule,
+    mol: &Topology,
     work: &mut super::search::Work,
 ) -> Result<BTreeMap<BondIndex, BondOrder>, PerceptionError> {
     let aromatic: BTreeSet<_> = mol

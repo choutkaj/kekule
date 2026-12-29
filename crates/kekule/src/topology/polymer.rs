@@ -6,9 +6,8 @@
 //! `OXT`. The backbone of a nucleotide is the phosphate `P OP1 OP2 OP3` and
 //! the sugar's chain `O5' C5' C4' C3' O3'`. [`backbone_role`] also accepts
 //! CHARMM's and GROMACS's names of the C-terminal oxygens and the PDB
-//! format version 2 names of the phosphate and sugar atoms, and it reads
-//! the atom name [`atom_name`] picks: an atom site's label atom name, else
-//! its author atom name.
+//! format version 2 names of the phosphate and sugar atoms. It reads an
+//! atom's [name](crate::topology::Topology::atom_name).
 //!
 //! A residue's [`polymer_kind`](crate::topology::ResidueView::polymer_kind),
 //! [`backbone_atoms`](crate::topology::ResidueView::backbone_atoms) and
@@ -29,4 +28,4 @@ mod residues;
 mod vocabulary;
 
 pub use residues::BackboneOptions;
-pub use vocabulary::{atom_name, backbone_role, BackboneRole, PolymerKind};
+pub use vocabulary::{backbone_role, BackboneRole, PolymerKind};

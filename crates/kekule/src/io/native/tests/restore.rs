@@ -10,12 +10,9 @@ use std::collections::BTreeSet;
 use super::provenance::{find, read, resealed};
 use crate::diagnostics::DiagnosticKind;
 use crate::io::native::restore::{self, DefinitionParts, MoleculeParts, TopologyParts, Violation};
-use crate::molecule::{
-    AlleneStereo, Atom, AtomIndex, AxisOrientation, AxisStereo, Bond, BondIndex, BondOrder,
-    DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeEditor,
-    MoleculeProperties, StereoCarrier, StereoElementId, StereoElementKind, StereoGroup,
-    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{AlleneStereo, Atom, AxisOrientation, AxisStereo, Bond, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeProperties, StereoCarrier, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::native::{self, NativeWriteOptions};
 use crate::test_fixtures::{chain_text, read_smiles};
 use crate::topology::{
@@ -527,7 +524,7 @@ fn restore_accepts_each_boundary() {
 #[test]
 fn reads_report_restore_violations_with_their_kind() {
     let disconnected = {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         editor.add_atom(atom("C")).unwrap();
         editor.add_atom(atom("O")).unwrap();
         editor.into_unchecked()

@@ -1,7 +1,7 @@
 //! The one error type of UFF parameterization.
 use std::fmt;
 
-use kekule::molecule::AtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::perception::PreparationError;
 use kekule::topology::MoleculeDefinitionId;
 

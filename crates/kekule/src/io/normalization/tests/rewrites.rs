@@ -3,9 +3,9 @@ use crate::io::{
     SourceStereoBondMarkKind, SourceStereoNormalizationError, SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
-use crate::molecule::{
-    AromaticityModel, AtomIndex, BondIndex, BondOrder, Molecule, MoleculeEditor, Perception, ValenceModel,
-};
+use crate::molecule::{AromaticityModel, BondOrder, Molecule, Perception, ValenceModel};
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
@@ -13,8 +13,8 @@ use crate::test_fixtures::{
     read_smiles_with_report, CanonicalizeFixture,
 };
 
-fn oxo_halide(oxo_count: usize) -> (MoleculeEditor, AtomIndex, Vec<AtomIndex>, Vec<BondIndex>) {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+fn oxo_halide(oxo_count: usize) -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, Vec<BondIndex>) {
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let chlorine = molecule
         .add_atom(element_atom("Cl"))
         .expect("atom identifier capacity");
@@ -215,7 +215,7 @@ fn publication_canonicalization_clears_preinstalled_perception() {
 
 #[test]
 fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let left = graph.add_atom(carbon()).expect("left endpoint");
     let right = graph.add_atom(carbon()).expect("right endpoint");
     let left_a = graph.add_atom(carbon()).expect("left carrier");

@@ -3,7 +3,8 @@
 
 use kekule::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use kekule::math::Point3;
-use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::TopologyEditor;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Positions, Structure, StructureError, StructureSet, StructureSetError,
@@ -19,7 +20,7 @@ fn key(name: &str) -> PropertyKey {
 
 /// Carbon monoxide with a single bond, 1 nm long.
 fn carbon_monoxide() -> Structure {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -33,7 +34,7 @@ fn carbon_monoxide() -> Structure {
 
 /// Two bonded carbons, 1 Å apart.
 fn ethane_skeleton() -> (Molecule, Positions) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = editor.add_atom(Atom::new(carbon)).unwrap();
     let b = editor.add_atom(Atom::new(carbon)).unwrap();

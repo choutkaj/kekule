@@ -12,7 +12,7 @@ use super::{Decoder, Result};
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::Resource;
 use crate::math::{Matrix3, PeriodicCell, Vector3};
-use crate::molecule::AtomIndex;
+use crate::topology::AtomIndex;
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{ChainIndex, AtomIndex, MoleculeInstanceId, ResidueIndex};
 

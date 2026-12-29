@@ -254,7 +254,7 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// Ligand expansion counts every implicit hydrogen, so every atom's implicit
 /// hydrogen count must be known: fixed, or inferred by valence perception
-/// (`Molecule::perceive` or the valence facade). Otherwise assignment reports
+/// (`Topology::perceive` or the valence facade). Otherwise assignment reports
 /// [`CipAssignmentFailure::UnknownHydrogenCount`] for each such atom, ranks
 /// nothing, and leaves perception unchanged.
 ///
@@ -273,7 +273,7 @@ impl fmt::Display for CipAssignmentFailure {
 /// [`CipAssignmentFailure::UnresolvedPriority`] for each element that could not
 /// be ranked.
 pub fn assign_cip_descriptors(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     ranking::assign_cip_descriptors(mol, options)
@@ -320,7 +320,7 @@ pub fn assign_cip_descriptors(
 /// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
 /// with an unknown implicit hydrogen count.
 pub fn assign_rankable_cip_descriptors(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     ranking::assign_rankable_cip_descriptors(mol, options)

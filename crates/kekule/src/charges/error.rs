@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::model::ErrorSource;
 use super::ChargeModelName;
 use crate::diagnostics::LengthMismatch;
-use crate::molecule::AtomIndex;
+use crate::topology::AtomIndex;
 use crate::perception::{PerceptionError, PreparationError};
 use crate::topology::{MoleculeDefinitionId, MoleculeInstanceId, AtomIndex};
 use crate::units::Charge;

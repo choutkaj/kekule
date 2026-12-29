@@ -2,13 +2,14 @@
 
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::math::Point3;
-use crate::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule};
+use crate::molecule::{Atom, BondOrder, Element, Molecule};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::structure::{Positions, StructureBuilder, StructureError};
 use crate::topology::AtomSiteMetadata;
 use crate::topology::{AtomIndex, TopologyBuildError};
 
 fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomIndex, AtomIndex, BondIndex) {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let a = graph
         .add_atom(Atom::new(carbon))
@@ -38,7 +39,7 @@ fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomIndex, AtomIndex, 
 }
 
 fn one_atom_macro() -> (Molecule, Positions, AtomIndex) {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let atom = graph
         .add_atom(Atom::new(Element::from_symbol("N").unwrap()))
         .expect("atom identifier capacity");

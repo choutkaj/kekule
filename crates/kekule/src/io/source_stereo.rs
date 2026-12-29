@@ -51,7 +51,7 @@ pub(crate) enum SourceStereoBondMarkKind {
 /// drawing geometry decoded, including Molfile double bonds whose configuration
 /// is defined by the atom coordinates. It does not run general coordinate perception.
 pub(crate) fn normalize_source_stereo(
-    molecule: &mut MoleculeEditor,
+    molecule: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
@@ -166,7 +166,7 @@ pub(crate) fn keeps_source_stereo(
 /// Removes the elements [`keeps_source_stereo`] does not keep from `editor`
 /// and from `created`, and returns their double bonds in element order.
 pub(crate) fn remove_unkept_source_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     e_z_double_bonds: &BTreeSet<BondIndex>,
     created: &mut Vec<crate::molecule::StereoElementId>,
 ) -> Vec<BondIndex> {
@@ -211,7 +211,7 @@ pub(crate) fn has_specified_double_bond_stereo<L: SlotLiveness>(molecule: &Graph
 /// of a graph the analysis cannot classify. Returns the removed elements in
 /// element order.
 pub(crate) fn remove_nonstereogenic_source_stereo(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     created: &mut Vec<crate::molecule::StereoElementId>,
 ) -> Vec<StereoElement> {
     let specified = |element: &StereoElement| match &element.kind {
@@ -266,13 +266,13 @@ pub(crate) fn project_molfile_stereo_bond_marks(
     let mut staged = molecule.to_editor();
     // Source decoding only appends stereo elements. Reuse the graph draft,
     // clearing stereo before each independent projection attempt.
-    let decode_with = |staged: &mut MoleculeEditor,
+    let decode_with = |staged: &mut TopologyEditor,
                        geometry: Option<&dyn AtomPositionSource>,
                        marks: &[SourceStereoBondMark]| {
         staged.graph_mut().clear_stereo();
         normalize_source_stereo(staged, geometry, marks)
     };
-    let decode = |staged: &mut MoleculeEditor, marks: &[SourceStereoBondMark]| {
+    let decode = |staged: &mut TopologyEditor, marks: &[SourceStereoBondMark]| {
         decode_with(staged, geometry, marks)
     };
     // A reader that drops z sees a 3D file as a drawing: the xy projection
@@ -281,7 +281,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
     let drawing = drawing
         .as_ref()
         .map(|drawing| drawing as &dyn AtomPositionSource);
-    let decodes_to = |staged: &mut MoleculeEditor,
+    let decodes_to = |staged: &mut TopologyEditor,
                       geometry: Option<&dyn AtomPositionSource>,
                       marks: &[SourceStereoBondMark],
                       target: &StereoElement| {

@@ -4,10 +4,9 @@
 //! The enumeration search follows RDKit 2026.03.3 (Paolo Tosco, 2015), distributed under
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
 use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
-use crate::molecule::{
-    AtomIndex, BondIndex, BondOrder, ImplicitHydrogens, Molecule, PerceptionError, PerceptionErrorKind,
-    PerceptionStep, ResonanceGroup, ResonanceModel, ResonancePerception,
-};
+use crate::molecule::{BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep, ResonanceGroup, ResonanceModel, ResonancePerception};
+use crate::topology::Topology;
+use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod delocalization;
@@ -166,7 +165,7 @@ impl Default for ResonanceOptions {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn perceive_resonance(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     model: ResonanceModel,
 ) -> Result<(), PerceptionError> {
     perceive_resonance_cancellable(mol, model, None)
@@ -174,7 +173,7 @@ pub fn perceive_resonance(
 
 /// [`perceive_resonance`], polling `cancellation` as the path search works.
 pub(crate) fn perceive_resonance_cancellable(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     model: ResonanceModel,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
@@ -185,7 +184,7 @@ pub(crate) fn perceive_resonance_cancellable(
     Ok(())
 }
 
-fn conjugated_groups(mol: &Molecule) -> Result<Vec<ResonanceGroup>, PerceptionError> {
+fn conjugated_groups(mol: &Topology) -> Result<Vec<ResonanceGroup>, PerceptionError> {
     let state = mol
         .perception()
         .conjugation()
@@ -247,7 +246,7 @@ impl ResonanceContributor {
 /// The source's represented chemistry, perception, properties and stereo are untouched.
 #[derive(Debug)]
 pub struct ResonanceStructures<'a> {
-    source: &'a Molecule,
+    source: &'a Topology,
     groups: Vec<ResonanceGroup>,
     contributors: Vec<ResonanceContributor>,
     options: ResonanceOptions,
@@ -285,7 +284,7 @@ impl ResonanceStructures<'_> {
     /// [`PerceptionErrorKind::ContributorEdit`] or
     /// [`PerceptionErrorKind::ContributorPublication`] when editing or
     /// publishing the contributor fails.
-    pub fn to_molecule(&self, index: usize) -> Result<Molecule, PerceptionError> {
+    pub fn to_molecule(&self, index: usize) -> Result<Topology, PerceptionError> {
         let contributor = self.contributors.get(index).ok_or(PerceptionError::new(
             PerceptionStep::ResonanceStructures,
             PerceptionErrorKind::ContributorOutOfRange(IndexOutOfRange::new(
@@ -360,7 +359,7 @@ impl ResonanceStructures<'_> {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn enumerate_resonance(
-    mol: &Molecule,
+    mol: &Topology,
     mut options: ResonanceOptions,
 ) -> Result<ResonanceStructures<'_>, PerceptionError> {
     options.flags = options.flags.effective();

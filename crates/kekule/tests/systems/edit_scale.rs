@@ -791,7 +791,8 @@ fn split_fragments_equal_the_molecules_they_publish_as_alone() {
 /// split between them, and the atom properties.
 #[test]
 fn split_fragments_equal_hand_built_molecules() {
-    use kekule::molecule::{ImplicitHydrogens, Molecule, MoleculeEditor};
+    use kekule::molecule::{ImplicitHydrogens, Molecule};
+    use kekule::topology::TopologyEditor;
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup};
     use kekule::stereo::{StereoGroupKind, TetrahedralStereo};
@@ -825,7 +826,7 @@ fn split_fragments_equal_hand_built_molecules() {
 
     // The fragments by hand, atoms in source order.
     let expected = [&[0, 1, 2, 3, 4][..], &[6, 7, 9, 10]].map(|members| {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let mut local = HashMap::new();
         for &index in members {
             let atom = source.atom(atoms[index]).unwrap().clone();

@@ -3,7 +3,7 @@ use crate::properties::{PropertyKey, PropertyValue};
 
 #[test]
 fn generic_properties_neither_invalidate_perception_nor_affect_equality() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atom = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();

@@ -1,10 +1,6 @@
-use crate::molecule::{
-    AromaticityModel, AtomIndex, AtomRadical, AxisOrientation, AxisStereo, Bond, BondOrder,
-    DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, MoleculeEditor,
-    MoleculeError, MoleculePublicationError, Perception, StereoCarrier, StereoDescriptor,
-    StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
-    TetrahedralOrientation, TetrahedralStereo, ValenceModel,
-};
+use crate::molecule::{AromaticityModel, AtomRadical, AxisOrientation, AxisStereo, Bond, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Perception, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo, ValenceModel};
+use crate::topology::{TopologyEditor, TopologyEditError, TopologyEditError};
+use crate::topology::AtomIndex;
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
@@ -157,7 +153,7 @@ fn bond_new_sets_endpoints_and_order() {
 
 #[test]
 fn stereo_elements_and_groups_live_on_molecule() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let a = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -204,7 +200,7 @@ fn stereo_elements_and_groups_live_on_molecule() {
 
 #[test]
 fn stereo_replacement_and_group_creation_preserve_graph_references() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let a = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -236,7 +232,7 @@ fn stereo_replacement_and_group_creation_preserve_graph_references() {
 
     assert!(matches!(
         mol.replace_stereo_element(element, invalid),
-        Err(MoleculeError::InvalidAtomId(id)) if id == AtomIndex::new(999)
+        Err(TopologyEditError::InvalidAtom(id)) if id == AtomIndex::new(999)
     ));
     assert_eq!(mol.stereo_element(element).expect("element"), &before);
 
@@ -245,14 +241,14 @@ fn stereo_replacement_and_group_creation_preserve_graph_references() {
             kind: StereoGroupKind::Absolute,
             members: Vec::new(),
         }),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     assert!(matches!(
         mol.add_stereo_group(StereoGroup {
             kind: StereoGroupKind::Absolute,
             members: vec![element, element],
         }),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     assert!(mol.stereo_groups().next().is_none());
     assert_eq!(mol.stereo_element(element).expect("element").group, None);
@@ -260,7 +256,7 @@ fn stereo_replacement_and_group_creation_preserve_graph_references() {
 
 #[test]
 fn tetrahedral_stereo_storage_canonicalizes_carrier_permutations() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let carriers = ["F", "Cl", "Br", "I"]
         .into_iter()
@@ -351,7 +347,7 @@ fn tetrahedral_stereo_storage_canonicalizes_carrier_permutations() {
 
 #[test]
 fn double_bond_stereo_storage_canonicalizes_endpoints_and_references() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_reference = mol
@@ -379,7 +375,7 @@ fn double_bond_stereo_storage_canonicalizes_endpoints_and_references() {
             .expect("substituent bond");
     }
 
-    let add = |mol: &mut MoleculeEditor,
+    let add = |mol: &mut TopologyEditor,
                left_endpoint,
                right_endpoint,
                left_carrier,
@@ -442,7 +438,7 @@ fn double_bond_stereo_storage_canonicalizes_endpoints_and_references() {
 
 #[test]
 fn axis_stereo_storage_canonicalizes_reference_carriers() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_reference = mol
@@ -470,7 +466,7 @@ fn axis_stereo_storage_canonicalizes_reference_carriers() {
             .expect("axis substituent bond");
     }
 
-    let add = |mol: &mut MoleculeEditor, carriers, orientation| {
+    let add = |mol: &mut TopologyEditor, carriers, orientation| {
         let mut variant = mol.clone();
         let id = variant
             .add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
@@ -538,7 +534,7 @@ fn axis_stereo_storage_canonicalizes_reference_carriers() {
 
 #[test]
 fn stereo_element_group_membership_is_transactional_and_relation_owned() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let a = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -581,7 +577,7 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
         unreachable!("test element is tetrahedral");
     };
     stereo.center = AtomIndex::new(999);
-    let elements = |mol: &MoleculeEditor| {
+    let elements = |mol: &TopologyEditor| {
         mol.stereo_elements()
             .map(|(id, element)| (id, element.clone()))
             .collect::<Vec<_>>()
@@ -590,7 +586,7 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
     let next_before = mol.graph().next_stereo_element_id();
     assert_eq!(
         mol.add_stereo_element(pre_grouped),
-        Err(MoleculeError::InvalidStereoReference(
+        Err(TopologyEditError::invalid_stereo(
             StereoViolation::GroupMembershipOutsideGroupEdit {
                 element: next_before,
             }
@@ -624,7 +620,7 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
 
 #[test]
 fn topology_deletions_prune_referencing_stereo_state() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(oxygen()).expect("atom identifier capacity");
@@ -697,11 +693,11 @@ fn checked_stereo_rejects_duplicate_tetrahedral_carriers_transactionally() {
         let before = editor.clone();
         assert!(matches!(
             editor.add_stereo_element(invalid.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert!(matches!(
             editor.replace_stereo_element(id, invalid.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert_eq!(editor, before);
         assert_eq!(editor.perception(), before.perception());
@@ -710,7 +706,7 @@ fn checked_stereo_rejects_duplicate_tetrahedral_carriers_transactionally() {
         *unchecked.graph_mut().stereo_element_mut(id).unwrap() = invalid;
         assert!(matches!(
             unchecked.finish(),
-            Err(MoleculePublicationError::InvalidStereo(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
     }
 }
@@ -738,14 +734,14 @@ fn axis_stereo_rejects_duplicate_and_same_endpoint_references() {
         let before = editor.clone();
         assert!(matches!(
             editor.add_stereo_element(invalid.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert_eq!(editor, before);
         editor.graph_mut().push_stereo_element(invalid);
         assert!(crate::molecule::validate_represented_stereo(editor.graph()).is_err());
         assert!(matches!(
             editor.finish(),
-            Err(MoleculePublicationError::InvalidStereo(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
     }
 }
@@ -781,12 +777,12 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups_and_perception() {
         let before = editor.clone();
         assert!(matches!(
             editor.add_stereo_element(duplicate.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         duplicate.group = Some(group);
         assert!(matches!(
             editor.replace_stereo_element(ids[1], duplicate.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert_eq!(editor, before);
         assert_eq!(editor.perception(), before.perception());
@@ -806,7 +802,7 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups_and_perception() {
         );
         assert_eq!(
             unchecked.finish().unwrap_err(),
-            MoleculePublicationError::InvalidStereo(issue)
+            TopologyEditError::invalid_stereo(issue)
         );
     }
     // Replacing the existing focus is the supported way to update an assertion.
@@ -831,7 +827,7 @@ fn bond_stereo_focus_rejects_duplicate_or_conflicting_axis_assertions() {
     let element = editor.stereo_elements().next().unwrap().1.clone();
     assert!(matches!(
         editor.add_stereo_element(element.clone()),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     let StereoElementKind::DoubleBond(stereo) = element.kind else {
         unreachable!()
@@ -843,14 +839,14 @@ fn bond_stereo_focus_rejects_duplicate_or_conflicting_axis_assertions() {
     }));
     assert!(matches!(
         editor.add_stereo_element(axis),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     assert_eq!(editor.stereo_elements().count(), 1);
 }
 
 #[test]
 fn axis_reference_canonicalization_preserves_exclusive_endpoint_adjacency() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = (0..5)
         .map(|_| editor.add_atom(carbon()).unwrap())
         .collect::<Vec<_>>();
@@ -891,7 +887,7 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
     assert_eq!(pruning.stereo_elements().count(), 0);
     assert!(matches!(
         pruning.add_stereo_element(element.clone()),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     // Crate-internal insertion keeps the assertion for transforms that
     // rewrite carriers themselves; validation and publication catch it.
@@ -901,7 +897,7 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
     let before = editor.clone();
     assert!(matches!(
         editor.replace_stereo_element(id, element.clone()),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     assert_eq!(editor, before);
     assert!(crate::molecule::validate_represented_stereo(editor.graph())
@@ -914,12 +910,12 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
         }));
     assert!(matches!(
         editor.clone().finish(),
-        Err(MoleculePublicationError::InvalidStereo(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     editor.remove_stereo_element(id).unwrap();
     assert!(matches!(
         editor.add_stereo_element(element),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
 
     // The multiple bond is one spatial ligand; a sulfoxide's fourth carrier
@@ -932,7 +928,7 @@ fn tetrahedral_stereo_requires_complete_explicit_neighbor_coverage() {
 #[test]
 fn stereo_bond_endpoints_reject_more_than_two_explicit_substituents() {
     for order in [BondOrder::Single, BondOrder::Double] {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let atoms = ["C", "C", "F", "Cl", "Br", "I"]
             .map(|symbol| editor.add_atom(element_atom(symbol)).unwrap());
         let focus = editor.add_bond(atoms[0], atoms[1], order).unwrap();
@@ -964,7 +960,7 @@ fn stereo_bond_endpoints_reject_more_than_two_explicit_substituents() {
         let before = editor.clone();
         assert!(matches!(
             editor.add_stereo_element(element.clone()),
-            Err(MoleculeError::InvalidStereoReference(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
         assert_eq!(editor, before);
         editor.graph_mut().push_stereo_element(element);
@@ -978,14 +974,14 @@ fn stereo_bond_endpoints_reject_more_than_two_explicit_substituents() {
         )));
         assert!(matches!(
             editor.finish(),
-            Err(MoleculePublicationError::InvalidStereo(_))
+            Err(TopologyEditError::invalid_stereo(_))
         ));
     }
 }
 
 #[test]
 fn mutable_payload_access_invalidates_fresh_perception() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let bond = mol
@@ -1005,7 +1001,7 @@ fn mutable_payload_access_invalidates_fresh_perception() {
 
 #[test]
 fn atom_map_only_mutation_invalidates_perception_and_owner_properties() {
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let atom = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -1028,7 +1024,7 @@ fn atom_map_only_mutation_invalidates_perception_and_owner_properties() {
 
 #[test]
 fn perception_owned_chemistry_edits_invalidate_dependent_state() {
-    let mut methane = crate::molecule::MoleculeEditor::new();
+    let mut methane = crate::molecule::TopologyEditor::new();
     methane
         .add_atom(carbon())
         .expect("atom identifier capacity");

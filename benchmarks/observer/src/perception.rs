@@ -24,7 +24,8 @@ use std::time::Instant;
 use kekule::bond_orders::{assign_bond_orders, BondOrderError, BondOrderIssue, BondOrderOptions};
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlock};
-use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
+use kekule::topology::TopologyEditor;
 use kekule::structure::Positions;
 use serde_json::{json, Value};
 
@@ -231,7 +232,7 @@ fn fits(cache: &mut ValenceCache, element: Element, charge: i8, valence: u8) -> 
         .entry((element.atomic_number(), charge, valence))
         .or_insert_with(|| {
             let probe = || {
-                let mut editor = MoleculeEditor::new();
+                let mut editor = TopologyEditor::new();
                 let atom = editor
                     .add_atom(
                         Atom::new(element)
@@ -391,7 +392,7 @@ fn assign(
     points: Vec<Point3>,
     total_charge: Option<i32>,
 ) -> Result<Value, String> {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut ids = vec![None; component.atoms.len()];
     let mut source = HashMap::new();
     for (index, atom) in component.atoms.iter().enumerate() {

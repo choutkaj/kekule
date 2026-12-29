@@ -620,7 +620,7 @@ fn potentials_are_shareable_trait_objects() {
 
 #[test]
 fn atom_parameters_follow_an_interleaved_dense_order() {
-    use kekule::molecule::AtomIndex;
+    use kekule::topology::AtomIndex;
     use kekule::topology::edit::TopologyEditor;
     use kekule::topology::{AtomSiteMetadata, AtomIndex, MoleculeInstanceId};
 

@@ -3,8 +3,9 @@
 use super::edits::{stereo_standing, traded_carrier, Standing};
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::*;
+use crate::topology::{TopologyEditError, TopologyEditor};
 
-impl MoleculeEditor {
+impl TopologyEditor {
     /// Removes and records the stored stereo that chemistry edits since the
     /// last check made non-stereogenic. Each element is judged in the draft
     /// as it was before those edits and as it is now, by perception's local
@@ -196,7 +197,7 @@ impl MoleculeEditor {
 
 /// Whether each of the stereo elements has no meaning in `mol`: its focus is
 /// degenerate, outside its valences, or lacks a carrier the element names.
-pub(crate) fn stereo_is_stale(mol: &Molecule, elements: &[StereoElementId]) -> Vec<bool> {
+pub(crate) fn stereo_is_stale(mol: &Topology, elements: &[StereoElementId]) -> Vec<bool> {
     stereo_standing(mol, elements)
         .into_iter()
         .map(|standing| {
@@ -208,7 +209,7 @@ pub(crate) fn stereo_is_stale(mol: &Molecule, elements: &[StereoElementId]) -> V
         .collect()
 }
 
-/// What a stereo check changes; see [`MoleculeEditor::prune_ineligible_stereo`].
+/// What a stereo check changes; see [`TopologyEditor::prune_ineligible_stereo`].
 #[derive(Debug, Default)]
 struct StereoCheck {
     traded: Vec<(StereoElementId, StereoElement)>,

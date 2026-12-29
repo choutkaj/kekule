@@ -5,7 +5,7 @@ use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
 use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::{Matrix3, PeriodicCell, Point3, Vector3};
-use crate::molecule::AtomIndex;
+use crate::topology::AtomIndex;
 use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
 use crate::provenance::{
     AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,

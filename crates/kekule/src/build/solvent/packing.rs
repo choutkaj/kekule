@@ -4,7 +4,7 @@ use crate::diagnostics::{CapacityExceeded, Countable};
 use crate::{
     math::{Lattice, PeriodicCell, Vector3},
     molecule::{
-        Atom, AtomIndex, BondOrder, Element, Molecule, MoleculeEditor, VanDerWaalsRadiusSource,
+        Atom, AtomIndex, BondOrder, Element, Molecule, TopologyEditor, VanDerWaalsRadiusSource,
     },
     structure::{Positions, StructureBuilder},
     topology::{AtomSiteMetadata, ChainIndex, MoleculeClass, MoleculeDefinitionId, ResidueClass},
@@ -375,7 +375,7 @@ fn pack(
 /// the counts, so the counts are inferred rather than fixed and a solvated
 /// structure writes to those formats as they read it back.
 fn definition(symbol: &str, charge: i8, water: bool) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).expect("built-in element"));
     atom.formal_charge = charge;
     let center = editor.add_atom(atom).expect("small built-in graph");

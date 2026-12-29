@@ -16,7 +16,7 @@ fn atom(symbol: &str) -> Atom {
 #[test]
 fn graph_validation_checks_property_domains() {
     for bonds in [false, true] {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         editor.add_atom(carbon()).unwrap();
         if bonds {
             editor.properties.bonds_mut().resize_missing(1);
@@ -41,7 +41,7 @@ fn graph_validation_checks_property_domains() {
 #[test]
 fn stereo_publication_issues_have_diagnostic_display_messages() {
     let error =
-        MoleculePublicationError::InvalidStereo(StereoViolation::DuplicateStereoGroupMember {
+        TopologyEditError::invalid_stereo(StereoViolation::DuplicateStereoGroupMember {
             group: StereoGroupId::new(2),
             element: StereoElementId::new(7),
         });
@@ -53,18 +53,18 @@ fn stereo_publication_issues_have_diagnostic_display_messages() {
 
 #[test]
 fn builder_rejects_disconnected_final_graph() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     builder.add_atom(carbon()).expect("first atom");
     builder.add_atom(carbon()).expect("second atom");
     assert_eq!(
         builder.finish(),
-        Err(MoleculePublicationError::Disconnected { components: 2 })
+        Err(TopologyEditError::Disconnected { components: 2 })
     );
 }
 
 #[test]
 fn builder_accepts_connected_graph() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let a = builder.add_atom(carbon()).expect("first atom");
     let b = builder.add_atom(carbon()).expect("second atom");
     builder
@@ -99,7 +99,7 @@ fn publication_rejects_a_stereo_focus_changed_by_internal_graph_code() {
     let error = editor.try_finish().unwrap_err();
     assert_eq!(
         error.error(),
-        &MoleculePublicationError::InvalidStereo(StereoViolation::InvalidDoubleBondOrder {
+        &TopologyEditError::invalid_stereo(StereoViolation::InvalidDoubleBondOrder {
             element,
             bond,
             order: BondOrder::Single,
@@ -128,7 +128,7 @@ fn publication_rejects_nonadjacent_stereo_carriers_from_internal_graph_code() {
     let failure = editor.try_finish().unwrap_err();
     assert_eq!(
         failure.error(),
-        &MoleculePublicationError::InvalidStereo(StereoViolation::TetrahedralCarrierNotAdjacent {
+        &TopologyEditError::invalid_stereo(StereoViolation::TetrahedralCarrierNotAdjacent {
             element,
             center,
             carrier: StereoCarrier::Atom(center),
@@ -141,7 +141,7 @@ fn publication_rejects_nonadjacent_stereo_carriers_from_internal_graph_code() {
 
 #[test]
 fn canonical_bond_order_rewriting_prunes_obsolete_stereo_focus() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let chlorine = editor.add_atom(atom("Cl")).unwrap();
     // The oxo oxygen's fixed hydrogen lets the stereo name an implicit one.
     let oxo = editor
@@ -172,7 +172,7 @@ fn canonical_bond_order_rewriting_prunes_obsolete_stereo_focus() {
 
 #[test]
 fn explicit_normalization_publishes_canonical_hypervalent_representation() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let chlorine = builder.add_atom(atom("Cl")).expect("chlorine");
     let oxo = builder.add_atom(atom("O")).expect("oxo oxygen");
     let hydroxyl = builder.add_atom(atom("O")).expect("hydroxyl oxygen");
@@ -186,13 +186,13 @@ fn explicit_normalization_publishes_canonical_hypervalent_representation() {
     let before = builder.clone();
     assert_eq!(
         builder.validate(),
-        Err(MoleculePublicationError::UnnormalizedOxohalogen { atom: chlorine })
+        Err(TopologyEditError::UnnormalizedOxohalogen { atom: chlorine })
     );
     assert_eq!(builder, before, "validation never rewrites chemistry");
     let error = builder.try_finish().unwrap_err();
     assert_eq!(
         error.error(),
-        &MoleculePublicationError::UnnormalizedOxohalogen { atom: chlorine }
+        &TopologyEditError::UnnormalizedOxohalogen { atom: chlorine }
     );
     let mut builder = error.into_draft();
     assert_eq!(builder, before);
@@ -212,7 +212,7 @@ fn explicit_normalization_publishes_canonical_hypervalent_representation() {
 
 #[test]
 fn failed_editor_commit_leaves_original_unchanged() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let a = builder.add_atom(carbon()).expect("first atom");
     let b = builder.add_atom(carbon()).expect("second atom");
     let bond = builder
@@ -225,14 +225,14 @@ fn failed_editor_commit_leaves_original_unchanged() {
     editor.delete_bond(bond).expect("delete in working copy");
     assert_eq!(
         editor.finish(),
-        Err(MoleculePublicationError::Disconnected { components: 2 })
+        Err(TopologyEditError::Disconnected { components: 2 })
     );
     assert_eq!(molecule, before);
 }
 
 #[test]
 fn editor_can_pass_through_temporarily_disconnected_state() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let a = builder.add_atom(carbon()).expect("first atom");
     let b = builder.add_atom(carbon()).expect("second atom");
     let c = builder.add_atom(carbon()).expect("third atom");
@@ -255,7 +255,7 @@ fn editor_can_pass_through_temporarily_disconnected_state() {
 
 #[test]
 fn editor_rejects_unnormalized_oxohalogen_edits_until_normalized() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let chlorine = builder.add_atom(atom("Cl")).expect("chlorine");
     let hydroxyl = builder.add_atom(atom("O")).expect("hydroxyl oxygen");
     builder
@@ -270,7 +270,7 @@ fn editor_rejects_unnormalized_oxohalogen_edits_until_normalized() {
         .expect("source-convention oxo bond");
     assert!(matches!(
         editor.validate(),
-        Err(MoleculePublicationError::UnnormalizedOxohalogen { .. })
+        Err(TopologyEditError::UnnormalizedOxohalogen { .. })
     ));
     editor.normalize_oxohalogens();
     let molecule = editor.finish().expect("canonical edit publication");
@@ -283,7 +283,7 @@ fn editor_rejects_unnormalized_oxohalogen_edits_until_normalized() {
 
 #[test]
 fn explicit_normalization_covers_direct_bond_order_changes() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let chlorine = builder.add_atom(atom("Cl")).unwrap();
     let anchor = builder.add_atom(atom("O")).unwrap();
     let oxo = builder.add_atom(atom("O")).unwrap();
@@ -308,7 +308,7 @@ fn explicit_normalization_covers_direct_bond_order_changes() {
 
 #[test]
 fn editor_recanonicalizes_stereo_references_after_topology_changes() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let left = builder.add_atom(carbon()).unwrap();
     let right = builder.add_atom(carbon()).unwrap();
     let hydrogen = builder.add_atom(atom("H")).unwrap();
@@ -352,7 +352,7 @@ fn editor_recanonicalizes_stereo_references_after_topology_changes() {
 
 #[test]
 fn editor_publication_leaves_out_of_model_oxohalogens_for_valence_validation() {
-    let mut builder = crate::molecule::MoleculeEditor::new();
+    let mut builder = crate::molecule::TopologyEditor::new();
     let chlorine = builder.add_atom(atom("Cl")).unwrap();
     let anchor = builder.add_atom(atom("O")).unwrap();
     builder

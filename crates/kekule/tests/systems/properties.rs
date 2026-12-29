@@ -2,7 +2,8 @@ use kekule::diagnostics::Countable;
 use kekule::diagnostics::LengthMismatch;
 use std::sync::Arc;
 
-use kekule::molecule::{AtomIndex, Molecule};
+use kekule::molecule::Molecule;
+use kekule::topology::AtomIndex;
 use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
 use kekule::structure::{Geometry, Positions, Structure, StructureError, StructureSet};
 use kekule::topology::{

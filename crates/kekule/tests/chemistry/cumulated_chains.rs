@@ -1,11 +1,13 @@
 //! The maximal chain of cumulated double bonds through a double bond.
 
-use kekule::molecule::{Atom, AtomIndex, BondIndex, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, BondIndex};
 use kekule::stereo::{CumulatedChain, CumulatedChainCenter};
 
 /// Carbon atoms joined by `bonds`, each stored in the direction given.
 fn carbons(count: usize, bonds: &[(usize, usize, BondOrder)]) -> (Molecule, Vec<AtomIndex>) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     let atoms: Vec<_> = (0..count)
         .map(|_| editor.add_atom(carbon.clone()).unwrap())

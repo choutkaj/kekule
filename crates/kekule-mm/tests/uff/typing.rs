@@ -10,7 +10,8 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomIndex, BondOrder, Molecule};
+use kekule::molecule::{BondOrder, Molecule};
+use kekule::topology::AtomIndex;
 use kekule::perception::PreparationError;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};

@@ -926,7 +926,7 @@ fn ligand_tree_compares_immediate_sibling_list_before_recursing() {
 
 #[test]
 fn duplicate_nodes_have_no_isotope_priority() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let mut isotope = Atom::new(Element::from_symbol("C").expect("carbon"));
     isotope.isotope = NonZeroU16::new(13);
     let atom = mol.add_atom(isotope).expect("atom identifier capacity");
@@ -955,7 +955,7 @@ fn duplicate_nodes_have_no_isotope_priority() {
 
 #[test]
 fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let atoms = (0..6)
         .map(|index| {
             let symbol = if index == 3 { "N" } else { "C" };
@@ -1046,7 +1046,7 @@ fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
 
 #[test]
 fn higher_order_bond_expansion_creates_terminal_duplicate_nodes() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let root = mol
         .add_atom(Atom::new(Element::from_symbol("C").expect("carbon")))
         .expect("atom identifier capacity");
@@ -1094,7 +1094,7 @@ fn higher_order_bond_expansion_creates_terminal_duplicate_nodes() {
 
 #[test]
 fn atropisomer_digraph_retains_multiple_bond_duplicates_at_original_root() {
-    let mut molecule = MoleculeEditor::new();
+    let mut molecule = TopologyEditor::new();
     let root = molecule
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -1143,7 +1143,7 @@ fn axial_auxiliary_labels_are_derived_from_the_local_digraph() {
         (AxisOrientation::Clockwise, StereoDescriptor::P),
         (AxisOrientation::CounterClockwise, StereoDescriptor::M),
     ] {
-        let mut molecule = MoleculeEditor::new();
+        let mut molecule = TopologyEditor::new();
         let atoms = ["C", "C", "C", "F", "Cl", "Br"].map(|symbol| {
             molecule
                 .add_atom(Atom::new(Element::from_symbol(symbol).unwrap()))
@@ -1196,7 +1196,7 @@ fn charged_mancude_atom_has_one_duplicate() {
     // Cyclopentadienide with the charge at C3. Every ring atom shares one
     // pi-bond duplicate of Z = 24/5, the charged one too, whichever way the
     // digraph enters it.
-    let mut mol = MoleculeEditor::new();
+    let mut mol = TopologyEditor::new();
     let atoms = (0..5)
         .map(|index| {
             let mut atom = Atom::new(Element::from_symbol("C").expect("carbon"));

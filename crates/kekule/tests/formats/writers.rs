@@ -1888,7 +1888,8 @@ fn mmcif_structure_is_one_block_with_coordinate_model_one_and_automatic_classifi
 
 #[test]
 fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() {
-    use kekule::molecule::{Atom, Element, MoleculeEditor};
+    use kekule::molecule::{Atom, Element};
+    use kekule::topology::TopologyEditor;
     use kekule::topology::edit::TopologyEditor;
     use kekule::topology::AtomSiteMetadata;
 
@@ -1899,7 +1900,7 @@ fn mmcif_export_writes_dense_order_with_reused_atoms_and_unassigned_instances() 
         .map(|_| editor.add_molecule(Arc::clone(&water)).unwrap())
         .collect::<Vec<_>>();
     let sodium = Atom::new(Element::from_symbol("Na").unwrap()).with_formal_charge(1);
-    let mut ion = MoleculeEditor::new();
+    let mut ion = TopologyEditor::new();
     ion.add_atom(sodium).unwrap();
     editor.add_molecule(ion.finish().unwrap()).unwrap();
     let chain = editor.add_chain("W", Some("solvent".into())).unwrap();

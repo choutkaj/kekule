@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .map(PathBuf::from)
         .ok_or("usage: xtc_interop_writer OUTPUT.xtc")?;
-    let mut molecule = kekule::molecule::MoleculeEditor::new();
+    let mut molecule = kekule::molecule::TopologyEditor::new();
     let mut previous = None;
     for _ in 0..12 {
         let atom = molecule.add_atom(Atom::new(

@@ -21,7 +21,7 @@ struct AnalysisGraph {
 }
 
 impl AnalysisGraph {
-    fn new(mol: &Molecule, options: StereoSearchOptions) -> Result<Self, StereoError> {
+    fn new(mol: &Topology, options: StereoSearchOptions) -> Result<Self, StereoError> {
         let size = mol.atom_count()
             + mol
                 .atom_ids()
@@ -250,7 +250,7 @@ fn odd_permutation(from: &[usize], to: &[usize]) -> Option<bool> {
 }
 
 impl Site {
-    fn new(mol: &Molecule, graph: &AnalysisGraph, candidate: &StereoCandidate) -> Self {
+    fn new(mol: &Topology, graph: &AnalysisGraph, candidate: &StereoCandidate) -> Self {
         let (focus, carriers, element) = match candidate {
             StereoCandidate::Tetrahedral { center, carriers } => (
                 vec![graph.atoms[center.index()]],
@@ -405,7 +405,7 @@ fn end_carriers(
 }
 
 pub(super) fn filter(
-    mol: &Molecule,
+    mol: &Topology,
     candidates: Vec<StereoCandidate>,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
@@ -480,7 +480,7 @@ pub(super) fn filter(
 /// trans. Such a pair inverts only jointly; the relation is closed
 /// transitively, so all bridgeheads of an adamantane or a cubane form one
 /// cage. `None` for a candidate in no cage.
-fn cage_components(mol: &Molecule, candidates: &[StereoCandidate]) -> Vec<Option<usize>> {
+fn cage_components(mol: &Topology, candidates: &[StereoCandidate]) -> Vec<Option<usize>> {
     let membership = mol
         .perception()
         .rings()
@@ -521,7 +521,7 @@ fn cage_components(mol: &Molecule, candidates: &[StereoCandidate]) -> Vec<Option
 
 /// Whether `a` and `b` are the bridgeheads of a cage whose rings forbid
 /// inverting one of them alone; see [`cage_components`].
-pub(super) fn cage_pair(mol: &Molecule, a: AtomIndex, b: AtomIndex) -> bool {
+pub(super) fn cage_pair(mol: &Topology, a: AtomIndex, b: AtomIndex) -> bool {
     const LARGEST_RING: usize = 8;
     const LARGEST_FUSED_RING: usize = 4;
     let bonded = mol.bond_between(a, b).is_some();

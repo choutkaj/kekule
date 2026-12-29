@@ -3,7 +3,7 @@ use crate::molecule::Element;
 
 #[test]
 fn atom_signature_preserves_large_graph_degree() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let atom = mol
         .add_atom(Atom::new(Element::from_symbol("C").expect("carbon")))
         .expect("atom identifier capacity");
@@ -17,7 +17,7 @@ fn atom_signature_preserves_large_graph_degree() {
 
 #[test]
 fn ring_topology_refines_regular_graphs_without_breaking_true_ties() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let atoms = (0..8)
         .map(|_| {
             mol.add_atom(Atom::new(Element::from_symbol("C").expect("carbon")))

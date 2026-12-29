@@ -4,7 +4,8 @@ use crate::io::molfile::v2000::{V2000_MAX_ATOMS, V2000_MAX_BONDS};
 use crate::io::write_policy::MOLFILE_WRITE;
 use crate::io::SourceStereoBondMarkKind;
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{Atom, AtomIndex, AtomRadical, BondOrder, ImplicitHydrogens, Molecule};
+use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens, Molecule};
+use crate::topology::AtomIndex;
 
 use super::record::stated_inferred_hydrogens;
 use super::MolfileRecord;

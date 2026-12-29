@@ -19,7 +19,7 @@ fn canonical_input_complexity_accepts_the_boundary() {
 
 #[test]
 fn canonical_export_bounds_compact_graph_storage_before_scratch_allocation() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap());
     editor.add_atom(carbon.clone()).unwrap();
     for _ in 0..8 {

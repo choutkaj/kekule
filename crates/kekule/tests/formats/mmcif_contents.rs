@@ -2149,7 +2149,7 @@ fn classifications_for(structure: &Structure, kind: EntityKind) -> MmcifEntityCl
 }
 
 fn small_structure_with_bond(order: BondOrder) -> Structure {
-    let mut graph = kekule::molecule::MoleculeEditor::new();
+    let mut graph = kekule::molecule::TopologyEditor::new();
     let left = graph
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .expect("atom identifier capacity");

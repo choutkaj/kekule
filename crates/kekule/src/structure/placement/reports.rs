@@ -51,7 +51,7 @@ impl AttachedAtom {
 /// The atoms [`StructureEditor::attach_fragment`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedFragment {
-    pub(crate) atoms: Vec<(crate::molecule::AtomIndex, AtomIndex)>,
+    pub(crate) atoms: Vec<(crate::topology::AtomIndex, AtomIndex)>,
     pub(crate) attachment: AtomIndex,
     pub(crate) bond: BondIndex,
     pub(crate) replaced: Vec<AtomIndex>,
@@ -60,7 +60,7 @@ pub struct AttachedFragment {
 impl AttachedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order; the leaving atom and its branch are absent.
-    pub fn atoms(&self) -> &[(crate::molecule::AtomIndex, AtomIndex)] {
+    pub fn atoms(&self) -> &[(crate::topology::AtomIndex, AtomIndex)] {
         &self.atoms
     }
     /// The new atom bonded to the parent.
@@ -82,8 +82,8 @@ impl AttachedFragment {
 /// The atoms [`StructureEditor::fuse_fragment`] added and removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FusedFragment {
-    pub(crate) atoms: Vec<(crate::molecule::AtomIndex, AtomIndex)>,
-    pub(crate) fused: [(crate::molecule::AtomIndex, AtomIndex); 2],
+    pub(crate) atoms: Vec<(crate::topology::AtomIndex, AtomIndex)>,
+    pub(crate) fused: [(crate::topology::AtomIndex, AtomIndex); 2],
     pub(crate) bond: BondIndex,
     pub(crate) removed: Vec<AtomIndex>,
 }
@@ -92,12 +92,12 @@ impl FusedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order; the fragment's two fused atoms and their hydrogens
     /// are absent.
-    pub fn atoms(&self) -> &[(crate::molecule::AtomIndex, AtomIndex)] {
+    pub fn atoms(&self) -> &[(crate::topology::AtomIndex, AtomIndex)] {
         &self.atoms
     }
     /// The fragment's fusion-bond atoms with the target atoms they merged
     /// into.
-    pub const fn fused_atoms(&self) -> [(crate::molecule::AtomIndex, AtomIndex); 2] {
+    pub const fn fused_atoms(&self) -> [(crate::topology::AtomIndex, AtomIndex); 2] {
         self.fused
     }
     /// The target bond, now shared by the two rings.
@@ -114,13 +114,13 @@ impl FusedFragment {
 /// The atoms [`StructureEditor::place_fragment`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacedFragment {
-    pub(crate) atoms: Vec<(crate::molecule::AtomIndex, AtomIndex)>,
+    pub(crate) atoms: Vec<(crate::topology::AtomIndex, AtomIndex)>,
 }
 
 impl PlacedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order.
-    pub fn atoms(&self) -> &[(crate::molecule::AtomIndex, AtomIndex)] {
+    pub fn atoms(&self) -> &[(crate::topology::AtomIndex, AtomIndex)] {
         &self.atoms
     }
 }
@@ -319,7 +319,7 @@ pub enum PlacementError {
         /// The fragment.
         fragment: &'static str,
         /// The atom of its molecule.
-        atom: crate::molecule::AtomIndex,
+        atom: crate::topology::AtomIndex,
     },
     /// The fragment asked to fuse is a group; only rings fuse onto a bond.
     NotRingFragment {

@@ -11,7 +11,7 @@ use kekule::{
     topology::{edit::TopologyEditor, MoleculeClass, Topology},
 };
 use kekule::{
-    molecule::{Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor},
+    molecule::{Atom, AtomIndex, BondOrder, Element, ImplicitHydrogens, Molecule, TopologyEditor},
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup},
 };
 use kekule::{sdf, smiles, stereo};
@@ -245,7 +245,7 @@ pub(crate) fn renumbered(molecule: &Molecule, seed: u64) -> (Molecule, Vec<AtomI
             .wrapping_add(1_442_695_040_888_963_407);
         order.swap(index, (state >> 33) as usize % (index + 1));
     }
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     if seed % 2 == 1 {
         let carbon = Atom::new(Element::from_symbol("C").unwrap());
         let left = editor.add_atom(carbon.clone()).unwrap();

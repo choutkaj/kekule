@@ -14,7 +14,8 @@ use super::error::StandardizationError;
 use super::mixture::{Edit, Mixture, Site, StandardizationChange};
 use super::options::StandardizationOptions;
 use crate::molecule::valence_model::is_rdkit_early_element;
-use crate::molecule::{AtomIndex, Element};
+use crate::molecule::Element;
+use crate::topology::AtomIndex;
 use crate::query::QueryGraph;
 use crate::smarts;
 

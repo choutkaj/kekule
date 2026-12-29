@@ -41,6 +41,21 @@ pub(crate) fn canonical_labels(
     max_states: usize,
     max_work: usize,
 ) -> Result<Vec<usize>, LimitExceeded> {
+    canonical_certificate(graph, max_states, max_work).map(|(order, _)| order)
+}
+
+/// A canonical labeling's complete certificate: two labeling graphs with
+/// equal initial colors are isomorphic, stereo included, exactly when their
+/// certificates are equal.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct CanonicalCertificate(Certificate);
+
+/// [`canonical_labels`] with the certificate of the order.
+pub(crate) fn canonical_certificate(
+    graph: LabelingGraph,
+    max_states: usize,
+    max_work: usize,
+) -> Result<(Vec<usize>, CanonicalCertificate), LimitExceeded> {
     let LabelingGraph {
         adjacency,
         initial,
@@ -129,7 +144,7 @@ struct Frame {
 }
 
 impl Search {
-    fn run(&mut self) -> Result<Vec<usize>, LimitExceeded> {
+    fn run(&mut self) -> Result<(Vec<usize>, CanonicalCertificate), LimitExceeded> {
         let mut pending = Vec::<Frame>::new();
         let mut colors = self.initial.clone();
         loop {
@@ -190,11 +205,9 @@ impl Search {
             // even when a caller constructs a graph with a very deep partition.
             loop {
                 let Some(frame) = pending.last_mut() else {
-                    return Ok(self
-                        .best
-                        .take()
-                        .expect("a completed search visits a leaf")
-                        .1);
+                    let (certificate, order) =
+                        self.best.take().expect("a completed search visits a leaf");
+                    return Ok((order, CanonicalCertificate(certificate)));
                 };
                 if let Some(&atom) = frame.choices.get(frame.next) {
                     let redundant = self.equivalent_to_prior_choice(

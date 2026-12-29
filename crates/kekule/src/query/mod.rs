@@ -24,7 +24,8 @@
 //! The same query can be parsed from SMARTS or built programmatically:
 //!
 //! ```
-//! use kekule::molecule::{AtomIndex, BondOrder, Element};
+//! use kekule::molecule::{BondOrder, Element};
+//! use kekule::topology::AtomIndex;
 //! use kekule::query::{AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryGraph};
 //! use kekule::{smarts, smiles, substructure};
 //!

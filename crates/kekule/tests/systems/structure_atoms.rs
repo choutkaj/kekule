@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
+use kekule::topology::AtomIndex;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
@@ -20,7 +22,7 @@ fn key(name: &str) -> PropertyKey {
 
 /// Carbon monoxide at the origin and 1 nm along x, its carbon, and its bond.
 fn carbon_monoxide() -> (Structure, AtomIndex, BondIndex) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();

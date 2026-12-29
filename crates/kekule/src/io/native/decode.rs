@@ -30,12 +30,8 @@ use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::math::{PeriodicCell, Point3, Vector3};
-use crate::molecule::{
-    AlleneStereo, Atom, AtomIndex, AtomRadical, AxisOrientation, AxisStereo, Bond, BondIndex, BondOrder,
-    DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule,
-    MoleculeProperties, PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId,
-    StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
-};
+use crate::molecule::{AlleneStereo, Atom, AtomRadical, AxisOrientation, AxisStereo, Bond, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule, MoleculeProperties, PerceptionSection, StereoCarrier, StereoDescriptor, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo};
+use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::{
     aromaticity::AromaticityModel,
     conjugation::ConjugationModel,

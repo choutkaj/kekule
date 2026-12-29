@@ -1,9 +1,7 @@
-use crate::molecule::{
-    AtomIndex, AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
-    Molecule, MoleculeEditor, Perception, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
-    UnknownHydrogenCount, ValenceModel,
-};
+use crate::molecule::{AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, Perception, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo, UnknownHydrogenCount, ValenceModel};
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 use crate::perception::valence as valence_api;
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, implicit_h_wedge_geometry_molblock, oxygen,
@@ -27,18 +25,18 @@ use crate::{
 };
 use std::num::NonZeroU16;
 
-fn assign_cip(mol: &mut Molecule) -> CipAssignmentReport {
+fn assign_cip(mol: &mut Topology) -> CipAssignmentReport {
     stereo_api::cip::assign_cip_descriptors(mol, Default::default())
         .expect("CIP assignment should succeed")
 }
 
 /// Installs inferred hydrogen counts, which CIP ranking requires to be known.
-fn perceive_hydrogens(mol: &mut Molecule) {
+fn perceive_hydrogens(mol: &mut Topology) {
     valence_api::perceive_valence(mol, ValenceModel::RdkitLike, Default::default())
         .expect("valence perceives");
 }
 
-fn installed_cip_descriptors(mol: &Molecule) -> Vec<(StereoElementId, StereoDescriptor)> {
+fn installed_cip_descriptors(mol: &Topology) -> Vec<(StereoElementId, StereoDescriptor)> {
     mol.perception()
         .cip()
         .into_iter()
@@ -54,7 +52,7 @@ fn assigned_descriptors(report: &CipAssignmentReport) -> Vec<StereoDescriptor> {
         .collect()
 }
 
-fn assert_cip_not_stereogenic(mol: &mut Molecule, element: StereoElementId) {
+fn assert_cip_not_stereogenic(mol: &mut Topology, element: StereoElementId) {
     let report = assign_cip(mol);
     assert!(report.assigned.is_empty());
     assert_eq!(
@@ -74,7 +72,7 @@ fn assert_cip_not_stereogenic(mol: &mut Molecule, element: StereoElementId) {
 
 #[test]
 fn successful_cip_with_no_assignments_installs_empty_stereo_section() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     mol.add_atom(carbon()).expect("single carbon");
     let mut mol = mol.into_unchecked();
     perceive_hydrogens(&mut mol);
@@ -220,7 +218,7 @@ fn cip_assigns_axis_descriptors_from_ranked_anchors() {
 
 #[test]
 fn cip_skips_axis_with_equivalent_endpoint_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_high = mol
@@ -308,7 +306,7 @@ fn cip_axis_with_two_enantiomorphic_endpoint_pairs_is_absolute() {
         (AxisOrientation::CounterClockwise, StereoDescriptor::M),
         (AxisOrientation::Clockwise, StereoDescriptor::P),
     ] {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let left = editor.add_atom(carbon()).expect("left endpoint");
         let right = editor.add_atom(carbon()).expect("right endpoint");
         let axis = editor
@@ -573,8 +571,8 @@ fn axis_stereo_graph(
     left_reference: AxisReference,
     right_reference: AxisReference,
     orientation: AxisOrientation,
-) -> (Molecule, StereoElementId) {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+) -> (Topology, StereoElementId) {
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_high = mol
@@ -716,7 +714,7 @@ fn cip_skips_small_ring_double_bond_stereo_but_assigns_cyclooctene() {
 
 #[test]
 fn cip_labels_explicitly_asserted_small_ring_double_bond() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let atoms = (0..6)
         .map(|_| mol.add_atom(carbon()).expect("atom identifier capacity"))
         .collect::<Vec<_>>();
@@ -820,7 +818,7 @@ fn cip_labels_asserted_ring_bonds_independently_of_candidate_perception() {
 
 #[test]
 fn cip_skips_double_bond_with_equivalent_endpoint_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = mol
@@ -963,8 +961,8 @@ fn cip_uses_rule3_embedded_e_z_descriptors_to_order_ligands() {
 
 fn pseudoasymmetric_double_bond_graph(
     orientation: DoubleBondOrientation,
-) -> (Molecule, StereoElementId) {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+) -> (Topology, StereoElementId) {
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = mol
@@ -1001,8 +999,8 @@ fn pseudoasymmetric_double_bond_graph(
     (mol, double_bond_element)
 }
 
-fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Molecule, StereoElementId) {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Topology, StereoElementId) {
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let axis = mol.add_bond(left, right, BondOrder::Single).expect("axis");
@@ -1033,7 +1031,7 @@ fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Molecule, Stere
 }
 
 fn add_enantiomorphic_tetrahedral_carriers(
-    mol: &mut MoleculeEditor,
+    mol: &mut TopologyEditor,
     parent: AtomIndex,
 ) -> (AtomIndex, AtomIndex) {
     let child_r = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -1094,7 +1092,7 @@ fn add_enantiomorphic_tetrahedral_carriers(
 
 #[test]
 fn cip_assigns_pseudoasymmetric_lowercase_descriptor_from_enantiomorphic_ligands() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let chlorine = mol
         .add_atom(element_atom("Cl"))
@@ -1476,7 +1474,7 @@ fn cip_matches_rdkit_for_enamine_absolute_center_in_coupled_bicycle() {
 
 #[test]
 fn cip_applies_recursive_rule1a_before_isotope_priority() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let bromine = mol
         .add_atom(element_atom("Br"))
@@ -1660,7 +1658,7 @@ fn cip_skips_endocyclic_hetero_double_bond_stereo() {
 
 #[test]
 fn cip_skips_equivalent_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let fluorine = mol
         .add_atom(element_atom("F"))
@@ -1697,7 +1695,7 @@ fn cip_skips_equivalent_ligands_as_nonstereogenic() {
 #[test]
 fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
     let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let fluorine = mol
         .add_atom(element_atom("F"))
@@ -1745,7 +1743,7 @@ fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
 #[test]
 fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() {
     let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = mol
@@ -1793,7 +1791,7 @@ fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() 
 #[test]
 fn cip_skips_large_complete_equivalent_axis_endpoint_as_nonstereogenic() {
     let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let axis = mol.add_bond(left, right, BondOrder::Single).expect("axis");
@@ -1831,7 +1829,7 @@ fn cip_skips_large_complete_equivalent_axis_endpoint_as_nonstereogenic() {
     assert_cip_not_stereogenic(&mut mol, stereo);
 }
 
-fn add_carbon_chain(mol: &mut MoleculeEditor, start: AtomIndex, length: usize) {
+fn add_carbon_chain(mol: &mut TopologyEditor, start: AtomIndex, length: usize) {
     let mut previous = start;
     for _ in 1..length {
         let next = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -1843,7 +1841,7 @@ fn add_carbon_chain(mol: &mut MoleculeEditor, start: AtomIndex, length: usize) {
 
 #[test]
 fn cip_skips_equivalent_ring_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let nitrogen = mol
         .add_atom(element_atom("N"))
@@ -2020,7 +2018,7 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
 
 #[test]
 fn failed_cip_validation_preserves_previous_stereo_section() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let adjacent = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let nonadjacent = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -2080,7 +2078,7 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
 
 #[test]
 fn successful_cip_reassignment_replaces_the_complete_descriptor_set() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let carriers = ["F", "Cl", "Br", "I"]
         .into_iter()
@@ -2340,7 +2338,7 @@ fn cip_progressive_expansion_labels_large_pubchem_cage_with_default_limits() {
     );
 }
 
-fn tetrahedral_descriptor_map(mol: &Molecule) -> Vec<(u32, StereoDescriptor)> {
+fn tetrahedral_descriptor_map(mol: &Topology) -> Vec<(u32, StereoDescriptor)> {
     mol.stereo_elements()
         .filter_map(|(element_id, element)| match &element.kind {
             StereoElementKind::Tetrahedral(stereo) => mol
@@ -2355,7 +2353,7 @@ fn tetrahedral_descriptor_map(mol: &Molecule) -> Vec<(u32, StereoDescriptor)> {
         .collect()
 }
 
-fn double_bond_descriptor_map(mol: &Molecule) -> Vec<(u32, u32, StereoDescriptor)> {
+fn double_bond_descriptor_map(mol: &Topology) -> Vec<(u32, u32, StereoDescriptor)> {
     mol.stereo_elements()
         .filter_map(|(element_id, element)| match &element.kind {
             StereoElementKind::DoubleBond(stereo) => mol

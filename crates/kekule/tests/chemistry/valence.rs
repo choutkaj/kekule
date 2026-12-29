@@ -1,8 +1,7 @@
 //! Valence perception failures and their violations.
-use kekule::molecule::{
-    Atom, AtomIndex, AtomRadical, Bond, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule,
-    MoleculeEditor,
-};
+use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::topology::TopologyEditor;
+use kekule::topology::{AtomIndex, BondIndex};
 use kekule::perception::valence::{
     self as valence_api, ValenceModel, ValenceOptions, ValenceValidation, ValenceViolation,
 };
@@ -15,7 +14,7 @@ fn isolated_valence_state(
     radical: Option<AtomRadical>,
     hydrogens: ImplicitHydrogens,
 ) -> (Molecule, AtomIndex) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atom = Atom::new(Element::from_symbol(symbol).unwrap())
         .with_formal_charge(formal_charge)
         .with_radical(radical)
@@ -32,7 +31,7 @@ fn valence_state_with_graph_hydrogens(
     radical: Option<AtomRadical>,
     graph_hydrogens: usize,
 ) -> (Molecule, AtomIndex) {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atom = Atom::new(Element::from_symbol(symbol).unwrap())
         .with_formal_charge(formal_charge)
         .with_radical(radical);

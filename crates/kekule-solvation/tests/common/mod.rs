@@ -5,7 +5,8 @@ use std::sync::{Arc, OnceLock};
 
 use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
 use kekule::math::{Point3, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::TopologyEditor;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::Topology;
 use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential};
@@ -70,7 +71,7 @@ pub fn golden_eeq_graph() -> &'static [Golden] {
 }
 
 fn read(value: &Value) -> Golden {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let formal = value["formal_charges"].as_array().unwrap();
     let mut atoms = Vec::new();
     for (element, formal) in value["elements"].as_array().unwrap().iter().zip(formal) {

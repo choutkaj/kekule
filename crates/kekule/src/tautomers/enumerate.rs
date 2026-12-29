@@ -13,7 +13,9 @@ use super::pattern::BondView;
 use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
 use crate::algorithms::RemoveHydrogensReport;
-use crate::molecule::{AtomIndex, BondOrder, Element, Molecule, StereoElementId};
+use crate::molecule::{BondOrder, Element, StereoElementId};
+use crate::topology::Topology;
+use crate::topology::AtomIndex;
 use crate::parallel::Run;
 
 /// One tautomer found by the closure.
@@ -75,7 +77,7 @@ pub(super) struct Closure {
 
 impl Closure {
     pub(super) fn find(
-        molecule: &Molecule,
+        molecule: &Topology,
         options: &TautomerOptions,
         run: Run<'_>,
     ) -> Result<Self, TautomerError> {
@@ -400,7 +402,7 @@ impl State {
 
 /// Whether each frame atom may take part in a transform.
 fn mobile_atoms(
-    molecule: &Molecule,
+    molecule: &Topology,
     options: &TautomerOptions,
     frame: &Frame,
     removal: &RemoveHydrogensReport,

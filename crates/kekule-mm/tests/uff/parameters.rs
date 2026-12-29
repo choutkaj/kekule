@@ -10,7 +10,8 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use kekule::math::Point3;
-use kekule::molecule::{AtomIndex, BondOrder, Molecule};
+use kekule::molecule::{BondOrder, Molecule};
+use kekule::topology::AtomIndex;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};

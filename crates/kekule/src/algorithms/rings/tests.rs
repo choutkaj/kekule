@@ -69,7 +69,7 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
                     _ => {}
                 }
                 for reverse_edges in [false, true] {
-                    let mut editor = MoleculeEditor::new();
+                    let mut editor = TopologyEditor::new();
                     let mut atoms = vec![AtomIndex::new(0); size];
                     for original in &atom_order {
                         atoms[*original] = editor
@@ -207,8 +207,8 @@ fn ring_limits_bound_compact_storage_after_deletions() {
     }
 }
 
-fn graph(size: usize, edges: &[(usize, usize)]) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+fn graph(size: usize, edges: &[(usize, usize)]) -> Topology {
+    let mut editor = TopologyEditor::new();
     let atoms = (0..size)
         .map(|_| {
             editor
@@ -275,7 +275,7 @@ fn excluded_bonds_do_not_close_cycles_or_connect_ring_components() {
     // Every assignment of single, zero and dative orders on this connected
     // molecular graph, including disconnected eligible ring subgraphs.
     for mut pattern in 0..3_usize.pow(edges.len() as u32) {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let atoms = (0..4)
             .map(|_| {
                 editor

@@ -2,7 +2,8 @@
 //! onium centres, their donor bonds, and metals.
 
 use kekule::diagnostics::{Issue, Severity, SourceLocation};
-use kekule::molecule::{BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{BondOrder, Element, Molecule};
+use kekule::topology::TopologyEditor;
 use kekule::{molfile, smiles};
 
 /// A V2000 record of `atoms` (symbol and charge) at spaced positions, bonded
@@ -395,7 +396,7 @@ fn dative_bonds_are_written_toward_their_metal() {
     // Readers count a dative bond toward its second atom. An ammine on copper,
     // stored copper first, is written ammine first, so it keeps three
     // hydrogens.
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let copper = editor
         .add_atom(kekule::molecule::Atom::new(
             Element::from_symbol("Cu").unwrap(),
@@ -430,7 +431,7 @@ fn dative_acceptors_with_hydrogens_are_not_written() {
     // No Molfile spelling of ammonia-borane with a dative bond reads back
     // with three hydrogens on the boron in readers that count the bond
     // toward it.
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let nitrogen = editor
         .add_atom(kekule::molecule::Atom::new(
             Element::from_symbol("N").unwrap(),
@@ -555,7 +556,7 @@ fn molfiles_state_the_hydrogens_readers_would_infer_otherwise() {
     // joined to iron by a dative bond a hydrogen. This model infers none.
     let sodium = interpret(&v2000(&[("Na", 0)], &[]));
     let stannyl = interpret(&centre("Sn", 3, &[]));
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let iron = editor
         .add_atom(kekule::molecule::Atom::new(
             Element::from_symbol("Fe").unwrap(),

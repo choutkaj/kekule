@@ -3,7 +3,7 @@ use std::num::NonZeroU32;
 
 use kekule::{diagnostics::Severity, smiles, stereo};
 use kekule::{
-    molecule::{Molecule, MoleculeEditor, MoleculeError},
+    molecule::{Molecule, TopologyEditor, TopologyEditError},
     stereo::{
         cleanup::StereoCandidate, DoubleBondOrientation, StereoCarrier, StereoDescriptor,
         StereoElement, StereoElementKind,
@@ -96,7 +96,7 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
 }
 
 fn mapped_polyene(source: &Molecule, reverse: bool) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut atom_ids = source.atom_ids().collect::<Vec<_>>();
     let mut bonds = source.bonds().collect::<Vec<_>>();
     if reverse {
@@ -263,7 +263,7 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
     let before = editor.clone();
     assert!(matches!(
         editor.add_stereo_element(opposite),
-        Err(MoleculeError::InvalidStereoReference(_))
+        Err(TopologyEditError::invalid_stereo(_))
     ));
     assert_eq!(editor, before);
 

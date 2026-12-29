@@ -18,7 +18,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .map(PathBuf::from)
         .ok_or("usage: trr_interop_writer OUTPUT.trr")?;
-    let mut molecule = kekule::molecule::MoleculeEditor::new();
+    let mut molecule = kekule::molecule::TopologyEditor::new();
     let mut atoms = Vec::new();
     for symbol in ["C", "H", "O"] {
         atoms.push(molecule.add_atom(Atom::new(

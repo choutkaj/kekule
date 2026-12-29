@@ -298,7 +298,7 @@ fn incomplete_perception_cannot_silently_drop_hydrogens_during_materialization()
 fn hydrogens_on_zero_order_and_dative_bonds_are_not_counted() {
     // Valence counts neither bond, so neither do the hydrogen counts.
     for order in [BondOrder::Zero, BondOrder::Dative, BondOrder::Single] {
-        let mut editor = kekule::molecule::MoleculeEditor::new();
+        let mut editor = kekule::molecule::TopologyEditor::new();
         let iron = editor
             .add_atom(kekule::molecule::Atom::new(
                 kekule::molecule::Element::from_symbol("Fe").unwrap(),
@@ -358,7 +358,7 @@ fn valence_infers_no_hydrides_on_main_group_metals() {
         ("B", 3),
         ("Si", 4),
     ] {
-        let mut editor = kekule::molecule::MoleculeEditor::new();
+        let mut editor = kekule::molecule::TopologyEditor::new();
         let atom = editor
             .add_atom(kekule::molecule::Atom::new(
                 kekule::molecule::Element::from_symbol(symbol).unwrap(),

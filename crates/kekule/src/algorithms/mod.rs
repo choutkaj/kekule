@@ -10,7 +10,6 @@ mod kekulization;
 mod open_valence;
 mod perception;
 mod preparation;
-mod publication;
 mod resonance;
 mod rings;
 mod rotatable_bonds;
@@ -32,7 +31,8 @@ pub(crate) use bonding_distance::{
 };
 pub use canonical::{canonical_atom_ranking, CanonicalAtomRanking};
 pub(crate) use canonical::{
-    canonical_labels, dense_ranks, refine_infallibly, LabelStereo, LabelingGraph,
+    canonical_certificate, canonical_labels, dense_ranks, refine_infallibly, CanonicalCertificate,
+    LabelStereo, LabelingGraph,
 };
 pub(crate) use cip::bond_reference_atoms;
 pub use cip::{
@@ -63,7 +63,7 @@ pub(crate) use perception::{
     perceive_molecule_with,
 };
 pub use preparation::{prepare, PreparationError, PreparationPolicy};
-pub(crate) use publication::canonicalize_represented_chemistry;
+pub(crate) use crate::topology::canonicalize_represented_chemistry;
 pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{
     enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,

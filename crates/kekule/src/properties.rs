@@ -30,7 +30,7 @@
 //! # Example
 //!
 //! ```
-//! use kekule::molecule::AtomIndex;
+//! use kekule::topology::AtomIndex;
 //! use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 //!
 //! let mut molecule = kekule::smiles::to_molecules("CO")?.remove(0);

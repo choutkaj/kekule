@@ -14,10 +14,9 @@ use crate::algorithms::{
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{
-    AromaticityModel, Atom, AtomIndex, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule,
-    StereoElement, StereoElementKind, ValenceModel, ValenceValidation,
-};
+use crate::molecule::{AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementKind, ValenceModel, ValenceValidation};
+use crate::topology::Topology;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::query::QueryGraph;
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
 
@@ -106,7 +105,7 @@ pub enum StandardizationChange {
 #[derive(Debug, Clone)]
 pub struct StandardizedMolecule {
     source: usize,
-    molecule: Molecule,
+    molecule: Topology,
     atom_map: Vec<Option<AtomIndex>>,
 }
 
@@ -117,12 +116,12 @@ impl StandardizedMolecule {
     }
 
     /// The molecule. It carries no perception when a step changed it.
-    pub const fn molecule(&self) -> &Molecule {
+    pub const fn molecule(&self) -> &Topology {
         &self.molecule
     }
 
     /// Takes the molecule out of the report.
-    pub fn into_molecule(self) -> Molecule {
+    pub fn into_molecule(self) -> Topology {
         self.molecule
     }
 
@@ -176,7 +175,7 @@ impl Standardization {
 /// - [`StandardizationError::Publication`] when a changed molecule cannot be
 ///   published.
 pub fn standardize(
-    molecules: &[Molecule],
+    molecules: &[Topology],
     options: &StandardizationOptions,
 ) -> Result<Standardization, StandardizationError> {
     let mut mixture = Mixture::new(molecules)?;
@@ -214,7 +213,7 @@ pub fn standardize(
 #[derive(Debug, Clone)]
 pub(super) struct Part {
     pub(super) source: usize,
-    pub(super) molecule: Molecule,
+    pub(super) molecule: Topology,
     atom_map: Vec<Option<AtomIndex>>,
     changed: bool,
 }
@@ -229,7 +228,7 @@ pub(super) struct Mixture {
 }
 
 impl Mixture {
-    fn new(molecules: &[Molecule]) -> Result<Self, StandardizationError> {
+    fn new(molecules: &[Topology]) -> Result<Self, StandardizationError> {
         let parts = (molecules.iter().enumerate())
             .map(|(source, molecule)| {
                 let mut molecule = molecule.clone();
@@ -534,7 +533,7 @@ impl Part {
 }
 
 /// The labelled center, or the ends of the labelled bond.
-fn focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomIndex> {
+fn focus(molecule: &Topology, element: &StereoElement) -> Vec<AtomIndex> {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
         StereoElementKind::DoubleBond(stereo) => vec![stereo.left, stereo.right],
@@ -548,8 +547,8 @@ fn focus(molecule: &Molecule, element: &StereoElement) -> Vec<AtomIndex> {
 
 /// Installs what the rules match on. Valence is not judged: some rules repair
 /// atoms outside their valences.
-fn perceive(molecule: &mut Molecule, source: usize) -> Result<(), StandardizationError> {
-    let steps = |molecule: &mut Molecule| {
+fn perceive(molecule: &mut Topology, source: usize) -> Result<(), StandardizationError> {
+    let steps = |molecule: &mut Topology| {
         molecule.clear_perception();
         let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
         perceive_valence(molecule, ValenceModel::RdkitLike, permissive)?;

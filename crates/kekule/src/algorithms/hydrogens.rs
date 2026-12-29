@@ -2,16 +2,14 @@ use crate::failure::{Capitalized, LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::molecule::{
-    implicit_hydrogen_count, AlleneStereo, Atom, AtomIndex, BondIndex, BondOrder, DoubleBondStereo,
-    Element, Graph, ImplicitHydrogens, Molecule, MoleculeCorrespondence, MoleculeEditor,
-    MoleculeError, MoleculeProperties, MoleculePublicationError, Perception, SlotLiveness,
-    StereoCarrier, StereoElementId, StereoElementKind,
-};
+use crate::molecule::{implicit_hydrogen_count, AlleneStereo, Atom, BondOrder, DoubleBondStereo, Element, Graph, ImplicitHydrogens, MoleculeCorrespondence, MoleculeProperties, Perception, SlotLiveness, StereoCarrier, StereoElementId, StereoElementKind};
+use crate::topology::Topology;
+use crate::topology::{TopologyEditor, TopologyEditError, TopologyEditError};
+use crate::topology::{AtomIndex, BondIndex};
 
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
-/// Which implicit hydrogen counts [`Molecule::add_hydrogens`] materializes.
+/// Which implicit hydrogen counts [`Topology::add_hydrogens`] materializes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AddHydrogensScope {
@@ -90,7 +88,7 @@ pub enum AddedHydrogenOrigin {
 /// One materialized hydrogen and its parent.
 ///
 /// `A` is the atom ID of the level that added it: [`AtomIndex`] for
-/// [`Molecule::add_hydrogens`] and
+/// [`Topology::add_hydrogens`] and
 /// [`AtomIndex`](crate::topology::edit::AtomIndex) for
 /// [`StructureEditor::add_hydrogens`](crate::structure::StructureEditor::add_hydrogens).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -337,9 +335,9 @@ pub enum HydrogenTransformError {
         element: StereoElementId,
     },
     /// Editing the molecule failed; see the source.
-    Molecule(MoleculeError),
+    Topology(TopologyEditError),
     /// Publishing the transformed molecule failed; see the source.
-    Publication(MoleculePublicationError),
+    Publication(TopologyEditError),
 }
 
 impl fmt::Display for HydrogenTransformError {
@@ -365,7 +363,7 @@ impl fmt::Display for HydrogenTransformError {
                 f,
                 "Cannot make the implicit hydrogen carrier of the axis {element} explicit."
             ),
-            Self::Molecule(_) => f.write_str("Cannot edit the molecule."),
+            Self::Topology(_) => f.write_str("Cannot edit the molecule."),
             Self::Publication(_) => f.write_str("Cannot publish the transformed molecule."),
         }
     }
@@ -374,26 +372,26 @@ impl fmt::Display for HydrogenTransformError {
 impl std::error::Error for HydrogenTransformError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Molecule(error) => Some(error),
+            Self::Topology(error) => Some(error),
             Self::Publication(error) => Some(error),
             _ => None,
         }
     }
 }
 
-impl From<MoleculeError> for HydrogenTransformError {
-    fn from(error: MoleculeError) -> Self {
-        Self::Molecule(error)
+impl From<TopologyEditError> for HydrogenTransformError {
+    fn from(error: TopologyEditError) -> Self {
+        Self::Topology(error)
     }
 }
 
-impl From<MoleculePublicationError> for HydrogenTransformError {
-    fn from(error: MoleculePublicationError) -> Self {
+impl From<TopologyEditError> for HydrogenTransformError {
+    fn from(error: TopologyEditError) -> Self {
         Self::Publication(error)
     }
 }
 
-impl Molecule {
+impl Topology {
     /// Convert resolved implicit hydrogens into explicit graph atoms under the
     /// count and growth policy of `options`.
     /// Fixed counts require no perception; inference-enabled counts must be
@@ -416,7 +414,7 @@ impl Molecule {
 }
 
 fn add_hydrogens_to_molecule(
-    molecule: &mut Molecule,
+    molecule: &mut Topology,
     options: AddHydrogensOptions,
 ) -> Result<AddHydrogensReport, HydrogenTransformError> {
     let plan = molecule
@@ -479,7 +477,7 @@ fn add_hydrogens_to_molecule(
 }
 
 fn remove_hydrogens_from_molecule(
-    molecule: &mut Molecule,
+    molecule: &mut Topology,
 ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
     remove_hydrogens_keeping(molecule, &BTreeSet::new())
 }
@@ -487,7 +485,7 @@ fn remove_hydrogens_from_molecule(
 /// Removes hydrogens as [`remove_hydrogens_from_molecule`] does, but retains
 /// those in `keep` (reported as [`RetainedHydrogenReason::UnsupportedStereoRole`]).
 pub(crate) fn remove_hydrogens_keeping(
-    molecule: &mut Molecule,
+    molecule: &mut Topology,
     keep: &BTreeSet<AtomIndex>,
 ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
     let mut report = RemoveHydrogensReport {
@@ -606,7 +604,7 @@ pub(crate) fn remove_hydrogens_keeping(
 }
 
 fn validate_materialized_stereo_hydrogens(
-    molecule: &Molecule,
+    molecule: &Topology,
     plan: &[(AtomIndex, usize, AddedHydrogenOrigin)],
     fixed_only: bool,
 ) -> Result<(), HydrogenTransformError> {
@@ -688,9 +686,9 @@ fn validate_implicit_stereo_count(
 }
 
 pub(crate) fn materialize_stereo_hydrogen_carriers(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     added_by_parent: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
-) -> Result<(), MoleculeError> {
+) -> Result<(), TopologyEditError> {
     let replacements = editor
         .stereo_elements()
         .filter_map(|(id, element)| {
@@ -752,7 +750,7 @@ pub(crate) fn removable_hydrogen<L: SlotLiveness>(
     properties: &MoleculeProperties,
     hydrogen: AtomIndex,
     atom: &Atom,
-) -> Result<Result<(AtomIndex, BondIndex), RetainedHydrogenReason>, MoleculeError> {
+) -> Result<Result<(AtomIndex, BondIndex), RetainedHydrogenReason>, TopologyEditError> {
     if atom.isotope.is_some() {
         return Ok(Err(RetainedHydrogenReason::Isotopic));
     }
@@ -935,7 +933,7 @@ pub(crate) fn stereo_hydrogen_bindings<L: SlotLiveness>(
 }
 
 pub(crate) fn collapse_stereo_hydrogen_carrier(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     hydrogen: AtomIndex,
     elements: &[StereoElementId],
 ) -> Result<(), HydrogenTransformError> {
@@ -1021,7 +1019,7 @@ pub(crate) fn stereo_hydrogen_parents<L: SlotLiveness>(
 /// declarations and parents whose count must not move with later edits, receives
 /// that count as a fixed declaration. Either way the total is preserved exactly.
 pub(crate) fn assign_collapsed_hydrogen_counts(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     expected_totals: &BTreeMap<AtomIndex, usize>,
     by_parent: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
     fixed_count_parents: &BTreeSet<AtomIndex>,
@@ -1046,7 +1044,7 @@ pub(crate) fn assign_collapsed_hydrogen_counts(
         };
         let explicit_hydrogens = editor
             .explicit_hydrogens(*parent)
-            .ok_or(MoleculeError::InvalidAtomId(*parent))?;
+            .ok_or(TopologyEditError::InvalidAtom(*parent))?;
         editor.declare_transformed_hydrogens(*parent, hydrogens)?;
         adjustments.push(HydrogenCountAdjustment {
             parent: *parent,

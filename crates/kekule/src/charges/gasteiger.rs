@@ -8,7 +8,8 @@ use super::{
     ChargeDetail, ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin,
     ChargeSystem, ComputedCharges, DefinitionCharges,
 };
-use crate::molecule::{AtomIndex, ConjugationPerception, Molecule};
+use crate::molecule::{ConjugationPerception, Molecule};
+use crate::topology::AtomIndex;
 use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
 use crate::units::Charge;
 

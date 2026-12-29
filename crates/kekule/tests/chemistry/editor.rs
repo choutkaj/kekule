@@ -15,13 +15,13 @@ fn key(name: &str) -> PropertyKey {
 fn molecule(smiles: &str) -> Molecule {
     kekule::smiles::to_molecules(smiles).unwrap().pop().unwrap()
 }
-fn snapshot(editor: &MoleculeEditor) -> String {
+fn snapshot(editor: &TopologyEditor) -> String {
     format!("{editor:#?}")
 }
 
 #[test]
 fn public_editor_builds_inspects_and_edits_without_a_molecule_view() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     assert!(editor.is_empty());
     assert!(!editor.is_connected());
     let a = editor.add_atom(atom("C")).unwrap();
@@ -601,7 +601,7 @@ fn stereo_group_replacement_preserves_identity_and_rewiring_prunes_affected_ster
 
 #[test]
 fn failed_finish_returns_exact_draft_for_repair() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let a = editor.add_atom(atom("C")).unwrap();
     let b = editor.add_atom(atom("O")).unwrap();
     editor
@@ -615,7 +615,7 @@ fn failed_finish_returns_exact_draft_for_repair() {
     let error = editor.try_finish().unwrap_err();
     assert!(matches!(
         error.error(),
-        MoleculePublicationError::Disconnected { .. }
+        TopologyEditError::Disconnected { .. }
     ));
     assert_eq!(snapshot(error.draft()), before);
     let mut editor = error.into_draft();
@@ -700,17 +700,17 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
 #[test]
 fn editor_enforces_molecule_publication_invariants() {
     assert!(matches!(
-        MoleculeEditor::new().finish(),
-        Err(kekule::molecule::MoleculePublicationError::EmptyGraph)
+        TopologyEditor::new().finish(),
+        Err(kekule::molecule::TopologyEditError::EmptyGraph)
     ));
 
-    let mut single_atom = MoleculeEditor::new();
+    let mut single_atom = TopologyEditor::new();
     single_atom
         .add_atom(Atom::new(Element::from_symbol("He").unwrap()))
         .unwrap();
     assert_eq!(single_atom.finish().unwrap().atom_count(), 1);
 
-    let mut disconnected = MoleculeEditor::new();
+    let mut disconnected = TopologyEditor::new();
     disconnected
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -719,13 +719,13 @@ fn editor_enforces_molecule_publication_invariants() {
         .unwrap();
     assert!(matches!(
         disconnected.finish(),
-        Err(kekule::molecule::MoleculePublicationError::Disconnected { .. })
+        Err(kekule::molecule::TopologyEditError::Disconnected { .. })
     ));
 }
 
 #[test]
 fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let first = editor.add_atom(atom("C")).unwrap();
     let tombstone = editor.add_atom(atom("C")).unwrap();
     let last = editor.add_atom(atom("C")).unwrap();
@@ -736,7 +736,7 @@ fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
     editor.delete_atom(tombstone).unwrap();
     assert!(matches!(
         editor.clone().finish(),
-        Err(MoleculePublicationError::Disconnected { .. })
+        Err(TopologyEditError::Disconnected { .. })
     ));
     // Draft IDs remain stable across deletion while the graph is edited.
     editor.add_bond(first, last, BondOrder::Single).unwrap();
@@ -756,7 +756,7 @@ fn editor_ids_are_stable_while_drafting_and_compact_on_publication() {
 
 #[test]
 fn mutable_atom_and_bond_guards_debug_as_their_id_and_current_value() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = editor.add_atom(atom("C")).unwrap();
     let oxygen = editor.add_atom(atom("O")).unwrap();
     let bond = editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();

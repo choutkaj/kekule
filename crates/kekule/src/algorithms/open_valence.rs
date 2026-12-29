@@ -1,5 +1,7 @@
 //! Atoms whose fixed hydrogen counts leave valence open.
-use crate::molecule::{AtomIndex, ImplicitHydrogens, Molecule};
+use crate::molecule::ImplicitHydrogens;
+use crate::topology::Topology;
+use crate::topology::AtomIndex;
 
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
@@ -29,7 +31,7 @@ impl OpenValence {
 /// The atoms of `molecule` with fixed counts that leave open valence, in atom
 /// order. Inferred counts always fill an atom's valence, so only fixed counts
 /// appear.
-pub fn open_valences(molecule: &Molecule) -> Vec<OpenValence> {
+pub fn open_valences(molecule: &Topology) -> Vec<OpenValence> {
     molecule
         .atoms()
         .filter_map(|(atom, value)| {

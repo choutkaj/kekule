@@ -1,7 +1,7 @@
 //! The parameterization entry point.
 use std::collections::BTreeMap;
 
-use kekule::molecule::AtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::structure::StructureView;
 use kekule::topology::AtomIndex;
 

@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::io::canonicalize_molecule_for_publication;
 use crate::math::{bounding_box, Point3, PointGrid};
-use crate::molecule::{Atom, AtomIndex, Element, Graph, Molecule, MoleculeEditor, SlotLiveness};
+use crate::molecule::{Atom, Element, Graph, Molecule, SlotLiveness};
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 use crate::structure::Positions;
 use crate::topology::{AtomSiteMetadata, HierarchyBuilder};
 use crate::topology::{AtomIndex, MoleculeInstanceId};
@@ -99,7 +101,7 @@ pub(super) fn group_rows(
 }
 
 pub(super) struct BuiltMolecule {
-    pub(super) editor: MoleculeEditor,
+    pub(super) editor: TopologyEditor,
     pub(super) coordinates: StagedCoordinates,
     pub(super) provenance: BuiltMoleculeProvenance,
     evidence: BondEvidenceMap,
@@ -338,7 +340,7 @@ impl BuiltMolecule {
         let mut editors = Vec::with_capacity(components.len());
         for (index, component) in components.iter().enumerate() {
             poll(cancellation)?;
-            let mut editor = crate::molecule::MoleculeEditor::new();
+            let mut editor = crate::molecule::TopologyEditor::new();
             for (step, source_atom) in component.iter().copied().enumerate() {
                 poll_every(cancellation, step)?;
                 let atom = working
@@ -488,7 +490,7 @@ pub(super) fn build_molecule(
             *atom = Some(step);
         }
     }
-    let mut editor = crate::molecule::MoleculeEditor::new();
+    let mut editor = crate::molecule::TopologyEditor::new();
     let mut atoms = Vec::with_capacity(rows.len());
     for (step, row) in rows.iter().enumerate() {
         poll_every(cancellation, step)?;

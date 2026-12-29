@@ -2,7 +2,8 @@
 use std::fmt;
 
 use crate::failure::Capitalized;
-use crate::molecule::{AtomIndex, BondIndex, BondOrder, StereoElementId, StereoGroupId};
+use crate::molecule::{BondOrder, StereoElementId, StereoGroupId};
+use crate::topology::{AtomIndex, BondIndex};
 
 use super::StereoCarrier;
 

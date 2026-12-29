@@ -7,7 +7,7 @@ use std::sync::Arc;
 use common::{assert_close, charges, golden, norm, structure, Golden};
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::AtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::topology::{AtomIndex, MoleculeInstanceId, Topology};
 use kekule_potentials::{
     ComponentKey, EvaluationError, Potential, SingularGeometry, Sum, TermKey, Workspace,

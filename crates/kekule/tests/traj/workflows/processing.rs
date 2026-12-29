@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 use kekule::alignment::superpose;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::structure::{
     Forces, Geometry, GeometryIndex, GeometryView, Order, Positions, Structure, StructureSet,
@@ -37,7 +38,7 @@ use crate::support::{linear_carbon_topology, time_ordered, Frame};
 /// turning a little, with velocities, forces, and a property, in a time
 /// order.
 fn source() -> StructureSet {
-    let mut graph = MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let chain = ["C", "C", "O"].map(|symbol| {
         graph
             .add_atom(Atom::new(Element::from_symbol(symbol).unwrap()))

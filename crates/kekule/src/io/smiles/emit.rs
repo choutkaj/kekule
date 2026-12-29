@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::SMILES_WRITE;
-use crate::molecule::{AtomIndex, Molecule, StereoElementKind, StereoGroupKind};
+use crate::molecule::{Molecule, StereoElementKind, StereoGroupKind};
+use crate::topology::AtomIndex;
 
 #[derive(Debug, Clone, Default)]
 pub(super) struct Emission {

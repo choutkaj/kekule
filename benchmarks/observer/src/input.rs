@@ -18,7 +18,7 @@ pub(crate) struct Component {
 }
 
 impl Component {
-    pub(crate) fn atom(&self, atom: kekule::molecule::AtomIndex) -> usize {
+    pub(crate) fn atom(&self, atom: kekule::topology::AtomIndex) -> usize {
         self.source[atom.index()]
     }
 }

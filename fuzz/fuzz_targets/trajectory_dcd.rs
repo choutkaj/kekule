@@ -3,7 +3,8 @@
 use std::io::Cursor;
 use std::sync::{Arc, OnceLock};
 
-use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::topology::TopologyEditor;
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdReader;
 use kekule::traj::io::TrajectoryIoLimits;
@@ -14,7 +15,7 @@ use libfuzzer_sys::fuzz_target;
 fn topology() -> &'static Arc<Topology> {
     static TOPOLOGY: OnceLock<Arc<Topology>> = OnceLock::new();
     TOPOLOGY.get_or_init(|| {
-        let mut graph = MoleculeEditor::new();
+        let mut graph = TopologyEditor::new();
         let mut previous = None;
         for symbol in ["C", "H", "O"] {
             let atom = graph

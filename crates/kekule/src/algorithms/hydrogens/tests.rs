@@ -1,11 +1,10 @@
 use crate::hydrogens::{
     AddHydrogensOptions, AddedHydrogenOrigin, HydrogenTransformError, RetainedHydrogenReason,
 };
-use crate::molecule::{
-    AtomIndex, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, Molecule,
-    MoleculeEditor, StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind,
-    ValenceModel,
-};
+use crate::molecule::{BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, ValenceModel};
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 use crate::perception::{valence as valence_api, valence::ValenceOptions};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{carbon, element_atom, perceive, read_smiles};
@@ -15,7 +14,7 @@ use crate::{
 };
 use std::num::{NonZeroU16, NonZeroU32};
 
-fn perceived_smiles(input: &str) -> Molecule {
+fn perceived_smiles(input: &str) -> Topology {
     let mut molecule = read_smiles(input).expect("SMILES should parse");
     perceive(&mut molecule).expect("molecule should perceive");
     molecule
@@ -339,7 +338,7 @@ fn hydrogen_collapse_fixes_counts_that_inference_cannot_reproduce() {
     // allowed valence to S and P (SH2, PH3), so keeping inference would drop
     // hydrogens. Each expected count is the input's own graph-hydrogen count.
     for (symbol, count) in [("Ir", 1), ("Mo", 2), ("S", 4), ("P", 5)] {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let parent = editor.add_atom(element_atom(symbol)).unwrap();
         for _ in 0..count {
             let hydrogen = editor.add_atom(element_atom("H")).unwrap();
@@ -431,7 +430,7 @@ fn hydrogen_materialization_and_collapse_preserve_tetrahedral_stereo_carriers() 
 
 #[test]
 fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let first_carbon = graph.add_atom(carbon()).expect("atom identifier capacity");
 
     let mut isotope = element_atom("H");
@@ -494,7 +493,7 @@ fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
 
 #[test]
 fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let mut parent = carbon();
     parent.hydrogens = ImplicitHydrogens::Fixed(u8::MAX);
     let parent = graph.add_atom(parent).expect("atom identifier capacity");
@@ -526,7 +525,7 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
 
 #[test]
 fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let left = graph.add_atom(carbon()).expect("atom identifier capacity");
     let right = graph.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = graph
@@ -614,7 +613,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
     // rdCIPLabeler find no stereo on this C=C before or after collapse
     // (F/C([H])=C(/[H])[H], F/C([H])=C/[H] and F/C=C/[H]).
     for sibling_is_explicit in [true, false] {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let fluorine = editor.add_atom(element_atom("F")).unwrap();
         let left = editor.add_atom(carbon()).unwrap();
         let right = editor.add_atom(carbon()).unwrap();

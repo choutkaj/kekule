@@ -1,6 +1,7 @@
 //! Standard forms of records. The parity with RDKit is measured on external
 //! molecules by `tools/tautomer-reference`.
-use kekule::molecule::{AtomIndex, Molecule};
+use kekule::molecule::Molecule;
+use kekule::topology::AtomIndex;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{
     standardize, NormalizationRule, Standardization, StandardizationChange, StandardizationOptions,

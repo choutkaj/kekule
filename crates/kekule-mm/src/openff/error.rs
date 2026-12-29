@@ -2,7 +2,7 @@
 use std::{fmt, path::Path, sync::Arc};
 
 use kekule::diagnostics::LimitExceeded;
-use kekule::molecule::AtomIndex;
+use kekule::topology::AtomIndex;
 use kekule::topology::MoleculeDefinitionId;
 
 /// The category of a parameterization failure, for programmatic handling.

@@ -1,9 +1,8 @@
 use crate::failure::{LimitExceeded, Resource};
 use crate::math::Point3;
-use crate::molecule::{
-    AromaticityModel, Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens,
-    Molecule, Perception, RingBasisModel, StereoGroup, StereoGroupKind,
-};
+use crate::molecule::{AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception, RingBasisModel, StereoGroup, StereoGroupKind};
+use crate::topology::Topology;
+use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
 };
@@ -17,7 +16,7 @@ use crate::{perception as perception_api, smiles as smiles_api, stereo as stereo
 
 // Defensive algorithm validation must also handle invalid internal staging;
 // public insertion rejects these malformed assertions before allocating a slot.
-fn aromatic_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
+fn aromatic_atom(molecule: &Topology, atom: AtomIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -25,7 +24,7 @@ fn aromatic_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
         == Some(true)
 }
 
-fn aromatic_bond(molecule: &Molecule, bond: BondIndex) -> bool {
+fn aromatic_bond(molecule: &Topology, bond: BondIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -33,7 +32,7 @@ fn aromatic_bond(molecule: &Molecule, bond: BondIndex) -> bool {
         == Some(true)
 }
 
-fn fully_perceived_aromatic_stereo_fixture() -> Molecule {
+fn fully_perceived_aromatic_stereo_fixture() -> Topology {
     let mut molecule =
         read_smiles("c1ccccc1[C@H](F)Cl").expect("aromatic stereo fixture should parse");
     perceive(&mut molecule).expect("default perception should succeed");
@@ -49,7 +48,7 @@ fn fully_perceived_aromatic_stereo_fixture() -> Molecule {
 
 #[test]
 fn ring_membership_empty_and_linear_molecules_have_no_rings() {
-    let empty = crate::molecule::MoleculeEditor::new();
+    let empty = crate::molecule::TopologyEditor::new();
     let mut empty = empty.into_unchecked();
     rings_api::perceive_rings(&mut empty, RingPerceptionOptions::membership_only())
         .expect("membership perception cannot fail");
@@ -62,7 +61,7 @@ fn ring_membership_empty_and_linear_molecules_have_no_rings() {
     assert!(empty_membership.ring_atom_ids().next().is_none());
     assert!(empty_membership.ring_bond_ids().next().is_none());
 
-    let mut chain = crate::molecule::MoleculeEditor::new();
+    let mut chain = crate::molecule::TopologyEditor::new();
     let a = chain.add_atom(carbon()).expect("atom identifier capacity");
     let b = chain.add_atom(carbon()).expect("atom identifier capacity");
     let c = chain.add_atom(carbon()).expect("atom identifier capacity");
@@ -198,7 +197,7 @@ fn implicit_hydrogen_update_preserves_rings_and_rebuilds_downstream_sections() {
 
 #[test]
 fn ring_membership_marks_triangle_atoms_and_bonds() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -225,7 +224,7 @@ fn ring_membership_marks_triangle_atoms_and_bonds() {
 
 #[test]
 fn ring_membership_excludes_tail_from_ring() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -256,7 +255,7 @@ fn ring_membership_excludes_tail_from_ring() {
 
 #[test]
 fn ring_membership_handles_fused_rings_with_an_acyclic_tail() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -299,7 +298,7 @@ fn ring_membership_handles_fused_rings_with_an_acyclic_tail() {
 
 #[test]
 fn ring_membership_ignores_deleted_bonds_and_becomes_stale_after_mutation() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -500,7 +499,7 @@ fn default_perception_accepts_aromatic_source_localized_by_interpretation() {
 fn default_perception_rolls_back_when_ring_perception_fails_after_valence() {
     const ATOM_COUNT: usize = 4_097;
 
-    let mut molecule = crate::molecule::MoleculeEditor::new();
+    let mut molecule = crate::molecule::TopologyEditor::new();
     let atoms = (0..ATOM_COUNT)
         .map(|_| {
             molecule
@@ -618,7 +617,7 @@ fn perceive_does_not_infer_or_materialize_coordinate_stereo() {
 
 #[test]
 fn perceive_rolls_back_failure_without_rewriting_canonical_representation() {
-    let mut graph = crate::molecule::MoleculeEditor::new();
+    let mut graph = crate::molecule::TopologyEditor::new();
     let chlorine = graph
         .add_atom(element_atom("Cl"))
         .expect("atom identifier capacity");
@@ -1086,7 +1085,7 @@ fn aromaticity_requires_every_atom_to_be_candidate_before_huckel_count() {
 
 #[test]
 fn aromaticity_marks_azulene_whole_including_its_fusion_bond() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let atoms = (0..10)
         .map(|_| mol.add_atom(carbon()).expect("atom identifier capacity"))
         .collect::<Vec<_>>();
@@ -1141,7 +1140,7 @@ fn aromaticity_marks_azulene_whole_including_its_fusion_bond() {
 
 #[test]
 fn aromaticity_keeps_aromatic_heteroring_bond_shared_with_saturated_ring() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let c0 = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c1 = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c2 = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -1274,7 +1273,7 @@ fn aromaticity_rejects_neutral_saturated_carbon_in_conjugated_ring() {
 
 #[test]
 fn aromaticity_uses_ring_membership_not_acyclic_double_bonds() {
-    let mut mol = crate::molecule::MoleculeEditor::new();
+    let mut mol = crate::molecule::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(carbon()).expect("atom identifier capacity");

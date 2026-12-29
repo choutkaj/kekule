@@ -6,7 +6,7 @@ use crate::molecule::UnknownHydrogenCount;
 /// The caller supplies a live bond. Missing coordinate-bearing neighbors are
 /// normal absence; implicit hydrogens and phantom atoms are never references.
 pub(crate) fn bond_reference_atoms(
-    mol: &Molecule,
+    mol: &Topology,
     bond: BondIndex,
     options: CipAssignmentOptions,
 ) -> RankingResult<Option<[AtomIndex; 4]>> {
@@ -68,7 +68,7 @@ pub(crate) fn bond_reference_atoms(
 }
 
 fn reference(
-    mol: &Molecule,
+    mol: &Topology,
     root: AtomIndex,
     candidates: &[AtomIndex],
     options: CipAssignmentOptions,

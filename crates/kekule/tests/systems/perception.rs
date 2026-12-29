@@ -13,7 +13,7 @@ use kekule::topology::{
     AtomIndex, BondIndex,
 };
 use kekule::{
-    molecule::{Atom, BondOrder, Element, ImplicitHydrogens, MoleculeEditor},
+    molecule::{Atom, BondOrder, Element, ImplicitHydrogens, TopologyEditor},
     perception::Perception,
 };
 use kekule::{perception, smiles, stereo};
@@ -51,7 +51,7 @@ fn failing_topology() -> Arc<Topology> {
     assert!(good.perception().resonance().is_some());
 
     // Publication permits represented chemistry rejected by the default valence model.
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon =
         Atom::new(Element::from_symbol("C").unwrap()).with_hydrogens(ImplicitHydrogens::Fixed(5));
     editor.add_atom(carbon).unwrap();
@@ -73,7 +73,7 @@ fn installed(topology: &Topology) -> Vec<Perception> {
 
 #[test]
 fn perceived_topology_preserves_edited_ids_reuse_hierarchy_and_annotations() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
         .unwrap();
@@ -599,7 +599,7 @@ fn glycine_free_adenylate_kinase() -> Structure {
 /// perception.
 fn twelve_ions_two_failing() -> Topology {
     let overfull = |symbol: &str, hydrogens: u8| {
-        let mut editor = MoleculeEditor::new();
+        let mut editor = TopologyEditor::new();
         let atom = Atom::new(Element::from_symbol(symbol).unwrap())
             .with_hydrogens(ImplicitHydrogens::Fixed(hydrogens));
         editor.add_atom(atom).unwrap();

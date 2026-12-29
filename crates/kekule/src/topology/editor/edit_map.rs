@@ -1,0 +1,187 @@
+//! [`EditMap`], the index correspondence of one edit.
+use crate::fixed_u32_id::FixedId;
+
+use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
+
+/// The correspondence from the indices of one topology to those of another
+/// that an edit made from it.
+///
+/// [`TopologyEditor::finish`](super::TopologyEditor::finish) returns the map
+/// from draft indices to published ones: draft index `i` of an atom is atom
+/// `i` of the source topology for `i` below
+/// [`Self::source_atom_count`], and an added atom above. A deleted atom maps
+/// to `None`. Surviving atoms keep their order and added atoms follow them,
+/// so the published atoms are the surviving source atoms, then the
+/// surviving added ones. Bonds, residues, and chains map the same way.
+/// [`TopologyEditor::append`](super::TopologyEditor::append),
+/// [`Topology::subset`](crate::topology::Topology::subset), and
+/// [`Molecule::to_topology`](crate::topology::Molecule::to_topology) return
+/// maps of the same shape.
+///
+/// [`Geometry::remap`](crate::structure::Geometry::remap) carries
+/// coordinates through a map.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditMap {
+    atoms: Vec<Option<AtomIndex>>,
+    bonds: Vec<Option<BondIndex>>,
+    chains: Vec<Option<ChainIndex>>,
+    residues: Vec<Option<ResidueIndex>>,
+    source_atoms: usize,
+    atom_count: usize,
+}
+
+impl EditMap {
+    /// A map of atoms and bonds whose first `source_atoms` atom entries are
+    /// source atoms; hierarchy entries follow with [`Self::set_hierarchy`].
+    pub(crate) fn new(
+        atoms: Vec<Option<AtomIndex>>,
+        bonds: Vec<Option<BondIndex>>,
+        source_atoms: usize,
+    ) -> Self {
+        let atom_count = atoms.iter().flatten().count();
+        Self {
+            atoms,
+            bonds,
+            chains: Vec::new(),
+            residues: Vec::new(),
+            source_atoms,
+            atom_count,
+        }
+    }
+
+    /// The map of a topology to itself.
+    pub(crate) fn identity(atoms: usize, bonds: usize, chains: usize, residues: usize) -> Self {
+        let mut map = Self::new(
+            (0..atoms).map(|i| Some(AtomIndex::from_index(i))).collect(),
+            (0..bonds).map(|i| Some(BondIndex::from_index(i))).collect(),
+            atoms,
+        );
+        map.set_hierarchy((
+            (0..chains).map(|i| Some(ChainIndex::from_index(i))).collect(),
+            (0..residues)
+                .map(|i| Some(ResidueIndex::from_index(i)))
+                .collect(),
+        ));
+        map
+    }
+
+    pub(crate) fn set_hierarchy(
+        &mut self,
+        (chains, residues): (Vec<Option<ChainIndex>>, Vec<Option<ResidueIndex>>),
+    ) {
+        self.chains = chains;
+        self.residues = residues;
+    }
+
+    /// The new index of atom `old`, or `None` when it was deleted or is out
+    /// of range.
+    pub fn atom(&self, old: AtomIndex) -> Option<AtomIndex> {
+        self.atoms.get(old.index()).copied().flatten()
+    }
+
+    /// The new index of bond `old`, or `None` when it was deleted or is out
+    /// of range.
+    pub fn bond(&self, old: BondIndex) -> Option<BondIndex> {
+        self.bonds.get(old.index()).copied().flatten()
+    }
+
+    /// The new index of residue `old`, or `None` when it was deleted or is
+    /// out of range.
+    pub fn residue(&self, old: ResidueIndex) -> Option<ResidueIndex> {
+        self.residues.get(old.index()).copied().flatten()
+    }
+
+    /// The new index of chain `old`, or `None` when it was deleted or is out
+    /// of range.
+    pub fn chain(&self, old: ChainIndex) -> Option<ChainIndex> {
+        self.chains.get(old.index()).copied().flatten()
+    }
+
+    /// The new index of every old atom, in old order.
+    pub fn atoms(&self) -> &[Option<AtomIndex>] {
+        &self.atoms
+    }
+
+    /// The new index of every old bond, in old order.
+    pub fn bonds(&self) -> &[Option<BondIndex>] {
+        &self.bonds
+    }
+
+    /// The new index of every old residue, in old order.
+    pub fn residues(&self) -> &[Option<ResidueIndex>] {
+        &self.residues
+    }
+
+    /// The new index of every old chain, in old order.
+    pub fn chains(&self) -> &[Option<ChainIndex>] {
+        &self.chains
+    }
+
+    /// The number of atoms of the source topology; old indices from it on
+    /// are added atoms.
+    pub fn source_atom_count(&self) -> usize {
+        self.source_atoms
+    }
+
+    /// The number of atoms of the new topology.
+    pub fn atom_count(&self) -> usize {
+        self.atom_count
+    }
+
+    /// The old index of every new atom, in new order.
+    pub fn inverse_atoms(&self) -> Vec<AtomIndex> {
+        let mut inverse = vec![AtomIndex::from_index(0); self.atom_count];
+        for (old, new) in self.atoms.iter().enumerate() {
+            if let Some(new) = new {
+                inverse[new.index()] = AtomIndex::from_index(old);
+            }
+        }
+        inverse
+    }
+
+    /// The number of added atoms that survive: the new atoms past the
+    /// surviving source atoms.
+    pub fn added_atom_count(&self) -> usize {
+        self.atoms[self.source_atoms.min(self.atoms.len())..]
+            .iter()
+            .flatten()
+            .count()
+    }
+
+    /// Whether every old atom, bond, residue, and chain keeps its index and
+    /// none was added.
+    pub fn is_identity(&self) -> bool {
+        fn same<T: FixedId>(entries: &[Option<T>]) -> bool {
+            entries
+                .iter()
+                .enumerate()
+                .all(|(old, new)| new.is_some_and(|new| new.index() == old))
+        }
+        self.source_atoms == self.atoms.len()
+            && same(&self.atoms)
+            && same(&self.bonds)
+            && same(&self.residues)
+            && same(&self.chains)
+    }
+
+    /// This map followed by `next`, which maps this map's new indices.
+    pub(crate) fn then(&self, next: &EditMap) -> EditMap {
+        fn compose<T: FixedId + Copy>(first: &[Option<T>], second: &[Option<T>]) -> Vec<Option<T>> {
+            first
+                .iter()
+                .map(|entry| entry.and_then(|mid| second.get(mid.index()).copied().flatten()))
+                .collect()
+        }
+        let mut map = EditMap::new(
+            compose(&self.atoms, &next.atoms),
+            compose(&self.bonds, &next.bonds),
+            self.source_atoms,
+        );
+        map.set_hierarchy((
+            compose(&self.chains, &next.chains),
+            compose(&self.residues, &next.residues),
+        ));
+        map.atom_count = next.atom_count;
+        map
+    }
+}

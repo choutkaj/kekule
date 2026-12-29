@@ -2,7 +2,9 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use crate::molecule::{Atom, AtomIndex, BondOrder, Element, MoleculeEditor};
+use crate::molecule::{Atom, BondOrder, Element};
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 use crate::structure::placement::{default_fusion_bond, Fragment, FragmentKind, PlacementError};
 use crate::structure::Positions;
 
@@ -67,7 +69,7 @@ fn load() -> Vec<Fragment> {
 }
 
 fn fragment_of(record: &Record) -> Fragment {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     for &(symbol, charge, _) in record.atoms {
         let element = Element::from_symbol(symbol).expect("bundled elements are known");
         editor

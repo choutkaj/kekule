@@ -291,7 +291,7 @@ where
 }
 
 fn topology(atom_count: usize) -> Result<Arc<Topology>, Box<dyn Error>> {
-    let mut molecule = kekule::molecule::MoleculeEditor::new();
+    let mut molecule = kekule::molecule::TopologyEditor::new();
     let carbon = Element::from_symbol("C").expect("carbon is a built-in element");
     let mut previous = None;
     for _ in 0..atom_count {

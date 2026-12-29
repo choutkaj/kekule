@@ -18,9 +18,8 @@ use std::sync::Arc;
 
 use kekule::diagnostics::DiagnosticKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::molecule::{
-    Atom, AtomIndex, AtomRadical, BondIndex, BondOrder, Element, ImplicitHydrogens, Molecule,
-};
+use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule};
+use kekule::topology::{AtomIndex, BondIndex};
 use kekule::native::{
     self, NativeKind, NativeObject, NativeReadOptions, NativeSource, NativeWriteOptions,
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,

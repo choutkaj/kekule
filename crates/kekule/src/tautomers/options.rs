@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::transforms::TautomerTransform;
-use crate::molecule::AtomIndex;
+use crate::topology::AtomIndex;
 
 /// Options of [`enumerate_tautomers`](super::enumerate_tautomers) and
 /// [`canonical_tautomer`](super::canonical_tautomer).

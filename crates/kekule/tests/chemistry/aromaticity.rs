@@ -6,7 +6,7 @@ use kekule::perception::{PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::{
-    molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor},
+    molecule::{Atom, BondOrder, Element, Molecule, TopologyEditor},
     perception::Perception,
 };
 
@@ -68,7 +68,7 @@ fn default_perception_matches_reference_aromaticity_regressions() {
 }
 
 fn protonated_thiophene_with_inferred_hydrogen() -> Molecule {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = ["S", "C", "C", "C", "C"]
         .into_iter()
         .enumerate()
@@ -414,7 +414,7 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
     // carbons, the smallest-ring search stops and depth-first cycles stand
     // in. Perception succeeds and says so.
     let carbon = Element::from_symbol("C").unwrap();
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = (0..5)
         .map(|_| editor.add_atom(Atom::new(carbon)).unwrap())
         .collect::<Vec<_>>();

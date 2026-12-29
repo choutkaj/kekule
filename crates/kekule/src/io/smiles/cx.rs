@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use crate::diagnostics::{DiagnosticKind, UnsupportedContent};
-use crate::molecule::{
-    AtomIndex, AtomRadical, MoleculeEditor, StereoElementKind, StereoGroup, StereoGroupKind,
-};
+use crate::molecule::{AtomRadical, StereoElementKind, StereoGroup, StereoGroupKind};
+use crate::topology::TopologyEditor;
+use crate::topology::AtomIndex;
 
 use super::interpret::interpret_error;
 use super::parse::{parse_error, SmilesDocument};
@@ -429,7 +429,7 @@ fn error(kind: DiagnosticKind, offset: usize, message: String) -> FormatError {
 }
 
 pub(super) fn install_stereo_groups(
-    editor: &mut MoleculeEditor,
+    editor: &mut TopologyEditor,
     source_to_atom: &BTreeMap<usize, AtomIndex>,
     groups: &[CxStereoGroup],
 ) -> Result<(), FormatError> {

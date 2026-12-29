@@ -444,7 +444,7 @@ fn added_hydrogens_keep_their_bonds_through_mmcif() {
 fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy() {
     let source = read(&zinc_entry());
     let mut editor = source.structure().to_editor();
-    let mut sodium = kekule::molecule::MoleculeEditor::new();
+    let mut sodium = kekule::molecule::TopologyEditor::new();
     sodium
         .add_atom(
             kekule::molecule::Atom::new(kekule::molecule::Element::from_symbol("Na").unwrap())

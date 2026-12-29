@@ -65,7 +65,7 @@ impl MancudeAtomType {
 }
 
 /// The mancude duplicate data of every atom slot; `None` outside mancude parts.
-pub(super) fn cip_mancude_atoms(mol: &Molecule) -> Vec<Option<MancudeAtom>> {
+pub(super) fn cip_mancude_atoms(mol: &Topology) -> Vec<Option<MancudeAtom>> {
     let ring_membership = mol
         .perception()
         .rings()
@@ -78,7 +78,7 @@ pub(super) fn cip_mancude_atoms(mol: &Molecule) -> Vec<Option<MancudeAtom>> {
     mancude_atoms(mol, &types, &parts, &ring_membership)
 }
 
-fn seed_types(mol: &Molecule, ring_membership: &RingMembership) -> Vec<MancudeAtomType> {
+fn seed_types(mol: &Topology, ring_membership: &RingMembership) -> Vec<MancudeAtomType> {
     let mut types = vec![MancudeAtomType::Other; mol.graph.atom_slot_count()];
     for (atom_id, atom) in mol.atoms() {
         let mut bond_types = u32::from(atom_hydrogen_count(mol, atom_id));
@@ -116,7 +116,7 @@ fn seed_types(mol: &Molecule, ring_membership: &RingMembership) -> Vec<MancudeAt
 /// Removes atoms that cannot share a ring's conjugation: an atom whose double
 /// bond leaves the typed ring atoms, and chain atoms with at most one typed
 /// ring neighbour, until both hold for every remaining atom.
-fn relax_types(mol: &Molecule, ring_membership: &RingMembership, types: &mut [MancudeAtomType]) {
+fn relax_types(mol: &Topology, ring_membership: &RingMembership, types: &mut [MancudeAtomType]) {
     remove_atoms_with_outside_double_bonds(mol, ring_membership, types);
     loop {
         remove_chain_atoms(mol, ring_membership, types);
@@ -129,7 +129,7 @@ fn relax_types(mol: &Molecule, ring_membership: &RingMembership, types: &mut [Ma
 /// Untypes atoms whose double bond is not a ring bond to a typed atom, such as
 /// a ring carbonyl carbon. Returns whether any atom changed.
 fn remove_atoms_with_outside_double_bonds(
-    mol: &Molecule,
+    mol: &Topology,
     ring_membership: &RingMembership,
     types: &mut [MancudeAtomType],
 ) -> bool {
@@ -156,7 +156,7 @@ fn remove_atoms_with_outside_double_bonds(
 }
 
 fn remove_chain_atoms(
-    mol: &Molecule,
+    mol: &Topology,
     ring_membership: &RingMembership,
     types: &mut [MancudeAtomType],
 ) {
@@ -201,7 +201,7 @@ fn remove_chain_atoms(
 
 /// Numbers the ring-bonded components of typed atoms from 1; 0 is no part.
 fn parts(
-    mol: &Molecule,
+    mol: &Topology,
     types: &[MancudeAtomType],
     ring_membership: &RingMembership,
 ) -> Vec<usize> {
@@ -227,7 +227,7 @@ fn parts(
 }
 
 fn part_neighbors<'a>(
-    mol: &'a Molecule,
+    mol: &'a Topology,
     atom_id: AtomIndex,
     ring_membership: &'a RingMembership,
 ) -> impl Iterator<Item = (&'a Bond, AtomIndex)> + 'a {
@@ -239,7 +239,7 @@ fn part_neighbors<'a>(
 }
 
 fn mancude_atoms(
-    mol: &Molecule,
+    mol: &Topology,
     types: &[MancudeAtomType],
     parts: &[usize],
     ring_membership: &RingMembership,

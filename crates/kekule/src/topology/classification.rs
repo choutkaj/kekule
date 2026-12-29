@@ -1,143 +1,14 @@
+//! The derived classes of molecules and residues.
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::molecule::{BondOrder, Molecule};
+use crate::molecule::{Atom, BondOrder};
 
 use super::polymer::{self, BackboneRole, PolymerKind};
+use super::{AtomIndex, Molecule, MoleculeClass, ResidueClass, ResidueIndex, ResidueView};
 
-use super::{
-    AtomSiteId, Hierarchy, AtomIndex, MoleculeClass, MoleculeDefinition, MoleculeDefinitionId,
-    MoleculeInstance, ResidueClass, ResidueIndex,
-};
-
-/// Which residues publication classifies.
-pub(super) enum ResiduePlan<'a> {
-    /// Every residue: the listed classes are kept, the rest inferred.
-    All(&'a BTreeMap<ResidueIndex, ResidueClass>),
-    /// Only the listed residues are inferred; the rest keep their classes.
-    Only(&'a [ResidueIndex]),
-}
-
-/// The classification inputs of one publication besides its definitions.
-pub(super) struct Classification<'a> {
-    pub(super) instances: &'a [MoleculeInstance],
-    /// The site placing an atom, if any.
-    pub(super) site_of: &'a dyn Fn(AtomIndex) -> Option<AtomSiteId>,
-    pub(super) molecule_overrides: &'a BTreeMap<MoleculeDefinitionId, MoleculeClass>,
-    /// The class each definition keeps unless new evidence arrives, by ID.
-    pub(super) preserved_molecule_classes: &'a [Option<MoleculeClass>],
-    pub(super) appended_instances_start: Option<usize>,
-    pub(super) residues: ResiduePlan<'a>,
-}
-
-pub(super) fn finalize(
-    definitions: &mut [MoleculeDefinition],
-    hierarchy: &mut Hierarchy,
-    inputs: Classification<'_>,
-) {
-    let Classification {
-        instances,
-        site_of,
-        molecule_overrides,
-        preserved_molecule_classes,
-        appended_instances_start,
-        residues,
-    } = inputs;
-    let infer = |residue: ResidueIndex, hierarchy: &Hierarchy| {
-        infer_residue_class(residue, hierarchy, definitions, instances)
-    };
-    match residues {
-        ResiduePlan::All(overrides) => {
-            for residue in hierarchy.residue_ids() {
-                let class = overrides
-                    .get(&residue)
-                    .copied()
-                    .unwrap_or_else(|| infer(residue, hierarchy));
-                hierarchy.set_residue_class(residue, class);
-            }
-        }
-        ResiduePlan::Only(residues) => {
-            for &residue in residues {
-                let class = infer(residue, hierarchy);
-                hierarchy.set_residue_class(residue, class);
-            }
-        }
-    }
-
-    // Only definitions that may be inferred need evidence: explicit classes
-    // win, and a preserved class is reconsidered only when an appended
-    // instance brings evidence. Unchanged definitions of a large system
-    // cost nothing.
-    let inferable =
-        |definition: MoleculeDefinitionId| !molecule_overrides.contains_key(&definition);
-    let preserved = |definition: MoleculeDefinitionId| {
-        preserved_molecule_classes
-            .get(definition.index())
-            .copied()
-            .flatten()
-    };
-    let mut has_new_evidence = vec![false; definitions.len()];
-    if let Some(start) = appended_instances_start {
-        for instance in instances.iter().skip(start) {
-            let definition = instance.definition();
-            if inferable(definition)
-                && preserved(definition).is_some()
-                && !has_new_evidence[definition.index()]
-            {
-                let molecule = definitions[definition.index()].molecule();
-                has_new_evidence[definition.index()] =
-                    infer_instance_class(instance, molecule, hierarchy, site_of).is_some();
-            }
-        }
-    }
-    let mut evidence = vec![BTreeSet::new(); definitions.len()];
-    for instance in instances {
-        let definition = instance.definition();
-        if !inferable(definition)
-            || (preserved(definition).is_some() && !has_new_evidence[definition.index()])
-        {
-            continue;
-        }
-        let molecule = definitions[definition.index()].molecule();
-        if let Some(class) = infer_instance_class(instance, molecule, hierarchy, site_of) {
-            evidence[definition.index()].insert(class);
-        }
-    }
-
-    for definition in definitions {
-        let id = definition.id();
-        definition.class = molecule_overrides
-            .get(&id)
-            .copied()
-            .or_else(|| {
-                // A resumed builder's new informative instance can change or
-                // conflict with the evidence for a reused definition. Explicit
-                // assignments still win; ordinary appends preserve cached classes.
-                preserved(id).filter(|_| !has_new_evidence[id.index()])
-            })
-            .unwrap_or_else(|| {
-                let classes = &evidence[id.index()];
-                match classes.len() {
-                    0 => MoleculeClass::SmallMolecule,
-                    1 => *classes.iter().next().expect("one class is present"),
-                    _ => MoleculeClass::Other,
-                }
-            });
-    }
-}
-
-fn infer_residue_class(
-    residue: ResidueIndex,
-    hierarchy: &Hierarchy,
-    definitions: &[MoleculeDefinition],
-    instances: &[MoleculeInstance],
-) -> ResidueClass {
-    let labels = hierarchy.residue_labels(residue);
-    let component = labels
-        .label_comp_id()
-        .or(labels.author_comp_id())
-        .unwrap_or_else(|| labels.name())
-        .trim()
-        .to_ascii_uppercase();
+/// The class of a residue from its component identifier, else from its atoms.
+pub(super) fn residue_class(residue: ResidueView<'_>) -> ResidueClass {
+    let component = residue.labels().component().trim().to_ascii_uppercase();
     if AMINO_ACIDS.contains(&component.as_str()) {
         return ResidueClass::AminoAcid;
     }
@@ -153,11 +24,11 @@ fn infer_residue_class(
     if is_water(&component) {
         return ResidueClass::Water;
     }
-
-    let atoms = hierarchy
-        .residue_sites(residue)
+    let topology = residue.topology();
+    let atoms = residue
+        .atoms()
         .iter()
-        .filter_map(|&site| topology_atom(hierarchy.site_atom(site), definitions, instances))
+        .filter_map(|&atom| topology.atom(atom))
         .collect::<Vec<_>>();
     if atoms.len() == 1 && (atoms[0].formal_charge != 0 || is_ion(&component)) {
         return ResidueClass::Ion;
@@ -168,73 +39,61 @@ fn infer_residue_class(
     ResidueClass::Other
 }
 
-fn topology_atom<'a>(
-    atom: AtomIndex,
-    definitions: &'a [MoleculeDefinition],
-    instances: &[MoleculeInstance],
-) -> Option<&'a crate::molecule::Atom> {
-    let instance = instances.get(atom.instance().index())?;
-    definitions
-        .get(instance.definition().index())?
-        .molecule()
-        .atom(atom.atom())
+/// The class of a molecule from its residues and polymer links, else from its
+/// atoms; a molecule without evidence is a small molecule.
+pub(super) fn molecule_class(molecule: Molecule<'_>) -> MoleculeClass {
+    infer_molecule_class(molecule).unwrap_or(MoleculeClass::SmallMolecule)
 }
 
-fn infer_instance_class(
-    instance: &MoleculeInstance,
-    molecule: &Molecule,
-    hierarchy: &Hierarchy,
-    site_of: &dyn Fn(AtomIndex) -> Option<AtomSiteId>,
-) -> Option<MoleculeClass> {
-    let residue_of = |atom: AtomIndex| site_of(atom).map(|site| hierarchy.site_residue(site));
+fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
+    let topology = molecule.topology();
+    let residue_of = |atom: AtomIndex| topology.hierarchy.atom_residue(atom);
     let role_of = |atom: AtomIndex, kind: PolymerKind| {
-        let metadata = hierarchy.site_metadata(site_of(atom)?);
-        polymer::backbone_role(kind, polymer::atom_name(metadata)?)
+        polymer::backbone_role(kind, topology.atom_name(atom)?)
     };
-    let class_of = |residue: ResidueIndex| hierarchy.residue_class(residue);
-    let qualified_atoms = molecule
-        .atom_ids()
-        .map(|atom| AtomIndex::new(instance.id(), atom))
-        .collect::<Vec<_>>();
-    let touched_residues = qualified_atoms
+    let mut classes = BTreeMap::new();
+    let mut class_of = |residue: ResidueIndex| {
+        *classes.entry(residue).or_insert_with(|| {
+            residue_class(topology.residue(residue).expect("atoms name live residues"))
+        })
+    };
+    let atoms = molecule.atoms();
+    let touched_residues = atoms
         .iter()
         .filter_map(|&atom| residue_of(atom))
         .collect::<BTreeSet<_>>();
+    let all_in = |class: ResidueClass, class_of: &mut dyn FnMut(ResidueIndex) -> ResidueClass| {
+        !touched_residues.is_empty()
+            && atoms
+                .iter()
+                .all(|&atom| residue_of(atom).is_some_and(|residue| class_of(residue) == class))
+    };
 
-    if !touched_residues.is_empty()
-        && qualified_atoms.iter().all(|&atom| {
-            residue_of(atom).is_some_and(|residue| class_of(residue) == ResidueClass::Water)
-        })
-    {
+    if all_in(ResidueClass::Water, &mut class_of) {
         return Some(MoleculeClass::Water);
     }
-    if is_explicit_water(molecule) {
+    let payloads = atoms
+        .iter()
+        .map(|&atom| topology.atom(atom).expect("molecule atoms are live"))
+        .collect::<Vec<_>>();
+    if is_explicit_water_atoms(&payloads) {
         return Some(MoleculeClass::Water);
     }
-    if molecule.atom_count() == 1
-        && molecule
-            .atoms()
-            .next()
-            .is_some_and(|(_, atom)| atom.formal_charge != 0)
-    {
+    if payloads.len() == 1 && payloads[0].formal_charge != 0 {
         return Some(MoleculeClass::Ion);
     }
-    if !touched_residues.is_empty()
-        && qualified_atoms.iter().all(|&atom| {
-            residue_of(atom).is_some_and(|residue| class_of(residue) == ResidueClass::Ion)
-        })
-    {
+    if all_in(ResidueClass::Ion, &mut class_of) {
         return Some(MoleculeClass::Ion);
     }
 
     let mut peptide_edges = Vec::new();
     let mut nucleotide_edges = Vec::new();
-    for (_, bond) in molecule.bonds() {
+    for &bond in molecule.bonds() {
+        let bond = topology.bond(bond).expect("molecule bonds are live");
         if bond.order != BondOrder::Single {
             continue;
         }
-        let left = AtomIndex::new(instance.id(), bond.a());
-        let right = AtomIndex::new(instance.id(), bond.b());
+        let (left, right) = (bond.a(), bond.b());
         let (Some(left_residue), Some(right_residue)) = (residue_of(left), residue_of(right))
         else {
             continue;
@@ -266,8 +125,9 @@ fn infer_instance_class(
         }
     }
 
-    let protein = component_has_at_least(&peptide_edges, &class_of, ResidueClass::AminoAcid, 2);
-    let (dna, rna, nucleic_conflict) = nucleic_evidence(&nucleotide_edges, &class_of);
+    let protein =
+        component_has_at_least(&peptide_edges, &mut class_of, ResidueClass::AminoAcid, 2);
+    let (dna, rna, nucleic_conflict) = nucleic_evidence(&nucleotide_edges, &mut class_of);
     if nucleic_conflict || (protein && (dna || rna)) {
         return Some(MoleculeClass::Other);
     }
@@ -292,12 +152,7 @@ fn infer_instance_class(
     None
 }
 
-fn is_explicit_water(molecule: &Molecule) -> bool {
-    let atoms = molecule.atoms().map(|(_, atom)| atom).collect::<Vec<_>>();
-    is_explicit_water_atoms(&atoms)
-}
-
-fn is_explicit_water_atoms(atoms: &[&crate::molecule::Atom]) -> bool {
+fn is_explicit_water_atoms(atoms: &[&Atom]) -> bool {
     let oxygen_count = atoms
         .iter()
         .filter(|atom| atom.element.atomic_number() == 8)
@@ -320,7 +175,7 @@ fn is_explicit_water_atoms(atoms: &[&crate::molecule::Atom]) -> bool {
 
 fn component_has_at_least(
     edges: &[(ResidueIndex, ResidueIndex)],
-    class_of: &impl Fn(ResidueIndex) -> ResidueClass,
+    class_of: &mut dyn FnMut(ResidueIndex) -> ResidueClass,
     class: ResidueClass,
     minimum: usize,
 ) -> bool {
@@ -335,7 +190,7 @@ fn component_has_at_least(
 
 fn nucleic_evidence(
     edges: &[(ResidueIndex, ResidueIndex)],
-    class_of: &impl Fn(ResidueIndex) -> ResidueClass,
+    class_of: &mut dyn FnMut(ResidueIndex) -> ResidueClass,
 ) -> (bool, bool, bool) {
     let mut dna = false;
     let mut rna = false;

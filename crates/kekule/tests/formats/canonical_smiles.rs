@@ -1,5 +1,6 @@
 use kekule::diagnostics::DiagnosticKind;
-use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor};
+use kekule::molecule::{Atom, BondOrder, Element, Molecule};
+use kekule::topology::TopologyEditor;
 use kekule::smiles;
 use std::num::{NonZeroU16, NonZeroU32};
 
@@ -205,7 +206,7 @@ fn carbon_graph(
     permutation: &[usize],
     reverse: bool,
 ) -> Molecule {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let atoms = (0..count)
         .map(|_| {
             editor
@@ -436,7 +437,7 @@ fn canonical_hydrogen_normalization_preserves_isotope_vertices() {
 
 #[test]
 fn canonical_input_complexity_is_bounded_before_export() {
-    let mut editor = MoleculeEditor::new();
+    let mut editor = TopologyEditor::new();
     let mut previous = None;
     for index in 0..4096 {
         let atom =

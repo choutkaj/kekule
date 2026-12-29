@@ -30,7 +30,7 @@ use assignment::{
 };
 
 pub(super) fn assign_cip_descriptors(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     let report = rank_elements(mol, options)?;
@@ -42,7 +42,7 @@ pub(super) fn assign_cip_descriptors(
 }
 
 pub(super) fn assign_rankable_cip_descriptors(
-    mol: &mut Molecule,
+    mol: &mut Topology,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     let mut report = rank_elements(mol, options)?;
@@ -51,7 +51,7 @@ pub(super) fn assign_rankable_cip_descriptors(
     Ok(report)
 }
 
-fn install(mol: &mut Molecule, report: &CipAssignmentReport) {
+fn install(mol: &mut Topology, report: &CipAssignmentReport) {
     mol.replace_cip_perception(Some(CipPerception::default()));
     for assignment in &report.assigned {
         set_stereo_descriptor(mol, assignment.element, assignment.descriptor);
@@ -61,7 +61,7 @@ fn install(mol: &mut Molecule, report: &CipAssignmentReport) {
 /// Moves to `unranked` every result that rests on the missing descriptor of
 /// an unranked element, until none does.
 fn withdraw_dependent_results(
-    mol: &Molecule,
+    mol: &Topology,
     options: CipAssignmentOptions,
     report: &mut CipAssignmentReport,
 ) {
@@ -100,7 +100,7 @@ fn withdraw_dependent_results(
 
 /// Ranks every stereo element, installing nothing.
 fn rank_elements(
-    mol: &Molecule,
+    mol: &Topology,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     if let Err(error) = validate_represented_stereo(mol.graph()) {
@@ -550,7 +550,7 @@ impl DescriptorContext {
 }
 
 struct LigandBuildContext<'a> {
-    mol: &'a Molecule,
+    mol: &'a Topology,
     descriptor_context: &'a DescriptorContext,
     options: CipAssignmentOptions,
     mancude_atoms: &'a [Option<MancudeAtom>],
@@ -901,7 +901,7 @@ fn carrier_node(carrier: StereoCarrier, root: AtomIndex) -> LigandNode {
 }
 
 fn build_auxiliary_graph(
-    mol: &Molecule,
+    mol: &Topology,
     root: AtomIndex,
     options: CipAssignmentOptions,
     mancude_atoms: &[Option<MancudeAtom>],
@@ -927,7 +927,7 @@ fn build_auxiliary_graph(
 }
 
 struct AuxiliaryGraphBuildContext<'a> {
-    mol: &'a Molecule,
+    mol: &'a Topology,
     options: CipAssignmentOptions,
     mancude_atoms: &'a [Option<MancudeAtom>],
     atropisomer_mode: bool,
@@ -1063,7 +1063,7 @@ impl LigandNode {
         }
     }
 
-    fn atomic_number(&self, mol: &Molecule) -> AtomicNumberFraction {
+    fn atomic_number(&self, mol: &Topology) -> AtomicNumberFraction {
         match self {
             Self::Atom {
                 duplicate:
@@ -1091,7 +1091,7 @@ impl LigandNode {
         }
     }
 
-    fn rule2_mass(&self, mol: &Molecule) -> Rule2Mass {
+    fn rule2_mass(&self, mol: &Topology) -> Rule2Mass {
         match self {
             Self::Atom {
                 atom, duplicate, ..
@@ -1135,7 +1135,7 @@ impl LigandNode {
 
     fn extend(
         &self,
-        mol: &Molecule,
+        mol: &Topology,
         mancude_atoms: &[Option<MancudeAtom>],
         atropisomer_mode: bool,
         next: &mut Vec<LigandNode>,
@@ -1286,7 +1286,7 @@ fn atom_descriptor_for_ligand_node(
 }
 
 fn collect_auxiliary_occurrences_from_molecule(
-    mol: &Molecule,
+    mol: &Topology,
     context: &DescriptorContext,
     graph: &AuxiliaryGraph,
 ) -> Vec<AuxOccurrence> {
@@ -1331,7 +1331,7 @@ fn collect_auxiliary_occurrences_from_molecule(
 
 /// The atoms from the first end of a double-bond, cumulene, allene or axis
 /// element to its second: the bond's endpoints, or the cumulated chain.
-fn stereo_chain(mol: &Molecule, kind: &StereoElementKind) -> Option<Vec<AtomIndex>> {
+fn stereo_chain(mol: &Topology, kind: &StereoElementKind) -> Option<Vec<AtomIndex>> {
     let (bond, left, right) = match kind {
         StereoElementKind::Tetrahedral(_) => return None,
         StereoElementKind::Axis(stereo) => {
@@ -1414,7 +1414,7 @@ fn auxiliary_bond_nodes(
 }
 
 fn precompute_auxiliary_descriptors(
-    mol: &Molecule,
+    mol: &Topology,
     descriptor_context: &mut DescriptorContext,
     graph: &AuxiliaryGraph,
     options: CipAssignmentOptions,
@@ -1464,7 +1464,7 @@ fn precompute_auxiliary_descriptors(
 }
 
 fn auxiliary_descriptor_for_occurrence(
-    mol: &Molecule,
+    mol: &Topology,
     descriptor_context: &DescriptorContext,
     graph: &AuxiliaryGraph,
     occurrence: &AuxOccurrence,

@@ -4,10 +4,9 @@ use std::fmt;
 
 use crate::failure::{Cancelled, Capitalized, IndexOutOfRange, LimitExceeded};
 use crate::molecule::valence_model::ValenceViolation;
-use crate::molecule::{
-    AtomIndex, BondIndex, MoleculeError, MoleculePublicationError, StereoDescriptor, StereoElementId,
-    UnknownHydrogenCount,
-};
+use crate::molecule::{StereoDescriptor, StereoElementId, UnknownHydrogenCount};
+use crate::topology::TopologyEditError;
+use crate::topology::{AtomIndex, BondIndex};
 
 use super::{DelocalizationViolation, MalformedRingReason, PerceptionComponent};
 
@@ -88,7 +87,7 @@ impl PerceptionStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionErrorKind {
     /// The step needs another step's section, which is not installed.
-    /// [`Molecule::perceive`](crate::molecule::Molecule::perceive) installs
+    /// [`Topology::perceive`](crate::molecule::Topology::perceive) installs
     /// every section.
     Missing(PerceptionStep),
     /// An atom's implicit hydrogen count is inferred and not perceived.
@@ -103,7 +102,7 @@ pub enum PerceptionErrorKind {
     LimitExceeded(LimitExceeded),
     /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
     /// the step. Only a cancellable form, such as
-    /// [`Molecule::perceive_with`](crate::molecule::Molecule::perceive_with),
+    /// [`Topology::perceive_with`](crate::molecule::Topology::perceive_with),
     /// reports it. The error keeps `Cancelled` as its source.
     Cancelled(Cancelled),
     /// The candidate ring basis did not cover every cyclic bond;
@@ -133,10 +132,10 @@ pub enum PerceptionErrorKind {
     /// No resonance contributor has this index.
     ContributorOutOfRange(IndexOutOfRange),
     /// Editing a resonance contributor's molecule failed. The source is the
-    /// [`MoleculeError`].
+    /// [`TopologyEditError`].
     ContributorEdit,
     /// Publishing a resonance contributor's molecule failed. The source is
-    /// the [`MoleculePublicationError`].
+    /// the [`TopologyEditError`].
     ContributorPublication,
     /// An atom or bond was repeated in conjugation membership.
     DuplicateConjugationMember,
@@ -208,15 +207,14 @@ pub enum PerceptionErrorKind {
 /// [`Self::step`] names the step and [`Self::kind`] what went wrong. A
 /// failure of perception over a topology, such as
 /// [`Topology::perceived`](crate::topology::Topology::perceived), also names
-/// the molecule definition, [`Self::definition`]. Every failed operation
+/// the molecule, [`Self::molecule`]. Every failed operation
 /// leaves the installed perception as it was.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PerceptionError {
     step: PerceptionStep,
     kind: PerceptionErrorKind,
-    /// The raw [`MoleculeDefinitionId`](crate::topology::MoleculeDefinitionId)
-    /// of the failed definition, which this layer cannot name.
-    definition: Option<u32>,
+    /// The index of the failed molecule in its topology.
+    molecule: Option<u32>,
     detail: Detail,
 }
 
@@ -226,8 +224,8 @@ enum Detail {
     None,
     Violations(Box<[ValenceViolation]>),
     Bonds(Box<[BondIndex]>),
-    Edit(Box<MoleculeError>),
-    Publication(Box<MoleculePublicationError>),
+    Edit(Box<TopologyEditError>),
+    Publication(Box<TopologyEditError>),
 }
 
 impl PerceptionError {
@@ -235,7 +233,7 @@ impl PerceptionError {
         Self {
             step,
             kind,
-            definition: None,
+            molecule: None,
             detail: Detail::None,
         }
     }
@@ -288,7 +286,7 @@ impl PerceptionError {
     }
 
     /// Editing a resonance contributor failed with `error`.
-    pub(crate) fn contributor_edit(error: MoleculeError) -> Self {
+    pub(crate) fn contributor_edit(error: TopologyEditError) -> Self {
         Self {
             detail: Detail::Edit(Box::new(error)),
             ..Self::new(
@@ -299,7 +297,7 @@ impl PerceptionError {
     }
 
     /// Publishing a resonance contributor failed with `error`.
-    pub(crate) fn contributor_publication(error: MoleculePublicationError) -> Self {
+    pub(crate) fn contributor_publication(error: TopologyEditError) -> Self {
         Self {
             detail: Detail::Publication(Box::new(error)),
             ..Self::new(
@@ -309,14 +307,40 @@ impl PerceptionError {
         }
     }
 
-    /// The same failure, in the molecule definition whose raw ID is `raw`.
-    pub(crate) const fn in_definition_raw(mut self, raw: u32) -> Self {
-        self.definition = Some(raw);
+    /// The same failure, in the molecule of index `molecule` of a topology
+    /// whose atoms and bonds `atoms` and `bonds` are, by this failure's
+    /// indices.
+    pub(crate) fn in_molecule(
+        mut self,
+        molecule: usize,
+        atoms: &[crate::topology::AtomIndex],
+        bonds: &[BondIndex],
+    ) -> Self {
+        self.molecule = u32::try_from(molecule).ok();
+        self.detail = match self.detail {
+            Detail::Violations(violations) => Detail::Violations(
+                violations
+                    .into_vec()
+                    .into_iter()
+                    .map(|violation| {
+                        let atom = atoms[violation.atom().index()];
+                        violation.with_atom(atom)
+                    })
+                    .collect(),
+            ),
+            Detail::Bonds(found) => {
+                Detail::Bonds(found.iter().map(|bond| bonds[bond.index()]).collect())
+            }
+            other => other,
+        };
         self
     }
 
-    pub(crate) const fn definition_raw(&self) -> Option<u32> {
-        self.definition
+    /// The molecule whose perception failed, by its index in the topology,
+    /// when perception ran over a topology of several molecules; `None`
+    /// otherwise.
+    pub fn molecule(&self) -> Option<usize> {
+        self.molecule.map(|molecule| molecule as usize)
     }
 
     /// The step that failed.
@@ -366,14 +390,14 @@ impl PerceptionError {
     }
 
     fn write_definition(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.definition {
-            Some(raw) => write!(formatter, " in molecule definition {raw}"),
+        match self.molecule {
+            Some(raw) => write!(formatter, " in molecule {raw}"),
             None => Ok(()),
         }
     }
 
     /// Writes a message that names no step after the step's leading clause,
-    /// so the first sentence says what failed with or without a definition.
+    /// so the first sentence says what failed with or without a molecule.
     fn write_own(
         &self,
         formatter: &mut fmt::Formatter<'_>,

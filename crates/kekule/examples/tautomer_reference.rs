@@ -6,7 +6,8 @@
 //! This is a scientific development check, not a routine CI or release gate.
 
 use kekule::diagnostics::ErrorChain;
-use kekule::molecule::{Molecule, RepeatedSeparation};
+use kekule::molecule::Molecule;
+use kekule::topology::RepeatedSeparation;
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{standardize, StandardizationOptions, StandardizationStep as Step};
 use kekule::tautomers::{
