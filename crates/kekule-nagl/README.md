@@ -17,7 +17,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{:?}", model.assign_charges(&molecule)?.charges().value());
     // Or through Kekule's charge contract, one definition at a time.
     let checked = charges::assign(&model, Topology::from_molecule(molecule)?)?;
-    println!("{:?}", checked.charges().value());
+    println!("{:?}", checked.charges());
     Ok(())
 }
 ```
