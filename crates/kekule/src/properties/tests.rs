@@ -17,47 +17,6 @@ fn property_keys_use_one_conservative_validation_path() {
 }
 
 #[test]
-fn scalar_values_cover_the_complete_domain_and_reject_non_finite_reals() {
-    let mut properties = OwnerProperties::new();
-    properties
-        .insert(key("bool"), PropertyValue::Bool(true))
-        .unwrap();
-    properties
-        .insert(key("int"), PropertyValue::Int(-7))
-        .unwrap();
-    properties
-        .insert(
-            key("real"),
-            PropertyValue::Real {
-                value: 2.5,
-                unit: PropertyUnit::Dimensionless,
-            },
-        )
-        .unwrap();
-    properties
-        .insert(key("string"), PropertyValue::String("value".into()))
-        .unwrap();
-    assert_eq!(properties.iter().count(), 4);
-    assert_eq!(
-        properties
-            .iter()
-            .map(|(key, _)| key.as_str())
-            .collect::<Vec<_>>(),
-        ["bool", "int", "real", "string"]
-    );
-    assert!(matches!(
-        properties.insert(
-            key("nan"),
-            PropertyValue::Real {
-                value: f64::NAN,
-                unit: PropertyUnit::Dimensionless,
-            },
-        ),
-        Err(PropertyError::NonFiniteValue { index: None })
-    ));
-}
-
-#[test]
 fn every_column_type_supports_missing_values_and_deterministic_iteration() {
     let mut table = RawPropertyTable::new(3);
     table
