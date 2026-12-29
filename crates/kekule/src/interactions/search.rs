@@ -162,12 +162,12 @@ struct Candidate {
 /// What an atom counts as its residue when hydrophobic contacts are
 /// reduced: its residue, or its molecule when it has none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Unit {
+enum ContactGroup {
     Residue(ResidueId),
     Molecule(MoleculeInstanceId),
 }
 
-impl Unit {
+impl ContactGroup {
     fn of(topology: &Topology, atom: TopologyAtomIndex) -> Self {
         match topology.atom_site_at(atom) {
             Some(site) => Self::Residue(site.residue().id()),
@@ -530,7 +530,7 @@ fn pairs(
     }
 }
 
-/// One search: two sides and the criteria in canonical units.
+/// One search: two sides and the criteria in nm and rad.
 struct Search<'a> {
     first: Side<'a>,
     second: Side<'a>,
@@ -808,8 +808,8 @@ impl<'a> Search<'a> {
         // lower atoms first, so they win ties.
         let ends = |interaction: &Interaction, of_first: bool| {
             let (first, second) = atoms(interaction);
-            let first_key = (first, Unit::of(self.second.topology, second));
-            let second_key = (second, Unit::of(self.first.topology, first));
+            let first_key = (first, ContactGroup::of(self.second.topology, second));
+            let second_key = (second, ContactGroup::of(self.first.topology, first));
             let side = if of_first { &self.first } else { &self.second };
             let mut keys = Vec::with_capacity(2);
             if self.within {

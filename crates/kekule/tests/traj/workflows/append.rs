@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use kekule::diagnostics::{Cancellation, UnrepresentablePolicy};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::{Progress, Run};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::Positions;
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdWriteOptions;
@@ -26,7 +26,7 @@ use kekule::traj::{
     FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
     TrajectoryWriter,
 };
-use kekule::units::{Time, DIMENSIONLESS};
+use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{linear_carbon_topology, time_ordered, Frame};
@@ -499,7 +499,7 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
             .owner_mut()
             .insert(
                 PropertyKey::new("gromacs.trr.lambda").unwrap(),
-                PropertyValue::real(0.25, DIMENSIONLESS).unwrap(),
+                PropertyValue::real(0.25, PropertyUnit::Dimensionless).unwrap(),
             )
             .unwrap();
         frame

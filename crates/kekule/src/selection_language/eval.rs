@@ -16,14 +16,14 @@ use crate::diagnostics::{Cancellation, Cancelled};
 use crate::math::Point3;
 use crate::molecule::{Element, Molecule};
 use crate::parallel::Run;
-use crate::properties::{PropertyColumn, PropertyKey};
+use crate::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use crate::structure::StructureView;
 use crate::topology::polymer::{self, PolymerKind};
 use crate::topology::{
     expand_mask, AtomSelection, Expansion, InstanceAtomId, MoleculeClass, ResidueClass,
     ResidueView, Topology, TopologyAtomIndex,
 };
-use crate::units::{self, Quantity, Unit, CANONICAL_LENGTH_UNIT};
+use crate::units::{Area, Length};
 
 type Result<T> = std::result::Result<T, SelectEvaluateError>;
 
@@ -455,30 +455,13 @@ impl<'a> Evaluator<'a> {
         reference: &SelectionExpr,
     ) -> Result<Bits> {
         let view = self.requires_structure(node)?;
-        let unit = match unit {
-            DistanceUnit::Angstrom => units::ANGSTROM,
-            DistanceUnit::Nanometer => units::NANOMETER,
-            DistanceUnit::Picometer => Unit::new(units::Dimension::LENGTH, 1.0e-12, Some("pm"))
-                .map_err(|source| {
-                    let (term, span) = self.term(node);
-                    SelectEvaluateError::Unit {
-                        term,
-                        span,
-                        source: Box::new(source),
-                    }
-                })?,
-            DistanceUnit::Bohr => units::BOHR,
-        };
-        let cutoff = Quantity::new(distance, unit)
-            .value_in(CANONICAL_LENGTH_UNIT)
-            .map_err(|source| {
-                let (term, span) = self.term(node);
-                SelectEvaluateError::Unit {
-                    term,
-                    span,
-                    source: Box::new(source),
-                }
-            })?;
+        let cutoff = match unit {
+            DistanceUnit::Angstrom => Length::from_angstrom(distance),
+            DistanceUnit::Nanometer => Length::from_nm(distance),
+            DistanceUnit::Picometer => Length::from_pm(distance),
+            DistanceUnit::Bohr => Length::from_bohr(distance),
+        }
+        .as_nm();
         let positions: &[Point3] = view.positions().values();
         let root = &reference.root;
         // Atoms the reference selects here are gridded for this structure;
@@ -840,18 +823,9 @@ impl<'a> Evaluator<'a> {
                     view.occupancies()
                 };
                 // Literals of B factors are in square ångströms; stored values
-                // are canonical.
+                // are in nm².
                 let factor = if matches!(field, Field::BFactor) {
-                    units::SQUARE_ANGSTROM
-                        .conversion_factor_to(units::CANONICAL_AREA_UNIT)
-                        .map_err(|source| {
-                            let (term, span) = self.term(node);
-                            SelectEvaluateError::Unit {
-                                term,
-                                span,
-                                source: Box::new(source),
-                            }
-                        })?
+                    Area::from_angstrom2(1.0).as_nm2()
                 } else {
                     1.0
                 };
@@ -999,7 +973,7 @@ impl<'a> Evaluator<'a> {
 enum Cell<'a> {
     Bool(bool),
     Int(i64),
-    Real(f64, Unit),
+    Real(f64, PropertyUnit),
     Text(&'a str),
 }
 
@@ -1052,7 +1026,7 @@ fn compare_property(cell: Cell<'_>, literal: &Literal) -> Option<Option<Ordering
         Cell::Real(value, column_unit) => {
             let number = (*number)?;
             let number = match unit {
-                Some((unit, _)) => Quantity::new(number, *unit).value_in(column_unit).ok()?,
+                Some((unit, _)) => number * unit.conversion_factor_to(column_unit)?,
                 None => number,
             };
             Some(value.partial_cmp(&number))

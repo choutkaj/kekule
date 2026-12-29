@@ -20,12 +20,13 @@ use kekule::diagnostics::Cancellation;
 use kekule::interactions::{ContactOccupancyResult, GroupContactOccupancyResult};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::parallel::{Progress, Run, ScopedThreads};
+use kekule::properties::PropertyUnit;
 use kekule::structure::{
     Geometry, LogWeightError, ObservationError, Order, Positions, Structure, StructureSet,
     StructureView, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, InstanceAtomId, Topology};
-use kekule::units::{Length, DEGREE};
+use kekule::units::Length;
 
 const ATOMS: usize = 6;
 
@@ -179,7 +180,7 @@ fn series() -> StructureSet {
     let mut set = unordered(6);
     let values = (0..6).map(|index| 30.0 * index as f64).collect();
     set.set_order(Some(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values,
     }))
     .unwrap();
@@ -193,7 +194,7 @@ fn nanometers(set: &StructureSet, index: usize) -> Vec<Point3> {
     positions.to_vec()
 }
 
-/// The velocities of geometry `index` of `set`, in the canonical unit.
+/// The velocities of geometry `index` of `set`, in nm/ps.
 fn velocities(set: &StructureSet, index: usize) -> Vec<Vector3> {
     let geometry = set.get(index).unwrap();
     let velocities = geometry.velocities().unwrap().values();
@@ -256,7 +257,7 @@ fn fixtures_hold_their_geometries_order_and_weights() {
     assert_eq!(
         series.order(),
         Some(&Order::Coordinate {
-            unit: DEGREE,
+            unit: PropertyUnit::Degree,
             values: vec![0.0, 30.0, 60.0, 90.0, 120.0, 150.0],
         })
     );

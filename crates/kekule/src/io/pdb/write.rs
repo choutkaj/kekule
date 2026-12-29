@@ -33,7 +33,7 @@ use crate::ccd::{
     structure_element_symbol, Component, ComponentDictionary, ComponentLibrary, DictionaryCharges,
     ResidueTemplate, TemplateSources,
 };
-use crate::diagnostics::{AtomField, CellReason, DiagnosticKind, Format, FormatError};
+use crate::diagnostics::{AtomField, CellReason, Format, FormatError};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
 use crate::io::macromolecular::pdb::{
     place_sequence, read_residues, ChainMember, PdbResidue, PdbSite,
@@ -2586,16 +2586,6 @@ fn adjacent(
 /// One structure's coordinates, occupancies, and B factors in dense order,
 /// each checked against its columns after rounding.
 fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValues>, FormatError> {
-    let _invalid = |what: &'static str, atom: InstanceAtomId| {
-        move |error: crate::units::UnitError| {
-            FormatError::write(
-                Format::Pdb,
-                DiagnosticKind::Inconsistent,
-                format!("The {what} of {atom} is invalid."),
-            )
-            .with_source(error)
-        }
-    };
     let fits = |value: f64, low: f64, high: f64, places: i32| {
         (low..=high).contains(&rounded(value, places))
     };

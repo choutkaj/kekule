@@ -53,7 +53,7 @@
 //! use kekule::math::Point3;
 //! use kekule::structure::{Geometry, Positions, StructureSet};
 //! use kekule::topology::AtomSelection;
-//! use kekule::units::{Length, Quantity, ANGSTROM};
+//! use kekule::units::Length;
 //!
 //! // Acetate, then a rotamer with its oxygens exchanged, then a distinct
 //! // conformer 5 kJ/mol higher.

@@ -96,7 +96,6 @@ impl MoleculeImager {
     ///
     /// use kekule::math::{PeriodicCell, Point3, Vector3};
     /// use kekule::structure::{Positions, Geometry, StructureSet};
-    /// use kekule::units::{Quantity, NANOMETER};
     /// use kekule::{smiles, topology::Topology};
     /// use kekule::traj::{periodic::MoleculeImager, FrameBuffer, FrameView};
     ///

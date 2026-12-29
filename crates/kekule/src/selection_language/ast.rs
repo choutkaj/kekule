@@ -5,8 +5,8 @@ use std::ops::Range;
 use super::SelectionExpr;
 use crate::molecule::Element;
 use crate::properties::PropertyKey;
+use crate::properties::PropertyUnit;
 use crate::topology::{MoleculeClass, ResidueClass};
-use crate::units::Unit;
 
 /// A byte range of the parsed text. Spans locate evaluation errors; they do
 /// not take part in expression equality.
@@ -175,7 +175,7 @@ pub(crate) enum Literal {
     /// printing.
     Real {
         value: f64,
-        unit: Option<(Unit, &'static str)>,
+        unit: Option<(PropertyUnit, &'static str)>,
     },
     Text(String),
     Element(Element),
@@ -190,7 +190,7 @@ pub(crate) enum Literal {
     Property {
         text: String,
         number: Option<f64>,
-        unit: Option<(Unit, &'static str)>,
+        unit: Option<(PropertyUnit, &'static str)>,
     },
 }
 

@@ -542,8 +542,14 @@ translations in nm, velocities in nm/ps, forces in kJ/(mol·nm), times in ps,
 charges in e and B-factors in nm². Positions read from another length unit
 through named constructors (`Positions::from_angstrom`, `from_bohr`), and
 `CellParameters` keep the Å and degrees crystallographic formats state, so they
-round-trip exactly. Property columns are still `Quantity` in a compatible unit.
-Checked numerical storage rejects nonfinite values. See
+round-trip exactly. A coordinate file that writes another length unit names it
+with a `LengthUnit` (Å, nm, bohr, m), whose fixed factors convert to and from
+nm. A real property value or column carries a `PropertyUnit`, one of a fixed
+list of named units, each with a symbol and a kind (length, molar energy,
+angle, ...); a value converts to another unit of the same kind by the ratio of
+their SI scales and never to a unit of another kind. There is no unit algebra
+and no runtime unit type beyond these two. Checked numerical storage rejects
+nonfinite values. See
 [units](crates/kekule/src/units.rs) and
 [properties](crates/kekule/src/properties.rs).
 
@@ -1062,8 +1068,9 @@ assembles into a structure set (`sdf::structure_set`) give it columns: each
 data field named by a property key, other than the place fields, is a column
 of integers, reals, or booleans when every value reads as one, and of text
 otherwise, so a field whose type differs between records never fails the
-read; a `<name>.unit` field naming a unit constant gives a real column its
-unit. Writing a set's geometry writes its cells back as those fields. A
+read; a `<name>.unit` field naming a `PropertyUnit` by its symbol gives a
+real column its unit. Writing a set's geometry writes its cells back as those
+fields. A
 geometry's energy goes by convention in the real column and field
 `sdf::ENERGY_FIELD` (`kekule.energy`), its unit in `kekule.energy.unit`;
 Kekule reserves no name for it. Singular
@@ -1503,7 +1510,7 @@ Every operation has exactly one home.
   `Default`, and return collections as slices or `ExactSizeIterator`s.
 - **Public enums** are `#[non_exhaustive]` unless their documentation
   declares them closed, which is reserved for variant sets fixed by
-  definition: orientations, sides, byte order, base dimensions.
+  definition: orientations, sides, byte order.
 
 ### Lookups, errors, and panics
 
@@ -1588,11 +1595,12 @@ twin takes text known only at run time.
 ### Units, topology handles, and traits
 
 **Units.** Every public value with a physical dimension, input or output, is a
-typed scalar, a raw value or array in a documented fixed unit, or a `Quantity`
-(see Properties and units). Gradients are raw: `kekule_potentials::Workspace::begin`
-and `begin_split` lend a potential its gradient buffer as a bare slice in
-kJ/(mol nm), so repeated evaluations write in place, and callers read the
-result back as the same slice.
+typed scalar, a raw value or array in a documented fixed unit, or a real
+property value with its `PropertyUnit` (see Properties and units). Gradients
+are raw: `kekule_potentials::Workspace::begin` and `begin_split` lend a
+potential its gradient buffer as a bare slice in kJ/(mol nm), so repeated
+evaluations write in place, and callers read the result back as the same
+slice.
 
 **Topology handles.**
 - Owners and views expose `topology() -> &Topology` and

@@ -45,7 +45,7 @@ impl StructureEditor {
     ///
     /// ```
     /// use kekule::{smiles, structure::{Structure, Positions}, math::Point3,
-    ///     units::{Quantity, ANGSTROM}};
+    ///     units::{}};
     /// let molecule = smiles::to_molecules("CO")?.pop().unwrap();
     /// let ligand = Structure::from_molecule(molecule, &Positions::from_angstrom(vec![Point3::origin(), Point3::new(1.4, 0.0, 0.0)])?)?;
     /// let mut editor = ligand.to_editor();

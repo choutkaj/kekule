@@ -10,7 +10,7 @@ use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{InstanceAtomId, Topology};
-use kekule::units::{Length, Quantity, ANGSTROM};
+use kekule::units::Length;
 
 /// A topology of `atoms` carbons in a chain.
 fn chain(atoms: usize) -> Arc<Topology> {
@@ -51,13 +51,9 @@ fn moved(points: &[Point3]) -> Vec<Point3> {
     points
         .iter()
         .map(|&point| {
-            let point = Quantity::new(point, ANGSTROM)
-                .value_in(kekule::units::CANONICAL_LENGTH_UNIT)
-                .unwrap();
+            let point = point.scaled(Length::from_angstrom(1.0).as_nm());
             let point = transform.transform_point(point);
-            Quantity::new(point, kekule::units::CANONICAL_LENGTH_UNIT)
-                .value_in(ANGSTROM)
-                .unwrap()
+            point.scaled(Length::from_nm(1.0).as_angstrom())
         })
         .collect()
 }

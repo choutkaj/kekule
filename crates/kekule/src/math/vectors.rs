@@ -2,12 +2,10 @@
 
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
-use crate::units::ScaleValue;
-
 /// A Cartesian point.
 ///
-/// The coordinates are bare numbers; a [`Quantity<Point3>`](crate::units::Quantity) carries
-/// their length unit.
+/// The coordinates are bare numbers, in the length unit their owner
+/// documents: nm in Kekule's positions.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Point3 {
     /// The x coordinate.
@@ -41,18 +39,9 @@ impl Point3 {
     }
 }
 
-impl crate::units::sealed::Sealed for Point3 {}
-
-impl ScaleValue for Point3 {
-    fn scaled(self, factor: f64) -> Self {
-        Self::new(self.x * factor, self.y * factor, self.z * factor)
-    }
-}
-
 /// A Cartesian vector, such as the displacement between two [`Point3`]s.
 ///
-/// The components are bare numbers; a [`Quantity<Vector3>`](crate::units::Quantity) carries
-/// their unit.
+/// The components are bare numbers, in the unit their owner documents.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Vector3 {
     /// The x component.
@@ -116,14 +105,6 @@ impl Vector3 {
     /// The vector with every component multiplied by `factor`, as when
     /// converting it to another length unit.
     pub fn scaled(self, factor: f64) -> Self {
-        Self::new(self.x * factor, self.y * factor, self.z * factor)
-    }
-}
-
-impl crate::units::sealed::Sealed for Vector3 {}
-
-impl ScaleValue for Vector3 {
-    fn scaled(self, factor: f64) -> Self {
         Self::new(self.x * factor, self.y * factor, self.z * factor)
     }
 }
@@ -292,14 +273,5 @@ impl Matrix3 {
 impl Default for Matrix3 {
     fn default() -> Self {
         Self::identity()
-    }
-}
-
-impl crate::units::sealed::Sealed for Matrix3 {}
-
-impl ScaleValue for Matrix3 {
-    fn scaled(self, factor: f64) -> Self {
-        let [a, b, c] = self.columns;
-        Self::from_columns(a.scaled(factor), b.scaled(factor), c.scaled(factor))
     }
 }

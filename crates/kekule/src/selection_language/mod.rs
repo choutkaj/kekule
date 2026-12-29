@@ -19,7 +19,6 @@ use crate::properties::PropertyKey;
 use crate::structure::{AsStructureView, Positions, StructureView};
 use crate::substructure::{SubstructureMatchError, SubstructureMatchOptions};
 use crate::topology::{AtomSelection, Topology};
-use crate::units::UnitError;
 
 pub use ast::HostTermKind;
 
@@ -451,7 +450,7 @@ impl ReferencePoints {
         self.shared.positions.values()
     }
 
-    /// The grid of the points for `cutoff` (canonical units), built on
+    /// The grid of the points for `cutoff` (in nm), built on
     /// first use.
     pub(crate) fn grid(&self, cutoff: f64) -> Arc<grid::Grid> {
         let key = cutoff.to_bits();
@@ -648,15 +647,6 @@ pub enum SelectEvaluateError {
         /// Its span.
         span: Range<usize>,
     },
-    /// A unit conversion failed.
-    Unit {
-        /// The term.
-        term: String,
-        /// Its span.
-        span: Range<usize>,
-        /// The conversion failure.
-        source: Box<UnitError>,
-    },
     /// The SMARTS pattern did not parse.
     InvalidSmarts {
         /// The term.
@@ -731,7 +721,6 @@ impl SelectEvaluateError {
             | Self::UnknownProperty { span, .. }
             | Self::AmbiguousProperty { span, .. }
             | Self::PropertyType { span, .. }
-            | Self::Unit { span, .. }
             | Self::InvalidSmarts { span, .. }
             | Self::Smarts { span, .. }
             | Self::NoResolver { span, .. }
@@ -765,9 +754,6 @@ impl fmt::Display for SelectEvaluateError {
                 formatter,
                 "The value in the term {term:?} does not fit the property {key:?}."
             ),
-            Self::Unit { term, .. } => {
-                write!(formatter, "The term {term:?} uses an incompatible unit.")
-            }
             Self::InvalidSmarts { term, .. } => {
                 write!(formatter, "The term {term:?} is not valid SMARTS.")
             }
@@ -795,7 +781,6 @@ impl fmt::Display for SelectEvaluateError {
 impl std::error::Error for SelectEvaluateError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Unit { source, .. } => Some(source.as_ref()),
             Self::InvalidSmarts { source, .. } => Some(source),
             Self::Smarts { source, .. } => Some(source),
             Self::Host { source, .. } => Some(source),

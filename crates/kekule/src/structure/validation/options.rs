@@ -45,7 +45,7 @@ pub struct ValidationOptions {
     clash_fraction: f64,
     metal_clash_fraction: f64,
     bond_tolerance: f64,
-    /// In the canonical angle unit.
+    /// In rad.
     angle_tolerance: f64,
     open_polymer_valences_reported: bool,
     /// In nm.

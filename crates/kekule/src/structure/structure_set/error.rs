@@ -3,10 +3,9 @@
 use crate::diagnostics::{IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use std::fmt;
 
-use crate::properties::{PropertyError, PropertyKey};
+use crate::properties::{PropertyError, PropertyKey, PropertyUnit};
 use crate::structure::StructureError;
 use crate::topology::TopologySubsetError;
-use crate::units::UnitError;
 
 /// What an operation needs and a structure set lacks.
 ///
@@ -162,9 +161,16 @@ pub enum StructureSetError {
     Geometry(StructureError),
     /// Projecting the topology onto a selection failed; see the source.
     Subset(TopologySubsetError),
-    /// A quantity could not be converted to the required unit; see the
-    /// source.
-    Unit(UnitError),
+    /// A geometry's place on a coordinate order is in a unit of another
+    /// kind than the order's, so it does not convert to it.
+    PlaceUnitMismatch {
+        /// The geometry's index.
+        geometry: usize,
+        /// The unit of the order.
+        order: PropertyUnit,
+        /// The unit of the place.
+        place: PropertyUnit,
+    },
 }
 
 impl fmt::Display for StructureSetError {
@@ -238,7 +244,14 @@ impl fmt::Display for StructureSetError {
             ),
             Self::Geometry(_) => formatter.write_str("A geometry is invalid."),
             Self::Subset(_) => formatter.write_str("Cannot subset the structure set."),
-            Self::Unit(error) => error.fmt(formatter),
+            Self::PlaceUnitMismatch {
+                geometry,
+                order,
+                place,
+            } => write!(
+                formatter,
+                "The place of geometry {geometry} is in {place}, which does not convert to {order}, the unit of the order."
+            ),
         }
     }
 }
@@ -249,7 +262,6 @@ impl std::error::Error for StructureSetError {
             Self::Column(error) => Some(error.as_ref()),
             Self::Geometry(error) => Some(error),
             Self::Subset(error) => Some(error),
-            Self::Unit(error) => error.source(),
             _ => None,
         }
     }
@@ -270,11 +282,5 @@ impl From<StructureError> for StructureSetError {
 impl From<TopologySubsetError> for StructureSetError {
     fn from(error: TopologySubsetError) -> Self {
         Self::Subset(error)
-    }
-}
-
-impl From<UnitError> for StructureSetError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
     }
 }

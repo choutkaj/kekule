@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
-use kekule::units::{Time, DIMENSIONLESS};
+use kekule::units::Time;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let output = std::env::args_os()
@@ -66,7 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             PropertyKey::new("gromacs.trr.lambda")?,
             PropertyValue::Real {
                 value: 0.125 + step as f64 * 0.125,
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
             },
         )?;
         writer.write_frame(frame.frame_view())?;

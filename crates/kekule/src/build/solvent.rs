@@ -11,7 +11,7 @@ use crate::{
     math::{PeriodicCellError, Point3},
     properties::PropertyKey,
     topology::{HierarchyError, InstanceAtomId, Topology},
-    units::{Length, UnitError},
+    units::Length,
 };
 use std::{fmt, sync::Arc};
 
@@ -401,8 +401,6 @@ pub enum SystemBuildError {
         /// The number of eligible sites found.
         placed: usize,
     },
-    /// A quantity could not be converted to the required unit; see the source.
-    Unit(Box<UnitError>),
     /// The box vectors form no valid cell, or a calculation on the cell
     /// failed; see the source.
     Cell(Box<PeriodicCellError>),
@@ -445,7 +443,6 @@ impl fmt::Display for SystemBuildError {
                 f,
                 "Cannot place {requested} ions: only {placed} water sites satisfy the ion separation."
             ),
-            Self::Unit(error) => error.fmt(f),
             Self::Cell(error) => error.fmt(f),
             Self::Position(error) => error.fmt(f),
             Self::Build(_) => f.write_str("Cannot build the solvated structure."),
@@ -456,18 +453,12 @@ impl fmt::Display for SystemBuildError {
 impl std::error::Error for SystemBuildError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Unit(e) => e.source(),
             Self::Cell(e) => e.source(),
             Self::Position(e) => e.source(),
             Self::Build(e) => Some(e.as_ref()),
             Self::Hierarchy(e) => Some(e),
             _ => None,
         }
-    }
-}
-impl From<UnitError> for SystemBuildError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(Box::new(error))
     }
 }
 impl From<PeriodicCellError> for SystemBuildError {

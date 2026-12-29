@@ -375,18 +375,7 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
                 ),
             ));
         }
-        let factor = CANONICAL_LENGTH_UNIT
-            .conversion_factor_to(ANGSTROM)
-            .map_err(|error| {
-                codec_context(
-                    TrajectoryIoErrorKind::InconsistentMetadata,
-                    TrajectoryIoOperation::WriteFrame,
-                    Some(FORMAT),
-                    &self.source_label,
-                    Reason::new("The DCD position unit is incompatible."),
-                )
-                .with_source(error)
-            })?;
+        let factor = ANGSTROM_PER_NM;
         let positions = frame.positions().values();
         for point in positions {
             for value in [point.x * factor, point.y * factor, point.z * factor] {

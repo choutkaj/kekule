@@ -80,7 +80,6 @@ use crate::traj::{
     FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use crate::units::{ANGSTROM, CANONICAL_LENGTH_UNIT};
 
 use super::cell::standard_orientation;
 use super::codec::{

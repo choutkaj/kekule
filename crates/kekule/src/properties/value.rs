@@ -1,7 +1,7 @@
 //! Single property values, owned and borrowed.
 
 use super::PropertyError;
-use crate::units::Unit;
+use super::PropertyUnit;
 
 /// One generic scalar annotation.
 ///
@@ -18,9 +18,9 @@ pub enum PropertyValue {
     Real {
         /// The magnitude, in `unit`.
         value: f64,
-        /// The unit of `value`; [`DIMENSIONLESS`](crate::units::DIMENSIONLESS)
-        /// for a pure number.
-        unit: Unit,
+        /// The unit of `value`; [`PropertyUnit::Dimensionless`] for a pure
+        /// number.
+        unit: PropertyUnit,
     },
     /// A UTF-8 string.
     String(String),
@@ -46,7 +46,7 @@ impl PropertyValue {
     ///
     /// [`PropertyError::NonFiniteValue`] with `index: None` when `value` is NaN
     /// or infinite.
-    pub fn real(value: f64, unit: Unit) -> Result<Self, PropertyError> {
+    pub fn real(value: f64, unit: PropertyUnit) -> Result<Self, PropertyError> {
         let value = Self::Real { value, unit };
         value.validate()?;
         Ok(value)
@@ -78,7 +78,7 @@ pub enum PropertyValueRef<'a> {
         /// The magnitude, in `unit`.
         value: f64,
         /// The unit of `value`.
-        unit: Unit,
+        unit: PropertyUnit,
     },
     /// A borrowed UTF-8 string.
     String(&'a str),

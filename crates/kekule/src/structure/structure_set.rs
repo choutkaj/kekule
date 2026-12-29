@@ -83,7 +83,7 @@ pub use views::{GeometryIter, GeometryView, SetGeometryMut};
 ///
 /// ```
 /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-/// use kekule::units::{Quantity, Time, PICOSECOND};
+/// use kekule::units::Time;
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let atoms = topology.atom_count();
 /// let mut set = StructureSet::new(topology);
@@ -322,7 +322,7 @@ impl StructureSet {
     ///
     /// ```
     /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-    /// use kekule::units::{Quantity, Time, PICOSECOND};
+    /// use kekule::units::Time;
     ///
     /// let topology = kekule::smiles::to_topology("O")?;
     /// let mut frames = StructureSet::new(topology.clone());

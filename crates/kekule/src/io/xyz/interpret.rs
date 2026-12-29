@@ -19,7 +19,7 @@ use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 use crate::structure::{Geometry, Positions, Structure, StructureBuilder, StructureSet};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::{Length, Quantity, Unit, ANGSTROM, CANONICAL_LENGTH_UNIT};
+use crate::units::{Length, LengthUnit};
 
 use super::atom_line::element_of_token;
 use super::frame::XyzFault;
@@ -53,7 +53,7 @@ pub enum XyzFrameSelection {
 /// Options shared by single-frame and structure set interpretation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Common {
-    length_unit: Unit,
+    length_unit: LengthUnit,
     extra_columns: UnsupportedContent,
     max_atom_contacts: usize,
 }
@@ -61,7 +61,7 @@ struct Common {
 impl Default for Common {
     fn default() -> Self {
         Self {
-            length_unit: ANGSTROM,
+            length_unit: LengthUnit::Angstrom,
             extra_columns: UnsupportedContent::Reject,
             max_atom_contacts: DEFAULT_XYZ_MAX_ATOM_CONTACTS,
         }
@@ -69,16 +69,6 @@ impl Default for Common {
 }
 
 impl Common {
-    fn with_length_unit(mut self, length_unit: Unit) -> Result<Self, FormatError> {
-        if length_unit.dimension() != ANGSTROM.dimension() {
-            return Err(option_error(format!(
-                "The unit {length_unit} is not a length unit."
-            )));
-        }
-        self.length_unit = length_unit;
-        Ok(self)
-    }
-
     fn with_max_atom_contacts(mut self, max_atom_contacts: usize) -> Result<Self, FormatError> {
         if max_atom_contacts == 0 {
             return Err(option_error("The contact limit is zero."));
@@ -105,19 +95,15 @@ pub const DEFAULT_XYZ_MAX_ATOM_CONTACTS: usize = 32;
 macro_rules! common_options {
     () => {
         /// The length unit of the file's coordinates; ångström by default.
-        pub const fn length_unit(&self) -> Unit {
+        pub const fn length_unit(&self) -> LengthUnit {
             self.common.length_unit
         }
 
         /// Sets [`Self::length_unit`].
-        ///
-        /// # Errors
-        ///
-        /// A [`FormatError`] of kind [`DiagnosticKind::InvalidValue`] when
-        /// `length_unit` is not a unit of length.
-        pub fn with_length_unit(mut self, length_unit: Unit) -> Result<Self, FormatError> {
-            self.common = self.common.with_length_unit(length_unit)?;
-            Ok(self)
+        #[must_use]
+        pub const fn with_length_unit(mut self, length_unit: LengthUnit) -> Self {
+            self.common.length_unit = length_unit;
+            self
         }
 
         /// What happens to columns after the coordinates, such as extended
@@ -797,12 +783,10 @@ fn bond_identity(bonds: &[XyzInferredBond]) -> Vec<([TopologyAtomIndex; 2], Bond
 fn push_geometry(
     set: &mut StructureSet,
     points: Vec<Point3>,
-    unit: Unit,
+    unit: LengthUnit,
     frame: usize,
 ) -> Result<(), FormatError> {
-    let factor = unit
-        .conversion_factor_to(CANONICAL_LENGTH_UNIT)
-        .expect("the length unit was checked");
+    let factor = unit.nm_per_unit();
     let positions =
         Positions::from_scaled(points, factor).map_err(|error| geometry_error(error, frame))?;
     set.push(Geometry::new(positions), None)
@@ -860,9 +844,7 @@ impl Frame {
         common: &Common,
         bond_orders: Option<&BondOrderOptions>,
     ) -> Result<Self, FormatError> {
-        let scale = Quantity::new(1.0, common.length_unit)
-            .value_in(ANGSTROM)
-            .expect("validated length unit converts to angstrom");
+        let scale = common.length_unit.angstrom_per_unit();
         // Parsing rejects a count of zero; a host-built frame may be empty.
         if frame.atoms().is_empty() {
             return Err(interpret_error(
@@ -1000,7 +982,7 @@ impl Frame {
     /// Publishes one molecule per connected component, a synthetic hierarchy
     /// of one `UNL` residue per molecule in chain `A`, and atom-line order as
     /// dense atom order.
-    fn build_structure(&self, unit: Unit) -> Result<Structure, FormatError> {
+    fn build_structure(&self, unit: LengthUnit) -> Result<Structure, FormatError> {
         let components = components(self.elements.len(), &self.report.bonds);
         let mut builder = StructureBuilder::new();
         let mut definitions = crate::io::definition_reuse::DefinitionReuse::new();
@@ -1039,9 +1021,7 @@ impl Frame {
                 editor.add_bond(a, b, bond.order).map_err(structure_error)?;
             }
             let molecule = editor.finish().map_err(structure_error)?;
-            let factor = unit
-                .conversion_factor_to(CANONICAL_LENGTH_UNIT)
-                .expect("the length unit was checked");
+            let factor = unit.nm_per_unit();
             let positions =
                 Positions::from_scaled(rows.iter().map(|&row| self.points[row]).collect(), factor)
                     .map_err(structure_error)?;

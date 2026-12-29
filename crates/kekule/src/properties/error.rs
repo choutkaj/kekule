@@ -2,9 +2,8 @@
 
 #[cfg(doc)]
 use super::Period;
-use super::{PropertyKey, MAX_PROPERTY_KEY_LEN};
+use super::{PropertyKey, PropertyUnit, MAX_PROPERTY_KEY_LEN};
 use crate::failure::{IndexOutOfRange, LengthMismatch};
-use crate::units::UnitError;
 use std::fmt;
 
 /// A property key, column or value is invalid for its table.
@@ -32,9 +31,14 @@ pub enum PropertyError {
         /// The row of the value, or `None` for a single value.
         index: Option<usize>,
     },
-    /// A real column could not be converted to the existing column's unit; see
-    /// the source.
-    Unit(UnitError),
+    /// A real value or column is in a unit of another kind than the unit of
+    /// the existing column, so it does not convert to it.
+    IncompatibleUnits {
+        /// The unit of the existing column.
+        column: PropertyUnit,
+        /// The unit of the value or column written to it.
+        value: PropertyUnit,
+    },
     /// A period's minimum is not below its maximum ([`Period::new`]).
     InvalidPeriod,
 }
@@ -62,7 +66,10 @@ impl fmt::Display for PropertyError {
             Self::NonFiniteValue { index: None } => {
                 formatter.write_str("The property value is not finite.")
             }
-            Self::Unit(_) => formatter.write_str("Cannot convert the property to the column's unit."),
+            Self::IncompatibleUnits { column, value } => write!(
+                formatter,
+                "The unit {value} does not convert to {column}, the unit of the property's column."
+            ),
             Self::InvalidPeriod => {
                 formatter.write_str("The start of the period is not below its end.")
             }
@@ -70,17 +77,4 @@ impl fmt::Display for PropertyError {
     }
 }
 
-impl std::error::Error for PropertyError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unit(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<UnitError> for PropertyError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
-    }
-}
+impl std::error::Error for PropertyError {}

@@ -28,7 +28,7 @@ use crate::diagnostics::GeometryField;
 /// ```
 /// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
 /// use kekule::traj::{FrameView, MemoryTrajectoryWriter, TrajectoryWriter};
-/// use kekule::units::{Quantity, Time, PICOSECOND};
+/// use kekule::units::Time;
 ///
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let mut set = StructureSet::new(topology.clone());
@@ -120,7 +120,7 @@ impl<'a> FrameView<'a> {
                     GeometryField::OrderStep,
                 ))
             }
-            Some(OrderPlace::Coordinate(_)) => {
+            Some(OrderPlace::Coordinate { .. }) => {
                 return Err(TrajectoryIoError::unsupported_field(
                     GeometryField::OrderCoordinate,
                 ))

@@ -689,7 +689,7 @@ pub fn write_structure_set(
 /// # use std::io::Cursor;
 /// # use kekule::math::Point3;
 /// # use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-/// # use kekule::units::{Quantity, Time, ANGSTROM, PICOSECOND};
+/// # use kekule::units::Time;
 /// use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
 /// use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
 /// use kekule::traj::TrajectoryFormat;

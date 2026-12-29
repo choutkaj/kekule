@@ -130,8 +130,7 @@ impl ComputedCharges {
     /// [`ChargeError::Model`] naming the definition when `charge` fails, with
     /// its error as the source, or when it returns charges that are not
     /// charges or not one per atom of the definition, with a
-    /// [`UnitError`](crate::units::UnitError) or [`LengthMismatch`] as the
-    /// source.
+    /// [`LengthMismatch`] as the source.
     pub fn per_definition<E>(
         topology: &Topology,
         mut charge: impl FnMut(&MoleculeDefinition) -> Result<DefinitionCharges, E>,

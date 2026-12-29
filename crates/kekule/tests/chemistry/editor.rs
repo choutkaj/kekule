@@ -1,11 +1,10 @@
 use kekule::molecule::*;
 use kekule::perception::Perception;
-use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
     StereoGroupId, StereoGroupKind, TetrahedralStereo,
 };
-use kekule::units::{ANGSTROM, KELVIN, NANOMETER};
 
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
@@ -143,7 +142,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         editor.properties_mut().atoms_mut().insert(
             key("length"),
             PropertyColumn::Real {
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
                 values: vec![Some(0.0), Some(1.0), Some(2.0)],
             },
         ),
@@ -157,7 +156,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .insert(
             key("length"),
             PropertyColumn::Real {
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
                 values: vec![None, Some(1.0), Some(2.0)],
             },
         )
@@ -176,13 +175,13 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
             .atoms()
             .value(&key("length"), ids[1])
             .unwrap(),
-        Some(PropertyValue::real(1.0, ANGSTROM).unwrap())
+        Some(PropertyValue::real(1.0, PropertyUnit::Angstrom).unwrap())
     );
     assert_eq!(
         editor.properties_mut().atoms_mut().set_value(
             key("length"),
             ids[0],
-            Some(PropertyValue::real(1.0, ANGSTROM).unwrap())
+            Some(PropertyValue::real(1.0, PropertyUnit::Angstrom).unwrap())
         ),
         Err(PropertyError::RemovedRow {
             index: ids[0].index()
@@ -213,8 +212,14 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .set_values(
             key("length"),
             [
-                (ids[1], Some(PropertyValue::real(2.0, ANGSTROM).unwrap())),
-                (ids[2], Some(PropertyValue::real(3.0, KELVIN).unwrap()))
+                (
+                    ids[1],
+                    Some(PropertyValue::real(2.0, PropertyUnit::Angstrom).unwrap())
+                ),
+                (
+                    ids[2],
+                    Some(PropertyValue::real(3.0, PropertyUnit::Kelvin).unwrap())
+                )
             ]
         )
         .is_err());
@@ -246,7 +251,10 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
         .atoms_mut()
         .set_values(
             key("length"),
-            [(ids[1], Some(PropertyValue::real(0.5, NANOMETER).unwrap()))],
+            [(
+                ids[1],
+                Some(PropertyValue::real(0.5, PropertyUnit::Nanometer).unwrap()),
+            )],
         )
         .unwrap();
     assert_eq!(
@@ -255,7 +263,7 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
             .atoms()
             .value(&key("length"), ids[1])
             .unwrap(),
-        Some(PropertyValue::real(5.0, ANGSTROM).unwrap())
+        Some(PropertyValue::real(5.0, PropertyUnit::Angstrom).unwrap())
     );
     editor
         .properties_mut()

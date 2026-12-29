@@ -2,8 +2,9 @@
 //!
 //! Cells are ignored: these operations never wrap, image, unwrap, or align
 //! coordinates. Apply the desired preprocessing before measuring. Angles use
-//! radians and distances are in nm; results support ordinary
-//! [`Quantity`] conversions. No structural ownership is materialized.
+//! radians and distances are in nm, as typed [`Angle`](crate::units::Angle)
+//! and [`Length`](crate::units::Length) scalars. No structural ownership is
+//! materialized.
 //!
 //! [`distance`], [`angle`], and [`dihedral`] take a [`ConnectivityCheck`]:
 //! [`ConnectivityCheck::Unrestricted`] accepts arbitrary atoms, including atoms
@@ -18,7 +19,7 @@
 //! close pair.
 //!
 //! ```
-//! use kekule::{math::Point3, smiles, units::{Quantity, NANOMETER}};
+//! use kekule::{math::Point3, smiles};
 //! use kekule::structure::{measure::{self, ConnectivityCheck}, Structure, Positions};
 //!
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
@@ -37,7 +38,7 @@
 //!     molecule::Element,
 //!     structure::{measure, Structure},
 //!     topology::AtomSelection,
-//!     units::{Length, Quantity, ANGSTROM},
+//!     units::Length,
 //! };
 //! # fn pocket(structure: &Structure) -> Result<Structure, Box<dyn std::error::Error>> {
 //! let topology = structure.shared_topology();
@@ -66,5 +67,3 @@ pub use neighbors::NeighborSearch;
 
 #[cfg(doc)]
 use crate::structure::StructureView;
-#[cfg(doc)]
-use crate::units::Quantity;

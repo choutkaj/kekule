@@ -11,6 +11,7 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
 use kekule::pdb::{self, PdbWriteOptions};
+use kekule::properties::PropertyUnit;
 use kekule::provenance::EntityKind;
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles::{self, SmilesWriteMode, SmilesWriteOptions};
@@ -20,7 +21,7 @@ use kekule::structure::{
 };
 use kekule::topology::Topology;
 use kekule::traj::FrameView;
-use kekule::units::{Length, Quantity, Time, ANGSTROM, KILOJOULE_PER_MOLE};
+use kekule::units::{Length, Time};
 
 fn molecule(source: &str) -> kekule::molecule::Molecule {
     let mut molecules = smiles::to_molecules(source).expect("SMILES interprets");
@@ -703,7 +704,6 @@ fn sdf_writes_an_unordered_set_without_fields() {
 #[test]
 fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
     use kekule::properties::{PropertyColumn, PropertyKey};
-    use kekule::units::DIMENSIONLESS;
     // Records an earlier writer gave a distribution, a member marker, and a
     // malformed weight.
     let old = [
@@ -774,7 +774,7 @@ fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
     assert_eq!(
         column("kekule.energy.kJ_per_mol"),
         Some(PropertyColumn::Real {
-            unit: DIMENSIONLESS,
+            unit: PropertyUnit::Dimensionless,
             values: vec![Some(-2.5), None]
         })
     );
@@ -804,7 +804,7 @@ fn column_of(set: &StructureSet, name: &str) -> Option<kekule::properties::Prope
 fn sdf_unit_fields_need_room_in_a_property_key() {
     use kekule::properties::{PropertyColumn, MAX_PROPERTY_KEY_LEN};
     let energies = || PropertyColumn::Real {
-        unit: KILOJOULE_PER_MOLE,
+        unit: PropertyUnit::KilojoulePerMole,
         values: vec![Some(1.5), Some(-2.0)],
     };
     // A key leaving just room for `.unit` round-trips with its unit.
@@ -841,7 +841,10 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
     // names the unit.
     let fields = [
         SdfDataField::new(&long, "1.5"),
-        SdfDataField::new(format!("{long}.unit"), KILOJOULE_PER_MOLE.to_string()),
+        SdfDataField::new(
+            format!("{long}.unit"),
+            PropertyUnit::KilojoulePerMole.to_string(),
+        ),
     ];
     let bare = conformer_set();
     let records = [sdf::SdfRecordSource::from(bare.get(0).unwrap()).with_data_fields(&fields)];
@@ -851,7 +854,7 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
     assert_eq!(
         column_of(&read, &long),
         Some(PropertyColumn::Real {
-            unit: KILOJOULE_PER_MOLE,
+            unit: PropertyUnit::KilojoulePerMole,
             values: vec![Some(1.5)]
         })
     );
@@ -860,12 +863,14 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
 #[test]
 fn sdf_energies_travel_in_the_energy_field_with_their_unit() {
     use kekule::properties::PropertyColumn;
-    use kekule::units::KILOCALORIE_PER_MOLE;
     let energies = |unit| PropertyColumn::Real {
         unit,
         values: vec![Some(-12.5), Some(-11.0)],
     };
-    for unit in [KILOJOULE_PER_MOLE, KILOCALORIE_PER_MOLE] {
+    for unit in [
+        PropertyUnit::KilojoulePerMole,
+        PropertyUnit::KilocaloriePerMole,
+    ] {
         let set = with_column(sdf::ENERGY_FIELD, energies(unit));
         let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
         assert!(report.is_empty());
@@ -911,7 +916,6 @@ fn sdf_carries_no_types_so_text_that_reads_as_a_number_comes_back_as_one() {
 #[test]
 fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
     use kekule::properties::PropertyColumn;
-    use kekule::units::DIMENSIONLESS;
     let set = conformer_set();
     let rows = [
         [
@@ -943,7 +947,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
     let text = sdf::write(records, SdfWriteOptions::default()).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
     let reals = |values: Vec<Option<f64>>| PropertyColumn::Real {
-        unit: DIMENSIONLESS,
+        unit: PropertyUnit::Dimensionless,
         values,
     };
     // One N/A among reals.
@@ -987,11 +991,10 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
 #[test]
 fn sdf_refuses_a_cell_named_like_the_unit_field_of_a_real_cell() {
     use kekule::properties::{PropertyColumn, PropertyKey};
-    use kekule::units::DIMENSIONLESS;
     let mut set = with_column(
         "x",
         PropertyColumn::Real {
-            unit: DIMENSIONLESS,
+            unit: PropertyUnit::Dimensionless,
             values: vec![Some(1.0), Some(2.0)],
         },
     );
@@ -1224,7 +1227,7 @@ fn methane_series() -> (StructureSet, StructureSet) {
     history.set_order(Some(Order::Step(vec![0, 4, 9]))).unwrap();
     let mut scan = StructureSet::from_geometries(topology, geometries(2)).unwrap();
     scan.set_order(Some(Order::Coordinate {
-        unit: ANGSTROM,
+        unit: PropertyUnit::Angstrom,
         values: vec![1.25, 1.5],
     }))
     .unwrap();
@@ -3378,7 +3381,7 @@ fn writers_refuse_or_report_set_columns() {
         .insert(
             PropertyKey::new("bias").unwrap(),
             PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
+                unit: PropertyUnit::KilojoulePerMole,
                 values: vec![Some(1.5), None],
             },
         )
@@ -3508,7 +3511,6 @@ fn writers_refuse_or_report_column_periods() {
     use kekule::properties::{Period, PropertyKey};
     use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
     use kekule::traj::{TrajectoryFormat, TrajectoryIoError};
-    use kekule::units::DEGREE;
     use kekule::xyz::{self, XyzWriteOptions};
     let omit = UnrepresentablePolicy::Omit;
     let periods = [WriteOmission::GeometryState {
@@ -3519,7 +3521,7 @@ fn writers_refuse_or_report_column_periods() {
     let mut set = methane_set(2);
     let bare_sdf = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
     // The periodic column holds no values, so the set has no columns.
-    let period = Period::new(Quantity::new(-180.0, DEGREE), Quantity::new(180.0, DEGREE)).unwrap();
+    let period = Period::new(-180.0, 180.0, PropertyUnit::Degree).unwrap();
     set.set_period(PropertyKey::new("cv.phi").unwrap(), Some(period))
         .unwrap();
 

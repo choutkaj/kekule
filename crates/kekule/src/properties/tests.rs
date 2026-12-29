@@ -1,5 +1,4 @@
 use super::*;
-use crate::units::{ANGSTROM, DIMENSIONLESS, KELVIN, NANOMETER};
 
 fn key(value: &str) -> PropertyKey {
     PropertyKey::new(value).unwrap()
@@ -31,7 +30,7 @@ fn scalar_values_cover_the_complete_domain_and_reject_non_finite_reals() {
             key("real"),
             PropertyValue::Real {
                 value: 2.5,
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
             },
         )
         .unwrap();
@@ -51,7 +50,7 @@ fn scalar_values_cover_the_complete_domain_and_reject_non_finite_reals() {
             key("nan"),
             PropertyValue::Real {
                 value: f64::NAN,
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
             },
         ),
         Err(PropertyError::NonFiniteValue { index: None })
@@ -80,7 +79,7 @@ fn every_column_type_supports_missing_values_and_deterministic_iteration() {
         .insert(
             key("r_real"),
             PropertyColumn::Real {
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
                 values: vec![Some(1.0), None, Some(2.0)],
             },
         )
@@ -113,7 +112,7 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
         .insert(
             key("distance"),
             PropertyColumn::Real {
-                unit: NANOMETER,
+                unit: PropertyUnit::Nanometer,
                 values: vec![Some(1.0), None],
             },
         )
@@ -122,7 +121,7 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
         .insert(
             key("distance"),
             PropertyColumn::Real {
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
                 values: vec![Some(5.0), Some(10.0)],
             },
         )
@@ -131,7 +130,7 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
     else {
         panic!("distance should be a real value");
     };
-    assert_eq!(unit, NANOMETER);
+    assert_eq!(unit, PropertyUnit::Nanometer);
     assert!((value - 0.5).abs() < 1.0e-12);
 
     let before = table.clone();
@@ -139,18 +138,18 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
         table.insert(
             key("distance"),
             PropertyColumn::Real {
-                unit: KELVIN,
+                unit: PropertyUnit::Kelvin,
                 values: vec![Some(1.0), Some(2.0)],
             },
         ),
-        Err(PropertyError::Unit(_))
+        Err(PropertyError::IncompatibleUnits { .. })
     ));
     assert_eq!(table, before);
     assert!(matches!(
         table.insert(
             key("finite"),
             PropertyColumn::Real {
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
                 values: vec![Some(f64::INFINITY), None],
             },
         ),
@@ -173,7 +172,7 @@ fn failed_single_cell_updates_leave_the_existing_column_unchanged() {
         .insert(
             key("distance"),
             PropertyColumn::Real {
-                unit: NANOMETER,
+                unit: PropertyUnit::Nanometer,
                 values: vec![Some(1.0), Some(2.0), None],
             },
         )
@@ -183,11 +182,11 @@ fn failed_single_cell_updates_leave_the_existing_column_unchanged() {
         PropertyValue::Int(4),
         PropertyValue::Real {
             value: 3.0,
-            unit: KELVIN,
+            unit: PropertyUnit::Kelvin,
         },
         PropertyValue::Real {
             value: f64::INFINITY,
-            unit: NANOMETER,
+            unit: PropertyUnit::Nanometer,
         },
     ] {
         let before = table.clone();
@@ -203,7 +202,7 @@ fn compatible_single_cell_updates_convert_without_changing_column_unit() {
         .insert(
             key("distance"),
             PropertyColumn::Real {
-                unit: NANOMETER,
+                unit: PropertyUnit::Nanometer,
                 values: vec![Some(1.0), None],
             },
         )
@@ -214,7 +213,7 @@ fn compatible_single_cell_updates_convert_without_changing_column_unit() {
             1,
             Some(PropertyValue::Real {
                 value: 5.0,
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
             }),
         )
         .unwrap();
@@ -222,7 +221,7 @@ fn compatible_single_cell_updates_convert_without_changing_column_unit() {
     let Some(PropertyColumn::Real { unit, values }) = table.get(&key("distance")) else {
         panic!("distance should remain a real column");
     };
-    assert_eq!(*unit, NANOMETER);
+    assert_eq!(*unit, PropertyUnit::Nanometer);
     assert_eq!(values[0], Some(1.0));
     assert!((values[1].unwrap() - 0.5).abs() < 1.0e-12);
 }
@@ -292,7 +291,7 @@ fn optional_projection_is_column_wise_and_preserves_real_units() {
         .insert(
             key("distance"),
             PropertyColumn::Real {
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
                 values: vec![Some(1.0), None, Some(3.0)],
             },
         )
@@ -310,7 +309,7 @@ fn optional_projection_is_column_wise_and_preserves_real_units() {
     assert_eq!(
         selected.get(&key("distance")),
         Some(&PropertyColumn::Real {
-            unit: ANGSTROM,
+            unit: PropertyUnit::Angstrom,
             values: vec![Some(3.0), None, Some(1.0), None],
         })
     );

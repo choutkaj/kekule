@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use kekule::math::Point3;
 use kekule::properties::{
-    PropertyColumn, PropertyKey, PropertyTable, PropertyValue, PropertyValueRef,
+    PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue, PropertyValueRef,
 };
 use kekule::structure::{
     ColumnRef, Geometry, GeometryIndex, GeometryView, Order, OrderPlace, Positions, SetRequirement,
@@ -14,9 +14,7 @@ use kekule::structure::{
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};
-use kekule::units::{
-    Time, DEGREE, DIMENSIONLESS, KILOCALORIE_PER_MOLE, KILOJOULE_PER_MOLE, NANOMETER,
-};
+use kekule::units::Time;
 
 fn water() -> Arc<Topology> {
     kekule::smiles::to_topology("O").unwrap()
@@ -43,7 +41,7 @@ fn numbered(count: usize) -> StructureSet {
         .insert(
             energy(),
             PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
+                unit: PropertyUnit::KilojoulePerMole,
                 values: (0..count).map(|index| Some(index as f64)).collect(),
             },
         )
@@ -53,9 +51,7 @@ fn numbered(count: usize) -> StructureSet {
 
 /// The energy cells of `set`, missing ones as `None`.
 fn energies(set: &StructureSet) -> Vec<Option<f64>> {
-    set.column_values(&ColumnRef::Key(energy()))
-        .unwrap()
-        .into_value()
+    set.column_values(&ColumnRef::Key(energy())).unwrap().0
 }
 
 #[test]
@@ -168,7 +164,7 @@ fn set_operations_keep_the_rows_of_their_geometries() {
             GeometryIndex::new(1),
             Some(PropertyValue::Real {
                 value: 4.0,
-                unit: KILOJOULE_PER_MOLE,
+                unit: PropertyUnit::KilojoulePerMole,
             }),
         )
         .unwrap();
@@ -249,10 +245,10 @@ fn column_values_read_the_order_and_numeric_columns() {
         .unwrap();
 
     let replica = set.column_values(&ColumnRef::Key(key("replica"))).unwrap();
-    assert_eq!(replica.unit(), DIMENSIONLESS);
-    assert_eq!(replica.value(), &[Some(4.0), None, Some(-1.0)]);
+    assert_eq!(replica.1, PropertyUnit::Dimensionless);
+    assert_eq!(&replica.0, &[Some(4.0), None, Some(-1.0)]);
     let energy = set.column_values(&ColumnRef::Key(energy())).unwrap();
-    assert_eq!(energy.unit(), KILOJOULE_PER_MOLE);
+    assert_eq!(energy.1, PropertyUnit::KilojoulePerMole);
     assert_eq!(
         set.column_values(&ColumnRef::Key(key("stage"))),
         Err(StructureSetError::NonNumericColumn { key: key("stage") })
@@ -284,9 +280,9 @@ fn column_values_read_the_order_and_numeric_columns() {
     )))
     .unwrap();
     let time = set.column_values(&ColumnRef::Time).unwrap();
-    assert_eq!(time.value(), &[Some(0.0), Some(2.0), Some(4.0)]);
+    assert_eq!(&time.0, &[Some(0.0), Some(2.0), Some(4.0)]);
     let steps = set.column_values(&ColumnRef::Step).unwrap();
-    assert_eq!(steps.value(), &[Some(0.0), Some(1000.0), Some(2000.0)]);
+    assert_eq!(&steps.0, &[Some(0.0), Some(1000.0), Some(2000.0)]);
     assert_eq!(set.steps(), Some(&[0, 1000, 2000][..]));
     assert_eq!(
         set.column_values(&ColumnRef::Coordinate),
@@ -306,13 +302,13 @@ fn column_values_read_the_order_and_numeric_columns() {
     set.set_order(Some(Order::Step(vec![5, 6, 7]))).unwrap();
     assert_eq!(set.steps(), Some(&[5, 6, 7][..]));
     set.set_order(Some(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values: vec![-60.0, 0.0, 60.0],
     }))
     .unwrap();
     let coordinate = set.column_values(&ColumnRef::Coordinate).unwrap();
-    assert_eq!(coordinate.unit(), DEGREE);
-    assert_eq!(coordinate.value(), &[Some(-60.0), Some(0.0), Some(60.0)]);
+    assert_eq!(coordinate.1, PropertyUnit::Degree);
+    assert_eq!(&coordinate.0, &[Some(-60.0), Some(0.0), Some(60.0)]);
     assert_eq!(
         set.column_values(&ColumnRef::Step),
         Err(SetRequirement::Steps.into())
@@ -379,7 +375,7 @@ fn with_energy(x: f64, energy: f64) -> Geometry {
         .owner_mut()
         .insert(
             self::energy(),
-            PropertyValue::real(energy, KILOCALORIE_PER_MOLE).unwrap(),
+            PropertyValue::real(energy, PropertyUnit::KilocaloriePerMole).unwrap(),
         )
         .unwrap();
     geometry
@@ -417,7 +413,7 @@ fn every_constructor_moves_owner_values_into_the_rows() {
     assert_eq!(
         set.columns().get(&energy()),
         Some(&PropertyColumn::Real {
-            unit: KILOCALORIE_PER_MOLE,
+            unit: PropertyUnit::KilocaloriePerMole,
             values: vec![None, Some(2.0), Some(3.0)],
         })
     );
@@ -462,7 +458,7 @@ fn every_constructor_moves_owner_values_into_the_rows() {
     let replaced = set.replace(1, replacement).unwrap();
     assert_eq!(
         replaced.properties().owner().get(&energy()),
-        Some(&PropertyValue::real(2.0, KILOCALORIE_PER_MOLE).unwrap())
+        Some(&PropertyValue::real(2.0, PropertyUnit::KilocaloriePerMole).unwrap())
     );
     assert!(replaced.properties().owner().get(&key("flag")).is_none());
     let row = set.row(1).unwrap();
@@ -498,7 +494,10 @@ fn an_owner_value_of_another_type_than_its_column_fails_and_changes_nothing() {
     length
         .properties_mut()
         .owner_mut()
-        .insert(energy(), PropertyValue::real(1.0, NANOMETER).unwrap())
+        .insert(
+            energy(),
+            PropertyValue::real(1.0, PropertyUnit::Nanometer).unwrap(),
+        )
         .unwrap();
     assert!(matches!(
         StructureSet::from_geometries(water(), [with_energy(0.0, 1.0), length]),
@@ -533,7 +532,8 @@ fn an_owner_value_of_another_type_than_its_column_fails_and_changes_nothing() {
 fn geometries_leave_a_set_with_their_rows_and_come_back_to_them() {
     let set = numbered(3);
     let energy_of = |geometry: &Geometry| geometry.properties().owner().get(&energy()).cloned();
-    let kilojoules = |value: f64| Some(PropertyValue::real(value, KILOJOULE_PER_MOLE).unwrap());
+    let kilojoules =
+        |value: f64| Some(PropertyValue::real(value, PropertyUnit::KilojoulePerMole).unwrap());
     let structure = set.get(2).unwrap().to_structure();
     assert_eq!(energy_of(&structure), kilojoules(2.0));
     let geometries = set.clone().into_geometries().unwrap();

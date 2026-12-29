@@ -621,7 +621,7 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
     let ids = top.atom_ids();
     let all = AtomSelection::all(top.clone());
     let reference = AtomSelection::from_atoms(top.clone(), [ids[1]]).unwrap();
-    // Test exact inclusion in canonical units, separately from conversion:
+    // Test exact inclusion in nm, separately from conversion:
     // 10 * the floating-point Angstrom scale can round just below 1 nm.
     let selected = measure::within(
         structure.as_structure_view(),

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::GeometryField;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::{
     DcdEndian, DcdReadOptions, DcdReader, DcdTimePolicy, DcdWriteOptions, DcdWriter,
@@ -14,7 +14,7 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Length, Time, ANGSTROM};
+use kekule::units::{Length, Time};
 use sha2::{Digest, Sha256};
 
 use crate::support;
@@ -930,7 +930,7 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
         .insert(
             PropertyKey::new("conformational_entropy").unwrap(),
             kekule::properties::PropertyColumn::Real {
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
                 values: vec![Some(1.0); topology.bond_count()],
             },
         )

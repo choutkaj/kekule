@@ -14,12 +14,12 @@ use kekule::alignment::{
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
-use kekule::properties::{PropertyKey, PropertyValue, PropertyValueRef};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef};
 use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{Length, Time, DIMENSIONLESS};
+use kekule::units::{Length, Time};
 
 fn chain(atoms: usize) -> Arc<Topology> {
     let mut editor = MoleculeEditor::new();
@@ -232,7 +232,7 @@ fn superposition_rotates_complete_geometric_state_and_preserves_metadata() {
             TopologyAtomIndex::new(0),
             Some(PropertyValue::Real {
                 value: 0.7,
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
             }),
         )
         .unwrap();

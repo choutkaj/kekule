@@ -120,7 +120,6 @@ impl PrunedAlignment {
 /// use kekule::math::Point3;
 /// use kekule::smiles;
 /// use kekule::structure::{Positions, Structure};
-/// use kekule::units::{Quantity, ANGSTROM};
 ///
 /// let topology = smiles::to_topology("CCCCC")?;
 /// let points = [

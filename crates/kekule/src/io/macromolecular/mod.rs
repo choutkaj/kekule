@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use crate::math::{CellParameters, PeriodicCell, PeriodicCellError};
 use crate::structure::StructureBuilder;
-use crate::units::{SQUARE_ANGSTROM, SQUARE_NANOMETER};
+use crate::units::Area;
 
 use super::definition_reuse::DefinitionReuse;
 use super::residue_bonds::inference::unobserved_hydrogens;
@@ -568,9 +568,7 @@ fn publish_structure(
     structure.geometry_mut().set_cell(*cell);
     let mut occupancies = vec![None; structure.atom_count()];
     let mut b_factors = vec![None; structure.atom_count()];
-    let b_factor_scale = SQUARE_ANGSTROM
-        .conversion_factor_to(SQUARE_NANOMETER)
-        .map_err(graph_error)?;
+    let b_factor_scale = Area::from_angstrom2(1.0).as_nm2();
     for (atom, occupancy, b_factor) in qualified_atom_data {
         let index = structure.topology().atom_index(atom).ok_or_else(|| {
             structure_error(

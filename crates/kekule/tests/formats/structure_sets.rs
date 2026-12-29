@@ -2,17 +2,18 @@
 //! order, and the sets they build.
 
 use kekule::diagnostics::{
-    DiagnosticKind, FormatErrorDetail, GeometryField, UnrepresentablePolicy, WriteOmission,
+    DiagnosticKind, FormatErrorDetail, UnrepresentablePolicy, WriteOmission,
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif::{self, MmcifWriteOptions};
 use kekule::pdb::{self, PdbWriteOptions};
+use kekule::properties::PropertyUnit;
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::structure::{
     Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
-use kekule::units::{Length, Time, Unit, ANGSTROM, DEGREE};
+use kekule::units::{Length, Time};
 
 const WATERS: &str = "3
 first
@@ -175,7 +176,7 @@ enum Axis {
     /// By steps 0, 4, and 8.
     Step,
     /// By coordinates -60, -30, and 0 in a unit.
-    Coordinate(Unit),
+    Coordinate(PropertyUnit),
 }
 
 /// A three-geometry set of one methane carbon along `axis`.
@@ -222,7 +223,7 @@ fn sdf_structure_sets_are_the_orders_of_their_records() {
             ],
         ),
         (
-            Axis::Coordinate(DEGREE),
+            Axis::Coordinate(PropertyUnit::Degree),
             ["-60", "-30", "0"]
                 .map(|value| {
                     vec![
@@ -294,7 +295,7 @@ fn sdf_records_that_do_not_form_an_order_are_refused() {
     );
 
     // Steps and coordinates together.
-    let scan = methane_series(Axis::Coordinate(ANGSTROM));
+    let scan = methane_series(Axis::Coordinate(PropertyUnit::Angstrom));
     let mut mixed = interpret_records(&sdf::write(&scan, SdfWriteOptions::default()).unwrap().0);
     mixed.extend(interpret_records(&text));
     let error = sdf::structure_set(&mixed).unwrap_err();
@@ -404,7 +405,7 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
 }
 
 /// A two-geometry methane set ordered by coordinates in `unit`.
-fn coordinate_set(unit: Unit) -> StructureSet {
+fn coordinate_set(unit: PropertyUnit) -> StructureSet {
     let topology = kekule::smiles::to_topology("C").unwrap();
     let mut set = StructureSet::from_geometries(
         topology,
@@ -422,42 +423,7 @@ fn coordinate_set(unit: Unit) -> StructureSet {
 
 #[test]
 fn sdf_coordinate_units_are_the_unit_constants() {
-    use kekule::units::*;
-    let named = [
-        DIMENSIONLESS,
-        METER,
-        NANOMETER,
-        ANGSTROM,
-        BOHR,
-        CUBIC_BOHR,
-        PER_NANOMETER,
-        SQUARE_ANGSTROM,
-        CUBIC_NANOMETER,
-        SQUARE_NANOMETER,
-        KILOGRAM,
-        DALTON,
-        SECOND,
-        PICOSECOND,
-        FEMTOSECOND,
-        KELVIN,
-        MOLAR,
-        MOLE,
-        COULOMB,
-        ELEMENTARY_CHARGE,
-        RADIAN,
-        DEGREE,
-        JOULE,
-        KILOJOULE,
-        KILOCALORIE,
-        KILOJOULE_PER_MOLE,
-        KILOCALORIE_PER_MOLE,
-        KILOJOULE_PER_MOLE_PER_ANGSTROM,
-        KILOJOULE_PER_MOLE_PER_NANOMETER,
-        KILOJOULE_PER_MOLE_PER_SQUARE_ANGSTROM,
-        KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER,
-        NANOMETER_PER_PICOSECOND,
-    ];
-    for unit in named {
+    for &unit in PropertyUnit::ALL {
         let set = coordinate_set(unit);
         let read = sdf_round_trip(&set, SdfWriteOptions::default());
         assert_eq!(read.order(), set.order(), "{unit}");
@@ -468,37 +434,6 @@ fn sdf_coordinate_units_are_the_unit_constants() {
             panic!("{unit} gives a coordinate order");
         };
         assert_eq!(read_unit.to_string(), unit.to_string());
-    }
-
-    // A unit that is not a constant, by scale or by symbol, has no field.
-    for unit in [
-        Unit::new(Dimension::LENGTH, 2.0e-10, None).unwrap(),
-        Unit::new(Dimension::LENGTH, 2.0e-10, Some("A")).unwrap(),
-    ] {
-        let set = coordinate_set(unit);
-        let error = sdf::write(&set, SdfWriteOptions::default()).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{error}");
-        assert_eq!(
-            error.detail(),
-            Some(&FormatErrorDetail::UnrepresentableState(
-                GeometryField::OrderCoordinate
-            ))
-        );
-        assert!(error.to_string().contains("coordinate unit"), "{error}");
-        let omit = SdfWriteOptions::from(
-            kekule::molfile::MolfileWriteOptions::default()
-                .with_geometry_metadata(UnrepresentablePolicy::Omit),
-        );
-        let (text, report) = sdf::write(&set, omit).unwrap();
-        assert!(!text.contains(sdf::COORDINATE_FIELD), "{text}");
-        assert_eq!(
-            report.omissions(),
-            [WriteOmission::GeometryState {
-                field: GeometryField::OrderCoordinate,
-                geometries: set.len(),
-            }]
-        );
-        assert_eq!(sdf_round_trip(&set, omit).order(), None);
     }
 }
 

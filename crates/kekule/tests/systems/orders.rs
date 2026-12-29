@@ -10,13 +10,12 @@ use std::sync::Arc;
 use kekule::alignment::{self, aligned_rmsd, superpose, AlignmentOptions, Geometries};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
-use kekule::properties::{PropertyKey, PropertyValue, PropertyValueRef};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef};
 use kekule::structure::{
     AsStructureView, Geometry, GeometryView, Order, OrderPlace, Positions, Structure,
     StructureError, StructureKind, StructureSet, StructureSetError,
 };
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Quantity, ANGSTROM, DEGREE, KILOJOULE_PER_MOLE, RADIAN};
 
 fn chain(atoms: usize) -> Arc<Topology> {
     let mut editor = MoleculeEditor::new();
@@ -53,7 +52,7 @@ fn with_energy(mut geometry: Geometry, value: f64) -> Geometry {
         .owner_mut()
         .insert(
             energy(),
-            PropertyValue::real(value, KILOJOULE_PER_MOLE).unwrap(),
+            PropertyValue::real(value, PropertyUnit::KilojoulePerMole).unwrap(),
         )
         .unwrap();
     geometry
@@ -66,7 +65,7 @@ fn ordered(order: Order) -> StructureSet {
     set
 }
 
-fn coordinates(unit: kekule::units::Unit) -> Order {
+fn coordinates(unit: PropertyUnit) -> Order {
     Order::Coordinate {
         unit,
         values: Vec::new(),
@@ -98,10 +97,10 @@ fn steps(steps: &[u64]) -> Vec<Option<OrderPlace>> {
         .collect()
 }
 
-/// The coordinate of a geometry on a coordinate order.
-fn coordinate(place: Option<OrderPlace>) -> Quantity<f64> {
+/// The coordinate of a geometry on a coordinate order, and its unit.
+fn coordinate(place: Option<OrderPlace>) -> (f64, PropertyUnit) {
     match place {
-        Some(OrderPlace::Coordinate(coordinate)) => coordinate,
+        Some(OrderPlace::Coordinate { value, unit }) => (value, unit),
         other => panic!("not a coordinate: {other:?}"),
     }
 }
@@ -141,27 +140,27 @@ fn a_history_keeps_its_geometries_steps_and_values_in_order() {
 
 #[test]
 fn a_scan_stores_coordinates_in_its_order_unit_in_any_order() {
-    let mut scan = ordered(coordinates(DEGREE));
+    let mut scan = ordered(coordinates(PropertyUnit::Degree));
     // A scan swept forward and back, given in radians and degrees.
-    for (index, target) in [
-        Quantity::new(0.0, RADIAN),
-        Quantity::new(std::f64::consts::FRAC_PI_2, RADIAN),
-        Quantity::new(180.0, DEGREE),
-        Quantity::new(90.0, DEGREE),
+    for (index, (value, unit)) in [
+        (0.0, PropertyUnit::Radian),
+        (std::f64::consts::FRAC_PI_2, PropertyUnit::Radian),
+        (180.0, PropertyUnit::Degree),
+        (90.0, PropertyUnit::Degree),
     ]
     .into_iter()
     .enumerate()
     {
         let geometry = Geometry::new(positions(0.01 * index as f64));
-        scan.push(geometry, Some(OrderPlace::Coordinate(target)))
+        scan.push(geometry, Some(OrderPlace::Coordinate { value, unit }))
             .unwrap();
     }
     let degrees = scan
         .iter()
         .map(|geometry| {
-            let coordinate = coordinate(geometry.place());
-            assert_eq!(coordinate.unit(), DEGREE);
-            *coordinate.value()
+            let (value, unit) = coordinate(geometry.place());
+            assert_eq!(unit, PropertyUnit::Degree);
+            value
         })
         .collect::<Vec<_>>();
     assert_eq!(degrees[0], 0.0);
@@ -173,11 +172,11 @@ fn a_scan_stores_coordinates_in_its_order_unit_in_any_order() {
 #[test]
 fn geometries_must_lie_on_the_order_and_fit_its_topology() {
     let mut steps = ordered(Order::Step(Vec::new()));
-    let mut scan = ordered(coordinates(ANGSTROM));
+    let mut scan = ordered(coordinates(PropertyUnit::Angstrom));
     let geometry = || Geometry::new(positions(0.0));
-    let at = |value, unit| Some(OrderPlace::Coordinate(Quantity::new(value, unit)));
+    let at = |value, unit| Some(OrderPlace::Coordinate { value, unit });
     assert_eq!(
-        steps.push(geometry(), at(1.5, ANGSTROM)),
+        steps.push(geometry(), at(1.5, PropertyUnit::Angstrom)),
         Err(StructureSetError::PlaceMismatch { geometry: 0 })
     );
     assert_eq!(
@@ -186,11 +185,11 @@ fn geometries_must_lie_on_the_order_and_fit_its_topology() {
     );
     // An angle on a distance order.
     assert!(matches!(
-        scan.push(geometry(), at(1.0, RADIAN)),
-        Err(StructureSetError::Unit(_))
+        scan.push(geometry(), at(1.0, PropertyUnit::Radian)),
+        Err(StructureSetError::PlaceUnitMismatch { .. })
     ));
     assert_eq!(
-        scan.push(geometry(), at(f64::NAN, ANGSTROM)),
+        scan.push(geometry(), at(f64::NAN, PropertyUnit::Angstrom)),
         Err(StructureSetError::NonFiniteOrderValue { geometry: 0 })
     );
     // Too few atoms for the topology.
@@ -218,9 +217,12 @@ fn geometries_must_lie_on_the_order_and_fit_its_topology() {
 #[test]
 fn geometry_views_borrow_as_structures_with_their_place() {
     let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
-    let mut scan = ordered(coordinates(ANGSTROM));
+    let mut scan = ordered(coordinates(PropertyUnit::Angstrom));
     let geometry = with_energy(Geometry::new(positions(0.0)).with_cell(cell), -3.0);
-    let place = OrderPlace::Coordinate(Quantity::new(1.25, ANGSTROM));
+    let place = OrderPlace::Coordinate {
+        value: 1.25,
+        unit: PropertyUnit::Angstrom,
+    };
     scan.push(geometry, Some(place)).unwrap();
     let geometry = scan.get(0).unwrap();
     let view = geometry.as_structure_view();
@@ -309,7 +311,10 @@ fn geometries_move_on_the_order_and_are_selected_with_their_places() {
     assert_eq!(
         set.set_place(
             1,
-            Some(OrderPlace::Coordinate(Quantity::new(1.0, ANGSTROM)))
+            Some(OrderPlace::Coordinate {
+                value: 1.0,
+                unit: PropertyUnit::Angstrom
+            })
         ),
         Err(StructureSetError::PlaceMismatch { geometry: 1 })
     );
@@ -349,25 +354,34 @@ fn geometries_move_on_the_order_and_are_selected_with_their_places() {
     );
 
     // A geometry moves along a coordinate order, in its unit.
-    let mut scan = ordered(coordinates(DEGREE));
-    let ten = OrderPlace::Coordinate(Quantity::new(10.0, DEGREE));
+    let mut scan = ordered(coordinates(PropertyUnit::Degree));
+    let ten = OrderPlace::Coordinate {
+        value: 10.0,
+        unit: PropertyUnit::Degree,
+    };
     scan.push(Geometry::new(positions(0.0)), Some(ten)).unwrap();
-    let half_turn = OrderPlace::Coordinate(Quantity::new(std::f64::consts::PI, RADIAN));
+    let half_turn = OrderPlace::Coordinate {
+        value: std::f64::consts::PI,
+        unit: PropertyUnit::Radian,
+    };
     scan.set_place(0, Some(half_turn)).unwrap();
     assert!(matches!(
         scan.set_place(
             0,
-            Some(OrderPlace::Coordinate(Quantity::new(1.0, ANGSTROM)))
+            Some(OrderPlace::Coordinate {
+                value: 1.0,
+                unit: PropertyUnit::Angstrom
+            })
         ),
-        Err(StructureSetError::Unit(_))
+        Err(StructureSetError::PlaceUnitMismatch { .. })
     ));
     assert_eq!(
         scan.set_place(0, Some(OrderPlace::Step(1))).unwrap_err(),
         StructureSetError::PlaceMismatch { geometry: 0 }
     );
-    let coordinate = coordinate(scan.get(0).unwrap().place());
-    assert_eq!(coordinate.unit(), DEGREE);
-    assert!((coordinate.value() - 180.0).abs() < 1e-12);
+    let (value, unit) = coordinate(scan.get(0).unwrap().place());
+    assert_eq!(unit, PropertyUnit::Degree);
+    assert!((value - 180.0).abs() < 1e-12);
 }
 
 #[test]

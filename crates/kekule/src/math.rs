@@ -1,8 +1,8 @@
 //! Dependency-light three-dimensional vector and lattice mathematics, shared
 //! by structure, analysis, trajectory, and modelling code.
 //!
-//! [`Point3`], [`Vector3`] and [`Matrix3`] are bare Cartesian values; wrap them
-//! in a [`Quantity`](crate::units::Quantity) to give them a unit. [`RigidTransform`] is a validated
+//! [`Point3`], [`Vector3`] and [`Matrix3`] are bare Cartesian values, in the
+//! fixed unit their owner documents. [`RigidTransform`] is a validated
 //! proper rotation plus translation, [`PeriodicCell`] a validated simulation
 //! cell, and [`Lattice`] its prepared basis for fractional coordinates and
 //! exact nearest-image searches. Cell and lattice outputs use
@@ -19,7 +19,6 @@
 //!
 //! ```
 //! use kekule::math::{PeriodicCell, Lattice, Point3, Vector3};
-//! use kekule::units::{Quantity, NANOMETER};
 //!
 //! let a = Point3::new(0.5, 0.0, 0.0);
 //! let b = Point3::new(1.75, 0.0, 0.0);

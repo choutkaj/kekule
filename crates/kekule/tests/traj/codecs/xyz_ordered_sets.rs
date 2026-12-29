@@ -8,12 +8,11 @@ use kekule::diagnostics::{
     WriteOmission, WriteReport,
 };
 use kekule::math::{PeriodicCell, Vector3};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Geometry, GeometryIndex, Order, OrderPlace, StructureSet};
 use kekule::traj::io::xyz::XyzWriter;
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::TrajectoryWriter;
-use kekule::units::{Quantity, ANGSTROM, KILOJOULE_PER_MOLE};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::Frame;
@@ -63,11 +62,12 @@ fn history() -> StructureSet {
 /// The frames of [`WATERS`] as a scan of a distance in angstroms.
 fn scan() -> StructureSet {
     let order = Order::Coordinate {
-        unit: ANGSTROM,
+        unit: PropertyUnit::Angstrom,
         values: Vec::new(),
     };
-    ordered(order, |index| {
-        OrderPlace::Coordinate(Quantity::new(0.9 + 0.1 * index as f64, ANGSTROM))
+    ordered(order, |index| OrderPlace::Coordinate {
+        value: 0.9 + 0.1 * index as f64,
+        unit: PropertyUnit::Angstrom,
     })
 }
 
@@ -191,7 +191,7 @@ fn a_step_or_coordinate_order_writes_one_frame_per_geometry_once_its_places_are_
 
 #[test]
 fn geometry_energies_and_set_values_are_rejected_or_omitted_with_a_report() {
-    let energy = |value: f64| PropertyValue::real(value, KILOJOULE_PER_MOLE).unwrap();
+    let energy = |value: f64| PropertyValue::real(value, PropertyUnit::KilojoulePerMole).unwrap();
     let key = || PropertyKey::new("energy").unwrap();
     let mut history = history();
     for index in 1..3 {
@@ -307,7 +307,7 @@ fn ordered_sets_write_what_xyz_can_store_under_each_policy() {
     assert_eq!(
         scan.order(),
         Some(&Order::Coordinate {
-            unit: ANGSTROM,
+            unit: PropertyUnit::Angstrom,
             values: (0..3).map(|index| 0.9 + 0.1 * index as f64).collect(),
         })
     );
@@ -317,7 +317,7 @@ fn ordered_sets_write_what_xyz_can_store_under_each_policy() {
         .set_value(
             PropertyKey::new("energy").unwrap(),
             GeometryIndex::new(1),
-            Some(PropertyValue::real(-1.0, KILOJOULE_PER_MOLE).unwrap()),
+            Some(PropertyValue::real(-1.0, PropertyUnit::KilojoulePerMole).unwrap()),
         )
         .unwrap();
     let boxed = boxed();
