@@ -6,11 +6,10 @@ use std::fmt;
 
 use crate::math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::structure::{
-    AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, OrderPlace, Positions,
-    SetRequirement, StructureSet, StructureSetError,
+    AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, Positions, StructureSet,
+    StructureSetError,
 };
 use crate::topology::{AtomSelection, InstanceBondId, TopologyAtomIndex};
-use crate::traj::FrameView;
 
 use super::{MoleculeImager, TrajectoryUnwrapper};
 
@@ -155,7 +154,6 @@ impl std::error::Error for PeriodicError {
 /// [`PeriodicError::Position`] or [`PeriodicError::Publication`] when the
 /// result cannot be stored. On error the set is unchanged.
 pub fn make_molecules_whole(trajectory: &mut StructureSet) -> Result<(), PeriodicError> {
-    require_in_memory(trajectory)?;
     let positions = whole_positions(trajectory, None)?;
     publish(trajectory, positions)
 }
@@ -183,7 +181,6 @@ pub fn image_molecules(
     trajectory: &mut StructureSet,
     anchors: &AtomSelection,
 ) -> Result<(), PeriodicError> {
-    require_in_memory(trajectory)?;
     let positions = whole_positions(trajectory, Some(anchors))?;
     publish(trajectory, positions)
 }
@@ -227,7 +224,6 @@ pub fn image_onto(
     trajectory: &mut StructureSet,
     reference: &(impl AsStructureView + ?Sized),
 ) -> Result<(), PeriodicError> {
-    require_in_memory(trajectory)?;
     let imager = MoleculeImager::new(trajectory.shared_topology());
     let reference = reference.as_structure_view();
     let positions = trajectory
@@ -240,8 +236,7 @@ pub fn image_onto(
 
 /// Unwraps a trajectory through time using fractional-coordinate continuity.
 ///
-/// The geometries are the frames, in set order, and the times of a time order
-/// are their times; a set of another order or none has no times. Frame zero
+/// The geometries are the frames, in set order, with their own times. Frame zero
 /// is unchanged. For each subsequent frame, integer periodic images
 /// are chosen so each atom moves less than half a cell in each periodic
 /// fractional coordinate relative to the previous unwrapped frame. For changing
@@ -267,20 +262,11 @@ pub fn image_onto(
 /// [`PeriodicError::Position`] or [`PeriodicError::Publication`] when the
 /// result cannot be stored. On error the set is unchanged.
 pub fn unwrap_trajectory(trajectory: &mut StructureSet) -> Result<(), PeriodicError> {
-    require_in_memory(trajectory)?;
     let mut unwrapper = TrajectoryUnwrapper::new(trajectory.shared_topology());
     let positions = trajectory
         .iter()
         .enumerate()
-        .map(|(index, geometry)| {
-            let time = match geometry.place() {
-                Some(OrderPlace::Time { time, .. }) => time,
-                _ => None,
-            };
-            let frame =
-                FrameView::bound(geometry.topology_handle(), geometry.payload(), time, None);
-            unwrapper.next_positions(index, frame)
-        })
+        .map(|(index, geometry)| unwrapper.next_positions(index, geometry))
         .collect::<Result<Vec<_>, _>>()?;
     publish(trajectory, positions)
 }
@@ -302,16 +288,6 @@ fn whole_positions(
         .collect()
 }
 
-/// Imaging rewrites every geometry in place, so a set over a file fails
-/// before any is read, as its publication would.
-fn require_in_memory(trajectory: &StructureSet) -> Result<(), PeriodicError> {
-    if trajectory.is_in_memory() {
-        Ok(())
-    } else {
-        Err(PeriodicError::Publication(SetRequirement::InMemory.into()))
-    }
-}
-
 fn publish(trajectory: &mut StructureSet, positions: Vec<Positions>) -> Result<(), PeriodicError> {
     trajectory
         .replace_positions(positions)
@@ -328,38 +304,6 @@ pub(super) fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, 
 /// Imaging whole molecules. The frame of an operation only names the one its
 /// errors report.
 impl MoleculePlan {
-    /// Adds each atom of `points`, its molecule moved to the periodic image
-    /// nearest the same molecule in `reference` as [`Self::image_onto`]
-    /// moves it, to the atom's entry of `sum`. An imaged atom that is not
-    /// finite fails as the frame's position, and `sum` is then partly added.
-    pub(super) fn add_imaged_onto(
-        &self,
-        points: &[Point3],
-        reference: &[Point3],
-        lattice: &Lattice,
-        frame: usize,
-        sum: &mut [Vector3],
-    ) -> Result<(), PeriodicError> {
-        for group in &self.groups {
-            let delta = center(points, group, frame)? - center(reference, group, frame)?;
-            let (_, images) = lattice
-                .nearest_image(delta)
-                .map_err(|error| cell_error(error, frame))?;
-            let shift = lattice.cartesian(images.map(|n| n as f64));
-            for &atom in group {
-                let imaged = points[atom] - shift;
-                if !imaged.is_finite() {
-                    return Err(PeriodicError::Position {
-                        frame,
-                        source: Box::new(DenseArrayError::NonFinite { index: atom }),
-                    });
-                }
-                sum[atom] += imaged - Point3::origin();
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn image_onto(
         &self,
         points: &mut [Point3],

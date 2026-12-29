@@ -5,7 +5,7 @@
 //! this measures API overhead, not physical trajectory sampling or scaling limits.
 
 use kekule::alignment::superpose;
-use kekule::structure::{Geometry, Order, StructureSet, TimeAxis};
+use kekule::structure::{Geometry, StructureSet};
 use kekule::{mmcif, topology::AtomSelection};
 use std::{error::Error, hint::black_box, time::Instant};
 
@@ -18,9 +18,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         .into_structure();
     let mut frame = Geometry::new(structure.positions().clone());
     frame.set_cell(structure.cell().copied());
-    let mut trajectory =
+    let trajectory =
         StructureSet::from_geometries(structure.shared_topology(), (0..64).map(|_| frame.clone()))?;
-    trajectory.set_order(Some(Order::Time(TimeAxis::default())))?;
     let atoms = AtomSelection::all(trajectory.shared_topology());
     let iterations = 1_000_000;
     let start = Instant::now();

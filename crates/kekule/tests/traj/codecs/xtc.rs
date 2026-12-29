@@ -12,20 +12,22 @@ use kekule::traj::io::{
     TrajectoryIoLimits, TrajectoryOpenOptions, TrajectoryWriteOptions, ZeroBoxPolicy,
 };
 use kekule::traj::{
-    FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryReader, TrajectoryWriter,
 };
 use kekule::units::Time;
 use sha2::{Digest, Sha256};
 
 use crate::support;
+use crate::support::FrameExt as _;
+use kekule::structure::Geometry;
 use support::{
     buffer_snapshot, codec_error, codec_kind, linear_carbon_topology as topology, seen,
     x_coordinates as x_values, Frame, GuardedCursor, RestoreSeekFailure,
 };
 
-fn source_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuffer {
-    let mut frame = FrameBuffer::new(Arc::clone(topology));
+fn source_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> Geometry {
+    let mut frame = super::blank(topology);
     let positions = (0..topology.atom_count())
         .map(|index| {
             let index = index as f64;
@@ -36,8 +38,8 @@ fn source_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuffer 
             )
         })
         .collect::<Vec<_>>();
-    frame.geometry_mut().set_positions(&positions).unwrap();
-    frame.geometry_mut().set_cell(Some(
+    frame.set_positions(&positions).unwrap();
+    frame.set_cell(Some(
         PeriodicCell::new(
             [
                 Vector3::new(2.0, 0.0, 0.0),
@@ -55,7 +57,7 @@ fn source_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuffer 
     frame
 }
 
-fn assert_x_close(buffer: &FrameBuffer, expected: &[f64], tolerance: f64) {
+fn assert_x_close(buffer: &Geometry, expected: &[f64], tolerance: f64) {
     let actual = x_values(buffer);
     assert_eq!(actual.len(), expected.len());
     for (actual, expected) in actual.into_iter().zip(expected) {
@@ -80,8 +82,8 @@ fn encoded(atom_count: usize, magic: XtcMagic) -> (Arc<Topology>, Vec<u8>) {
     .unwrap();
     let first = source_frame(&topology, 0.0, 4);
     let second = source_frame(&topology, 0.01, 5);
-    writer.write_frame(first.frame_view()).unwrap();
-    writer.write_frame(second.frame_view()).unwrap();
+    writer.write_frame(first.view(&topology)).unwrap();
+    writer.write_frame(second.view(&topology)).unwrap();
     (topology, writer.finish().unwrap().into_inner())
 }
 
@@ -103,7 +105,7 @@ fn encoded_frame(
     )
     .unwrap();
     writer
-        .write_frame(source_frame(topology, shift, step).frame_view())
+        .write_frame(source_frame(topology, shift, step).view(topology))
         .unwrap();
     writer.finish().unwrap().into_inner()
 }
@@ -119,9 +121,9 @@ fn xtc_rejects_cells_degenerate_after_f32_rounding_before_appending_bytes() {
     .unwrap();
     let mut frame = source_frame(&topology, 0.0, 0);
     let valid_cell = frame.cell().copied();
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     let before = writer.writer().clone();
-    frame.geometry_mut().set_cell(Some(
+    frame.set_cell(Some(
         PeriodicCell::new(
             [
                 Vector3::new(1.0, 0.0, 0.0),
@@ -135,7 +137,7 @@ fn xtc_rejects_cells_degenerate_after_f32_rounding_before_appending_bytes() {
         .unwrap(),
     ));
     assert_eq!(
-        writer.write_frame(frame.frame_view()).map_err(seen),
+        writer.write_frame(frame.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::InvalidFrame,
             TrajectoryIoOperation::WriteFrame,
@@ -147,19 +149,19 @@ fn xtc_rejects_cells_degenerate_after_f32_rounding_before_appending_bytes() {
         .with_source("The periodic cell is invalid."))
     );
     assert_eq!(writer.writer(), &before);
-    frame.geometry_mut().set_cell(valid_cell);
+    frame.set_cell(valid_cell);
     frame.set_step(Some(1));
-    writer.write_frame(frame.frame_view()).unwrap();
+    writer.write_frame(frame.view(&topology)).unwrap();
     let mut reader = XtcReader::new(
         Cursor::new(writer.finish().unwrap().into_inner()),
         topology,
         XtcReadOptions::default(),
     )
     .unwrap();
-    let mut destination = reader.frame_buffer();
+    let mut destination = Geometry::default();
     for step in [0, 1] {
         assert!(reader.read_next(&mut destination).unwrap());
-        assert_eq!(destination.frame_view().step(), Some(step));
+        assert_eq!(destination.step(), Some(step));
         assert!(destination.cell().is_some());
     }
     assert!(!reader.read_next(&mut destination).unwrap());
@@ -176,7 +178,6 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
                 let mut frame = source_frame(&topology, step as f64 * 0.01, step);
                 if step == 1 {
                     frame
-                        .geometry_mut()
                         .set_positions(
                             &(0..atom_count)
                                 .map(|i| {
@@ -197,7 +198,7 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
                         .with_source_label("scratch.xtc"),
                 )
                 .unwrap();
-                writer.write_frame(frame.frame_view()).unwrap();
+                writer.write_frame(frame.view(&topology)).unwrap();
                 let bytes = writer.finish().unwrap().into_inner();
                 let raw_size = if atom_count <= 9 {
                     atom_count * 12
@@ -256,7 +257,7 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
             assert!(!control.violated(), "over-budget payload must not be read");
 
             let mut sequential = open(total).unwrap();
-            let mut destination = sequential.frame_buffer();
+            let mut destination = Geometry::default();
             let mut expected = Vec::new();
             while sequential.read_next(&mut destination).unwrap() {
                 expected.push(Frame::of(&destination));
@@ -301,7 +302,7 @@ fn indexed_xtc_rejects_changed_metadata_when_refreshing_a_pending_frame() {
     let stream = support::SharedCursor::new(bytes);
     let mut reader =
         IndexedXtcReader::new(stream.clone(), topology, XtcReadOptions::default()).unwrap();
-    let mut destination = reader.frame_buffer();
+    let mut destination = Geometry::default();
     // Indexing cached the first frame's original box. Random access replaces
     // its coordinate cache; the pending sequential frame must be revalidated.
     reader.read_frame(1, &mut destination).unwrap();
@@ -323,7 +324,7 @@ fn indexed_xtc_addresses_frames_from_the_stream_position_it_was_opened_at() {
     .unwrap();
     for step in 0..3 {
         writer
-            .write_frame(source_frame(&topology, 0.5 * step as f64, step).frame_view())
+            .write_frame(source_frame(&topology, 0.5 * step as f64, step).view(&topology))
             .unwrap();
     }
     let bytes = writer.finish().unwrap().into_inner();
@@ -367,16 +368,15 @@ fn xtc_round_trips_small_and_compressed_frames_with_both_magic_variants() {
                 .with_source_label("memory.xtc"),
         )
         .unwrap();
-        support::assert_rejects_unrelated_buffer(&mut reader);
-        let mut destination = FrameBuffer::new(Arc::clone(&topology));
+        let mut destination = super::blank(&topology);
         let pointer = destination.positions().values().as_ptr();
         assert!(reader.read_next(&mut destination).unwrap());
         let expected = (0..atom_count)
             .map(|index| 0.1 * index as f64)
             .collect::<Vec<_>>();
         assert_x_close(&destination, &expected, 0.0011);
-        assert_eq!(destination.frame_view().step(), Some(4));
-        assert_eq!(destination.frame_view().time().unwrap().as_ps(), 1.0);
+        assert_eq!(destination.step(), Some(4));
+        assert_eq!(destination.time().unwrap().as_ps(), 1.0);
         assert!(destination.cell().is_some());
         assert!(reader.read_next(&mut destination).unwrap());
         let expected = (0..atom_count)
@@ -419,10 +419,7 @@ fn xtc_round_trips_frames_whose_packed_integers_exceed_64_bits() {
         })
         .collect::<Vec<_>>();
     let mut frame = source_frame(&topology, 0.0, 3);
-    frame
-        .geometry_mut()
-        .set_positions(&positions.clone())
-        .unwrap();
+    frame.set_positions(&positions.clone()).unwrap();
     for magic in [XtcMagic::Xtc1995, XtcMagic::Xtc2023] {
         let options = XtcWriteOptions::default()
             .with_magic(magic)
@@ -434,14 +431,14 @@ fn xtc_round_trips_frames_whose_packed_integers_exceed_64_bits() {
             TrajectoryWriteOptions::from(options).with_source_label("wide.xtc"),
         )
         .unwrap();
-        writer.write_frame(frame.frame_view()).unwrap();
+        writer.write_frame(frame.view(&topology)).unwrap();
         let mut reader = XtcReader::new(
             Cursor::new(writer.finish().unwrap().into_inner()),
             Arc::clone(&topology),
             XtcReadOptions::default(),
         )
         .unwrap();
-        let mut destination = reader.frame_buffer();
+        let mut destination = Geometry::default();
         assert!(reader.read_next(&mut destination).unwrap());
         assert_eq!(
             destination.positions().values(),
@@ -467,7 +464,7 @@ fn xtc_exact_frame_and_index_limits_still_allow_clean_eof() {
             .with_source_label("exact-limit.xtc"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(Arc::clone(&topology));
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(reader.read_next(&mut buffer).unwrap());
     assert!(!reader.read_next(&mut buffer).unwrap());
@@ -524,9 +521,9 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
             .with_source_label("wrapped-step.xtc"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
-    assert_eq!(destination.frame_view().step(), Some(1 << 31));
+    assert_eq!(destination.step(), Some(1 << 31));
 
     let mut maximum_step = valid.clone();
     maximum_step[8..12].copy_from_slice(&(-1_i32).to_be_bytes());
@@ -538,9 +535,9 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
             .with_source_label("maximum-step.xtc"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
-    assert_eq!(destination.frame_view().step(), Some(u64::from(u32::MAX)));
+    assert_eq!(destination.step(), Some(u64::from(u32::MAX)));
 
     let mut maximum_count = valid.clone();
     maximum_count[4..8].copy_from_slice(&i32::MAX.to_be_bytes());
@@ -566,7 +563,7 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
     )
     .unwrap();
     let maximum = source_frame(&topology, 0.0, u64::from(u32::MAX));
-    writer.write_frame(maximum.frame_view()).unwrap();
+    writer.write_frame(maximum.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
     assert_eq!(
         u32::from_be_bytes(bytes[8..12].try_into().unwrap()),
@@ -581,7 +578,7 @@ fn xtc_signed_xdr_counts_and_unsigned_steps_are_validated_before_private_adaptat
     .unwrap();
     let overflow = source_frame(&topology, 0.0, u64::from(u32::MAX) + 1);
     assert_eq!(
-        writer.write_frame(overflow.frame_view()).map_err(seen),
+        writer.write_frame(overflow.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::NegativeOrUnrepresentableStep,
             TrajectoryIoOperation::WriteFrame,
@@ -608,7 +605,6 @@ fn indexed_xtc_restoration_failure_does_not_publish_or_change_destination() {
     .unwrap();
     let mut destination = source_frame(&topology, 9.0, 99);
     destination
-        .geometry_mut()
         .properties_mut()
         .owner_mut()
         .insert(
@@ -634,11 +630,11 @@ fn xtc_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     )
     .unwrap();
     writer
-        .write_frame(source_frame(&topology, 0.0, 0).frame_view())
+        .write_frame(source_frame(&topology, 0.0, 0).view(&topology))
         .unwrap();
     let second_offset = writer.writer().position();
     writer
-        .write_frame(source_frame(&topology, 0.01, 1).frame_view())
+        .write_frame(source_frame(&topology, 0.01, 1).view(&topology))
         .unwrap();
     let bytes = writer.finish().unwrap().into_inner();
 
@@ -651,7 +647,7 @@ fn xtc_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
             .with_source_label("guarded-sequential.xtc"),
     )
     .unwrap();
-    let mut destination = FrameBuffer::new(Arc::clone(&topology));
+    let mut destination = Geometry::default();
     assert!(reader.read_next(&mut destination).unwrap());
     assert_eq!(
         codec_kind(&reader.read_next(&mut destination).unwrap_err()),
@@ -841,7 +837,7 @@ fn xtc_rejects_trailing_compressed_data_and_mixed_file_profiles() {
                 .with_source_label("mixed-profile.xtc"),
         )
         .unwrap();
-        let mut destination = FrameBuffer::new(Arc::clone(&topology));
+        let mut destination = Geometry::default();
         assert!(reader.read_next(&mut destination).unwrap());
         let before = x_values(&destination);
         let error = reader.read_next(&mut destination).unwrap_err();
@@ -879,9 +875,9 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
     )
     .unwrap();
     let mut frame = source_frame(&topology, 0.0, 0);
-    frame.geometry_mut().set_cell(None);
+    frame.set_cell(None);
     assert_eq!(
-        writer.write_frame(frame.frame_view()).map_err(seen),
+        writer.write_frame(frame.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::InconsistentMetadata,
             TrajectoryIoOperation::WriteFrame,
@@ -891,11 +887,8 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
             "The frame has no periodic cell. XTC frames need one.",
         ))
     );
+    frame.set_cell(source_frame(&topology, 0.0, 0).cell().copied());
     frame
-        .geometry_mut()
-        .set_cell(source_frame(&topology, 0.0, 0).cell().copied());
-    frame
-        .geometry_mut()
         .properties_mut()
         .owner_mut()
         .insert(
@@ -904,7 +897,7 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
         )
         .unwrap();
     assert_eq!(
-        writer.write_frame(frame.frame_view()).map_err(seen),
+        writer.write_frame(frame.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::UnsupportedField,
             TrajectoryIoOperation::WriteFrame,
@@ -915,9 +908,8 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
         )
         .with_field(GeometryField::Properties))
     );
-    frame.geometry_mut().properties_mut().owner_mut().clear();
+    frame.properties_mut().owner_mut().clear();
     frame
-        .geometry_mut()
         .properties_mut()
         .bonds_mut()
         .insert(
@@ -929,7 +921,7 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
         )
         .unwrap();
     assert_eq!(
-        writer.write_frame(frame.frame_view()).map_err(seen),
+        writer.write_frame(frame.view(&topology)).map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::UnsupportedField,
             TrajectoryIoOperation::WriteFrame,
@@ -957,7 +949,7 @@ fn xtc_writer_bounds_scaled_coordinates_and_axis_spans_like_gromacs() {
         let positions = (0..topology.atom_count())
             .map(|atom| Point3::new(if atom == 0 { first } else { rest }, 0.0, 0.0))
             .collect::<Vec<_>>();
-        frame.geometry_mut().set_positions(&positions).unwrap();
+        frame.set_positions(&positions).unwrap();
         frame
     };
     for (first, rest, rejection) in [
@@ -974,14 +966,14 @@ fn xtc_writer_bounds_scaled_coordinates_and_axis_spans_like_gromacs() {
         .unwrap();
         let frame = frame_with_x(first, rest);
         let Some(detail) = rejection else {
-            writer.write_frame(frame.frame_view()).unwrap();
+            writer.write_frame(frame.view(&topology)).unwrap();
             let mut reader = XtcReader::new(
                 Cursor::new(writer.finish().unwrap().into_inner()),
                 Arc::clone(&topology),
                 XtcReadOptions::default(),
             )
             .unwrap();
-            let mut destination = reader.frame_buffer();
+            let mut destination = Geometry::default();
             assert!(reader.read_next(&mut destination).unwrap());
             let mut expected = vec![rest; topology.atom_count()];
             expected[0] = first;
@@ -990,7 +982,7 @@ fn xtc_writer_bounds_scaled_coordinates_and_axis_spans_like_gromacs() {
             continue;
         };
         assert_eq!(
-            writer.write_frame(frame.frame_view()).map_err(seen),
+            writer.write_frame(frame.view(&topology)).map_err(seen),
             Err(codec_error(
                 TrajectoryIoErrorKind::InvalidFrame,
                 TrajectoryIoOperation::WriteFrame,
@@ -1004,7 +996,7 @@ fn xtc_writer_bounds_scaled_coordinates_and_axis_spans_like_gromacs() {
         assert_eq!(writer.writer().get_ref(), &Vec::<u8>::new());
         // The rejected frame left no partial bytes, so the stream continues.
         writer
-            .write_frame(frame_with_x(-1.0, 1.0).frame_view())
+            .write_frame(frame_with_x(-1.0, 1.0).view(&topology))
             .unwrap();
         writer.finish().unwrap();
     }
@@ -1018,7 +1010,7 @@ fn xtc_zero_box_policy_round_trips_frames_without_a_cell() {
     let topology = topology(12);
     let frames = [(0.0, 4_u64), (0.01, 5)].map(|(shift, step)| {
         let mut frame = source_frame(&topology, shift, step);
-        frame.geometry_mut().set_cell(None);
+        frame.set_cell(None);
         (shift, step, frame)
     });
     let mut strict = XtcWriter::new(
@@ -1028,7 +1020,9 @@ fn xtc_zero_box_policy_round_trips_frames_without_a_cell() {
     )
     .unwrap();
     assert_eq!(
-        strict.write_frame(frames[0].2.frame_view()).map_err(seen),
+        strict
+            .write_frame(frames[0].2.view(&topology))
+            .map_err(seen),
         Err(codec_error(
             TrajectoryIoErrorKind::InconsistentMetadata,
             TrajectoryIoOperation::WriteFrame,
@@ -1049,7 +1043,7 @@ fn xtc_zero_box_policy_round_trips_frames_without_a_cell() {
     )
     .unwrap();
     for (_, _, frame) in &frames {
-        writer.write_frame(frame.frame_view()).unwrap();
+        writer.write_frame(frame.view(&topology)).unwrap();
     }
     let bytes = writer.finish().unwrap().into_inner();
     let mut reader = XtcReader::new(
@@ -1058,13 +1052,13 @@ fn xtc_zero_box_policy_round_trips_frames_without_a_cell() {
         XtcReadOptions::default().with_zero_box(ZeroBoxPolicy::NoCell),
     )
     .unwrap();
-    let mut destination = reader.frame_buffer();
+    let mut destination = Geometry::default();
     for (shift, step, _) in frames {
         assert!(reader.read_next(&mut destination).unwrap());
         assert!(destination.cell().is_none());
-        assert_eq!(destination.frame_view().step(), Some(step));
+        assert_eq!(destination.step(), Some(step));
         assert_eq!(
-            destination.frame_view().time().map(|time| time.as_ps()),
+            destination.time().map(|time| time.as_ps()),
             Some(step as f64 * 0.25)
         );
         // Precision 1000 quantizes coordinates to 0.001 nm.
@@ -1097,18 +1091,18 @@ fn independently_generated_mdanalysis_xtc_matches_lossy_profile() {
             .with_source_label("mdanalysis-2.9.0-twelve-atoms.xtc"),
     )
     .unwrap();
-    let mut buffer = FrameBuffer::new(topology);
+    let mut buffer = super::blank(&topology);
     assert!(reader.read_next(&mut buffer).unwrap());
     let expected = (0..12).map(|index| index as f64 * 0.01).collect::<Vec<_>>();
     assert_x_close(&buffer, &expected, 0.0011);
     assert!(buffer.cell().is_some());
-    assert_eq!(buffer.frame_view().step(), Some(0));
+    assert_eq!(buffer.step(), Some(0));
     assert!(reader.read_next(&mut buffer).unwrap());
     let expected = (0..12)
         .map(|index| index as f64 * 0.01 + 0.001)
         .collect::<Vec<_>>();
     assert_x_close(&buffer, &expected, 0.0011);
-    assert_eq!(buffer.frame_view().step(), Some(1));
+    assert_eq!(buffer.step(), Some(1));
     assert!(!reader.read_next(&mut buffer).unwrap());
 }
 
@@ -1118,7 +1112,7 @@ fn xtc_writer_refuses_cells_outside_the_gromacs_orientation() {
     // turned cell as another box.
     let topology = topology(12);
     let mut frame = source_frame(&topology, 0.0, 0);
-    frame.geometry_mut().set_cell(Some(
+    frame.set_cell(Some(
         PeriodicCell::new(
             [
                 Vector3::new(0.0, 2.0, 0.0),
@@ -1135,7 +1129,7 @@ fn xtc_writer_refuses_cells_outside_the_gromacs_orientation() {
         TrajectoryWriteOptions::new(TrajectoryFormat::Xtc).with_source_label("rotated.xtc"),
     )
     .unwrap();
-    let error = writer.write_frame(frame.frame_view()).unwrap_err();
+    let error = writer.write_frame(frame.view(&topology)).unwrap_err();
     assert_eq!(
         codec_kind(&error),
         Some(TrajectoryIoErrorKind::UnsupportedVariant)

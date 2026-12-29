@@ -343,7 +343,9 @@ fn every_provenance_field_round_trips() {
     // all at y = z = 0.
     assert_eq!(set.len(), 2);
     assert_eq!(set.topology().atom_count(), 2);
-    assert_eq!(set.order(), None);
+    assert!(set
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     for (actual, expected) in x_angstroms(&set).iter().zip([[0.0, 3.0], [0.1, 3.1]]) {
         for (actual, expected) in actual.iter().zip(expected) {
             assert!((actual - expected).abs() <= 1e-12, "{actual} != {expected}");
@@ -384,10 +386,13 @@ fn every_provenance_field_round_trips() {
     let decoded_set = decoded.structure_set();
     assert_eq!(decoded_set.len(), 2);
     assert!(decoded_set.topology().same_layout(set.topology()));
-    assert_eq!(decoded_set.order(), set.order());
     assert_eq!(decoded_set.properties(), set.properties());
     for (decoded, original) in decoded_set.iter().zip(set.iter()) {
         assert_eq!(decoded.payload(), original.payload());
+        assert_eq!(
+            (decoded.time(), decoded.step()),
+            (original.time(), original.step())
+        );
     }
     let again = native::write(&decoded, NativeWriteOptions::default())
         .unwrap()

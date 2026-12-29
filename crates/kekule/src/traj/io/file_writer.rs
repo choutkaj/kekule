@@ -1,5 +1,5 @@
+use crate::structure::StructureView;
 use crate::traj::trajectory::reason::Reason;
-use crate::traj::FrameView;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufWriter, Seek, Write};
@@ -10,11 +10,10 @@ use std::sync::{
 };
 
 use crate::diagnostics::{GeometryField, UnrepresentablePolicy, WriteReport};
-use crate::io::write_policy::{geometries_with_cells, set_fields};
 use crate::topology::Topology;
 use crate::units::Time;
 
-use crate::structure::{Order, StructureSet};
+use crate::structure::StructureSet;
 use crate::traj::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryWriter,
@@ -448,7 +447,7 @@ impl<W: Write + Seek> TrajectoryWriter for TrajectoryStreamWriter<W> {
         self.inner.codec().shared_topology()
     }
 
-    fn write_frame(&mut self, frame: FrameView<'_>) -> Result<(), TrajectoryIoError> {
+    fn write_frame(&mut self, frame: StructureView<'_>) -> Result<(), TrajectoryIoError> {
         if self.failed {
             return Err(self.poisoned(TrajectoryIoOperation::WriteFrame));
         }
@@ -582,7 +581,7 @@ impl TrajectoryWriter for FileTrajectoryWriter {
         self.stream().shared_topology()
     }
 
-    fn write_frame(&mut self, frame: FrameView<'_>) -> Result<(), TrajectoryIoError> {
+    fn write_frame(&mut self, frame: StructureView<'_>) -> Result<(), TrajectoryIoError> {
         match &mut self.inner {
             Some(inner) => inner.write_frame(frame),
             None => unreachable!("finished path writers are consumed"),
@@ -648,14 +647,9 @@ impl Drop for FileTrajectoryWriter {
 /// and the extension names none, and
 /// [`TrajectoryIoErrorKind::UnsupportedField`] for state no trajectory
 /// format stores, which must be cleared first: set properties
-/// ([`GeometryField::SetProperties`]), column periods
-/// ([`GeometryField::SetPeriods`]), and a step or coordinate order
-/// ([`GeometryField::OrderStep`], [`GeometryField::OrderCoordinate`]).
-/// Each geometry's row of the set's columns is written where the format
-/// carries it, as a TRR frame's lambda, and is otherwise left out or
-/// refused under the properties policy ([`GeometryField::SetColumns`]);
-/// XYZ, DCD, and XTC refuse a set with cells before writing a frame.
-/// Otherwise the errors of [`create_trajectory_writer`], the codec's
+/// ([`GeometryField::SetProperties`]). Each geometry's own properties are
+/// written where the format carries them, as a TRR frame's lambda, and are
+/// otherwise left out or refused under the properties policy. Otherwise the errors of [`create_trajectory_writer`], the codec's
 /// [`TrajectoryWriter::write_frame`] and [`FileTrajectoryWriter::finish`].
 /// No file is published on error.
 pub fn write_structure_set(
@@ -664,11 +658,11 @@ pub fn write_structure_set(
     options: TrajectoryWriteOptions,
 ) -> Result<WriteReport, TrajectoryIoError> {
     let path = path.as_ref();
-    let format = resolve_format(path, &options)?;
-    check_structure_set(set, format, &options)?;
+    resolve_format(path, &options)?;
+    check_structure_set(set)?;
     let mut writer = create_trajectory_writer(path, set.shared_topology(), options)?;
     for geometry in set {
-        writer.write_frame(FrameView::from_geometry(geometry)?)?;
+        writer.write_frame(geometry)?;
     }
     let report = writer.report().clone();
     writer.finish()?;
@@ -688,17 +682,18 @@ pub fn write_structure_set(
 /// ```
 /// # use std::io::Cursor;
 /// # use kekule::math::Point3;
-/// # use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
+/// # use kekule::structure::{Positions, Geometry, StructureSet};
 /// # use kekule::units::Time;
 /// use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
 /// use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
 /// use kekule::traj::TrajectoryFormat;
 /// # let topology = kekule::smiles::to_topology("[He]")?;
 /// # let points = vec![Point3::new(1.5, 0.0, 0.0)];
-/// # let geometry = Geometry::new(Positions::from_angstrom(points)?);
+/// # let mut geometry = Geometry::new(Positions::from_angstrom(points)?);
+/// # geometry.set_time(Some(Time::from_ps(0.0)))?;
+/// # geometry.set_step(Some(0));
 /// # let mut set = StructureSet::new(topology);
-/// # set.set_order(Some(Order::Time(TimeAxis::new(Some(Vec::new()), Some(Vec::new()))?)))?;
-/// # set.push(geometry, Some(OrderPlace::Time { time: Some(Time::from_ps(0.0)), step: Some(0) }))?;
+/// # set.push(geometry)?;
 ///
 /// // A frame with a time, as read from XTC, written as DCD without it.
 /// let mut stream = Cursor::new(Vec::new());
@@ -723,52 +718,25 @@ pub fn write_structure_set_to<W: Write + Seek + ?Sized>(
     set: &StructureSet,
     options: TrajectoryWriteOptions,
 ) -> Result<WriteReport, TrajectoryIoError> {
-    if let Some(format) = options.format {
-        check_structure_set(set, format, &options)?;
-    }
+    check_structure_set(set)?;
     let mut writer = create_trajectory_stream_writer(writer, set.shared_topology(), options)?;
     for geometry in set {
-        writer.write_frame(FrameView::from_geometry(geometry)?)?;
+        writer.write_frame(geometry)?;
     }
     let report = writer.report().clone();
     writer.finish()?;
     Ok(report)
 }
 
-/// Fails for a set over a file, which lends no geometry, and for structure
-/// set state no trajectory format stores: set
-/// properties, column periods, and a step or coordinate
-/// order. A `format` that stores no cells fails for a row with cells when
-/// its properties policy fails, so that no frame is written first; TRR's
-/// frames decide about their rows.
-fn check_structure_set(
-    set: &StructureSet,
-    format: TrajectoryFormat,
-    options: &TrajectoryWriteOptions,
-) -> Result<(), TrajectoryIoError> {
-    if !set.is_in_memory() {
-        return Err(TrajectoryIoError::new(TrajectoryIoErrorKind::NotInMemory));
+/// Fails for set properties, which no trajectory format stores.
+fn check_structure_set(set: &StructureSet) -> Result<(), TrajectoryIoError> {
+    if set.properties().is_empty() {
+        Ok(())
+    } else {
+        Err(TrajectoryIoError::unsupported_field(
+            GeometryField::SetProperties,
+        ))
     }
-    let properties = match format {
-        TrajectoryFormat::Xyz => Some(options.xyz_options().properties()),
-        TrajectoryFormat::Dcd => Some(options.dcd_options().properties()),
-        TrajectoryFormat::Xtc => Some(options.xtc_options().properties()),
-        TrajectoryFormat::Trr => None,
-    };
-    let columns = properties == Some(UnrepresentablePolicy::Fail)
-        && geometries_with_cells(set).next().is_some();
-    let field = set_fields(set)
-        .into_iter()
-        .find(|&field| field != GeometryField::SetColumns)
-        .or(match set.order() {
-            Some(Order::Step(_)) => Some(GeometryField::OrderStep),
-            Some(Order::Coordinate { .. }) => Some(GeometryField::OrderCoordinate),
-            _ => None,
-        })
-        .or(columns.then_some(GeometryField::SetColumns));
-    field.map_or(Ok(()), |field| {
-        Err(TrajectoryIoError::unsupported_field(field))
-    })
 }
 
 /// Creates a strict writer of the format `options` names over a host's

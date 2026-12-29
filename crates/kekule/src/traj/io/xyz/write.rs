@@ -141,7 +141,7 @@ impl<W: Write> TrajectoryWriter for XyzWriter<W> {
         Arc::clone(&self.topology)
     }
 
-    fn write_frame(&mut self, frame: FrameView<'_>) -> Result<(), TrajectoryIoError> {
+    fn write_frame(&mut self, frame: StructureView<'_>) -> Result<(), TrajectoryIoError> {
         require_no_partial_frame(
             self.partial,
             TrajectoryIoOperation::WriteFrame,

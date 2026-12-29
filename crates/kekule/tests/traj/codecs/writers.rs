@@ -14,12 +14,14 @@ use kekule::traj::io::xtc::XtcWriter;
 use kekule::traj::io::xyz::XyzWriter;
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::{
-    FrameBuffer, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryWriter,
 };
 use kekule::units::{Length, Time};
 
 use crate::support;
+use crate::support::FrameExt as _;
+use kekule::structure::Geometry;
 use kekule::structure::Positions;
 use support::{codec_error, seen, ByteBudgetSink};
 
@@ -114,11 +116,10 @@ fn open<W: Write + Seek + 'static>(
 /// Frame `index` carrying exactly the state each codec requires: DCD the
 /// step sequence and a canonical cell, TRR step and time, XTC step, time
 /// and a cell; XYZ positions only.
-fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -> FrameBuffer {
+fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -> Geometry {
     let shift = index as f64;
-    let mut frame = FrameBuffer::new(Arc::clone(topology));
+    let mut frame = super::blank(topology);
     frame
-        .geometry_mut()
         .set_positions(
             &Positions::from_angstrom([
                 Point3::new(shift, 1.0, 2.0),
@@ -133,7 +134,7 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
         TrajectoryFormat::Xyz => {}
         TrajectoryFormat::Dcd => {
             frame.set_step(Some(index));
-            frame.geometry_mut().set_cell(Some(cell(
+            frame.set_cell(Some(cell(
                 [[10.0, 0.0, 0.0], [2.0, 11.0, 0.0], [1.0, 3.0, 12.0]],
                 Length::from_angstrom(1.0).as_nm(),
             )));
@@ -142,7 +143,7 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
             frame.set_step(Some(index));
             frame.set_time(Some(Time::from_ps(0.5 * shift))).unwrap();
             if format == TrajectoryFormat::Xtc {
-                frame.geometry_mut().set_cell(Some(cell(
+                frame.set_cell(Some(cell(
                     [[3.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 3.0]],
                     1.0,
                 )));
@@ -168,7 +169,7 @@ fn cell(vectors: [[f64; 3]; 3], nm_per_unit: f64) -> PeriodicCell {
 fn rejected_frame(
     format: TrajectoryFormat,
     topology: &Arc<Topology>,
-) -> (FrameBuffer, support::SeenError) {
+) -> (Geometry, support::SeenError) {
     let mut frame = valid_frame(format, topology, 1);
     let (kind, detail, frame_index, field) = match format {
         TrajectoryFormat::Xyz => {
@@ -181,7 +182,7 @@ fn rejected_frame(
             )
         }
         TrajectoryFormat::Dcd => {
-            frame.geometry_mut().set_cell(Some(cell(
+            frame.set_cell(Some(cell(
                 [[0.0, 10.0, 0.0], [-11.0, 2.0, 0.0], [3.0, 1.0, 12.0]],
                 Length::from_angstrom(1.0).as_nm(),
             )));
@@ -202,7 +203,7 @@ fn rejected_frame(
             )
         }
         TrajectoryFormat::Xtc => {
-            frame.geometry_mut().set_cell(None);
+            frame.set_cell(None);
             (
                 TrajectoryIoErrorKind::InconsistentMetadata,
                 "The frame has no periodic cell. XTC frames need one.",
@@ -269,11 +270,11 @@ fn every_codec_writer_rejects_a_frame_without_writing_any_of_it() {
         let (rejected, expected) = rejected_frame(format, &topology);
         for index in [0, 1] {
             let frame = valid_frame(format, &topology, index);
-            reference.write_frame(frame.frame_view()).unwrap();
-            subject.write_frame(frame.frame_view()).unwrap();
+            reference.write_frame(frame.view(&topology)).unwrap();
+            subject.write_frame(frame.view(&topology)).unwrap();
             if index == 0 {
                 assert_eq!(
-                    subject.write_frame(rejected.frame_view()).map_err(seen),
+                    subject.write_frame(rejected.view(&topology)).map_err(seen),
                     Err(expected.clone()),
                     "{format}"
                 );
@@ -291,14 +292,14 @@ fn every_codec_writer_refuses_to_continue_after_a_write_cut_off_partway() {
     for format in CODECS {
         let mut probe = open(format, Cursor::new(Vec::new()), &topology);
         probe
-            .write_frame(valid_frame(format, &topology, 0).frame_view())
+            .write_frame(valid_frame(format, &topology, 0).view(&topology))
             .unwrap();
         let first_frame_end = probe.sink().get_ref().len();
         // Three bytes into the second frame, the sink fails.
         let budget = first_frame_end + 3;
         let mut writer = open(format, ByteBudgetSink::new(budget), &topology);
         writer
-            .write_frame(valid_frame(format, &topology, 0).frame_view())
+            .write_frame(valid_frame(format, &topology, 0).view(&topology))
             .unwrap();
         let io_failure = TrajectoryIoError::io(
             TrajectoryIoOperation::WriteFrame,
@@ -307,14 +308,14 @@ fn every_codec_writer_refuses_to_continue_after_a_write_cut_off_partway() {
         .with_format(format)
         .with_source_label(label(format));
         assert_eq!(
-            writer.write_frame(valid_frame(format, &topology, 1).frame_view()),
+            writer.write_frame(valid_frame(format, &topology, 1).view(&topology)),
             Err(io_failure),
             "{format}"
         );
         assert_eq!(writer.sink().bytes().len(), budget, "{format}");
         assert_eq!(
             writer
-                .write_frame(valid_frame(format, &topology, 1).frame_view())
+                .write_frame(valid_frame(format, &topology, 1).view(&topology))
                 .map_err(seen),
             Err(partial_stream_error(
                 format,

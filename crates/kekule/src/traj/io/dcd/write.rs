@@ -255,7 +255,7 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
         })
     }
 
-    fn write_frame(&mut self, frame: FrameView<'_>) -> Result<(), TrajectoryIoError> {
+    fn write_frame(&mut self, frame: StructureView<'_>) -> Result<(), TrajectoryIoError> {
         require_no_partial_frame(
             self.partial,
             TrajectoryIoOperation::WriteFrame,

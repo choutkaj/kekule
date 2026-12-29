@@ -267,30 +267,6 @@ impl RawPropertyTable {
         self.populated.clear();
     }
 
-    /// Removes row `index` (checked by the caller), shifting later rows down
-    /// and dropping a column left without values.
-    pub(crate) fn remove_row(&mut self, index: usize) {
-        debug_assert!(index < self.len);
-        self.len -= 1;
-        let populated = &mut self.populated;
-        self.columns.retain(|key, column| {
-            let was_populated = column.is_populated_at(index);
-            column.remove(index);
-            let count = populated
-                .get_mut(key)
-                .expect("published property column must have a populated count");
-            if was_populated {
-                *count -= 1;
-            }
-            if *count == 0 {
-                populated.remove(key);
-                false
-            } else {
-                true
-            }
-        });
-    }
-
     pub(crate) fn resize_missing(&mut self, len: usize) {
         let previous_len = self.len;
         self.len = len;
@@ -392,7 +368,7 @@ impl RawPropertyTable {
     }
 }
 
-pub(super) fn validate_value_for_column(
+fn validate_value_for_column(
     column: &PropertyColumn,
     key: &PropertyKey,
     index: usize,

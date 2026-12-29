@@ -221,12 +221,9 @@ impl<R: BufRead> XyzReader<R> {
         Ok(true)
     }
 
-    pub(super) fn publish(&self, destination: &mut FrameBuffer) -> Result<(), TrajectoryIoError> {
-        destination
-            .replace_from_data(FrameData::scaled(
-                self.positions.as_slice(),
-                self.options.length_unit_scale(),
-            ))
+    pub(super) fn publish(&self, destination: &mut Geometry) -> Result<(), TrajectoryIoError> {
+        FrameData::scaled(self.positions.as_slice(), self.options.length_unit_scale())
+            .fill(destination, self.topology())
             .map_err(Into::into)
     }
 }
@@ -459,12 +456,7 @@ impl<R: BufRead> TrajectoryReader for XyzReader<R> {
         Arc::clone(&self.topology)
     }
 
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError> {
-        if !self.topology().shares_layout(destination.topology()) {
-            return Err(TrajectoryIoError::new(
-                TrajectoryIoErrorKind::TopologyMismatch,
-            ));
-        }
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError> {
         if !self.parse_next(true, None)? {
             return Ok(false);
         }

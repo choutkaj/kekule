@@ -4,11 +4,12 @@ use std::io::Cursor;
 use std::sync::{Arc, OnceLock};
 
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
+use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::DcdReader;
 use kekule::traj::io::TrajectoryIoLimits;
 use kekule::traj::io::TrajectoryOpenOptions;
-use kekule::traj::{FrameBuffer, TrajectoryReader};
+use kekule::traj::TrajectoryReader;
 use libfuzzer_sys::fuzz_target;
 
 fn topology() -> &'static Arc<Topology> {
@@ -49,7 +50,7 @@ fuzz_target!(|data: &[u8]| {
             .with_limits(limits)
             .with_source_label("fuzz-input.dcd"),
     ) {
-        let mut buffer = FrameBuffer::new(Arc::clone(topology));
+        let mut buffer = Geometry::default();
         for _ in 0..8 {
             match reader.read_next(&mut buffer) {
                 Ok(true) => {}

@@ -3,12 +3,11 @@
 mod append;
 mod dense_vectors;
 mod fingerprint;
-mod frame_buffers;
 mod frame_index;
-mod geometry_storage;
 mod growing;
+mod indexed_trajectories;
 mod loading;
-mod processing;
+mod memory_streams;
 mod readers;
 mod reference_imaging;
 mod saving;

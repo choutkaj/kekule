@@ -14,9 +14,7 @@ use crate::fixed_u32_id::FixedId;
 use crate::math::Point3;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
 use crate::structure::observation::check_log_weights;
-use crate::structure::{
-    visit_geometry, LogWeightError, StructureSet, StructureSetRead, StructureSetReadError,
-};
+use crate::structure::{LogWeightError, StructureSet, StructureView};
 use crate::topology::TopologyAtomIndex;
 use crate::units::Length;
 
@@ -119,7 +117,7 @@ impl Clustered {
 
     fn cluster_by_radius(
         &self,
-        reader: &dyn StructureSetRead,
+        set: &StructureSet,
         radius: Length,
         atoms: FitAtoms<'_>,
         options: AlignmentOptions<'_>,
@@ -137,12 +135,12 @@ impl Clustered {
             Tracker::start(run, 0, 0)?;
             return Ok(self.clustering(&[], &[]));
         };
-        let fitted = FittedAtoms::new(reader, first, &[atoms])?;
+        let fitted = FittedAtoms::new(set, first, &[atoms])?;
         check_fit_count(atoms.pair_count())?;
         let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
         let policy = options.periodic_policy();
         let tracker = Tracker::start(run, self.len(), atoms.pair_count())?;
-        let loaded = fitted.load(reader, &self.members, &tracker)?;
+        let loaded = fitted.load(set, &self.members, &tracker)?;
         let coordinates = FittedAtoms::coordinates(&loaded);
         let sets = fitted.sets[0].as_slice();
 
@@ -272,19 +270,18 @@ pub(super) struct FittedAtoms {
 pub(super) type Loaded = (Vec<Point3>, bool);
 
 impl FittedAtoms {
-    /// Checks each of `pairings` against `geometry` of `reader` and compacts
+    /// Checks each of `pairings` against `geometry` of `set` and compacts
     /// their pair sets onto the atoms any of them pairs.
     pub(super) fn new(
-        reader: &dyn StructureSetRead,
+        set: &StructureSet,
         geometry: usize,
         pairings: &[FitAtoms<'_>],
     ) -> Result<Self, ClusteringError> {
-        let pairings = visit_geometry(reader, geometry, ClusteringError::Read, |first| {
-            pairings
-                .iter()
-                .map(|atoms| Ok(atoms.pair_sets(first, first)?))
-                .collect::<Result<Vec<_>, ClusteringError>>()
-        })?;
+        let first = member(set, geometry);
+        let pairings = pairings
+            .iter()
+            .map(|atoms| Ok(atoms.pair_sets(first, first)?))
+            .collect::<Result<Vec<_>, ClusteringError>>()?;
         let mut fitted = pairings
             .iter()
             .flatten()
@@ -315,13 +312,12 @@ impl FittedAtoms {
         Ok(Self { fitted, sets })
     }
 
-    /// The fitted positions of the geometries `members` of `reader`, in
+    /// The fitted positions of the geometries `members` of `set`, in
     /// that order, loaded in ranges on the tracker's executor; cancellation
-    /// is polled before each one, and the first failing read in order is
-    /// reported.
+    /// is polled before each one.
     pub(super) fn load(
         &self,
-        reader: &dyn StructureSetRead,
+        set: &StructureSet,
         members: &[usize],
         tracker: &Tracker<'_>,
     ) -> Result<Vec<Loaded>, ClusteringError> {
@@ -333,15 +329,14 @@ impl FittedAtoms {
                 positions
                     .map(|position| {
                         tracker.poll()?;
-                        visit_geometry(reader, members[position], ClusteringError::Read, |view| {
-                            let points = view.positions().values();
-                            let points = self
-                                .fitted
-                                .iter()
-                                .map(|atom| points[*atom])
-                                .collect::<Vec<Point3>>();
-                            Ok((points, view.cell().is_some()))
-                        })
+                        let view = member(set, members[position]);
+                        let points = view.positions().values();
+                        let points = self
+                            .fitted
+                            .iter()
+                            .map(|atom| points[*atom])
+                            .collect::<Vec<Point3>>();
+                        Ok((points, view.cell().is_some()))
                     })
                     .collect::<Result<Vec<_>, ClusteringError>>()
             },
@@ -405,7 +400,6 @@ impl StructureSet {
     ///   set's layout, has fewer than three pairs, or the explicit weights of
     ///   `options` are invalid. A failed fit is wrapped in
     ///   [`AlignmentError::Item`] naming the geometry being placed.
-    /// - [`ClusteringError::Read`] when a member cannot be read.
     pub fn cluster_by_radius<'a>(
         &self,
         radius: Length,
@@ -544,8 +538,6 @@ pub enum ClusteringError {
     /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
     /// it; no partial result is returned.
     Cancelled(Cancelled),
-    /// A member cannot be read; see the source.
-    Read(StructureSetReadError),
 }
 
 impl fmt::Display for ClusteringError {
@@ -605,7 +597,6 @@ impl fmt::Display for ClusteringError {
             Self::LogWeights(error) => fmt::Display::fmt(error, formatter),
             Self::Alignment(_) => formatter.write_str("Cannot fit the members."),
             Self::Cancelled(_) => formatter.write_str("Clustering stopped."),
-            Self::Read(error) => fmt::Display::fmt(error, formatter),
         }
     }
 }
@@ -616,10 +607,15 @@ impl std::error::Error for ClusteringError {
             Self::Alignment(error) | Self::PairRmsd { source: error, .. } => Some(error.as_ref()),
             Self::Cancelled(cancelled) => Some(cancelled),
             Self::LogWeights(error) => Some(error),
-            Self::Read(error) => std::error::Error::source(error),
             _ => None,
         }
     }
+}
+
+/// Geometry `geometry` of `set`, which the members name.
+fn member(set: &StructureSet, geometry: usize) -> StructureView<'_> {
+    set.get(geometry)
+        .expect("clustering members are geometries of the set")
 }
 
 impl From<AlignmentError> for ClusteringError {

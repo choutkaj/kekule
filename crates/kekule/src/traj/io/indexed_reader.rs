@@ -13,11 +13,12 @@ use std::io::{Read, Seek, SeekFrom};
 use std::sync::Arc;
 
 use crate::diagnostics::LimitExceeded;
+use crate::structure::Geometry;
 use crate::topology::Topology;
 use crate::traj::io::DecodedGeometry;
 use crate::traj::{
-    FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
-    TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader,
+    SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
+    TrajectoryIoOperation, TrajectoryReader,
 };
 
 use super::codec::limit_error;
@@ -193,7 +194,7 @@ pub(crate) trait IndexedCodec: TrajectoryReader {
     fn publish_frame(
         &self,
         frame: Self::Frame,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError>;
 
     /// Hands over the decoded arrays of a random read. They are taken
@@ -505,10 +506,8 @@ impl<C: IndexedCodec> TrajectoryReader for IndexedReader<C> {
         self.codec.shared_topology()
     }
 
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError> {
-        if self.topology().shares_layout(destination.topology())
-            && self.codec.frame_cursor() >= self.offsets.len()
-        {
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError> {
+        if self.codec.frame_cursor() >= self.offsets.len() {
             return Ok(false);
         }
         self.codec.read_next(destination)
@@ -523,13 +522,8 @@ impl<C: IndexedCodec> SeekableTrajectoryReader for IndexedReader<C> {
     fn read_frame(
         &mut self,
         index: usize,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
-        if !self.topology().shares_layout(destination.topology()) {
-            return Err(TrajectoryIoError::new(
-                TrajectoryIoErrorKind::TopologyMismatch,
-            ));
-        }
         let frame = self.read_indexed(index)?;
         self.codec.publish_frame(frame, destination)
     }
@@ -558,7 +552,7 @@ macro_rules! indexed_reader_traits {
             /// them, even when the stream holds more.
             fn read_next(
                 &mut self,
-                destination: &mut crate::traj::FrameBuffer,
+                destination: &mut Geometry,
             ) -> Result<bool, crate::traj::TrajectoryIoError> {
                 crate::traj::TrajectoryReader::read_next(&mut self.inner, destination)
             }
@@ -572,7 +566,7 @@ macro_rules! indexed_reader_traits {
             fn read_frame(
                 &mut self,
                 index: usize,
-                destination: &mut crate::traj::FrameBuffer,
+                destination: &mut Geometry,
             ) -> Result<(), crate::traj::TrajectoryIoError> {
                 crate::traj::SeekableTrajectoryReader::read_frame(
                     &mut self.inner,

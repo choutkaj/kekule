@@ -33,7 +33,8 @@
 //! use kekule::units::Length;
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::dcd::{DcdReadOptions, DcdReader, DcdWriteOptions, DcdWriter};
-//! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
+//! use kekule::structure::{Geometry, Positions, StructureView};
+//! use kekule::traj::{TrajectoryReader, TrajectoryWriter};
 //!
 //! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
@@ -42,19 +43,19 @@
 //! let options = DcdWriteOptions::default().with_step_sequence(10, 10)?;
 //! let stream = Cursor::new(Vec::new());
 //! let mut writer = DcdWriter::new(stream, Arc::clone(&topology), options)?;
-//! let mut frame = FrameBuffer::new(Arc::clone(&topology));
+//! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! for step in [10, 20] {
 //!     let x = step as f64;
 //!     let points = [Point3::new(x, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm())];
-//!     frame.geometry_mut().set_positions(&points)?;
+//!     frame.set_positions(&points)?;
 //!     frame.set_step(Some(step));
-//!     writer.write_frame(frame.frame_view())?;
+//!     writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! }
 //! let mut stream = writer.finish()?;
 //! stream.set_position(0);
 //!
 //! let mut reader = DcdReader::new(stream, topology, DcdReadOptions::default())?;
-//! let mut frame = reader.frame_buffer();
+//! let mut frame = Geometry::default();
 //! assert!(reader.read_next(&mut frame)?);
 //! assert_eq!(frame.step(), Some(10));
 //! assert_eq!(frame.time(), None);
@@ -67,7 +68,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::traj::FrameView;
+use crate::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
@@ -77,8 +78,8 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::topology::Topology;
 use crate::traj::io::DecodedGeometry;
 use crate::traj::{
-    FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryReader, TrajectoryWriter,
 };
 
 use super::cell::standard_orientation;

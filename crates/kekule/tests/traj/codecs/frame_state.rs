@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission, WriteReport};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
-use kekule::structure::{Forces, Order, OrderPlace, Positions, StructureSet, TimeAxis, Velocities};
+use kekule::structure::{Forces, Positions, StructureSet, StructureView, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::{DcdReadOptions, DcdReader, DcdTimePolicy, DcdWriteOptions, DcdWriter};
 use kekule::traj::io::trr::{
@@ -22,13 +22,13 @@ use kekule::traj::io::{
     write_structure_set_to, FrameTimingPolicy, TrajectoryWriteOptions, ZeroBoxPolicy,
 };
 use kekule::traj::{
-    FrameView, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryWriter,
+    TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryWriter,
 };
 use kekule::units::{Area, Time};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support;
-use support::{codec_error, read_all, seen, Frame};
+use support::{codec_error, read_all, seen, Frame, FrameExt as _};
 
 const OMIT: UnrepresentablePolicy = UnrepresentablePolicy::Omit;
 
@@ -43,7 +43,7 @@ fn topology() -> Arc<Topology> {
 }
 
 /// `frame` as a writer takes it.
-fn view(frame: &Frame) -> FrameView<'_> {
+fn view(frame: &Frame) -> StructureView<'_> {
     frame.view(shared_topology())
 }
 
@@ -1007,19 +1007,12 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
 #[test]
 fn saved_structure_sets_report_occupancies_and_b_factors_once() {
     let mut set = StructureSet::new(topology());
-    set.set_order(Some(Order::Time(
-        TimeAxis::new(None, Some(Vec::new())).unwrap(),
-    )))
-    .unwrap();
     for index in 0..2 {
         let mut frame = bare_frame(index);
         set_occupancies(&mut frame);
         set_b_factors(&mut frame);
-        let place = OrderPlace::Time {
-            time: None,
-            step: Some(index as u64),
-        };
-        set.push(frame.geometry, Some(place)).unwrap();
+        frame.set_step(Some(index as u64));
+        set.push(frame).unwrap();
     }
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Dcd);
     let error =

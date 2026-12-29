@@ -31,25 +31,26 @@
 //!     XtcReadOptions, XtcReader, XtcWriteOptions, XtcWriter,
 //! };
 //! use kekule::traj::io::ZeroBoxPolicy;
-//! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
+//! use kekule::structure::{Geometry, Positions, StructureView};
+//! use kekule::traj::{TrajectoryReader, TrajectoryWriter};
 //!
 //! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
-//! let mut frame = FrameBuffer::new(Arc::clone(&topology));
+//! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! let points = vec![Point3::new(0.25, 0.5, 0.0)];
-//! frame.geometry_mut().set_positions(&points)?;
+//! frame.set_positions(&points)?;
 //! frame.set_step(Some(100));
 //! frame.set_time(Some(Time::from_ps(0.5)))?;
 //!
 //! // A frame without a cell is written as the GROMACS zero box.
 //! let options = XtcWriteOptions::default().with_zero_box(ZeroBoxPolicy::NoCell);
 //! let mut writer = XtcWriter::new(Vec::new(), Arc::clone(&topology), options)?;
-//! writer.write_frame(frame.frame_view())?;
+//! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //!
 //! let read_options = XtcReadOptions::default().with_zero_box(ZeroBoxPolicy::NoCell);
 //! let mut reader = XtcReader::new(Cursor::new(bytes), topology, read_options)?;
-//! let mut buffer = reader.frame_buffer();
+//! let mut buffer = Geometry::default();
 //! assert!(reader.read_next(&mut buffer)?);
 //! assert_eq!(buffer.step(), Some(100));
 //! assert_eq!(buffer.time().unwrap().as_ps(), 0.5);
@@ -60,7 +61,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::traj::FrameView;
+use crate::structure::{Geometry, StructureView};
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
@@ -70,8 +71,8 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::topology::Topology;
 use crate::traj::io::DecodedGeometry;
 use crate::traj::{
-    FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
-    TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
+    FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
+    TrajectoryReader, TrajectoryWriter,
 };
 
 use super::cell::{gromacs_cell, standard_orientation};

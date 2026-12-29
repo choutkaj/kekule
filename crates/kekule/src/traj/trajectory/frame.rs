@@ -1,214 +1,167 @@
-use std::sync::Arc;
+//! Publishing a decoded frame into a caller's [`Geometry`]: [`FrameData`].
 
+use crate::diagnostics::{Countable, LengthMismatch};
+use crate::math::{PeriodicCell, Point3, Vector3};
+use crate::properties::OwnerProperties;
+use crate::structure::scalars::AtomScalars;
 use crate::structure::{
-    check_bound, AsStructureView, Geometry, GeometryView, OrderPlace, RowView, SetContext,
-    Structure, StructureKind, StructureSetError, StructureView, StructureViewSealed,
+    DenseArrayError, Forces, Geometry, GeometryData, GeometryPropertiesMut, Positions,
+    StructureError, Velocities,
 };
 use crate::topology::Topology;
 use crate::units::Time;
 
-use super::TrajectoryIoError;
-use crate::diagnostics::GeometryField;
-
-/// One trajectory frame as codecs read and write it: a topology-bound
-/// [`Geometry`] with its time and MD step, borrowed without copying.
+/// Complete borrowed frame state that a decoder publishes into a caller's
+/// geometry once it has read one complete frame into its own scratch.
 ///
-/// It is the input of [`TrajectoryWriter::write_frame`](super::TrajectoryWriter::write_frame).
-/// A [`FrameBuffer`](super::FrameBuffer) lends its frame
-/// ([`FrameBuffer::frame_view`](super::FrameBuffer::frame_view)); a geometry
-/// of a time-ordered [`StructureSet`](crate::structure::StructureSet) becomes one
-/// with [`Self::from_geometry`], and any bound geometry with [`Self::new`]
-/// ([`Geometry::bind`] binds one made outside a set).
-/// Frame state reads through `Deref` (`frame.positions()`,
-/// `frame.velocities()`, ...), and [`AsStructureView`] lends it to kernels as a
-/// geometry at a time place. A frame of a set's geometry also lends the
-/// geometry's row of the set's columns ([`Self::row`]), which writers that
-/// carry per-frame values write.
-///
-/// ```
-/// use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
-/// use kekule::traj::{FrameView, MemoryTrajectoryWriter, TrajectoryWriter};
-/// use kekule::units::Time;
-///
-/// let topology = kekule::smiles::to_topology("O")?;
-/// let mut set = StructureSet::new(topology.clone());
-/// let times = Vec::new();
-/// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), Some(Vec::new()))?)))?;
-/// let place = OrderPlace::Time { time: Some(Time::from_ps(2.0)), step: Some(1000) };
-/// set.push(Geometry::new(Positions::zeros(topology.atom_count())), Some(place))?;
-///
-/// let mut writer = MemoryTrajectoryWriter::new(topology);
-/// for geometry in &set {
-///     writer.write_frame(FrameView::from_geometry(geometry)?)?;
-/// }
-/// assert_eq!(writer.into_structure_set().order(), set.order());
-/// # Ok::<(), Box<dyn std::error::Error>>(())
-/// ```
+/// [`Self::fill`] validates every field before changing the destination,
+/// reuses its allocations, and clears every field this value omits.
 #[derive(Debug, Clone, Copy)]
-pub struct FrameView<'a> {
-    topology: &'a Arc<Topology>,
-    geometry: &'a Geometry,
+pub(crate) struct FrameData<'a> {
+    positions: &'a [Point3],
+    /// The factor that converts `positions` to nm, for a decoder reading
+    /// another unit into its scratch.
+    position_scale: f64,
+    cell: Option<PeriodicCell>,
+    velocities: Option<&'a [Vector3]>,
+    forces: Option<&'a [Vector3]>,
     time: Option<Time>,
     step: Option<u64>,
-    row: Option<RowView<'a>>,
+    owner: Option<&'a OwnerProperties>,
 }
 
-impl std::ops::Deref for FrameView<'_> {
-    type Target = Geometry;
-
-    fn deref(&self) -> &Self::Target {
-        self.geometry
-    }
-}
-
-impl<'a> FrameView<'a> {
-    /// A frame of `geometry`, bound to `topology`, at `time` and `step`.
-    ///
-    /// The geometry must be bound to `topology`, as a geometry of a set of it
-    /// is. Bind a geometry made with [`Geometry::new`] first with
-    /// [`Geometry::bind`]; the frame borrows the geometry and copies nothing.
-    ///
-    /// # Errors
-    ///
-    /// [`StructureSetError::Geometry`] when the geometry does not have a
-    /// position per atom and a property row per atom and bond of `topology`,
-    /// such as an unbound geometry of a topology with bonds
-    /// ([`StructureError::BondCountMismatch`](crate::structure::StructureError::BondCountMismatch)),
-    /// and [`StructureSetError::NonFiniteTime`] for a time that is not finite.
-    pub fn new(
-        topology: &'a Arc<Topology>,
-        geometry: &'a Geometry,
-        time: Option<Time>,
-        step: Option<u64>,
-    ) -> Result<Self, StructureSetError> {
-        check_bound(topology, geometry)?;
-        Ok(Self::bound(topology, geometry, canonical_time(time)?, step))
-    }
-
-    /// A frame of a bound geometry at a canonical time.
-    pub(crate) const fn bound(
-        topology: &'a Arc<Topology>,
-        geometry: &'a Geometry,
-        time: Option<Time>,
-        step: Option<u64>,
-    ) -> Self {
+impl<'a> FrameData<'a> {
+    /// Frame data of positions in a unit that `scale` converts to nm.
+    pub(crate) const fn scaled(positions: &'a [Point3], scale: f64) -> Self {
         Self {
-            topology,
-            geometry,
-            time,
-            step,
-            row: None,
+            positions,
+            position_scale: scale,
+            cell: None,
+            velocities: None,
+            forces: None,
+            time: None,
+            step: None,
+            owner: None,
         }
     }
 
-    /// The frame of a geometry of a set or another reader: its time and step
-    /// on a time order, or neither in an unordered set, and its row of the
-    /// reader's columns.
+    /// Sets the periodic cell.
+    pub(crate) const fn with_cell(mut self, cell: PeriodicCell) -> Self {
+        self.cell = Some(cell);
+        self
+    }
+
+    /// Sets per-atom velocities in nm/ps.
+    pub(crate) const fn with_velocities(mut self, velocities: &'a [Vector3]) -> Self {
+        self.velocities = Some(velocities);
+        self
+    }
+
+    /// Sets per-atom forces in kJ/(mol·nm).
+    pub(crate) const fn with_forces(mut self, forces: &'a [Vector3]) -> Self {
+        self.forces = Some(forces);
+        self
+    }
+
+    /// Sets the simulation time.
+    pub(crate) const fn with_time(mut self, time: Time) -> Self {
+        self.time = Some(time);
+        self
+    }
+
+    /// Sets the integration step.
+    pub(crate) const fn with_step(mut self, step: u64) -> Self {
+        self.step = Some(step);
+        self
+    }
+
+    /// Frame-level owner values, such as a decoded format scalar.
+    pub(crate) const fn with_owner_properties(mut self, owner: &'a OwnerProperties) -> Self {
+        self.owner = Some(owner);
+        self
+    }
+
+    /// Replaces every field of `destination` with this frame of `topology`'s
+    /// atoms, binding it to `topology`. Every value is checked first, so a
+    /// failure leaves `destination` unchanged.
     ///
     /// # Errors
     ///
-    /// [`TrajectoryIoErrorKind::UnsupportedField`](super::TrajectoryIoErrorKind::UnsupportedField)
-    /// for a geometry that has a place on a step or coordinate order ([`GeometryField::OrderStep`],
-    /// [`GeometryField::OrderCoordinate`]): a frame cannot hold them.
-    pub fn from_geometry(view: GeometryView<'a>) -> Result<Self, TrajectoryIoError> {
-        let (time, step) = match view.place() {
-            None => (None, None),
-            Some(OrderPlace::Time { time, step }) => (time, step),
-            Some(OrderPlace::Step(_)) => {
-                return Err(TrajectoryIoError::unsupported_field(
-                    GeometryField::OrderStep,
-                ))
-            }
-            Some(OrderPlace::Coordinate { .. }) => {
-                return Err(TrajectoryIoError::unsupported_field(
-                    GeometryField::OrderCoordinate,
-                ))
+    /// [`StructureError::Positions`] when positions, velocities, or forces
+    /// have another count than the topology's atoms or a value that is not
+    /// finite, and [`StructureError::NonFiniteTime`] for a time that is not
+    /// finite.
+    pub(crate) fn fill(
+        self,
+        destination: &mut Geometry,
+        topology: &Topology,
+    ) -> Result<(), StructureError> {
+        let atoms = topology.atom_count();
+        let count = |actual: usize| {
+            if actual == atoms {
+                Ok(())
+            } else {
+                Err(StructureError::Positions(Box::new(
+                    DenseArrayError::CountMismatch(LengthMismatch::new(
+                        Countable::Row,
+                        atoms,
+                        actual,
+                    )),
+                )))
             }
         };
-        Ok(Self {
-            row: view.row(),
-            ..Self::bound(view.topology_handle(), view.payload(), time, step)
-        })
-    }
-
-    /// The topology the frame is bound to, with the view's full lifetime.
-    pub fn topology(self) -> &'a Topology {
-        self.topology
-    }
-
-    /// A shared handle to the bound topology.
-    pub fn shared_topology(self) -> Arc<Topology> {
-        Arc::clone(self.topology)
-    }
-
-    /// The borrowed geometry with the view's full lifetime.
-    pub const fn payload(self) -> &'a Geometry {
-        self.geometry
-    }
-
-    /// The simulation time, when known.
-    pub const fn time(self) -> Option<Time> {
-        self.time
-    }
-
-    /// The MD step, when known.
-    pub const fn step(self) -> Option<u64> {
-        self.step
-    }
-
-    /// The frame's row of its set's columns: per-frame values such as an
-    /// energy. `None` for a frame made with [`Self::new`] or lent by a
-    /// [`FrameBuffer`](super::FrameBuffer).
-    pub const fn row(self) -> Option<RowView<'a>> {
-        self.row
-    }
-
-    /// The frame's place on a time order: its time and step.
-    pub const fn place(self) -> OrderPlace {
-        OrderPlace::Time {
-            time: self.time,
-            step: self.step,
+        count(self.positions.len())?;
+        let scale = self.position_scale;
+        if let Some(index) = self.positions.iter().position(|point| {
+            !Point3::new(point.x * scale, point.y * scale, point.z * scale).is_finite()
+        }) {
+            return Err(DenseArrayError::NonFinite { index }.into());
         }
-    }
-
-    /// Borrows the frame as the common kernel input, with the view's full
-    /// lifetime: a geometry at its time place with its row, without a
-    /// membership.
-    pub fn as_structure_view(self) -> StructureView<'a> {
-        self.geometry.structure_view(
-            self.topology,
-            StructureKind::InSet(SetContext::new(Some(self.place()), self.row)),
-        )
-    }
-
-    /// Copies the frame out as an owned structure on the shared topology,
-    /// with its row's cells as owner values.
-    pub fn to_structure(self) -> Structure {
-        self.as_structure_view().to_structure()
-    }
-}
-
-/// `time` in ps, checked finite.
-pub(super) fn canonical_time(time: Option<Time>) -> Result<Option<Time>, StructureSetError> {
-    time.map(|time| {
-        if !time.is_finite() {
-            return Err(StructureSetError::NonFiniteTime);
+        for vectors in [self.velocities, self.forces].into_iter().flatten() {
+            count(vectors.len())?;
+            if let Some(index) = vectors.iter().position(|vector| !vector.is_finite()) {
+                return Err(DenseArrayError::NonFinite { index }.into());
+            }
         }
-        Ok(time)
-    })
-    .transpose()
-}
+        if self.time.is_some_and(|time| !time.is_finite()) {
+            return Err(StructureError::NonFiniteTime);
+        }
 
-impl StructureViewSealed for FrameView<'_> {}
-
-impl AsStructureView for FrameView<'_> {
-    fn as_structure_view(&self) -> StructureView<'_> {
-        FrameView::as_structure_view(*self)
-    }
-}
-
-impl<'a> From<FrameView<'a>> for crate::io::SdfRecordSource<'a> {
-    fn from(frame: FrameView<'a>) -> Self {
-        Self::view(frame.as_structure_view())
+        // Every check passed; publication cannot fail from here on.
+        if destination.atom_count() != atoms {
+            *destination = Geometry::new(Positions::zeros(atoms));
+        }
+        // Columns and bond rows go before binding, so a geometry bound to
+        // another topology rebinds.
+        let properties = &mut destination.data_in_place().properties;
+        GeometryPropertiesMut::new(properties).clear();
+        properties.bonds_raw_mut().resize_missing(0);
+        GeometryData::bind(destination.data_mut(), topology)
+            .expect("the geometry has a position per atom and no bond rows");
+        let data = destination.data_in_place();
+        data.positions.copy_from_validated(self.positions, scale);
+        data.cell = self.cell;
+        data.occupancies = AtomScalars::default();
+        data.b_factors = AtomScalars::default();
+        data.time = self.time;
+        data.step = self.step;
+        if let Some(owner) = self.owner {
+            *data.properties.owner_mut() = owner.clone();
+        }
+        match (self.velocities, &mut data.velocities) {
+            (Some(values), Some(stored)) => stored.set_all(values).expect("validated velocities"),
+            (Some(values), None) => {
+                data.velocities = Some(Velocities::new(values).expect("validated velocities"));
+            }
+            (None, stored) => *stored = None,
+        }
+        match (self.forces, &mut data.forces) {
+            (Some(values), Some(stored)) => stored.set_all(values).expect("validated forces"),
+            (Some(values), None) => {
+                data.forces = Some(Forces::new(values).expect("validated forces"));
+            }
+            (None, stored) => *stored = None,
+        }
+        Ok(())
     }
 }

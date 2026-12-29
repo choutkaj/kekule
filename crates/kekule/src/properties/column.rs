@@ -1,9 +1,6 @@
 //! Typed property columns.
 
-use super::{
-    validate_value_for_column, PropertyError, PropertyKey, PropertyUnit, PropertyValue,
-    PropertyValueRef,
-};
+use super::{PropertyError, PropertyUnit, PropertyValue, PropertyValueRef};
 use crate::failure::{Countable, IndexOutOfRange};
 
 /// One homogeneous optional-valued property column.
@@ -85,16 +82,6 @@ impl PropertyColumn {
             }
             Self::String(values) => values[index].as_deref().map(PropertyValueRef::String),
         })
-    }
-
-    /// Checks that `value` can be stored in this column under `key`, as
-    /// [`PropertyTableMut::set_value`] would store it.
-    pub(crate) fn check_value(
-        &self,
-        key: &PropertyKey,
-        value: &PropertyValue,
-    ) -> Result<(), PropertyError> {
-        validate_value_for_column(self, key, 0, Some(value.clone())).map(drop)
     }
 
     pub(super) fn validate(&self) -> Result<(), PropertyError> {
@@ -206,23 +193,6 @@ impl PropertyColumn {
             Self::Int(values) => values.resize(len, None),
             Self::Real { values, .. } => values.resize(len, None),
             Self::String(values) => values.resize(len, None),
-        }
-    }
-
-    pub(super) fn remove(&mut self, index: usize) {
-        match self {
-            Self::Bool(values) => {
-                values.remove(index);
-            }
-            Self::Int(values) => {
-                values.remove(index);
-            }
-            Self::Real { values, .. } => {
-                values.remove(index);
-            }
-            Self::String(values) => {
-                values.remove(index);
-            }
         }
     }
 

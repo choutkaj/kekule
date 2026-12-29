@@ -55,7 +55,7 @@ use crate::io::write_policy::{
 };
 use crate::math::{PeriodicCell, PeriodicCellError, Point3};
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
-use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};
+use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use crate::topology::{
     is_water, ChainId, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueId,
     Topology, TopologyAtomIndex,
@@ -279,7 +279,7 @@ fn fail(issue: PdbWriteErrorKind) -> FormatError {
 /// One PDB entry to write: a structure or a structure set, and the
 /// provenance whose metal coordination it states.
 ///
-/// Convert from `&Structure`, `&StructureSet`, [`GeometryView`],
+/// Convert from `&Structure`, `&StructureSet`, [`StructureView`],
 /// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
 /// or `&StructureSetInterpretation`; all but the first three keep their
 /// source's provenance. [`Self::structure`] accepts
@@ -360,10 +360,10 @@ impl<'a> From<&'a StructureSet> for PdbSource<'a> {
     }
 }
 
-impl<'a> From<GeometryView<'a>> for PdbSource<'a> {
-    fn from(geometry: GeometryView<'a>) -> Self {
+impl<'a> From<StructureView<'a>> for PdbSource<'a> {
+    fn from(view: StructureView<'a>) -> Self {
         Self {
-            content: Content::Structure(geometry.as_structure_view()),
+            content: Content::Structure(view),
             provenance: None,
         }
     }
@@ -430,9 +430,6 @@ pub(crate) fn write_pdb_to<'a>(
             if set.is_empty() {
                 return Err(fail(PdbWriteErrorKind::EmptyStructureSet));
             }
-            if !set.is_in_memory() {
-                return Err(fail(PdbWriteErrorKind::GeometriesNotInMemory));
-            }
             let unrepresentable = |(geometry, field)| {
                 fail(PdbWriteErrorKind::UnrepresentableGeometry { geometry, field })
             };
@@ -440,10 +437,7 @@ pub(crate) fn write_pdb_to<'a>(
                 .map_err(unrepresentable)?;
             record_structure_set_properties(set, options.properties, &mut omissions)
                 .map_err(unrepresentable)?;
-            let views = set
-                .iter()
-                .map(|geometry| geometry.as_structure_view())
-                .collect();
+            let views = set.iter().collect();
             (views, true)
         }
     };

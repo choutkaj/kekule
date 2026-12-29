@@ -565,9 +565,9 @@ impl<R: Read + Seek> TrrReader<R> {
         forces: &[Vector3],
         properties: &OwnerProperties,
         decoded: &TrrDecodedFrame,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
-        let mut data = FrameData::new(positions)
+        let mut data = FrameData::scaled(positions, 1.0)
             .with_time(Time::from_ps(decoded.header.time))
             .with_step(decoded.header.step)
             .with_owner_properties(properties);
@@ -580,7 +580,7 @@ impl<R: Read + Seek> TrrReader<R> {
         if decoded.header.has_forces() {
             data = data.with_forces(forces);
         }
-        destination.replace_from_data(data).map_err(Into::into)
+        data.fill(destination, self.topology()).map_err(Into::into)
     }
 
     pub(super) fn position(
@@ -612,12 +612,7 @@ impl<R: Read + Seek> TrajectoryReader for TrrReader<R> {
         Arc::clone(&self.topology)
     }
 
-    fn read_next(&mut self, destination: &mut FrameBuffer) -> Result<bool, TrajectoryIoError> {
-        if !self.topology().shares_layout(destination.topology()) {
-            return Err(TrajectoryIoError::new(
-                TrajectoryIoErrorKind::TopologyMismatch,
-            ));
-        }
+    fn read_next(&mut self, destination: &mut Geometry) -> Result<bool, TrajectoryIoError> {
         let offset = if self.pending_header.is_some() {
             self.current_header_offset
         } else {

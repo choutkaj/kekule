@@ -16,11 +16,9 @@ use kekule::provenance::EntityKind;
 use kekule::sdf::{self, SdfDataField, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles::{self, SmilesWriteMode, SmilesWriteOptions};
 use kekule::structure::{
-    Forces, Geometry, Order, Positions, Structure, StructureSet, StructureView, TimeAxis,
-    Velocities,
+    Forces, Geometry, Positions, Structure, StructureSet, StructureView, Velocities,
 };
 use kekule::topology::Topology;
-use kekule::traj::FrameView;
 use kekule::units::{Length, Time};
 
 fn molecule(source: &str) -> kekule::molecule::Molecule {
@@ -681,8 +679,8 @@ fn data_fields(records: &[SdfRecordInterpretation]) -> Vec<Vec<(String, String)>
 }
 
 #[test]
-fn sdf_writes_an_unordered_set_without_fields() {
-    // The geometries of an unordered set write no field.
+fn sdf_writes_a_set_without_properties_without_fields() {
+    // The geometries of a set without own properties write no field.
     let set = conformer_set();
     let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
     assert!(report.is_empty());
@@ -690,7 +688,11 @@ fn sdf_writes_an_unordered_set_without_fields() {
     let records = interpret_records(&text);
     assert_eq!(data_fields(&records), [Vec::new(), Vec::new()]);
     // So does each geometry alone, and a Molfile of it loses nothing.
-    let (single, report) = sdf::write([set.get(1).unwrap()], SdfWriteOptions::default()).unwrap();
+    let (single, report) = sdf::write(
+        [sdf::SdfRecordSource::view(set.get(1).unwrap())],
+        SdfWriteOptions::default(),
+    )
+    .unwrap();
     assert!(report.is_empty());
     assert!(!single.contains("kekule."), "{single}");
     let (_, report) = molfile::write(
@@ -703,7 +705,7 @@ fn sdf_writes_an_unordered_set_without_fields() {
 
 #[test]
 fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
-    use kekule::properties::{PropertyColumn, PropertyKey};
+    use kekule::properties::PropertyColumn;
     // Records an earlier writer gave a distribution, a member marker, and a
     // malformed weight.
     let old = [
@@ -724,8 +726,8 @@ fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
     let first = fields(&old);
     let second = fields(&outside);
     let records = [
-        sdf::SdfRecordSource::from(set.get(0).unwrap()).with_data_fields(&first),
-        sdf::SdfRecordSource::from(set.get(1).unwrap()).with_data_fields(&second),
+        sdf::SdfRecordSource::view(set.get(0).unwrap()).with_data_fields(&first),
+        sdf::SdfRecordSource::view(set.get(1).unwrap()).with_data_fields(&second),
     ];
     // The writer reserves none of the names: they are a caller's fields.
     let (text, report) = sdf::write(records, SdfWriteOptions::default()).unwrap();
@@ -739,19 +741,22 @@ fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
     };
     assert_eq!(data_fields(&records), [owned(&old), owned(&outside)]);
     // The records form a structure set of both geometries, which has no
-    // distribution to state; the fields become ordinary columns, a field of
-    // another type in each record a text column.
+    // distribution to state; the fields become the geometries' ordinary own
+    // properties, a field of another type in each record a text one.
     let read = sdf::structure_set(&records).unwrap();
     assert_eq!(read.len(), 2);
-    assert_eq!(read.order(), None);
+    assert!(read
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     for (left, right) in read.iter().zip(set.iter()) {
         assert_eq!(left.positions(), right.positions());
     }
-    let column = |name: &str| {
-        read.columns()
-            .get(&PropertyKey::new(name).unwrap())
-            .cloned()
-    };
+    let column = |name: &str| column_of(&read, name);
+    assert_eq!(read.get(0).unwrap().properties().owner().len(), old.len());
+    assert_eq!(
+        read.get(1).unwrap().properties().owner().len(),
+        outside.len()
+    );
     assert_eq!(
         column("kekule.weight"),
         Some(PropertyColumn::String(vec![
@@ -778,26 +783,52 @@ fn sdf_reads_the_old_distribution_fields_as_ordinary_data() {
             values: vec![Some(-2.5), None]
         })
     );
-    // Writing the set again writes the columns as the fields.
+    // Writing the set again writes the properties as the fields.
     let rewritten = sdf::write(&read, SdfWriteOptions::default()).unwrap().0;
+    assert_eq!(data_fields(&interpret_records(&rewritten)), {
+        let mut sorted = [owned(&old), owned(&outside)];
+        for record in &mut sorted {
+            record.sort();
+        }
+        sorted
+    });
     let reread = sdf::structure_set(&interpret_records(&rewritten)).unwrap();
-    assert_eq!(reread.columns(), read.columns());
+    assert_eq!(owners(&reread), owners(&read));
 }
 
-/// [`conformer_set`] with the column `name` of `column`'s two cells.
+/// [`conformer_set`] whose two geometries have the own values of `column`'s
+/// two cells under `name`, a missing cell giving no value.
 fn with_column(name: &str, column: kekule::properties::PropertyColumn) -> StructureSet {
     let mut set = conformer_set();
-    set.columns_mut()
-        .insert(kekule::properties::PropertyKey::new(name).unwrap(), column)
-        .unwrap();
+    insert_column(&mut set, name, &column);
     set
 }
 
-/// The column `name` of `set`.
+/// Gives each geometry of `set` its cell of `column` as its own value `name`.
+fn insert_column(set: &mut StructureSet, name: &str, column: &kekule::properties::PropertyColumn) {
+    let key = kekule::properties::PropertyKey::new(name).unwrap();
+    for index in 0..set.len() {
+        if let Some(value) = column.value(index).unwrap() {
+            set.get_mut(index)
+                .unwrap()
+                .properties_mut()
+                .owner_mut()
+                .insert(key.clone(), value)
+                .unwrap();
+        }
+    }
+}
+
+/// The own values `name` of the geometries of `set`, as a column.
 fn column_of(set: &StructureSet, name: &str) -> Option<kekule::properties::PropertyColumn> {
-    set.columns()
-        .get(&kekule::properties::PropertyKey::new(name).unwrap())
-        .cloned()
+    set.column(&kekule::properties::PropertyKey::new(name).unwrap())
+}
+
+/// The own properties of each geometry of `set`.
+fn owners(set: &StructureSet) -> Vec<kekule::properties::OwnerProperties> {
+    set.iter()
+        .map(|geometry| geometry.properties().owner().clone())
+        .collect()
 }
 
 #[test]
@@ -823,7 +854,7 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
     assert_eq!(
         error.detail(),
         Some(&FormatErrorDetail::UnrepresentableState(
-            GeometryField::SetColumns
+            GeometryField::Properties
         ))
     );
     let omit = MolfileWriteOptions::default().with_properties(UnrepresentablePolicy::Omit);
@@ -832,7 +863,7 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
     assert_eq!(
         report.omissions(),
         [WriteOmission::GeometryState {
-            field: GeometryField::SetColumns,
+            field: GeometryField::Properties,
             geometries: 2
         }]
     );
@@ -847,10 +878,10 @@ fn sdf_unit_fields_need_room_in_a_property_key() {
         ),
     ];
     let bare = conformer_set();
-    let records = [sdf::SdfRecordSource::from(bare.get(0).unwrap()).with_data_fields(&fields)];
+    let records = [sdf::SdfRecordSource::view(bare.get(0).unwrap()).with_data_fields(&fields)];
     let text = sdf::write(records, SdfWriteOptions::default()).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
-    assert_eq!(read.columns().iter().count(), 1);
+    assert_eq!(read.get(0).unwrap().properties().owner().len(), 1);
     assert_eq!(
         column_of(&read, &long),
         Some(PropertyColumn::Real {
@@ -895,9 +926,7 @@ fn sdf_carries_no_types_so_text_that_reads_as_a_number_comes_back_as_one() {
         ("flag", text(["true", "false"])),
         ("label", text(["1", "a"])),
     ] {
-        set.columns_mut()
-            .insert(kekule::properties::PropertyKey::new(name).unwrap(), column)
-            .unwrap();
+        insert_column(&mut set, name, &column);
     }
     let written = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&written)).unwrap();
@@ -942,7 +971,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
     ];
     let fields = rows.map(|row| row.map(|(name, value)| SdfDataField::new(name, value)));
     let records = fields.iter().enumerate().map(|(index, fields)| {
-        sdf::SdfRecordSource::from(set.get(index % 2).unwrap()).with_data_fields(fields)
+        sdf::SdfRecordSource::view(set.get(index % 2).unwrap()).with_data_fields(fields)
     });
     let text = sdf::write(records, SdfWriteOptions::default()).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&text)).unwrap();
@@ -965,7 +994,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
         column_of(&read, "mixed"),
         Some(reals(vec![Some(1.0), None, Some(2.5)]))
     );
-    // A field of only missing values gives no column.
+    // A field of only missing values gives no value.
     assert_eq!(column_of(&read, "pose"), None);
     // Text keeps the token.
     assert_eq!(
@@ -977,7 +1006,7 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
         ))
     );
 
-    // A missing cell writes no field, and the column stays numeric.
+    // A missing value writes no field, and the field stays numeric.
     let written = sdf::write(&read, SdfWriteOptions::default()).unwrap().0;
     let records = interpret_records(&written);
     assert!(records[1]
@@ -985,11 +1014,11 @@ fn sdf_missing_tokens_in_a_field_of_numbers_are_missing_cells() {
         .iter()
         .all(|field| field.name() != "score"));
     let reread = sdf::structure_set(&records).unwrap();
-    assert_eq!(reread.columns(), read.columns());
+    assert_eq!(owners(&reread), owners(&read));
 }
 
 #[test]
-fn sdf_refuses_a_cell_named_like_the_unit_field_of_a_real_cell() {
+fn sdf_refuses_a_property_named_like_the_unit_field_of_a_real_property() {
     use kekule::properties::{PropertyColumn, PropertyKey};
     let mut set = with_column(
         "x",
@@ -998,12 +1027,11 @@ fn sdf_refuses_a_cell_named_like_the_unit_field_of_a_real_cell() {
             values: vec![Some(1.0), Some(2.0)],
         },
     );
-    set.columns_mut()
-        .insert(
-            PropertyKey::new("x.unit").unwrap(),
-            PropertyColumn::String(vec![Some("A".to_owned()), None]),
-        )
-        .unwrap();
+    insert_column(
+        &mut set,
+        "x.unit",
+        &PropertyColumn::String(vec![Some("A".to_owned()), None]),
+    );
     let omit = MolfileWriteOptions::default().with_properties(UnrepresentablePolicy::Omit);
     for options in [SdfWriteOptions::default(), SdfWriteOptions::from(omit)] {
         let error = sdf::write(&set, options).unwrap_err();
@@ -1015,17 +1043,22 @@ fn sdf_refuses_a_cell_named_like_the_unit_field_of_a_real_cell() {
             })
         );
     }
-    // Without the real cell, the name is an ordinary one.
-    set.columns_mut()
-        .remove(&PropertyKey::new("x").unwrap())
-        .unwrap();
+    // Without the real value, the name is an ordinary one.
+    for index in 0..set.len() {
+        set.get_mut(index)
+            .unwrap()
+            .properties_mut()
+            .owner_mut()
+            .remove(&PropertyKey::new("x").unwrap())
+            .unwrap();
+    }
     let written = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
     let read = sdf::structure_set(&interpret_records(&written)).unwrap();
-    assert_eq!(read.columns(), set.columns());
+    assert_eq!(owners(&read), owners(&set));
 }
 
 #[test]
-fn sdf_a_field_repeated_in_a_record_is_no_column() {
+fn sdf_a_field_repeated_in_a_record_is_no_geometry_property() {
     use kekule::properties::PropertyColumn;
     let set = conformer_set();
     let first = [
@@ -1038,8 +1071,8 @@ fn sdf_a_field_repeated_in_a_record_is_no_column() {
         SdfDataField::new("rank", "5"),
     ];
     let records = [
-        sdf::SdfRecordSource::from(set.get(0).unwrap()).with_data_fields(&first),
-        sdf::SdfRecordSource::from(set.get(1).unwrap()).with_data_fields(&second),
+        sdf::SdfRecordSource::view(set.get(0).unwrap()).with_data_fields(&first),
+        sdf::SdfRecordSource::view(set.get(1).unwrap()).with_data_fields(&second),
     ];
     let text = sdf::write(records, SdfWriteOptions::default()).unwrap().0;
     let records = interpret_records(&text);
@@ -1053,8 +1086,8 @@ fn sdf_a_field_repeated_in_a_record_is_no_column() {
     assert_eq!(records[0].data_fields().len(), 3);
 }
 
-/// One-atom methane frames with exactly one piece of frame state each:
-/// none, time, MD step, velocities, forces.
+/// One-atom methane geometries with exactly one piece of geometry state each:
+/// none, a time of 2 ps, MD step 7, velocities, forces.
 struct StatefulFrames {
     topology: Arc<Topology>,
     geometries: Vec<Geometry>,
@@ -1064,6 +1097,11 @@ impl StatefulFrames {
     fn new() -> Self {
         let topology = structure("C", &[[0.0; 3]]).shared_topology();
         let mut geometries = vec![Geometry::new(Positions::zeros(1)); 5];
+        for geometry in &mut geometries {
+            geometry.bind(&topology).unwrap();
+        }
+        geometries[1].set_time(Some(Time::from_ps(2.0))).unwrap();
+        geometries[2].set_step(Some(7));
         let zero = || vec![Vector3::new(0.0, 0.0, 0.0)];
         let velocities = Velocities::new(zero()).unwrap();
         geometries[3].set_velocities(Some(velocities)).unwrap();
@@ -1075,28 +1113,26 @@ impl StatefulFrames {
         }
     }
 
-    /// The frames, the second at 2 ps and the third at MD step 7.
-    fn views(&self) -> Vec<FrameView<'_>> {
+    /// The geometries viewed with their topology.
+    fn views(&self) -> Vec<StructureView<'_>> {
         self.geometries
             .iter()
-            .enumerate()
-            .map(|(index, geometry)| {
-                let time = (index == 1).then(|| Time::from_ps(2.0));
-                let step = (index == 2).then_some(7);
-                FrameView::new(&self.topology, geometry, time, step).unwrap()
-            })
+            .map(|geometry| StructureView::new(&self.topology, geometry).unwrap())
             .collect()
     }
 }
 
-/// The structure `view` borrows, without the velocities and forces that
-/// `to_structure` keeps: what a writer gives once a geometry's state is
-/// omitted.
+/// The structure `view` borrows, without the time, MD step, velocities,
+/// forces, and own properties that `to_structure` keeps: what a writer
+/// gives once a geometry's state is omitted.
 fn bare_structure(view: StructureView<'_>) -> Structure {
     let mut structure = view.to_structure();
     let mut geometry = structure.geometry_mut();
+    geometry.set_time(None).unwrap();
+    geometry.set_step(None);
     geometry.take_velocities();
     geometry.take_forces();
+    geometry.properties_mut().owner_mut().clear();
     structure
 }
 
@@ -1126,17 +1162,17 @@ fn write_structure(
 }
 
 #[test]
-fn structure_writers_fail_on_geometry_and_frame_state_unless_told_to_omit_it() {
+fn structure_writers_fail_on_geometry_state_unless_told_to_omit_it() {
     use GeometryField::{Forces as ForceField, Step, Time, Velocities as VelocityField};
     let frames = StatefulFrames::new();
     let frames = frames.views();
     // Expected detail per writer (Molfile, SDF, mmCIF).
     let rows: [(StructureView<'_>, [Option<GeometryField>; 3]); 5] = [
-        (frames[0].as_structure_view(), [None; 3]),
-        (frames[1].as_structure_view(), [Some(Time); 3]),
-        (frames[2].as_structure_view(), [Some(Step); 3]),
-        (frames[3].as_structure_view(), [Some(VelocityField); 3]),
-        (frames[4].as_structure_view(), [Some(ForceField); 3]),
+        (frames[0], [None; 3]),
+        (frames[1], [Some(Time); 3]),
+        (frames[2], [Some(Step); 3]),
+        (frames[3], [Some(VelocityField); 3]),
+        (frames[4], [Some(ForceField); 3]),
     ];
     let formats = [Format::Molfile, Format::Sdf, Format::Mmcif];
     for (row, (view, expected)) in rows.into_iter().enumerate() {
@@ -1144,8 +1180,8 @@ fn structure_writers_fail_on_geometry_and_frame_state_unless_told_to_omit_it() {
         let plain = write_structure(bare.as_structure_view(), UnrepresentablePolicy::Fail);
         let failed = write_structure(view, UnrepresentablePolicy::Fail);
         let omitted = write_structure(view, UnrepresentablePolicy::Omit);
-        // A standalone structure keeps the frame's velocities and forces,
-        // and the writers hold them to the same policy.
+        // A standalone structure keeps the geometry's state, and the writers
+        // hold it to the same policy.
         let structure = view.to_structure();
         let standalone_failed =
             write_structure(structure.as_structure_view(), UnrepresentablePolicy::Fail);
@@ -1171,23 +1207,15 @@ fn structure_writers_fail_on_geometry_and_frame_state_unless_told_to_omit_it() {
                         plain[writer].as_ref().unwrap(),
                         "row {row}, {format}"
                     );
-                    if matches!(field, VelocityField | ForceField) {
-                        let error = standalone_failed[writer].as_ref().unwrap_err();
-                        assert_eq!(
-                            (error.kind(), error.detail()),
-                            (
-                                DiagnosticKind::Unsupported,
-                                Some(&FormatErrorDetail::UnrepresentableState(field)),
-                            ),
-                            "row {row}, {format}"
-                        );
-                    } else {
-                        assert_eq!(
-                            standalone_failed[writer].as_ref().unwrap(),
-                            plain[writer].as_ref().unwrap(),
-                            "row {row}, {format}"
-                        );
-                    }
+                    let error = standalone_failed[writer].as_ref().unwrap_err();
+                    assert_eq!(
+                        (error.kind(), error.detail()),
+                        (
+                            DiagnosticKind::Unsupported,
+                            Some(&FormatErrorDetail::UnrepresentableState(field)),
+                        ),
+                        "row {row}, {format}"
+                    );
                     assert_eq!(
                         standalone_omitted[writer].as_ref().unwrap(),
                         plain[writer].as_ref().unwrap(),
@@ -1202,40 +1230,61 @@ fn structure_writers_fail_on_geometry_and_frame_state_unless_told_to_omit_it() {
             }
         }
     }
-    let error = sdf::write(frames.clone(), SdfWriteOptions::default()).unwrap_err();
+    let error = sdf::write(
+        frames.iter().copied().map(sdf::SdfRecordSource::view),
+        SdfWriteOptions::default(),
+    )
+    .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the SDF output in record 2. The time of the geometry has no SDF representation."
+        "Cannot write the SDF output in record 2. The time of the structure has no SDF representation."
     );
     let error = molfile::write(
-        molfile::MolfileSource::structure(&frames[2].as_structure_view()),
+        molfile::MolfileSource::structure(&frames[2]),
         MolfileWriteOptions::default(),
     )
     .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the Molfile output. The MD step of the geometry has no Molfile representation."
+        "Cannot write the Molfile output. The MD step of the structure has no Molfile representation."
     );
 }
 
-/// A three-step optimization history and a two-point distance scan of one
-/// methane carbon.
+/// A three-step optimization history whose geometries have the own integer
+/// `step` 0, 4, and 9, and a two-point distance scan whose geometries have
+/// the own real `distance` 1.25 and 1.5 A, of one methane carbon.
 fn methane_series() -> (StructureSet, StructureSet) {
+    use kekule::properties::{PropertyKey, PropertyValue};
     let topology = structure("C", &[[0.0; 3]]).shared_topology();
-    let geometries = |count| (0..count).map(|_| Geometry::new(Positions::zeros(1)));
-    let mut history = StructureSet::from_geometries(Arc::clone(&topology), geometries(3)).unwrap();
-    history.set_order(Some(Order::Step(vec![0, 4, 9]))).unwrap();
-    let mut scan = StructureSet::from_geometries(topology, geometries(2)).unwrap();
-    scan.set_order(Some(Order::Coordinate {
-        unit: PropertyUnit::Angstrom,
-        values: vec![1.25, 1.5],
-    }))
-    .unwrap();
+    let geometries = |name: &str, values: Vec<PropertyValue>| {
+        values
+            .into_iter()
+            .map(|value| {
+                let mut geometry = Geometry::new(Positions::zeros(1));
+                geometry
+                    .properties_mut()
+                    .owner_mut()
+                    .insert(PropertyKey::new(name).unwrap(), value)
+                    .unwrap();
+                geometry
+            })
+            .collect::<Vec<_>>()
+    };
+    let steps = [0, 4, 9].map(PropertyValue::Int).to_vec();
+    let history =
+        StructureSet::from_geometries(Arc::clone(&topology), geometries("step", steps)).unwrap();
+    let distances = [1.25, 1.5]
+        .map(|value| PropertyValue::Real {
+            value,
+            unit: PropertyUnit::Angstrom,
+        })
+        .to_vec();
+    let scan = StructureSet::from_geometries(topology, geometries("distance", distances)).unwrap();
     (history, scan)
 }
 
 #[test]
-fn sdf_ordered_geometries_carry_their_step_or_coordinate_through_data_fields() {
+fn sdf_geometries_carry_their_own_properties_through_data_fields() {
     let (history, scan) = methane_series();
     let field = |name: &str, value: &str| (name.to_owned(), value.to_owned());
     // A methane carbon at the origin, then `fields`.
@@ -1253,63 +1302,51 @@ fn sdf_ordered_geometries_carry_their_step_or_coordinate_through_data_fields() {
     assert_eq!(
         text,
         ["0", "4", "9"]
-            .map(|step| record(&[(sdf::STEP_FIELD, step)]))
+            .map(|step| record(&[("step", step)]))
             .concat()
     );
     assert_eq!(
         data_fields(&interpret_records(&text)),
         [
-            vec![field(sdf::STEP_FIELD, "0")],
-            vec![field(sdf::STEP_FIELD, "4")],
-            vec![field(sdf::STEP_FIELD, "9")],
+            vec![field("step", "0")],
+            vec![field("step", "4")],
+            vec![field("step", "9")],
         ]
     );
     let text = sdf::write(&scan, SdfWriteOptions::default()).unwrap().0;
     assert_eq!(
         text,
         ["1.25", "1.5"]
-            .map(|coordinate| {
-                record(&[
-                    (sdf::COORDINATE_FIELD, coordinate),
-                    (sdf::COORDINATE_UNIT_FIELD, "A"),
-                ])
-            })
+            .map(|distance| record(&[("distance", distance), ("distance.unit", "A")]))
             .concat()
     );
     assert_eq!(
         data_fields(&interpret_records(&text)),
         [
-            vec![
-                field(sdf::COORDINATE_FIELD, "1.25"),
-                field(sdf::COORDINATE_UNIT_FIELD, "A"),
-            ],
-            vec![
-                field(sdf::COORDINATE_FIELD, "1.5"),
-                field(sdf::COORDINATE_UNIT_FIELD, "A"),
-            ],
+            vec![field("distance", "1.25"), field("distance.unit", "A")],
+            vec![field("distance", "1.5"), field("distance.unit", "A")],
         ]
     );
 
     // A caller's fields come first, such as a geometry's energy, but cannot
-    // give a geometry another place.
+    // repeat a name of the geometry's properties.
     let energy = [SdfDataField::new("energy", "-3.5")];
-    let geometry = sdf::SdfRecordSource::from(history.get(1).unwrap()).with_data_fields(&energy);
+    let geometry = sdf::SdfRecordSource::view(history.get(1).unwrap()).with_data_fields(&energy);
     let text = sdf::write([geometry], SdfWriteOptions::default())
         .unwrap()
         .0;
-    assert_eq!(text, record(&[("energy", "-3.5"), (sdf::STEP_FIELD, "4")]));
+    assert_eq!(text, record(&[("energy", "-3.5"), ("step", "4")]));
     assert_eq!(
         data_fields(&interpret_records(&text)),
-        [vec![field("energy", "-3.5"), field(sdf::STEP_FIELD, "4")]]
+        [vec![field("energy", "-3.5"), field("step", "4")]]
     );
-    for name in [
-        sdf::STEP_FIELD,
-        sdf::COORDINATE_FIELD,
-        sdf::COORDINATE_UNIT_FIELD,
+    for (set, name) in [
+        (&history, "step"),
+        (&scan, "distance"),
+        (&scan, "distance.unit"),
     ] {
         let fields = [SdfDataField::new(name, "1")];
-        let geometry =
-            sdf::SdfRecordSource::from(history.get(0).unwrap()).with_data_fields(&fields);
+        let geometry = sdf::SdfRecordSource::view(set.get(0).unwrap()).with_data_fields(&fields);
         assert_eq!(
             described(sdf::write([geometry], SdfWriteOptions::default()).unwrap_err()),
             (
@@ -1317,86 +1354,11 @@ fn sdf_ordered_geometries_carry_their_step_or_coordinate_through_data_fields() {
                 Some(FormatErrorDetail::DataField {
                     name: name.to_owned()
                 }),
-                format!("The data field {name:?} is reserved for the data of the geometry."),
+                format!(
+                    "The data field {name:?} of the geometry's properties is already in the record."
+                ),
             )
         );
-    }
-}
-
-#[test]
-fn single_structure_writers_fail_on_a_geometry_place_unless_told_to_omit_it() {
-    let (history, scan) = methane_series();
-    let omit = UnrepresentablePolicy::Omit;
-    for (set, field, name) in [
-        (&history, GeometryField::OrderStep, "order step"),
-        (&scan, GeometryField::OrderCoordinate, "order coordinate"),
-    ] {
-        let geometry = set.get(1).unwrap();
-        let view = geometry.as_structure_view();
-        let plain = geometry.to_structure();
-        let state = Some(FormatErrorDetail::UnrepresentableState(field));
-
-        let error = molfile::write(
-            molfile::MolfileSource::structure(&view),
-            MolfileWriteOptions::default(),
-        )
-        .unwrap_err();
-        assert_eq!(
-            (error.kind(), error.detail().cloned()),
-            (DiagnosticKind::Unsupported, state.clone())
-        );
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "Cannot write the Molfile output. The {name} of the geometry has no Molfile representation."
-            )
-        );
-        // Omitting the place writes exactly the bare structure.
-        assert_eq!(
-            molfile::write(
-                molfile::MolfileSource::structure(&view),
-                MolfileWriteOptions::default().with_geometry_metadata(omit),
-            )
-            .unwrap()
-            .0,
-            molfile::write(&plain, MolfileWriteOptions::default())
-                .unwrap()
-                .0
-        );
-
-        let error = mmcif::write(
-            [mmcif::MmcifBlockSource::structure(&view)],
-            MmcifWriteOptions::default(),
-        )
-        .unwrap_err();
-        assert_eq!(
-            (error.kind(), error.detail().cloned()),
-            (DiagnosticKind::Unsupported, state)
-        );
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "Cannot write the mmCIF output. The {name} of the geometry has no mmCIF representation."
-            )
-        );
-        let (text, report) = mmcif::write(
-            [mmcif::MmcifBlockSource::structure(&view)],
-            MmcifWriteOptions::default().with_geometry_metadata(omit),
-        )
-        .unwrap();
-        assert_eq!(
-            report.omissions(),
-            [WriteOmission::GeometryState {
-                field,
-                geometries: 1
-            }]
-        );
-        let (bare, _) = mmcif::write(
-            [mmcif::MmcifBlockSource::structure(&plain)],
-            MmcifWriteOptions::default(),
-        )
-        .unwrap();
-        assert_eq!(text, bare);
     }
 }
 
@@ -1521,7 +1483,7 @@ fn mmcif_writes_a_whole_periodic_cell_as_p1_and_reads_it_back() {
         .unwrap()
         .structure_set()
         .iter()
-        .map(|member| member.as_structure_view().cell().is_some())
+        .map(|member| member.cell().is_some())
         .collect::<Vec<_>>();
     assert_eq!(members, [true, true]);
     set.get_mut(1).unwrap().set_cell(None);
@@ -1813,7 +1775,10 @@ fn mmcif_distinguishes_independent_structures_from_a_structure_set() {
         .unwrap();
     assert_eq!(parsed.reports().len(), 2);
     assert_eq!(parsed.structure_set().len(), 2);
-    assert_eq!(parsed.structure_set().order(), None);
+    assert!(parsed
+        .structure_set()
+        .iter()
+        .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
     let topology = parsed.structure_set().topology();
     assert_eq!(topology.instance_count(), 1);
     assert_eq!(
@@ -2482,7 +2447,7 @@ type ViewCase<'a> = (
 );
 
 /// The Molfile, SDF, mmCIF, and PDB writers' outcomes for one view with
-/// geometry state set to `policy`.
+/// geometry state and properties set to `policy`.
 fn view_outcomes(
     view: StructureView<'_>,
     policy: UnrepresentablePolicy,
@@ -2490,19 +2455,29 @@ fn view_outcomes(
     [
         written(molfile::write(
             molfile::MolfileSource::structure(&view),
-            MolfileWriteOptions::default().with_geometry_metadata(policy),
+            MolfileWriteOptions::default()
+                .with_geometry_metadata(policy)
+                .with_properties(policy),
         )),
         written(sdf::write(
             [sdf::SdfRecordSource::structure(&view)],
-            SdfWriteOptions::from(MolfileWriteOptions::default().with_geometry_metadata(policy)),
+            SdfWriteOptions::from(
+                MolfileWriteOptions::default()
+                    .with_geometry_metadata(policy)
+                    .with_properties(policy),
+            ),
         )),
         written(mmcif::write(
             [mmcif::MmcifBlockSource::structure(&view)],
-            MmcifWriteOptions::default().with_geometry_metadata(policy),
+            MmcifWriteOptions::default()
+                .with_geometry_metadata(policy)
+                .with_properties(policy),
         )),
         written(pdb::write(
             pdb::PdbSource::structure(&view),
-            PdbWriteOptions::default().with_geometry_metadata(policy),
+            PdbWriteOptions::default()
+                .with_geometry_metadata(policy)
+                .with_properties(policy),
         )),
     ]
 }
@@ -2516,44 +2491,32 @@ fn data_field_text(fields: &[(&str, String)]) -> String {
 }
 
 #[test]
-fn geometry_and_frame_views_write_their_state_or_fail_on_it() {
+fn geometry_views_write_their_state_or_fail_on_it() {
     use GeometryField::{
-        Forces as ForceField, OrderCoordinate, OrderStep, Step, Time, Velocities as VelocityField,
+        Forces as ForceField, Properties, Step, Time, Velocities as VelocityField,
     };
     let frames = StatefulFrames::new();
     let frame_views = frames.views();
     let (history, scan) = methane_series();
     // Each view, the one piece of state it carries, and the data fields SDF
-    // writes for it: SDF alone carries a step or coordinate place.
+    // writes for it: SDF alone carries a geometry's own properties.
     let mut cases: Vec<ViewCase<'_>> = vec![
-        (frame_views[0].as_structure_view(), None, Vec::new()),
-        (frame_views[1].as_structure_view(), Some(Time), Vec::new()),
-        (frame_views[2].as_structure_view(), Some(Step), Vec::new()),
-        (
-            frame_views[3].as_structure_view(),
-            Some(VelocityField),
-            Vec::new(),
-        ),
-        (
-            frame_views[4].as_structure_view(),
-            Some(ForceField),
-            Vec::new(),
-        ),
+        (frame_views[0], None, Vec::new()),
+        (frame_views[1], Some(Time), Vec::new()),
+        (frame_views[2], Some(Step), Vec::new()),
+        (frame_views[3], Some(VelocityField), Vec::new()),
+        (frame_views[4], Some(ForceField), Vec::new()),
     ];
     for (geometry, step) in history.iter().zip([0, 4, 9]) {
-        cases.push((
-            geometry.as_structure_view(),
-            Some(OrderStep),
-            vec![(sdf::STEP_FIELD, step.to_string())],
-        ));
+        cases.push((geometry, Some(Properties), vec![("step", step.to_string())]));
     }
-    for (geometry, coordinate) in scan.iter().zip(["1.25", "1.5"]) {
+    for (geometry, distance) in scan.iter().zip(["1.25", "1.5"]) {
         cases.push((
-            geometry.as_structure_view(),
-            Some(OrderCoordinate),
+            geometry,
+            Some(Properties),
             vec![
-                (sdf::COORDINATE_FIELD, coordinate.to_owned()),
-                (sdf::COORDINATE_UNIT_FIELD, "A".to_owned()),
+                ("distance", distance.to_owned()),
+                ("distance.unit", "A".to_owned()),
             ],
         ));
     }
@@ -2574,7 +2537,8 @@ fn geometry_and_frame_views_write_their_state_or_fail_on_it() {
                 let format = formats[writer];
                 let context = format!("view {index}, {format}, {policy:?}");
                 match field {
-                    // SDF writes a place's data fields after the structure.
+                    // SDF writes the properties' data fields after the
+                    // structure.
                     Some(_) if !sdf_fields.is_empty() && format == "SDF" => {
                         let (text, omissions) = outcome.unwrap();
                         let expected = bare[writer]
@@ -2596,7 +2560,7 @@ fn geometry_and_frame_views_write_their_state_or_fail_on_it() {
                             "{context}"
                         );
                         let record = if format == "SDF" { " in record 1" } else { "" };
-                        let verb = if matches!(field, VelocityField | ForceField) {
+                        let verb = if matches!(field, VelocityField | ForceField | Properties) {
                             "have"
                         } else {
                             "has"
@@ -2605,7 +2569,7 @@ fn geometry_and_frame_views_write_their_state_or_fail_on_it() {
                             error.to_string(),
                             format!(
                                 "Cannot write the {format} output{record}. The {field} of the \
-                                 geometry {verb} no {format} representation."
+                                 structure {verb} no {format} representation."
                             ),
                             "{context}"
                         );
@@ -2636,12 +2600,11 @@ fn timed_set() -> StructureSet {
     let mut geometries = vec![Geometry::new(Positions::zeros(1)); 2];
     let velocities = Velocities::new(vec![Vector3::new(0.0, 0.0, 0.0)]).unwrap();
     geometries[1].set_velocities(Some(velocities)).unwrap();
-    let mut set = StructureSet::from_geometries(topology, geometries).unwrap();
-    set.set_order(Some(Order::Time(
-        TimeAxis::new(Some(vec![0.0, 1.0]), Some(vec![0, 10])).unwrap(),
-    )))
-    .unwrap();
-    set
+    for (geometry, (time, step)) in geometries.iter_mut().zip([(0.0, 0), (1.0, 10)]) {
+        geometry.set_time(Some(Time::from_ps(time))).unwrap();
+        geometry.set_step(Some(step));
+    }
+    StructureSet::from_geometries(topology, geometries).unwrap()
 }
 
 /// Two methane geometries at 1 and 2 Å.
@@ -2656,11 +2619,11 @@ fn plain_structures() -> [Structure; 2] {
 }
 
 #[test]
-fn structure_sets_write_their_order_or_fail_on_it() {
+fn structure_sets_write_their_geometry_state_or_fail_on_it() {
     let plain = StructureSet::from_structures(plain_structures()).unwrap();
     let (history, scan) = methane_series();
     let timed = timed_set();
-    // The writers given each set without its order or frame state.
+    // The writers given each set without its geometry state and properties.
     let unordered = |set: &StructureSet| {
         StructureSet::from_geometries(
             set.shared_topology(),
@@ -2678,13 +2641,19 @@ fn structure_sets_write_their_order_or_fail_on_it() {
     for policy in [UnrepresentablePolicy::Fail, UnrepresentablePolicy::Omit] {
         let pdb_options = PdbWriteOptions::default()
             .with_implicit_hydrogens(UnrepresentablePolicy::Omit)
-            .with_geometry_metadata(policy);
-        let mmcif_options = MmcifWriteOptions::default().with_geometry_metadata(policy);
-        let sdf_options =
-            SdfWriteOptions::from(MolfileWriteOptions::default().with_geometry_metadata(policy));
+            .with_geometry_metadata(policy)
+            .with_properties(policy);
+        let mmcif_options = MmcifWriteOptions::default()
+            .with_geometry_metadata(policy)
+            .with_properties(policy);
+        let sdf_options = SdfWriteOptions::from(
+            MolfileWriteOptions::default()
+                .with_geometry_metadata(policy)
+                .with_properties(policy),
+        );
 
-        // An unordered set writes a model, a block's model number, or a
-        // record per geometry, with nothing to omit.
+        // A set of bare geometries writes a model, a block's model number,
+        // or a record per geometry, with nothing to omit.
         let (text, omissions) = written(pdb::write(&plain, pdb_options.clone())).unwrap();
         assert_eq!(
             text,
@@ -2718,24 +2687,23 @@ fn structure_sets_write_their_order_or_fail_on_it() {
         );
         assert!(omissions.is_empty());
 
-        // PDB cannot place the geometries of an ordered set; SDF writes the
-        // places as data fields.
-        for (set, field, fields) in [
+        // PDB cannot carry the geometries' own properties; SDF writes them
+        // as data fields.
+        let field = GeometryField::Properties;
+        for (set, fields) in [
             (
                 &history,
-                GeometryField::OrderStep,
                 ["0", "4", "9"]
-                    .map(|step| vec![(sdf::STEP_FIELD, step.to_owned())])
+                    .map(|step| vec![("step", step.to_owned())])
                     .to_vec(),
             ),
             (
                 &scan,
-                GeometryField::OrderCoordinate,
                 ["1.25", "1.5"]
-                    .map(|coordinate| {
+                    .map(|distance| {
                         vec![
-                            (sdf::COORDINATE_FIELD, coordinate.to_owned()),
-                            (sdf::COORDINATE_UNIT_FIELD, "A".to_owned()),
+                            ("distance", distance.to_owned()),
+                            ("distance.unit", "A".to_owned()),
                         ]
                     })
                     .to_vec(),
@@ -2752,7 +2720,7 @@ fn structure_sets_write_their_order_or_fail_on_it() {
                 assert_eq!(
                     error.to_string(),
                     format!(
-                        "Cannot write the PDB output. The {field} of geometry 1 has no PDB \
+                        "Cannot write the PDB output. The {field} of geometry 1 have no PDB \
                          representation."
                     )
                 );
@@ -2796,7 +2764,7 @@ fn structure_sets_write_their_order_or_fail_on_it() {
             );
             assert_eq!(
                 error.to_string(),
-                "Cannot write the SDF output in record 1. The time of the geometry has no SDF \
+                "Cannot write the SDF output in record 1. The time of the structure has no SDF \
                  representation."
             );
         } else {
@@ -2845,10 +2813,7 @@ fn structure_sets_report_or_refuse_the_state_pdb_and_mmcif_cannot_hold() {
         state(GeometryField::Velocities, 1),
     ]));
     // The positions are the geometries' positions.
-    let structures = set
-        .iter()
-        .map(|geometry| bare_structure(geometry.as_structure_view()))
-        .collect::<Vec<_>>();
+    let structures = set.iter().map(bare_structure).collect::<Vec<_>>();
     let bare = StructureSet::from_structures(structures).unwrap();
     assert_eq!(text, pdb::write(&bare, pdb_options.clone()).unwrap().0);
 
@@ -2869,9 +2834,17 @@ fn structure_sets_report_or_refuse_the_state_pdb_and_mmcif_cannot_hold() {
 }
 
 #[test]
-fn a_geometry_with_a_place_writes_only_its_place_in_sdf() {
+fn a_geometry_with_an_own_property_writes_only_that_field_in_sdf() {
     let mut set = StructureSet::from_structures([structure("C", &[[0.0; 3]])]).unwrap();
-    set.set_order(Some(Order::Step(vec![7]))).unwrap();
+    set.get_mut(0)
+        .unwrap()
+        .properties_mut()
+        .owner_mut()
+        .insert(
+            kekule::properties::PropertyKey::new("step").unwrap(),
+            kekule::properties::PropertyValue::Int(7),
+        )
+        .unwrap();
     let view = set.get(0).unwrap();
     let text = sdf::write(
         [sdf::SdfRecordSource::structure(&view)],
@@ -2879,86 +2852,19 @@ fn a_geometry_with_a_place_writes_only_its_place_in_sdf() {
     )
     .unwrap()
     .0;
-    // The place's field alone.
+    // The property's field alone.
     let expected = "
   kekule            2D
 
   1  0  0  0  0  0            999 V2000
     0.0000    0.0000    0.0000 C   0  0  0  0  0  0  0  0  0  0  0  0
 M  END
->  <kekule.step>
+>  <step>
 7
 
 $$$$
 ";
     assert_eq!(text, expected);
-}
-
-#[test]
-fn structure_sets_report_or_refuse_the_order_pdb_and_mmcif_lose() {
-    use kekule::structure::TimeAxis;
-    let plain = StructureSet::from_structures(plain_structures()).unwrap();
-    let omit = UnrepresentablePolicy::Omit;
-    let pdb_options = PdbWriteOptions::default().with_implicit_hydrogens(omit);
-    let (pdb_text, pdb_report) = pdb::write(&plain, pdb_options.clone()).unwrap();
-    let (mmcif_text, mmcif_report) = mmcif::write([&plain], MmcifWriteOptions::default()).unwrap();
-    let state = |field, geometries| WriteOmission::GeometryState { field, geometries };
-
-    // A time order without times or steps.
-    let mut bare = plain.clone();
-    bare.set_order(Some(Order::Time(TimeAxis::new(None, None).unwrap())))
-        .unwrap();
-
-    let cases = [(&bare, GeometryField::Order, 1, 2)];
-    for (set, field, geometry, structures) in cases {
-        // The order belongs to the whole set.
-        let lost = |format| format!("The geometry order has no {format} representation.");
-        let error = pdb::write(set, pdb_options.clone()).unwrap_err();
-        assert_eq!(error.kind(), DiagnosticKind::Unsupported, "{error}");
-        assert_eq!(
-            error.to_string(),
-            format!("Cannot write the PDB output. {}", lost("PDB"))
-        );
-        let error = mmcif::write([set], MmcifWriteOptions::default()).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            format!("Cannot write the mmCIF output. {}", lost("mmCIF"))
-        );
-        assert_eq!(
-            error.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
-            Some(&MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field }),
-            "{error}"
-        );
-
-        let (text, report) =
-            pdb::write(set, pdb_options.clone().with_geometry_metadata(omit)).unwrap();
-        assert_eq!(text, pdb_text, "{field}");
-        let lost = state(field, structures);
-        assert_eq!(
-            report.omissions(),
-            [lost]
-                .iter()
-                .chain(pdb_report.omissions())
-                .copied()
-                .collect::<Vec<_>>(),
-            "{field}"
-        );
-        let (text, report) = mmcif::write(
-            [set],
-            MmcifWriteOptions::default().with_geometry_metadata(omit),
-        )
-        .unwrap();
-        assert_eq!(text, mmcif_text, "{field}");
-        assert_eq!(
-            report.omissions(),
-            [lost]
-                .iter()
-                .chain(mmcif_report.omissions())
-                .copied()
-                .collect::<Vec<_>>(),
-            "{field}"
-        );
-    }
 }
 
 #[test]
@@ -2980,7 +2886,8 @@ fn mmcif_structure_sets_check_the_report_count_before_their_state() {
 fn structure_fields_name_the_state_a_format_loses() {
     use GeometryField::*;
     let names = [
-        (Order, "geometry order"),
+        (Cell, "periodic cell"),
+        (CellOrigin, "cell origin"),
         (Time, "time"),
         (Step, "MD step"),
         (Velocities, "velocities"),
@@ -2988,8 +2895,6 @@ fn structure_fields_name_the_state_a_format_loses() {
         (AtomProperties, "per-atom geometry properties"),
         (BondProperties, "per-bond geometry properties"),
         (Properties, "geometry properties"),
-        (OrderStep, "order step"),
-        (OrderCoordinate, "order coordinate"),
         (SetProperties, "structure set properties"),
         (Occupancies, "occupancies"),
         (BFactors, "B factors"),
@@ -3113,7 +3018,11 @@ fn molfile_and_sdf_report_what_they_leave_out() {
     let frames = frames.views();
     let metadata =
         SdfWriteOptions::from(MolfileWriteOptions::default().with_geometry_metadata(omit));
-    let (_, report) = sdf::write(frames.clone(), metadata).unwrap();
+    let (_, report) = sdf::write(
+        frames.iter().copied().map(sdf::SdfRecordSource::view),
+        metadata,
+    )
+    .unwrap();
     assert_eq!(
         report.omissions(),
         [
@@ -3281,6 +3190,32 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
                 "{field:?}"
             );
         }
+        let (text, report) = molfile::write(&structure, molfile_omit).unwrap();
+        assert_eq!(text, plain_molfile, "{field:?}");
+        assert_eq!(report.omissions(), [omission], "{field:?}");
+        if field == GeometryField::Properties {
+            // SDF writes a structure's own properties as data fields of its
+            // record, under every policy, and reads them back as the
+            // geometry's own properties.
+            for options in [SdfWriteOptions::default(), sdf_other, sdf_omit] {
+                let (text, report) = sdf::write([&plain, &structure], options).unwrap();
+                assert!(report.is_empty(), "{report:?}");
+                assert_eq!(
+                    text,
+                    format!(
+                        "{plain_sdf}{}",
+                        plain_sdf.replace("$$$$\n", ">  <note>\n3\n\n$$$$\n")
+                    )
+                );
+                let read = sdf::structure_set(&interpret_records(&text)).unwrap();
+                assert!(read.get(0).unwrap().properties().owner().is_empty());
+                assert_eq!(
+                    read.get(1).unwrap().properties().owner(),
+                    structure.properties().owner()
+                );
+            }
+            continue;
+        }
         for options in [SdfWriteOptions::default(), sdf_other] {
             let error = sdf::write([&plain, &structure], options).unwrap_err();
             assert_eq!(
@@ -3296,22 +3231,19 @@ fn molfile_and_sdf_refuse_or_report_sites_and_properties() {
                 Some(&FormatErrorDetail::UnrepresentableState(field))
             );
         }
-        let (text, report) = molfile::write(&structure, molfile_omit).unwrap();
-        assert_eq!(text, plain_molfile, "{field:?}");
-        assert_eq!(report.omissions(), [omission], "{field:?}");
         let (text, report) = sdf::write([&structure], sdf_omit).unwrap();
         assert_eq!(text, plain_sdf, "{field:?}");
         assert_eq!(report.omissions(), [omission], "{field:?}");
     }
 
-    // A geometry's sites and properties name the geometry.
+    // A geometry of a set is its record's structure.
     let (structure, _, _) = structures_with_unwritable_state().remove(0);
     let set = StructureSet::from_structures([structure]).unwrap();
     assert_eq!(
         sdf::write(&set, SdfWriteOptions::default())
             .unwrap_err()
             .to_string(),
-        "Cannot write the SDF output in record 1. The occupancies of the geometry have no SDF \
+        "Cannot write the SDF output in record 1. The occupancies of the structure have no SDF \
          representation."
     );
 }
@@ -3348,28 +3280,35 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
     .unwrap();
     assert_eq!(text, bare);
     assert_eq!(report.omissions(), [state(GeometryField::SetProperties, 2)]);
+    // One geometry of the set, written on its own, holds no set properties
+    // to lose.
+    let (text, report) = molfile::write(
+        molfile::MolfileSource::structure(&set.get(0).unwrap()),
+        MolfileWriteOptions::default(),
+    )
+    .unwrap();
+    assert!(report.is_empty());
     assert_eq!(
+        text,
         molfile::write(
-            molfile::MolfileSource::structure(&set.get(0).unwrap()),
+            molfile::MolfileSource::structure(&methane_set(2).get(0).unwrap()),
             MolfileWriteOptions::default()
         )
-        .unwrap_err()
-        .to_string(),
-        "Cannot write the Molfile output. The structure set properties have no Molfile \
-         representation."
+        .unwrap()
+        .0
     );
 }
 
 #[test]
-fn writers_refuse_or_report_set_columns() {
-    use kekule::properties::{PropertyColumn, PropertyKey};
+fn writers_refuse_or_report_own_geometry_properties() {
+    use kekule::properties::PropertyColumn;
     use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
     use kekule::traj::{TrajectoryFormat, TrajectoryIoErrorKind};
     use kekule::xyz::{self, XyzWriteOptions};
     let omit = UnrepresentablePolicy::Omit;
-    // Geometry 0 alone has a cell in the columns.
-    let columns = [WriteOmission::GeometryState {
-        field: GeometryField::SetColumns,
+    // Geometry 0 alone has an own value.
+    let properties = [WriteOmission::GeometryState {
+        field: GeometryField::Properties,
         geometries: 1,
     }];
 
@@ -3377,21 +3316,21 @@ fn writers_refuse_or_report_set_columns() {
     let bare_sdf = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
     let bare_pdb = pdb::write(&set, PdbWriteOptions::default()).unwrap().0;
     let (bare_xyz, bare_report) = xyz::write(&set, XyzWriteOptions::default()).unwrap();
-    set.columns_mut()
-        .insert(
-            PropertyKey::new("bias").unwrap(),
-            PropertyColumn::Real {
-                unit: PropertyUnit::KilojoulePerMole,
-                values: vec![Some(1.5), None],
-            },
-        )
-        .unwrap();
+    insert_column(
+        &mut set,
+        "bias",
+        &PropertyColumn::Real {
+            unit: PropertyUnit::KilojoulePerMole,
+            values: vec![Some(1.5), None],
+        },
+    );
     let detail = Some(FormatErrorDetail::UnrepresentableState(
-        GeometryField::SetColumns,
+        GeometryField::Properties,
     ));
 
-    // SDF writes a geometry's cells as data fields of its record, a real
-    // with its unit, and reads them back as the set's columns.
+    // SDF writes a geometry's own values as data fields of its record, a
+    // real with its unit, and reads them back as the geometries' own
+    // properties.
     let (text, report) = sdf::write(&set, SdfWriteOptions::default()).unwrap();
     assert!(report.is_empty());
     assert!(
@@ -3399,24 +3338,19 @@ fn writers_refuse_or_report_set_columns() {
         "{text}"
     );
     let records = interpret_records(&text);
-    assert_eq!(
-        sdf::structure_set(&records).unwrap().columns(),
-        set.columns()
-    );
-    // A cell SDF cannot frame fails, or is omitted from its record.
+    assert_eq!(owners(&sdf::structure_set(&records).unwrap()), owners(&set));
+    // A value SDF cannot frame fails, or is omitted from its record.
     let mut padded = set.clone();
-    padded
-        .columns_mut()
-        .insert(
-            PropertyKey::new("note").unwrap(),
-            PropertyColumn::String(vec![None, Some(" padded".to_owned())]),
-        )
-        .unwrap();
+    insert_column(
+        &mut padded,
+        "note",
+        &PropertyColumn::String(vec![None, Some(" padded".to_owned())]),
+    );
     let error = sdf::write(&padded, SdfWriteOptions::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the SDF output in record 2. SDF cannot represent the value \"note\" of \
-         the geometry's columns."
+        "Cannot write the SDF output in record 2. SDF cannot represent the geometry property \
+         \"note\"."
     );
     assert_eq!(error.detail(), detail.as_ref());
     let (text, report) = sdf::write(
@@ -3425,18 +3359,18 @@ fn writers_refuse_or_report_set_columns() {
     )
     .unwrap();
     assert!(!text.contains("padded"), "{text}");
-    assert_eq!(report.omissions(), columns);
-    // A cell named like another field of its record is refused.
+    assert_eq!(report.omissions(), properties);
+    // A value named like another field of its record is refused.
     let fields = [SdfDataField::new("bias", "2")];
     let error = sdf::write(
-        [sdf::SdfRecordSource::from(set.get(0).unwrap()).with_data_fields(&fields)],
+        [sdf::SdfRecordSource::view(set.get(0).unwrap()).with_data_fields(&fields)],
         SdfWriteOptions::default(),
     )
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_ne!(bare_sdf, text);
-    // A Molfile loses the cells of one geometry of the set, written on its
-    // own.
+    // A Molfile loses the own values of one geometry of the set, written on
+    // its own.
     assert_eq!(
         molfile::write(
             molfile::MolfileSource::structure(&set.get(0).unwrap()),
@@ -3444,30 +3378,30 @@ fn writers_refuse_or_report_set_columns() {
         )
         .unwrap_err()
         .to_string(),
-        "Cannot write the Molfile output. The structure set columns have no Molfile \
-         representation."
+        "Cannot write the Molfile output. The geometry properties of the structure have no \
+         Molfile representation."
     );
 
     // A multi-model format checks the set once, naming the first geometry
-    // with cells.
+    // with own values.
     let error = pdb::write(&set, PdbWriteOptions::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the PDB output. The structure set columns of geometry 1 have no PDB \
+        "Cannot write the PDB output. The geometry properties of geometry 1 have no PDB \
          representation."
     );
     let (text, report) =
         pdb::write(&set, PdbWriteOptions::default().with_properties(omit)).unwrap();
     assert_eq!(text, bare_pdb);
-    assert_eq!(report.omissions(), columns);
+    assert_eq!(report.omissions(), properties);
 
-    // XYZ fails once at the first geometry with cells, or omits the columns
+    // XYZ fails once at the first geometry with own values, or omits them
     // from every geometry.
     let error = xyz::write(&set, XyzWriteOptions::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "Cannot write the XYZ output in record 1. The structure set columns have no XYZ \
-         representation."
+        "Cannot write the XYZ output in record 1. The geometry properties of the structure \
+         have no XYZ representation."
     );
     assert_eq!(error.detail(), detail.as_ref());
     let (text, report) =
@@ -3475,18 +3409,13 @@ fn writers_refuse_or_report_set_columns() {
     assert_eq!(text, bare_xyz);
     assert_eq!(
         report.omissions(),
-        [bare_report.omissions(), &columns[..]].concat()
+        [bare_report.omissions(), &properties[..]].concat()
     );
 
-    // A trajectory XYZ writer refuses cells of any geometry before it
-    // writes a frame, or omits them from each frame.
+    // A trajectory XYZ writer refuses the own values of a geometry, or
+    // omits them from each frame.
     let mut last = methane_set(2);
-    last.columns_mut()
-        .insert(
-            PropertyKey::new("bias").unwrap(),
-            PropertyColumn::Int(vec![None, Some(2)]),
-        )
-        .unwrap();
+    insert_column(&mut last, "bias", &PropertyColumn::Int(vec![None, Some(2)]));
     let error = pdb::write(&last, PdbWriteOptions::default()).unwrap_err();
     assert!(error.to_string().contains("of geometry 2"), "{error}");
     let error = xyz::write(&last, XyzWriteOptions::default()).unwrap_err();
@@ -3495,66 +3424,14 @@ fn writers_refuse_or_report_set_columns() {
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
     let error = write_structure_set_to(&mut sink, &last, options.clone()).unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::UnsupportedField);
-    assert_eq!(error.field(), Some(GeometryField::SetColumns));
-    assert_eq!(error.frame(), None);
-    assert!(sink.get_ref().is_empty());
+    assert_eq!(error.field(), Some(GeometryField::Properties));
+    assert_eq!(error.frame(), Some(1));
+    let mut sink = std::io::Cursor::new(Vec::new());
     let report =
         write_structure_set_to(&mut sink, &last, options.clone().with_properties(omit)).unwrap();
-    assert!(report.omissions().contains(&columns[0]), "{report:?}");
+    assert!(report.omissions().contains(&properties[0]), "{report:?}");
     let mut sink = std::io::Cursor::new(Vec::new());
-    set.columns_mut().clear();
-    write_structure_set_to(&mut sink, &set, options).unwrap();
-}
-
-#[test]
-fn writers_refuse_or_report_column_periods() {
-    use kekule::properties::{Period, PropertyKey};
-    use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
-    use kekule::traj::{TrajectoryFormat, TrajectoryIoError};
-    use kekule::xyz::{self, XyzWriteOptions};
-    let omit = UnrepresentablePolicy::Omit;
-    let periods = [WriteOmission::GeometryState {
-        field: GeometryField::SetPeriods,
-        geometries: 2,
-    }];
-
-    let mut set = methane_set(2);
-    let bare_sdf = sdf::write(&set, SdfWriteOptions::default()).unwrap().0;
-    // The periodic column holds no values, so the set has no columns.
-    let period = Period::new(-180.0, 180.0, PropertyUnit::Degree).unwrap();
-    set.set_period(PropertyKey::new("cv.phi").unwrap(), Some(period))
-        .unwrap();
-
-    let error = sdf::write(&set, SdfWriteOptions::default()).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "Cannot write the SDF output in record 1. The structure set column periods have no SDF representation."
-    );
-    assert_eq!(
-        error.detail(),
-        Some(&FormatErrorDetail::UnrepresentableState(
-            GeometryField::SetPeriods
-        ))
-    );
-    let (text, report) = sdf::write(
-        &set,
-        SdfWriteOptions::from(MolfileWriteOptions::default().with_properties(omit)),
-    )
-    .unwrap();
-    assert_eq!(text, bare_sdf);
-    assert_eq!(report.omissions(), periods);
-    assert!(pdb::write(&set, PdbWriteOptions::default()).is_err());
-    assert!(xyz::write(&set, XyzWriteOptions::default()).is_err());
-
-    let mut sink = std::io::Cursor::new(Vec::new());
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
-    assert_eq!(
-        write_structure_set_to(&mut sink, &set, options.clone()).unwrap_err(),
-        TrajectoryIoError::unsupported_field(GeometryField::SetPeriods)
-    );
-    set.set_period(PropertyKey::new("cv.phi").unwrap(), None)
-        .unwrap();
-    write_structure_set_to(&mut sink, &set, options).unwrap();
+    write_structure_set_to(&mut sink, &methane_set(2), options).unwrap();
 }
 
 #[test]
@@ -3611,7 +3488,8 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .unwrap();
     set.get_mut(1)
         .unwrap()
-        .atom_properties_mut()
+        .properties_mut()
+        .atoms_mut()
         .set_value(
             key(),
             TopologyAtomIndex::new(0),

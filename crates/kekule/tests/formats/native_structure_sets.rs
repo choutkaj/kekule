@@ -1,31 +1,64 @@
-//! Rejection of hostile structure set files, kind 4: every stored order value
-//! is checked, and no truncation or corruption panics.
+//! Rejection of hostile structure set files, kind 4: every stored time and
+//! geometry value is checked, and no truncation or corruption panics.
 
 use kekule::diagnostics::{DiagnosticKind, Format, FormatError};
 use kekule::math::Point3;
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
-use kekule::properties::PropertyUnit;
-use kekule::structure::{
-    Geometry, Order, Positions, StructureSet, StructureSetDescription, TimeAxis,
-};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::structure::{Geometry, Positions, StructureSet};
+use kekule::units::Time;
 
 use super::native_versions::resealed;
 
-/// Steps that mark where the order is stored.
+/// Steps that mark where the geometries' steps are stored.
 const STEPS: [u64; 3] = [
     0x1111_2222_3333_4444,
     0x1111_2222_3333_4445,
     0x1111_2222_3333_4446,
 ];
 const X: [f64; 3] = [0.111_111, 0.222_222, 0.333_333];
-/// Three one-atom geometries at [`X`] nm in `order`.
-fn geometries(order: Order) -> StructureSet {
+/// Values that mark where the geometries' times or own reals are stored.
+const VALUES: [f64; 3] = [0.5, 1.5, 2.5];
+
+/// What the three geometries of [`geometries`] carry beside positions.
+#[derive(Debug, Clone, Copy)]
+enum Carried {
+    /// [`VALUES`] as times in ps and [`STEPS`] as steps.
+    TimeAndStep,
+    /// [`VALUES`] as the own real `angle` in degrees.
+    Property,
+}
+
+/// Three one-atom geometries at [`X`] nm carrying `carried`.
+fn geometries(carried: Carried) -> StructureSet {
     let topology = kekule::smiles::to_topology("O").unwrap();
-    let geometries =
-        X.map(|x| Geometry::new(Positions::from_nm([Point3::new(x, 0.0, 0.0)]).unwrap()));
-    let mut set = StructureSet::from_geometries(topology, geometries).unwrap();
-    set.set_order(Some(order)).unwrap();
-    set
+    let geometries = (0..3).map(|index| {
+        let mut geometry =
+            Geometry::new(Positions::from_nm([Point3::new(X[index], 0.0, 0.0)]).unwrap());
+        match carried {
+            Carried::TimeAndStep => {
+                geometry
+                    .set_time(Some(Time::from_ps(VALUES[index])))
+                    .unwrap();
+                geometry.set_step(Some(STEPS[index]));
+            }
+            Carried::Property => {
+                geometry
+                    .properties_mut()
+                    .owner_mut()
+                    .insert(
+                        PropertyKey::new("angle").unwrap(),
+                        PropertyValue::Real {
+                            value: VALUES[index],
+                            unit: PropertyUnit::Degree,
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+        geometry
+    });
+    StructureSet::from_geometries(topology, geometries).unwrap()
 }
 
 fn find(bytes: &[u8], needle: &[u8]) -> usize {
@@ -60,26 +93,20 @@ fn assert_invalid(bytes: &[u8], message: &str, case: &str) {
 }
 
 #[test]
-fn stored_order_values_and_positions_are_finite() {
-    let times = [0.5, 1.5, 2.5];
-    let timed = geometries(Order::Time(
-        TimeAxis::new(Some(times.to_vec()), None).unwrap(),
-    ));
-    let scan = geometries(Order::Coordinate {
-        unit: PropertyUnit::Degree,
-        values: times.to_vec(),
-    });
-    for (set, case) in [(timed, "time"), (scan, "coordinate")] {
+fn stored_geometry_times_values_and_positions_are_finite() {
+    for (carried, message) in [
+        (Carried::TimeAndStep, "The stored structure is not valid."),
+        (Carried::Property, "A stored property value is not valid."),
+    ] {
+        let set = geometries(carried);
+        let case = format!("{carried:?}");
+        let case = case.as_str();
         let bytes = native::write(&set, NativeWriteOptions::default())
             .unwrap()
             .0;
-        let value = find(&bytes, &times[1].to_le_bytes());
+        let value = find(&bytes, &VALUES[1].to_le_bytes());
         for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert_invalid(
-                &patched(&bytes, value, &bad.to_le_bytes()),
-                "The stored structure is not valid.",
-                case,
-            );
+            assert_invalid(&patched(&bytes, value, &bad.to_le_bytes()), message, case);
         }
         let position = find(&bytes, &X[1].to_le_bytes());
         assert_invalid(
@@ -112,18 +139,11 @@ fn sweep(bytes: &[u8]) {
 
 #[test]
 fn every_truncation_and_corruption_of_a_structure_set_fails_cleanly() {
-    let set = geometries(Order::Step(STEPS.to_vec()));
-    sweep(
-        &native::write(&set, NativeWriteOptions::default())
-            .unwrap()
-            .0,
-    );
-    sweep(
-        &native::write(
-            &StructureSetDescription::of(&set),
-            NativeWriteOptions::default(),
-        )
-        .unwrap()
-        .0,
-    );
+    for carried in [Carried::TimeAndStep, Carried::Property] {
+        sweep(
+            &native::write(&geometries(carried), NativeWriteOptions::default())
+                .unwrap()
+                .0,
+        );
+    }
 }

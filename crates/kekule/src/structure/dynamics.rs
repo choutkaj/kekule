@@ -140,15 +140,6 @@ macro_rules! vector_array {
             ) -> Result<Self, DenseArrayError> {
                 Ok(Self(self.0.rotated(rotate)?))
             }
-
-            /// Rotates every vector in place. On failure some vectors are
-            /// rotated, so the caller drops the array.
-            pub(crate) fn rotate_in_place(
-                &mut self,
-                rotate: impl Fn(Vector3) -> Vector3,
-            ) -> Result<(), DenseArrayError> {
-                self.0.rotate_in_place(rotate)
-            }
         }
     };
 }

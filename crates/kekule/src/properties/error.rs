@@ -1,7 +1,5 @@
 //! The one error of properties.
 
-#[cfg(doc)]
-use super::Period;
 use super::{PropertyKey, PropertyUnit, MAX_PROPERTY_KEY_LEN};
 use crate::failure::{IndexOutOfRange, LengthMismatch};
 use std::fmt;
@@ -39,8 +37,12 @@ pub enum PropertyError {
         /// The unit of the value or column written to it.
         value: PropertyUnit,
     },
-    /// A period's minimum is not below its maximum ([`Period::new`]).
-    InvalidPeriod,
+    /// A geometry property has another type or unit than the same property
+    /// of the other geometries of its structure set.
+    SetTypeMismatch {
+        /// The key of the property.
+        key: PropertyKey,
+    },
 }
 
 impl fmt::Display for PropertyError {
@@ -70,9 +72,10 @@ impl fmt::Display for PropertyError {
                 formatter,
                 "The unit {value} does not convert to {column}, the unit of the property's column."
             ),
-            Self::InvalidPeriod => {
-                formatter.write_str("The start of the period is not below its end.")
-            }
+            Self::SetTypeMismatch { key } => write!(
+                formatter,
+                "The property \"{key}\" has another type or unit in the other geometries of the set."
+            ),
         }
     }
 }

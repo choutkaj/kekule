@@ -13,11 +13,10 @@
 //! - [`structure::Structure`] is a topology plus one geometry of it: positions,
 //!   an optional periodic cell, and geometry properties.
 //! - [`structure::StructureSet`] stores [`structure::Geometry`]s of one shared
-//!   topology, each with positions and optional cell, velocities, and forces.
-//!   An optional [`structure::Order`] places them in time, as the frames of a
-//!   trajectory, or at steps or coordinate values, as the points of an
-//!   optimization or a scan. File codecs and streaming analysis for
-//!   trajectories live in [`traj`].
+//!   topology, each with positions and optional cell, velocities, forces,
+//!   time, and step, and its own properties, such as the energy of an
+//!   optimization step or the coordinate of a scan point. File codecs,
+//!   streaming, and indexed trajectories live in [`traj`].
 //! - A [`clustering::Clustering`] groups the geometries of a set into
 //!   clusters, a value beside the set, indexed by geometry.
 //!

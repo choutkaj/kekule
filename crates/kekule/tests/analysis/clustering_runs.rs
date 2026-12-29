@@ -176,7 +176,7 @@ fn naive_leaders(
     radius: Length,
 ) -> Clustering {
     let radius = radius.as_nm();
-    let view = |member: usize| set.get(member).unwrap().as_structure_view();
+    let view = |member: usize| set.get(member).unwrap();
     let mut assignments = vec![None; set.len()];
     let mut representatives: Vec<usize> = Vec::new();
     for member in ranked(weights) {

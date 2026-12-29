@@ -281,85 +281,55 @@ the main branch migrates by the table under "From the SampleSet API".
   its `center`, a `stereo::CumulatedChainCenter`: the middle atom of an
   allene, or the middle bond of an odd cumulene. A chain that closes into a
   ring gives `None`.
-- `structure::StructureSet` holds many `Geometry`s of one topology, copied on
-  write, each with optional occupancies, B factors, velocities, and forces;
-  `from_structures` takes structures of equal layout (`Topology::same_layout`).
-- An optional `Order` places each geometry (`OrderPlace`): `Order::Time(TimeAxis)`,
-  `Order::Step`, or `Order::Coordinate { unit, values }`;
-  `StructureSetError::Missing` names an absent `SetRequirement`, such as times.
-- `structure::StructureSetRead` (`peek`, `read`, `order`, `properties`) reads
-  geometries from any set or a host's own reader (`StructureSetReadError`,
-  whose `Reader` variant holds a reader's own failure, such as a
-  `TrajectoryIoError`; `GeometryView::new` checks a host-lent geometry).
-- `IndexedFileTrajectoryReader::into_structure_set` gives a set that decodes
-  XYZ, DCD, TRR, or XTC geometries on demand, from many threads at once.
-- `StructureSet<IndexedFile>` is `Clone` and takes appended frames with
-  `refresh`; for a growing file, `StructureSetDescription` gains
-  `extended_to`.
-- `IndexedFile::release` closes the file of a set, its clones, and all their
-  readers, so a host can move the folder that holds it, and
-  `IndexedFile::reopen` opens it again at a path without scanning; reads in
-  between fail with `TrajectoryIoErrorKind::Released`.
-- `traj::Processed` applies `ProcessingSteps` (make whole or wrap, center, fit
-  to a `FitReference`, smooth, atom subset) to each geometry as it is read;
-  `skipped_periodic_steps` and `ProcessingError` report what it skipped, and
-  a step that fails on a geometry is a `ProcessingStepError`.
-- `StructureSet::from_reader(reader, indices)` copies chosen geometries of any
-  `StructureSetRead`, whole and in the given order, with their order values
-  and the reader's set properties.
-- Analyses read any `StructureSetRead`: `alignment::geometry_rmsd` and
-  `geometry_aligned_rmsd` (`_with`), `clustering::pairwise_fitted_rmsd`.
+- `structure::StructureSet` holds many `Geometry`s of one topology in memory,
+  copied on write, and set properties beside them. Each geometry has optional
+  occupancies, B factors, velocities, and forces, its own time and step
+  (`Geometry::time`, `step`, `set_time`, `set_step`;
+  `StructureError::NonFiniteTime`), and its own properties. The set does not
+  know what its order means: times, steps, and energies are geometry fields
+  and properties. `from_structures` takes structures of equal layout
+  (`Topology::same_layout`). `select`, `remove`, and `subset` keep each
+  geometry's time, step, and properties.
+- `StructureSet::column(&key)` reads one geometry property across the set as
+  a `PropertyColumn`. A geometry without it has a missing cell, and a real
+  converts to the unit of the first value.
+  `StructureSetError::ColumnTypeMismatch` names the first geometry whose value
+  has another type or a unit that does not convert.
+- `traj::IndexedTrajectory` (`IndexedFileTrajectoryReader::into_indexed_trajectory`)
+  reads geometry `i` of an indexed XYZ, DCD, TRR, or XTC file (`read`) and
+  loads chosen indices into a `StructureSet` (`load`), from many threads at
+  once. It is `Clone` and takes appended frames with `refresh`. `release`
+  closes the file of it, its clones, and all their readers, so a host can
+  move the folder that holds it, and `reopen` opens it again at a path
+  without scanning; reads in between fail with
+  `TrajectoryIoErrorKind::Released`.
 - `StructureSet` gains `superpose`, `rmsd`, `aligned_rmsd`, `rmsf`, contact
   occupancy, and clustering; `rmsf`, contact occupancy, and clustering take
   optional log weights, one natural log per geometry
   (`Option<&[Option<f64>]>`), leave out a geometry without one, and weigh
   every geometry 1 without them; `structure::LogWeightError` refuses log
-  weights of another geometry count or one that is not finite. `rmsd` and
-  `aligned_rmsd` measure a set of any storage. Their errors gain `Read`, and
-  those that run on an executor `Cancelled`.
+  weights of another geometry count or one that is not finite. Errors of
+  those that run on an executor gain `Cancelled`.
 - `interpret_structure_set` on `pdb::PdbDocument`, mmCIF documents and blocks,
   and `xyz::XyzDocument`; `sdf::structure_set` assembles records into a set;
-  `traj::io::read_structure_set` reads a trajectory file as a time-ordered set.
+  `traj::io::read_structure_set` reads a trajectory file as a set, each
+  geometry with its frame's time and step.
 - `pdb::PdbSource`, `mmcif::MmcifBlockSource`, and `sdf::SdfRecordSource` take
-  a `StructureSet` or `GeometryView`; `traj::io::write_structure_set(_to)`
+  a `StructureSet` or `StructureView`; `traj::io::write_structure_set(_to)`
   writes a set one frame per geometry.
 - `xyz::write` and `xyz::write_to` write a structure as one XYZ frame, or a
   structure set (`xyz::XyzSource`) as one frame per geometry.
-- A `StructureSet` has columns: per-geometry scalars in one
-  `PropertyTable<GeometryIndex>`, a row per geometry. `select`, `remove`,
-  `subset`, `from_reader`, `Processed`, and `refresh` keep each geometry's
-  row, and added geometries have missing cells. `StructureSet::columns_mut`
-  edits them (`SetColumnsMut`), failing with
-  `StructureSetError::Column`; `column_values(&ColumnRef)` reads a real or integer
-  column or the order's times, steps, or coordinates as numbers, and
-  `steps()` gives the order's steps. `StructureSetRead::columns`,
-  `StructureSetDescription::{columns, with_columns}`, and the native format
-  carry them. `StructureSet::row`, `GeometryView::row`,
-  `SetContext::row`, and `FrameView::row` read one geometry's cells
-  (`RowView`). `from_reader` fails with `StructureSetReadError::ColumnRows`
-  for a reader whose columns do not have a row per geometry. SDF writes a
-  geometry's cells as data fields, and `sdf::structure_set` reads the
-  records' data fields as columns, a field whose type differs between
-  records as text and text that reads as a number or a boolean as one. An
-  empty value is a missing cell, and so are `NaN`, `N/A`, and `NA` in a
-  field of numbers; a field of only these gives no column, and a missing
-  cell writes no field. TRR writes a frame's lambda cell. Other writers
-  refuse a geometry with cells by default, naming the first such geometry,
-  or omit them under the `properties` policy (`GeometryField::SetColumns`); XYZ, DCD, and XTC
-  trajectory writers refuse before writing a frame.
-- Periodic columns: `properties::Period` states that a real column's
-  values lie on a circle, such as a dihedral's from −180° to 180°
-  (`PropertyError::InvalidPeriod` when it is empty).
-  A structure set keeps it per column key (`StructureSet::period`,
-  `periods`, `set_period`; `StructureSetError::PeriodColumn`;
-  `StructureSetRead::periods`), and `StructureSetDescription` and the native
-  format carry it, in
-  a trailing field of the set record. Other writers refuse a set with
-  periods, or omit them under the `properties` policy
-  (`GeometryField::SetPeriods`); trajectory writers always refuse them.
-- SDF stores a geometry's step or coordinate (`sdf::STEP_FIELD`,
-  `COORDINATE_FIELD`, `COORDINATE_UNIT_FIELD`); PDB and XYZ refuse them unless
-  `geometry_metadata` omits them (`GeometryField::OrderStep`, `OrderCoordinate`).
+- SDF writes a geometry's own properties as data fields, a real with its
+  `<name>.unit` field, and `sdf::structure_set` reads the records' data
+  fields back as each geometry's properties, a field whose type differs
+  between records as text and text that reads as a number or a boolean as
+  one. An empty value is a missing value, and so are `NaN`, `N/A`, and `NA` in
+  a field of numbers; a missing value writes no field. TRR writes a frame's
+  lambda property. Other writers refuse a geometry with own properties by
+  default, naming the first such geometry, or omit them under the
+  `properties` policy (`GeometryField::Properties`).
+- PDB, mmCIF, SDF, and XYZ refuse a geometry's time and step unless
+  `geometry_metadata` omits them (`GeometryField::Time`, `Step`).
 - The `kekule::native` binary format stores a `Molecule`, `Topology`,
   `Structure`, or `StructureSet` exactly
   (`native::write_to`, `native::read`; format version 1, specified in
@@ -392,8 +362,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `NativeWriteOptions::with_perception(false)` still stores valence.
 - Native files keep a structure's provenance (`SourcedStructure`,
   `SourcedStructureSet`, `NativeSource::sourced_structure`,
-  `NativeObject::into_sourced_structure`) and sets described without their
-  geometries (`structure::StructureSetDescription`).
+  `NativeObject::into_sourced_structure`).
 - A native file has the extension `.kekule` (`native::NATIVE_FILE_EXTENSION`).
   `native::inspect` lists a file's header, chunks, and checksum without
   decoding its object, also for files `native::read` refuses
@@ -935,9 +904,8 @@ the main branch migrates by the table under "From the SampleSet API".
     the XYZ options that take one no longer fail.
   - Property columns carry a `properties::PropertyUnit`, a closed set of
     units that convert only within their kind
-    (`PropertyError::IncompatibleUnits`). `Period::new` takes its bounds and
-    unit as plain values, `OrderPlace::Coordinate` is a value and a unit, and
-    native files store a unit as its symbol.
+    (`PropertyError::IncompatibleUnits`), and native files store a unit as
+    its symbol.
   - In `kekule-mm`, `kekule-potentials`, `kekule-solvation` and
     `kekule-nagl`, energies are `MolarEnergy`, lengths and angles typed
     scalars, force constants plain values in kJ/(mol nm²) or kJ/(mol rad²),
@@ -958,11 +926,6 @@ the main branch migrates by the table under "From the SampleSet API".
   polymer-entity records, `EntityKind`, and `SourcedStructure`,
   `SourcedStructureSet` and `SourcedStructureError`. Reading assemblies and
   entities from mmCIF and PDB records stays with the formats.
-- **Breaking:** `GeometryView` has no type parameter. A view lent by
-  `StructureSet::get` and one lent by `StructureSetRead::peek` are the same
-  `GeometryView<'_>`, and `GeometryView::as_dyn` is gone: write
-  `GeometryView<'_>` for `GeometryView<'_, dyn StructureSetRead>` and drop
-  `.as_dyn()`. `FrameView::from_geometry` takes it without a type parameter.
 - One colour-refinement kernel in `algorithms` refines atom classes for
   canonical atom ranking, canonical SMILES labelling, stereo symmetry and
   alignment symmetry, and canonical labelling moves from the SMILES writer
@@ -1083,11 +1046,11 @@ the main branch migrates by the table under "From the SampleSet API".
   `alignment`. `rmsd`, `fitted_rmsd` (new: the post-fit RMSD over the fitted
   pairs) and `aligned_rmsd`, each with a `_with` form taking a `Run`, take a
   scope: `alignment::Pair` (two views, one value), `alignment::Geometries`
-  (listed geometries of any `StructureSetRead` against a reference, one value
+  (listed geometries of a `StructureSet` against a reference, one value
   each) or `clustering::AllPairs` (every pair of listed geometries, a
   `DistanceMatrix`). Every measure works over every scope, so pairwise
   direct and aligned matrices and per-geometry fitted RMSD are new.
-  `alignment::superpose` fits a `StructureSet` or a `FrameBuffer` in place.
+  `alignment::superpose` fits a `StructureSet` or a `Structure` in place.
   Removed: `StructureSet::{rmsd, aligned_rmsd, superpose,
   pairwise_fitted_rmsd, pairwise_fitted_rmsd_with}`,
   `alignment::{geometry_rmsd, geometry_rmsd_with, geometry_aligned_rmsd,
@@ -1129,28 +1092,44 @@ the main branch migrates by the table under "From the SampleSet API".
   methods (`atom_count`, `atoms`, `bond`, `neighbors`, `bond_between`,
   `stereo_elements`, `stereo_groups`, `cumulated_chain`, ...). The property
   row traits are sealed: `PropertyRow::row` is gone; use the ID's `index()`.
-- **Breaking:** `StructureSet` has no storage type parameter. A set keeps its
-  geometries in memory or reads them from an indexed trajectory file behind a
-  private storage, so `structure::{GeometryStorage, InMemory}` are gone and no
-  signature names a storage. `StructureSet::indexed_file()` returns the
-  `traj::io::IndexedFile` of a set over a file (`path`, `release`, `reopen`,
-  `frame_index`, `fingerprint`), replacing `storage()`, and `refresh` is a
-  method of every set (a set in memory gains nothing). `is_in_memory` tells
-  them apart. `get`, `get_mut`, and `iter` lend none of a file's geometries;
-  `push`, `replace`, `remove`, `set_order`, `set_place`,
-  `replace_positions`, `select`,
-  `subset`, and the now fallible `clear_velocities_and_forces` and
-  `into_geometries` fail on a set over a file with
-  `StructureSetError::Missing(SetRequirement::InMemory)`, and `superpose`
-  with the new `AlignmentError::Missing`. The PDB, mmCIF, XYZ, native and
-  trajectory writers refuse a set over a file before writing anything
-  (`PdbWriteErrorKind::GeometriesNotInMemory`,
-  `MmcifWriteErrorKind::GeometriesNotInMemory`,
-  `TrajectoryIoErrorKind::NotInMemory`), and periodic imaging
-  (`make_molecules_whole`, `image_molecules`, `image_onto`,
-  `unwrap_trajectory`) refuses it before reading a geometry; load it with
-  `StructureSet::from_reader` first. RMSF, contacts, RMSD, pairwise fits
-  and clustering read a set over a file through `StructureSetRead`.
+- **Breaking:** A `StructureSet` is a shared topology, its geometries, and
+  set properties, always in memory. A geometry carries its own time, step,
+  and properties, so the set has no order, columns, or periods:
+  `structure::{Order, OrderPlace, TimeAxis, SetRequirement, StructureKind,
+  SetContext, StructureSetDescription, StructureSetRead,
+  StructureSetReadError, GeometryView, GeometryIndex}`,
+  `properties::Period`, `StructureSet::{set_order, set_place, order,
+  validate_monotonic_time, columns, columns_mut, row, column_values, period,
+  periods, set_period, from_reader, indexed_file, is_in_memory, refresh}`,
+  `ColumnRef`, `RowView`, `SetColumnsMut`, `SetGeometryMut` (`get_mut`
+  returns a `GeometryMut`, whose `properties_mut` edits atom, bond, and own
+  properties), `StructureView::kind`, `traj::{FrameBuffer, FrameData,
+  FrameView, Processed, ProcessingSteps, ProcessingStep, ProcessingError,
+  ProcessingStepError, FitReference, MemoryTrajectoryWriter}`, and streaming
+  superposition of a `FrameBuffer` are gone. `StructureSet::column(&key)` reads one
+  geometry property across the set, `select` replaces `from_reader`, and
+  `traj::IndexedTrajectory` replaces a set over a file
+  (`into_indexed_trajectory` replaces `into_structure_set`; `read`, `load`,
+  `refresh`, `release`, `reopen`, `frame_index`, `fingerprint`). A streaming
+  trajectory reader fills a caller's `Geometry` (`read_next`, `read_frame`), a
+  trajectory writer takes a `StructureView`, periodic imaging edits a
+  `Geometry`, RMSD scopes take a `&StructureSet` or views, and analyses that
+  read many geometries take a `&StructureSet`; out-of-core callers loop over
+  frames. `push` takes no place, `clear_velocities_and_forces` and
+  `into_geometries` cannot fail, and `subset` keeps each geometry's own
+  properties. `Clustering::select` is gone. `AlignmentError::{Read,
+  Missing}` become `GeometryOutOfRange`; `ObservationError::Read`,
+  `ClusteringError::Read`, `TrajectoryIoErrorKind::NotInMemory`,
+  `PdbWriteErrorKind::GeometriesNotInMemory`,
+  `MmcifWriteErrorKind::GeometriesNotInMemory`, `PropertyError::InvalidPeriod`,
+  and the `GeometryField`s `Order`, `OrderStep`, `OrderCoordinate`,
+  `SetColumns`, and `SetPeriods` go; `GeometryField::Time` and `Step` name a
+  geometry's time and step. `sdf::STEP_FIELD`, `COORDINATE_FIELD`, and
+  `COORDINATE_UNIT_FIELD` go: SDF data fields are a geometry's own
+  properties. The native geometry record stores its time and step, a set
+  record holds its geometries with no order, columns, or periods, and the
+  `GEXT` chunk and `FormatErrorDetail::NativeExternalGeometries` go; native
+  files written before this change are not read.
 - **Breaking:** Stereo perception, CIP, and coordinate stereo fail with one
   `stereo::StereoError` in place of `StereoSearchError`,
   `CoordinateStereoError`, `CipAssignmentError`, and `CipRankingError`. A
@@ -1256,8 +1235,8 @@ the main branch migrates by the table under "From the SampleSet API".
   | `clustering::Merge` | `DendrogramMerge` |
 
   and, since 0.4.0 only on the main branch, `macromolecular::PolymerType`
-  (`EntityPolymerType`), `structure::Place` (`OrderPlace`), and `structure::Requirement`
-  (`SetRequirement`).
+  (`EntityPolymerType`); `structure::Place` and `structure::Requirement` are
+  gone with the set's order.
 - **Breaking:** The fields of `perception::rings::Ring`,
   `perception::resonance::ResonanceGroup`, and
   `substructure::SubstructureMatchWork` are private. Read them with the
@@ -1411,22 +1390,6 @@ the main branch migrates by the table under "From the SampleSet API".
   largest valence.
 - Two opposite neighbors of a trigonal or tetrahedral atom no longer fail
   placement with `DegenerateGeometry`; new sites take a deterministic plane.
-- **Breaking:** A set's columns are the only home of its geometries'
-  scalars. `push`, `replace`, `from_geometries`, `from_structures`, and
-  `from_reader` move a geometry's owner values into its row, failing with
-  `StructureSetError::ColumnTypeMismatch` (`StructureSetReadError::ColumnTypeMismatch`
-  from `from_reader`) for a value of another type or unit than its column.
-  `remove`, `replace`'s returned geometry, `into_geometries`, `to_structure`,
-  `FrameBuffer::copy_from`, and `MemoryTrajectoryWriter` carry the row's
-  cells as owner values again. `StructureSet::get_mut` returns a
-  `SetGeometryMut`, which edits everything but owner values
-  (`atom_properties_mut`, `bond_properties_mut`). Geometries of a
-  `StructureSet<IndexedFile>` keep their codec's per-frame values, such as a
-  TRR lambda, as their own. Migration: write a geometry's scalar with
-  `set.columns_mut().set_value(key, GeometryIndex::new(i), Some(value))` and
-  read it with `set.row(i)` or `view.row()`; replace
-  `get_mut(i).properties_mut().atoms_mut()` with
-  `get_mut(i).atom_properties_mut()`.
 
 - **Breaking:** The `kekule-traj` crate is now the `kekule::traj` module.
   Items keep their names under the new path; replace the `kekule-traj`
@@ -1457,9 +1420,6 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** `kekule::geometry` becomes `kekule::math`, and
   `PeriodicGeometry` becomes `Lattice`, whose `PeriodicGeometryError` merges
   into `PeriodicCellError` (`SolvationError::Cell`).
-- **Breaking:** `StructureKind` is `Standalone` or `InSet(SetContext)`, whose
-  context gives the geometry's `OrderPlace`; match `InSet` where code matched
-  `Model`, `Member`, or `Frame`.
 - **Breaking:** A `Structure` is a topology and one `Geometry`. It reads the
   geometry through `Deref` and writes it through `geometry_mut()`
   (`structure.geometry_mut().set_cell(..)`), and `into_parts` and `from_parts`
@@ -1467,21 +1427,21 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** Structures keep velocities and forces: `to_structure` and
   `Geometry::from_structure` carry them, structure writers refuse them unless
   `geometry_metadata` omits them, and the native structure record stores them
-  (format version 7). Read them from the `StructureView`, not the `SetContext`.
+  (format version 7).
 - `Velocities` and `Forces` share storage between clones, as `Positions`
   does, and store no runtime unit; their values are in the canonical unit.
 - **Breaking:** `GeometryError::NonFiniteTime` is
-  `StructureSetError::NonFiniteTime`, and `GeometryError::NonFiniteEnergy`
-  goes with member energies; `FrameView::new`, `FrameBuffer::set_time`, and
-  `replace_from_data` return `StructureSetError`.
+  `StructureError::NonFiniteTime`, and `GeometryError::NonFiniteEnergy`
+  goes with member energies.
 - **Breaking:** A `StructureSet` replaces `Ensemble`, and optional log
   weights beside it replace member weights. Log weights are natural
   logarithms, so they span hundreds of orders of magnitude without underflow,
   and every population is exact. `assign_boltzmann_weights`,
   `ranked_by_weight`, `covering_weight`, `ranked_by_energy`, and
-  `within_energy_window` go; a set column holds what member energies held.
-  Migration: keep the energies in a set column, compute log weights from
-  them, and pass `Some(&log_weights)` to the set's methods.
+  `within_energy_window` go; a geometry property holds what member energies
+  held. Migration: keep the energies as geometry properties, read them with
+  `StructureSet::column`, compute log weights from them, and pass
+  `Some(&log_weights)` to the set's methods.
 - **Breaking:** Clustering returns a `clustering::Clustering` in place of an
   `EnsemblePartition` and never changes the set. `cluster_by_radius`,
   `cluster_hierarchical`, `cluster_k_medoids`, and `pairwise_fitted_rmsd` are
@@ -1517,12 +1477,8 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** Structure writers refuse per-atom, per-bond, geometry, and set
   properties unless `with_properties` omits them, and Molfile and SDF refuse
   occupancies and B factors unless `geometry_metadata` omits them.
-- **Breaking:** Trajectory writers take a `FrameView` (`from_geometry`, or
-  `new` with `Geometry::bind`), and `FrameBuffer` holds a `Geometry`
-  (`from_geometry`, `geometry_mut`, `set_time`, `into_geometry`).
-- **Breaking:** `MemoryTrajectoryWriter` collects frames into a time-ordered
-  `StructureSet` (`into_structure_set`), and it and `read_structure_set` refuse
-  a frame whose time or step columns differ from the first frame's.
+- **Breaking:** Trajectory writers take a `StructureView`, and a streaming
+  reader fills a caller's `Geometry`, its time and step included.
 - **Breaking:** XYZ, DCD, TRR, and XTC writers refuse a frame's occupancies and
   B factors (`GeometryField::Occupancies`, `BFactors`) unless
   `geometry_metadata` omits them.
@@ -1951,19 +1907,17 @@ the main branch migrates by the table under "From the SampleSet API".
   build a `StructureSet` (`from_structures`, `from_geometries`) and its log
   weights.
 - **Breaking:** `Trajectory`, `TrajectoryFrame`, their views, `TrajectoryIter`,
-  `TrajectoryError`, and `MissingTimePolicy`; use a `StructureSet` with
-  `Order::Time(TimeAxis)`, whose `validate_monotonic_time` requires times.
-- **Breaking:** `Trajectory::into_ensemble`; use
-  `StructureSet::from_reader`, `set_order(None)`, and
+  `TrajectoryError`, and `MissingTimePolicy`; use a `StructureSet` whose
+  geometries carry their times and steps.
+- **Breaking:** `Trajectory::into_ensemble`; use `StructureSet::select` and
   `clear_velocities_and_forces`.
 - **Breaking:** `read_trajectory`, `write_trajectory`, and `FrameBuffer`'s
   `from_frame`, `into_trajectory`, and `frame_mut`; use `read_structure_set`,
-  `write_structure_set`, `from_geometry`, `into_geometry`, and `geometry_mut`.
+  `write_structure_set`, and a `Geometry` that a streaming reader fills.
 - **Breaking:** `interpret_ensemble`, `StructureEnsembleInterpretation`,
   `sdf::ensemble`, and `MmcifBlockSource::ensemble`; use
   `interpret_structure_set`, `StructureSetInterpretation`, and `structure_set`.
-- **Breaking:** `kekule_traj::analysis::AsFrameView`; pass
-  `buffer.as_structure_view()`.
+- **Breaking:** `kekule_traj::analysis::AsFrameView`; pass a `StructureView`.
 - **Breaking:** `StructureError::InvalidWeight`; log weights are checked by
   `LogWeightError::NonFinite`.
 - **Breaking:** Since 0.4.0 only on the main branch: the `kekule::statistics`
@@ -1972,7 +1926,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `LandscapeCell`, `LandscapeOptions`, `LandscapeError`, `Binning`,
   `GridAxis`, `SurfaceQuantity`, `SampleObservations`, `StatisticsError`),
   `structure::Sampling` and `ThermodynamicState` with the sampling record of
-  `StructureSet`, `StructureSetRead`, and `StructureSetDescription`, the
+  `StructureSet`, the
   frame tables of `kekule::traj::frames` with `StructureSet::join_frames`,
   the `observe_samples` methods of the accumulators, `Clustering`'s
   `free_energies`, `ranked_by_population`, `covering`, and `collapse`, and
@@ -2503,12 +2457,12 @@ geometries. The `Model` items became `Structure` items as listed under Changed.
 
 | SampleSet API | Current API |
 | --- | --- |
-| `structure::SampleSet<S>` | `StructureSet<S>`, with log weights and a `Clustering` beside it |
+| `structure::SampleSet<S>` | `StructureSet`, always in memory, with log weights and a `Clustering` beside it |
 | `Sample` (`from_model`) | `Geometry` (`from_structure`) |
-| `SampleView`, `SampleMut`, `SampleIter`, `SampleStorage` | `GeometryView`, `GeometryMut`, `GeometryIter`, `GeometryStorage` |
-| `SampleRead` (`distribution`) | `StructureSetRead`, without `distribution` |
-| `SampleReadError`, `SampleSetError` | `StructureSetReadError`, `StructureSetError` |
-| `SampleContext` (`membership`, `velocities`, `forces`) | `SetContext` (`place`); velocities and forces from the `StructureView` |
+| `SampleView`, `SampleMut`, `SampleIter`, `SampleStorage` | `StructureView`, `GeometryMut`, `GeometryIter`; no storage |
+| `SampleRead` (`distribution`) | `traj::IndexedTrajectory` for a file, without `distribution` |
+| `SampleReadError`, `SampleSetError` | `TrajectoryIoError`, `StructureSetError` |
+| `SampleContext` (`membership`, `velocities`, `forces`) | Velocities and forces from the `StructureView`; no context |
 | `SampleSet::from_samples`, `from_models`, `into_samples` | `StructureSet::from_geometries`, `from_structures`, `into_geometries` |
 | `SampleSet::distribution`, `distribution_mut`, `set_distribution` | Log weights beside the set (`Option<&[Option<f64>]>`) |
 | `SampleSet::state`, `states`, `push_state`, `select_states`, `collapse` | `Clustering::members`, `representative`, `geometries_of`, `log_populations` |
@@ -2517,14 +2471,14 @@ geometries. The `Model` items became `Structure` items as listed under Changed.
 | `Distribution::with_weights`, `weights`, `weight` | A `Vec<Option<f64>>` of log weights |
 | `Distribution::members`, `member_count` | The geometries with a log weight |
 | `SampleView::weight`, `state`, `is_representative` | The log weight at the geometry's index, `Clustering::cluster_of`, `representatives` |
-| `SampleObservations::all`, `of` over a distribution | `StructureSet::rmsf` and `contact_occupancy` with optional log weights, or an accumulator observing `GeometryView`s |
-| `alignment::sample_rmsd`, `sample_aligned_rmsd` | `geometry_rmsd`, `geometry_aligned_rmsd` |
+| `SampleObservations::all`, `of` over a distribution | `StructureSet::rmsf` and `contact_occupancy` with optional log weights, or an accumulator observing `StructureView`s |
+| `alignment::sample_rmsd`, `sample_aligned_rmsd` | `alignment::rmsd`, `aligned_rmsd` over `alignment::Geometries` |
 | `*_cancellable(.., &Cancellation)` | `*_with(.., Run)`, such as `perceive_with` |
 | `interpret_sample_set`, `StructureSampleSetInterpretation`, `StructureSampleSetInterpretOptions` | `interpret_structure_set`, `StructureSetInterpretation`, `StructureSetInterpretOptions` |
 | `XyzSampleSetInterpretation`, `XyzSampleSetInterpretOptions` | `XyzStructureSetInterpretation`, `XyzStructureSetInterpretOptions` |
 | `sdf::sample_set` | `sdf::structure_set`, without a distribution |
 | `traj::io::read_sample_set`, `write_sample_set(_to)` | `read_structure_set`, `write_structure_set(_to)` |
-| `open_indexed_sample_set(_from_index)`, `into_sample_set` | `open_indexed_trajectory(..)?.into_structure_set()`, a cached index by `TrajectoryOpenOptions::with_frame_index` |
+| `open_indexed_sample_set(_from_index)`, `into_sample_set` | `open_indexed_trajectory(..)?.into_indexed_trajectory()`, a cached index by `TrajectoryOpenOptions::with_frame_index` |
 | `StructureField` | `GeometryField`, without `Weight`, `Energy`, `State`, `Temperature`, `StateProperties`, `Representative`, and `Membership` |
 | `sample_metadata`, `with_sample_metadata` | `geometry_metadata`, `with_geometry_metadata` |
 | `PdbWriteIssue`, `MmcifWriteIssue` (`UnrepresentableSample`, `EmptySampleSet`) | `PdbWriteErrorKind`, `MmcifWriteErrorKind` (`UnrepresentableGeometry`, `EmptyStructureSet`) |
@@ -2534,9 +2488,9 @@ geometries. The `Model` items became `Structure` items as listed under Changed.
 | `FormatErrorDetail::NativeVersion { found, supported }` | `NativeVersion { found, oldest, newest }` |
 | `NativeKind::SampleSet`, `SampleSetInterpretation` | `NativeKind::StructureSet`, `StructureSetInterpretation` |
 | `NativeObject::into_sample_set`, `into_sample_set_interpretation` | `into_structure_set`, `into_structure_set_interpretation` |
-| `native::SampleSetDescription`, `into_sample_set_description` | `structure::StructureSetDescription`, `into_structure_set_description` |
+| `native::SampleSetDescription`, `into_sample_set_description` | Gone: a native set holds its geometries |
 | `NativeSource::interpreted_sample_set` | `NativeSource::interpreted_structure_set` |
-| `FormatErrorDetail::NativeExternalSamples` | `FormatErrorDetail::NativeExternalGeometries` |
+| `FormatErrorDetail::NativeExternalSamples` | Gone |
 
 ## [0.4.0] - 2026-10-17
 

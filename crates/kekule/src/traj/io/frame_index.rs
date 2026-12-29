@@ -955,7 +955,7 @@ pub(crate) fn index_mismatch(
 /// if scanned {
 ///     std::fs::write("ethane.xtc.index", reader.to_frame_index().to_bytes())?;
 /// }
-/// let mut frame = reader.frame_buffer();
+/// let mut frame = kekule::structure::Geometry::default();
 /// reader.read_frame(0, &mut frame)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

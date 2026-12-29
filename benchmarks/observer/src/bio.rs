@@ -324,7 +324,7 @@ fn superposition(document: &MmcifDocument) -> Result<Facts, Failure> {
     let selection = AtomSelection::from_atoms(Arc::clone(&topology), alpha)
         .map_err(|e| Failure::new("selection", e))?;
     let rmsd = aligned_rmsd(
-        Geometries::new(&structures, 0usize),
+        Geometries::new(structures, 0usize),
         &selection,
         &selection,
         Default::default(),

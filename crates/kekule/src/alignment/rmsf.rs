@@ -4,9 +4,7 @@
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::structure::observation::{merged_total, next_total, observations, observe_each};
-use crate::structure::{
-    AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
-};
+use crate::structure::{AsStructureView, MergeMismatch, ObservationError, StructureSet};
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
 use crate::units::Length;
 
@@ -211,8 +209,8 @@ fn combine_into(
 /// # }
 /// ```
 ///
-/// A streamed [`crate::traj::FrameBuffer`] is observed through
-/// `buffer.as_structure_view()`.
+/// A streamed frame is observed through a
+/// [`StructureView`](crate::structure::StructureView) of it.
 #[derive(Debug, Clone)]
 pub struct RmsfAccumulator {
     selection: AtomSelection,
@@ -468,7 +466,7 @@ impl StructureSet {
     /// // The first atom sits at x = 0 with weight 3 and at x = 1 with weight 1.
     /// for x in [0.0, 1.0] {
     ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
-    ///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
+    ///     set.push(Geometry::new(Positions::from_nm(points)?))?;
     /// }
     /// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
     ///
@@ -484,8 +482,7 @@ impl StructureSet {
     /// Returns [`ObservationError::LogWeights`] when `log_weights` do not fit
     /// the set, [`ObservationError::Selection`] when `selection` is
     /// incompatible with the set's topology,
-    /// [`ObservationError::NoObservations`] when no geometry is observed,
-    /// [`ObservationError::Read`] when a geometry cannot be read, and the
+    /// [`ObservationError::NoObservations`] when no geometry is observed, and the
     /// errors of [`RmsfAccumulator::new`] and [`RmsfAccumulator::observe`].
     pub fn rmsf(
         &self,
@@ -494,7 +491,7 @@ impl StructureSet {
     ) -> Result<RmsfResult, ObservationError> {
         let observations = observations(self.len(), log_weights)?;
         selection
-            .ensure_compatible(StructureSetRead::topology(self))
+            .ensure_compatible(self.topology())
             .map_err(ObservationError::Selection)?;
         let mut accumulator = RmsfAccumulator::new(selection)?;
         observe_each(self, &observations, |index, structure, weight| {

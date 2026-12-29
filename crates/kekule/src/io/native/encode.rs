@@ -5,7 +5,7 @@ use crate::provenance::StructureProvenance;
 use std::io::Write;
 
 use super::chunks::{
-    Tag, BLOCK_BYTES, GEOM, GEXT, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV, PVAL, SSET, TOPO,
+    Tag, BLOCK_BYTES, GEOM, KEND, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV, PVAL, SSET, TOPO,
 };
 use super::{
     NativeContent, NativeKind, NativeSource, NativeWriteOptions, NATIVE_FORMAT_VERSION,
@@ -24,13 +24,9 @@ use crate::perception::{
     rings::RingBasisModel, valence::ValenceModel, valence::ValenceValidation, Perception,
 };
 use crate::properties::{
-    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow, PropertyTable, PropertyUnit,
-    PropertyValue,
+    OwnerProperties, PropertyColumn, PropertyRow, PropertyTable, PropertyUnit, PropertyValue,
 };
-use crate::structure::{
-    Geometry, GeometryIndex, GeometryProperties, GeometryView, Order, Structure, StructureSet,
-    StructureSetDescription,
-};
+use crate::structure::{Geometry, GeometryProperties, Structure, StructureSet};
 
 use crate::topology::{MoleculeClass, ResidueClass, Topology};
 
@@ -53,17 +49,6 @@ pub(crate) fn write_native_to<'a>(
     options: NativeWriteOptions,
 ) -> Result {
     let source = source.into();
-    if let NativeContent::StructureSet(set) | NativeContent::SourcedStructureSet(set, _) =
-        &source.content
-    {
-        if !set.is_in_memory() {
-            return Err(FormatError::write(
-                Format::Native,
-                DiagnosticKind::Unsupported,
-                "The structure set needs its geometries in memory.",
-            ));
-        }
-    }
     let provenance = match source.content {
         NativeContent::SourcedStructureSet(set, provenance) => Some((set.len(), provenance)),
         _ => None,
@@ -107,51 +92,8 @@ pub(crate) fn write_native_to<'a>(
                 encoder.provenance(provenance)?;
             }
         }
-        NativeContent::StructureSetDescription(description) => {
-            encoder.structure_set_head(SetHead::of_description(description))?;
-            encoder.chunk(GEXT, |_| Ok(()))?;
-        }
     }
     encoder.finish()
-}
-
-/// What a structure set record states about its set besides the
-/// geometries.
-struct SetHead<'a> {
-    topology: &'a Topology,
-    properties: &'a OwnerProperties,
-    geometry_count: usize,
-    order: Option<&'a Order>,
-    columns: &'a PropertyTable<GeometryIndex>,
-    /// Whether one provenance per geometry follows the geometries.
-    provenance: bool,
-    periods: &'a [(PropertyKey, Period)],
-}
-
-impl<'a> SetHead<'a> {
-    fn of_set(set: &'a StructureSet, provenance: bool) -> Self {
-        Self {
-            topology: set.topology(),
-            properties: set.properties(),
-            geometry_count: set.len(),
-            order: set.order(),
-            columns: set.columns(),
-            provenance,
-            periods: set.periods(),
-        }
-    }
-
-    fn of_description(description: &'a StructureSetDescription) -> Self {
-        Self {
-            topology: description.topology(),
-            properties: description.properties(),
-            geometry_count: description.geometry_count(),
-            order: description.order(),
-            columns: description.columns(),
-            provenance: false,
-            periods: description.periods(),
-        }
-    }
 }
 
 pub(crate) fn write_native<'a>(
@@ -920,7 +862,8 @@ impl<W: Write> Encoder<'_, W> {
         self.u8(1)?;
         self.vectors(&cell.vectors())?;
         let axes = cell.periodic_axes();
-        self.u8(u8::from(axes[0]) | (u8::from(axes[1]) << 1) | (u8::from(axes[2]) << 2))
+        self.u8(u8::from(axes[0]) | (u8::from(axes[1]) << 1) | (u8::from(axes[2]) << 2))?;
+        self.points(&[cell.origin()])
     }
 
     fn scalars(&mut self, values: Option<&[Option<f64>]>) -> Result {
@@ -944,8 +887,8 @@ impl<W: Write> Encoder<'_, W> {
     }
 
     /// One geometry: its positions, cell, site values, properties,
-    /// velocities, forces, and its cell's origin when that is not the
-    /// coordinate origin.
+    /// velocities, forces, time, step, and its cell's origin when that is
+    /// not the coordinate origin.
     fn geometry(&mut self, geometry: &Geometry) -> Result {
         self.points(geometry.positions().values())?;
         self.cell(geometry.cell())?;
@@ -966,85 +909,38 @@ impl<W: Write> Encoder<'_, W> {
                 self.vectors(forces.values())?;
             }
         }
-        // A trailing field, left out for a cell at the coordinate origin so
-        // that such a geometry encodes as before the field existed.
-        match geometry.cell().map(|cell| cell.origin()) {
-            Some(origin)
-                if [origin.x, origin.y, origin.z]
-                    .iter()
-                    .any(|v| v.to_bits() != 0) =>
-            {
-                self.points(&[origin])
+        match geometry.time() {
+            None => self.u8(0)?,
+            Some(time) => {
+                self.u8(1)?;
+                self.f64(time.as_ps())?;
             }
-            _ => Ok(()),
         }
+        match geometry.step() {
+            None => self.u8(0)?,
+            Some(step) => {
+                self.u8(1)?;
+                self.u64(step)?;
+            }
+        }
+        Ok(())
     }
 
     // Structure sets.
 
+    /// A structure set's topology, its `SSET` chunk of its properties,
+    /// geometry count, and whether provenance follows, and its geometries.
     fn structure_set(&mut self, set: &StructureSet, provenance: bool) -> Result {
-        self.structure_set_head(SetHead::of_set(set, provenance))?;
-        for geometry in set.iter().map(GeometryView::payload) {
+        self.topology(set.topology())?;
+        self.chunk(SSET, |e| {
+            e.owner(set.properties())?;
+            e.count(set.len())?;
+            e.bool(provenance)
+        })?;
+        for geometry in set.geometries() {
             self.chunk(GEOM, |e| e.geometry(geometry))?;
         }
         Ok(())
-    }
-
-    /// A structure set's topology and its `SSET` chunk.
-    fn structure_set_head(&mut self, head: SetHead<'_>) -> Result {
-        self.topology(head.topology)?;
-        self.chunk(SSET, |e| e.set_record(&head))
-    }
-
-    fn set_record(&mut self, head: &SetHead<'_>) -> Result {
-        self.owner(head.properties)?;
-        self.count(head.geometry_count)?;
-        match head.order {
-            None => self.u8(0)?,
-            Some(Order::Time(axis)) => {
-                self.u8(1)?;
-                match axis.times() {
-                    None => self.u8(0)?,
-                    Some(times) => {
-                        self.u8(1)?;
-                        self.f64s(times)?;
-                    }
-                }
-                match axis.steps() {
-                    None => self.u8(0)?,
-                    Some(steps) => {
-                        self.u8(1)?;
-                        self.records(steps.iter().map(|step| step.to_le_bytes()))?;
-                    }
-                }
-            }
-            Some(Order::Step(steps)) => {
-                self.u8(2)?;
-                self.records(steps.iter().map(|step| step.to_le_bytes()))?;
-            }
-            Some(Order::Coordinate { unit, values }) => {
-                self.u8(3)?;
-                self.unit(*unit)?;
-                self.f64s(values)?;
-            }
-        }
-        self.table(head.columns)?;
-        self.bool(head.provenance)?;
-        // A trailing field, left out without periods.
-        if !head.periods.is_empty() {
-            self.count(head.periods.len())?;
-            for (key, period) in head.periods {
-                self.str(key.as_str())?;
-                self.unit(period.unit())?;
-                self.f64(period.min())?;
-                self.f64(period.max())?;
-            }
-        }
-        Ok(())
-    }
-
-    fn f64s(&mut self, values: &[f64]) -> Result {
-        self.records(values.iter().map(|value| value.to_le_bytes()))
     }
 
     /// The provenance of one structure as its `PROV` chunk.

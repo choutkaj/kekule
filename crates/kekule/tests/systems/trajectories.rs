@@ -1,5 +1,5 @@
-//! Frame selection, replacement, editing, and extraction of structure sets in
-//! a time order.
+//! Frame selection, replacement, editing, and extraction of structure sets of
+//! timed frames.
 
 use kekule::diagnostics::Countable;
 use kekule::diagnostics::IndexOutOfRange;
@@ -9,11 +9,9 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{
-    Forces, Geometry, Order, OrderPlace, Positions, StructureSet, StructureSetError, TimeAxis,
-    Velocities,
+    Forces, Geometry, Positions, StructureSet, StructureSetError, StructureView, Velocities,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyBondIndex};
-use kekule::traj::FrameView;
 use kekule::units::Time;
 
 fn chain(atoms: usize) -> Arc<Topology> {
@@ -31,23 +29,18 @@ fn chain(atoms: usize) -> Arc<Topology> {
     Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap())
 }
 
-fn timed(picoseconds: f64, step: u64) -> Option<OrderPlace> {
-    Some(OrderPlace::Time {
-        time: Some(Time::from_ps(picoseconds)),
-        step: Some(step),
-    })
+fn timed(picoseconds: f64, step: u64) -> (Option<Time>, Option<u64>) {
+    (Some(Time::from_ps(picoseconds)), Some(step))
 }
 
-/// A time order with times and steps, without values yet.
-fn time_order() -> Order {
-    let times = Vec::new();
-    Order::Time(TimeAxis::new(Some(times), Some(Vec::new())).unwrap())
+/// The time and step of a frame.
+fn place(frame: &Geometry) -> (Option<Time>, Option<u64>) {
+    (frame.time(), frame.step())
 }
 
 /// Four frames carrying every kind of frame state.
 fn annotated() -> StructureSet {
     let mut set = StructureSet::new(chain(3));
-    set.set_order(Some(time_order())).unwrap();
     set.properties_mut()
         .insert(PropertyKey::new("run").unwrap(), PropertyValue::Int(7))
         .unwrap();
@@ -65,6 +58,10 @@ fn annotated() -> StructureSet {
         geometry.set_cell(Some(
             PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap(),
         ));
+        geometry
+            .set_time(Some(Time::from_ps(index as f64 * 0.5)))
+            .unwrap();
+        geometry.set_step(Some(index * 10));
         let mut properties = geometry.properties_mut();
         properties
             .owner_mut()
@@ -80,12 +77,12 @@ fn annotated() -> StructureSet {
                 PropertyColumn::Int(vec![Some(1), None, Some(3)]),
             )
             .unwrap();
-        set.push(geometry, timed(index as f64 * 0.5, index * 10))
-            .unwrap();
+        set.push(geometry).unwrap();
         // Bond rows exist once the geometry is bound to the topology.
         set.get_mut(index as usize)
             .unwrap()
-            .bond_properties_mut()
+            .properties_mut()
+            .bonds_mut()
             .insert(
                 PropertyKey::new("bond").unwrap(),
                 PropertyColumn::Int(vec![Some(4), Some(5)]),
@@ -108,14 +105,11 @@ fn frame_selection_retains_exact_state_order_duplicates_and_empty_topology_bindi
     for (actual, index) in selected.iter().zip([3, 1, 1, 0]) {
         let expected = original.get(index).unwrap();
         assert_eq!(actual.payload(), expected.payload());
-        assert_eq!(actual.place(), expected.place());
     }
-    assert_eq!(
-        selected.validate_monotonic_time(),
-        Err(StructureSetError::NonMonotonicTime { geometry: 1 })
-    );
+    // Each frame keeps its own time, whatever the order of selection.
+    assert_eq!(place(&selected.geometries()[1]), timed(0.5, 10));
     let strided = original.select((0..4).step_by(2)).unwrap();
-    assert_eq!(strided.get(1).unwrap().place(), timed(1.0, 20));
+    assert_eq!(place(&strided.geometries()[1]), timed(1.0, 20));
     let empty = original.select([]).unwrap();
     assert!(empty.is_empty());
     assert!(Arc::ptr_eq(
@@ -143,16 +137,17 @@ fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() 
     assert_eq!(owned.velocities(), old.velocities());
     assert_eq!(owned.forces(), old.forces());
     assert_eq!(owned.cell(), old.cell());
-    // The replaced frame leaves with its row's cells; the replacement has
-    // none of its own, so the row keeps them.
-    let row = original.row(1).unwrap().to_properties();
+    // The replaced frame leaves whole; the replacement brings its own time,
+    // step, and properties.
+    owned.set_time(Some(Time::from_ps(9.0))).unwrap();
+    owned.set_step(None);
     let replaced = original.replace(1, owned.clone()).unwrap();
-    assert_eq!(replaced.positions(), old.positions());
-    assert_eq!(replaced.properties().owner(), &row);
+    assert_eq!(replaced, old);
     assert_eq!(original.get(1).unwrap().payload(), &owned);
-    assert_eq!(original.row(1).unwrap().to_properties(), row);
-    // The replacement takes the replaced frame's time and step.
-    assert_eq!(original.get(1).unwrap().place(), timed(0.5, 10));
+    assert_eq!(
+        place(&original.geometries()[1]),
+        (Some(Time::from_ps(9.0)), None)
+    );
     let before = format!("{original:?}");
     let invalid = Geometry::new(Positions::zeros(2));
     assert_eq!(
@@ -176,41 +171,40 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
         assert!(geometry.set_forces(Some(Forces::zeros(4))).is_err());
         assert!(geometry.set_positions(&[Point3::origin(); 2]).is_err());
         assert!(geometry
-            .atom_properties_mut()
+            .properties_mut()
+            .atoms_mut()
             .insert(short, PropertyColumn::Int(vec![None; 2]))
             .is_err());
+        assert!(geometry.set_time(Some(Time::from_ps(f64::NAN))).is_err());
     }
-    assert_eq!(
-        set.set_place(0, timed(f64::NAN, 0)),
-        Err(StructureSetError::NonFiniteOrderValue { geometry: 0 })
-    );
     assert_eq!(set.get(0).unwrap().payload(), &before);
-    assert_eq!(set.get(0).unwrap().place(), timed(0.0, 0));
+    assert_eq!(place(&set.geometries()[0]), timed(0.0, 0));
     {
         let mut geometry = set.get_mut(0).unwrap();
-        geometry.bond_properties_mut().remove(&key);
-        assert!(geometry
-            .bond_properties_mut()
-            .insert(key.clone(), PropertyColumn::Int(vec![None; 1]))
-            .is_err());
-        assert_eq!(geometry.properties().bonds().len(), 2);
-        geometry
-            .bond_properties_mut()
-            .insert(key.clone(), PropertyColumn::Int(vec![None; 2]))
-            .unwrap();
-        geometry
-            .bond_properties_mut()
-            .set_value(key, TopologyBondIndex::new(1), Some(PropertyValue::Int(9)))
-            .unwrap();
+        {
+            let mut properties = geometry.properties_mut();
+            let mut bonds = properties.bonds_mut();
+            bonds.remove(&key);
+            assert!(bonds
+                .insert(key.clone(), PropertyColumn::Int(vec![None; 1]))
+                .is_err());
+            assert_eq!(bonds.len(), 2);
+            bonds
+                .insert(key.clone(), PropertyColumn::Int(vec![None; 2]))
+                .unwrap();
+            bonds
+                .set_value(key, TopologyBondIndex::new(1), Some(PropertyValue::Int(9)))
+                .unwrap();
+        }
         geometry.set_positions(&[Point3::origin(); 3]).unwrap();
+        geometry.set_step(Some(500));
         // Invariants do not depend on Drop.
         std::mem::forget(geometry);
     }
-    set.set_place(0, timed(0.0, 500)).unwrap();
-    assert_eq!(set.get(0).unwrap().place(), timed(0.0, 500));
+    assert_eq!(place(&set.geometries()[0]), timed(0.0, 500));
     let topology = set.shared_topology();
     let edited = set.get(0).unwrap().payload().clone();
-    FrameView::new(&topology, &edited, None, None).unwrap();
+    StructureView::new(&topology, &edited).unwrap();
     assert!(set.get_mut(10).is_none());
 }
 
@@ -218,8 +212,7 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
 fn consuming_extraction_moves_complete_frames() {
     let set = annotated();
     let topology = set.shared_topology();
-    let order = set.order().cloned();
-    // Each frame leaves the set with its row's cells as its own values.
+    // Each frame leaves the set whole.
     let expected: Vec<_> = set
         .iter()
         .map(|frame| Geometry::from_structure(frame.to_structure()))
@@ -234,22 +227,18 @@ fn consuming_extraction_moves_complete_frames() {
             )
         })
         .collect();
-    let frames = set.into_geometries().unwrap();
+    let frames = set.into_geometries();
     assert_eq!(frames, expected);
     for (frame, (positions, velocities, forces)) in frames.iter().zip(pointers) {
         assert_eq!(frame.positions().values().as_ptr(), positions);
         assert_eq!(frame.velocities().unwrap().values().as_ptr(), velocities);
         assert_eq!(frame.forces().unwrap().values().as_ptr(), forces);
     }
-    let mut set = StructureSet::from_geometries(Arc::clone(&topology), frames).unwrap();
-    set.set_order(order).unwrap();
-    assert_eq!(set.get(3).unwrap().place(), timed(1.5, 30));
+    let set = StructureSet::from_geometries(Arc::clone(&topology), frames).unwrap();
+    assert_eq!(place(&set.geometries()[3]), timed(1.5, 30));
     let pointer = set.get(0).unwrap().positions().values().as_ptr();
-    let frames = set.into_geometries().unwrap();
+    let frames = set.into_geometries();
     assert_eq!(frames, expected);
     assert_eq!(frames[0].positions().values().as_ptr(), pointer);
-    assert!(StructureSet::new(topology)
-        .into_geometries()
-        .unwrap()
-        .is_empty());
+    assert!(StructureSet::new(topology).into_geometries().is_empty());
 }

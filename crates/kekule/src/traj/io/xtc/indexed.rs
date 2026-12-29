@@ -201,7 +201,7 @@ impl<R: Read + Seek> IndexedCodec for XtcReader<R> {
     fn publish_frame(
         &self,
         frame: XtcFrameInfo,
-        destination: &mut FrameBuffer,
+        destination: &mut Geometry,
     ) -> Result<(), TrajectoryIoError> {
         self.publish(&self.positions, &frame, destination)
     }
