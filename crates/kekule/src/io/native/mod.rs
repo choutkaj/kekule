@@ -204,13 +204,13 @@ impl<'a> From<&'a SourcedStructureSet> for NativeSource<'a> {
 #[non_exhaustive]
 pub enum NativeObject {
     /// A topology.
-    Topology(Topology),
+    Topology(Box<Topology>),
     /// A structure with its topology.
-    Structure(Structure),
+    Structure(Box<Structure>),
     /// A structure with its topology and its source's provenance.
     SourcedStructure(Box<SourcedStructure>),
     /// A structure set with its topology and geometries.
-    StructureSet(StructureSet),
+    StructureSet(Box<StructureSet>),
     /// A structure set with its topology and one provenance per geometry.
     SourcedStructureSet(Box<SourcedStructureSet>),
 }
@@ -249,7 +249,7 @@ impl NativeObject {
     /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_topology(self) -> Result<Topology, FormatError> {
         match self {
-            Self::Topology(value) => Ok(value),
+            Self::Topology(value) => Ok(*value),
             other => Err(other.kind_error(NativeKind::Topology)),
         }
     }
@@ -263,7 +263,7 @@ impl NativeObject {
     /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_structure(self) -> Result<Structure, FormatError> {
         match self {
-            Self::Structure(value) => Ok(value),
+            Self::Structure(value) => Ok(*value),
             Self::SourcedStructure(value) => Ok(value.into_structure()),
             other => Err(other.kind_error(NativeKind::Structure)),
         }
@@ -292,7 +292,7 @@ impl NativeObject {
     /// [`NativeReadErrorKind::Kind`] when the object is of another kind.
     pub fn into_structure_set(self) -> Result<StructureSet, FormatError> {
         match self {
-            Self::StructureSet(value) => Ok(value),
+            Self::StructureSet(value) => Ok(*value),
             Self::SourcedStructureSet(value) => Ok(value.into_structure_set()),
             other => Err(other.kind_error(NativeKind::StructureSet)),
         }
