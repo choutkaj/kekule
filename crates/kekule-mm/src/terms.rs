@@ -1,17 +1,9 @@
 //! Bonded terms and constraints of a molecular-mechanics system.
 
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{
-    Quantity, Unit, CANONICAL_ANGLE_UNIT, CANONICAL_ENERGY_UNIT, CANONICAL_FORCE_CONSTANT_UNIT,
-    CANONICAL_LENGTH_UNIT,
-};
+use kekule::units::{Angle, Length, MolarEnergy};
 
 use crate::error::{finite, positive, MmParameter, MmSystemError};
-
-/// The unit of a harmonic angle's force constant, kJ/(mol rad²).
-fn angle_force_constant_unit() -> Result<Unit, MmSystemError> {
-    Ok(CANONICAL_ENERGY_UNIT.try_div(CANONICAL_ANGLE_UNIT.try_powi(2)?)?)
-}
 
 /// A harmonic bond stretch, `k / 2 * (r - length)^2`.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,28 +14,21 @@ pub struct HarmonicBond {
 }
 
 impl HarmonicBond {
-    /// A bond between `atoms` with force constant `k` and rest `length`.
+    /// A bond between `atoms` with force constant `k`, in kJ/(mol nm²), and
+    /// rest `length`.
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::Unit`] unless `k` is a force constant and `length` a
-    /// length, and [`MmSystemError::InvalidParameter`] for a value that is
-    /// not finite.
+    /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
     pub fn new(
         atoms: [TopologyAtomIndex; 2],
-        k: Quantity<f64>,
-        length: Quantity<f64>,
+        k: f64,
+        length: Length,
     ) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
-            k: finite(
-                MmParameter::BondK,
-                k.value_in(CANONICAL_FORCE_CONSTANT_UNIT)?,
-            )?,
-            length: finite(
-                MmParameter::BondLength,
-                length.value_in(CANONICAL_LENGTH_UNIT)?,
-            )?,
+            k: finite(MmParameter::BondK, k)?,
+            length: finite(MmParameter::BondLength, length.as_nm())?,
         })
     }
 
@@ -53,13 +38,13 @@ impl HarmonicBond {
     }
 
     /// The force constant in kJ/(mol nm²).
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_FORCE_CONSTANT_UNIT)
+    pub const fn k(&self) -> f64 {
+        self.k
     }
 
-    /// The rest length in nm.
-    pub fn length(&self) -> Quantity<f64> {
-        Quantity::new(self.length, CANONICAL_LENGTH_UNIT)
+    /// The rest length.
+    pub const fn length(&self) -> Length {
+        Length::from_nm(self.length)
     }
 
     pub(crate) const fn values(&self) -> (f64, f64) {
@@ -77,25 +62,16 @@ pub struct HarmonicAngle {
 
 impl HarmonicAngle {
     /// An angle over `atoms`, the central atom second, with force constant
-    /// `k` and rest `angle`.
+    /// `k`, in kJ/(mol rad²), and rest `angle`.
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::Unit`] unless `k` is an energy per square angle and
-    /// `angle` an angle, and [`MmSystemError::InvalidParameter`] for a value
-    /// that is not finite.
-    pub fn new(
-        atoms: [TopologyAtomIndex; 3],
-        k: Quantity<f64>,
-        angle: Quantity<f64>,
-    ) -> Result<Self, MmSystemError> {
+    /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
+    pub fn new(atoms: [TopologyAtomIndex; 3], k: f64, angle: Angle) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
-            k: finite(
-                MmParameter::AngleK,
-                k.value_in(angle_force_constant_unit()?)?,
-            )?,
-            angle: finite(MmParameter::Angle, angle.value_in(CANONICAL_ANGLE_UNIT)?)?,
+            k: finite(MmParameter::AngleK, k)?,
+            angle: finite(MmParameter::Angle, angle.as_radians())?,
         })
     }
 
@@ -105,16 +81,13 @@ impl HarmonicAngle {
     }
 
     /// The force constant in kJ/(mol rad²).
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(
-            self.k,
-            angle_force_constant_unit().expect("canonical units compose"),
-        )
+    pub const fn k(&self) -> f64 {
+        self.k
     }
 
-    /// The rest angle in rad.
-    pub fn angle(&self) -> Quantity<f64> {
-        Quantity::new(self.angle, CANONICAL_ANGLE_UNIT)
+    /// The rest angle.
+    pub const fn angle(&self) -> Angle {
+        Angle::from_radians(self.angle)
     }
 
     pub(crate) const fn values(&self) -> (f64, f64) {
@@ -145,7 +118,7 @@ pub enum CosineAngleForm {
         /// The periodicity `n`, from 1 to 4.
         n: u8,
         /// The natural angle `theta0` that the penalty counts from.
-        theta0: Quantity<f64>,
+        theta0: Angle,
     },
 }
 
@@ -163,20 +136,15 @@ impl CosineAngle {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::Unit`] unless `k` is an energy and a periodic
-    ///   form's `theta0` an angle.
     /// - [`MmSystemError::InvalidParameter`] for a value that is not finite.
     /// - [`MmSystemError::InvalidAnglePeriodicity`] unless a periodic form's
     ///   `n` is 1, 2, 3 or 4.
     pub fn new(
         atoms: [TopologyAtomIndex; 3],
-        k: Quantity<f64>,
+        k: MolarEnergy,
         form: CosineAngleForm,
     ) -> Result<Self, MmSystemError> {
-        let k = finite(
-            MmParameter::CosineAngleK,
-            k.value_in(CANONICAL_ENERGY_UNIT)?,
-        )?;
+        let k = finite(MmParameter::CosineAngleK, k.as_kj_per_mol())?;
         let form = match form {
             CosineAngleForm::General { coefficients } => {
                 for c in coefficients {
@@ -188,11 +156,8 @@ impl CosineAngle {
                 if !(1..=4).contains(&n) {
                     return Err(MmSystemError::InvalidAnglePeriodicity(n));
                 }
-                let theta0 = finite(MmParameter::Angle, theta0.value_in(CANONICAL_ANGLE_UNIT)?)?;
-                CosineAngleForm::Periodic {
-                    n,
-                    theta0: Quantity::new(theta0, CANONICAL_ANGLE_UNIT),
-                }
+                finite(MmParameter::Angle, theta0.as_radians())?;
+                CosineAngleForm::Periodic { n, theta0 }
             }
         };
         Ok(Self { atoms, k, form })
@@ -203,12 +168,12 @@ impl CosineAngle {
         self.atoms
     }
 
-    /// The force constant in kJ/mol.
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_ENERGY_UNIT)
+    /// The force constant.
+    pub const fn k(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.k)
     }
 
-    /// The functional form; a periodic form's `theta0` is in rad.
+    /// The functional form.
     pub const fn form(&self) -> CosineAngleForm {
         self.form
     }
@@ -235,27 +200,18 @@ impl FourierTerm {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::Unit`] unless `k` is an energy and `phase` an angle,
-    /// and [`MmSystemError::InvalidParameter`] for a value that is not
-    /// finite.
-    pub fn new(
-        k: Quantity<f64>,
-        periodicity: u32,
-        phase: Quantity<f64>,
-    ) -> Result<Self, MmSystemError> {
+    /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
+    pub fn new(k: MolarEnergy, periodicity: u32, phase: Angle) -> Result<Self, MmSystemError> {
         Ok(Self {
-            k: finite(MmParameter::TorsionK, k.value_in(CANONICAL_ENERGY_UNIT)?)?,
+            k: finite(MmParameter::TorsionK, k.as_kj_per_mol())?,
             periodicity,
-            phase: finite(
-                MmParameter::TorsionPhase,
-                phase.value_in(CANONICAL_ANGLE_UNIT)?,
-            )?,
+            phase: finite(MmParameter::TorsionPhase, phase.as_radians())?,
         })
     }
 
-    /// The amplitude in kJ/mol.
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_ENERGY_UNIT)
+    /// The amplitude.
+    pub const fn k(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.k)
     }
 
     /// The periodicity.
@@ -263,9 +219,9 @@ impl FourierTerm {
         self.periodicity
     }
 
-    /// The phase in rad.
-    pub fn phase(&self) -> Quantity<f64> {
-        Quantity::new(self.phase, CANONICAL_ANGLE_UNIT)
+    /// The phase.
+    pub const fn phase(&self) -> Angle {
+        Angle::from_radians(self.phase)
     }
 
     pub(crate) const fn values(&self) -> (f64, u32, f64) {
@@ -321,14 +277,13 @@ impl Inversion {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::Unit`] unless `k` is an energy, and
     /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
     pub fn new(
         atoms: [TopologyAtomIndex; 4],
-        k: Quantity<f64>,
+        k: MolarEnergy,
         coefficients: [f64; 3],
     ) -> Result<Self, MmSystemError> {
-        let k = finite(MmParameter::InversionK, k.value_in(CANONICAL_ENERGY_UNIT)?)?;
+        let k = finite(MmParameter::InversionK, k.as_kj_per_mol())?;
         for c in coefficients {
             finite(MmParameter::InversionCoefficient, c)?;
         }
@@ -344,9 +299,9 @@ impl Inversion {
         self.atoms
     }
 
-    /// The force constant in kJ/mol.
-    pub fn k(&self) -> Quantity<f64> {
-        Quantity::new(self.k, CANONICAL_ENERGY_UNIT)
+    /// The force constant.
+    pub const fn k(&self) -> MolarEnergy {
+        MolarEnergy::from_kj_per_mol(self.k)
     }
 
     /// `C0`, `C1` and `C2`.
@@ -372,18 +327,12 @@ impl DistanceConstraint {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::Unit`] unless `distance` is a length, and
-    /// [`MmSystemError::InvalidParameter`] unless it is finite and positive.
-    pub fn new(
-        atoms: [TopologyAtomIndex; 2],
-        distance: Quantity<f64>,
-    ) -> Result<Self, MmSystemError> {
+    /// [`MmSystemError::InvalidParameter`] unless `distance` is finite and
+    /// positive.
+    pub fn new(atoms: [TopologyAtomIndex; 2], distance: Length) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
-            distance: positive(
-                MmParameter::ConstraintDistance,
-                distance.value_in(CANONICAL_LENGTH_UNIT)?,
-            )?,
+            distance: positive(MmParameter::ConstraintDistance, distance.as_nm())?,
         })
     }
 
@@ -392,8 +341,8 @@ impl DistanceConstraint {
         self.atoms
     }
 
-    /// The constrained distance in nm.
-    pub fn distance(&self) -> Quantity<f64> {
-        Quantity::new(self.distance, CANONICAL_LENGTH_UNIT)
+    /// The constrained distance.
+    pub const fn distance(&self) -> Length {
+        Length::from_nm(self.distance)
     }
 }

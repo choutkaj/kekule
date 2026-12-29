@@ -8,7 +8,7 @@ use kekule::parallel::Run;
 use kekule::perception::{prepare, PreparationPolicy};
 use kekule::structure::StructureView;
 use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, CANONICAL_GRADIENT_UNIT, NANOMETER};
+use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     check_structure, ComponentEvaluation, ComponentKey, Energy, EnergyComponent, EvaluationError,
     Potential, Workspace,
@@ -99,7 +99,6 @@ const SURFACE_TENSION: f64 = 2.259_36;
 /// ```
 /// use kekule::charges::{assign, EeqGraph};
 /// use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-/// use kekule::units::{Quantity, NANOMETER};
 /// use kekule_solvation::GbsaPotential;
 /// use kekule_potentials::Potential;
 ///
@@ -115,7 +114,7 @@ const SURFACE_TENSION: f64 = 2.259_36;
 /// let water = GbsaPotential::new(&assign(&EeqGraph, topology)?)?;
 /// assert_eq!(water.approximated_atoms().len(), 1); // selenium
 /// let energy = water.energy(structure.as_structure_view())?;
-/// assert!(energy.total().into_value().abs() < 20.0); // kJ/mol
+/// assert!(energy.total().as_kj_per_mol().abs() < 20.0); // kJ/mol
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]
@@ -203,9 +202,9 @@ impl GbsaPotential {
 
     /// The intrinsic radius of the atom at a dense index, or `None` past the
     /// last atom.
-    pub fn radius_at(&self, index: TopologyAtomIndex) -> Option<Quantity<f64>> {
+    pub fn radius_at(&self, index: TopologyAtomIndex) -> Option<Length> {
         let radius = self.born.radius.get(index.index())?;
-        Some(Quantity::new(*radius, NANOMETER))
+        Some(Length::from_nm(*radius))
     }
 
     /// Evaluates every component's energy and gradient separately.
@@ -236,8 +235,8 @@ impl GbsaPotential {
                 ComponentEvaluation::new(
                     structure,
                     key.clone(),
-                    Quantity::new(energy, CANONICAL_ENERGY_UNIT),
-                    Quantity::new(gradient, CANONICAL_GRADIENT_UNIT),
+                    MolarEnergy::from_kj_per_mol(energy),
+                    gradient,
                 )
             })
             .collect()
@@ -330,7 +329,7 @@ struct Scratch {
 
 fn energy_from(energies: [f64; TERMS]) -> Result<Energy, EvaluationError> {
     Energy::from_components(KEYS.iter().zip(energies).map(|(key, energy)| {
-        EnergyComponent::new(key.clone(), Quantity::new(energy, CANONICAL_ENERGY_UNIT))
+        EnergyComponent::new(key.clone(), MolarEnergy::from_kj_per_mol(energy))
     }))
 }
 

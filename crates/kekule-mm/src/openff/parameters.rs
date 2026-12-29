@@ -2,7 +2,7 @@ use kekule::{
     charges::{ChargeError, ChargeOrigin, PartialCharges},
     molecule::AtomId,
     topology::{InstanceAtomId, Topology},
-    units::Quantity,
+    units::{Angle, Length, MolarEnergy},
 };
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -30,8 +30,8 @@ impl ParameterIdentity {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BondParameter {
     pub(crate) source: ParameterIdentity,
-    pub(crate) length: Quantity<f64>,
-    pub(crate) k: Quantity<f64>,
+    pub(crate) length: Length,
+    pub(crate) k: f64,
 }
 
 impl BondParameter {
@@ -40,13 +40,13 @@ impl BondParameter {
         &self.source
     }
 
-    /// Equilibrium bond length, positive, in nm.
-    pub const fn length(&self) -> Quantity<f64> {
+    /// Equilibrium bond length, positive.
+    pub const fn length(&self) -> Length {
         self.length
     }
 
     /// Non-negative force constant in kJ/(mol nm^2).
-    pub const fn k(&self) -> Quantity<f64> {
+    pub const fn k(&self) -> f64 {
         self.k
     }
 }
@@ -54,8 +54,8 @@ impl BondParameter {
 #[derive(Debug, Clone, PartialEq)]
 pub struct AngleParameter {
     pub(crate) source: ParameterIdentity,
-    pub(crate) angle: Quantity<f64>,
-    pub(crate) k: Quantity<f64>,
+    pub(crate) angle: Angle,
+    pub(crate) k: f64,
 }
 
 impl AngleParameter {
@@ -64,13 +64,13 @@ impl AngleParameter {
         &self.source
     }
 
-    /// Equilibrium angle in rad, within `[0, pi]`.
-    pub const fn angle(&self) -> Quantity<f64> {
+    /// Equilibrium angle, within `[0, pi]` rad.
+    pub const fn angle(&self) -> Angle {
         self.angle
     }
 
     /// Non-negative force constant in kJ/(mol rad^2).
-    pub const fn k(&self) -> Quantity<f64> {
+    pub const fn k(&self) -> f64 {
         self.k
     }
 }
@@ -78,8 +78,8 @@ impl AngleParameter {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TorsionTerm {
     pub(crate) periodicity: u32,
-    pub(crate) phase: Quantity<f64>,
-    pub(crate) k: Quantity<f64>,
+    pub(crate) phase: Angle,
+    pub(crate) k: MolarEnergy,
     pub(crate) idivf: f64,
 }
 
@@ -89,13 +89,13 @@ impl TorsionTerm {
         self.periodicity
     }
 
-    /// Phase offset in rad.
-    pub const fn phase(&self) -> Quantity<f64> {
+    /// Phase offset.
+    pub const fn phase(&self) -> Angle {
         self.phase
     }
 
-    /// Barrier height in kJ/mol, before division by [`Self::idivf`].
-    pub const fn k(&self) -> Quantity<f64> {
+    /// Barrier height, before division by [`Self::idivf`].
+    pub const fn k(&self) -> MolarEnergy {
         self.k
     }
 
@@ -129,8 +129,8 @@ impl TorsionParameter {
 #[derive(Debug, Clone, PartialEq)]
 pub struct VdwParameter {
     pub(crate) source: ParameterIdentity,
-    pub(crate) sigma: Quantity<f64>,
-    pub(crate) epsilon: Quantity<f64>,
+    pub(crate) sigma: Length,
+    pub(crate) epsilon: MolarEnergy,
 }
 
 impl VdwParameter {
@@ -139,13 +139,13 @@ impl VdwParameter {
         &self.source
     }
 
-    /// Positive Lennard-Jones sigma in nm; an OFFXML `rmin_half` is converted to sigma.
-    pub const fn sigma(&self) -> Quantity<f64> {
+    /// Positive Lennard-Jones sigma; an OFFXML `rmin_half` is converted to sigma.
+    pub const fn sigma(&self) -> Length {
         self.sigma
     }
 
-    /// Non-negative well depth epsilon in kJ/mol.
-    pub const fn epsilon(&self) -> Quantity<f64> {
+    /// Non-negative well depth epsilon.
+    pub const fn epsilon(&self) -> MolarEnergy {
         self.epsilon
     }
 }
@@ -153,7 +153,7 @@ impl VdwParameter {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConstraintParameter {
     pub(crate) source: ParameterIdentity,
-    pub(crate) distance: Quantity<f64>,
+    pub(crate) distance: Length,
 }
 
 impl ConstraintParameter {
@@ -162,9 +162,9 @@ impl ConstraintParameter {
         &self.source
     }
 
-    /// Positive constrained distance in nm. A rule without an explicit
+    /// Positive constrained distance. A rule without an explicit
     /// distance uses the equilibrium length of the bond assigned to the pair.
-    pub const fn distance(&self) -> Quantity<f64> {
+    pub const fn distance(&self) -> Length {
         self.distance
     }
 }
@@ -260,10 +260,10 @@ impl ElectrostaticsMethod {
 /// Scales are indexed by graph distance: 1-2, 1-3, 1-4, and 1-5.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NonbondedSettings {
-    pub(crate) vdw_cutoff: Quantity<f64>,
-    pub(crate) vdw_switch_width: Quantity<f64>,
-    pub(crate) electrostatics_cutoff: Quantity<f64>,
-    pub(crate) electrostatics_switch_width: Quantity<f64>,
+    pub(crate) vdw_cutoff: Length,
+    pub(crate) vdw_switch_width: Length,
+    pub(crate) electrostatics_cutoff: Length,
+    pub(crate) electrostatics_switch_width: Length,
     pub(crate) vdw_scales: [f64; 4],
     pub(crate) electrostatics_scales: [f64; 4],
     pub(crate) vdw_periodic_method: VdwMethod,
@@ -273,24 +273,24 @@ pub struct NonbondedSettings {
 }
 
 impl NonbondedSettings {
-    /// Lennard-Jones cutoff distance in nm (OFFXML default 9 Å).
-    pub const fn vdw_cutoff(&self) -> Quantity<f64> {
+    /// Lennard-Jones cutoff distance (OFFXML default 9 Å).
+    pub const fn vdw_cutoff(&self) -> Length {
         self.vdw_cutoff
     }
 
-    /// Width in nm of the Lennard-Jones switching region ending at the cutoff
+    /// Width of the Lennard-Jones switching region ending at the cutoff
     /// (OFFXML default 1 Å); zero disables switching.
-    pub const fn vdw_switch_width(&self) -> Quantity<f64> {
+    pub const fn vdw_switch_width(&self) -> Length {
         self.vdw_switch_width
     }
 
-    /// Electrostatics cutoff distance in nm (OFFXML default 9 Å).
-    pub const fn electrostatics_cutoff(&self) -> Quantity<f64> {
+    /// Electrostatics cutoff distance (OFFXML default 9 Å).
+    pub const fn electrostatics_cutoff(&self) -> Length {
         self.electrostatics_cutoff
     }
 
-    /// Width in nm of the electrostatics switching region (OFFXML default 0 Å).
-    pub const fn electrostatics_switch_width(&self) -> Quantity<f64> {
+    /// Width of the electrostatics switching region (OFFXML default 0 Å).
+    pub const fn electrostatics_switch_width(&self) -> Length {
         self.electrostatics_switch_width
     }
 
@@ -350,7 +350,7 @@ pub struct ParameterizedTopology {
     pub(crate) impropers: Vec<ParameterAssignment<4, TorsionParameter>>,
     pub(crate) constraints: Vec<ParameterAssignment<2, ConstraintParameter>>,
     pub(crate) vdw: Vec<Arc<VdwParameter>>,
-    pub(crate) charges: Quantity<Vec<f64>>,
+    pub(crate) charges: Vec<f64>,
     pub(crate) charge_origins: Vec<ChargeOrigin>,
     pub(crate) exceptions: Vec<PairException>,
     pub(crate) settings: NonbondedSettings,
@@ -399,7 +399,7 @@ impl ParameterizedTopology {
     }
 
     /// One partial charge per topology atom in e, in dense atom order.
-    pub fn charges(&self) -> &Quantity<Vec<f64>> {
+    pub fn charges(&self) -> &[f64] {
         &self.charges
     }
 
@@ -439,7 +439,7 @@ impl ParameterizedTopology {
     pub fn to_partial_charges(&self) -> Result<PartialCharges, ChargeError> {
         PartialCharges::from_instances(
             Arc::clone(&self.topology),
-            self.charges.value().clone(),
+            self.charges.clone(),
             self.charge_origins.clone(),
         )
     }

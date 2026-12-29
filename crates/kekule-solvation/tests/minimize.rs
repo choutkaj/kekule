@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use common::{golden, structure, Golden};
 use kekule::topology::Topology;
-use kekule::units::{Quantity, KILOJOULE_PER_MOLE_PER_NANOMETER};
 use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
 use kekule_nagl::NaglModel;
@@ -42,7 +41,7 @@ fn force_field_molecules_minimize_in_water() {
 /// Minimizes a molecule, or returns `false` where Rosemary does not cover it.
 fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel) -> bool {
     let options = MinimizeOptions::default()
-        .with_gradient_tolerance(Quantity::new(TOLERANCE, KILOJOULE_PER_MOLE_PER_NANOMETER))
+        .with_gradient_tolerance(TOLERANCE)
         .unwrap()
         .with_max_iterations(20_000);
     let mut molecule = golden.molecule.clone();
@@ -71,7 +70,9 @@ fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel)
         result.iterations()
     );
     let last = result.final_evaluation();
-    assert!(last.max_gradient_norm().into_value() <= TOLERANCE);
-    assert!(last.energy().total().into_value() < result.initial_energy().total().into_value());
+    assert!(last.max_gradient_norm() <= TOLERANCE);
+    assert!(
+        last.energy().total().as_kj_per_mol() < result.initial_energy().total().as_kj_per_mol()
+    );
     true
 }

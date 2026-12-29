@@ -135,7 +135,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let parameters = force_field.parameterize(molecule.shared_topology(), &nagl)?;
     let potential = MmPotential::new(parameters.to_mm_system()?);
     let parameter_time = clock.elapsed();
-    let charge: f64 = parameters.charges().value().iter().sum();
+    let charge: f64 = parameters.charges().iter().sum();
     println!("net partial charge: {charge:+.6} e");
 
     check_gradient(&potential, &molecule)?;
@@ -177,12 +177,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!(
         "potential energy: {:.3} -> {:.3} kJ/mol ({:?}, {} steps, {} evaluations, max moving gradient {:.3} kJ/(mol nm))",
-        result.initial_energy().total().into_value(),
-        result.final_evaluation().energy().total().into_value(),
+        result.initial_energy().total().as_kj_per_mol(),
+        result.final_evaluation().energy().total().as_kj_per_mol(),
         result.status(),
         result.iterations(),
         result.evaluations(),
-        result.max_gradient().into_value(),
+        result.max_gradient(),
     );
     assert_eq!(steps, result.iterations());
     println!("atoms outside the targets unchanged to the bit: {unchanged}");
@@ -209,7 +209,7 @@ fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), 
     let mut trial = structure.clone();
     for (index, id) in structure.topology().atom_ids().iter().enumerate() {
         let p = structure.position(*id).unwrap();
-        let g = analytic.gradient().into_value()[index];
+        let g = analytic.gradient()[index];
         for (axis, step) in [
             Vector3::new(h, 0.0, 0.0),
             Vector3::new(0.0, h, 0.0),
@@ -222,12 +222,12 @@ fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), 
             let plus = potential
                 .energy(trial.as_structure_view())?
                 .total()
-                .into_value();
+                .as_kj_per_mol();
             trial.set_position(*id, p - step)?;
             let minus = potential
                 .energy(trial.as_structure_view())?
                 .total()
-                .into_value();
+                .as_kj_per_mol();
             let numeric = (plus - minus) / (2.0 * h);
             let exact = [g.x, g.y, g.z][axis];
             worst = worst.max((numeric - exact).abs());

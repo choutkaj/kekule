@@ -1,8 +1,8 @@
 //! Functional-form kernels of [`MmPotential`](crate::MmPotential).
 //!
-//! Kernels operate on dense coordinates in nm and parameters already converted
-//! to canonical units (kJ/mol, nm, rad, e). They know nothing about force-field
-//! rules; the potential converts a system's terms into these once.
+//! Kernels operate on dense coordinates in nm and parameters already in
+//! Kekule's fixed units (kJ/mol, nm, rad, e). They know nothing about
+//! force-field rules; the potential converts a system's terms into these once.
 //!
 //! Every kernel follows the crate-level singular-geometry policy: gradients
 //! are exact, uncapped derivatives, and coordinates are rejected only where a

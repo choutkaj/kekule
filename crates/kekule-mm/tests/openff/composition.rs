@@ -1,11 +1,7 @@
 //! Composition, library-only charging, parameter sharing and nonbonded settings of
 //! parameterized multi-molecule topologies.
 
-use kekule::{
-    smiles,
-    topology::Topology,
-    units::{ELEMENTARY_CHARGE, NANOMETER},
-};
+use kekule::{smiles, topology::Topology};
 use kekule_mm::openff::{
     ChargeMethod, ElectrostaticsMethod, ForceField, LibraryCharges, OpenffErrorKind, VdwMethod,
 };
@@ -41,14 +37,11 @@ fn library_only_repeated_definitions_retain_exact_binding_and_nonbonded_constrai
         )
         .unwrap();
     assert!(Arc::ptr_eq(&p.shared_topology(), &topology));
-    assert_eq!(
-        p.charges().value_in(ELEMENTARY_CHARGE).unwrap(),
-        [-0.8, 0.4, 0.4, -0.8, 0.4, 0.4]
-    );
+    assert_eq!(p.charges(), [-0.8, 0.4, 0.4, -0.8, 0.4, 0.4]);
     assert_eq!(p.constraints().len(), 2);
     assert_ne!(p.constraints()[0].atoms(), p.constraints()[1].atoms());
     for c in p.constraints() {
-        assert_eq!(c.parameter().distance().value_in(NANOMETER).unwrap(), 0.15);
+        assert_eq!(c.parameter().distance().as_nm(), 0.15);
     }
     assert!(p.charge_origins().iter().all(|origin| origin
         .detail::<LibraryCharges>()
@@ -82,7 +75,7 @@ fn composition_is_ordered_and_keeps_rosemary_model_and_unrelated_parameters() {
         .bonds()
         .iter()
         .all(|t| t.parameter().source().id() == "water-bond"));
-    assert_eq!(p.charges().value()[0], -0.8);
+    assert_eq!(p.charges()[0], -0.8);
     let newer = ForceField::from_offxml(
         &xml.replace("water-charge", "new-charge")
             .replace("-0.8*", "-0.6*")
@@ -93,8 +86,7 @@ fn composition_is_ordered_and_keeps_rosemary_model_and_unrelated_parameters() {
     assert_eq!(
         ff.parameterize(topology, kekule_mm::openff::ChargeMethod::LibraryOnly)
             .unwrap()
-            .charges()
-            .value()[0],
+            .charges()[0],
         -0.6
     );
     let mut reversed = water;
@@ -152,7 +144,7 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
     }
     // A constraint without a distance needs its bond's length.
     assert_eq!(p.constraints().len(), p.bonds().len());
-    assert_eq!((p.vdw().len(), p.charges().value().len()), (15, 15));
+    assert_eq!((p.vdw().len(), p.charges().len()), (15, 15));
 
     // Water alone has every rule, and the same result either way.
     let water = smiles::to_topology("[H]O[H]").unwrap();
@@ -403,7 +395,7 @@ fn reused_definitions_snapshot_trefoils_constraints_and_exceptions() {
     let p = ff.parameterize(Arc::clone(&topology), &zeros).unwrap();
     assert_eq!(zeros.0.into_inner(), 1);
     assert!(Arc::ptr_eq(&p.shared_topology(), &topology));
-    assert_eq!(p.charges().value(), &[0.0; 8]);
+    assert_eq!(p.charges(), &[0.0; 8]);
     assert_eq!(p.charge_origins().len(), 2);
     assert!(p
         .charge_origins()
@@ -444,7 +436,7 @@ fn supplied_charges_replace_library_charges_for_every_atom() {
     let p = ff
         .parameterize(Arc::clone(&topology), ChargeMethod::Supplied(&charges))
         .unwrap();
-    assert_eq!(p.charges().value(), &values);
+    assert_eq!(p.charges(), &values);
     assert!(p
         .charge_origins()
         .iter()

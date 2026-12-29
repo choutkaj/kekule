@@ -9,7 +9,6 @@ use kekule::{
     query::QueryGraph,
     smarts,
     substructure::PreparedTarget,
-    units::{Quantity, ELEMENTARY_CHARGE},
 };
 use std::{collections::BTreeSet, path::Path};
 
@@ -124,7 +123,7 @@ pub enum NaglSource {
 /// Partial charges for one molecule with their provenance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NaglCharges {
-    pub(crate) charges: Quantity<Vec<f64>>,
+    pub(crate) charges: Vec<f64>,
     pub(crate) source: NaglSource,
     pub(crate) model: ModelIdentity,
 }
@@ -132,7 +131,7 @@ pub struct NaglCharges {
 impl NaglCharges {
     /// One finite charge per atom in e, in the molecule's atom order. They
     /// sum to the formal charge up to rounding.
-    pub fn charges(&self) -> &Quantity<Vec<f64>> {
+    pub fn charges(&self) -> &[f64] {
         &self.charges
     }
 
@@ -508,7 +507,7 @@ fn normalize_charges(
         *q += correction;
     }
     Ok(NaglCharges {
-        charges: Quantity::new(values, ELEMENTARY_CHARGE),
+        charges: values,
         source,
         model: model.clone(),
     })

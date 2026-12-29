@@ -94,7 +94,7 @@ SMIRKS and the physical parameter values remain required. Cosmetic `name`,
 `parent_id`, and `description` attributes are accepted without affecting rule
 precedence; unknown attributes are rejected.
 
-Unit expressions support whitespace-independent multiplication/division,
+Expressions of units support whitespace-independent multiplication/division,
 parentheses, signed integer powers, scientific notation, and the existing
 energy/length/angle/charge units plus common plural and `nm`, `kcal`, `kJ`, `mol`
 aliases. For example, `2*kcal/(mol*angstrom**2)` is accepted. Expressions are
@@ -126,7 +126,7 @@ assert_eq!(parameters.charge_origins().len(), 1);
 // Library-charged systems need no model.
 let sodium = smiles::to_molecules("[Na+]")?.remove(0);
 let ion = rosemary.parameterize_molecule(sodium, ChargeMethod::LibraryOnly)?;
-assert_eq!(ion.charges().value(), &[1.0]);
+assert_eq!(ion.charges(), &[1.0]);
 
 // The charges as Kekule partial charges, checked by its charge contract.
 let charges = parameters.to_partial_charges()?;
