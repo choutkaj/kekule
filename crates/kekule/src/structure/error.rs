@@ -5,35 +5,31 @@ use std::fmt;
 
 use crate::diagnostics::{CapacityExceeded, LengthMismatch};
 use crate::math::PeriodicCellError;
-use crate::properties::{PropertyDomain, PropertyError};
-use crate::topology::editor::{AtomIndex, TopologyEditError};
-use crate::topology::{HierarchyError, AtomIndex, TopologyBuildError, TopologySubsetError};
+use crate::properties::PropertyError;
+use crate::topology::{AtomIndex, TopologyEditError};
 
 use super::DenseArrayError;
 
 /// A structure or geometry cannot be built, edited or validated.
 ///
-/// [`Structure`](super::Structure), [`Geometry`](super::Geometry), the
-/// [`StructureEditor`](super::StructureEditor) and structure building fail
+/// [`Structure`](super::Structure) and [`Geometry`](super::Geometry) fail
 /// with it.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum StructureError {
     /// The atom is not part of the structure's topology.
     InvalidAtomId(AtomIndex),
-    /// Subsetting the topology failed; see the source.
-    Subset(TopologySubsetError),
     /// Dense per-atom state, such as positions, is invalid. The error
     /// displays its cause and returns the cause's source.
     Positions(Box<DenseArrayError>),
-    /// A position is not finite: of editor atom `atom`, or of the atom being
-    /// added when `atom` is `None`.
-    NonFinitePosition {
-        /// The editor atom.
-        atom: Option<AtomIndex>,
+    /// The positions for added atoms do not match the added atom count.
+    AddedPositionCountMismatch(LengthMismatch),
+    /// Atoms were added to a geometry whose velocities or forces have no
+    /// values for them.
+    AddedAtomDynamics {
+        /// The number of added atoms.
+        added: usize,
     },
-    /// An added instance's positions do not match its molecule's atom count.
-    InstancePositionCountMismatch(LengthMismatch),
     /// Bound bond property rows have the wrong length.
     BondCountMismatch(LengthMismatch),
     /// The structure or geometry cannot hold more atoms or residues.
@@ -41,28 +37,12 @@ pub enum StructureError {
     /// A property edit failed. The error displays its cause and returns the
     /// cause's source.
     Property(Box<PropertyError>),
-    /// An imported geometry property cannot be combined with its destination
-    /// table.
-    AppendProperty {
-        /// The table whose rows could not be appended.
-        domain: PropertyDomain,
-        /// The cause, also the source.
-        error: Box<PropertyError>,
-    },
     /// The periodic cell is invalid. The error displays its cause and returns
     /// the cause's source.
     Cell(Box<PeriodicCellError>),
-    /// A periodic source cannot be imported under the destination's cell.
-    IncompatibleAppendCell,
     /// Editing the topology failed. The error displays its cause and returns
     /// the cause's source.
     Topology(TopologyEditError),
-    /// A topology edit or the topology build of a structure build failed;
-    /// see the source.
-    TopologyBuild(Box<TopologyBuildError>),
-    /// A chain, residue or atom-site edit of a structure build failed; see
-    /// the source.
-    Hierarchy(HierarchyError),
 }
 
 impl fmt::Display for StructureError {
@@ -73,29 +53,18 @@ impl fmt::Display for StructureError {
                 "{} is not in the structure's topology.",
                 crate::diagnostics::Capitalized(atom)
             ),
-            Self::Subset(_) => formatter.write_str("Cannot subset the structure's topology."),
             Self::Positions(error) => error.fmt(formatter),
-            Self::NonFinitePosition { atom: Some(atom) } => {
-                write!(formatter, "The position of {atom} is not finite.")
-            }
-            Self::NonFinitePosition { atom: None } => {
-                formatter.write_str("The position of the added atom is not finite.")
-            }
-            Self::InstancePositionCountMismatch(error) | Self::BondCountMismatch(error) => {
+            Self::AddedPositionCountMismatch(error) | Self::BondCountMismatch(error) => {
                 error.fmt(formatter)
             }
+            Self::AddedAtomDynamics { added } => write!(
+                formatter,
+                "The geometry has velocities or forces, which the {added} added atoms lack. Remove them before adding atoms."
+            ),
             Self::CapacityExceeded(error) => error.fmt(formatter),
             Self::Property(error) => error.fmt(formatter),
-            Self::AppendProperty { domain, .. } => {
-                write!(formatter, "Cannot append the {domain} properties.")
-            }
             Self::Cell(error) => error.fmt(formatter),
-            Self::IncompatibleAppendCell => formatter.write_str(
-                "The appended structure has a different periodic cell. Set the destination cell or remove the source cell first.",
-            ),
             Self::Topology(error) => error.fmt(formatter),
-            Self::TopologyBuild(_) => formatter.write_str("Cannot build the topology."),
-            Self::Hierarchy(_) => formatter.write_str("Cannot build the hierarchy."),
         }
     }
 }
@@ -103,20 +72,15 @@ impl fmt::Display for StructureError {
 impl std::error::Error for StructureError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Subset(error) => Some(error),
             Self::Positions(error) => error.source(),
             Self::Property(error) => error.source(),
-            Self::AppendProperty { error, .. } => Some(error.as_ref()),
             Self::Cell(error) => error.source(),
             Self::Topology(error) => error.source(),
-            Self::TopologyBuild(error) => Some(error.as_ref()),
-            Self::Hierarchy(error) => Some(error),
             Self::InvalidAtomId(_)
-            | Self::NonFinitePosition { .. }
-            | Self::InstancePositionCountMismatch(_)
+            | Self::AddedPositionCountMismatch(_)
+            | Self::AddedAtomDynamics { .. }
             | Self::BondCountMismatch(_)
-            | Self::CapacityExceeded(_)
-            | Self::IncompatibleAppendCell => None,
+            | Self::CapacityExceeded(_) => None,
         }
     }
 }
@@ -139,26 +103,8 @@ impl From<PeriodicCellError> for StructureError {
     }
 }
 
-impl From<TopologySubsetError> for StructureError {
-    fn from(error: TopologySubsetError) -> Self {
-        Self::Subset(error)
-    }
-}
-
 impl From<TopologyEditError> for StructureError {
     fn from(error: TopologyEditError) -> Self {
         Self::Topology(error)
-    }
-}
-
-impl From<TopologyBuildError> for StructureError {
-    fn from(error: TopologyBuildError) -> Self {
-        Self::TopologyBuild(Box::new(error))
-    }
-}
-
-impl From<HierarchyError> for StructureError {
-    fn from(error: HierarchyError) -> Self {
-        Self::Hierarchy(error)
     }
 }

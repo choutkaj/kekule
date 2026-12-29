@@ -1,8 +1,8 @@
 //! Derived valence, rings, aromaticity, conjugation, resonance, explicit
 //! resonance enumeration, and hybridization.
 //!
-//! [`crate::molecule::Molecule::perceive`] installs Kekule's default transactional perception
-//! profile. The nested modules expose the individual expert algorithms.
+//! [`Topology::perceive`](crate::topology::Topology::perceive) installs Kekule's default
+//! transactional perception profile, once per unique molecule. The nested modules expose the individual expert algorithms.
 //! Perception does not alter represented graph chemistry and is invalidated by
 //! relevant graph edits.
 //!
@@ -16,7 +16,7 @@
 //! ```
 //! use kekule::smiles;
 //!
-//! let mut phenol = smiles::to_molecules("Oc1ccccc1")?.remove(0);
+//! let mut phenol = smiles::to_topology("Oc1ccccc1")?;
 //! assert!(phenol.perception().aromaticity().is_none());
 //! phenol.perceive()?;
 //!
@@ -28,8 +28,8 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`prepare`] returns the perceived private copy of an explicit-hydrogen
-//! molecule that atom typing and charge models read, by one
+//! [`prepare`] returns the perceived private copy of one molecule, with every
+//! hydrogen explicit, that atom typing and charge models read, by one
 //! [`PreparationPolicy`] that every such model in Kekule's companion crates
 //! shares: charge separation of pentavalent nitrogen and phosphorus,
 //! perception, and the rejection of implicit hydrogens and, optionally,
@@ -63,8 +63,7 @@ pub mod hybridization {
 }
 pub use crate::algorithms::{prepare, PreparationError, PreparationPolicy};
 pub use crate::molecule::perception::{
-    DelocalizationViolation, Perception, PerceptionBuilder, PerceptionComponent, PerceptionError,
-    PerceptionErrorKind, PerceptionStep, PerceptionWarning,
+    Perception, PerceptionError, PerceptionErrorKind, PerceptionStep, PerceptionWarning,
 };
 
 /// Expert valence perception for canonical represented chemistry.
@@ -87,8 +86,7 @@ pub mod valence {
 pub mod rings {
     pub use crate::algorithms::{perceive_rings, RingPerceptionOptions, RingPerceptionScope};
     pub use crate::molecule::perception::{
-        MalformedRingReason, Ring, RingBasisModel, RingBasisState, RingMembership, RingPerception,
-        RingSet,
+        Ring, RingBasisModel, RingBasisState, RingMembership, RingPerception, RingSet,
     };
 }
 

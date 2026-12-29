@@ -9,7 +9,7 @@ use crate::structure::{
     AsStructureView, CoordinateError, DenseArrayError, MoleculePlan, OrderPlace, Positions,
     SetRequirement, StructureSet, StructureSetError,
 };
-use crate::topology::{AtomSelection, BondIndex, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, BondIndex};
 use crate::traj::FrameView;
 
 use super::{MoleculeImager, TrajectoryUnwrapper};

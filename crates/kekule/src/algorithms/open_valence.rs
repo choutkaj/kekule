@@ -1,7 +1,7 @@
 //! Atoms whose fixed hydrogen counts leave valence open.
 use crate::molecule::ImplicitHydrogens;
-use crate::topology::Topology;
 use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 

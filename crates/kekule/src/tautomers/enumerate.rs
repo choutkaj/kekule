@@ -14,9 +14,9 @@ use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
 use crate::algorithms::RemoveHydrogensReport;
 use crate::molecule::{BondOrder, Element, StereoElementId};
-use crate::topology::Topology;
-use crate::topology::AtomIndex;
 use crate::parallel::Run;
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 /// One tautomer found by the closure.
 #[derive(Debug)]
@@ -418,7 +418,7 @@ fn mobile_atoms(
             .find(|removed| removed.hydrogen() == atom)
             .map_or(atom, |removed| removed.parent());
         let id = removal
-            .correspondence()
+            .edit_map()
             .atom(heavy)
             .expect("a kept atom has a frame atom");
         Ok(id.index())

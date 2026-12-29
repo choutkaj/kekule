@@ -3,13 +3,18 @@
 //!
 //! # Object model
 //!
-//! Kekule keeps chemical identity, system organization, and geometry separate:
+//! Kekule keeps represented chemistry and geometry separate:
 //!
-//! - [`molecule::Molecule`] is one non-empty connected molecular graph. It owns
-//!   represented chemistry, derived [`perception::Perception`], and
-//!   geometry-independent properties.
-//! - [`topology::Topology`] is one coordinate-free system containing one or
-//!   more explicit molecule instances plus an optional biological hierarchy.
+//! - [`topology::Topology`] is the represented chemistry of a system: atoms,
+//!   bonds, represented stereo, an optional residue and chain hierarchy,
+//!   topology properties, and installed [`perception::Perception`]. A SMILES
+//!   string, a salt, and a solvated protein are each one topology. Atoms and
+//!   bonds are addressed by dense index.
+//! - [`topology::Molecule`] is a borrowed view of one connected component of
+//!   a topology. Molecules are derived, never stored:
+//!   [`topology::Topology::molecules`] computes them, and
+//!   [`topology::Topology::unique_molecules`] groups equal ones so that work
+//!   is done once per unique molecule.
 //! - [`structure::Structure`] is a topology plus one geometry of it: positions,
 //!   an optional periodic cell, and geometry properties.
 //! - [`structure::StructureSet`] stores [`structure::Geometry`]s of one shared
@@ -21,12 +26,8 @@
 //! - A [`clustering::Clustering`] groups the geometries of a set into
 //!   clusters, a value beside the set, indexed by geometry.
 //!
-//! A disconnected salt, solvent box, or protein-ligand complex is therefore a
-//! [`topology::Topology`] containing several connected molecules, not one
-//! disconnected [`molecule::Molecule`]. Instances may explicitly share one
-//! reusable molecule definition. Geometry and numeric arrays address atoms by
-//! dense topology index in the topology's stored layout order; molecule atom
-//! IDs and hierarchy IDs are separate semantic identities.
+//! Geometry and numeric arrays address atoms by the same dense topology
+//! index.
 //!
 //! # Modules
 //!
@@ -36,7 +37,7 @@
 //! | Chemistry | [`molecule`], [`stereo`] ([`cip`](stereo::cip), [`coordinates`](stereo::coordinates), [`cleanup`](stereo::cleanup)), [`perception`] ([`valence`](perception::valence), [`rings`](perception::rings), [`aromaticity`](perception::aromaticity), [`conjugation`](perception::conjugation), [`resonance`](perception::resonance), [`hybridization`](perception::hybridization)), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Standard forms | [`tautomers`], [`standardization`] |
-//! | Systems and structures | [`topology`] ([`edit`](topology::edit), [`polymer`](topology::polymer)), [`structure`] ([`measure`](structure::measure), [`placement`](structure::placement), [`validation`](structure::validation)), [`build`], [`charges`], [`bond_orders`], [`crystal`], [`assembly`], [`provenance`] |
+//! | Systems and structures | [`topology`] ([`polymer`](topology::polymer)), [`structure`] ([`measure`](structure::measure), [`validation`](structure::validation)), [`build`] ([`placement`](build::placement)), [`charges`], [`bond_orders`], [`crystal`], [`assembly`], [`provenance`] |
 //! | Analysis | [`alignment`], [`clustering`], [`dssp`], [`interactions`] |
 //! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`components`], [`native`] |
 //! | Trajectories | [`traj`] ([`io`](traj::io), [`periodic`](traj::periodic)) |
@@ -59,12 +60,10 @@
 //! use kekule::{
 //!     math::Point3,
 //!     smiles,
-//!     structure::{Structure, Positions},
-//!     
+//!     structure::{Positions, Structure},
 //! };
 //!
-//! let mut molecules = smiles::to_molecules("CCO")?;
-//! let mut ethanol = molecules.pop().expect("one connected component");
+//! let mut ethanol = smiles::to_topology("CCO")?;
 //! ethanol.perceive()?;
 //!
 //! let positions = Positions::from_angstrom(vec![
@@ -72,10 +71,10 @@
 //!         Point3::new(1.5, 0.0, 0.0),
 //!         Point3::new(2.8, 0.0, 0.0),
 //!     ])?;
-//! let structure = Structure::from_molecule(ethanol, &positions)?;
+//! let structure = Structure::new(ethanol, positions)?;
 //!
-//! assert_eq!(structure.topology().instance_count(), 1);
-//! assert_eq!(structure.atom_count(), 3);
+//! assert_eq!(structure.topology().molecule_count(), 1);
+//! assert_eq!(structure.topology().atom_count(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -86,29 +85,19 @@
 //! force-field preparation are separate operations. Structural mutation uses
 //! transactional editors so published values retain their invariants.
 //!
-//! | Task | Interface | Publication |
-//! | --- | --- | --- |
-//! | Construct or edit one connected molecule | [`molecule::TopologyEditor`] | `finish()` |
-//! | Build or edit system atoms, bonds, components, and hierarchy | [`topology::edit::TopologyEditor`] | `finish()` |
-//! | Build or edit a system together with its coordinates | [`structure::StructureEditor`] | `finish()` |
-//! | Change geometry or structure annotations | [`structure::Structure`] setters | Immediate checked update |
-//!
-//! Editors offer non-consuming `validate()` and recoverable `try_finish()`.
-//! `new()` starts an empty editor. Use `to_editor()` for a detached draft or
-//! `into_editor()` to move an owner into one. System editors resolve source IDs
-//! to stable draft-only editing handles and publish completed values through
-//! `finish()`. A bond deletion can split a system molecule;
-//! a bond addition can join two instances. New structure atoms require
-//! coordinates.
+//! [`topology::TopologyEditor`] is the one way to build or change a
+//! topology. `TopologyEditor::new()` starts an empty one and
+//! [`topology::Topology::edit`] starts one from a topology; `finish()`
+//! validates the draft and publishes a new topology with the
+//! [`topology::EditMap`] from old indices to new ones. A structure is edited
+//! by editing its topology and remapping its geometry through that map.
 //!
 //! Coordinate-dependent algorithms consume [`structure::StructureView`]. A
 //! structure, a geometry of a structure set, or a streamed trajectory frame can
 //! therefore share kernels without copying coordinates. APIs that address atoms
 //! by index accept any topology snapshot sharing their layout
 //! ([`topology::Topology::shares_layout`]), so perception never detaches
-//! selections, buffers, or prepared potentials. Use
-//! [`topology::Topology::same_layout`] only when complete static layout equality
-//! between independent publications is intended.
+//! selections, buffers, or prepared potentials.
 #![forbid(unsafe_code)]
 // SPEC "Panics": an internal invariant is an `expect` naming it, never an
 // `unwrap`. Tests may unwrap (`clippy.toml`).

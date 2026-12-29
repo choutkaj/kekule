@@ -1,7 +1,8 @@
-use crate::molecule::{AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, Perception, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation, TetrahedralStereo, UnknownHydrogenCount, ValenceModel};
-use crate::topology::Topology;
-use crate::topology::TopologyEditor;
-use crate::topology::AtomIndex;
+use crate::molecule::{
+    AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, Perception,
+    StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
+    TetrahedralOrientation, TetrahedralStereo, UnknownHydrogenCount, ValenceModel,
+};
 use crate::perception::valence as valence_api;
 use crate::test_fixtures::{
     carbon, coordinate_axis_graph, element_atom, implicit_h_wedge_geometry_molblock, oxygen,
@@ -12,6 +13,9 @@ use crate::test_fixtures::{
     rdkit_zm374979_atrop2_molblock, read_molfile, read_smiles, read_smiles_asserting,
     read_smiles_component,
 };
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
 use crate::{
     stereo as stereo_api,
     stereo::{
@@ -72,7 +76,7 @@ fn assert_cip_not_stereogenic(mol: &mut Topology, element: StereoElementId) {
 
 #[test]
 fn successful_cip_with_no_assignments_installs_empty_stereo_section() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     mol.add_atom(carbon()).expect("single carbon");
     let mut mol = mol.into_unchecked();
     perceive_hydrogens(&mut mol);
@@ -218,7 +222,7 @@ fn cip_assigns_axis_descriptors_from_ranked_anchors() {
 
 #[test]
 fn cip_skips_axis_with_equivalent_endpoint_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_high = mol
@@ -252,7 +256,7 @@ fn cip_skips_axis_with_equivalent_endpoint_ligands_as_nonstereogenic() {
 #[test]
 fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
     let (molecule, positions, _axis) = coordinate_axis_graph(true);
-    let mut mol = molecule.to_editor();
+    let mut mol = molecule.edit();
     let materialization_report = stereo_api::coordinates::materialize_coordinate_stereo(
         &mut mol,
         &positions,
@@ -261,7 +265,7 @@ fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
     .expect("coordinate axis materialization");
     assert_eq!(materialization_report.created_elements.len(), 1);
 
-    let mut mol = mol.finish().expect("materialized molecule publishes");
+    let mut mol = mol.finish().expect("materialized molecule publishes").0;
     perceive_hydrogens(&mut mol);
 
     let report = assign_cip(&mut mol);
@@ -321,7 +325,7 @@ fn cip_axis_with_two_enantiomorphic_endpoint_pairs_is_absolute() {
                 orientation: Some(orientation),
             })))
             .expect("axis assertion");
-        let mut molecule = editor.finish().expect("molecule");
+        let mut molecule = editor.finish().expect("molecule").0;
         perceive_hydrogens(&mut molecule);
         assign_cip(&mut molecule);
         assert_eq!(
@@ -572,7 +576,7 @@ fn axis_stereo_graph(
     right_reference: AxisReference,
     orientation: AxisOrientation,
 ) -> (Topology, StereoElementId) {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left_high = mol
@@ -611,7 +615,7 @@ fn axis_stereo_graph(
             orientation: Some(orientation),
         })))
         .expect("axis stereo element");
-    let mut mol = mol.finish().expect("connected axis fixture");
+    let mut mol = mol.finish().expect("connected axis fixture").0;
     perceive_hydrogens(&mut mol);
     (mol, stereo)
 }
@@ -714,7 +718,7 @@ fn cip_skips_small_ring_double_bond_stereo_but_assigns_cyclooctene() {
 
 #[test]
 fn cip_labels_explicitly_asserted_small_ring_double_bond() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let atoms = (0..6)
         .map(|_| mol.add_atom(carbon()).expect("atom identifier capacity"))
         .collect::<Vec<_>>();
@@ -818,7 +822,7 @@ fn cip_labels_asserted_ring_bonds_independently_of_candidate_perception() {
 
 #[test]
 fn cip_skips_double_bond_with_equivalent_endpoint_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = mol
@@ -962,7 +966,7 @@ fn cip_uses_rule3_embedded_e_z_descriptors_to_order_ligands() {
 fn pseudoasymmetric_double_bond_graph(
     orientation: DoubleBondOrientation,
 ) -> (Topology, StereoElementId) {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = mol
@@ -994,13 +998,13 @@ fn pseudoasymmetric_double_bond_graph(
         )))
         .expect("double-bond stereo element");
 
-    let mut mol = mol.finish().expect("connected double-bond fixture");
+    let mut mol = mol.finish().expect("connected double-bond fixture").0;
     perceive_hydrogens(&mut mol);
     (mol, double_bond_element)
 }
 
 fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Topology, StereoElementId) {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let axis = mol.add_bond(left, right, BondOrder::Single).expect("axis");
@@ -1025,7 +1029,7 @@ fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Topology, Stere
         })))
         .expect("axis stereo element");
 
-    let mut mol = mol.finish().expect("connected axis fixture");
+    let mut mol = mol.finish().expect("connected axis fixture").0;
     perceive_hydrogens(&mut mol);
     (mol, axis_element)
 }
@@ -1092,7 +1096,7 @@ fn add_enantiomorphic_tetrahedral_carriers(
 
 #[test]
 fn cip_assigns_pseudoasymmetric_lowercase_descriptor_from_enantiomorphic_ligands() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let chlorine = mol
         .add_atom(element_atom("Cl"))
@@ -1474,7 +1478,7 @@ fn cip_matches_rdkit_for_enamine_absolute_center_in_coupled_bicycle() {
 
 #[test]
 fn cip_applies_recursive_rule1a_before_isotope_priority() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let bromine = mol
         .add_atom(element_atom("Br"))
@@ -1658,7 +1662,7 @@ fn cip_skips_endocyclic_hetero_double_bond_stereo() {
 
 #[test]
 fn cip_skips_equivalent_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let fluorine = mol
         .add_atom(element_atom("F"))
@@ -1695,7 +1699,7 @@ fn cip_skips_equivalent_ligands_as_nonstereogenic() {
 #[test]
 fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
     let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let fluorine = mol
         .add_atom(element_atom("F"))
@@ -1743,7 +1747,7 @@ fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
 #[test]
 fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() {
     let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = mol
@@ -1791,7 +1795,7 @@ fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() 
 #[test]
 fn cip_skips_large_complete_equivalent_axis_endpoint_as_nonstereogenic() {
     let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
     let axis = mol.add_bond(left, right, BondOrder::Single).expect("axis");
@@ -1841,7 +1845,7 @@ fn add_carbon_chain(mol: &mut TopologyEditor, start: AtomIndex, length: usize) {
 
 #[test]
 fn cip_skips_equivalent_ring_ligands_as_nonstereogenic() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let nitrogen = mol
         .add_atom(element_atom("N"))
@@ -1959,13 +1963,11 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
         Some(StereoDescriptor::S)
     );
 
-    let present_empty = Perception::builder()
-        .with_cip_descriptors(Vec::new())
-        .expect("empty stereo section")
-        .build();
-    molecule
-        .install_perception(present_empty.clone())
-        .expect("present-empty baseline");
+    let present_empty = Perception {
+        cip: Some(crate::molecule::CipPerception::default()),
+        ..Perception::default()
+    };
+    molecule.replace_perception(present_empty.clone());
     stereo_api::cip::assign_cip_descriptors(
         &mut molecule,
         CipAssignmentOptions::default().with_max_nodes(1),
@@ -2018,7 +2020,7 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
 
 #[test]
 fn failed_cip_validation_preserves_previous_stereo_section() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let adjacent = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let nonadjacent = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -2064,12 +2066,11 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
         Some(StereoDescriptor::R)
     );
 
-    let present_empty = Perception::builder()
-        .with_cip_descriptors(Vec::new())
-        .expect("empty stereo section")
-        .build();
-    mol.install_perception(present_empty.clone())
-        .expect("valid empty stereo section");
+    let present_empty = Perception {
+        cip: Some(crate::molecule::CipPerception::default()),
+        ..Perception::default()
+    };
+    mol.replace_perception(present_empty.clone());
     stereo_api::cip::assign_cip_descriptors(&mut mol, Default::default())
         .expect_err("invalid stored stereo should still reject CIP assignment");
     assert_eq!(mol.perception(), &present_empty);
@@ -2078,7 +2079,7 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
 
 #[test]
 fn successful_cip_reassignment_replaces_the_complete_descriptor_set() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let carriers = ["F", "Cl", "Br", "I"]
         .into_iter()

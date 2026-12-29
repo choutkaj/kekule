@@ -3,10 +3,10 @@ use crate::algorithms::{
     perceive_rings_cancellable, perceive_valence, RingPerceptionOptions, ValenceOptions,
 };
 use crate::molecule::{AromaticityModel, Perception, RingBasisModel, RingSet};
-use crate::topology::Topology;
 use crate::molecule::{ConjugationModel, ResonanceModel, ValenceModel, ValenceValidation};
 use crate::molecule::{PerceptionError, PerceptionStep};
 use crate::parallel::{Progress, Run};
+use crate::topology::Topology;
 
 /// Install the default discrete perception state on canonical chemistry.
 ///
@@ -64,9 +64,7 @@ pub(crate) fn perceive_molecule_with(
 ) -> Result<(), PerceptionError> {
     let previous = molecule.perception().clone();
     if let Err(error) = perceive_molecule_in_place(molecule, run) {
-        molecule
-            .install_perception(previous)
-            .expect("previous perception state must remain valid");
+        molecule.replace_perception(previous);
         return Err(error);
     }
     run.report(Progress::of(STAGES, STAGES));

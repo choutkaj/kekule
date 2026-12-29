@@ -8,6 +8,7 @@ use crate::algorithms::{
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
 use crate::molecule::{RingMembership, StereoValidationError};
+use crate::topology::{Topology, TopologyEditor};
 
 use super::normalization::{
     NormalizationReport, NormalizationWarning, SourceStereoNormalizationError,
@@ -253,7 +254,7 @@ pub(crate) fn remove_nonstereogenic_source_stereo(
 /// with the same source-stereo kernel used during interpretation, and keeping
 /// what interpretation keeps (see [`keeps_source_stereo`]).
 pub(crate) fn project_molfile_stereo_bond_marks(
-    molecule: &Molecule,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
     coordinate_double_bonds: Option<&BTreeSet<BondIndex>>,
 ) -> Result<BTreeMap<BondIndex, MolfileStereoBondProjection>, FormatError> {
@@ -263,7 +264,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
     }
     let mut projected = BTreeMap::new();
     let mut added_unknown = BTreeSet::new();
-    let mut staged = molecule.to_editor();
+    let mut staged = molecule.edit();
     // Source decoding only appends stereo elements. Reuse the graph draft,
     // clearing stereo before each independent projection attempt.
     let decode_with = |staged: &mut TopologyEditor,
@@ -438,7 +439,7 @@ pub(crate) fn project_molfile_stereo_bond_marks(
 }
 
 /// The first atom of `bond`, from which a mark on the whole bond is written.
-fn bond_start(molecule: &Molecule, bond: BondIndex) -> Result<AtomIndex, FormatError> {
+fn bond_start(molecule: &Topology, bond: BondIndex) -> Result<AtomIndex, FormatError> {
     Ok(molecule
         .require_bond(bond)
         .map_err(|error| {
@@ -463,7 +464,7 @@ impl AtomPositionSource for XyProjection<'_> {
 /// Whether a wedge (toward the viewer) or hash (away) agrees with the z
 /// of the marked bond's far atom relative to the mark's narrow end.
 fn wedge_points_along_z(
-    molecule: &Molecule,
+    molecule: &Topology,
     geometry: &dyn AtomPositionSource,
     bond: BondIndex,
     projection: &MolfileStereoBondProjection,
@@ -1191,7 +1192,9 @@ impl AtomPositionSource for LiftedPositions<'_> {
 }
 
 /// The middle bonds of the odd cumulenes, with their ends.
-fn odd_cumulenes<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
+fn odd_cumulenes<L: SlotLiveness>(
+    molecule: &Graph<L>,
+) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
     molecule
         .bonds()
         .filter_map(|(bond, _)| Some((bond, molecule.odd_cumulene_ends(bond)?)))

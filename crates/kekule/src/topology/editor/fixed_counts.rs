@@ -176,8 +176,9 @@ impl TopologyEditor {
     }
 
     /// The fixed counts `changes` give, checked before the edit is applied;
-    /// see [`settle`]. Inferred counts are left to perception, and a draft
-    /// that does not settle counts changes none.
+    /// see [`settle`]. Only source atoms trade hydrogens: atoms the edit adds
+    /// keep their declared counts. Inferred counts are left to perception,
+    /// and a draft that does not settle counts changes none.
     ///
     /// # Errors
     ///
@@ -191,8 +192,13 @@ impl TopologyEditor {
         if !self.settles {
             return Ok(counts);
         }
+        let source_atoms = self.source.map_or(0, |source| source.atoms);
         for (&atom, &change) in &changes.0 {
             let value = self.graph.require_atom(atom)?;
+            if atom.index() >= source_atoms {
+                // Atoms the edit adds keep the counts they were declared with.
+                continue;
+            }
             let before = self.bond_valence(atom)?;
             let after = before.saturating_add_signed(change);
             let owed = self.hydrogen_deficits.get(&atom).copied().unwrap_or(0);

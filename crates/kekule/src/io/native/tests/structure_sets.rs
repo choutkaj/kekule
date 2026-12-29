@@ -1,4 +1,4 @@
-//! Rejection of hostile structure set files, kind 4: stored provenance and
+//! Rejection of hostile structure set files, kind 3: stored provenance and
 //! values of a geometry of its own are checked.
 
 use super::provenance::{find, parts, provenance, read, resealed};
@@ -65,12 +65,12 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     )
     .unwrap()
     .0;
-    assert_eq!(bytes[8..12], 1u32.to_le_bytes(), "format version 1");
-    assert_eq!(bytes[12], 4);
+    assert_eq!(bytes[8..12], 2u32.to_le_bytes(), "format version 2");
+    assert_eq!(bytes[12], 3);
     let plain = native::write(&set, NativeWriteOptions::default())
         .unwrap()
         .0;
-    assert_eq!(plain[12], 4);
+    assert_eq!(plain[12], 3);
 
     // An empty column table follows the two steps, the provenance flag ends
     // the set record, and the set chunk ends. The first geometry's chunk

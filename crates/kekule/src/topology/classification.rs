@@ -49,7 +49,7 @@ fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
     let topology = molecule.topology();
     let residue_of = |atom: AtomIndex| topology.hierarchy.atom_residue(atom);
     let role_of = |atom: AtomIndex, kind: PolymerKind| {
-        polymer::backbone_role(kind, topology.atom_name(atom)?)
+        polymer::backbone_role(kind, polymer::atom_name(topology, atom)?)
     };
     let mut classes = BTreeMap::new();
     let mut class_of = |residue: ResidueIndex| {
@@ -125,8 +125,7 @@ fn infer_molecule_class(molecule: Molecule<'_>) -> Option<MoleculeClass> {
         }
     }
 
-    let protein =
-        component_has_at_least(&peptide_edges, &mut class_of, ResidueClass::AminoAcid, 2);
+    let protein = component_has_at_least(&peptide_edges, &mut class_of, ResidueClass::AminoAcid, 2);
     let (dna, rna, nucleic_conflict) = nucleic_evidence(&nucleotide_edges, &mut class_of);
     if nucleic_conflict || (protein && (dna || rna)) {
         return Some(MoleculeClass::Other);

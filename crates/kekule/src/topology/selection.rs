@@ -5,12 +5,10 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::molecule::Element;
+use crate::molecule::{Atom, Element};
 
 use super::{
-    AtomSiteId, AtomSiteView, AtomView, ChainIndex, ChainView, AtomIndex, BondIndex,
-    MoleculeClass, MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, ResidueIndex, ResidueView,
-    Topology, AtomIndex, BondIndex,
+    AtomIndex, BondIndex, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
 };
 
 mod bonds;
@@ -18,32 +16,31 @@ mod expand;
 pub use bonds::{BondSelection, BondSelectionMode};
 pub(crate) use expand::{expand_mask, Expansion};
 
-/// A topology-bound, sorted, unique dense atom selection.
+/// A topology-bound, sorted, unique atom selection.
 ///
 /// Empty selections retain their topology. Equality and set operations use
-/// layout identity ([`Topology::shares_layout`]), not chemical or layout equality,
-/// so selections made before and after perception combine and compare equal. IDs
-/// supplied to constructors and membership methods are interpreted in the bound
-/// layout: bare IDs do not carry provenance. Selections are static sets, not
-/// stored queries.
+/// layout identity ([`Topology::shares_layout`]), not chemical equality, so
+/// selections made before and after perception combine and compare equal.
+/// Indices are interpreted in the bound layout and carry no provenance of
+/// their own. Selections are static sets, not stored queries.
 /// See [`BondSelection`] for independently selected bonds.
 ///
 /// # Selection sources
 ///
 /// | Source | Constructors |
 /// | --- | --- |
-/// | Picking | [`Self::from_atoms`], [`Self::from_indices`] |
-/// | Dense order, such as a host's indices or bit mask | [`Self::from_sorted_indices`], [`Self::from_mask`] |
+/// | Picking | [`Self::from_atoms`] |
+/// | Atom order, such as a host's indices or bit mask | [`Self::from_sorted_indices`], [`Self::from_mask`] |
 /// | All/none | [`Self::all`], [`Self::empty`] |
-/// | Molecule instances or reused definitions | [`Self::for_instances`], [`Self::for_definitions`] |
+/// | Molecules | [`Self::for_molecules`] |
 /// | Chemistry or custom properties | [`Self::for_elements`], [`Self::for_molecule_classes`], [`Self::from_predicate`] |
-/// | Hierarchy | [`Self::for_chains`], [`Self::for_chain_label`], [`Self::for_residues`], [`Self::for_residue_classes`], [`Self::for_atom_sites`] |
+/// | Hierarchy | [`Self::for_chains`], [`Self::for_chain_label`], [`Self::for_residues`], [`Self::for_residue_classes`] |
 /// | Exact names in separate namespaces | [`Self::for_label_atom_names`], [`Self::for_author_atom_names`] |
 /// | Substructure matches | [`Self::from_query_matches`], [`Self::from_topology_query_matches`] |
 /// | Cartesian distance in one structure | [`crate::structure::measure::within`] |
 ///
 /// Hierarchy constructors return atom sets, not independently selected hierarchy
-/// nodes. Implicit hydrogens have no atom IDs and cannot be selected separately.
+/// nodes. Implicit hydrogens are not atoms and cannot be selected separately.
 /// Predicates can inspect charge, bond environment, properties or perceived
 /// chemistry through the topology, without growing a separate query language.
 /// [`Self::filter`] restricts an existing set.
@@ -52,11 +49,11 @@ pub(crate) use expand::{expand_mask, Expansion};
 ///
 /// ```
 /// use std::sync::Arc;
-/// use kekule::{smiles, topology::{AtomSelection, BondSelectionMode}};
+/// use kekule::{smiles, topology::{AtomIndex, AtomSelection, BondSelectionMode}};
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let topology = smiles::to_topology("CCO")?;
 /// let mut selected = AtomSelection::empty(topology.clone());
-/// selected.toggle(topology.atom_ids()[0])?; // e.g. a picked atom
+/// selected.toggle(AtomIndex::new(0))?; // e.g. a picked atom
 /// let neighborhood = selected.expand_bonded(1);
 /// selected = selected.union(&neighborhood)?;
 /// let highlighted_bonds = selected.to_bonds(BondSelectionMode::Internal);
@@ -69,17 +66,17 @@ pub(crate) use expand::{expand_mask, Expansion};
 /// ```
 ///
 /// Use union/difference/symmetric difference for add/remove/toggle group actions,
-/// and [`Self::complement`] to invert. Selection order is dense topology order,
+/// and [`Self::complement`] to invert. Selection order is topology atom order,
 /// not click or query order. Keep an active pick separately when order matters.
 /// Membership search is logarithmic in selection size; single-member mutations
 /// may shift a linear number of indices. Set algebra merges sorted sets linearly.
 ///
 /// Structural edits publish a different layout: keep selections with their
-/// source and rebuild explicitly for a new one. Owning perception and
+/// source and carry them over through the edit's
+/// [`EditMap`](super::EditMap) explicitly. Perception, property, and
 /// geometry-only changes keep the layout, so selections remain usable.
-/// [`Topology::subset`] and structure, ensemble, or trajectory slicing consume
-/// atom selections as induced subsets; bond selection does not change their
-/// structural-subset semantics.
+/// [`Topology::subset`] and structure or set slicing consume atom selections
+/// as induced subsets.
 #[derive(Debug, Clone)]
 pub struct AtomSelection {
     topology: Arc<Topology>,
@@ -114,46 +111,38 @@ impl AtomSelection {
         self.indices.is_empty()
     }
 
-    /// Tests membership in this snapshot. Invalid IDs return false.
+    /// Tests membership. Atoms outside the topology are not members.
     pub fn contains(&self, atom: AtomIndex) -> bool {
-        self.topology
-            .atom_index(atom)
-            .is_some_and(|index| self.contains_at(index))
+        self.indices.binary_search(&atom).is_ok()
     }
 
-    /// Tests dense-index membership. Out-of-range indices return false.
-    pub fn contains_at(&self, index: AtomIndex) -> bool {
-        self.indices.binary_search(&index).is_ok()
+    fn check(&self, atom: AtomIndex) -> Result<AtomIndex, SelectionError> {
+        if atom.index() < self.topology.atom_count() {
+            Ok(atom)
+        } else {
+            Err(SelectionError::InvalidAtom(atom))
+        }
     }
 
-    /// Selects an atom; returns whether membership changed. Invalid IDs leave
-    /// the selection unchanged.
+    /// Selects an atom; returns whether membership changed. Atoms outside the
+    /// topology fail and leave the selection unchanged.
     pub fn insert(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
-        let index = self
-            .topology
-            .atom_index(atom)
-            .ok_or(SelectionError::InvalidAtomId(atom))?;
-        Ok(insert_index(&mut self.indices, index))
+        let atom = self.check(atom)?;
+        Ok(insert_index(&mut self.indices, atom))
     }
 
-    /// Deselects an atom; returns whether membership changed. Invalid IDs leave
-    /// the selection unchanged.
+    /// Deselects an atom; returns whether membership changed. Atoms outside
+    /// the topology fail and leave the selection unchanged.
     pub fn remove(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
-        let index = self
-            .topology
-            .atom_index(atom)
-            .ok_or(SelectionError::InvalidAtomId(atom))?;
-        Ok(remove_index(&mut self.indices, index))
+        let atom = self.check(atom)?;
+        Ok(remove_index(&mut self.indices, atom))
     }
 
-    /// Toggles an atom and returns its new selected state. Invalid IDs leave
-    /// the selection unchanged.
+    /// Toggles an atom and returns its new selected state. Atoms outside the
+    /// topology fail and leave the selection unchanged.
     pub fn toggle(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
-        let index = self
-            .topology
-            .atom_index(atom)
-            .ok_or(SelectionError::InvalidAtomId(atom))?;
-        Ok(toggle_index(&mut self.indices, index))
+        let atom = self.check(atom)?;
+        Ok(toggle_index(&mut self.indices, atom))
     }
 
     /// Removes all members while retaining the topology binding.
@@ -161,35 +150,40 @@ impl AtomSelection {
         self.indices.clear();
     }
 
-    /// Selects all atoms for which the predicate returns true, in dense order.
-    /// The [`AtomView`] exposes chemistry, hierarchy, properties, and stored
-    /// perception. No perception is computed implicitly.
+    /// Selects all atoms for which the predicate returns true, in order. The
+    /// predicate sees the topology, so it can read hierarchy, properties, and
+    /// installed perception; no perception is computed implicitly.
     pub fn from_predicate(
         topology: impl Into<Arc<Topology>>,
-        mut predicate: impl FnMut(AtomView<'_>) -> bool,
+        mut predicate: impl FnMut(&Topology, AtomIndex, &Atom) -> bool,
     ) -> Self {
-        let topology = &topology.into();
-        Self::from_atoms(
-            Arc::clone(topology),
-            topology
-                .atoms()
-                .filter(|atom| predicate(*atom))
-                .map(AtomView::id),
-        )
-        .expect("predicate selects validated topology atoms")
+        let topology = topology.into();
+        let indices = topology
+            .atoms()
+            .filter(|&(index, atom)| predicate(&topology, index, atom))
+            .map(|(index, _)| index)
+            .collect();
+        Self { topology, indices }
     }
 
-    /// Keeps selected atoms satisfying a predicate, preserving dense order.
-    pub fn filter(&self, mut predicate: impl FnMut(AtomView<'_>) -> bool) -> Self {
-        Self::from_atoms(
-            Arc::clone(&self.topology),
-            self.indices
-                .iter()
-                .map(|index| self.topology.atom_at(*index).expect("validated atom"))
-                .filter(|atom| predicate(*atom))
-                .map(AtomView::id),
-        )
-        .expect("filter selects validated topology atoms")
+    /// Keeps selected atoms satisfying a predicate, preserving order.
+    pub fn filter(&self, mut predicate: impl FnMut(&Topology, AtomIndex, &Atom) -> bool) -> Self {
+        let indices = self
+            .indices
+            .iter()
+            .copied()
+            .filter(|&index| {
+                let atom = self
+                    .topology
+                    .atom(index)
+                    .expect("selected atoms are in the topology");
+                predicate(&self.topology, index, atom)
+            })
+            .collect();
+        Self {
+            topology: Arc::clone(&self.topology),
+            indices,
+        }
     }
 
     /// Inverts membership within this exact topology.
@@ -209,13 +203,13 @@ impl AtomSelection {
     /// Snapshot compatibility is checked even for empty selections.
     pub fn is_subset(&self, other: &Self) -> Result<bool, SelectionError> {
         self.ensure_compatible(&other.topology)?;
-        Ok(self.indices.iter().all(|index| other.contains_at(*index)))
+        Ok(self.indices.iter().all(|index| other.contains(*index)))
     }
 
     /// Tests whether the selections share no atoms, after checking snapshots.
     pub fn is_disjoint(&self, other: &Self) -> Result<bool, SelectionError> {
         self.ensure_compatible(&other.topology)?;
-        Ok(self.indices.iter().all(|index| !other.contains_at(*index)))
+        Ok(self.indices.iter().all(|index| !other.contains(*index)))
     }
 
     /// Combines two selections from the exact same topology snapshot.
@@ -247,24 +241,15 @@ impl AtomSelection {
         })
     }
 
-    /// Iterates semantic atom IDs in topology order without allocating.
-    pub fn atom_ids(&self) -> impl ExactSizeIterator<Item = AtomIndex> + '_ {
-        self.indices.iter().map(|index| {
-            self.topology
-                .atom_id(*index)
-                .expect("validated selection index")
-        })
-    }
-
     /// Adds every atom in each touched residue. Selected atoms without a
     /// hierarchy assignment remain selected. This never removes an atom.
     pub fn expand_to_residues(&self) -> Self {
         self.expanded(Expansion::Residues)
     }
 
-    /// Adds all atoms in each touched molecule instance (connected component).
-    pub fn expand_to_instances(&self) -> Self {
-        self.expanded(Expansion::Instances)
+    /// Adds all atoms in each touched molecule (connected component).
+    pub fn expand_to_molecules(&self) -> Self {
+        self.expanded(Expansion::Molecules)
     }
 
     /// Adds all atoms in each touched chain, retaining atoms without hierarchy.
@@ -281,11 +266,11 @@ impl AtomSelection {
     }
 
     /// Adds atoms at most `steps` asserted bonds away from any selected atom.
-    /// Zero steps returns the original set. Traversal never crosses instances
-    /// or infers spatial contacts; selected atoms are always retained.
+    /// Zero steps returns the original set. Traversal follows bonds only and
+    /// infers no spatial contacts; selected atoms are always retained.
     pub fn expand_bonded(&self, steps: usize) -> Self {
         let mut visited = vec![false; self.topology.atom_count()];
-        let mut frontier = self.atom_ids().collect::<Vec<_>>();
+        let mut frontier = self.indices.clone();
         for index in &self.indices {
             visited[index.index()] = true;
         }
@@ -295,16 +280,14 @@ impl AtomSelection {
             }
             let mut next = Vec::new();
             for atom in frontier {
-                for neighbor in self
+                let neighbors = self
                     .topology
-                    .atom(atom)
-                    .expect("validated atom")
-                    .neighbors()
-                {
-                    let index = neighbor.index().index();
-                    if !visited[index] {
-                        visited[index] = true;
-                        next.push(neighbor.id());
+                    .neighbors(atom)
+                    .expect("selected atoms are in the topology");
+                for neighbor in neighbors {
+                    if !visited[neighbor.index()] {
+                        visited[neighbor.index()] = true;
+                        next.push(neighbor);
                     }
                 }
             }
@@ -324,10 +307,9 @@ impl AtomSelection {
     /// Selects bonds according to explicit endpoint membership. This does not
     /// modify atom membership or perform a structural subset operation.
     pub fn to_bonds(&self, mode: BondSelectionMode) -> BondSelection {
-        BondSelection::from_predicate(Arc::clone(&self.topology), |bond| {
-            let [a, b] = bond.atoms();
-            let a = self.indices.binary_search(&a.index()).is_ok();
-            let b = self.indices.binary_search(&b.index()).is_ok();
+        BondSelection::from_predicate(Arc::clone(&self.topology), |_, _, bond| {
+            let a = self.contains(bond.a());
+            let b = self.contains(bond.b());
             match mode {
                 BondSelectionMode::Internal => a && b,
                 BondSelectionMode::Incident => a || b,
@@ -336,51 +318,36 @@ impl AtomSelection {
         })
     }
 
-    /// Selects sites with one of these exact label atom names. Missing names
-    /// do not match. Compose with residue-class selections for biological roles.
+    /// Selects atoms with one of these exact label names. Atoms without one
+    /// do not match. Compose with residue-class selections for biological
+    /// roles.
     pub fn for_label_atom_names<'a>(
         topology: impl Into<Arc<Topology>>,
         names: impl IntoIterator<Item = &'a str>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
+    ) -> Self {
         let names = names.into_iter().collect::<BTreeSet<_>>();
-        Self::from_atoms(
-            Arc::clone(topology),
+        Self::from_predicate(topology, |topology, atom, _| {
             topology
-                .atom_sites()
-                .filter(|site| {
-                    site.metadata()
-                        .label_atom_id
-                        .as_deref()
-                        .is_some_and(|name| names.contains(name))
-                })
-                .map(|site| site.atom().id()),
-        )
+                .label_atom_name(atom)
+                .is_some_and(|name| names.contains(name))
+        })
     }
 
-    /// Selects sites with one of these exact author atom names; never falls
-    /// back to label names. Missing names do not match.
+    /// Selects atoms with one of these exact author names; never falls back
+    /// to label names. Atoms without one do not match.
     pub fn for_author_atom_names<'a>(
         topology: impl Into<Arc<Topology>>,
         names: impl IntoIterator<Item = &'a str>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
+    ) -> Self {
         let names = names.into_iter().collect::<BTreeSet<_>>();
-        Self::from_atoms(
-            Arc::clone(topology),
+        Self::from_predicate(topology, |topology, atom, _| {
             topology
-                .atom_sites()
-                .filter(|site| {
-                    site.metadata()
-                        .auth_atom_id
-                        .as_deref()
-                        .is_some_and(|name| names.contains(name))
-                })
-                .map(|site| site.atom().id()),
-        )
+                .author_atom_name(atom)
+                .is_some_and(|name| names.contains(name))
+        })
     }
 
-    /// Selects every atom in authoritative dense order, sharing this exact topology.
+    /// Selects every atom, sharing this exact topology.
     ///
     /// This is infallible because the topology has already validated its layout.
     pub fn all(topology: impl Into<Arc<Topology>>) -> Self {
@@ -393,55 +360,27 @@ impl AtomSelection {
         }
     }
 
-    /// Selects the given qualified atoms; order and duplicates are ignored.
+    /// Selects the given atoms; order and duplicates are ignored.
     ///
-    /// # Errors
-    ///
-    /// [`SelectionError::InvalidAtomId`] when an atom is not in `topology`.
-    pub fn from_atoms(
-        topology: impl Into<Arc<Topology>>,
-        atoms: impl IntoIterator<Item = AtomIndex>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let mut indices = atoms
-            .into_iter()
-            .map(|atom| {
-                topology
-                    .atom_index(atom)
-                    .ok_or(SelectionError::InvalidAtomId(atom))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        indices.sort_unstable();
-        indices.dedup();
-        Ok(Self {
-            topology: Arc::clone(topology),
-            indices,
-        })
-    }
-
-    /// Selects the atoms at the given dense indices; order and duplicates are
-    /// ignored.
-    ///
-    /// Use [`Self::from_sorted_indices`] when the indices are already sorted
+    /// Use [`Self::from_sorted_indices`] when the atoms are already sorted
     /// and unique, or [`Self::from_mask`] for a bit mask.
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidAtomIndex`] when an index is not below the
-    /// topology's atom count.
-    pub fn from_indices(
+    /// [`SelectionError::InvalidAtom`] when an atom is not in `topology`.
+    pub fn from_atoms(
         topology: impl Into<Arc<Topology>>,
-        indices: impl IntoIterator<Item = AtomIndex>,
+        atoms: impl IntoIterator<Item = AtomIndex>,
     ) -> Result<Self, SelectionError> {
         let topology = topology.into();
         let count = topology.atom_count();
-        let mut indices = indices
+        let mut indices = atoms
             .into_iter()
-            .map(|index| {
-                if index.index() < count {
-                    Ok(index)
+            .map(|atom| {
+                if atom.index() < count {
+                    Ok(atom)
                 } else {
-                    Err(SelectionError::InvalidAtomIndex(index))
+                    Err(SelectionError::InvalidAtom(atom))
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -450,20 +389,19 @@ impl AtomSelection {
         Ok(Self { topology, indices })
     }
 
-    /// Selects the atoms at dense indices that are already strictly
-    /// increasing, keeping the vector as the selection's storage.
+    /// Selects atoms that are already strictly increasing, keeping the vector
+    /// as the selection's storage.
     ///
-    /// The indices are checked in one pass, without sorting or translating
-    /// them to atom IDs, so a host that walks dense order (for example a
-    /// selection language resolver) pays time linear in the selection and no
-    /// further allocation.
+    /// The atoms are checked in one pass without sorting, so a host that walks
+    /// atom order (for example a selection language resolver) pays time linear
+    /// in the selection and no further allocation.
     ///
     /// # Errors
     ///
-    /// [`SelectionError::UnsortedAtomIndex`] at the first index that is not
+    /// [`SelectionError::UnsortedAtom`] at the first atom that is not
     /// greater than the one before it, and otherwise
-    /// [`SelectionError::InvalidAtomIndex`] at the first index that is not
-    /// below the topology's atom count.
+    /// [`SelectionError::InvalidAtom`] at the first atom that is not in the
+    /// topology.
     pub fn from_sorted_indices(
         topology: impl Into<Arc<Topology>>,
         indices: Vec<AtomIndex>,
@@ -478,27 +416,27 @@ impl AtomSelection {
                 .windows(2)
                 .find(|pair| pair[0] >= pair[1])
                 .expect("an index is out of order");
-            return Err(SelectionError::UnsortedAtomIndex(pair[1]));
+            return Err(SelectionError::UnsortedAtom(pair[1]));
         }
         let count = topology.atom_count();
         if indices.last().is_some_and(|last| last.index() >= count) {
             let first = indices.partition_point(|index| index.index() < count);
-            return Err(SelectionError::InvalidAtomIndex(indices[first]));
+            return Err(SelectionError::InvalidAtom(indices[first]));
         }
         Ok(Self { topology, indices })
     }
 
     /// Selects the atoms whose bits are set in a mask over dense atom order.
     ///
-    /// Bit `i % 64` of word `i / 64` (least significant bit first) selects the
-    /// atom at dense index `i`. The mask has exactly
+    /// Bit `i % 64` of word `i / 64` (least significant bit first) selects
+    /// atom `i`. The mask has exactly
     /// `atom_count.div_ceil(64)` words, and the bits past the last atom in
     /// its final word are clear. [`Self::to_mask`] produces this layout.
     ///
     /// # Errors
     ///
     /// [`SelectionError::AtomMaskLength`] when the mask has a different
-    /// number of words, or [`SelectionError::InvalidAtomIndex`] at the first
+    /// number of words, or [`SelectionError::InvalidAtom`] at the first
     /// set bit past the last atom.
     pub fn from_mask(
         topology: impl Into<Arc<Topology>>,
@@ -519,15 +457,13 @@ impl AtomSelection {
             if padding != 0 {
                 let index = count + padding.trailing_zeros() as usize;
                 let index = u32::try_from(index).unwrap_or(u32::MAX);
-                return Err(SelectionError::InvalidAtomIndex(AtomIndex::new(
-                    index,
-                )));
+                return Err(SelectionError::InvalidAtom(AtomIndex::new(index)));
             }
         }
         let selected = mask.iter().map(|word| word.count_ones() as usize).sum();
         let mut indices = Vec::with_capacity(selected);
         for (position, &word) in mask.iter().enumerate() {
-            // Every set bit is a dense index, so its word's base fits in u32.
+            // Every set bit is an atom, so its word's base fits in u32.
             let base = (position * 64) as u32;
             if word == u64::MAX {
                 indices.extend((base..base + 64).map(AtomIndex::new));
@@ -542,7 +478,7 @@ impl AtomSelection {
         Ok(Self { topology, indices })
     }
 
-    /// The selection as a bit mask over dense atom order, in the layout
+    /// The selection as a bit mask over atom order, in the layout
     /// [`Self::from_mask`] accepts.
     pub fn to_mask(&self) -> Vec<u64> {
         let mut mask = vec![0; self.topology.atom_count().div_ceil(64)];
@@ -562,7 +498,7 @@ impl AtomSelection {
         mask
     }
 
-    /// The selection as maximal runs of consecutive dense indices, in order.
+    /// The selection as maximal runs of consecutive atoms, in order.
     pub fn ranges(&self) -> impl Iterator<Item = Range<usize>> + '_ {
         let mut indices = self.indices.iter().map(|index| index.index()).peekable();
         std::iter::from_fn(move || {
@@ -575,213 +511,131 @@ impl AtomSelection {
         })
     }
 
-    /// Selects every atom of the given molecule instances.
+    /// Selects every atom of the given molecules, numbered as
+    /// [`Topology::molecules`] yields them.
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidMoleculeInstanceId`] when an instance is not in
+    /// [`SelectionError::InvalidMolecule`] when a molecule is not in
     /// `topology`.
-    pub fn for_instances(
+    pub fn for_molecules(
         topology: impl Into<Arc<Topology>>,
-        instances: impl IntoIterator<Item = MoleculeInstanceId>,
+        molecules: impl IntoIterator<Item = usize>,
     ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let instances = instances.into_iter().collect::<BTreeSet<_>>();
-        for instance in &instances {
-            topology
-                .instance(*instance)
-                .ok_or(SelectionError::InvalidMoleculeInstanceId(*instance))?;
+        let topology = topology.into();
+        let mut selected = vec![false; topology.molecule_count()];
+        for molecule in molecules {
+            *selected
+                .get_mut(molecule)
+                .ok_or(SelectionError::InvalidMolecule(molecule))? = true;
         }
-        Self::from_atoms(
-            Arc::clone(topology),
-            topology
-                .atom_ids()
-                .iter()
-                .copied()
-                .filter(|atom| instances.contains(&atom.instance())),
-        )
+        let indices = topology
+            .atom_ids()
+            .filter(|&atom| {
+                let molecule = topology
+                    .molecule_of(atom)
+                    .expect("topology atoms have molecules");
+                selected[molecule.index()]
+            })
+            .collect();
+        Ok(Self { topology, indices })
     }
 
-    /// Selects every atom of every instance of the given definitions.
-    ///
-    /// # Errors
-    ///
-    /// [`SelectionError::InvalidMoleculeDefinitionId`] when a definition is not
-    /// in `topology`.
-    pub fn for_definitions(
-        topology: impl Into<Arc<Topology>>,
-        definitions: impl IntoIterator<Item = MoleculeDefinitionId>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let definitions = definitions.into_iter().collect::<BTreeSet<_>>();
-        for definition in &definitions {
-            topology
-                .definition(*definition)
-                .ok_or(SelectionError::InvalidMoleculeDefinitionId(*definition))?;
-        }
-        let instances = topology
-            .instances()
-            .filter(|molecule| definitions.contains(&molecule.definition_id()))
-            .map(|molecule| molecule.id());
-        Self::for_instances(Arc::clone(topology), instances)
-    }
-
-    /// Selects all atoms in molecule instances having one of `classes`.
-    ///
-    /// # Errors
-    ///
-    /// Currently never fails; every selected atom comes from `topology` itself.
+    /// Selects all atoms in molecules having one of `classes`.
     pub fn for_molecule_classes(
         topology: impl Into<Arc<Topology>>,
         classes: impl IntoIterator<Item = MoleculeClass>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
+    ) -> Self {
+        let topology = topology.into();
         let classes = classes.into_iter().collect::<BTreeSet<_>>();
-        Self::for_instances(
-            Arc::clone(topology),
-            topology
-                .instances()
-                .filter(|molecule| classes.contains(&molecule.class()))
-                .map(|molecule| molecule.id()),
-        )
+        let molecules = topology
+            .molecules()
+            .filter(|molecule| classes.contains(&molecule.class()))
+            .map(|molecule| molecule.index())
+            .collect::<Vec<_>>();
+        Self::for_molecules(Arc::clone(&topology), molecules).expect("the topology's own molecules")
     }
 
     /// Selects every atom whose element is one of `elements`.
-    ///
-    /// # Errors
-    ///
-    /// Currently never fails; every selected atom comes from `topology` itself.
     pub fn for_elements(
         topology: impl Into<Arc<Topology>>,
         elements: impl IntoIterator<Item = Element>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
+    ) -> Self {
         let elements = elements.into_iter().collect::<BTreeSet<_>>();
-        Self::from_atoms(
-            Arc::clone(topology),
-            topology
-                .atoms()
-                .filter(|atom| elements.contains(&atom.element))
-                .map(AtomView::id),
-        )
-    }
-
-    /// Selects the atoms placed by the given hierarchy atom sites.
-    ///
-    /// # Errors
-    ///
-    /// [`SelectionError::InvalidAtomSiteId`] when a site is not in `topology`.
-    pub fn for_atom_sites(
-        topology: impl Into<Arc<Topology>>,
-        atom_sites: impl IntoIterator<Item = AtomSiteId>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let atom_sites = atom_sites.into_iter().collect::<BTreeSet<_>>();
-        let atoms = atom_sites
-            .into_iter()
-            .map(|site| {
-                topology
-                    .atom_site(site)
-                    .map(|site| site.atom().id())
-                    .ok_or(SelectionError::InvalidAtomSiteId(site))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Self::from_atoms(Arc::clone(topology), atoms)
+        Self::from_predicate(topology, |_, _, atom| elements.contains(&atom.element))
     }
 
     /// Selects the atoms placed in the given residues.
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidResidueId`] when a residue is not in `topology`.
+    /// [`SelectionError::InvalidResidue`] when a residue is not in `topology`.
     pub fn for_residues(
         topology: impl Into<Arc<Topology>>,
         residues: impl IntoIterator<Item = ResidueIndex>,
     ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let residues = residues.into_iter().collect::<BTreeSet<_>>();
-        for residue in &residues {
-            topology
-                .residue(*residue)
-                .ok_or(SelectionError::InvalidResidueId(*residue))?;
+        let topology = topology.into();
+        let mut atoms = Vec::new();
+        for residue in residues {
+            let view = topology
+                .residue(residue)
+                .ok_or(SelectionError::InvalidResidue(residue))?;
+            atoms.extend_from_slice(view.atoms());
         }
-        Self::for_atom_sites(
-            Arc::clone(topology),
-            topology
-                .atom_sites()
-                .filter(|site| residues.contains(&site.residue().id()))
-                .map(AtomSiteView::id),
-        )
+        Self::from_atoms(topology, atoms)
     }
 
     /// Selects all atoms in residues having one of `classes`.
-    ///
-    /// # Errors
-    ///
-    /// Currently never fails; every selected atom comes from `topology` itself.
     pub fn for_residue_classes(
         topology: impl Into<Arc<Topology>>,
         classes: impl IntoIterator<Item = ResidueClass>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
+    ) -> Self {
+        let topology = topology.into();
         let classes = classes.into_iter().collect::<BTreeSet<_>>();
-        Self::for_residues(
-            Arc::clone(topology),
-            topology
-                .residues()
-                .filter(|residue| classes.contains(&residue.class()))
-                .map(ResidueView::id),
-        )
+        let residues = topology
+            .residues()
+            .filter(|residue| classes.contains(&residue.class()))
+            .map(|residue| residue.index())
+            .collect::<Vec<_>>();
+        Self::for_residues(Arc::clone(&topology), residues).expect("the topology's own residues")
     }
 
     /// Selects the atoms placed in the residues of the given chains.
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidChainId`] when a chain is not in `topology`.
+    /// [`SelectionError::InvalidChain`] when a chain is not in `topology`.
     pub fn for_chains(
         topology: impl Into<Arc<Topology>>,
         chains: impl IntoIterator<Item = ChainIndex>,
     ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let chains = chains.into_iter().collect::<BTreeSet<_>>();
-        for chain in &chains {
-            topology
-                .chain(*chain)
-                .ok_or(SelectionError::InvalidChainId(*chain))?;
+        let topology = topology.into();
+        let mut atoms = Vec::new();
+        for chain in chains {
+            let view = topology
+                .chain(chain)
+                .ok_or(SelectionError::InvalidChain(chain))?;
+            for residue in view.residues() {
+                atoms.extend_from_slice(residue.atoms());
+            }
         }
-        Self::for_residues(
-            Arc::clone(topology),
-            topology
-                .residues()
-                .filter(|residue| chains.contains(&residue.chain().id()))
-                .map(ResidueView::id),
-        )
+        Self::from_atoms(topology, atoms)
     }
 
     /// Selects the atoms of every chain whose label identifier equals `label`.
-    ///
     /// An unmatched label selects nothing.
-    ///
-    /// # Errors
-    ///
-    /// Currently never fails; every selected atom comes from `topology` itself.
-    pub fn for_chain_label(
-        topology: impl Into<Arc<Topology>>,
-        label: &str,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        Self::for_chains(
-            Arc::clone(topology),
-            topology
-                .chains()
-                .filter(|chain| chain.label_id() == label)
-                .map(ChainView::id),
-        )
+    pub fn for_chain_label(topology: impl Into<Arc<Topology>>, label: &str) -> Self {
+        let topology = topology.into();
+        let chains = topology
+            .chains()
+            .filter(|chain| chain.label_id() == label)
+            .map(|chain| chain.index())
+            .collect::<Vec<_>>();
+        Self::for_chains(Arc::clone(&topology), chains).expect("the topology's own chains")
     }
 
     /// Checks that `topology` shares this selection's layout
-    /// ([`Topology::shares_layout`]), so its dense indices address the same atoms.
+    /// ([`Topology::shares_layout`]), so its indices address the same atoms.
     ///
     /// # Errors
     ///
@@ -805,28 +659,9 @@ impl AtomSelection {
         Arc::clone(&self.topology)
     }
 
-    /// The selected dense atom indices, sorted and unique.
+    /// The selected atoms, sorted and unique.
     pub fn indices(&self) -> &[AtomIndex] {
         &self.indices
-    }
-
-    /// The selected qualified atom IDs in dense order, resolved in `topology`.
-    ///
-    /// # Errors
-    ///
-    /// [`SelectionError::TopologyMismatch`] when `topology` does not share this
-    /// selection's layout.
-    pub fn semantic_ids(&self, topology: &Topology) -> Result<Vec<AtomIndex>, SelectionError> {
-        self.ensure_compatible(topology)?;
-        Ok(self
-            .indices
-            .iter()
-            .map(|index| {
-                topology
-                    .atom_id(*index)
-                    .expect("selection contains validated dense indices")
-            })
-            .collect())
     }
 }
 
@@ -837,23 +672,19 @@ pub enum SelectionError {
     /// The selection belongs to a different topology layout
     /// ([`TopologyMismatch::Selection`]).
     TopologyMismatch(TopologyMismatch),
-    /// A molecule definition is not in the topology.
-    InvalidMoleculeDefinitionId(MoleculeDefinitionId),
-    /// A molecule instance is not in the topology.
-    InvalidMoleculeInstanceId(MoleculeInstanceId),
+    /// A molecule is not in the topology.
+    InvalidMolecule(usize),
     /// An atom is not in the topology.
-    InvalidAtomId(AtomIndex),
+    InvalidAtom(AtomIndex),
+    /// A bond is not in the topology.
+    InvalidBond(BondIndex),
     /// A chain is not in the topology's hierarchy.
-    InvalidChainId(ChainIndex),
+    InvalidChain(ChainIndex),
     /// A residue is not in the topology's hierarchy.
-    InvalidResidueId(ResidueIndex),
-    /// An atom site is not in the topology's hierarchy.
-    InvalidAtomSiteId(AtomSiteId),
-    /// A dense atom index is outside the topology.
-    InvalidAtomIndex(AtomIndex),
-    /// A dense atom index is not greater than the one before it, in input
-    /// that must be strictly increasing.
-    UnsortedAtomIndex(AtomIndex),
+    InvalidResidue(ResidueIndex),
+    /// An atom is not greater than the one before it, in input that must be
+    /// strictly increasing.
+    UnsortedAtom(AtomIndex),
     /// An atom mask does not have one bit per atom, rounded up to whole words.
     AtomMaskLength {
         /// The number of words the topology's atoms need.
@@ -861,10 +692,6 @@ pub enum SelectionError {
         /// The number of words supplied.
         actual: usize,
     },
-    /// A bond is not in the topology.
-    InvalidBondId(BondIndex),
-    /// A dense bond index is outside the topology.
-    InvalidBondIndex(BondIndex),
 }
 
 impl fmt::Display for SelectionError {
@@ -872,28 +699,22 @@ impl fmt::Display for SelectionError {
         use crate::failure::Capitalized;
         match self {
             Self::TopologyMismatch(mismatch) => mismatch.fmt(formatter),
-            Self::InvalidMoleculeDefinitionId(id) => {
-                write!(formatter, "Molecule {id} is not in the topology.")
+            Self::InvalidMolecule(index) => {
+                write!(formatter, "Molecule {index} is not in the topology.")
             }
-            Self::InvalidMoleculeInstanceId(id) => {
-                write!(formatter, "Molecule {id} is not in the topology.")
-            }
-            Self::InvalidAtomId(id) => not_in_topology(formatter, id),
-            Self::InvalidChainId(id) => not_in_topology(formatter, id),
-            Self::InvalidResidueId(id) => not_in_topology(formatter, id),
-            Self::InvalidAtomSiteId(id) => not_in_topology(formatter, id),
-            Self::InvalidAtomIndex(index) => not_in_topology(formatter, index),
-            Self::UnsortedAtomIndex(index) => write!(
+            Self::InvalidAtom(atom) => not_in_topology(formatter, atom),
+            Self::InvalidBond(bond) => not_in_topology(formatter, bond),
+            Self::InvalidChain(chain) => not_in_topology(formatter, chain),
+            Self::InvalidResidue(residue) => not_in_topology(formatter, residue),
+            Self::UnsortedAtom(atom) => write!(
                 formatter,
                 "{} is out of order or repeated in the selection.",
-                Capitalized(index)
+                Capitalized(atom)
             ),
             Self::AtomMaskLength { expected, actual } => write!(
                 formatter,
                 "The atom mask has {actual} words, but the topology needs {expected}."
             ),
-            Self::InvalidBondId(id) => not_in_topology(formatter, id),
-            Self::InvalidBondIndex(index) => not_in_topology(formatter, index),
         }
     }
 }

@@ -1,6 +1,8 @@
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
-use crate::molecule::{AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind};
-use crate::topology::{AtomIndex, BondIndex};
+use crate::molecule::{
+    AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens,
+    StereoCarrier, StereoElement, StereoElementKind,
+};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::sdf::{SdfDataField, SdfParseOptions, SdfRecordInterpretation};
 use crate::test_fixtures::{
@@ -8,6 +10,7 @@ use crate::test_fixtures::{
     read_sdf_molecules, read_sdf_molecules_with_options, read_sdf_records, read_smiles,
     test_structure, FailureStage, MolfileInterpretationTestExt, SdfRecordTestExt,
 };
+use crate::topology::{AtomIndex, BondIndex};
 use crate::units::Length;
 use crate::{molfile, sdf};
 use std::num::{NonZeroU16, NonZeroU32};
@@ -31,7 +34,7 @@ fn v2000_touching_coordinates_preserve_precision_and_atom_fields() {
         assert!((point.x + 1.1945).abs() < 1.0e-12);
         assert!((point.y + 2.2790).abs() < 1.0e-12);
         assert!((point.z - z).abs() < 1.0e-10);
-        let molecule = interpreted.molecules().next().unwrap();
+        let molecule = interpreted.topology();
         let (_, atom) = molecule.atoms().next().unwrap();
         assert_eq!(atom.formal_charge, -1);
         assert_eq!(atom.atom_map, NonZeroU32::new(17));
@@ -681,7 +684,7 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
         assert!(read_molfile(&input).is_err());
     }
 
-    let mut molecule = crate::molecule::TopologyEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -733,9 +736,8 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
     });
     crate::test_fixtures::edit(&mut molecule, |editor| {
         editor
-            .bond_mut(bond)
-            .expect("bond")
-            .set_order(BondOrder::Quadruple);
+            .set_order_unsettled(bond, BondOrder::Quadruple)
+            .expect("bond");
     });
     assert!(molfile::write(
         &molecule,
@@ -818,12 +820,15 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .0;
         let reparsed = read_molfile(&written).expect("charge should reparse");
         assert_eq!(
-            reparsed.atom(AtomIndex::new(0)).expect("atom").formal_charge,
+            reparsed
+                .atom(AtomIndex::new(0))
+                .expect("atom")
+                .formal_charge,
             expected_charge
         );
     }
 
-    let mut graph_builder = crate::molecule::TopologyEditor::new();
+    let mut graph_builder = crate::topology::TopologyEditor::new();
     let mut atom_ids = Vec::new();
     for index in 0..9u32 {
         let mut atom = carbon();
@@ -843,7 +848,8 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
     }
     let mut molecule = graph_builder
         .finish()
-        .expect("metadata fixture should be connected");
+        .expect("metadata fixture should be connected")
+        .0;
     molecule
         .properties_mut()
         .owner_mut()
@@ -951,7 +957,7 @@ fn v2000_atom_fields_are_read_from_their_ctfile_columns() {
         let document = molfile::parse_str(&written, Default::default()).unwrap();
         assert_eq!(document.atoms()[0].atom_map, Some(atom_map), "{written}");
         let reread = document.interpret(Default::default()).unwrap();
-        let (_, atom) = reread.molecules().next().unwrap().atoms().next().unwrap();
+        let (_, atom) = reread.topology().atoms().next().unwrap();
         assert_eq!(atom.atom_map, NonZeroU32::new(atom_map));
     }
 }
@@ -1114,7 +1120,7 @@ fn v2000_query_and_reaction_fields_are_unsupported_content() {
             .with_unsupported(UnsupportedContent::Report);
         let interpretation = document.interpret(report).unwrap();
         assert_eq!(interpretation.omitted(), unsupported);
-        let molecule = interpretation.molecules().next().unwrap();
+        let molecule = interpretation.topology();
         assert_eq!(
             molecule
                 .atoms()
@@ -1162,8 +1168,9 @@ fn v2000_mass_difference_sets_the_isotope_unless_m_iso_replaces_it() {
         let result = document.interpret(Default::default())
             .map(|interpretation| {
                 interpretation
-                    .molecules()
-                    .flat_map(|molecule| molecule.atoms().map(|(_, atom)| atom.isotope.map(std::num::NonZero::get)))
+                    .topology()
+                    .atoms()
+                    .map(|(_, atom)| atom.isotope.map(std::num::NonZero::get))
                     .collect::<Vec<_>>()
             })
             .map_err(|error| (error.kind(), error.message().to_owned()));

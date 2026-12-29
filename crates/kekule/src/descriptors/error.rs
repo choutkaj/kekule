@@ -1,9 +1,9 @@
 //! The one error of molecular descriptors.
 
-#[cfg(doc)]
-use crate::topology::Topology;
 use crate::molecule::{Element, UnknownHydrogenCount};
 use crate::topology::AtomIndex;
+#[cfg(doc)]
+use crate::topology::Topology;
 use std::error::Error;
 use std::fmt;
 

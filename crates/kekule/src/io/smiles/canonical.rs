@@ -4,8 +4,8 @@ use crate::algorithms::{HydrogenTransformError, RemoveHydrogensReport};
 use crate::diagnostics::{Capitalized, FormatError, LimitExceeded, Resource};
 use crate::io::write_policy::SMILES_WRITE;
 use crate::molecule::valence_model::{allowed_valences, rdkit_default_valence};
-use crate::molecule::Molecule;
 use crate::molecule::*;
+use crate::topology::Topology;
 
 use super::write::{
     smiles_atom, smiles_atom_requires_brackets, smiles_incident_bonds_for_style,
@@ -24,23 +24,16 @@ pub(crate) const MAX_CANONICAL_INPUT_COMPLEXITY: usize = 50_000_000;
 /// Maximum combined atom and bond storage slots of canonical SMILES output.
 pub(crate) const MAX_CANONICAL_GRAPH_SLOTS: usize = 2_000_000;
 
-pub(crate) fn write_canonical_smiles(molecule: &Molecule) -> Result<String, FormatError> {
-    write_canonical_smiles_with_limits(
-        molecule,
-        MAX_CANONICAL_INPUT_COMPLEXITY,
-        MAX_CANONICAL_GRAPH_SLOTS,
-    )
-}
-
+#[cfg(test)]
 fn write_canonical_smiles_with_limits(
-    molecule: &Molecule,
+    molecule: &Topology,
     max_input_complexity: usize,
     max_graph_slots: usize,
 ) -> Result<String, FormatError> {
     write_canonical_emission_with_limits(molecule, max_input_complexity, max_graph_slots)?.render()
 }
 
-pub(super) fn write_canonical_emission(molecule: &Molecule) -> Result<Emission, FormatError> {
+pub(super) fn write_canonical_emission(molecule: &Topology) -> Result<Emission, FormatError> {
     write_canonical_emission_with_limits(
         molecule,
         MAX_CANONICAL_INPUT_COMPLEXITY,
@@ -49,7 +42,7 @@ pub(super) fn write_canonical_emission(molecule: &Molecule) -> Result<Emission, 
 }
 
 fn write_canonical_emission_with_limits(
-    molecule: &Molecule,
+    molecule: &Topology,
     max_input_complexity: usize,
     max_graph_slots: usize,
 ) -> Result<Emission, FormatError> {
@@ -109,7 +102,7 @@ fn write_canonical_emission_with_limits(
     let mol = &projected;
     let order = CanonicalOrder::new(mol, atom_style)?;
     let stereo = SmilesStereoWriteContext::new(mol, |atom| canonical_label(&order, atom))?;
-    // A Molecule is nonempty and connected; topology writing owns component
+    // The molecule is nonempty and connected; topology writing owns component
     // ordering. Like RDKit, start this traversal at the least-ranked atom.
     let root = mol
         .atom_ids()
@@ -118,7 +111,7 @@ fn write_canonical_emission_with_limits(
     write_canonical_smiles_component(mol, root, &order, atom_style, &stereo)
 }
 
-fn canonical_hydrogen_graph(mol: &Molecule) -> Result<Molecule, FormatError> {
+fn canonical_hydrogen_graph(mol: &Topology) -> Result<Topology, FormatError> {
     let mut normalized = mol.clone();
     // Metadata does not affect a molecular identifier. Use the common hydrogen
     // transform so carrier remapping and count reconstruction have one owner.
@@ -131,7 +124,7 @@ fn canonical_hydrogen_graph(mol: &Molecule) -> Result<Molecule, FormatError> {
     // Removal publishes dense IDs and clears perception; translate the
     // original hydrogen counts and aromatic system.
     restore_projection_valence(&mut normalized, mol.perception(), &removal);
-    let ids = removal.correspondence();
+    let ids = removal.edit_map();
     restore_projection_aromaticity(
         &mut normalized,
         mol.perception(),
@@ -144,7 +137,7 @@ fn canonical_hydrogen_graph(mol: &Molecule) -> Result<Molecule, FormatError> {
 /// Graph hydrogens that carry a double bond's configuration at an endpoint
 /// with no other single-bond substituent, such as the H of `[H]/N=C/C`. A
 /// SMILES direction mark needs an explicit atom there, so they stay explicit.
-fn double_bond_reference_hydrogens(mol: &Molecule) -> BTreeSet<AtomIndex> {
+fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
     let is_hydrogen = |atom: AtomIndex| {
         mol.atom(atom)
             .is_some_and(|atom| atom.element.atomic_number() == 1)
@@ -193,16 +186,15 @@ fn hydrogen_normalization_error(error: HydrogenTransformError) -> FormatError {
             SMILES_WRITE.unsupported(message)
         }
         HydrogenTransformError::InconsistentStereoHydrogen { .. }
-        | HydrogenTransformError::Molecule(_)
-        | HydrogenTransformError::Publication(_) => SMILES_WRITE.invalid_structure(message),
+        | HydrogenTransformError::Topology(_) => SMILES_WRITE.invalid_structure(message),
     };
     classified.with_source(error)
 }
 
 fn canonical_projection_graph(
-    mol: &Molecule,
+    mol: &Topology,
     atom_style: CanonicalAtomStyle,
-) -> Result<Molecule, FormatError> {
+) -> Result<Topology, FormatError> {
     // Ranking and labeling must see the same isotope and hydrogen projection
     // as the output; only this private copy adopts the exported representation.
     let mut projected = mol.clone();
@@ -220,7 +212,7 @@ fn canonical_projection_graph(
 }
 
 fn restore_projection_valence(
-    normalized: &mut Molecule,
+    normalized: &mut Topology,
     original: &Perception,
     removal: &RemoveHydrogensReport,
 ) {
@@ -231,7 +223,7 @@ fn restore_projection_valence(
     let Some(valence) = original.valence() else {
         return;
     };
-    let ids = removal.correspondence();
+    let ids = removal.edit_map();
     let mut inferred = valence
         .inferred_hydrogens()
         .filter_map(|(atom, count)| Some((ids.atom(atom)?, count)))
@@ -250,7 +242,7 @@ fn restore_projection_valence(
 }
 
 fn restore_projection_aromaticity(
-    projected: &mut Molecule,
+    projected: &mut Topology,
     original: &Perception,
     atom_id: impl Fn(AtomIndex) -> Option<AtomIndex>,
     bond_id: impl Fn(BondIndex) -> Option<BondIndex>,
@@ -274,7 +266,7 @@ fn restore_projection_aromaticity(
     }
 }
 
-fn canonical_atom_style(mol: &Molecule) -> CanonicalAtomStyle {
+fn canonical_atom_style(mol: &Topology) -> CanonicalAtomStyle {
     if mol
         .stereo_elements()
         .any(|(_, element)| match &element.kind {
@@ -300,7 +292,7 @@ fn canonical_atom_style(mol: &Molecule) -> CanonicalAtomStyle {
 }
 
 fn write_canonical_smiles_component(
-    mol: &Molecule,
+    mol: &Topology,
     root: AtomIndex,
     ranking: &CanonicalOrder,
     atom_style: CanonicalAtomStyle,
@@ -323,7 +315,7 @@ fn write_canonical_smiles_component(
 }
 
 fn plan_canonical_smiles_component(
-    mol: &Molecule,
+    mol: &Topology,
     root: AtomIndex,
     ranking: &CanonicalOrder,
     atom_style: CanonicalAtomStyle,
@@ -374,7 +366,7 @@ fn reverse_bond_order_code(order: SmilesBondOrder) -> u8 {
 }
 
 fn canonical_smiles_atom(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
@@ -385,7 +377,7 @@ fn canonical_smiles_atom(
 }
 
 fn canonical_smiles_atom_representation(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
@@ -429,7 +421,7 @@ fn canonical_smiles_atom_representation(
 }
 
 fn canonical_smiles_atom_normalized(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
@@ -490,7 +482,7 @@ fn canonical_smiles_atom_normalized(
 }
 
 fn canonical_smiles_should_bracket_metal_bound_hydrogens(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
@@ -507,7 +499,7 @@ fn canonical_smiles_should_bracket_metal_bound_hydrogens(
 }
 
 fn canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     inferred_hydrogens: u8,
@@ -525,7 +517,7 @@ fn canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
 }
 
 fn canonical_smiles_atom_for_sort(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom_style: CanonicalAtomStyle,
 ) -> String {
@@ -537,7 +529,7 @@ fn canonical_smiles_atom_for_sort(
 }
 
 pub(super) fn canonical_smiles_can_use_organic_form(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
@@ -584,7 +576,7 @@ pub(super) fn canonical_smiles_can_use_organic_form(
     )
 }
 
-fn atom_has_metal_neighbor(mol: &Molecule, atom_id: AtomIndex) -> bool {
+fn atom_has_metal_neighbor(mol: &Topology, atom_id: AtomIndex) -> bool {
     mol.incident_bonds(atom_id)
         .expect("the writer visits live atoms")
         .any(|(_, bond)| {
@@ -693,7 +685,7 @@ fn canonical_organic_valence_target(atom: &Atom, aromatic: bool) -> Option<u8> {
     }
 }
 
-fn smiles_bond_valence_sum(mol: &Molecule, atom_id: AtomIndex, stored_kekule: bool) -> u8 {
+fn smiles_bond_valence_sum(mol: &Topology, atom_id: AtomIndex, stored_kekule: bool) -> u8 {
     mol.incident_bonds(atom_id)
         .expect("the writer visits live atoms")
         .map(|(bond_id, bond)| {

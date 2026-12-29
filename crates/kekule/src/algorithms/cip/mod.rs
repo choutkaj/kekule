@@ -4,6 +4,7 @@ use crate::molecule::{StereoValidationError, StereoViolation, UnknownHydrogenCou
 use std::fmt;
 
 use crate::molecule::*;
+use crate::topology::Topology;
 
 mod ranking;
 
@@ -299,7 +300,7 @@ pub fn assign_cip_descriptors(
 /// use kekule::stereo::cip::{self, CipAssignmentOptions};
 ///
 /// // The chains of the second center first differ at their third carbons.
-/// let mut molecule = smiles::to_molecules("F[C@H](Cl)CC[C@H](O)CCCF")?.remove(0);
+/// let mut molecule = smiles::to_topology("F[C@H](Cl)CC[C@H](O)CCCF")?;
 /// molecule.perceive()?;
 /// let shallow = CipAssignmentOptions::default().with_max_depth(1);
 /// assert!(cip::assign_cip_descriptors(&mut molecule, shallow).is_err());

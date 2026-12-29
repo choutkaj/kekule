@@ -18,9 +18,9 @@
 //! use kekule::structure::{Structure, Positions};
 //! use kekule::{sdf, smiles};
 //!
-//! let water = smiles::to_molecules("O")?.remove(0);
+//! let water = smiles::to_topology("O")?;
 //! let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;
-//! let structure = Structure::from_molecule(water, &positions)?;
+//! let structure = Structure::new(water, positions)?;
 //!
 //! let (text, report) = sdf::write([&structure, &structure], Default::default())?;
 //! assert!(report.is_empty());

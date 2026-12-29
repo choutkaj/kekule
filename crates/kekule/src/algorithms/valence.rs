@@ -1,5 +1,6 @@
 use crate::molecule::valence_model::*;
 use crate::molecule::*;
+use crate::topology::Topology;
 use std::collections::BTreeMap;
 
 /// Options of [`perceive_valence`]: how invalid valence states are treated.

@@ -4,9 +4,8 @@ use std::fmt;
 
 use crate::algorithms::AtomPositionSource;
 use crate::math::Point3;
-use crate::molecule::Molecule;
-use crate::topology::AtomIndex;
 use crate::structure::{DenseArrayError, Positions};
+use crate::topology::{AtomIndex, Topology};
 use crate::units::LengthUnit;
 
 /// Sparse atom-local coordinates used only while a format graph is staged,
@@ -62,11 +61,12 @@ impl StagedCoordinates {
         self.position_value(atom)
     }
 
+    /// The staged positions of every atom of `topology`, in atom order.
     pub(crate) fn to_positions(
         &self,
-        molecule: &Molecule,
+        topology: &Topology,
     ) -> Result<Positions, StagedCoordinateError> {
-        let values = molecule
+        let values = topology
             .atom_ids()
             .map(|atom| {
                 self.position_value(atom)

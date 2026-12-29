@@ -1,11 +1,7 @@
 use super::*;
 use crate::molecule::{StereoElementId, StereoGroupId};
-use crate::topology::{AtomIndex, BondIndex};
 use crate::query::{QueryAtomId, QueryBondId};
-use crate::topology::{
-    AtomSiteId, ChainIndex, MoleculeDefinitionId, MoleculeInstanceId, ResidueIndex, AtomIndex,
-    BondIndex,
-};
+use crate::topology::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 
 const MAX_SLOT: usize = u32::MAX as usize;
 const FIRST_UNSUPPORTED_SLOT: usize = MAX_SLOT + 1;
@@ -26,13 +22,8 @@ fn every_identifier_space_checks_its_boundary() {
     check_boundary::<StereoGroupId>(Countable::StereoGroup);
     check_boundary::<QueryAtomId>(Countable::Atom);
     check_boundary::<QueryBondId>(Countable::Bond);
-    check_boundary::<MoleculeDefinitionId>(Countable::MoleculeDefinition);
-    check_boundary::<MoleculeInstanceId>(Countable::MoleculeInstance);
-    check_boundary::<AtomIndex>(Countable::Atom);
-    check_boundary::<BondIndex>(Countable::Bond);
     check_boundary::<ChainIndex>(Countable::Chain);
     check_boundary::<ResidueIndex>(Countable::Residue);
-    check_boundary::<AtomSiteId>(Countable::AtomSite);
 }
 
 #[test]

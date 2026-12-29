@@ -241,7 +241,10 @@ impl TopologyEditor {
     ///   element.
     /// - [`TopologyEditError::CapacityExceeded`] when no stereo group ID
     ///   is left.
-    pub fn add_stereo_group(&mut self, group: StereoGroup) -> Result<StereoGroupId, TopologyEditError> {
+    pub fn add_stereo_group(
+        &mut self,
+        group: StereoGroup,
+    ) -> Result<StereoGroupId, TopologyEditError> {
         let pending = self.graph.next_stereo_group_id();
         validate_group_members(pending, &group)?;
         for &member in &group.members {
@@ -278,7 +281,10 @@ impl TopologyEditor {
     /// # Errors
     ///
     /// [`TopologyEditError::InvalidStereoGroup`] when `id` names no group.
-    pub fn remove_stereo_group(&mut self, id: StereoGroupId) -> Result<StereoGroup, TopologyEditError> {
+    pub fn remove_stereo_group(
+        &mut self,
+        id: StereoGroupId,
+    ) -> Result<StereoGroup, TopologyEditError> {
         let group = self
             .graph
             .take_stereo_group(id)
@@ -1072,7 +1078,10 @@ impl<L: SlotLiveness> Graph<L> {
         references
     }
 
-    fn validate_stereo_carriers(&self, carriers: &[StereoCarrier]) -> Result<(), TopologyEditError> {
+    fn validate_stereo_carriers(
+        &self,
+        carriers: &[StereoCarrier],
+    ) -> Result<(), TopologyEditError> {
         for carrier in carriers {
             if let StereoCarrier::Atom(atom) = carrier {
                 self.require_atom(*atom)?;

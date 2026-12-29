@@ -4,7 +4,10 @@
 //! The enumeration search follows RDKit 2026.03.3 (Paolo Tosco, 2015), distributed under
 //! the BSD 3-Clause license reproduced in LICENSE-RDKit in this crate.
 use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
-use crate::molecule::{BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep, ResonanceGroup, ResonanceModel, ResonancePerception};
+use crate::molecule::{
+    BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep,
+    ResonanceGroup, ResonanceModel, ResonancePerception,
+};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};
@@ -155,7 +158,7 @@ impl Default for ResonanceOptions {
 /// ```
 /// use kekule::{perception::resonance::perceive_resonance, smiles};
 /// use kekule::perception::resonance::ResonanceModel;
-/// let mut acetate = smiles::to_molecules("CC(=O)[O-]")?.remove(0);
+/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
 /// acetate.perceive()?;
 /// let resonance = acetate.perception().resonance().expect("default perception");
 /// assert_eq!(resonance.model(), ResonanceModel::ChargeMoves);
@@ -284,7 +287,7 @@ impl ResonanceStructures<'_> {
     /// [`PerceptionErrorKind::ContributorEdit`] or
     /// [`PerceptionErrorKind::ContributorPublication`] when editing or
     /// publishing the contributor fails.
-    pub fn to_molecule(&self, index: usize) -> Result<Topology, PerceptionError> {
+    pub fn to_topology(&self, index: usize) -> Result<Topology, PerceptionError> {
         let contributor = self.contributors.get(index).ok_or(PerceptionError::new(
             PerceptionStep::ResonanceStructures,
             PerceptionErrorKind::ContributorOutOfRange(IndexOutOfRange::new(
@@ -293,7 +296,9 @@ impl ResonanceStructures<'_> {
                 self.contributors.len(),
             )),
         ))?;
-        let mut editor = self.source.to_editor();
+        let mut editor = self.source.edit();
+        // The contributor states every hydrogen count itself.
+        editor.set_settles(false);
         for (id, _) in self.source.atoms() {
             let h =
                 self.source
@@ -305,13 +310,13 @@ impl ResonanceStructures<'_> {
             let mut atom = editor
                 .require_atom_mut(id)
                 .map_err(PerceptionError::contributor_edit)?;
-            atom.formal_charge = contributor.charges[&id];
-            atom.hydrogens = ImplicitHydrogens::Fixed(u8::try_from(h).map_err(|_| {
+            atom.set_formal_charge(contributor.charges[&id]);
+            atom.set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(h).map_err(|_| {
                 PerceptionError::new(
                     PerceptionStep::ResonanceStructures,
                     PerceptionErrorKind::InvalidElectronCount,
                 )
-            })?);
+            })?));
         }
         for (&id, &order) in &contributor.orders {
             editor
@@ -319,7 +324,8 @@ impl ResonanceStructures<'_> {
                 .map_err(PerceptionError::contributor_edit)?;
         }
         editor
-            .finish()
+            .publish()
+            .map(|(topology, _)| topology)
             .map_err(PerceptionError::contributor_publication)
     }
 }
@@ -350,11 +356,11 @@ impl ResonanceStructures<'_> {
 ///
 /// ```
 /// use kekule::{smiles, perception::resonance::{enumerate_resonance, ResonanceOptions}};
-/// let mut acetate = smiles::to_molecules("CC(=O)[O-]")?.remove(0);
+/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
 /// acetate.perceive()?;
 /// let forms = enumerate_resonance(&acetate, ResonanceOptions::default())?;
 /// assert_eq!(forms.contributors().len(), 2);
-/// let localized = forms.to_molecule(0)?;
+/// let localized = forms.to_topology(0)?;
 /// assert!(localized.perception().conjugation().is_none());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

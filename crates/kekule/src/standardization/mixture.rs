@@ -14,32 +14,16 @@ use crate::algorithms::{
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementKind, ValenceModel, ValenceValidation};
-use crate::topology::Topology;
-use crate::topology::{AtomIndex, BondIndex};
+use crate::molecule::{
+    AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementId,
+    StereoElementKind, StereoFocus, ValenceModel, ValenceValidation,
+};
 use crate::query::QueryGraph;
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
+use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 
-/// An atom of one of the molecules given to [`standardize`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct MixtureAtom {
-    molecule: usize,
-    atom: AtomIndex,
-}
-
-impl MixtureAtom {
-    /// The index of its molecule among those given.
-    pub const fn molecule(&self) -> usize {
-        self.molecule
-    }
-
-    /// The atom.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
-}
-
-/// Something [`standardize`] did, in terms of the molecules it was given.
+/// Something [`standardize`] did, in terms of the atoms and molecules of the
+/// topology it was given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StandardizationChange {
@@ -48,37 +32,37 @@ pub enum StandardizationChange {
         /// By this rule.
         rule: NormalizationRule,
         /// The group's atoms, in the order of the rule's pattern.
-        atoms: Vec<MixtureAtom>,
+        atoms: Vec<AtomIndex>,
     },
     /// A bare atom of an element that forms ions was given its charge.
     ChargeCorrected {
         /// The atom.
-        atom: MixtureAtom,
+        atom: AtomIndex,
         /// Its new charge.
         charge: i8,
     },
     /// An acid lost a proton to balance corrected charges.
     Ionized {
         /// The atom that held the proton.
-        atom: MixtureAtom,
+        atom: AtomIndex,
         /// The acidic group.
         group: &'static str,
     },
     /// A proton moved from an acid to the conjugate base of a weaker one.
     ProtonMoved {
         /// The atom that lost it.
-        from: MixtureAtom,
+        from: AtomIndex,
         /// The acidic group it left.
         from_group: &'static str,
         /// The atom that gained it.
-        to: MixtureAtom,
+        to: AtomIndex,
         /// The acidic group it made.
         to_group: &'static str,
     },
     /// Hydrogens were added to or removed from a charged atom.
     Neutralized {
         /// The atom.
-        atom: MixtureAtom,
+        atom: AtomIndex,
         /// Its charge before.
         from_charge: i8,
         /// Its charge after.
@@ -88,7 +72,7 @@ pub enum StandardizationChange {
     },
     /// A component was removed.
     Removed {
-        /// Its index among the molecules given.
+        /// Its index among the molecules of the topology given.
         molecule: usize,
         /// The salt or solvent it was recognized as, or `None` when a larger
         /// component was kept.
@@ -97,57 +81,35 @@ pub enum StandardizationChange {
     /// A change left a stereo label without meaning, and it was removed.
     StereoCleared {
         /// The labelled center, or the ends of the labelled bond.
-        atoms: Vec<MixtureAtom>,
+        atoms: Vec<AtomIndex>,
     },
-}
-
-/// A component that [`standardize`] kept.
-#[derive(Debug, Clone)]
-pub struct StandardizedMolecule {
-    source: usize,
-    molecule: Topology,
-    atom_map: Vec<Option<AtomIndex>>,
-}
-
-impl StandardizedMolecule {
-    /// The index of the molecule it was made from.
-    pub const fn source(&self) -> usize {
-        self.source
-    }
-
-    /// The molecule. It carries no perception when a step changed it.
-    pub const fn molecule(&self) -> &Topology {
-        &self.molecule
-    }
-
-    /// Takes the molecule out of the report.
-    pub fn into_molecule(self) -> Topology {
-        self.molecule
-    }
-
-    /// The atom of the source molecule of each atom of [`Self::molecule`], by
-    /// atom index. `None` is an added hydrogen atom.
-    pub fn atom_map(&self) -> &[Option<AtomIndex>] {
-        &self.atom_map
-    }
 }
 
 /// The result of [`standardize`].
 #[derive(Debug, Clone)]
 pub struct Standardization {
-    molecules: Vec<StandardizedMolecule>,
+    topology: Topology,
+    source_atoms: Vec<Option<AtomIndex>>,
     changes: Vec<StandardizationChange>,
 }
 
 impl Standardization {
-    /// The components kept, in input order.
-    pub fn molecules(&self) -> &[StandardizedMolecule] {
-        &self.molecules
+    /// The standard form: the kept molecules, in input order, without
+    /// perception. A topology that was standard already comes back as it
+    /// was given.
+    pub fn topology(&self) -> &Topology {
+        &self.topology
     }
 
-    /// Takes the components out of the report.
-    pub fn into_molecules(self) -> Vec<StandardizedMolecule> {
-        self.molecules
+    /// Takes the standard form out of the report.
+    pub fn into_topology(self) -> Topology {
+        self.topology
+    }
+
+    /// The input atom of each atom of [`Self::topology`], by atom index.
+    /// `None` is an added hydrogen atom.
+    pub fn source_atoms(&self) -> &[Option<AtomIndex>] {
+        &self.source_atoms
     }
 
     /// Everything that was changed, in order. Empty when the input was
@@ -157,10 +119,10 @@ impl Standardization {
     }
 }
 
-/// Standardizes the components of one record, such as those
-/// [`crate::smiles::to_molecules`] gives for a salt.
+/// Standardizes the molecules of one topology, such as the components of a
+/// salt.
 ///
-/// The components are treated together: a proton may move between them, and
+/// The molecules are treated together: a proton may move between them, and
 /// the charge that neutralizing balances is that of all. The result does not
 /// depend on installed perception. Hydrogen atoms are added and removed as
 /// atoms in a molecule that states all its hydrogens so, and otherwise as
@@ -172,13 +134,13 @@ impl Standardization {
 ///   perceived.
 /// - [`StandardizationError::Match`] when matching a rule exceeds the
 ///   default limits of substructure search.
-/// - [`StandardizationError::Publication`] when a changed molecule cannot be
-///   published.
+/// - [`StandardizationError::Publication`] when a changed molecule, or the
+///   standard form, cannot be published.
 pub fn standardize(
-    molecules: &[Topology],
+    topology: &Topology,
     options: &StandardizationOptions,
 ) -> Result<Standardization, StandardizationError> {
-    let mut mixture = Mixture::new(molecules)?;
+    let mut mixture = Mixture::new(topology)?;
     for step in options.steps() {
         match step {
             StandardizationStep::Normalize => normalize(&mut mixture)?,
@@ -192,19 +154,35 @@ pub fn standardize(
             StandardizationStep::Neutralize => neutralize(&mut mixture, options)?,
         }
     }
-    let kept = mixture.parts.into_iter().map(|part| StandardizedMolecule {
-        molecule: if part.changed {
-            let mut molecule = part.molecule;
-            molecule.clear_perception();
-            molecule
-        } else {
-            molecules[part.source].clone()
-        },
-        source: part.source,
-        atom_map: part.atom_map,
-    });
+    if mixture.changes.is_empty() {
+        return Ok(Standardization {
+            topology: topology.clone(),
+            source_atoms: topology.atom_ids().map(Some).collect(),
+            changes: mixture.changes,
+        });
+    }
+    let mut editor = TopologyEditor::new();
+    let mut source_atoms = Vec::new();
+    for part in mixture.parts {
+        let mut molecule = part.molecule;
+        molecule.clear_perception();
+        editor
+            .append(&molecule)
+            .map_err(|error| StandardizationError::Publication {
+                molecule: part.source,
+                source: Box::new(error),
+            })?;
+        source_atoms.extend(part.atom_map);
+    }
+    let (standard, _) = editor
+        .publish()
+        .map_err(|error| StandardizationError::Publication {
+            molecule: 0,
+            source: Box::new(error),
+        })?;
     Ok(Standardization {
-        molecules: kept.collect(),
+        topology: standard,
+        source_atoms,
         changes: mixture.changes,
     })
 }
@@ -212,10 +190,12 @@ pub fn standardize(
 /// A component with the perception the rules match on.
 #[derive(Debug, Clone)]
 pub(super) struct Part {
+    /// The index of the input molecule it was made from.
     pub(super) source: usize,
     pub(super) molecule: Topology,
+    /// The input atom of each atom, by atom index; `None` is an added
+    /// hydrogen atom.
     atom_map: Vec<Option<AtomIndex>>,
-    changed: bool,
 }
 
 /// An atom of a [`Mixture`], by the index of its part.
@@ -228,16 +208,16 @@ pub(super) struct Mixture {
 }
 
 impl Mixture {
-    fn new(molecules: &[Topology]) -> Result<Self, StandardizationError> {
-        let parts = (molecules.iter().enumerate())
-            .map(|(source, molecule)| {
-                let mut molecule = molecule.clone();
-                perceive(&mut molecule, source)?;
+    fn new(topology: &Topology) -> Result<Self, StandardizationError> {
+        let parts = topology
+            .molecules()
+            .map(|source| {
+                let (mut molecule, _) = source.to_topology();
+                perceive(&mut molecule, source.index())?;
                 Ok(Part {
-                    source,
-                    atom_map: molecule.atom_ids().map(Some).collect(),
+                    source: source.index(),
+                    atom_map: source.atoms().iter().copied().map(Some).collect(),
                     molecule,
-                    changed: false,
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -247,19 +227,21 @@ impl Mixture {
         })
     }
 
-    pub(super) fn atom(&self, (part, atom): Site) -> MixtureAtom {
+    pub(super) fn atom(&self, (part, atom): Site) -> AtomIndex {
         self.parts[part].input_atom(atom)
     }
 
     /// Where an atom of the input is now.
-    pub(super) fn site(&self, atom: MixtureAtom) -> Site {
-        let part = (self.parts.iter())
-            .position(|part| part.source == atom.molecule)
-            .expect("the component is kept");
-        let place = (self.parts[part].atom_map.iter())
-            .position(|mapped| *mapped == Some(atom.atom))
-            .expect("the atom is kept");
-        (part, AtomIndex::new(place as u32))
+    pub(super) fn site(&self, atom: AtomIndex) -> Site {
+        (self.parts.iter().enumerate())
+            .find_map(|(part, held)| {
+                let place = held
+                    .atom_map
+                    .iter()
+                    .position(|mapped| *mapped == Some(atom))?;
+                Some((part, AtomIndex::new(place as u32)))
+            })
+            .expect("the atom is kept")
     }
 
     /// Applies an edit to a part and records it as `change`, with the stereo
@@ -327,14 +309,11 @@ pub(super) struct Edited {
 }
 
 impl Part {
-    fn input_atom(&self, atom: AtomIndex) -> MixtureAtom {
-        MixtureAtom {
-            molecule: self.source,
-            atom: self.atom_map[atom.index()].expect("steps name atoms of the input"),
-        }
+    fn input_atom(&self, atom: AtomIndex) -> AtomIndex {
+        self.atom_map[atom.index()].expect("steps name atoms of the input")
     }
 
-    pub(super) fn input_atoms(&self, atoms: &[AtomIndex]) -> Vec<MixtureAtom> {
+    pub(super) fn input_atoms(&self, atoms: &[AtomIndex]) -> Vec<AtomIndex> {
         atoms.iter().map(|&atom| self.input_atom(atom)).collect()
     }
 
@@ -381,7 +360,7 @@ impl Part {
         for (atom, rank) in ranks.iter_mut().enumerate() {
             let id = AtomIndex::new(atom as u32);
             let kept = match &removal {
-                Ok(report) => report.correspondence().atom(id),
+                Ok(report) => report.edit_map().atom(id),
                 Err(_) => Some(id),
             };
             *rank = kept.and_then(|kept| ranking.rank_of(kept)).unwrap_or(0);
@@ -428,7 +407,9 @@ impl Part {
                 .any(|atom| self.is_attached_hydrogen(atom));
 
         let mut touched = BTreeSet::new();
-        let mut editor = molecule.to_editor();
+        let mut editor = molecule.edit();
+        // The edit states every hydrogen count itself.
+        editor.set_settles(false);
         editor.clear_perception();
         for &(atom, charge) in &edit.charges {
             touched.insert(atom);
@@ -501,35 +482,52 @@ impl Part {
             (editor.atom_mut(atom).expect("live atom")).set_hydrogens(declared);
         }
 
-        let cleared = (editor.take_pruned_stereo_elements().into_iter())
-            .filter_map(|id| molecule.stereo_element(id))
-            .map(|element| StandardizationChange::StereoCleared {
+        let (mut edited, map) =
+            editor
+                .publish()
+                .map_err(|error| StandardizationError::Publication {
+                    molecule: self.source,
+                    source: Box::new(error),
+                })?;
+        let cleared = (molecule.stereo_elements())
+            .filter(|(id, _)| !survives(molecule, &map, &edited, *id))
+            .map(|(_, element)| StandardizationChange::StereoCleared {
                 atoms: self.input_atoms(&focus(molecule, element)),
             })
             .collect();
-        let (mut molecule, ids) = editor.finish_with_correspondence().map_err(|error| {
-            StandardizationError::Publication {
-                molecule: self.source,
-                source: Box::new(error),
-            }
-        })?;
-        let mut atom_map = vec![None; molecule.atom_count()];
-        for (&draft, &published) in ids.atoms() {
-            if let Some(input) = self.atom_map.get(draft.index()) {
+        let mut atom_map = vec![None; edited.atom_count()];
+        for (draft, published) in map.atoms().iter().enumerate() {
+            if let (Some(published), Some(input)) = (published, self.atom_map.get(draft)) {
                 atom_map[published.index()] = *input;
             }
         }
-        perceive(&mut molecule, self.source)?;
+        perceive(&mut edited, self.source)?;
         Ok(Some(Edited {
             part: Self {
                 source: self.source,
-                molecule,
+                molecule: edited,
                 atom_map,
-                changed: true,
             },
             cleared,
         }))
     }
+}
+
+/// Whether stereo element `id` of `source` is still in `edited`, the
+/// publication of an edit of it with `map`: an element on the same focus.
+fn survives(source: &Topology, map: &EditMap, edited: &Topology, id: StereoElementId) -> bool {
+    let Some(element) = source.stereo_element(id) else {
+        return false;
+    };
+    let focus = match element.kind.focus() {
+        StereoFocus::Atom(atom) => map.atom(atom).map(StereoFocus::Atom),
+        StereoFocus::Bond(bond) => map.bond(bond).map(StereoFocus::Bond),
+    };
+    focus.is_some_and(|focus| {
+        edited
+            .stereo_elements()
+            .any(|(_, element)| element.kind.focus() == focus)
+    })
 }
 
 /// The labelled center, or the ends of the labelled bond.

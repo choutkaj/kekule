@@ -398,7 +398,10 @@ pub(in crate::io) fn reads_as_metal_donor<L: SlotLiveness>(
 /// strong acid, as a template's would be: its one non-metal heavy neighbour,
 /// bonded by a single bond, is a carbon with a double bond to another
 /// chalcogen, or a phosphorus, arsenic, sulfur, or selenium atom.
-pub(in crate::io) fn is_acid_hydroxyl<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomIndex) -> bool {
+pub(in crate::io) fn is_acid_hydroxyl<L: SlotLiveness>(
+    graph: &Graph<L>,
+    atom_id: AtomIndex,
+) -> bool {
     let Some(atom) = graph.atom(atom_id) else {
         return false;
     };

@@ -3,7 +3,7 @@
 use super::edits::{stereo_standing, traded_carrier, Standing};
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::*;
-use crate::topology::{TopologyEditError, TopologyEditor};
+use crate::topology::{Topology, TopologyEditor};
 
 impl TopologyEditor {
     /// Removes and records the stored stereo that chemistry edits since the
@@ -75,7 +75,7 @@ impl TopologyEditor {
         if ids.is_empty() {
             return check;
         }
-        let (mut molecule, compaction) = self.graph().to_molecule();
+        let (mut molecule, compaction) = self.graph().to_topology();
         let dense = ids
             .iter()
             .map(|id| compaction.stereo_elements[id.index()].expect("a live element"))
@@ -84,7 +84,7 @@ impl TopologyEditor {
         // lone pair, where the other stood.
         let trades = self.carrier_trades();
         if !trades.is_empty() {
-            let mut editor = molecule.to_editor();
+            let mut editor = molecule.edit();
             for (id, element) in trades {
                 let local = compaction.stereo_elements[id.index()].expect("a live element");
                 let mut dense_element = molecule
@@ -124,7 +124,7 @@ impl TopologyEditor {
             }
         }
         // A refused element goes when it was not refused before.
-        let (before_molecule, before_compaction) = baseline.to_molecule();
+        let (before_molecule, before_compaction) = baseline.to_topology();
         let held = refused
             .into_iter()
             .filter_map(|id| {

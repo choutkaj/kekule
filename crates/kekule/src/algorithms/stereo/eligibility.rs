@@ -1,9 +1,13 @@
 use super::atom_hydrogen_count;
 use crate::molecule::*;
+use crate::topology::Topology;
 
 /// Local tetrahedral carrier geometry. Bond multiplicity changes electron
 /// counting, not the number of ligand directions (for example a phosphoryl O).
-pub(super) fn tetrahedral_carriers(mol: &Topology, center: AtomIndex) -> Option<Vec<StereoCarrier>> {
+pub(super) fn tetrahedral_carriers(
+    mol: &Topology,
+    center: AtomIndex,
+) -> Option<Vec<StereoCarrier>> {
     let atom = mol.atom(center)?;
     if atom.element.symbol() == "H" {
         return None;
@@ -115,7 +119,11 @@ pub(super) fn has_repeated_terminal_ligands(
     false
 }
 
-fn terminal_ligand(mol: &Topology, center: AtomIndex, carrier: AtomIndex) -> Option<TerminalLigand> {
+fn terminal_ligand(
+    mol: &Topology,
+    center: AtomIndex,
+    carrier: AtomIndex,
+) -> Option<TerminalLigand> {
     if let Some(atom) = interchangeable_chalcogen(mol, center, carrier) {
         return Some(TerminalLigand {
             atom,

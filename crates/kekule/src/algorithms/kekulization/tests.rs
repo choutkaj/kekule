@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn aromatic_localization_limit_is_structured_and_transactional() {
-    let mut molecule = crate::molecule::TopologyEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let atoms = (0..6)
         .map(|_| {
             molecule
@@ -42,7 +42,7 @@ fn source_aromatic_bonds_count_once_whatever_order_they_hold() {
     // Localization alone orders source-aromatic bonds: a double bond another
     // step left on one, here two adjacent in benzene, counts as one unit and
     // gives way to a Kekule structure.
-    let mut molecule = crate::molecule::TopologyEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let atoms = (0..6)
         .map(|_| {
             let mut atom = Atom::new(crate::molecule::Element::from_symbol("C").unwrap());

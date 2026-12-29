@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use crate::ccd::{dictionary_code, ComponentLibrary, ComponentLinking, TemplateSources};
 use crate::topology::polymer::PolymerKind;
-use crate::topology::{InstanceView, ResidueView};
+use crate::topology::ResidueView;
 
 /// Where a residue's one-letter code comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -134,11 +134,9 @@ pub fn residue_code(residue: ResidueView<'_>, options: &SequenceOptions) -> Opti
     let code = candidate_code(&sources, residue)?;
     let in_polymer = residue.label_seq_id().is_some()
         || is_trace(residue)
-        || molecules(residue).into_iter().any(|molecule| {
-            molecule.residues().any(|other| {
-                other.id() != residue.id() && candidate_code(&sources, other).is_some()
-            })
-        });
+        || other_residues(residue)
+            .into_iter()
+            .any(|other| candidate_code(&sources, other).is_some());
     in_polymer.then_some(code)
 }
 
@@ -151,12 +149,39 @@ pub(super) fn candidate_code(
     sources.code(residue_component(residue), residue_unknown(residue))
 }
 
-/// The molecules a residue's atoms belong to, usually one.
-pub(super) fn molecules(residue: ResidueView<'_>) -> Vec<InstanceView<'_>> {
-    let mut molecules = Vec::<InstanceView<'_>>::new();
-    for site in residue.atom_sites() {
-        let molecule = site.atom().instance();
-        if !molecules.iter().any(|known| known.id() == molecule.id()) {
+/// The other residues of the molecules holding a residue's atoms, in order.
+fn other_residues(residue: ResidueView<'_>) -> Vec<ResidueView<'_>> {
+    let topology = residue.topology();
+    let mut others = molecules(residue)
+        .into_iter()
+        .flat_map(|molecule| {
+            topology
+                .molecule(molecule)
+                .expect("a residue's molecules are the topology's")
+                .atoms()
+        })
+        .filter_map(|&atom| topology.residue_of(atom))
+        .filter(|other| other.index() != residue.index())
+        .map(|other| other.index())
+        .collect::<Vec<_>>();
+    others.sort_unstable();
+    others.dedup();
+    others
+        .into_iter()
+        .map(|other| topology.residue(other).expect("residues of the topology"))
+        .collect()
+}
+
+/// The positions of the molecules a residue's atoms belong to, usually one.
+pub(super) fn molecules(residue: ResidueView<'_>) -> Vec<usize> {
+    let topology = residue.topology();
+    let mut molecules = Vec::<usize>::new();
+    for &atom in residue.atoms() {
+        let molecule = topology
+            .molecule_of(atom)
+            .expect("residue atoms are topology atoms")
+            .index();
+        if !molecules.contains(&molecule) {
             molecules.push(molecule);
         }
     }
@@ -166,9 +191,12 @@ pub(super) fn molecules(residue: ResidueView<'_>) -> Vec<InstanceView<'_>> {
 /// Whether no atom of a residue has a bond, as in a Cα trace, so that bonds
 /// cannot show its linkage.
 pub(super) fn is_trace(residue: ResidueView<'_>) -> bool {
-    residue
-        .atom_sites()
-        .all(|site| site.atom().bonds().next().is_none())
+    let topology = residue.topology();
+    residue.atoms().iter().all(|&atom| {
+        topology
+            .incident_bonds(atom)
+            .is_none_or(|mut bonds| bonds.next().is_none())
+    })
 }
 
 pub(super) fn residue_component<'a>(residue: ResidueView<'a>) -> &'a str {

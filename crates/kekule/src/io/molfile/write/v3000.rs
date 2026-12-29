@@ -49,7 +49,7 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
         }
         let stated = match atom.hydrogens {
             ImplicitHydrogens::Inferred => {
-                stated_inferred_hydrogens(record_atom.molecule, record_atom.id, atom)
+                stated_inferred_hydrogens(record_atom.topology, record_atom.id, atom)
             }
             ImplicitHydrogens::Fixed(explicit) => Some(explicit),
         };
@@ -57,7 +57,7 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
             // HCOUNT is a query constraint in CTfile, not a molecular
             // hydrogen declaration. VAL preserves the fixed total valence
             // without turning the emitted atom into a query atom.
-            let valence = explicit_valence(record_atom.molecule.graph(), record_atom.id)
+            let valence = explicit_valence(record_atom.topology.graph(), record_atom.id)
                 + usize::from(explicit);
             // VAL=0 means unspecified, whereas -1 explicitly means zero.
             if valence == 0 {

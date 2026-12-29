@@ -3,10 +3,9 @@
 use crate::diagnostics::{Countable, IndexOutOfRange};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{Atom, BondOrder, Element};
-use crate::topology::TopologyEditor;
 use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use crate::structure::{Forces, Geometry, OrderPlace, Positions, Velocities};
-use crate::topology::TopologyBuilder;
+use crate::topology::{AtomIndex, TopologyEditor};
 use crate::traj::TrajectoryIoErrorKind;
 use crate::units::Time;
 
@@ -84,12 +83,7 @@ fn linear_carbon_topology(atom_count: usize) -> Arc<Topology> {
     for pair in atoms.windows(2) {
         graph.add_bond(pair[0], pair[1], BondOrder::Single).unwrap();
     }
-    let mut builder = TopologyBuilder::new();
-    let definition = builder
-        .add_molecule_definition(graph.finish().unwrap())
-        .unwrap();
-    builder.add_instance(definition).unwrap();
-    Arc::new(builder.build().unwrap())
+    Arc::new(graph.finish().unwrap().0)
 }
 
 /// Four frames carrying every kind of frame state, at times `0.5 i` ps and
@@ -259,7 +253,7 @@ fn sampled_sets_are_the_same_in_memory_and_streamed() {
     assert_eq!(payloads(&streamed), payloads(&set));
     // A reader has no set properties to keep.
     assert!(streamed.properties().is_empty());
-    let ids = set.topology().atom_ids();
+    let ids = set.topology().atom_ids().collect::<Vec<_>>();
     let atoms = AtomSelection::from_atoms(set.shared_topology(), [ids[0], ids[1]]).unwrap();
 
     // Every atom, requested out of order and with a duplicate.
@@ -317,15 +311,16 @@ fn sampled_sets_are_the_same_in_memory_and_streamed() {
     // The first two carbons of the chain and the bond between them.
     assert_eq!(loaded.topology().atom_count(), 2);
     assert_eq!(loaded.topology().bond_count(), 1);
-    let view = loaded.get(0).unwrap().as_structure_view();
-    let carbons = view.atoms().collect::<Vec<_>>();
-    assert!(carbons.iter().all(|atom| atom.element.symbol() == "C"));
+    let topology = loaded.topology();
+    assert!(topology
+        .atoms()
+        .all(|(_, atom)| atom.element.symbol() == "C"));
     assert_eq!(
-        carbons[0]
-            .neighbors()
-            .map(|atom| atom.id())
+        topology
+            .neighbors(AtomIndex::new(0))
+            .unwrap()
             .collect::<Vec<_>>(),
-        [carbons[1].id()]
+        [AtomIndex::new(1)]
     );
     assert!(loaded.properties().is_empty());
     let geometry = loaded.get(1).unwrap();

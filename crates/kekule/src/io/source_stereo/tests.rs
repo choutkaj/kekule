@@ -8,9 +8,11 @@ use crate::io::{
     SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
-use crate::molecule::{AxisOrientation, BondOrder, DoubleBondOrientation, ImplicitHydrogens, Molecule, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo};
-use crate::topology::TopologyEditor;
-use crate::topology::{AtomIndex, BondIndex};
+use crate::molecule::{
+    AxisOrientation, BondOrder, DoubleBondOrientation, ImplicitHydrogens, StereoCarrier,
+    StereoDescriptor, StereoElement, StereoElementKind, StereoGroupKind, TetrahedralOrientation,
+    TetrahedralStereo,
+};
 use crate::structure::Structure;
 use crate::test_fixtures::{
     carbon, element_atom, implicit_h_wedge_geometry_molblock, perceive,
@@ -21,6 +23,7 @@ use crate::test_fixtures::{
     read_smiles_with_report, test_positions, test_structure, tetrahedral_marked_graph,
     CanonicalizeFixture,
 };
+use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::{molfile, stereo as stereo_api};
 
 #[test]
@@ -67,7 +70,7 @@ fn equivalent_smiles_direction_tokens_publish_equivalent_canonical_stereo() {
 #[test]
 fn alternate_directional_source_carriers_publish_identical_double_bond_stereo() {
     let source_graph = || {
-        let mut molecule = crate::molecule::TopologyEditor::new();
+        let mut molecule = crate::topology::TopologyEditor::new();
         let left = molecule
             .add_atom(carbon())
             .expect("atom identifier capacity");
@@ -278,7 +281,7 @@ fn canonical_tetrahedral_stereo_is_identical_across_smiles_molfile_and_manual_so
         assert_eq!(actual, &expected);
     }
 
-    let mut manual = crate::molecule::TopologyEditor::new();
+    let mut manual = crate::topology::TopologyEditor::new();
     let fluorine = manual
         .add_atom(element_atom("F"))
         .expect("atom identifier capacity");
@@ -417,7 +420,7 @@ fn alternate_tetrahedral_wedge_carriers_publish_identical_canonical_stereo() {
 
 #[test]
 fn source_stereo_rejects_an_origin_outside_the_marked_bond() {
-    let mut molecule = crate::molecule::TopologyEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -510,7 +513,7 @@ fn a_wedge_without_coordinates_does_not_define_atom_order_parity() {
 
 #[test]
 fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_element() {
-    let mut marked = crate::molecule::TopologyEditor::new();
+    let mut marked = crate::topology::TopologyEditor::new();
     let a = marked.add_atom(carbon()).expect("atom identifier capacity");
     let b = marked.add_atom(carbon()).expect("atom identifier capacity");
     let bond = marked.add_bond(a, b, BondOrder::Single).expect("bond");
@@ -537,7 +540,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
     assert!(marked_report.created_stereo_elements.is_empty());
     assert!(marked.stereo_elements().next().is_none());
 
-    let mut unsupported = crate::molecule::TopologyEditor::new();
+    let mut unsupported = crate::topology::TopologyEditor::new();
     let c = unsupported
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -562,7 +565,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
         })
     ));
 
-    let mut unknown = crate::molecule::TopologyEditor::new();
+    let mut unknown = crate::topology::TopologyEditor::new();
     let left = unknown
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -600,7 +603,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
             if stereo.bond == unknown_bond && stereo.orientation.is_none()
     ));
 
-    let mut absent = crate::molecule::TopologyEditor::new();
+    let mut absent = crate::topology::TopologyEditor::new();
     let x = absent.add_atom(carbon()).expect("atom identifier capacity");
     let y = absent.add_atom(carbon()).expect("atom identifier capacity");
     absent.add_bond(x, y, BondOrder::Single).expect("bond");
@@ -823,7 +826,7 @@ fn interpretation_assembles_ring_internal_molfile_atrop_axis() {
     }
 }
 
-fn tetrahedral_drawing(molecule: &Molecule) -> Structure {
+fn tetrahedral_drawing(molecule: &Topology) -> Structure {
     let points = molecule
         .atoms()
         .map(|(_, atom)| match atom.element.symbol() {
@@ -835,10 +838,10 @@ fn tetrahedral_drawing(molecule: &Molecule) -> Structure {
             _ => unreachable!("tetrahalomethane regression"),
         })
         .collect();
-    Structure::from_molecule(molecule.clone(), &test_positions(points)).unwrap()
+    Structure::new(molecule.clone(), test_positions(points)).unwrap()
 }
 
-fn canonical_tetrahedral_molecule() -> Molecule {
+fn canonical_tetrahedral_molecule() -> Topology {
     let (mut molecule, center, carriers, _) = tetrahedral_marked_graph();
     molecule
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
@@ -854,27 +857,25 @@ fn canonical_tetrahedral_molecule() -> Molecule {
             },
         )))
         .expect("canonical tetrahedral element");
-    molecule.finish().expect("tetrahedral molecule publishes")
+    molecule.finish().expect("tetrahedral molecule publishes").0
 }
 
-fn reverse_bond_endpoint_storage(molecule: &Molecule) -> Molecule {
+fn reverse_bond_endpoint_storage(molecule: &Topology) -> Topology {
     reverse_bond_endpoint_storage_except(molecule, &[])
 }
 
-fn reverse_bond_endpoint_storage_except(molecule: &Molecule, excluded: &[BondIndex]) -> Molecule {
-    let mut editor = molecule.to_editor();
-    for id in molecule.bond_ids() {
+fn reverse_bond_endpoint_storage_except(molecule: &Topology, excluded: &[BondIndex]) -> Topology {
+    let mut editor = molecule.edit();
+    for (id, _) in molecule.bonds() {
         if excluded.contains(&id) {
             continue;
         }
         let bond = editor.graph_mut().bond_mut(id).expect("live bond");
         std::mem::swap(&mut bond.a, &mut bond.b);
     }
-    let mut reversed = editor.into_unchecked();
-    reversed
-        .install_perception(molecule.perception().clone())
-        .expect("endpoint order does not change perception");
-    reversed
+    // Endpoint order does not change perception.
+    editor.install_perception(molecule.perception().clone());
+    editor.into_unchecked()
 }
 
 fn coordinate_tetrahedron(v3000: bool, points: &[[f64; 3]], mark: u8) -> String {
@@ -1048,7 +1049,7 @@ fn molfile_writers_preserve_unasserted_3d_tetrahedra_as_unknown() {
     for smiles in ["C(F)(Cl)Br", "C(F)(Cl)(Br)I", "N1(F)CC1(C)C"] {
         let molecule = read_smiles(smiles).unwrap();
         let positions = test_positions(points[..molecule.atom_count()].to_vec());
-        let structure = Structure::from_molecule(molecule.clone(), &positions).unwrap();
+        let structure = Structure::new(molecule.clone(), positions).unwrap();
         let before = structure.clone();
         for source in [
             molfile::write(
@@ -1308,9 +1309,7 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
             .interpret(Default::default())
             .unwrap();
         let original = interpretation
-            .molecules()
-            .next()
-            .unwrap()
+            .topology()
             .stereo_elements()
             .map(|(_, element)| element.kind.clone())
             .collect::<Vec<_>>();
@@ -1349,7 +1348,7 @@ fn molfile_structure_writing_preserves_tetrahedral_drawing_orientation() {
             let interpreted = document
                 .interpret(Default::default())
                 .expect("interpreted drawing");
-            let original = interpreted.molecules().next().unwrap();
+            let original = interpreted.topology();
             for written in [
                 molfile::write(
                     interpreted.structure(),
@@ -1408,22 +1407,15 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         let interpreted = document
             .interpret(Default::default())
             .expect("group semantics are represented");
-        let group = interpreted
-            .molecules()
-            .next()
-            .unwrap()
-            .stereo_groups()
-            .next()
-            .unwrap()
-            .1;
+        let group = interpreted.topology().stereo_groups().next().unwrap().1;
         assert_eq!(group.kind, expected);
         assert_eq!(group.members.len(), 1);
-        let mut molecule = interpreted.molecules().next().unwrap().clone();
+        let mut molecule = interpreted.topology().clone();
         molecule.perceive().unwrap();
         let cx = crate::smiles::write(&molecule, crate::smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap();
-        let mut restored = crate::smiles::to_molecules(&cx).unwrap().pop().unwrap();
+        let mut restored = crate::smiles::to_topology(&cx).unwrap();
         restored.perceive().unwrap();
         assert_eq!(restored.stereo_groups().next().unwrap().1.kind, expected);
         assert_eq!(
@@ -1442,17 +1434,7 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         assert!(written.contains("V3000"));
         let document = molfile::parse_str(&written, Default::default()).unwrap();
         let reparsed = document.interpret(Default::default()).unwrap();
-        assert_eq!(
-            reparsed
-                .molecules()
-                .next()
-                .unwrap()
-                .stereo_groups()
-                .next()
-                .unwrap()
-                .1,
-            group
-        );
+        assert_eq!(reparsed.topology().stereo_groups().next().unwrap().1, group);
         assert!(molfile::write(
             interpreted.structure(),
             molfile::MolfileWriteOptions::default()
@@ -1487,7 +1469,7 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
                 .unwrap()
                 .interpret(Default::default())
                 .unwrap();
-            let molecule = interpretation.molecules().next().unwrap();
+            let molecule = interpretation.topology();
             let group = molecule.stereo_groups().next().unwrap().1;
             assert_eq!(group.kind, kind);
             assert_eq!(group.members.len(), 1);
@@ -1507,17 +1489,7 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
                 .unwrap()
                 .interpret(Default::default())
                 .unwrap();
-            assert_eq!(
-                reread
-                    .molecules()
-                    .next()
-                    .unwrap()
-                    .stereo_groups()
-                    .next()
-                    .unwrap()
-                    .1,
-                group
-            );
+            assert_eq!(reread.topology().stereo_groups().next().unwrap().1, group);
         }
     }
 }
@@ -1647,13 +1619,13 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
             .collect::<String>();
         let document = molfile::parse_str(&conflicting, Default::default()).unwrap();
         let interpretation = document.interpret(Default::default()).unwrap();
-        assert_eq!(interpretation.molecules().next().unwrap(), &unmarked_v3000);
-        let report = &interpretation.reports()[0];
+        assert_eq!(interpretation.topology(), &unmarked_v3000);
+        let report = &interpretation.report();
         let [issue] = report.issues() else {
             panic!("missing V3000 conflict diagnostic")
         };
         assert!(issue.message().contains("has 2 conflicting"), "{issue}");
-        let molecule = interpretation.molecules().next().unwrap();
+        let molecule = interpretation.topology();
         let [a, b] = issue.atoms() else {
             panic!("the conflict names the axis atoms: {issue:?}")
         };
@@ -1715,14 +1687,7 @@ fn v3000_stereo_groups_validate_members_and_preserve_source_ids_and_continuation
     let continued = collection("MDLV30/STEREL1 ATOMS=(1 -\nM  V30 101)");
     let document = molfile::parse_str(&continued, Default::default()).unwrap();
     let interpreted = document.interpret(Default::default()).unwrap();
-    let group = interpreted
-        .molecules()
-        .next()
-        .unwrap()
-        .stereo_groups()
-        .next()
-        .unwrap()
-        .1;
+    let group = interpreted.topology().stereo_groups().next().unwrap().1;
     assert_eq!(group.kind, StereoGroupKind::Or);
     assert_eq!(group.members.len(), 1);
     assert!(document.unsupported().is_empty());
@@ -1747,9 +1712,9 @@ fn v3000_stereo_groups_validate_members_and_preserve_source_ids_and_continuation
 #[test]
 fn v3000_repeated_group_ids_preserve_one_relation() {
     let molecule = read_smiles("F[C@H](Cl)[C@H](Br)I").unwrap();
-    let structure = Structure::from_molecule(
+    let structure = Structure::new(
         molecule.clone(),
-        &test_positions(vec![
+        test_positions(vec![
             Point3::new(-1.0, 1.0, 0.0),
             Point3::origin(),
             Point3::new(-1.0, -1.0, 0.0),
@@ -1770,7 +1735,7 @@ fn v3000_repeated_group_ids_preserve_one_relation() {
             let grouped = source.replace("M  V30 END CTAB", &format!("M  V30 BEGIN COLLECTION\nM  V30 MDLV30/{kind}1 ATOMS=(1 2)\nM  V30 MDLV30/{kind}{number} ATOMS=(1 4)\nM  V30 END COLLECTION\nM  V30 END CTAB"));
             let document = molfile::parse_str(&grouped, Default::default()).unwrap();
             let interpreted = document.interpret(Default::default()).unwrap();
-            let molecule = interpreted.molecules().next().unwrap();
+            let molecule = interpreted.topology();
             assert_eq!(molecule.stereo_groups().count(), 1);
             assert_eq!(molecule.stereo_groups().next().unwrap().1.members.len(), 2);
             assert!(document.unsupported().is_empty());
@@ -1793,10 +1758,20 @@ fn v3000_rejects_relative_groups_across_components_and_preserves_absolute_member
         let document = molfile::parse_str(&source, Default::default()).unwrap();
         if group == "MDLV30/STEABS" {
             let interpreted = document.interpret(Default::default()).unwrap();
-            assert_eq!(interpreted.molecules().count(), 2);
-            assert!(interpreted
-                .molecules()
-                .all(|molecule| molecule.stereo_groups().count() == 1));
+            let topology = interpreted.topology();
+            assert_eq!(topology.molecule_count(), 2);
+            assert!(topology.molecules().all(|molecule| {
+                topology
+                    .stereo_groups()
+                    .filter(|(_, group)| {
+                        group
+                            .members
+                            .iter()
+                            .all(|member| molecule.stereo_ids().contains(member))
+                    })
+                    .count()
+                    == 1
+            }));
             let output = molfile::write(
                 interpreted.structure(),
                 molfile::MolfileWriteOptions::default()
@@ -1811,8 +1786,8 @@ fn v3000_rejects_relative_groups_across_components_and_preserves_absolute_member
                     .unwrap()
                     .interpret(Default::default())
                     .unwrap()
-                    .into_molecules()
-                    .len(),
+                    .topology()
+                    .molecule_count(),
                 2
             );
         } else {
@@ -1900,7 +1875,7 @@ $$$$
 /// Checks that a conflict `issue` names the atoms of `axis` and its bond line.
 fn assert_conflict_names_axis(
     issue: &crate::diagnostics::Issue,
-    molecule: &Molecule,
+    molecule: &Topology,
     axis: BondIndex,
     mappings: &[molfile::MolfileBondMapping],
 ) {

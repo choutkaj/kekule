@@ -14,7 +14,7 @@ use kekule::interactions::{
 use kekule::math::{Point3, Vector3};
 use kekule::structure::ObservationError;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, Topology, AtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Angle, Length};
 
 /// Just inside and just outside a threshold.
@@ -22,7 +22,7 @@ const INSIDE: f64 = 1.0 - 1e-9;
 const OUTSIDE: f64 = 1.0 + 1e-9;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
-    let topology = kekule::smiles::to_topology(smiles).expect("valid SMILES");
+    let topology = Arc::new(kekule::smiles::to_topology(smiles).expect("valid SMILES"));
     assert_eq!(
         topology.atom_count(),
         points.len(),
@@ -34,11 +34,9 @@ fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
 }
 
 fn select(topology: &Arc<Topology>, atoms: impl IntoIterator<Item = usize>) -> AtomSelection {
-    AtomSelection::from_indices(
+    AtomSelection::from_atoms(
         Arc::clone(topology),
-        atoms
-            .into_iter()
-            .map(|atom| AtomIndex::new(atom as u32)),
+        atoms.into_iter().map(|atom| AtomIndex::new(atom as u32)),
     )
     .expect("valid atoms")
 }
@@ -209,7 +207,6 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     assert_eq!(bonds[0].0.donor().atom(), AtomIndex::new(0));
     assert!(bonds[0].0.donor().is_first() && bonds[0].0.acceptor().is_first());
     assert_eq!(bonds[0].1, 0.25);
-    assert_eq!(merged.atom_id(bonds[0].0.donor()), topology.atom_ids()[0]);
 
     // Errors change nothing.
     let mut accumulator = HydrogenBondOccupancyAccumulator::new();

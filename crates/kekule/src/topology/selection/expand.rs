@@ -3,7 +3,7 @@
 //! selection language's `by` terms.
 
 use crate::fixed_u32_id::FixedId;
-use crate::topology::{Topology, AtomIndex};
+use crate::topology::{AtomIndex, Topology};
 
 /// The entity an expansion completes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,49 +12,49 @@ pub(crate) enum Expansion {
     Residues,
     /// Every atom placed in a residue of a touched chain.
     Chains,
-    /// Every atom of a touched molecule instance.
-    Instances,
+    /// Every atom of a touched molecule (connected component).
+    Molecules,
 }
 
 /// Adds to `mask`, laid out as
 /// [`AtomSelection::to_mask`](super::AtomSelection::to_mask) over
 /// `topology`, every atom of each entity at `level` that holds a set atom.
-/// Set atoms stay set, including atoms without a hierarchy site.
+/// Set atoms stay set, including atoms outside every residue.
 pub(crate) fn expand_mask(topology: &Topology, mask: &mut [u64], level: Expansion) {
     match level {
-        Expansion::Instances => {
-            let atoms = topology.atom_ids();
-            let mut instances = vec![false; topology.instance_count()];
+        Expansion::Molecules => {
+            let mut molecules = vec![false; topology.molecule_count()];
             for index in ones(mask) {
-                instances[atoms[index].instance().index()] = true;
+                let molecule = topology
+                    .molecule_of(AtomIndex::from_index(index))
+                    .expect("mask bits address topology atoms");
+                molecules[molecule.index()] = true;
             }
-            for instance in topology.instances() {
-                if instances[instance.id().index()] {
-                    for atom in instance.atoms() {
-                        set(mask, atom.index().index());
+            for molecule in topology.molecules() {
+                if molecules[molecule.index()] {
+                    for atom in molecule.atoms() {
+                        set(mask, atom.index());
                     }
                 }
             }
         }
         Expansion::Residues | Expansion::Chains => {
-            let mut residues = vec![false; topology.residues().len()];
-            let mut chains = vec![false; topology.chains().len()];
+            let mut residues = vec![false; topology.residue_count()];
+            let mut chains = vec![false; topology.chain_count()];
             for index in ones(mask) {
-                if let Some(site) = topology.atom_site_at(AtomIndex::from_index(index)) {
-                    let residue = site.residue();
-                    residues[residue.id().index()] = true;
-                    chains[residue.chain().id().index()] = true;
+                if let Some(residue) = topology.residue_of(AtomIndex::from_index(index)) {
+                    residues[residue.index().index()] = true;
+                    chains[residue.chain().index().index()] = true;
                 }
             }
-            let site_atoms = topology.site_atoms();
             for residue in topology.residues() {
                 let selected = match level {
-                    Expansion::Residues => residues[residue.id().index()],
-                    _ => chains[residue.chain().id().index()],
+                    Expansion::Residues => residues[residue.index().index()],
+                    _ => chains[residue.chain().index().index()],
                 };
                 if selected {
-                    for site in residue.atom_sites() {
-                        set(mask, site_atoms[site.id().index()].index());
+                    for atom in residue.atoms() {
+                        set(mask, atom.index());
                     }
                 }
             }

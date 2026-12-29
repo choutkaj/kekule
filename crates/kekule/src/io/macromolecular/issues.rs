@@ -8,8 +8,9 @@ use super::altloc::SourceResidueId;
 use super::crystal::CrystalFinding;
 use super::types::{ConnectionResolutionReason, Finding};
 use crate::diagnostics::{counted, Issue, Severity, SourceLocation};
+use crate::fixed_u32_id::FixedId;
 use crate::structure::Structure;
-use crate::topology::{ResidueIndex, AtomIndex};
+use crate::topology::{AtomIndex, ResidueIndex};
 
 /// The issues of `findings`, in order. Rows of other alternate locations
 /// and coordinate models that are not read become one issue each, in place
@@ -415,40 +416,37 @@ impl Lookup {
             lines: BTreeMap::new(),
             chains: BTreeMap::new(),
         };
-        for instance in &provenance.instances {
-            for atom in &instance.atoms {
-                let Some(index) = topology.atom_index(atom.atom) else {
-                    continue;
-                };
-                lookup.lines.insert(atom.source_line, index);
-                let residue = SourceResidueId::new(
-                    &instance.coordinate_model_id,
-                    &atom.asym_id,
-                    SourceResidueId::naming_chain(
-                        atom.label_asym_id.as_deref(),
-                        atom.label_sequence_id,
-                        atom.auth_asym_id.as_deref(),
-                    ),
+        let model_id = provenance.selected_model().unwrap_or_default();
+        for (index, atom) in provenance.atoms.iter().enumerate() {
+            let Some(atom) = atom else {
+                continue;
+            };
+            let index = AtomIndex::from_index(index);
+            lookup.lines.insert(atom.source_line, index);
+            let residue = SourceResidueId::new(
+                model_id,
+                &atom.asym_id,
+                SourceResidueId::naming_chain(
+                    atom.label_asym_id.as_deref(),
                     atom.label_sequence_id,
-                    atom.author_sequence_id.as_deref(),
-                    atom.insertion_code.as_deref(),
-                    atom.occurrence,
-                    &atom.component_id,
-                );
-                if let Some(id) = (topology.atom(atom.atom))
-                    .and_then(|view| view.residue())
-                    .map(|view| view.id())
-                {
-                    let chain = lookup.chains.entry(atom.asym_id.clone()).or_default();
-                    if chain.last() != Some(&id) {
-                        chain.push(id);
-                    }
-                    lookup.residues.entry(residue.clone()).or_insert(id);
+                    atom.auth_asym_id.as_deref(),
+                ),
+                atom.label_sequence_id,
+                atom.author_sequence_id.as_deref(),
+                atom.insertion_code.as_deref(),
+                atom.occurrence,
+                &atom.component_id,
+            );
+            if let Some(id) = topology.residue_of(index).map(|view| view.index()) {
+                let chain = lookup.chains.entry(atom.asym_id.clone()).or_default();
+                if chain.last() != Some(&id) {
+                    chain.push(id);
                 }
-                (lookup.atoms)
-                    .entry((residue, atom.atom_name.clone()))
-                    .or_insert(index);
+                lookup.residues.entry(residue.clone()).or_insert(id);
             }
+            (lookup.atoms)
+                .entry((residue, atom.atom_name.clone()))
+                .or_insert(index);
         }
         lookup
     }

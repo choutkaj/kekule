@@ -141,7 +141,10 @@ impl<'a> TopologyPropertiesMut<'a> {
 
     /// Access whose atom, bond, chain, and residue rows are live as `live`
     /// says.
-    pub(crate) fn with_live(properties: &'a mut TopologyProperties, live: [LiveRows<'a>; 4]) -> Self {
+    pub(crate) fn with_live(
+        properties: &'a mut TopologyProperties,
+        live: [LiveRows<'a>; 4],
+    ) -> Self {
         Self { properties, live }
     }
 

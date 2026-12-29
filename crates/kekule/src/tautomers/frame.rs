@@ -25,7 +25,9 @@ use crate::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
     rdkit_valence_violation,
 };
-use crate::molecule::{AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, ValenceModel, ValenceValidation};
+use crate::molecule::{
+    AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, ValenceModel, ValenceValidation,
+};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 

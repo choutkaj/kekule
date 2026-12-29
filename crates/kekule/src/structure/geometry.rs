@@ -3,14 +3,14 @@
 
 mod data;
 
-pub(crate) use data::{subset_rows, transform_cell, GeometryData};
+pub(crate) use data::{transform_cell, GeometryData};
 
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, RigidTransform, Vector3};
 use crate::properties::{LiveRows, OwnerProperties, PropertyTableMut};
 use crate::structure::{GeometryProperties, GeometryPropertiesMut, StructureError};
-use crate::topology::{Topology, AtomIndex, BondIndex};
+use crate::topology::{AtomIndex, BondIndex, EditMap, Topology};
 use crate::units::Area;
 
 use super::geometry_validation::check_property_rows;
@@ -104,14 +104,53 @@ impl Geometry {
         GeometryData::bind(&mut self.data, topology)
     }
 
-    /// This geometry projected onto the dense atom and bond rows of a
-    /// topology subset.
-    pub(crate) fn projected(
+    /// This geometry carried through a topology edit: the [`EditMap`] that
+    /// [`TopologyEditor::finish`](crate::topology::TopologyEditor::finish),
+    /// [`Topology::subset`], or another edit of this geometry's topology
+    /// returned.
+    ///
+    /// Surviving atoms keep their rows in every per-atom column (positions,
+    /// occupancies, B-factors, velocities, forces, and atom properties) in
+    /// their new order, and bond property rows follow the map's bonds. The
+    /// surviving added atoms take the positions of `added`, in their new
+    /// order, and missing occupancies, B-factors, and properties. The cell
+    /// and owner properties are kept. `topology` is the edited topology, to
+    /// which the result is bound.
+    ///
+    /// ```
+    /// use kekule::{math::Point3, smiles, structure::{Geometry, Positions}};
+    /// use kekule::molecule::{Atom, BondOrder, Element};
+    ///
+    /// let topology = smiles::to_topology("C")?;
+    /// let geometry = Geometry::new(Positions::zeros(1));
+    /// let mut editor = topology.edit();
+    /// let carbon = topology.atom_ids().next().unwrap();
+    /// let oxygen = editor.add_atom(Atom::new(Element::O))?;
+    /// editor.add_bond(carbon, oxygen, BondOrder::Single)?;
+    /// let (methanol, map) = editor.finish()?;
+    /// let geometry = geometry.remap(&map, &methanol, &[Point3::new(0.143, 0.0, 0.0)])?;
+    /// assert_eq!(geometry.atom_count(), methanol.atom_count());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`StructureError::Positions`] when the geometry does not have one
+    /// position per source atom of `map`, `topology` does not have its
+    /// atoms, or an added position is not finite;
+    /// [`StructureError::AddedPositionCountMismatch`] when `added` does not
+    /// hold one position per surviving added atom; and
+    /// [`StructureError::AddedAtomDynamics`] when atoms are added to a
+    /// geometry with velocities or forces, which have no values for them:
+    /// take them off first ([`Self::take_velocities`],
+    /// [`Self::take_forces`]) and set them on the result.
+    pub fn remap(
         &self,
-        atoms: &[usize],
-        bonds: &[usize],
+        map: &EditMap,
+        topology: &Topology,
+        added: &[Point3],
     ) -> Result<Self, StructureError> {
-        Ok(Self::from_data(self.data.project(atoms, bonds)?))
+        Ok(Self::from_data(self.data.remap(map, topology, added)?))
     }
 
     /// The positions for writing in place: a state shared with a clone

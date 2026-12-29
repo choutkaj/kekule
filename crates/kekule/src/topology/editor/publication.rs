@@ -5,7 +5,9 @@ use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{Atom, BondOrder};
 
 use super::super::graph::{Graph, SlotLiveness};
-use super::{stereo_violations, AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
+use super::{
+    stereo_violations, AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor,
+};
 
 impl TopologyEditor {
     /// Validates the draft and publishes it with dense indices, after

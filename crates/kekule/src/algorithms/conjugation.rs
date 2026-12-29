@@ -6,6 +6,7 @@ use crate::molecule::valence_model::{
     explicit_valence, rdkit_default_valence, rdkit_outer_electrons,
 };
 use crate::molecule::*;
+use crate::topology::Topology;
 use std::collections::BTreeSet;
 
 /// Installs RDKit-like conjugation without altering represented chemistry or CIP.

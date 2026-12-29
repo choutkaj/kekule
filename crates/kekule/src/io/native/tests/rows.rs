@@ -1,74 +1,58 @@
-//! A decoded hierarchy keeps each distinct row of residue labels and of
-//! site metadata once, and every node reads the labels it was written with.
-//! No truncation or corruption of a stored hierarchy panics.
+//! A decoded hierarchy keeps each distinct row of residue labels once, and
+//! every residue and atom reads the labels it was written with. No
+//! truncation or corruption of a stored hierarchy panics.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use super::provenance::{read, resealed};
 use crate::diagnostics::Format;
 use crate::math::Point3;
-use crate::topology::AtomIndex;
+use crate::molecule::{Atom, BondOrder, Element};
 use crate::native::{self, NativeReadOptions, NativeWriteOptions};
-use crate::properties::PropertyUnit;
-use crate::properties::{PropertyKey, PropertyValue};
-use crate::smiles;
+use crate::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use crate::structure::{Positions, Structure};
-use crate::topology::{
-    AtomSiteId, AtomSiteMetadata, AtomIndex, ResidueIndex, Topology, TopologyBuilder,
-};
+use crate::topology::{AtomIndex, ResidueIndex, Topology, TopologyEditor};
 
-/// `count` waters in two chains whose residues and sites repeat labels, with
+/// `count` waters in two chains whose residues and atoms repeat labels, with
 /// absent, empty and non-ASCII strings side by side.
 fn waters(count: usize) -> Topology {
-    let water = smiles::to_molecules("[H]O[H]").unwrap().remove(0);
-    let mut builder = TopologyBuilder::new();
-    let definition = builder.add_molecule_definition(water).unwrap();
-    let instances = (0..count)
-        .map(|_| builder.add_instance(definition).unwrap())
-        .collect::<Vec<_>>();
-    let hierarchy = builder.hierarchy_mut();
+    let mut editor = TopologyEditor::new();
     let chains = [
-        hierarchy.add_chain("A", Some("A".into())).unwrap(),
-        hierarchy.add_chain("B", None).unwrap(),
+        editor.add_chain("A", Some("A".into())).unwrap(),
+        editor.add_chain("B", None).unwrap(),
     ];
-    for (index, instance) in instances.into_iter().enumerate() {
-        let chain = chains[index % 2];
-        let residue = hierarchy
+    for index in 0..count {
+        let oxygen = editor.add_atom(Atom::new(Element::O)).unwrap();
+        let hydrogens = [0, 1].map(|_| editor.add_atom(Atom::new(Element::H)).unwrap());
+        for hydrogen in hydrogens {
+            editor
+                .add_bond(oxygen, hydrogen, BondOrder::Single)
+                .unwrap();
+        }
+        let residue = editor
             .add_residue(
-                chain,
+                chains[index % 2],
                 "HOH",
                 (index % 4 < 2).then_some(1),
                 Some((index % 4).to_string()),
                 (index % 3 == 0).then(|| "Å".to_owned()),
             )
             .unwrap();
-        let names = [Some("H1"), Some("Oα"), None];
-        for (atom, name) in names.into_iter().enumerate() {
-            let symbol = match atom {
-                1 => Some("O".to_owned()),
-                2 => Some(String::new()),
-                _ => None,
-            };
-            let metadata = AtomSiteMetadata::default()
-                .with_type_symbol(symbol)
-                .with_label_asym_id(Some(["A", "B"][index % 2].to_owned()))
-                .with_auth_asym_id((index % 2 == 0).then(|| "A".to_owned()))
-                .with_label_atom_id(name.map(str::to_owned))
-                .with_auth_atom_id((index % 5 == 0).then(|| "ö".to_owned()));
-            hierarchy
-                .add_atom_site(
-                    residue,
-                    AtomIndex::new(instance, AtomIndex::new(atom as u32)),
-                    metadata,
-                )
+        let labels = [Some("Oα"), Some(""), None];
+        for (atom, label) in [oxygen, hydrogens[0], hydrogens[1]].into_iter().zip(labels) {
+            editor.set_atom_residue(atom, Some(residue)).unwrap();
+            editor.set_label_atom_name(atom, label).unwrap();
+            editor
+                .set_author_atom_name(atom, (index % 5 == 0).then_some("ö"))
                 .unwrap();
         }
     }
-    builder.build().unwrap()
+    editor.publish().unwrap().0
 }
 
 #[test]
-fn decoded_nodes_share_rows_of_equal_labels() {
+fn decoded_residues_share_rows_of_equal_labels() {
     let source = waters(12);
     let bytes = native::write(&source, NativeWriteOptions::default())
         .unwrap()
@@ -84,38 +68,33 @@ fn decoded_nodes_share_rows_of_equal_labels() {
             == bytes,
         "re-encoding the decoded topology changed its bytes"
     );
-    let (hierarchy, written) = (decoded.hierarchy(), source.hierarchy());
-    assert_eq!(hierarchy.residue_ids().len(), written.residue_ids().len());
-    for residue in written.residue_ids() {
+    assert_eq!(decoded, source);
+    assert_eq!(decoded.residue_count(), source.residue_count());
+    for (decoded, written) in decoded.residues().zip(source.residues()) {
+        assert_eq!(decoded.labels(), written.labels(), "{written:?}");
+        assert_eq!(decoded.chain().index(), written.chain().index());
+        assert_eq!(decoded.atoms(), written.atoms());
+    }
+    for atom in source.atom_ids() {
+        assert_eq!(decoded.label_atom_name(atom), source.label_atom_name(atom));
         assert_eq!(
-            hierarchy.residue_labels(residue),
-            written.residue_labels(residue),
-            "labels of {residue:?}"
+            decoded.author_atom_name(atom),
+            source.author_atom_name(atom)
         );
     }
-    assert_eq!(hierarchy.site_atom_ids(), written.site_atom_ids());
-    for site in written.atom_site_ids() {
-        assert_eq!(
-            hierarchy.site_metadata(site),
-            written.site_metadata(site),
-            "metadata of {site:?}"
-        );
-    }
-    let distinct_labels = written
-        .residue_ids()
-        .map(|residue| format!("{:?}", written.residue_labels(residue)))
+    let distinct = source
+        .residues()
+        .map(|residue| format!("{:?}", residue.labels()))
         .collect::<HashSet<_>>();
-    let distinct_metadata = written
-        .atom_site_ids()
-        .map(|site| format!("{:?}", written.site_metadata(site)))
+    let rows = decoded
+        .residues()
+        .map(|residue| Arc::as_ptr(&residue.labels().name).cast::<u8>() as usize)
         .collect::<HashSet<_>>();
-    assert_eq!(hierarchy.label_rows().len(), distinct_labels.len());
-    assert_eq!(hierarchy.metadata_rows().len(), distinct_metadata.len());
-    assert!(distinct_labels.len() < written.residue_ids().len());
-    assert!(distinct_metadata.len() < written.atom_site_ids().len());
+    assert_eq!(rows.len(), distinct.len());
+    assert!(distinct.len() < source.residue_count());
 }
 
-/// Four [`waters`] with integer and real values on some residues and sites,
+/// Four [`waters`] with integer and real values on some residues and atoms,
 /// in a structure with occupancies on some atoms.
 fn waters_structure() -> Structure {
     let mut topology = waters(4);
@@ -129,10 +108,10 @@ fn waters_structure() -> Structure {
         )
         .unwrap();
     properties
-        .atom_sites_mut()
+        .atoms_mut()
         .set_value(
             PropertyKey::new("charge").unwrap(),
-            AtomSiteId::new(4),
+            AtomIndex::new(4),
             Some(PropertyValue::Real {
                 value: 0.5,
                 unit: PropertyUnit::Dimensionless,
@@ -166,7 +145,7 @@ fn every_truncation_and_resealed_corruption_of_a_hierarchy_fails_cleanly() {
         assert_eq!(error.format(), Format::Native);
     }
     // With the checksum resealed, corrupt lengths, keys, and labels reach the
-    // column readers and the hierarchy; any result but a panic is clean.
+    // column readers and the editor; any result but a panic is clean.
     for index in 0..bytes.len() {
         for flip in [0x01, 0x80, 0xFF] {
             let mut corrupted = bytes.clone();

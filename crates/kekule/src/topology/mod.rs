@@ -58,8 +58,8 @@ pub(crate) use editor::{stereo_violations, validate_represented_stereo};
 pub use editor::{
     AtomMut, EditMap, PrunedStereo, RepeatedSeparation, TopologyEditError, TopologyEditor,
 };
-pub use hierarchy::{HierarchyError, HierarchyIdKind};
 pub(crate) use hierarchy::{ChainLabels, Hierarchy, ResidueLabels, ResidueRecord};
+pub use hierarchy::{HierarchyError, HierarchyIdKind};
 pub use hierarchy_views::{ChainView, ResidueView};
 pub use ids::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 pub use molecules::{Molecule, UniqueMember, UniqueMolecule, UniqueMolecules};
@@ -69,4 +69,3 @@ pub use selection::{AtomSelection, BondSelection, BondSelectionMode, SelectionEr
 pub(crate) use system::LayoutId;
 pub use system::Topology;
 pub(crate) use system::{explicit_hydrogen_count, implicit_hydrogen_count};
-

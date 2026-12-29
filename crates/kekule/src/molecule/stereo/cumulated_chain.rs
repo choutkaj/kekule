@@ -90,7 +90,7 @@ impl<L: SlotLiveness> Graph<L> {
     /// use kekule::stereo::CumulatedChainCenter;
     ///
     /// // Penta-2,3-diene, an allene.
-    /// let molecule = smiles::to_molecules("CC=C=CC")?.remove(0);
+    /// let molecule = smiles::to_topology("CC=C=CC")?;
     /// let atoms: Vec<_> = molecule.atom_ids().collect();
     /// let bond = molecule.bond_between(atoms[1], atoms[2]).unwrap();
     ///
@@ -139,7 +139,10 @@ impl<L: SlotLiveness> Graph<L> {
     /// The ends of the cumulated chain whose middle atom is `center`, each
     /// with its chain neighbor, in chain order: `Some` when the chain has an
     /// even number of double bonds, as an allene does.
-    pub(crate) fn allene_chain_ends(&self, center: AtomIndex) -> Option<[(AtomIndex, AtomIndex); 2]> {
+    pub(crate) fn allene_chain_ends(
+        &self,
+        center: AtomIndex,
+    ) -> Option<[(AtomIndex, AtomIndex); 2]> {
         let (bond, _) = self.incident_bonds(center)?.next()?;
         let chain = self.cumulated_chain(bond)?;
         (chain.center() == CumulatedChainCenter::Atom(center)).then(|| chain.ends())

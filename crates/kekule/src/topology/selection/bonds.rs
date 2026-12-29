@@ -2,10 +2,8 @@ use crate::failure::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
 use std::sync::Arc;
 
-use crate::topology::{
-    BondView, AtomIndex, BondIndex, MoleculeDefinitionId, MoleculeInstanceId, Topology,
-    BondIndex,
-};
+use crate::molecule::Bond;
+use crate::topology::{BondIndex, Topology};
 
 use super::{
     combine_indices, insert_index, remove_index, toggle_index, AtomSelection, SelectionError,
@@ -23,36 +21,29 @@ pub enum BondSelectionMode {
     Boundary,
 }
 
-/// A topology-bound, sorted, unique dense bond selection.
+/// A topology-bound, sorted, unique bond selection.
 ///
 /// Bonds can be selected independently of atoms. [`Self::to_atoms`] explicitly
 /// selects their endpoints; [`AtomSelection::to_bonds`] explicitly selects bonds
 /// by an endpoint rule. Neither operation edits chemistry.
 ///
 /// Like [`AtomSelection`], equality and set operations require one shared
-/// topology layout, including for empty sets. Bare IDs and dense indices are
-/// interpreted in that layout and do not carry provenance of their own.
+/// topology layout, including for empty sets.
 ///
 /// # Editing selected bonds
 ///
-/// Resolve selected source IDs to draft handles before deleting them. Publication
-/// can split or merge molecule instances and returns a new topology; the original
-/// selection continues to refer to its original snapshot.
+/// An edit returns a new topology with a new layout; the selection keeps
+/// referring to its own snapshot.
 ///
 /// ```
-/// use std::sync::Arc;
-/// use kekule::{smiles, topology::BondSelection};
+/// use kekule::{smiles, topology::{BondIndex, BondSelection}};
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let topology = smiles::to_topology("CCC")?;
-/// let selected = BondSelection::from_bonds(topology.clone(), [topology.bond_ids()[0]])?;
-/// selected.ensure_compatible(&topology)?;
-/// let mut editor = topology.to_editor();
-/// let handles = selected.bond_ids()
-///     .map(|id| editor.bond_handle(id).expect("selected source bond"))
-///     .collect::<Vec<_>>();
-/// editor.delete_bonds(handles)?;
-/// let edited = editor.finish()?;
-/// assert_eq!(edited.instance_count(), 2);
+/// let selected = BondSelection::from_bonds(topology.clone(), [BondIndex::new(0)])?;
+/// let mut editor = topology.edit();
+/// editor.delete_bonds(selected.indices().iter().copied())?;
+/// let (edited, _) = editor.finish()?;
+/// assert_eq!(edited.molecule_count(), 2);
 /// assert_eq!(edited.bond_count(), 1);
 /// assert_eq!(topology.bond_count(), 2);
 /// assert!(selected.ensure_compatible(&edited).is_err());
@@ -95,99 +86,82 @@ impl BondSelection {
         }
     }
 
-    /// Validates IDs, removes duplicates, and orders bonds by dense index.
+    /// Selects the given bonds; order and duplicates are ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`SelectionError::InvalidBond`] when a bond is not in `topology`.
     pub fn from_bonds(
         topology: impl Into<Arc<Topology>>,
         bonds: impl IntoIterator<Item = BondIndex>,
     ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let indices = bonds
+        let topology = topology.into();
+        let count = topology.bond_count();
+        let mut indices = bonds
             .into_iter()
-            .map(|id| {
-                topology
-                    .bond_index(id)
-                    .ok_or(SelectionError::InvalidBondId(id))
+            .map(|bond| {
+                if bond.index() < count {
+                    Ok(bond)
+                } else {
+                    Err(SelectionError::InvalidBond(bond))
+                }
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Self::from_indices(Arc::clone(topology), indices)
-    }
-
-    /// Validates indices, removes duplicates, and orders bonds by dense index.
-    pub fn from_indices(
-        topology: impl Into<Arc<Topology>>,
-        indices: impl IntoIterator<Item = BondIndex>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        let mut indices = indices
-            .into_iter()
-            .map(|index| {
-                topology
-                    .bond_id(index)
-                    .ok_or(SelectionError::InvalidBondIndex(index))?;
-                Ok(index)
-            })
-            .collect::<Result<Vec<_>, SelectionError>>()?;
         indices.sort_unstable();
         indices.dedup();
-        Ok(Self {
-            topology: Arc::clone(topology),
-            indices,
-        })
+        Ok(Self { topology, indices })
     }
 
-    /// Selects bonds in the requested complete molecule instances.
-    pub fn for_instances(
+    /// Selects every bond of the given molecules.
+    ///
+    /// # Errors
+    ///
+    /// [`SelectionError::InvalidMolecule`] when a molecule is not in
+    /// `topology`.
+    pub fn for_molecules(
         topology: impl Into<Arc<Topology>>,
-        instances: impl IntoIterator<Item = MoleculeInstanceId>,
+        molecules: impl IntoIterator<Item = usize>,
     ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
         Ok(
-            AtomSelection::for_instances(Arc::clone(topology), instances)?
+            AtomSelection::for_molecules(topology, molecules)?
                 .to_bonds(BondSelectionMode::Internal),
         )
     }
 
-    /// Selects bonds in all instances of the requested reusable definitions.
-    pub fn for_definitions(
-        topology: impl Into<Arc<Topology>>,
-        definitions: impl IntoIterator<Item = MoleculeDefinitionId>,
-    ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        Ok(
-            AtomSelection::for_definitions(Arc::clone(topology), definitions)?
-                .to_bonds(BondSelectionMode::Internal),
-        )
-    }
-
-    /// Selects bonds satisfying a predicate, in dense order. The [`BondView`]
-    /// exposes chemistry, endpoints, properties, and stored perception;
-    /// perception is never computed implicitly.
+    /// Selects bonds satisfying a predicate, in order. The predicate sees the
+    /// topology, so it can read endpoints, properties, and installed
+    /// perception; perception is never computed implicitly.
     pub fn from_predicate(
         topology: impl Into<Arc<Topology>>,
-        mut predicate: impl FnMut(BondView<'_>) -> bool,
+        mut predicate: impl FnMut(&Topology, BondIndex, &Bond) -> bool,
     ) -> Self {
-        let topology = &topology.into();
-        Self::from_bonds(
-            Arc::clone(topology),
-            topology
-                .bonds()
-                .filter(|bond| predicate(*bond))
-                .map(BondView::id),
-        )
-        .expect("predicate selects validated topology bonds")
+        let topology = topology.into();
+        let indices = topology
+            .bonds()
+            .filter(|&(index, bond)| predicate(&topology, index, bond))
+            .map(|(index, _)| index)
+            .collect();
+        Self { topology, indices }
     }
 
-    /// Keeps selected bonds satisfying a predicate, preserving dense order.
-    pub fn filter(&self, mut predicate: impl FnMut(BondView<'_>) -> bool) -> Self {
-        Self::from_bonds(
-            Arc::clone(&self.topology),
-            self.indices
-                .iter()
-                .map(|index| self.topology.bond_at(*index).expect("validated bond"))
-                .filter(|bond| predicate(*bond))
-                .map(BondView::id),
-        )
-        .expect("filter selects validated topology bonds")
+    /// Keeps selected bonds satisfying a predicate, preserving order.
+    pub fn filter(&self, mut predicate: impl FnMut(&Topology, BondIndex, &Bond) -> bool) -> Self {
+        let indices = self
+            .indices
+            .iter()
+            .copied()
+            .filter(|&index| {
+                let bond = self
+                    .topology
+                    .bond(index)
+                    .expect("selected bonds are in the topology");
+                predicate(&self.topology, index, bond)
+            })
+            .collect();
+        Self {
+            topology: Arc::clone(&self.topology),
+            indices,
+        }
     }
 
     /// The number of selected bonds.
@@ -200,46 +174,38 @@ impl BondSelection {
         self.indices.is_empty()
     }
 
-    /// Tests membership in this snapshot. Invalid IDs return false.
+    /// Tests membership. Bonds outside the topology are not members.
     pub fn contains(&self, bond: BondIndex) -> bool {
-        self.topology
-            .bond_index(bond)
-            .is_some_and(|index| self.contains_at(index))
+        self.indices.binary_search(&bond).is_ok()
     }
 
-    /// Tests dense-index membership. Out-of-range indices return false.
-    pub fn contains_at(&self, index: BondIndex) -> bool {
-        self.indices.binary_search(&index).is_ok()
+    fn check(&self, bond: BondIndex) -> Result<BondIndex, SelectionError> {
+        if bond.index() < self.topology.bond_count() {
+            Ok(bond)
+        } else {
+            Err(SelectionError::InvalidBond(bond))
+        }
     }
 
-    /// Selects a bond; returns whether membership changed. Invalid IDs leave
-    /// the selection unchanged.
+    /// Selects a bond; returns whether membership changed. Bonds outside the
+    /// topology fail and leave the selection unchanged.
     pub fn insert(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
-        let index = self
-            .topology
-            .bond_index(bond)
-            .ok_or(SelectionError::InvalidBondId(bond))?;
-        Ok(insert_index(&mut self.indices, index))
+        let bond = self.check(bond)?;
+        Ok(insert_index(&mut self.indices, bond))
     }
 
-    /// Deselects a bond; returns whether membership changed. Invalid IDs leave
-    /// the selection unchanged.
+    /// Deselects a bond; returns whether membership changed. Bonds outside the
+    /// topology fail and leave the selection unchanged.
     pub fn remove(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
-        let index = self
-            .topology
-            .bond_index(bond)
-            .ok_or(SelectionError::InvalidBondId(bond))?;
-        Ok(remove_index(&mut self.indices, index))
+        let bond = self.check(bond)?;
+        Ok(remove_index(&mut self.indices, bond))
     }
 
-    /// Toggles a bond and returns its new selected state. Invalid IDs leave
-    /// the selection unchanged.
+    /// Toggles a bond and returns its new selected state. Bonds outside the
+    /// topology fail and leave the selection unchanged.
     pub fn toggle(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
-        let index = self
-            .topology
-            .bond_index(bond)
-            .ok_or(SelectionError::InvalidBondId(bond))?;
-        Ok(toggle_index(&mut self.indices, index))
+        let bond = self.check(bond)?;
+        Ok(toggle_index(&mut self.indices, bond))
     }
 
     /// Removes all members while retaining the topology binding.
@@ -271,13 +237,13 @@ impl BondSelection {
     /// Snapshot compatibility is checked even for empty selections.
     pub fn is_subset(&self, other: &Self) -> Result<bool, SelectionError> {
         self.ensure_compatible(&other.topology)?;
-        Ok(self.indices.iter().all(|index| other.contains_at(*index)))
+        Ok(self.indices.iter().all(|index| other.contains(*index)))
     }
 
     /// Tests whether the selections share no bonds, after checking snapshots.
     pub fn is_disjoint(&self, other: &Self) -> Result<bool, SelectionError> {
         self.ensure_compatible(&other.topology)?;
-        Ok(self.indices.iter().all(|index| !other.contains_at(*index)))
+        Ok(self.indices.iter().all(|index| !other.contains(*index)))
     }
 
     /// Inverts membership within this exact topology.
@@ -302,32 +268,23 @@ impl BondSelection {
     }
 
     /// Selects both endpoints of every selected bond, deduplicated in atom
-    /// topology order. Converting back with `Internal` can add other bonds
-    /// between those atoms, so this is not generally a lossless round trip.
+    /// order. Converting back with `Internal` can add other bonds between
+    /// those atoms, so this is not generally a lossless round trip.
     pub fn to_atoms(&self) -> AtomSelection {
         AtomSelection::from_atoms(
             Arc::clone(&self.topology),
-            self.bond_ids().flat_map(|id| {
-                let bond = self.topology.bond(id).expect("validated bond");
-                [
-                    AtomIndex::new(id.instance(), bond.a()),
-                    AtomIndex::new(id.instance(), bond.b()),
-                ]
+            self.indices.iter().flat_map(|&index| {
+                let bond = self
+                    .topology
+                    .bond(index)
+                    .expect("selected bonds are in the topology");
+                [bond.a(), bond.b()]
             }),
         )
-        .expect("validated endpoints")
+        .expect("bond endpoints are topology atoms")
     }
 
-    /// Iterates semantic bond IDs in topology order without allocating.
-    pub fn bond_ids(&self) -> impl ExactSizeIterator<Item = BondIndex> + '_ {
-        self.indices.iter().map(|index| {
-            self.topology
-                .bond_id(*index)
-                .expect("validated selection index")
-        })
-    }
-
-    /// The selected dense bond indices, sorted and unique.
+    /// The selected bonds, sorted and unique.
     pub fn indices(&self) -> &[BondIndex] {
         &self.indices
     }
@@ -342,7 +299,12 @@ impl BondSelection {
         Arc::clone(&self.topology)
     }
 
-    /// Rejects even layout-equal snapshots unless the shared owner is identical.
+    /// Checks that `topology` shares this selection's layout
+    /// ([`Topology::shares_layout`]).
+    ///
+    /// # Errors
+    ///
+    /// [`SelectionError::TopologyMismatch`] when the layouts differ.
     pub fn ensure_compatible(&self, topology: &Topology) -> Result<(), SelectionError> {
         if !self.topology.shares_layout(topology) {
             return Err(SelectionError::TopologyMismatch(

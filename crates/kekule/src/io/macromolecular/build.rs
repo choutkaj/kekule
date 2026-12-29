@@ -6,20 +6,17 @@ use crate::algorithms::{
 };
 use crate::cif::structure_error;
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use crate::provenance::{AtomProvenance, EntityKind, InstanceProvenance};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use crate::provenance::{AtomProvenance, EntityKind};
+use std::collections::{BTreeMap, HashMap};
 
+use crate::fixed_u32_id::FixedId;
 use crate::io::canonicalize_molecule_for_publication;
 use crate::math::{bounding_box, Point3, PointGrid};
-use crate::molecule::{Atom, Element, Graph, Molecule, SlotLiveness};
-use crate::topology::TopologyEditor;
-use crate::topology::AtomIndex;
-use crate::structure::Positions;
-use crate::topology::{AtomSiteMetadata, HierarchyBuilder};
-use crate::topology::{AtomIndex, MoleculeInstanceId};
+use crate::molecule::{Atom, Element, StereoElement};
+use crate::topology::{AtomIndex, Topology, TopologyEditor};
 use crate::units::LengthUnit;
 
-use super::super::staged_coordinates::StagedCoordinates;
+use super::super::staged_coordinates::{StagedCoordinateError, StagedCoordinates};
 use super::atom_site::AtomRow;
 use super::connections::{DeclaredConnection, InstanceUnion};
 use super::connectivity::{record_evidence, BondEvidenceMap, ListedBond, OrderSource};
@@ -32,7 +29,6 @@ pub(super) struct MoleculeGroup {
     root: String,
     /// The group's rows, as indices into the selected rows.
     rows: Vec<usize>,
-    kinds: BTreeSet<EntityKind>,
 }
 
 impl MoleculeGroup {
@@ -65,7 +61,6 @@ pub(super) fn group_rows(
                         groups.push(MoleculeGroup {
                             root: root.to_owned(),
                             rows: Vec::new(),
-                            kinds: BTreeSet::new(),
                         });
                         groups.len() - 1
                     }
@@ -74,11 +69,7 @@ pub(super) fn group_rows(
                 index
             }
         };
-        let group = &mut groups[index];
-        if !group.kinds.contains(&row.kind) {
-            group.kinds.insert(row.kind.clone());
-        }
-        group.rows.push(step);
+        groups[index].rows.push(step);
     }
     for group in &mut groups {
         poll(cancellation)?;
@@ -110,20 +101,10 @@ pub(super) struct BuiltMolecule {
     listed: Vec<ListedBond>,
 }
 
-pub(super) struct PublishedMolecule {
-    pub(super) molecule: Molecule,
-    pub(super) positions: Positions,
-    pub(super) provenance: BuiltMoleculeProvenance,
-}
-
 #[derive(Clone)]
 pub(super) struct BuiltMoleculeProvenance {
     coordinate_model_id: String,
-    asym_ids: Vec<String>,
-    entity_ids: Vec<String>,
-    entity_kinds: Vec<EntityKind>,
     atoms: Vec<BuiltAtomProvenance>,
-    bonds: Vec<([AtomIndex; 2], BondEvidence)>,
 }
 
 #[derive(Clone)]
@@ -158,79 +139,29 @@ struct BuiltAtomProvenance {
     b_factor: Option<f64>,
 }
 
-pub(super) type QualifiedAtomProperties = Vec<(AtomIndex, Option<f64>, Option<f64>)>;
-
-impl BuiltMoleculeProvenance {
-    /// Each atom's component and atom name, by local atom ID: what a shared
-    /// definition's instances must agree on besides chemistry.
-    pub(super) fn atom_labels(&self, atom_count: usize) -> Vec<(String, String)> {
-        let mut labels = vec![(String::new(), String::new()); atom_count];
-        for atom in &self.atoms {
-            labels[atom.atom.index()] = (atom.component_id.clone(), atom.atom_name.clone());
+impl BuiltAtomProvenance {
+    fn into_provenance(self) -> AtomProvenance {
+        AtomProvenance {
+            type_symbol: self.type_symbol,
+            source_line: self.source_line,
+            source_order: self.source_order,
+            atom_site_id: self.atom_site_id,
+            atom_name: self.atom_name,
+            label_component_id: self.label_component_id,
+            component_id: self.component_id,
+            auth_component_id: self.auth_component_id,
+            label_asym_id: self.label_asym_id,
+            asym_id: self.asym_id,
+            auth_asym_id: self.auth_asym_id,
+            entity_id: self.entity_id,
+            entity_kind: self.entity_kind,
+            residue_key: self.residue_key,
+            label_sequence_id: self.label_sequence_id,
+            author_sequence_id: self.author_sequence_id,
+            insertion_code: self.insertion_code,
+            occurrence: self.occurrence,
+            selected_alternate_location: self.selected_alternate_location,
         }
-        labels
-    }
-
-    pub(super) fn qualify(
-        self,
-        molecule: MoleculeInstanceId,
-    ) -> (
-        InstanceProvenance,
-        Vec<BondProvenance>,
-        QualifiedAtomProperties,
-    ) {
-        let mut atom_data = Vec::with_capacity(self.atoms.len());
-        let bonds = self
-            .bonds
-            .into_iter()
-            .map(|([a, b], evidence)| BondProvenance {
-                atoms: [
-                    AtomIndex::new(molecule, a),
-                    AtomIndex::new(molecule, b),
-                ],
-                evidence,
-            })
-            .collect();
-        let provenance = InstanceProvenance {
-            molecule,
-            coordinate_model_id: self.coordinate_model_id,
-            asym_ids: self.asym_ids,
-            entity_ids: self.entity_ids,
-            entity_kinds: self.entity_kinds,
-            atoms: self
-                .atoms
-                .into_iter()
-                .map(|atom| {
-                    let qualified = AtomIndex::new(molecule, atom.atom);
-                    atom_data.push((qualified, atom.occupancy, atom.b_factor));
-                    AtomProvenance {
-                        atom: qualified,
-                        type_symbol: atom.type_symbol,
-                        source_line: atom.source_line,
-                        source_order: atom.source_order,
-                        atom_site_id: atom.atom_site_id,
-                        label_atom_name: atom.label_atom_name,
-                        atom_name: atom.atom_name,
-                        auth_atom_name: atom.auth_atom_name,
-                        label_component_id: atom.label_component_id,
-                        component_id: atom.component_id,
-                        auth_component_id: atom.auth_component_id,
-                        label_asym_id: atom.label_asym_id,
-                        asym_id: atom.asym_id,
-                        auth_asym_id: atom.auth_asym_id,
-                        entity_id: atom.entity_id,
-                        entity_kind: atom.entity_kind,
-                        residue_key: atom.residue_key,
-                        label_sequence_id: atom.label_sequence_id,
-                        author_sequence_id: atom.author_sequence_id,
-                        insertion_code: atom.insertion_code,
-                        occurrence: atom.occurrence,
-                        selected_alternate_location: atom.selected_alternate_location,
-                    }
-                })
-                .collect(),
-        };
-        (provenance, bonds, atom_data)
     }
 }
 
@@ -308,157 +239,201 @@ impl BuiltMolecule {
             .iter()
             .map(|atom| (atom.atom, atom.element, atom.point, atom.source_line))
             .collect::<Vec<_>>();
-        let candidates = count_bond_candidates(editor.graph(), &sites, cancellation)?;
+        let candidates = count_bond_candidates(editor, &sites, cancellation)?;
         report.connectivity_candidates += candidates;
         Ok(())
     }
 
-    pub(super) fn publish_components(
+    /// Canonicalizes the group's chemistry for publication and pairs each of
+    /// its bonds with its evidence.
+    pub(super) fn finish(
         self,
         cancellation: Option<&Cancellation>,
-    ) -> Result<Vec<PublishedMolecule>, FormatError> {
+    ) -> Result<FinishedMolecule, FormatError> {
         let Self {
-            editor: source,
-            coordinates: source_coordinates,
-            provenance: source_provenance,
+            mut editor,
+            coordinates,
+            provenance,
             evidence,
             ..
         } = self;
-        let working = &source;
-        let components = working.connected_components();
-        if components.is_empty() {
+        if editor.is_empty() {
             return Err(structure_error(
                 DiagnosticKind::Chemistry,
                 None,
                 "A molecule group has no atoms.",
             ));
         }
-        // Each source atom's component and its ID there.
-        let slots = working.atom_slot_count();
-        let mut component_of = vec![usize::MAX; slots];
-        let mut local = vec![AtomIndex::new(0); slots];
-        let mut editors = Vec::with_capacity(components.len());
-        for (index, component) in components.iter().enumerate() {
-            poll(cancellation)?;
-            let mut editor = crate::molecule::TopologyEditor::new();
-            for (step, source_atom) in component.iter().copied().enumerate() {
-                poll_every(cancellation, step)?;
-                let atom = working
-                    .require_atom(source_atom)
-                    .map_err(graph_error)?
-                    .clone();
-                component_of[source_atom.index()] = index;
-                local[source_atom.index()] = editor.add_atom(atom).map_err(graph_error)?;
-            }
-            editors.push(editor);
-        }
-        // Every bond lies within the component of its endpoints; each list
-        // keeps the source bond order.
-        let mut component_bonds = vec![Vec::new(); components.len()];
-        for (step, (id, bond)) in working.bonds().enumerate() {
+        canonicalize_molecule_for_publication(&mut editor, Some(&coordinates), &[])
+            .map_err(graph_error)?;
+        poll(cancellation)?;
+        let mut bonds = Vec::with_capacity(editor.bond_count());
+        for (step, (_, bond)) in editor.bonds().enumerate() {
             poll_every(cancellation, step)?;
-            component_bonds[component_of[bond.a().index()]].push((id, bond));
+            let (left, right) = bond.endpoints();
+            let found = evidence
+                .get(&(left.min(right), left.max(right)))
+                .cloned()
+                .ok_or_else(|| {
+                    structure_error(
+                        DiagnosticKind::Chemistry,
+                        None,
+                        "A bond has no source record.",
+                    )
+                })?;
+            bonds.push(found);
         }
-        let BuiltMoleculeProvenance {
-            coordinate_model_id,
-            asym_ids,
-            entity_ids,
-            entity_kinds,
-            atoms: provenance_atoms,
-            ..
-        } = source_provenance;
-        let mut component_atoms = vec![Vec::new(); components.len()];
-        for (step, mut atom) in provenance_atoms.into_iter().enumerate() {
-            poll_every(cancellation, step)?;
-            let Some(&component) = component_of.get(atom.atom.index()) else {
-                continue;
-            };
-            if component == usize::MAX {
-                continue;
-            }
-            atom.atom = local[atom.atom.index()];
-            component_atoms[component].push(atom);
-        }
-        let mut published = Vec::with_capacity(components.len());
-        for (((component, mut editor), bonds_of), atoms_of) in components
-            .iter()
-            .zip(editors)
-            .zip(component_bonds)
-            .zip(component_atoms)
-        {
-            poll(cancellation)?;
-            let mut bonds = Vec::with_capacity(bonds_of.len());
-            for (step, (_, source_bond)) in bonds_of.iter().enumerate() {
-                poll_every(cancellation, step)?;
-                let (left, right) = source_bond.endpoints();
-                let atoms = [local[left.index()], local[right.index()]];
-                editor
-                    .add_bond(atoms[0], atoms[1], source_bond.order)
-                    .map_err(graph_error)?;
-                let evidence = evidence
-                    .get(&(left.min(right), left.max(right)))
-                    .cloned()
-                    .ok_or_else(|| {
-                        structure_error(
-                            DiagnosticKind::Chemistry,
-                            None,
-                            "A bond has no source record.",
-                        )
-                    })?;
-                bonds.push((atoms, evidence));
-            }
-            let bond_sources = bonds_of
+        Ok(FinishedMolecule {
+            editor,
+            coordinates,
+            atoms: provenance.atoms,
+            bonds,
+        })
+    }
+}
+
+/// One molecule group whose chemistry is complete: its draft, coordinates,
+/// atoms' provenance, and the evidence of each of its bonds in bond order.
+pub(super) struct FinishedMolecule {
+    editor: TopologyEditor,
+    coordinates: StagedCoordinates,
+    atoms: Vec<BuiltAtomProvenance>,
+    bonds: Vec<BondEvidence>,
+}
+
+/// The topology of one coordinate model and what its atoms carry besides.
+pub(super) struct AssembledTopology {
+    pub(super) topology: Topology,
+    /// The positions in angstroms, in atom order.
+    pub(super) positions: Vec<Point3>,
+    pub(super) atoms: Vec<Option<AtomProvenance>>,
+    pub(super) bonds: Vec<BondProvenance>,
+    pub(super) occupancies: Vec<Option<f64>>,
+    pub(super) b_factors: Vec<Option<f64>>,
+}
+
+/// Joins the finished groups into one topology whose atoms follow their
+/// source order, so coordinate files in the source's row order address the
+/// same atoms, with the chains and residues the atoms' provenance names.
+/// Polymer chains come first, in `polymer_asym_order`; other chains follow in
+/// the order of their first atoms, and residues in the order of theirs.
+pub(super) fn assemble_topology(
+    groups: Vec<FinishedMolecule>,
+    polymer_asym_order: &BTreeMap<String, usize>,
+    cancellation: Option<&Cancellation>,
+) -> Result<AssembledTopology, FormatError> {
+    // Every group atom by its source order.
+    let mut order = groups
+        .iter()
+        .enumerate()
+        .flat_map(|(group, finished)| {
+            finished
+                .atoms
                 .iter()
-                .map(|(id, _)| id.index())
-                .collect::<Vec<_>>();
-            let mut properties =
-                crate::molecule::MoleculeProperties::new(component.len(), bond_sources.len());
-            *properties.atoms_mut() = working
-                .properties()
-                .atoms()
-                .raw()
-                .select_indices(&component.iter().map(|id| id.index()).collect::<Vec<_>>())
-                .map_err(graph_error)?;
-            *properties.bonds_mut() = working
-                .properties()
-                .bonds()
-                .raw()
-                .select_indices(&bond_sources)
-                .map_err(graph_error)?;
-            *editor.properties_storage_mut() = properties;
-            let mut coordinates =
-                StagedCoordinates::with_atom_capacity(component.len(), source_coordinates.unit())
-                    .map_err(graph_error)?;
-            for source_atom in component {
-                if let Some(point) = source_coordinates.position(*source_atom) {
-                    coordinates
-                        .set_position(local[source_atom.index()], point)
-                        .map_err(graph_error)?;
-                }
-            }
-            poll(cancellation)?;
-            canonicalize_molecule_for_publication(&mut editor, Some(&coordinates), &[])
-                .map_err(graph_error)?;
-            poll(cancellation)?;
-            let molecule = editor.finish().map_err(graph_error)?;
-            poll(cancellation)?;
-            let positions = coordinates.to_positions(&molecule).map_err(graph_error)?;
-            poll(cancellation)?;
-            published.push(PublishedMolecule {
-                molecule,
-                positions,
-                provenance: BuiltMoleculeProvenance {
-                    coordinate_model_id: coordinate_model_id.clone(),
-                    asym_ids: asym_ids.clone(),
-                    entity_ids: entity_ids.clone(),
-                    entity_kinds: entity_kinds.clone(),
-                    atoms: atoms_of,
-                    bonds,
-                },
+                .enumerate()
+                .map(move |(slot, atom)| (atom.source_order, group, slot))
+        })
+        .collect::<Vec<_>>();
+    poll(cancellation)?;
+    order.sort_unstable();
+    let mut editor = TopologyEditor::unsettled();
+    // Each group's draft atoms as atoms of the joined draft.
+    let mut placed = groups
+        .iter()
+        .map(|finished| vec![None; finished.editor.atom_slot_count()])
+        .collect::<Vec<Vec<Option<AtomIndex>>>>();
+    let mut positions = Vec::with_capacity(order.len());
+    let mut occupancies = Vec::with_capacity(order.len());
+    let mut b_factors = Vec::with_capacity(order.len());
+    for (step, &(_, group, slot)) in order.iter().enumerate() {
+        poll_every(cancellation, step)?;
+        let finished = &groups[group];
+        let local = finished.atoms[slot].atom;
+        let atom = finished.editor.require_atom(local).map_err(graph_error)?;
+        placed[group][local.index()] = Some(editor.add_atom(atom.clone()).map_err(graph_error)?);
+        let point = finished
+            .coordinates
+            .position(local)
+            .ok_or_else(|| graph_error(StagedCoordinateError::MissingPosition { atom: local }))?;
+        positions.push(point);
+        occupancies.push(finished.atoms[slot].occupancy);
+        b_factors.push(finished.atoms[slot].b_factor);
+    }
+    let mut bonds = Vec::new();
+    for (finished, placed) in groups.iter().zip(&placed) {
+        poll(cancellation)?;
+        let atom = |local: AtomIndex| {
+            placed[local.index()].ok_or_else(|| {
+                structure_error(
+                    DiagnosticKind::Chemistry,
+                    None,
+                    "A bond joins an atom without a source row.",
+                )
+            })
+        };
+        let mut bond_ids = vec![None; finished.editor.bond_slot_count()];
+        for (step, ((id, bond), evidence)) in
+            finished.editor.bonds().zip(&finished.bonds).enumerate()
+        {
+            poll_every(cancellation, step)?;
+            let atoms = [atom(bond.a())?, atom(bond.b())?];
+            bond_ids[id.index()] = Some(
+                editor
+                    .add_bond(atoms[0], atoms[1], bond.order)
+                    .map_err(graph_error)?,
+            );
+            bonds.push(BondProvenance {
+                atoms,
+                evidence: evidence.clone(),
             });
         }
-        Ok(published)
+        let mut elements = BTreeMap::new();
+        for (id, element) in finished.editor.stereo_elements() {
+            let mut element = StereoElement::new(element.kind.clone());
+            element.map_references(
+                |atom| placed[atom.index()].expect("stereo names atoms with source rows"),
+                |bond| bond_ids[bond.index()].expect("stereo names live bonds"),
+            );
+            elements.insert(id, editor.add_stereo_element(element).map_err(graph_error)?);
+        }
+        for (_, group) in finished.editor.stereo_groups() {
+            let mut group = group.clone();
+            for member in &mut group.members {
+                *member = elements[member];
+            }
+            editor.add_stereo_group(group).map_err(graph_error)?;
+        }
     }
+    drop(placed);
+    let mut atoms = Vec::with_capacity(order.len());
+    let mut groups = groups
+        .into_iter()
+        .map(|finished| finished.atoms.into_iter().map(Some).collect::<Vec<_>>())
+        .collect::<Vec<_>>();
+    for (step, &(_, group, slot)) in order.iter().enumerate() {
+        poll_every(cancellation, step)?;
+        atoms.push(
+            groups[group][slot]
+                .take()
+                .expect("each atom is placed once"),
+        );
+    }
+    drop(groups);
+    build_hierarchy(&mut editor, &atoms, polymer_asym_order, cancellation)?;
+    poll(cancellation)?;
+    // No atom is deleted, so atom `i` of the draft is atom `i` published.
+    let (topology, _) = editor.publish().map_err(graph_error)?;
+    Ok(AssembledTopology {
+        topology,
+        positions,
+        atoms: atoms
+            .into_iter()
+            .map(|atom| Some(atom.into_provenance()))
+            .collect(),
+        bonds,
+        occupancies,
+        b_factors,
+    })
 }
 
 /// Builds the molecule of `group`, whose rows' text moves out of `selected`.
@@ -468,11 +443,7 @@ pub(super) fn build_molecule(
     connections: &[&DeclaredConnection],
     cancellation: Option<&Cancellation>,
 ) -> Result<BuiltMolecule, FormatError> {
-    let MoleculeGroup {
-        rows: indices,
-        kinds,
-        ..
-    } = group;
+    let MoleculeGroup { rows: indices, .. } = group;
     let rows = RowsOf {
         rows: selected,
         indices: &indices,
@@ -490,7 +461,7 @@ pub(super) fn build_molecule(
             *atom = Some(step);
         }
     }
-    let mut editor = crate::molecule::TopologyEditor::new();
+    let mut editor = TopologyEditor::unsettled();
     let mut atoms = Vec::with_capacity(rows.len());
     for (step, row) in rows.iter().enumerate() {
         poll_every(cancellation, step)?;
@@ -599,22 +570,6 @@ pub(super) fn build_molecule(
         }
     }
     poll(cancellation)?;
-    let asym_ids = rows
-        .iter()
-        .map(|row| row.asym_id.as_str())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    let entity_ids = rows
-        .iter()
-        .filter_map(|row| row.entity_id.as_deref())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    let entity_kinds = kinds.into_iter().collect::<Vec<_>>();
-    poll(cancellation)?;
     // Each row is its atom's only one, so its text moves into provenance.
     let atom_provenance = atoms
         .iter()
@@ -660,11 +615,7 @@ pub(super) fn build_molecule(
         .collect::<Result<_, FormatError>>()?;
     let provenance = BuiltMoleculeProvenance {
         coordinate_model_id: model_id,
-        asym_ids,
-        entity_ids,
-        entity_kinds,
         atoms: atom_provenance,
-        bonds: Vec::new(),
     };
     Ok(BuiltMolecule {
         editor,
@@ -707,8 +658,8 @@ impl std::ops::Index<usize> for RowsOf<'_> {
 const COVALENT_BOND_CELL_ANGSTROM: f64 = 2.1;
 
 /// Counts atom pairs within covalent bonding distance that are not bonded.
-fn count_bond_candidates<L: SlotLiveness>(
-    graph: &Graph<L>,
+fn count_bond_candidates(
+    graph: &TopologyEditor,
     sites: &[(AtomIndex, Element, Point3, usize)],
     cancellation: Option<&Cancellation>,
 ) -> Result<usize, FormatError> {
@@ -795,13 +746,14 @@ fn point_distance_squared(left: Point3, right: Point3) -> f64 {
     dx * dx + dy * dy + dz * dz
 }
 
-/// Builds one topology-global hierarchy from source atom identity after every
-/// instance has received its final instance-qualified IDs.
-pub(super) fn build_topology_hierarchy(
-    instances: &[InstanceProvenance],
+/// Places the atoms of `editor`, whose provenance `atoms` holds in atom
+/// order, in chains and residues by their source identity, and names them.
+fn build_hierarchy(
+    editor: &mut TopologyEditor,
+    atoms: &[BuiltAtomProvenance],
     polymer_asym_order: &BTreeMap<String, usize>,
     cancellation: Option<&Cancellation>,
-) -> Result<HierarchyBuilder, FormatError> {
+) -> Result<(), FormatError> {
     #[derive(Clone)]
     struct ResidueMetadata {
         component_id: String,
@@ -813,14 +765,6 @@ pub(super) fn build_topology_hierarchy(
         occurrence: Option<usize>,
     }
 
-    let mut hierarchy = HierarchyBuilder::new();
-    let mut atoms = instances
-        .iter()
-        .flat_map(|instance| instance.atoms.iter())
-        .collect::<Vec<_>>();
-    poll(cancellation)?;
-    atoms.sort_by_key(|atom| atom.source_order);
-    poll(cancellation)?;
     // Chains' author identities and residues' metadata, each with its index
     // by key; atoms of one residue mostly follow each other.
     let mut chain_authors = Vec::<Option<String>>::new();
@@ -836,7 +780,7 @@ pub(super) fn build_topology_hierarchy(
         let known = match atom_residues.last() {
             Some(&last)
                 if {
-                    let previous = atoms[step - 1];
+                    let previous = &atoms[step - 1];
                     previous.asym_id == atom.asym_id && previous.residue_key == atom.residue_key
                 } =>
             {
@@ -918,12 +862,12 @@ pub(super) fn build_topology_hierarchy(
         let Some(&index) = chain_indices.get(asym_id.as_str()) else {
             continue;
         };
-        let chain = hierarchy
+        let chain = editor
             .add_chain(asym_id.clone(), chain_authors[index].clone())
             .map_err(hierarchy_error)?;
         chains[index] = Some(chain);
     }
-    for (step, (atom, &index)) in atoms.into_iter().zip(&atom_residues).enumerate() {
+    for (step, (atom, &index)) in atoms.iter().zip(&atom_residues).enumerate() {
         poll_every(cancellation, step)?;
         let residue = if let Some(residue) = residues[index] {
             residue
@@ -931,7 +875,7 @@ pub(super) fn build_topology_hierarchy(
             let chain = match chains[residue_chains[index]] {
                 Some(chain) => chain,
                 None => {
-                    let chain = hierarchy
+                    let chain = editor
                         .add_chain(
                             atom.asym_id.clone(),
                             chain_authors[residue_chains[index]].clone(),
@@ -942,7 +886,7 @@ pub(super) fn build_topology_hierarchy(
                 }
             };
             let metadata = &residue_metadata[index];
-            let residue = hierarchy
+            let residue = editor
                 .add_residue(
                     chain,
                     metadata.component_id.clone(),
@@ -951,7 +895,7 @@ pub(super) fn build_topology_hierarchy(
                     metadata.insertion_code.clone(),
                 )
                 .map_err(hierarchy_error)?;
-            hierarchy
+            editor
                 .set_residue_component_ids(
                     residue,
                     metadata.label_component_id.clone(),
@@ -961,20 +905,18 @@ pub(super) fn build_topology_hierarchy(
             residues[index] = Some(residue);
             residue
         };
-        hierarchy
-            .add_atom_site(
-                residue,
-                atom.atom,
-                AtomSiteMetadata::default()
-                    .with_type_symbol(Some(atom.type_symbol.clone()))
-                    .with_label_asym_id(atom.label_asym_id.clone())
-                    .with_auth_asym_id(atom.auth_asym_id.clone())
-                    .with_label_atom_id(atom.label_atom_name.clone())
-                    .with_auth_atom_id(atom.auth_atom_name.clone()),
-            )
+        let id = AtomIndex::from_index(step);
+        editor
+            .set_atom_residue(id, Some(residue))
+            .map_err(hierarchy_error)?;
+        editor
+            .set_label_atom_name(id, atom.label_atom_name.as_deref())
+            .map_err(hierarchy_error)?;
+        editor
+            .set_author_atom_name(id, atom.auth_atom_name.as_deref())
             .map_err(hierarchy_error)?;
     }
-    Ok(hierarchy)
+    Ok(())
 }
 
 fn merge_optional_source_value(
@@ -1002,7 +944,7 @@ fn merge_optional_source_value(
     Ok(())
 }
 
-fn inconsistent_residue_metadata(atom: &AtomProvenance, field: &'static str) -> FormatError {
+fn inconsistent_residue_metadata(atom: &BuiltAtomProvenance, field: &'static str) -> FormatError {
     structure_error(
         DiagnosticKind::Inconsistent,
         Some(atom.source_line),

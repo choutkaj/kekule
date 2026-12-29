@@ -5,13 +5,16 @@ use std::num::NonZeroU16;
 use super::error::TautomerError;
 use super::frame::{Frame, State};
 use crate::algorithms::{
-    perceive_aromaticity_in_place, perceive_valence, stereo_is_stale, AddHydrogensOptions,
-    ValenceOptions,
+    mapped_stereo_elements, perceive_aromaticity_in_place, perceive_valence, stereo_is_stale,
+    AddHydrogensOptions, ValenceOptions,
 };
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, StereoElementId, StereoElementKind, ValenceModel, ValenceValidation};
+use crate::molecule::{
+    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, StereoElementId,
+    StereoElementKind, ValenceModel, ValenceValidation,
+};
 use crate::topology::Topology;
 use crate::topology::TopologyEditor;
 use crate::topology::{AtomIndex, BondIndex};
@@ -66,16 +69,17 @@ pub(super) fn stale_stereo(
     state: &State,
     cleared: &BTreeSet<StereoElementId>,
 ) -> Result<BTreeSet<StereoElementId>, TautomerError> {
-    let mut editor = frame.project_with_stereo(state).into_editor();
+    let projected = frame.project_with_stereo(state);
+    let mut editor = projected.edit();
     for &id in cleared {
         editor
             .remove_stereo_element(id)
             .expect("a cleared element is live");
     }
-    let (molecule, ids) = editor
-        .finish_with_correspondence()
-        .map_err(TautomerError::Publication)?;
-    let (own, dense): (Vec<_>, Vec<_>) = ids.stereo_elements().iter().unzip();
+    let (molecule, map) = editor.publish().map_err(TautomerError::Publication)?;
+    let (own, dense): (Vec<_>, Vec<_>) = mapped_stereo_elements(projected.graph(), &map, &molecule)
+        .into_iter()
+        .unzip();
     Ok(own
         .into_iter()
         .zip(stereo_is_stale(&molecule, &dense))
@@ -156,6 +160,8 @@ pub(super) fn canonical_key(
             (aromatic.bonds()).map(|bond| projected.bond(bond).expect("live bond").endpoints()),
         );
         let mut editor = projected.into_editor();
+        // The projection states every hydrogen count itself.
+        editor.set_settles(false);
         for &id in cleared.iter().filter(|_| keeps_stereo) {
             editor
                 .remove_stereo_element(id)
@@ -164,7 +170,7 @@ pub(super) fn canonical_key(
         if marked {
             mark_unwritable_bonds(&mut editor);
         }
-        projected = editor.finish().map_err(TautomerError::Publication)?;
+        projected = editor.publish().map_err(TautomerError::Publication)?.0;
         perceive_hydrogens(&mut projected)?;
         restore_aromaticity(&mut projected, &ends);
     }

@@ -6,10 +6,9 @@ use crate::algorithms::{is_metal, onium_hydrogens, AtomPositionSource};
 use crate::io::{project_molfile_stereo_bond_marks, SourceStereoBondMarkKind};
 use crate::math::Point3;
 use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens};
-use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, Molecule, StereoElementKind, StereoGroupKind};
-use crate::topology::{AtomIndex, BondIndex};
+use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, StereoElementKind, StereoGroupKind};
 use crate::structure::StructureView;
-use crate::topology::{AtomIndex, MoleculeInstanceId};
+use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::units::ANGSTROM_PER_NM;
 
 use crate::diagnostics::{Capitalized, FormatError};
@@ -27,7 +26,7 @@ const PROGRAM: &str = "kekule";
 /// which this crate's reader charges instead, and a count that differs from
 /// RDKit's rule, which Molfile readers share, as the none of a metal atom.
 pub(super) fn stated_inferred_hydrogens(
-    molecule: &Molecule,
+    molecule: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
@@ -37,15 +36,9 @@ pub(super) fn stated_inferred_hydrogens(
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum ComponentKey {
-    Molecule,
-    Instance(MoleculeInstanceId),
-}
-
 #[derive(Debug, Clone, Copy)]
 pub(super) struct MolfileAtom<'a> {
-    pub(super) molecule: &'a Molecule,
+    pub(super) topology: &'a Topology,
     pub(super) id: AtomIndex,
     pub(super) atom: &'a Atom,
     pub(super) position: Point3,
@@ -93,44 +86,25 @@ impl<'a> MolfileRecord<'a> {
         out.push_str(&format!("{title}\n  {PROGRAM:<8}{:10}{dimension}\n\n", ""));
     }
 
-    pub(super) fn molecule(molecule: &'a Molecule) -> Result<Self, FormatError> {
-        let atoms = molecule
+    pub(super) fn topology(topology: &'a Topology) -> Result<Self, FormatError> {
+        let atoms = topology
             .atoms()
             .map(|(id, atom)| MolfileAtom {
-                molecule,
+                topology,
                 id,
                 atom,
                 position: Point3::default(),
             })
             .collect::<Vec<_>>();
-        let indexes = molecule
-            .atom_ids()
-            .zip(1u64..)
-            .map(|(atom, serial)| ((ComponentKey::Molecule, atom), serial))
-            .collect::<BTreeMap<_, _>>();
-        let projected = stereo_projections(molecule, None)?;
-        let bonds = molecule
-            .bonds()
-            .map(|(id, bond)| {
-                prepare_bond(
-                    ComponentKey::Molecule,
-                    id,
-                    bond.order,
-                    bond.endpoints(),
-                    &projected,
-                    &indexes,
-                    &|atom| is_metal_atom(molecule, atom),
-                )
-            })
-            .collect::<Vec<_>>();
+        let projected = stereo_projections(topology, None)?;
+        let bonds = prepare_bonds(topology, &projected);
         check_dative_acceptors(&atoms, &bonds)?;
-        let stereo_groups =
-            project_stereo_groups(molecule, |atom| indexes[&(ComponentKey::Molecule, atom)])?;
+        let stereo_groups = project_stereo_groups(topology)?;
         Ok(Self {
             atoms,
             bonds,
             stereo_groups,
-            chiral: asserts_absolute_stereo(molecule),
+            chiral: asserts_absolute_stereo(topology),
         })
     }
 
@@ -140,17 +114,11 @@ impl<'a> MolfileRecord<'a> {
     ) -> Result<Self, FormatError> {
         let topology = structure.topology();
         let mut atoms = Vec::with_capacity(topology.atom_count());
-        let mut indexes = BTreeMap::new();
-        let mut positions = BTreeMap::new();
-        for (serial, view) in (1u64..).zip(topology.atoms()) {
-            let qualified = view.id();
-            let atom = view.atom();
-            let instance = view.instance();
+        for (id, atom) in topology.atoms() {
             let position = structure
-                .position(qualified)
+                .position(id)
                 .ok_or_else(|| {
-                    MOLFILE_WRITE
-                        .invalid_structure(format!("{} has no position.", Capitalized(qualified)))
+                    MOLFILE_WRITE.invalid_structure(format!("{} has no position.", Capitalized(id)))
                 })?
                 .scaled(ANGSTROM_PER_NM);
             // V2000 has four-place fixed-width fields. V3000 emits round-trip
@@ -164,50 +132,16 @@ impl<'a> MolfileRecord<'a> {
                 }
                 MolfileVersion::V3000 => position,
             };
-            positions.insert(qualified, position);
-            indexes.insert(
-                (
-                    ComponentKey::Instance(qualified.instance()),
-                    qualified.atom(),
-                ),
-                serial,
-            );
             atoms.push(MolfileAtom {
-                molecule: instance.molecule(),
-                id: qualified.atom(),
+                topology,
+                id,
                 atom,
                 position,
             });
         }
-
-        let mut projections = BTreeMap::new();
-        for instance in topology.instances() {
-            let geometry = StructureStereoPositions {
-                positions: &positions,
-                instance: instance.id(),
-            };
-            projections.insert(
-                instance.id(),
-                stereo_projections(instance.molecule(), Some(&geometry))?,
-            );
-        }
-        let mut bonds = Vec::with_capacity(topology.bond_count());
-        for view in topology.bonds() {
-            let qualified = view.id();
-            let bond = view.bond();
-            let projected = projections
-                .get(&qualified.instance())
-                .expect("every topology instance has a stereo projection");
-            bonds.push(prepare_bond(
-                ComponentKey::Instance(qualified.instance()),
-                qualified.bond(),
-                bond.order,
-                bond.endpoints(),
-                projected,
-                &indexes,
-                &|atom| is_metal_atom(view.instance().molecule(), atom),
-            ));
-        }
+        let geometry = EmittedPositions(&atoms);
+        let projected = stereo_projections(topology, Some(&geometry))?;
+        let bonds = prepare_bonds(topology, &projected);
         check_dative_acceptors(&atoms, &bonds)?;
         // Readers such as RDKit take any nonzero z as 3D, then derive stereo
         // from coordinates and ignore bond marks. A flat drawing whose marks
@@ -224,26 +158,38 @@ impl<'a> MolfileRecord<'a> {
                 atom.position.z = 0.0;
             }
         }
-        let mut stereo_groups = Vec::new();
-        for instance in topology.instances() {
-            stereo_groups.extend(project_stereo_groups(instance.molecule(), |atom| {
-                indexes[&(ComponentKey::Instance(instance.id()), atom)]
-            })?);
-        }
+        let stereo_groups = project_stereo_groups(topology)?;
         Ok(Self {
             atoms,
             bonds,
             stereo_groups,
-            chiral: topology
-                .instances()
-                .any(|instance| asserts_absolute_stereo(instance.molecule())),
+            chiral: asserts_absolute_stereo(topology),
         })
     }
 }
 
+/// The CTAB serial of an atom: its position in topology order, from 1.
+fn serial(atom: AtomIndex) -> u64 {
+    atom.index() as u64 + 1
+}
+
+fn prepare_bonds(
+    topology: &Topology,
+    projected: &BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>,
+) -> Vec<MolfileBond> {
+    topology
+        .bonds()
+        .map(|(id, bond)| {
+            prepare_bond(id, bond.order, bond.endpoints(), projected, &|atom| {
+                is_metal_atom(topology, atom)
+            })
+        })
+        .collect()
+}
+
 /// Whether a specified tetrahedral or axis configuration is absolute: either
 /// ungrouped, which Kekule reads as absolute, or in an ABS group.
-fn asserts_absolute_stereo(molecule: &Molecule) -> bool {
+fn asserts_absolute_stereo(molecule: &Topology) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         element.is_specified()
             && !matches!(element.kind, StereoElementKind::DoubleBond(_))
@@ -257,7 +203,7 @@ fn asserts_absolute_stereo(molecule: &Molecule) -> bool {
     })
 }
 
-fn is_metal_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
+fn is_metal_atom(molecule: &Topology, atom: AtomIndex) -> bool {
     molecule
         .atom(atom)
         .is_some_and(|atom| is_metal(atom.element))
@@ -279,7 +225,7 @@ fn check_dative_acceptors(
         let hydrogens = match acceptor.atom.hydrogens {
             ImplicitHydrogens::Fixed(count) => count,
             ImplicitHydrogens::Inferred => {
-                rdkit_inferred_hydrogen_count(acceptor.molecule.graph(), acceptor.id, acceptor.atom)
+                rdkit_inferred_hydrogen_count(acceptor.topology.graph(), acceptor.id, acceptor.atom)
             }
         };
         if hydrogens > 0 {
@@ -295,12 +241,10 @@ fn check_dative_acceptors(
 
 #[allow(clippy::too_many_arguments)]
 fn prepare_bond(
-    component: ComponentKey,
     id: BondIndex,
     order: BondOrder,
     endpoints: (AtomIndex, AtomIndex),
     projected: &BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>,
-    indexes: &BTreeMap<(ComponentKey, AtomIndex), u64>,
     is_metal: &dyn Fn(AtomIndex) -> bool,
 ) -> MolfileBond {
     let projection = projected.get(&id).copied();
@@ -322,7 +266,6 @@ fn prepare_bond(
             (from, other)
         })
         .unwrap_or(endpoints);
-    let serial = |atom| indexes[&(component, atom)];
     MolfileBond {
         order,
         from: serial(from),
@@ -332,7 +275,7 @@ fn prepare_bond(
 }
 
 fn stereo_projections(
-    molecule: &Molecule,
+    molecule: &Topology,
     geometry: Option<&dyn AtomPositionSource>,
 ) -> Result<BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>, FormatError> {
     // A 3D Molfile implicitly asserts configurations even without wedges.
@@ -356,7 +299,7 @@ fn stereo_projections(
         if inferred.is_empty() {
             molecule
         } else {
-            let mut editor = molecule.to_editor();
+            let mut editor = molecule.edit();
             for mut element in inferred {
                 match &mut element.kind {
                     StereoElementKind::Tetrahedral(stereo) => {
@@ -397,10 +340,7 @@ fn stereo_projections(
     )
 }
 
-fn project_stereo_groups(
-    molecule: &Molecule,
-    atom_serial: impl Fn(AtomIndex) -> u64,
-) -> Result<Vec<MolfileStereoGroup>, FormatError> {
+fn project_stereo_groups(molecule: &Topology) -> Result<Vec<MolfileStereoGroup>, FormatError> {
     molecule
         .stereo_groups()
         .map(|(_, group)| {
@@ -442,7 +382,7 @@ fn project_stereo_groups(
                         MOLFILE_WRITE
                             .unsupported("A stereo group member has no atom of its own to list.")
                     })?;
-                projected.atoms.push(atom_serial(atom));
+                projected.atoms.push(serial(atom));
             }
             projected.atoms.sort_unstable();
             Ok(projected)
@@ -450,15 +390,11 @@ fn project_stereo_groups(
         .collect()
 }
 
-struct StructureStereoPositions<'a> {
-    positions: &'a BTreeMap<AtomIndex, Point3>,
-    instance: MoleculeInstanceId,
-}
+/// The positions a record emits, as stereo projection reads them.
+struct EmittedPositions<'a, 'b>(&'b [MolfileAtom<'a>]);
 
-impl AtomPositionSource for StructureStereoPositions<'_> {
+impl AtomPositionSource for EmittedPositions<'_, '_> {
     fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
-        self.positions
-            .get(&AtomIndex::new(self.instance, atom))
-            .copied()
+        self.0.get(atom.index()).map(|atom| atom.position)
     }
 }

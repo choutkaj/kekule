@@ -2,8 +2,8 @@
 
 use super::MolecularDescriptorError;
 use crate::molecule::{Element, UnknownHydrogenCount};
-use crate::topology::Topology;
 use crate::topology::AtomIndex;
+use crate::topology::Topology;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;

@@ -8,9 +8,7 @@ mod refinement;
 use crate::molecule::{Atom, Bond, BondOrder};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
-pub(crate) use labeling::{
-    canonical_certificate, canonical_labels, CanonicalCertificate, LabelStereo, LabelingGraph,
-};
+pub(crate) use labeling::{canonical_labels, LabelStereo, LabelingGraph};
 pub(crate) use refinement::{dense_ranks, refine_infallibly};
 
 /// Canonical symmetry classes of a molecule's atoms, from

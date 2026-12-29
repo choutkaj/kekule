@@ -2,8 +2,8 @@ use std::fmt;
 
 use crate::algorithms::canonicalize_represented_chemistry;
 use crate::molecule::{StereoElementId, StereoViolation};
-use crate::topology::{TopologyEditor, TopologyEditError};
 use crate::topology::{AtomIndex, BondIndex};
+use crate::topology::{TopologyEditError, TopologyEditor};
 
 use super::source_stereo::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
@@ -31,13 +31,19 @@ pub(crate) struct NormalizationReport {
 pub(crate) enum NormalizationWarning {
     /// Wedge marks have missing/degenerate geometry or conflicting orientations.
     /// No configuration is invented; even a single mark can be ambiguous.
-    AmbiguousTetrahedralWedgeMarks { center: AtomIndex, mark_count: usize },
+    AmbiguousTetrahedralWedgeMarks {
+        center: AtomIndex,
+        mark_count: usize,
+    },
     /// Axis wedge marks assert incompatible configurations. Connectivity and
     /// unrelated stereo are retained, but no axis configuration is invented.
     ConflictingAtropisomericWedgeMarks { axis: BondIndex, mark_count: usize },
     /// Wedge marks at the ends of the allene centered at `center` have
     /// degenerate geometry or conflict. No configuration is invented.
-    AmbiguousAlleneWedgeMarks { center: AtomIndex, mark_count: usize },
+    AmbiguousAlleneWedgeMarks {
+        center: AtomIndex,
+        mark_count: usize,
+    },
     /// A wedge, hash, or wavy mark on this bond marks no stereo center or
     /// axis, as one drawn from a methyl, methylene, or trigonal atom does.
     /// The mark is dropped.

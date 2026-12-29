@@ -8,12 +8,10 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use super::{
-    ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin, ChargeSystem,
-    ComputedCharges, DefinitionCharges,
+    ChargeError, ChargeModel, ChargeModelError, ChargeModelName, ChargeOrigin, MoleculeCharges,
 };
-use crate::molecule::Molecule;
-use crate::topology::AtomIndex;
 use crate::perception::{prepare, PreparationPolicy};
+use crate::topology::{AtomIndex, Molecule, Topology};
 use parameters::{parameters, Parameters};
 
 /// Bohr per picometre, the unit of the tabulated covalent radii.
@@ -76,7 +74,7 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// # Cost
 ///
-/// Time grows with the cube and memory with the square of a definition's atom
+/// Time grows with the cube and memory with the square of a molecule's atom
 /// count. In a release build, 1,400 atoms take less than a second and 5,000
 /// about ten.
 ///
@@ -96,7 +94,8 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 /// # Errors
 ///
 /// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// definition, with an [`ChargeModelError`] as the source.
+/// molecule, with an [`ChargeModelError`] as the source that names atoms by
+/// their topology indices.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EeqGraph;
 
@@ -109,25 +108,27 @@ impl ChargeModel for EeqGraph {
         Self::NAME
     }
 
-    fn compute(&self, system: ChargeSystem<'_>) -> Result<ComputedCharges, ChargeError> {
-        ComputedCharges::per_definition(system.topology(), |definition| {
-            let charges = molecule_charges(definition.molecule())?;
-            Ok::<_, ChargeModelError>(DefinitionCharges::new(
-                charges,
-                ChargeOrigin::new(Self::NAME),
-            ))
-        })
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+        let charges = molecule_charges(molecule).map_err(ChargeError::model)?;
+        Ok(MoleculeCharges::new(charges, ChargeOrigin::new(Self::NAME)))
     }
 }
 
-fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, ChargeModelError> {
-    let elements = element_parameters(molecule)?;
-    let neighbours: Vec<Vec<usize>> = molecule
+/// The charges of `molecule`'s atoms, in its atom order.
+fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
+    // The model reads the graph alone, so valences the strict model has no
+    // opinion on, such as those of ClF3, pass.
+    let policy = PreparationPolicy::default()
+        .with_pnictogen_separation(None)
+        .with_permissive_valence(true);
+    let prepared = prepare(molecule, policy)?;
+    let elements = element_parameters(molecule, &prepared)?;
+    let neighbours: Vec<Vec<usize>> = prepared
         .atom_ids()
         .map(|atom| {
-            molecule
+            prepared
                 .neighbors(atom)
-                .expect("atom IDs come from this molecule")
+                .expect("atom indices come from this topology")
                 .map(AtomIndex::index)
                 .collect()
         })
@@ -138,7 +139,7 @@ fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, ChargeModelError> {
         .map(|(row, bonded)| Atom::new(row, bonded.len() as f64))
         .collect();
     let radii: Vec<u32> = elements.iter().map(|row| row.covalent_radius).collect();
-    let total = molecule.formal_charge() as f64;
+    let total = prepared.formal_charge() as f64;
     let mut paths = Vec::new();
     equilibrate(&atoms, total, |i, distances| {
         path_lengths(&neighbours, &radii, i, &mut paths);
@@ -149,21 +150,18 @@ fn molecule_charges(molecule: &Molecule) -> Result<Vec<f64>, ChargeModelError> {
     .ok_or(ChargeModelError::NoMinimum)
 }
 
-/// The parameters of every atom, in atom ID order, when all hydrogens are
-/// atoms.
-fn element_parameters(molecule: &Molecule) -> Result<Vec<Parameters>, ChargeModelError> {
-    // The model reads the graph alone, so valences the strict model has no
-    // opinion on, such as those of ClF3, pass.
-    let policy = PreparationPolicy::default()
-        .with_pnictogen_separation(None)
-        .with_permissive_valence(true);
-    prepare(molecule, policy)?;
+/// The parameters of every atom of `prepared`, the prepared copy of
+/// `molecule`, in its atom order.
+fn element_parameters(
+    molecule: Molecule<'_>,
+    prepared: &Topology,
+) -> Result<Vec<Parameters>, ChargeModelError> {
     let mut missing = Vec::new();
-    let mut rows = Vec::with_capacity(molecule.atom_count());
-    for (atom, data) in molecule.atoms() {
+    let mut rows = Vec::with_capacity(prepared.atom_count());
+    for (atom, data) in prepared.atoms() {
         match parameters(data.element().atomic_number()) {
             Some(row) => rows.push(row),
-            None => missing.push(atom),
+            None => missing.push(molecule.atoms()[atom.index()]),
         }
     }
     if missing.is_empty() {

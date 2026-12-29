@@ -8,6 +8,7 @@ use crate::molecule::valence_model::{
     rdkit_inferred_hydrogen_count, rdkit_outer_electrons,
 };
 use crate::molecule::*;
+use crate::topology::Topology;
 
 // RDKit's default model searches combinations of up to six candidate rings.
 // Rings larger than 24 are evaluated individually, and components above 300
@@ -159,8 +160,7 @@ pub fn perceive_aromaticity(
 ) -> Result<(), PerceptionError> {
     let previous = mol.perception().clone();
     if let Err(error) = perceive_aromaticity_with_options_in_place(mol, model, options) {
-        mol.install_perception(previous)
-            .expect("previous perception state must remain valid");
+        mol.replace_perception(previous);
         return Err(error);
     }
     Ok(())

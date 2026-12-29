@@ -84,16 +84,6 @@ impl GeometryProperties {
         self.bonds.raw_mut()
     }
 
-    /// Whether the atom and bond tables take the rows of `source`'s, which
-    /// has a row for each of `atoms` and `bonds`; see
-    /// [`RawPropertyTable::accepts_rows_of`].
-    pub(crate) fn accepts_rows_of(&self, source: &Self, atoms: usize, bonds: usize) -> bool {
-        source.atoms.len() == atoms
-            && source.bonds.len() == bonds
-            && self.atoms.raw().accepts_rows_of(source.atoms.raw())
-            && self.bonds.raw().accepts_rows_of(source.bonds.raw())
-    }
-
     // Typed tables, for the guards of an editing draft.
     pub(crate) fn atom_table_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
         &mut self.atoms
@@ -107,24 +97,25 @@ impl GeometryProperties {
         self.atoms.raw_mut().resize_missing(atoms);
         self.bonds.raw_mut().resize_missing(bonds);
     }
+}
 
-    /// Reorders atom rows; `previous[new]` is the old row.
-    pub(crate) fn reorder_atoms(&mut self, previous: &[usize]) -> Result<(), PropertyError> {
-        self.atoms = PropertyTable::from_raw(self.atoms.raw().select_indices(previous)?);
-        Ok(())
-    }
-
-    /// Projects atom and bond rows; owner values are dropped because the
-    /// projected structure is a new owner.
-    pub(crate) fn project(&self, atoms: &[usize], bonds: &[usize]) -> Result<Self, PropertyError> {
+impl GeometryProperties {
+    /// One atom row per entry of `atoms` and one bond row per entry of
+    /// `bonds`: the source row it names, or missing. Owner values are kept.
+    /// Unbound bond rows stay missing.
+    pub(crate) fn remap(
+        &self,
+        atoms: &[Option<usize>],
+        bonds: &[Option<usize>],
+    ) -> Result<Self, PropertyError> {
         let bonds = if self.bonds.is_empty() {
-            RawPropertyTable::new(0)
+            RawPropertyTable::new(bonds.len())
         } else {
-            self.bonds.raw().select_indices(bonds)?
+            self.bonds.raw().select_optional_indices(bonds)?
         };
         Ok(Self {
-            owner: OwnerProperties::new(),
-            atoms: PropertyTable::from_raw(self.atoms.raw().select_indices(atoms)?),
+            owner: self.owner.clone(),
+            atoms: PropertyTable::from_raw(self.atoms.raw().select_optional_indices(atoms)?),
             bonds: PropertyTable::from_raw(bonds),
         })
     }

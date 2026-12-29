@@ -8,11 +8,8 @@ use std::sync::Arc;
 use crate::algorithms::is_metal;
 use crate::math::{self, Point3, PointGrid, Vector3};
 use crate::molecule::Element;
-use crate::topology::AtomIndex;
 use crate::structure::{AsStructureView, StructureView};
-use crate::topology::{
-    AtomSelection, AtomIndex, MoleculeInstanceId, ResidueIndex, Topology, AtomIndex,
-};
+use crate::topology::{AtomIndex, AtomSelection, ResidueIndex, Topology};
 
 use super::criteria::Canonical;
 use super::features::{ring_geometry, InteractionFeatures};
@@ -165,18 +162,18 @@ struct Candidate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum ContactGroup {
     Residue(ResidueIndex),
-    Topology(MoleculeInstanceId),
+    Molecule(usize),
 }
 
 impl ContactGroup {
     fn of(topology: &Topology, atom: AtomIndex) -> Self {
-        match topology.atom_site_at(atom) {
-            Some(site) => Self::Residue(site.residue().id()),
-            None => Self::Topology(
+        match topology.residue_of(atom) {
+            Some(residue) => Self::Residue(residue.index()),
+            None => Self::Molecule(
                 topology
-                    .atom_id(atom)
+                    .molecule_of(atom)
                     .expect("interaction atoms are topology atoms")
-                    .instance(),
+                    .index(),
             ),
         }
     }
@@ -383,25 +380,16 @@ impl<'a> Side<'a> {
     /// The heavy neighbors of `atom` other than metals, whose coordination
     /// bonds do not orient a donor or acceptor.
     fn heavy_neighbors(&self, atom: AtomIndex) -> Vec<AtomIndex> {
-        let id = self
-            .topology
-            .atom_id(atom)
-            .expect("feature atoms are topology atoms");
-        let molecule = self.topology.definition_molecule(id.instance());
-        molecule
-            .neighbors(id.atom())
-            .expect("feature atoms are live")
+        let topology = self.topology;
+        topology
+            .neighbors(atom)
+            .expect("feature atoms are topology atoms")
             .filter(|&neighbor| {
-                let element = molecule
+                let element = topology
                     .atom(neighbor)
-                    .expect("neighbors are live")
+                    .expect("neighbors are topology atoms")
                     .element();
                 element != Element::H && !is_metal(element)
-            })
-            .map(|neighbor| {
-                self.topology
-                    .atom_index(AtomIndex::new(id.instance(), neighbor))
-                    .expect("neighbors are topology atoms")
             })
             .collect()
     }
@@ -983,33 +971,23 @@ impl<'a> Search<'a> {
 /// Whether every atom of `a` is at least `min` bonds from every atom of `b`
 /// in one molecule, not counting paths through metals; atoms of different
 /// molecules are.
-fn separated(
-    topology: &Topology,
-    a: &[AtomIndex],
-    b: &[AtomIndex],
-    min: usize,
-) -> bool {
+fn separated(topology: &Topology, a: &[AtomIndex], b: &[AtomIndex], min: usize) -> bool {
     if min <= 1 {
         return true;
     }
-    let id = |atom: &AtomIndex| {
-        topology
-            .atom_id(*atom)
-            .expect("feature atoms are topology atoms")
-    };
-    let instance = id(&a[0]).instance();
+    let molecule = topology
+        .molecule_of(a[0])
+        .expect("feature atoms are topology atoms");
     let targets = b
         .iter()
-        .map(id)
-        .filter(|target| target.instance() == instance)
-        .map(AtomIndex::atom)
+        .copied()
+        .filter(|&target| molecule.contains(target))
         .collect::<Vec<AtomIndex>>();
     if targets.is_empty() {
         return true;
     }
-    let molecule = topology.definition_molecule(instance);
-    let metal = |atom: AtomIndex| is_metal(molecule.atom(atom).expect("live atom").element());
-    let mut seen = a.iter().map(|atom| id(atom).atom()).collect::<Vec<_>>();
+    let metal = |atom: AtomIndex| is_metal(topology.atom(atom).expect("live atom").element());
+    let mut seen = a.to_vec();
     let mut frontier = seen.clone();
     // Atoms fewer than `min` bonds away are within `min - 1` steps.
     for _ in 1..min {
@@ -1018,7 +996,7 @@ fn separated(
             if metal(atom) {
                 continue;
             }
-            for neighbor in molecule.neighbors(atom).expect("live atom") {
+            for neighbor in topology.neighbors(atom).expect("live atom") {
                 if seen.contains(&neighbor) || metal(neighbor) {
                     continue;
                 }

@@ -11,7 +11,7 @@ use crate::structure::observation::{merged_total, next_total, observations, obse
 use crate::structure::{
     AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
-use crate::topology::{AtomSelection, AtomIndex, SelectionError, Topology, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, SelectionError, Topology};
 use crate::units::Length;
 
 /// The relative margin around the squared cutoff within which a contact is
@@ -36,7 +36,6 @@ const SQUARED_MARGIN: f64 = 1e-12;
 pub struct ContactOccupancyAccumulator {
     topology: Arc<Topology>,
     pairs: Vec<(AtomIndex, AtomIndex)>,
-    indices: Vec<(AtomIndex, AtomIndex)>,
     contact_weights: Vec<f64>,
     scratch: Vec<bool>,
     cutoff: Length,
@@ -68,27 +67,25 @@ impl ContactOccupancyAccumulator {
             return Err(ObservationError::EmptySelection);
         }
         let mut seen = BTreeSet::new();
-        let mut indices = Vec::with_capacity(pairs.len());
         for (pair, &(a, b)) in pairs.iter().enumerate() {
-            let index = |atom| {
-                topology.atom_index(atom).ok_or(ObservationError::Selection(
-                    SelectionError::InvalidAtomId(atom),
-                ))
-            };
-            let (a_index, b_index) = (index(a)?, index(b)?);
+            for atom in [a, b] {
+                if atom.index() >= topology.atom_count() {
+                    return Err(ObservationError::Selection(SelectionError::InvalidAtom(
+                        atom,
+                    )));
+                }
+            }
             if a == b {
                 return Err(ObservationError::SelfPair { pair });
             }
             if !seen.insert((a.min(b), a.max(b))) {
                 return Err(ObservationError::DuplicatePair { pair });
             }
-            indices.push((a_index, b_index));
         }
         let count = pairs.len();
         Ok(Self {
             topology: Arc::clone(topology),
             pairs,
-            indices,
             contact_weights: vec![0.0; count],
             scratch: vec![false; count],
             cutoff,
@@ -135,7 +132,7 @@ impl ContactOccupancyAccumulator {
         } else {
             (f64::NAN, f64::NAN)
         };
-        for ((&(a, b), pair), hit) in self.indices.iter().zip(&self.pairs).zip(&mut self.scratch) {
+        for (&(a, b), hit) in self.pairs.iter().zip(&mut self.scratch) {
             let delta = positions[a.index()] - positions[b.index()];
             let squared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
             *hit = if squared.is_normal() && squared < inside {
@@ -145,10 +142,7 @@ impl ContactOccupancyAccumulator {
             } else {
                 let distance = delta.x.hypot(delta.y).hypot(delta.z);
                 if !distance.is_finite() {
-                    return Err(ObservationError::NumericalFailure {
-                        index,
-                        atom: pair.0,
-                    });
+                    return Err(ObservationError::NumericalFailure { index, atom: a });
                 }
                 distance <= cutoff
             };
@@ -275,9 +269,7 @@ impl ContactOccupancyResult {
 
     /// Returns (source atom pair, occupancy): the fraction of the total weight
     /// in which the pair was in contact, between zero and one.
-    pub fn contacts(
-        &self,
-    ) -> impl ExactSizeIterator<Item = ((AtomIndex, AtomIndex), f64)> + '_ {
+    pub fn contacts(&self) -> impl ExactSizeIterator<Item = ((AtomIndex, AtomIndex), f64)> + '_ {
         self.pairs.iter().copied().zip(
             self.contact_weights
                 .iter()
@@ -585,10 +577,7 @@ impl GroupContactOccupancyAccumulator {
             if !diagonal(scratch.bounds[a], scratch.bounds[b]).is_finite() {
                 return Err(ObservationError::NumericalFailure {
                     index,
-                    atom: self
-                        .topology
-                        .atom_id(self.groups[a].indices()[0])
-                        .expect("validated selection"),
+                    atom: self.groups[a].indices()[0],
                 });
             }
             *hit = if apart(scratch.bounds[a], scratch.bounds[b], cutoff) {

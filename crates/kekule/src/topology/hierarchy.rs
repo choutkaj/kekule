@@ -85,6 +85,20 @@ pub(crate) struct ResidueRecord {
     pub(crate) labels: ResidueLabels,
 }
 
+/// The two names of one atom: the label name (mmCIF `label_atom_id`) and the
+/// author name (`auth_atom_id`), each in its own namespace.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AtomNames {
+    pub(crate) label: Option<Arc<str>>,
+    pub(crate) author: Option<Arc<str>>,
+}
+
+impl AtomNames {
+    fn is_empty(&self) -> bool {
+        self.label.is_none() && self.author.is_none()
+    }
+}
+
 /// The hierarchy of a published topology.
 ///
 /// Chains hold residues and residues hold atoms. Residues are numbered in
@@ -97,7 +111,7 @@ pub(crate) struct Hierarchy {
     chain_starts: Vec<u32>,
     residues: Vec<ResidueRecord>,
     atom_residues: Vec<Option<ResidueIndex>>,
-    atom_names: Vec<Option<Arc<str>>>,
+    atom_names: Vec<AtomNames>,
     residue_atom_starts: Vec<u32>,
     residue_atoms: Vec<AtomIndex>,
 }
@@ -115,7 +129,12 @@ impl PartialEq for Hierarchy {
 impl Hierarchy {
     /// A hierarchy of `atoms` atoms in no residue and without names.
     pub(crate) fn empty(atoms: usize) -> Self {
-        Self::new(Vec::new(), Vec::new(), vec![None; atoms], vec![None; atoms])
+        Self::new(
+            Vec::new(),
+            Vec::new(),
+            vec![None; atoms],
+            vec![AtomNames::default(); atoms],
+        )
     }
 
     /// A hierarchy from checked columns: residues grouped by chain in chain
@@ -124,7 +143,7 @@ impl Hierarchy {
         chains: Vec<ChainLabels>,
         residues: Vec<ResidueRecord>,
         atom_residues: Vec<Option<ResidueIndex>>,
-        atom_names: Vec<Option<Arc<str>>>,
+        atom_names: Vec<AtomNames>,
     ) -> Self {
         debug_assert_eq!(atom_residues.len(), atom_names.len());
         debug_assert!(residues
@@ -145,7 +164,8 @@ impl Hierarchy {
             residue_atom_starts[residue + 1] += residue_atom_starts[residue];
         }
         let mut next = residue_atom_starts.clone();
-        let mut residue_atoms = vec![AtomIndex::new(0); residue_atom_starts[residues.len()] as usize];
+        let mut residue_atoms =
+            vec![AtomIndex::new(0); residue_atom_starts[residues.len()] as usize];
         for (atom, residue) in atom_residues.iter().enumerate() {
             if let Some(residue) = residue {
                 let slot = &mut next[residue.index()];
@@ -171,7 +191,7 @@ impl Hierarchy {
         Vec<ChainLabels>,
         Vec<ResidueRecord>,
         Vec<Option<ResidueIndex>>,
-        Vec<Option<Arc<str>>>,
+        Vec<AtomNames>,
     ) {
         (
             self.chains,
@@ -213,13 +233,21 @@ impl Hierarchy {
         self.atom_residues.get(atom.index()).copied().flatten()
     }
 
-    pub(crate) fn atom_name(&self, atom: AtomIndex) -> Option<&str> {
-        self.atom_names.get(atom.index())?.as_deref()
+    pub(crate) fn label_atom_name(&self, atom: AtomIndex) -> Option<&str> {
+        self.atom_names.get(atom.index())?.label.as_deref()
+    }
+
+    pub(crate) fn author_atom_name(&self, atom: AtomIndex) -> Option<&str> {
+        self.atom_names.get(atom.index())?.author.as_deref()
+    }
+
+    pub(crate) fn atom_names(&self, atom: AtomIndex) -> Option<&AtomNames> {
+        self.atom_names.get(atom.index())
     }
 
     /// Whether no chain exists and no atom is named.
     pub(crate) fn is_empty(&self) -> bool {
-        self.chains.is_empty() && self.atom_names.iter().all(Option::is_none)
+        self.chains.is_empty() && self.atom_names.iter().all(AtomNames::is_empty)
     }
 
     /// The hierarchy keeping every chain and residue, with the residue and

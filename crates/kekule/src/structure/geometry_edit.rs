@@ -17,7 +17,7 @@ use std::{
 
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, RigidTransform, Vector3};
-use crate::topology::{AtomSelection, AtomIndex, Topology};
+use crate::topology::{AtomIndex, AtomSelection, Topology};
 use crate::units::{Angle, Length};
 
 use super::{measure, CoordinateError, Structure, StructureView};
@@ -38,10 +38,10 @@ impl<const N: usize> Prepared<N> {
     ) -> Result<Self, CoordinateError> {
         let mut indices = [0; N];
         for (i, &atom) in atoms.iter().enumerate() {
-            indices[i] = topology
-                .atom_index(atom)
-                .ok_or(CoordinateError::InvalidAtomId(atom))?
-                .index();
+            topology
+                .atom(atom)
+                .ok_or(CoordinateError::InvalidAtomId(atom))?;
+            indices[i] = atom.index();
         }
         for (i, &atom) in atoms.iter().enumerate() {
             if atoms[..i].contains(&atom) {
@@ -59,10 +59,9 @@ impl<const N: usize> Prepared<N> {
         } else {
             for pair in atoms.windows(2) {
                 if !topology
-                    .atom(pair[0])
+                    .neighbors(pair[0])
                     .ok_or(CoordinateError::InvalidAtomId(pair[0]))?
-                    .neighbors()
-                    .any(|a| a.id() == pair[1])
+                    .any(|a| a == pair[1])
                 {
                     return Err(CoordinateError::MissingBond {
                         a: pair[0],
@@ -79,10 +78,8 @@ impl<const N: usize> Prepared<N> {
             let mut pending = vec![right];
             while let Some(atom) = pending.pop() {
                 for neighbor in topology
-                    .atom(atom)
+                    .neighbors(atom)
                     .ok_or(CoordinateError::InvalidAtomId(atom))?
-                    .neighbors()
-                    .map(|neighbor| neighbor.id())
                 {
                     if (atom == left && neighbor == right) || (atom == right && neighbor == left) {
                         continue;

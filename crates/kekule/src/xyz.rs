@@ -13,8 +13,8 @@
 //! non-metal is dative, as for PDB `CONECT` records; bond orders, formal
 //! charges, radicals, and stereo are not assigned. XYZ lists every atom, so
 //! every atom has a fixed implicit hydrogen count of zero and perception
-//! never adds hydrogens. Each connected component becomes one molecule
-//! instance, under a synthetic hierarchy of one `UNL` residue per molecule
+//! never adds hydrogens. Each connected component is one molecule of the
+//! topology, under a synthetic hierarchy of one `UNL` residue per molecule
 //! in chain `A`. The [`XyzInterpretationReport`]
 //! lists every inferred bond with its distance and cutoff, atoms that used
 //! the fallback radius, atoms too close to bond, and omitted content. The
@@ -43,7 +43,7 @@
 //! let text = "3\nwater\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n";
 //! let document = xyz::parse_str(text, Default::default())?;
 //! let interpretation = document.interpret(Default::default())?;
-//! assert_eq!(interpretation.topology().instance_count(), 1);
+//! assert_eq!(interpretation.topology().molecule_count(), 1);
 //! let report = interpretation.report();
 //! assert_eq!(report.comment(), "water");
 //! assert_eq!(report.inferred_bonds().len(), 2);

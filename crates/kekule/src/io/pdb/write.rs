@@ -9,7 +9,7 @@
 //! - `CRYST1` for a representable cell;
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set, none
 //!   for a single structure;
-//! - `ATOM` and `HETATM` in dense atom order, with a `TER` after the last
+//! - `ATOM` and `HETATM` in atom order, with a `TER` after the last
 //!   polymer residue of each chain holding amino acids or nucleotides;
 //! - `CONECT` for the bonds a reader cannot derive from the Chemical
 //!   Component Dictionary;
@@ -57,8 +57,7 @@ use crate::math::{PeriodicCell, PeriodicCellError, Point3};
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
 use crate::structure::{AsStructureView, GeometryView, Structure, StructureSet, StructureView};
 use crate::topology::{
-    is_water, ChainIndex, AtomIndex, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueIndex,
-    Topology, AtomIndex,
+    is_water, AtomIndex, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
 };
 use crate::units::{Area, ANGSTROM_PER_NM};
 
@@ -330,7 +329,7 @@ impl<'a> PdbSource<'a> {
     /// A record is left out and counted as [`WriteOmission::Coordination`]
     /// when:
     /// - the structure no longer matches the provenance: a partner is missing,
-    ///   or its atom site has other names or another component than the
+    ///   or it has other names or another component than the
     ///   provenance recorded;
     /// - another provenance of the structure set does not state it;
     /// - a partner's chain is written as a segment identifier, which the
@@ -651,8 +650,9 @@ struct SiteValues {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum ResidueKey {
     Hierarchy(ResidueIndex),
-    /// The synthetic residue of an instance without atom sites.
-    Instance(MoleculeInstanceId),
+    /// The synthetic residue of a molecule outside the hierarchy, by its
+    /// position in [`Topology::molecules`].
+    Molecule(usize),
 }
 
 /// The residue facts bond listing needs for one atom.
@@ -781,20 +781,15 @@ impl<'o> Plan<'o> {
         let mut residues = Vec::with_capacity(topology.atom_count());
         let mut names = BTreeSet::new();
         let mut segments = BTreeSet::new();
-        for &atom_id in topology.atom_ids() {
-            let view = topology
-                .atom(atom_id)
-                .expect("dense atom IDs name topology atoms");
-            let atom = view.atom();
-            let instance = view.instance();
-            let molecule = instance.definition().molecule();
-            if molecule.stereo_elements().next().is_some()
-                || molecule.stereo_groups().next().is_some()
-            {
+        for (atom_id, atom) in topology.atoms() {
+            let molecule = topology
+                .molecule_of(atom_id)
+                .expect("every atom is in a molecule");
+            if !molecule.stereo_ids().is_empty() {
                 if strict {
-                    return Err(fail(PdbWriteErrorKind::UnsupportedStereo(instance.id())));
+                    return Err(fail(PdbWriteErrorKind::UnsupportedStereo(molecule.index())));
                 }
-                stereo.insert(instance.id());
+                stereo.insert(molecule.index());
             }
             let isotope = atom.isotope.map(std::num::NonZero::get);
             let fields = [
@@ -995,38 +990,40 @@ impl<'o> Plan<'o> {
         })
     }
 
-    /// The source identity of one atom: its hierarchy atom site, or a
-    /// synthetic `MOL` or `HOH` residue, numbered in instance order, for an
-    /// instance without atom sites. Missing atom names are the element
-    /// symbol in upper case and the 1-based molecule-local atom number.
+    /// The source identity of one atom: its residue, or a synthetic `MOL`
+    /// or `HOH` residue, numbered in molecule order, for a molecule outside
+    /// the hierarchy. Missing atom names are the element symbol in upper
+    /// case and the 1-based molecule-local atom number.
     fn identity(
         topology: &Topology,
         atom_id: AtomIndex,
-        synthetic: &mut BTreeMap<MoleculeInstanceId, usize>,
+        synthetic: &mut BTreeMap<usize, usize>,
     ) -> Identity {
-        let view = topology
+        let element = topology
             .atom(atom_id)
-            .expect("dense atom IDs name topology atoms");
-        let element = view.atom().element;
-        let instance = view.instance();
+            .expect("written atoms are topology atoms")
+            .element;
+        let molecule = topology
+            .molecule_of(atom_id)
+            .expect("every atom is in a molecule");
+        let class = molecule.class();
         let polymer = matches!(
-            instance.class(),
+            class,
             MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna
         );
         let generated_name = || {
-            format!(
-                "{}{}",
-                element.symbol().to_ascii_uppercase(),
-                atom_id.atom().raw() + 1
-            )
+            let local = molecule
+                .local_index(atom_id)
+                .expect("a molecule holds its atoms");
+            format!("{}{}", element.symbol().to_ascii_uppercase(), local + 1)
         };
-        let Some(site) = topology.atom_site_of(atom_id) else {
+        let Some(residue) = topology.residue_of(atom_id) else {
             let next = synthetic.len() + 1;
-            let number = *synthetic.entry(instance.id()).or_insert(next);
-            let water = instance.class() == MoleculeClass::Water;
+            let number = *synthetic.entry(molecule.index()).or_insert(next);
+            let water = class == MoleculeClass::Water;
             return Identity {
                 residue: AtomResidue {
-                    key: ResidueKey::Instance(instance.id()),
+                    key: ResidueKey::Molecule(molecule.index()),
                     chain: None,
                     polymer: false,
                     class: if water {
@@ -1043,33 +1040,27 @@ impl<'o> Plan<'o> {
                 insertion_code: None,
             };
         };
-        let residue = site.residue();
         let chain = residue.chain();
-        let metadata = site.metadata();
         // A sequenced residue is a polymer's even when a chain break leaves
         // it a molecule of its own.
         let polymer = polymer || residue.label_seq_id().is_some();
         Identity {
             residue: AtomResidue {
-                key: ResidueKey::Hierarchy(residue.id()),
-                chain: Some(chain.id()),
+                key: ResidueKey::Hierarchy(residue.index()),
+                chain: Some(chain.index()),
                 polymer,
                 class: residue.class(),
                 place: residue.label_seq_id(),
             },
-            name: metadata
-                .auth_atom_id()
-                .or(metadata.label_atom_id())
+            name: topology
+                .author_atom_name(atom_id)
+                .or(topology.label_atom_name(atom_id))
                 .map_or_else(generated_name, str::to_owned),
             residue_name: residue
                 .author_comp_id()
                 .unwrap_or(residue.name())
                 .to_owned(),
-            chain_id: metadata
-                .auth_asym_id()
-                .or(chain.author_id())
-                .unwrap_or(chain.label_id())
-                .to_owned(),
+            chain_id: chain.author_id().unwrap_or(chain.label_id()).to_owned(),
             sequence: residue
                 .author_seq_id()
                 .map(str::to_owned)
@@ -1120,11 +1111,11 @@ impl<'o> Plan<'o> {
         let mut coordination_bonds = 0;
         let hydrogens = topology
             .atoms()
-            .filter(|atom| atom.atom().element.atomic_number() == 1)
-            .map(|atom| &residues[atom.index().index()].key)
+            .filter(|(_, atom)| atom.element.atomic_number() == 1)
+            .map(|(atom, _)| &residues[atom.index()].key)
             .collect::<BTreeSet<_>>();
-        for bond in topology.bonds() {
-            let [left, right] = bond.atoms().map(|atom| atom.index().index());
+        for (bond_id, bond) in topology.bonds() {
+            let [left, right] = [bond.a(), bond.b()].map(|atom| atom.index());
             let standard = !records[left].hetatm && !records[right].hetatm;
             let same_residue = residues[left].key == residues[right].key;
             // A residue a default template covers takes its template's bonds
@@ -1139,7 +1130,7 @@ impl<'o> Plan<'o> {
             // Readers take a listing between a metal and a non-metal of
             // different residues for coordination, and any other listing for
             // a covalent bond.
-            let elements = bond.atoms().map(|atom| atom.atom().element);
+            let elements = [left, right].map(|index| element_of(topology, index));
             let metal_bond = is_metal(elements[0]) != is_metal(elements[1]);
             let coordination = !same_residue && metal_bond;
             if !same_residue
@@ -1192,7 +1183,7 @@ impl<'o> Plan<'o> {
             let Some(listings) = listings else {
                 if strict {
                     return Err(fail(PdbWriteErrorKind::UnsupportedBondOrder {
-                        bond: bond.id(),
+                        bond: bond_id,
                         order: bond.order,
                     }));
                 }
@@ -1297,12 +1288,7 @@ impl<'o> Plan<'o> {
             if written.contains(&key) || !others.iter().all(|records| records.contains(&key)) {
                 continue;
             }
-            let indices = atoms.map(|atom| {
-                topology
-                    .atom_index(atom)
-                    .expect("matched partners are topology atoms")
-                    .index()
-            });
+            let indices = atoms.map(|atom| atom.index());
             // The `LINK` chain column cannot hold a segment identifier.
             if indices
                 .iter()
@@ -1315,7 +1301,7 @@ impl<'o> Plan<'o> {
             let metals = atoms.map(|atom| {
                 topology
                     .atom(atom)
-                    .is_some_and(|view| is_metal(view.atom().element))
+                    .is_some_and(|atom| is_metal(atom.element))
             });
             if metals[0] == metals[1] {
                 continue;
@@ -1543,8 +1529,8 @@ fn listed_metal_bond(
 ) -> MetalListing {
     let atom = |index: usize| {
         topology
-            .atom_at(AtomIndex::from_index(index))
-            .expect("records follow dense atoms")
+            .atom(AtomIndex::from_index(index))
+            .expect("records follow atoms")
     };
     let in_template = |left: usize, right: usize| {
         let template = template?;
@@ -1556,24 +1542,20 @@ fn listed_metal_bond(
     if in_template(left, right).is_some() {
         return MetalListing::Template;
     }
-    let donor = if is_metal(atom(left).atom().element) {
+    let donor = if is_metal(atom(left).element) {
         right
     } else {
         left
     };
     let mut bonds = DonorBonds::default();
-    for bond in atom(donor).bonds() {
-        let partner = bond
-            .atoms()
-            .map(|atom| atom.index().index())
-            .into_iter()
-            .find(|&index| index != donor)
-            .expect("a bond joins two atoms");
-        let order = bond.bond().order;
+    let donor_id = AtomIndex::from_index(donor);
+    for (_, bond) in topology.incident_bonds(donor_id).into_iter().flatten() {
+        let partner = bond.other_atom(donor_id).index();
+        let order = bond.order;
         if let Some(bond) = in_template(donor, partner) {
             bonds.add_template(bond);
         } else if residues[partner].key == residues[donor].key
-            && is_metal(atom(partner).atom().element)
+            && is_metal(atom(partner).element)
             && matches!(order, BondOrder::Single | BondOrder::Dative)
         {
             bonds.add_undecided();
@@ -1582,7 +1564,7 @@ fn listed_metal_bond(
         }
     }
     let hydrogens = hydrogens.contains(&residues[donor].key);
-    match bonds.reading(atom(donor).atom(), hydrogens) {
+    match bonds.reading(atom(donor), hydrogens) {
         Some(MetalBondReading::Dative) => MetalListing::Reads(BondOrder::Dative),
         Some(MetalBondReading::Covalent | MetalBondReading::Unstated) => {
             MetalListing::Reads(BondOrder::Single)
@@ -1605,13 +1587,7 @@ fn residue_templates<'r, 'c>(
     for (index, residue) in residues.iter().enumerate() {
         members.entry(&residue.key).or_default().push(index);
     }
-    let element = |index: usize| {
-        topology
-            .atom_at(AtomIndex::from_index(index))
-            .expect("records follow dense atoms")
-            .atom()
-            .element
-    };
+    let element = |index: usize| element_of(topology, index);
     members
         .into_iter()
         .filter_map(|(key, atoms)| {
@@ -1625,12 +1601,11 @@ fn residue_templates<'r, 'c>(
                     .iter()
                     .filter(|&&index| !is_hydrogen(index))
                     .map(|&index| {
-                        let atom = topology
-                            .atom_at(AtomIndex::from_index(index))
-                            .expect("records follow dense atoms");
-                        let hydrogens = atom
-                            .neighbors()
-                            .filter(|neighbor| is_hydrogen(neighbor.index().index()));
+                        let hydrogens = topology
+                            .neighbors(AtomIndex::from_index(index))
+                            .into_iter()
+                            .flatten()
+                            .filter(|neighbor| is_hydrogen(neighbor.index()));
                         (records[index].name.trim(), hydrogens.count())
                     })
                     .collect();
@@ -1691,7 +1666,11 @@ fn source_sequence<'r>(
     let ResidueKey::Hierarchy(residue) = residue else {
         return None;
     };
-    let chain = topology.hierarchy().residue_chain(*residue);
+    let chain = topology
+        .residue(*residue)
+        .expect("records name residues")
+        .chain()
+        .index();
     let entity = provenance?.polymer_entities().iter().find(|entity| {
         entity
             .instances()
@@ -1802,30 +1781,25 @@ impl<'o> Plan<'o> {
     fn implies_charges(&self, topology: &Topology, atoms: &[usize]) -> bool {
         let atom = |index: usize| {
             topology
-                .atom_at(AtomIndex::from_index(index))
-                .expect("records follow dense atoms")
+                .atom(AtomIndex::from_index(index))
+                .expect("records follow atoms")
         };
         let name = &self.records[atoms[0]].residue_name;
         if is_water(name) {
             let hydrogens = atoms
                 .iter()
-                .filter(|&&index| atom(index).atom().element.atomic_number() == 1)
+                .filter(|&&index| atom(index).element.atomic_number() == 1)
                 .count();
             return !matches!((hydrogens, atoms.len() - hydrogens), (0 | 2, 1));
         }
-        if atoms.len() == 1
-            || atoms
-                .iter()
-                .any(|&index| is_metal(atom(index).atom().element))
-        {
+        if atoms.len() == 1 || atoms.iter().any(|&index| is_metal(atom(index).element)) {
             return true;
         }
         let entry = DictionaryCharges::get(name);
         atoms.iter().any(|&index| {
-            let view = atom(index);
-            let id = view.id().atom();
-            let graph = view.instance().definition().molecule().graph();
-            let mut read = view.atom().clone();
+            let id = AtomIndex::from_index(index);
+            let graph = topology.graph();
+            let mut read = atom(index).clone();
             if read.formal_charge != 0 {
                 return false;
             }
@@ -1889,10 +1863,10 @@ impl<'o> Plan<'o> {
         }
         let atom = |index: usize| {
             topology
-                .atom_at(AtomIndex::from_index(index))
-                .expect("records follow dense atoms")
+                .atom(AtomIndex::from_index(index))
+                .expect("records follow atoms")
         };
-        let hydrogen = |index: usize| atom(index).atom().element.atomic_number() == 1;
+        let hydrogen = |index: usize| atom(index).element.atomic_number() == 1;
         let positions = &structures[0];
         let (read_residues, read_of) = read_records(&self.records, positions, templates);
         let mut chains = BTreeMap::<&str, Vec<PolymerMember<'_>>>::new();
@@ -1935,7 +1909,7 @@ impl<'o> Plan<'o> {
             let occupancy = view.occupancy(AtomIndex::from_index(index));
             (
                 &self.residues[index].key,
-                atom(index).atom().element,
+                atom(index).element,
                 occupancy.map(|occupancy| rounded(occupancy, 2)),
             )
         }));
@@ -1958,7 +1932,7 @@ impl<'o> Plan<'o> {
                     }
                     let bonded = bonds(index).map(|(other, order)| {
                         let site = hydrogen(other).then(|| {
-                            let isotope = atom(other).atom().isotope;
+                            let isotope = atom(other).isotope;
                             (
                                 isotope.is_some_and(|isotope| isotope.get() == 2),
                                 view.occupancy(AtomIndex::from_index(other)),
@@ -1971,7 +1945,7 @@ impl<'o> Plan<'o> {
                     });
                     let coordination = coordinated.get(&index).copied().unwrap_or(0);
                     // Every record states its charge.
-                    let stated = Some(atom(index).atom().formal_charge);
+                    let stated = Some(atom(index).formal_charge);
                     heavy.insert(
                         template_atom.name(),
                         atom_evidence(bonded, coordination, stated),
@@ -2014,7 +1988,7 @@ impl<'o> Plan<'o> {
                 .copied()
                 .filter(|name| {
                     residue.atoms.get(*name).is_some_and(|&index| {
-                        matches!(atom(index).atom().hydrogens, ImplicitHydrogens::Fixed(_))
+                        matches!(atom(index).hydrogens, ImplicitHydrogens::Fixed(_))
                     })
                 })
                 .collect::<Vec<_>>();
@@ -2175,8 +2149,8 @@ impl<'o> Plan<'o> {
         // Readers make these links single, and reject a record that gives
         // one another order.
         let mut unstated = 0;
-        for bond in topology.bonds() {
-            let [left, right] = bond.atoms().map(|atom| atom.index().index());
+        for (bond_id, bond) in topology.bonds() {
+            let [left, right] = [bond.a(), bond.b()].map(|atom| atom.index());
             let pair = [left.min(right), left.max(right)];
             if bond.order == BondOrder::Single
                 || !linked.contains(&pair)
@@ -2186,7 +2160,7 @@ impl<'o> Plan<'o> {
             }
             if strict {
                 return Err(fail(PdbWriteErrorKind::UnsupportedBondOrder {
-                    bond: bond.id(),
+                    bond: bond_id,
                     order: bond.order,
                 }));
             }
@@ -2222,17 +2196,13 @@ impl<'o> Plan<'o> {
         }
         let mut omitted_hydrogens = 0;
         for &(atom_id, hydrogens) in &self.fixed_atoms {
-            let index = topology
-                .atom_index(atom_id)
-                .expect("dense atoms name topology atoms")
-                .index();
+            let index = atom_id.index();
             if refixed.get(&index) == Some(&hydrogens) {
                 continue;
             }
-            let graph = atom(index).instance().definition().molecule().graph();
             if hydrogens == ImplicitHydrogens::Fixed(0)
                 && !templated_of.contains_key(&self.residues[index].key)
-                && reads_as_metal_donor(graph, atom_id.atom())
+                && reads_as_metal_donor(topology.graph(), atom_id)
             {
                 continue;
             }
@@ -2286,7 +2256,7 @@ impl<'o> Plan<'o> {
                 let Some(&index) = templated.atoms.get(&atom_state.name) else {
                     continue;
                 };
-                let charge = atom(index).atom().formal_charge;
+                let charge = atom(index).formal_charge;
                 if charge != atom_state.charge {
                     unread.insert(index, (charge, atom_state.charge));
                 }
@@ -2345,11 +2315,11 @@ impl<'o> Plan<'o> {
         index: usize,
     ) -> impl Iterator<Item = (usize, BondOrder)> + 't {
         topology
-            .atom_at(AtomIndex::from_index(index))
-            .expect("records follow dense atoms")
-            .bonds()
-            .filter_map(move |bond| {
-                let [a, b] = bond.atoms().map(|end| end.index().index());
+            .incident_bonds(AtomIndex::from_index(index))
+            .into_iter()
+            .flatten()
+            .filter_map(move |(_, bond)| {
+                let [a, b] = [bond.a(), bond.b()].map(|end| end.index());
                 let other = if a == index { b } else { a };
                 (!self.left_out.contains(&[a.min(b), a.max(b)])).then_some((other, bond.order))
             })
@@ -2497,16 +2467,9 @@ fn template_conflict(
             continue;
         };
         let order = topology
-            .atom_at(AtomIndex::from_index(left))
-            .expect("records follow dense atoms")
-            .bonds()
-            .find(|candidate| {
-                candidate
-                    .atoms()
-                    .iter()
-                    .any(|atom| atom.index().index() == right)
-            })
-            .map(|candidate| candidate.bond().order);
+            .bond_between(AtomIndex::from_index(left), AtomIndex::from_index(right))
+            .and_then(|bond| topology.bond(bond))
+            .map(|candidate| candidate.order);
         let agrees = match (order, bond.metal_coordination()) {
             (None, _) => false,
             (Some(order), true) => order == BondOrder::Dative,
@@ -2527,7 +2490,7 @@ fn residue_chain_positions(topology: &Topology) -> BTreeMap<ResidueIndex, (usize
     let mut positions = BTreeMap::new();
     for (chain_index, chain) in topology.chains().enumerate() {
         for (position, residue) in chain.residues().enumerate() {
-            positions.insert(residue.id(), (chain_index, position));
+            positions.insert(residue.index(), (chain_index, position));
         }
     }
     positions
@@ -2536,19 +2499,16 @@ fn residue_chain_positions(topology: &Topology) -> BTreeMap<ResidueIndex, (usize
 /// The element of the atom at dense `index`.
 fn element_of(topology: &Topology, index: usize) -> Element {
     topology
-        .atom_at(AtomIndex::from_index(index))
-        .expect("records follow dense atoms")
-        .atom()
+        .atom(AtomIndex::from_index(index))
+        .expect("records follow atoms")
         .element
 }
 
 /// Whether a bond joins the atoms at dense indices `a` and `b`.
 fn bonded(topology: &Topology, a: usize, b: usize) -> bool {
     topology
-        .atom_at(AtomIndex::from_index(a))
-        .expect("records follow dense atoms")
-        .bonds()
-        .any(|bond| bond.atoms().iter().any(|end| end.index().index() == b))
+        .bond_between(AtomIndex::from_index(a), AtomIndex::from_index(b))
+        .is_some()
 }
 
 /// Each atom's position in ångström as written, to three decimal places,

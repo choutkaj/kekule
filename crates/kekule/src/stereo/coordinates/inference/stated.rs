@@ -3,12 +3,13 @@
 //! together, and the foci the molecule leaves unasserted take the
 //! configurations the coordinates give.
 use super::{
-    infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoOptions,
+    infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoOptions, DraftIndices,
     MoleculePositions, StereoError,
 };
 use crate::algorithms::coordinates_contradict;
 use crate::molecule::*;
 use crate::structure::Positions;
+use crate::topology::TopologyEditor;
 
 /// What [`state_coordinate_stereo`] changed, by draft ID.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +76,7 @@ pub fn state_coordinate_stereo(
     positions: &Positions,
     options: CoordinateStereoOptions,
 ) -> Result<CoordinateStereoStatement, StereoError> {
-    let (snapshot, compaction) = editor.snapshot();
+    let (snapshot, draft) = DraftIndices::of(editor);
     // Validates the molecule and the positions.
     let inferred = infer_coordinate_stereo(&snapshot, positions, options)?;
     let source = MoleculePositions::new(&snapshot, positions);
@@ -117,7 +118,7 @@ pub fn state_coordinate_stereo(
                     .stereo_element(*member)
                     .is_some_and(|element| inverted_kind(&element.kind).is_some())
             })),
-            _ => contradicted_groups.push(compaction.draft_stereo_group(group_id)),
+            _ => contradicted_groups.push(draft.group(group_id)),
         }
     }
     inverted.sort_unstable();
@@ -126,7 +127,7 @@ pub fn state_coordinate_stereo(
     let mut staged = editor.clone();
     let inverted_elements = inverted
         .into_iter()
-        .map(|id| compaction.draft_stereo_element(id))
+        .map(|id| draft.element(id))
         .collect::<Vec<_>>();
     for &id in &inverted_elements {
         let mut element = staged

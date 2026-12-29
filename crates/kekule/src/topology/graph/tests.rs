@@ -1,16 +1,16 @@
 use crate::molecule::{AromaticityModel, BondOrder, ValenceModel};
-use crate::topology::TopologyEditError;
-use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::{rings as rings_api, rings::RingPerceptionOptions, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
     assert_draft_stale, carbon, charged_atom, mark_all_fresh, oxygen, ring_molecule,
     sorted_atom_ids, sorted_bond_ids,
 };
+use crate::topology::TopologyEditError;
+use crate::topology::{AtomIndex, BondIndex};
 
 #[test]
 fn empty_molecule_has_no_atoms_or_bonds() {
-    let mol = crate::molecule::TopologyEditor::new();
+    let mol = crate::topology::TopologyEditor::new();
 
     assert_eq!(mol.atom_count(), 0);
     assert_eq!(mol.bond_count(), 0);
@@ -21,7 +21,7 @@ fn empty_molecule_has_no_atoms_or_bonds() {
 
 #[test]
 fn formal_charge_sums_only_live_atom_payloads() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let positive = mol
         .add_atom(charged_atom("N", 3))
         .expect("atom identifier capacity");
@@ -38,13 +38,13 @@ fn formal_charge_sums_only_live_atom_payloads() {
 
     mol.atom_mut(positive)
         .expect("nitrogen should exist")
-        .formal_charge = 1;
+        .set_formal_charge(1);
     assert_eq!(mol.formal_charge(), 0);
 }
 
 #[test]
 fn atom_insertion_assigns_stable_typed_ids() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
 
@@ -64,7 +64,7 @@ fn atom_insertion_assigns_stable_typed_ids() {
 
 #[test]
 fn bond_insertion_assigns_stable_typed_ids() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let bond = mol
@@ -82,7 +82,7 @@ fn bond_insertion_assigns_stable_typed_ids() {
 
 #[test]
 fn invalid_atom_ids_are_rejected() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let atom = mol.add_atom(carbon()).expect("atom identifier capacity");
 
     assert!(mol.atom(AtomIndex::new(99)).is_none());
@@ -97,7 +97,7 @@ fn invalid_atom_ids_are_rejected() {
 
 #[test]
 fn invalid_bond_ids_are_rejected() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let bond = mol
@@ -116,7 +116,7 @@ fn invalid_bond_ids_are_rejected() {
 
 #[test]
 fn self_bonds_are_rejected() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let atom = mol.add_atom(carbon()).expect("atom identifier capacity");
 
     let err = mol
@@ -127,7 +127,7 @@ fn self_bonds_are_rejected() {
 
 #[test]
 fn duplicate_bond_is_rejected() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     mol.add_bond(a, b, BondOrder::Single)
@@ -146,7 +146,7 @@ fn duplicate_bond_is_rejected() {
 
 #[test]
 fn neighbor_iteration_reports_live_adjacent_atoms() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(oxygen()).expect("atom identifier capacity");
@@ -171,7 +171,7 @@ fn neighbor_iteration_reports_live_adjacent_atoms() {
 
 #[test]
 fn incident_bond_iteration_reports_live_bonds() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(oxygen()).expect("atom identifier capacity");
@@ -204,7 +204,7 @@ fn incident_bond_iteration_reports_live_bonds() {
 
 #[test]
 fn bond_between_finds_live_undirected_bonds() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let c = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -219,7 +219,7 @@ fn bond_between_finds_live_undirected_bonds() {
 
 #[test]
 fn bond_deletion_preserves_remaining_ids_and_counts() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(oxygen()).expect("atom identifier capacity");
@@ -250,7 +250,7 @@ fn bond_deletion_preserves_remaining_ids_and_counts() {
 
 #[test]
 fn atom_deletion_removes_incident_bonds_and_preserves_remaining_ids() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let c = mol.add_atom(oxygen()).expect("atom identifier capacity");
@@ -288,7 +288,7 @@ fn atom_deletion_removes_incident_bonds_and_preserves_remaining_ids() {
 
 #[test]
 fn adding_after_deletion_allocates_new_ids() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
     let first_bond = mol
@@ -310,7 +310,7 @@ fn adding_after_deletion_allocates_new_ids() {
 
 #[test]
 fn every_topology_mutation_invalidates_fresh_perception() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     crate::test_fixtures::on_draft(&mut mol, mark_all_fresh);
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     assert_draft_stale(&mol);
@@ -338,7 +338,7 @@ fn every_topology_mutation_invalidates_fresh_perception() {
 
 #[test]
 fn absent_perception_remains_absent_after_topology_mutation() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
 
     mol.add_atom(carbon()).expect("atom identifier capacity");
 
@@ -350,7 +350,7 @@ fn absent_perception_remains_absent_after_topology_mutation() {
 
 #[test]
 fn properties_can_be_mutated_without_topology_changes() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
     let bond = mol
@@ -397,7 +397,7 @@ fn properties_can_be_mutated_without_topology_changes() {
 
 #[test]
 fn atom_and_bond_properties_follow_stable_ids_across_tombstones() {
-    let mut molecule = crate::molecule::TopologyEditor::new();
+    let mut molecule = crate::topology::TopologyEditor::new();
     let first = molecule.add_atom(carbon()).unwrap();
     let removed = molecule.add_atom(carbon()).unwrap();
     let last = molecule.add_atom(oxygen()).unwrap();

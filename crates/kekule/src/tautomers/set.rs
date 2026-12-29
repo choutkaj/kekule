@@ -8,13 +8,14 @@ use super::frame::State;
 use super::options::TautomerOptions;
 use super::score::score;
 use super::transforms::TautomerTransform;
+use crate::algorithms::mapped_stereo_elements;
 use crate::bond_orders::hydrogen_declaration;
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{BondOrder, ImplicitHydrogens, StereoElement};
+use crate::parallel::Run;
 use crate::topology::Topology;
 use crate::topology::TopologyEditError;
 use crate::topology::{AtomIndex, BondIndex};
-use crate::parallel::Run;
 
 /// Whether an enumeration found every tautomer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -97,16 +98,16 @@ pub struct Tautomer {
 
 impl Tautomer {
     /// The tautomer. It carries no perception.
-    pub const fn molecule(&self) -> &Topology {
+    pub const fn topology(&self) -> &Topology {
         &self.molecule
     }
 
     /// Takes the tautomer out of the report.
-    pub fn into_molecule(self) -> Topology {
+    pub fn into_topology(self) -> Topology {
         self.molecule
     }
 
-    /// The input atom of each atom of [`Self::molecule`], by atom index.
+    /// The input atom of each atom of [`Self::topology`], by atom index.
     /// `None` is a hydrogen atom that replaces a removed one. Every other
     /// atom of the input is present once.
     pub fn atom_map(&self) -> &[Option<AtomIndex>] {
@@ -317,8 +318,9 @@ struct Publisher<'a> {
 
 impl<'a> Publisher<'a> {
     fn new(input: &'a Topology, closure: &'a Closure) -> Self {
-        // Correspondences ascend in source ID and publication keeps order.
-        let ids = closure.removal.correspondence();
+        // Publication keeps order, so frame atom `k` is the `k`th kept input
+        // atom.
+        let map = closure.removal.edit_map();
         let mut hydrogens = BTreeMap::<_, Vec<_>>::new();
         for removed in closure.removal.removed() {
             hydrogens
@@ -332,8 +334,11 @@ impl<'a> Publisher<'a> {
         Self {
             input,
             closure,
-            atoms: ids.atoms().keys().copied().collect(),
-            bonds: ids.bonds().keys().copied().collect(),
+            atoms: map.inverse_atoms(),
+            bonds: (map.bonds().iter().enumerate())
+                .filter(|(_, new)| new.is_some())
+                .map(|(old, _)| BondIndex::new(old as u32))
+                .collect(),
             hydrogens,
         }
     }
@@ -345,13 +350,14 @@ impl<'a> Publisher<'a> {
     }
 
     fn cleared_ids(&self) -> impl Iterator<Item = crate::molecule::StereoElementId> + '_ {
-        self.closure
-            .removal
-            .correspondence()
-            .stereo_elements()
-            .iter()
-            .filter(|(_, frame)| self.closure.cleared.contains(frame))
-            .map(|(&input, _)| input)
+        mapped_stereo_elements(
+            self.input.graph(),
+            self.closure.removal.edit_map(),
+            self.closure.frame.molecule(),
+        )
+        .into_iter()
+        .filter(|(_, frame)| self.closure.cleared.contains(frame))
+        .map(|(input, _)| input)
     }
 
     fn publish(&self, index: usize) -> Result<Tautomer, TautomerError> {
@@ -418,7 +424,9 @@ impl<'a> Publisher<'a> {
     ) -> Result<(Topology, Vec<Option<AtomIndex>>), TopologyEditError> {
         let input = &self.closure.members[0].state;
         let state = &self.closure.members[index].state;
-        let mut editor = self.input.to_editor();
+        let mut editor = self.input.edit();
+        // The tautomer states every hydrogen count itself.
+        editor.set_settles(false);
         editor.clear_perception();
         for id in self.cleared_ids().collect::<BTreeSet<_>>() {
             // Removing one of two linked elements never removes the other.
@@ -471,11 +479,11 @@ impl<'a> Publisher<'a> {
                 }
             }
         }
-        let (molecule, ids) = editor.finish_with_correspondence()?;
+        let (molecule, map) = editor.publish()?;
         let mut atom_map = vec![None; molecule.atom_count()];
-        for (&source, &published) in ids.atoms() {
-            if self.input.atom(source).is_some() {
-                atom_map[published.index()] = Some(source);
+        for (source, published) in map.atoms().iter().enumerate() {
+            if let (Some(published), true) = (published, source < self.input.atom_count()) {
+                atom_map[published.index()] = Some(AtomIndex::new(source as u32));
             }
         }
         Ok((molecule, atom_map))

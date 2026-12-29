@@ -139,7 +139,11 @@ impl Topology {
                 stereo,
             })
             .collect::<Vec<_>>();
-        Ok(Perception::merge(self.atom_count(), self.bond_count(), &parts))
+        Ok(Perception::merge(
+            self.atom_count(),
+            self.bond_count(),
+            &parts,
+        ))
     }
 }
 

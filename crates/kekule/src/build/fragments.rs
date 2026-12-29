@@ -2,11 +2,11 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
+use crate::build::placement::{default_fusion_bond, Fragment, FragmentKind, PlacementError};
 use crate::molecule::{Atom, BondOrder, Element};
-use crate::topology::TopologyEditor;
-use crate::topology::AtomIndex;
-use crate::structure::placement::{default_fusion_bond, Fragment, FragmentKind, PlacementError};
 use crate::structure::Positions;
+use crate::topology::AtomIndex;
+use crate::topology::TopologyEditor;
 
 mod library;
 
@@ -87,7 +87,7 @@ fn fragment_of(record: &Record) -> Fragment {
             .add_bond(AtomIndex::new(a), AtomIndex::new(b), order)
             .expect("bundled bonds join two atoms once");
     }
-    let molecule = editor.finish().expect("bundled fragments publish");
+    let (topology, _) = editor.finish().expect("bundled fragments publish");
     let points = record
         .atoms
         .iter()
@@ -101,17 +101,17 @@ fn fragment_of(record: &Record) -> Fragment {
     for (slot, locant) in locants.iter_mut().zip(record.locants) {
         *slot = Some(Box::from(*locant));
     }
-    let ring = (molecule.atom_ids())
+    let ring = (topology.atom_ids())
         .take(record.locants.len())
         .collect::<BTreeSet<_>>();
     let fusion = (record.kind == FragmentKind::Ring).then(|| {
-        default_fusion_bond(&molecule, &ring).expect("every bundled ring has a fusion bond")
+        default_fusion_bond(&topology, &ring).expect("every bundled ring has a fusion bond")
     });
     Fragment {
         name: record.name,
         kind: record.kind,
         pubchem_cid: record.pubchem_cid,
-        molecule,
+        topology,
         positions,
         attachment: AtomIndex::new(record.attachment),
         leaving: AtomIndex::new(record.leaving),

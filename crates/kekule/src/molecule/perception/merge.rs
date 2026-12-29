@@ -6,9 +6,7 @@ use super::{
     AromaticityPerception, CipPerception, Perception, Ring, RingBasisState, RingMembership,
     RingPerception, RingSet, ValencePerception,
 };
-use crate::molecule::delocalization::{
-    ConjugationPerception, ResonanceGroup, ResonancePerception,
-};
+use crate::molecule::delocalization::{ConjugationPerception, ResonanceGroup, ResonancePerception};
 use crate::molecule::StereoElementId;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -71,9 +69,13 @@ impl Perception {
                     bond_flags[part.bond(bond).index()] = true;
                 }
             }
-            let basis = all(&|p| p.rings.as_ref().is_some_and(|rings| rings.basis.is_some()))
-                .then(|| {
-                    let first = parts[0].perception.rings.as_ref().and_then(|r| r.basis.as_ref());
+            let basis =
+                all(&|p| p.rings.as_ref().is_some_and(|rings| rings.basis.is_some())).then(|| {
+                    let first = parts[0]
+                        .perception
+                        .rings
+                        .as_ref()
+                        .and_then(|r| r.basis.as_ref());
                     let first = first.expect("checked");
                     let mut rings = Vec::new();
                     let mut fallback = false;
@@ -86,8 +88,11 @@ impl Perception {
                             .expect("checked");
                         fallback |= basis.depth_first_fallback;
                         for ring in &basis.rings.rings {
-                            let mut ring_bonds =
-                                ring.bonds.iter().map(|&bond| part.bond(bond)).collect::<Vec<_>>();
+                            let mut ring_bonds = ring
+                                .bonds
+                                .iter()
+                                .map(|&bond| part.bond(bond))
+                                .collect::<Vec<_>>();
                             ring_bonds.sort_unstable();
                             rings.push(Ring {
                                 atoms: ring.atoms.iter().map(|&atom| part.atom(atom)).collect(),

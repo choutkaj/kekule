@@ -6,7 +6,7 @@ use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::structure::{
     AsStructureView, MoleculePlan, Positions, StructureSetError, StructureView,
 };
-use crate::topology::{AtomSelection, Topology, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, Topology};
 
 use super::imaging::{cell_error, checked_image, frame_lattice, positions, whole_error};
 use super::PeriodicError;
@@ -96,11 +96,10 @@ impl MoleculeImager {
     ///
     /// use kekule::math::{PeriodicCell, Point3, Vector3};
     /// use kekule::structure::{Positions, Geometry, StructureSet};
-    /// use kekule::{smiles, topology::Topology};
+    /// use kekule::smiles;
     /// use kekule::traj::{periodic::MoleculeImager, FrameBuffer, FrameView};
     ///
-    /// let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
-    /// let topology = Arc::new(Topology::from_molecule(molecule)?);
+    /// let topology = Arc::new(smiles::to_topology("[He]")?);
     /// let lengths = Vector3::new(1.0, 1.0, 1.0);
     /// let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
     /// // Between two frames, a helium atom crosses the x boundary of a 1 nm cell.

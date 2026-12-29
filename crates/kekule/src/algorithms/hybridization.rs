@@ -5,9 +5,11 @@
 
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::rdkit_outer_electrons;
-use crate::molecule::{Bond, BondOrder, ConjugationPerception, PerceptionError, PerceptionErrorKind, PerceptionStep};
-use crate::topology::Topology;
+use crate::molecule::{
+    Bond, BondOrder, ConjugationPerception, PerceptionError, PerceptionErrorKind, PerceptionStep,
+};
 use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs
 /// occupy.
@@ -160,7 +162,7 @@ impl AtomHybridizations {
 ///     atom_hybridizations, Hybridization, HybridizationModel,
 /// };
 ///
-/// let mut acid = kekule::smiles::to_molecules("CC(=O)O")?.remove(0);
+/// let mut acid = kekule::smiles::to_topology("CC(=O)O")?;
 /// acid.perceive()?;
 /// let hybridizations = atom_hybridizations(&acid, HybridizationModel::RdkitLike)?;
 /// let all: Vec<_> = hybridizations.iter().map(|(_, h)| h).collect();

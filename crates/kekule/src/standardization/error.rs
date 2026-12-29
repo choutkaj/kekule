@@ -1,8 +1,8 @@
 use std::fmt;
 
-use crate::topology::TopologyEditError;
 use crate::molecule::PerceptionError;
 use crate::substructure::SubstructureMatchError;
+use crate::topology::TopologyEditError;
 
 /// The molecules of a record could not be standardized.
 #[derive(Debug, Clone)]

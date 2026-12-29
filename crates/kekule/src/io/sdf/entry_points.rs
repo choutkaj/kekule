@@ -41,9 +41,9 @@ use crate::io::{
 /// use kekule::sdf;
 /// use kekule::structure::{Structure, Order, Positions};
 ///
-/// let water = kekule::smiles::to_molecules("O")?.remove(0);
+/// let water = kekule::smiles::to_topology("O")?;
 /// let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;
-/// let structure = Structure::from_molecule(water, &positions)?;
+/// let structure = Structure::new(water, positions)?;
 /// let (text, _) = sdf::write([&structure, &structure], Default::default())?;
 /// let records = sdf::parse_str(&text, Default::default())?
 ///     .records()

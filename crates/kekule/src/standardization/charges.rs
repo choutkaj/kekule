@@ -15,9 +15,9 @@ use super::mixture::{Edit, Mixture, Site, StandardizationChange};
 use super::options::StandardizationOptions;
 use crate::molecule::valence_model::is_rdkit_early_element;
 use crate::molecule::Element;
-use crate::topology::AtomIndex;
 use crate::query::QueryGraph;
 use crate::smarts;
+use crate::topology::AtomIndex;
 
 /// Name, acid and conjugate base, from the strongest acid to the weakest. The
 /// last atom of either pattern carries the proton or the charge.

@@ -78,7 +78,7 @@ pub(crate) enum DistanceUnit {
 pub(crate) enum Level {
     Residue,
     Chain,
-    Topology,
+    Molecule,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,8 +115,11 @@ pub(crate) enum Field {
     Chain,
     LabelChain,
     MolClass,
-    Instance,
-    Definition,
+    /// The position of the molecule holding the atom.
+    Molecule,
+    /// The class of that molecule among the unique molecules
+    /// ([`Topology::unique_molecules`](crate::topology::Topology::unique_molecules)).
+    UniqueMolecule,
 }
 
 /// What kind of value a field takes.
@@ -136,7 +139,7 @@ pub(crate) enum FieldType {
 impl Field {
     pub(crate) fn value_type(&self) -> FieldType {
         match self {
-            Self::Index | Self::Charge | Self::Isotope | Self::Instance | Self::Definition => {
+            Self::Index | Self::Charge | Self::Isotope | Self::Molecule | Self::UniqueMolecule => {
                 FieldType::Integer
             }
             Self::LabelResId => FieldType::Integer,

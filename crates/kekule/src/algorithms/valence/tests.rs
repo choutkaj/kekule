@@ -1,13 +1,16 @@
-use crate::molecule::{AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception, RingMembership, ValenceModel, ValenceValidation};
-use crate::topology::Topology;
-use crate::topology::TopologyEditor;
-use crate::topology::AtomIndex;
+use crate::molecule::{
+    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception,
+    RingMembership, ValenceModel, ValenceValidation,
+};
 use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
     valence as valence_api, valence::ValenceOptions,
 };
 use crate::smiles as smiles_api;
 use crate::test_fixtures::{read_smiles, represented_molecule_snapshot, CanonicalizeFixture};
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
 
 #[test]
 fn quadruple_bonds_contribute_four_to_both_endpoint_valences() {
@@ -18,7 +21,7 @@ fn quadruple_bonds_contribute_four_to_both_endpoint_valences() {
     let left = editor.add_atom(carbon.clone()).unwrap();
     let right = editor.add_atom(carbon).unwrap();
     let bond = editor.add_bond(left, right, BondOrder::Quadruple).unwrap();
-    let mut molecule = editor.finish().unwrap();
+    let mut molecule = editor.finish().unwrap().0;
     let represented = represented_molecule_snapshot(&molecule);
 
     valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
@@ -61,7 +64,7 @@ fn isolated_valence_state(
     atom.radical = radical;
     atom.hydrogens = hydrogens;
     let id = editor.add_atom(atom).unwrap();
-    (editor.finish().unwrap(), id)
+    (editor.finish().unwrap().0, id)
 }
 
 /// Builds an inference-enabled center whose hydrogens are `graph_hydrogens`
@@ -83,7 +86,7 @@ fn valence_state_with_graph_hydrogens(
             .unwrap();
         editor.add_bond(id, hydrogen, BondOrder::Single).unwrap();
     }
-    (editor.finish().unwrap(), id)
+    (editor.finish().unwrap().0, id)
 }
 
 #[test]
@@ -222,23 +225,22 @@ fn localized_aromatic_valence_replaces_previous_valence_transactionally() {
     let mut molecule = read_smiles("c1ccccc1").expect("benzene should interpret");
     let atom_ids = molecule.atom_ids().collect::<Vec<_>>();
     let bond_ids = molecule.bond_ids().collect::<Vec<_>>();
-    let previous = Perception::builder()
-        .with_valence(
-            ValenceModel::RdkitLike,
-            ValenceValidation::Strict,
-            atom_ids.iter().copied().map(|atom| (atom, 2)).collect(),
-        )
-        .expect("valid previous valence")
-        .with_rings(
-            RingMembership::from_flags(vec![true; atom_ids.len()], vec![true; bond_ids.len()]),
-            None,
-        )
-        .with_aromaticity(AromaticityModel::RdkitLike, atom_ids.clone(), bond_ids)
-        .expect("valid previous aromaticity")
-        .build();
-    molecule
-        .install_perception(previous.clone())
-        .expect("valid previous perception");
+    molecule.install_valence(
+        ValenceModel::RdkitLike,
+        ValenceValidation::Strict,
+        atom_ids.iter().copied().map(|atom| (atom, 2)).collect(),
+    );
+    molecule.install_ring_membership(RingMembership::from_flags(
+        vec![true; atom_ids.len()],
+        vec![true; bond_ids.len()],
+    ));
+    molecule.begin_aromaticity(AromaticityModel::RdkitLike);
+    for &atom in &atom_ids {
+        molecule.set_atom_aromatic(atom, true);
+    }
+    for bond in bond_ids {
+        molecule.set_bond_aromatic(bond, true);
+    }
     valence_api::perceive_valence(
         &mut molecule,
         ValenceModel::RdkitLike,
@@ -346,8 +348,8 @@ fn normalized_aromatic_systems_perceive_valence_before_rings_and_aromaticity() {
     let mut radical = read_smiles("c1ccccc1").expect("radical fixture syntax should interpret");
     crate::test_fixtures::edit(&mut radical, |editor| {
         let mut radical_carbon = editor.atom_mut(AtomIndex::new(0)).expect("radical carbon");
-        radical_carbon.radical = AtomRadical::new(1, Some(2));
-        radical_carbon.hydrogens = ImplicitHydrogens::Fixed(0);
+        radical_carbon.set_radical(AtomRadical::new(1, Some(2)));
+        radical_carbon.set_hydrogens(ImplicitHydrogens::Fixed(0));
     });
     assert_aromatic_valence_pipeline_for_molecule(
         "explicitly represented phenyl radical",
@@ -436,13 +438,15 @@ fn valence_ignores_preinstalled_semantic_aromaticity() {
     let mut with_aromaticity = without_aromaticity.clone();
     let aromatic_atoms = with_aromaticity.atom_ids().collect::<Vec<_>>();
     let aromatic_bonds = with_aromaticity.bond_ids().collect::<Vec<_>>();
-    let previous = Perception::builder()
-        .with_aromaticity(AromaticityModel::RdkitLike, aromatic_atoms, aromatic_bonds)
-        .expect("valid semantic aromaticity")
-        .build();
-    with_aromaticity
-        .install_perception(previous)
-        .expect("valid perception state");
+    with_aromaticity.replace_perception(Perception {
+        aromaticity: Some(crate::molecule::AromaticityPerception {
+            model: AromaticityModel::RdkitLike,
+            revision: AromaticityModel::RdkitLike.revision(),
+            atoms: aromatic_atoms.into_iter().collect(),
+            bonds: aromatic_bonds.into_iter().collect(),
+        }),
+        ..Perception::default()
+    });
 
     valence_api::perceive_valence(
         &mut without_aromaticity,
@@ -539,10 +543,19 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
 
 #[test]
 fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
-    let molecule = crate::smiles::to_molecules("C[CH2]O").unwrap().remove(0);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(0)), 1);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(1)), 2);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(2)), 1);
+    let molecule = crate::smiles::to_topology("C[CH2]O").unwrap();
+    assert_eq!(
+        super::explicit_valence(molecule.graph(), AtomIndex::new(0)),
+        1
+    );
+    assert_eq!(
+        super::explicit_valence(molecule.graph(), AtomIndex::new(1)),
+        2
+    );
+    assert_eq!(
+        super::explicit_valence(molecule.graph(), AtomIndex::new(2)),
+        1
+    );
     assert!(molecule.perception().valence().is_none());
     let mut editor = TopologyEditor::new();
     let mut nitrogen = Atom::new(Element::from_symbol("N").unwrap());
@@ -552,7 +565,13 @@ fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
         .add_atom(Atom::new(Element::from_symbol("Cu").unwrap()))
         .unwrap();
     editor.add_bond(left, right, BondOrder::Dative).unwrap();
-    let molecule = editor.finish().unwrap();
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(0)), 0);
-    assert_eq!(super::explicit_valence(molecule.graph(), AtomIndex::new(1)), 0);
+    let molecule = editor.finish().unwrap().0;
+    assert_eq!(
+        super::explicit_valence(molecule.graph(), AtomIndex::new(0)),
+        0
+    );
+    assert_eq!(
+        super::explicit_valence(molecule.graph(), AtomIndex::new(1)),
+        0
+    );
 }

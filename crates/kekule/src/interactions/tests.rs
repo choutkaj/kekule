@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::*;
 use crate::math::{Point3, Vector3};
 use crate::structure::{Positions, Structure};
-use crate::topology::{AtomSelection, Topology, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, Topology};
 use crate::units::{Angle, Length};
 
 /// Just inside and just outside a threshold.
@@ -16,7 +16,7 @@ const OUTSIDE: f64 = 1.0 + 1e-9;
 const NUDGE: f64 = 1e-6;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
-    let topology = crate::smiles::to_topology(smiles).expect("valid SMILES");
+    let topology = Arc::new(crate::smiles::to_topology(smiles).expect("valid SMILES"));
     assert_eq!(
         topology.atom_count(),
         points.len(),
@@ -28,11 +28,9 @@ fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
 }
 
 fn select(topology: &Arc<Topology>, atoms: impl IntoIterator<Item = usize>) -> AtomSelection {
-    AtomSelection::from_indices(
+    AtomSelection::from_atoms(
         Arc::clone(topology),
-        atoms
-            .into_iter()
-            .map(|atom| AtomIndex::new(atom as u32)),
+        atoms.into_iter().map(|atom| AtomIndex::new(atom as u32)),
     )
     .expect("valid atoms")
 }
@@ -188,7 +186,7 @@ fn classifies_features() {
     assert_eq!(halogens.hydrophobic_atoms().len(), 0);
     assert_eq!(halogens.metal_ligands().len(), 1);
     assert_eq!(features("CCO").hydrophobic_atoms().len(), 1);
-    assert!(features("CCO").unperceived_definitions().is_empty());
+    assert!(features("CCO").unperceived_molecules().is_empty());
 }
 
 #[test]
@@ -633,10 +631,7 @@ fn shared_across_threads() {
 fn reperceives_other_installed_models() {
     // Furan is aromatic under the default RDKit-like model but not under
     // MDL's: installed MDL aromaticity is not reused.
-    let mut furan = crate::smiles::to_molecules("c1ccoc1")
-        .unwrap()
-        .pop()
-        .unwrap();
+    let mut furan = crate::smiles::to_topology("c1ccoc1").unwrap();
     crate::algorithms::perceive_molecule(&mut furan).unwrap();
     crate::algorithms::perceive_aromaticity_in_place(
         &mut furan,
@@ -650,10 +645,48 @@ fn reperceives_other_installed_models() {
         .atoms()
         .next()
         .is_none());
-    let topology = Topology::from_molecule(furan).unwrap();
-    let features = InteractionFeatures::new(topology);
+    let features = InteractionFeatures::new(furan);
     assert_eq!(features.aromatic_rings().len(), 1);
-    assert!(features.unperceived_definitions().is_empty());
+    assert!(features.unperceived_molecules().is_empty());
+}
+
+#[test]
+fn unique_molecules_map_their_features_onto_members() {
+    // Classified once per unique molecule and mapped onto each member, the
+    // features equal those classified from the perceived topology as a
+    // whole, in the same order.
+    let source = "OC(=O)c1ccccc1.O.OC(=O)c1ccccc1.[NH3+]CC";
+    let unperceived = InteractionFeatures::new(crate::smiles::to_topology(source).unwrap());
+    let mut perceived = crate::smiles::to_topology(source).unwrap();
+    perceived.perceive().unwrap();
+    let perceived = InteractionFeatures::new(perceived);
+    let summary = |features: &InteractionFeatures| {
+        (
+            features
+                .donors()
+                .map(|donor| (donor.atom(), donor.implicit_hydrogen_count()))
+                .collect::<Vec<_>>(),
+            features.acceptors().to_vec(),
+            features
+                .charged_groups()
+                .map(|group| (group.sign(), group.atoms().to_vec()))
+                .collect::<Vec<_>>(),
+            features
+                .aromatic_rings()
+                .map(|ring| ring.atoms().to_vec())
+                .collect::<Vec<_>>(),
+            features.hydrophobic_atoms().to_vec(),
+        )
+    };
+    let (donors, _, groups, rings, _) = summary(&unperceived);
+    assert_eq!(summary(&unperceived), summary(&perceived));
+    // The acids are deprotonated at pH 7, so the water and the ammonium
+    // donate; the groups are both carboxylates and the ammonium.
+    assert_eq!(donors.len(), 2);
+    assert_eq!(groups.len(), 3);
+    assert_eq!(rings.len(), 2);
+    assert_eq!(rings[1].iter().min(), Some(&AtomIndex::new(13)));
+    assert!(unperceived.unperceived_molecules().is_empty());
 }
 
 /// The hydrophobic contacts found, as atom index pairs.

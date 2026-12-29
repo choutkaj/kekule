@@ -1,6 +1,6 @@
 use super::{compare, compare_integer_real, value_matches, Bits, Value, ValueRanges};
 use crate::selection_language::ast::{Literal, ValueMatch};
-use crate::topology::{AtomSelection, Topology, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection};
 use std::cmp::Ordering::{Equal, Greater, Less};
 use std::sync::Arc;
 
@@ -126,8 +126,7 @@ fn bits_set_ranges_a_word_at_a_time() {
 
 #[test]
 fn host_selections_become_their_bits() {
-    let molecules = crate::smiles::to_molecules(&["C"; 300].join(".")).unwrap();
-    let topology = Arc::new(Topology::from_molecules(molecules).unwrap());
+    let topology = Arc::new(crate::smiles::to_topology(&["C"; 300].join(".")).unwrap());
     let runs: [&[std::ops::Range<usize>]; 6] = [
         &[],
         &[0..150, 150..300],
@@ -138,11 +137,9 @@ fn host_selections_become_their_bits() {
     ];
     for ranges in runs {
         let indices = ranges.iter().cloned().flatten().collect::<Vec<_>>();
-        let selection = AtomSelection::from_indices(
+        let selection = AtomSelection::from_atoms(
             Arc::clone(&topology),
-            indices
-                .iter()
-                .map(|&index| AtomIndex::new(index as u32)),
+            indices.iter().map(|&index| AtomIndex::new(index as u32)),
         )
         .unwrap();
         let bits = Bits::of_selection(&selection);

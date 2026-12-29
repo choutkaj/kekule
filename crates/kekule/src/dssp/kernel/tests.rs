@@ -7,6 +7,17 @@ fn serial() -> ScopedThreads {
     ScopedThreads::new(NonZeroUsize::MIN)
 }
 
+/// A topology of one chain, the chain [`backbone`]'s residues name.
+fn one_chain() -> Topology {
+    let mut editor = crate::smiles::to_topology("C").unwrap().into_editor();
+    let chain = editor.add_chain("A", None).unwrap();
+    let residue = editor.add_residue(chain, "GLY", None, None, None).unwrap();
+    editor
+        .set_atom_residue(AtomIndex::new(0), Some(residue))
+        .unwrap();
+    editor.publish().unwrap().0
+}
+
 fn backbone(count: usize) -> Vec<BackboneResidue> {
     (0..count)
         .zip(0..=u32::MAX)
@@ -324,7 +335,7 @@ fn ladder_limit_bounds_provisional_topology_before_bulge_merging() {
     insert_bond(&mut residues[7].acceptors, 3, -1.0);
 
     assert!(matches!(
-        calculate_beta_sheets(&Hierarchy::default(), &residues, &candidates(10, &[(2, 5), (4, 7)]), 1, &serial(), None),
+        calculate_beta_sheets(&one_chain(), &residues, &candidates(10, &[(2, 5), (4, 7)]), 1, &serial(), None),
         Err(DsspError::LimitExceeded(limit))
             if limit == LimitExceeded::first_beyond(Resource::Ladders, 1)
     ));
@@ -336,7 +347,7 @@ fn parallel_and_antiparallel_bridge_formulas_are_distinct() {
     insert_bond(&mut parallel[3].acceptors, 5, -1.0);
     insert_bond(&mut parallel[5].acceptors, 1, -1.0);
     let sheets = calculate_beta_sheets(
-        &Hierarchy::default(),
+        &one_chain(),
         &parallel,
         &candidates(8, &[(2, 5)]),
         1,
@@ -353,7 +364,7 @@ fn parallel_and_antiparallel_bridge_formulas_are_distinct() {
     insert_bond(&mut antiparallel[2].acceptors, 5, -1.0);
     insert_bond(&mut antiparallel[5].acceptors, 2, -1.0);
     let sheets = calculate_beta_sheets(
-        &Hierarchy::default(),
+        &one_chain(),
         &antiparallel,
         &candidates(8, &[(2, 5)]),
         1,
@@ -365,7 +376,7 @@ fn parallel_and_antiparallel_bridge_formulas_are_distinct() {
         .is_some_and(|partner| !partner.parallel && partner.partner == 5));
     assert_eq!(
         calculate_beta_sheets(
-            &Hierarchy::default(),
+            &one_chain(),
             &backbone(8),
             &candidates(8, &[]),
             0,

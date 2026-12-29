@@ -9,14 +9,17 @@ use crate::io::{
     SourceStereoBondMark,
 };
 use crate::math::Point3;
-use crate::molecule::{AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Molecule, Perception, StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId, ValenceModel};
-use crate::topology::TopologyEditor;
-use crate::topology::{AtomIndex, BondIndex};
+use crate::molecule::{
+    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception,
+    StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId, ValenceModel,
+};
 use crate::perception::{rings as rings_api, rings::RingPerceptionOptions, valence as valence_api};
 use crate::sdf::{SdfParseOptions, SdfRecordInterpretation};
 use crate::smiles::SmilesInterpretationReport;
 use crate::structure::{Positions, Structure};
+use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::{molfile, sdf, smiles as smiles_api};
+use std::sync::Arc;
 
 /// The typed detail of a failed format operation.
 pub(crate) fn error_detail<T>(
@@ -64,9 +67,8 @@ pub(crate) fn oxygen() -> Atom {
     Atom::new(Element::from_symbol("O").expect("oxygen should be available"))
 }
 
-pub(crate) fn read_smiles(input: &str) -> Result<Molecule, Box<dyn std::error::Error>> {
-    let document = smiles_api::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_molecule()?)
+pub(crate) fn read_smiles(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    Ok(smiles_api::to_topology(input)?)
 }
 
 /// Reads `input` and asserts `orientation` at the atom `center` over
@@ -77,8 +79,8 @@ pub(crate) fn read_smiles_asserting(
     center: u32,
     carriers: [crate::molecule::StereoCarrier; 4],
     orientation: crate::molecule::TetrahedralOrientation,
-) -> Molecule {
-    let mut editor = read_smiles(input).expect("test SMILES reads").to_editor();
+) -> Topology {
+    let mut editor = read_smiles(input).expect("test SMILES reads").into_editor();
     editor
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
             crate::molecule::TetrahedralStereo {
@@ -88,20 +90,24 @@ pub(crate) fn read_smiles_asserting(
             },
         )))
         .expect("test assertion is valid");
-    editor.finish().expect("test molecule publishes")
+    editor.finish().expect("test molecule publishes").0
 }
 
+/// Reads each molecule of `input` as its own topology.
 pub(crate) fn read_smiles_components(
     input: &str,
-) -> Result<Vec<Molecule>, Box<dyn std::error::Error>> {
-    let document = smiles_api::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_molecules())
+) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
+    let topology = read_smiles(input)?;
+    Ok(topology
+        .molecules()
+        .map(|molecule| molecule.to_topology().0)
+        .collect())
 }
 
 pub(crate) fn read_smiles_component(
     input: &str,
     component: usize,
-) -> Result<Molecule, Box<dyn std::error::Error>> {
+) -> Result<Topology, Box<dyn std::error::Error>> {
     read_smiles_components(input)?
         .into_iter()
         .nth(component)
@@ -114,12 +120,12 @@ pub(crate) fn read_smiles_component(
         })
 }
 
-pub(crate) fn perceive(molecule: &mut Molecule) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn perceive(molecule: &mut Topology) -> Result<(), Box<dyn std::error::Error>> {
     molecule.perceive()?;
     Ok(())
 }
 
-pub(crate) fn canonical_smiles_round_trip(molecule: &Molecule) -> (String, Molecule) {
+pub(crate) fn canonical_smiles_round_trip(molecule: &Topology) -> (String, Topology) {
     let written = smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("canonical SMILES should write: {error}"));
@@ -132,9 +138,9 @@ pub(crate) fn canonical_smiles_round_trip(molecule: &Molecule) -> (String, Molec
 
 pub(crate) fn read_smiles_with_report(
     input: &str,
-) -> Result<(Molecule, SmilesInterpretationReport), Box<dyn std::error::Error>> {
+) -> Result<(Topology, SmilesInterpretationReport), Box<dyn std::error::Error>> {
     let document = smiles_api::parse_str(input, Default::default())?;
-    Ok(document.interpret(Default::default())?.into_parts()?)
+    Ok(document.interpret(Default::default())?.into_parts())
 }
 
 pub(crate) trait CanonicalizeFixture {
@@ -146,9 +152,9 @@ pub(crate) trait CanonicalizeFixture {
     ) -> Result<NormalizationReport, NormalizationError>;
 }
 
-/// Applies a structural edit to a published test molecule in place, without
-/// publication's checks, as crate code once could on the molecule directly.
-pub(crate) fn edit<R>(molecule: &mut Molecule, edit: impl FnOnce(&mut TopologyEditor) -> R) -> R {
+/// Applies a structural edit to a published test topology in place, without
+/// publication's checks.
+pub(crate) fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEditor) -> R) -> R {
     let mut editor = molecule.clone().into_editor();
     let result = edit(&mut editor);
     *molecule = editor.into_unchecked();
@@ -156,19 +162,19 @@ pub(crate) fn edit<R>(molecule: &mut Molecule, edit: impl FnOnce(&mut TopologyEd
 }
 
 /// Runs `f` on a draft that has deleted nothing, through an unchecked
-/// published copy whose IDs equal the draft's, keeping what `f` installs.
-pub(crate) fn on_draft<R>(editor: &mut TopologyEditor, f: impl FnOnce(&mut Molecule) -> R) -> R {
+/// published copy whose indices equal the draft's, keeping what `f` installs.
+pub(crate) fn on_draft<R>(editor: &mut TopologyEditor, f: impl FnOnce(&mut Topology) -> R) -> R {
     assert!(
         !editor.graph().has_deleted(),
         "draft IDs must survive publication"
     );
-    let mut molecule = std::mem::take(editor).into_unchecked();
-    let result = f(&mut molecule);
-    *editor = molecule.into_editor();
+    let mut topology = std::mem::take(editor).into_unchecked();
+    let result = f(&mut topology);
+    *editor = topology.into_editor();
     result
 }
 
-impl CanonicalizeFixture for Molecule {
+impl CanonicalizeFixture for Topology {
     fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, NormalizationError> {
         edit(self, |editor| editor.canonicalize_fixture())
     }
@@ -196,10 +202,10 @@ impl CanonicalizeFixture for TopologyEditor {
     }
 }
 
-pub(crate) fn read_molfile(input: &str) -> Result<Molecule, Box<dyn std::error::Error>> {
+pub(crate) fn read_molfile(input: &str) -> Result<Topology, Box<dyn std::error::Error>> {
     let document = molfile::parse_str(input, Default::default())?;
-    let molecules = document.interpret(Default::default())?.into_molecules();
-    exactly_one(molecules, "molfile")
+    let topology = document.interpret(Default::default())?.into_topology();
+    exactly_one(Arc::unwrap_or_clone(topology), "molfile")
 }
 
 /// The stage at which malformed input fails.
@@ -232,20 +238,11 @@ pub(crate) fn molfile_failure(input: &str) -> (FailureStage, DiagnosticKind, Opt
 
 pub(crate) fn read_molfile_with_report(
     input: &str,
-) -> Result<(Molecule, molfile::MolfileInterpretationReport), Box<dyn std::error::Error>> {
+) -> Result<(Topology, molfile::MolfileInterpretationReport), Box<dyn std::error::Error>> {
     let document = molfile::parse_str(input, Default::default())?;
-    let (structure, mut reports, _) = document.interpret(Default::default())?.into_parts();
-    if reports.len() != 1 {
-        return Err(format!("expected one molfile component, found {}", reports.len()).into());
-    }
-    let molecule = structure
-        .topology()
-        .instances()
-        .next()
-        .expect("one component")
-        .molecule()
-        .clone();
-    Ok((molecule, reports.pop().expect("length checked")))
+    let (structure, report, _) = document.interpret(Default::default())?.into_parts();
+    let topology = exactly_one(structure.topology().clone(), "molfile")?;
+    Ok((topology, report))
 }
 
 pub(crate) fn read_sdf_records(
@@ -266,78 +263,62 @@ pub(crate) fn read_sdf_records_with_options(
         .collect::<Result<_, _>>()?)
 }
 
-pub(crate) fn read_sdf_molecules(input: &str) -> Result<Vec<Molecule>, Box<dyn std::error::Error>> {
+pub(crate) fn read_sdf_molecules(input: &str) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
     read_sdf_records(input)?
         .into_iter()
-        .map(|record| exactly_one(record.into_molecules(), "SDF record"))
+        .map(|record| exactly_one(record.structure().topology().clone(), "SDF record"))
         .collect::<Result<Vec<_>, _>>()
 }
 
 pub(crate) fn read_sdf_molecules_with_options(
     input: &str,
     options: SdfParseOptions,
-) -> Result<Vec<Molecule>, Box<dyn std::error::Error>> {
+) -> Result<Vec<Topology>, Box<dyn std::error::Error>> {
     read_sdf_records_with_options(input, options)?
         .into_iter()
-        .map(|record| exactly_one(record.into_molecules(), "SDF record"))
+        .map(|record| exactly_one(record.structure().topology().clone(), "SDF record"))
         .collect::<Result<Vec<_>, _>>()
 }
 
-fn exactly_one(
-    mut molecules: Vec<Molecule>,
-    source: &str,
-) -> Result<Molecule, Box<dyn std::error::Error>> {
-    if molecules.len() != 1 {
-        return Err(format!(
-            "expected one molecule from {source}, found {}",
-            molecules.len()
-        )
-        .into());
+/// `topology`, which must hold exactly one molecule.
+fn exactly_one(topology: Topology, source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
+    let count = topology.molecule_count();
+    if count != 1 {
+        return Err(format!("expected one molecule from {source}, found {count}").into());
     }
-    Ok(molecules.pop().expect("length checked"))
+    Ok(topology)
 }
 
 pub(crate) trait MolfileInterpretationTestExt {
-    fn report(&self) -> &molfile::MolfileInterpretationReport;
-    fn into_molecule(self) -> Molecule;
+    fn into_molecule(self) -> Topology;
 }
 
 impl MolfileInterpretationTestExt for molfile::MolfileInterpretation {
-    fn report(&self) -> &molfile::MolfileInterpretationReport {
-        assert_eq!(
-            self.reports().len(),
-            1,
-            "test fixture must have one component"
-        );
-        &self.reports()[0]
-    }
-
-    fn into_molecule(self) -> Molecule {
-        let mut molecules = self.into_molecules();
-        assert_eq!(molecules.len(), 1, "test fixture must have one component");
-        molecules.pop().expect("length checked")
+    fn into_molecule(self) -> Topology {
+        exactly_one(Arc::unwrap_or_clone(self.into_topology()), "molfile")
+            .unwrap_or_else(|error| panic!("test fixture must have one molecule: {error}"))
     }
 }
 
 pub(crate) trait SdfRecordTestExt {
-    fn molecule(&self) -> &Molecule;
+    fn molecule(&self) -> &Topology;
 }
 
 impl SdfRecordTestExt for SdfRecordInterpretation {
-    fn molecule(&self) -> &Molecule {
-        let mut molecules = self.molecules();
-        let molecule = molecules.next().expect("test record must have a component");
-        assert!(
-            molecules.next().is_none(),
-            "test record must have one component"
+    fn molecule(&self) -> &Topology {
+        let topology = self.structure().topology();
+        assert_eq!(
+            topology.molecule_count(),
+            1,
+            "test record must have one molecule"
         );
-        molecule
+        topology
     }
 }
 
-pub(crate) fn test_structure(molecule: &Molecule) -> Structure {
-    let positions = test_positions(vec![Point3::default(); molecule.atom_count()]);
-    Structure::from_molecule(molecule.clone(), &positions).expect("test structure builds")
+pub(crate) fn test_structure(topology: &Topology) -> Structure {
+    let positions = test_positions(vec![Point3::default(); topology.atom_count()]);
+    Structure::new(topology.clone(), positions).expect("test structure builds")
 }
 
 pub(crate) fn element_atom(symbol: &str) -> Atom {
@@ -356,10 +337,10 @@ pub(crate) fn charged_atom(symbol: &str, formal_charge: i8) -> Atom {
     atom
 }
 
-pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Molecule, Positions, BondIndex) {
+pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Topology, Positions, BondIndex) {
     // Explicit sp2 endpoints: Br-C(=O)-C(=S)-Cl. This tests the opted-in
     // coordinate axis geometry without inventing aromatic perception flags.
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = TopologyEditor::new();
     let left = mol
         .add_atom(aromatic_carbon_no_hydrogens())
         .expect("atom identifier capacity");
@@ -406,7 +387,7 @@ pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Molecule, Posit
         right_other_point,
     ])
     .unwrap();
-    let mol = mol.finish().expect("connected axis molecule");
+    let (mol, _) = mol.finish().expect("axis molecule");
     (mol, positions, axis)
 }
 
@@ -417,9 +398,9 @@ pub(crate) fn test_positions(points: Vec<Point3>) -> Positions {
 pub(crate) fn ring_molecule(
     symbols: &[&str],
     orders: &[BondOrder],
-) -> (Molecule, Vec<AtomIndex>, Vec<BondIndex>) {
+) -> (Topology, Vec<AtomIndex>, Vec<BondIndex>) {
     assert_eq!(symbols.len(), orders.len());
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = TopologyEditor::new();
     let atoms = symbols
         .iter()
         .map(|symbol| {
@@ -437,7 +418,7 @@ pub(crate) fn ring_molecule(
                 .expect("ring bond should be valid"),
         );
     }
-    (mol.finish().expect("connected ring molecule"), atoms, bonds)
+    (mol.finish().expect("ring molecule").0, atoms, bonds)
 }
 
 pub(crate) fn sorted_atom_ids(ids: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
@@ -475,7 +456,7 @@ struct RepresentedStereoElementSnapshot {
     group: Option<StereoGroupId>,
 }
 
-/// Complete primary molecule state, excluding only `Perception`.
+/// Complete represented chemistry, excluding only `Perception`.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct RepresentedMoleculeSnapshot {
     atoms: Vec<Option<RepresentedAtomSnapshot>>,
@@ -485,7 +466,7 @@ pub(crate) struct RepresentedMoleculeSnapshot {
     stereo_groups: Vec<Option<StereoGroup>>,
 }
 
-pub(crate) fn represented_molecule_snapshot(molecule: &Molecule) -> RepresentedMoleculeSnapshot {
+pub(crate) fn represented_molecule_snapshot(molecule: &Topology) -> RepresentedMoleculeSnapshot {
     RepresentedMoleculeSnapshot {
         atoms: molecule
             .atoms()
@@ -504,8 +485,8 @@ pub(crate) fn represented_molecule_snapshot(molecule: &Molecule) -> RepresentedM
             .bonds()
             .map(|(_, bond)| {
                 Some(RepresentedBondSnapshot {
-                    a: bond.a,
-                    b: bond.b,
+                    a: bond.a(),
+                    b: bond.b(),
                     order: bond.order,
                 })
             })
@@ -557,7 +538,7 @@ pub(crate) fn deterministic_text_mutations(seed: &str) -> Vec<String> {
     mutations
 }
 
-pub(crate) fn mark_all_fresh(mol: &mut Molecule) {
+pub(crate) fn mark_all_fresh(mol: &mut Topology) {
     let _ = valence_api::perceive_valence(mol, ValenceModel::RdkitLike, Default::default());
     rings_api::perceive_rings(mol, RingPerceptionOptions::membership_only())
         .expect("membership perception cannot fail");
@@ -570,7 +551,7 @@ pub(crate) fn mark_all_fresh(mol: &mut Molecule) {
     mol.begin_aromaticity(AromaticityModel::RdkitLike);
 }
 
-pub(crate) fn assert_all_stale(mol: &Molecule) {
+pub(crate) fn assert_all_stale(mol: &Topology) {
     assert_perception_stale(mol.perception());
 }
 
@@ -586,7 +567,7 @@ fn assert_perception_stale(perception: &Perception) {
 }
 
 pub(crate) fn tetrahedral_marked_graph() -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let carriers = ["F", "Cl", "Br", "I"]
         .into_iter()

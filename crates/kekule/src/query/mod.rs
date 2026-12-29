@@ -29,7 +29,7 @@
 //! use kekule::query::{AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryGraph};
 //! use kekule::{smarts, smiles, substructure};
 //!
-//! let mut target = smiles::to_molecules("CCO")?.pop().unwrap();
+//! let mut target = smiles::to_topology("CCO")?;
 //! target.perceive()?;
 //! let parsed = smarts::parse_str("[#6]-[#8]", Default::default())?;
 //!

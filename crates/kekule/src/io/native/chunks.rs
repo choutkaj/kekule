@@ -4,22 +4,7 @@
 /// chunk, a lowercase one an ancillary chunk.
 pub(super) type Tag = [u8; 4];
 
-/// One molecule's represented chemistry and properties.
-pub(super) const MOLE: Tag = *b"MOLE";
-/// A molecule's valence perception.
-pub(super) const PVAL: Tag = *b"pval";
-/// A molecule's ring perception.
-pub(super) const PRNG: Tag = *b"prng";
-/// A molecule's aromaticity perception.
-pub(super) const PARO: Tag = *b"paro";
-/// A molecule's conjugation perception.
-pub(super) const PCNJ: Tag = *b"pcnj";
-/// A molecule's resonance perception.
-pub(super) const PRES: Tag = *b"pres";
-/// A molecule's CIP descriptors.
-pub(super) const PCIP: Tag = *b"pcip";
-/// A topology's definitions, instances, atom order, hierarchy, and
-/// properties.
+/// A topology's atoms, bonds, stereo, hierarchy, and properties.
 pub(super) const TOPO: Tag = *b"TOPO";
 /// One geometry.
 pub(super) const GEOM: Tag = *b"GEOM";
@@ -34,9 +19,7 @@ pub(super) const PROV: Tag = *b"PROV";
 pub(super) const KEND: Tag = *b"KEND";
 
 /// Every chunk tag this Kekule reads, in no particular order.
-pub(super) const KNOWN: [Tag; 12] = [
-    MOLE, PVAL, PRNG, PARO, PCNJ, PRES, PCIP, TOPO, GEOM, SSET, GEXT, PROV,
-];
+pub(super) const KNOWN: [Tag; 5] = [TOPO, GEOM, SSET, GEXT, PROV];
 
 /// The payload bytes of every block of a chunk but its last.
 pub(super) const BLOCK_BYTES: usize = 65_536;

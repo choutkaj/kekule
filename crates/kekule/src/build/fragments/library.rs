@@ -1,7 +1,7 @@
 //! The fragment library, written by `tools/fragments/build_fragments.py`
 //! from PubChem 3D records: see `tools/fragments/README.md`. Do not edit.
 use super::Record;
-use crate::structure::placement::FragmentKind;
+use crate::build::placement::FragmentKind;
 
 // Some coordinates happen to be close to a constant such as pi/8.
 #[allow(clippy::approx_constant)]

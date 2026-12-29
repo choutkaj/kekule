@@ -27,11 +27,10 @@
 //!
 //! use kekule::math::{PeriodicCell, Point3, Vector3};
 //! use kekule::structure::{Positions, Geometry, StructureSet};
-//! use kekule::{smiles, topology::Topology};
+//! use kekule::smiles;
 //! use kekule::traj::periodic;
 //!
-//! let molecule = smiles::to_molecules("CC")?.pop().unwrap();
-//! let topology = Arc::new(Topology::from_molecule(molecule)?);
+//! let topology = Arc::new(smiles::to_topology("CC")?);
 //! let lengths = Vector3::new(1.0, 1.0, 1.0);
 //! let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
 //! let points = vec![Point3::new(0.125, 0.0, 0.0), Point3::new(0.875, 0.0, 0.0)];

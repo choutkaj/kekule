@@ -2,13 +2,11 @@
 
 use std::fmt;
 
-use crate::failure::{Cancelled, Capitalized, IndexOutOfRange, LimitExceeded};
+use crate::failure::{Cancelled, IndexOutOfRange, LimitExceeded};
 use crate::molecule::valence_model::ValenceViolation;
-use crate::molecule::{StereoDescriptor, StereoElementId, UnknownHydrogenCount};
+use crate::molecule::UnknownHydrogenCount;
 use crate::topology::TopologyEditError;
 use crate::topology::{AtomIndex, BondIndex};
-
-use super::{DelocalizationViolation, MalformedRingReason, PerceptionComponent};
 
 /// The perception step that failed.
 #[non_exhaustive]
@@ -29,9 +27,6 @@ pub enum PerceptionStep {
     /// Explicit enumeration of resonance contributors, and building one of
     /// them as a molecule.
     ResonanceStructures,
-    /// Building a detached [`Perception`](crate::perception::Perception) or
-    /// installing one on a molecule.
-    Install,
 }
 
 impl PerceptionStep {
@@ -45,7 +40,6 @@ impl PerceptionStep {
             Self::Resonance => "Cannot perceive resonance",
             Self::Hybridization => "Cannot assign hybridization",
             Self::ResonanceStructures => "Cannot enumerate resonance structures",
-            Self::Install => "Cannot install perception",
         }
     }
 
@@ -59,7 +53,6 @@ impl PerceptionStep {
             Self::Resonance => "Resonance perception",
             Self::Hybridization => "Hybridization assignment",
             Self::ResonanceStructures => "Resonance enumeration",
-            Self::Install => "Perception installation",
         }
     }
 
@@ -73,7 +66,6 @@ impl PerceptionStep {
             Self::Resonance => "resonance",
             Self::Hybridization => "hybridization",
             Self::ResonanceStructures => "resonance structures",
-            Self::Install => "perception",
         }
     }
 }
@@ -87,7 +79,7 @@ impl PerceptionStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionErrorKind {
     /// The step needs another step's section, which is not installed.
-    /// [`Topology::perceive`](crate::molecule::Topology::perceive) installs
+    /// [`Topology::perceive`](crate::topology::Topology::perceive) installs
     /// every section.
     Missing(PerceptionStep),
     /// An atom's implicit hydrogen count is inferred and not perceived.
@@ -102,7 +94,7 @@ pub enum PerceptionErrorKind {
     LimitExceeded(LimitExceeded),
     /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
     /// the step. Only a cancellable form, such as
-    /// [`Topology::perceive_with`](crate::molecule::Topology::perceive_with),
+    /// [`Topology::perceive_with`](crate::topology::Topology::perceive_with),
     /// reports it. The error keeps `Cancelled` as its source.
     Cancelled(Cancelled),
     /// The candidate ring basis did not cover every cyclic bond;
@@ -137,72 +129,10 @@ pub enum PerceptionErrorKind {
     /// Publishing a resonance contributor's molecule failed. The source is
     /// the [`TopologyEditError`].
     ContributorPublication,
-    /// An atom or bond was repeated in conjugation membership.
-    DuplicateConjugationMember,
-    /// A component contains more entries than fixed-width stable IDs can
-    /// address.
-    ComponentCapacityExceeded(PerceptionComponent),
-    /// One atom has more than one inferred-hydrogen assignment.
-    DuplicateInferredHydrogen(AtomIndex),
-    /// One aromatic atom is listed more than once.
-    DuplicateAromaticAtom(AtomIndex),
-    /// One aromatic bond is listed more than once.
-    DuplicateAromaticBond(BondIndex),
-    /// One stereo element has more than one CIP descriptor assignment.
-    DuplicateCipDescriptor(StereoElementId),
-    /// Conjugation or its group partition is structurally inconsistent.
-    InvalidDelocalization(DelocalizationViolation),
-    /// An atom reference is not live.
-    InvalidAtomId(AtomIndex),
-    /// Valence assigns inferred hydrogens to an atom whose implicit count is
-    /// fixed.
-    InferredHydrogensOnFixedAtom(AtomIndex),
-    /// A bond reference is not live.
-    InvalidBondId(BondIndex),
-    /// A stereo-element reference is not live.
-    InvalidStereoElementId(StereoElementId),
-    /// A descriptor uses a different stereo geometry than its represented
-    /// focus.
-    IncompatibleStereoDescriptor {
-        /// The stereo element being described.
-        element: StereoElementId,
-        /// The incompatible descriptor.
-        descriptor: StereoDescriptor,
-    },
-    /// Ring atom flags do not cover the molecule's exact stable atom slots.
-    RingAtomSlotCountMismatch {
-        /// Required molecule atom-slot count.
-        expected: usize,
-        /// Supplied flag count.
-        actual: usize,
-    },
-    /// Ring bond flags do not cover the molecule's exact stable bond slots.
-    RingBondSlotCountMismatch {
-        /// Required molecule bond-slot count.
-        expected: usize,
-        /// Supplied flag count.
-        actual: usize,
-    },
-    /// An installed ring is not a coherent simple graph cycle.
-    MalformedRing {
-        /// Zero-based ring position in the detached basis.
-        ring: usize,
-        /// Structural failure.
-        reason: MalformedRingReason,
-    },
-    /// A ring atom is absent from installed membership.
-    InconsistentRingAtomMembership(AtomIndex),
-    /// A ring bond is absent from installed membership.
-    InconsistentRingBondMembership(BondIndex),
-    /// Membership marks an atom not covered by the installed basis.
-    RingAtomMissingFromBasis(AtomIndex),
-    /// Membership marks a bond not covered by the installed basis.
-    RingBondMissingFromBasis(BondIndex),
 }
 
 /// A perception step failed: valence, rings, aromaticity, conjugation,
-/// resonance, hybridization, resonance enumeration, or building and
-/// installing a detached [`Perception`](crate::perception::Perception).
+/// resonance, hybridization, or resonance enumeration.
 ///
 /// [`Self::step`] names the step and [`Self::kind`] what went wrong. A
 /// failure of perception over a topology, such as
@@ -261,11 +191,6 @@ impl PerceptionError {
         Self::new(step, PerceptionErrorKind::Cancelled(Cancelled))
     }
 
-    /// The step of an install or a build of a detached perception failed.
-    pub(crate) const fn install(kind: PerceptionErrorKind) -> Self {
-        Self::new(PerceptionStep::Install, kind)
-    }
-
     /// Strict valence validation found `violations`, one per atom.
     pub(crate) fn invalid_valence(violations: Vec<ValenceViolation>) -> Self {
         Self {
@@ -311,12 +236,19 @@ impl PerceptionError {
     /// whose atoms and bonds `atoms` and `bonds` are, by this failure's
     /// indices.
     pub(crate) fn in_molecule(
-        mut self,
+        self,
         molecule: usize,
-        atoms: &[crate::topology::AtomIndex],
+        atoms: &[AtomIndex],
         bonds: &[BondIndex],
     ) -> Self {
-        self.molecule = u32::try_from(molecule).ok();
+        let mut error = self.mapped(atoms, bonds);
+        error.molecule = u32::try_from(molecule).ok();
+        error
+    }
+
+    /// The same failure with its atoms and bonds renamed: this failure's
+    /// atom `k` is `atoms[k]` and its bond `k` is `bonds[k]`.
+    pub(crate) fn mapped(mut self, atoms: &[AtomIndex], bonds: &[BondIndex]) -> Self {
         self.detail = match self.detail {
             Detail::Violations(violations) => Detail::Violations(
                 violations
@@ -330,6 +262,24 @@ impl PerceptionError {
             ),
             Detail::Bonds(found) => {
                 Detail::Bonds(found.iter().map(|bond| bonds[bond.index()]).collect())
+            }
+            other => other,
+        };
+        self.kind = match self.kind {
+            PerceptionErrorKind::UnknownHydrogenCount(unknown) => {
+                PerceptionErrorKind::UnknownHydrogenCount(UnknownHydrogenCount::new(
+                    atoms[unknown.atom().index()],
+                ))
+            }
+            PerceptionErrorKind::UndirectedDativeBond {
+                bond,
+                atoms: [a, b],
+            } => PerceptionErrorKind::UndirectedDativeBond {
+                bond: bonds[bond.index()],
+                atoms: [atoms[a.index()], atoms[b.index()]],
+            },
+            PerceptionErrorKind::UnsupportedBond(bond) => {
+                PerceptionErrorKind::UnsupportedBond(bonds[bond.index()])
             }
             other => other,
         };
@@ -377,19 +327,19 @@ impl PerceptionError {
         }
     }
 
-    /// Writes the leading sentence's subject, with the definition if any.
+    /// Writes the leading sentence's subject, with the molecule if any.
     fn write_operation(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.step.operation())?;
-        self.write_definition(formatter)
+        self.write_molecule(formatter)
     }
 
-    /// Writes the step's leading clause, with the definition if any.
+    /// Writes the step's leading clause, with the molecule if any.
     fn write_lead(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(self.step.lead())?;
-        self.write_definition(formatter)
+        self.write_molecule(formatter)
     }
 
-    fn write_definition(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn write_molecule(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.molecule {
             Some(raw) => write!(formatter, " in molecule {raw}"),
             None => Ok(()),
@@ -465,7 +415,7 @@ impl fmt::Display for PerceptionError {
             }
             Kind::IncompatibleRingBasis => {
                 formatter.write_str("Cannot perceive MDL aromaticity")?;
-                self.write_definition(formatter)?;
+                self.write_molecule(formatter)?;
                 formatter.write_str(". The installed rings are not an SSSR ring set.")
             }
             Kind::UndirectedDativeBond {
@@ -500,99 +450,6 @@ impl fmt::Display for PerceptionError {
             Kind::ContributorPublication => self.write_own(
                 formatter,
                 format_args!("The resonance contributor cannot be published."),
-            ),
-            Kind::DuplicateConjugationMember => self.write_own(
-                formatter,
-                format_args!("A conjugation member is listed twice."),
-            ),
-            Kind::ComponentCapacityExceeded(component) => {
-                self.write_own(formatter, format_args!("There are too many {component}."))
-            }
-            Kind::DuplicateInferredHydrogen(atom) => self.write_own(
-                formatter,
-                format_args!("The inferred hydrogens of {atom} are assigned twice."),
-            ),
-            Kind::DuplicateAromaticAtom(atom) => {
-                self.write_own(formatter, format_args!("Aromatic {atom} is listed twice."))
-            }
-            Kind::DuplicateAromaticBond(bond) => {
-                self.write_own(formatter, format_args!("Aromatic {bond} is listed twice."))
-            }
-            Kind::DuplicateCipDescriptor(element) => self.write_own(
-                formatter,
-                format_args!("The CIP descriptor of {element} is assigned twice."),
-            ),
-            Kind::InvalidDelocalization(violation) => {
-                self.write_own(formatter, format_args!("{violation}"))
-            }
-            Kind::InvalidAtomId(atom) => self.write_own(
-                formatter,
-                format_args!("Perception names a missing {atom}."),
-            ),
-            Kind::InferredHydrogensOnFixedAtom(atom) => self.write_own(
-                formatter,
-                format_args!(
-                    "Perception infers hydrogens on {atom}. Its implicit hydrogen count is fixed."
-                ),
-            ),
-            Kind::InvalidBondId(bond) => self.write_own(
-                formatter,
-                format_args!("Perception names a missing {bond}."),
-            ),
-            Kind::InvalidStereoElementId(element) => self.write_own(
-                formatter,
-                format_args!("Perception names a missing {element}."),
-            ),
-            Kind::IncompatibleStereoDescriptor {
-                element,
-                descriptor,
-            } => self.write_own(
-                formatter,
-                format_args!("The CIP descriptor {descriptor} does not apply to {element}."),
-            ),
-            Kind::RingAtomSlotCountMismatch { expected, actual } => self.write_own(
-                formatter,
-                format_args!(
-                    "Ring perception has {actual} atom slots. The molecule has {expected}."
-                ),
-            ),
-            Kind::RingBondSlotCountMismatch { expected, actual } => self.write_own(
-                formatter,
-                format_args!(
-                    "Ring perception has {actual} bond slots. The molecule has {expected}."
-                ),
-            ),
-            Kind::MalformedRing { ring, reason } => self.write_own(
-                formatter,
-                format_args!("Installed ring {ring} is malformed: {reason}."),
-            ),
-            Kind::InconsistentRingAtomMembership(atom) => self.write_own(
-                formatter,
-                format_args!(
-                    "{} is in an installed ring and not marked as a ring atom.",
-                    Capitalized(atom)
-                ),
-            ),
-            Kind::InconsistentRingBondMembership(bond) => self.write_own(
-                formatter,
-                format_args!(
-                    "{} is in an installed ring and not marked as a ring bond.",
-                    Capitalized(bond)
-                ),
-            ),
-            Kind::RingAtomMissingFromBasis(atom) => self.write_own(
-                formatter,
-                format_args!(
-                    "{} is marked as a ring atom and is in no installed ring.",
-                    Capitalized(atom)
-                ),
-            ),
-            Kind::RingBondMissingFromBasis(bond) => self.write_own(
-                formatter,
-                format_args!(
-                    "{} is marked as a ring bond and is in no installed ring.",
-                    Capitalized(bond)
-                ),
             ),
         }
     }

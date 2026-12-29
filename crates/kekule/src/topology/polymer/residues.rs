@@ -1,6 +1,6 @@
 //! The polymer reads of a residue: its kind, backbone atoms, and guide atom.
 
-use super::{backbone_role, BackboneRole, PolymerKind};
+use super::{atom_name, backbone_role, BackboneRole, PolymerKind};
 use crate::molecule::Element;
 use crate::topology::{AtomIndex, ResidueClass, ResidueView};
 
@@ -57,7 +57,7 @@ impl<'a> ResidueView<'a> {
     /// The backbone role of `atom`'s name in this residue, which holds it,
     /// by [`backbone_role`].
     fn role_of(self, kind: PolymerKind, atom: AtomIndex) -> Option<BackboneRole> {
-        backbone_role(kind, self.topology().atom_name(atom)?)
+        backbone_role(kind, atom_name(self.topology(), atom)?)
     }
 
     /// The first atom of this residue with backbone role `role`, in atom

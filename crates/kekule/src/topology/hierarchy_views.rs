@@ -19,13 +19,12 @@ impl Topology {
 
     /// Every chain in order.
     pub fn chains(&self) -> impl ExactSizeIterator<Item = ChainView<'_>> + DoubleEndedIterator {
-        (0..self.chain_count()).map(move |chain| ChainView::new(self, ChainIndex::from_index(chain)))
+        (0..self.chain_count())
+            .map(move |chain| ChainView::new(self, ChainIndex::from_index(chain)))
     }
 
     /// Every residue in order: by chain, and in chain order within one.
-    pub fn residues(
-        &self,
-    ) -> impl ExactSizeIterator<Item = ResidueView<'_>> + DoubleEndedIterator {
+    pub fn residues(&self) -> impl ExactSizeIterator<Item = ResidueView<'_>> + DoubleEndedIterator {
         (0..self.residue_count())
             .map(move |residue| ResidueView::new(self, ResidueIndex::from_index(residue)))
     }
@@ -53,10 +52,17 @@ impl Topology {
         self.residue_of(atom).map(ResidueView::chain)
     }
 
-    /// The source name of `atom`, such as `CA`, or `None` when it has none or
-    /// `atom` names no atom.
-    pub fn atom_name(&self, atom: AtomIndex) -> Option<&str> {
-        self.hierarchy.atom_name(atom)
+    /// The label name of `atom` (mmCIF `label_atom_id`), such as `CA`, or
+    /// `None` when it has none or `atom` names no atom.
+    pub fn label_atom_name(&self, atom: AtomIndex) -> Option<&str> {
+        self.hierarchy.label_atom_name(atom)
+    }
+
+    /// The author name of `atom` (mmCIF `auth_atom_id`), in its own
+    /// namespace without label fallback, or `None` when it has none or `atom`
+    /// names no atom.
+    pub fn author_atom_name(&self, atom: AtomIndex) -> Option<&str> {
+        self.hierarchy.author_atom_name(atom)
     }
 }
 

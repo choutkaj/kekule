@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use crate::diagnostics::TopologyMismatch;
-use crate::math::{Matrix3, Vector3};
-use crate::structure::{Structure, StructureEditor};
-use crate::topology::{AtomSelection, Topology, AtomIndex};
+use crate::fixed_u32_id::FixedId;
+use crate::math::{Point3, Vector3};
+use crate::structure::{Geometry, Structure};
+use crate::topology::{AtomIndex, AtomSelection, Topology, TopologyEditError, TopologyEditor};
 
 use super::{CrystalError, SymmetryCopy, SymmetryMates};
 
@@ -78,13 +79,14 @@ impl CrystalEnvironment {
     }
 
     fn selection(&self, copied: bool) -> AtomSelection {
-        AtomSelection::from_indices(
+        AtomSelection::from_sorted_indices(
             self.structure.shared_topology(),
             self.atom_copies
                 .iter()
                 .enumerate()
                 .filter(|(_, copy)| copy.is_some() == copied)
-                .map(|(index, _)| atom_index(index)),
+                .map(|(index, _)| AtomIndex::from_index(index))
+                .collect(),
         )
         .expect("the indices are atoms of the structure")
     }
@@ -96,47 +98,38 @@ impl SymmetryMates {
     /// atoms, for each copy the residues or molecules of `scope` that hold
     /// a mate, placed by the copy.
     ///
-    /// A copied atom keeps its chemistry, perception, residue, occupancy, B
-    /// factor and entity properties. The chains of a copy append its name to
-    /// their identifiers, label and author alike: chain `A` of copy `2_655`
-    /// is `A-2_655`. Copies are placed from the positions `structure` has
+    /// A copied atom keeps its chemistry, residue, occupancy, B factor and
+    /// atom properties; the result is not perceived. The chains of a copy
+    /// append its name to their identifiers, label and author alike: chain
+    /// `A` of copy `2_655` is `A-2_655`. Copies are placed from the positions `structure` has
     /// now. The result has no cell and none of the structure's own
     /// properties. Interaction and hydrogen-bond perception then run across
     /// the crystal contact as within the model.
     ///
     /// # Errors
     ///
-    /// [`CrystalError::TopologyMismatch`] when `structure` has another
-    /// layout than the mates' structure, [`CrystalError::ImproperCopy`] when
-    /// a copy with a mate is a mirror image, and the errors of taking the
-    /// residues and publishing the copies.
+    /// [`CrystalError::TopologyMismatch`] when `structure` neither shares
+    /// the layout of the mates' structure nor equals its topology,
+    /// [`CrystalError::ImproperCopy`] when a copy with a mate is a mirror
+    /// image, and the errors of taking the residues and publishing the
+    /// copies.
     pub fn to_structure(
         &self,
         structure: &Structure,
         scope: MateScope,
     ) -> Result<CrystalEnvironment, CrystalError> {
         let topology = structure.shared_topology();
-        if !topology.shares_layout(self.shared_topology())
-            && !topology.same_layout(self.shared_topology())
+        if !topology.shares_layout(self.shared_topology()) && *topology != **self.shared_topology()
         {
             return Err(CrystalError::TopologyMismatch(TopologyMismatch::Structure));
         }
-        let edit = |error| CrystalError::Edit(Box::new(error));
+        let edit = |error: TopologyEditError| CrystalError::Edit(Box::new(error.into()));
         let owners = owners(&topology, scope);
-        let mut editor = StructureEditor::new();
-        let same_ids =
-            |label: &str, author: Option<&str>| (label.to_owned(), author.map(str::to_owned));
-        let own = editor
-            .append_moved_copy(structure, Matrix3::identity(), Vector3::zero(), &same_ids)
-            .map_err(edit)?;
-        // Handles of the placed atoms with their source atom and copy.
-        let mut placed = own
-            .atoms
-            .values()
-            .copied()
-            .zip(sorted_sources(&topology, None))
-            .map(|(handle, source)| (handle, source, None))
-            .collect::<Vec<_>>();
+        let mut editor = TopologyEditor::new();
+        editor.append(&topology).map_err(edit)?;
+        let mut sources = topology.atom_ids().collect::<Vec<_>>();
+        let mut atom_copies = vec![None; topology.atom_count()];
+        let mut parts = Vec::with_capacity(self.copies().len());
         let operations = self.crystal().space_group().operations();
         let mut first = 0;
         for (index, &copy) in self.copies().iter().enumerate() {
@@ -156,11 +149,12 @@ impl SymmetryMates {
             for atom in mates {
                 wanted[owners[atom.index()]] = true;
             }
-            let selection = AtomSelection::from_indices(
+            let selection = AtomSelection::from_sorted_indices(
                 Arc::clone(&topology),
-                (0..topology.atom_count())
-                    .filter(|&atom| wanted[owners[atom]])
-                    .map(atom_index),
+                topology
+                    .atom_ids()
+                    .filter(|atom| wanted[owners[atom.index()]])
+                    .collect(),
             )
             .map_err(CrystalError::Selection)?;
             let part = structure
@@ -168,38 +162,51 @@ impl SymmetryMates {
                 .map_err(|error| CrystalError::Structure(Box::new(error)))?;
             let placement = self.crystal().placement(copy)?;
             let name = copy.to_string();
-            let mapping = editor
-                .append_moved_copy(
-                    &part,
-                    placement.matrix,
-                    placement.shift,
-                    &|label, author| {
-                        (
-                            format!("{label}-{name}"),
-                            author.map(|author| format!("{author}-{name}")),
-                        )
-                    },
-                )
-                .map_err(edit)?;
-            placed.extend(
-                mapping
-                    .atoms
-                    .values()
-                    .copied()
-                    .zip(sorted_sources(part.topology(), Some(&selection)))
-                    .map(|(handle, source)| (handle, source, Some(index))),
-            );
+            let map = editor.append(part.topology()).map_err(edit)?;
+            for chain in part.topology().chains() {
+                let renamed = map.chain(chain.index()).expect("an appended chain");
+                editor
+                    .set_chain_identifiers(
+                        renamed,
+                        format!("{}-{name}", chain.label_id()),
+                        chain.author_id().map(|author| format!("{author}-{name}")),
+                    )
+                    .map_err(edit)?;
+            }
+            let moved = part
+                .positions()
+                .values()
+                .iter()
+                .map(|point| {
+                    let turned = placement
+                        .matrix
+                        .transform_vector(Vector3::new(point.x, point.y, point.z));
+                    Point3::new(
+                        turned.x + placement.shift.x,
+                        turned.y + placement.shift.y,
+                        turned.z + placement.shift.z,
+                    )
+                })
+                .collect::<Vec<_>>();
+            sources.extend_from_slice(selection.indices());
+            atom_copies.extend(std::iter::repeat_n(Some(index), part.atom_count()));
+            parts.push((part, moved));
         }
-        let (built, published) = editor.finish_with_correspondence().map_err(edit)?;
-        let mut sources = vec![AtomIndex::new(0); built.atom_count()];
-        let mut atom_copies = vec![None; built.atom_count()];
-        for (handle, source, copy) in placed {
-            let (_, atom) = published
-                .atom(handle)
-                .expect("appended atoms are published");
-            sources[atom.index()] = source;
-            atom_copies[atom.index()] = copy;
-        }
+        // Appending onto an empty draft numbers atoms densely and deletes
+        // none, so the published atoms are the appended ones in order.
+        let (built, appended) = editor.publish().map_err(edit)?;
+        debug_assert!(appended
+            .atoms()
+            .iter()
+            .enumerate()
+            .all(|(slot, atom)| atom.map(AtomIndex::index) == Some(slot)));
+        let geometry = Geometry::concatenated(
+            std::iter::once((&**structure, structure.positions().values().to_vec()))
+                .chain(parts.iter().map(|(part, moved)| (&**part, moved.clone()))),
+        )
+        .map_err(|error| CrystalError::Structure(Box::new(error)))?;
+        let built = Structure::from_parts(built, geometry)
+            .map_err(|error| CrystalError::Structure(Box::new(error)))?;
         Ok(CrystalEnvironment {
             structure: built,
             copies: self.copies().to_vec(),
@@ -207,11 +214,6 @@ impl SymmetryMates {
             atom_copies,
         })
     }
-}
-
-/// The dense index of an atom of a published topology.
-fn atom_index(index: usize) -> AtomIndex {
-    AtomIndex::new(u32::try_from(index).expect("a topology's atoms fit its indices"))
 }
 
 /// For each atom, in dense order, a number its residue or molecule shares.
@@ -222,16 +224,16 @@ fn owners(topology: &Topology, scope: MateScope) -> Vec<usize> {
     match scope {
         MateScope::Residues => {
             for residue in topology.residues() {
-                for site in residue.atom_sites() {
-                    owners[site.atom_index().index()] = next;
+                for atom in residue.atoms() {
+                    owners[atom.index()] = next;
                 }
                 next += 1;
             }
         }
         MateScope::Molecules => {
-            for instance in topology.instances() {
-                for atom in instance.atoms() {
-                    owners[atom.index().index()] = next;
+            for molecule in topology.molecules() {
+                for atom in molecule.atoms() {
+                    owners[atom.index()] = next;
                 }
                 next += 1;
             }
@@ -244,26 +246,4 @@ fn owners(topology: &Topology, scope: MateScope) -> Vec<usize> {
         }
     }
     owners
-}
-
-/// The source atom of each atom of `part`, in the order of its atom
-/// identifiers, which is the order an append maps them in. `part` is the
-/// subset of `selection`, or the source itself.
-fn sorted_sources(part: &Topology, selection: Option<&AtomSelection>) -> Vec<AtomIndex> {
-    let mut sources = match selection {
-        Some(selection) => part
-            .atom_ids()
-            .iter()
-            .copied()
-            .zip(selection.indices().iter().copied())
-            .collect::<Vec<_>>(),
-        None => part
-            .atom_ids()
-            .iter()
-            .copied()
-            .zip((0..part.atom_count()).map(atom_index))
-            .collect(),
-    };
-    sources.sort_unstable_by_key(|&(atom, _)| atom);
-    sources.into_iter().map(|(_, source)| source).collect()
 }

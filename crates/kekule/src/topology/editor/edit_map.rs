@@ -57,7 +57,9 @@ impl EditMap {
             atoms,
         );
         map.set_hierarchy((
-            (0..chains).map(|i| Some(ChainIndex::from_index(i))).collect(),
+            (0..chains)
+                .map(|i| Some(ChainIndex::from_index(i)))
+                .collect(),
             (0..residues)
                 .map(|i| Some(ResidueIndex::from_index(i)))
                 .collect(),

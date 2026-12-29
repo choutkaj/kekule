@@ -1,4 +1,5 @@
 use crate::molecule::*;
+use crate::topology::{EditMap, Topology, TopologyEditor};
 
 mod axis_geometry;
 pub(crate) use axis_geometry::atom_is_atropisomeric_sp2_endpoint;
@@ -399,7 +400,7 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_molecule();
+    let (molecule, compaction) = mol.to_topology();
     prepared(&molecule)
         .is_ok_and(|mol| nitrogen::lone_pair_is_stereogenic(&mol, compaction.atom(center)))
 }
@@ -420,7 +421,7 @@ pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_molecule();
+    let (molecule, compaction) = mol.to_topology();
     let carriers: Vec<_> = carriers
         .iter()
         .map(|carrier| match carrier {
@@ -430,6 +431,30 @@ pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
         .collect();
     prepared(&molecule)
         .is_ok_and(|mol| nitrogen::exchanges_hydrogen(&mol, compaction.atom(center), &carriers))
+}
+
+/// Each stereo element of `source` that survives an edit with `map` into
+/// `published`, with the element of `published` on its focus, in source
+/// order.
+pub(crate) fn mapped_stereo_elements<L: SlotLiveness>(
+    source: &Graph<L>,
+    map: &EditMap,
+    published: &Topology,
+) -> Vec<(StereoElementId, StereoElementId)> {
+    let by_focus = published
+        .stereo_elements()
+        .map(|(id, element)| (element.kind.focus(), id))
+        .collect::<std::collections::BTreeMap<_, _>>();
+    source
+        .stereo_elements()
+        .filter_map(|(id, element)| {
+            let focus = match element.kind.focus() {
+                StereoFocus::Atom(atom) => StereoFocus::Atom(map.atom(atom)?),
+                StereoFocus::Bond(bond) => StereoFocus::Bond(map.bond(bond)?),
+            };
+            Some((id, *by_focus.get(&focus)?))
+        })
+        .collect()
 }
 
 pub(crate) fn atom_hydrogen_count(mol: &Topology, atom: AtomIndex) -> u8 {

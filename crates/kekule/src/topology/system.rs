@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use super::molecules::Components;
 use super::graph::{Graph, SlotLiveness};
 use super::hierarchy::Hierarchy;
+use super::molecules::Components;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::{AtomIndex, BondIndex, TopologyEditor};
 use crate::molecule::{
@@ -356,6 +356,3 @@ pub(crate) fn implicit_hydrogen_count<L: SlotLiveness>(
             .and_then(|valence| valence.inferred_hydrogen_count(atom)),
     )
 }
-
-#[cfg(test)]
-mod tests;

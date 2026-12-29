@@ -1,5 +1,6 @@
 use super::*;
 use crate::failure::{Cancellation, LimitExceeded, Resource};
+use crate::topology::TopologyEditor;
 
 // Independent small-graph oracle: enumerate edge subsets, then recognize a
 // simple cycle by connectedness and degree two. No production ring search,
@@ -90,7 +91,7 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
                             .add_bond(atoms[a], atoms[b], BondOrder::Single)
                             .unwrap();
                     }
-                    let mut molecule = editor.finish().unwrap();
+                    let mut molecule = editor.finish().unwrap().0;
                     perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
                         .expect("membership perception cannot fail");
                     let membership = molecule
@@ -170,7 +171,7 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
 fn ring_limits_bound_compact_storage_after_deletions() {
     let mut editor = graph(4, &[(0, 1), (1, 2), (2, 0), (0, 3)]).into_editor();
     editor.delete_atom(AtomIndex::new(3)).unwrap();
-    let mut molecule = editor.finish().unwrap();
+    let mut molecule = editor.finish().unwrap().0;
     // Publication drops the deleted slots, so scratch storage equals live counts.
     assert_eq!(molecule.graph().atom_slot_count(), 3);
     assert_eq!(molecule.graph().bond_slot_count(), 3);
@@ -221,7 +222,7 @@ fn graph(size: usize, edges: &[(usize, usize)]) -> Topology {
             .add_bond(atoms[left], atoms[right], BondOrder::Single)
             .unwrap();
     }
-    editor.finish().unwrap()
+    editor.finish().unwrap().0
 }
 
 fn atom_sets(rings: &RingSet) -> Vec<Vec<usize>> {
@@ -256,7 +257,7 @@ fn short_ring_queries_use_the_default_ring_bond_policy() {
         let closure = editor
             .add_bond(AtomIndex::new(2), AtomIndex::new(0), order)
             .unwrap();
-        let molecule = editor.finish().unwrap();
+        let molecule = editor.finish().unwrap().0;
         let expected = !matches!(order, BondOrder::Zero | BondOrder::Dative);
         for bond in [BondIndex::new(0), BondIndex::new(1), closure] {
             assert_eq!(
@@ -302,7 +303,7 @@ fn excluded_bonds_do_not_close_cycles_or_connect_ring_components() {
             .filter(|cycle| cycle & !allowed == 0)
             .collect::<BTreeSet<_>>();
         let cyclic_edges = cycles.iter().fold(0_u64, |all, cycle| all | cycle);
-        let mut molecule = editor.finish().unwrap();
+        let mut molecule = editor.finish().unwrap().0;
         perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
             .expect("membership perception cannot fail");
         let membership = molecule
@@ -859,9 +860,8 @@ fn default_profile_bounds_grow_linearly_with_the_graph() {
 fn ring_rich_polymers_perceive_with_default_bounds() {
     // Polystyrene with 1,000 phenyl rings exceeded the fixed default bounds
     // when every ring search scanned the molecule; searches now stay local.
-    let mut molecule = crate::smiles::to_molecules(&format!("C{}", "C(c1ccccc1)".repeat(1000)))
-        .unwrap()
-        .remove(0);
+    let mut molecule =
+        crate::smiles::to_topology(&format!("C{}", "C(c1ccccc1)".repeat(1000))).unwrap();
     perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
     let rings = molecule
         .perception()
@@ -878,9 +878,7 @@ fn ring_rich_polymers_perceive_with_default_bounds() {
 // molecule size. Every 1,4-cyclohexylene ring here has two such roots.
 #[test]
 fn rings_found_from_two_roots_recover_locally() {
-    let mut molecule = crate::smiles::to_molecules(&"C1CCC(CC1)".repeat(1000))
-        .unwrap()
-        .remove(0);
+    let mut molecule = crate::smiles::to_topology(&"C1CCC(CC1)".repeat(1000)).unwrap();
     perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
     let rings = molecule
         .perception()

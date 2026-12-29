@@ -203,7 +203,7 @@ impl ValidationOptions {
     /// or sulfur, or such an atom bearing a hydrogen) and an acceptor (an
     /// oxygen, or a nitrogen without hydrogens, of no positive charge with
     /// a lone pair that takes a site of its shape,
-    /// [`atom_domains`](crate::structure::placement::atom_domains)). The
+    /// [`atom_domains`](crate::build::placement::atom_domains)). The
     /// nitrogens of amides, pyrroles, and anilines, whose lone pair the
     /// builder places in their π system, and ammonium nitrogens do not
     /// accept. Roles are read from the structure as it is represented, so

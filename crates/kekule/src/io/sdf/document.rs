@@ -7,7 +7,6 @@ use std::sync::Arc;
 use crate::diagnostics::{
     read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
-use crate::molecule::Molecule;
 use crate::structure::Structure;
 use crate::topology::Topology;
 
@@ -195,7 +194,7 @@ impl SdfRecord {
         &self,
         options: MolfileInterpretOptions,
     ) -> Result<SdfRecordInterpretation, FormatError> {
-        let (structure, molfile_components, omitted) = self
+        let (structure, molfile, omitted) = self
             .molfile
             .interpret(options)
             .map_err(|error| error.in_format(Format::Sdf).in_record(self.number))?
@@ -203,7 +202,7 @@ impl SdfRecord {
         let report = SdfRecordInterpretationReport {
             record: self.number,
             location: Some(self.location),
-            molfile_components,
+            molfile: Some(molfile),
             omitted,
         };
         Ok(SdfRecordInterpretation {
@@ -236,8 +235,8 @@ impl SdfDocument {
 
 /// Rich canonical interpretation of one SDF record.
 ///
-/// The owned structure is the single authoritative topology/geometry state. Its
-/// molecule and topology projections never reinterpret the source.
+/// The owned structure is the single authoritative topology/geometry state;
+/// its topology's molecules are the record's connected components.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SdfRecordInterpretation {
     title: String,
@@ -268,25 +267,6 @@ impl SdfRecordInterpretation {
     /// The record title, written as the Molfile title line.
     pub fn title(&self) -> &str {
         &self.title
-    }
-
-    /// Borrows molecule definitions once per instance in authoritative
-    /// topology instance order.
-    pub fn molecules(&self) -> impl ExactSizeIterator<Item = &Molecule> + DoubleEndedIterator {
-        self.structure
-            .topology()
-            .instances()
-            .map(|instance| instance.molecule())
-    }
-
-    /// Clones one molecule per topology instance, in instance order, so a
-    /// reused definition appears once per instance.
-    pub fn into_molecules(self) -> Vec<Molecule> {
-        self.structure
-            .topology()
-            .instances()
-            .map(|instance| instance.molecule().clone())
-            .collect()
     }
 
     /// The authoritative structure: topology and coordinates in angstroms.
@@ -340,7 +320,7 @@ impl SdfRecordInterpretation {
 pub struct SdfRecordInterpretationReport {
     record: usize,
     location: Option<SourceLocation>,
-    molfile_components: Vec<MolfileInterpretationReport>,
+    molfile: Option<MolfileInterpretationReport>,
     omitted: Vec<MolfileUnsupported>,
 }
 
@@ -349,7 +329,7 @@ impl SdfRecordInterpretationReport {
         Self {
             record: 0,
             location: None,
-            molfile_components: Vec::new(),
+            molfile: None,
             omitted: Vec::new(),
         }
     }
@@ -365,10 +345,10 @@ impl SdfRecordInterpretationReport {
         self.location
     }
 
-    /// Molfile source correspondence, one report per connected component in
-    /// topology instance order.
-    pub fn molfile_components(&self) -> &[MolfileInterpretationReport] {
-        &self.molfile_components
+    /// Molfile source correspondence; `None` for records not produced by
+    /// parsing.
+    pub fn molfile(&self) -> Option<&MolfileInterpretationReport> {
+        self.molfile.as_ref()
     }
 
     /// Unsupported Molfile content omitted under

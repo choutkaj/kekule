@@ -7,7 +7,10 @@ use super::super::rings::compute_ring_membership;
 use crate::failure::{Cancellation, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
-use crate::molecule::{AromaticityPerception, BondOrder, PerceptionError, PerceptionStep, ResonanceGroup, RingMembership};
+use crate::molecule::{
+    AromaticityPerception, BondOrder, PerceptionError, PerceptionStep, ResonanceGroup,
+    RingMembership,
+};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 use std::borrow::Cow;

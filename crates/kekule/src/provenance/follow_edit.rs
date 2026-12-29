@@ -1,30 +1,25 @@
 //! Provenance re-keyed to structures edited from their source.
-use std::collections::BTreeMap;
-
 use super::entities::follow_polymer_entities;
-use super::{
-    AtomProvenance, CoordinationProvenance, InstanceProvenance, StructureProvenance, SymmetryLink,
-};
-use crate::structure::StructureAppend;
-use crate::topology::edit::EditCorrespondence;
-use crate::topology::{ChainIndex, AtomIndex, MoleculeInstanceId, Topology};
+use super::{AtomProvenance, CoordinationProvenance, StructureProvenance, SymmetryLink};
+use crate::fixed_u32_id::FixedId;
+use crate::topology::{AtomIndex, ChainIndex, EditMap, Topology};
 
 impl StructureProvenance {
-    /// This provenance re-keyed to `edited`, which an editor published from
-    /// `source` with `correspondence`, as
-    /// [`StructureEditor::finish_with_correspondence`](crate::structure::StructureEditor::finish_with_correspondence)
+    /// This provenance re-keyed to `edited`, which an edit of `source`
+    /// published with `map`, as
+    /// [`TopologyEditor::finish`](crate::topology::TopologyEditor::finish)
     /// returns them. Writers given the result state the source's coordination
     /// and entities for the edited structure.
     ///
     /// Each surviving atom's provenance moves to its published atom and
-    /// instance and takes the chain, residue, and atom identifiers of its
-    /// edited atom site. Its source line and order, atom-site ID, residue key,
-    /// occurrence, entity, and alternate location stay source facts. Deleted
-    /// atoms lose their provenance, and added atoms have none. A coordination
-    /// record or a link to a symmetry mate stays while both partners survive,
-    /// and the crystal stays. The chains and residues of
+    /// takes the residue and atom name of its edited atom. Its source line and
+    /// order, atom-site ID, label and author chain IDs, type symbol, residue
+    /// key, occurrence, entity, and alternate location stay source facts.
+    /// Deleted atoms lose their provenance, and added atoms have none. A
+    /// coordination record or a link to a symmetry mate stays while both
+    /// partners survive, and the crystal stays. The chains and residues of
     /// each polymer entity's instances are the published ones, and a residue
-    /// the edit [renamed](crate::topology::edit::TopologyEditor::set_residue_name)
+    /// the edit [renamed](crate::topology::TopologyEditor::set_residue_name)
     /// renames its monomer in the sequence. Where the instances of an entity
     /// then differ, the monomer is the first instance's and the others are its
     /// [alternatives](super::EntityMonomer::alternatives). The rest describes
@@ -46,43 +41,37 @@ impl StructureProvenance {
     /// the edit builds its residues anew. An instance whose chain the edit
     /// removed has no chain and no observed position.
     #[must_use]
-    pub fn follow_edit(
+    pub fn follow_edit(&self, source: &Topology, edited: &Topology, map: &EditMap) -> Self {
+        self.follow(
+            source,
+            edited,
+            |atom| map.atom(atom),
+            |chain| map.chain(chain),
+        )
+    }
+
+    /// This provenance of `source` re-keyed to `edited`, which an editor
+    /// published with `published` after appending `source` with `appended`
+    /// ([`TopologyEditor::append`](crate::topology::TopologyEditor::append)).
+    /// Only the appended atoms have provenance, and the writers state their
+    /// coordination; the mmCIF writer writes the other atoms as it does
+    /// without provenance. Otherwise as [`Self::follow_edit`]: appended
+    /// chains stay chains of their own, so a position of the appended
+    /// structure's sequence takes only a residue that the edit added to its
+    /// instance's appended chain, and an instance none of whose appended
+    /// atoms survive has no chain.
+    #[must_use]
+    pub fn follow_append(
         &self,
         source: &Topology,
         edited: &Topology,
-        correspondence: &EditCorrespondence,
+        appended: &EditMap,
+        published: &EditMap,
     ) -> Self {
         self.follow(
             source,
             edited,
-            |atom| {
-                let index = correspondence.atoms().published(source.atom_index(atom)?)?;
-                Some(edited.atom_at(index)?.id())
-            },
-            |chain| correspondence.chains().published(chain),
-        )
-    }
-
-    /// This provenance re-keyed to `edited`, which an editor published with
-    /// `correspondence` after appending the structure it describes
-    /// with `append`. Only the appended atoms have provenance, and the
-    /// writers state their coordination; the mmCIF writer writes the other
-    /// atoms as it does without provenance. Otherwise as [`Self::follow_edit`]:
-    /// appended chains stay chains of their own, so a position of the
-    /// appended structure's sequence takes only a residue that the edit added
-    /// to its instance's appended chain, and an instance none of whose
-    /// appended atoms survive has no chain.
-    #[must_use]
-    pub fn follow_append(
-        &self,
-        append: &StructureAppend,
-        edited: &Topology,
-        correspondence: &EditCorrespondence,
-    ) -> Self {
-        self.follow(
-            append.source_topology(),
-            edited,
-            |atom| Some(correspondence.atom(append.atom(atom)?)?.0),
+            |atom| published.atom(appended.atom(atom)?),
             |_| None,
         )
     }
@@ -97,46 +86,18 @@ impl StructureProvenance {
         published: impl Fn(AtomIndex) -> Option<AtomIndex>,
         published_chain: impl Fn(ChainIndex) -> Option<ChainIndex>,
     ) -> Self {
-        let mut instances = BTreeMap::<MoleculeInstanceId, InstanceProvenance>::new();
-        for instance in &self.instances {
-            for atom in &instance.atoms {
-                let Some(id) = published(atom.atom) else {
-                    continue;
-                };
-                let target = instances
-                    .entry(id.instance())
-                    .or_insert_with(|| InstanceProvenance {
-                        molecule: id.instance(),
-                        coordinate_model_id: instance.coordinate_model_id.clone(),
-                        asym_ids: Vec::new(),
-                        entity_ids: Vec::new(),
-                        entity_kinds: Vec::new(),
-                        atoms: Vec::new(),
-                    });
-                for kind in &instance.entity_kinds {
-                    if !target.entity_kinds.contains(kind) {
-                        target.entity_kinds.push(kind.clone());
-                    }
-                }
-                target.atoms.push(followed_atom(atom, id, edited));
+        let mut atoms = vec![None; edited.atom_count()];
+        for (old, atom) in self.atoms.iter().enumerate() {
+            let Some(atom) = atom else {
+                continue;
+            };
+            let Some(new) = published(AtomIndex::from_index(old)) else {
+                continue;
+            };
+            if let Some(slot) = atoms.get_mut(new.index()) {
+                *slot = Some(followed_atom(atom, new, edited));
             }
         }
-        let instances = instances
-            .into_values()
-            .map(|mut instance| {
-                instance
-                    .atoms
-                    .sort_by_key(|atom| edited.atom_index(atom.atom));
-                instance.asym_ids = distinct(instance.atoms.iter().map(|atom| &atom.asym_id));
-                instance.entity_ids = distinct(
-                    instance
-                        .atoms
-                        .iter()
-                        .filter_map(|atom| atom.entity_id.as_ref()),
-                );
-                instance
-            })
-            .collect();
         let coordination = self
             .coordination
             .iter()
@@ -162,7 +123,7 @@ impl StructureProvenance {
             })
             .collect();
         Self {
-            instances,
+            atoms,
             coordination,
             symmetry_links,
             crystal: self.crystal.clone(),
@@ -184,44 +145,22 @@ impl StructureProvenance {
     }
 }
 
-/// `atom`'s provenance for published atom `id`, with the identifiers of its
-/// edited atom site.
+/// `atom`'s provenance for published atom `id`, with the residue and atom
+/// name of the edited atom.
 fn followed_atom(atom: &AtomProvenance, id: AtomIndex, edited: &Topology) -> AtomProvenance {
     let mut followed = atom.clone();
-    followed.atom = id;
-    let Some(site) = edited.atom(id).and_then(|atom| atom.atom_site()) else {
-        return followed;
-    };
     let owned = |value: Option<&str>| value.map(str::to_owned);
-    let metadata = site.metadata();
-    let residue = site.residue();
-    followed.asym_id = residue.chain().label_id().to_owned();
-    followed.label_asym_id = owned(metadata.label_asym_id());
-    followed.auth_asym_id = owned(metadata.auth_asym_id());
-    followed.label_sequence_id = residue.label_seq_id();
-    followed.author_sequence_id = owned(residue.author_seq_id());
-    followed.insertion_code = owned(residue.insertion_code());
-    followed.component_id = residue.name().to_owned();
-    followed.label_component_id = owned(residue.label_comp_id());
-    followed.auth_component_id = owned(residue.author_comp_id());
-    followed.label_atom_name = owned(metadata.label_atom_id());
-    followed.auth_atom_name = owned(metadata.auth_atom_id());
-    if let Some(name) = metadata.label_atom_id().or(metadata.auth_atom_id()) {
+    if let Some(residue) = edited.residue_of(id) {
+        followed.asym_id = residue.chain().label_id().to_owned();
+        followed.label_sequence_id = residue.label_seq_id();
+        followed.author_sequence_id = owned(residue.author_seq_id());
+        followed.insertion_code = owned(residue.insertion_code());
+        followed.component_id = residue.name().to_owned();
+        followed.label_component_id = owned(residue.label_comp_id());
+        followed.auth_component_id = owned(residue.author_comp_id());
+    }
+    if let Some(name) = crate::topology::polymer::atom_name(edited, id) {
         followed.atom_name = name.to_owned();
     }
-    if let Some(symbol) = metadata.type_symbol() {
-        followed.type_symbol = symbol.to_owned();
-    }
     followed
-}
-
-/// The distinct values in first-seen order.
-fn distinct<'a>(values: impl Iterator<Item = &'a String>) -> Vec<String> {
-    let mut seen = Vec::<String>::new();
-    for value in values {
-        if !seen.contains(value) {
-            seen.push(value.clone());
-        }
-    }
-    seen
 }

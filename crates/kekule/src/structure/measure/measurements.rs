@@ -3,7 +3,7 @@
 
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{self, Point3, Vector3};
-use crate::topology::{AtomSelection, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::{Angle, Length};
 
 use crate::structure::{CoordinateError, StructureView};
@@ -26,11 +26,10 @@ pub enum ConnectivityCheck {
 }
 
 fn point(view: StructureView<'_>, atom: AtomIndex) -> Result<Point3, CoordinateError> {
-    let index = view
-        .topology()
-        .atom_index(atom)
+    view.topology()
+        .atom(atom)
         .ok_or(CoordinateError::InvalidAtomId(atom))?;
-    Ok(view.positions().values()[index.index()])
+    Ok(view.positions().values()[atom.index()])
 }
 
 fn check_connectivity(
@@ -43,17 +42,16 @@ fn check_connectivity(
     }
     let topology = view.topology();
     for &atom in atoms {
-        if topology.atom_index(atom).is_none() {
+        if topology.atom(atom).is_none() {
             return Err(CoordinateError::InvalidAtomId(atom));
         }
     }
     for pair in atoms.windows(2) {
         let (a, b) = (pair[0], pair[1]);
         let bonded = topology
-            .atom(a)
+            .neighbors(a)
             .ok_or(CoordinateError::InvalidAtomId(a))?
-            .neighbors()
-            .any(|neighbor| neighbor.id() == b);
+            .any(|neighbor| neighbor == b);
         if !bonded {
             return Err(CoordinateError::MissingBond { a, b });
         }
@@ -189,8 +187,9 @@ pub fn within(
         return Err(CoordinateError::InvalidCutoff);
     }
     let points = reference
-        .atom_ids()
-        .map(|atom| point(view, atom))
+        .indices()
+        .iter()
+        .map(|&atom| point(view, atom))
         .collect::<Result<Vec<_>, _>>()?;
     let mut selected = Vec::new();
     if !points.is_empty() {
@@ -198,7 +197,7 @@ pub fn within(
         // fails.
         let mut measured = Vec::new();
         let mut missing = None;
-        for atom in candidates.atom_ids() {
+        for &atom in candidates.indices() {
             match point(view, atom) {
                 Ok(p) => measured.push((atom, p)),
                 Err(error) => {

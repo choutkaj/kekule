@@ -1,8 +1,8 @@
 use crate::descriptors;
 use crate::molecule::{BondOrder, ValenceModel, ValenceValidation};
-use crate::topology::{AtomIndex, BondIndex};
 use crate::perception::rings::RingPerceptionOptions;
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
+use crate::topology::{AtomIndex, BondIndex};
 
 use crate::descriptors::RotatableBondOptions;
 
@@ -20,7 +20,7 @@ fn detected_with_options(smiles: &str, options: RotatableBondOptions) -> Vec<Bon
 
 #[test]
 fn rdkit_strict_handles_empty_single_and_linear_molecules() {
-    let empty = crate::molecule::TopologyEditor::new();
+    let empty = crate::topology::TopologyEditor::new();
     let empty = empty.into_unchecked();
     assert!(
         descriptors::rotatable_bonds(&empty, RotatableBondOptions::STRICT)
@@ -28,9 +28,9 @@ fn rdkit_strict_handles_empty_single_and_linear_molecules() {
             .is_empty()
     );
 
-    let mut builder = crate::molecule::TopologyEditor::new();
+    let mut builder = crate::topology::TopologyEditor::new();
     builder.add_atom(carbon()).expect("single carbon");
-    let single = builder.finish().expect("single atom is connected");
+    let single = builder.finish().expect("single atom is connected").0;
     assert!(
         descriptors::rotatable_bonds(&single, RotatableBondOptions::STRICT)
             .unwrap()
@@ -182,7 +182,7 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
         BondOrder::Quadruple,
         BondOrder::Dative,
     ] {
-        let mut builder = crate::molecule::TopologyEditor::new();
+        let mut builder = crate::topology::TopologyEditor::new();
         let atoms = (0..4)
             .map(|index| {
                 // Sulfur accommodates the high represented valence when the
@@ -204,7 +204,7 @@ fn unsupported_focus_bond_orders_are_never_rotatable() {
         builder
             .add_bond(atoms[2], atoms[3], BondOrder::Single)
             .expect("right terminal bond");
-        let molecule = builder.finish().expect("chain should be connected");
+        let molecule = builder.finish().expect("chain should be connected").0;
 
         assert!(
             descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
@@ -290,16 +290,13 @@ fn resonance_detection_is_independent_of_installed_perception() {
             .unwrap()
             .inferred_hydrogens()
             .map(|(id, count)| (id, if id == AtomIndex::new(0) { 0 } else { count }))
-            .collect::<Vec<_>>();
-        let neutral = crate::perception::Perception::builder()
-            .with_valence(
-                ValenceModel::RdkitLike,
-                ValenceValidation::Permissive,
-                assignments,
-            )
-            .unwrap()
-            .build();
-        molecule.install_perception(neutral).unwrap();
+            .collect();
+        molecule.replace_perception(crate::perception::Perception::default());
+        molecule.install_valence(
+            ValenceModel::RdkitLike,
+            ValenceValidation::Permissive,
+            assignments,
+        );
         assert_eq!(
             molecule
                 .perception()

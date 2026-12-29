@@ -3,9 +3,9 @@
 use std::fmt;
 
 use crate::failure::{LimitExceeded, Resource};
-use crate::topology::Topology;
-use crate::topology::AtomIndex;
 use crate::query::{QueryAtomId, QueryGraph};
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 mod engine;
 mod prepared;

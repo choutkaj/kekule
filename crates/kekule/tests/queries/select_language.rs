@@ -18,7 +18,9 @@ use kekule::select::{
     SelectionResolver,
 };
 use kekule::structure::{Positions, Structure};
-use kekule::topology::{AtomSelection, AtomView, MoleculeClass, ResidueClass, Topology};
+use kekule::topology::{
+    AtomIndex, AtomSelection, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
+};
 use kekule::{mmcif, smiles};
 
 use super::support::fixture;
@@ -191,47 +193,34 @@ fn backbone_and_sidechain_take_force_field_terminal_oxygens() {
         .unwrap()
         .into_structure();
     let names = |o: &str, oxt: &str, expression: &str| {
-        let mut editor = source.to_editor();
-        let renames = editor
-            .topology()
-            .atom_sites()
-            .filter_map(|(id, site)| {
-                let metadata = site.metadata();
-                let residue = editor.topology().residue(site.residue()).unwrap();
-                let name = match metadata.auth_atom_id()? {
+        let topology = source.topology();
+        let renames = topology
+            .atom_ids()
+            .filter_map(|atom| {
+                let residue = topology.residue_of(atom)?;
+                let name = match topology.author_atom_name(atom)? {
                     "O" => o,
                     "OXT" => oxt,
                     _ => return None,
                 };
-                (residue.author_seq_id().map(str::trim) == Some("46")).then(|| {
-                    let metadata = metadata
-                        .clone()
-                        .with_auth_atom_id(Some(name.to_owned()))
-                        .with_label_atom_id(Some(name.to_owned()));
-                    (id, metadata)
-                })
+                (residue.author_seq_id().map(str::trim) == Some("46")).then_some((atom, name))
             })
             .collect::<Vec<_>>();
         assert_eq!(renames.len(), 2);
-        for (site, metadata) in renames {
-            editor.set_atom_site_metadata(site, metadata).unwrap();
+        let mut editor = topology.edit();
+        for (atom, name) in renames {
+            editor.set_author_atom_name(atom, Some(name)).unwrap();
+            editor.set_label_atom_name(atom, Some(name)).unwrap();
         }
-        let structure = editor.finish().unwrap();
+        let (edited, map) = editor.finish().unwrap();
+        let structure = source.edited(edited, &map, &[]).unwrap();
         let selected = parse(expression).evaluate_structure(&structure, Default::default());
         let topology = structure.topology();
         let mut names = selected
             .unwrap()
             .indices()
             .iter()
-            .map(|&index| {
-                let metadata = topology
-                    .atom_at(index)
-                    .unwrap()
-                    .atom_site()
-                    .unwrap()
-                    .metadata();
-                metadata.auth_atom_id().unwrap().to_owned()
-            })
+            .map(|&atom| topology.author_atom_name(atom).unwrap().to_owned())
             .collect::<Vec<_>>();
         let count = names.len();
         names.sort();
@@ -261,27 +250,54 @@ fn backbone_and_sidechain_take_force_field_terminal_oxygens() {
 
 /// What a reference predicate may read about one atom.
 struct Atom<'a> {
-    view: AtomView<'a>,
+    topology: &'a Topology,
+    atom: AtomIndex,
     structure: &'a Structure,
+    /// Each molecule's unique-molecule class, by molecule position.
+    classes: Arc<[usize]>,
+}
+
+/// The reference atoms of a structure, in atom order.
+fn reference_atoms(structure: &Structure) -> Vec<Atom<'_>> {
+    let topology = structure.topology();
+    let unique = topology.unique_molecules();
+    let classes = (0..topology.molecule_count())
+        .map(|molecule| unique.class_of(molecule).unwrap())
+        .collect::<Arc<[usize]>>();
+    topology
+        .atom_ids()
+        .map(|atom| Atom {
+            topology,
+            atom,
+            structure,
+            classes: Arc::clone(&classes),
+        })
+        .collect()
 }
 
 impl Atom<'_> {
+    fn data(&self) -> &kekule::molecule::Atom {
+        self.topology.atom(self.atom).unwrap()
+    }
+
     fn element(&self) -> Element {
-        self.view.atom().element()
+        self.data().element()
     }
 
     fn name(&self) -> Option<&str> {
-        let site = self.view.atom_site()?;
-        let metadata = site.metadata();
-        metadata.auth_atom_id().or(metadata.label_atom_id())
+        self.topology
+            .author_atom_name(self.atom)
+            .or(self.topology.label_atom_name(self.atom))
     }
 
     fn resname(&self) -> Option<&str> {
-        self.view.residue().map(|residue| residue.name())
+        self.topology
+            .residue_of(self.atom)
+            .map(|residue| residue.name())
     }
 
     fn resid(&self) -> Option<(i64, Option<String>)> {
-        let residue = self.view.residue()?;
+        let residue = self.topology.residue_of(self.atom)?;
         match residue.author_seq_id() {
             Some(text) => text
                 .trim()
@@ -295,68 +311,100 @@ impl Atom<'_> {
     }
 
     fn chain(&self) -> Option<&str> {
-        let chain = self.view.chain()?;
+        let chain = self.topology.chain_of(self.atom)?;
         Some(chain.author_id().unwrap_or(chain.label_id()))
     }
 
+    fn residue_index(&self) -> Option<ResidueIndex> {
+        self.topology
+            .residue_of(self.atom)
+            .map(|residue| residue.index())
+    }
+
+    fn chain_index(&self) -> Option<ChainIndex> {
+        self.topology.chain_of(self.atom).map(|chain| chain.index())
+    }
+
     fn class(&self) -> MoleculeClass {
-        self.view.instance().class()
+        self.topology.molecule_of(self.atom).unwrap().class()
     }
 
     fn residue_class(&self) -> Option<ResidueClass> {
-        self.view.residue().map(|residue| residue.class())
+        self.topology
+            .residue_of(self.atom)
+            .map(|residue| residue.class())
+    }
+
+    fn is_aromatic(&self) -> Option<bool> {
+        self.topology.atom_is_aromatic(self.atom)
     }
 
     fn b_factor(&self) -> Option<f64> {
         self.structure
-            .b_factor(self.view.index())
+            .b_factor(self.atom)
             .map(|value| value.as_angstrom2())
     }
 
     fn position(&self) -> Point3 {
-        self.structure.positions().values()[self.view.index().index()]
+        self.structure.positions().values()[self.atom.index()]
     }
 
     fn index(&self) -> usize {
-        self.view.index().index()
+        self.atom.index()
     }
 
     fn charge(&self) -> i64 {
-        i64::from(self.view.atom().formal_charge())
+        i64::from(self.data().formal_charge())
     }
 
     fn isotope(&self) -> Option<u16> {
-        self.view.atom().isotope().map(|number| number.get())
+        self.data().isotope().map(|number| number.get())
     }
 
     fn label_name(&self) -> Option<&str> {
-        self.view.atom_site()?.metadata().label_atom_id()
+        self.topology.label_atom_name(self.atom)
     }
 
     fn label_resid(&self) -> Option<i64> {
-        self.view.residue()?.label_seq_id().map(i64::from)
+        self.topology
+            .residue_of(self.atom)?
+            .label_seq_id()
+            .map(i64::from)
     }
 
     fn label_chain(&self) -> Option<&str> {
-        Some(self.view.chain()?.label_id())
+        Some(self.topology.chain_of(self.atom)?.label_id())
     }
 
     fn occupancy(&self) -> Option<f64> {
-        self.structure.occupancy(self.view.index())
+        self.structure.occupancy(self.atom)
     }
 
+    /// The position of the atom's molecule, which `instance` selects.
     fn instance(&self) -> i64 {
-        i64::from(self.view.instance().id().raw())
+        let molecule = self.topology.molecule_of(self.atom).unwrap().index();
+        i64::try_from(molecule).unwrap()
     }
 
+    /// The unique-molecule class of the atom's molecule, which `definition`
+    /// selects.
     fn definition(&self) -> i64 {
-        i64::from(self.view.instance().definition_id().raw())
+        let molecule = self.topology.molecule_of(self.atom).unwrap().index();
+        i64::try_from(self.classes[molecule]).unwrap()
+    }
+
+    fn neighbor_indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.topology
+            .neighbors(self.atom)
+            .unwrap()
+            .map(|neighbor| neighbor.index())
     }
 
     fn neighbors(&self) -> impl Iterator<Item = Element> + '_ {
-        self.view
-            .neighbors()
-            .map(|neighbor| neighbor.atom().element())
+        self.topology
+            .neighbors(self.atom)
+            .unwrap()
+            .map(|neighbor| self.topology.atom(neighbor).unwrap().element())
     }
 
     fn is_nucleic_backbone(&self) -> bool {
@@ -437,13 +485,7 @@ fn same<K: Ord>(
 /// Whether each atom lies on a cycle of the bond graph: two of its
 /// neighbors stay connected without it.
 fn on_cycle(all: &[Atom<'_>]) -> Vec<bool> {
-    let neighbors = |index: usize| {
-        all[index]
-            .view
-            .neighbors()
-            .map(|neighbor| neighbor.index().index())
-            .collect::<Vec<_>>()
-    };
+    let neighbors = |index: usize| all[index].neighbor_indices().collect::<Vec<_>>();
     (0..all.len())
         .map(|center| {
             let around = neighbors(center);
@@ -674,13 +716,12 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
                     .iter()
                     .zip(&near)
                     .filter(|(atom, near)| **near && atom.class() == MoleculeClass::Protein)
-                    .filter_map(|(atom, _)| atom.view.residue().map(|residue| residue.id()))
+                    .filter_map(|(atom, _)| atom.residue_index())
                     .collect::<std::collections::BTreeSet<_>>();
                 all.iter()
                     .map(|atom| {
-                        atom.view
-                            .residue()
-                            .is_some_and(|residue| residues.contains(&residue.id()))
+                        atom.residue_index()
+                            .is_some_and(|residue| residues.contains(&residue))
                     })
                     .collect()
             },
@@ -688,21 +729,20 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         whole("1AKE", "bonded to name CA", |all| {
             all.iter()
                 .map(|atom| {
-                    atom.view
-                        .neighbors()
-                        .any(|neighbor| all[neighbor.index().index()].name() == Some("CA"))
+                    atom.neighbor_indices()
+                        .any(|neighbor| all[neighbor].name() == Some("CA"))
                 })
                 .collect()
         }),
         each("1AKE", "aromatic and resname PHE", |atom| {
-            atom.view.is_aromatic() == Some(true) && atom.resname() == Some("PHE")
+            atom.is_aromatic() == Some(true) && atom.resname() == Some("PHE")
         }),
         each("1AKE", "resclass amino_acid and not protein", |atom| {
             atom.residue_class() == Some(ResidueClass::AminoAcid)
                 && atom.class() != MoleculeClass::Protein
         }),
         each("1AKE", "molclass water and index < 3500", |atom| {
-            atom.class() == MoleculeClass::Water && atom.view.index().index() < 3500
+            atom.class() == MoleculeClass::Water && atom.index() < 3500
         }),
         each("1CRN", "resname CYS and name SG", |atom| {
             atom.resname() == Some("CYS") && atom.name() == Some("SG")
@@ -772,14 +812,14 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         whole("1AKE", "same chain as (resname AP5 and chain A)", |all| {
             same(
                 all,
-                |atom| atom.view.chain().map(|chain| chain.id()),
+                |atom| atom.chain_index(),
                 |atom| atom.resname() == Some("AP5") && atom.chain() == Some("A"),
             )
         }),
         whole("1CRN", "same residue as name SG", |all| {
             same(
                 all,
-                |atom| atom.view.residue().map(|residue| residue.id()),
+                |atom| atom.residue_index(),
                 |atom| atom.name() == Some("SG"),
             )
         }),
@@ -787,14 +827,13 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
             let bonded = all
                 .iter()
                 .map(|atom| {
-                    atom.view
-                        .neighbors()
-                        .any(|neighbor| all[neighbor.index().index()].name() == Some("SG"))
+                    atom.neighbor_indices()
+                        .any(|neighbor| all[neighbor].name() == Some("SG"))
                 })
                 .collect::<Vec<_>>();
             same(
                 all,
-                |atom| atom.view.residue().map(|residue| residue.id()),
+                |atom| atom.residue_index(),
                 |atom| bonded[atom.index()],
             )
         }),
@@ -851,15 +890,13 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
                     .neighbors()
                     .any(|element| matches!(element, Element::N | Element::O | Element::S))
         }),
-        each("SAM", "aromatic", |atom| {
-            atom.view.is_aromatic() == Some(true)
-        }),
+        each("SAM", "aromatic", |atom| atom.is_aromatic() == Some(true)),
         whole("SAM", "ring", on_cycle),
         whole("SAM", "ring and not aromatic", |all| {
             on_cycle(all)
                 .into_iter()
                 .zip(all)
-                .map(|(ring, atom)| ring && atom.view.is_aromatic() != Some(true))
+                .map(|(ring, atom)| ring && atom.is_aromatic() != Some(true))
                 .collect()
         }),
         each("SAM", "smarts \"[OX2H]\"", |atom| {
@@ -1037,11 +1074,7 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
     );
     for (name, expression, predicate) in cases() {
         let structure = &structures[name];
-        let atoms = structure
-            .topology()
-            .atoms()
-            .map(|view| Atom { view, structure })
-            .collect::<Vec<_>>();
+        let atoms = reference_atoms(structure);
         let expected = predicate(&atoms)
             .into_iter()
             .enumerate()
@@ -1104,7 +1137,7 @@ fn expansion_terms_select_what_atom_selection_expansions_select() {
         let expansions = [
             ("byres", atoms.expand_to_residues()),
             ("bychain", atoms.expand_to_chains()),
-            ("bymolecule", atoms.expand_to_instances()),
+            ("bymolecule", atoms.expand_to_molecules()),
         ];
         for (term, expanded) in expansions {
             let text = format!("{term} ({inner})");
@@ -1151,14 +1184,7 @@ fn topology_evaluation_reports_terms_that_need_more() {
 #[test]
 fn value_lists_select_what_any_of_their_values_selects() {
     let structure = structure("mmcif/1AKE.cif");
-    let atoms = structure
-        .topology()
-        .atoms()
-        .map(|view| Atom {
-            view,
-            structure: &structure,
-        })
-        .collect::<Vec<_>>();
+    let atoms = reference_atoms(&structure);
     let evaluate = |text: &str| {
         parse(text)
             .evaluate_structure(&structure, SelectEvaluateOptions::default())
@@ -1290,10 +1316,7 @@ fn chemistry_terms_read_installed_perception() {
 
 #[test]
 fn hydrogen_terms_distinguish_polar_hydrogens() {
-    let molecule = smiles::to_molecules("[H]OC([H])([H])N([H])[H]")
-        .unwrap()
-        .remove(0);
-    let topology = Arc::new(Topology::from_molecule(molecule).unwrap());
+    let topology = Arc::new(smiles::to_topology("[H]OC([H])([H])N([H])[H]").unwrap());
     let count = |text: &str| {
         parse(text)
             .evaluate(topology.clone(), SelectEvaluateOptions::default())
@@ -1304,14 +1327,13 @@ fn hydrogen_terms_distinguish_polar_hydrogens() {
     assert_eq!(count("polar_hydrogen"), 3);
     assert_eq!(count("heavy"), 3);
     assert_eq!(count("bonded to element O"), 2);
-    // The selection and the atom views agree on which hydrogens are polar.
+    // The selection and the topology agree on which hydrogens are polar.
     let selected = parse("polar_hydrogen")
         .evaluate(topology.clone(), SelectEvaluateOptions::default())
         .unwrap();
     let polar = topology
-        .atoms()
-        .filter(|atom| atom.is_polar_hydrogen())
-        .map(|atom| atom.index())
+        .atom_ids()
+        .filter(|&atom| topology.is_polar_hydrogen(atom))
         .collect::<Vec<_>>();
     assert_eq!(polar.len(), 3);
     assert_eq!(selected.indices(), polar.as_slice());
@@ -1319,10 +1341,7 @@ fn hydrogen_terms_distinguish_polar_hydrogens() {
 
 #[test]
 fn polar_hydrogen_takes_thiol_hydrogens() {
-    let molecule = smiles::to_molecules("[H]SC([H])([H])[H]")
-        .unwrap()
-        .remove(0);
-    let topology = Arc::new(Topology::from_molecule(molecule).unwrap());
+    let topology = Arc::new(smiles::to_topology("[H]SC([H])([H])[H]").unwrap());
     let select = |text: &str| {
         parse(text)
             .evaluate(topology.clone(), SelectEvaluateOptions::default())
@@ -1435,11 +1454,7 @@ impl SelectionResolver for Resolver {
     ) -> Result<HostValue, HostTermError> {
         match (term.kind(), term.text(), request.role()) {
             (HostTermKind::Named, "first", _) => Ok(HostValue::Atoms(
-                AtomSelection::from_indices(
-                    request.shared_topology(),
-                    [kekule::topology::AtomIndex::new(0)],
-                )
-                .unwrap(),
+                AtomSelection::from_atoms(request.shared_topology(), [AtomIndex::new(0)]).unwrap(),
             )),
             (HostTermKind::Reference, "2", HostRole::Reference) => {
                 Ok(HostValue::Points(self.other.clone()))
@@ -1461,8 +1476,7 @@ impl SelectionResolver for Resolver {
 
 #[test]
 fn host_terms_resolve_atoms_and_points_across_objects() {
-    let topology =
-        Arc::new(Topology::from_molecules(smiles::to_molecules("C.C.C").unwrap()).unwrap());
+    let topology = Arc::new(smiles::to_topology("C.C.C").unwrap());
     let points = vec![
         Point3::new(0.0, 0.0, 0.0),
         Point3::new(10.0, 0.0, 0.0),
@@ -1947,35 +1961,38 @@ fn reference_point_failures_name_the_reference_and_its_span() {
 #[test]
 #[ignore = "timing of a one-million-atom spatial query; run in release with --ignored"]
 fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
-    let water = Arc::new(smiles::to_molecules("[H]O[H]").unwrap().remove(0));
-    let ligand = smiles::to_molecules("c1ccccc1C(=O)O").unwrap().remove(0);
-    let mut editor = kekule::topology::edit::TopologyEditor::new();
-    let ligand = editor.add_molecule(ligand).unwrap();
-    let waters = (1_000_000 - editor.atom_count()) / 3;
-    let instances = (0..waters)
-        .map(|_| editor.add_molecule(Arc::clone(&water)).unwrap())
-        .collect::<Vec<_>>();
+    // A ligand of nine atoms, then waters up to a million atoms.
+    let waters = (1_000_000 - 9) / 3;
+    let text = std::iter::once("c1ccccc1C(=O)O")
+        .chain(std::iter::repeat_n("[H]O[H]", waters))
+        .collect::<Vec<_>>()
+        .join(".");
+    let source = smiles::to_topology(&text).unwrap();
+    let mut editor = source.edit();
     let chain = editor.add_chain("L", Some("L".into())).unwrap();
     let residue = editor
         .add_residue(chain, "LIG", None, Some("1".into()), None)
         .unwrap();
-    for &atom in ligand.atoms().values() {
-        editor
-            .add_atom_site(residue, atom, Default::default())
-            .unwrap();
+    let ligand = source.molecule(0).unwrap();
+    for &atom in ligand.atoms() {
+        editor.set_atom_residue(atom, Some(residue)).unwrap();
     }
     let solvent = editor.add_chain("W", Some("W".into())).unwrap();
-    for (number, instance) in instances.into_iter().enumerate() {
+    for water in source.molecules().skip(1) {
         let residue = editor
-            .add_residue(solvent, "HOH", None, Some(number.to_string()), None)
+            .add_residue(
+                solvent,
+                "HOH",
+                None,
+                Some((water.index() - 1).to_string()),
+                None,
+            )
             .unwrap();
-        for &atom in instance.atoms().values() {
-            editor
-                .add_atom_site(residue, atom, Default::default())
-                .unwrap();
+        for &atom in water.atoms() {
+            editor.set_atom_residue(atom, Some(residue)).unwrap();
         }
     }
-    let topology = editor.finish().unwrap();
+    let (topology, _) = editor.finish().unwrap();
     // A 21 nm cube at water density.
     let side = 100usize;
     let points = (0..topology.atom_count())

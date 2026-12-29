@@ -7,7 +7,7 @@ use crate::structure::observation::{merged_total, next_total, observations, obse
 use crate::structure::{
     AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
-use crate::topology::{AtomSelection, AtomIndex, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
 /// The share `w / (W + w)` of a weight `w` added to a total `W`, and the
@@ -299,7 +299,7 @@ impl RmsfAccumulator {
         if let Err(slot) = updated {
             return Err(ObservationError::NumericalFailure {
                 index,
-                atom: self.atom_id(slot),
+                atom: self.atom(slot),
             });
         }
         self.extent = extent.unwrap_or(f64::INFINITY);
@@ -360,7 +360,7 @@ impl RmsfAccumulator {
             );
             if let Err(slot) = updated {
                 return Err(ObservationError::MergeNumericalFailure {
-                    atom: self.atom_id(slot),
+                    atom: self.atom(slot),
                 });
             }
             self.extent = extent;
@@ -370,11 +370,8 @@ impl RmsfAccumulator {
         Ok(())
     }
 
-    fn atom_id(&self, slot: usize) -> AtomIndex {
-        self.selection
-            .topology()
-            .atom_id(self.selection.indices()[slot])
-            .expect("validated selection")
+    fn atom(&self, slot: usize) -> AtomIndex {
+        self.selection.indices()[slot]
     }
 
     /// The number of structures observed so far.
@@ -442,10 +439,12 @@ impl RmsfResult {
     }
 
     /// Resolves each value to its source atom. Residues can be obtained through
-    /// `result.selection().topology().atom(atom).and_then(|atom| atom.residue())`.
+    /// `result.selection().topology().residue_of(atom)`.
     pub fn atoms(&self) -> impl ExactSizeIterator<Item = (AtomIndex, Length)> + '_ {
         self.selection
-            .atom_ids()
+            .indices()
+            .iter()
+            .copied()
             .zip(self.values.iter().map(|value| Length::from_nm(*value)))
     }
 }

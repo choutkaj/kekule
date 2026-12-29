@@ -1,6 +1,6 @@
 //! Exact, scope-aware hierarchy lookup without identifier fallback.
 
-use super::{AtomSiteView, ChainView, HierarchyError, HierarchyIdKind, ResidueView, Topology};
+use super::{AtomIndex, ChainView, HierarchyError, HierarchyIdKind, ResidueView, Topology};
 
 /// ` insertion code "B"` for a residue address with an insertion code.
 fn insertion_phrase(insertion: Option<&str>) -> String {
@@ -84,7 +84,7 @@ impl<'a> ChainView<'a> {
             self.residues()
                 .filter(|residue| residue.label_seq_id() == Some(sequence)),
             HierarchyIdKind::Residue,
-            || format!("label sequence number {sequence} in {}", self.id()),
+            || format!("label sequence number {sequence} in {}", self.index()),
         )
     }
 
@@ -104,31 +104,38 @@ impl<'a> ChainView<'a> {
                 format!(
                     "author residue \"{sequence}\"{} in {}",
                     insertion_phrase(insertion),
-                    self.id()
+                    self.index()
                 )
             },
         )
     }
 }
 
-impl<'a> ResidueView<'a> {
-    /// Finds exactly one site by its label atom name in this residue.
-    pub fn atom_site_by_label(self, name: &str) -> Result<AtomSiteView<'a>, HierarchyError> {
+impl ResidueView<'_> {
+    /// Finds exactly one atom by its label name in this residue.
+    pub fn atom_by_label_name(self, name: &str) -> Result<AtomIndex, HierarchyError> {
+        let topology = self.topology();
         unique(
-            self.atom_sites()
-                .filter(|site| site.metadata().label_atom_id.as_deref() == Some(name)),
-            HierarchyIdKind::AtomSite,
-            || format!("label atom name \"{name}\" in {}", self.id()),
+            self.atoms()
+                .iter()
+                .copied()
+                .filter(|&atom| topology.label_atom_name(atom) == Some(name)),
+            HierarchyIdKind::Atom,
+            || format!("label atom name \"{name}\" in {}", self.index()),
         )
     }
 
-    /// Finds exactly one site by its author atom name, without label fallback.
-    pub fn atom_site_by_author(self, name: &str) -> Result<AtomSiteView<'a>, HierarchyError> {
+    /// Finds exactly one atom by its author name in this residue, without
+    /// label fallback.
+    pub fn atom_by_author_name(self, name: &str) -> Result<AtomIndex, HierarchyError> {
+        let topology = self.topology();
         unique(
-            self.atom_sites()
-                .filter(|site| site.metadata().auth_atom_id.as_deref() == Some(name)),
-            HierarchyIdKind::AtomSite,
-            || format!("author atom name \"{name}\" in {}", self.id()),
+            self.atoms()
+                .iter()
+                .copied()
+                .filter(|&atom| topology.author_atom_name(atom) == Some(name)),
+            HierarchyIdKind::Atom,
+            || format!("author atom name \"{name}\" in {}", self.index()),
         )
     }
 }

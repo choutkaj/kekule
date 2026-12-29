@@ -585,7 +585,10 @@ impl<L: SlotLiveness> Graph<L> {
         let properties =
             super::TopologyProperties::with_rows(graph.atom_count(), graph.bond_count(), 0, 0);
         let hierarchy = super::Hierarchy::empty(graph.atom_count());
-        (super::Topology::from_parts(graph, hierarchy, properties), compaction)
+        (
+            super::Topology::from_parts(graph, hierarchy, properties),
+            compaction,
+        )
     }
 }
 

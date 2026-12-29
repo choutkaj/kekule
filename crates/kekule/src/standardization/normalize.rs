@@ -12,9 +12,9 @@ use std::sync::OnceLock;
 use super::error::StandardizationError;
 use super::mixture::{Edit, Edited, Mixture, Part, StandardizationChange};
 use crate::molecule::BondOrder;
-use crate::topology::AtomIndex;
 use crate::query::QueryGraph;
 use crate::smarts;
+use crate::topology::AtomIndex;
 
 /// Most rules applied to one molecule, as in RDKit.
 const MAX_ROUNDS: usize = 200;

@@ -18,6 +18,7 @@
 
 use crate::molecule::RingMembership;
 use crate::molecule::*;
+use crate::topology::Topology;
 
 use super::super::super::atom_hydrogen_count;
 use super::super::super::rings::compute_ring_membership;

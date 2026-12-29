@@ -10,7 +10,10 @@ use std::fmt;
 use std::io::{ErrorKind, Read};
 
 use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
-use super::{NativeKind, NativeReadErrorKind, NATIVE_MAGIC, PRE_RELEASE_MAGIC};
+use super::{
+    NativeKind, NativeReadErrorKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION, NATIVE_MAGIC,
+    PRE_RELEASE_MAGIC,
+};
 use crate::crc32::Crc32;
 use crate::diagnostics::{counted, Count, DiagnosticKind, Format, FormatError};
 
@@ -42,13 +45,17 @@ impl NativeInspection {
     }
 
     /// The kind the header states, or `None` for a kind code this Kekule
-    /// does not know. A structure or structure set with provenance shares the
+    /// does not know or a version it does not read, whose codes may name
+    /// other kinds. A structure or structure set with provenance shares the
     /// code of one without, so this is never
     /// [`NativeKind::SourcedStructure`] or
     /// [`NativeKind::SourcedStructureSet`]: only decoding tells them
     /// apart, since a structure set of no geometries states its provenance in
     /// a flag inside its `SSET` chunk.
     pub const fn kind(&self) -> Option<NativeKind> {
+        if self.version < NATIVE_FORMAT_OLDEST || self.version > NATIVE_FORMAT_VERSION {
+            return None;
+        }
         NativeKind::from_code(self.kind_code)
     }
 

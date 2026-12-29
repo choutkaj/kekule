@@ -14,8 +14,7 @@ fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
     let (mut molecule, report) = document
         .interpret(Default::default())
         .expect("interprets")
-        .into_parts()
-        .expect("one component");
+        .into_parts();
     let explicit_single_offset = source.find('-').expect("explicit single marker") + 1;
     let fusion_single = report
         .bond_mappings()
@@ -113,7 +112,7 @@ fn neutral_carbon_radical_can_complete_an_aromatic_sextet() {
         editor
             .atom_mut(AtomIndex::new(5))
             .expect("source-selected radical carbon")
-            .radical = AtomRadical::new(1, Some(2));
+            .set_radical(AtomRadical::new(1, Some(2)));
     });
     let valence = perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default());
     assert!(valence.is_ok(), "{valence:#?}");
@@ -258,7 +257,10 @@ fn exocyclic_electron_withdrawal_uses_all_neighbor_elements() {
 fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
     let mut molecule = crate::test_fixtures::read_smiles("C1(=O)C=CC=CC=C1").expect("tropone");
     crate::test_fixtures::edit(&mut molecule, |editor| {
-        editor.atom_mut(AtomIndex::new(0)).unwrap().radical = AtomRadical::new(1, Some(2));
+        editor
+            .atom_mut(AtomIndex::new(0))
+            .unwrap()
+            .set_radical(AtomRadical::new(1, Some(2)));
     });
     perceive_rings(&mut molecule, RingPerceptionOptions::default()).expect("rings");
     let atom = molecule.atom(AtomIndex::new(0)).unwrap();
@@ -344,7 +346,11 @@ fn aromaticity_reperceives_a_ring_basis_of_another_revision() {
     perceive_rings(&mut molecule, options).expect("rings perceive");
     molecule
         .perception
-        .set_revision(PerceptionSection::Rings, 0);
+        .rings
+        .as_mut()
+        .and_then(|rings| rings.basis.as_mut())
+        .expect("basis installed")
+        .revision = 0;
 
     perceive_aromaticity(
         &mut molecule,

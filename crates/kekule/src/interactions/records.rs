@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::structure::ObservationError;
-use crate::topology::{SelectionError, Topology, AtomIndex};
+use crate::topology::{AtomIndex, SelectionError, Topology};
 use crate::units::{Angle, Length};
 
 #[cfg(doc)]

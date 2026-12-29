@@ -5,9 +5,9 @@ use super::entities::{
 use super::implied::{
     mark_implied, residue_key, unstated_disulfides, ComponentTable, Implications, ReadBlock,
 };
-use super::one_based_serial;
 use super::{fail, invalid_structure, MmcifWriteOptions};
 use super::{MmcifSharedCategory, MmcifWriteErrorKind};
+use crate::build::placement::ResidueNames;
 use crate::ccd::{structure_element_symbol, TemplateSources};
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Capitalized, Format, FormatError};
@@ -15,12 +15,8 @@ use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use crate::io::residue_bonds::{link_sides, reads_as_metal_donor, writer_templates};
 use crate::math::Point3;
 use crate::molecule::{Atom, BondOrder, ImplicitHydrogens};
-use crate::topology::AtomIndex;
-use crate::structure::placement::ResidueNames;
 use crate::structure::StructureView;
-use crate::topology::{
-    AtomSiteView, AtomIndex, MoleculeDefinition, MoleculeInstance, ResidueIndex,
-};
+use crate::topology::{AtomIndex, Molecule, ResidueIndex, Topology};
 use crate::units::{Area, ANGSTROM_PER_NM};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -105,7 +101,7 @@ struct OmittedChemistry {
     isotopes: usize,
     radicals: usize,
     atom_maps: usize,
-    /// Molecule instances.
+    /// Molecules.
     stereo: usize,
     bonds: usize,
 }
@@ -133,41 +129,24 @@ pub(super) fn prepare_model(
         options.dictionary(),
     )?;
     let templates = templates.sources();
-    let names = unnamed_site_names(structure, templates);
-    for (id, molecule) in structure.topology().instance_records() {
-        let definition = structure
-            .topology()
-            .instance(id)
-            .expect("listed instances are topology molecules")
-            .definition();
-        validate_graph_chemistry(molecule, definition, options, &mut omitted)?;
-        if definition.molecule().atom_ids().any(|atom| {
-            structure
-                .topology()
-                .atom_site_of(molecule.qualify_atom(atom))
-                .is_some()
-        }) {
-            collect_macro_rows(
-                structure,
-                molecule,
-                definition,
-                &assignments,
-                &names,
-                &mut atoms,
-            )?;
+    let topology = structure.topology();
+    let names = unnamed_atom_names(topology, templates);
+    for molecule in topology.molecules() {
+        validate_graph_chemistry(molecule, options, &mut omitted)?;
+        if molecule
+            .atoms()
+            .iter()
+            .any(|&atom| topology.residue_of(atom).is_some())
+        {
+            collect_macro_rows(structure, molecule, &assignments, &names, &mut atoms)?;
         } else {
-            collect_small_rows(structure, molecule, definition, &assignments, &mut atoms)?;
+            collect_small_rows(structure, molecule, &assignments, &mut atoms)?;
         }
     }
 
-    // Rows follow dense atom order, so the interpreted block keeps this
+    // Rows follow atom order, so the interpreted block keeps this
     // topology's order and coordinate files written in it stay aligned.
-    atoms.sort_by_key(|row| {
-        structure
-            .topology()
-            .atom_index(row.atom)
-            .expect("prepared atom-site row references a topology atom")
-    });
+    atoms.sort_by_key(|row| row.atom);
     number_unsequenced_polymers(&mut atoms, &entities, &asyms, structure, templates);
 
     let atom_indexes = atoms
@@ -177,33 +156,31 @@ pub(super) fn prepare_model(
         .collect::<BTreeMap<_, _>>();
     validate_atom_identities(&atoms)?;
     let mut connections = Vec::new();
-    for bond in structure.topology().bonds() {
+    for (id, bond) in topology.bonds() {
         if bond.order == BondOrder::Zero {
             if options.chemistry == UnrepresentablePolicy::Fail {
                 return Err(fail(MmcifWriteErrorKind::UnsupportedBondOrder {
-                    bond: bond.id(),
+                    bond: id,
                     order: bond.order,
                 }));
             }
             omitted.bonds += 1;
             continue;
         }
-        let [left, right] = bond.atoms().map(|atom| atom.id());
         connections.push(ConnectionRow {
-            left,
-            right,
+            left: bond.a(),
+            right: bond.b(),
             order: bond.order,
-            aromatic: bond.is_aromatic(),
+            aromatic: topology.bond_is_aromatic(id),
             implied: None,
         });
     }
     let elements = atoms
         .iter()
         .map(|row| {
-            structure
-                .topology()
+            topology
                 .atom(row.atom)
-                .map(|atom| atom.atom().element)
+                .map(|atom| atom.element)
                 .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -269,16 +246,11 @@ pub(super) fn prepare_model(
             let ConnectionRow {
                 left, right, order, ..
             } = connections[index];
-            let bond = structure
-                .topology()
-                .bonds()
-                .find(|bond| {
-                    let [a, b] = bond.atoms().map(|atom| atom.id());
-                    [a, b] == [left, right]
-                })
+            let bond = topology
+                .bond_between(left, right)
                 .ok_or_else(|| invalid_structure(format!("No bond joins {left} and {right}.")))?;
             return Err(fail(MmcifWriteErrorKind::UnsupportedBondOrder {
-                bond: bond.id(),
+                bond,
                 order,
             }));
         }
@@ -307,18 +279,16 @@ pub(super) fn prepare_model(
     // are written as they are.
     let fixed = block.fixed_hydrogens(&elements);
     for (index, row) in atoms.iter().enumerate() {
-        let atom = structure
-            .topology()
+        let atom = topology
             .atom(row.atom)
             .ok_or_else(|| invalid_structure(format!("The topology has no {}.", row.atom)))?;
-        let hydrogens = atom.atom().hydrogens;
+        let hydrogens = atom.hydrogens;
         if hydrogens == ImplicitHydrogens::default() || fixed.get(&index) == Some(&hydrogens) {
             continue;
         }
-        let graph = atom.instance().definition().molecule().graph();
         if hydrogens == ImplicitHydrogens::Fixed(0)
             && block.reads_without_template(index)
-            && reads_as_metal_donor(graph, row.atom.atom())
+            && reads_as_metal_donor(topology.graph(), row.atom)
         {
             continue;
         }
@@ -428,23 +398,22 @@ pub(super) fn prepare_model(
 /// Fails on chemistry mmCIF cannot carry unless `options` omits it, and
 /// counts what it omits into `omitted`.
 fn validate_graph_chemistry(
-    molecule: &MoleculeInstance,
-    definition: &MoleculeDefinition,
+    molecule: Molecule<'_>,
     options: &MmcifWriteOptions,
     omitted: &mut OmittedChemistry,
 ) -> Result<(), FormatError> {
     let strict = options.chemistry == UnrepresentablePolicy::Fail;
-    let molecule_definition = definition.molecule();
-    if molecule_definition.stereo_elements().next().is_some()
-        || molecule_definition.stereo_groups().next().is_some()
-    {
+    let topology = molecule.topology();
+    if !molecule.stereo_ids().is_empty() {
         if strict {
-            return Err(fail(MmcifWriteErrorKind::UnsupportedStereo(molecule.id())));
+            return Err(fail(MmcifWriteErrorKind::UnsupportedStereo(
+                molecule.index(),
+            )));
         }
         omitted.stereo += 1;
     }
-    for (atom_id, atom) in molecule_definition.atoms() {
-        let atom_id = molecule.qualify_atom(atom_id);
+    for &atom_id in molecule.atoms() {
+        let atom = topology.atom(atom_id).expect("molecule atoms are atoms");
         let isotope = atom.isotope.map(std::num::NonZero::get);
         let fields = [
             (
@@ -482,58 +451,32 @@ fn validate_graph_chemistry(
 
 fn collect_macro_rows(
     structure: StructureView<'_>,
-    molecule: &MoleculeInstance,
-    definition: &MoleculeDefinition,
+    molecule: Molecule<'_>,
     assignments: &BTreeMap<AtomIndex, AtomEntityAssignment>,
     names: &BTreeMap<AtomIndex, String>,
     rows: &mut Vec<AtomRow>,
 ) -> Result<(), FormatError> {
-    for (atom_id, atom) in definition.molecule().atoms() {
-        let qualified = molecule.qualify_atom(atom_id);
-        let site = structure
-            .topology()
-            .atom_site_of(qualified)
-            .ok_or_else(|| fail(MmcifWriteErrorKind::MissingAtomSite(qualified)))?;
-        let residue = site.residue();
+    let topology = structure.topology();
+    for &atom_id in molecule.atoms() {
+        let atom = topology.atom(atom_id).expect("molecule atoms are atoms");
+        let residue = topology
+            .residue_of(atom_id)
+            .ok_or_else(|| fail(MmcifWriteErrorKind::MissingResidue(atom_id)))?;
         let chain = residue.chain();
         let assignment = assignments
-            .get(&qualified)
-            .ok_or_else(|| fail(MmcifWriteErrorKind::MissingAtomSite(qualified)))?;
-        if site
-            .metadata()
-            .label_asym_id
-            .as_deref()
-            .is_some_and(|value| value != chain.label_id())
-        {
-            return Err(fail(MmcifWriteErrorKind::InconsistentAtomSite {
-                atom: qualified,
-                field: AtomField::LabelAsymId,
-            }));
-        }
-        if site
-            .metadata()
-            .type_symbol
-            .as_deref()
-            .is_some_and(|value| !value.eq_ignore_ascii_case(type_symbol(atom)))
-        {
-            return Err(fail(MmcifWriteErrorKind::InconsistentAtomSite {
-                atom: qualified,
-                field: AtomField::TypeSymbol,
-            }));
-        }
+            .get(&atom_id)
+            .ok_or_else(|| fail(MmcifWriteErrorKind::MissingResidue(atom_id)))?;
         let group_pdb = assignment.kind.default_group_pdb().to_owned();
-        let label_atom_id = site
-            .metadata()
-            .label_atom_id
-            .as_ref()
-            .or(site.metadata().auth_atom_id.as_ref())
-            .or_else(|| names.get(&qualified))
-            .cloned()
-            .ok_or_else(|| fail(MmcifWriteErrorKind::MissingAtomSite(qualified)))?;
+        let label_atom_id = topology
+            .label_atom_name(atom_id)
+            .or(topology.author_atom_name(atom_id))
+            .or_else(|| names.get(&atom_id).map(String::as_str))
+            .map(str::to_owned)
+            .ok_or_else(|| invalid_structure(format!("{} has no name.", Capitalized(atom_id))))?;
         let label_comp_id = residue.label_comp_id().unwrap_or(residue.name()).to_owned();
         rows.push(AtomRow {
-            atom: qualified,
-            residue: Some(residue.id()),
+            atom: atom_id,
+            residue: Some(residue.index()),
             entity_id: assignment.entity_id.clone(),
             asym_id: assignment.asym_id.clone(),
             group_pdb,
@@ -547,13 +490,11 @@ fn collect_macro_rows(
                 .filter(|_| assignment.kind == AssignedEntityKind::Polymer),
             insertion_code: residue.insertion_code().map(str::to_owned),
             position: structure
-                .position(qualified)
-                .ok_or_else(|| missing_position(qualified))?
+                .position(atom_id)
+                .ok_or_else(|| missing_position(atom_id))?
                 .scaled(ANGSTROM_PER_NM),
-            occupancy: structure.occupancy(dense_index(structure, qualified)?),
-            b_factor: structure
-                .b_factor(dense_index(structure, qualified)?)
-                .map(written_b_factor),
+            occupancy: structure.occupancy(atom_id),
+            b_factor: structure.b_factor(atom_id).map(written_b_factor),
             formal_charge: atom.formal_charge,
             auth_seq_id: residue
                 .author_seq_id()
@@ -565,13 +506,11 @@ fn collect_macro_rows(
                 .unwrap_or(label_comp_id),
             // A blank author chain, as a PDB chain column states, takes one
             // name for all asyms of the chain.
-            auth_asym_id: stated_author_id(site, chain)
+            auth_asym_id: stated_author_id(chain)
                 .map_or_else(|| assignment.author_asym_id.clone(), str::to_owned),
-            auth_atom_id: site
-                .metadata()
-                .auth_atom_id
-                .clone()
-                .unwrap_or(label_atom_id),
+            auth_atom_id: topology
+                .author_atom_name(atom_id)
+                .map_or(label_atom_id, str::to_owned),
         });
     }
     Ok(())
@@ -579,28 +518,28 @@ fn collect_macro_rows(
 
 fn collect_small_rows(
     structure: StructureView<'_>,
-    molecule: &MoleculeInstance,
-    definition: &MoleculeDefinition,
+    molecule: Molecule<'_>,
     assignments: &BTreeMap<AtomIndex, AtomEntityAssignment>,
     rows: &mut Vec<AtomRow>,
 ) -> Result<(), FormatError> {
-    for (atom_id, atom) in definition.molecule().atoms() {
-        let qualified = molecule.qualify_atom(atom_id);
+    let topology = structure.topology();
+    for (local, &atom_id) in molecule.atoms().iter().enumerate() {
+        let atom = topology.atom(atom_id).expect("molecule atoms are atoms");
         let assignment = assignments
-            .get(&qualified)
-            .ok_or_else(|| fail(MmcifWriteErrorKind::MissingAtomSite(qualified)))?;
+            .get(&atom_id)
+            .ok_or_else(|| fail(MmcifWriteErrorKind::MissingResidue(atom_id)))?;
         let component_id = if assignment.kind == AssignedEntityKind::Water {
             "HOH"
         } else {
             "MOL"
         };
         let atom_name = if assignment.kind == AssignedEntityKind::Water {
-            water_atom_name(definition.molecule(), atom_id)
+            water_atom_name(molecule, atom_id)
         } else {
-            generated_atom_name(atom.element.symbol(), atom_id)
+            generated_atom_name(atom.element.symbol(), local)
         };
         rows.push(AtomRow {
-            atom: qualified,
+            atom: atom_id,
             residue: None,
             entity_id: assignment.entity_id.clone(),
             asym_id: assignment.asym_id.clone(),
@@ -612,13 +551,11 @@ fn collect_small_rows(
             label_seq_id: None,
             insertion_code: None,
             position: structure
-                .position(qualified)
-                .ok_or_else(|| missing_position(qualified))?
+                .position(atom_id)
+                .ok_or_else(|| missing_position(atom_id))?
                 .scaled(ANGSTROM_PER_NM),
-            occupancy: structure.occupancy(dense_index(structure, qualified)?),
-            b_factor: structure
-                .b_factor(dense_index(structure, qualified)?)
-                .map(written_b_factor),
+            occupancy: structure.occupancy(atom_id),
+            b_factor: structure.b_factor(atom_id).map(written_b_factor),
             formal_charge: atom.formal_charge,
             auth_seq_id: None,
             auth_comp_id: component_id.to_owned(),
@@ -630,11 +567,17 @@ fn collect_small_rows(
 }
 
 /// The Chemical Component Dictionary names of water atoms: `O`, `H1`, `H2`.
-fn water_atom_name(molecule: &crate::molecule::Molecule, atom: AtomIndex) -> String {
+fn water_atom_name(molecule: Molecule<'_>, atom: AtomIndex) -> String {
+    let topology = molecule.topology();
     let hydrogen = molecule
         .atoms()
-        .filter(|(_, candidate)| candidate.element.atomic_number() == 1)
-        .position(|(id, _)| id == atom);
+        .iter()
+        .filter(|&&candidate| {
+            topology
+                .atom(candidate)
+                .is_some_and(|candidate| candidate.element.atomic_number() == 1)
+        })
+        .position(|&id| id == atom);
     match hydrogen {
         Some(index) => format!("H{}", index + 1),
         None => "O".to_owned(),
@@ -648,56 +591,73 @@ fn type_symbol(atom: &Atom) -> &'static str {
         .unwrap_or_else(|| atom.element.symbol())
 }
 
-/// Names for the atom sites that state no atom name: the element symbol
-/// and the atom's 1-based number, else a name by residue as placement
-/// names new atoms (see [`ResidueNames`]). Never a name the residue's other
-/// atoms take or its component's template places elsewhere, so that
-/// readers do not bond the atom where the name says.
-fn unnamed_site_names(
-    structure: StructureView<'_>,
+/// Names for the residue atoms that have no name: the element symbol and
+/// the atom's 1-based number in its molecule, else a name by residue as
+/// placement names new atoms (see [`ResidueNames`]). Never a name the
+/// residue's other atoms take or its component's template places elsewhere,
+/// so that readers do not bond the atom where the name says.
+fn unnamed_atom_names(
+    topology: &Topology,
     templates: TemplateSources<'_>,
 ) -> BTreeMap<AtomIndex, String> {
-    let stated = |site: AtomSiteView<'_>| {
-        site.metadata()
-            .label_atom_id
-            .clone()
-            .or_else(|| site.metadata().auth_atom_id.clone())
+    let stated = |atom: AtomIndex| {
+        topology
+            .label_atom_name(atom)
+            .or(topology.author_atom_name(atom))
+            .map(str::to_owned)
     };
     let mut names = BTreeMap::new();
-    for residue in structure.topology().residues() {
-        if residue.atom_sites().all(|site| stated(site).is_some()) {
+    for residue in topology.residues() {
+        if residue.atoms().iter().all(|&atom| stated(atom).is_some()) {
             continue;
         }
         let mut residue_names = ResidueNames::new(
             templates.named(residue.label_comp_id().unwrap_or(residue.name())),
-            residue.atom_sites().filter_map(stated),
+            residue.atoms().iter().filter_map(|&atom| stated(atom)),
         );
-        for site in residue.atom_sites().filter(|site| stated(*site).is_none()) {
-            let atom = site.atom();
+        for &atom in residue
+            .atoms()
+            .iter()
+            .filter(|&&atom| stated(atom).is_none())
+        {
+            let element = topology
+                .atom(atom)
+                .expect("residue atoms are atoms")
+                .element;
             // The first heavy neighbor in the residue.
-            let parent = atom
-                .neighbors()
-                .filter(|neighbor| neighbor.atom().element.atomic_number() != 1)
+            let parent = topology
+                .neighbors(atom)
+                .into_iter()
+                .flatten()
+                .filter(|&neighbor| {
+                    topology
+                        .atom(neighbor)
+                        .is_some_and(|neighbor| neighbor.element.atomic_number() != 1)
+                })
                 .find_map(|neighbor| {
-                    let site = structure.topology().atom_site_of(neighbor.id())?;
-                    (site.residue().id() == residue.id())
-                        .then(|| stated(site).or_else(|| names.get(&neighbor.id()).cloned()))
+                    let other = topology.residue_of(neighbor)?;
+                    (other.index() == residue.index())
+                        .then(|| stated(neighbor).or_else(|| names.get(&neighbor).cloned()))
                         .flatten()
                 });
-            let generated = generated_atom_name(atom.atom().element.symbol(), atom.id().atom());
+            let local = topology
+                .molecule_of(atom)
+                .and_then(|molecule| molecule.atoms().iter().position(|&other| other == atom))
+                .expect("every atom is in a molecule");
+            let generated = generated_atom_name(element.symbol(), local);
             let name = if residue_names.claim(&generated) {
                 generated
             } else {
-                residue_names.allocate(atom.atom().element, parent.as_deref())
+                residue_names.allocate(element, parent.as_deref())
             };
-            names.insert(atom.id(), name);
+            names.insert(atom, name);
         }
     }
     names
 }
 
-fn generated_atom_name(symbol: &str, atom: AtomIndex) -> String {
-    format!("{symbol}{}", one_based_serial(atom.raw()))
+fn generated_atom_name(symbol: &str, local: usize) -> String {
+    format!("{symbol}{}", local + 1)
 }
 
 /// Rows by label asym and atom name, among which a `_struct_conn` partner
@@ -768,19 +728,11 @@ fn number_unsequenced_polymers(
     structure: StructureView<'_>,
     templates: TemplateSources<'_>,
 ) {
-    let hierarchy = structure.topology().hierarchy();
     let polymers = entities
         .iter()
         .filter(|entity| entity.kind == AssignedEntityKind::Polymer)
         .map(|entity| entity.id.as_str())
         .collect::<BTreeSet<_>>();
-    let chain_position = |residue: ResidueIndex| {
-        hierarchy
-            .chain_residues(hierarchy.residue_chain(residue))
-            .iter()
-            .position(|candidate| *candidate == residue)
-            .expect("a chain lists its residues")
-    };
     for asym in asyms
         .iter()
         .filter(|asym| polymers.contains(asym.entity_id.as_str()))
@@ -793,14 +745,14 @@ fn number_unsequenced_polymers(
         {
             continue;
         }
-        let mut residues = rows
+        // Residues are numbered in chain order.
+        let residues = rows
             .iter_mut()
             .filter(in_asym)
             .filter_map(|row| row.residue)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        residues.sort_by_key(|residue| chain_position(*residue));
         let open = residues
             .first()
             .is_some_and(|&first| opens_before(rows, first, structure, templates));
@@ -836,18 +788,16 @@ fn opens_before(
             let Some(atom) = topology.atom(row.atom) else {
                 return false;
             };
-            matches!(atom.atom().hydrogens, ImplicitHydrogens::Fixed(_))
-                && !topology.bonds().any(|bond| {
-                    let [a, b] = bond.atoms().map(|atom| atom.id());
-                    let other = match (a == row.atom, b == row.atom) {
-                        (true, _) => b,
-                        (_, true) => a,
-                        _ => return false,
-                    };
-                    rows.iter()
-                        .find(|candidate| candidate.atom == other)
-                        .is_none_or(|candidate| candidate.residue != Some(residue))
-                })
+            matches!(atom.hydrogens, ImplicitHydrogens::Fixed(_))
+                && !topology
+                    .neighbors(row.atom)
+                    .into_iter()
+                    .flatten()
+                    .any(|other| {
+                        rows.iter()
+                            .find(|candidate| candidate.atom == other)
+                            .is_none_or(|candidate| candidate.residue != Some(residue))
+                    })
         })
 }
 
@@ -905,7 +855,7 @@ fn open_after(
                 return false;
             }
             topology.atom(row.atom).is_some_and(|atom| {
-                let hydrogens = atom.atom().hydrogens;
+                let hydrogens = atom.hydrogens;
                 matches!(hydrogens, ImplicitHydrogens::Fixed(_))
                     && fixed.get(index) != Some(&hydrogens)
             })
@@ -1058,16 +1008,3 @@ fn same_static_atom_row(left: &AtomRow, right: &AtomRow) -> bool {
         && left.auth_asym_id == right.auth_asym_id
         && left.auth_atom_id == right.auth_atom_id
 }
-
-fn dense_index(
-    structure: StructureView<'_>,
-    atom: AtomIndex,
-) -> Result<crate::topology::AtomIndex, FormatError> {
-    structure
-        .topology()
-        .atom_index(atom)
-        .ok_or_else(|| invalid_structure(format!("The topology has no {atom}.")))
-}
-
-#[cfg(test)]
-mod tests;

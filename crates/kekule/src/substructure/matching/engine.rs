@@ -1,9 +1,11 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
-use crate::molecule::{DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind};
-use crate::topology::BondIndex;
+use crate::molecule::{
+    DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
+};
 use crate::query::{AtomPredicate, BondPredicate, QueryBond, QueryStereoConstraint};
+use crate::topology::BondIndex;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -24,7 +26,6 @@ pub(super) struct AtomFacts {
 pub(super) struct TargetAtom<'a> {
     pub molecule: &'a Topology,
     pub local: AtomIndex,
-    pub instance: usize,
     pub neighbors: Vec<(usize, BondIndex)>,
     facts: Arc<AtomFacts>,
 }
@@ -35,10 +36,10 @@ pub(super) struct TargetData<'a> {
 }
 
 impl<'a> TargetData<'a> {
-    pub(crate) fn new(molecules: impl IntoIterator<Item = &'a Topology>) -> Self {
+    pub(crate) fn new(target: &'a Topology) -> Self {
         let mut atoms = Vec::new();
         let mut facts_cache = BTreeMap::new();
-        for (instance, molecule) in molecules.into_iter().enumerate() {
+        for molecule in [target] {
             let offset = atoms.len();
             let indices: BTreeMap<_, _> = molecule
                 .atom_ids()
@@ -106,7 +107,6 @@ impl<'a> TargetData<'a> {
                     .map(|(id, b)| (indices[&if b.a() == local { b.b() } else { b.a() }], id))
                     .collect();
                 atoms.push(TargetAtom {
-                    instance,
                     molecule,
                     local,
                     neighbors,
@@ -624,7 +624,6 @@ impl Context<'_, '_> {
                     || !relationships.add(
                         target.molecule,
                         target.local,
-                        target.instance,
                         state.query,
                         crate::query::QueryAtomId::from_index(focus),
                         (matches != inverse_matches).then_some(!matches),
@@ -680,7 +679,6 @@ impl Context<'_, '_> {
                         && !relationships.add(
                             target.molecule,
                             target.local,
-                            target.instance,
                             state.query,
                             qa,
                             (matched != inverted).then_some(!matched),

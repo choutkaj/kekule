@@ -36,7 +36,7 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
                 .unwrap(),
         );
     }
-    let mut molecule = editor.finish().unwrap().into_editor();
+    let mut molecule = editor.finish().unwrap().0.into_editor();
     assert_eq!(
         molfile_stereo_group_members_at_atom(molecule.graph(), atoms[2]),
         axes
@@ -49,14 +49,12 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
         molfile_stereo_group_members_at_atom(molecule.graph(), atoms[3]),
         [axes[1]]
     );
-    let atom_map = atoms.iter().copied().map(|atom| (atom, atom)).collect();
     let mut group = MolfileStereoGroup {
         kind: MolfileStereoGroupKind::And(1),
         atoms: vec![atoms[2].index()],
         location: SourceLocation::at_line(73),
     };
-    let error =
-        install_molfile_stereo_groups(&mut molecule, &atom_map, &[group.clone()]).unwrap_err();
+    let error = install_molfile_stereo_groups(&mut molecule, &[group.clone()]).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Chemistry);
     assert_eq!(error.location(), Some(SourceLocation::at_line(73)));
     assert_eq!(
@@ -67,7 +65,7 @@ fn enhanced_group_rejects_an_endpoint_shared_by_two_axes() {
 
     // The other endpoint of each axis identifies that member uniquely.
     group.atoms = vec![atoms[1].index(), atoms[3].index()];
-    install_molfile_stereo_groups(&mut molecule, &atom_map, &[group]).unwrap();
+    install_molfile_stereo_groups(&mut molecule, &[group]).unwrap();
     assert_eq!(molecule.stereo_groups().next().unwrap().1.members, axes);
 }
 

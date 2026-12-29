@@ -34,10 +34,9 @@
 //!
 //! use kekule::structure::{Order, OrderPlace, Positions, Geometry, StructureSet, TimeAxis};
 //! use kekule::units::Time;
-//! use kekule::{smiles, topology::Topology};
+//! use kekule::smiles;
 //!
-//! let molecule = smiles::to_molecules("CC")?.pop().unwrap();
-//! let topology = Arc::new(Topology::from_molecule(molecule)?);
+//! let topology = Arc::new(smiles::to_topology("CC")?);
 //!
 //! let mut trajectory = StructureSet::new(Arc::clone(&topology));
 //! let times: Vec<f64> = Vec::new();

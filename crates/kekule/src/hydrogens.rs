@@ -16,7 +16,7 @@
 //! ```
 //! use kekule::smiles;
 //!
-//! let mut ethanol = smiles::to_molecules("CCO")?.remove(0);
+//! let mut ethanol = smiles::to_topology("CCO")?;
 //! ethanol.perceive()?;
 //! let added = ethanol.add_hydrogens(Default::default())?;
 //! assert_eq!(added.added().len(), 6);

@@ -1,15 +1,13 @@
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3};
-use crate::molecule::Molecule;
 use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
-use crate::topology::{AtomSelection, AtomIndex, Topology, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, EditMap, Topology};
 
-use super::builder::StructureBuilder;
 use super::geometry_validation::is_bound;
-use super::view::{StructureAtomView, StructureKind, StructureView};
-use super::{subset_rows, DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
+use super::view::{StructureKind, StructureView};
+use super::{DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
 
 /// One concrete structure of one topology.
 ///
@@ -29,9 +27,10 @@ use super::{subset_rows, DenseArrayError, Geometry, GeometryMut, Positions, Stru
 /// [`Self::into_parts`] and [`Self::from_parts`] move the topology and the
 /// geometry out and back in. Static annotations live on [`Self::topology`].
 ///
-/// Use [`Self::from_molecule`] for a single connected molecule,
-/// [`StructureEditor::new`](crate::structure::StructureEditor::new) to assemble several molecules and their positions, or
-/// [`Self::new`] when a topology and correctly ordered positions exist.
+/// Use [`Self::new`] when a topology and positions in its atom order exist.
+/// A structure is edited by editing its topology
+/// ([`Topology::edit`]) and carrying the geometry through the edit
+/// ([`Self::edited`], [`Geometry::remap`]).
 ///
 /// ```
 /// use kekule::{smiles, math::{Matrix3, PeriodicCell, RigidTransform, Vector3},
@@ -130,21 +129,35 @@ impl Structure {
         self
     }
 
-    /// Copies this structure into append-oriented construction state, for
-    /// the crate's own construction paths; callers edit through
-    /// [`Self::to_editor`].
-    pub(crate) fn to_builder(&self) -> StructureBuilder {
-        StructureBuilder::extending(Arc::clone(&self.topology), self.geometry.clone())
-    }
-
-    /// Builds a single-molecule structure from dense positions in molecule atom order.
-    pub fn from_molecule(
-        molecule: Molecule,
-        positions: &Positions,
+    /// The structure of `topology`, an edit of this structure's topology
+    /// that returned `map`, with this geometry carried through the edit and
+    /// `added` positions for the surviving added atoms; see
+    /// [`Geometry::remap`].
+    ///
+    /// ```
+    /// use kekule::{smiles, structure::{Positions, Structure}};
+    ///
+    /// let structure = Structure::new(smiles::to_topology("CO")?, Positions::zeros(2))?;
+    /// let mut editor = structure.topology().edit();
+    /// editor.delete_atom(structure.topology().atom_ids().next().unwrap())?;
+    /// let (water, map) = editor.finish()?;
+    /// let water = structure.edited(water, &map, &[])?;
+    /// assert_eq!(water.atom_count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`Geometry::remap`].
+    pub fn edited(
+        &self,
+        topology: impl Into<Arc<Topology>>,
+        map: &EditMap,
+        added: &[Point3],
     ) -> Result<Self, StructureError> {
-        let mut builder = StructureBuilder::new();
-        builder.add_molecule(molecule, positions)?;
-        builder.build()
+        let topology = topology.into();
+        let geometry = self.geometry.remap(map, &topology, added)?;
+        Ok(Self::bound(topology, geometry))
     }
 
     /// The coordinate-free topology of this structure.
@@ -166,7 +179,8 @@ impl Structure {
 
     /// Installs default perception through a new topology snapshot.
     ///
-    /// Delegates to [`Topology::perceived`], perceiving each definition once.
+    /// Delegates to [`Topology::perceived`], perceiving each unique molecule
+    /// once.
     /// Structure state is kept without copying. Failure leaves the structure
     /// unchanged. The new snapshot shares the original layout, so selections,
     /// buffers, and prepared potentials bound before perception remain usable.
@@ -177,7 +191,7 @@ impl Structure {
     /// let topology = smiles::to_topology("c1ccccc1")?;
     /// let mut structure = Structure::new(topology, Positions::zeros(6))?;
     /// structure.perceive()?;
-    /// assert!(structure.topology().instances().all(|m| m.molecule().perception().rings().is_some()));
+    /// assert!(structure.topology().perception().rings().is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
@@ -197,10 +211,10 @@ impl Structure {
     /// let cancelled = Cancellation::new(|| true);
     /// let error = structure.perceive_with(Run::new().with_cancellation(&cancelled)).unwrap_err();
     /// assert!(error.is_cancelled());
-    /// assert!(structure.topology().instances().all(|m| m.molecule().perception().rings().is_none()));
+    /// assert!(structure.topology().perception().rings().is_none());
     /// let never = Cancellation::new(|| false);
     /// structure.perceive_with(Run::new().with_cancellation(&never))?;
-    /// assert!(structure.topology().instances().all(|m| m.molecule().perception().rings().is_some()));
+    /// assert!(structure.topology().perception().rings().is_some());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -225,34 +239,24 @@ impl Structure {
         Arc::make_mut(&mut self.topology).properties_mut()
     }
 
-    /// Publishes an induced topology subset and projects geometry state
-    /// onto it. Structure owner properties are dropped.
+    /// The structure of the atoms `selection` holds: the topology subset
+    /// ([`Topology::subset`]) with this geometry's rows of those atoms and
+    /// their bonds. Geometry owner properties are dropped, as the subset
+    /// drops topology owner properties.
+    ///
+    /// # Errors
+    ///
+    /// [`StructureError::Topology`] when [`Topology::subset`] fails.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureError> {
-        let subset = crate::topology::Topology::subset(self.topology.clone(), selection)?;
-        let (atoms, bonds) = subset_rows(&subset);
-        let geometry = self.geometry.projected(&atoms, &bonds)?;
-        Self::from_parts(subset.shared_topology(), geometry)
+        let (topology, map) = self.topology.subset(selection)?;
+        let mut geometry = self.geometry.remap(&map, &topology, &[])?;
+        geometry.data_in_place().properties.owner_mut().clear();
+        Ok(Self::bound(Arc::new(topology), geometry))
     }
 
     /// The position of one atom, or `None` when `atom` is not in the topology.
     pub fn position(&self, atom: AtomIndex) -> Option<Point3> {
         self.as_structure_view().position(atom)
-    }
-
-    /// One atom with its topology identity and geometry state; see
-    /// [`StructureAtomView`].
-    pub fn atom(&self, atom: AtomIndex) -> Option<StructureAtomView<'_>> {
-        self.as_structure_view().atom(atom)
-    }
-
-    /// One atom by dense index, or `None` when `index` is out of range.
-    pub fn atom_at(&self, index: AtomIndex) -> Option<StructureAtomView<'_>> {
-        self.as_structure_view().atom_at(index)
-    }
-
-    /// Atoms with their geometry state, in dense order.
-    pub fn atoms(&self) -> impl ExactSizeIterator<Item = StructureAtomView<'_>> + '_ {
-        self.as_structure_view().atoms()
     }
 
     /// Replaces the position of one atom, in nm.
@@ -305,6 +309,7 @@ pub(super) fn atom_index(
     atom: AtomIndex,
 ) -> Result<AtomIndex, StructureError> {
     topology
-        .atom_index(atom)
+        .atom(atom)
+        .map(|_| atom)
         .ok_or(StructureError::InvalidAtomId(atom))
 }

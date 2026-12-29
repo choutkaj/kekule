@@ -20,7 +20,7 @@
 //! ```
 //! use kekule::descriptors::{molecular_formula, MolecularDescriptorError};
 //!
-//! let mut ethanol = kekule::smiles::to_molecules("CCO")?.remove(0);
+//! let mut ethanol = kekule::smiles::to_topology("CCO")?;
 //! // SMILES leaves ethanol's hydrogens to inference.
 //! assert!(matches!(
 //!     molecular_formula(&ethanol),

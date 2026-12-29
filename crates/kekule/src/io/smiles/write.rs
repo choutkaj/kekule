@@ -9,32 +9,43 @@ pub(crate) const MAX_DIRECTIONAL_COMBINATIONS: usize = 4_096;
 /// Maximum graph visits of isomeric SMILES directional encoding.
 pub(crate) const MAX_DIRECTIONAL_VISITS: usize = 50_000_000;
 use crate::io::write_policy::SMILES_WRITE;
-use crate::molecule::Molecule;
 use crate::molecule::*;
+use crate::topology::{Molecule, Topology};
 
 use super::emit::Emission;
 use super::parse::SmilesDirectionToken;
 
-pub(crate) fn write_smiles(molecule: &Molecule) -> Result<String, FormatError> {
-    write_source_order_emission(
-        molecule,
-        StereoWriteMode::Reject,
-        CanonicalAtomStyle::Aromatic,
-    )?
-    .render()
-}
-
-pub(crate) fn write_isomeric_smiles(molecule: &Molecule) -> Result<String, FormatError> {
-    write_source_order_emission(
-        molecule,
-        StereoWriteMode::Encode,
-        CanonicalAtomStyle::StoredKekule,
-    )?
-    .render()
+/// `molecule` as a connected topology of its own for the writers: the
+/// topology itself when it is that one molecule, otherwise a copy carrying
+/// the installed valence and aromaticity perception the writers read.
+pub(super) fn molecule_for_writing(molecule: Molecule<'_>) -> Cow<'_, Topology> {
+    let topology = molecule.topology();
+    if topology.is_connected() {
+        return Cow::Borrowed(topology);
+    }
+    let (mut copy, map) = molecule.to_topology();
+    let perception = topology.perception();
+    if let Some(valence) = perception.valence() {
+        let inferred = valence
+            .inferred_hydrogens()
+            .filter_map(|(atom, count)| Some((map.atom(atom)?, count)))
+            .collect();
+        copy.install_valence(valence.model(), valence.validation(), inferred);
+    }
+    if let Some(aromaticity) = perception.aromaticity() {
+        copy.begin_aromaticity(aromaticity.model());
+        for atom in aromaticity.atoms().filter_map(|atom| map.atom(atom)) {
+            copy.set_atom_aromatic(atom, true);
+        }
+        for bond in aromaticity.bonds().filter_map(|bond| map.bond(bond)) {
+            copy.set_bond_aromatic(bond, true);
+        }
+    }
+    Cow::Owned(copy)
 }
 
 pub(super) fn write_source_order_emission(
-    mol: &Molecule,
+    mol: &Topology,
     mode: StereoWriteMode,
     style: CanonicalAtomStyle,
 ) -> Result<Emission, FormatError> {
@@ -127,7 +138,7 @@ pub(super) enum StereoWriteMode {
 /// SMILES has no notation for an explicitly unknown configuration, so, like
 /// RDKit, the isomeric and canonical writers leave those centers, bonds and
 /// axes unmarked; they read back as unspecified.
-pub(super) fn without_unknown_stereo(mol: &Molecule) -> Cow<'_, Molecule> {
+pub(super) fn without_unknown_stereo(mol: &Topology) -> Cow<'_, Topology> {
     let unknown = mol
         .stereo_elements()
         .filter(|(_, element)| !element.is_specified())
@@ -136,7 +147,7 @@ pub(super) fn without_unknown_stereo(mol: &Molecule) -> Cow<'_, Molecule> {
     if unknown.is_empty() {
         return Cow::Borrowed(mol);
     }
-    let mut unmarked = mol.to_editor();
+    let mut unmarked = mol.edit();
     for id in unknown {
         unmarked
             .remove_stereo_element(id)
@@ -146,7 +157,7 @@ pub(super) fn without_unknown_stereo(mol: &Molecule) -> Cow<'_, Molecule> {
 }
 
 pub(super) fn validate_smiles_writeable(
-    mol: &Molecule,
+    mol: &Topology,
     stereo: StereoWriteMode,
 ) -> Result<(), FormatError> {
     match stereo {
@@ -178,7 +189,7 @@ pub(super) fn validate_smiles_writeable(
     Ok(())
 }
 
-fn validate_isomeric_smiles_stereo(mol: &Molecule) -> Result<(), FormatError> {
+fn validate_isomeric_smiles_stereo(mol: &Topology) -> Result<(), FormatError> {
     super::emit::validate_groups(mol)?;
     for (_, element) in mol.stereo_elements() {
         if !element.is_specified() {
@@ -254,7 +265,7 @@ fn validate_isomeric_smiles_stereo(mol: &Molecule) -> Result<(), FormatError> {
 }
 
 fn validate_isomeric_double_bond_endpoint(
-    mol: &Molecule,
+    mol: &Topology,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -309,7 +320,7 @@ fn validate_isomeric_double_bond_endpoint(
 }
 
 pub(super) fn plan_smiles_component(
-    mol: &Molecule,
+    mol: &Topology,
     root: AtomIndex,
     atom_style: CanonicalAtomStyle,
     order_neighbors: impl Fn(&mut [(BondIndex, SmilesBondOrder, AtomIndex)]),
@@ -420,7 +431,10 @@ struct DirectionalBondConstraints {
 }
 
 impl SmilesStereoWriteContext {
-    pub(super) fn new(mol: &Molecule, rank: impl Fn(AtomIndex) -> usize) -> Result<Self, FormatError> {
+    pub(super) fn new(
+        mol: &Topology,
+        rank: impl Fn(AtomIndex) -> usize,
+    ) -> Result<Self, FormatError> {
         let mut tetrahedral = BTreeMap::new();
         let mut allenes = BTreeMap::new();
         let mut double_bonds = Vec::new();
@@ -535,7 +549,7 @@ impl SmilesStereoWriteContext {
 }
 
 fn validate_directional_projection(
-    mol: &Molecule,
+    mol: &Topology,
     directional: &BTreeMap<BondIndex, DirectionalSmilesConstraint>,
 ) -> Result<(), FormatError> {
     use crate::io::{normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind};
@@ -560,7 +574,7 @@ fn validate_directional_projection(
             },
         })
         .collect::<Vec<_>>();
-    let mut decoded = mol.to_editor();
+    let mut decoded = mol.edit();
     decoded.graph_mut().clear_stereo();
     normalize_source_stereo(&mut decoded, None, &marks).map_err(|error| {
         SMILES_WRITE
@@ -594,7 +608,7 @@ fn validate_directional_projection(
 }
 
 fn add_double_bond_directional_constraints(
-    mol: &Molecule,
+    mol: &Topology,
     stereo: &DoubleBondStereo,
     [left_carrier_bond, right_carrier_bond]: [DoubleBondPrintableCarrierBond; 2],
     constraints: &mut BTreeMap<BondIndex, DirectionalBondConstraints>,
@@ -627,7 +641,7 @@ fn add_double_bond_directional_constraints(
 }
 
 fn canonical_directional_constraint(
-    mol: &Molecule,
+    mol: &Topology,
     carrier: DoubleBondPrintableCarrierBond,
     endpoint: AtomIndex,
     direction: SmilesDirectionToken,
@@ -649,7 +663,7 @@ fn canonical_directional_constraint(
 }
 
 fn solve_directional_constraints(
-    mol: &Molecule,
+    mol: &Topology,
     constraints: BTreeMap<BondIndex, DirectionalBondConstraints>,
     rank: &impl Fn(AtomIndex) -> usize,
 ) -> Result<BTreeMap<BondIndex, DirectionalSmilesConstraint>, FormatError> {
@@ -709,7 +723,7 @@ struct DoubleBondPrintableCarrierBond {
 }
 
 fn choose_directional_bonds(
-    mol: &Molecule,
+    mol: &Topology,
     mut stereo: Vec<DoubleBondStereo>,
     rank: &impl Fn(AtomIndex) -> usize,
 ) -> Result<BTreeMap<BondIndex, DirectionalSmilesConstraint>, FormatError> {
@@ -833,7 +847,7 @@ fn choose_directional_bonds(
 }
 
 fn implicit_double_bond_printable_carrier_bond(
-    mol: &Molecule,
+    mol: &Topology,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -955,7 +969,7 @@ fn tetrahedral_chirality_for_smiles_order(
 /// without its chain neighbor; `@` is the clockwise axis orientation of the
 /// first neighbor of each end.
 fn allene_chiralities(
-    mol: &Molecule,
+    mol: &Topology,
     root: AtomIndex,
     plan: &SmilesWritePlan,
     allenes: &BTreeMap<AtomIndex, AlleneStereo>,
@@ -1084,13 +1098,16 @@ fn carrier_permutation_is_odd(from: &[StereoCarrier], to: &[StereoCarrier]) -> O
 }
 
 pub(super) fn write_smiles_component(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     plan: &SmilesWritePlan,
     stereo: Option<&SmilesStereoWriteContext>,
     atom_style: CanonicalAtomStyle,
     canonical: bool,
-    order_children: impl Fn(AtomIndex, &mut Vec<(BondIndex, SmilesBondOrder, AtomIndex)>) -> Option<usize>,
+    order_children: impl Fn(
+        AtomIndex,
+        &mut Vec<(BondIndex, SmilesBondOrder, AtomIndex)>,
+    ) -> Option<usize>,
 ) -> Result<Emission, FormatError> {
     enum Action {
         Node {
@@ -1354,7 +1371,7 @@ pub(super) fn write_smiles_component(
 }
 
 pub(super) fn smiles_incident_bonds_for_style(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom_style: CanonicalAtomStyle,
 ) -> Result<Vec<(BondIndex, SmilesBondOrder, AtomIndex)>, FormatError> {
@@ -1415,7 +1432,7 @@ fn smiles_bond(order: SmilesBondOrder) -> &'static str {
 }
 
 pub(super) fn smiles_bond_between(
-    mol: &Molecule,
+    mol: &Topology,
     order: SmilesBondOrder,
     left: AtomIndex,
     right: AtomIndex,
@@ -1442,7 +1459,7 @@ pub(super) fn smiles_bond_between(
 }
 
 fn smiles_bond_between_with_direction(
-    mol: &Molecule,
+    mol: &Topology,
     order: SmilesBondOrder,
     left: AtomIndex,
     right: AtomIndex,
@@ -1542,7 +1559,7 @@ fn smiles_atom_with_chirality(
 }
 
 fn smiles_atom_with_style_and_chirality(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
@@ -1616,7 +1633,7 @@ fn smiles_atom_with_style_and_chirality(
 }
 
 pub(super) fn validate_smiles_bracket_radical(
-    mol: &Molecule,
+    mol: &Topology,
     atom_id: AtomIndex,
     atom: &Atom,
     inferred_hydrogens: u8,

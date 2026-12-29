@@ -3,7 +3,7 @@
 
 use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch};
 use crate::structure::GeometryProperties;
-use crate::topology::{Topology, AtomIndex};
+use crate::topology::{AtomIndex, Topology};
 
 use super::{DenseArrayError, StructureError};
 

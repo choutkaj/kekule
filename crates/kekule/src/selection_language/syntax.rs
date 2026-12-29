@@ -343,8 +343,8 @@ fn field(word: &str) -> Option<Field> {
         "chain" => Field::Chain,
         "label_chain" => Field::LabelChain,
         "molclass" => Field::MolClass,
-        "instance" => Field::Instance,
-        "definition" => Field::Definition,
+        "instance" => Field::Molecule,
+        "definition" => Field::UniqueMolecule,
         _ => return None,
     })
 }
@@ -537,7 +537,7 @@ impl Parser<'_> {
                 let level = match word {
                     "byres" => Level::Residue,
                     "bychain" => Level::Chain,
-                    _ => Level::Topology,
+                    _ => Level::Molecule,
                 };
                 self.position += 1;
                 self.expand(start, level)?
@@ -547,7 +547,7 @@ impl Parser<'_> {
                 let level = match self.peek_keyword() {
                     Some("residue") => Level::Residue,
                     Some("chain") => Level::Chain,
-                    Some("molecule") => Level::Topology,
+                    Some("molecule") => Level::Molecule,
                     _ => {
                         let span = self
                             .peek()

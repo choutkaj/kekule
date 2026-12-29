@@ -1,5 +1,6 @@
 use super::*;
 use crate::failure::Resource;
+use crate::topology::TopologyEditor;
 use std::num::NonZeroU16;
 
 fn node_priority(atomic_number: u8, rule1b: u32, isotope: u16) -> NodePriority {
@@ -148,8 +149,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
         let mut molecule = document
             .interpret(Default::default())
             .expect("interpret")
-            .into_molecules()
-            .remove(0);
+            .into_topology();
         molecule.perceive().expect("perceive");
         let (element, stereo) = molecule
             .stereo_elements()
@@ -212,8 +212,7 @@ fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
     let mut molecule = document
         .interpret(Default::default())
         .expect("interpret")
-        .into_molecules()
-        .remove(0);
+        .into_topology();
     molecule.perceive().expect("perceive");
     let fractions = cip_mancude_atoms(&molecule);
     let graph = build_auxiliary_graph(
@@ -260,8 +259,7 @@ fn symmetric_stereo_assertions_do_not_create_cip_centers() {
     let mut molecule = document
         .interpret(Default::default())
         .expect("interpret")
-        .into_molecules()
-        .remove(0);
+        .into_topology();
     molecule.perceive().expect("perceive");
     let report =
         super::assign_cip_descriptors(&mut molecule, CipAssignmentOptions::default()).expect("CIP");
@@ -283,8 +281,7 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
     let mut molecule = document
         .interpret(Default::default())
         .expect("interpret")
-        .into_molecules()
-        .remove(0);
+        .into_topology();
     molecule.perceive().expect("perceive");
     for (element, stereo) in molecule.stereo_elements() {
         let StereoElementKind::Tetrahedral(stereo) = &stereo.kind else {
@@ -295,7 +292,8 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
             13 => [12, 14, 17],
             _ => panic!("unexpected VS132 center"),
         };
-        let [aryl, benzyl, bridge] = neighbors.map(|atom| StereoCarrier::Atom(AtomIndex::new(atom)));
+        let [aryl, benzyl, bridge] =
+            neighbors.map(|atom| StereoCarrier::Atom(AtomIndex::new(atom)));
         // Lexical ring closure order at N5 is [aryl, bridge, benzyl]. Its
         // normalized carrier order requires one parity inversion. The published
         // 3D structure independently gives this orientation at both nitrogens.
@@ -926,7 +924,7 @@ fn ligand_tree_compares_immediate_sibling_list_before_recursing() {
 
 #[test]
 fn duplicate_nodes_have_no_isotope_priority() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let mut isotope = Atom::new(Element::from_symbol("C").expect("carbon"));
     isotope.isotope = NonZeroU16::new(13);
     let atom = mol.add_atom(isotope).expect("atom identifier capacity");
@@ -955,7 +953,7 @@ fn duplicate_nodes_have_no_isotope_priority() {
 
 #[test]
 fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let atoms = (0..6)
         .map(|index| {
             let symbol = if index == 3 { "N" } else { "C" };
@@ -1046,7 +1044,7 @@ fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
 
 #[test]
 fn higher_order_bond_expansion_creates_terminal_duplicate_nodes() {
-    let mut mol = crate::molecule::TopologyEditor::new();
+    let mut mol = crate::topology::TopologyEditor::new();
     let root = mol
         .add_atom(Atom::new(Element::from_symbol("C").expect("carbon")))
         .expect("atom identifier capacity");
@@ -1258,9 +1256,8 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
     // them. The center between each pair of those is nonstereogenic, so its
     // stated configuration has no descriptor in any digraph.
     let mut editor =
-        crate::smiles::to_molecules("N[C@H](C([C@H](F)C)[C@H](F)C)C([C@@H](F)C)[C@@H](F)C")
+        crate::smiles::to_topology("N[C@H](C([C@H](F)C)[C@H](F)C)C([C@@H](F)C)[C@@H](F)C")
             .unwrap()
-            .remove(0)
             .into_editor();
     for [center, first, second] in [[2, 3, 6], [9, 10, 13]] {
         let atom = |index| StereoCarrier::Atom(AtomIndex::new(index));
@@ -1279,7 +1276,7 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
             )))
             .unwrap();
     }
-    let mut molecule = editor.finish().unwrap();
+    let mut molecule = editor.finish().unwrap().0;
     molecule.perceive().unwrap();
     let options = CipAssignmentOptions::default();
     let report = assign_cip_descriptors(&mut molecule, options).unwrap();

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use super::{AlignmentError, AtomCorrespondence, CorrespondenceSide};
-use crate::topology::{AtomSelection, AtomIndex, ResidueView, Topology, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection, ResidueView, Topology};
 
 /// Which hierarchy identifiers label an atom when pairing by labels.
 ///
@@ -23,7 +23,7 @@ pub enum LabelScheme {
     /// - residue number: the author sequence ID read as an integer, with the
     ///   residue's insertion code; a residue without an author sequence ID
     ///   takes its label sequence number and no insertion code;
-    /// - atom name: the author atom ID, else the label atom ID.
+    /// - atom name: the author atom name, else the label atom name.
     #[default]
     Author,
     /// mmCIF label identifiers, as the selection language's `labelchain`,
@@ -196,7 +196,7 @@ impl AtomCorrespondence {
     /// selection's dense order. Elements, residue names, and bonding are not
     /// compared.
     ///
-    /// Atoms without a complete label (no atom site, no atom name, or no
+    /// Atoms without a complete label (no residue, no atom name, or no
     /// residue number under `scheme`) and atoms whose label the other side's
     /// selection does not name stay unpaired; [`LabelCorrespondence::unpaired`]
     /// reports them. Labels are not trimmed or case-folded, except that a
@@ -285,7 +285,7 @@ impl AtomCorrespondence {
         for &(moving_atom, reference_atom) in &pairs {
             let moving_residue = labeled_residue(moving.topology(), moving_atom);
             let reference_residue = labeled_residue(reference.topology(), reference_atom);
-            if residue_pairs.insert((moving_residue.id(), reference_residue.id()))
+            if residue_pairs.insert((moving_residue.index(), reference_residue.index()))
                 && moving_residue.name() != reference_residue.name()
             {
                 mismatched_residues += 1;
@@ -317,10 +317,8 @@ struct Key<'a> {
 impl<'a> Key<'a> {
     /// The label of the atom at `index`, or `None` when it has no complete one.
     fn of(topology: &'a Topology, index: AtomIndex, scheme: LabelScheme) -> Option<Self> {
-        let site = topology.atom_site_at(index)?;
-        let residue = site.residue();
+        let residue = topology.residue_of(index)?;
         let chain = residue.chain();
-        let metadata = site.metadata();
         let label_number = || residue.label_seq_id().map(i64::from);
         let (chain, number, insertion, name) = match scheme {
             LabelScheme::Author => {
@@ -333,7 +331,9 @@ impl<'a> Key<'a> {
                     ),
                     None => (label_number()?, None),
                 };
-                let name = metadata.auth_atom_id().or(metadata.label_atom_id())?;
+                let name = topology
+                    .author_atom_name(index)
+                    .or(topology.label_atom_name(index))?;
                 (
                     chain.author_id().unwrap_or(chain.label_id()),
                     number,
@@ -345,7 +345,7 @@ impl<'a> Key<'a> {
                 chain.label_id(),
                 label_number()?,
                 None,
-                metadata.label_atom_id()?,
+                topology.label_atom_name(index)?,
             ),
         };
         Some(Self {
@@ -369,9 +369,8 @@ impl<'a> Key<'a> {
 /// The residue of a labeled atom.
 fn labeled_residue(topology: &Topology, index: AtomIndex) -> ResidueView<'_> {
     topology
-        .atom_site_at(index)
-        .expect("a labeled atom has a site")
-        .residue()
+        .residue_of(index)
+        .expect("a labeled atom has a residue")
 }
 
 /// The author label of a named atom, for naming it in an error. A residue
@@ -380,19 +379,17 @@ pub(super) fn author_label(topology: &Topology, index: AtomIndex) -> AtomLabel {
     if let Some(key) = Key::of(topology, index, LabelScheme::Author) {
         return key.to_label();
     }
-    let site = topology
-        .atom_site_at(index)
-        .expect("a named atom has a site");
-    let residue = site.residue();
+    let residue = topology
+        .residue_of(index)
+        .expect("a named atom has a residue");
     let chain = residue.chain();
-    let metadata = site.metadata();
     AtomLabel {
         chain: chain.author_id().unwrap_or(chain.label_id()).to_owned(),
         residue_number: residue.label_seq_id().map_or(0, i64::from),
         insertion_code: None,
-        atom_name: metadata
-            .auth_atom_id()
-            .or(metadata.label_atom_id())
+        atom_name: topology
+            .author_atom_name(index)
+            .or(topology.label_atom_name(index))
             .unwrap_or_default()
             .to_owned(),
     }
@@ -433,16 +430,12 @@ impl<'a> Side<'a> {
         if repeated.is_empty() {
             return Ok(Self { keys, positions });
         }
-        let atom_id = |position: usize| {
-            topology
-                .atom_id(selection.indices()[position])
-                .expect("selected atom of its own topology")
-        };
+        let atom = |position: usize| selection.indices()[position];
         let labels = repeated
             .into_iter()
             .map(|(first, others)| AmbiguousLabel {
                 label: keys[first].expect("labeled atom").to_label(),
-                atoms: std::iter::once(first).chain(others).map(atom_id).collect(),
+                atoms: std::iter::once(first).chain(others).map(atom).collect(),
             })
             .collect();
         Err(AlignmentError::AmbiguousLabels { side, labels })

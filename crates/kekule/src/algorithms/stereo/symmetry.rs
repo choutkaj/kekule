@@ -557,7 +557,8 @@ pub(super) fn cage_pair(mol: &Topology, a: AtomIndex, b: AtomIndex) -> bool {
             .enumerate()
             .any(|(i, p)| paths[i + 1..].iter().any(|q| disjoint(p, q)));
     }
-    let fits = |p: &[AtomIndex], q: &[AtomIndex]| p.len() + q.len() + 2 <= LARGEST_RING && disjoint(p, q);
+    let fits =
+        |p: &[AtomIndex], q: &[AtomIndex]| p.len() + q.len() + 2 <= LARGEST_RING && disjoint(p, q);
     paths.iter().enumerate().any(|(i, p)| {
         paths[i + 1..]
             .iter()

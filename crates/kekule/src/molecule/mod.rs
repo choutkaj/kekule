@@ -38,6 +38,9 @@ pub(crate) mod perception;
 pub(crate) mod stereo;
 pub(crate) mod valence_model;
 
+pub(crate) use crate::topology::graph::{DraftGraph, Graph, SlotLiveness};
+pub(crate) use crate::topology::validate_represented_stereo;
+pub(crate) use crate::topology::{AtomIndex, BondIndex};
 pub use atom_bond::{Atom, AtomRadical, Bond, BondOrder, ImplicitHydrogens};
 pub(crate) use delocalization::{
     ConjugationModel, ConjugationPerception, ResonanceGroup, ResonanceModel, ResonancePerception,
@@ -51,11 +54,8 @@ pub(crate) use perception::{
     RingPerception, RingSet, ValenceModel, ValencePerception, ValenceValidation,
 };
 pub(crate) use perception::{
-    CipPerception, Perception, PerceptionError, PerceptionErrorKind, PerceptionSection,
-    PerceptionStep,
+    CipPerception, Perception, PerceptionError, PerceptionErrorKind, PerceptionStep,
 };
-pub(crate) use crate::topology::graph::{DraftGraph, Graph, SlotCompaction, SlotLiveness, Slots};
-pub(crate) use crate::topology::{AtomIndex, BondIndex};
 pub(crate) use stereo::{
     has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
 };
@@ -65,4 +65,3 @@ pub(crate) use stereo::{
     StereoElementKind, StereoFocus, StereoGroup, StereoGroupKind, StereoValidationError,
     StereoViolation, TetrahedralOrientation, TetrahedralStereo,
 };
-pub(crate) use crate::topology::{stereo_violations, validate_represented_stereo};

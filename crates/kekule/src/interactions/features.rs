@@ -11,10 +11,8 @@ use crate::algorithms::{
 };
 use crate::math::{self, Point3, Vector3};
 use crate::molecule::{BondOrder, Element};
-use crate::topology::Topology;
-use crate::topology::AtomIndex;
 use crate::structure::AsStructureView;
-use crate::topology::{AtomIndex, MoleculeDefinitionId, Topology, AtomIndex};
+use crate::topology::{AtomIndex, Topology};
 
 use super::InteractionError;
 
@@ -91,19 +89,19 @@ pub(super) struct HalogenRecord {
 ///
 /// Features depend only on the topology, so a host perceives them once and
 /// reuses them for every structure view sharing its layout: a structure, each
-/// geometry of a structure set, and each frame of a trajectory. Each reusable definition
-/// is classified once and mapped onto its instances.
+/// geometry of a structure set, and each frame of a trajectory.
 ///
 /// Classification reads elements, formal charges, bonds, hydrogen counts,
-/// and aromaticity. A definition with installed valence, ring-set, and
+/// and aromaticity. A topology with installed valence, ring-set, and
 /// aromaticity perception of the default profile (RDKit-like valence with
 /// strict validation, the RDKit-like ring set and aromaticity) at this
-/// Kekule's revisions uses it; any other, such as one with MDL aromaticity
-/// or a ring set from the depth-first fallback, is perceived on a private copy
-/// with the default profile, and the topology is left unchanged. A
-/// definition whose perception fails keeps its represented state: it has no
-/// aromatic rings, and inferred hydrogen counts fall back to standard
-/// valences; [`Self::unperceived_definitions`] lists it.
+/// Kekule's revisions is classified with it. Any other, such as one with MDL
+/// aromaticity or a ring set from the depth-first fallback, is classified
+/// once per unique molecule ([`Topology::unique_molecules`]), perceived on a
+/// private copy with the default profile, and mapped onto every member; the
+/// topology is left unchanged. A molecule whose perception fails keeps its
+/// represented state: it has no aromatic rings, and inferred hydrogen counts
+/// fall back to standard valences; [`Self::unperceived_molecules`] lists it.
 ///
 /// - **Donors**: nitrogen and oxygen atoms bearing hydrogens, with their
 ///   explicit hydrogen atoms and their implicit hydrogen count, except the
@@ -141,7 +139,7 @@ pub struct InteractionFeatures {
     pub(super) metals: Vec<AtomIndex>,
     pub(super) ligands: Vec<AtomIndex>,
     pub(super) hydrophobic: Vec<AtomIndex>,
-    unperceived: Vec<MoleculeDefinitionId>,
+    unperceived: Vec<usize>,
 }
 
 impl fmt::Debug for InteractionFeatures {
@@ -157,7 +155,7 @@ impl fmt::Debug for InteractionFeatures {
             .field("metals", &self.metals.len())
             .field("metal_ligands", &self.ligands.len())
             .field("hydrophobic_atoms", &self.hydrophobic.len())
-            .field("unperceived_definitions", &self.unperceived)
+            .field("unperceived_molecules", &self.unperceived)
             .finish()
     }
 }
@@ -192,39 +190,31 @@ impl InteractionFeatures {
             hydrophobic: Vec::new(),
             unperceived: Vec::new(),
         };
-        for definition in topology.definitions() {
-            let molecule = definition.molecule();
-            let perception = molecule.perception();
+        let perception = topology.perception();
+        if has_default_valence(perception)
+            && has_default_aromaticity(perception)
+            && default_ring_set(perception).is_some()
+        {
             // Installed perception is reused only when it is what the
             // default profile would perceive.
-            let installed = has_default_valence(perception)
-                && has_default_aromaticity(perception)
-                && default_ring_set(perception).is_some();
-            let copy;
-            let (molecule, perceived) = if installed {
-                (molecule, true)
-            } else {
-                let mut perceived = molecule.clone();
-                match perceive_molecule(&mut perceived) {
-                    Ok(()) => {
-                        copy = perceived;
-                        (&copy, true)
+            features.extend(&Local::classify(&topology, true), |atom| atom);
+        } else {
+            for class in topology.unique_molecules().classes() {
+                let (mut copy, _) = topology
+                    .molecule(class.representative())
+                    .expect("a class names a molecule")
+                    .to_topology();
+                let perceived = perceive_molecule(&mut copy).is_ok();
+                let local = Local::classify(&copy, perceived);
+                for member in class.members() {
+                    if !perceived {
+                        features.unperceived.push(member.molecule());
                     }
-                    Err(_) => {
-                        features.unperceived.push(definition.id());
-                        (molecule, false)
-                    }
+                    // Atom `k` of the copy is the representative's atom `k`.
+                    features.extend(&local, |atom| member.atoms()[atom.index()]);
                 }
-            };
-            let local = Local::classify(molecule, perceived);
-            for instance in topology.instances_of(definition.id()) {
-                let dense = |atom: AtomIndex| {
-                    topology
-                        .atom_index(AtomIndex::new(instance.id(), atom))
-                        .expect("instance atoms are topology atoms")
-                };
-                features.extend(&local, dense);
             }
+            features.unperceived.sort_unstable();
         }
         // Single-atom features sort by atom, so a search finds an atom's
         // features by bisection.
@@ -237,6 +227,16 @@ impl InteractionFeatures {
         features.metals.sort_unstable_by(by_atom);
         features.ligands.sort_unstable_by(by_atom);
         features.hydrophobic.sort_unstable_by(by_atom);
+        // Groups and rings sort by their atoms, whichever way they were
+        // classified.
+        let pool = &features.pool;
+        let atoms = |span: &Span| &pool[span.start as usize..span.end as usize];
+        features
+            .groups
+            .sort_unstable_by(|a, b| atoms(&a.atoms).cmp(atoms(&b.atoms)));
+        features
+            .rings
+            .sort_unstable_by(|a, b| atoms(a).cmp(atoms(b)));
         features
     }
 
@@ -314,7 +314,8 @@ impl InteractionFeatures {
         &self.acceptors
     }
 
-    /// Charged groups, in definition and then instance order.
+    /// Charged groups, ordered by their atoms: charged atoms first, then
+    /// the rest of the group.
     pub fn charged_groups(&self) -> impl ExactSizeIterator<Item = ChargedGroup<'_>> + '_ {
         self.groups.iter().map(|group| ChargedGroup {
             sign: group.sign,
@@ -324,7 +325,7 @@ impl InteractionFeatures {
         })
     }
 
-    /// Aromatic rings, in definition and then instance order.
+    /// Aromatic rings, ordered by their atoms in ring order.
     pub fn aromatic_rings(&self) -> impl ExactSizeIterator<Item = AromaticRing<'_>> + '_ {
         self.rings.iter().map(|ring| AromaticRing {
             atoms: self.span(ring),
@@ -355,9 +356,10 @@ impl InteractionFeatures {
         &self.hydrophobic
     }
 
-    /// The definitions whose perception failed, classified from their
-    /// represented state alone.
-    pub fn unperceived_definitions(&self) -> &[MoleculeDefinitionId] {
+    /// The molecules, by position in [`Topology::molecules`], whose
+    /// perception failed and that were classified from their represented
+    /// state alone, in order.
+    pub fn unperceived_molecules(&self) -> &[usize] {
         &self.unperceived
     }
 }
@@ -498,7 +500,7 @@ impl HalogenBondDonor {
     }
 }
 
-/// The features of one definition, by local atom.
+/// The features of one topology or molecule copy, by its atoms.
 #[derive(Debug, Default)]
 struct Local {
     donors: Vec<(AtomIndex, Vec<AtomIndex>, u8)>,

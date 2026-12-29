@@ -106,16 +106,15 @@ impl BondDihedral {
         options: CipAssignmentOptions,
     ) -> Result<Self, BondDihedralError> {
         let topology = &topology.into();
-        let instance = topology
+        topology
             .bond(bond)
-            .ok_or(BondDihedralError::InvalidBondId(bond))?
-            .instance();
-        let atoms = bond_reference_atoms(instance.molecule(), bond.bond(), options)
-            .map_err(|error| BondDihedralError::Ranking {
+            .ok_or(BondDihedralError::InvalidBondId(bond))?;
+        let atoms = bond_reference_atoms(topology, bond, options).map_err(|error| {
+            BondDihedralError::Ranking {
                 bond,
                 error: error.into(),
-            })?
-            .map(|atoms| atoms.map(|atom| AtomIndex::new(bond.instance(), atom)));
+            }
+        })?;
         Ok(Self {
             topology: Arc::clone(topology),
             bond,
@@ -174,11 +173,8 @@ pub fn bond_dihedral(
 /// and individual errors. Bonds without a defined dihedral are not filtered out.
 pub fn bond_dihedrals(
     view: StructureView<'_>,
-) -> impl ExactSizeIterator<Item = (BondIndex, Result<Option<Angle>, BondDihedralError>)> + '_
-{
+) -> impl ExactSizeIterator<Item = (BondIndex, Result<Option<Angle>, BondDihedralError>)> + '_ {
     view.topology()
         .bond_ids()
-        .iter()
-        .copied()
         .map(move |bond| (bond, bond_dihedral(view, bond)))
 }

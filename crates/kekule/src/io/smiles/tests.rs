@@ -1,18 +1,23 @@
 use super::cx::{SmilesCxFieldKind, SmilesCxStereoGroupKind};
 use super::parse::SmilesDocumentTokenKind;
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
-use crate::molecule::{Atom, AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element, ImplicitHydrogens, Molecule, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo};
-use crate::topology::TopologyEditor;
-use crate::topology::{AtomIndex, BondIndex};
+use crate::fixed_u32_id::FixedId;
+use crate::molecule::{
+    Atom, AtomRadical, BondOrder, DoubleBondOrientation, DoubleBondStereo, Element,
+    ImplicitHydrogens, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
+    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+};
 use crate::smiles::{SmilesInterpretOptions, SmilesParseOptions};
 use crate::test_fixtures::{
     assert_all_stale, byte_offset, canonical_smiles_round_trip, carbon, chain_text, element_atom,
     perceive, read_smiles, read_smiles_components, FailureStage,
 };
+use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::{smiles as smiles_api, stereo as stereo_api};
 use std::num::{NonZeroU16, NonZeroU32};
 
-fn assigned_descriptors(molecule: &mut Molecule) -> Vec<StereoDescriptor> {
+fn assigned_descriptors(molecule: &mut Topology) -> Vec<StereoDescriptor> {
     stereo_api::cip::assign_cip_descriptors(molecule, Default::default())
         .unwrap()
         .assigned
@@ -165,7 +170,7 @@ fn phosphine_smiles_preserve_bracket_hydrogen_and_lone_pair() {
     }
 }
 
-fn aromatic_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
+fn aromatic_atom(molecule: &Topology, atom: AtomIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -173,7 +178,7 @@ fn aromatic_atom(molecule: &Molecule, atom: AtomIndex) -> bool {
         == Some(true)
 }
 
-fn aromatic_bond(molecule: &Molecule, bond: BondIndex) -> bool {
+fn aromatic_bond(molecule: &Topology, bond: BondIndex) -> bool {
     molecule
         .perception()
         .aromaticity()
@@ -181,21 +186,21 @@ fn aromatic_bond(molecule: &Molecule, bond: BondIndex) -> bool {
         == Some(true)
 }
 
-fn inferred_hydrogens(molecule: &Molecule, atom: AtomIndex) -> Option<u8> {
+fn inferred_hydrogens(molecule: &Topology, atom: AtomIndex) -> Option<u8> {
     molecule
         .perception()
         .valence()
         .and_then(|valence| valence.inferred_hydrogen_count(atom))
 }
 
-fn aromatic_atom_count(molecule: &Molecule) -> usize {
+fn aromatic_atom_count(molecule: &Topology) -> usize {
     molecule
         .atom_ids()
         .filter(|atom| aromatic_atom(molecule, *atom))
         .count()
 }
 
-fn aromatic_bond_count(molecule: &Molecule) -> usize {
+fn aromatic_bond_count(molecule: &Topology) -> usize {
     molecule
         .bond_ids()
         .filter(|bond| aromatic_bond(molecule, *bond))
@@ -257,7 +262,7 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
     assert!(error.message().contains("CXSMILES"));
     assert!(document
         .interpret(Default::default())
-        .map(|interpretation| interpretation.into_molecules())
+        .map(|interpretation| interpretation.into_topology())
         .is_err());
 
     let projected = document.interpret_base().unwrap();
@@ -268,15 +273,18 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
         projected.omitted_cx_extension_span(),
         document.cx_extension_span()
     );
-    assert_eq!(projected.components().len(), 2);
-    for (index, component) in projected.components().iter().enumerate() {
-        assert_eq!(component.molecule().atom_count(), 1);
-        let mapping = &component.report().atom_mappings()[0];
-        assert_eq!(mapping.source_index(), index);
-        assert_eq!(mapping.atom(), AtomIndex::new(0));
+    let topology = projected.topology();
+    assert_eq!(topology.molecule_count(), 2);
+    assert!(topology
+        .molecules()
+        .all(|molecule| molecule.atom_count() == 1));
+    let mappings = projected.report().atom_mappings();
+    assert_eq!(mappings.len(), 2);
+    for (index, mapping) in mappings.iter().enumerate() {
+        assert_eq!(mapping.atom(), AtomIndex::from_index(index));
         assert_eq!(&source[mapping.source_span()], ["[Na+]", "[Cl-]"][index]);
-        assert!(component.molecule().perception().valence().is_none());
     }
+    assert!(topology.perception().valence().is_none());
 }
 
 #[test]
@@ -296,28 +304,31 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
             .unwrap()
             .interpret(Default::default())
             .unwrap();
-        for ((component, expected_indices), bare_component) in interpreted
-            .components()
-            .iter()
-            .zip(indices)
-            .zip(bare.components())
-        {
-            assert_eq!(component.molecule(), bare_component.molecule());
-            let mappings = component.report().atom_mappings();
-            assert_eq!(
-                mappings
+        assert_eq!(interpreted.topology(), bare.topology());
+        assert_eq!(
+            interpreted
+                .topology()
+                .molecules()
+                .map(|molecule| molecule
+                    .atoms()
                     .iter()
-                    .map(|mapping| mapping.source_index())
-                    .collect::<Vec<_>>(),
-                expected_indices
+                    .map(|atom| atom.index())
+                    .collect::<Vec<_>>())
+                .collect::<Vec<_>>(),
+            indices
+        );
+        let mappings = interpreted.report().atom_mappings();
+        assert_eq!(mappings.len(), bare.report().atom_mappings().len());
+        for (index, (mapping, original)) in mappings
+            .iter()
+            .zip(bare.report().atom_mappings())
+            .enumerate()
+        {
+            assert_eq!(mapping.atom(), AtomIndex::from_index(index));
+            assert_eq!(
+                mapping.source_span(),
+                original.source_span().start + 1..original.source_span().end + 1
             );
-            for (mapping, original) in mappings.iter().zip(bare_component.report().atom_mappings())
-            {
-                assert_eq!(
-                    mapping.source_span(),
-                    original.source_span().start + 1..original.source_span().end + 1
-                );
-            }
         }
     }
 }
@@ -328,7 +339,7 @@ fn smiles_full_interpretation_never_silently_drops_unsupported_cx_extensions() {
         let source = format!("C {extension} name");
         let document = smiles_api::parse_str(&source, Default::default()).unwrap();
         assert!(document.interpret(Default::default()).is_err(), "{source}");
-        assert!(smiles_api::to_molecules(&source).is_err(), "{source}");
+        assert!(smiles_api::to_topology(&source).is_err(), "{source}");
         let projection = document.interpret_base().unwrap();
         assert_eq!(projection.cx_extension(), Some(extension));
         assert_eq!(
@@ -373,7 +384,7 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
                 .interpret(Default::default())
                 .unwrap();
             assert_eq!(interpretation.omitted_cx_extension_span(), None);
-            let mut molecule = interpretation.into_molecule().unwrap();
+            let mut molecule = interpretation.into_topology();
             let atom = molecule.atom(AtomIndex::new(0)).unwrap();
             assert_eq!(atom.radical, AtomRadical::new(electrons, spin), "{source}");
             assert!(molecule.perception().valence().is_none());
@@ -398,37 +409,22 @@ fn cxsmiles_radicals_preserve_electron_occupancy_and_explicit_spin() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
+    let topology = interpreted.topology();
     assert_eq!(
-        interpreted.components()[0]
-            .molecule()
-            .atom(AtomIndex::new(1))
-            .unwrap()
-            .radical,
+        topology.atom(AtomIndex::new(2)).unwrap().radical,
         AtomRadical::new(1, None)
     );
     assert_eq!(
-        interpreted.components()[1]
-            .molecule()
-            .atom(AtomIndex::new(0))
-            .unwrap()
-            .radical,
+        topology.atom(AtomIndex::new(1)).unwrap().radical,
         AtomRadical::new(2, None)
     );
-    assert_eq!(
-        interpreted.components()[0]
-            .molecule()
-            .atom(AtomIndex::new(0))
-            .unwrap()
-            .radical,
-        None
-    );
+    assert_eq!(topology.atom(AtomIndex::new(0)).unwrap().radical, None);
     let document = smiles_api::parse_str("C |^1:0|", Default::default()).unwrap();
     assert_eq!(
         document
             .interpret_base()
             .unwrap()
-            .molecule()
-            .unwrap()
+            .topology()
             .atom(AtomIndex::new(0))
             .unwrap()
             .radical,
@@ -555,32 +551,43 @@ fn cxsmiles_stereo_references_use_source_indices_and_respect_component_ownership
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let molecule = interpreted.components()[0].molecule();
+    let molecule = interpreted.topology();
+    assert_eq!(molecule.stereo_groups().count(), 1);
     let group = molecule.stereo_groups().next().unwrap().1;
     let StereoElementKind::Tetrahedral(stereo) =
         &molecule.stereo_element(group.members[0]).unwrap().kind
     else {
         panic!("tetrahedral member")
     };
-    assert_eq!(stereo.center, AtomIndex::new(1));
+    assert_eq!(stereo.center, AtomIndex::new(2));
     assert_eq!(
         molecule.atom(stereo.center).unwrap().atom_map,
         NonZeroU32::new(17)
     );
-    assert_eq!(
-        interpreted.components()[1]
-            .molecule()
-            .stereo_groups()
-            .count(),
-        0
-    );
+    // The group belongs to the first molecule, not the water.
+    assert!(molecule.molecule(0).unwrap().contains(stereo.center));
 
     let base = "F[C@H](Cl)Br.F[C@H](Cl)I";
     let document = smiles_api::parse_str(&format!("{base} |a:1,5|"), Default::default()).unwrap();
     let absolute = document.interpret(Default::default()).unwrap();
-    assert!(absolute
-        .molecules()
-        .all(|molecule| molecule.stereo_groups().count() == 1));
+    let topology = absolute.topology();
+    assert_eq!(topology.stereo_groups().count(), 2);
+    // Each absolute group holds the stereo of one molecule.
+    for (_, group) in topology.stereo_groups() {
+        let molecules = group
+            .members
+            .iter()
+            .map(|&member| {
+                let StereoElementKind::Tetrahedral(stereo) =
+                    &topology.stereo_element(member).unwrap().kind
+                else {
+                    panic!("tetrahedral member")
+                };
+                topology.molecule_of(stereo.center).unwrap().atoms()[0]
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(molecules.len(), 1);
+    }
     for field in ["&1:1,5", "o1:1,5", "r"] {
         let document =
             smiles_api::parse_str(&format!("{base} |{field}|"), Default::default()).unwrap();
@@ -695,7 +702,7 @@ fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
         .map(|span| &source[span])
         .collect::<Vec<_>>();
     assert_eq!(omitted, ["c:1", "t:3", "$_AV:;;x$"]);
-    let molecule = interpretation.molecule().unwrap();
+    let molecule = interpretation.topology();
     assert_eq!(
         molecule.stereo_groups().next().unwrap().1.kind,
         StereoGroupKind::And
@@ -828,26 +835,16 @@ fn smiles_document_preserves_spans_and_dot_boundaries_before_interpretation() {
     let interpretation = document
         .interpret(Default::default())
         .expect("document interprets");
-    let error = interpretation
-        .molecule()
-        .expect_err("multi-component SMILES is not one molecule");
-    assert_eq!(
-        error.detail(),
-        Some(&crate::diagnostics::FormatErrorDetail::ComponentCount { actual: 2 })
-    );
-    assert_eq!(interpretation.components().len(), 2);
-    for component in interpretation.components() {
-        assert_eq!(component.molecule().atom_count(), 1);
-        assert_eq!(component.molecule().bond_count(), 0);
-        assert_eq!(
-            component.molecule().graph().connected_components().len(),
-            1,
-            "each interpreted component is connected"
-        );
-        assert!(component.molecule().perception().valence().is_none());
-        assert_eq!(component.report().atom_mappings().len(), 1);
-        assert!(component.report().bond_mappings().is_empty());
-    }
+    let topology = interpretation.topology();
+    assert_eq!(topology.atom_count(), 2);
+    assert_eq!(topology.bond_count(), 0);
+    assert_eq!(topology.molecule_count(), 2);
+    assert!(topology
+        .molecules()
+        .all(|molecule| molecule.atom_count() == 1));
+    assert!(topology.perception().valence().is_none());
+    assert_eq!(interpretation.report().atom_mappings().len(), 2);
+    assert!(interpretation.report().bond_mappings().is_empty());
 }
 
 #[test]
@@ -1235,7 +1232,10 @@ fn aromatic_smiles_omitted_bonds_perceive_with_expected_hydrogens() {
     perceive(&mut pyridine).expect("pyridine should perceive");
     assert_eq!(inferred_hydrogens(&pyridine, AtomIndex::new(0)), Some(0));
     for atom_id in 1..6 {
-        assert_eq!(inferred_hydrogens(&pyridine, AtomIndex::new(atom_id)), Some(1));
+        assert_eq!(
+            inferred_hydrogens(&pyridine, AtomIndex::new(atom_id)),
+            Some(1)
+        );
     }
 
     let mut pyridinium = read_smiles("[nH+]1ccccc1").expect("pyridinium should parse");
@@ -1388,7 +1388,7 @@ fn canonical_smiles_brackets_atoms_whose_hydrogens_are_not_inferred() {
 
 #[test]
 fn smiles_writer_rejects_lossy_bonds_and_stereo() {
-    let mut molecule = crate::molecule::TopologyEditor::new();
+    let mut molecule = TopologyEditor::new();
     let a = molecule
         .add_atom(carbon())
         .expect("atom identifier capacity");
@@ -1407,9 +1407,8 @@ fn smiles_writer_rejects_lossy_bonds_and_stereo() {
 
     crate::test_fixtures::edit(&mut molecule, |editor| {
         editor
-            .bond_mut(bond)
-            .expect("bond")
-            .set_order(BondOrder::Single);
+            .set_bond_order(bond, BondOrder::Single)
+            .expect("bond");
     });
     let c = crate::test_fixtures::edit(&mut molecule, |editor| {
         editor.add_atom(carbon()).expect("third atom")
@@ -1462,8 +1461,8 @@ fn smiles_writer_rejects_lossy_bonds_and_stereo() {
     });
     crate::test_fixtures::edit(&mut molecule, |editor| {
         let mut atom = editor.atom_mut(a).expect("atom");
-        atom.radical = AtomRadical::new(2, Some(3));
-        atom.hydrogens = ImplicitHydrogens::Fixed(1);
+        atom.set_radical(AtomRadical::new(2, Some(3)));
+        atom.set_hydrogens(ImplicitHydrogens::Fixed(1));
     });
     assert!(
         smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::default())
@@ -1475,8 +1474,8 @@ fn smiles_writer_rejects_lossy_bonds_and_stereo() {
 
     crate::test_fixtures::edit(&mut molecule, |editor| {
         let mut atom = editor.atom_mut(a).expect("atom");
-        atom.radical = AtomRadical::new(1, None);
-        atom.hydrogens = ImplicitHydrogens::Fixed(0);
+        atom.set_radical(AtomRadical::new(1, None));
+        atom.set_hydrogens(ImplicitHydrogens::Fixed(0));
     });
     let written = smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::default())
         .map(|(text, _)| text)
@@ -1536,9 +1535,9 @@ fn all_smiles_writers_require_perception_for_bracketed_inferred_hydrogens() {
     // The isotope forces a bracket, which must spell out the inferred count.
     let mut atom = carbon();
     atom.isotope = NonZeroU16::new(13);
-    let mut graph = crate::molecule::TopologyEditor::new();
+    let mut graph = TopologyEditor::new();
     graph.add_atom(atom).expect("carbon");
-    let molecule = graph.finish().expect("single atom molecule");
+    let (molecule, _) = graph.finish().expect("single atom molecule");
 
     for (writer, result) in [
         (
@@ -1585,7 +1584,7 @@ fn all_smiles_writers_preserve_implicit_hydrogen_counts() {
         atom.hydrogens = hydrogens;
         let mut editor = TopologyEditor::new();
         let id = editor.add_atom(atom).unwrap();
-        let mut molecule = editor.finish().unwrap();
+        let (mut molecule, _) = editor.finish().unwrap();
         perceive(&mut molecule).unwrap();
         assert_eq!(molecule.implicit_hydrogens(id), Some(total));
         let before = molecule.clone();
@@ -1750,7 +1749,7 @@ fn smiles_writers_reject_brackets_that_would_change_radical_occupancy() {
         atom.radical = radical;
         let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
-        let molecule = editor.finish().unwrap();
+        let (molecule, _) = editor.finish().unwrap();
         for result in [
             smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::default())
                 .map(|(text, _)| text),
@@ -2023,7 +2022,7 @@ fn isomeric_smiles_writes_implicit_carrier_double_bond_elements() {
             DoubleBondOrientation::Opposite,
         ),
     ] {
-        let mut molecule = crate::molecule::TopologyEditor::new();
+        let mut molecule = TopologyEditor::new();
         let left = molecule
             .add_atom(carbon())
             .expect("atom identifier capacity");
@@ -2087,7 +2086,7 @@ fn isomeric_smiles_writes_implicit_carrier_double_bond_elements() {
 
 #[test]
 fn smiles_writer_reuses_ring_labels_after_closure() {
-    let mut molecule = crate::molecule::TopologyEditor::new();
+    let mut molecule = TopologyEditor::new();
     let atoms = (0..16)
         .map(|_| {
             molecule
@@ -2152,7 +2151,7 @@ fn smiles_aromatic_arsenic_round_trip() {
         let mut restored = read_smiles(&written).unwrap();
         perceive(&mut restored).unwrap();
         assert_eq!(restored.atom_count(), 6);
-        let hydrogens = |mol: &Molecule| {
+        let hydrogens = |mol: &Topology| {
             mol.atoms()
                 .map(|(id, atom)| {
                     usize::from(atom.hydrogens.represented_count())
@@ -2177,8 +2176,7 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
             .unwrap()
             .interpret(Default::default())
             .unwrap()
-            .into_parts()
-            .unwrap();
+            .into_parts();
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
         assert_eq!(report.issues().len(), 1, "{source}: {:?}", report.issues());
         assert!(
@@ -2196,7 +2194,7 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
     }
 }
 
-/// The stereo element kinds of a SMILES record's one component, with its
+/// The stereo element kinds of a SMILES record, with its
 /// report and the double bonds whose directional marks it does not read.
 fn smiles_stereo(
     source: &str,
@@ -2209,8 +2207,7 @@ fn smiles_stereo(
         .unwrap()
         .interpret(Default::default())
         .unwrap()
-        .into_parts()
-        .unwrap();
+        .into_parts();
     let kinds = molecule
         .stereo_elements()
         .map(|(_, element)| element.kind.clone())
@@ -2221,7 +2218,7 @@ fn smiles_stereo(
 
 /// The double bonds whose directional marks `report` says are not read.
 fn omitted_double_bonds(
-    molecule: &Molecule,
+    molecule: &Topology,
     report: &smiles_api::SmilesInterpretationReport,
 ) -> Vec<BondIndex> {
     report
@@ -2298,18 +2295,30 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    let omitted = components
-        .components()
-        .iter()
-        .map(|component| {
-            (component.report().issues().iter())
+    let topology = components.topology();
+    let omitted = topology
+        .molecules()
+        .map(|molecule| {
+            (components.report().issues().iter())
                 .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
+                .filter(|issue| {
+                    !issue.atoms().is_empty()
+                        && issue.atoms().iter().all(|&atom| molecule.contains(atom))
+                })
                 .count()
         })
         .collect::<Vec<_>>();
-    let elements = components
+    let elements = topology
         .molecules()
-        .map(|molecule| molecule.stereo_elements().count())
+        .map(|molecule| {
+            topology
+                .stereo_elements()
+                .filter(|(_, element)| match &element.kind {
+                    StereoElementKind::DoubleBond(stereo) => molecule.contains(stereo.left),
+                    _ => false,
+                })
+                .count()
+        })
         .collect::<Vec<_>>();
     assert_eq!((omitted, elements), (vec![1, 0], vec![0, 1]));
 }
@@ -2328,9 +2337,7 @@ fn smiles_percent_ring_tokens_consume_exactly_two_digits() {
     let molecule = document
         .interpret(Default::default())
         .unwrap()
-        .into_molecules()
-        .pop()
-        .unwrap();
+        .into_topology();
     assert_eq!(molecule.atom_count(), 9);
     assert_eq!(molecule.bond_count(), 10);
 }

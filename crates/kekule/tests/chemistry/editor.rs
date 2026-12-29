@@ -855,3 +855,234 @@ fn a_nitrogen_with_both_oxygen_and_nitrogen_is_separated_as_asked() {
         (vec![-1, 1, -1], vec![Single, Double], vec![1])
     );
 }
+
+#[test]
+fn disconnected_drafts_publish_one_molecule_per_component() {
+    let mut editor = TopologyEditor::new();
+    editor.add_atom(atom("C")).unwrap();
+    editor.add_atom(atom("C")).unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    assert_eq!(topology.molecule_count(), 2);
+    assert!(!topology.is_connected());
+}
+
+#[test]
+fn deleting_a_bridge_splits_the_edit_and_leaves_the_source_unchanged() {
+    let mut builder = TopologyEditor::new();
+    let a = builder.add_atom(atom("C")).unwrap();
+    let b = builder.add_atom(atom("C")).unwrap();
+    let c = builder.add_atom(atom("C")).unwrap();
+    let ab = builder.add_bond(a, b, BondOrder::Single).unwrap();
+    builder.add_bond(b, c, BondOrder::Single).unwrap();
+    let (source, _) = builder.finish().unwrap();
+    let before = source.clone();
+
+    let mut editor = source.edit();
+    editor.delete_bond(ab).unwrap();
+    let (split, _) = editor.clone().finish().unwrap();
+    assert_eq!(split.molecule_count(), 2);
+    // Reconnecting through another edge before finishing leaves one molecule.
+    editor.add_bond(a, c, BondOrder::Single).unwrap();
+    let (rejoined, _) = editor.finish().unwrap();
+    assert_eq!(rejoined.molecule_count(), 1);
+    assert_eq!(source, before);
+    assert!(!rejoined.shares_layout(&source));
+}
+
+#[test]
+fn canonical_bond_order_rewriting_prunes_obsolete_stereo_focus() {
+    let mut editor = TopologyEditor::new();
+    let chlorine = editor.add_atom(atom("Cl")).unwrap();
+    // The oxo oxygen's fixed hydrogen lets the stereo name an implicit one.
+    let oxo = editor
+        .add_atom(atom("O").with_hydrogens(ImplicitHydrogens::Fixed(1)))
+        .unwrap();
+    let hydroxyl = editor.add_atom(atom("O")).unwrap();
+    let bond = editor.add_bond(chlorine, oxo, BondOrder::Double).unwrap();
+    editor
+        .add_bond(chlorine, hydroxyl, BondOrder::Single)
+        .unwrap();
+    editor
+        .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo {
+                bond,
+                left: chlorine,
+                right: oxo,
+                left_carrier: StereoCarrier::Atom(hydroxyl),
+                right_carrier: StereoCarrier::ImplicitHydrogen,
+                orientation: None,
+            },
+        )))
+        .unwrap();
+    assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
+    let (topology, _) = editor.finish().unwrap();
+    assert_eq!(topology.bond(bond).unwrap().order(), BondOrder::Single);
+    assert_eq!(topology.stereo_elements().count(), 0);
+}
+
+#[test]
+fn explicit_normalization_publishes_canonical_hypervalent_representation() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let oxo = builder.add_atom(atom("O")).unwrap();
+    let hydroxyl = builder.add_atom(atom("O")).unwrap();
+    builder
+        .add_bond(chlorine, oxo, BondOrder::Double)
+        .unwrap();
+    builder
+        .add_bond(chlorine, hydroxyl, BondOrder::Single)
+        .unwrap();
+
+    let before = builder.clone();
+    assert_eq!(
+        builder.validate(),
+        Err(TopologyEditError::UnnormalizedOxohalogen { atom: chlorine })
+    );
+    assert_eq!(builder, before, "validation never rewrites chemistry");
+    let error = builder.finish().unwrap_err();
+    assert_eq!(
+        error.error(),
+        &TopologyEditError::UnnormalizedOxohalogen { atom: chlorine }
+    );
+    let mut builder = error.into_draft();
+    assert_eq!(builder, before);
+    assert_eq!(builder.normalize_oxohalogens(), [chlorine]);
+    assert!(
+        builder.normalize_oxohalogens().is_empty(),
+        "normalization is idempotent"
+    );
+    let (topology, _) = builder.finish().unwrap();
+
+    assert_eq!(topology.atom(chlorine).unwrap().formal_charge(), 1);
+    assert_eq!(topology.atom(oxo).unwrap().formal_charge(), -1);
+    let oxo_bond = topology.bond_between(chlorine, oxo).unwrap();
+    assert_eq!(topology.bond(oxo_bond).unwrap().order(), BondOrder::Single);
+    assert_eq!(topology.perception(), &Perception::default());
+}
+
+#[test]
+fn editor_rejects_unnormalized_oxohalogen_edits_until_normalized() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let hydroxyl = builder.add_atom(atom("O")).unwrap();
+    builder
+        .add_bond(chlorine, hydroxyl, BondOrder::Single)
+        .unwrap();
+    let (topology, _) = builder.finish().unwrap();
+
+    let mut editor = topology.edit();
+    let oxo = editor.add_atom(atom("O")).unwrap();
+    editor
+        .add_bond(chlorine, oxo, BondOrder::Double)
+        .unwrap();
+    assert!(matches!(
+        editor.validate(),
+        Err(TopologyEditError::UnnormalizedOxohalogen { .. })
+    ));
+    editor.normalize_oxohalogens();
+    let (topology, _) = editor.finish().unwrap();
+
+    assert_eq!(topology.atom(chlorine).unwrap().formal_charge(), 1);
+    assert_eq!(topology.atom(oxo).unwrap().formal_charge(), -1);
+    let oxo_bond = topology.bond_between(chlorine, oxo).unwrap();
+    assert_eq!(topology.bond(oxo_bond).unwrap().order(), BondOrder::Single);
+}
+
+#[test]
+fn explicit_normalization_covers_direct_bond_order_changes() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let anchor = builder.add_atom(atom("O")).unwrap();
+    let oxo = builder.add_atom(atom("O")).unwrap();
+    builder
+        .add_bond(chlorine, anchor, BondOrder::Single)
+        .unwrap();
+    let oxo_bond = builder.add_bond(chlorine, oxo, BondOrder::Single).unwrap();
+    let (topology, _) = builder.finish().unwrap();
+
+    let mut editor = topology.edit();
+    editor.set_bond_order(oxo_bond, BondOrder::Double).unwrap();
+    assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
+    let (topology, _) = editor.finish().unwrap();
+
+    assert_eq!(topology.atom(chlorine).unwrap().formal_charge(), 1);
+    assert_eq!(topology.atom(oxo).unwrap().formal_charge(), -1);
+    assert_eq!(topology.bond(oxo_bond).unwrap().order(), BondOrder::Single);
+}
+
+#[test]
+fn editor_recanonicalizes_stereo_references_after_topology_changes() {
+    let mut builder = TopologyEditor::new();
+    let left = builder.add_atom(atom("C")).unwrap();
+    let right = builder.add_atom(atom("C")).unwrap();
+    let hydrogen = builder.add_atom(atom("H")).unwrap();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let bromine = builder.add_atom(atom("Br")).unwrap();
+    let double_bond = builder.add_bond(left, right, BondOrder::Double).unwrap();
+    builder.add_bond(left, hydrogen, BondOrder::Single).unwrap();
+    builder
+        .add_bond(right, chlorine, BondOrder::Single)
+        .unwrap();
+    builder.add_bond(right, bromine, BondOrder::Single).unwrap();
+    builder
+        .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
+            DoubleBondStereo {
+                bond: double_bond,
+                left,
+                right,
+                left_carrier: StereoCarrier::Atom(hydrogen),
+                right_carrier: StereoCarrier::Atom(chlorine),
+                orientation: Some(DoubleBondOrientation::Together),
+            },
+        )))
+        .unwrap();
+    let (topology, _) = builder.finish().unwrap();
+
+    let mut editor = topology.edit();
+    let fluorine = editor.add_atom(atom("F")).unwrap();
+    editor.add_bond(left, fluorine, BondOrder::Single).unwrap();
+    let (topology, _) = editor.finish().unwrap();
+
+    let (_, element) = topology.stereo_elements().next().unwrap();
+    let StereoElementKind::DoubleBond(stereo) = &element.kind else {
+        panic!("expected double-bond stereo");
+    };
+    assert_eq!(stereo.left_carrier, StereoCarrier::Atom(fluorine));
+    assert_eq!(stereo.right_carrier, StereoCarrier::Atom(chlorine));
+    assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Opposite));
+}
+
+#[test]
+fn editor_publication_leaves_out_of_model_oxohalogens_for_valence_validation() {
+    let mut builder = TopologyEditor::new();
+    let chlorine = builder.add_atom(atom("Cl")).unwrap();
+    let anchor = builder.add_atom(atom("O")).unwrap();
+    builder
+        .add_bond(chlorine, anchor, BondOrder::Single)
+        .unwrap();
+    let mut oxo_bonds = Vec::new();
+    for _ in 0..128 {
+        let oxygen = builder.add_atom(atom("O")).unwrap();
+        oxo_bonds.push(
+            builder
+                .add_bond(chlorine, oxygen, BondOrder::Single)
+                .unwrap(),
+        );
+    }
+    let (topology, _) = builder.finish().unwrap();
+    let before = topology.clone();
+
+    let mut editor = topology.edit();
+    for &bond in &oxo_bonds {
+        editor.set_bond_order(bond, BondOrder::Double).unwrap();
+    }
+    let (mut edited, _) = editor
+        .finish()
+        .expect("publication does not validate valence");
+    assert_eq!(edited.atom(chlorine).unwrap().formal_charge(), 0);
+    assert!(oxo_bonds
+        .iter()
+        .all(|&bond| edited.bond(bond).unwrap().order() == BondOrder::Double));
+    assert!(edited.perceive().is_err(), "valence must reject this graph");
+    assert_eq!(topology, before);
+}

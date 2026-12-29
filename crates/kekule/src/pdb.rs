@@ -24,8 +24,8 @@
 //! and the report lists them. A `CRYST1` cell is the structure's periodic cell
 //! under the rule mmCIF `_cell` follows; otherwise the report says why not.
 //!
-//! Interpretation keeps coordinate records in source order as dense atom order,
-//! and [`write()`](crate::pdb::write) emits records in dense atom order, so a written
+//! Interpretation keeps coordinate records in source order as atom order,
+//! and [`write()`](crate::pdb::write) emits records in atom order, so a written
 //! entry interprets back to the same atoms in the same order.
 //!
 //! ```

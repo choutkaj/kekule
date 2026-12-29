@@ -44,7 +44,7 @@ fn bond_candidates_match_every_pair() {
             }
             sites.push((atom, element, point, line));
         }
-        let graph = editor.graph();
+        let graph = &editor;
         let mut expected = 0;
         for left in 0..sites.len() {
             for right in left + 1..sites.len() {

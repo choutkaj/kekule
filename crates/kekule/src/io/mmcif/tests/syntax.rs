@@ -156,15 +156,14 @@ fn mmcif_1ake_preserves_declared_sequence_and_polymer_connectivity() {
         .unwrap();
     assert_eq!(a.structure().atom_count(), 3804);
     assert_eq!(a.topology().bond_count(), 3484);
-    assert_eq!(a.topology().instance_count(), 382);
-    assert!(a.topology().same_layout(b.topology()));
+    assert_eq!(a.topology().molecule_count(), 382);
+    assert_eq!(a.topology(), b.topology());
     assert_eq!(a.structure().positions(), b.structure().positions());
     assert_eq!(a.structure().properties(), b.structure().properties());
     let protein = crate::topology::AtomSelection::for_molecule_classes(
         a.structure().shared_topology(),
         [crate::topology::MoleculeClass::Protein],
-    )
-    .unwrap();
+    );
     assert_eq!(protein.indices().len(), 3312);
     assert_eq!(a.structure().occupancies(), b.structure().occupancies());
     assert_eq!(a.structure().b_factors(), b.structure().b_factors());

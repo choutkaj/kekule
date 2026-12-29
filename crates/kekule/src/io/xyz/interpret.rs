@@ -17,10 +17,8 @@ use crate::diagnostics::{
 use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use crate::topology::TopologyEditor;
-use crate::topology::AtomIndex;
-use crate::structure::{Geometry, Positions, Structure, StructureBuilder, StructureSet};
-use crate::topology::{AtomSiteMetadata, AtomIndex, Topology, AtomIndex};
+use crate::structure::{Geometry, Positions, Structure, StructureSet};
+use crate::topology::{AtomIndex, Topology, TopologyEditor};
 use crate::units::{Length, LengthUnit};
 
 use super::atom_line::element_of_token;
@@ -516,9 +514,7 @@ impl XyzInterpretationReport {
     /// coordinates, with their evidence and the alternatives, when
     /// [`XyzInterpretOptions::bond_orders`] asks for them. Atoms are dense
     /// indices and a bond is its two atoms, lower index first.
-    pub const fn bond_orders(
-        &self,
-    ) -> Option<&BondOrderAssignment<AtomIndex, [AtomIndex; 2]>> {
+    pub const fn bond_orders(&self) -> Option<&BondOrderAssignment<AtomIndex, [AtomIndex; 2]>> {
         self.bond_orders.as_ref()
     }
 
@@ -981,88 +977,47 @@ impl Frame {
         })
     }
 
-    /// Publishes one molecule per connected component, a synthetic hierarchy
-    /// of one `UNL` residue per molecule in chain `A`, and atom-line order as
-    /// dense atom order.
+    /// Publishes the frame's topology in atom-line order, under a synthetic
+    /// hierarchy of one `UNL` residue per molecule in chain `A`.
     fn build_structure(&self, unit: LengthUnit) -> Result<Structure, FormatError> {
         let components = components(self.elements.len(), &self.report.bonds);
-        let mut builder = StructureBuilder::new();
-        let mut definitions = crate::io::definition_reuse::DefinitionReuse::new();
-        let chain = builder
-            .topology_mut()
-            .hierarchy_mut()
-            .add_chain("A", None)
-            .map_err(structure_error)?;
-        let mut order = vec![None; self.elements.len()];
-        let mut bonds_by_component = vec![Vec::new(); components.len()];
-        let mut component_of = vec![0; self.elements.len()];
-        for (component, rows) in components.iter().enumerate() {
-            for &row in rows {
-                component_of[row] = component;
-            }
+        let mut editor = TopologyEditor::new();
+        for (&element, &(charge, hydrogens)) in self.elements.iter().zip(&self.states) {
+            // XYZ lists every atom, so no hydrogen is implicit unless
+            // perception finds the listed ones incomplete.
+            let atom = Atom::new(element)
+                .with_formal_charge(charge)
+                .with_hydrogens(ImplicitHydrogens::Fixed(hydrogens));
+            editor.add_atom(atom).map_err(structure_error)?;
         }
         for bond in &self.report.bonds {
-            let row = bond.atoms[0].index();
-            bonds_by_component[component_of[row]].push(bond);
+            let [a, b] = bond.atoms;
+            editor.add_bond(a, b, bond.order).map_err(structure_error)?;
         }
-        for (component, rows) in components.iter().enumerate() {
-            let mut editor = TopologyEditor::new();
-            let mut local = HashMap::with_capacity(rows.len());
-            for &row in rows {
-                // XYZ lists every atom, so no hydrogen is implicit unless
-                // perception finds the listed ones incomplete.
-                let (charge, hydrogens) = self.states[row];
-                let atom = Atom::new(self.elements[row])
-                    .with_formal_charge(charge)
-                    .with_hydrogens(ImplicitHydrogens::Fixed(hydrogens));
-                let id = editor.add_atom(atom).map_err(structure_error)?;
-                local.insert(row, id);
-            }
-            for bond in &bonds_by_component[component] {
-                let [a, b] = bond.atoms.map(|atom| local[&atom.index()]);
-                editor.add_bond(a, b, bond.order).map_err(structure_error)?;
-            }
-            let molecule = editor.finish().map_err(structure_error)?;
-            let factor = unit.nm_per_unit();
-            let positions =
-                Positions::from_scaled(rows.iter().map(|&row| self.points[row]).collect(), factor)
+        if !components.is_empty() {
+            let chain = editor.add_chain("A", None).map_err(structure_error)?;
+            for (component, rows) in components.iter().enumerate() {
+                let sequence = i32::try_from(component + 1).map_err(structure_error)?;
+                let residue = editor
+                    .add_residue(
+                        chain,
+                        "UNL",
+                        Some(sequence),
+                        Some(sequence.to_string()),
+                        None,
+                    )
                     .map_err(structure_error)?;
-            let atom_ids: Vec<AtomIndex> = rows.iter().map(|row| local[row]).collect();
-            // Atoms carry no names, so chemistry alone decides reuse.
-            let labels = vec![(); molecule.atom_count()];
-            let definition = definitions
-                .definition(&mut builder, molecule, labels)
-                .map_err(structure_error)?;
-            let instance = builder
-                .add_instance(definition, &positions)
-                .map_err(structure_error)?;
-            let sequence = i32::try_from(component + 1).map_err(structure_error)?;
-            let hierarchy = builder.topology_mut().hierarchy_mut();
-            let residue = hierarchy
-                .add_residue(
-                    chain,
-                    "UNL",
-                    Some(sequence),
-                    Some(sequence.to_string()),
-                    None,
-                )
-                .map_err(structure_error)?;
-            for (&row, atom) in rows.iter().zip(atom_ids) {
-                let atom = AtomIndex::new(instance, atom);
-                hierarchy
-                    .add_atom_site(residue, atom, AtomSiteMetadata::default())
-                    .map_err(structure_error)?;
-                order[row] = Some(atom);
+                for &row in rows {
+                    editor
+                        .set_atom_residue(AtomIndex::from_index(row), Some(residue))
+                        .map_err(structure_error)?;
+                }
             }
         }
-        builder
-            .set_atom_order(
-                order
-                    .into_iter()
-                    .map(|atom| atom.expect("every atom line belongs to one component")),
-            )
+        let (topology, _) = editor.publish().map_err(structure_error)?;
+        let positions = Positions::from_scaled(self.points.clone(), unit.nm_per_unit())
             .map_err(structure_error)?;
-        builder.build().map_err(structure_error)
+        Structure::new(topology, positions).map_err(structure_error)
     }
 }
 

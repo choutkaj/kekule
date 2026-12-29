@@ -2,7 +2,7 @@
 use std::fmt;
 
 use super::SourceLocation;
-use crate::topology::{ResidueIndex, AtomIndex};
+use crate::topology::{AtomIndex, ResidueIndex};
 
 /// How much an [`Issue`] changes the meaning of what a reader returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -71,7 +71,10 @@ impl Issue {
     }
 
     #[must_use]
-    pub(crate) fn with_residues(mut self, residues: impl IntoIterator<Item = ResidueIndex>) -> Self {
+    pub(crate) fn with_residues(
+        mut self,
+        residues: impl IntoIterator<Item = ResidueIndex>,
+    ) -> Self {
         self.residues.extend(residues);
         self.residues.sort_unstable();
         self.residues.dedup();

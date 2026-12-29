@@ -11,6 +11,7 @@ use super::{
     double_bond_geometry_is_supported, stereogenic_axis_candidates,
 };
 use crate::molecule::*;
+use crate::topology::Topology;
 
 /// What the chemistry of a molecule makes of one stored stereo element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,7 +117,7 @@ pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> V
     let analyzed_mol = if unrepresentable.is_empty() {
         perceived
     } else {
-        let mut editor = perceived.to_editor();
+        let mut editor = perceived.edit();
         for &id in &unrepresentable {
             editor
                 .remove_stereo_element(id)
@@ -144,7 +145,7 @@ pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> V
         let Some(candidate) = axis_candidate(analyzed_mol, stereo.axis) else {
             continue;
         };
-        let mut editor = analyzed_mol.to_editor();
+        let mut editor = analyzed_mol.edit();
         editor
             .remove_stereo_element(id)
             .expect("a live stereo element");

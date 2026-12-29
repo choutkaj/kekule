@@ -5,8 +5,7 @@ fn perceived(smiles: &str) -> Topology {
         .expect("parse")
         .interpret(Default::default())
         .expect("interpret")
-        .into_molecules()
-        .remove(0);
+        .into_topology();
     molecule.perceive().expect("perceive");
     molecule
 }

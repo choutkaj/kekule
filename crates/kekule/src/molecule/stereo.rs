@@ -117,7 +117,7 @@ impl StereoElement {
 }
 
 /// The geometry of one stereo assertion and its focus.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StereoElementKind {
     /// Tetrahedral configuration around a center atom.
@@ -220,7 +220,7 @@ impl StereoElementKind {
 }
 
 /// Tetrahedral configuration around one center atom.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct TetrahedralStereo {
     /// The stereocenter.
@@ -259,7 +259,7 @@ impl TetrahedralStereo {
 ///
 /// Checked insertion requires a [`BondOrder::Double`] focus bond and stores
 /// the ends in ascending ID order, exchanging the carriers with them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct DoubleBondStereo {
     /// The double bond, or the middle bond of the cumulated chain.
@@ -300,7 +300,7 @@ impl DoubleBondStereo {
 
 /// Axial configuration about one bond, stated for one reference atom at each
 /// axis endpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct AxisStereo {
     /// The bond whose endpoints define the axis.
@@ -341,7 +341,7 @@ impl AxisStereo {
 /// Checked insertion stores the ends in ascending ID order, exchanging the
 /// carriers with them, and prefers an atom reference to an implicit
 /// hydrogen, inverting the orientation with each exchanged reference.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct AlleneStereo {
     /// The middle atom of the cumulated chain.
@@ -487,7 +487,10 @@ impl AxisOrientation {
     }
 }
 
-pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: AtomIndex) -> bool {
+pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    center: AtomIndex,
+) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -496,7 +499,10 @@ pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(molecule: &Graph<L>, cente
     })
 }
 
-pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(molecule: &Graph<L>, bond: BondIndex) -> bool {
+pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    bond: BondIndex,
+) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,

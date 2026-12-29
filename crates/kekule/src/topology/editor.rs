@@ -10,15 +10,14 @@
 //! returns the [`EditMap`] from draft indices to published ones.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 
 use crate::failure::Countable;
 use crate::fixed_u32_id::checked_id;
 use crate::molecule::valence_model;
 use crate::molecule::{
-    AlleneStereo, Atom, AtomRadical, Bond, BondOrder, DoubleBondStereo, Element,
-    ImplicitHydrogens, Perception, StereoCarrier, StereoElement, StereoElementId,
-    StereoElementKind,
+    AlleneStereo, Atom, AtomRadical, Bond, BondOrder, DoubleBondStereo, Element, ImplicitHydrogens,
+    Perception, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
 };
 use crate::properties::LiveRows;
 use std::num::{NonZeroU16, NonZeroU32};
@@ -32,6 +31,7 @@ mod edit_map;
 mod error;
 pub(crate) mod fixed_counts;
 mod hierarchy;
+pub(crate) mod placement;
 mod pnictogens;
 mod publication;
 mod stereo;
@@ -83,7 +83,7 @@ pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 /// assert_eq!(map.atom(oxygen), Some(oxygen));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TopologyEditor {
     pub(super) graph: DraftGraph,
     pub(super) hierarchy: DraftHierarchy,
@@ -107,7 +107,7 @@ pub struct TopologyEditor {
 }
 
 /// The layout and size of the topology a draft started from.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Source {
     pub(crate) layout: LayoutId,
     pub(crate) atoms: usize,
@@ -285,9 +285,9 @@ impl TopologyEditor {
         self.graph.is_connected()
     }
 
-    /// Mutable represented atom state. Mutable access through the guard
-    /// drops perception immediately, even if the guard is forgotten. Use
-    /// [`Self::replace_atom`] when an identical replacement should keep it.
+    /// Setters for one atom's represented chemistry. Each setter call drops
+    /// perception at once. Use [`Self::replace_atom`] when an identical
+    /// replacement should keep it.
     ///
     /// Returns `None` when `atom` names no live atom of this draft.
     pub fn atom_mut(&mut self, atom: AtomIndex) -> Option<AtomMut<'_>> {
@@ -295,8 +295,6 @@ impl TopologyEditor {
         Some(AtomMut {
             editor: self,
             id: atom,
-            before: None,
-            took_baseline: false,
         })
     }
 
@@ -304,7 +302,8 @@ impl TopologyEditor {
         &mut self,
         atom: AtomIndex,
     ) -> Result<AtomMut<'_>, TopologyEditError> {
-        self.atom_mut(atom).ok_or(TopologyEditError::InvalidAtom(atom))
+        self.atom_mut(atom)
+            .ok_or(TopologyEditError::InvalidAtom(atom))
     }
 
     /// Adds an unbonded atom in no residue and returns its draft index.
@@ -337,7 +336,11 @@ impl TopologyEditor {
 
     /// [`Self::add_atom`] into slot `slot`, which must be the next one; tests
     /// pass a larger slot to reach the capacity bound without allocating it.
-    fn add_atom_at_slot(&mut self, atom: Atom, slot: usize) -> Result<AtomIndex, TopologyEditError> {
+    fn add_atom_at_slot(
+        &mut self,
+        atom: Atom,
+        slot: usize,
+    ) -> Result<AtomIndex, TopologyEditError> {
         checked_id::<AtomIndex>(slot, Countable::Atom)
             .map_err(TopologyEditError::CapacityExceeded)?;
         debug_assert_eq!(slot, self.graph.atom_slot_count());
@@ -733,7 +736,10 @@ impl TopologyEditor {
         if self.graph.require_atom(id)? == &atom {
             return Ok(atom);
         }
-        Ok(std::mem::replace(&mut *self.require_atom_mut(id)?, atom))
+        let mut guard = self.require_atom_mut(id)?;
+        let mut previous = None;
+        guard.change(|stored| previous = Some(std::mem::replace(stored, atom)));
+        Ok(previous.expect("the change ran"))
     }
 
     /// Replaces a bond's endpoints and order, keeping its index and
@@ -864,11 +870,20 @@ impl TopologyEditor {
         Ok(())
     }
 
-    /// Restarts the draft empty, keeping whether it settles counts.
+    /// Removes every atom, bond, stereo element, residue, and chain, and the
+    /// owner properties. Removed source entities map to `None`, and atoms
+    /// added afterwards take the next indices.
     pub fn clear(&mut self) {
-        let settles = self.settles;
-        *self = Self::new();
-        self.settles = settles;
+        let atoms = self.atom_ids().collect::<Vec<_>>();
+        for atom in atoms {
+            self.remove_atom(atom).expect("a live atom");
+        }
+        let chains = self.chain_indices().collect::<Vec<_>>();
+        for chain in chains {
+            self.delete_chain(chain).expect("a live chain");
+        }
+        self.properties.owner_mut().clear();
+        self.hydrogen_deficits.clear();
     }
 
     /// Appends a copy of `source`: its atoms, bonds, stereo, hierarchy, and
@@ -923,29 +938,29 @@ impl TopologyEditor {
             .enumerate()
             .filter_map(|(source, draft)| draft.map(|draft| (source, draft.index())))
             .unzip();
-        let selected = properties
-            .atoms()
-            .raw()
-            .select_indices(&live)
-            .map_err(TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyAtoms))?;
+        let selected = properties.atoms().raw().select_indices(&live).map_err(
+            TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyAtoms),
+        )?;
         self.properties
             .atoms_mut()
             .copy_rows_from(&selected, &rows)
-            .map_err(TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyAtoms))?;
+            .map_err(TopologyEditError::append_property(
+                crate::properties::PropertyDomain::TopologyAtoms,
+            ))?;
         let (live, rows): (Vec<_>, Vec<_>) = bonds
             .iter()
             .enumerate()
             .filter_map(|(source, draft)| draft.map(|draft| (source, draft.index())))
             .unzip();
-        let selected = properties
-            .bonds()
-            .raw()
-            .select_indices(&live)
-            .map_err(TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyBonds))?;
+        let selected = properties.bonds().raw().select_indices(&live).map_err(
+            TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyBonds),
+        )?;
         self.properties
             .bonds_mut()
             .copy_rows_from(&selected, &rows)
-            .map_err(TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyBonds))?;
+            .map_err(TopologyEditError::append_property(
+                crate::properties::PropertyDomain::TopologyBonds,
+            ))?;
         let mut elements = BTreeMap::new();
         for (id, element) in source.stereo_elements() {
             let mut element = StereoElement::new(element.kind.clone());
@@ -979,7 +994,10 @@ impl TopologyEditor {
             .residues_mut()
             .resize_missing(self.hierarchy.residue_slot_count());
         let chains = (0..source.chain_count())
-            .map(|chain| map.chain(ChainIndex::from_index(chain)).expect("appended chain"))
+            .map(|chain| {
+                map.chain(ChainIndex::from_index(chain))
+                    .expect("appended chain")
+            })
             .map(|chain| chain.index())
             .collect::<Vec<_>>();
         let selected = source
@@ -1021,24 +1039,17 @@ impl TopologyEditor {
 
 use crate::fixed_u32_id::FixedId;
 
-/// Mutable access to one live atom of a draft, from
-/// [`TopologyEditor::atom_mut`].
+/// Setters for one live atom of a draft, from [`TopologyEditor::atom_mut`].
 ///
-/// Read the atom through `Deref`. Change one field with a setter, or replace
-/// the whole atom through `DerefMut` (`*guard = atom`). Each setter call and
-/// each `DerefMut` borrow drops installed perception at once, even when the
-/// value is unchanged; borrowing or reading the guard drops nothing. Use
+/// Read the atom through `Deref`. Each setter call applies the change and its
+/// consequences at once: it drops installed perception, even when the value
+/// is unchanged, and keeps fixed hydrogen counts consistent. Use
 /// [`TopologyEditor::replace_atom`] to keep perception for an identical
-/// replacement. A changed element, isotope, charge, radical or
-/// implicit-hydrogen count rechecks stored stereo when the draft is checked
-/// ([`TopologyEditor::prune_ineligible_stereo`]).
+/// replacement. A changed element, isotope, charge, radical, or
+/// implicit-hydrogen count rechecks stored stereo at `finish`.
 pub struct AtomMut<'a> {
     editor: &'a mut TopologyEditor,
     id: AtomIndex,
-    /// The atom before the first mutable borrow.
-    before: Option<Atom>,
-    /// Whether the first mutable borrow took the stereo baseline.
-    took_baseline: bool,
 }
 
 impl fmt::Debug for AtomMut<'_> {
@@ -1062,60 +1073,52 @@ impl Deref for AtomMut<'_> {
     }
 }
 
-impl DerefMut for AtomMut<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        if self.before.is_none() {
-            self.before = self.editor.graph.atom(self.id).cloned();
-            self.took_baseline = self.editor.take_stereo_baseline();
-        }
-        self.editor.chemistry_changed();
-        self.editor
-            .graph
-            .atom_mut(self.id)
-            .expect("validated atom must remain live while borrowed")
-    }
-}
-
-impl Drop for AtomMut<'_> {
-    fn drop(&mut self) {
-        if let Some(before) = self.before.take() {
-            if self.took_baseline && !self.editor.atom_chemistry_changed(self.id, &before) {
-                self.editor.baseline = None;
-            }
-            self.editor.settle_replaced_deficit(self.id);
-        }
-    }
-}
-
 impl AtomMut<'_> {
+    /// Applies `change` to the atom with the consequences every setter has.
+    fn change(&mut self, change: impl FnOnce(&mut Atom)) {
+        let before = (**self).clone();
+        let took_baseline = self.editor.take_stereo_baseline();
+        self.editor.chemistry_changed();
+        change(
+            self.editor
+                .graph
+                .atom_mut(self.id)
+                .expect("validated atom must remain live while borrowed"),
+        );
+        if took_baseline && !self.editor.atom_chemistry_changed(self.id, &before) {
+            self.editor.baseline = None;
+        }
+        self.editor.settle_replaced_deficit(self.id);
+    }
+
     /// Changes the element.
     pub fn set_element(&mut self, element: Element) {
-        self.element = element;
+        self.change(|atom| atom.element = element);
     }
 
     /// Changes the mass number, or natural abundance for `None`.
     pub fn set_isotope(&mut self, isotope: Option<NonZeroU16>) {
-        self.isotope = isotope;
+        self.change(|atom| atom.isotope = isotope);
     }
 
     /// Changes the formal charge.
     pub fn set_formal_charge(&mut self, formal_charge: i8) {
-        self.formal_charge = formal_charge;
+        self.change(|atom| atom.formal_charge = formal_charge);
     }
 
     /// Changes the radical electrons, or removes them for `None`.
     pub fn set_radical(&mut self, radical: Option<AtomRadical>) {
-        self.radical = radical;
+        self.change(|atom| atom.radical = radical);
     }
 
     /// Changes the implicit-hydrogen declaration.
     pub fn set_hydrogens(&mut self, hydrogens: ImplicitHydrogens) {
-        self.hydrogens = hydrogens;
+        self.change(|atom| atom.hydrogens = hydrogens);
     }
 
     /// Changes the reaction atom map, or removes it for `None`.
     pub fn set_atom_map(&mut self, atom_map: Option<NonZeroU32>) {
-        self.atom_map = atom_map;
+        self.change(|atom| atom.atom_map = atom_map);
     }
 }
 

@@ -17,7 +17,7 @@ mod follow_edit;
 mod sourced;
 mod structure;
 
-pub use atoms::{AtomProvenance, InstanceProvenance};
+pub use atoms::AtomProvenance;
 pub use connections::{CoordinationProvenance, SymmetryLink};
 pub use entities::{
     EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance,

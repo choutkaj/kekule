@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::properties::{PropertyError, PropertyKey, PropertyUnit};
 use crate::structure::StructureError;
-use crate::topology::TopologySubsetError;
+use crate::topology::TopologyEditError;
 
 /// What an operation needs and a structure set lacks.
 ///
@@ -54,9 +54,9 @@ pub enum StructureSetError {
     EmptySource,
     /// A geometry index is outside the set.
     IndexOutOfRange(IndexOutOfRange),
-    /// A structure's topology layout differs from the others'
-    /// ([`Topology::same_layout`](crate::topology::Topology::same_layout),
-    /// [`TopologyMismatch::Structure`]).
+    /// A structure's topology neither shares the others' layout
+    /// ([`Topology::shares_layout`](crate::topology::Topology::shares_layout))
+    /// nor equals it ([`TopologyMismatch::Structure`]).
     TopologyMismatch(TopologyMismatch),
     /// A set-wide replacement has the wrong number of geometries.
     GeometryCountMismatch(LengthMismatch),
@@ -160,7 +160,7 @@ pub enum StructureSetError {
     /// A geometry's structural state is invalid; see the source.
     Geometry(StructureError),
     /// Projecting the topology onto a selection failed; see the source.
-    Subset(TopologySubsetError),
+    Subset(TopologyEditError),
     /// A geometry's place on a coordinate order is in a unit of another
     /// kind than the order's, so it does not convert to it.
     PlaceUnitMismatch {
@@ -279,8 +279,8 @@ impl From<StructureError> for StructureSetError {
     }
 }
 
-impl From<TopologySubsetError> for StructureSetError {
-    fn from(error: TopologySubsetError) -> Self {
+impl From<TopologyEditError> for StructureSetError {
+    fn from(error: TopologyEditError) -> Self {
         Self::Subset(error)
     }
 }

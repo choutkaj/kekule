@@ -2,6 +2,7 @@ use crate::failure::{Cancellation, LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::molecule::*;
+use crate::topology::Topology;
 
 pub(crate) fn compute_ring_membership<L: SlotLiveness>(mol: &Graph<L>) -> RingMembership {
     let mut graph = vec![Vec::<(AtomIndex, BondIndex)>::new(); mol.atom_slot_count()];
@@ -472,7 +473,10 @@ impl ActiveRingGraph {
         }
     }
 
-    fn active_neighbors(&self, atom: AtomIndex) -> impl Iterator<Item = (AtomIndex, BondIndex)> + '_ {
+    fn active_neighbors(
+        &self,
+        atom: AtomIndex,
+    ) -> impl Iterator<Item = (AtomIndex, BondIndex)> + '_ {
         self.adjacency[atom.index()]
             .iter()
             .copied()
@@ -480,7 +484,10 @@ impl ActiveRingGraph {
     }
 
     /// Active neighbors across ring bonds, in adjacency order.
-    fn active_ring_neighbors(&self, atom: AtomIndex) -> impl Iterator<Item = (AtomIndex, BondIndex)> + '_ {
+    fn active_ring_neighbors(
+        &self,
+        atom: AtomIndex,
+    ) -> impl Iterator<Item = (AtomIndex, BondIndex)> + '_ {
         self.active_neighbors(atom)
             .filter(|(_, bond)| self.ring_bonds[bond.index()])
     }
@@ -500,7 +507,11 @@ impl ActiveRingGraph {
 
     /// Deactivates the active bonds of `atom` without trimming further atoms,
     /// recording each so that [`Self::restore`] can undo it.
-    fn trim_atom_undoably(&mut self, atom: AtomIndex, trimmed: &mut Vec<(BondIndex, AtomIndex, AtomIndex)>) {
+    fn trim_atom_undoably(
+        &mut self,
+        atom: AtomIndex,
+        trimmed: &mut Vec<(BondIndex, AtomIndex, AtomIndex)>,
+    ) {
         for index in 0..self.adjacency[atom.index()].len() {
             let (other, bond) = self.adjacency[atom.index()][index];
             if self.active_bonds[bond.index()] {
@@ -874,7 +885,8 @@ fn smallest_rings_bfs(
     }
     let mut parents = HashMap::<AtomIndex, AtomIndex>::new();
     let mut depths = HashMap::<AtomIndex, usize>::new();
-    let color = |colors: &HashMap<AtomIndex, u8>, atom: AtomIndex| *colors.get(&atom).unwrap_or(&WHITE);
+    let color =
+        |colors: &HashMap<AtomIndex, u8>, atom: AtomIndex| *colors.get(&atom).unwrap_or(&WHITE);
     let mut queue = VecDeque::from([root]);
     let mut rings = Vec::new();
     let mut current_size = usize::MAX;

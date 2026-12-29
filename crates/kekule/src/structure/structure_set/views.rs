@@ -12,7 +12,7 @@ use crate::structure::{
     AsStructureView, Forces, GeometryMut, Structure, StructureError, StructureKind, StructureView,
     Velocities,
 };
-use crate::topology::{Topology, AtomIndex, BondIndex};
+use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::units::Area;
 
 use super::{

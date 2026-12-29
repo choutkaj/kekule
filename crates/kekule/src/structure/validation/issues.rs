@@ -29,7 +29,7 @@ pub enum ValidationIssue {
     /// The atom's bond orders, implicit hydrogens, and radical electrons add
     /// up to a valence that its element and formal charge do not take in
     /// the builder's table
-    /// ([`builder_valences`](crate::structure::placement::builder_valences)).
+    /// ([`builder_valences`](crate::build::placement::builder_valences)).
     Valence {
         /// The atom.
         atom: AtomIndex,
@@ -40,7 +40,7 @@ pub enum ValidationIssue {
     },
     /// The atom's formal charge is one its element does not take in the
     /// builder's table
-    /// ([`builder_charges`](crate::structure::placement::builder_charges)).
+    /// ([`builder_charges`](crate::build::placement::builder_charges)).
     Charge {
         /// The atom.
         atom: AtomIndex,
@@ -50,7 +50,7 @@ pub enum ValidationIssue {
         allowed: &'static [i8],
     },
     /// The bond's length differs from its ideal length
-    /// ([`ideal_bond_length`](crate::structure::placement::ideal_bond_length))
+    /// ([`ideal_bond_length`](crate::build::placement::ideal_bond_length))
     /// by more than [`ValidationOptions::bond_tolerance`](super::ValidationOptions::bond_tolerance).
     BondLength {
         /// The bonded atoms.

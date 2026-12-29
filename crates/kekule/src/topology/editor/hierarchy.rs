@@ -6,10 +6,10 @@ use super::{AtomIndex, ChainIndex, EditMap, ResidueIndex, TopologyEditError, Top
 use crate::failure::Countable;
 use crate::fixed_u32_id::{checked_id, FixedId};
 use crate::properties::RowLiveness;
-use crate::topology::hierarchy::{ChainLabels, Hierarchy, ResidueLabels, ResidueRecord};
+use crate::topology::hierarchy::{AtomNames, ChainLabels, Hierarchy, ResidueLabels, ResidueRecord};
 
 /// Draft rows whose deleted entries are `None`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DraftRows<T>(pub(crate) Vec<Option<T>>);
 
 impl<T> Default for DraftRows<T> {
@@ -38,7 +38,7 @@ impl<T> DraftRows<T> {
 }
 
 /// The hierarchy of a draft.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct DraftHierarchy {
     pub(crate) chains: DraftRows<ChainLabels>,
     /// The residues of each chain slot, in chain order.
@@ -47,7 +47,7 @@ pub(crate) struct DraftHierarchy {
     pub(crate) residues: DraftRows<ResidueRecord>,
     /// The residue slot of each atom slot.
     atom_residues: Vec<Option<ResidueIndex>>,
-    atom_names: Vec<Option<Arc<str>>>,
+    atom_names: Vec<AtomNames>,
 }
 
 impl DraftHierarchy {
@@ -76,12 +76,12 @@ impl DraftHierarchy {
 
     pub(super) fn push_atom(&mut self) {
         self.atom_residues.push(None);
-        self.atom_names.push(None);
+        self.atom_names.push(AtomNames::default());
     }
 
     pub(super) fn remove_atom(&mut self, atom: AtomIndex) {
         self.atom_residues[atom.index()] = None;
-        self.atom_names[atom.index()] = None;
+        self.atom_names[atom.index()] = AtomNames::default();
     }
 
     /// Appends `source`'s chains and residues, whose atoms `map` places,
@@ -127,14 +127,15 @@ impl DraftHierarchy {
             self.atom_residues[new.index()] = source
                 .atom_residue(old)
                 .map(|residue| ResidueIndex::from_index(residue_offset + residue.index()));
-            self.atom_names[new.index()] = source.atom_name(old).map(Arc::from);
+            self.atom_names[new.index()] = source.atom_names(old).cloned().unwrap_or_default();
         }
         (chains, residues)
     }
 
     /// The published hierarchy of the live atom slots `atoms`, with the chain
     /// and residue maps: chains in slot order, then the residues of each
-    /// chain in chain order.
+    /// chain in chain order. Residues without atoms, and then chains without
+    /// residues, are removed.
     pub(super) fn publish(
         &self,
         atoms: &[usize],
@@ -150,15 +151,31 @@ impl DraftHierarchy {
         let mut chain_slots = Vec::new();
         let mut residues = Vec::new();
         let mut residue_slots = Vec::new();
+        let mut occupied = vec![false; self.residues.0.len()];
+        for &atom in atoms {
+            if let Some(residue) = self.atom_residues[atom] {
+                occupied[residue.index()] = true;
+            }
+        }
         for (slot, labels) in self.chains.live() {
+            let kept = self.chain_residues[slot]
+                .iter()
+                .filter(|residue| {
+                    occupied[residue.index()] && self.residues.get(residue.index()).is_some()
+                })
+                .collect::<Vec<_>>();
+            if kept.is_empty() {
+                continue;
+            }
             let chain = ChainIndex::from_index(chains.len());
             chain_map[slot] = Some(chain);
             chains.push(labels.clone());
             chain_slots.push(slot);
-            for &residue in &self.chain_residues[slot] {
-                let Some(record) = self.residues.get(residue.index()) else {
-                    continue;
-                };
+            for &residue in kept {
+                let record = self
+                    .residues
+                    .get(residue.index())
+                    .expect("kept residues are live");
                 residue_map[residue.index()] = Some(ResidueIndex::from_index(residues.len()));
                 residues.push(ResidueRecord {
                     chain,
@@ -169,9 +186,7 @@ impl DraftHierarchy {
         }
         let atom_residues = atoms
             .iter()
-            .map(|&atom| {
-                self.atom_residues[atom].and_then(|residue| residue_map[residue.index()])
-            })
+            .map(|&atom| self.atom_residues[atom].and_then(|residue| residue_map[residue.index()]))
             .collect();
         let atom_names = atoms
             .iter()
@@ -197,7 +212,10 @@ impl DraftHierarchy {
             .ok_or(TopologyEditError::InvalidResidue(residue))
     }
 
-    fn residue_mut(&mut self, residue: ResidueIndex) -> Result<&mut ResidueRecord, TopologyEditError> {
+    fn residue_mut(
+        &mut self,
+        residue: ResidueIndex,
+    ) -> Result<&mut ResidueRecord, TopologyEditError> {
         self.residues
             .0
             .get_mut(residue.index())
@@ -232,7 +250,11 @@ impl TopologyEditor {
     /// The author identifier of a chain, or `None` when it has none, is
     /// deleted, or does not exist.
     pub fn chain_author_id(&self, chain: ChainIndex) -> Option<&str> {
-        self.hierarchy.chains.get(chain.index())?.author_id.as_deref()
+        self.hierarchy
+            .chains
+            .get(chain.index())?
+            .author_id
+            .as_deref()
     }
 
     /// The live residues of a chain in chain order, or `None` when the chain
@@ -280,13 +302,29 @@ impl TopologyEditor {
     /// The residue of an atom, or `None` when it has none, is deleted, or
     /// does not exist.
     pub fn atom_residue(&self, atom: AtomIndex) -> Option<ResidueIndex> {
-        self.hierarchy.atom_residues.get(atom.index()).copied().flatten()
+        self.hierarchy
+            .atom_residues
+            .get(atom.index())
+            .copied()
+            .flatten()
     }
 
-    /// The name of an atom, or `None` when it has none, is deleted, or does
-    /// not exist.
-    pub fn atom_name(&self, atom: AtomIndex) -> Option<&str> {
-        self.hierarchy.atom_names.get(atom.index())?.as_deref()
+    /// An atom's label name, or `None` when it has none or does not exist.
+    pub fn label_atom_name(&self, atom: AtomIndex) -> Option<&str> {
+        self.hierarchy
+            .atom_names
+            .get(atom.index())?
+            .label
+            .as_deref()
+    }
+
+    /// An atom's author name, or `None` when it has none or does not exist.
+    pub fn author_atom_name(&self, atom: AtomIndex) -> Option<&str> {
+        self.hierarchy
+            .atom_names
+            .get(atom.index())?
+            .author
+            .as_deref()
     }
 
     /// Adds an empty chain with a label identifier and an optional author
@@ -455,20 +493,41 @@ impl TopologyEditor {
         Ok(())
     }
 
-    /// Names `atom`, or removes its name for `None`.
+    /// Replaces an atom's label name (mmCIF `label_atom_id`); `None` clears
+    /// it.
     ///
     /// # Errors
     ///
     /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or does not
     /// exist.
-    pub fn set_atom_name(
+    pub fn set_label_atom_name(
         &mut self,
         atom: AtomIndex,
         name: Option<&str>,
     ) -> Result<(), TopologyEditError> {
         self.graph.require_atom(atom)?;
-        if self.hierarchy.atom_names[atom.index()].as_deref() != name {
-            self.hierarchy.atom_names[atom.index()] = name.map(Arc::from);
+        if self.hierarchy.atom_names[atom.index()].label.as_deref() != name {
+            self.hierarchy.atom_names[atom.index()].label = name.map(Arc::from);
+            self.hierarchy_changed();
+        }
+        Ok(())
+    }
+
+    /// Replaces an atom's author name (mmCIF `auth_atom_id`); `None` clears
+    /// it.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or does not
+    /// exist.
+    pub fn set_author_atom_name(
+        &mut self,
+        atom: AtomIndex,
+        name: Option<&str>,
+    ) -> Result<(), TopologyEditError> {
+        self.graph.require_atom(atom)?;
+        if self.hierarchy.atom_names[atom.index()].author.as_deref() != name {
+            self.hierarchy.atom_names[atom.index()].author = name.map(Arc::from);
             self.hierarchy_changed();
         }
         Ok(())
@@ -567,31 +626,5 @@ impl TopologyEditor {
         self.properties.chains_mut().clear_index(chain.index());
         self.hierarchy_changed();
         Ok(())
-    }
-
-    /// Deletes every residue that holds no live atom, and then every chain
-    /// that holds no residue.
-    pub fn delete_empty_residues(&mut self) {
-        let mut held = vec![false; self.hierarchy.residues.0.len()];
-        for (atom, residue) in self.hierarchy.atom_residues.iter().enumerate() {
-            if let Some(residue) = residue {
-                if self.graph.atom(AtomIndex::from_index(atom)).is_some() {
-                    held[residue.index()] = true;
-                }
-            }
-        }
-        for (slot, held) in held.into_iter().enumerate() {
-            if !held && self.hierarchy.residues.get(slot).is_some() {
-                self.delete_residue(ResidueIndex::from_index(slot))
-                    .expect("a live residue");
-            }
-        }
-        let empty = self
-            .chain_indices()
-            .filter(|&chain| self.chain_residues(chain).is_some_and(|r| r.is_empty()))
-            .collect::<Vec<_>>();
-        for chain in empty {
-            self.delete_chain(chain).expect("a live chain");
-        }
     }
 }

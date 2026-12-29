@@ -3,40 +3,42 @@ use std::sync::Arc;
 
 use super::{QueryMatch, TopologyQueryMatch};
 use crate::failure::TopologyMismatch;
-use crate::topology::{
-    AtomSelection, AtomIndex, MoleculeInstanceId, SelectionError, Topology,
-};
+use crate::topology::{AtomSelection, SelectionError, Topology};
 
 impl AtomSelection {
-    /// Unions molecule-local matches qualified with the supplied instance.
-    /// The caller must match against that instance's molecule: `QueryMatch`
-    /// carries local IDs, so target provenance cannot be checked here.
-    /// Use [`Self::from_topology_query_matches`] for snapshot-checked matches.
+    /// Unions the atoms of matches found in one molecule of `topology`,
+    /// with [`PreparedTarget`](super::PreparedTarget) on its
+    /// [`to_topology`](crate::topology::Molecule::to_topology) copy, whose
+    /// atom `k` is the molecule's atom `k`.
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidMoleculeInstanceId`] when `instance` is not in
-    /// `topology`, or [`SelectionError::InvalidAtomId`] when a matched atom is not
-    /// in that instance.
+    /// [`SelectionError::InvalidMolecule`] when `molecule` is not in
+    /// `topology`, or [`SelectionError::InvalidAtom`] when a matched atom
+    /// is not in that molecule.
     pub fn from_query_matches(
         topology: impl Into<Arc<Topology>>,
-        instance: MoleculeInstanceId,
+        molecule: usize,
         matches: &[QueryMatch],
     ) -> Result<Self, SelectionError> {
-        let topology = &topology.into();
-        topology
-            .instance(instance)
-            .ok_or(SelectionError::InvalidMoleculeInstanceId(instance))?;
-        Self::from_atoms(
-            Arc::clone(topology),
-            matches.iter().flat_map(|query_match| {
-                query_match
-                    .atoms()
-                    .iter()
-                    .copied()
-                    .map(move |atom| AtomIndex::new(instance, atom))
-            }),
-        )
+        let topology = topology.into();
+        let atoms = {
+            let held = topology
+                .molecule(molecule)
+                .ok_or(SelectionError::InvalidMolecule(molecule))?;
+            let local = held.atoms();
+            matches
+                .iter()
+                .flat_map(|query_match| query_match.atoms().iter().copied())
+                .map(|atom| {
+                    local
+                        .get(atom.index())
+                        .copied()
+                        .ok_or(SelectionError::InvalidAtom(atom))
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        };
+        Self::from_atoms(topology, atoms)
     }
 
     /// Unions all atoms in topology query matches after validating every

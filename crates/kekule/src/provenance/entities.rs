@@ -5,7 +5,7 @@ use std::fmt;
 
 use crate::ccd::{ComponentLinking, TemplateSources};
 use crate::sequence::{CodeSources, ResidueCode};
-use crate::topology::{ChainIndex, AtomIndex, ResidueIndex, Topology};
+use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
 
 /// The kind of an mmCIF entity, the `_entity.type` of a structural instance.
 ///
@@ -268,9 +268,9 @@ pub(super) fn follow_polymer_entities(
     let followed_residue = |id: ResidueIndex| {
         source
             .residue(id)?
-            .atom_sites()
-            .find_map(|site| edited.atom(published(site.atom().id())?)?.atom_site())
-            .map(|site| site.residue())
+            .atoms()
+            .iter()
+            .find_map(|&atom| edited.residue_of(published(atom)?))
     };
     // The edited residue of each source residue a position names.
     let followed_ids = entities
@@ -279,7 +279,7 @@ pub(super) fn follow_polymer_entities(
         .flat_map(|instance| &instance.positions)
         .filter_map(|position| {
             let id = position.residue?;
-            Some((id, followed_residue(id)?.id()))
+            Some((id, followed_residue(id)?.index()))
         })
         .collect::<HashMap<_, _>>();
     // The edited residues that are some position's, which no other takes.
@@ -299,15 +299,15 @@ pub(super) fn follow_polymer_entities(
                 let (Some(before), Some(after)) = (source.residue(id), after) else {
                     continue;
                 };
-                position.residue = Some(after.id());
-                instance.chain.get_or_insert(after.chain().id());
+                position.residue = Some(after.index());
+                instance.chain.get_or_insert(after.chain().index());
                 names.push((index, before.name(), after.name()));
             }
             if instance.chain.is_none() {
                 instance.chain = source_chain.and_then(|id| {
                     let mut residues = source.chain(id)?.residues();
-                    let followed = residues.find_map(|residue| followed_residue(residue.id()));
-                    let followed = followed.map(|residue| residue.chain().id());
+                    let followed = residues.find_map(|residue| followed_residue(residue.index()));
+                    let followed = followed.map(|residue| residue.chain().index());
                     // A chain the edit built anew has none of its atoms left.
                     followed
                         .or_else(|| published_chain(id).filter(|&id| edited.chain(id).is_some()))
@@ -407,7 +407,7 @@ fn place_added_residues<'a>(
     let mut added = HashMap::<i32, Vec<_>>::new();
     for residue in chain.residues() {
         if let Some(number) = residue.label_seq_id() {
-            if !placed.contains(&residue.id()) {
+            if !placed.contains(&residue.index()) {
                 added.entry(number).or_default().push(residue);
             }
         }
@@ -429,8 +429,8 @@ fn place_added_residues<'a>(
         let Some(residue) = residue else {
             continue;
         };
-        placed.insert(residue.id());
-        position.residue = Some(residue.id());
+        placed.insert(residue.index());
+        position.residue = Some(residue.index());
         if position.author_seq_id.is_none() {
             position.author_seq_id = residue.author_seq_id().map(str::to_owned);
             position.insertion_code = residue.insertion_code().map(str::to_owned);

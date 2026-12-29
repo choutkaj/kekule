@@ -6,7 +6,6 @@ use crate::parallel::Run;
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
-use super::subset_rows;
 use super::{DenseArrayError, Geometry, GeometryData, Positions, Structure, StructureError};
 
 mod columns;
@@ -480,9 +479,10 @@ impl StructureSet {
     /// owner values move into its row of the columns, as [`Self::push`]
     /// moves them.
     ///
-    /// Every structure's topology must have the first one's layout
-    /// ([`Topology::same_layout`]), so structures read from separate files are
-    /// accepted as well as structures sharing one published layout. Only the
+    /// Every structure's topology must share the first one's layout
+    /// ([`Topology::shares_layout`]) or equal it, so structures read from
+    /// separate files are accepted as well as structures sharing one
+    /// published topology. Only the
     /// first topology is kept.
     ///
     /// # Errors
@@ -499,7 +499,8 @@ impl StructureSet {
         let mut set = Self::new(first.shared_topology());
         set.take(Geometry::from_structure(first))?;
         for structure in structures {
-            if !structure.topology().same_layout(&set.topology) {
+            let topology = structure.topology();
+            if !topology.shares_layout(&set.topology) && *topology != *set.topology {
                 return Err(StructureSetError::TopologyMismatch(
                     TopologyMismatch::Structure,
                 ));
@@ -717,19 +718,14 @@ impl StructureSet {
     /// it. Set properties are dropped; the order and the columns still
     /// describe the geometries and are kept.
     pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureSetError> {
-        let subset = Topology::subset(self.topology.clone(), selection)?;
-        let (atoms, bonds) = subset_rows(&subset);
+        let (topology, map) = self.topology.subset(selection)?;
         let geometries = self
             .memory()?
             .iter()
-            .map(|geometry| {
-                Ok(Geometry::from_data(
-                    geometry.data().project(&atoms, &bonds)?,
-                ))
-            })
+            .map(|geometry| geometry.remap(&map, &topology, &[]))
             .collect::<Result<Vec<_>, StructureError>>()?;
         Ok(Self {
-            topology: subset.shared_topology(),
+            topology: Arc::new(topology),
             properties: OwnerProperties::new(),
             storage: Storage::Memory(geometries),
             order: self.order.clone(),

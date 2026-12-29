@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use crate::molecule::*;
+use crate::topology::Topology;
 
 use super::super::{atom_hydrogen_count, double_bond_endpoint_carriers};
 use super::{

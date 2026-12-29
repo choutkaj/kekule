@@ -60,8 +60,8 @@ fn field<'r>(
 
 /// Assembles interpreted SDF records, in order, into one structure set on the
 /// first record's topology, record `i` becoming geometry `i`. Every record must
-/// have the same topology layout
-/// ([`Topology::same_layout`](crate::topology::Topology::same_layout)).
+/// have an equal topology: the same atoms, bonds, stereo, and hierarchy in
+/// the same order.
 ///
 /// The geometries are ordered by the records' [`SDF_STEP_FIELD`] or, in the
 /// unit [`SDF_COORDINATE_UNIT_FIELD`] names, [`SDF_COORDINATE_FIELD`], when
@@ -78,7 +78,7 @@ pub(crate) fn sdf_structure_set<'a>(
         .shared_topology();
     let mut geometries = Vec::with_capacity(records.len());
     for (index, record) in records.iter().enumerate() {
-        if !record.structure().topology().same_layout(&topology) {
+        if *record.structure().topology() != *topology {
             return Err(set_error(StructureSetError::TopologyMismatch(
                 TopologyMismatch::Structure,
             ))

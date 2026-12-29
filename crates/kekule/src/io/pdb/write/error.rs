@@ -6,7 +6,7 @@ use crate::diagnostics::{
     DiagnosticKind, GeometryField, LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
-use crate::topology::{AtomIndex, BondIndex, MoleculeInstanceId};
+use crate::topology::{AtomIndex, BondIndex};
 #[cfg(doc)]
 use crate::{
     components::ComponentLibrary,
@@ -71,7 +71,7 @@ pub enum PdbWriteErrorKind {
         /// The author sequence number, if any.
         number: Option<String>,
     },
-    /// The residue's atoms are not consecutive in dense atom order, which
+    /// The residue's atoms are not consecutive in atom order, which
     /// writers keep, so a reader would split the residue.
     NonContiguousResidue {
         /// The first atom that resumes the residue.
@@ -114,9 +114,11 @@ pub enum PdbWriteErrorKind {
         /// The field.
         field: AtomField,
     },
-    /// A molecule instance carries represented stereo, with
-    /// [`PdbWriteOptions::chemistry`] set to fail.
-    UnsupportedStereo(MoleculeInstanceId),
+    /// A molecule, by its position in
+    /// [`Topology::molecules`](crate::topology::Topology::molecules),
+    /// carries represented stereo, with [`PdbWriteOptions::chemistry`] set
+    /// to fail.
+    UnsupportedStereo(usize),
     /// A bond `CONECT` cannot state, with [`PdbWriteOptions::chemistry`] set
     /// to fail. Readers take a pair listed once as single, twice as double,
     /// and three times as triple, and a metal and a non-metal of different
@@ -274,7 +276,7 @@ impl fmt::Display for PdbWriteErrorKind {
             ),
             Self::UnsupportedStereo(molecule) => write!(
                 f,
-                "The stereochemistry of {molecule} has no PDB representation."
+                "The stereochemistry of molecule {molecule} has no PDB representation."
             ),
             Self::UnsupportedBondOrder { bond, order } => write!(
                 f,

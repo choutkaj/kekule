@@ -9,10 +9,10 @@ use crate::alignment::{self, AlignmentError, AlignmentOptions};
 use crate::math::{Point3, Vector3};
 use crate::properties::{OwnerProperties, Period, PropertyKey, PropertyTable};
 use crate::structure::{
-    subset_rows, DenseArrayError, Geometry, GeometryIndex, GeometryView, Order, Positions,
-    Structure, StructureError, StructureSetRead, StructureSetReadError,
+    DenseArrayError, Geometry, GeometryIndex, GeometryView, Order, Positions, Structure,
+    StructureError, StructureSetRead, StructureSetReadError,
 };
-use crate::topology::{AtomSelection, Topology, TopologySubsetError};
+use crate::topology::{AtomSelection, EditMap, Topology, TopologyEditError};
 
 use super::periodic::{MoleculeImager, PeriodicError};
 
@@ -272,7 +272,7 @@ pub enum ProcessingError {
     /// source.
     Reference(StructureError),
     /// The subset cannot be made; see the source.
-    Subset(TopologySubsetError),
+    Subset(TopologyEditError),
     /// A step cannot process the first geometry or the reference; see the
     /// source.
     Geometry(StructureSetReadError),
@@ -426,8 +426,8 @@ pub struct Processed<R> {
     rest: OnceLock<Vector3>,
     /// The structure fitting superposes onto.
     reference: Option<Structure>,
-    /// The dense atom and bond rows the subset keeps.
-    subset: Option<(Vec<usize>, Vec<usize>)>,
+    /// The map from the inner topology to the subset's.
+    subset: Option<EditMap>,
     /// Processed geometry 0, when there is one.
     first: Option<Geometry>,
 }
@@ -471,10 +471,8 @@ impl<R: StructureSetRead> Processed<R> {
         };
         let (topology, subset) = match &steps.subset {
             Some(atoms) => {
-                let subset = Topology::subset(Arc::clone(&source), atoms)
-                    .map_err(ProcessingError::Subset)?;
-                let rows = subset_rows(&subset);
-                (subset.shared_topology(), Some(rows))
+                let (subset, map) = source.subset(atoms).map_err(ProcessingError::Subset)?;
+                (Arc::new(subset), Some(map))
             }
             None => (Arc::clone(&source), None),
         };
@@ -688,13 +686,16 @@ impl<R: StructureSetRead> Processed<R> {
     /// Projects geometry `index` onto the subset.
     fn finish(&self, index: usize, geometry: Geometry) -> Result<Geometry, StructureSetReadError> {
         match &self.subset {
-            Some((atoms, bonds)) => {
-                geometry
-                    .projected(atoms, bonds)
-                    .map_err(|source| StructureSetReadError::Geometry {
+            Some(map) => {
+                let mut subset = geometry.remap(map, &self.topology, &[]).map_err(|source| {
+                    StructureSetReadError::Geometry {
                         geometry: index,
                         source,
-                    })
+                    }
+                })?;
+                // The subset is a new owner of its own values.
+                subset.take_owner_values();
+                Ok(subset)
             }
             None => Ok(geometry),
         }

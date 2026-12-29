@@ -1,22 +1,20 @@
-//! The source identity of each interpreted atom and molecule instance.
-//! use crate::topology::{AtomIndex, MoleculeInstanceId};
+//! The source identity of each interpreted atom.
 
 use super::EntityKind;
 
-/// Stable source correspondence for one interpreted atom.
+/// The source identity of one interpreted atom: its coordinate row, its
+/// residue and chain as the source labels them, and its entity.
 ///
-/// Residue, occurrence, asymmetry, and selected alternate-location fields are
-/// retained independently of derived molecule-instance and dense ordering.
+/// [`StructureProvenance::atom`](super::StructureProvenance::atom) gives the
+/// one of each atom. Per-atom labels the topology does not carry, such as the
+/// type symbol and the label and author chain identifiers, are kept here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtomProvenance {
-    pub(crate) atom: AtomIndex,
     pub(crate) type_symbol: String,
     pub(crate) source_line: usize,
     pub(crate) source_order: usize,
     pub(crate) atom_site_id: Option<String>,
-    pub(crate) label_atom_name: Option<String>,
     pub(crate) atom_name: String,
-    pub(crate) auth_atom_name: Option<String>,
     pub(crate) label_component_id: Option<String>,
     pub(crate) component_id: String,
     pub(crate) auth_component_id: Option<String>,
@@ -34,9 +32,15 @@ pub struct AtomProvenance {
 }
 
 impl AtomProvenance {
-    /// The interpreted atom.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
+    /// `_atom_site.type_symbol`, or the PDB element symbol, as the source
+    /// writes it.
+    pub fn type_symbol(&self) -> &str {
+        &self.type_symbol
+    }
+
+    /// The atom's position among the interpreted coordinate rows.
+    pub const fn source_order(&self) -> usize {
+        self.source_order
     }
 
     /// The 1-based source line of the atom's coordinate row or record.
@@ -53,17 +57,6 @@ impl AtomProvenance {
     /// `_atom_site.auth_atom_id` when the label identifier is absent.
     pub fn atom_name(&self) -> &str {
         &self.atom_name
-    }
-
-    /// Returns the source `_atom_site.label_atom_id`, without applying an
-    /// author-identifier fallback.
-    pub fn label_atom_name(&self) -> Option<&str> {
-        self.label_atom_name.as_deref()
-    }
-
-    /// `_atom_site.auth_atom_id`, or the PDB atom name; `None` when absent.
-    pub fn auth_atom_name(&self) -> Option<&str> {
-        self.auth_atom_name.as_deref()
     }
 
     /// Returns `_atom_site.label_comp_id`, falling back to
@@ -144,51 +137,5 @@ impl AtomProvenance {
     /// This is coordinate-row provenance and is not topology atom identity.
     pub fn selected_alternate_location(&self) -> Option<&str> {
         self.selected_alternate_location.as_deref()
-    }
-}
-
-/// Source correspondence for one interpreted molecule instance: its
-/// structural instances, entities, and atoms.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstanceProvenance {
-    pub(crate) molecule: MoleculeInstanceId,
-    pub(crate) coordinate_model_id: String,
-    pub(crate) asym_ids: Vec<String>,
-    pub(crate) entity_ids: Vec<String>,
-    pub(crate) entity_kinds: Vec<EntityKind>,
-    pub(crate) atoms: Vec<AtomProvenance>,
-}
-
-impl InstanceProvenance {
-    /// The molecule instance.
-    pub const fn instance(&self) -> MoleculeInstanceId {
-        self.molecule
-    }
-
-    /// The ID of the coordinate model the instance was read from.
-    pub fn coordinate_model_id(&self) -> &str {
-        &self.coordinate_model_id
-    }
-
-    /// The structural instances (`label_asym_id`, or PDB chains) the molecule
-    /// spans, sorted and distinct.
-    pub fn asym_ids(&self) -> &[String] {
-        &self.asym_ids
-    }
-
-    /// The source entity IDs the molecule spans, sorted and distinct; empty for
-    /// PDB entries.
-    pub fn entity_ids(&self) -> &[String] {
-        &self.entity_ids
-    }
-
-    /// The entity kinds of the molecule's residues, sorted and distinct.
-    pub fn entity_kinds(&self) -> &[EntityKind] {
-        &self.entity_kinds
-    }
-
-    /// Source correspondence of every atom of the molecule.
-    pub fn atoms(&self) -> &[AtomProvenance] {
-        &self.atoms
     }
 }

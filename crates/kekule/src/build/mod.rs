@@ -7,13 +7,14 @@
 //! are cleared under the ordinary append contract and listed in the optional report.
 //!
 //! [`fragments`] is the library of named fragments that
-//! [`StructureEditor`](crate::structure::StructureEditor) attaches, places and fuses.
+//! [`placement::Placement`] attaches, places and fuses.
 //!
 //! [`add_periodic_box`] sets a fully periodic cell on a
 //! [`Structure`](crate::structure::Structure), and [`solvate`] fills that cell with
 //! water and ions.
 
 mod fragments;
+pub mod placement;
 mod solvent;
 
 pub use fragments::{fragment, fragments};

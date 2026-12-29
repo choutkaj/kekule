@@ -5,7 +5,7 @@ use crate::diagnostics::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::structure::{CoordinateError, StructureView};
-use crate::topology::{AtomSelection, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
 use super::norm;

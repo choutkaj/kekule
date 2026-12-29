@@ -8,8 +8,8 @@
 //! classifications remain available for faithful round trips and expert
 //! overrides.
 //!
-//! Interpretation keeps selected `_atom_site` rows in source order as dense atom
-//! order, and writers emit `_atom_site` rows in dense atom order, so coordinate
+//! Interpretation keeps selected `_atom_site` rows in source order as atom
+//! order, and writers emit `_atom_site` rows in atom order, so coordinate
 //! files in the same order address the same atoms after a round trip.
 //!
 //! ```

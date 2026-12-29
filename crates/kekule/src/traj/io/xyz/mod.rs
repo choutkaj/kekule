@@ -29,13 +29,12 @@
 //!
 //! use kekule::math::Point3;
 //! use kekule::units::Length;
-//! use kekule::{smiles, topology::Topology};
+//! use kekule::smiles;
 //! use kekule::traj::io::xyz::{XyzReadOptions, XyzReader, XyzWriter};
 //! use kekule::xyz::XyzWriteOptions;
 //! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
 //!
-//! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
-//! let topology = Arc::new(Topology::from_molecule(molecule)?);
+//! let topology = Arc::new(smiles::to_topology("[He]")?);
 //! let mut frame = FrameBuffer::new(Arc::clone(&topology));
 //! frame.geometry_mut().set_positions(&[Point3::new(0.15, 0.0, 0.0)])?;
 //!

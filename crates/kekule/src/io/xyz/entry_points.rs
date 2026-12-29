@@ -78,10 +78,10 @@ pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrame
 /// topology content every frame leaves out: bonds; atoms whose
 /// implicit-hydrogen count is nonzero, or inferred and not yet perceived,
 /// since XYZ readers fix every count at zero; atoms with a nonzero formal
-/// charge, an isotope, radical electrons, or an atom-map number; atoms whose
-/// atom site has an atom name, lost with its residue and chain, unlike the
-/// unnamed `UNL` sites of an interpreted XYZ file; and molecule instances
-/// with represented stereo. It also holds the state omitted under the policies of `options`,
+/// charge, an isotope, radical electrons, or an atom-map number; atoms with
+/// an atom name, lost with their residue and chain, unlike the unnamed atoms
+/// of the `UNL` residues of an interpreted XYZ file; and molecules with
+/// represented stereo. It also holds the state omitted under the policies of `options`,
 /// and the occupancies and B factors, which are always left out. The whole
 /// source is checked before the first byte is written.
 ///

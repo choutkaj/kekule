@@ -23,8 +23,8 @@ use crate::ccd::{
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
-use crate::topology::TopologyEditor;
 use crate::topology::AtomIndex;
+use crate::topology::TopologyEditor;
 
 use crate::io::macromolecular as raw;
 
@@ -991,8 +991,8 @@ impl<'r> Resolver<'r, '_> {
                 .require_atom_mut(site.atom)
                 .map_err(interpret_error)?;
             let declaration = hydrogen_declaration(&state, charge, valence[atom], hydrogens);
-            state.formal_charge = charge;
-            state.hydrogens = declaration;
+            state.set_formal_charge(charge);
+            state.set_hydrogens(declaration);
             if charge != 0 && site.stated_charge.is_none() {
                 charged_atoms.push((site.name.clone(), charge));
             }
@@ -1150,7 +1150,7 @@ impl<'r> Resolver<'r, '_> {
                         self.graph
                             .require_atom_mut(site.atom)
                             .map_err(interpret_error)?
-                            .formal_charge = charge;
+                            .set_formal_charge(charge);
                         if block_charge.is_none() {
                             dictionary_charged.push((site.name.clone(), charge));
                         }
@@ -1179,7 +1179,7 @@ impl<'r> Resolver<'r, '_> {
                 self.graph
                     .require_atom_mut(atom)
                     .map_err(interpret_error)?
-                    .formal_charge = charge;
+                    .set_formal_charge(charge);
                 let name = &residue.site(atom).expect("charged atoms are sites").name;
                 charged_atoms.push((name.clone(), charge));
             }
@@ -1200,7 +1200,7 @@ impl<'r> Resolver<'r, '_> {
                     self.graph
                         .require_atom_mut(site.atom)
                         .map_err(interpret_error)?
-                        .formal_charge = -1;
+                        .set_formal_charge(-1);
                     deprotonated = true;
                 }
             }
@@ -1223,7 +1223,7 @@ impl<'r> Resolver<'r, '_> {
                 self.graph
                     .require_atom_mut(site.atom)
                     .map_err(interpret_error)?
-                    .hydrogens = ImplicitHydrogens::Fixed(0);
+                    .set_hydrogens(ImplicitHydrogens::Fixed(0));
                 donors.push(site.name.clone());
             }
         }
@@ -2306,9 +2306,9 @@ impl<'r> Resolver<'r, '_> {
             }
             let explicit = self.hydrogen_neighbours(atom)?;
             let mut graph_atom = self.graph.require_atom_mut(atom).map_err(interpret_error)?;
-            graph_atom.formal_charge = state.charge;
+            graph_atom.set_formal_charge(state.charge);
             if let Some(fixed) = state.fixed_hydrogens(explicit) {
-                graph_atom.hydrogens = fixed;
+                graph_atom.set_hydrogens(fixed);
             }
             if state.from_hydrogens != 0 && state.charge != 0 {
                 from_hydrogens.push((site.name.clone(), state.charge));
@@ -2621,9 +2621,8 @@ impl<'r> Resolver<'r, '_> {
                 .bond_order(bond)
                 .unwrap_or_else(|| SourceBondOrder::of_template(bond).staged_order());
             self.graph
-                .require_bond_mut(existing)
-                .map_err(interpret_error)?
-                .set_order(order);
+                .set_order_unsettled(existing, order)
+                .map_err(interpret_error)?;
             self.evidence.insert(
                 (left.min(right), left.max(right)),
                 raw::BondEvidence::Template {

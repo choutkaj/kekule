@@ -7,7 +7,7 @@ use crate::diagnostics::{Cancellation, LimitExceeded, Resource};
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::parallel::{map_ranges, Run};
 use crate::structure::{Positions, Structure};
-use crate::topology::{Topology, AtomIndex};
+use crate::topology::{AtomIndex, Topology};
 use crate::units::Length;
 
 use super::lattice::Placement;
@@ -288,10 +288,7 @@ pub(super) fn search(
     let bounds = bounding_box(points.iter().copied());
     let mut grid = PointGrid::default();
     grid.build(
-        points
-            .iter()
-            .copied()
-            .zip((0_u32..).map(AtomIndex::new)),
+        points.iter().copied().zip((0_u32..).map(AtomIndex::new)),
         bounds,
         cutoff,
         points.len(),

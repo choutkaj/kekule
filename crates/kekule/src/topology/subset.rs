@@ -127,9 +127,11 @@ impl Topology {
         };
         let mut elements = BTreeMap::new();
         for (id, element) in self.stereo_elements() {
-            let Some(element) = self.remap_stereo(element, &atom_map, &bond_map, |focus, carrier| {
-                capped_hydrogen(&editor, focus, carrier)
-            }) else {
+            let Some(element) =
+                self.remap_stereo(element, &atom_map, &bond_map, |focus, carrier| {
+                    capped_hydrogen(&editor, focus, carrier)
+                })
+            else {
                 continue;
             };
             elements.insert(id, editor.add_stereo_element(element)?);
@@ -199,14 +201,19 @@ impl Topology {
                 .collect(),
             atoms
                 .iter()
-                .map(|&atom| self.hierarchy.atom_name(atom).map(std::sync::Arc::from))
+                .map(|&atom| {
+                    self.hierarchy
+                        .atom_names(atom)
+                        .cloned()
+                        .expect("selected atoms have name rows")
+                })
                 .collect(),
         );
         let atom_rows = atoms.iter().map(|atom| atom.index()).collect::<Vec<_>>();
         let bond_rows = bonds.iter().map(|bond| bond.index()).collect::<Vec<_>>();
-        let mut properties = self
-            .properties
-            .select(&atom_rows, &bond_rows, &chain_rows, &residue_rows)?;
+        let mut properties =
+            self.properties
+                .select(&atom_rows, &bond_rows, &chain_rows, &residue_rows)?;
         properties.owner_mut().clear();
         topology.properties = properties;
         let mut map = EditMap::new(atom_map, bond_map, self.atom_count());
@@ -232,7 +239,11 @@ impl Topology {
             _ => None,
         };
         if let Some(chain) = chain_bond.and_then(|bond| self.cumulated_chain(bond)) {
-            if chain.bonds().iter().any(|bond| bonds[bond.index()].is_none()) {
+            if chain
+                .bonds()
+                .iter()
+                .any(|bond| bonds[bond.index()].is_none())
+            {
                 return None;
             }
         }

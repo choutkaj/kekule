@@ -2,6 +2,7 @@
 //! inference, source interpretation and writers share.
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
+use crate::topology::Topology;
 
 /// Positions of a molecule's atoms, looked up by atom ID.
 ///

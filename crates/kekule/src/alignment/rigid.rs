@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
 use crate::structure::{SetRequirement, StructureError, StructureSetReadError, StructureView};
-use crate::topology::{AtomSelection, AtomIndex, AtomIndex};
+use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
 use super::{

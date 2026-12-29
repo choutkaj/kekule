@@ -4,8 +4,9 @@ use crate::io::molfile::v2000::{V2000_MAX_ATOMS, V2000_MAX_BONDS};
 use crate::io::write_policy::MOLFILE_WRITE;
 use crate::io::SourceStereoBondMarkKind;
 use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens, Molecule};
+use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
 use crate::topology::AtomIndex;
+use crate::topology::Topology;
 
 use super::record::stated_inferred_hydrogens;
 use super::MolfileRecord;
@@ -75,7 +76,7 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
             ));
         }
         let valence_code =
-            v2000_valence_code(record_atom.molecule, record_atom.id, record_atom.atom)?;
+            v2000_valence_code(record_atom.topology, record_atom.id, record_atom.atom)?;
         out.push_str(&format!(
             "{:>10.COORDINATE_DECIMALS$}{:>10.COORDINATE_DECIMALS$}{:>10.COORDINATE_DECIMALS$} {:<3}{:>2}{:>3}  0  0  0{:>3}  0  0  0{:>3}  0  0\n",
             point.x,
@@ -152,7 +153,7 @@ fn v2000_charge_code(charge: i8) -> i8 {
     }
 }
 
-fn v2000_valence_code(mol: &Molecule, atom_id: AtomIndex, atom: &Atom) -> Result<u8, FormatError> {
+fn v2000_valence_code(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> Result<u8, FormatError> {
     let fixed_hydrogens = match atom.hydrogens {
         ImplicitHydrogens::Inferred => match stated_inferred_hydrogens(mol, atom_id, atom) {
             Some(hydrogens) => hydrogens,

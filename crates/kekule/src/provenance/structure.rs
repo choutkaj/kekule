@@ -3,12 +3,10 @@ use std::collections::{HashMap, HashSet};
 
 use crate::assembly::Assembly;
 use crate::crystal::Crystal;
-use crate::topology::{AtomIndex, ResidueIndex, Topology};
+use crate::fixed_u32_id::FixedId;
+use crate::topology::{AtomIndex, Molecule, ResidueIndex, Topology};
 
-use super::{
-    AtomProvenance, CoordinationProvenance, EntityKind, InstanceProvenance, PolymerEntity,
-    SymmetryLink,
-};
+use super::{AtomProvenance, CoordinationProvenance, EntityKind, PolymerEntity, SymmetryLink};
 
 /// What the source of one structure states beyond the structure itself: the
 /// block and coordinate model it was read from, each atom's source identity,
@@ -29,7 +27,7 @@ pub struct StructureProvenance {
     pub(crate) ignored_coordinate_models: Vec<String>,
     pub(crate) space_group: Option<String>,
     pub(crate) crystal: Option<Crystal>,
-    pub(crate) instances: Vec<InstanceProvenance>,
+    pub(crate) atoms: Vec<Option<AtomProvenance>>,
     pub(crate) coordination: Vec<CoordinationProvenance>,
     pub(crate) symmetry_links: Vec<SymmetryLink>,
     pub(crate) polymer_entities: Vec<PolymerEntity>,
@@ -96,33 +94,65 @@ impl StructureProvenance {
         &self.symmetry_links
     }
 
-    /// The number of molecule instances with a polymer or branched entity.
-    pub fn macromolecules(&self) -> usize {
-        self.count_instances(EntityKind::is_macro)
+    /// The number of molecules of `topology` with a polymer or branched
+    /// entity.
+    pub fn macromolecules(&self, topology: &Topology) -> usize {
+        self.count_molecules(topology, EntityKind::is_macro)
     }
 
-    /// The number of molecule instances that are not macromolecules, water
-    /// included.
-    pub fn small_molecules(&self) -> usize {
-        self.instances.len() - self.macromolecules()
+    /// The number of molecules of `topology` that are not macromolecules,
+    /// water included.
+    pub fn small_molecules(&self, topology: &Topology) -> usize {
+        topology.molecule_count() - self.macromolecules(topology)
     }
 
-    /// The number of molecule instances with a water entity.
-    pub fn solvent_molecules(&self) -> usize {
-        self.count_instances(|kind| *kind == EntityKind::Water)
+    /// The number of molecules of `topology` with a water entity.
+    pub fn solvent_molecules(&self, topology: &Topology) -> usize {
+        self.count_molecules(topology, |kind| *kind == EntityKind::Water)
     }
 
-    fn count_instances(&self, holds: impl Fn(&EntityKind) -> bool) -> usize {
-        self.instances
-            .iter()
-            .filter(|instance| instance.entity_kinds().iter().any(&holds))
+    fn count_molecules(&self, topology: &Topology, holds: impl Fn(&EntityKind) -> bool) -> usize {
+        topology
+            .molecules()
+            .filter(|&molecule| self.entity_kinds(molecule).iter().any(&holds))
             .count()
     }
 
-    /// Source correspondence of every molecule instance, in topology instance
-    /// order.
-    pub fn instances(&self) -> &[InstanceProvenance] {
-        &self.instances
+    /// The source identity of `atom`, or `None` when the source has no atom
+    /// there, such as for an atom an edit added.
+    pub fn atom(&self, atom: AtomIndex) -> Option<&AtomProvenance> {
+        self.atoms.get(atom.index())?.as_ref()
+    }
+
+    /// The source identity of every atom, in atom order; `None` for atoms
+    /// the source has not, such as those an edit added.
+    pub fn atoms(&self) -> &[Option<AtomProvenance>] {
+        &self.atoms
+    }
+
+    /// The entity kinds of `molecule`'s atoms, sorted and distinct.
+    pub fn entity_kinds(&self, molecule: Molecule<'_>) -> Vec<EntityKind> {
+        let mut kinds = molecule
+            .atoms()
+            .iter()
+            .filter_map(|&atom| Some(self.atom(atom)?.entity_kind.clone()))
+            .collect::<Vec<_>>();
+        kinds.sort_unstable();
+        kinds.dedup();
+        kinds
+    }
+
+    /// The source entity IDs of `molecule`'s atoms, sorted and distinct;
+    /// empty for PDB entries.
+    pub fn entity_ids(&self, molecule: Molecule<'_>) -> Vec<&str> {
+        let mut ids = molecule
+            .atoms()
+            .iter()
+            .filter_map(|&atom| self.atom(atom)?.entity_id.as_deref())
+            .collect::<Vec<_>>();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     /// Metal coordination the source states between residues, in record
@@ -135,12 +165,12 @@ impl StructureProvenance {
     /// atoms, as writers state them again. Each partner is found by the
     /// identity recorded for it: chain, residue numbers, insertion
     /// code, component, and occurrence among the chain's residues with those
-    /// identifiers, then atom names and type symbol. The atom with the
-    /// recorded ID is the partner while its site carries that identity;
-    /// otherwise the one atom site that carries it is. A structure edited
+    /// identifiers, then the atom name. The atom with the
+    /// recorded index is the partner while it carries that identity;
+    /// otherwise the one atom that carries it is. A structure edited
     /// since it was read numbers its atoms anew, so provenance should follow
     /// the edit first; see [`Self::follow_edit`]. A record whose partner no
-    /// atom site carries, or several without the recorded ID, does not
+    /// atom carries, or several without the recorded index, does not
     /// match.
     pub(crate) fn coordination_in(&self, topology: &Topology) -> CoordinationMatch {
         let partners = self
@@ -148,23 +178,31 @@ impl StructureProvenance {
             .iter()
             .flat_map(|record| record.atoms)
             .collect::<HashSet<_>>();
-        let source_atoms = || self.instances.iter().flat_map(|instance| &instance.atoms);
-        let occurrences = source_occurrences(source_atoms());
+        let source_atoms = || {
+            self.atoms
+                .iter()
+                .enumerate()
+                .filter_map(|(index, atom)| Some((AtomIndex::from_index(index), atom.as_ref()?)))
+        };
+        let occurrences = source_occurrences(source_atoms().map(|(_, atom)| atom));
         // The atoms carrying each partner's identity.
         let mut found = HashMap::<SiteIdentity<'_>, Vec<AtomIndex>>::new();
         let identities = source_atoms()
-            .filter(|atom| partners.contains(&atom.atom))
-            .map(|atom| {
+            .filter(|(index, _)| partners.contains(index))
+            .map(|(index, atom)| {
                 let identity = SiteIdentity::of_source(atom, occurrences[&source_residue(atom)]);
                 found.insert(identity, Vec::new());
-                (atom.atom, identity)
+                (index, identity)
             })
             .collect::<HashMap<_, _>>();
         let residues = residue_occurrences(topology);
-        for site in topology.atom_sites() {
-            let identity = SiteIdentity::of_site(site, residues[&site.residue().id()]);
-            if let Some(atoms) = found.get_mut(&identity) {
-                atoms.push(site.atom().id());
+        for residue in topology.residues() {
+            for &atom in residue.atoms() {
+                let identity =
+                    SiteIdentity::of_atom(topology, atom, residue, residues[&residue.index()]);
+                if let Some(atoms) = found.get_mut(&identity) {
+                    atoms.push(atom);
+                }
             }
         }
         let bound = |atom: AtomIndex| match found[identities.get(&atom)?].as_slice() {
@@ -236,18 +274,14 @@ impl<'a> ResidueIdentity<'a> {
     }
 }
 
-/// The identity of one atom site, by which coordination records find their
-/// atoms in a structure: its residue's identifiers and occurrence among the
-/// residues that share them, and its own labels.
+/// The identity of one atom, by which coordination records find their atoms
+/// in a structure: its residue's identifiers and occurrence among the
+/// residues that share them, and its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct SiteIdentity<'a> {
     residue: ResidueIdentity<'a>,
     occurrence: usize,
-    label_asym_id: Option<&'a str>,
-    auth_asym_id: Option<&'a str>,
-    label_atom_id: Option<&'a str>,
-    auth_atom_id: Option<&'a str>,
-    type_symbol: Option<&'a str>,
+    atom_name: Option<&'a str>,
 }
 
 impl<'a> SiteIdentity<'a> {
@@ -255,24 +289,20 @@ impl<'a> SiteIdentity<'a> {
         Self {
             residue: ResidueIdentity::of_source(atom),
             occurrence,
-            label_asym_id: atom.label_asym_id.as_deref(),
-            auth_asym_id: atom.auth_asym_id.as_deref(),
-            label_atom_id: atom.label_atom_name.as_deref(),
-            auth_atom_id: atom.auth_atom_name.as_deref(),
-            type_symbol: Some(&atom.type_symbol),
+            atom_name: Some(&atom.atom_name),
         }
     }
 
-    fn of_site(site: crate::topology::AtomSiteView<'a>, occurrence: usize) -> Self {
-        let metadata = site.metadata();
+    fn of_atom(
+        topology: &'a Topology,
+        atom: AtomIndex,
+        residue: crate::topology::ResidueView<'a>,
+        occurrence: usize,
+    ) -> Self {
         Self {
-            residue: ResidueIdentity::of_residue(site.residue()),
+            residue: ResidueIdentity::of_residue(residue),
             occurrence,
-            label_asym_id: metadata.label_asym_id(),
-            auth_asym_id: metadata.auth_asym_id(),
-            label_atom_id: metadata.label_atom_id(),
-            auth_atom_id: metadata.auth_atom_id(),
-            type_symbol: metadata.type_symbol(),
+            atom_name: crate::topology::polymer::atom_name(topology, atom),
         }
     }
 }
@@ -326,7 +356,7 @@ fn residue_occurrences(topology: &Topology) -> HashMap<ResidueIndex, usize> {
             let count = seen
                 .entry(ResidueIdentity::of_residue(residue))
                 .or_default();
-            occurrences.insert(residue.id(), *count);
+            occurrences.insert(residue.index(), *count);
             *count += 1;
         }
     }

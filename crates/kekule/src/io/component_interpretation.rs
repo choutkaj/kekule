@@ -10,12 +10,10 @@ use crate::diagnostics::{DiagnosticKind, FormatError, Issue, Severity};
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::PerceptionErrorKind;
-use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, Molecule, StereoDescriptor, StereoElementKind};
-use crate::topology::TopologyEditor;
-use crate::topology::BondIndex;
+use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, StereoDescriptor, StereoElementKind};
 use crate::stereo::coordinates::materialize_coordinate_stereo;
-use crate::structure::{Positions, Structure, StructureBuilder};
-use crate::topology::{AtomSiteMetadata, AtomIndex, Topology, AtomIndex};
+use crate::structure::{Positions, Structure};
+use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 use crate::units::LengthUnit;
 
 use super::canonicalize_molecule_for_publication;
@@ -24,7 +22,7 @@ use super::residue_bonds::{
 };
 use super::staged_coordinates::StagedCoordinates;
 use crate::algorithms::localize_source_aromatic_bonds;
-use crate::ccd::{component_error, structure_element_symbol, Component, ComponentCoordinates};
+use crate::ccd::{component_error, Component, ComponentCoordinates};
 
 /// Which coordinates [`Component::interpret`] gives the structure.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -266,8 +264,7 @@ impl ComponentInterpretationReport {
 /// delocalized ones are localized. Metal coordination is a dative bond, so
 /// a metal complex such as heme is one molecule. The molecule is one residue
 /// named by the component identifier, numbered 1 in chain `A`, and each
-/// atom site carries the dictionary atom name as its label and author atom
-/// name.
+/// atom carries the dictionary atom name as its label and author atom name.
 ///
 /// Tetrahedral and double-bond stereo comes from the chosen coordinates, as
 /// from a conformation. The configurations the entry states never replace
@@ -440,10 +437,10 @@ fn build_molecule(
     component: &Component,
     coordinates: ComponentCoordinates,
     issues: &mut Vec<ComponentFinding>,
-) -> Result<(Molecule, Positions), FormatError> {
+) -> Result<(Topology, Positions), FormatError> {
     let failed = || failed(component, "molecule");
     let state = hydrogen_state(component);
-    let mut editor = TopologyEditor::new();
+    let mut editor = TopologyEditor::unsettled();
     let mut staged =
         StagedCoordinates::with_atom_capacity(component.atoms.len(), LengthUnit::Angstrom)
             .map_err(|error| failed().with_source(error))?;
@@ -524,8 +521,8 @@ fn build_molecule(
         }
     }
     editor.clear_perception();
-    let molecule = editor
-        .finish()
+    let (molecule, _) = editor
+        .publish()
         .map_err(|error| failed().with_source(error))?;
     Ok((molecule, positions))
 }
@@ -573,7 +570,7 @@ fn hydrogen_state(component: &Component) -> Option<Protonation<'_>> {
 /// those the component states.
 fn stereo_mismatches(
     component: &Component,
-    molecule: &Molecule,
+    molecule: &Topology,
 ) -> Result<Vec<ComponentFinding>, FormatError> {
     let failed = || failed(component, "stereo");
     let mut ranked = molecule.clone();
@@ -652,51 +649,44 @@ fn letter(descriptor: Option<StereoDescriptor>) -> Option<StereoDescriptor> {
     })
 }
 
-/// One residue named by the component in chain [`CHAIN`], numbered 1.
+/// The component's molecule as one residue named by the component in chain
+/// [`CHAIN`], numbered 1, whose atoms have their dictionary names.
 fn build_structure(
     component: &Component,
-    molecule: Molecule,
+    molecule: Topology,
     positions: &Positions,
 ) -> Result<Structure, FormatError> {
     let failed = || failed(component, "structure");
-    let atoms = molecule.atom_ids().collect::<Vec<_>>();
-    let mut builder = StructureBuilder::new();
-    let instance = builder
-        .add_molecule(molecule, positions)
-        .map_err(|error| failed().with_source(error))?;
-    let hierarchy = builder.topology_mut().hierarchy_mut();
-    let chain = hierarchy
+    let mut editor = molecule.into_editor();
+    let chain = editor
         .add_chain(CHAIN, Some(CHAIN.to_owned()))
         .map_err(|error| failed().with_source(error))?;
-    let residue = hierarchy
+    let residue = editor
         .add_residue(chain, component.id(), Some(1), Some("1".to_owned()), None)
         .map_err(|error| failed().with_source(error))?;
-    hierarchy
+    editor
         .set_residue_component_ids(
             residue,
             Some(component.id().to_owned()),
             Some(component.id().to_owned()),
         )
         .map_err(|error| failed().with_source(error))?;
+    let atoms = editor.atom_ids().collect::<Vec<_>>();
     for (template, atom) in component.atoms.iter().zip(atoms) {
-        let name = Some(template.name.clone());
-        hierarchy
-            .add_atom_site(
-                residue,
-                AtomIndex::new(instance, atom),
-                AtomSiteMetadata::default()
-                    .with_type_symbol(
-                        structure_element_symbol(template.element, template.isotope)
-                            .map(str::to_owned),
-                    )
-                    .with_label_asym_id(Some(CHAIN.to_owned()))
-                    .with_auth_asym_id(Some(CHAIN.to_owned()))
-                    .with_label_atom_id(name.clone())
-                    .with_auth_atom_id(name),
-            )
+        editor
+            .set_atom_residue(atom, Some(residue))
+            .map_err(|error| failed().with_source(error))?;
+        editor
+            .set_label_atom_name(atom, Some(&template.name))
+            .map_err(|error| failed().with_source(error))?;
+        editor
+            .set_author_atom_name(atom, Some(&template.name))
             .map_err(|error| failed().with_source(error))?;
     }
-    builder.build().map_err(|error| failed().with_source(error))
+    let (topology, _) = editor
+        .publish()
+        .map_err(|error| failed().with_source(error))?;
+    Structure::new(topology, positions.clone()).map_err(|error| failed().with_source(error))
 }
 
 #[cfg(test)]

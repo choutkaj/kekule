@@ -96,14 +96,14 @@ of a MOL/SDF synthetic hierarchy, matches on its label identifier. The
 | `chain` | Author chain ID, else label chain ID | `chain A B` |
 | `label_chain` | Label chain ID | `label_chain C` |
 | `molclass` | Molecule class | `molclass small_molecule` |
-| `instance` | Molecule instance ID | `instance 0 3` |
-| `definition` | Molecule definition ID | `definition 1` |
+| `instance` | Molecule position: molecules are the connected components, ordered by their first atom | `instance 0 3` |
+| `definition` | Unique-molecule class: molecules with equal atoms, bonds, and stereo in atom order, numbered in the order of their first molecules | `definition 1` |
 | `aromatic` | Aromatic atoms (perception required) | `aromatic` |
 | `ring` | Ring atoms (perception required) | `ring and element N` |
 | `smarts` | Atoms of any match of a SMARTS query (perception required) | `smarts "[OX2H]"` |
 | `hydrogen` | Hydrogen atoms of any isotope | `hydrogen` |
 | `heavy` | Non-hydrogen atoms | `heavy` |
-| `polar_hydrogen` | Hydrogens bonded to N, O, or S (`AtomView::is_polar_hydrogen`) | `polar_hydrogen` |
+| `polar_hydrogen` | Hydrogens bonded to N, O, or S (`Topology::is_polar_hydrogen`) | `polar_hydrogen` |
 | `protein` | Atoms of protein molecules | `protein` |
 | `nucleic` | Atoms of DNA and RNA molecules | `nucleic` |
 | `water`, `ion`, `ligand` | Atoms of water, ion, and small-molecule molecules | `ligand` |
@@ -120,9 +120,8 @@ small molecule, cofactors included, and never water or an ion. Implicit
 hydrogens are counts, not atoms, so no term selects them.
 
 `property` looks the key up in the structure's atom properties (when a
-structure is evaluated), the topology's atom properties, and the molecule
-definitions' atom properties, and fails when the key is in more than one
-scope or in none. Atoms without a value never match.
+structure is evaluated) and the topology's atom properties, and fails when
+the key is in both or in neither. Atoms without a value never match.
 
 Terms marked *structure* and `within` need coordinates and fail with
 `SelectEvaluateError::RequiresStructure` when evaluated against a topology
@@ -138,7 +137,7 @@ perceives.
 | `within d of a` | Atoms at Cartesian distance at most `d` from any atom of `a`, `a` included; no periodic imaging |
 | `byres a` (`same residue as a`) | Every atom of a residue containing an atom of `a`, plus `a`'s atoms without a residue |
 | `bychain a` (`same chain as a`) | The same for chains |
-| `bymolecule a` (`same molecule as a`) | Every atom of a molecule instance containing an atom of `a` |
+| `bymolecule a` (`same molecule as a`) | Every atom of a molecule (connected component) containing an atom of `a` |
 | `bonded to a` | Atoms bonded to an atom of `a` |
 
 `within` uses a uniform spatial grid with cells of the cutoff size, so its

@@ -4,8 +4,8 @@ use std::fmt;
 use crate::algorithms::HydrogenTransformError;
 use crate::diagnostics::FormatError;
 use crate::failure::{Cancelled, LimitExceeded};
-use crate::topology::TopologyEditError;
 use crate::topology::AtomIndex;
+use crate::topology::TopologyEditError;
 
 /// Tautomers could not be enumerated.
 #[derive(Debug, Clone)]

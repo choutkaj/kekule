@@ -50,7 +50,7 @@ pub(crate) fn node(formatter: &mut fmt::Formatter<'_>, node: &Node, required: u8
             formatter.write_str(match level {
                 Level::Residue => "byres ",
                 Level::Chain => "bychain ",
-                Level::Topology => "bymolecule ",
+                Level::Molecule => "bymolecule ",
             })?;
             self::node(formatter, inner, 3)?;
         }
@@ -149,8 +149,8 @@ pub(crate) fn field_name(formatter: &mut fmt::Formatter<'_>, field: &Field) -> f
         Field::Chain => "chain",
         Field::LabelChain => "label_chain",
         Field::MolClass => "molclass",
-        Field::Instance => "instance",
-        Field::Definition => "definition",
+        Field::Molecule => "instance",
+        Field::UniqueMolecule => "definition",
     })
 }
 

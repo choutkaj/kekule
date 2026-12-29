@@ -1,13 +1,16 @@
 use crate::hydrogens::{
     AddHydrogensOptions, AddedHydrogenOrigin, HydrogenTransformError, RetainedHydrogenReason,
 };
-use crate::molecule::{BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, ValenceModel};
-use crate::topology::Topology;
-use crate::topology::TopologyEditor;
-use crate::topology::AtomIndex;
+use crate::molecule::{
+    BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, StereoCarrier,
+    StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, ValenceModel,
+};
 use crate::perception::{valence as valence_api, valence::ValenceOptions};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{carbon, element_atom, perceive, read_smiles};
+use crate::topology::AtomIndex;
+use crate::topology::Topology;
+use crate::topology::TopologyEditor;
 use crate::{
     smiles as smiles_api, stereo as stereo_api,
     stereo::cip::{CipAssignmentReport, CipSkipped, CipSkippedReason},
@@ -31,7 +34,7 @@ fn hydrogen_collapse_preserves_a_double_bond_with_only_hydrogen_references() {
             members: vec![id],
         })
         .unwrap();
-    molecule = editor.finish().unwrap();
+    molecule = editor.finish().unwrap().0;
     perceive(&mut molecule).unwrap();
     let before = molecule.stereo_elements().next().unwrap().1.clone();
     assert_eq!(molecule.remove_hydrogens().unwrap().removed.len(), 2);
@@ -79,7 +82,7 @@ fn hydrogen_collapse_keeps_all_tetrahedral_centers_complete_during_remapping() {
             members: ids.clone(),
         })
         .unwrap();
-    molecule = editor.finish().unwrap();
+    molecule = editor.finish().unwrap().0;
     perceive(&mut molecule).unwrap();
     assert_eq!(molecule.remove_hydrogens().unwrap().removed.len(), 2);
     assert_eq!(molecule.stereo_element_ids().collect::<Vec<_>>(), ids);
@@ -346,7 +349,7 @@ fn hydrogen_collapse_fixes_counts_that_inference_cannot_reproduce() {
                 .add_bond(parent, hydrogen, BondOrder::Single)
                 .unwrap();
         }
-        let mut molecule = editor.finish().unwrap();
+        let mut molecule = editor.finish().unwrap().0;
         perceive(&mut molecule).unwrap();
         assert_eq!(molecule.implicit_hydrogens(parent), Some(0), "{symbol}");
         let report = molecule.remove_hydrogens().unwrap();
@@ -430,7 +433,7 @@ fn hydrogen_materialization_and_collapse_preserve_tetrahedral_stereo_carriers() 
 
 #[test]
 fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
-    let mut graph = crate::molecule::TopologyEditor::new();
+    let mut graph = crate::topology::TopologyEditor::new();
     let first_carbon = graph.add_atom(carbon()).expect("atom identifier capacity");
 
     let mut isotope = element_atom("H");
@@ -493,7 +496,7 @@ fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
 
 #[test]
 fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
-    let mut graph = crate::molecule::TopologyEditor::new();
+    let mut graph = crate::topology::TopologyEditor::new();
     let mut parent = carbon();
     parent.hydrogens = ImplicitHydrogens::Fixed(u8::MAX);
     let parent = graph.add_atom(parent).expect("atom identifier capacity");
@@ -525,7 +528,7 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
 
 #[test]
 fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
-    let mut graph = crate::molecule::TopologyEditor::new();
+    let mut graph = crate::topology::TopologyEditor::new();
     let left = graph.add_atom(carbon()).expect("atom identifier capacity");
     let right = graph.add_atom(carbon()).expect("atom identifier capacity");
     let double_bond = graph
@@ -557,7 +560,7 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
         .expect("bromine bond");
     let mut graph = graph.into_unchecked();
     let _ = valence_api::perceive_valence(&mut graph, ValenceModel::RdkitLike, Default::default());
-    let stereo = crate::test_fixtures::edit(&mut graph, |editor| {
+    crate::test_fixtures::edit(&mut graph, |editor| {
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
                 DoubleBondStereo {
@@ -579,12 +582,14 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
     assert_eq!(report.adjustments[0].implicit_hydrogens, 1);
     assert_eq!(report.adjustments[0].hydrogens, ImplicitHydrogens::Inferred);
     // Atoms after the removed hydrogen are renumbered densely.
-    let ids = report.correspondence();
+    let ids = report.edit_map();
     assert_eq!(ids.atom(hydrogen), None);
     assert_eq!(ids.atom(fluorine), Some(hydrogen));
     match &molecule
-        .stereo_element(ids.stereo_element(stereo).unwrap())
+        .stereo_elements()
+        .next()
         .expect("stereo survives")
+        .1
         .kind
     {
         StereoElementKind::DoubleBond(stereo) => {
@@ -599,7 +604,7 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
             assert_eq!(stereo.orientation, Some(DoubleBondOrientation::Together));
         }
         _ => panic!("expected double-bond stereo"),
-    }
+    };
 }
 
 #[test]
@@ -643,7 +648,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
                 },
             )))
             .unwrap();
-        let mut molecule = editor.finish().unwrap();
+        let mut molecule = editor.finish().unwrap().0;
         perceive(&mut molecule).unwrap();
         let id = molecule.stereo_element_ids().next().unwrap();
         let nonstereogenic = Ok(CipAssignmentReport {
@@ -670,10 +675,12 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
             vec![(reference, RetainedHydrogenReason::UnsupportedStereoRole)],
             "sibling_is_explicit: {sibling_is_explicit}"
         );
-        let ids = report.correspondence();
+        let ids = report.edit_map();
         let StereoElementKind::DoubleBond(stereo) = &molecule
-            .stereo_element(ids.stereo_element(id).unwrap())
-            .unwrap()
+            .stereo_elements()
+            .next()
+            .expect("stereo survives")
+            .1
             .kind
         else {
             unreachable!()

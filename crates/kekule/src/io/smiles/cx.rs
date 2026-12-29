@@ -5,8 +5,8 @@ use std::ops::Range;
 
 use crate::diagnostics::{DiagnosticKind, UnsupportedContent};
 use crate::molecule::{AtomRadical, StereoElementKind, StereoGroup, StereoGroupKind};
-use crate::topology::TopologyEditor;
 use crate::topology::AtomIndex;
+use crate::topology::TopologyEditor;
 
 use super::interpret::interpret_error;
 use super::parse::{parse_error, SmilesDocument};

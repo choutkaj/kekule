@@ -442,12 +442,11 @@ impl IndexedFileTrajectoryReader {
     /// refreshes; opening it again is the way back.
     ///
     /// ```no_run
-    /// use kekule::{smiles, topology::Topology};
+    /// use kekule::smiles;
     /// use kekule::traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
     /// use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
     ///
-    /// let molecule = smiles::to_molecules("CC")?.pop().unwrap();
-    /// let topology = Topology::from_molecule(molecule)?;
+    /// let topology = smiles::to_topology("CC")?;
     /// // The trajectory of a running simulation.
     /// let options = TrajectoryOpenOptions::default().with_growing(true);
     /// let mut reader = open_indexed_trajectory("run.xtc", topology, options)?;
@@ -728,11 +727,10 @@ pub fn read_structure_set(
 ///     crate::traj::TrajectoryIoErrorKind::InconsistentAtomCount
 ///
 /// ```no_run
-/// use kekule::{smiles, topology::Topology};
+/// use kekule::smiles;
 /// use kekule::traj::{io::open_trajectory, TrajectoryReader};
 ///
-/// let molecule = smiles::to_molecules("CC")?.pop().unwrap();
-/// let topology = Topology::from_molecule(molecule)?;
+/// let topology = smiles::to_topology("CC")?;
 /// let mut reader = open_trajectory("ethane.xyz", topology, Default::default())?;
 /// let mut frame = reader.frame_buffer();
 /// while reader.read_next(&mut frame)? {
@@ -930,11 +928,10 @@ pub fn open_indexed_trajectory(
 ///
 /// use kekule::diagnostics::Cancellation;
 /// use kekule::parallel::{Progress, Run};
-/// use kekule::{smiles, topology::Topology};
+/// use kekule::smiles;
 /// use kekule::traj::io::open_indexed_trajectory_with;
 ///
-/// let molecule = smiles::to_molecules("CC")?.pop().unwrap();
-/// let topology = Topology::from_molecule(molecule)?;
+/// let topology = smiles::to_topology("CC")?;
 /// let cancel = Arc::new(AtomicBool::new(false));
 /// let cancellation = Cancellation::from_flag(Arc::clone(&cancel));
 /// let (done, frames) = (AtomicU64::new(0), AtomicU64::new(0));

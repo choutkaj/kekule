@@ -179,7 +179,8 @@ fn assemble(
                 },
             );
         }
-        if !shared_topology.same_layout(structure.topology()) {
+        // Equality compares atoms, bonds, stereo, and hierarchy in order.
+        if *shared_topology != *structure.topology() {
             return Err(structure_set_error(
                 DiagnosticKind::Inconsistent,
                 format!(
@@ -187,11 +188,6 @@ fn assemble(
                 ),
                 FormatErrorDetail::InconsistentTopology { model_id },
             ));
-        }
-        if shared_topology.atom_ids() != structure.topology().atom_ids()
-            || shared_topology.bond_ids() != structure.topology().bond_ids()
-        {
-            return Err(inconsistent_dense_atom_order(model_id));
         }
         set.push(Geometry::from_structure(structure), None)
             .map_err(assembly_error)?;
@@ -234,20 +230,19 @@ impl ProvenanceIdentity {
 fn provenance_identity(provenance: &StructureProvenance) -> ProvenanceIdentity {
     ProvenanceIdentity {
         atoms: provenance
-            .instances
+            .atoms
             .iter()
-            .flat_map(|instance| {
-                instance.atoms.iter().map(|atom| ProvenanceAtomIdentity {
-                    atom_name: atom.atom_name.clone(),
-                    component_id: atom.component_id.clone(),
-                    asym_id: atom.asym_id.clone(),
-                    auth_asym_id: atom.auth_asym_id.clone(),
-                    entity_id: atom.entity_id.clone(),
-                    label_sequence_id: atom.label_sequence_id,
-                    author_sequence_id: atom.author_sequence_id.clone(),
-                    insertion_code: atom.insertion_code.clone(),
-                    occurrence: atom.occurrence,
-                })
+            .flatten()
+            .map(|atom| ProvenanceAtomIdentity {
+                atom_name: atom.atom_name.clone(),
+                component_id: atom.component_id.clone(),
+                asym_id: atom.asym_id.clone(),
+                auth_asym_id: atom.auth_asym_id.clone(),
+                entity_id: atom.entity_id.clone(),
+                label_sequence_id: atom.label_sequence_id,
+                author_sequence_id: atom.author_sequence_id.clone(),
+                insertion_code: atom.insertion_code.clone(),
+                occurrence: atom.occurrence,
             })
             .collect(),
     }

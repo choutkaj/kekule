@@ -31,12 +31,11 @@
 //!
 //! use kekule::math::Point3;
 //! use kekule::units::Length;
-//! use kekule::{smiles, topology::Topology};
+//! use kekule::smiles;
 //! use kekule::traj::io::dcd::{DcdReadOptions, DcdReader, DcdWriteOptions, DcdWriter};
 //! use kekule::traj::{FrameBuffer, TrajectoryReader, TrajectoryWriter};
 //!
-//! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
-//! let topology = Arc::new(Topology::from_molecule(molecule)?);
+//! let topology = Arc::new(smiles::to_topology("[He]")?);
 //!
 //! // Frame steps must follow the writer's step sequence exactly.
 //! let options = DcdWriteOptions::default().with_step_sequence(10, 10)?;
