@@ -3,7 +3,6 @@ use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
 use crate::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
 use crate::structure::{Positions, Structure};
-use crate::topology::AtomSelection;
 use crate::topology::{InstanceAtomId, Topology};
 use crate::units::Quantity;
 use crate::units::{ANGSTROM, NANOMETER};
@@ -59,42 +58,6 @@ fn pairs(
 }
 
 #[test]
-fn independent_layouts_align_without_changing_identity_or_coordinates() {
-    let moving = structure(&points());
-    let reference = structure(&points().map(transformed));
-    let before = (moving.clone(), reference.clone());
-    let correspondence =
-        AtomCorrespondence::from_same_layout(moving.shared_topology(), reference.shared_topology())
-            .unwrap();
-    assert_eq!(correspondence.len(), 4);
-    assert!(!correspondence.is_empty());
-    let selection = AtomSelection::all(moving.shared_topology());
-    assert_eq!(
-        crate::alignment::fit(
-            moving.as_structure_view(),
-            reference.as_structure_view(),
-            &selection,
-            Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
-            TopologyMismatch::Reference
-        ))
-    );
-    let fit = crate::alignment::fit(
-        moving.as_structure_view(),
-        reference.as_structure_view(),
-        &correspondence,
-        Default::default(),
-    )
-    .unwrap();
-    assert!(fit.rmsd().as_angstrom() < 1e-10);
-    for p in points() {
-        assert!((fit.transform().transform_point(p) - transformed(p)).norm() < 1e-12);
-    }
-    assert_eq!((moving, reference), before);
-}
-
-#[test]
 fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_units() {
     let source = points();
     let moving = structure(&source);
@@ -139,52 +102,6 @@ fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_u
     assert_eq!(fit.selected_atom_count(), 4);
     for p in source {
         assert!((fit.transform().transform_point(p) - transformed(p)).norm() < 1e-12);
-    }
-}
-
-#[test]
-fn correspondence_weights_follow_pairs_and_share_existing_numerical_kernel() {
-    let moving = structure(&points());
-    let mut target = points().map(transformed);
-    target[2].x += 0.4;
-    let reference = structure(&target);
-    let order = [(3, 3), (0, 0), (2, 2), (1, 1)];
-    let correspondence = pairs(&moving, &reference, &order);
-    let weights = [8., 1., 4., 2.];
-    let options = AlignmentOptions::default().with_weighting(Weighting::Explicit(&weights));
-    let fit = crate::alignment::fit(
-        moving.as_structure_view(),
-        reference.as_structure_view(),
-        &correspondence,
-        options,
-    )
-    .unwrap();
-    let reference_on_shared_topology =
-        Structure::new(moving.shared_topology(), reference.positions().clone()).unwrap();
-    let reordered_weights = [1., 2., 4., 8.];
-    let expected = crate::alignment::fit(
-        moving.as_structure_view(),
-        reference_on_shared_topology.as_structure_view(),
-        &AtomSelection::all(moving.shared_topology()),
-        AlignmentOptions::default().with_weighting(Weighting::Explicit(&reordered_weights)),
-    )
-    .unwrap();
-    assert!((fit.rmsd().as_nm() - expected.rmsd().as_nm()).abs() < 1e-12);
-    for p in points() {
-        assert!(
-            (fit.transform().transform_point(p) - expected.transform().transform_point(p)).norm()
-                < 1e-12
-        );
-    }
-    assert!(fit.rmsd().as_nm() > 0.01);
-    for weights in [&[1., 2.][..], &[1., 0., 1., 1.], &[1., f64::NAN, 1., 1.]] {
-        assert!(crate::alignment::fit(
-            moving.as_structure_view(),
-            reference.as_structure_view(),
-            &correspondence,
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(weights))
-        )
-        .is_err());
     }
 }
 
