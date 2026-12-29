@@ -24,9 +24,7 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{
-    Quantity, CANONICAL_FORCE_UNIT, CANONICAL_VELOCITY_UNIT, DIMENSIONLESS, NANOMETER, PICOSECOND,
-};
+use kekule::units::{Time, DIMENSIONLESS, NANOMETER};
 use sha2::{Digest, Sha256};
 
 use crate::support;
@@ -65,51 +63,39 @@ fn populated_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuff
     let mut frame = FrameBuffer::new(Arc::clone(topology));
     frame
         .geometry_mut()
-        .set_positions(Quantity::new(
-            [
-                Point3::new(0.0 + shift, 1.0, 2.0),
-                Point3::new(3.0 + shift, 4.0, 5.0),
-                Point3::new(6.0 + shift, 7.0, 8.0),
-            ],
-            NANOMETER,
-        ))
+        .set_positions(&[
+            Point3::new(0.0 + shift, 1.0, 2.0),
+            Point3::new(3.0 + shift, 4.0, 5.0),
+            Point3::new(6.0 + shift, 7.0, 8.0),
+        ])
         .unwrap();
     frame
-        .set_velocities(Some(Quantity::new(
-            [
-                Vector3::new(1.0, 2.0, 3.0),
-                Vector3::new(4.0, 5.0, 6.0),
-                Vector3::new(7.0, 8.0, 9.0),
-            ],
-            CANONICAL_VELOCITY_UNIT,
-        )))
+        .set_velocities(Some(&[
+            Vector3::new(1.0, 2.0, 3.0),
+            Vector3::new(4.0, 5.0, 6.0),
+            Vector3::new(7.0, 8.0, 9.0),
+        ]))
         .unwrap();
     frame
-        .set_forces(Some(Quantity::new(
-            [
-                Vector3::new(10.0, 20.0, 30.0),
-                Vector3::new(40.0, 50.0, 60.0),
-                Vector3::new(70.0, 80.0, 90.0),
-            ],
-            CANONICAL_FORCE_UNIT,
-        )))
+        .set_forces(Some(&[
+            Vector3::new(10.0, 20.0, 30.0),
+            Vector3::new(40.0, 50.0, 60.0),
+            Vector3::new(70.0, 80.0, 90.0),
+        ]))
         .unwrap();
     frame.geometry_mut().set_cell(Some(
         PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(2.0, 0.0, 0.0),
-                    Vector3::new(0.2, 2.1, 0.0),
-                    Vector3::new(0.3, 0.4, 2.2),
-                ],
-                NANOMETER,
-            ),
+            [
+                Vector3::new(2.0, 0.0, 0.0),
+                Vector3::new(0.2, 2.1, 0.0),
+                Vector3::new(0.3, 0.4, 2.2),
+            ],
             [true; 3],
         )
         .unwrap(),
     ));
     frame
-        .set_time(Some(Quantity::new(step as f64 * 0.25, PICOSECOND)))
+        .set_time(Some(Time::from_ps(step as f64 * 0.25)))
         .unwrap();
     frame.set_step(Some(step));
     frame
@@ -125,16 +111,13 @@ fn populated_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuff
 fn trr_cell_validation_uses_the_encoded_precision_before_appending_bytes() {
     let topology = topology();
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(1.0, 0.0, 0.0),
-                Vector3::new(0.0, 1.0, 0.0),
-                // Just above the smallest volume a cell may have; f32
-                // rounds it to that volume.
-                Vector3::new(0.0, 0.0, f64::EPSILON * (1.0 + 2.0_f64.powi(-30))),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 1.0, 0.0),
+            // Just above the smallest volume a cell may have; f32
+            // rounds it to that volume.
+            Vector3::new(0.0, 0.0, f64::EPSILON * (1.0 + 2.0_f64.powi(-30))),
+        ],
         [true; 3],
     )
     .unwrap();
@@ -302,8 +285,8 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         writer.write_frame(first.frame_view()).unwrap();
         let mut second = populated_frame(&topology, 1.0, 5);
         second.geometry_mut().set_cell(None);
-        second.set_velocities::<&[Vector3]>(None).unwrap();
-        second.set_forces::<&[Vector3]>(None).unwrap();
+        second.set_velocities(None).unwrap();
+        second.set_forces(None).unwrap();
         second
             .geometry_mut()
             .properties_mut()
@@ -331,11 +314,11 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
         .unwrap();
         support::assert_rejects_unrelated_buffer(&mut reader);
         let mut destination = FrameBuffer::new(Arc::clone(&topology));
-        let pointer = destination.positions().values().value().as_ptr();
+        let pointer = destination.positions().values().as_ptr();
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[0.0, 3.0, 6.0]);
         assert_eq!(destination.frame_view().step(), Some(4));
-        assert_eq!(destination.frame_view().time().unwrap().value(), &1.0);
+        assert_eq!(destination.frame_view().time().unwrap().as_ps(), 1.0);
         assert!(destination.cell().is_some());
         assert!(destination.frame_view().velocities().is_some());
         assert!(destination.frame_view().forces().is_some());
@@ -344,15 +327,8 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
             .velocities()
             .unwrap()
             .values()
-            .value()
             .as_ptr();
-        let force_pointer = destination
-            .frame_view()
-            .forces()
-            .unwrap()
-            .values()
-            .value()
-            .as_ptr();
+        let force_pointer = destination.frame_view().forces().unwrap().values().as_ptr();
         assert_eq!(
             destination.properties().owner().get(&lambda_key()),
             Some(&lambda(0.125))
@@ -366,7 +342,7 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
             destination.properties().owner().get(&lambda_key()),
             Some(&lambda(0.25))
         );
-        assert_eq!(destination.positions().values().value().as_ptr(), pointer);
+        assert_eq!(destination.positions().values().as_ptr(), pointer);
         assert!(reader.read_next(&mut destination).unwrap());
         assert_xs_close(&destination, &[2.0, 5.0, 8.0]);
         assert_eq!(
@@ -375,18 +351,11 @@ fn trr_f32_and_f64_round_trip_all_fields_and_clear_absent_state() {
                 .velocities()
                 .unwrap()
                 .values()
-                .value()
                 .as_ptr(),
             velocity_pointer
         );
         assert_eq!(
-            destination
-                .frame_view()
-                .forces()
-                .unwrap()
-                .values()
-                .value()
-                .as_ptr(),
+            destination.frame_view().forces().unwrap().values().as_ptr(),
             force_pointer
         );
         assert_eq!(
@@ -719,14 +688,10 @@ fn trr_triplet_fields_reject_nonfinite_input_without_publishing_partial_frames()
         match field {
             "position" => frame
                 .geometry_mut()
-                .set_positions(Quantity::new([Point3::new(0.0, 0.0, 1.0e39); 3], NANOMETER))
+                .set_positions(&[Point3::new(0.0, 0.0, 1.0e39); 3])
                 .unwrap(),
-            "velocity" => frame
-                .set_velocities(Some(Quantity::new(huge_vectors, CANONICAL_VELOCITY_UNIT)))
-                .unwrap(),
-            "force" => frame
-                .set_forces(Some(Quantity::new(huge_vectors, CANONICAL_FORCE_UNIT)))
-                .unwrap(),
+            "velocity" => frame.set_velocities(Some(&huge_vectors)).unwrap(),
+            "force" => frame.set_forces(Some(&huge_vectors)).unwrap(),
             _ => unreachable!(),
         }
         let mut writer = TrrWriter::new(
@@ -765,14 +730,11 @@ fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
     let mut frame = populated_frame(&topology, 0.0, 0);
     frame
         .geometry_mut()
-        .set_positions(Quantity::new(
-            [
-                Point3::new(1.0e39, 0.0, 0.0),
-                Point3::new(1.0, 1.0, 1.0),
-                Point3::new(2.0, 2.0, 2.0),
-            ],
-            NANOMETER,
-        ))
+        .set_positions(&[
+            Point3::new(1.0e39, 0.0, 0.0),
+            Point3::new(1.0, 1.0, 1.0),
+            Point3::new(2.0, 2.0, 2.0),
+        ])
         .unwrap();
     assert_eq!(
         writer.write_frame(frame.frame_view()).map_err(seen),
@@ -1139,7 +1101,7 @@ fn trr_frames_without_positions_are_skipped_when_the_options_report_them() {
     while reader.read_next(&mut buffer).unwrap() {
         let view = buffer.frame_view();
         steps.push(view.step().unwrap());
-        velocities.push(view.velocities().unwrap().values().value()[0].y);
+        velocities.push(view.velocities().unwrap().values()[0].y);
     }
     assert_eq!(steps, [0, 15]);
     // Each frame keeps its own velocities: component 1 is the step plus 1.
@@ -1474,14 +1436,11 @@ fn trr_writer_refuses_cells_outside_the_gromacs_orientation() {
     // The cell of the populated frame turned by 90 degrees about z.
     frame.geometry_mut().set_cell(Some(
         PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(0.0, 2.0, 0.0),
-                    Vector3::new(-2.1, 0.2, 0.0),
-                    Vector3::new(-0.4, 0.3, 2.2),
-                ],
-                NANOMETER,
-            ),
+            [
+                Vector3::new(0.0, 2.0, 0.0),
+                Vector3::new(-2.1, 0.2, 0.0),
+                Vector3::new(-0.4, 0.3, 2.2),
+            ],
             [true; 3],
         )
         .unwrap(),

@@ -1,6 +1,7 @@
 use kekule::diagnostics::TopologyMismatch;
 use std::sync::Arc;
 
+use kekule::units::Length;
 use kekule::{
     mmcif,
     molecule::Element,
@@ -9,7 +10,6 @@ use kekule::{
     topology::{
         AtomSelection, AtomSiteMetadata, HierarchyError, ResidueClass, SelectionError, Topology,
     },
-    units::{Quantity, ANGSTROM},
 };
 
 fn topology() -> Arc<Topology> {
@@ -249,7 +249,7 @@ fn original_1ake_pocket_uses_checked_composition_and_retains_source_associations
         structure.as_structure_view(),
         &candidates,
         &ligand,
-        Quantity::new(5.0, ANGSTROM),
+        Length::from_angstrom(5.0),
     )
     .unwrap();
     let selected = nearby.expand_to_residues();

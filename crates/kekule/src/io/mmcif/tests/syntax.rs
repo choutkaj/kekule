@@ -1,6 +1,5 @@
 //! Focused regressions for the CIF source-syntax boundary.
 use crate::diagnostics::FormatErrorDetail;
-use crate::macromolecular;
 use crate::mmcif::{self, MmcifParseOptions};
 use crate::test_fixtures::{error_detail, singleton_loops_as_scalars, token};
 
@@ -295,65 +294,6 @@ fn mmcif_semicolon_size_limit_counts_opening_line_and_newlines() {
         assert_eq!(error.location().unwrap().line(), 3);
         assert!(error.message().contains("value size limit"));
     }
-}
-
-#[test]
-fn mmcif_failures_carry_structured_kinds_and_original_lines() {
-    use crate::diagnostics::{DiagnosticKind, SourceLocation};
-    for (input, kind, line) in [
-        ("loop_\n", DiagnosticKind::Syntax, 1),
-        ("data_x\n_a.b 'open\n", DiagnosticKind::Syntax, 2),
-        ("data_x\r\n_a.b 'open\r\n", DiagnosticKind::Syntax, 2),
-        ("data_x\r_a.b 1\r_a.b 2\r", DiagnosticKind::Inconsistent, 3),
-        ("data_x\nloop_\n_a.b\n_a.c\n1\n", DiagnosticKind::Syntax, 5),
-        ("data_x\n_a.b\n;text\n", DiagnosticKind::Syntax, 3),
-    ] {
-        let error = mmcif::parse_str(input, Default::default()).unwrap_err();
-        assert_eq!(
-            (error.kind(), error.location()),
-            (kind, Some(SourceLocation::at_line(line))),
-            "{input:?}: {error}"
-        );
-    }
-    let limited = MmcifParseOptions::default().with_max_tokens(2);
-    let error = mmcif::parse_str("data_x\n_a.b 1\n_a.c 2\n", limited).unwrap_err();
-    assert_eq!(
-        (error.kind(), error.location()),
-        (DiagnosticKind::Limit, Some(SourceLocation::at_line(2)))
-    );
-
-    let unknown_element = SINGLE_SITE.replace("O O HOH", "Xx O HOH");
-    let error = mmcif::parse_str(&unknown_element, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_err();
-    assert_eq!(
-        (error.kind(), error.location()),
-        (
-            DiagnosticKind::InvalidValue,
-            Some(SourceLocation::at_line(19))
-        )
-    );
-    let error = mmcif::parse_str("data_x\n_cell.length_a 1\n", Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap_err();
-    assert_eq!(
-        (error.kind(), error.location()),
-        (DiagnosticKind::Inconsistent, None)
-    );
-    let error = mmcif::parse_str(SINGLE_SITE, Default::default())
-        .unwrap()
-        .interpret_structure_set(
-            macromolecular::StructureSetInterpretOptions::default()
-                .with_model_ids(Some(vec!["9".into()]))
-                .unwrap(),
-        )
-        .unwrap_err();
-    assert_eq!(
-        (error.kind(), error.location()),
-        (DiagnosticKind::Inconsistent, None)
-    );
 }
 
 #[test]

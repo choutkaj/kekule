@@ -1,7 +1,7 @@
 //! A rigid fit that leaves out pairs beyond a cutoff and fits again.
 
 use crate::structure::StructureView;
-use crate::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 use super::rigid::{kabsch_pairs, measure_pairs, MIN_FIT_ATOMS};
 use super::{
@@ -14,8 +14,7 @@ use super::{
 #[derive(Debug, Clone, Copy)]
 pub struct PruningOptions<'a> {
     fit: AlignmentOptions<'a>,
-    /// The cutoff in [`CANONICAL_LENGTH_UNIT`].
-    cutoff: f64,
+    cutoff: Length,
 }
 
 impl Default for PruningOptions<'_> {
@@ -23,9 +22,7 @@ impl Default for PruningOptions<'_> {
     fn default() -> Self {
         Self {
             fit: AlignmentOptions::default(),
-            cutoff: Quantity::new(2.0, ANGSTROM)
-                .value_in(CANONICAL_LENGTH_UNIT)
-                .expect("a length converts to the canonical length unit"),
+            cutoff: Length::from_angstrom(2.0),
         }
     }
 }
@@ -45,21 +42,18 @@ impl<'a> PruningOptions<'a> {
     }
 
     /// The distance beyond which a fitted pair is left out; 2 Å by default.
-    pub fn cutoff(&self) -> Quantity<f64> {
-        Quantity::new(self.cutoff, CANONICAL_LENGTH_UNIT)
+    pub const fn cutoff(&self) -> Length {
+        self.cutoff
     }
 
     /// Sets [`Self::cutoff`].
     ///
     /// # Errors
     ///
-    /// [`AlignmentError::InvalidPruningCutoff`] when `cutoff` is not a
-    /// length, or not positive and finite.
-    pub fn with_cutoff(mut self, cutoff: Quantity<f64>) -> Result<Self, AlignmentError> {
-        let cutoff = cutoff
-            .value_in(CANONICAL_LENGTH_UNIT)
-            .map_err(|_| AlignmentError::InvalidPruningCutoff)?;
-        if !(cutoff.is_finite() && cutoff > 0.0) {
+    /// [`AlignmentError::InvalidPruningCutoff`] when `cutoff` is not
+    /// positive and finite.
+    pub fn with_cutoff(mut self, cutoff: Length) -> Result<Self, AlignmentError> {
+        if !(cutoff.is_finite() && cutoff > Length::ZERO) {
             return Err(AlignmentError::InvalidPruningCutoff);
         }
         self.cutoff = cutoff;
@@ -74,7 +68,7 @@ pub struct PrunedAlignment {
     alignment: RigidAlignment,
     kept: Vec<usize>,
     pair_count: usize,
-    all_pairs_rmsd: Quantity<f64>,
+    all_pairs_rmsd: Length,
 }
 
 impl PrunedAlignment {
@@ -94,9 +88,8 @@ impl PrunedAlignment {
         self.pair_count
     }
 
-    /// The RMSD over all pairs under the final fit's transform, in
-    /// [`CANONICAL_LENGTH_UNIT`].
-    pub const fn all_pairs_rmsd(&self) -> Quantity<f64> {
+    /// The RMSD over all pairs under the final fit's transform.
+    pub const fn all_pairs_rmsd(&self) -> Length {
         self.all_pairs_rmsd
     }
 }
@@ -141,7 +134,7 @@ impl PrunedAlignment {
 /// let mut moved = points;
 /// moved[4].z += 5.0;
 /// let structure = |points: [Point3; 5]| {
-///     Structure::new(topology.clone(), Positions::new(Quantity::new(points, ANGSTROM))?)
+///     Structure::new(topology.clone(), Positions::from_angstrom(points)?)
 /// };
 /// let (moving, reference) = (structure(points)?, structure(moved)?);
 /// let pairs = AtomCorrespondence::from_same_layout(topology.clone(), topology.clone())?;
@@ -153,8 +146,8 @@ impl PrunedAlignment {
 ///     PruningOptions::default(),
 /// )?;
 /// assert_eq!(pruned.kept_pairs(), [0, 1, 2, 3]);
-/// assert!(pruned.alignment().rmsd().value_in(ANGSTROM)? < 1.0e-9);
-/// assert!((pruned.all_pairs_rmsd().value_in(ANGSTROM)? - 5.0 / 5.0_f64.sqrt()).abs() < 1.0e-9);
+/// assert!(pruned.alignment().rmsd().as_angstrom() < 1.0e-9);
+/// assert!((pruned.all_pairs_rmsd().as_angstrom() - 5.0 / 5.0_f64.sqrt()).abs() < 1.0e-9);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn fit_pruned<'a>(
@@ -177,7 +170,7 @@ pub fn fit_pruned<'a>(
         let alignment = kabsch_pairs(moving, reference, pairs, weights, policy)?;
         if best
             .as_ref()
-            .is_none_or(|(_, best)| alignment.rmsd().value() < best.rmsd().value())
+            .is_none_or(|(_, best)| alignment.rmsd().as_nm() < best.rmsd().as_nm())
         {
             best = Some((index, alignment));
         }
@@ -196,7 +189,7 @@ pub fn fit_pruned<'a>(
                 let (moving_index, reference_index) = pairs[pair];
                 let fitted = transform.transform_point(moving.points[moving_index.index()]);
                 let distance = (fitted - reference.points[reference_index.index()]).norm();
-                (distance > options.cutoff).then_some((distance, position))
+                (distance > options.cutoff.as_nm()).then_some((distance, position))
             })
             .collect();
         if beyond.is_empty() {
@@ -237,7 +230,7 @@ pub fn fit_pruned<'a>(
         alignment,
         kept,
         pair_count,
-        all_pairs_rmsd: Quantity::new(all_pairs_rmsd, CANONICAL_LENGTH_UNIT),
+        all_pairs_rmsd: Length::from_nm(all_pairs_rmsd),
     })
 }
 

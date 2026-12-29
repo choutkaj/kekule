@@ -25,7 +25,7 @@ use kekule::traj::{
     FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryReader,
     TrajectoryWriter,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{self, linear_carbon_topology, time_ordered, Frame};
@@ -84,17 +84,10 @@ fn frame(step: u64) -> Frame {
             )
         })
         .collect::<Vec<_>>();
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(3.0, 3.5, 4.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
-    let mut frame =
-        Frame::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap()).with_cell(cell);
+    let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 3.5, 4.0), [true; 3]).unwrap();
+    let mut frame = Frame::new(Positions::from_nm(points).unwrap()).with_cell(cell);
     frame.set_step(Some(step));
-    frame
-        .set_time(Some(Quantity::new(0.5 * shift, PICOSECOND)))
-        .unwrap();
+    frame.set_time(Some(Time::from_ps(0.5 * shift))).unwrap();
     frame
 }
 
@@ -107,7 +100,7 @@ fn trajectory(steps: std::ops::Range<u64>) -> StructureSet {
 fn squeezed(step: u64) -> Frame {
     let mut squeezed = frame(step);
     squeezed
-        .set_positions(Quantity::new([Point3::new(0.1, 0.1, 0.1); 12], NANOMETER))
+        .set_positions(&[Point3::new(0.1, 0.1, 0.1); 12])
         .unwrap();
     squeezed
 }
@@ -168,9 +161,8 @@ fn assert_close(read: &Geometry, step: u64, context: &str) {
     let pairs = read
         .positions()
         .values()
-        .value()
         .iter()
-        .zip(expected.positions().values().value().iter());
+        .zip(expected.positions().values().iter());
     for (read, written) in pairs {
         assert!(
             (read.x - written.x).abs() < 2e-3 && (read.z - written.z).abs() < 2e-3,

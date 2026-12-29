@@ -23,7 +23,6 @@ use kekule::math::{Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::structure::Structure;
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
-use kekule::units::{Quantity, CANONICAL_LENGTH_UNIT, NANOMETER};
 use kekule::{mmcif, sdf};
 use kekule_mm::openff::ForceField;
 use kekule_mm::MmPotential;
@@ -95,10 +94,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         AtomSelection::from_atoms(system.shared_topology(), group.iter().copied())?
     };
     for (n, id) in group.iter().enumerate() {
-        let p = system.position(*id).unwrap().value_in(NANOMETER)?;
+        let p = system.position(*id).unwrap();
         let k = n as f64 + 1.0;
         let shift = Vector3::new((1.3 * k).sin(), (2.1 * k).cos(), (0.7 * k).sin()) * 0.017;
-        system.set_position(*id, Quantity::new(p + shift, NANOMETER))?;
+        system.set_position(*id, p + shift)?;
     }
     let edited = system.clone();
     println!(
@@ -136,7 +135,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let parameters = force_field.parameterize(molecule.shared_topology(), &nagl)?;
     let potential = MmPotential::new(parameters.to_mm_system()?);
     let parameter_time = clock.elapsed();
-    let charge: f64 = parameters.charges().value().iter().sum();
+    let charge: f64 = parameters.charges().iter().sum();
     println!("net partial charge: {charge:+.6} e");
 
     check_gradient(&potential, &molecule)?;
@@ -163,11 +162,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let minimize_time = clock.elapsed();
 
     // Write the moving atoms back in one edit.
-    let minimized = result.positions().values().into_value();
+    let minimized = result.positions().values();
     for (k, index) in molecules.indices().iter().enumerate() {
         if targets.contains_at(*index) {
             let id = system.topology().atom_ids()[index.index()];
-            system.set_position(id, Quantity::new(minimized[k], CANONICAL_LENGTH_UNIT))?;
+            system.set_position(id, minimized[k])?;
         }
     }
     let unchanged = system
@@ -178,12 +177,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!(
         "potential energy: {:.3} -> {:.3} kJ/mol ({:?}, {} steps, {} evaluations, max moving gradient {:.3} kJ/(mol nm))",
-        result.initial_energy().total().into_value(),
-        result.final_evaluation().energy().total().into_value(),
+        result.initial_energy().total().as_kj_per_mol(),
+        result.final_evaluation().energy().total().as_kj_per_mol(),
         result.status(),
         result.iterations(),
         result.evaluations(),
-        result.max_gradient().into_value(),
+        result.max_gradient(),
     );
     assert_eq!(steps, result.iterations());
     println!("atoms outside the targets unchanged to the bit: {unchanged}");
@@ -197,8 +196,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn bits(position: Quantity<Point3>) -> [u64; 3] {
-    let p = position.into_value();
+fn bits(p: Point3) -> [u64; 3] {
     [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]
 }
 
@@ -210,8 +208,8 @@ fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), 
     let mut largest: f64 = 0.0;
     let mut trial = structure.clone();
     for (index, id) in structure.topology().atom_ids().iter().enumerate() {
-        let p = structure.position(*id).unwrap().value_in(NANOMETER)?;
-        let g = analytic.gradient().into_value()[index];
+        let p = structure.position(*id).unwrap();
+        let g = analytic.gradient()[index];
         for (axis, step) in [
             Vector3::new(h, 0.0, 0.0),
             Vector3::new(0.0, h, 0.0),
@@ -220,22 +218,22 @@ fn check_gradient(potential: &MmPotential, structure: &Structure) -> Result<(), 
         .into_iter()
         .enumerate()
         {
-            trial.set_position(*id, Quantity::new(p + step, NANOMETER))?;
+            trial.set_position(*id, p + step)?;
             let plus = potential
                 .energy(trial.as_structure_view())?
                 .total()
-                .into_value();
-            trial.set_position(*id, Quantity::new(p - step, NANOMETER))?;
+                .as_kj_per_mol();
+            trial.set_position(*id, p - step)?;
             let minus = potential
                 .energy(trial.as_structure_view())?
                 .total()
-                .into_value();
+                .as_kj_per_mol();
             let numeric = (plus - minus) / (2.0 * h);
             let exact = [g.x, g.y, g.z][axis];
             worst = worst.max((numeric - exact).abs());
             largest = largest.max(exact.abs());
         }
-        trial.set_position(*id, Quantity::new(p, NANOMETER))?;
+        trial.set_position(*id, p)?;
     }
     println!(
         "gradient check: max |analytic - central difference| {worst:.2e} kJ/(mol nm), max |gradient| {largest:.1}"

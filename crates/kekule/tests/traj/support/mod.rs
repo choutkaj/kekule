@@ -16,7 +16,7 @@ use kekule::traj::{
     FrameBuffer, FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
     TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader,
 };
-use kekule::units::{Quantity, CANONICAL_TIME_UNIT};
+use kekule::units::Time;
 
 /// A set's geometry as it leaves the set, carrying its row's cells as owner
 /// values, as a frame streamed from the set does.
@@ -29,7 +29,7 @@ pub(crate) fn detached(view: GeometryView<'_>) -> Geometry {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Frame {
     pub(crate) geometry: Geometry,
-    pub(crate) time: Option<Quantity<f64>>,
+    pub(crate) time: Option<Time>,
     pub(crate) step: Option<u64>,
 }
 
@@ -82,19 +82,13 @@ impl Frame {
         self
     }
 
-    /// Sets the time in the canonical time unit, as frames hold it; a time
-    /// that is not a finite time fails, as for a frame buffer.
-    pub(crate) fn set_time(
-        &mut self,
-        time: Option<Quantity<f64>>,
-    ) -> Result<(), Box<StructureSetError>> {
+    /// Sets the time; a time that is not finite fails, as for a frame
+    /// buffer.
+    pub(crate) fn set_time(&mut self, time: Option<Time>) -> Result<(), Box<StructureSetError>> {
         self.time = match time {
             None => None,
             Some(time) => {
-                let time = time
-                    .into_unit(CANONICAL_TIME_UNIT)
-                    .map_err(|error| Box::new(StructureSetError::from(error)))?;
-                if !time.value().is_finite() {
+                if !time.is_finite() {
                     return Err(Box::new(StructureSetError::NonFiniteTime));
                 }
                 Some(time)
@@ -107,7 +101,7 @@ impl Frame {
         self.step = step;
     }
 
-    pub(crate) const fn time(&self) -> Option<Quantity<f64>> {
+    pub(crate) const fn time(&self) -> Option<Time> {
         self.time
     }
 
@@ -154,9 +148,7 @@ pub(crate) fn time_ordered(
     for (index, frame) in frames.into_iter().enumerate() {
         if index == 0 {
             let axis = TimeAxis::new(
-                frame
-                    .time
-                    .map(|_| Quantity::new(Vec::new(), CANONICAL_TIME_UNIT)),
+                frame.time.map(|_| Vec::new()),
                 frame.step.map(|_| Vec::new()),
             )
             .unwrap();
@@ -304,7 +296,6 @@ pub(crate) fn x_coordinates(buffer: &FrameBuffer) -> Vec<f64> {
     buffer
         .positions()
         .values()
-        .value()
         .iter()
         .map(|point| point.x)
         .collect()

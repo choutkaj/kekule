@@ -1,15 +1,16 @@
 //! Residues inserted, renamed, and capped in read structures, and what the
 //! writers and readers make of them.
 use kekule::diagnostics::UnrepresentablePolicy;
-use kekule::macromolecular::{SequenceSource, StructureInterpretation};
+use kekule::formats::StructureInterpretation;
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
+use kekule::provenance::SequenceSource;
 use kekule::structure::{Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};
 use kekule::topology::AtomSiteMetadata;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 const EMA: &str = include_str!("../fixtures/mmcif/1EMA.cif");
 
@@ -170,7 +171,7 @@ fn fill_cap(
     let mut first = None;
     for &(name, [x, y, z]) in atoms {
         let element = Element::from_symbol(&name[..1]).unwrap();
-        let position = Quantity::new(Point3::new(x, y, z), ANGSTROM);
+        let position = (Point3::new(x, y, z)).scaled(Length::from_angstrom(1.0).as_nm());
         let added = editor.add_atom(Atom::new(element), position).unwrap();
         let order = if name == "O" {
             BondOrder::Double
@@ -194,7 +195,7 @@ fn fill_cap(
 fn capped() -> (
     StructureInterpretation,
     Structure,
-    kekule::macromolecular::StructureProvenance,
+    kekule::provenance::StructureProvenance,
 ) {
     let source = gap();
     let mut editor = source.structure().to_editor();
@@ -324,7 +325,7 @@ fn an_inserted_residue_keeps_its_place_when_its_neighbour_is_deleted() {
 fn methionine(
     source: &StructureInterpretation,
     author: &str,
-) -> (Structure, kekule::macromolecular::StructureProvenance) {
+) -> (Structure, kekule::provenance::StructureProvenance) {
     let mut editor = source.structure().to_editor();
     let id = residue(&editor, author);
     let selenium = atom(&editor, id, "SE");

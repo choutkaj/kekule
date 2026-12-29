@@ -3,7 +3,7 @@ use std::{fmt, io};
 use crate::diagnostics::GeometryField;
 use crate::structure::StructureError;
 
-use super::reason::{Part, Reason};
+use super::reason::Reason;
 use super::TrajectoryFormat;
 
 /// File or stream operation active when trajectory I/O failed.
@@ -305,11 +305,16 @@ impl TrajectoryIoError {
         self
     }
 
-    /// Records the bound `part` exceeds: `The trajectory exceeds its frame
-    /// limit: 1,001 frames of 1,000.`
+    /// Records the bound that `subject`, such as `The trajectory exceeds`,
+    /// names: `The trajectory exceeds its frame limit: 1,001 frames of 1,000.`
     #[must_use]
-    pub(crate) fn exceeding(self, part: Part, limit: crate::diagnostics::LimitExceeded) -> Self {
-        self.with_reason(Reason::Exceeds(part)).with_limit(limit)
+    pub(crate) fn exceeding(
+        self,
+        subject: impl fmt::Display,
+        limit: crate::diagnostics::LimitExceeded,
+    ) -> Self {
+        let reason = Reason::owned(format!("{subject} its {}.", limit.describe()));
+        self.with_reason(reason).with_limit(limit)
     }
 
     #[must_use]
@@ -451,12 +456,6 @@ impl fmt::Display for TrajectoryIoError {
         let mut counted = data.counts_written;
         let frame = data.frame.filter(|_| !frame_named);
         let body = match (&data.reason, data.limit, data.kind) {
-            (Some(Reason::Exceeds(part)), Some(limit), _) => format!(
-                "{} {} its {}.",
-                crate::diagnostics::Capitalized(part),
-                part.verb("exceeds", "exceed"),
-                limit.describe()
-            ),
             (Some(reason), _, _) => reason.to_string(),
             (None, Some(limit), _) => limit.to_string(),
             (None, None, kind) => match kind {

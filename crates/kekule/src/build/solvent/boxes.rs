@@ -2,7 +2,7 @@ use super::{center, SystemBuildError};
 use crate::structure::Structure;
 use crate::{
     math::{Lattice, PeriodicCell, Vector3},
-    units::{Quantity, CANONICAL_LENGTH_UNIT},
+    units::Length,
 };
 
 /// The cell shape for [`BoxSizing::Padding`]. Every shape has the same
@@ -22,15 +22,15 @@ pub enum BoxShape {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum BoxSizing {
-    /// An orthorhombic box with these edge lengths, in any length unit.
-    Dimensions(Quantity<Vector3>),
+    /// An orthorhombic box with these edge lengths, in nm.
+    Dimensions(Vector3),
     /// An explicit cell, which must be periodic along all three axes.
     Cell(PeriodicCell),
     /// A box of `shape` sized from the solute; see [`add_periodic_box`].
     Padding {
-        /// Minimum separation between periodic solute copies; finite, positive, any
-        /// length unit.
-        padding: Quantity<f64>,
+        /// Minimum separation between periodic solute copies; finite and
+        /// positive.
+        padding: Length,
         /// The cell shape.
         shape: BoxShape,
     },
@@ -48,8 +48,7 @@ pub enum BoxSizing {
 /// # Errors
 ///
 /// Returns [`SystemBuildError::InvalidPadding`] for a padding that is not finite
-/// and positive, [`SystemBuildError::Unit`] when it is not a length,
-/// [`SystemBuildError::Cell`] when the box vectors form no valid cell or
+/// and positive, [`SystemBuildError::Cell`] when the box vectors form no valid cell or
 /// centering or the cell geometry fails numerically, and
 /// [`SystemBuildError::NotFullyPeriodic`] for a [`BoxSizing::Cell`]
 /// that is not periodic along all three axes.
@@ -58,17 +57,16 @@ pub fn add_periodic_box(
     options: &BoxSizing,
 ) -> Result<(), SystemBuildError> {
     let points = structure.positions().values();
-    let center = center(points.value())?;
+    let center = center(points)?;
     let cell = match options {
         BoxSizing::Dimensions(lengths) => PeriodicCell::orthorhombic(*lengths, [true; 3])?,
         BoxSizing::Cell(cell) => *cell,
         BoxSizing::Padding { padding, shape } => {
-            let padding = padding.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
+            let padding = padding.as_nm();
             if !padding.is_finite() || padding <= 0.0 {
                 return Err(SystemBuildError::InvalidPadding);
             }
             let radius = points
-                .value()
                 .iter()
                 .map(|p| (*p - center).norm())
                 .fold(0.0_f64, f64::max);
@@ -91,17 +89,14 @@ pub fn add_periodic_box(
                 ],
             }
             .map(|v| v * width);
-            PeriodicCell::new(Quantity::new(vectors, CANONICAL_LENGTH_UNIT), [true; 3])?
+            PeriodicCell::new(vectors, [true; 3])?
         }
     };
     if cell.periodic_axes() != [true; 3] {
         return Err(SystemBuildError::NotFullyPeriodic);
     }
-    let [a, b, c] = cell.vectors().into_value();
-    let cell = cell.with_origin(Quantity::new(
-        center - (a + b + c) * 0.5,
-        CANONICAL_LENGTH_UNIT,
-    ))?;
+    let [a, b, c] = cell.vectors();
+    let cell = cell.with_origin(center - (a + b + c) * 0.5)?;
     Lattice::new(cell)?;
     structure.geometry_mut().set_cell(Some(cell));
     Ok(())

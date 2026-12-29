@@ -28,6 +28,7 @@ use serde_json::{json, Value};
 
 use crate::input::{self, Component};
 use crate::{Facts, Failure};
+use kekule::units::Length;
 
 mod uff;
 
@@ -161,8 +162,7 @@ fn coordinates(components: &[Component], facts: &mut Facts) -> Result<(), Failur
             let point = positions
                 .get(id.index())
                 .expect("indices are within the positions")
-                .value_in(kekule::units::ANGSTROM)
-                .map_err(|e| Failure::new("parse", e))?;
+                .scaled(Length::from_nm(1.0).as_angstrom());
             facts.push(json!([
                 "atom",
                 component.atom(id),

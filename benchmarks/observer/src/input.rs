@@ -3,7 +3,7 @@
 use kekule::molecule::Molecule;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::InstanceAtomId;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 use kekule::{molfile, sdf, smiles};
 
 use crate::Failure;
@@ -100,14 +100,10 @@ fn from_structure(structure: &Structure) -> Result<Vec<Component>, Failure> {
                 let position = structure
                     .position(qualified)
                     .expect("atoms come from the structure topology");
-                points.push(
-                    position
-                        .value_in(ANGSTROM)
-                        .map_err(|e| Failure::new("parse", e))?,
-                );
+                points.push(position.scaled(Length::from_nm(1.0).as_angstrom()));
             }
-            let positions = Positions::new(Quantity::new(points, ANGSTROM))
-                .map_err(|e| Failure::new("parse", e))?;
+            let positions =
+                Positions::from_angstrom(points).map_err(|e| Failure::new("parse", e))?;
             Ok(Component {
                 molecule,
                 source,

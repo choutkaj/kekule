@@ -20,7 +20,7 @@ use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIn
 use crate::units::{Quantity, ANGSTROM};
 
 use super::canonicalize_molecule_for_publication;
-use super::macromolecular::connectivity::{
+use super::residue_bonds::{
     reader_protonation, template_bond_order, AtomEvidence, Protonation, ResidueEvidence,
 };
 use super::staged_coordinates::StagedCoordinates;
@@ -502,8 +502,8 @@ fn build_molecule(
     }
     canonicalize_molecule_for_publication(&mut editor, Some(&staged), &[])
         .map_err(|error| failed().with_source(error))?;
-    let positions = Positions::from_vec(Quantity::new(points, ANGSTROM))
-        .map_err(|error| failed().with_source(error))?;
+    let positions =
+        Positions::from_angstrom(points).map_err(|error| failed().with_source(error))?;
     let (snapshot, _) = editor.snapshot();
     match snapshot.clone().perceive() {
         Err(error) if error.kind() == PerceptionErrorKind::InvalidValence => {

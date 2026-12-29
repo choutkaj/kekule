@@ -6,7 +6,6 @@ use crate::math::{Point3, Vector3};
 use crate::molecule::BondOrder;
 use crate::structure::placement::{unit, PlacementError};
 use crate::topology::edit::{EditAtomId, EditBondId};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 /// Bond directions whose bisector is shorter than this, as a fraction of a
 /// unit direction, lie on one line.
@@ -127,13 +126,9 @@ impl StructureEditor {
         Some(side)
     }
 
-    /// The position of a live atom in the canonical length unit.
+    /// The position of a live atom in nm.
     fn canonical_point(&self, atom: EditAtomId) -> Point3 {
-        self.position(atom)
-            .expect("live atoms have positions")
-            .into_unit(CANONICAL_LENGTH_UNIT)
-            .expect("positions are lengths")
-            .into_value()
+        self.position(atom).expect("live atoms have positions")
     }
 
     /// Turns `atoms` half a turn about the line through `origin` along the
@@ -142,7 +137,7 @@ impl StructureEditor {
         for &atom in atoms {
             let offset = self.canonical_point(atom) - origin;
             let turned = axis * (2.0 * offset.dot(axis)) - offset;
-            self.set_position(atom, Quantity::new(origin + turned, CANONICAL_LENGTH_UNIT))
+            self.set_position(atom, origin + turned)
                 .expect("a half turn of finite positions is finite");
         }
     }

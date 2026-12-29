@@ -1,5 +1,5 @@
 //! UFF interactions of one molecule definition, in definition-local atom IDs
-//! and Kekule's canonical units.
+//! and Kekule's fixed units (nm, kJ/mol, rad).
 //!
 //! Term selection follows `Code/GraphMol/ForceFieldHelpers/UFF/Builder.cpp`
 //! and the parameter formulas `Code/ForceField/UFF` of RDKit
@@ -10,7 +10,7 @@ use kekule::molecule::{AtomId, BondId, BondOrder, Molecule};
 use kekule::perception::hybridization::Hybridization;
 use kekule::topology::MoleculeDefinitionId;
 
-use crate::uff::atom_types::{lookup, nearest, AtomicParameters, ANGSTROM, KCAL};
+use crate::uff::atom_types::{lookup, nearest, AtomicParameters, KCAL, NM_PER_ANGSTROM};
 use crate::uff::coordination::{geometry, Geometry};
 use crate::uff::error::{UffError, UntypedAtom};
 use crate::uff::typing::{digit, AtomChemistry, Prepared};
@@ -207,8 +207,8 @@ impl DefinitionTerms {
             self.bonds.push(Bond {
                 atoms: [a, b],
                 order,
-                length: length * ANGSTROM,
-                k: bond_force_constant(length, i, j) * KCAL / (ANGSTROM * ANGSTROM),
+                length: length * NM_PER_ANGSTROM,
+                k: bond_force_constant(length, i, j) * KCAL / (NM_PER_ANGSTROM * NM_PER_ANGSTROM),
             });
         }
     }

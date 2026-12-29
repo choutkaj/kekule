@@ -8,7 +8,6 @@ use std::sync::Arc;
 use kekule::diagnostics::{Cancellation, TopologyMismatch};
 use kekule::math::Vector3;
 use kekule::parallel::Run;
-use kekule::units::Quantity;
 use kekule_potentials::{
     check_structure, ComponentKey, EvaluationError, MinimizationError, Potential, Sum, Workspace,
 };
@@ -22,7 +21,7 @@ use crate::support::{
 fn evaluate_into_matches_evaluate() {
     let structure = start();
     let mut workspace = Workspace::new();
-    assert!(workspace.gradient().into_value().is_empty());
+    assert!(workspace.gradient().is_empty());
     assert_into_matches(
         &Quadratic::new(&structure, 2.0),
         structure.as_structure_view(),
@@ -90,7 +89,7 @@ fn scratch_and_parts_are_created_on_demand() {
     workspace.scratch::<String>().push_str("cache");
     assert_eq!(*workspace.scratch::<u32>(), 0);
     let child = workspace.part(3);
-    assert!(child.gradient().into_value().is_empty());
+    assert!(child.gradient().is_empty());
     assert_eq!(*child.scratch::<u8>(), 0);
     *workspace.part(1).scratch::<u8>() = 2;
     assert_eq!(*workspace.part(1).scratch::<u8>(), 2);
@@ -105,7 +104,7 @@ fn begin_zeroes_the_gradient() {
     workspace.begin(3).fill(Vector3::new(1.0, 2.0, 3.0));
     assert_eq!(workspace.begin(3), [Vector3::zero(); 3]);
     workspace.begin(3)[2] = Vector3::new(0.0, 3.0, 4.0);
-    assert_eq!(workspace.max_gradient_norm().into_value(), 5.0);
+    assert_eq!(workspace.max_gradient_norm(), 5.0);
 }
 
 #[test]
@@ -137,7 +136,7 @@ fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
     );
 
     let mut boxed = structure.clone();
-    let edges = Quantity::new(Vector3::new(3.0, 3.0, 3.0), kekule::units::NANOMETER);
+    let edges = Vector3::new(3.0, 3.0, 3.0);
     let cell = kekule::math::PeriodicCell::orthorhombic(edges, [true; 3]).unwrap();
     boxed.geometry_mut().set_cell(Some(cell));
     let view = boxed.as_structure_view();
@@ -227,16 +226,12 @@ fn a_split_workspace_lends_scratch_gradient_and_parts_at_once() {
     split.gradient.copy_from_slice(split.scratch);
     // ...and a child's gradient while adding it in.
     let mut parts = split.parts;
-    for (total, g) in split
-        .gradient
-        .iter_mut()
-        .zip(parts.part(0).gradient().into_value())
-    {
+    for (total, g) in split.gradient.iter_mut().zip(parts.part(0).gradient()) {
         *total += *g;
     }
-    assert!(parts.part(4).gradient().into_value().is_empty());
+    assert!(parts.part(4).gradient().is_empty());
     assert_eq!(
-        workspace.gradient().into_value(),
+        workspace.gradient(),
         [
             Vector3::new(1.0, 2.0, 3.0),
             Vector3::new(1.5, 2.0, 3.0),

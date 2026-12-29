@@ -16,7 +16,7 @@ fn assign(text: &str) -> Result<PartialCharges, ChargeError> {
 }
 
 fn values(text: &str) -> Vec<f64> {
-    assign(text).unwrap().to_quantity().into_value()
+    assign(text).unwrap().charges().to_vec()
 }
 
 fn assert_close(actual: &[f64], expected: &[f64]) {
@@ -98,7 +98,7 @@ fn bond_orders_and_the_place_of_a_formal_charge_do_not_matter() {
         }
         let topology = Topology::from_molecule(editor.finish().unwrap()).unwrap();
         let charges = charges::assign(&EeqGraph, topology).unwrap();
-        charges.to_quantity().into_value()
+        charges.charges().to_vec()
     };
     let dative = ammine(BondOrder::Dative, 0, 2);
     assert_close(&ammine(BondOrder::Single, 1, 1), &dative);
@@ -116,7 +116,7 @@ fn atom_order_does_not_matter() {
 #[test]
 fn instances_share_their_definitions_charges_and_sum_to_their_formal_charges() {
     let charges = assign("[H]O[H].[H]O[H].[Na+].[Cl-]").unwrap();
-    let all = charges.charges().into_value();
+    let all = charges.charges();
     assert_eq!(all[..3], all[3..6]);
     assert_eq!(all[6..], [1.0, -1.0]);
     assert_eq!(charges.origins().len(), 4);

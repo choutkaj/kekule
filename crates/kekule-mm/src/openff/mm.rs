@@ -7,9 +7,7 @@ use crate::{
     MmSystemError, PeriodicTorsion, ScaledPair, SigmaMixing,
 };
 use kekule::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use kekule::units::{
-    Quantity, UnitError, CANONICAL_ANGLE_UNIT, CANONICAL_ENERGY_UNIT, CANONICAL_LENGTH_UNIT,
-};
+use kekule::units::MolarEnergy;
 
 use crate::openff::{
     ElectrostaticsMethod, OpenffError, OpenffErrorKind, ParameterAssignment, ParameterizedTopology,
@@ -40,12 +38,9 @@ impl ParameterizedTopology {
     ///
     /// - unless the nonperiodic methods are `no-cutoff` vdW and Coulomb;
     /// - for a torsion term whose `idivf` is zero;
-    /// - for a torsion term, sigma or epsilon that is not in its unit's
-    ///   dimension, with the `UnitError` as the source;
     /// - for a term naming an atom outside the topology;
-    /// - for a parameter that is not finite, a bond or angle parameter not in
-    ///   its unit's dimension, or an assignment inconsistent with its
-    ///   topology, with the [`MmSystemError`] as the source.
+    /// - for a parameter that is not finite, or an assignment inconsistent
+    ///   with its topology, with the [`MmSystemError`] as the source.
     ///
     /// # Example
     ///
@@ -55,7 +50,6 @@ impl ParameterizedTopology {
     ///
     /// ```
     /// use kekule::{math::Point3, smiles, structure::{Structure, Positions}};
-    /// use kekule::units::{Quantity, NANOMETER};
     /// use kekule_mm::MmPotential;
     /// use kekule_mm::openff::{ChargeMethod, ForceField};
     /// use kekule_potentials::{ComponentKey, Potential};
@@ -84,18 +78,18 @@ impl ParameterizedTopology {
     /// let topology = smiles::to_topology("[H]O[H]")?;
     /// let points = [[1.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 2.0, 0.0]];
     /// let points = points.map(|[x, y, z]| Point3::new(x, y, z)).to_vec();
-    /// let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+    /// let structure = Structure::new(topology, Positions::from_nm(points)?)?;
     ///
     /// let parameters = force_field.parameterize(structure.shared_topology(), ChargeMethod::LibraryOnly)?;
     /// let potential = MmPotential::new(parameters.to_mm_system()?);
     /// let energy = potential.energy(structure.as_structure_view())?;
     ///
-    /// // k / 2 * (r - length)^2 with r - length = 1 nm. Unit conversion while
+    /// // k / 2 * (r - length)^2 with r - length = 1 nm. Converting units while
     /// // compiling the OFFXML may round k by an ulp, so read back the stored value.
-    /// let k = parameters.bonds()[0].parameter().k().into_value();
-    /// assert_eq!(energy.component(&ComponentKey::BONDS).unwrap().into_value(), k / 2.0);
-    /// assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().into_value(), 0.0);
-    /// assert_eq!(energy.total().into_value(), k / 2.0);
+    /// let k = parameters.bonds()[0].parameter().k();
+    /// assert_eq!(energy.component(&ComponentKey::BONDS).unwrap().as_kj_per_mol(), k / 2.0);
+    /// assert_eq!(energy.component(&ComponentKey::VAN_DER_WAALS).unwrap().as_kj_per_mol(), 0.0);
+    /// assert_eq!(energy.total().as_kj_per_mol(), k / 2.0);
     /// assert_eq!(potential.component_keys().len(), 6);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -138,8 +132,8 @@ impl ParameterizedTopology {
         let mut sigma = Vec::with_capacity(self.vdw().len());
         let mut epsilon = Vec::with_capacity(self.vdw().len());
         for vdw in self.vdw() {
-            sigma.push(vdw.sigma().value_in(CANONICAL_LENGTH_UNIT)?);
-            epsilon.push(vdw.epsilon().value_in(CANONICAL_ENERGY_UNIT)?);
+            sigma.push(vdw.sigma().as_nm());
+            epsilon.push(vdw.epsilon().as_kj_per_mol());
         }
         let mut exclusions = Vec::new();
         let mut scaled = Vec::new();
@@ -164,12 +158,8 @@ impl ParameterizedTopology {
             .with_harmonic_angles(angles)
             .with_proper_torsions(propers)
             .with_improper_torsions(impropers)
-            .with_lennard_jones(
-                Quantity::new(sigma, CANONICAL_LENGTH_UNIT),
-                Quantity::new(epsilon, CANONICAL_ENERGY_UNIT),
-                SigmaMixing::Arithmetic,
-            )
-            .with_charges(self.charges().clone())
+            .with_lennard_jones(sigma, epsilon, SigmaMixing::Arithmetic)
+            .with_charges(self.charges().to_vec())
             .with_exclusions(exclusions)
             .with_scaled_pairs(scaled)
             .with_constraints(constraints)
@@ -210,15 +200,9 @@ fn torsions(
                 return Err(ConversionFault::ZeroTorsionDivisor);
             }
             terms.push(FourierTerm::new(
-                Quantity::new(
-                    t.k().value_in(CANONICAL_ENERGY_UNIT)? / idivf,
-                    CANONICAL_ENERGY_UNIT,
-                ),
+                MolarEnergy::from_kj_per_mol(t.k().as_kj_per_mol() / idivf),
                 t.periodicity(),
-                Quantity::new(
-                    t.phase().value_in(CANONICAL_ANGLE_UNIT)?,
-                    CANONICAL_ANGLE_UNIT,
-                ),
+                t.phase(),
             )?);
         }
         result.push(PeriodicTorsion::new(dense(topology, term.atoms())?, terms));
@@ -241,10 +225,6 @@ enum ConversionFault {
     ZeroTorsionDivisor,
     /// A term refers to an atom outside the parameterized topology.
     InvalidAtom(InstanceAtomId),
-    /// A torsion term's barrier or phase, a sigma or an epsilon could not be
-    /// converted to the canonical unit. A bond or angle parameter that cannot
-    /// be converted fails as `System` with [`MmSystemError::Unit`].
-    Unit(UnitError),
     /// The lowered terms do not form a valid system.
     System(MmSystemError),
 }
@@ -269,7 +249,6 @@ impl fmt::Display for ConversionFault {
                 f,
                 "A force-field term names {atom}. The topology has no such atom."
             ),
-            Self::Unit(_) => f.write_str("Cannot convert a parameter to its canonical unit."),
             Self::System(_) => f.write_str("Cannot build the molecular-mechanics system."),
         }
     }
@@ -279,20 +258,11 @@ impl From<ConversionFault> for OpenffError {
     fn from(fault: ConversionFault) -> Self {
         let detail = fault.to_string();
         match fault {
-            ConversionFault::Unit(error) => {
-                Self::caused(OpenffErrorKind::Conversion, detail, error)
-            }
             ConversionFault::System(error) => {
                 Self::caused(OpenffErrorKind::Conversion, detail, error)
             }
             _ => Self::new(OpenffErrorKind::Conversion, detail),
         }
-    }
-}
-
-impl From<UnitError> for ConversionFault {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
     }
 }
 

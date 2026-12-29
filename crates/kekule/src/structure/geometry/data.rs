@@ -11,7 +11,6 @@ use crate::structure::{
     DenseArrayError, Forces, GeometryProperties, Positions, StructureError, Velocities,
 };
 use crate::topology::{Topology, TopologySubset};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::Geometry;
 
@@ -211,7 +210,7 @@ impl GeometryData {
         let staged = rows
             .iter()
             .copied()
-            .zip(source.positions.values().value().iter().copied())
+            .zip(source.positions.values().iter().copied())
             .collect::<Vec<_>>();
         self.positions
             .set_canonical_batch(&staged)
@@ -291,14 +290,10 @@ fn transform_positions(
 ) -> Result<Positions, StructureError> {
     let points = positions
         .values()
-        .value()
         .iter()
         .map(|point| transform.transform_point(*point))
         .collect::<Vec<_>>();
-    Ok(Positions::new(Quantity::new(
-        points,
-        CANONICAL_LENGTH_UNIT,
-    ))?)
+    Ok(Positions::from_nm(points)?)
 }
 
 /// Moves a cell with its atoms: its vectors turned, its origin turned and

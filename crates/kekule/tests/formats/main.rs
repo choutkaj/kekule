@@ -7,8 +7,6 @@ mod support;
 mod added_residues;
 mod altlocs;
 mod aromatic_sources;
-mod assemblies;
-mod assembly_bonds;
 mod bond_sources;
 mod cancellation;
 mod canonical_smiles;

@@ -13,7 +13,7 @@ milliseconds, and an entry some tens of microseconds.
 ```rust
 use std::sync::Arc;
 use kekule::components::ComponentDictionary;
-use kekule::macromolecular::{ConnectivityOptions, StructureInterpretOptions};
+use kekule::formats::{ConnectivityOptions, StructureInterpretOptions};
 use kekule::pdb;
 
 let dictionary = Arc::new(ComponentDictionary::open("components.kekccd")?);

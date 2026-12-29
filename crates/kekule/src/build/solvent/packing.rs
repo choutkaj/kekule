@@ -46,18 +46,15 @@ pub(super) fn solvate(
         return Err(SystemBuildError::NotFullyPeriodic);
     }
     let geometry = Lattice::new(cell)?;
-    let shortest = geometry.shortest_translation_canonical()?.norm();
+    let shortest = geometry.shortest_translation()?.norm();
     if shortest < WATER_RADIUS {
         return Err(SystemBuildError::NoSolventSpace);
     }
-    let ionic_strength = options.ionic_strength.into_unit(MOLAR)?.into_value();
+    let ionic_strength = options.ionic_strength;
     if !ionic_strength.is_finite() || ionic_strength < 0.0 {
         return Err(SystemBuildError::InvalidIonicStrength);
     }
-    let ion_separation = options
-        .ion_separation
-        .into_unit(CANONICAL_LENGTH_UNIT)?
-        .into_value();
+    let ion_separation = options.ion_separation.as_nm();
     if !ion_separation.is_finite() || ion_separation <= 0.0 {
         return Err(SystemBuildError::InvalidIonSeparation);
     }
@@ -88,11 +85,10 @@ pub(super) fn solvate(
             .map(|atom| i64::from(atom.formal_charge))
             .sum()
     });
-    let origin = cell.center_canonical();
+    let origin = cell.center();
     let solute: Vec<_> = structure
         .positions()
         .values()
-        .value()
         .iter()
         .map(|p| Point3::origin() + (*p - origin))
         .collect();
@@ -305,7 +301,7 @@ fn pack(
 ) -> Result<Vec<Water>, SystemBuildError> {
     // AABB of the centered fundamental parallelepiped. Cropping is fractional,
     // so explicit rotated and skewed cells require no restricted vector convention.
-    let vectors = cell.vectors().into_value();
+    let vectors = cell.vectors();
     let half = Vector3::new(
         vectors.iter().map(|v| v.x.abs()).sum::<f64>() * 0.5,
         vectors.iter().map(|v| v.y.abs()).sum::<f64>() * 0.5,
@@ -350,7 +346,7 @@ fn pack(
                 );
                 for index in 0..895 {
                     let oxygen = template(index)[0] + shift + displacement([x, y, z], index);
-                    let fractional = geometry.fractional_canonical(oxygen - Point3::origin())?;
+                    let fractional = geometry.fractional(oxygen - Point3::origin())?;
                     if fractional.iter().any(|v| *v < -0.5 || *v >= 0.5) {
                         continue;
                     }
@@ -425,7 +421,7 @@ fn append(
     index: usize,
     class: ResidueClass,
 ) -> Result<(), SystemBuildError> {
-    let positions = Positions::new(Quantity::new(points, CANONICAL_LENGTH_UNIT))?;
+    let positions = Positions::from_nm(points)?;
     let instance = builder.add_instance(definition, &positions)?;
     let residue = builder.topology_mut().hierarchy_mut().add_residue(
         chain,

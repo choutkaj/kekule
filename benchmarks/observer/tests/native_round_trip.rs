@@ -101,8 +101,8 @@ fn coordinate_bits(points: &[Point3]) -> Vec<[u64; 3]> {
 fn assert_same_structure(decoded: &Structure, source: &Structure) {
     assert_same_topology(decoded.topology(), source.topology());
     assert_eq!(
-        coordinate_bits(decoded.positions().values().value()),
-        coordinate_bits(source.positions().values().value())
+        coordinate_bits(decoded.positions().values()),
+        coordinate_bits(source.positions().values())
     );
     assert_eq!(decoded.cell(), source.cell());
     assert_eq!(decoded.occupancies(), source.occupancies());
@@ -117,8 +117,8 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
     for (left, right) in decoded.iter().zip(source.iter()) {
         assert_eq!(left.payload(), right.payload());
         assert_eq!(
-            coordinate_bits(left.payload().positions().values().value()),
-            coordinate_bits(right.payload().positions().values().value())
+            coordinate_bits(left.payload().positions().values()),
+            coordinate_bits(right.payload().positions().values())
         );
     }
 }

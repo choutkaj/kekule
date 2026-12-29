@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::Length;
 
 fn entries(matrix: [[f64; 3]; 3], vector: [f64; 3]) -> OperatorEntries {
     Some((matrix, vector))
@@ -84,9 +85,7 @@ fn products_apply_the_rightmost_operator_first() {
     // Translated along x first, then turned onto y.
     let moved = operation
         .translation()
-        .into_unit(ANGSTROM)
-        .expect("a length")
-        .into_value();
+        .scaled(Length::from_nm(1.0).as_angstrom());
     assert!((moved.x - 0.0).abs() < 1e-12 && (moved.y - 10.0).abs() < 1e-12);
     let product = expression_operations("(1,R)(1,T)", &operators, &mut MAX_OPERATOR_USES.clone())
         .expect("readable");

@@ -3,7 +3,7 @@
 use super::super::FrameStamp;
 use super::{XtcMagic, FORMAT};
 use crate::math::PeriodicCell;
-use crate::traj::trajectory::reason::{Part, Reason};
+use crate::traj::trajectory::reason::Reason;
 use crate::traj::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
 
 pub(super) const XTC_HEADER_BYTES: usize = 56;
@@ -69,7 +69,7 @@ impl XtcFrameInfo {
 
 pub(super) fn nonnegative_xdr_count(
     value: i32,
-    field: Part,
+    field: &'static str,
     source_label: &str,
     frame: usize,
     byte_offset: u64,
@@ -83,6 +83,6 @@ pub(super) fn nonnegative_xdr_count(
         .with_source_label(source_label)
         .with_frame(frame)
         .with_byte_offset(byte_offset)
-        .with_reason(Reason::Negative(field))
+        .with_reason(Reason::owned(format!("{field} is negative.")))
     })
 }

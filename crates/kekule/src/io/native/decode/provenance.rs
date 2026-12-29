@@ -1,20 +1,20 @@
 //! Decoding of structure provenance.
 
+use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
+use crate::provenance::{
+    AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
+    InstanceProvenance, PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource,
+    StructureProvenance, SymmetryLink,
+};
 use std::io::Read;
 
 use super::{Decoder, Result};
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::Resource;
-use crate::io::{
-    Assembly, AssemblyGenerator, AssemblyOperation, AtomProvenance, CoordinationProvenance,
-    EntityKind, EntityMonomer, EntityPolymerType, InstanceProvenance, PolymerEntity,
-    PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance, SymmetryLink,
-};
 use crate::math::{Matrix3, PeriodicCell, Vector3};
 use crate::molecule::AtomId;
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -209,17 +209,14 @@ impl<R: Read> Decoder<'_, R> {
                     .with_source(error)
             })?);
         }
-        PeriodicCell::new(
-            Quantity::new([vectors[0], vectors[1], vectors[2]], CANONICAL_LENGTH_UNIT),
-            [true; 3],
-        )
-        .and_then(|cell| cell.with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT)))
-        .map_err(|error| CrystalError::Cell(Some(error)))
-        .and_then(|cell| Crystal::new(cell, SpaceGroup::from_operations(operations)?))
-        .map_err(|error| {
-            self.invalid("The stored crystal is not valid.")
-                .with_source(error)
-        })
+        PeriodicCell::new([vectors[0], vectors[1], vectors[2]], [true; 3])
+            .and_then(|cell| cell.with_origin(origin))
+            .map_err(|error| CrystalError::Cell(Some(error)))
+            .and_then(|cell| Crystal::new(cell, SpaceGroup::from_operations(operations)?))
+            .map_err(|error| {
+                self.invalid("The stored crystal is not valid.")
+                    .with_source(error)
+            })
     }
 
     fn symmetry_link(&mut self) -> Result<SymmetryLink> {

@@ -1,7 +1,7 @@
 //! Nonbonded settings and pairs of a molecular-mechanics system.
 
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{Quantity, CANONICAL_LENGTH_UNIT, PER_NANOMETER};
+use kekule::units::Length;
 
 use crate::error::{finite, positive, MmParameter, MmSystemError};
 use crate::kernels::{CoulombRange, VdwRange};
@@ -40,9 +40,9 @@ pub enum VdwCutoff {
     /// its gradient and its second derivative are continuous.
     Switched {
         /// The distance up to which the energy is unchanged.
-        start: Quantity<f64>,
+        start: Length,
         /// The distance from which on it is zero.
-        end: Quantity<f64>,
+        end: Length,
     },
 }
 
@@ -67,16 +67,16 @@ pub enum CoulombCutoff {
     /// found a hydrated protein's simulation without a cutoff well
     /// approximated from 1.2 nm on, where the distance mattered more than
     /// the way the force ends.
-    ShiftedForce(Quantity<f64>),
+    ShiftedForce(Length),
     /// Pairs closer than `end`, switched off from `start` on as in
     /// [`VdwCutoff::Switched`]. Between the two distances the force of a
     /// charged pair is much larger than without the switch, the more so the
     /// closer they are; a pair up to `start` is unchanged.
     Switched {
         /// The distance up to which the energy is unchanged.
-        start: Quantity<f64>,
+        start: Length,
         /// The distance from which on it is zero.
-        end: Quantity<f64>,
+        end: Length,
     },
 }
 
@@ -87,11 +87,11 @@ pub enum Dielectric {
     /// The same positive number at every distance; 1, the default, is
     /// vacuum.
     Constant(f64),
-    /// This positive number per length times the distance, so that a Coulomb
+    /// This positive number in 1/nm times the distance, so that a Coulomb
     /// energy falls with the square of the distance: a common stand-in for a
     /// solvent's screening. What the literature writes as `4r`, with `r` in
-    /// angstroms, is `40` in [`PER_NANOMETER`].
-    ProportionalToDistance(Quantity<f64>),
+    /// angstroms, is `40` per nm.
+    ProportionalToDistance(f64),
 }
 
 impl Default for Dielectric {
@@ -122,10 +122,9 @@ impl CoulombCutoff {
     pub(crate) fn range(self) -> Result<CoulombRange, MmSystemError> {
         Ok(match self {
             Self::None => CoulombRange::All,
-            Self::ShiftedForce(end) => CoulombRange::ShiftedForce(positive(
-                MmParameter::CutoffDistance,
-                end.value_in(CANONICAL_LENGTH_UNIT)?,
-            )?),
+            Self::ShiftedForce(end) => {
+                CoulombRange::ShiftedForce(positive(MmParameter::CutoffDistance, end.as_nm())?)
+            }
             Self::Switched { start, end } => {
                 let (start, end) = switched(start, end)?;
                 CoulombRange::Switched { start, end }
@@ -139,24 +138,17 @@ impl Dielectric {
     pub(crate) fn value(self) -> Result<f64, MmSystemError> {
         match self {
             Self::Constant(value) => positive(MmParameter::Dielectric, value),
-            Self::ProportionalToDistance(value) => positive(
-                MmParameter::DielectricPerDistance,
-                value.value_in(PER_NANOMETER)?,
-            ),
+            Self::ProportionalToDistance(value) => {
+                positive(MmParameter::DielectricPerDistance, value)
+            }
         }
     }
 }
 
 /// The checked distances of a switch in nm.
-fn switched(start: Quantity<f64>, end: Quantity<f64>) -> Result<(f64, f64), MmSystemError> {
-    let start = positive(
-        MmParameter::SwitchDistance,
-        start.value_in(CANONICAL_LENGTH_UNIT)?,
-    )?;
-    let end = positive(
-        MmParameter::CutoffDistance,
-        end.value_in(CANONICAL_LENGTH_UNIT)?,
-    )?;
+fn switched(start: Length, end: Length) -> Result<(f64, f64), MmSystemError> {
+    let start = positive(MmParameter::SwitchDistance, start.as_nm())?;
+    let end = positive(MmParameter::CutoffDistance, end.as_nm())?;
     if start < end {
         Ok((start, end))
     } else {

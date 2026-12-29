@@ -28,7 +28,7 @@ use kekule::traj::{
     FitReference, FrameBuffer, Processed, ProcessingSteps, SeekableTrajectoryReader,
     TrajectoryFormat, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::Time;
 
 /// Frames written when no trajectory is supplied.
 const FRAMES: usize = 200;
@@ -53,7 +53,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // axis.
     let cell = match structure.cell() {
         Some(cell) => *cell,
-        None => enclosing_cell(structure.positions().values().value())?,
+        None => enclosing_cell(structure.positions().values())?,
     };
     let topology = structure.shared_topology();
 
@@ -76,7 +76,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             )?;
             for index in 0..FRAMES {
                 frame.set_step(Some(index as u64));
-                frame.set_time(Some(Quantity::new(index as f64 * 0.002, PICOSECOND)))?;
+                frame.set_time(Some(Time::from_ps(index as f64 * 0.002)))?;
                 writer.write_frame(frame.frame_view())?;
             }
             writer.finish()?;
@@ -191,8 +191,5 @@ fn enclosing_cell(points: &[Point3]) -> Result<PeriodicCell, Box<dyn Error>> {
         );
     }
     let lengths = (high - low) + Vector3::new(1.0, 1.0, 1.0);
-    Ok(PeriodicCell::orthorhombic(
-        Quantity::new(lengths, NANOMETER),
-        [true; 3],
-    )?)
+    Ok(PeriodicCell::orthorhombic(lengths, [true; 3])?)
 }

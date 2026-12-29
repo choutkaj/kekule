@@ -16,12 +16,13 @@
 //! `ATOM` residue extend the polymer. The polymer residues of a chain whose
 //! `SEQRES` sequence places them take their places in it as label sequence
 //! numbers. Only such a sequence says which residues a polymer lacks.
+use crate::algorithms::within_bonding_distance;
 use crate::cif::structure_error;
+use crate::provenance::EntityKind;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::types::{poll, poll_every};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
-use crate::io::macromolecular::EntityKind;
 use crate::molecule::{BondOrder, Element};
 
 use super::super::{PdbAtom, PdbAtomKind, PdbConect, PdbDocument, PdbPartner};
@@ -31,7 +32,7 @@ use super::atom_site::{read_element, require_atoms, AtomRow};
 use super::connections::{
     AuthorConnectionSelector, ConnectionPartnerSelector, DeclaredBond, DeclaredOrder, PartnerSpec,
 };
-use super::connectivity::{load_templates, within_bonding_distance, ConnectivityCatalog};
+use super::connectivity::{load_templates, ConnectivityCatalog};
 use super::crystal::{asymmetric_unit_operations, document_crystal, stated_copy, CopyNames};
 use super::sequences::sequence_entities;
 use super::structure_set::interpret_models;

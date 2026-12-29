@@ -15,7 +15,6 @@ use kekule::{
         CoordinateError, Geometry, Positions, Structure, StructureEditor, StructureSet,
     },
     topology::{InstanceAtomId, InstanceBondId, MoleculeInstanceId},
-    units::{Quantity, DEGREE, NANOMETER},
 };
 
 fn make_structure(smiles: &str, perceive: bool) -> Structure {
@@ -31,11 +30,7 @@ fn make_structure(smiles: &str, perceive: bool) -> Structure {
             Point3::new(t, t * t, t * t * t)
         })
         .collect::<Vec<_>>();
-    Structure::from_molecule(
-        molecule.clone(),
-        &Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap()
+    Structure::from_molecule(molecule.clone(), &Positions::from_nm(points).unwrap()).unwrap()
 }
 
 fn bond(structure: &Structure, b: usize, c: usize) -> InstanceBondId {
@@ -124,9 +119,7 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
         (ids[3], Point3::new(0.0, 1.0, 0.0)),
         (ids[4], Point3::new(0.0, 1.0, 1.0)),
     ] {
-        structure
-            .set_position(id, Quantity::new(point, NANOMETER))
-            .unwrap();
+        structure.set_position(id, point).unwrap();
     }
     assert!(measure::dihedral(
         structure.as_structure_view(),
@@ -147,14 +140,13 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
         None
     );
     structure
-        .set_position(ids[0], Quantity::new(Point3::new(1.0, 0.0, 0.0), NANOMETER))
+        .set_position(ids[0], Point3::new(1.0, 0.0, 0.0))
         .unwrap();
     let angle = selected
         .measure(structure.as_structure_view())
         .unwrap()
         .unwrap()
-        .value_in(DEGREE)
-        .unwrap();
+        .as_degrees();
     assert!((angle + 90.0).abs() < 1e-10);
 }
 
@@ -222,16 +214,10 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
     let selected = definition(&structure, 1, 2);
     let ids = structure.topology().atom_ids().to_vec();
     structure
-        .set_position(
-            ids[0],
-            Quantity::new(Point3::new(f64::MAX, 0.0, 0.0), NANOMETER),
-        )
+        .set_position(ids[0], Point3::new(f64::MAX, 0.0, 0.0))
         .unwrap();
     structure
-        .set_position(
-            ids[1],
-            Quantity::new(Point3::new(-f64::MAX, 0.0, 0.0), NANOMETER),
-        )
+        .set_position(ids[1], Point3::new(-f64::MAX, 0.0, 0.0))
         .unwrap();
     assert_eq!(
         selected.measure(structure.as_structure_view()),
@@ -240,9 +226,7 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
         ))
     );
     for &id in &ids {
-        structure
-            .set_position(id, Quantity::new(Point3::origin(), NANOMETER))
-            .unwrap();
+        structure.set_position(id, Point3::origin()).unwrap();
     }
     assert_eq!(
         selected.measure(structure.as_structure_view()).unwrap(),
@@ -438,13 +422,8 @@ fn references_preserve_instance_identity_and_work_on_ensemble_views() {
     );
     assert_ne!(first, second);
     let expected = selected.measure(structure.as_structure_view()).unwrap();
-    let member = Geometry::new(structure.positions().clone()).with_cell(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
-    );
+    let member = Geometry::new(structure.positions().clone())
+        .with_cell(PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap());
     let ensemble = StructureSet::from_geometries(structure.shared_topology(), [member]).unwrap();
     assert_eq!(
         selected

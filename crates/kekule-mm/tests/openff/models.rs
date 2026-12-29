@@ -69,7 +69,7 @@ fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Molec
             .map(|t| {
                 (
                     maps(&t.atoms()),
-                    json!({"k":t.parameter().k().value(), "length":t.parameter().length().value()}),
+                    json!({"k":t.parameter().k(), "length":t.parameter().length().as_nm()}),
                 )
             })
             .collect(),
@@ -82,7 +82,7 @@ fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Molec
             .map(|t| {
                 (
                     maps(&t.atoms()),
-                    json!({"k":t.parameter().k().value(), "angle":t.parameter().angle().value()}),
+                    json!({"k":t.parameter().k(), "angle":t.parameter().angle().as_radians()}),
                 )
             })
             .collect(),
@@ -95,7 +95,7 @@ fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Molec
             .map(|t| {
                 (
                     maps(&t.atoms()),
-                    json!({"distance":t.parameter().distance().value()}),
+                    json!({"distance":t.parameter().distance().as_nm()}),
                 )
             })
             .collect(),
@@ -108,7 +108,7 @@ fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Molec
             .map(|((_, a), p)| {
                 (
                     vec![a.atom_map().unwrap().get()],
-                    json!({"sigma":p.sigma().value(), "epsilon":p.epsilon().value()}),
+                    json!({"sigma":p.sigma().as_nm(), "epsilon":p.epsilon().as_kj_per_mol()}),
                 )
             })
             .collect(),
@@ -117,7 +117,7 @@ fn parameters(actual: &ParameterizedTopology, expected: &Value, molecule: &Molec
         ("ProperTorsions", actual.proper_torsions()),
         ("ImproperTorsions", actual.improper_torsions()),
     ] {
-        observed.insert(name, terms.iter().flat_map(|t| t.parameter().terms().iter().map(|p| (maps(&t.atoms()), json!({"k":p.k().value(),"phase":p.phase().value(),"periodicity":p.periodicity(),"idivf":p.idivf()})))).collect());
+        observed.insert(name, terms.iter().flat_map(|t| t.parameter().terms().iter().map(|p| (maps(&t.atoms()), json!({"k":p.k().as_kj_per_mol(),"phase":p.phase().as_radians(),"periodicity":p.periodicity(),"idivf":p.idivf()})))).collect());
     }
     for (handler, rows) in observed {
         let canonical = |mut atoms: Vec<u32>| {
@@ -239,12 +239,7 @@ fn both_models_reproduce_complete_openff_parameterization() {
             // The observations used 3.0.0-alpha2b, which gave chloride, sodium
             // and water other parameters; `tests/solvent.rs` checks theirs.
             if !["cid_312", "cid_923", "cid_962"].contains(&r["id"].as_str().unwrap()) {
-                charges(
-                    p.charges().value(),
-                    &r["system"]["charges"],
-                    &molecule,
-                    5e-5,
-                );
+                charges(p.charges(), &r["system"]["charges"], &molecule, 5e-5);
                 parameters(&p, &r["system"]["parameters"], &molecule);
             }
             let origin = &p.charge_origins()[0];

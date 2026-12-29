@@ -5,7 +5,6 @@ use kekule::{
         measure::{self, BondDihedral},
         Positions, Structure,
     },
-    units::{Quantity, NANOMETER},
 };
 
 use crate::traj_support::{time_ordered, Frame};
@@ -22,11 +21,8 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
         Point3::new(0.0, 1.0, 1.0),
         Point3::new(1.0, 1.0, 0.0),
     ];
-    let structure = Structure::from_molecule(
-        molecule.clone(),
-        &Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap();
+    let structure =
+        Structure::from_molecule(molecule.clone(), &Positions::from_nm(points).unwrap()).unwrap();
     let topology = structure.shared_topology();
     let axis = structure.topology().bond_ids()[2];
     let definition = BondDihedral::new(topology.clone(), axis, Default::default()).unwrap();
@@ -44,8 +40,8 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
     degenerate[0] = Point3::new(0.0, -1.0, 0.0);
     let mut rotated = points;
     rotated[0] = Point3::new(-1.0, 0.0, 0.0);
-    let frames = [points, degenerate, rotated]
-        .map(|points| Frame::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap()));
+    let frames =
+        [points, degenerate, rotated].map(|points| Frame::new(Positions::from_nm(points).unwrap()));
     let trajectory = time_ordered(topology, frames);
     let angles = trajectory
         .iter()
@@ -59,7 +55,7 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
                     .atoms(),
                 Some(atoms)
             );
-            prepared.map(|q| q.into_value())
+            prepared.map(|q| q.as_radians())
         })
         .collect::<Vec<_>>();
     assert!((angles[0].unwrap() + std::f64::consts::FRAC_PI_2).abs() < 1e-12);

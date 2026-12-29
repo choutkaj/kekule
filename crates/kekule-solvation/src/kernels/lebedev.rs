@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use kekule::math::Vector3;
 
-/// Unit vectors and positive weights that sum to 1.
+/// Directions of unit length and positive weights that sum to 1.
 #[derive(Debug)]
 pub(crate) struct LebedevGrid {
     pub(crate) points: Vec<Vector3>,

@@ -9,7 +9,6 @@ use crate::structure::{
     StructureSetRead, StructureView,
 };
 use crate::topology::{AtomSelection, Topology};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::scope::sealed::{self, Token};
 use super::scope::Superpose;
@@ -250,7 +249,7 @@ impl<'r, 'w> Measurement<'r, 'w> {
                 policy,
             } => Ok(best_kabsch(moving, *reference, sets, *weights, *policy)?
                 .rmsd()
-                .into_value()),
+                .as_nm()),
             // The best fit fixes the transform; the measurement then takes
             // its own best permutation under that transform.
             Self::Aligned {
@@ -285,7 +284,7 @@ pub(super) fn geometry_values(
     reference: AlignmentReference<'_>,
     measured: Measured<'_, '_>,
     run: Run<'_>,
-) -> Result<Quantity<Vec<f64>>, AlignmentError> {
+) -> Result<Vec<f64>, AlignmentError> {
     run.check().map_err(AlignmentError::Cancelled)?;
     let read_error = |error| AlignmentError::Read(error);
     let held: Geometry;
@@ -324,7 +323,7 @@ pub(super) fn geometry_values(
     if geometries.is_empty() {
         Measurement::new(topology, None, reference, measured)?;
         run.report(Progress::of(0, 0));
-        return Ok(Quantity::new(Vec::new(), CANONICAL_LENGTH_UNIT));
+        return Ok(Vec::new());
     }
     let mut measurement = None;
     let mut values = Vec::with_capacity(geometries.len());
@@ -348,7 +347,7 @@ pub(super) fn geometry_values(
         values.push(value);
     }
     run.report(Progress::of(values.len(), values.len()));
-    Ok(Quantity::new(values, CANONICAL_LENGTH_UNIT))
+    Ok(values)
 }
 
 fn reference_view<'a>(

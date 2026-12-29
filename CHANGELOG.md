@@ -571,7 +571,7 @@ the main branch migrates by the table under "From the SampleSet API".
   entities (`PolymerEntity`); `Component::one_letter_code` and `parent_ids`
   read the dictionary.
 - Biological assemblies: `StructureProvenance::assemblies` reads
-  mmCIF and PDB assemblies (`macromolecular::Assembly`), and
+  mmCIF and PDB assemblies (`assembly::Assembly`), and
   `Assembly::to_structure` builds one.
 - `diagnostics::ErrorChain` writes an error and its sources as one message;
   `LimitExceeded::describe`, and `Display` for `StructureInterpretIssue`,
@@ -891,7 +891,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `traj::periodic::make_molecules_whole`. `CoordinateError` gains
   `MissingCell`, `InconsistentBondImages`, and `LimitExceeded`.
 - `AssemblyStructure::correspondence` gives the source atom and the copy of
-  every atom of an assembly (`macromolecular::AssemblyCorrespondence`), and
+  every atom of an assembly (`assembly::AssemblyCorrespondence`), and
   each `AssemblyCopy` its generator and `AssemblyOperation`.
   `AssemblyStructure::into_parts` returns the structure, the report, and the
   correspondence.
@@ -917,6 +917,22 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** `kekule::macromolecular` is gone; its items move to the
+  modules that own them. The options and reports of the mmCIF and PDB
+  readers (`StructureInterpretOptions`, `StructureSetInterpretOptions`,
+  `StructureInterpretation`, `StructureSetInterpretation`,
+  `StructureInterpretationReport`, `ConnectivityOptions`, `ModelSelection`,
+  `EntityMetadataPolicy`, `UnknownElementPolicy`, `BondProvenance`,
+  `BondEvidence`, `SourceResidueId`, `SourceResiduePosition`,
+  `ConflictingSelector` and the `AltLoc*` types) join format detection in
+  `kekule::formats`: replace `kekule::macromolecular::` with
+  `kekule::formats::`. `kekule::assembly` holds `Assembly` and building it
+  (`AssemblyStructure`, `AssemblyReport`, `AssemblyCorrespondence` and the
+  rest of the `Assembly*` types); `kekule::provenance` holds
+  `StructureProvenance`, its atom, instance, coordination, symmetry-link and
+  polymer-entity records, `EntityKind`, and `SourcedStructure`,
+  `SourcedStructureSet` and `SourcedStructureError`. Reading assemblies and
+  entities from mmCIF and PDB records stays with the formats.
 - One colour-refinement kernel in `algorithms` refines atom classes for
   canonical atom ranking, canonical SMILES labelling, stereo symmetry and
   alignment symmetry, and canonical labelling moves from the SMILES writer
@@ -1251,7 +1267,7 @@ the main branch migrates by the table under "From the SampleSet API".
 
   `Fragment` and `FragmentKind` stay in `structure::placement`.
 - **Breaking:** What a source states about a structure is
-  `macromolecular::StructureProvenance`, apart from the
+  `provenance::StructureProvenance`, apart from the
   `StructureInterpretationReport` of how reading it went.
   - The provenance holds the block name, coordinate models, space group,
     `instances`, `coordination`, `polymer_entities`, and `assemblies`:

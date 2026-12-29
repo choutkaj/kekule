@@ -1,5 +1,6 @@
 use super::*;
-use crate::traj::trajectory::reason::{Compressed, Part, Reason};
+use crate::traj::trajectory::reason::Reason;
+use crate::units::Time;
 
 pub(super) struct CheckedXtcReaderAdapter<R> {
     pub(super) reader: R,
@@ -45,7 +46,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 return Err(header_error(
                     FORMAT,
                     source_label,
-                    Reason::Missing(Part::FrameHeader),
+                    Reason::new("The frame header is missing."),
                 ))
             }
             Ok(_) => {}
@@ -67,12 +68,18 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
             TrajectoryIoOperation::ReadFrame,
             source_label,
             Some(frame_index),
-            Reason::Truncated(Part::FrameHeader),
+            Reason::new("The frame header is truncated."),
         )?;
         let magic = match i32::from_be_bytes(header[..4].try_into().expect("magic")) {
             1995 => XtcMagic::Xtc1995,
             2023 => XtcMagic::Xtc2023,
-            _ => return Err(header_error(FORMAT, source_label, Reason::XtcMagic)),
+            _ => {
+                return Err(header_error(
+                    FORMAT,
+                    source_label,
+                    Reason::new("The magic number is not 1995 or 2023."),
+                ))
+            }
         };
         read_exact(
             FORMAT,
@@ -81,12 +88,12 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
             TrajectoryIoOperation::ReadFrame,
             source_label,
             Some(frame_index),
-            Reason::Truncated(Part::FrameHeader),
+            Reason::new("The frame header is truncated."),
         )?;
         let atom_count_raw = i32::from_be_bytes(header[4..8].try_into().expect("natoms"));
         let atom_count = nonnegative_xdr_count(
             atom_count_raw,
-            Part::AtomCount,
+            "The atom count",
             source_label,
             frame_index,
             start + 4,
@@ -106,7 +113,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
         let repeated_raw = i32::from_be_bytes(header[52..56].try_into().expect("repeat"));
         let repeated = nonnegative_xdr_count(
             repeated_raw,
-            Part::RepeatedAtomCount,
+            "The repeated atom count",
             source_label,
             frame_index,
             start + 52,
@@ -120,7 +127,9 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
             .with_source_label(source_label)
             .with_frame(frame_index)
             .with_counts(atom_count as u64, repeated as u64)
-            .with_reason(Reason::RepeatedAtomCountDiffers));
+            .with_reason(Reason::new(
+                "The repeated atom count differs from the header's.",
+            )));
         }
         // GROMACS writes the low 32 bits of its 64-bit step, so a step from
         // 2^31 on reads as a negative signed field.
@@ -133,7 +142,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::NotFinite(Part::FrameTime),
+                Reason::new("The frame's time is not finite."),
             ));
         }
         let mut box_values = [0_f64; 9];
@@ -150,7 +159,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::AddressRange(Part::CoordinateCount),
+                Reason::new("The coordinate count exceeds this platform's address range."),
             )
         })?;
         let (precision, compressed_bytes, end) = if atom_count <= 9 {
@@ -160,7 +169,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     TrajectoryIoOperation::ReadHeader,
                     source_label,
                     None,
-                    Reason::AddressRange(Part::FrameSize),
+                    Reason::new("The frame's size exceeds this platform's address range."),
                 )
             })?;
             self.reserve_decode_scratch(
@@ -179,7 +188,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 Some(frame_index),
-                Reason::Truncated(Part::Coordinates),
+                Reason::new("The coordinates are truncated."),
             )?;
             for chunk in self.scratch.as_chunks::<4>().0 {
                 let value = f32::from_be_bytes(*chunk);
@@ -190,7 +199,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::NotFinite(Part::Coordinate),
+                        Reason::new("A coordinate is not finite."),
                     ));
                 }
                 self.decoded_positions.push(value);
@@ -204,7 +213,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                         TrajectoryIoOperation::ReadHeader,
                         source_label,
                         None,
-                        Reason::Range64(Part::FrameEnd),
+                        Reason::new("The frame's end exceeds the 64-bit range."),
                     )
                 })?;
             (None, coordinate_bytes, end)
@@ -217,7 +226,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 Some(frame_index),
-                Reason::Truncated(Part::CompressedCoordinateHeader),
+                Reason::new("The compressed-coordinate header is truncated."),
             )?;
             let precision = f32::from_be_bytes(prelude[..4].try_into().expect("precision"));
             validate_precision(precision, source_label)?;
@@ -242,7 +251,9 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::Compressed(Compressed::BoundsReversed),
+                        Reason::new(
+                            "The compressed coordinates' lower bound exceeds the upper bound.",
+                        ),
                     ));
                 }
             }
@@ -255,7 +266,9 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     Some(frame_index),
-                    Reason::Compressed(Compressed::SmallIndexRange),
+                    Reason::new(
+                        "The compressed coordinates' small index is negative or too large.",
+                    ),
                 )
             })?;
             if !(XTC_FIRST_SMALL_INDEX..XTC_MAGIC_INTS.len()).contains(&small_index) {
@@ -265,7 +278,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     frame_index,
-                    Reason::Compressed(Compressed::SmallIndexOutsideTable),
+                    Reason::new("The compressed coordinates' small index is outside the table."),
                 ));
             }
             let compressed_bytes = read_nbytes(&mut self.reader, magic, source_label, frame_index)?;
@@ -275,7 +288,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     Some(frame_index),
-                    Reason::Compressed(Compressed::NoBytes),
+                    Reason::new("The compressed coordinates have no bytes."),
                 ));
             }
             if compressed_bytes as u64 > limits.max_record_bytes() {
@@ -287,7 +300,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     None,
                 )
                 .exceeding(
-                    Part::CompressedCoordinates,
+                    "The compressed coordinates exceed",
                     exceeded_bytes(limits.max_record_bytes(), compressed_bytes as u64),
                 ));
             }
@@ -300,7 +313,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     None,
                 )
                 .exceeding(
-                    Part::CompressedCoordinates,
+                    "The compressed coordinates exceed",
                     LimitExceeded::new(
                         Resource::BufferBytes,
                         limits.max_scratch_bytes(),
@@ -324,7 +337,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 Some(frame_index),
-                Reason::Truncated(Part::CompressedCoordinates),
+                Reason::new("The compressed coordinates are truncated."),
             )?;
             decode_compressed_payload(
                 &self.scratch,
@@ -347,7 +360,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                         TrajectoryIoOperation::ReadHeader,
                         source_label,
                         None,
-                        Reason::AddressRange(Part::Padding),
+                        Reason::new("The padding exceeds this platform's address range."),
                     )
                 })?;
             let end = start
@@ -361,7 +374,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                         TrajectoryIoOperation::ReadHeader,
                         source_label,
                         None,
-                        Reason::Range64(Part::FrameEnd),
+                        Reason::new("The frame's end exceeds the 64-bit range."),
                     )
                 })?;
             (Some(precision), compressed_bytes, end)
@@ -372,7 +385,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadHeader,
                 source_label,
                 None,
-                Reason::FrameEndsBeforeStart,
+                Reason::new("The frame ends before it starts."),
             )
         })?;
         if frame_bytes > limits.max_frame_bytes() {
@@ -384,7 +397,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 None,
             )
             .exceeding(
-                Part::Frame,
+                "The frame exceeds",
                 exceeded_bytes(limits.max_frame_bytes(), frame_bytes),
             ));
         }
@@ -411,7 +424,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 Some(frame_index),
-                Reason::FrameEndsAfterFile,
+                Reason::new("The frame ends after the end of the file."),
             ));
         }
         if let Some(precision) = precision {
@@ -435,7 +448,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     Some(frame_index),
-                    Reason::Truncated(Part::Padding),
+                    Reason::new("The padding is truncated."),
                 )?;
                 if pad[..padding].iter().any(|byte| *byte != 0) {
                     return Err(frame_error(
@@ -444,7 +457,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::NotZero(Part::Padding),
+                        Reason::new("The padding is not zero."),
                     ));
                 }
             }
@@ -531,7 +544,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::FrameChanged,
+                Reason::new("The frame changed between its first and second reading."),
             ));
         }
         self.reader
@@ -560,7 +573,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::DecodedFrameDiffers,
+                Reason::new("The decoded frame differs from its header."),
             ));
         }
         if self
@@ -574,7 +587,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::NotFinite(Part::DecodedCoordinate),
+                Reason::new("A decoded coordinate is not finite."),
             ));
         }
         self.decoded_start = None;
@@ -680,7 +693,9 @@ impl<R: Read + Seek> XtcReader<R> {
         let first_info = adapter
             .preflight(&topology, &options, &source, 0, false, positions.capacity())
             .map_err(|error| frame_offset_context(error, 0, stream_start))?
-            .ok_or_else(|| header_error(FORMAT, source_label, Reason::EmptyStream))?;
+            .ok_or_else(|| {
+                header_error(FORMAT, source_label, Reason::new("The stream is empty."))
+            })?;
         Ok(Self {
             adapter,
             topology,
@@ -750,7 +765,7 @@ impl<R: Read + Seek> XtcReader<R> {
                 None,
             )
             .exceeding(
-                Part::Trajectory,
+                "The trajectory exceeds",
                 LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames()),
             ));
         }
@@ -766,7 +781,9 @@ impl<R: Read + Seek> XtcReader<R> {
             .with_source_label(&self.source.label)
             .with_frame(self.frame_cursor)
             .with_byte_offset(info.start)
-            .with_reason(Reason::MagicOrPrecisionDiffers));
+            .with_reason(Reason::new(
+                "The frame's magic number or precision differs from the first frame's.",
+            )));
         }
         if self.adapter.decoded_start != Some(info.start) {
             self.adapter
@@ -797,7 +814,7 @@ impl<R: Read + Seek> XtcReader<R> {
                         TrajectoryIoOperation::ReadFrame,
                         &self.source.label,
                         Some(self.frame_cursor),
-                        Reason::IndexedFrameGone,
+                        Reason::new("An indexed frame is no longer in the file."),
                     )
                 })?;
             if refreshed != info {
@@ -807,7 +824,7 @@ impl<R: Read + Seek> XtcReader<R> {
                     TrajectoryIoOperation::ReadFrame,
                     &self.source.label,
                     self.frame_cursor,
-                    Reason::FrameChanged,
+                    Reason::new("The frame changed between its first and second reading."),
                 ));
             }
         }
@@ -838,7 +855,7 @@ impl<R: Read + Seek> XtcReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 &self.source.label,
                 Some(self.frame_cursor),
-                Reason::AddressRange(Part::FrameNumber),
+                Reason::new("The frame number exceeds this platform's address range."),
             )
         })?;
         Ok(Some(info))
@@ -850,8 +867,8 @@ impl<R: Read + Seek> XtcReader<R> {
         info: &XtcFrameInfo,
         destination: &mut FrameBuffer,
     ) -> Result<(), TrajectoryIoError> {
-        let mut data = FrameData::new(Quantity::new(positions, NANOMETER))
-            .with_time(Quantity::new(info.time, PICOSECOND))
+        let mut data = FrameData::new(positions)
+            .with_time(Time::from_ps(info.time))
             .with_step(info.step);
         if let Some(cell) = info.cell {
             data = data.with_cell(cell);
@@ -942,7 +959,7 @@ impl<'a> CheckedByteBuffer<'a> {
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::Compressed(Compressed::EndsBeforeLastAtom),
+                Reason::new("The compressed coordinates end before the last atom."),
             )
         })?;
         self.index += 1;
@@ -988,7 +1005,7 @@ pub(super) fn decode_compressed_payload(
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::Compressed(Compressed::SpanTooWide),
+                Reason::new("The compressed coordinates span more than the decoder supports."),
             )
         })?;
         sizes[axis] = u32::try_from(span)
@@ -1001,7 +1018,9 @@ pub(super) fn decode_compressed_payload(
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     frame_index,
-                    Reason::AddressRange(Part::CompressedSize),
+                    Reason::new(
+                        "The compressed coordinates' size exceeds this platform's address range.",
+                    ),
                 )
             })?;
     }
@@ -1015,7 +1034,9 @@ pub(super) fn decode_compressed_payload(
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     frame_index,
-                    Reason::Compressed(Compressed::Axis32Bit),
+                    Reason::new(
+                        "A compressed axis needs 32-bit values. The decoder does not support them.",
+                    ),
                 ));
             }
         }
@@ -1052,7 +1073,7 @@ pub(super) fn decode_compressed_payload(
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::Compressed(Compressed::OutsideDeclaredBounds),
+                        Reason::new("A compressed coordinate is outside the declared bounds."),
                     ));
                 }
                 decoded[axis] = value as i32;
@@ -1079,7 +1100,7 @@ pub(super) fn decode_compressed_payload(
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::Compressed(Compressed::ExceedsDeclaredBounds),
+                        Reason::new("A compressed coordinate exceeds the declared bounds."),
                     )
                 })?;
         }
@@ -1112,7 +1133,9 @@ pub(super) fn decode_compressed_payload(
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::AddressRange(Part::CompressedRunAtomCount),
+                        Reason::new(
+                            "A compressed run's atom count exceeds this platform's address range.",
+                        ),
                     )
                 })?;
             if emitted_atoms > atom_count - read_atoms {
@@ -1122,7 +1145,7 @@ pub(super) fn decode_compressed_payload(
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     frame_index,
-                    Reason::Compressed(Compressed::RunPastAtomCount),
+                    Reason::new("A compressed run extends past the declared atom count."),
                 ));
             }
             let small_size = u32::try_from(XTC_MAGIC_INTS[small_index])
@@ -1149,7 +1172,9 @@ pub(super) fn decode_compressed_payload(
                                 TrajectoryIoOperation::ReadFrame,
                                 source_label,
                                 frame_index,
-                                Reason::Compressed(Compressed::RunExceedsBounds),
+                                Reason::new(
+                                    "A compressed run's coordinate exceeds the declared bounds.",
+                                ),
                             )
                         })?;
                 }
@@ -1186,7 +1211,9 @@ pub(super) fn decode_compressed_payload(
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::Compressed(Compressed::SmallIndexBelowTable),
+                        Reason::new(
+                            "The compressed coordinates' small index drops below the table.",
+                        ),
                     ));
                 }
                 small_index -= 1;
@@ -1205,7 +1232,9 @@ pub(super) fn decode_compressed_payload(
                         TrajectoryIoOperation::ReadFrame,
                         source_label,
                         frame_index,
-                        Reason::Compressed(Compressed::SmallIndexAboveTable),
+                        Reason::new(
+                            "The compressed coordinates' small index rises above the table.",
+                        ),
                     ));
                 }
                 small_index += 1;
@@ -1223,7 +1252,7 @@ pub(super) fn decode_compressed_payload(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame_index,
-            Reason::Compressed(Compressed::TrailingBytes),
+            Reason::new("The compressed coordinates have unused trailing bytes."),
         ));
     }
     let trailing_mask = if state.last_bits == 0 {
@@ -1238,7 +1267,7 @@ pub(super) fn decode_compressed_payload(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame_index,
-            Reason::Compressed(Compressed::TrailingBits),
+            Reason::new("The compressed coordinates have nonzero trailing bits."),
         ));
     }
     Ok(())
@@ -1258,7 +1287,7 @@ pub(super) fn decode_checked_bits(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame_index,
-            Reason::Compressed(Compressed::ValueOver32Bits),
+            Reason::new("A compressed value needs more than 32 bits."),
         ));
     }
     let mask = if count == 32 {
@@ -1305,7 +1334,7 @@ pub(super) fn push_checked_coordinate(
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::NotFinite(Part::DecodedCoordinate),
+                Reason::new("A decoded coordinate is not finite."),
             ));
         }
         output.push(value);
@@ -1326,7 +1355,7 @@ pub(super) fn validate_decoded_count(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame_index,
-            Reason::Compressed(Compressed::AtomCountDiffers),
+            Reason::new("The compressed coordinates decode to fewer or more atoms than declared."),
         ));
     }
     Ok(())
@@ -1386,7 +1415,7 @@ pub(super) fn decode_checked_triplet(
                     TrajectoryIoOperation::ReadFrame,
                     source_label,
                     frame_index,
-                    Reason::Compressed(Compressed::TripleExceedsBounds),
+                    Reason::new("A compressed coordinate triple exceeds its bounds."),
                 ));
             }
             encoded[index] = quotient as u8;
@@ -1401,7 +1430,7 @@ pub(super) fn decode_checked_triplet(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame_index,
-            Reason::Compressed(Compressed::XExceedsBounds),
+            Reason::new("A compressed x coordinate exceeds its bounds."),
         ));
     }
     let mut x = [0_u8; 4];
@@ -1416,7 +1445,7 @@ pub(super) fn decode_checked_triplet(
                 TrajectoryIoOperation::ReadFrame,
                 source_label,
                 frame_index,
-                Reason::Compressed(Compressed::OutsideBounds),
+                Reason::new("A compressed coordinate is outside its bounds."),
             ));
         }
     }
@@ -1436,7 +1465,7 @@ pub(super) fn decode_cell(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             frame,
-            Reason::BoxNotFinite,
+            Reason::new("The box holds a value that is not finite."),
         ));
     }
     let vectors = [
@@ -1461,7 +1490,7 @@ pub(super) fn read_nbytes<R: Read>(
         TrajectoryIoOperation::ReadFrame,
         source_label,
         Some(frame),
-        Reason::Truncated(Part::CompressedByteCount),
+        Reason::new("The compressed-byte count is truncated."),
     )?;
     let value = match magic {
         XtcMagic::Xtc1995 => u64::from(u32::from_be_bytes(bytes[..4].try_into().expect("u32"))),
@@ -1473,7 +1502,7 @@ pub(super) fn read_nbytes<R: Read>(
             TrajectoryIoOperation::ReadFrame,
             source_label,
             Some(frame),
-            Reason::AddressRange(Part::CompressedByteCount),
+            Reason::new("The compressed-byte count exceeds this platform's address range."),
         )
     })
 }

@@ -13,7 +13,6 @@ use super::{
 };
 use crate::molecule::{AtomId, Molecule};
 use crate::perception::{prepare, PreparationPolicy};
-use crate::units::{Quantity, CANONICAL_CHARGE_UNIT};
 use parameters::{parameters, Parameters};
 
 /// Bohr per picometre, the unit of the tabulated covalent radii.
@@ -85,7 +84,7 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// let topology = kekule::smiles::to_topology("Cl[Zn]Cl")?;
 /// let charges = charges::assign(&EeqGraph, topology)?;
-/// let [chlorine, zinc, other] = charges.charges().value() else {
+/// let [chlorine, zinc, other] = charges.charges() else {
 ///     unreachable!("zinc chloride has three atoms");
 /// };
 /// assert!((zinc - 0.5009).abs() < 1e-4);
@@ -113,7 +112,7 @@ impl ChargeModel for EeqGraph {
         ComputedCharges::per_definition(system.topology(), |definition| {
             let charges = molecule_charges(definition.molecule())?;
             Ok::<_, ChargeModelError>(DefinitionCharges::new(
-                Quantity::new(charges, CANONICAL_CHARGE_UNIT),
+                charges,
                 ChargeOrigin::new(Self::NAME),
             ))
         })

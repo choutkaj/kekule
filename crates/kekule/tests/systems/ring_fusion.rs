@@ -6,17 +6,14 @@ use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::structure::placement::{ideal_bond_length, FragmentKind, PlacementError};
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditBondId, PrunedStereo};
-use kekule::units::{Quantity, ANGSTROM, NANOMETER};
+use kekule::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A draft holding the library fragment `name` alone, with its hydrogens.
 fn placed(name: &str) -> StructureEditor {
     let mut editor = StructureEditor::new();
     editor
-        .place_fragment(
-            fragment(name).unwrap(),
-            Quantity::new(Point3::origin(), NANOMETER),
-        )
+        .place_fragment(fragment(name).unwrap(), Point3::origin())
         .unwrap();
     editor
 }
@@ -50,9 +47,7 @@ fn point(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
     editor
         .position(atom)
         .unwrap()
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value()
+        .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
 /// The torsion of four points, in degrees.
@@ -71,9 +66,7 @@ fn angstroms(structure: &Structure, index: usize) -> Point3 {
         .positions()
         .get(index)
         .unwrap()
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value()
+        .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
 /// The canonical SMILES of the one molecule of `structure`, with its
@@ -141,9 +134,7 @@ fn assert_sensible_geometry(structure: &Structure, label: &str) {
         let [first, second] = bond.atoms().map(|atom| atom.element());
         let single = ideal_bond_length(first, second, BondOrder::Single)
             .unwrap()
-            .into_unit(ANGSTROM)
-            .unwrap()
-            .into_value();
+            .as_angstrom();
         let ratio = length / single;
         assert!(
             (0.85..1.12).contains(&ratio),
@@ -250,12 +241,9 @@ fn snapshot(editor: StructureEditor) -> Snapshot {
 fn drafted(text: &str, points: &[Point3]) -> StructureEditor {
     let topology = smiles::to_topology(text).unwrap();
     assert_eq!(topology.atom_count(), points.len());
-    Structure::new(
-        topology,
-        Positions::new(Quantity::new(points.to_vec(), NANOMETER)).unwrap(),
-    )
-    .unwrap()
-    .into_editor()
+    Structure::new(topology, Positions::from_nm(points.to_vec()).unwrap())
+        .unwrap()
+        .into_editor()
 }
 
 /// The point bonded to `c` at `length` with the angle `b`â€“`c`â€“new and the

@@ -1,5 +1,8 @@
 //! Interprets XYZ frames as structures whose connectivity is inferred from
 //! interatomic distances.
+use crate::algorithms::{
+    covalent_bonding_radius, FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
@@ -16,15 +19,12 @@ use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 use crate::structure::{Geometry, Positions, Structure, StructureBuilder, StructureSet};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, Unit, ANGSTROM};
+use crate::units::{Length, Quantity, Unit, ANGSTROM, CANONICAL_LENGTH_UNIT};
 
 use super::atom_line::element_of_token;
 use super::frame::XyzFault;
 use super::{XyzAtom, XyzDocument, XyzFrame};
 use crate::algorithms::is_metal;
-use crate::io::macromolecular::connectivity::{
-    covalent_bonding_radius, FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
-};
 
 /// The distance, in ångström, added to the sum of two covalent radii within
 /// which two atoms always bond.
@@ -263,16 +263,16 @@ impl XyzInferredBond {
     }
 
     /// The interatomic distance.
-    pub fn distance(&self) -> Quantity<f64> {
-        Quantity::new(self.distance, ANGSTROM)
+    pub fn distance(&self) -> Length {
+        Length::from_angstrom(self.distance)
     }
 
     /// The bonding cutoff for the pair: the sum of both covalent radii and
     /// the pair's tolerance, [`XyzInterpretationReport::long_bond_tolerance`]
     /// or, between a metal and a carbon,
     /// [`XyzInterpretationReport::metal_carbon_bond_tolerance`].
-    pub fn cutoff(&self) -> Quantity<f64> {
-        Quantity::new(self.cutoff, ANGSTROM)
+    pub fn cutoff(&self) -> Length {
+        Length::from_angstrom(self.cutoff)
     }
 }
 
@@ -317,7 +317,7 @@ pub(crate) enum XyzFinding {
         /// The atoms, lower index first.
         atoms: [TopologyAtomIndex; 2],
         /// Their distance.
-        distance: Quantity<f64>,
+        distance: Length,
     },
     /// Two atoms lie within
     /// [`XyzInterpretationReport::long_bond_tolerance`] of bonding distance
@@ -331,7 +331,7 @@ pub(crate) enum XyzFinding {
         /// The atoms, lower index first.
         atoms: [TopologyAtomIndex; 2],
         /// Their distance.
-        distance: Quantity<f64>,
+        distance: Length,
     },
     /// A non-metal atom has more single bonds than any valence it has as a
     /// neutral or singly charged atom, so its distances do not give its
@@ -474,16 +474,12 @@ impl fmt::Display for AtomNumber {
     }
 }
 
-/// A distance in ångströms to two decimals, or in its own unit when it does
-/// not convert.
-struct Distance<'a>(&'a Quantity<f64>);
+/// A distance in ångströms to two decimals.
+struct Distance<'a>(&'a Length);
 
 impl fmt::Display for Distance<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0.value_in(ANGSTROM) {
-            Ok(value) => write!(formatter, "{value:.2} Å"),
-            Err(_) => write!(formatter, "{} {}", self.0.value(), self.0.unit()),
-        }
+        write!(formatter, "{:.2} Å", self.0.as_angstrom())
     }
 }
 
@@ -548,32 +544,32 @@ impl XyzInterpretationReport {
 
     /// The distance added to the sum of covalent radii within which two
     /// atoms other than a metal and a carbon always bond: 0.3 Å.
-    pub fn bond_tolerance(&self) -> Quantity<f64> {
-        Quantity::new(FIRM_BOND_TOLERANCE_ANGSTROM, ANGSTROM)
+    pub fn bond_tolerance(&self) -> Length {
+        Length::from_angstrom(FIRM_BOND_TOLERANCE_ANGSTROM)
     }
 
     /// The distance added to the sum of covalent radii within which two
     /// non-metal atoms bond when their valences allow, and a metal and an
     /// atom other than carbon bond: 0.45 Å.
-    pub fn long_bond_tolerance(&self) -> Quantity<f64> {
-        Quantity::new(LONG_BOND_TOLERANCE_ANGSTROM, ANGSTROM)
+    pub fn long_bond_tolerance(&self) -> Length {
+        Length::from_angstrom(LONG_BOND_TOLERANCE_ANGSTROM)
     }
 
     /// The distance added to the sum of covalent radii within which a metal
     /// and a carbon bond: 0.2 Å.
-    pub fn metal_carbon_bond_tolerance(&self) -> Quantity<f64> {
-        Quantity::new(METAL_CARBON_BOND_TOLERANCE_ANGSTROM, ANGSTROM)
+    pub fn metal_carbon_bond_tolerance(&self) -> Length {
+        Length::from_angstrom(METAL_CARBON_BOND_TOLERANCE_ANGSTROM)
     }
 
     /// The distance at or below which atoms are too close to bond: 0.4 Å.
-    pub fn minimum_bond_distance(&self) -> Quantity<f64> {
-        Quantity::new(MIN_COVALENT_BOND_DISTANCE_ANGSTROM, ANGSTROM)
+    pub fn minimum_bond_distance(&self) -> Length {
+        Length::from_angstrom(MIN_COVALENT_BOND_DISTANCE_ANGSTROM)
     }
 
     /// The covalent radius assumed for an element without a tabulated one:
     /// 0.77 Å.
-    pub fn fallback_covalent_radius(&self) -> Quantity<f64> {
-        Quantity::new(FALLBACK_COVALENT_RADIUS_ANGSTROM, ANGSTROM)
+    pub fn fallback_covalent_radius(&self) -> Length {
+        Length::from_angstrom(FALLBACK_COVALENT_RADIUS_ANGSTROM)
     }
 }
 
@@ -804,8 +800,11 @@ fn push_geometry(
     unit: Unit,
     frame: usize,
 ) -> Result<(), FormatError> {
-    let positions = Positions::from_vec(Quantity::new(points, unit))
-        .map_err(|error| geometry_error(error, frame))?;
+    let factor = unit
+        .conversion_factor_to(CANONICAL_LENGTH_UNIT)
+        .expect("the length unit was checked");
+    let positions =
+        Positions::from_scaled(points, factor).map_err(|error| geometry_error(error, frame))?;
     set.push(Geometry::new(positions), None)
         .map(|_| ())
         .map_err(|error| geometry_error(error, frame))
@@ -1040,11 +1039,12 @@ impl Frame {
                 editor.add_bond(a, b, bond.order).map_err(structure_error)?;
             }
             let molecule = editor.finish().map_err(structure_error)?;
-            let positions = Positions::from_vec(Quantity::new(
-                rows.iter().map(|&row| self.points[row]).collect(),
-                unit,
-            ))
-            .map_err(structure_error)?;
+            let factor = unit
+                .conversion_factor_to(CANONICAL_LENGTH_UNIT)
+                .expect("the length unit was checked");
+            let positions =
+                Positions::from_scaled(rows.iter().map(|&row| self.points[row]).collect(), factor)
+                    .map_err(structure_error)?;
             let atom_ids: Vec<AtomId> = rows.iter().map(|row| local[row]).collect();
             // Atoms carry no names, so chemistry alone decides reuse.
             let labels = vec![(); molecule.atom_count()];
@@ -1376,7 +1376,7 @@ fn resolve_contacts(
         .into_iter()
         .map(|(atoms, distance)| XyzFinding::CloseContact {
             atoms,
-            distance: Quantity::new(distance, ANGSTROM),
+            distance: Length::from_angstrom(distance),
         })
         .collect::<Vec<_>>();
     issues.extend(
@@ -1384,7 +1384,7 @@ fn resolve_contacts(
             .into_iter()
             .map(|(atoms, distance)| XyzFinding::LongContactNotBonded {
                 atoms,
-                distance: Quantity::new(distance, ANGSTROM),
+                distance: Length::from_angstrom(distance),
             }),
     );
     issues.extend(elements.iter().enumerate().filter_map(|(atom, &element)| {

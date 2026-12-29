@@ -19,7 +19,7 @@ molecule.perceive()?;
 molecule.add_hydrogens(Default::default())?;
 let model = NaglModel::ash()?;
 let assigned = model.assign_charges(&molecule)?;
-assert_eq!(assigned.charges().value().len(), molecule.atom_count());
+assert_eq!(assigned.charges().len(), molecule.atom_count());
 assert!(matches!(assigned.source(), NaglSource::Lookup { .. }));
 
 // The same model through Kekule's charge-model contract.

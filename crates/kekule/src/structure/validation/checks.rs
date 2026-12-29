@@ -10,7 +10,7 @@ use crate::structure::placement::{
 };
 use crate::structure::StructureView;
 use crate::topology::{AtomSelection, AtomView, MoleculeClass, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_ANGLE_UNIT, CANONICAL_LENGTH_UNIT, NANOMETER};
+use crate::units::{Angle, Length};
 
 use super::{ValidationError, ValidationIssue, ValidationOptions, ValidationReport};
 
@@ -49,7 +49,7 @@ pub fn validate(
     }
     let scope = Scope {
         topology,
-        positions: view.positions().values().into_value(),
+        positions: view.positions().values(),
         targets: &targets,
         targeted: &targeted,
         options,
@@ -74,7 +74,7 @@ pub fn validate(
 /// What one validation reads.
 struct Scope<'a> {
     topology: &'a Topology,
-    /// In the canonical length unit.
+    /// In nm.
     positions: &'a [Point3],
     /// The target atoms, ascending.
     targets: &'a [usize],
@@ -138,11 +138,11 @@ fn index(atom: usize) -> TopologyAtomIndex {
     TopologyAtomIndex::from_index(atom)
 }
 
-fn length(value: f64) -> Quantity<f64> {
-    Quantity::new(value, CANONICAL_LENGTH_UNIT)
+const fn length(value: f64) -> Length {
+    Length::from_nm(value)
 }
 
-/// The radii of an element, in the canonical length unit, that its least
+/// The radii of an element, in nm, that its least
 /// distances take.
 #[derive(Debug, Clone, Copy)]
 struct Radii {
@@ -155,11 +155,10 @@ struct Radii {
 
 impl Radii {
     fn of(element: Element) -> Self {
-        let nanometers = |radius: Quantity<f64>| radius.value_in(NANOMETER).ok();
         Self {
             metal: element.is_metal(),
-            van_der_waals: element.display_radius().and_then(nanometers),
-            covalent: element.covalent_radius().and_then(nanometers),
+            van_der_waals: element.display_radius().map(Length::as_nm),
+            covalent: element.covalent_radius().map(Length::as_nm),
         }
     }
 
@@ -254,7 +253,7 @@ impl Scope<'_> {
                     continue;
                 }
                 let ideal = ideal_bond_length(atom.element(), other.element(), bond.bond().order())
-                    .and_then(|ideal| ideal.value_in(CANONICAL_LENGTH_UNIT).ok())
+                    .map(Length::as_nm)
                     .filter(|ideal| *ideal > 0.0);
                 let Some(ideal) = ideal else {
                     continue;
@@ -418,7 +417,7 @@ impl Scope<'_> {
                     else {
                         continue;
                     };
-                    let measured = measured.into_value();
+                    let measured = measured.as_radians();
                     let (ideal, off) = ideals
                         .iter()
                         .map(|ideal: &f64| {
@@ -431,8 +430,8 @@ impl Scope<'_> {
                         let (first, last) = (a.min(b), a.max(b));
                         issues.push(ValidationIssue::Angle {
                             atoms: [index(first), index(center), index(last)],
-                            angle: Quantity::new(measured, CANONICAL_ANGLE_UNIT),
-                            ideal: Quantity::new(ideal, CANONICAL_ANGLE_UNIT),
+                            angle: Angle::from_radians(measured),
+                            ideal: Angle::from_radians(ideal),
                         });
                     }
                 }

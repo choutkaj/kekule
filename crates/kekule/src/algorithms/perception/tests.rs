@@ -131,15 +131,12 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
         .expect("left carrier");
     mol.add_bond(right, right_carrier, BondOrder::Single)
         .expect("right carrier");
-    let positions = crate::structure::Positions::new(crate::units::Quantity::new(
-        vec![
-            Point3::new(0.0, 0.0, 0.0),
-            Point3::new(1.0, 0.0, 0.0),
-            Point3::new(0.0, 1.0, 0.0),
-            Point3::new(1.0, -1.0, 0.0),
-        ],
-        crate::units::ANGSTROM,
-    ))
+    let positions = crate::structure::Positions::from_angstrom(vec![
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+        Point3::new(1.0, -1.0, 0.0),
+    ])
     .unwrap();
     let mut molecule = mol.finish().expect("valid molecule");
 

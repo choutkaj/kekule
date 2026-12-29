@@ -174,7 +174,7 @@ fuzz_target!(|data: &[u8]| {
     }
     if let Some(times) = case.index.times() {
         for &frame in &frames {
-            forged.extend_from_slice(&times.value()[frame].to_le_bytes());
+            forged.extend_from_slice(&times[frame].to_le_bytes());
         }
     }
     let checksum = fnv1a(&forged);

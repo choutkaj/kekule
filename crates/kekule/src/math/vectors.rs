@@ -33,6 +33,12 @@ impl Point3 {
     pub fn is_finite(self) -> bool {
         self.x.is_finite() && self.y.is_finite() && self.z.is_finite()
     }
+
+    /// The point with every coordinate multiplied by `factor`, as when
+    /// converting it to another length unit.
+    pub fn scaled(self, factor: f64) -> Self {
+        Self::new(self.x * factor, self.y * factor, self.z * factor)
+    }
 }
 
 impl crate::units::sealed::Sealed for Point3 {}
@@ -105,6 +111,12 @@ impl Vector3 {
     pub fn normalized(self) -> Option<Self> {
         let norm = self.norm();
         (norm.is_finite() && norm > 0.0).then(|| self / norm)
+    }
+
+    /// The vector with every component multiplied by `factor`, as when
+    /// converting it to another length unit.
+    pub fn scaled(self, factor: f64) -> Self {
+        Self::new(self.x * factor, self.y * factor, self.z * factor)
     }
 }
 

@@ -79,7 +79,11 @@ impl<R: Read + Seek> IndexedTrrReader<R> {
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 &inner.source.label,
-                Reason::IndexedFramesWithoutPositions(facts.skipped_frames),
+                Reason::owned(format!(
+                    "The frame index covers {} frames without positions. The \
+                    read options reject them.",
+                    facts.skipped_frames
+                )),
             ));
         }
         inner.precision_mixed = facts.precision_mixed;
@@ -284,7 +288,7 @@ impl<R: Read + Seek> IndexedCodec for TrrReader<R> {
                 TrajectoryIoOperation::ReadFrame,
                 TrajectoryFormat::Trr,
                 &self.source.label,
-                Reason::ScalarWidthDiffers,
+                Reason::new("The frame's scalar width differs from the first frame's."),
             )
             .with_frame(index));
         }
@@ -316,16 +320,11 @@ impl<R: Read + Seek> IndexedCodec for TrrReader<R> {
         let forces = std::mem::take(&mut self.forces);
         let decoded = read?;
         Ok(DecodedGeometry {
-            positions: Quantity::new(positions, NANOMETER),
+            positions,
+            position_scale: 1.0,
             cell: decoded.cell,
-            velocities: decoded
-                .header
-                .has_velocities()
-                .then(|| Quantity::new(velocities, NANOMETER_PER_PICOSECOND)),
-            forces: decoded
-                .header
-                .has_forces()
-                .then(|| Quantity::new(forces, KILOJOULE_PER_MOLE_PER_NANOMETER)),
+            velocities: decoded.header.has_velocities().then_some(velocities),
+            forces: decoded.header.has_forces().then_some(forces),
             owner: Some(self.properties.clone()),
         })
     }

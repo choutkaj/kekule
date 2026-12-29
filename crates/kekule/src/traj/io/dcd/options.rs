@@ -4,9 +4,9 @@ use super::super::{codec_context, FrameTimingPolicy};
 use super::{FIELDS, FORMAT};
 use crate::diagnostics::UnrepresentablePolicy;
 use crate::io::write_policy::{Carries, StatePolicies};
-use crate::traj::trajectory::reason::{Reason, UnitOf};
+use crate::traj::trajectory::reason::Reason;
 use crate::traj::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use crate::units::{Quantity, Unit, CANONICAL_TIME_UNIT};
+use crate::units::Time;
 
 /// Byte order used by DCD record markers and numeric payloads.
 ///
@@ -77,10 +77,12 @@ impl DcdEndian {
 pub enum DcdTimePolicy {
     /// Preserve steps but do not synthesize per-frame time.
     Absent,
-    /// Treat `DELTA` as the duration of one integration step in this unit.
+    /// Treat `DELTA` as the duration of one integration step, counted in
+    /// `unit`.
     HeaderDelta {
-        /// The time unit of `DELTA`.
-        unit: Unit,
+        /// The time one unit of `DELTA` stands for: one picosecond, or the
+        /// AKMA time unit of CHARMM and NAMD files (48.888 fs).
+        unit: Time,
     },
 }
 
@@ -104,7 +106,7 @@ impl DcdReadOptions {
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the
-    /// policy's unit is not a time.
+    /// policy's unit is not a finite, positive time.
     pub fn with_time_policy(
         mut self,
         time_policy: DcdTimePolicy,
@@ -188,40 +190,43 @@ impl DcdWriteOptions {
         step_interval: u64,
     ) -> Result<Self, TrajectoryIoError> {
         if step_interval == 0 {
-            return Err(writer_option_error(Reason::StepIntervalZero));
+            return Err(writer_option_error(Reason::new(
+                "The step interval is zero.",
+            )));
         }
         if start_step > i32::MAX as u64 || step_interval > i32::MAX as u64 {
-            return Err(writer_option_error(Reason::StepSequenceRange));
+            return Err(writer_option_error(Reason::new(
+                "The first step or the step interval exceeds the 32-bit header field.",
+            )));
         }
         self.start_step = start_step;
         self.step_interval = step_interval;
         Ok(self)
     }
 
-    /// Stores `DELTA`, the duration of one step, as an `f32` in the time
-    /// unit of [`DcdTimePolicy::HeaderDelta`], or in the canonical time unit
-    /// for [`DcdTimePolicy::Absent`]. With `HeaderDelta`, every frame time
+    /// Stores `DELTA`, the duration of one step, as an `f32` counted in the
+    /// unit of [`DcdTimePolicy::HeaderDelta`], or in ps for
+    /// [`DcdTimePolicy::Absent`]. With `HeaderDelta`, every frame time
     /// must equal its step times `DELTA` to f32 precision, the precision
     /// `DELTA` has in the file.
     ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when `delta`
-    /// is not a time, or not finite and nonnegative as an `f32`, or the
-    /// policy's unit is not a time.
+    /// is not finite and nonnegative as an `f32`, or the policy's unit is not
+    /// a finite, positive time.
     pub fn with_header_delta(
         mut self,
-        delta: Quantity<f64>,
+        delta: Time,
         time_policy: DcdTimePolicy,
     ) -> Result<Self, TrajectoryIoError> {
         validate_time_policy(time_policy, "DCD writer options")?;
         let unit = header_delta_unit(time_policy);
-        let delta = delta
-            .value_in(unit)
-            .map_err(|error| writer_option_error(Reason::DeltaNotTime).with_source(error))?
-            as f32;
+        let delta = (delta / unit) as f32;
         if !delta.is_finite() || delta < 0.0 {
-            return Err(writer_option_error(Reason::InvalidDelta(delta)));
+            return Err(writer_option_error(Reason::owned(format!(
+                "The time step DELTA is {delta}. It is not a finite, nonnegative number."
+            ))));
         }
         self.delta = delta;
         self.time_policy = time_policy;
@@ -301,9 +306,9 @@ impl DcdWriteOptions {
         self.step_interval
     }
 
-    /// `DELTA` in the unit [`Self::with_header_delta`] stores it in.
-    pub fn delta(&self) -> Quantity<f64> {
-        Quantity::new(f64::from(self.delta), header_delta_unit(self.time_policy))
+    /// The duration of one step that `DELTA` stores.
+    pub fn delta(&self) -> Time {
+        f64::from(self.delta) * header_delta_unit(self.time_policy)
     }
 
     /// How frame times relate to `DELTA`; [`DcdTimePolicy::Absent`] by
@@ -329,11 +334,11 @@ impl DcdWriteOptions {
     }
 }
 
-/// The unit `DELTA` is written in under a time policy.
-pub(super) const fn header_delta_unit(policy: DcdTimePolicy) -> Unit {
+/// The time one unit of `DELTA` stands for under a time policy.
+pub(super) const fn header_delta_unit(policy: DcdTimePolicy) -> Time {
     match policy {
         DcdTimePolicy::HeaderDelta { unit } => unit,
-        DcdTimePolicy::Absent => CANONICAL_TIME_UNIT,
+        DcdTimePolicy::Absent => Time::from_ps(1.0),
     }
 }
 
@@ -342,17 +347,15 @@ pub(super) fn validate_time_policy(
     source_label: &str,
 ) -> Result<(), TrajectoryIoError> {
     if let DcdTimePolicy::HeaderDelta { unit } = policy {
-        unit.conversion_factor_to(CANONICAL_TIME_UNIT)
-            .map_err(|error| {
-                codec_context(
-                    TrajectoryIoErrorKind::InconsistentMetadata,
-                    TrajectoryIoOperation::Open,
-                    Some(FORMAT),
-                    source_label,
-                    Reason::IncompatibleUnit(Some(FORMAT), UnitOf::TimePolicy),
-                )
-                .with_source(error)
-            })?;
+        if !(unit.is_finite() && unit > Time::ZERO) {
+            return Err(codec_context(
+                TrajectoryIoErrorKind::InconsistentMetadata,
+                TrajectoryIoOperation::Open,
+                Some(FORMAT),
+                source_label,
+                Reason::new("The DCD time-policy unit is not a finite, positive time."),
+            ));
+        }
     }
     Ok(())
 }

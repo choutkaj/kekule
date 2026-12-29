@@ -129,10 +129,7 @@
 //!
 //! // Ethanol's heavy atoms, then its hydrogens placed in the same draft.
 //! let topology = smiles::to_topology("CCO")?;
-//! let positions = Positions::new(Quantity::new(
-//!     [Point3::origin(), Point3::new(0.153, 0.0, 0.0), Point3::new(0.2, 0.135, 0.0)],
-//!     NANOMETER,
-//! ))?;
+//! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.153, 0.0, 0.0), Point3::new(0.2, 0.135, 0.0)])?;
 //! let mut editor = Structure::new(topology, positions)?.into_editor();
 //! let atoms = editor.topology().atom_ids().collect::<Vec<_>>();
 //! let report = editor.add_hydrogens(atoms, AddHydrogensOptions::default())?;

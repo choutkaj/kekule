@@ -10,7 +10,7 @@ use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbWriteErrorKind};
 use kekule::structure::{Structure, StructureEditor};
 use kekule::topology::edit::EditAtomId;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 use super::protonation::{
     glycine_pair, heavy, hydrogen, pdb_text, point, read, read_mmcif, read_pdb, read_sequenced,
@@ -80,7 +80,10 @@ fn atom(editor: &StructureEditor, asym: &str, name: &str) -> EditAtomId {
 }
 
 fn position(editor: &StructureEditor, atom: EditAtomId) -> Point3 {
-    editor.position(atom).unwrap().value_in(ANGSTROM).unwrap()
+    editor
+        .position(atom)
+        .unwrap()
+        .scaled(Length::from_nm(1.0).as_angstrom())
 }
 
 #[test]
@@ -222,7 +225,7 @@ fn a_hydrogen_beside_another_atom_keeps_its_bond() {
     let (from, to) = (position(&editor, anchor), position(&editor, other));
     let point = to + (to - from) / (to - from).norm() * 0.97;
     editor
-        .set_position(hydrogen, Quantity::new(point, ANGSTROM))
+        .set_position(hydrogen, point.scaled(Length::from_angstrom(1.0).as_nm()))
         .unwrap();
     let moved = editor.finish().unwrap();
     for reread in round_trips(&moved) {

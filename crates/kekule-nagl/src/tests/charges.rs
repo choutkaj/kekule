@@ -32,15 +32,15 @@ fn lookup_and_inference_paths_charge_any_size() {
         assignment.charges,
         model.infer_charges(&large).unwrap().charges
     );
-    assert!(assignment.charges.value().iter().sum::<f64>().abs() < 1e-10);
+    assert!(assignment.charges.iter().sum::<f64>().abs() < 1e-10);
     // Regression: inference had a 4096-atom cap.
     let mut oversized = molecule(&"C".repeat(1500));
     oversized.perceive().unwrap();
     oversized.add_hydrogens(Default::default()).unwrap();
     assert!(oversized.atom_count() > 4096);
     let assignment = model.assign_charges(&oversized).unwrap();
-    assert_eq!(assignment.charges.value().len(), oversized.atom_count());
-    assert!(assignment.charges.value().iter().sum::<f64>().abs() < 1e-10);
+    assert_eq!(assignment.charges.len(), oversized.atom_count());
+    assert!(assignment.charges.iter().sum::<f64>().abs() < 1e-10);
     assert_eq!(
         model.atom_features(&oversized).unwrap().len(),
         oversized.atom_count()

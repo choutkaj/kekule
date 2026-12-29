@@ -1,11 +1,12 @@
 //! The findings of one structure's reading as [`Issue`]s: each gets its
 //! severity, and the residues, atoms and lines it names in the source
 //! become the residues and atoms of the structure.
+use crate::provenance::StructureProvenance;
 use std::collections::BTreeMap;
 
 use super::altloc::SourceResidueId;
 use super::crystal::CrystalFinding;
-use super::types::{ConnectionResolutionReason, Finding, StructureProvenance};
+use super::types::{ConnectionResolutionReason, Finding};
 use crate::diagnostics::{counted, Issue, Severity, SourceLocation};
 use crate::structure::Structure;
 use crate::topology::{ResidueId, TopologyAtomIndex};

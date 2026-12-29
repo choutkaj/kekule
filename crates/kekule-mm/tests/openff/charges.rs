@@ -29,16 +29,12 @@ fn native_charges_match_external_reference() {
             let q = expected[a.atom_map().unwrap().get() as usize - 1]["charge"]
                 .as_f64()
                 .unwrap();
-            assert!(
-                (p.charges().value()[i] - q).abs() <= 5e-5,
-                "{}",
-                r["input"]["id"]
-            );
+            assert!((p.charges()[i] - q).abs() <= 5e-5, "{}", r["input"]["id"]);
         }
-        assert!((p.charges().value().iter().sum::<f64>() - m.formal_charge() as f64).abs() < 1e-10);
+        assert!((p.charges().iter().sum::<f64>() - m.formal_charge() as f64).abs() < 1e-10);
         // The same charges pass Kekule's charge contract unchanged.
         let checked = p.to_partial_charges().unwrap();
-        assert_eq!(*checked.charges().value(), p.charges().value().as_slice());
+        assert_eq!(checked.charges(), p.charges());
         let origin = &checked.origins()[0];
         // NAGL charges carry the same ID and detail as `kekule-nagl` gives.
         assert_eq!(origin.model().as_str(), "openff.nagl");
@@ -65,7 +61,7 @@ fn native_charges_match_external_reference() {
             ff.parameterize_molecule(m.clone(), &model)
                 .unwrap()
                 .charges()
-                .clone()
+                .to_vec()
         })
         .collect();
     std::thread::scope(|scope| {
@@ -77,7 +73,7 @@ fn native_charges_match_external_reference() {
                         ff.parameterize_molecule(m.clone(), &model)
                             .unwrap()
                             .charges(),
-                        q
+                        q.as_slice()
                     );
                     assert_eq!(*m, before);
                 }

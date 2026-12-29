@@ -1,16 +1,13 @@
 //! TRR precision, lambda policy, and read and write options.
 
 use super::super::frame_state::frame_interval;
-use super::super::{codec_context, FrameTimingPolicy, ZeroBoxPolicy};
-use super::{FIELDS, FORMAT};
+use super::super::{FrameTimingPolicy, ZeroBoxPolicy};
+use super::FIELDS;
 use crate::diagnostics::{UnrepresentablePolicy, UnsupportedContent};
 use crate::io::write_policy::StatePolicies;
 use crate::properties::PropertyKey;
-use crate::traj::trajectory::reason::{Reason, UnitOf};
-use crate::traj::{
-    TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
-};
-use crate::units::{Quantity, PICOSECOND};
+use crate::traj::{TrajectoryFormat, TrajectoryIoError};
+use crate::units::Time;
 
 /// Stable frame-property key used to preserve the GROMACS TRR lambda scalar.
 pub const TRR_LAMBDA_PROPERTY: &str = "gromacs.trr.lambda";
@@ -128,7 +125,7 @@ pub struct TrrWriteOptions {
     pub(super) geometry_metadata: UnrepresentablePolicy,
     pub(super) properties: UnrepresentablePolicy,
     pub(super) frame_timing: FrameTimingPolicy,
-    pub(super) frame_interval: Quantity<f64>,
+    pub(super) frame_interval: Time,
 }
 
 impl Default for TrrWriteOptions {
@@ -139,7 +136,7 @@ impl Default for TrrWriteOptions {
             geometry_metadata: UnrepresentablePolicy::Fail,
             properties: UnrepresentablePolicy::Fail,
             frame_timing: FrameTimingPolicy::Require,
-            frame_interval: Quantity::new(1.0, PICOSECOND),
+            frame_interval: Time::from_ps(1.0),
         }
     }
 }
@@ -186,12 +183,9 @@ impl TrrWriteOptions {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
+    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`](crate::traj::TrajectoryIoErrorKind::InconsistentMetadata) when
     /// `interval` is not a finite, nonnegative time.
-    pub fn with_frame_interval(
-        mut self,
-        interval: Quantity<f64>,
-    ) -> Result<Self, TrajectoryIoError> {
+    pub fn with_frame_interval(mut self, interval: Time) -> Result<Self, TrajectoryIoError> {
         self.frame_interval = frame_interval(TrajectoryFormat::Trr, interval)?;
         Ok(self)
     }
@@ -231,7 +225,7 @@ impl TrrWriteOptions {
 
     /// The time between frames [`FrameTimingPolicy::Number`] gives; 1 ps by
     /// default.
-    pub const fn frame_interval(&self) -> Quantity<f64> {
+    pub const fn frame_interval(&self) -> Time {
         self.frame_interval
     }
 
@@ -249,19 +243,4 @@ impl TrrWriteOptions {
 
 pub(super) fn trr_lambda_key() -> PropertyKey {
     PropertyKey::new(TRR_LAMBDA_PROPERTY).expect("TRR lambda property key is valid")
-}
-
-pub(super) fn writer_unit(
-    source_label: &str,
-    unit: UnitOf,
-    error: impl std::error::Error + Send + Sync + 'static,
-) -> TrajectoryIoError {
-    codec_context(
-        TrajectoryIoErrorKind::InconsistentMetadata,
-        TrajectoryIoOperation::WriteFrame,
-        Some(FORMAT),
-        source_label,
-        Reason::IncompatibleUnit(None, unit),
-    )
-    .with_source(error)
 }

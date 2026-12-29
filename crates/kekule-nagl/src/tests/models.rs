@@ -82,7 +82,7 @@ fn both_models_reproduce_openff_nagl_charges_and_features() {
             let before = molecule.clone();
             if r["inference"]["status"] == "ok" {
                 charges(
-                    model.infer_charges(&molecule).unwrap().charges.value(),
+                    &model.infer_charges(&molecule).unwrap().charges,
                     &r["inference"]["charges"],
                     &molecule,
                     1e-6,
@@ -104,7 +104,7 @@ fn both_models_reproduce_openff_nagl_charges_and_features() {
             }
             if r["assignment"]["status"] == "ok" {
                 charges(
-                    model.assign_charges(&molecule).unwrap().charges.value(),
+                    &model.assign_charges(&molecule).unwrap().charges,
                     &r["assignment"]["charges"],
                     &molecule,
                     5e-5,
@@ -220,7 +220,7 @@ fn bundle_validation_fails_before_charging() {
     .unwrap();
     let permuted = NaglModel::load(&scratch.0).unwrap();
     let p = permuted.assign_charges(&molecule).unwrap();
-    for (&a, &b) in p.charges().value().iter().zip(expected.charges().value()) {
+    for (&a, &b) in p.charges().iter().zip(expected.charges()) {
         close(a, b, 1e-6);
     }
     // A malformed lookup must fail, rather than silently discard surplus charges.

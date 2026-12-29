@@ -479,7 +479,7 @@ impl<'a> Evaluator<'a> {
                     source: Box::new(source),
                 }
             })?;
-        let positions: &[Point3] = view.positions().values().value();
+        let positions: &[Point3] = view.positions().values();
         let root = &reference.root;
         // Atoms the reference selects here are gridded for this structure;
         // host points carry their own grid, shared across structures.
@@ -835,7 +835,7 @@ impl<'a> Evaluator<'a> {
             Field::BFactor | Field::Occupancy => {
                 let view = self.requires_structure(node)?;
                 let values = if matches!(field, Field::BFactor) {
-                    view.b_factors().map(|values| *values.value())
+                    view.b_factors()
                 } else {
                     view.occupancies()
                 };

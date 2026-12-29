@@ -13,11 +13,8 @@ use kekule::alignment::{rmsd, superpose, Geometries};
 use kekule::structure::{Order, OrderPlace};
 use kekule::traj::io::{read_structure_set, write_structure_set};
 use kekule::traj::periodic;
-use kekule::{
-    mmcif,
-    topology::AtomSelection,
-    units::{ANGSTROM, PICOSECOND},
-};
+use kekule::units::Length;
+use kekule::{mmcif, topology::AtomSelection};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args_os().skip(1);
@@ -87,15 +84,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Fit all atoms; substitute a protein/backbone selection for a solvated system.
     let fit = AtomSelection::all(topology.clone());
     superpose(&mut trajectory, 0, &fit, Default::default())?;
-    let rmsd =
-        rmsd(Geometries::new(&trajectory, 0), &fit, Default::default())?.value_in(ANGSTROM)?;
+    let rmsd: Vec<f64> = rmsd(Geometries::new(&trajectory, 0), &fit, Default::default())?
+        .into_iter()
+        .map(|value| Length::from_nm(value).as_angstrom())
+        .collect();
 
     for (index, (frame, rmsd)) in trajectory.iter().zip(rmsd).enumerate() {
         let (time, step) = match frame.place() {
             Some(OrderPlace::Time { time, step }) => (time, step),
             _ => (None, None),
         };
-        let time_ps = time.map(|time| time.value_in(PICOSECOND)).transpose()?;
+        let time_ps = time.map(|time| time.as_ps());
         println!("Frame {index}: time_ps={time_ps:?}, step={step:?}, fitted RMSD={rmsd:.3} A");
     }
     if let Some(path) = output {

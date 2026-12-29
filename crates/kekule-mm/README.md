@@ -5,8 +5,8 @@ Molecular-mechanics systems for topology-bound
 validated description of the classical terms of one topology: harmonic bonds
 and angles, cosine-expansion angles, periodic torsions, inversions,
 Lennard-Jones and Coulomb nonbonded interactions with excluded and scaled
-pairs, distance constraints and masses, all in canonical units. `MmPotential`
-evaluates its energies and exact gradients as a
+pairs, distance constraints and masses, all in fixed units (nm, rad, kJ/mol,
+e, Da). `MmPotential` evaluates its energies and exact gradients as a
 [`kekule-potentials`](https://crates.io/crates/kekule-potentials) `Potential`,
 so it can be minimized and summed with other potentials.
 

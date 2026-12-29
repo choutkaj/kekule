@@ -11,7 +11,6 @@ use crate::structure::{
 };
 use crate::topology::{AtomSelection, InstanceBondId, TopologyAtomIndex};
 use crate::traj::FrameView;
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 use super::{MoleculeImager, TrajectoryUnwrapper};
 
@@ -320,11 +319,9 @@ fn publish(trajectory: &mut StructureSet, positions: Vec<Positions>) -> Result<(
 }
 
 pub(super) fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, PeriodicError> {
-    Positions::new(Quantity::new(points, CANONICAL_LENGTH_UNIT)).map_err(|source| {
-        PeriodicError::Position {
-            frame,
-            source: Box::new(source),
-        }
+    Positions::from_nm(points).map_err(|source| PeriodicError::Position {
+        frame,
+        source: Box::new(source),
     })
 }
 
@@ -346,9 +343,9 @@ impl MoleculePlan {
         for group in &self.groups {
             let delta = center(points, group, frame)? - center(reference, group, frame)?;
             let (_, images) = lattice
-                .nearest_image_canonical(delta)
+                .nearest_image(delta)
                 .map_err(|error| cell_error(error, frame))?;
-            let shift = lattice.cartesian_canonical(images.map(|n| n as f64));
+            let shift = lattice.cartesian(images.map(|n| n as f64));
             for &atom in group {
                 let imaged = points[atom] - shift;
                 if !imaged.is_finite() {
@@ -373,9 +370,9 @@ impl MoleculePlan {
         for group in &self.groups {
             let delta = center(points, group, frame)? - center(reference, group, frame)?;
             let (_, images) = lattice
-                .nearest_image_canonical(delta)
+                .nearest_image(delta)
                 .map_err(|error| cell_error(error, frame))?;
-            let shift = lattice.cartesian_canonical(images.map(|n| n as f64));
+            let shift = lattice.cartesian(images.map(|n| n as f64));
             for &atom in group {
                 points[atom] = points[atom] - shift;
             }
@@ -399,7 +396,7 @@ impl MoleculePlan {
             if anchor {
                 let delta = center(points, group, frame)? - first_center;
                 let shift = lattice
-                    .minimum_image_canonical(delta)
+                    .minimum_image(delta)
                     .map_err(|error| cell_error(error, frame))?
                     - delta;
                 for &atom in group {
@@ -416,10 +413,10 @@ impl MoleculePlan {
             .collect();
         let anchor_center = center(points, &anchor_atoms, frame)?;
         let fractional = lattice
-            .fractional_point_canonical(anchor_center)
+            .fractional_point(anchor_center)
             .map_err(|error| cell_error(error, frame))?;
         let periodic = lattice.periodic_axes();
-        let shift = lattice.cartesian_canonical(std::array::from_fn(|axis| {
+        let shift = lattice.cartesian(std::array::from_fn(|axis| {
             if periodic[axis] {
                 0.5 - fractional[axis]
             } else {
@@ -434,7 +431,7 @@ impl MoleculePlan {
             if !anchor {
                 let delta = center(points, group, frame)? - anchor_center;
                 let shift = lattice
-                    .minimum_image_canonical(delta)
+                    .minimum_image(delta)
                     .map_err(|error| cell_error(error, frame))?
                     - delta;
                 for &atom in group {

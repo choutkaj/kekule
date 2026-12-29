@@ -10,7 +10,6 @@
 //! ```
 //! use kekule::charges::assign;
 //! use kekule::{math::Point3, smiles, structure::{Positions, Structure}};
-//! use kekule::units::{Quantity, NANOMETER};
 //! use kekule_solvation::{AlpbParameters, AlpbPotential};
 //! use kekule_nagl::NaglModel;
 //! use kekule_potentials::Potential;
@@ -21,13 +20,13 @@
 //!     Point3::new(0.0, 0.0, 0.0),
 //!     Point3::new(-0.0757, 0.0586, 0.0),
 //! ];
-//! let positions = Positions::new(Quantity::new(points, NANOMETER))?;
+//! let positions = Positions::from_nm(points)?;
 //! let structure = Structure::new(topology.clone(), positions)?;
 //!
 //! let charges = assign(&NaglModel::ash()?, topology)?;
 //! let water = AlpbPotential::new(&charges, &AlpbParameters::ash(), Default::default())?;
 //! let energy = water.energy(structure.as_structure_view())?;
-//! assert!(energy.total().into_value() < 0.0); // kJ/mol
+//! assert!(energy.total().as_kj_per_mol() < 0.0); // kJ/mol
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

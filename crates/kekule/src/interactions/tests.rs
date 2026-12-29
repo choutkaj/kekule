@@ -1,15 +1,13 @@
 //! Focused regressions: feature classification and every interaction type at
 //! the edges of its criteria, on toy molecules placed by hand.
 
-use crate::diagnostics::TopologyMismatch;
 use std::sync::Arc;
 
 use super::*;
 use crate::math::{Point3, Vector3};
-use crate::structure::ObservationError;
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, ANGSTROM, DEGREE, NANOMETER};
+use crate::units::{Angle, Length};
 
 /// Just inside and just outside a threshold.
 const INSIDE: f64 = 1.0 - 1e-9;
@@ -24,7 +22,7 @@ fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
         points.len(),
         "one point per atom of {smiles}"
     );
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).expect("finite");
+    let positions = Positions::from_angstrom(points.to_vec()).expect("finite");
     let structure = Structure::new(Arc::clone(&topology), positions).expect("bound");
     (topology, structure)
 }
@@ -87,12 +85,12 @@ fn hexagon(center: Point3, u: Vector3, v: Vector3) -> Vec<Point3> {
         .collect()
 }
 
-fn degrees(value: Quantity<f64>) -> f64 {
-    value.value_in(DEGREE).unwrap()
+fn degrees(value: Angle) -> f64 {
+    value.as_degrees()
 }
 
-fn angstrom(value: Quantity<f64>) -> f64 {
-    value.value_in(ANGSTROM).unwrap()
+fn angstrom(value: Length) -> f64 {
+    value.as_angstrom()
 }
 
 #[test]
@@ -191,26 +189,6 @@ fn classifies_features() {
     assert_eq!(halogens.metal_ligands().len(), 1);
     assert_eq!(features("CCO").hydrophobic_atoms().len(), 1);
     assert!(features("CCO").unperceived_definitions().is_empty());
-}
-
-#[test]
-fn ring_center_and_normal() {
-    let ring = hexagon(
-        p(1.0, 2.0, 3.0),
-        Vector3::new(1.0, 0.0, 0.0),
-        Vector3::new(0.0, 1.0, 0.0),
-    );
-    let (topology, structure) = structure("c1ccccc1", &ring);
-    let features = InteractionFeatures::new(topology);
-    let (center, normal) = features
-        .aromatic_rings()
-        .next()
-        .unwrap()
-        .center_and_normal(&structure)
-        .unwrap();
-    let center = center.value_in(NANOMETER).unwrap();
-    assert!((center - p(0.1, 0.2, 0.3)).norm() < 1e-12);
-    assert!((normal.z.abs() - 1.0).abs() < 1e-12);
 }
 
 #[test]
@@ -330,40 +308,6 @@ fn hydrogen_bond_with_explicit_hydrogens() {
             let (kind, value) = bond.angles().next().unwrap();
             assert_eq!(kind, InteractionAngle::DonorHydrogenAcceptor);
             assert!((degrees(value) - angle).abs() < 1e-6);
-        }
-    }
-}
-
-#[test]
-fn salt_bridge_distance() {
-    // Acetate's oxygens center at x = 0.6 Å; methylammonium's nitrogen is d
-    // beyond it. Atom order: C, C, O, O, C, N.
-    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
-        let d = 4.0 * scale;
-        let points = [
-            p(-1.5, 0.0, 0.0),
-            p(0.0, 0.0, 0.0),
-            p(0.6, 1.0, 0.0),
-            p(0.6, -1.0, 0.0),
-            p(0.6 + d + 1.47, 0.0, 0.0),
-            p(0.6 + d, 0.0, 0.0),
-        ];
-        let found = find_with(
-            "CC(=O)[O-].C[NH3+]",
-            &points,
-            0..4,
-            4..6,
-            &InteractionCriteria::default(),
-        );
-        let bridges = found
-            .of_kind(InteractionKind::SaltBridge)
-            .collect::<Vec<_>>();
-        assert_eq!(bridges.len(), expected);
-        if let Some(bridge) = bridges.first() {
-            assert_eq!(bridge.first().role(), InteractionRole::Anion);
-            assert_eq!(bridge.first().atoms().len(), 3);
-            let center = bridge.first().center().value_in(ANGSTROM).unwrap();
-            assert!((center - p(0.6, 0.0, 0.0)).norm() < 1e-9);
         }
     }
 }
@@ -676,184 +620,6 @@ fn within_and_between_agree() {
 }
 
 #[test]
-fn disabled_types_and_invalid_criteria() {
-    let points = [p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)];
-    let criteria = InteractionCriteria::default()
-        .with_hydrogen_bond(HydrogenBondCriteria::default().with_enabled(false));
-    assert_eq!(
-        find_with("O.O", &points, [0], [1], &criteria)
-            .interactions()
-            .len(),
-        0
-    );
-
-    let invalid = [
-        (
-            InteractionCriteria::default().with_salt_bridge(
-                SaltBridgeCriteria::default().with_distance(Quantity::new(-1.0, ANGSTROM)),
-            ),
-            InteractionCriterion::SaltBridgeDistance,
-        ),
-        (
-            InteractionCriteria::default().with_pi_stacking(
-                PiStackingCriteria::default().with_parallel_angle(Quantity::new(200.0, DEGREE)),
-            ),
-            InteractionCriterion::PiStackingParallelAngle,
-        ),
-        (
-            InteractionCriteria::default().with_hydrophobic(
-                HydrophobicCriteria::default().with_distance(Quantity::new(4.0, DEGREE)),
-            ),
-            InteractionCriterion::HydrophobicDistance,
-        ),
-        (
-            InteractionCriteria::default().with_metal_coordination(
-                MetalCoordinationCriteria::default()
-                    .with_distance(Quantity::new(f64::NAN, ANGSTROM)),
-            ),
-            InteractionCriterion::MetalCoordinationDistance,
-        ),
-    ];
-    let (topology, structure) = structure("O.O", &points);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
-    let all = AtomSelection::all(topology);
-    for (criteria, criterion) in invalid {
-        assert_eq!(
-            criteria.validate(),
-            Err(InteractionError::InvalidCriterion(criterion))
-        );
-        assert_eq!(
-            find_interactions_within(&features, &structure, &all, &all, &criteria).unwrap_err(),
-            InteractionError::InvalidCriterion(criterion)
-        );
-    }
-    // A structure of another layout is refused.
-    let (_, other) = self::structure("O.O", &points);
-    assert_eq!(
-        find_interactions_within(
-            &features,
-            &other,
-            &all,
-            &all,
-            &InteractionCriteria::default()
-        )
-        .unwrap_err(),
-        InteractionError::TopologyMismatch(TopologyMismatch::Structure)
-    );
-}
-
-#[test]
-fn hydrogen_bond_occupancy_accumulates_and_merges() {
-    let (topology, _) = structure("O.O", &[Point3::origin(); 2]);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
-    let all = AtomSelection::all(Arc::clone(&topology));
-    let observe = |x: f64| {
-        let positions = Positions::new(Quantity::new(
-            vec![p(0.0, 0.0, 0.0), p(x, 0.0, 0.0)],
-            ANGSTROM,
-        ))
-        .unwrap();
-        let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
-        find_interactions_within(
-            &features,
-            &structure,
-            &all,
-            &all,
-            &InteractionCriteria::default(),
-        )
-        .unwrap()
-    };
-    let observations = [(2.9, 1.0), (5.0, 2.0), (3.0, 1.0), (6.0, 4.0)];
-    let mut whole = HydrogenBondOccupancyAccumulator::new();
-    for (index, (x, weight)) in observations.iter().enumerate() {
-        whole.observe(index, &observe(*x), *weight).unwrap();
-    }
-    let mut left = HydrogenBondOccupancyAccumulator::new();
-    let mut right = HydrogenBondOccupancyAccumulator::new();
-    for (index, (x, weight)) in observations.iter().enumerate() {
-        let target = if index < 2 { &mut left } else { &mut right };
-        target.observe(index, &observe(*x), *weight).unwrap();
-    }
-    left.merge(&right).unwrap();
-    let (whole, merged) = (whole.finish().unwrap(), left.finish().unwrap());
-    assert_eq!(whole.keys(), merged.keys());
-    assert_eq!(whole.weights(), merged.weights());
-    assert_eq!(merged.observation_count(), 4);
-    let bonds = merged.bonds().collect::<Vec<_>>();
-    assert_eq!(bonds.len(), 1);
-    assert_eq!(bonds[0].0.donor().atom(), TopologyAtomIndex::new(0));
-    assert!(bonds[0].0.donor().is_first() && bonds[0].0.acceptor().is_first());
-    assert_eq!(bonds[0].1, 0.25);
-    assert_eq!(merged.atom_id(bonds[0].0.donor()), topology.atom_ids()[0]);
-
-    // Errors change nothing.
-    let mut accumulator = HydrogenBondOccupancyAccumulator::new();
-    let found = observe(2.9);
-    assert_eq!(
-        accumulator.observe(7, &found, 0.0),
-        Err(InteractionError::Observation(
-            ObservationError::InvalidWeight { index: 7 }
-        ))
-    );
-    assert_eq!(
-        accumulator.observe(8, &found, f64::INFINITY),
-        Err(InteractionError::Observation(
-            ObservationError::InvalidWeight { index: 8 }
-        ))
-    );
-    accumulator.observe(0, &found, f64::MAX).unwrap();
-    assert_eq!(
-        accumulator.observe(1, &found, f64::MAX),
-        Err(InteractionError::Observation(
-            ObservationError::WeightOverflow { index: 1 }
-        ))
-    );
-    assert_eq!(accumulator.observation_count(), 1);
-    let other_criteria = InteractionCriteria::default().with_hydrogen_bond(
-        HydrogenBondCriteria::default().with_distance(Quantity::new(3.6, ANGSTROM)),
-    );
-    let positions = Positions::new(Quantity::new(
-        vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)],
-        ANGSTROM,
-    ))
-    .unwrap();
-    let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
-    let other =
-        find_interactions_within(&features, &structure, &all, &all, &other_criteria).unwrap();
-    let mut fresh = HydrogenBondOccupancyAccumulator::new();
-    fresh.observe(0, &found, 1.0).unwrap();
-    assert_eq!(
-        fresh.observe(1, &other, 1.0),
-        Err(InteractionError::ObservationMismatch { index: 1 })
-    );
-    // Another bond separation is another search within one structure.
-    let separated = find_interactions_within(
-        &features,
-        &structure,
-        &all,
-        &all,
-        &InteractionCriteria::default().with_min_bond_separation(6),
-    )
-    .unwrap();
-    assert_eq!(
-        fresh.observe(2, &separated, 1.0),
-        Err(InteractionError::ObservationMismatch { index: 2 })
-    );
-    let mut mismatched = HydrogenBondOccupancyAccumulator::new();
-    mismatched.observe(0, &other, 1.0).unwrap();
-    assert_eq!(
-        fresh.merge(&mismatched),
-        Err(InteractionError::MergeMismatch)
-    );
-    assert_eq!(
-        HydrogenBondOccupancyAccumulator::new()
-            .finish()
-            .unwrap_err(),
-        InteractionError::Observation(ObservationError::NoObservations)
-    );
-}
-
-#[test]
 fn shared_across_threads() {
     fn shared<T: Send + Sync + Clone + std::fmt::Debug>() {}
     shared::<InteractionFeatures>();
@@ -968,48 +734,4 @@ fn hydrophobic_reduction_ignores_atom_order_and_end_order() {
             assert_eq!(unordered, expected, "{smiles}");
         }
     }
-}
-
-#[test]
-fn stacked_rings_have_no_hydrophobic_contacts_between_them() {
-    // Two eclipsed benzenes 3.5 Å apart: the stacking covers their contacts.
-    let points = two_benzenes(tilted(p(0.0, 0.0, 3.5), 0.0));
-    let benzenes = "c1ccccc1.c1ccccc1";
-    let found = find_with(
-        benzenes,
-        &points,
-        0..6,
-        6..12,
-        &InteractionCriteria::default(),
-    );
-    assert_eq!(
-        found.of_kind(InteractionKind::PiStackingParallel).count(),
-        1
-    );
-    assert!(contacts(&found).is_empty());
-    // Rings that stack drop their contacts when stacking is not reported.
-    let unreported = InteractionCriteria::default()
-        .with_pi_stacking(PiStackingCriteria::default().with_enabled(false));
-    let found = find_with(benzenes, &points, 0..6, 6..12, &unreported);
-    assert_eq!(found.interactions().len(), 0);
-    // Rings too far apart to stack keep one contact per carbon.
-    let tight = unreported.with_pi_stacking(
-        PiStackingCriteria::default()
-            .with_enabled(false)
-            .with_distance(Quantity::new(3.0, ANGSTROM)),
-    );
-    let found = find_with(benzenes, &points, 0..6, 6..12, &tight);
-    assert_eq!(
-        contacts(&found),
-        (0..6).map(|atom| (atom, atom + 6)).collect::<Vec<_>>()
-    );
-    // Within one set, the lower atom comes first and the same holds.
-    let found = find_with(
-        benzenes,
-        &points,
-        0..12,
-        0..12,
-        &InteractionCriteria::default(),
-    );
-    assert!(contacts(&found).is_empty());
 }

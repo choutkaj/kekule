@@ -1,6 +1,5 @@
 //! Charge provenance: library charges, and the declared NAGL model.
 use kekule::charges::{ChargeDetail, ChargeModelName, ChargeOrigin};
-use kekule::units::Quantity;
 
 /// The detail of an origin named `openff.library`: the LibraryCharges rules
 /// that charged one molecule completely.
@@ -102,6 +101,7 @@ impl DeclaredChargeModel {
 /// Partial charges for one molecule with their provenance.
 #[derive(Debug, Clone)]
 pub(crate) struct ChargeAssignment {
-    pub(crate) charges: Quantity<Vec<f64>>,
+    /// The charges in e.
+    pub(crate) charges: Vec<f64>,
     pub(crate) origin: ChargeOrigin,
 }

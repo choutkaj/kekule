@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::NM_PER_ANGSTROM;
 
 /// Fully verified DCD indexed reader. Random reads leave the fixed-atom
 /// reference coordinates as they are.
@@ -213,7 +214,8 @@ impl<R: Read + Seek> IndexedCodec for DcdReader<R> {
         let positions = std::mem::take(&mut self.positions);
         let decoded = read?;
         Ok(DecodedGeometry {
-            positions: Quantity::new(positions, ANGSTROM),
+            positions,
+            position_scale: NM_PER_ANGSTROM,
             cell: decoded.cell,
             velocities: None,
             forces: None,

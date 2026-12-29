@@ -1,18 +1,16 @@
 //! mmCIF round trips keep each chain's author name and residues, and group
 //! the instances of one chemical component into one entity.
 
-use kekule::macromolecular::{
-    EntityKind, ModelSelection, StructureInterpretOptions, StructureInterpretation,
-};
+use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
 use kekule::molecule::{Atom, AtomId, BondOrder, Element, MoleculeEditor};
 use kekule::pdb;
+use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure, StructureEditor};
 use kekule::topology::{AtomSiteMetadata, MoleculeClass};
-use kekule::units::{Quantity, ANGSTROM};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A coordinate record of atom `name` of residue `residue` `sequence`, with
@@ -336,7 +334,7 @@ fn a_site_without_an_author_id_takes_the_one_its_chain_states() {
             .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
             .unwrap();
         let position = Point3::new(5.0 * f64::from(sequence), 0.0, 0.0);
-        let positions = Positions::new(Quantity::new(vec![position], ANGSTROM)).unwrap();
+        let positions = Positions::from_angstrom(vec![position]).unwrap();
         let instance = editor
             .add_molecule(water.finish().unwrap(), &positions)
             .unwrap();
@@ -387,7 +385,7 @@ fn add_ion(
     ion.add_atom(Atom::new(Element::from_symbol(element).unwrap()).with_formal_charge(charge))
         .unwrap();
     let [x, y, z] = position;
-    let positions = Positions::new(Quantity::new(vec![Point3::new(x, y, z)], ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(vec![Point3::new(x, y, z)]).unwrap();
     let molecule = editor
         .add_molecule(ion.finish().unwrap(), &positions)
         .unwrap();
@@ -559,7 +557,7 @@ fn added_instances_of_source_entities_join_them() {
     }
     let points = [[80.0, 0.0, 0.0], [80.96, 0.0, 0.0], [79.76, 0.93, 0.0]]
         .map(|[x, y, z]| Point3::new(x, y, z));
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(points.to_vec()).unwrap();
     editor
         .add_molecule(water.finish().unwrap(), &positions)
         .unwrap();
@@ -700,7 +698,7 @@ fn add_dipeptide(editor: &mut StructureEditor, chain: &str) {
         [6.100, 1.680],
     ]
     .map(|[x, y]| Point3::new(x + 60.0, y, 0.0));
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(points.to_vec()).unwrap();
     let molecule = editor
         .add_molecule(peptide.finish().unwrap(), &positions)
         .unwrap();
@@ -1250,7 +1248,7 @@ fn a_residue_in_a_polymer_asym_without_a_place_fails_the_write() {
         [3.25, 1.5],
     ]
     .map(|[x, y]| Point3::new(x + 60.0, y, 0.0));
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom(points.to_vec()).unwrap();
     let molecule = editor
         .add_molecule(glycine.finish().unwrap(), &positions)
         .unwrap();

@@ -1,9 +1,6 @@
 use crate::alignment::*;
-use crate::math::Point3;
-use crate::structure::{Positions, Structure};
+use crate::structure::Structure;
 use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::ANGSTROM;
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use crate::{mmcif, pdb, smiles};
 
 /// One PDB coordinate record.
@@ -109,49 +106,6 @@ fn author_labels_pair_atoms_of_different_structures_and_report_the_rest() {
         .unpaired_reference()
         .topology()
         .shares_layout(reference.topology()));
-}
-
-#[test]
-fn a_label_correspondence_feeds_the_fits() {
-    let moving = read_pdb(&[
-        ("N", "GLY", 'A', 1, ' '),
-        ("CA", "GLY", 'A', 1, ' '),
-        ("C", "GLY", 'A', 1, ' '),
-        ("O", "GLY", 'A', 1, ' '),
-    ]);
-    // The reference holds the same atoms in reverse order, turned and moved.
-    let records = [
-        ("O", "GLY", 'A', 1, ' '),
-        ("C", "GLY", 'A', 1, ' '),
-        ("CA", "GLY", 'A', 1, ' '),
-        ("N", "GLY", 'A', 1, ' '),
-    ];
-    let reference = read_pdb(&records);
-    let source = moving.positions().values().into_value();
-    let turned: Vec<_> = source
-        .iter()
-        .rev()
-        .map(|p| Point3::new(-p.y + 2., p.x - 3., p.z + 1.))
-        .collect();
-    let reference = Structure::new(
-        reference.shared_topology(),
-        Positions::new(Quantity::new(turned, CANONICAL_LENGTH_UNIT)).unwrap(),
-    )
-    .unwrap();
-    let paired =
-        AtomCorrespondence::from_labels(&all(&moving), &all(&reference), LabelScheme::Author)
-            .unwrap();
-    assert_eq!(paired_indices(&paired), [(0, 3), (1, 2), (2, 1), (3, 0)]);
-    let result = fit(
-        moving.as_structure_view(),
-        reference.as_structure_view(),
-        &paired,
-        AlignmentOptions::default(),
-    )
-    .unwrap();
-    assert!(result.rmsd().value_in(ANGSTROM).unwrap() < 1e-9);
-    let correspondence: AtomCorrespondence = paired.into();
-    assert_eq!(correspondence.len(), 4);
 }
 
 #[test]

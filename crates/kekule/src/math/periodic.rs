@@ -1,7 +1,6 @@
-//! Exact lattice geometry. Cartesian inputs and outputs are length quantities.
+//! Exact lattice geometry. Cartesian inputs and outputs are in nm.
 use super::{PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::failure::{LimitExceeded, Resource};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 /// Maximum lattice images an exact nearest-image search examines.
 pub const MAX_LATTICE_IMAGES: usize = 1_000_000;
@@ -19,19 +18,14 @@ fn image_limit(images: Option<u64>) -> PeriodicCellError {
     ))
 }
 
-fn canonical(vector: Quantity<Vector3>) -> Result<Vector3, PeriodicCellError> {
-    Ok(vector.value_in(CANONICAL_LENGTH_UNIT)?)
-}
-
 /// Prepared reciprocal basis and exact bounded nearest-image search.
 ///
 /// Displacements need no origin. A point's fractional coordinates
 /// ([`Self::fractional_point`]) are taken from the cell's origin.
 ///
 /// Supports rotated, skewed, left-handed, and partially periodic cells. Ties
-/// are deterministic. Cartesian inputs accept any length unit and outputs use the
-/// canonical length unit (nm); fractional coordinates and image indices are
-/// dimensionless. No approximate image fallback
+/// are deterministic. Cartesian inputs and outputs are in nm; fractional
+/// coordinates and image indices are dimensionless. No approximate image fallback
 /// is used when the one-million-candidate bound is exceeded.
 #[derive(Debug, Clone)]
 pub struct Lattice {
@@ -49,7 +43,7 @@ impl Lattice {
     /// [`PeriodicCellError::NumericalFailure`] when the reciprocal basis is
     /// not finite, such as for a nearly degenerate cell.
     pub fn new(cell: PeriodicCell) -> Result<Self, PeriodicCellError> {
-        let [a, b, c] = cell.vectors().into_value();
+        let [a, b, c] = cell.vectors();
         let inverse_volume = 1.0 / a.dot(b.cross(c));
         let reciprocal = [
             b.cross(c) * inverse_volume,
@@ -63,89 +57,17 @@ impl Lattice {
             basis: [a, b, c],
             reciprocal,
             periodic: cell.periodic_axes(),
-            origin: cell.origin().into_value(),
+            origin: cell.origin(),
         })
     }
 
-    /// Fractional coordinates of a point, from the cell's origin.
+    /// Fractional coordinates of a Cartesian vector in nm.
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::Unit`] when `point` is not a length, and
     /// [`PeriodicCellError::NumericalFailure`] when a coordinate is not
     /// finite.
-    pub fn fractional_point(&self, point: Quantity<Point3>) -> Result<[f64; 3], PeriodicCellError> {
-        self.fractional_point_canonical(point.value_in(CANONICAL_LENGTH_UNIT)?)
-    }
-
-    /// Fractional coordinates of a Cartesian vector.
-    ///
-    /// # Errors
-    ///
-    /// [`PeriodicCellError::Unit`] when `vector` is not a length, and
-    /// [`PeriodicCellError::NumericalFailure`] when a coordinate is not
-    /// finite.
-    pub fn fractional(&self, vector: Quantity<Vector3>) -> Result<[f64; 3], PeriodicCellError> {
-        self.fractional_canonical(canonical(vector)?)
-    }
-
-    /// The Cartesian vector of fractional coordinates.
-    pub fn cartesian(&self, fractional: [f64; 3]) -> Quantity<Vector3> {
-        Quantity::new(self.cartesian_canonical(fractional), CANONICAL_LENGTH_UNIT)
-    }
-
-    /// The shortest lattice image of a displacement, translating only along
-    /// periodic axes.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::nearest_image`].
-    pub fn minimum_image(
-        &self,
-        delta: Quantity<Vector3>,
-    ) -> Result<Quantity<Vector3>, PeriodicCellError> {
-        self.minimum_image_canonical(canonical(delta)?)
-            .map(|vector| Quantity::new(vector, CANONICAL_LENGTH_UNIT))
-    }
-
-    /// The shortest lattice image of a displacement and the lattice
-    /// translation, in cell vectors, subtracted to reach it.
-    ///
-    /// Only periodic axes are translated; the index of a non-periodic axis is
-    /// zero.
-    ///
-    /// # Errors
-    ///
-    /// [`PeriodicCellError::Unit`] when `delta` is not a length,
-    /// [`PeriodicCellError::NumericalFailure`] when the search exceeds
-    /// numerical precision or range, and
-    /// [`PeriodicCellError::LimitExceeded`] when more than
-    /// [`MAX_LATTICE_IMAGES`] candidate images would need examination.
-    pub fn nearest_image(
-        &self,
-        delta: Quantity<Vector3>,
-    ) -> Result<(Quantity<Vector3>, [i64; 3]), PeriodicCellError> {
-        self.nearest_image_canonical(canonical(delta)?)
-            .map(|(vector, images)| (Quantity::new(vector, CANONICAL_LENGTH_UNIT), images))
-    }
-
-    /// Shortest nonzero lattice translation along periodic axes.
-    ///
-    /// # Errors
-    ///
-    /// [`PeriodicCellError::NumericalFailure`] when the search exceeds
-    /// numerical precision or range, and
-    /// [`PeriodicCellError::LimitExceeded`] when more than
-    /// [`MAX_LATTICE_IMAGES`] integer candidates would need examination.
-    pub fn shortest_translation(&self) -> Result<Quantity<Vector3>, PeriodicCellError> {
-        self.shortest_translation_canonical()
-            .map(|vector| Quantity::new(vector, CANONICAL_LENGTH_UNIT))
-    }
-
-    pub(crate) fn fractional_canonical(
-        &self,
-        vector: Vector3,
-    ) -> Result<[f64; 3], PeriodicCellError> {
+    pub fn fractional(&self, vector: Vector3) -> Result<[f64; 3], PeriodicCellError> {
         let fractional = self.reciprocal.map(|dual| dual.dot(vector));
         if !fractional.iter().all(|v| v.is_finite()) {
             return Err(PeriodicCellError::NumericalFailure);
@@ -153,40 +75,54 @@ impl Lattice {
         Ok(fractional)
     }
 
-    /// [`Self::fractional_point`] of a point in nm.
-    pub(crate) fn fractional_point_canonical(
-        &self,
-        point: Point3,
-    ) -> Result<[f64; 3], PeriodicCellError> {
-        self.fractional_canonical(point - self.origin)
+    /// Fractional coordinates of a point in nm, from the cell's origin.
+    ///
+    /// # Errors
+    ///
+    /// [`PeriodicCellError::NumericalFailure`] when a coordinate is not
+    /// finite.
+    pub fn fractional_point(&self, point: Point3) -> Result<[f64; 3], PeriodicCellError> {
+        self.fractional(point - self.origin)
     }
 
-    pub(crate) fn cartesian_canonical(&self, fractional: [f64; 3]) -> Vector3 {
+    /// The Cartesian vector, in nm, of fractional coordinates.
+    pub fn cartesian(&self, fractional: [f64; 3]) -> Vector3 {
         self.basis[0] * fractional[0]
             + self.basis[1] * fractional[1]
             + self.basis[2] * fractional[2]
     }
 
-    pub(crate) fn minimum_image_canonical(
-        &self,
-        delta: Vector3,
-    ) -> Result<Vector3, PeriodicCellError> {
-        self.nearest_image_canonical(delta)
-            .map(|(vector, _)| vector)
+    /// The shortest lattice image, in nm, of a displacement in nm,
+    /// translating only along periodic axes.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::nearest_image`].
+    pub fn minimum_image(&self, delta: Vector3) -> Result<Vector3, PeriodicCellError> {
+        self.nearest_image(delta).map(|(vector, _)| vector)
     }
 
-    pub(crate) fn nearest_image_canonical(
-        &self,
-        delta: Vector3,
-    ) -> Result<(Vector3, [i64; 3]), PeriodicCellError> {
-        let fractional = self.fractional_canonical(delta)?;
+    /// The shortest lattice image, in nm, of a displacement in nm, and the
+    /// lattice translation, in cell vectors, subtracted to reach it.
+    ///
+    /// Only periodic axes are translated; the index of a non-periodic axis is
+    /// zero.
+    ///
+    /// # Errors
+    ///
+    /// [`PeriodicCellError::NumericalFailure`] when the search exceeds
+    /// numerical precision or range, and
+    /// [`PeriodicCellError::LimitExceeded`] when more than
+    /// [`MAX_LATTICE_IMAGES`] candidate images would need examination.
+    pub fn nearest_image(&self, delta: Vector3) -> Result<(Vector3, [i64; 3]), PeriodicCellError> {
+        let fractional = self.fractional(delta)?;
         let mut images = [0.0; 3];
         for axis in 0..3 {
             if self.periodic[axis] {
                 images[axis] = checked_image(fractional[axis])?;
             }
         }
-        let mut best = delta - self.cartesian_canonical(images);
+        let mut best = delta - self.cartesian(images);
         let mut best_images = images.map(|n| n as i64);
         let mut best_squared = best.norm_squared();
         if !best_squared.is_finite() {
@@ -231,7 +167,7 @@ impl Lattice {
         for a in bounds[0].0..=bounds[0].1 {
             for b in bounds[1].0..=bounds[1].1 {
                 for c in bounds[2].0..=bounds[2].1 {
-                    let residual = delta - self.cartesian_canonical([a as f64, b as f64, c as f64]);
+                    let residual = delta - self.cartesian([a as f64, b as f64, c as f64]);
                     let squared = residual.norm_squared();
                     if squared < best_squared {
                         best = residual;
@@ -264,7 +200,15 @@ impl Lattice {
     }
 }
 impl Lattice {
-    pub(crate) fn shortest_translation_canonical(&self) -> Result<Vector3, PeriodicCellError> {
+    /// Shortest nonzero lattice translation along periodic axes, in nm.
+    ///
+    /// # Errors
+    ///
+    /// [`PeriodicCellError::NumericalFailure`] when the search exceeds
+    /// numerical precision or range, and
+    /// [`PeriodicCellError::LimitExceeded`] when more than
+    /// [`MAX_LATTICE_IMAGES`] integer candidates would need examination.
+    pub fn shortest_translation(&self) -> Result<Vector3, PeriodicCellError> {
         let mut best = self
             .basis
             .iter()
@@ -304,7 +248,7 @@ impl Lattice {
                     if [a, b, c] == [0; 3] {
                         continue;
                     }
-                    let candidate = self.cartesian_canonical([a as f64, b as f64, c as f64]);
+                    let candidate = self.cartesian([a as f64, b as f64, c as f64]);
                     if candidate.norm() < best.norm() {
                         best = candidate;
                     }

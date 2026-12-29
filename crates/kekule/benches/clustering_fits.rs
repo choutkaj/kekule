@@ -18,7 +18,7 @@ use kekule::mmcif;
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::AtomSelection;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 /// Geometries when none are requested.
 const GEOMETRIES: usize = 400;
@@ -45,10 +45,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let atoms = AtomSelection::for_label_atom_names(topology.clone(), ["CA"])?;
     let points = structure
         .positions()
-        .clone()
-        .into_values()
-        .into_unit(ANGSTROM)?
-        .into_value();
+        .values()
+        .iter()
+        .map(|point| point.scaled(Length::from_nm(1.0).as_angstrom()))
+        .collect::<Vec<_>>();
     let mut set = StructureSet::new(topology.clone());
     let mut random = Random(0x2545_f491_4f6c_dd1d);
     for index in 0..geometries {
@@ -68,15 +68,12 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Point3::new(cos * x - sin * y + offset, sin * x + cos * y, z - offset)
             })
             .collect::<Vec<_>>();
-        set.push(
-            Geometry::new(Positions::new(Quantity::new(moved, ANGSTROM))?),
-            None,
-        )?;
+        set.push(Geometry::new(Positions::from_angstrom(moved)?), None)?;
     }
 
     let executor = ScopedThreads::new(threads);
     let run = || Run::default().with_executor(&executor);
-    let radius = Quantity::new(1.0, ANGSTROM);
+    let radius = Length::from_angstrom(1.0);
     let mut checksum = DefaultHasher::new();
 
     let mut matrix_ms = f64::INFINITY;
@@ -88,7 +85,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         matrix = Some(distances);
     }
     let matrix = matrix.ok_or("no runs")?;
-    for value in *matrix.condensed().value() {
+    for value in matrix.condensed() {
         value.to_bits().hash(&mut checksum);
     }
 

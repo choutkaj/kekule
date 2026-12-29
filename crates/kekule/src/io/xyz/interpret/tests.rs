@@ -102,7 +102,6 @@ fn contacts_match_every_pair() {
 /// Findings number atoms from one, as their issues' messages read.
 #[test]
 fn findings_number_atoms_from_one() {
-    use crate::units::{Quantity, ANGSTROM};
     let atom = TopologyAtomIndex::new;
     let atoms = [atom(1), atom(4)];
     let findings = [
@@ -112,11 +111,11 @@ fn findings_number_atoms_from_one() {
         },
         XyzFinding::CloseContact {
             atoms,
-            distance: Quantity::new(0.314, ANGSTROM),
+            distance: Length::from_angstrom(0.314),
         },
         XyzFinding::LongContactNotBonded {
             atoms,
-            distance: Quantity::new(1.8512, ANGSTROM),
+            distance: Length::from_angstrom(1.8512),
         },
         XyzFinding::ValenceExceeded {
             atom: atom(2),

@@ -14,7 +14,7 @@ use kekule::structure::{
 };
 use kekule::topology::{AtomSelection, Topology, TopologyBondIndex};
 use kekule::traj::FrameView;
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::Time;
 
 fn chain(atoms: usize) -> Arc<Topology> {
     let mut editor = MoleculeEditor::new();
@@ -33,14 +33,14 @@ fn chain(atoms: usize) -> Arc<Topology> {
 
 fn timed(picoseconds: f64, step: u64) -> Option<OrderPlace> {
     Some(OrderPlace::Time {
-        time: Some(Quantity::new(picoseconds, PICOSECOND)),
+        time: Some(Time::from_ps(picoseconds)),
         step: Some(step),
     })
 }
 
 /// A time order with times and steps, without values yet.
 fn time_order() -> Order {
-    let times = Quantity::new(Vec::new(), PICOSECOND);
+    let times = Vec::new();
     Order::Time(TimeAxis::new(Some(times), Some(Vec::new())).unwrap())
 }
 
@@ -53,24 +53,17 @@ fn annotated() -> StructureSet {
         .unwrap();
     for index in 0..4 {
         let mut geometry = Geometry::new(
-            Positions::new(Quantity::new(
-                [
-                    Point3::new(index as f64, 0.0, 0.0),
-                    Point3::new(0.1, 0.0, 0.0),
-                    Point3::new(0.0, 0.1, 0.0),
-                ],
-                NANOMETER,
-            ))
+            Positions::from_nm([
+                Point3::new(index as f64, 0.0, 0.0),
+                Point3::new(0.1, 0.0, 0.0),
+                Point3::new(0.0, 0.1, 0.0),
+            ])
             .unwrap(),
         );
         geometry.set_velocities(Some(Velocities::zeros(3))).unwrap();
         geometry.set_forces(Some(Forces::zeros(3))).unwrap();
         geometry.set_cell(Some(
-            PeriodicCell::orthorhombic(
-                Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-                [true; 3],
-            )
-            .unwrap(),
+            PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap(),
         ));
         let mut properties = geometry.properties_mut();
         properties
@@ -144,9 +137,7 @@ fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() 
     let mut original = annotated();
     let old = original.get(1).unwrap().payload().clone();
     let mut owned = old.clone();
-    owned
-        .set_positions(Quantity::new([Point3::origin(); 3], NANOMETER))
-        .unwrap();
+    owned.set_positions(&[Point3::origin(); 3]).unwrap();
     assert_eq!(original.get(1).unwrap().payload(), &old);
     assert_eq!(owned.properties(), old.properties());
     assert_eq!(owned.velocities(), old.velocities());
@@ -183,9 +174,7 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
         let mut geometry = set.get_mut(0).unwrap();
         assert!(geometry.set_velocities(Some(Velocities::zeros(4))).is_err());
         assert!(geometry.set_forces(Some(Forces::zeros(4))).is_err());
-        assert!(geometry
-            .set_positions(Quantity::new([Point3::origin(); 2], NANOMETER))
-            .is_err());
+        assert!(geometry.set_positions(&[Point3::origin(); 2]).is_err());
         assert!(geometry
             .atom_properties_mut()
             .insert(short, PropertyColumn::Int(vec![None; 2]))
@@ -213,9 +202,7 @@ fn stored_editor_keeps_dimensions_even_after_columns_are_removed_or_editor_is_fo
             .bond_properties_mut()
             .set_value(key, TopologyBondIndex::new(1), Some(PropertyValue::Int(9)))
             .unwrap();
-        geometry
-            .set_positions(Quantity::new([Point3::origin(); 3], NANOMETER))
-            .unwrap();
+        geometry.set_positions(&[Point3::origin(); 3]).unwrap();
         // Invariants do not depend on Drop.
         std::mem::forget(geometry);
     }
@@ -241,29 +228,26 @@ fn consuming_extraction_moves_complete_frames() {
         .iter()
         .map(|frame| {
             (
-                frame.positions().values().value().as_ptr(),
-                frame.velocities().unwrap().values().value().as_ptr(),
-                frame.forces().unwrap().values().value().as_ptr(),
+                frame.positions().values().as_ptr(),
+                frame.velocities().unwrap().values().as_ptr(),
+                frame.forces().unwrap().values().as_ptr(),
             )
         })
         .collect();
     let frames = set.into_geometries().unwrap();
     assert_eq!(frames, expected);
     for (frame, (positions, velocities, forces)) in frames.iter().zip(pointers) {
-        assert_eq!(frame.positions().values().value().as_ptr(), positions);
-        assert_eq!(
-            frame.velocities().unwrap().values().value().as_ptr(),
-            velocities
-        );
-        assert_eq!(frame.forces().unwrap().values().value().as_ptr(), forces);
+        assert_eq!(frame.positions().values().as_ptr(), positions);
+        assert_eq!(frame.velocities().unwrap().values().as_ptr(), velocities);
+        assert_eq!(frame.forces().unwrap().values().as_ptr(), forces);
     }
     let mut set = StructureSet::from_geometries(Arc::clone(&topology), frames).unwrap();
     set.set_order(order).unwrap();
     assert_eq!(set.get(3).unwrap().place(), timed(1.5, 30));
-    let pointer = set.get(0).unwrap().positions().values().value().as_ptr();
+    let pointer = set.get(0).unwrap().positions().values().as_ptr();
     let frames = set.into_geometries().unwrap();
     assert_eq!(frames, expected);
-    assert_eq!(frames[0].positions().values().value().as_ptr(), pointer);
+    assert_eq!(frames[0].positions().values().as_ptr(), pointer);
     assert!(StructureSet::new(topology)
         .into_geometries()
         .unwrap()

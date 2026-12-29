@@ -1,4 +1,7 @@
+use kekule::diagnostics::{DiagnosticKind, SourceLocation};
+use kekule::formats;
 use kekule::mmcif;
+use kekule::units::Length;
 
 const MINIMAL_MMCIF: &str = r#"
 data_demo
@@ -46,9 +49,7 @@ fn orthorhombic_cell(text: &str) -> (Option<[f64; 3]>, Vec<String>) {
         assert_eq!(cell.periodic_axes(), [true; 3]);
         let [a, b, c] = cell
             .vectors()
-            .into_unit(kekule::units::ANGSTROM)
-            .unwrap()
-            .into_value();
+            .map(|vector| vector.scaled(Length::from_nm(1.0).as_angstrom()));
         [a.x, b.y, c.z]
     });
     (cell, omissions)
@@ -144,10 +145,11 @@ duplicate covale A C1 A C2 {order}
 
 #[test]
 fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std::error::Error>> {
-    use kekule::macromolecular::{self, EntityKind, StructureInterpretOptions};
+    use kekule::formats::{self, StructureInterpretOptions};
     use kekule::mmcif::{
         self, MmcifBlock, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
     };
+    use kekule::provenance::EntityKind;
 
     let document = mmcif::parse_str(MINIMAL_MMCIF, Default::default())?;
     assert_eq!(
@@ -241,7 +243,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert_eq!(
         set.reports(),
         document
-            .interpret_structure_set(macromolecular::StructureSetInterpretOptions::default())?
+            .interpret_structure_set(formats::StructureSetInterpretOptions::default())?
             .reports()
     );
     // The one model is the set's one geometry: two carbons 1 A apart.
@@ -255,8 +257,7 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
         positions
             .get(index)
             .unwrap()
-            .value_in(kekule::units::ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
     };
     assert_eq!(x(0).x, 0.0);
     assert!((x(1).x - 1.0).abs() <= 1e-12);
@@ -555,7 +556,7 @@ fn mmcif_connectivity_matches_an_independent_reference() {
 
 /// The atom name and component of an interpreted atom.
 fn atom_label(
-    provenance: &kekule::macromolecular::StructureProvenance,
+    provenance: &kekule::provenance::StructureProvenance,
     atom: kekule::topology::InstanceAtomId,
 ) -> (String, String) {
     let source = provenance
@@ -573,7 +574,7 @@ fn atom_label(
 /// The coordination records of a source as their partners' components and
 /// atom names.
 fn coordination_labels(
-    provenance: &kekule::macromolecular::StructureProvenance,
+    provenance: &kekule::provenance::StructureProvenance,
 ) -> Vec<[(String, String); 2]> {
     provenance
         .coordination()
@@ -944,4 +945,64 @@ fn a_neighbour_too_far_away_is_a_missing_link() {
     assert_eq!(count("which the sequence lists but the model lacks."), 1);
     assert_eq!(count("which the model lacks or places too far away."), 2);
     assert_eq!(messages.len(), 3, "{messages:?}");
+}
+
+const ONE_WATER_SITE: &str = "data_x\nloop_\n_entity.id\n_entity.type\n1 water\nloop_\n_struct_asym.id\n_struct_asym.entity_id\nA 1\nloop_\n_atom_site.type_symbol\n_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n_atom_site.label_entity_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\nO O HOH A 1 1.0 2.0 3.0\n";
+
+#[test]
+fn mmcif_failures_carry_structured_kinds_and_original_lines() {
+    for (input, kind, line) in [
+        ("loop_\n", DiagnosticKind::Syntax, 1),
+        ("data_x\n_a.b 'open\n", DiagnosticKind::Syntax, 2),
+        ("data_x\r\n_a.b 'open\r\n", DiagnosticKind::Syntax, 2),
+        ("data_x\r_a.b 1\r_a.b 2\r", DiagnosticKind::Inconsistent, 3),
+        ("data_x\nloop_\n_a.b\n_a.c\n1\n", DiagnosticKind::Syntax, 5),
+        ("data_x\n_a.b\n;text\n", DiagnosticKind::Syntax, 3),
+    ] {
+        let error = mmcif::parse_str(input, Default::default()).unwrap_err();
+        assert_eq!(
+            (error.kind(), error.location()),
+            (kind, Some(SourceLocation::at_line(line))),
+            "{input:?}: {error}"
+        );
+    }
+    let limited = mmcif::MmcifParseOptions::default().with_max_tokens(2);
+    let error = mmcif::parse_str("data_x\n_a.b 1\n_a.c 2\n", limited).unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (DiagnosticKind::Limit, Some(SourceLocation::at_line(2)))
+    );
+
+    let unknown_element = ONE_WATER_SITE.replace("O O HOH", "Xx O HOH");
+    let error = mmcif::parse_str(&unknown_element, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (
+            DiagnosticKind::InvalidValue,
+            Some(SourceLocation::at_line(19))
+        )
+    );
+    let error = mmcif::parse_str("data_x\n_cell.length_a 1\n", Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (DiagnosticKind::Inconsistent, None)
+    );
+    let error = mmcif::parse_str(ONE_WATER_SITE, Default::default())
+        .unwrap()
+        .interpret_structure_set(
+            formats::StructureSetInterpretOptions::default()
+                .with_model_ids(Some(vec!["9".into()]))
+                .unwrap(),
+        )
+        .unwrap_err();
+    assert_eq!(
+        (error.kind(), error.location()),
+        (DiagnosticKind::Inconsistent, None)
+    );
 }

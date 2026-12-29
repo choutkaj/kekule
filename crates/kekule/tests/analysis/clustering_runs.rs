@@ -13,7 +13,7 @@ use kekule::math::Point3;
 use kekule::parallel::{Executor, Progress, Run, ScopedThreads};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT};
+use kekule::units::Length;
 
 use crate::support::{Interleaved, Reversed};
 
@@ -40,7 +40,7 @@ fn topology(atoms: usize) -> Arc<Topology> {
 
 /// A geometry at `points` and its weight.
 fn geometry(points: Vec<Point3>, weight: f64) -> (Geometry, f64) {
-    let geometry = Geometry::new(Positions::new(Quantity::new(points, ANGSTROM)).unwrap());
+    let geometry = Geometry::new(Positions::from_angstrom(points).unwrap());
     (geometry, weight)
 }
 
@@ -173,9 +173,9 @@ fn naive_leaders(
     set: &StructureSet,
     weights: &[Option<f64>],
     atoms: &AtomSelection,
-    radius: Quantity<f64>,
+    radius: Length,
 ) -> Clustering {
-    let radius = radius.value_in(CANONICAL_LENGTH_UNIT).unwrap();
+    let radius = radius.as_nm();
     let view = |member: usize| set.get(member).unwrap().as_structure_view();
     let mut assignments = vec![None; set.len()];
     let mut representatives: Vec<usize> = Vec::new();
@@ -190,8 +190,7 @@ fn naive_leaders(
             )
             .unwrap()
             .rmsd()
-            .value_in(CANONICAL_LENGTH_UNIT)
-            .unwrap();
+            .as_nm();
             if rmsd <= radius && nearest.is_none_or(|(_, best)| rmsd < best) {
                 nearest = Some((cluster, rmsd));
             }
@@ -246,8 +245,8 @@ fn executors() -> Vec<Box<dyn Executor>> {
     executors
 }
 
-fn radius() -> Quantity<f64> {
-    Quantity::new(0.5, ANGSTROM)
+fn radius() -> Length {
+    Length::from_angstrom(0.5)
 }
 
 /// Progress reports of one run, checked to be nondecreasing with a fixed
@@ -347,7 +346,7 @@ fn radius_clustering_places_members_as_one_fit_at_a_time_would() {
     let atoms = AtomSelection::all(set.shared_topology());
     let mut cluster_counts = Vec::new();
     for value in [0.0, 0.4, 0.8, 1.5, 100.0] {
-        let radius = Quantity::new(value, ANGSTROM);
+        let radius = Length::from_angstrom(value);
         let expected = naive_leaders(&set, &weights, &atoms, radius);
         cluster_counts.push(expected.representatives().len());
         assert_eq!(
@@ -529,9 +528,8 @@ fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
     let topology = structure.shared_topology();
     let atoms = AtomSelection::all(Arc::clone(&topology));
     assert_eq!(atoms.len(), 352);
-    let points = structure.positions().values().value().to_vec();
-    let unit = structure.positions().values().unit();
-    let angstrom = Quantity::new(1.0, ANGSTROM).value_in(unit).unwrap();
+    let points = structure.positions().values().to_vec();
+    let angstrom = Length::from_angstrom(1.0).as_nm();
     let mut random = Lcg(11);
     let mut geometries = Vec::new();
     for _ in 0..1000 {
@@ -541,7 +539,7 @@ fn adenylate_kinase_geometries() -> (StructureSet, LogWeights, AtomSelection) {
             .iter()
             .map(|point| Point3::new(point.x + jiggle(), point.y + jiggle(), point.z + jiggle()))
             .collect::<Vec<_>>();
-        let positions = Positions::new(Quantity::new(moved, unit)).unwrap();
+        let positions = Positions::from_nm(moved).unwrap();
         geometries.push((Geometry::new(positions), 1.0));
     }
     let (set, weights) = conformers(topology, geometries);
@@ -557,7 +555,7 @@ fn clustering_timing_on_a_thousand_geometries_of_352_atoms() {
     let (set, weights, atoms) = adenylate_kinase_geometries();
     let available = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
     let serial = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default()).unwrap();
-    let radius = Quantity::new(1.0, ANGSTROM);
+    let radius = Length::from_angstrom(1.0);
     let leaders = set
         .cluster_by_radius(radius, &atoms, Some(&weights), Default::default())
         .unwrap();

@@ -20,7 +20,7 @@
 //! use kekule::{sdf, smiles};
 //!
 //! let water = smiles::to_molecules("O")?.remove(0);
-//! let positions = Positions::new(Quantity::new(vec![Point3::new(0.0, 0.0, 0.0)], ANGSTROM))?;
+//! let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;
 //! let structure = Structure::from_molecule(water, &positions)?;
 //!
 //! let (text, report) = sdf::write([&structure, &structure], Default::default())?;

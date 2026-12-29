@@ -2,7 +2,6 @@
 use super::PlacementError;
 use crate::math::Point3;
 use crate::molecule::{AtomId, BondId, BondOrder, Molecule};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 use std::collections::BTreeSet;
 
 /// What a [`Fragment`] is.
@@ -72,9 +71,9 @@ impl Fragment {
     }
     /// The ideal position of one atom of [`Self::molecule`], or `None` when
     /// it names none.
-    pub fn position(&self, atom: AtomId) -> Option<Quantity<Point3>> {
+    pub fn position(&self, atom: AtomId) -> Option<Point3> {
         let index = self.molecule.atom_ids().position(|id| id == atom)?;
-        Some(Quantity::new(self.positions[index], CANONICAL_LENGTH_UNIT))
+        Some(self.positions[index])
     }
     /// The IUPAC locant of a ring atom of a ring fragment (`"1"`, `"4a"`), or
     /// `None` for an atom outside the ring, a group's atom, or an atom the

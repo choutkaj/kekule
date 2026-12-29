@@ -87,13 +87,7 @@ pub(crate) fn ideal_length_angstrom(a: Element, b: Element, order: BondOrder) ->
     {
         return Some(*length);
     }
-    let radius = |element: Element| {
-        element
-            .covalent_radius()?
-            .into_unit(crate::units::ANGSTROM)
-            .ok()
-            .map(crate::units::Quantity::into_value)
-    };
+    let radius = |element: Element| element.covalent_radius_angstrom();
     let single = radius(a)? + radius(b)?;
     let multiplicity: f64 = match order {
         BondOrder::Double => 2.0,

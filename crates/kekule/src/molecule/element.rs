@@ -1,4 +1,4 @@
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::Length;
 use std::fmt;
 
 /// A chemical element, atomic number 1 (H) to 118 (Og).
@@ -289,15 +289,15 @@ impl Element {
     }
 
     /// Returns the single-bond covalent radius when a reference value is
-    /// available, in ångström as tabulated.
+    /// available (tabulated in ångström).
     ///
     /// Carbon uses the general-purpose sp3 value. Transition-metal values use
     /// the conservative low-spin entry where separate spin-state values exist.
     /// Covalent radii follow Cordero et al., Dalton Trans. 2008,
     /// DOI 10.1039/B801115J.
-    pub const fn covalent_radius(self) -> Option<Quantity<f64>> {
+    pub const fn covalent_radius(self) -> Option<Length> {
         match self.covalent_radius_angstrom() {
-            Some(radius) => Some(Quantity::new(radius, ANGSTROM)),
+            Some(radius) => Some(Length::from_angstrom(radius)),
             None => None,
         }
     }

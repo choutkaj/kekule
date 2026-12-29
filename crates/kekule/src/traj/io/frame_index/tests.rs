@@ -61,8 +61,7 @@ fn encoding_round_trips_exactly() {
     assert_eq!(decoded.frame_offsets(), [0, 100, 250]);
     assert_eq!(decoded.steps(), Some(&[0, 1000, 2500][..]));
     let times = decoded.times().unwrap();
-    assert_eq!(times.unit(), CANONICAL_TIME_UNIT);
-    assert_eq!(*times.value(), [-1.0, 24.0, 61.5]);
+    assert_eq!(times, [-1.0, 24.0, 61.5]);
     assert!(decoded.fingerprint().modified().unwrap() < UNIX_EPOCH);
 
     // Formats without times or steps, and empty indexes, have neither.

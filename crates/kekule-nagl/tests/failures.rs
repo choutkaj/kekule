@@ -133,14 +133,8 @@ mod ash {
                 .unwrap();
         let assigned = charges::assign(&ash, topology.clone()).unwrap();
         let direct = ash.assign_charges(&explicit("O")).unwrap();
-        assert_eq!(
-            &assigned.charges().value()[..3],
-            direct.charges().value().as_slice()
-        );
-        assert_eq!(
-            &assigned.charges().value()[12..],
-            direct.charges().value().as_slice()
-        );
+        assert_eq!(&assigned.charges()[..3], direct.charges());
+        assert_eq!(&assigned.charges()[12..], direct.charges());
         assert_eq!(assigned.origins().len(), 3);
         for origin in assigned.origins() {
             assert_eq!(origin.model().as_str(), "openff.nagl");

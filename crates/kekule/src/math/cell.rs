@@ -4,9 +4,9 @@ use std::fmt;
 
 use super::{Matrix3, Point3, RigidTransform, Vector3};
 use crate::failure::LimitExceeded;
-use crate::units::{Quantity, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT, CUBIC_NANOMETER, DEGREE};
+use crate::units::Length;
 
-/// A validated periodic simulation cell in Kekule's canonical length unit.
+/// A validated periodic simulation cell, in nm.
 ///
 /// The cell spans its three vectors from its origin, the coordinate origin
 /// unless [`Self::with_origin`] places it elsewhere. A rigid transform moves
@@ -21,57 +21,48 @@ pub struct PeriodicCell {
 }
 
 impl PeriodicCell {
-    /// Creates an orthorhombic cell from positive axis lengths, with the cell
+    /// Creates an orthorhombic cell from positive axis lengths in nm, with the cell
     /// vectors along x, y and z.
     ///
     /// `periodic_axes[i]` marks whether the cell repeats along vector `i`.
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::Unit`] when `lengths` is not a length,
     /// [`PeriodicCellError::InvalidOrthorhombicLengths`] when a length is not
     /// finite and strictly positive, and [`PeriodicCellError::NoPeriodicAxes`]
     /// when no axis is periodic.
     pub fn orthorhombic(
-        lengths: Quantity<Vector3>,
+        lengths: Vector3,
         periodic_axes: [bool; 3],
     ) -> Result<Self, PeriodicCellError> {
-        let lengths = lengths.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
         if !lengths.is_finite() || lengths.x <= 0.0 || lengths.y <= 0.0 || lengths.z <= 0.0 {
             return Err(PeriodicCellError::InvalidOrthorhombicLengths);
         }
         Self::new(
-            Quantity::new(
-                [
-                    Vector3::new(lengths.x, 0.0, 0.0),
-                    Vector3::new(0.0, lengths.y, 0.0),
-                    Vector3::new(0.0, 0.0, lengths.z),
-                ],
-                CANONICAL_LENGTH_UNIT,
-            ),
+            [
+                Vector3::new(lengths.x, 0.0, 0.0),
+                Vector3::new(0.0, lengths.y, 0.0),
+                Vector3::new(0.0, 0.0, lengths.z),
+            ],
             periodic_axes,
         )
     }
 
-    /// Creates an orthorhombic or triclinic cell from three basis vectors.
+    /// Creates an orthorhombic or triclinic cell from three basis vectors in nm.
     ///
     /// `periodic_axes[i]` marks whether the cell repeats along `vectors[i]`.
     ///
     /// # Errors
     ///
     /// [`PeriodicCellError::NoPeriodicAxes`] when no axis is periodic,
-    /// [`PeriodicCellError::Unit`] when `vectors` is not a length,
     /// [`PeriodicCellError::NonFiniteVector`] when a component is not finite,
     /// and [`PeriodicCellError::DegenerateVectors`] when the vectors span zero
     /// or non-finite volume.
-    pub fn new(
-        vectors: Quantity<[Vector3; 3]>,
-        periodic_axes: [bool; 3],
-    ) -> Result<Self, PeriodicCellError> {
+    pub fn new(vectors: [Vector3; 3], periodic_axes: [bool; 3]) -> Result<Self, PeriodicCellError> {
         if !periodic_axes.into_iter().any(|periodic| periodic) {
             return Err(PeriodicCellError::NoPeriodicAxes);
         }
-        let [a, b, c] = vectors.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
+        let [a, b, c] = vectors;
         let matrix = Matrix3::from_columns(a, b, c);
         if !matrix.is_finite() {
             return Err(PeriodicCellError::NonFiniteVector);
@@ -87,29 +78,27 @@ impl PeriodicCell {
         })
     }
 
-    /// The same cell spanned from `origin`.
+    /// The same cell spanned from `origin`, in nm.
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::Unit`] when `origin` is not a length, and
     /// [`PeriodicCellError::NonFiniteOrigin`] when a component is not finite.
-    pub fn with_origin(self, origin: Quantity<Point3>) -> Result<Self, PeriodicCellError> {
-        let origin = origin.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
+    pub fn with_origin(self, origin: Point3) -> Result<Self, PeriodicCellError> {
         if !origin.is_finite() {
             return Err(PeriodicCellError::NonFiniteOrigin);
         }
         Ok(Self { origin, ..self })
     }
 
-    /// The three cell vectors, in the canonical length unit (nm).
-    pub fn vectors(self) -> Quantity<[Vector3; 3]> {
-        Quantity::new(self.vectors.columns(), CANONICAL_LENGTH_UNIT)
+    /// The three cell vectors, in nm.
+    pub fn vectors(self) -> [Vector3; 3] {
+        self.vectors.columns()
     }
 
-    /// The corner the cell vectors start from, in the canonical length unit
-    /// (nm): the coordinate origin unless [`Self::with_origin`] moved it.
-    pub fn origin(self) -> Quantity<Point3> {
-        Quantity::new(self.origin, CANONICAL_LENGTH_UNIT)
+    /// The corner the cell vectors start from, in nm: the coordinate origin
+    /// unless [`Self::with_origin`] moved it.
+    pub fn origin(self) -> Point3 {
+        self.origin
     }
 
     /// Whether the cell starts at the coordinate origin, as every format
@@ -119,13 +108,8 @@ impl PeriodicCell {
     }
 
     /// The cell's center, its origin plus half the sum of its vectors, in
-    /// the canonical length unit (nm).
-    pub fn center(self) -> Quantity<Point3> {
-        Quantity::new(self.center_canonical(), CANONICAL_LENGTH_UNIT)
-    }
-
-    /// [`Self::center`] in nm.
-    pub(crate) fn center_canonical(self) -> Point3 {
+    /// nm.
+    pub fn center(self) -> Point3 {
         let [a, b, c] = self.vectors.columns();
         self.origin + (a + b + c) * 0.5
     }
@@ -142,10 +126,9 @@ impl PeriodicCell {
     pub fn transformed(self, transform: RigidTransform) -> Result<Self, PeriodicCellError> {
         let vectors = self
             .vectors()
-            .map(|vectors| vectors.map(|vector| transform.transform_vector(vector)));
+            .map(|vector| transform.transform_vector(vector));
         let origin = transform.transform_point(self.origin);
-        Self::new(vectors, self.periodic_axes)?
-            .with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT))
+        Self::new(vectors, self.periodic_axes)?.with_origin(origin)
     }
 
     /// Whether the cell repeats along each of its three vectors; at least one
@@ -156,8 +139,8 @@ impl PeriodicCell {
 
     /// The signed volume `a · (b × c)` in nm³; negative for a left-handed
     /// basis.
-    pub fn signed_volume(self) -> Quantity<f64> {
-        Quantity::new(self.vectors.determinant(), CUBIC_NANOMETER)
+    pub fn signed_volume(self) -> f64 {
+        self.vectors.determinant()
     }
 
     /// Whether the cell vectors lie exactly along x, y and z, in that order.
@@ -173,13 +156,12 @@ impl PeriodicCell {
     ///
     /// # Errors
     ///
-    /// [`PeriodicCellError::Unit`] when the lengths are not lengths or the
-    /// angles not angles, [`PeriodicCellError::InvalidParameters`] when a
+    /// [`PeriodicCellError::InvalidParameters`] when a
     /// length is not positive or an angle not strictly between 0° and 180°,
     /// and the errors of [`Self::new`] for parameters that describe no cell.
     pub fn from_parameters(parameters: CellParameters) -> Result<Self, PeriodicCellError> {
-        let [a, b, c] = parameters.lengths.value_in(ANGSTROM)?;
-        let [alpha, beta, gamma] = parameters.angles.value_in(DEGREE)?;
+        let [a, b, c] = parameters.lengths;
+        let [alpha, beta, gamma] = parameters.angles;
         if ![a, b, c].into_iter().all(|length| length > 0.0)
             || ![alpha, beta, gamma]
                 .into_iter()
@@ -196,15 +178,13 @@ impl PeriodicCell {
         };
         let cy = (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
         let cz = (1.0 - cos_beta * cos_beta - cy * cy).sqrt();
+        let nm = Length::from_angstrom(1.0).as_nm();
         Self::new(
-            Quantity::new(
-                [
-                    Vector3::new(a, 0.0, 0.0),
-                    Vector3::new(b * cos_gamma, b * sin_gamma, 0.0),
-                    Vector3::new(c * cos_beta, c * cy, c * cz),
-                ],
-                ANGSTROM,
-            ),
+            [
+                Vector3::new(a, 0.0, 0.0) * nm,
+                Vector3::new(b * cos_gamma, b * sin_gamma, 0.0) * nm,
+                Vector3::new(c * cos_beta, c * cy, c * cz) * nm,
+            ],
             [true; 3],
         )
     }
@@ -222,11 +202,8 @@ impl PeriodicCell {
         if self.periodic_axes != [true; 3] {
             return Err(PeriodicCellError::PartiallyPeriodic);
         }
-        let [a, b, c] = self
-            .vectors()
-            .into_unit(ANGSTROM)
-            .expect("cell vectors are lengths")
-            .into_value();
+        let angstrom = Length::from_nm(1.0).as_angstrom();
+        let [a, b, c] = self.vectors().map(|vector| vector * angstrom);
         if a.y != 0.0 || a.z != 0.0 || b.z != 0.0 || a.x <= 0.0 || b.y <= 0.0 || c.z <= 0.0 {
             return Err(PeriodicCellError::NonstandardOrientation);
         }
@@ -242,8 +219,8 @@ impl PeriodicCell {
             }
         };
         Ok(CellParameters {
-            lengths: Quantity::new([a.norm(), b.norm(), c.norm()], ANGSTROM),
-            angles: Quantity::new([angle(b, c), angle(a, c), angle(a, b)], DEGREE),
+            lengths: [a.norm(), b.norm(), c.norm()],
+            angles: [angle(b, c), angle(a, c), angle(a, b)],
         })
     }
 }
@@ -259,13 +236,14 @@ fn cos_degrees(angle: f64) -> f64 {
 
 /// A cell as crystallographic formats state it: the lengths of its vectors
 /// a, b and c, and the angles α between b and c, β between a and c, and γ
-/// between a and b.
+/// between a and b. The values are in the units those formats use, so a
+/// cell read and written back keeps them exactly.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CellParameters {
-    /// The lengths of a, b and c.
-    pub lengths: Quantity<[f64; 3]>,
-    /// The angles α, β and γ.
-    pub angles: Quantity<[f64; 3]>,
+    /// The lengths of a, b and c, in ångström.
+    pub lengths: [f64; 3],
+    /// The angles α, β and γ, in degrees.
+    pub angles: [f64; 3],
 }
 
 /// Cell vectors or axis flags do not describe a valid periodic cell, or a
@@ -273,9 +251,6 @@ pub struct CellParameters {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum PeriodicCellError {
-    /// Cell vectors or a Cartesian input of a lattice calculation could not be
-    /// converted to the canonical length unit; see the source.
-    Unit(UnitError),
     /// No axis is marked periodic.
     NoPeriodicAxes,
     /// A cell vector component is not finite.
@@ -305,7 +280,6 @@ pub enum PeriodicCellError {
 impl fmt::Display for PeriodicCellError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unit(_) => formatter.write_str("A cell vector or position is not a length."),
             Self::NoPeriodicAxes => formatter.write_str("The cell has no periodic axis."),
             Self::NonFiniteVector => formatter.write_str("A cell vector is not finite."),
             Self::DegenerateVectors => {
@@ -335,17 +309,4 @@ impl fmt::Display for PeriodicCellError {
     }
 }
 
-impl std::error::Error for PeriodicCellError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unit(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<UnitError> for PeriodicCellError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
-    }
-}
+impl std::error::Error for PeriodicCellError {}

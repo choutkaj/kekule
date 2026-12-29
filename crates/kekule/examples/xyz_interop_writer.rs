@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::structure::Positions;
 use kekule::topology::Topology;
 use kekule::traj::io::{create_trajectory_writer, OverwritePolicy, TrajectoryWriteOptions};
 use kekule::traj::{FrameBuffer, TrajectoryFormat, TrajectoryWriter};
-use kekule::units::{Quantity, ANGSTROM};
 use kekule::xyz::XyzWriteOptions;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -38,14 +38,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     let mut frame = FrameBuffer::new(topology);
     for shift in [0.0, 0.1] {
-        frame.geometry_mut().set_positions(Quantity::new(
-            [
+        frame.geometry_mut().set_positions(
+            &Positions::from_angstrom([
                 Point3::new(shift, 0.0, 0.0),
                 Point3::new(0.9572 + shift, 0.0, 0.0),
                 Point3::new(-0.239_987_2 + shift, 0.927_297, 0.0),
-            ],
-            ANGSTROM,
-        ))?;
+            ])
+            .unwrap()
+            .into_values(),
+        )?;
         writer.write_frame(frame.frame_view())?;
     }
     writer.finish()?;

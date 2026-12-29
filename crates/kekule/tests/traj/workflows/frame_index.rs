@@ -21,7 +21,7 @@ use kekule::traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, FEMTOSECOND, NANOMETER, PICOSECOND};
+use kekule::units::Time;
 
 use crate::support;
 use support::{linear_carbon_topology, topology, Frame};
@@ -142,7 +142,7 @@ fn forge(index: &TrajectoryFrameIndex, starts: &[u64]) -> Vec<u8> {
     let times = index.times();
     for time in times
         .as_ref()
-        .map(|times| &times.value()[..starts.len()])
+        .map(|times| &times[..starts.len()])
         .unwrap_or_default()
     {
         forged.extend_from_slice(&time.to_le_bytes());
@@ -164,12 +164,7 @@ fn reencode(bytes: &mut [u8]) {
 fn assert_stamps(index: &TrajectoryFrameIndex, frames: &[Frame]) {
     let (steps, times): (Vec<_>, Vec<_>) = frames
         .iter()
-        .map(|frame| {
-            (
-                frame.step(),
-                frame.time().map(|time| time.value_in(PICOSECOND).unwrap()),
-            )
-        })
+        .map(|frame| (frame.step(), frame.time().map(|time| time.as_ps())))
         .unzip();
     let indexed_steps = index.steps().map_or_else(
         || vec![None; frames.len()],
@@ -177,10 +172,7 @@ fn assert_stamps(index: &TrajectoryFrameIndex, frames: &[Frame]) {
     );
     let indexed_times = index.times().map_or_else(
         || vec![None; frames.len()],
-        |times| {
-            assert_eq!(times.unit(), PICOSECOND);
-            times.value().iter().copied().map(Some).collect()
-        },
+        |times| times.iter().copied().map(Some).collect(),
     );
     assert_eq!(indexed_steps, steps);
     assert_eq!(indexed_times, times);
@@ -685,7 +677,9 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
         TrajectoryOpenOptions::default()
             .with_dcd_options(DcdReadOptions::default().with_time_policy(policy).unwrap())
     };
-    let timed = with_policy(DcdTimePolicy::HeaderDelta { unit: FEMTOSECOND });
+    let timed = with_policy(DcdTimePolicy::HeaderDelta {
+        unit: Time::from_fs(1.0),
+    });
     let mut built = open_indexed_trajectory(&path, Arc::clone(&topology), timed.clone()).unwrap();
     let expected = frames(&mut built);
     let index = built.to_frame_index();
@@ -711,7 +705,9 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
     // the file is scanned under it.
     for policy in [
         DcdTimePolicy::Absent,
-        DcdTimePolicy::HeaderDelta { unit: PICOSECOND },
+        DcdTimePolicy::HeaderDelta {
+            unit: Time::from_ps(1.0),
+        },
     ] {
         let mut reopened = open_indexed_trajectory(
             &path,
@@ -816,17 +812,10 @@ fn mixed_precision_trr(path: &Path) -> Arc<Topology> {
             .with_source_label("mixed.trr"),
         )
         .unwrap();
-        let mut frame = Frame::new(
-            Positions::from_vec(Quantity::new(
-                vec![Point3::new(step as f64, 0.0, 0.0); 3],
-                NANOMETER,
-            ))
-            .unwrap(),
-        );
+        let mut frame =
+            Frame::new(Positions::from_nm(vec![Point3::new(step as f64, 0.0, 0.0); 3]).unwrap());
         frame.set_step(Some(step as u64));
-        frame
-            .set_time(Some(Quantity::new(step as f64, PICOSECOND)))
-            .unwrap();
+        frame.set_time(Some(Time::from_ps(step as f64))).unwrap();
         let frame = frame.bound(&topology);
         writer.write_frame(frame.view(&topology)).unwrap();
         combined.extend(writer.finish().unwrap().into_inner());

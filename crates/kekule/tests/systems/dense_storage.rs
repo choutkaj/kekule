@@ -4,13 +4,13 @@ use kekule::math::Point3;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{DenseArrayError, Geometry, Positions};
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{Quantity, ANGSTROM, DIMENSIONLESS};
+use kekule::units::DIMENSIONLESS;
 
 #[test]
 fn public_dense_containers_are_topology_free() {
-    let positions = Positions::new(Quantity::new([Point3::new(10.0, 0.0, 0.0)], ANGSTROM)).unwrap();
+    let positions = Positions::from_angstrom([Point3::new(10.0, 0.0, 0.0)]).unwrap();
     assert_eq!(positions.len(), 1);
-    assert!((positions.values().value()[0].x - 1.0).abs() < 1.0e-15);
+    assert!((positions.values()[0].x - 1.0).abs() < 1.0e-15);
 
     let mut geometry = Geometry::new(Positions::zeros(2));
     let mut properties = geometry.properties_mut();

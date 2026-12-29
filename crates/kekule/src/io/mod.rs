@@ -1,6 +1,6 @@
 //! Format parsing, interpretation, and writing. Items are published through
 //! the format modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`,
-//! `pdb`, `xyz`, `components`, `macromolecular`, `formats`); this module only
+//! `pdb`, `xyz`, `components`, `formats`); this module only
 //! organizes them.
 //!
 //! Each format has one directory holding its parser, document types,
@@ -17,6 +17,7 @@ pub(crate) mod molfile;
 pub(crate) mod native;
 mod normalization;
 pub(crate) mod pdb;
+mod residue_bonds;
 pub(crate) mod sdf;
 pub(crate) mod smiles;
 mod source_stereo;
@@ -31,16 +32,10 @@ pub use component_interpretation::{
 pub use detect::{detect_structure_format, StructureFormat};
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence,
-    AssemblyCut, AssemblyError, AssemblyGenerator, AssemblyOperation, AssemblyReport,
-    AssemblyStereoLoss, AssemblyStructure, AtomProvenance, BondEvidence, BondProvenance,
-    ConflictingSelector, ConnectivityOptions, CoordinationProvenance, EntityKind,
-    EntityMetadataPolicy, EntityMonomer, EntityPolymerType, InstanceProvenance, ModelSelection,
-    PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, SourceResidueId,
-    SourceResiduePosition, SourcedStructure, SourcedStructureError, SourcedStructureSet,
+    AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
+    EntityMetadataPolicy, ModelSelection, SourceResidueId, SourceResiduePosition,
     StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
-    StructureProvenance, StructureSetInterpretOptions, StructureSetInterpretation, SymmetryLink,
-    UnknownElementPolicy,
+    StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{

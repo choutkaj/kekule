@@ -8,7 +8,7 @@ use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Executor, Run};
 use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::Topology;
-use kekule::units::{Quantity, CANONICAL_ENERGY_UNIT, NANOMETER};
+use kekule::units::MolarEnergy;
 use kekule_potentials::{
     ComponentKey, Energy, EnergyComponent, EvaluationError, Potential, Workspace,
 };
@@ -23,11 +23,7 @@ pub(crate) fn structure_of(topology: Arc<Topology>, points: &[[f64; 3]]) -> Stru
         .iter()
         .map(|&[x, y, z]| Point3::new(x, y, z))
         .collect::<Vec<_>>();
-    Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
-    )
-    .unwrap()
+    Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap()
 }
 
 pub(crate) fn start() -> Structure {
@@ -40,19 +36,18 @@ pub(crate) fn moved(structure: &Structure, shift: f64) -> Structure {
     let points = structure
         .positions()
         .values()
-        .into_value()
         .iter()
         .map(|p| Point3::new(p.x + shift, p.y - 0.5 * shift, p.z + 0.25 * shift))
         .collect::<Vec<_>>();
     moved
         .geometry_mut()
-        .set_positions(Quantity::new(points.as_slice(), NANOMETER))
+        .set_positions(points.as_slice())
         .unwrap();
     moved
 }
 
-fn joules(value: f64) -> Quantity<f64> {
-    Quantity::new(value, CANONICAL_ENERGY_UNIT)
+fn joules(value: f64) -> MolarEnergy {
+    MolarEnergy::from_kj_per_mol(value)
 }
 
 /// `k sum_i |x_i - c|^2`, undecomposed; only `compute` is implemented.
@@ -74,7 +69,7 @@ impl Quadratic {
     fn terms(&self, structure: StructureView<'_>) -> (f64, Vec<Vector3>) {
         let mut energy = 0.0;
         let mut gradient = Vec::new();
-        for p in structure.positions().values().into_value() {
+        for p in structure.positions().values() {
             let r = *p - self.center;
             energy += self.k * r.norm_squared();
             gradient.push(r * (2.0 * self.k));
@@ -128,7 +123,7 @@ impl Potential for Cached {
         workspace: &mut Workspace,
         _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
-        let points = structure.positions().values().into_value();
+        let points = structure.positions().values();
         // The scratch is read while the gradient is written.
         let split = workspace.begin_split::<Memo>(structure.atom_count());
         let memo = split.scratch;
@@ -178,7 +173,7 @@ impl Potential for Split {
         _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
         let (mut a, mut b) = (0.0, 0.0);
-        let points = structure.positions().values().into_value();
+        let points = structure.positions().values();
         let gradient = workspace.begin(points.len());
         for (p, g) in points.iter().zip(gradient) {
             a += p.x * p.x;

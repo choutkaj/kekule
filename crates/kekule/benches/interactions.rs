@@ -16,7 +16,7 @@ use kekule::interactions::{
 };
 use kekule::math::{Matrix3, RigidTransform, Vector3};
 use kekule::topology::AtomSelection;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 const COPIES: u32 = 66;
 const SPACING: f64 = 45.0;
@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             .geometry_mut()
             .apply_rigid_transform(&RigidTransform::new(
                 Matrix3::identity(),
-                Quantity::new(offset, ANGSTROM),
+                offset * Length::from_angstrom(1.0).as_nm(),
             )?)?;
         editor.append_structure(&shifted)?;
     }
@@ -110,10 +110,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     let pocket = ligand.expand_to_residues();
     let marked = AtomSelection::from_predicate(Arc::clone(&topology), |atom| {
-        let point = structure.positions().values().value()[atom.index().index()];
-        ligand.indices().iter().any(|other| {
-            (structure.positions().values().value()[other.index()] - point).norm() <= 0.8
-        })
+        let point = structure.positions().values()[atom.index().index()];
+        ligand
+            .indices()
+            .iter()
+            .any(|other| (structure.positions().values()[other.index()] - point).norm() <= 0.8)
     })
     .expand_to_residues()
     .union(&pocket)?;

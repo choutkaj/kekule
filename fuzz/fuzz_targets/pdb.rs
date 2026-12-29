@@ -1,6 +1,6 @@
 #![no_main]
 
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions};
+use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::pdb::{parse_str, PdbParseOptions};
 use libfuzzer_sys::fuzz_target;
 

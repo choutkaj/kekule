@@ -1,5 +1,5 @@
 use super::Element;
-use crate::units::{Quantity, ANGSTROM, BOHR, CUBIC_BOHR};
+use crate::units::Length;
 
 const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
 
@@ -85,20 +85,22 @@ pub enum VanDerWaalsRadiusSource {
 }
 
 impl Element {
-    /// Returns the static dipole polarizability, in cubic bohr as tabulated.
+    /// Returns the static dipole polarizability volume, in nm³ (tabulated in
+    /// cubic bohr).
     ///
     /// Dipole polarizabilities are the values compiled by Charry and
     /// Tkatchenko, J. Chem. Theory Comput. 2024, DOI 10.1021/acs.jctc.4c00784,
     /// from Schwerdtfeger and Nagle, Mol. Phys. 2019,
     /// DOI 10.1080/00268976.2018.1535143.
-    pub fn dipole_polarizability(self) -> Option<Quantity<f64>> {
+    pub fn dipole_polarizability(self) -> Option<f64> {
+        let bohr = Length::from_bohr(1.0).as_nm();
         DIPOLE_POLARIZABILITY_BOHR3[usize::from(self.atomic_number())]
-            .map(|value| Quantity::new(value, CUBIC_BOHR))
+            .map(|value| value * (bohr * bohr * bohr))
     }
 
-    /// Returns a van der Waals radius from the selected column, in the unit
-    /// the column is tabulated in: bohr for the Charry–Tkatchenko columns,
-    /// ångström for the others.
+    /// Returns a van der Waals radius from the selected column, which is
+    /// tabulated in bohr for the Charry–Tkatchenko columns and in ångström for
+    /// the others.
     ///
     /// If the requested Charry–Tkatchenko column is unavailable for this
     /// element, the other Charry–Tkatchenko column is used, and `None` is
@@ -109,29 +111,29 @@ impl Element {
     ///
     /// ```
     /// use kekule::molecule::{Element, VanDerWaalsRadiusSource};
-    /// use kekule::units::ANGSTROM;
+    /// use kekule::units::Length;
     ///
     /// let carbon = Element::C.van_der_waals_radius(VanDerWaalsRadiusSource::Bondi);
-    /// assert_eq!(carbon.unwrap().value_in(ANGSTROM)?, 1.70);
+    /// assert_eq!(carbon, Some(Length::from_angstrom(1.70)));
     /// let iron = Element::from_symbol("Fe").unwrap();
     /// assert!(iron.van_der_waals_radius(VanDerWaalsRadiusSource::Bondi).is_none());
     /// let alvarez = iron.van_der_waals_radius(VanDerWaalsRadiusSource::Alvarez);
-    /// assert_eq!(alvarez.unwrap().value_in(ANGSTROM)?, 2.44);
-    /// # Ok::<(), kekule::units::UnitError>(())
+    /// assert_eq!(alvarez, Some(Length::from_angstrom(2.44)));
     /// ```
-    pub fn van_der_waals_radius(self, source: VanDerWaalsRadiusSource) -> Option<Quantity<f64>> {
+    pub fn van_der_waals_radius(self, source: VanDerWaalsRadiusSource) -> Option<Length> {
         let index = usize::from(self.atomic_number());
         match source {
             VanDerWaalsRadiusSource::FreeAtom | VanDerWaalsRadiusSource::Reference => self
                 .charry_tkatchenko_radius_bohr(source)
-                .map(|radius| Quantity::new(radius, BOHR)),
+                .map(Length::from_bohr),
             VanDerWaalsRadiusSource::Bondi => {
-                BONDI_VDW_RADIUS_ANGSTROM[index].map(|radius| Quantity::new(radius, ANGSTROM))
+                BONDI_VDW_RADIUS_ANGSTROM[index].map(Length::from_angstrom)
             }
-            VanDerWaalsRadiusSource::BondiMantina => BONDI_MANTINA_VDW_RADIUS_ANGSTROM[index]
-                .map(|radius| Quantity::new(radius, ANGSTROM)),
+            VanDerWaalsRadiusSource::BondiMantina => {
+                BONDI_MANTINA_VDW_RADIUS_ANGSTROM[index].map(Length::from_angstrom)
+            }
             VanDerWaalsRadiusSource::Alvarez => {
-                ALVAREZ_VDW_RADIUS_ANGSTROM[index].map(|radius| Quantity::new(radius, ANGSTROM))
+                ALVAREZ_VDW_RADIUS_ANGSTROM[index].map(Length::from_angstrom)
             }
         }
     }
@@ -143,18 +145,17 @@ impl Element {
     ///
     /// ```
     /// use kekule::molecule::Element;
-    /// use kekule::units::ANGSTROM;
+    /// use kekule::units::Length;
     ///
-    /// assert_eq!(Element::C.display_radius().unwrap().value_in(ANGSTROM)?, 1.70);
+    /// assert_eq!(Element::C.display_radius(), Some(Length::from_angstrom(1.70)));
     /// // Mantina completes Bondi's table for the main-group elements.
     /// let barium = Element::from_symbol("Ba").unwrap();
     /// assert!(barium.display_radius().is_some());
     /// // Iron has neither, so Alvarez's radius stands in.
     /// let iron = Element::from_symbol("Fe").unwrap();
-    /// assert_eq!(iron.display_radius().unwrap().value_in(ANGSTROM)?, 2.44);
-    /// # Ok::<(), kekule::units::UnitError>(())
+    /// assert_eq!(iron.display_radius(), Some(Length::from_angstrom(2.44)));
     /// ```
-    pub fn display_radius(self) -> Option<Quantity<f64>> {
+    pub fn display_radius(self) -> Option<Length> {
         [
             VanDerWaalsRadiusSource::BondiMantina,
             VanDerWaalsRadiusSource::Bondi,

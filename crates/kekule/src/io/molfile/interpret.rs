@@ -1593,7 +1593,7 @@ pub(super) fn molfile_coordinate_stereo(
     if molfile_coordinates_are_flat(&points) {
         return Ok(Ok(Vec::new()));
     }
-    let positions = Positions::from_vec(Quantity::new(points, ANGSTROM)).map_err(chemistry)?;
+    let positions = Positions::from_angstrom(points).map_err(chemistry)?;
     let inferred = match crate::stereo::coordinates::infer_coordinate_stereo(
         molecule,
         &positions,

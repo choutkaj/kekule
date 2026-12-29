@@ -11,6 +11,7 @@
 //! known chunks and entries, and, when they fail their checks, perception
 //! chunks.
 
+use crate::provenance::{SourcedStructure, SourcedStructureSet};
 use std::io::{ErrorKind, Read};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
@@ -28,7 +29,6 @@ use super::{
 use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
-use crate::io::{SourcedStructure, SourcedStructureSet};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::molecule::{
     AlleneStereo, Atom, AtomId, AtomRadical, AxisOrientation, AxisStereo, Bond, BondId, BondOrder,
@@ -57,10 +57,7 @@ use crate::topology::{
     MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,
     ResidueLabels, Topology, TopologyProperties,
 };
-use crate::units::{
-    unit_with_symbol, Dimension, Quantity, Unit, CANONICAL_FORCE_UNIT, CANONICAL_LENGTH_UNIT,
-    CANONICAL_TIME_UNIT, CANONICAL_VELOCITY_UNIT, SQUARE_NANOMETER,
-};
+use crate::units::{unit_with_symbol, Dimension, Quantity, Unit};
 
 mod provenance;
 mod rows;
@@ -1624,7 +1621,7 @@ impl<R: Read> Decoder<'_, R> {
 
     fn positions(&mut self, count: usize) -> Result<Positions> {
         let points = self.points(count)?;
-        Positions::from_vec(Quantity::new(points, CANONICAL_LENGTH_UNIT)).map_err(|error| {
+        Positions::from_nm(points).map_err(|error| {
             self.invalid("The stored positions are not valid.")
                 .with_source(error)
         })
@@ -1641,20 +1638,15 @@ impl<R: Read> Decoder<'_, R> {
         }
         let origin = self.points(1)?[0];
         let vectors = [vectors[0], vectors[1], vectors[2]];
-        let cell = PeriodicCell::new(
-            Quantity::new(vectors, CANONICAL_LENGTH_UNIT),
-            [axes & 1 != 0, axes & 2 != 0, axes & 4 != 0],
-        )
-        .map_err(|error| {
-            self.invalid("The stored periodic cell is not valid.")
-                .with_source(error)
-        })?;
-        cell.with_origin(Quantity::new(origin, CANONICAL_LENGTH_UNIT))
-            .map(Some)
+        let cell = PeriodicCell::new(vectors, [axes & 1 != 0, axes & 2 != 0, axes & 4 != 0])
             .map_err(|error| {
-                self.invalid("The stored cell origin is not valid.")
+                self.invalid("The stored periodic cell is not valid.")
                     .with_source(error)
-            })
+            })?;
+        cell.with_origin(origin).map(Some).map_err(|error| {
+            self.invalid("The stored cell origin is not valid.")
+                .with_source(error)
+        })
     }
 
     fn scalars(&mut self, count: usize) -> Result<Option<Vec<Option<f64>>>> {
@@ -1702,19 +1694,13 @@ impl<R: Read> Decoder<'_, R> {
         let properties = self.geometry_properties(atoms, bonds)?;
         let velocities = if self.tag("velocities")? {
             let values = self.vectors(atoms)?;
-            Some(
-                Velocities::from_vec(Quantity::new(values, CANONICAL_VELOCITY_UNIT))
-                    .map_err(|error| self.structure_error(error))?,
-            )
+            Some(Velocities::new(values).map_err(|error| self.structure_error(error))?)
         } else {
             None
         };
         let forces = if self.tag("forces")? {
             let values = self.vectors(atoms)?;
-            Some(
-                Forces::from_vec(Quantity::new(values, CANONICAL_FORCE_UNIT))
-                    .map_err(|error| self.structure_error(error))?,
-            )
+            Some(Forces::new(values).map_err(|error| self.structure_error(error))?)
         } else {
             None
         };
@@ -1727,7 +1713,7 @@ impl<R: Read> Decoder<'_, R> {
             .set_occupancies(occupancies)
             .map_err(|error| self.structure_error(error))?;
         geometry
-            .set_b_factors(b_factors.map(|values| Quantity::new(values, SQUARE_NANOMETER)))
+            .set_b_factors(b_factors)
             .map_err(|error| self.structure_error(error))?;
         geometry
             .set_properties(properties)
@@ -1845,11 +1831,8 @@ impl<R: Read> Decoder<'_, R> {
                 } else {
                     None
                 };
-                let axis = TimeAxis::new(
-                    times.map(|times| Quantity::new(times, CANONICAL_TIME_UNIT)),
-                    steps,
-                )
-                .map_err(|error| self.structure_error(error))?;
+                let axis =
+                    TimeAxis::new(times, steps).map_err(|error| self.structure_error(error))?;
                 Order::Time(axis)
             }
             2 => Order::Step(self.u64_array(count)?),

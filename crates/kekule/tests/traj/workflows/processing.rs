@@ -29,7 +29,7 @@ use kekule::traj::{
     FitReference, FrameBuffer, FrameView, Processed, ProcessingError, ProcessingStep,
     ProcessingStepError, ProcessingSteps, TrajectoryFormat,
 };
-use kekule::units::{Quantity, NANOMETER, PICOSECOND};
+use kekule::units::Time;
 
 use crate::support::{linear_carbon_topology, time_ordered, Frame};
 
@@ -64,15 +64,9 @@ fn source() -> StructureSet {
             wrap(Point3::new(0.6 + turn, y + 0.15, 0.7)),
             wrap(Point3::new(0.72, y + 0.24, 0.75 - turn)),
         ];
-        let mut frame = Frame::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
-            .with_cell(
-                PeriodicCell::orthorhombic(
-                    Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER),
-                    [true; 3],
-                )
-                .unwrap(),
-            );
-        frame.set_time(Some(Quantity::new(t, PICOSECOND))).unwrap();
+        let mut frame = Frame::new(Positions::from_nm(points).unwrap())
+            .with_cell(PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap());
+        frame.set_time(Some(Time::from_ps(t))).unwrap();
         frame.set_step(Some(index * 10));
         frame.set_velocities(Some(Velocities::zeros(6))).unwrap();
         frame.set_forces(Some(Forces::zeros(6))).unwrap();
@@ -143,7 +137,7 @@ const BONDS: [(usize, usize); 4] = [(0, 1), (1, 2), (3, 4), (4, 5)];
 const TOLERANCE: f64 = 1.0e-12;
 
 fn points(geometry: &Geometry) -> Vec<Point3> {
-    geometry.positions().values().value().to_vec()
+    geometry.positions().values().to_vec()
 }
 
 /// The shortest image of `vector` in [`source`]'s unit cubic cell.
@@ -244,18 +238,15 @@ fn centered(set: &StructureSet, atoms: &AtomSelection) -> StructureSet {
     let mut centered = set.clone();
     for index in 0..centered.len() {
         let mut frame = centered.get_mut(index).unwrap();
-        let target = frame.cell().unwrap().center().into_value();
-        let values = frame.positions().values();
-        let points = values.value();
+        let target = frame.cell().unwrap().center();
+        let points = frame.positions().values();
         let mut sum = Vector3::zero();
         for atom in atoms.indices() {
             sum += points[atom.index()] - Point3::origin();
         }
         let shift = target - (Point3::origin() + sum / atoms.indices().len() as f64);
         let moved: Vec<Point3> = points.iter().map(|point| *point + shift).collect();
-        frame
-            .set_positions(Quantity::new(moved, NANOMETER))
-            .unwrap();
+        frame.set_positions(&moved).unwrap();
     }
     centered
 }
@@ -263,8 +254,7 @@ fn centered(set: &StructureSet, atoms: &AtomSelection) -> StructureSet {
 /// `set` with every geometry moved by `shift`, its cell included.
 fn shifted(set: &StructureSet, shift: Vector3) -> StructureSet {
     let mut shifted = set.clone();
-    let transform =
-        RigidTransform::new(Matrix3::identity(), Quantity::new(shift, NANOMETER)).unwrap();
+    let transform = RigidTransform::new(Matrix3::identity(), shift).unwrap();
     for index in 0..shifted.len() {
         shifted
             .get_mut(index)
@@ -512,21 +502,18 @@ fn every_step_together_equals_the_functions_in_order() {
 /// its cell from the cell's center.
 fn molecule_centers_from_cell_center(topology: &Topology, geometry: &Geometry) -> Vec<[f64; 3]> {
     let cell = geometry.cell().unwrap();
-    let middle = cell.center().into_value() - Point3::origin();
+    let middle = cell.center() - Point3::origin();
     let lattice = Lattice::new(*cell).unwrap();
-    let values = geometry.positions().values();
-    let points = values.value();
+    let points = geometry.positions().values();
     let count = topology.atom_count() / 2;
     (0..2)
         .map(|molecule| {
             let mut sum = Vector3::zero();
-            for atom in molecule * count..(molecule + 1) * count {
-                sum += points[atom] - Point3::origin();
+            for point in &points[molecule * count..(molecule + 1) * count] {
+                sum += *point - Point3::origin();
             }
             let offset = sum / count as f64 - middle;
-            lattice
-                .fractional(Quantity::new(offset, NANOMETER))
-                .unwrap()
+            lattice.fractional(offset).unwrap()
         })
         .collect()
 }
@@ -580,7 +567,7 @@ fn a_fit_onto_another_geometry_keeps_every_molecule_in_its_cell() {
             Vector3::new(-sin, cos, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
         ),
-        Quantity::new(Vector3::new(4.0, -3.0, 2.5), NANOMETER),
+        Vector3::new(4.0, -3.0, 2.5),
     )
     .unwrap();
     let target: Vec<Point3> = points(&reference)
@@ -589,12 +576,12 @@ fn a_fit_onto_another_geometry_keeps_every_molecule_in_its_cell() {
         .collect();
     let steps = wrapped.with_fit(
         anchors,
-        FitReference::Positions(Positions::new(Quantity::new(target, NANOMETER)).unwrap()),
+        FitReference::Positions(Positions::from_nm(target).unwrap()),
     );
     let processed = Processed::new(&set, steps).unwrap();
     for index in 0..set.len() {
         let geometry = processed.read(index).unwrap();
-        let moved = geometry.cell().unwrap().origin().into_value() - Point3::origin();
+        let moved = geometry.cell().unwrap().origin() - Point3::origin();
         assert!(moved.norm() > 1.0, "geometry {index}: the cell stayed");
         for center in molecule_centers_from_cell_center(&topology, &geometry) {
             assert!(
@@ -614,7 +601,6 @@ fn a_cell_away_from_the_coordinate_origin_processes_as_at_it_moved_along() {
         let mut frame = set.get_mut(index).unwrap();
         let values = frame.positions().values();
         let nudged: Vec<Point3> = values
-            .value()
             .iter()
             .enumerate()
             .map(|(atom, point)| match atom {
@@ -622,9 +608,7 @@ fn a_cell_away_from_the_coordinate_origin_processes_as_at_it_moved_along() {
                 _ => *point,
             })
             .collect();
-        frame
-            .set_positions(Quantity::new(nudged, NANOMETER))
-            .unwrap();
+        frame.set_positions(&nudged).unwrap();
     }
     let first = atoms(&set, &[0, 1, 2]);
     let second = atoms(&set, &[3, 4, 5]);
@@ -644,10 +628,7 @@ fn a_cell_away_from_the_coordinate_origin_processes_as_at_it_moved_along() {
         for index in 0..set.len() {
             let expected = at_origin.read(index).unwrap();
             let read = away.read(index).unwrap();
-            assert_eq!(
-                read.cell().unwrap().origin().into_value(),
-                Point3::origin() + shift
-            );
+            assert_eq!(read.cell().unwrap().origin(), Point3::origin() + shift);
             for (point, expected) in points(&read).iter().zip(points(&expected)) {
                 assert!(
                     (*point - (expected + shift)).norm() < 1.0e-12,
@@ -668,7 +649,6 @@ fn smoothed_by_hand(stepped: &StructureSet, window: usize, index: usize) -> Vec<
     let mut sum = center
         .positions()
         .values()
-        .value()
         .iter()
         .map(|point| *point - Point3::origin())
         .collect::<Vec<_>>();
@@ -683,7 +663,7 @@ fn smoothed_by_hand(stepped: &StructureSet, window: usize, index: usize) -> Vec<
             .copy_from(FrameView::from_geometry(stepped.get(other).unwrap()).unwrap())
             .unwrap();
         imager.image_onto(other, &mut buffer, &center).unwrap();
-        for (total, point) in sum.iter_mut().zip(*buffer.positions().values().value()) {
+        for (total, point) in sum.iter_mut().zip(buffer.positions().values()) {
             *total += *point - Point3::origin();
         }
         count += 1.0;
@@ -714,12 +694,12 @@ fn smoothing_averages_the_window_imaged_onto_each_geometry() {
             // A window wider than the set averages every geometry.
             if window == 15 {
                 assert_eq!(
-                    *geometry.positions().values().value(),
+                    geometry.positions().values(),
                     &smoothed_by_hand(&stepped, 2 * set.len() + 1, index)[..]
                 );
             }
             assert_eq!(
-                *geometry.positions().values().value(),
+                geometry.positions().values(),
                 &smoothed_by_hand(&stepped, window, index)[..],
                 "window {window}, geometry {index}"
             );
@@ -735,7 +715,7 @@ fn smoothing_averages_the_window_imaged_onto_each_geometry() {
         Processed::new(&set, ProcessingSteps::default().with_smoothing(3).unwrap()).unwrap();
     for index in 0..set.len() {
         assert_eq!(
-            *processed.read(index).unwrap().positions().values().value(),
+            processed.read(index).unwrap().positions().values(),
             &smoothed_by_hand(&set, 3, index)[..]
         );
     }
@@ -755,7 +735,7 @@ fn smoothing_then_the_subset_keeps_the_smoothed_atoms_of_the_subset() {
     let stepped = whole(&set);
     for index in 0..set.len() {
         assert_eq!(
-            *processed.read(index).unwrap().positions().values().value(),
+            processed.read(index).unwrap().positions().values(),
             &smoothed_by_hand(&stepped, 3, index)[3..6],
             "geometry {index}"
         );
@@ -767,11 +747,7 @@ fn smoothing_images_each_geometry_of_the_window_in_its_own_cell() {
     let mut set = source();
     for index in 0..set.len() {
         let edge = 1.0 + 0.03 * index as f64;
-        let cell = PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(edge, edge, 1.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap();
+        let cell = PeriodicCell::orthorhombic(Vector3::new(edge, edge, 1.0), [true; 3]).unwrap();
         set.get_mut(index).unwrap().set_cell(Some(cell));
     }
     for window in [3, 5] {
@@ -784,7 +760,7 @@ fn smoothing_images_each_geometry_of_the_window_in_its_own_cell() {
         for index in 0..set.len() {
             let geometry = processed.read(index).unwrap();
             assert_eq!(
-                *geometry.positions().values().value(),
+                geometry.positions().values(),
                 &smoothed_by_hand(&stepped, window, index)[..],
                 "window {window}, geometry {index}"
             );
@@ -810,8 +786,7 @@ fn geometries_without_a_cell_skip_imaging_and_center_where_geometry_0_was() {
     Processed::new(&set, steps.clone()).unwrap();
     let processed = Processed::new(&set, steps.without_smoothing()).unwrap();
     let centroid = |geometry: &Geometry| {
-        let values = geometry.positions().values();
-        let points = values.value();
+        let points = geometry.positions().values();
         let mut sum = Vector3::zero();
         for atom in first.indices() {
             sum += points[atom.index()] - Point3::origin();
@@ -932,7 +907,7 @@ fn steps_that_cannot_process_the_geometries_fail_on_construction() {
         .unwrap_err(),
         ProcessingError::ReferenceOutOfRange(IndexOutOfRange::new(Countable::Geometry, 7, 7))
     );
-    let short = Positions::new(Quantity::new([Point3::origin(); 2], NANOMETER)).unwrap();
+    let short = Positions::from_nm([Point3::origin(); 2]).unwrap();
     assert!(matches!(
         Processed::new(
             &set,
@@ -941,7 +916,7 @@ fn steps_that_cannot_process_the_geometries_fail_on_construction() {
         Err(ProcessingError::Reference(_))
     ));
     // A collapsed reference cannot be fitted onto.
-    let collapsed = Positions::new(Quantity::new([Point3::origin(); 6], NANOMETER)).unwrap();
+    let collapsed = Positions::from_nm([Point3::origin(); 6]).unwrap();
     let failed = Processed::new(
         &set,
         ProcessingSteps::default().with_fit(all, FitReference::Positions(collapsed)),
@@ -998,10 +973,8 @@ impl StructureSetRead for Short {
     }
 
     fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
-        let points = self.0.read(index)?.positions().values().value()[1..].to_vec();
-        Ok(Geometry::new(
-            Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap(),
-        ))
+        let points = self.0.read(index)?.positions().values()[1..].to_vec();
+        Ok(Geometry::new(Positions::from_nm(points).unwrap()))
     }
 }
 
@@ -1070,7 +1043,7 @@ struct Unique {
 }
 
 fn address(geometry: &Geometry) -> usize {
-    geometry.positions().values().value().as_ptr() as usize
+    geometry.positions().values().as_ptr() as usize
 }
 
 impl StructureSetRead for Unique {
@@ -1092,8 +1065,8 @@ impl StructureSetRead for Unique {
 
     fn read(&self, index: usize) -> Result<Geometry, StructureSetReadError> {
         let stored = self.set.read(index)?;
-        let points = stored.positions().values().value().to_vec();
-        let positions = Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap();
+        let points = stored.positions().values().to_vec();
+        let positions = Positions::from_nm(points).unwrap();
         let structure =
             Structure::new(Arc::clone(StructureSetRead::topology(&self.set)), positions).unwrap();
         let geometry = Geometry::from_structure(structure).with_cell(*stored.cell().unwrap());

@@ -12,7 +12,7 @@ use crate::structure::{
     AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
 use crate::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 /// The relative margin around the squared cutoff within which a contact is
 /// decided by the distance rather than its square: far more than the few
@@ -39,7 +39,7 @@ pub struct ContactOccupancyAccumulator {
     indices: Vec<(TopologyAtomIndex, TopologyAtomIndex)>,
     contact_weights: Vec<f64>,
     scratch: Vec<bool>,
-    cutoff: Quantity<f64>,
+    cutoff: Length,
     total_weight: f64,
     observations: usize,
 }
@@ -50,8 +50,7 @@ impl ContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::Unit`] when `cutoff` is not a length,
-    /// [`ObservationError::InvalidCutoff`] when it is not finite and
+    /// Returns [`ObservationError::InvalidCutoff`] when `cutoff` is not finite and
     /// nonnegative, [`ObservationError::EmptySelection`] for no pairs,
     /// [`ObservationError::Selection`] for an atom not in `topology`,
     /// [`ObservationError::SelfPair`] for a pair naming one atom twice, and
@@ -59,12 +58,9 @@ impl ContactOccupancyAccumulator {
     pub fn new(
         topology: &Arc<Topology>,
         pairs: impl IntoIterator<Item = (InstanceAtomId, InstanceAtomId)>,
-        cutoff: Quantity<f64>,
+        cutoff: Length,
     ) -> Result<Self, ObservationError> {
-        let cutoff = cutoff
-            .into_unit(CANONICAL_LENGTH_UNIT)
-            .map_err(ObservationError::Unit)?;
-        if !cutoff.value().is_finite() || *cutoff.value() < 0.0 {
+        if !cutoff.is_finite() || cutoff < Length::ZERO {
             return Err(ObservationError::InvalidCutoff);
         }
         let pairs = pairs.into_iter().collect::<Vec<_>>();
@@ -126,8 +122,7 @@ impl ContactOccupancyAccumulator {
             ));
         }
         let positions = structure.positions().values();
-        let positions = *positions.value();
-        let cutoff = *self.cutoff.value();
+        let cutoff = self.cutoff.as_nm();
         // Squared distances decide pairs clearly inside or outside the
         // cutoff; a pair near it, or whose square is not a normal number, is
         // decided by the distance itself.
@@ -206,7 +201,7 @@ impl ContactOccupancyAccumulator {
         if self.pairs != other.pairs {
             return Err(ObservationError::MergeMismatch(MergeMismatch::Pairs));
         }
-        if self.cutoff.value() != other.cutoff.value() {
+        if self.cutoff.as_nm() != other.cutoff.as_nm() {
             return Err(ObservationError::MergeMismatch(MergeMismatch::Cutoff));
         }
         let total = merged_total(self.total_weight, other.total_weight)?;
@@ -246,7 +241,7 @@ pub struct ContactOccupancyResult {
     topology: Arc<Topology>,
     pairs: Vec<(InstanceAtomId, InstanceAtomId)>,
     contact_weights: Vec<f64>,
-    cutoff: Quantity<f64>,
+    cutoff: Length,
     total_weight: f64,
     observations: usize,
 }
@@ -273,8 +268,8 @@ impl ContactOccupancyResult {
     pub fn total_weight(&self) -> f64 {
         self.total_weight
     }
-    /// The contact cutoff in the canonical length unit (nm).
-    pub fn cutoff(&self) -> Quantity<f64> {
+    /// The contact cutoff.
+    pub const fn cutoff(&self) -> Length {
         self.cutoff
     }
 
@@ -330,7 +325,7 @@ const DIRECT_PAIRS: usize = 256;
 /// use kekule::interactions::GroupContactOccupancyAccumulator;
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, NANOMETER};
+/// use kekule::units::{Length, Quantity, NANOMETER};
 ///
 /// let topology = kekule::smiles::to_topology("CCCC")?;
 /// let atoms = topology.atom_ids();
@@ -344,10 +339,10 @@ const DIRECT_PAIRS: usize = 256;
 ///     topology.clone(),
 ///     frames.iter().map(|xs| {
 ///         let points = xs.map(|x| Point3::new(x, 0.0, 0.0));
-///         Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap())
+///         Geometry::new(Positions::from_nm(points).unwrap())
 ///     }),
 /// )?;
-/// let cutoff = Quantity::new(0.2, NANOMETER);
+/// let cutoff = Length::from_nm(0.2);
 ///
 /// let mut contacts = GroupContactOccupancyAccumulator::new(
 ///     &topology,
@@ -375,7 +370,7 @@ pub struct GroupContactOccupancyAccumulator {
     groups: Vec<AtomSelection>,
     pairs: Vec<(usize, usize)>,
     contact_weights: Vec<f64>,
-    cutoff: Quantity<f64>,
+    cutoff: Length,
     total_weight: f64,
     observations: usize,
     scratch: GroupScratch,
@@ -454,8 +449,7 @@ impl GroupContactOccupancyAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::Unit`] when `cutoff` is not a length,
-    /// [`ObservationError::InvalidCutoff`] when it is not finite and
+    /// Returns [`ObservationError::InvalidCutoff`] when `cutoff` is not finite and
     /// nonnegative, [`ObservationError::Selection`] for a group whose topology
     /// does not share `topology`'s layout, [`ObservationError::EmptyGroup`] for
     /// a group with no atom, [`ObservationError::EmptySelection`] for no pairs,
@@ -468,12 +462,9 @@ impl GroupContactOccupancyAccumulator {
         topology: &Arc<Topology>,
         groups: impl IntoIterator<Item = AtomSelection>,
         pairs: impl IntoIterator<Item = (usize, usize)>,
-        cutoff: Quantity<f64>,
+        cutoff: Length,
     ) -> Result<Self, ObservationError> {
-        let cutoff = cutoff
-            .into_unit(CANONICAL_LENGTH_UNIT)
-            .map_err(ObservationError::Unit)?;
-        if !cutoff.value().is_finite() || *cutoff.value() < 0.0 {
+        if !cutoff.is_finite() || cutoff < Length::ZERO {
             return Err(ObservationError::InvalidCutoff);
         }
         let groups = groups.into_iter().collect::<Vec<_>>();
@@ -571,8 +562,7 @@ impl GroupContactOccupancyAccumulator {
             ));
         }
         let positions = structure.positions().values();
-        let positions = positions.value();
-        let cutoff = *self.cutoff.value();
+        let cutoff = self.cutoff.as_nm();
         let scratch = &mut self.scratch;
         scratch.points.clear();
         for (group, selection) in self.groups.iter().enumerate() {
@@ -684,7 +674,7 @@ impl GroupContactOccupancyAccumulator {
         if self.pairs != other.pairs {
             return Err(ObservationError::MergeMismatch(MergeMismatch::Pairs));
         }
-        if self.cutoff.value() != other.cutoff.value() {
+        if self.cutoff.as_nm() != other.cutoff.as_nm() {
             return Err(ObservationError::MergeMismatch(MergeMismatch::Cutoff));
         }
         let total = merged_total(self.total_weight, other.total_weight)?;
@@ -725,7 +715,7 @@ pub struct GroupContactOccupancyResult {
     groups: Vec<AtomSelection>,
     pairs: Vec<(usize, usize)>,
     contact_weights: Vec<f64>,
-    cutoff: Quantity<f64>,
+    cutoff: Length,
     total_weight: f64,
     observations: usize,
 }
@@ -757,8 +747,8 @@ impl GroupContactOccupancyResult {
     pub fn total_weight(&self) -> f64 {
         self.total_weight
     }
-    /// The contact cutoff in the canonical length unit (nm).
-    pub fn cutoff(&self) -> Quantity<f64> {
+    /// The contact cutoff.
+    pub const fn cutoff(&self) -> Length {
         self.cutoff
     }
 
@@ -782,18 +772,18 @@ impl StructureSet {
     /// ```
     /// use kekule::math::Point3;
     /// use kekule::structure::{Geometry, Positions, StructureSet};
-    /// use kekule::units::{Quantity, NANOMETER};
+    /// use kekule::units::{Length, Quantity, NANOMETER};
     ///
     /// let topology = kekule::smiles::to_topology("CC")?;
     /// let mut set = StructureSet::new(topology.clone());
     /// for x in [0.0, 1.0] {
     ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
-    ///     set.push(Geometry::new(Positions::new(Quantity::new(points, NANOMETER))?), None)?;
+    ///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
     /// }
     /// // The pair is within 0.2 nm only in the first geometry, carrying 3/4
     /// // of the weight.
     /// let atoms = topology.atom_ids();
-    /// let cutoff = Quantity::new(0.2, NANOMETER);
+    /// let cutoff = Length::from_nm(0.2);
     /// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
     /// let contacts = set.contact_occupancy([(atoms[0], atoms[1])], cutoff, Some(&log_weights))?;
     /// // ln 3 is not exact in binary, so the share is 3/4 up to rounding.
@@ -813,7 +803,7 @@ impl StructureSet {
     pub fn contact_occupancy(
         &self,
         pairs: impl IntoIterator<Item = (InstanceAtomId, InstanceAtomId)>,
-        cutoff: Quantity<f64>,
+        cutoff: Length,
         log_weights: Option<&[Option<f64>]>,
     ) -> Result<ContactOccupancyResult, ObservationError> {
         let observations = observations(self.len(), log_weights)?;
@@ -840,7 +830,7 @@ impl StructureSet {
         &self,
         groups: impl IntoIterator<Item = AtomSelection>,
         pairs: impl IntoIterator<Item = (usize, usize)>,
-        cutoff: Quantity<f64>,
+        cutoff: Length,
         log_weights: Option<&[Option<f64>]>,
     ) -> Result<GroupContactOccupancyResult, ObservationError> {
         let observations = observations(self.len(), log_weights)?;

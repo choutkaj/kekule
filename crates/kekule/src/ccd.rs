@@ -25,6 +25,7 @@ pub use dictionary_file::{
     COMPONENT_DICTIONARY_FILE_EXTENSION, COMPONENT_DICTIONARY_VERSION,
 };
 pub(crate) use element_symbol::{parse_structure_element_symbol, structure_element_symbol};
+pub(crate) use force_field::is_cysteine;
 pub(crate) use sources::{LoadedTemplates, ResidueTemplate, TemplateSources};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,7 +34,7 @@ use std::sync::{Arc, OnceLock};
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, SourceLocation};
 use crate::math::Point3;
 use crate::molecule::{Element, StereoDescriptor};
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::Length;
 
 use crate::cif::{MmcifBlock, MmcifDocument};
 
@@ -208,8 +209,10 @@ impl ComponentAtom {
 
     /// The atom's position in one coordinate set, or `None` when the
     /// dictionary gives none or flags the set as missing.
-    pub fn position(&self, coordinates: ComponentCoordinates) -> Option<Quantity<Point3>> {
-        self.positions[coordinates.index()].map(|point| Quantity::new(point, ANGSTROM))
+    pub fn position(&self, coordinates: ComponentCoordinates) -> Option<Point3> {
+        let nm = Length::from_angstrom(1.0).as_nm();
+        self.positions[coordinates.index()]
+            .map(|point| Point3::new(point.x * nm, point.y * nm, point.z * nm))
     }
 
     fn is_named(&self, name: &str) -> bool {
@@ -474,7 +477,7 @@ impl ComponentLibrary {
 
     /// Templates for AMBER residue names, for structures AMBER tools write.
     /// Supply it as interpretation context through
-    /// [`ConnectivityOptions::components`](crate::macromolecular::ConnectivityOptions::components);
+    /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components);
     /// names it does not define fall back to the bundled templates.
     ///
     /// Each template derives from a bundled entry as the ff14SB, OL15, and OL3
@@ -493,7 +496,7 @@ impl ComponentLibrary {
     /// whose name the caller's templates do not define and whose atoms fit
     /// no bundled template of that name, under dictionary or CHARMM atom
     /// names, when its atoms fit the template (see
-    /// [`ConnectivityOptions`](crate::macromolecular::ConnectivityOptions)).
+    /// [`ConnectivityOptions`](crate::formats::ConnectivityOptions)).
     /// Supplying the library as context also applies the names that collide
     /// with dictionary identifiers, such as `ASP` and `GLU`.
     pub fn amber() -> Self {

@@ -13,7 +13,6 @@ use kekule::structure::Structure;
 use kekule::topology::{
     edit::TopologyEditor, AtomSelection, AtomSiteMetadata, Topology, TopologyAtomIndex,
 };
-use kekule::units::ANGSTROM;
 
 use crate::support::fixture;
 
@@ -347,8 +346,8 @@ fn abl_superposes_onto_src_by_sequence() {
     .unwrap();
     let kept = pruned.kept_pairs().len();
     let total = pruned.pair_count();
-    let rmsd = pruned.alignment().rmsd().value_in(ANGSTROM).unwrap();
-    let all_rmsd = pruned.all_pairs_rmsd().value_in(ANGSTROM).unwrap();
+    let rmsd = pruned.alignment().rmsd().as_angstrom();
+    let all_rmsd = pruned.all_pairs_rmsd().as_angstrom();
     eprintln!(
         "pruned: kept {kept} of {total} Cα pairs, RMSD {rmsd:.3} Å (all pairs {all_rmsd:.3} Å)"
     );

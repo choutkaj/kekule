@@ -20,8 +20,7 @@ use kekule::select::{
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, AtomView, MoleculeClass, ResidueClass, Topology};
 use kekule::units::{
-    Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT, DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN,
-    KILOJOULE_PER_MOLE, NANOMETER, PICOSECOND,
+    DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE, NANOMETER, PICOSECOND,
 };
 use kekule::{mmcif, smiles};
 
@@ -314,11 +313,11 @@ impl Atom<'_> {
     fn b_factor(&self) -> Option<f64> {
         self.structure
             .b_factor(self.view.index())
-            .and_then(|value| value.value_in(kekule::units::SQUARE_ANGSTROM).ok())
+            .map(|value| value.as_angstrom2())
     }
 
     fn position(&self) -> Point3 {
-        self.structure.positions().values().value()[self.view.index().index()]
+        self.structure.positions().values()[self.view.index().index()]
     }
 
     fn index(&self) -> usize {
@@ -1472,13 +1471,9 @@ fn host_terms_resolve_atoms_and_points_across_objects() {
         Point3::new(10.0, 0.0, 0.0),
         Point3::new(20.0, 0.0, 0.0),
     ];
-    let structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     let resolver = Resolver {
-        other: Positions::new(Quantity::new(vec![Point3::new(19.0, 0.0, 0.0)], ANGSTROM))
+        other: Positions::from_angstrom(vec![Point3::new(19.0, 0.0, 0.0)])
             .unwrap()
             .into(),
     };
@@ -1575,10 +1570,10 @@ impl SelectionResolver for Scene<'_> {
                     HostTermError::new(format!("evaluating on structure {index} failed"))
                         .with_source(error)
                 })?;
-            let positions: &[Point3] = structure.positions().values().value();
+            let positions: &[Point3] = structure.positions().values();
             points.extend(atoms.indices().iter().map(|atom| positions[atom.index()]));
         }
-        Positions::from_vec(Quantity::new(points, CANONICAL_LENGTH_UNIT))
+        Positions::from_nm(points)
             .map(ReferencePoints::new)
             .map_err(|error| HostTermError::new("invalid points").with_source(error))
     }
@@ -1614,7 +1609,7 @@ fn within_measures_against_structures_the_resolver_holds() {
     };
     let (receptor, protein) = part("protein");
     let structures = [receptor, part("ligand").0, part("water").0];
-    let points = |index: usize| structures[index].positions().values().value().to_vec();
+    let points = |index: usize| structures[index].positions().values().to_vec();
     let on_receptor = Scene {
         structures: &structures,
         current: 0,
@@ -1712,12 +1707,10 @@ impl SelectionResolver for SharedScene<'_> {
             };
             let options = SelectEvaluateOptions::default().with_resolver(&scene);
             let atoms = reference.evaluate_structure(structure, options).unwrap();
-            let positions: &[Point3] = structure.positions().values().value();
+            let positions: &[Point3] = structure.positions().values();
             points.extend(atoms.indices().iter().map(|atom| positions[atom.index()]));
         }
-        let points = ReferencePoints::new(
-            Positions::from_vec(Quantity::new(points, CANONICAL_LENGTH_UNIT)).unwrap(),
-        );
+        let points = ReferencePoints::new(Positions::from_nm(points).unwrap());
         self.built.borrow_mut().insert(key, (points.clone(), 1));
         Ok(points)
     }
@@ -1796,16 +1789,10 @@ fn shared_host_points_measure_each_cutoff_exactly() {
     let points = (0..4)
         .map(|index| Point3::new(f64::from(index), 0.5 * f64::from(index), 0.0))
         .collect::<Vec<_>>();
-    let structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     let others = vec![Point3::new(3.2, 1.5, 0.0), Point3::new(-1.0, 0.0, 0.0)];
     let resolver = Resolver {
-        other: Positions::new(Quantity::new(others, ANGSTROM))
-            .unwrap()
-            .into(),
+        other: Positions::from_angstrom(others).unwrap().into(),
     };
     // One set of points, measured at several cutoffs in turn, two of them
     // equal: each answers as a fresh set of points does.
@@ -1823,8 +1810,8 @@ fn shared_host_points_measure_each_cutoff_exactly() {
             .map(|index| index.index())
             .collect::<Vec<_>>();
         let expected = within_points(
-            structure.positions().values().value(),
-            resolver.other.positions().values().value(),
+            structure.positions().values(),
+            resolver.other.positions().values(),
             cutoff,
         );
         assert_eq!(shared, expected, "{text}");
@@ -1893,11 +1880,7 @@ fn host_term_references_still_resolve_through_resolve() {
     let points = (0..3)
         .map(|index| Point3::new(10.0 * f64::from(index), 0.0, 0.0))
         .collect::<Vec<_>>();
-    let structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     let recorder = Recorder::default();
     let selected = parse("within 2 of #2 or within 3 of (#2) or within 4 of (not $site)")
         .evaluate_structure(
@@ -1928,11 +1911,7 @@ fn reference_point_failures_name_the_reference_and_its_span() {
         let points = (0..7)
             .map(|index| Point3::new(1.4 * f64::from(index), 0.0, 0.0))
             .collect::<Vec<_>>();
-        Structure::new(
-            topology,
-            Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
-        )
-        .unwrap()
+        Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap()
     };
     let structures = [aniline(true), aniline(false)];
     let scene = Scene {
@@ -2010,11 +1989,7 @@ fn within_on_a_million_atoms_takes_under_fifty_milliseconds() {
             Point3::new(x as f64 * 3.1 + offset, y as f64 * 3.1, z as f64 * 3.1)
         })
         .collect::<Vec<_>>();
-    let structure = Structure::new(
-        topology,
-        Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     let expression = parse("within 5 of resname LIG");
     let mut best = std::time::Duration::MAX;
     let mut count = 0;
@@ -2049,7 +2024,7 @@ fn within_over_many_structures_grows_with_atoms_plus_points() {
                 .unwrap(),
         )
         .unwrap();
-    let points: &[Point3] = dry.positions().values().value();
+    let points: &[Point3] = dry.positions().values();
     let copies = |spacing: f64| {
         (0..27)
             .map(|copy| {
@@ -2062,12 +2037,8 @@ fn within_over_many_structures_grows_with_atoms_plus_points() {
                 let moved = points
                     .iter()
                     .map(|p| Point3::new(p.x + shift.x, p.y + shift.y, p.z + shift.z))
-                    .collect();
-                Structure::new(
-                    dry.shared_topology(),
-                    Positions::from_vec(Quantity::new(moved, CANONICAL_LENGTH_UNIT)).unwrap(),
-                )
-                .unwrap()
+                    .collect::<Vec<_>>();
+                Structure::new(dry.shared_topology(), Positions::from_nm(moved).unwrap()).unwrap()
             })
             .collect::<Vec<_>>()
     };
@@ -2142,7 +2113,7 @@ fn within_over_many_structures_grows_with_atoms_plus_points() {
 /// Copies of `structure` appended into one structure: apart on a cubic grid, or
 /// stacked in one place as a host merges duplicated objects.
 fn copies_in_one_structure(structure: &Structure, copies: usize, apart: bool) -> Structure {
-    let points: &[Point3] = structure.positions().values().value();
+    let points: &[Point3] = structure.positions().values();
     let (low, high) = points.iter().fold(
         (
             Point3::new(f64::MAX, f64::MAX, f64::MAX),
@@ -2168,12 +2139,14 @@ fn copies_in_one_structure(structure: &Structure, copies: usize, apart: bool) ->
         let mut moved = structure.clone();
         moved
             .geometry_mut()
-            .set_positions(structure.positions().values().map(|points| {
-                points
+            .set_positions(
+                &structure
+                    .positions()
+                    .values()
                     .iter()
                     .map(|p| Point3::new(p.x + x, p.y + y, p.z + z))
-                    .collect::<Vec<_>>()
-            }))
+                    .collect::<Vec<_>>(),
+            )
             .unwrap();
         editor.append_structure(&moved).unwrap();
     }
@@ -2357,14 +2330,12 @@ fn within_selects_the_same_atoms_on_any_executor() {
     // About 100k atoms, so `within` splits them into several work items.
     let base = structure("mmcif/1AKE.cif");
     let structure = copies_in_one_structure(&base, 100_000 / base.atom_count() + 1, true);
-    let positions: &[Point3] = structure.positions().values().value();
+    let positions: &[Point3] = structure.positions().values();
     // Host points near the first and the last copies.
     let points = [positions[17], positions[positions.len() - 40]]
         .map(|point| Point3::new(point.x + 0.2, point.y, point.z));
     let resolver = Resolver {
-        other: Positions::from_vec(Quantity::new(points.to_vec(), CANONICAL_LENGTH_UNIT))
-            .unwrap()
-            .into(),
+        other: Positions::from_nm(points.to_vec()).unwrap().into(),
     };
     let executors: [&dyn kekule::parallel::Executor; 4] =
         [&threads(2), &threads(3), &threads(7), &Reversed(5)];
@@ -2401,11 +2372,7 @@ impl StackedCopies<'_> {
         self.built
             .borrow_mut()
             .entry(key)
-            .or_insert_with(|| {
-                ReferencePoints::new(
-                    Positions::from_vec(Quantity::new(points(), CANONICAL_LENGTH_UNIT)).unwrap(),
-                )
-            })
+            .or_insert_with(|| ReferencePoints::new(Positions::from_nm(points()).unwrap()))
             .clone()
     }
 }
@@ -2414,7 +2381,7 @@ impl SelectionResolver for StackedCopies<'_> {
     fn resolve(&self, term: &HostTerm<'_>, _: HostRequest<'_>) -> Result<HostValue, HostTermError> {
         match term.text() {
             "2" => Ok(HostValue::Points(self.points("#2".into(), || {
-                self.structures[1].positions().values().value().to_vec()
+                self.structures[1].positions().values().to_vec()
             }))),
             _ => Err(HostTermError::new(format!("unknown {}", term.text()))),
         }
@@ -2431,7 +2398,7 @@ impl SelectionResolver for StackedCopies<'_> {
                 let atoms = reference
                     .evaluate_structure(structure, SelectEvaluateOptions::default())
                     .unwrap();
-                let positions: &[Point3] = structure.positions().values().value();
+                let positions: &[Point3] = structure.positions().values();
                 points.extend(atoms.indices().iter().map(|atom| positions[atom.index()]));
             }
             points

@@ -9,6 +9,7 @@
 //! not the standard one of the cell places the cell. Non-crystallographic
 //! operators whose copies the source leaves out are reported, and those
 //! copies are not made.
+use crate::provenance::InstanceProvenance;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -16,15 +17,14 @@ use crate::cif::MmcifBlock;
 use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
 use crate::diagnostics::FormatError;
 use crate::math::{CellParameters, Matrix3, PeriodicCell, Point3, Vector3};
-use crate::topology::InstanceAtomId;
-use crate::units::{Quantity, ANGSTROM, DEGREE};
+use crate::provenance::SymmetryLink;
+use crate::units::{Length, ANGSTROM_PER_NM, NM_PER_ANGSTROM};
 
 use super::super::PdbDocument;
 use super::atom_site::{optional, AtomRow};
 use super::connections::DeclaredBond;
 use super::types::{
-    Connection, ConnectionResolutionReason, Finding, InstanceProvenance,
-    StructureInterpretationReport,
+    Connection, ConnectionResolutionReason, Finding, StructureInterpretationReport,
 };
 use super::PLACEHOLDER_CELL;
 
@@ -110,7 +110,7 @@ pub(crate) enum CrystalFinding {
         /// The copies of the record's two partners.
         copies: [SymmetryCopy; 2],
         /// The distance between the partners.
-        distance: Quantity<f64>,
+        distance: Length,
     },
 }
 
@@ -171,7 +171,7 @@ impl fmt::Display for CrystalFinding {
                     kind: connection_type,
                     line: *source_line,
                 };
-                let distance = distance.value_in(ANGSTROM).unwrap_or(f64::NAN);
+                let distance = distance.as_angstrom();
                 write!(
                     formatter,
                     "Symmetry copies {left} and {right} meet in {connection}, \
@@ -432,8 +432,8 @@ fn read_crystal(
         return None;
     }
     let Ok(standard) = PeriodicCell::from_parameters(CellParameters {
-        lengths: Quantity::new([a, b, c], ANGSTROM),
-        angles: Quantity::new([alpha, beta, gamma], DEGREE),
+        lengths: [a, b, c],
+        angles: [alpha, beta, gamma],
     }) else {
         issue(CrystalFinding::CellInvalid);
         return None;
@@ -552,9 +552,7 @@ fn placed_cell(
     if !rows.iter().flatten().all(|entry| entry.is_finite()) {
         return Fractionalization::Inconsistent;
     }
-    let Ok(basis) = standard.vectors().value_in(ANGSTROM) else {
-        return Fractionalization::Inconsistent;
-    };
+    let basis = standard.vectors().map(|vector| vector * ANGSTROM_PER_NM);
     // The stated matrix's inverse holds its cell's vectors as columns.
     let matrix = Matrix3::from_columns(
         Vector3::new(rows[0][0], rows[1][0], rows[2][0]),
@@ -611,12 +609,9 @@ fn placed_cell(
         std::array::from_fn(|axis| vectors[axis] * (parameters[axis] / lengths[axis]));
     // Fractional coordinates are S·x + u, so the origin is −S⁻¹·u.
     let origin = vectors[0] * rows[0][3] + vectors[1] * rows[1][3] + vectors[2] * rows[2][3];
-    PeriodicCell::new(Quantity::new(vectors, ANGSTROM), [true; 3])
+    PeriodicCell::new(vectors.map(|vector| vector * NM_PER_ANGSTROM), [true; 3])
         .and_then(|cell| {
-            cell.with_origin(Quantity::new(
-                Point3::new(-origin.x, -origin.y, -origin.z),
-                ANGSTROM,
-            ))
+            cell.with_origin((Point3::new(-origin.x, -origin.y, -origin.z)).scaled(NM_PER_ANGSTROM))
         })
         .map_or(Fractionalization::Inconsistent, Fractionalization::Stated)
 }
@@ -694,54 +689,6 @@ pub(super) fn document_crystal(document: &PdbDocument, issues: &mut Vec<Finding>
     )
 }
 
-/// A connection record between atoms of two symmetry copies of the crystal,
-/// as `_struct_conn` rows with `ptnr1_symmetry` or `ptnr2_symmetry` and PDB
-/// `LINK` and `SSBOND` records with symmetry operators state: a disulfide
-/// across a twofold axis, or a metal that two copies of a chain hold.
-///
-/// It is a crystal contact, never a bond of the structure, so it does not
-/// join molecules. Each partner is an atom of the structure with the copy
-/// that places it; [`Crystal::image`] gives its position.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SymmetryLink {
-    pub(crate) atoms: [InstanceAtomId; 2],
-    pub(crate) copies: [SymmetryCopy; 2],
-    pub(crate) connection_id: Option<String>,
-    pub(crate) connection_type: String,
-    pub(crate) source_line: Option<usize>,
-}
-
-impl SymmetryLink {
-    /// The two partners, in the order the record names them.
-    pub const fn atoms(&self) -> [InstanceAtomId; 2] {
-        self.atoms
-    }
-
-    /// The copy of the crystal each partner is in, numbered by the
-    /// crystal's operations. The model itself is
-    /// [the identity's copy](crate::crystal::SpaceGroup::identity_copy),
-    /// `1_555` in every entry of the archive.
-    pub const fn copies(&self) -> [SymmetryCopy; 2] {
-        self.copies
-    }
-
-    /// The source connection ID, if the record has one.
-    pub fn connection_id(&self) -> Option<&str> {
-        self.connection_id.as_deref()
-    }
-
-    /// The source connection type or record name, such as `disulf` or
-    /// `LINK`.
-    pub fn connection_type(&self) -> &str {
-        &self.connection_type
-    }
-
-    /// The 1-based source line of the record, if known.
-    pub const fn source_line(&self) -> Option<usize> {
-        self.source_line
-    }
-}
-
 /// A link resolved to two rows of the selected model.
 #[derive(Debug, Clone)]
 pub(super) struct DeclaredSymmetryLink {
@@ -771,11 +718,10 @@ pub(super) fn resolve_symmetry_link(
         crystal?
             .image(
                 copies[partner].unwrap_or(model),
-                Quantity::new(rows[partner].point?, ANGSTROM),
+                (rows[partner].point?).scaled(NM_PER_ANGSTROM),
             )
-            .ok()?
-            .value_in(ANGSTROM)
             .ok()
+            .map(|point| point.scaled(ANGSTROM_PER_NM))
     };
     let (Some(left), Some(right)) = (placed(0), placed(1)) else {
         // The partner the record places in another copy is the one not found.
@@ -799,7 +745,7 @@ pub(super) fn resolve_symmetry_link(
             connection_type: bond.connection_type.clone(),
             source_line: bond.line,
             copies,
-            distance: Quantity::new((left - right).norm(), ANGSTROM),
+            distance: Length::from_angstrom((left - right).norm()),
         }));
     Some(DeclaredSymmetryLink {
         rows: rows.map(|row| row.row_index),

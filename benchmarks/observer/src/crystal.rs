@@ -28,11 +28,11 @@ use std::num::NonZeroUsize;
 use std::time::Instant;
 
 use kekule::crystal::{symmetry_mates_with, Crystal, SymmetryMates};
-use kekule::macromolecular::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::{Run, ScopedThreads};
 use kekule::structure::Structure;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 use kekule::{mmcif, pdb};
 use serde_json::{json, Value};
 
@@ -212,7 +212,7 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
             unplaced.push(link);
         }
     }
-    let points = angstroms(structure.positions().values().into_value());
+    let points = angstroms(structure.positions().values());
     let mut links = Vec::new();
     if let Some(crystal) = provenance.crystal() {
         let names = labels(structure);
@@ -233,9 +233,11 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
                     let [left_copy, right_copy] = link.copies();
                     let place = |copy, atom: usize| {
                         crystal
-                            .image(copy, Quantity::new(points[atom], ANGSTROM))
-                            .map_err(|error| error.to_string())?
-                            .value_in(ANGSTROM)
+                            .image(
+                                copy,
+                                (points[atom]).scaled(Length::from_angstrom(1.0).as_nm()),
+                            )
+                            .map(|point| point.scaled(Length::from_nm(1.0).as_angstrom()))
                             .map_err(|error| error.to_string())
                     };
                     let left = place(left_copy, left.index())?;
@@ -276,7 +278,7 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
             })
             .collect();
     }
-    let distance = Quantity::new(options.distance, ANGSTROM);
+    let distance = Length::from_angstrom(options.distance);
     let mut runs = Vec::new();
     let mut first: Option<SymmetryMates> = None;
     for &threads in &options.threads {
@@ -341,12 +343,8 @@ fn describe(crystal: &Crystal) -> Result<Value, String> {
     let cell = crystal.cell();
     let vectors = cell
         .vectors()
-        .value_in(ANGSTROM)
-        .map_err(|error| error.to_string())?;
-    let origin = cell
-        .origin()
-        .value_in(ANGSTROM)
-        .map_err(|error| error.to_string())?;
+        .map(|vector| vector.scaled(Length::from_nm(1.0).as_angstrom()));
+    let origin = cell.origin().scaled(Length::from_nm(1.0).as_angstrom());
     let group = crystal.space_group();
     Ok(json!({
         "vectors": vectors.map(|vector| [vector.x, vector.y, vector.z]),
@@ -368,7 +366,7 @@ fn digest(mates: &SymmetryMates) -> String {
     for mate in mates.mates() {
         mate.atom().hash(&mut hasher);
         mate.copy().hash(&mut hasher);
-        let point = mate.position().into_value();
+        let point = mate.position();
         for value in xyz(point) {
             value.to_bits().hash(&mut hasher);
         }
@@ -387,7 +385,7 @@ fn contacts(
     mates: &SymmetryMates,
     distance: f64,
 ) -> Value {
-    let images = angstroms(mates.positions().values().into_value());
+    let images = angstroms(mates.positions().values());
     let cell =
         |point: &Point3| [point.x, point.y, point.z].map(|value| (value / distance).floor() as i64);
     let mut grid = HashMap::<[i64; 3], Vec<usize>>::new();
