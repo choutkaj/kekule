@@ -27,12 +27,7 @@ pub(crate) trait FrameExt: Sized {
     /// The frame a view shows.
     fn of_view(view: StructureView<'_>) -> Geometry;
 
-    /// The frame with the annotation rows of `topology`, as a set or a
-    /// reader binds a geometry.
-    #[must_use]
-    fn bound(self, topology: &Arc<Topology>) -> Self;
-
-    /// The bound frame as a writer takes it.
+    /// The frame as a writer takes it.
     fn view<'a>(&'a self, topology: &'a Arc<Topology>) -> StructureView<'a>;
 }
 
@@ -43,11 +38,6 @@ impl FrameExt for Geometry {
 
     fn of_view(view: StructureView<'_>) -> Geometry {
         view.payload().clone()
-    }
-
-    fn bound(mut self, topology: &Arc<Topology>) -> Self {
-        self.bind(topology).unwrap();
-        self
     }
 
     fn view<'a>(&'a self, topology: &'a Arc<Topology>) -> StructureView<'a> {

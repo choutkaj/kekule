@@ -158,7 +158,7 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
         }
         let properties = frame.properties();
         let owner = properties.owner();
-        let tables = properties.atoms().has_data() || properties.bonds().has_data();
+        let tables = properties.atoms().has_data();
         let mut omitted = check_frame_state(
             TrajectoryFormat::Trr,
             &self.source_label,

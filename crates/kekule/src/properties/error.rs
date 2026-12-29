@@ -14,7 +14,7 @@ pub enum PropertyError {
     LengthMismatch(LengthMismatch),
     /// A row index is outside the table.
     InvalidIndex(IndexOutOfRange),
-    /// The row belongs to an atom or bond removed from an editing draft.
+    /// The row belongs to an entity deleted from a topology editor's draft.
     RemovedRow {
         /// The removed row's index.
         index: usize,
@@ -56,7 +56,7 @@ impl fmt::Display for PropertyError {
             Self::InvalidIndex(error) => error.fmt(formatter),
             Self::RemovedRow { index } => write!(
                 formatter,
-                "Property row {index} belongs to a removed atom or bond."
+                "Property row {index} belongs to a deleted entity."
             ),
             Self::TypeMismatch { key } => write!(
                 formatter,

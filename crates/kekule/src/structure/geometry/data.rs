@@ -5,7 +5,6 @@ use crate::diagnostics::{Countable, LengthMismatch};
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3, RigidTransform};
-use crate::structure::geometry_validation::{is_bound, validate_binding};
 use crate::structure::scalars::AtomScalars;
 use crate::structure::{
     DenseArrayError, Forces, GeometryProperties, Positions, StructureError, Velocities,
@@ -124,20 +123,6 @@ impl GeometryData {
         Ok(())
     }
 
-    /// Binds a possibly shared state to `topology`, allocating its bond
-    /// rows. A bound state, such as one taken from another set of this
-    /// topology, stays shared.
-    pub(crate) fn bind(data: &mut Arc<Self>, topology: &Topology) -> Result<(), StructureError> {
-        let atoms = data.positions.len();
-        validate_binding(atoms, &data.properties, topology)?;
-        if !is_bound(atoms, &data.properties, topology) {
-            Arc::make_mut(data)
-                .properties
-                .bind_bond_rows(topology.bond_count());
-        }
-        Ok(())
-    }
-
     /// Carries every row through an edit: rows of surviving atoms in their
     /// new order, `added` positions for the surviving added atoms, and
     /// missing values for them in every other column. See
@@ -194,19 +179,12 @@ impl GeometryData {
             });
         }
         let kept = rows.iter().flatten().copied().collect::<Vec<_>>();
-        let bond_rows = self.properties.bonds().len();
-        let mut bonds = vec![None; topology.bond_count()];
-        for (old, new) in map.bonds().iter().enumerate().take(bond_rows) {
-            if let Some(slot) = new.and_then(|new| bonds.get_mut(new.index())) {
-                *slot = Some(old);
-            }
-        }
         Ok(Self {
             positions: Positions::from_nm(points)?,
             cell: self.cell,
             occupancies: self.occupancies.select_optional(&rows),
             b_factors: self.b_factors.select_optional(&rows),
-            properties: self.properties.remap(&rows, &bonds)?,
+            properties: self.properties.remap(&rows)?,
             velocities: self.velocities.as_ref().map(|values| values.select(&kept)),
             forces: self.forces.as_ref().map(|values| values.select(&kept)),
             time: self.time,
@@ -220,7 +198,7 @@ impl Geometry {
     /// order ([`TopologyEditor::append`](crate::topology::TopologyEditor::append)
     /// onto an empty draft): each part's bound geometry with its positions
     /// replaced by the given ones, which follow its atoms. Occupancies,
-    /// B-factors, and atom and bond properties are concatenated; the cell,
+    /// B-factors, and atom properties are concatenated; the cell,
     /// velocities, forces, and owner properties are not.
     ///
     /// # Errors
@@ -238,20 +216,15 @@ impl Geometry {
             let source = geometry.data();
             source.check_len(positions.len())?;
             let first = data.positions.len();
-            let bond_first = data.properties.bonds().len();
             let count = positions.len();
             data.positions
                 .extend_canonical(&Positions::from_nm(positions)?);
             let atoms = data.positions.len();
-            let bonds = bond_first + source.properties.bonds().len();
-            data.properties.resize(atoms, bonds);
-            data.properties.atoms_raw_mut().copy_rows_from(
-                source.properties.atoms().raw(),
+            let table = data.properties.atoms_mut();
+            table.resize_missing(atoms);
+            table.copy_rows_from(
+                source.properties.atoms(),
                 &(first..atoms).collect::<Vec<_>>(),
-            )?;
-            data.properties.bonds_raw_mut().copy_rows_from(
-                source.properties.bonds().raw(),
-                &(bond_first..bonds).collect::<Vec<_>>(),
             )?;
             let column = |values: Option<&[Option<f64>]>| {
                 values.map_or_else(|| vec![None; count], <[Option<f64>]>::to_vec)

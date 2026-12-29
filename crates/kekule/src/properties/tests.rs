@@ -1,4 +1,7 @@
 use super::*;
+use crate::topology::AtomIndex;
+
+type Table = PropertyTable<AtomIndex>;
 
 fn key(value: &str) -> PropertyKey {
     PropertyKey::new(value).unwrap()
@@ -18,7 +21,7 @@ fn property_keys_use_one_conservative_validation_path() {
 
 #[test]
 fn every_column_type_supports_missing_values_and_deterministic_iteration() {
-    let mut table = RawPropertyTable::new(3);
+    let mut table = Table::new(3);
     table
         .insert(
             key("z_string"),
@@ -50,16 +53,16 @@ fn every_column_type_supports_missing_values_and_deterministic_iteration() {
             .collect::<Vec<_>>(),
         ["a_bool", "m_int", "r_real", "z_string"]
     );
-    assert_eq!(table.value(&key("m_int"), 0).unwrap(), None);
+    assert_eq!(table.value(&key("m_int"), AtomIndex::new(0)).unwrap(), None);
     assert_eq!(
-        table.value(&key("m_int"), 1).unwrap(),
+        table.value(&key("m_int"), AtomIndex::new(1)).unwrap(),
         Some(PropertyValue::Int(3))
     );
 }
 
 #[test]
 fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
-    let mut table = RawPropertyTable::new(2);
+    let mut table = Table::new(2);
     let length_error = table.insert(key("bad_len"), PropertyColumn::Bool(vec![Some(true)]));
     assert!(matches!(
         length_error,
@@ -85,7 +88,8 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
             },
         )
         .unwrap();
-    let Some(PropertyValue::Real { value, unit }) = table.value(&key("distance"), 0).unwrap()
+    let Some(PropertyValue::Real { value, unit }) =
+        table.value(&key("distance"), AtomIndex::new(0)).unwrap()
     else {
         panic!("distance should be a real value");
     };
@@ -115,8 +119,8 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
         Err(PropertyError::NonFiniteValue { index: Some(0) })
     ));
 
-    table.set_value(key("distance"), 0, None).unwrap();
-    table.set_value(key("distance"), 1, None).unwrap();
+    table.set_cell(key("distance"), 0, None).unwrap();
+    table.set_cell(key("distance"), 1, None).unwrap();
     assert!(table.get(&key("distance")).is_none());
     table
         .insert(key("missing"), PropertyColumn::Int(vec![None, None]))
@@ -126,7 +130,7 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
 
 #[test]
 fn failed_single_cell_updates_leave_the_existing_column_unchanged() {
-    let mut table = RawPropertyTable::new(3);
+    let mut table = Table::new(3);
     table
         .insert(
             key("distance"),
@@ -149,14 +153,14 @@ fn failed_single_cell_updates_leave_the_existing_column_unchanged() {
         },
     ] {
         let before = table.clone();
-        assert!(table.set_value(key("distance"), 1, Some(invalid)).is_err());
+        assert!(table.set_cell(key("distance"), 1, Some(invalid)).is_err());
         assert_eq!(table, before);
     }
 }
 
 #[test]
 fn compatible_single_cell_updates_convert_without_changing_column_unit() {
-    let mut table = RawPropertyTable::new(2);
+    let mut table = Table::new(2);
     table
         .insert(
             key("distance"),
@@ -167,7 +171,7 @@ fn compatible_single_cell_updates_convert_without_changing_column_unit() {
         )
         .unwrap();
     table
-        .set_value(
+        .set_cell(
             key("distance"),
             1,
             Some(PropertyValue::Real {
@@ -187,7 +191,7 @@ fn compatible_single_cell_updates_convert_without_changing_column_unit() {
 
 #[test]
 fn successful_single_cell_update_keeps_the_column_allocation() {
-    let mut table = RawPropertyTable::new(4);
+    let mut table = Table::new(4);
     table
         .insert(
             key("labels"),
@@ -200,7 +204,7 @@ fn successful_single_cell_update_keeps_the_column_allocation() {
     };
 
     table
-        .set_value(key("labels"), 3, Some(PropertyValue::String("d".into())))
+        .set_cell(key("labels"), 3, Some(PropertyValue::String("d".into())))
         .unwrap();
 
     let after = match table.get(&key("labels")).unwrap() {
@@ -212,18 +216,18 @@ fn successful_single_cell_update_keeps_the_column_allocation() {
 
 #[test]
 fn clearing_the_final_populated_cell_removes_the_column() {
-    let mut table = RawPropertyTable::new(4);
+    let mut table = Table::new(4);
     table
-        .set_value(key("flag"), 2, Some(PropertyValue::Bool(true)))
+        .set_cell(key("flag"), 2, Some(PropertyValue::Bool(true)))
         .unwrap();
-    table.set_value(key("flag"), 2, None).unwrap();
+    table.set_cell(key("flag"), 2, None).unwrap();
     assert_eq!(table.get(&key("flag")), None);
     assert!(!table.has_data());
 }
 
 #[test]
 fn checked_projection_preserves_columns_and_missing_cells() {
-    let mut table = RawPropertyTable::new(3);
+    let mut table = Table::new(3);
     table
         .insert(
             key("flag"),
@@ -233,10 +237,13 @@ fn checked_projection_preserves_columns_and_missing_cells() {
     let selected = table.select_indices(&[2, 1]).unwrap();
     assert_eq!(selected.len(), 2);
     assert_eq!(
-        selected.value(&key("flag"), 0).unwrap(),
+        selected.value(&key("flag"), AtomIndex::new(0)).unwrap(),
         Some(PropertyValue::Bool(false))
     );
-    assert_eq!(selected.value(&key("flag"), 1).unwrap(), None);
+    assert_eq!(
+        selected.value(&key("flag"), AtomIndex::new(1)).unwrap(),
+        None
+    );
     assert!(matches!(
         table.select_indices(&[3]),
         Err(PropertyError::InvalidIndex { .. })
@@ -245,7 +252,7 @@ fn checked_projection_preserves_columns_and_missing_cells() {
 
 #[test]
 fn optional_projection_is_column_wise_and_preserves_real_units() {
-    let mut table = RawPropertyTable::new(3);
+    let mut table = Table::new(3);
     table
         .insert(
             key("distance"),
@@ -289,9 +296,9 @@ fn optional_projection_is_column_wise_and_preserves_real_units() {
 
 #[test]
 fn generic_tables_do_not_reserve_structure_semantic_names() {
-    let mut table = RawPropertyTable::new(1);
+    let mut table = Table::new(1);
     table
-        .set_value(key("occupancy"), 0, Some(PropertyValue::Int(7)))
+        .set_cell(key("occupancy"), 0, Some(PropertyValue::Int(7)))
         .unwrap();
     table
         .insert(
@@ -300,11 +307,11 @@ fn generic_tables_do_not_reserve_structure_semantic_names() {
         )
         .unwrap();
     assert_eq!(
-        table.value(&key("occupancy"), 0).unwrap(),
+        table.value(&key("occupancy"), AtomIndex::new(0)).unwrap(),
         Some(PropertyValue::Int(7))
     );
     assert_eq!(
-        table.value(&key("b_factor"), 0).unwrap(),
+        table.value(&key("b_factor"), AtomIndex::new(0)).unwrap(),
         Some(PropertyValue::String("generic".into()))
     );
 }

@@ -62,7 +62,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             std::fs::create_dir_all(&scratch)?;
             let path = scratch.join("repeated.xtc");
             let mut frame = Geometry::new(structure.positions().clone()).with_cell(cell);
-            frame.bind(&topology)?;
             let file = std::io::BufWriter::new(std::fs::File::create(&path)?);
             let mut writer = create_trajectory_stream_writer(
                 file,

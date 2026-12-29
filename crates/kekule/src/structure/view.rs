@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::math::Point3;
 use crate::topology::{AtomIndex, Topology};
 
-use super::geometry_validation::{check_bound, is_bound};
+use super::geometry_validation::check_atom_count;
 use super::{Geometry, Structure, StructureError};
 
 pub(crate) mod sealed {
@@ -71,24 +71,18 @@ impl<'a> StructureView<'a> {
     /// # Errors
     ///
     /// [`StructureError::Positions`] when the geometry has another atom
-    /// count than `topology`, and [`StructureError::BondCountMismatch`] when
-    /// it has no property row per bond; bind it first with
-    /// [`Geometry::bind`].
+    /// count than `topology`.
     pub fn new(
         topology: &'a Arc<Topology>,
         geometry: &'a Geometry,
     ) -> Result<Self, StructureError> {
-        check_bound(topology, geometry)?;
+        check_atom_count(geometry.atom_count(), topology)?;
         Ok(Self { topology, geometry })
     }
 
-    /// Only owners that already enforce binding may use this.
+    /// Only owners that already check the atom count may use this.
     pub(crate) fn bound(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Self {
-        debug_assert!(is_bound(
-            geometry.atom_count(),
-            geometry.properties(),
-            topology
-        ));
+        debug_assert_eq!(geometry.atom_count(), topology.atom_count());
         Self { topology, geometry }
     }
 

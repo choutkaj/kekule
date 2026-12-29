@@ -19,7 +19,6 @@ use crate::molecule::{
     AlleneStereo, Atom, AtomRadical, Bond, BondOrder, DoubleBondStereo, Element, ImplicitHydrogens,
     Perception, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
 };
-use crate::properties::LiveRows;
 use std::num::{NonZeroU16, NonZeroU32};
 
 use super::graph::{DraftGraph, Graph, SlotLiveness};
@@ -198,24 +197,17 @@ impl TopologyEditor {
         &mut self.graph
     }
 
-    /// Draft annotations; rows are draft indices.
+    /// Draft annotations; rows are draft indices, and the rows of deleted
+    /// entities fail reads.
     pub fn properties(&self) -> &TopologyProperties {
         &self.properties
     }
 
-    /// Length-preserving mutable access to draft annotations. Rows are draft
+    /// Writes to draft annotations that keep every row count. Rows are draft
     /// indices; rows of deleted atoms, bonds, chains, and residues accept
     /// only missing values and are dropped at publication.
     pub fn properties_mut(&mut self) -> TopologyPropertiesMut<'_> {
-        TopologyPropertiesMut::with_live(
-            &mut self.properties,
-            [
-                LiveRows::Slots(&self.graph.atoms),
-                LiveRows::Slots(&self.graph.bonds),
-                LiveRows::Slots(&self.hierarchy.chains),
-                LiveRows::Slots(&self.hierarchy.residues),
-            ],
-        )
+        TopologyPropertiesMut::new(&mut self.properties)
     }
 
     /// Whole-table access for interpreters that assemble draft annotations.
@@ -436,7 +428,7 @@ impl TopologyEditor {
             .graph
             .take_atom(atom)
             .ok_or(TopologyEditError::InvalidAtom(atom))?;
-        self.properties.atoms_mut().clear_index(atom.index());
+        self.properties.atoms_mut().remove_row(atom.index());
         self.hierarchy.remove_atom(atom);
         self.hydrogen_deficits.remove(&atom);
         self.hydrogen_credits.remove(&atom);
@@ -728,7 +720,7 @@ impl TopologyEditor {
         // itself a stereo focus. Ring opening can leave both atoms alive and
         // connected through another path, so live IDs alone are insufficient.
         self.prune_invalid_stereo_at([removed.a, removed.b], bond);
-        self.properties.bonds_mut().clear_index(bond.index());
+        self.properties.bonds_mut().remove_row(bond.index());
         self.chemistry_changed();
         Ok(removed)
     }
@@ -931,24 +923,16 @@ impl TopologyEditor {
         use crate::properties::PropertyDomain;
         let own = &self.properties;
         own.atoms()
-            .raw()
-            .check_rows_of(properties.atoms().raw())
-            .map_err(TopologyEditError::append_property(
-                PropertyDomain::TopologyAtoms,
-            ))?;
+            .check_rows_of(properties.atoms())
+            .map_err(TopologyEditError::append_property(PropertyDomain::Atoms))?;
         own.bonds()
-            .raw()
-            .check_rows_of(properties.bonds().raw())
-            .map_err(TopologyEditError::append_property(
-                PropertyDomain::TopologyBonds,
-            ))?;
+            .check_rows_of(properties.bonds())
+            .map_err(TopologyEditError::append_property(PropertyDomain::Bonds))?;
         own.chains()
-            .raw()
-            .check_rows_of(properties.chains().raw())
+            .check_rows_of(properties.chains())
             .map_err(TopologyEditError::append_property(PropertyDomain::Chains))?;
         own.residues()
-            .raw()
-            .check_rows_of(properties.residues().raw())
+            .check_rows_of(properties.residues())
             .map_err(TopologyEditError::append_property(PropertyDomain::Residues))
     }
 
@@ -981,28 +965,28 @@ impl TopologyEditor {
             .enumerate()
             .filter_map(|(source, draft)| draft.map(|draft| (source, draft.index())))
             .unzip();
-        let selected = properties.atoms().raw().select_indices(&live).map_err(
-            TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyAtoms),
+        let selected = properties.atoms().select_indices(&live).map_err(
+            TopologyEditError::append_property(crate::properties::PropertyDomain::Atoms),
         )?;
         self.properties
             .atoms_mut()
             .copy_rows_from(&selected, &rows)
             .map_err(TopologyEditError::append_property(
-                crate::properties::PropertyDomain::TopologyAtoms,
+                crate::properties::PropertyDomain::Atoms,
             ))?;
         let (live, rows): (Vec<_>, Vec<_>) = bonds
             .iter()
             .enumerate()
             .filter_map(|(source, draft)| draft.map(|draft| (source, draft.index())))
             .unzip();
-        let selected = properties.bonds().raw().select_indices(&live).map_err(
-            TopologyEditError::append_property(crate::properties::PropertyDomain::TopologyBonds),
+        let selected = properties.bonds().select_indices(&live).map_err(
+            TopologyEditError::append_property(crate::properties::PropertyDomain::Bonds),
         )?;
         self.properties
             .bonds_mut()
             .copy_rows_from(&selected, &rows)
             .map_err(TopologyEditError::append_property(
-                crate::properties::PropertyDomain::TopologyBonds,
+                crate::properties::PropertyDomain::Bonds,
             ))?;
         let mut elements = BTreeMap::new();
         for (id, element) in source.stereo_elements() {
@@ -1048,15 +1032,9 @@ impl TopologyEditor {
             })
             .map(|chain| chain.index())
             .collect::<Vec<_>>();
-        let selected = source
-            .properties
-            .chains()
-            .raw()
-            .select_indices(&(0..source.chain_count()).collect::<Vec<_>>())
-            .map_err(TopologyEditError::append_property(PropertyDomain::Chains))?;
         self.properties
             .chains_mut()
-            .copy_rows_from(&selected, &chains)
+            .copy_rows_from(source.properties.chains(), &chains)
             .map_err(TopologyEditError::append_property(PropertyDomain::Chains))?;
         let residues = (0..source.residue_count())
             .map(|residue| {
@@ -1065,15 +1043,9 @@ impl TopologyEditor {
                     .index()
             })
             .collect::<Vec<_>>();
-        let selected = source
-            .properties
-            .residues()
-            .raw()
-            .select_indices(&(0..source.residue_count()).collect::<Vec<_>>())
-            .map_err(TopologyEditError::append_property(PropertyDomain::Residues))?;
         self.properties
             .residues_mut()
-            .copy_rows_from(&selected, &residues)
+            .copy_rows_from(source.properties.residues(), &residues)
             .map_err(TopologyEditError::append_property(PropertyDomain::Residues))?;
         Ok(())
     }

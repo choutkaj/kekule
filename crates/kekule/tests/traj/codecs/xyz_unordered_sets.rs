@@ -146,9 +146,7 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     // Frames follow the same policy, and the report counts every frame and
     // geometry written.
     let topology = set.shared_topology();
-    let frame = Frame::new(set.get(0).unwrap().positions().clone())
-        .with_cell(cell())
-        .bound(&topology);
+    let frame = Frame::new(set.get(0).unwrap().positions().clone()).with_cell(cell());
     let mut writer = XyzWriter::new(
         Vec::new(),
         Arc::clone(&topology),

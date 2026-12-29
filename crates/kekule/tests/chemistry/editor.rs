@@ -176,13 +176,12 @@ fn property_tables_use_atom_id_rows_and_batches_preserve_state_on_error() {
             },
         )
         .unwrap();
+    // Reading a deleted atom's row fails as writing a value to it does.
     assert_eq!(
-        editor
-            .properties()
-            .atoms()
-            .value(&key("length"), ids[0])
-            .unwrap(),
-        None
+        editor.properties().atoms().value(&key("length"), ids[0]),
+        Err(PropertyError::RemovedRow {
+            index: ids[0].index()
+        })
     );
     assert_eq!(
         editor

@@ -106,7 +106,7 @@ fn companion_crate_can_publish_frames_and_implement_all_streaming_traits() {
     let topology = topology();
 
     let points = [Point3::new(1.0, 2.0, 3.0)];
-    let frame = Geometry::new(Positions::from_angstrom(points).unwrap()).bound(&topology);
+    let frame = Geometry::new(Positions::from_angstrom(points).unwrap());
 
     let mut sequential = CompanionSequential {
         topology: Arc::clone(&topology),
@@ -142,7 +142,7 @@ fn two_frames(topology: &Arc<Topology>) -> XyzReader<Cursor<&'static [u8]>> {
     .unwrap()
 }
 
-/// A reader decodes into the geometry's own storage, bound to its topology,
+/// A reader decodes into the geometry's own storage,
 /// and leaves a clone taken before the next read as it was.
 #[test]
 fn decoded_frames_reuse_the_geometry_and_spare_its_clones() {
@@ -151,7 +151,6 @@ fn decoded_frames_reuse_the_geometry_and_spare_its_clones() {
     let mut frame = Geometry::default();
     assert!(reader.read_next(&mut frame).unwrap());
     let decoded = frame.positions().values().as_ptr();
-    assert_eq!(frame.properties().bonds().len(), topology.bond_count());
     let view = StructureView::new(&topology, &frame).unwrap();
     assert!((view.positions().values()[1].x - 0.3).abs() < 1.0e-12);
 
@@ -178,7 +177,7 @@ fn decoded_frames_reuse_the_geometry_and_spare_its_clones() {
 #[test]
 fn readers_keep_no_stale_state_of_an_earlier_frame() {
     let topology = support::topology(&["C", "H"], &[(0, 1)]);
-    let mut stale = Geometry::new(Positions::zeros(2)).bound(&topology);
+    let mut stale = Geometry::new(Positions::zeros(2));
     stale.set_occupancies(Some(vec![Some(0.5), None])).unwrap();
     stale.set_b_factors(Some(vec![None, Some(0.2)])).unwrap();
     stale
@@ -219,14 +218,13 @@ fn readers_keep_no_stale_state_of_an_earlier_frame() {
 }
 
 /// A geometry of another atom count is replaced by one of the reader's
-/// atoms, bound to its topology.
+/// atoms.
 #[test]
-fn a_geometry_of_another_atom_count_is_replaced_and_bound() {
+fn a_geometry_of_another_atom_count_is_replaced() {
     let topology = support::topology(&["C", "H"], &[(0, 1)]);
     let mut frame = Geometry::new(Positions::zeros(3));
     assert!(two_frames(&topology).read_next(&mut frame).unwrap());
     assert_eq!(frame.atom_count(), 2);
-    assert_eq!(frame.properties().bonds().len(), 1);
     assert!(StructureView::new(&topology, &frame).is_ok());
 }
 

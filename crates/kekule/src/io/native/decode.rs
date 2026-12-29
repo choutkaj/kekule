@@ -31,7 +31,7 @@ use crate::molecule::{
     TetrahedralStereo,
 };
 use crate::properties::{
-    OwnerProperties, PropertyColumn, PropertyKey, PropertyUnit, PropertyValue, RawPropertyTable,
+    OwnerProperties, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
 };
 use crate::structure::{
     Forces, Geometry, GeometryProperties, Positions, Structure, StructureSet, Velocities,
@@ -1118,7 +1118,7 @@ impl<R: Read> Decoder<'_, R> {
         self.present(present, value)
     }
 
-    fn table(&mut self, rows: usize) -> Result<RawPropertyTable> {
+    fn table<Row>(&mut self, rows: usize) -> Result<PropertyTable<Row>> {
         let stored_rows = self.u32()? as usize;
         if stored_rows != rows {
             return Err(self.error(
@@ -1130,7 +1130,7 @@ impl<R: Read> Decoder<'_, R> {
             ));
         }
         let count = self.count(self.options.max_items(), Resource::Fields)?;
-        let mut table = RawPropertyTable::new(rows);
+        let mut table = PropertyTable::new(rows);
         let mut previous = None;
         for _ in 0..count {
             let key = self.key(previous.as_ref())?;
@@ -1232,11 +1232,10 @@ impl<R: Read> Decoder<'_, R> {
         self.fixed_cells(&present, f64::from_le_bytes).map(Some)
     }
 
-    fn geometry_properties(&mut self, atoms: usize, bonds: usize) -> Result<GeometryProperties> {
+    fn geometry_properties(&mut self, atoms: usize) -> Result<GeometryProperties> {
         let mut properties = GeometryProperties::default();
         *properties.owner_mut() = self.owner()?;
-        *properties.atoms_raw_mut() = self.table(atoms)?;
-        *properties.bonds_raw_mut() = self.table(bonds)?;
+        *properties.atoms_mut() = self.table(atoms)?;
         Ok(properties)
     }
 
@@ -1258,15 +1257,15 @@ impl<R: Read> Decoder<'_, R> {
         Structure::from_parts(topology, geometry).map_err(|error| self.structure_error(error))
     }
 
-    /// One geometry bound to `topology`: its positions, cell with its origin,
+    /// One geometry of `topology`: its positions, cell with its origin,
     /// site values, properties, velocities, forces, time, and step.
     fn geometry(&mut self, topology: &Topology) -> Result<Geometry> {
-        let (atoms, bonds) = (topology.atom_count(), topology.bond_count());
+        let atoms = topology.atom_count();
         let positions = self.positions(atoms)?;
         let cell = self.cell()?;
         let occupancies = self.scalars(atoms)?;
         let b_factors = self.scalars(atoms)?;
-        let properties = self.geometry_properties(atoms, bonds)?;
+        let properties = self.geometry_properties(atoms)?;
         let velocities = if self.tag("velocities")? {
             let values = self.vectors(atoms)?;
             Some(Velocities::new(values).map_err(|error| self.structure_error(error))?)
@@ -1290,9 +1289,6 @@ impl<R: Read> Decoder<'_, R> {
             None
         };
         let mut geometry = Geometry::new(positions);
-        geometry
-            .bind(topology)
-            .map_err(|error| self.structure_error(error))?;
         geometry.set_cell(cell);
         geometry
             .set_occupancies(occupancies)

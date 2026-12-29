@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::GeometryField;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::xtc::{
     IndexedXtcReader, XtcMagic, XtcReadOptions, XtcReader, XtcWriteOptions, XtcWriter,
@@ -907,30 +907,6 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
             "XTC cannot store the geometry properties.",
         )
         .with_field(GeometryField::Properties))
-    );
-    frame.properties_mut().owner_mut().clear();
-    frame
-        .properties_mut()
-        .bonds_mut()
-        .insert(
-            PropertyKey::new("conformational_entropy").unwrap(),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Nanometer,
-                values: vec![Some(1.0); topology.bond_count()],
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        writer.write_frame(frame.view(&topology)).map_err(seen),
-        Err(codec_error(
-            TrajectoryIoErrorKind::UnsupportedField,
-            TrajectoryIoOperation::WriteFrame,
-            TrajectoryFormat::Xtc,
-            "strict.xtc",
-            Some(0),
-            "XTC cannot store the per-bond geometry properties.",
-        )
-        .with_field(GeometryField::BondProperties))
     );
 }
 

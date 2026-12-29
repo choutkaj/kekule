@@ -5,7 +5,7 @@ use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
 use crate::topology::{AtomIndex, AtomSelection, EditMap, Topology};
 
-use super::geometry_validation::is_bound;
+use super::geometry_validation::check_atom_count;
 use super::view::StructureView;
 use super::{DenseArrayError, Geometry, GeometryMut, Positions, StructureError};
 
@@ -81,30 +81,24 @@ impl Structure {
         Self::from_parts(topology, Geometry::new(positions))
     }
 
-    /// A structure of `topology` and `geometry`, binding the geometry as a
-    /// structure set binds the geometries it takes ([`Geometry::bind`]).
+    /// A structure of `topology` and `geometry`.
     ///
     /// # Errors
     ///
     /// [`StructureError::Positions`] when the geometry does not have a
-    /// position per atom of `topology`, and [`StructureError::BondCountMismatch`]
-    /// when it has bond rows of another topology.
+    /// position per atom of `topology`.
     pub fn from_parts(
         topology: impl Into<Arc<Topology>>,
-        mut geometry: Geometry,
+        geometry: Geometry,
     ) -> Result<Self, StructureError> {
         let topology = topology.into();
-        geometry.bind(&topology)?;
+        check_atom_count(geometry.atom_count(), &topology)?;
         Ok(Self::bound(topology, geometry))
     }
 
-    /// A structure of a geometry already bound to `topology`.
+    /// A structure of a geometry with one position per atom of `topology`.
     pub(crate) fn bound(topology: Arc<Topology>, geometry: Geometry) -> Self {
-        debug_assert!(is_bound(
-            geometry.atom_count(),
-            geometry.properties(),
-            &topology
-        ));
+        debug_assert_eq!(geometry.atom_count(), topology.atom_count());
         Self { topology, geometry }
     }
 

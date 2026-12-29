@@ -1,5 +1,4 @@
-use kekule::diagnostics::LengthMismatch;
-use kekule::diagnostics::{Countable, GeometryField};
+use kekule::diagnostics::GeometryField;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -353,7 +352,7 @@ fn a_failed_frame_write_prevents_publication_of_the_frames_before_it() {
     let directory = Directory::new();
     let path = directory.file("poisoned.xyz");
     let topology = linear_carbon_topology(3);
-    let mut frame = single_frame(0.0).bound(&topology);
+    let mut frame = single_frame(0.0);
     let mut writer = create_trajectory_writer(
         &path,
         Arc::clone(&topology),
@@ -835,7 +834,7 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
 #[test]
 fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
-    use kekule::structure::{Geometry, StructureError};
+    use kekule::structure::Geometry;
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
@@ -852,14 +851,6 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     // A solvated system in a box, as XTC stores it.
     let cell = PeriodicCell::orthorhombic(Vector3::new(30.0, 3.0, 3.0), [true; 3]).unwrap();
     let mut geometry = Geometry::new(positions.clone()).with_cell(cell);
-    assert_eq!(
-        StructureView::new(&topology, &geometry).unwrap_err(),
-        StructureError::BondCountMismatch(LengthMismatch::new(Countable::Row, 2 * waters, 0))
-    );
-    let stored = geometry.positions().values().as_ptr();
-    geometry.bind(&topology).unwrap();
-    // Binding gives the geometry bond rows without copying its positions.
-    assert_eq!(geometry.positions().values().as_ptr(), stored);
 
     let time = Time::from_ps(10.0);
     let directory = Directory::new();
@@ -894,64 +885,6 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     {
         assert!((*read - *written).norm() < 1.0e-3);
     }
-}
-
-#[test]
-fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
-    use kekule::structure::{Geometry, StructureError};
-
-    let ethanol = Arc::new(kekule::smiles::to_topology("CCO").unwrap());
-    let water = kekule::smiles::to_topology("O").unwrap();
-    let points = (0..ethanol.atom_count())
-        .map(|atom| kekule::math::Point3::new(atom as f64, 0.5, -0.25))
-        .collect::<Vec<_>>();
-    let mut geometry = Geometry::new(Positions::from_nm(points).unwrap());
-    let before = geometry.clone();
-    let stored = geometry.positions().values().as_ptr();
-
-    // Another atom count fails and leaves the geometry as it was.
-    assert!(matches!(
-        geometry.bind(&water).unwrap_err(),
-        StructureError::Positions(_)
-    ));
-    assert_eq!(geometry, before);
-    assert!(geometry.shares_storage_with(&before));
-    assert_eq!(geometry.positions().values().as_ptr(), stored);
-
-    // Bound, the geometry refuses the bond rows of another topology with as
-    // many atoms and keeps its own.
-    geometry.bind(&ethanol).unwrap();
-    let bound = geometry.clone();
-    let dimethyl_ether = kekule::smiles::to_topology("COC").unwrap();
-    let ring = kekule::smiles::to_topology("C1CO1").unwrap();
-    assert_eq!(ring.atom_count(), ethanol.atom_count());
-    assert!(matches!(
-        geometry.bind(&ring).unwrap_err(),
-        StructureError::BondCountMismatch { .. }
-    ));
-    assert_eq!(geometry, bound);
-    assert!(geometry.shares_storage_with(&bound));
-    // A topology with the same bond count binds as the geometry already is.
-    geometry.bind(&dimethyl_ether).unwrap();
-    assert!(geometry.shares_storage_with(&bound));
-
-    // Binding a geometry that shares its storage copies it once and leaves the
-    // other geometry unbound and unchanged.
-    let mut copy = before.clone();
-    assert!(copy.shares_storage_with(&before));
-    copy.bind(&ethanol).unwrap();
-    assert!(!copy.shares_storage_with(&before));
-    assert_eq!(copy.positions(), before.positions());
-    assert_eq!(
-        StructureView::new(&ethanol, &before).unwrap_err(),
-        StructureError::BondCountMismatch(LengthMismatch::new(
-            Countable::Row,
-            ethanol.bond_count(),
-            0
-        ))
-    );
-    assert!(StructureView::new(&ethanol, &copy).is_ok());
-    assert_eq!(before.positions().values().as_ptr(), stored);
 }
 
 #[test]

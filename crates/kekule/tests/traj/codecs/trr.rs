@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kekule::diagnostics::{Cancellation, GeometryField, UnsupportedContent};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::trr::{
     IndexedTrrReader, TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrScalarPrecision,
@@ -731,34 +731,6 @@ fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
             None,
             "A position value does not fit the selected precision.",
         ))
-    );
-    assert!(writer.writer().get_ref().is_empty());
-
-    let mut bond_annotated = populated_frame(&topology, 0.0, 0);
-    bond_annotated
-        .properties_mut()
-        .bonds_mut()
-        .insert(
-            PropertyKey::new("conformational_entropy").unwrap(),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Nanometer,
-                values: vec![Some(1.0); topology.bond_count()],
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        writer
-            .write_frame(bond_annotated.view(&topology))
-            .map_err(seen),
-        Err(codec_error(
-            TrajectoryIoErrorKind::UnsupportedField,
-            TrajectoryIoOperation::WriteFrame,
-            TrajectoryFormat::Trr,
-            "late-invalid.trr",
-            Some(0),
-            "TRR cannot store the per-bond geometry properties.",
-        )
-        .with_field(GeometryField::BondProperties))
     );
     assert!(writer.writer().get_ref().is_empty());
 }

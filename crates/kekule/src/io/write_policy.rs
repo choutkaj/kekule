@@ -100,7 +100,6 @@ impl StatePolicies {
             // keep their positions, so the origin is reported, never refused.
             GeometryField::CellOrigin => UnrepresentablePolicy::Omit,
             GeometryField::AtomProperties
-            | GeometryField::BondProperties
             | GeometryField::Properties
             | GeometryField::SetProperties => self.properties,
             _ => self.geometry_metadata,
@@ -111,7 +110,7 @@ impl StatePolicies {
     /// cannot carry, whatever the policies decide about it, in checking
     /// order: its cell, or the origin of a cell it carries; its time and MD
     /// step; its velocities and forces; its occupancies and B factors; and
-    /// its per-atom, per-bond, and own properties.
+    /// its per-atom and own properties.
     fn lost(self, view: StructureView<'_>) -> Vec<GeometryField> {
         let carries = self.carries;
         let mut fields = Vec::new();
@@ -217,12 +216,11 @@ fn site_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
     .filter_map(|(present, field)| present.then_some(field))
 }
 
-/// The per-atom, per-bond, and own properties `view` has, in that order.
+/// The per-atom and own properties `view` has, in that order.
 fn property_fields(view: StructureView<'_>) -> impl Iterator<Item = GeometryField> {
     let properties = view.properties();
     [
         (properties.atoms().has_data(), GeometryField::AtomProperties),
-        (properties.bonds().has_data(), GeometryField::BondProperties),
         (!properties.owner().is_empty(), GeometryField::Properties),
     ]
     .into_iter()

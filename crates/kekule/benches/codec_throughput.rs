@@ -314,9 +314,7 @@ fn positions(topology: &Topology) -> Vec<Point3> {
 }
 
 fn base_frame(topology: &Arc<Topology>) -> Result<Geometry, Box<dyn Error>> {
-    let mut frame = Geometry::new(Positions::from_nm(positions(topology))?);
-    frame.bind(topology)?;
-    Ok(frame)
+    Ok(Geometry::new(Positions::from_nm(positions(topology))?))
 }
 
 fn dynamic_frame(topology: &Arc<Topology>) -> Result<Geometry, Box<dyn Error>> {

@@ -19,7 +19,6 @@ use kekule::topology::{AtomIndex, BondIndex, Topology};
 use kekule::units::{Area, Length, Time};
 
 const ATOM0: AtomIndex = AtomIndex::new(0);
-const BOND0: BondIndex = BondIndex::new(0);
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
@@ -296,20 +295,6 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     )
     .unwrap();
     let original = set.get(0).unwrap().payload().clone();
-    // Bound to another one-bond topology; matching bond rows rebind freely.
-    let other = carbon_monoxide().0;
-    let mut bound_elsewhere = StructureSet::from_geometries(
-        other.shared_topology(),
-        [Geometry::new(Positions::zeros(2))],
-    )
-    .unwrap()
-    .into_geometries()
-    .remove(0);
-    bound_elsewhere
-        .properties_mut()
-        .bonds_mut()
-        .set_value(key("bond"), BOND0, Some(PropertyValue::Int(1)))
-        .unwrap();
 
     let replacement = Geometry::new(Positions::zeros(1));
     let expected = StructureSetError::Geometry(StructureError::Positions(Box::new(
@@ -321,10 +306,6 @@ fn geometry_replacement_rejects_incompatible_geometries_without_changing_state()
     let member = set.get(0).unwrap();
     assert_eq!(member.payload(), &original);
     assert_eq!(member.positions().len(), topology.atom_count());
-    // Same bond count: a payload bound elsewhere with matching rows is accepted.
-    set.push(bound_elsewhere).unwrap();
-    assert_eq!(set.len(), 2);
-    set.remove(1).unwrap();
 
     for index in [1, usize::MAX] {
         assert_eq!(
@@ -392,8 +373,6 @@ fn geometry_replacement_publishes_the_whole_geometry() {
         member.properties().atoms(),
         replacement.properties().atoms()
     );
-    // Binding allocated the bond rows the detached replacement lacked.
-    assert_eq!(member.properties().bonds().len(), 1);
     assert_eq!(member.to_structure().positions(), replacement.positions());
 }
 
@@ -907,24 +886,6 @@ fn structures_reject_rows_of_other_dimensions() {
         Structure::new(structure.shared_topology(), one_row).unwrap_err(),
         StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
             LengthMismatch::new(Countable::Row, 2, 1)
-        )))
-    );
-    // A geometry bound to a topology with one bond cannot bind to one with no
-    // bonds: populated bond rows never resize silently.
-    let two_atoms = kekule::smiles::to_topology("C.C").unwrap();
-    assert_eq!((two_atoms.atom_count(), two_atoms.bond_count()), (2, 0));
-    let bound = StructureSet::from_structures([structure])
-        .unwrap()
-        .into_geometries()
-        .pop()
-        .unwrap();
-    assert_eq!(bound.properties().bonds().len(), 1);
-    assert_eq!(
-        StructureSet::from_geometries(two_atoms, [bound]).unwrap_err(),
-        StructureSetError::Geometry(StructureError::BondCountMismatch(LengthMismatch::new(
-            Countable::Row,
-            0,
-            1
         )))
     );
 }

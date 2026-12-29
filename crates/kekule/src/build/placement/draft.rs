@@ -415,20 +415,14 @@ impl Placement<'_> {
         let annotations = self.annotations;
         let collapsed = self
             .topology
-            .collapse_hydrogens(&atoms, |atom, bond| {
-                // Draft indices of source atoms and bonds are their rows;
-                // added ones have none.
-                let annotations = annotations?;
-                let has_data = |table: &crate::properties::RawPropertyTable, row: usize| {
-                    table.row_has_data(row).unwrap_or(false)
-                };
-                if has_data(annotations.atoms().raw(), atom.index()) {
-                    Some(RetainedHydrogenReason::AtomProperties)
-                } else if has_data(annotations.bonds().raw(), bond.index()) {
-                    Some(RetainedHydrogenReason::BondProperties)
-                } else {
-                    None
-                }
+            .collapse_hydrogens(&atoms, |atom, _| {
+                // Draft indices of source atoms are their rows; added atoms
+                // have none.
+                annotations?
+                    .atoms()
+                    .row_has_data(atom)
+                    .unwrap_or(false)
+                    .then_some(RetainedHydrogenReason::AtomProperties)
             })
             .map_err(|error| match error {
                 DraftHydrogenError::Topology(error) => error.into(),

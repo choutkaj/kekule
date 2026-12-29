@@ -1,9 +1,8 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use kekule::diagnostics::GeometryField;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::{
     DcdEndian, DcdReadOptions, DcdReader, DcdTimePolicy, DcdWriteOptions, DcdWriter,
@@ -911,41 +910,6 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
             None,
             "A coordinate does not fit single precision.",
         ))
-    );
-    assert_eq!(writer.writer().get_ref().len(), header_bytes);
-
-    let mut bond_annotated = super::blank(&topology);
-    set_frame(
-        &mut bond_annotated,
-        [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]],
-        0,
-        None,
-        Some(cell),
-    );
-    bond_annotated
-        .properties_mut()
-        .bonds_mut()
-        .insert(
-            PropertyKey::new("conformational_entropy").unwrap(),
-            kekule::properties::PropertyColumn::Real {
-                unit: PropertyUnit::Angstrom,
-                values: vec![Some(1.0); topology.bond_count()],
-            },
-        )
-        .unwrap();
-    assert_eq!(
-        writer
-            .write_frame(bond_annotated.view(&topology))
-            .map_err(seen),
-        Err(codec_error(
-            TrajectoryIoErrorKind::UnsupportedField,
-            TrajectoryIoOperation::WriteFrame,
-            TrajectoryFormat::Dcd,
-            "late-invalid.dcd",
-            Some(0),
-            "DCD cannot store the per-bond geometry properties.",
-        )
-        .with_field(GeometryField::BondProperties))
     );
     assert_eq!(writer.writer().get_ref().len(), header_bytes);
 }

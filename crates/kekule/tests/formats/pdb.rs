@@ -1982,7 +1982,7 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
     use kekule::properties::{PropertyKey, PropertyValue};
     use kekule::structure::{StructureSet, StructureSetError};
-    use kekule::topology::{AtomIndex, BondIndex};
+    use kekule::topology::AtomIndex;
 
     // Two readings of one file: equal topologies, each published on its own.
     let first = read_structure(CRAMBIN);
@@ -1993,7 +1993,6 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
 
     // Give the second reading state of its own.
     let atom = AtomIndex::new(5);
-    let bond = BondIndex::new(7);
     let note = PropertyKey::new("note").unwrap();
     second
         .geometry_mut()
@@ -2026,10 +2025,6 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
         .atoms_mut()
         .set_value(note.clone(), atom, Some(PropertyValue::Int(2)))
         .unwrap();
-    properties
-        .bonds_mut()
-        .set_value(note.clone(), bond, Some(PropertyValue::Int(3)))
-        .unwrap();
     let expected = [first.clone(), second.clone()];
 
     let set = StructureSet::from_structures([first, second]).unwrap();
@@ -2048,10 +2043,6 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
             structure.properties().atoms()
         );
         assert_eq!(
-            geometry.properties().bonds(),
-            structure.properties().bonds()
-        );
-        assert_eq!(
             geometry.properties().owner(),
             structure.properties().owner()
         );
@@ -2060,10 +2051,6 @@ fn separately_read_structures_become_geometries_with_their_own_state() {
     assert_eq!(second.cell(), Some(&cell));
     assert_eq!(second.occupancy(atom), Some(0.25));
     assert_ne!(second.occupancies(), set.get(0).unwrap().occupancies());
-    assert_eq!(
-        second.properties().bonds().value(&note, bond).unwrap(),
-        Some(PropertyValue::Int(3))
-    );
     // Its rows read through the first reading's topology.
     let projected = second.to_structure();
     assert!(projected.topology().shares_layout(&topology));

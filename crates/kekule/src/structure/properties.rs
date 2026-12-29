@@ -1,12 +1,11 @@
 //! Annotations of a geometry.
 use std::collections::BTreeMap;
 
-use crate::diagnostics::{Countable, LengthMismatch};
 use crate::properties::{
-    LiveRows, OwnerProperties, PropertyError, PropertyKey, PropertyTable, PropertyTableMut,
-    PropertyUnit, PropertyValue, RawPropertyTable,
+    OwnerProperties, PropertyError, PropertyKey, PropertyTable, PropertyTableMut, PropertyUnit,
+    PropertyValue,
 };
-use crate::topology::{AtomIndex, BondIndex};
+use crate::topology::AtomIndex;
 
 /// The type of a geometry's own property value, a real's with its unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,16 +155,12 @@ impl OwnerPropertiesMut<'_> {
     }
 }
 
-/// Coordinate-dependent annotations of one structure: owner values plus one
-/// row per topology atom and bond, in dense topology order.
-///
-/// A detached structure payload has atom rows only; bond rows are allocated
-/// when the payload is bound to a topology.
+/// Annotations of one geometry: scalars, such as a frame's energy, plus one
+/// row per atom in dense topology order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GeometryProperties {
     owner: OwnerProperties,
     atoms: PropertyTable<AtomIndex>,
-    bonds: PropertyTable<BondIndex>,
 }
 
 impl GeometryProperties {
@@ -173,93 +168,43 @@ impl GeometryProperties {
         Self {
             owner: OwnerProperties::new(),
             atoms: PropertyTable::new(atoms),
-            bonds: PropertyTable::new(0),
         }
     }
 
-    /// Owner-level values.
+    /// Scalars of the geometry as a whole.
     pub fn owner(&self) -> &OwnerProperties {
         &self.owner
     }
 
-    /// One row per topology atom, addressed by its dense [`AtomIndex`].
+    /// One row per atom.
     pub fn atoms(&self) -> &PropertyTable<AtomIndex> {
         &self.atoms
     }
 
-    /// One row per topology bond, addressed by its dense
-    /// [`BondIndex`]; empty until a detached payload is bound to a
-    /// topology.
-    pub fn bonds(&self) -> &PropertyTable<BondIndex> {
-        &self.bonds
-    }
-
-    /// Whether no owner value and no column is stored.
+    /// Whether no scalar and no column is stored.
     pub fn is_empty(&self) -> bool {
-        self.owner.is_empty() && !self.atoms.has_data() && !self.bonds.has_data()
+        self.owner.is_empty() && !self.atoms.has_data()
     }
 
     pub(crate) fn owner_mut(&mut self) -> &mut OwnerProperties {
         &mut self.owner
     }
 
-    /// Whether bond rows can be bound to a topology with `bond_count` bonds:
-    /// either they already match or none were allocated yet.
-    pub(crate) fn validate_bond_rows(&self, bond_count: usize) -> Result<(), PropertyError> {
-        if self.bonds.len() == bond_count || self.bonds.is_empty() {
-            return Ok(());
-        }
-        Err(PropertyError::LengthMismatch(LengthMismatch::new(
-            Countable::Value,
-            bond_count,
-            self.bonds.len(),
-        )))
+    pub(crate) fn atoms_mut(&mut self) -> &mut PropertyTable<AtomIndex> {
+        &mut self.atoms
     }
 
-    /// Allocates bond rows after [`Self::validate_bond_rows`] succeeded.
-    pub(crate) fn bind_bond_rows(&mut self, bond_count: usize) {
-        debug_assert!(self.validate_bond_rows(bond_count).is_ok());
-        self.bonds.raw_mut().resize_missing(bond_count);
-    }
-
-    pub(crate) fn atoms_raw_mut(&mut self) -> &mut RawPropertyTable {
-        self.atoms.raw_mut()
-    }
-
-    pub(crate) fn bonds_raw_mut(&mut self) -> &mut RawPropertyTable {
-        self.bonds.raw_mut()
-    }
-
-    /// Grows staged rows with missing values.
-    pub(crate) fn resize(&mut self, atoms: usize, bonds: usize) {
-        self.atoms.raw_mut().resize_missing(atoms);
-        self.bonds.raw_mut().resize_missing(bonds);
-    }
-}
-
-impl GeometryProperties {
-    /// One atom row per entry of `atoms` and one bond row per entry of
-    /// `bonds`: the source row it names, or missing. Owner values are kept.
-    /// Unbound bond rows stay missing.
-    pub(crate) fn remap(
-        &self,
-        atoms: &[Option<usize>],
-        bonds: &[Option<usize>],
-    ) -> Result<Self, PropertyError> {
-        let bonds = if self.bonds.is_empty() {
-            RawPropertyTable::new(bonds.len())
-        } else {
-            self.bonds.raw().select_optional_indices(bonds)?
-        };
+    /// One atom row per entry of `atoms`: the source row it names, or
+    /// missing. Scalars are kept.
+    pub(crate) fn remap(&self, atoms: &[Option<usize>]) -> Result<Self, PropertyError> {
         Ok(Self {
             owner: self.owner.clone(),
-            atoms: PropertyTable::from_raw(self.atoms.raw().select_optional_indices(atoms)?),
-            bonds: PropertyTable::from_raw(bonds),
+            atoms: self.atoms.select_optional_indices(atoms)?,
         })
     }
 }
 
-/// Length-preserving mutable access to [`GeometryProperties`].
+/// Writes to [`GeometryProperties`] that keep the row count.
 #[derive(Debug)]
 pub struct GeometryPropertiesMut<'a> {
     properties: &'a mut GeometryProperties,
@@ -291,7 +236,7 @@ impl<'a> GeometryPropertiesMut<'a> {
         Self { properties, kinds }
     }
 
-    /// Mutable own values of the geometry.
+    /// Mutable scalars of the geometry.
     pub fn owner_mut(&mut self) -> OwnerPropertiesMut<'_> {
         OwnerPropertiesMut {
             owner: &mut self.properties.owner,
@@ -299,21 +244,15 @@ impl<'a> GeometryPropertiesMut<'a> {
         }
     }
 
-    /// Mutable topology-atom columns.
+    /// Mutable atom columns.
     pub fn atoms_mut(&mut self) -> PropertyTableMut<'_, AtomIndex> {
-        PropertyTableMut::new(&mut self.properties.atoms, LiveRows::All, None)
+        PropertyTableMut::new(&mut self.properties.atoms)
     }
 
-    /// Mutable topology-bond columns.
-    pub fn bonds_mut(&mut self) -> PropertyTableMut<'_, BondIndex> {
-        PropertyTableMut::new(&mut self.properties.bonds, LiveRows::All, None)
-    }
-
-    /// Removes every owner value and column, keeping row counts.
+    /// Removes every scalar and column, keeping the row count.
     pub fn clear(&mut self) {
         self.owner_mut().clear();
-        self.properties.atoms.raw_mut().clear_columns();
-        self.properties.bonds.raw_mut().clear_columns();
+        self.properties.atoms.clear();
     }
 }
 
