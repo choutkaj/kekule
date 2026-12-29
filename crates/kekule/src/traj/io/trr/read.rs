@@ -191,7 +191,7 @@ impl<R: Read + Seek> TrrReader<R> {
                     trr_lambda_key(),
                     PropertyValue::Real {
                         value: 0.0,
-                        unit: DIMENSIONLESS,
+                        unit: PropertyUnit::Dimensionless,
                     },
                 )
                 .expect("TRR lambda scratch property is valid");
@@ -353,7 +353,7 @@ impl<R: Read + Seek> TrrReader<R> {
                     trr_lambda_key(),
                     PropertyValue::Real {
                         value: header.lambda,
-                        unit: DIMENSIONLESS,
+                        unit: PropertyUnit::Dimensionless,
                     },
                 )
                 .map_err(|_| {

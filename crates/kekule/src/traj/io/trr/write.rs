@@ -655,7 +655,7 @@ pub(super) fn writer_lambda(
             }
             match owner.get(&trr_lambda_key()) {
                 Some(PropertyValue::Real { value, unit })
-                    if value.is_finite() && *unit == DIMENSIONLESS =>
+                    if value.is_finite() && *unit == PropertyUnit::Dimensionless =>
                 {
                     Ok(*value)
                 }

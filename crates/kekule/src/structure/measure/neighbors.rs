@@ -22,7 +22,7 @@ use super::norm;
 /// [measurement](super).
 ///
 /// ```
-/// use kekule::{math::Point3, smiles, units::{Length, Quantity, ANGSTROM}};
+/// use kekule::{math::Point3, smiles, units::Length};
 /// use kekule::structure::{measure::NeighborSearch, Positions, Structure};
 ///
 /// let positions = Positions::from_angstrom([Point3::origin(), Point3::new(1.5, 0.0, 0.0), Point3::new(4.0, 0.0, 0.0)])?;

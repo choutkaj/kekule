@@ -11,9 +11,8 @@ use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
 use crate::molecule::Element;
-use crate::properties::PropertyKey;
+use crate::properties::{PropertyKey, PropertyUnit};
 use crate::topology::{MoleculeClass, ResidueClass};
-use crate::units::{self, Dimension, Unit};
 
 /// Every reserved keyword; an unquoted value equal to one ends a value list.
 pub(crate) const KEYWORDS: &[&str] = &[
@@ -277,22 +276,22 @@ pub(crate) const UNITS: &[(&str, &str)] = &[
 ];
 
 /// A recognized unit spelling and its canonical spelling.
-fn unit(word: &str) -> Option<(Unit, &'static str)> {
+fn unit(word: &str) -> Option<(PropertyUnit, &'static str)> {
     let &(_, canonical) = UNITS.iter().find(|&&(spelling, _)| spelling == word)?;
     let unit = match canonical {
-        "A" => units::ANGSTROM,
-        "nm" => units::NANOMETER,
-        "pm" => Unit::new(Dimension::LENGTH, 1.0e-12, Some("pm")).ok()?,
-        "bohr" => units::BOHR,
-        "Da" => units::DALTON,
-        "e" => units::ELEMENTARY_CHARGE,
-        "K" => units::KELVIN,
-        "ps" => units::PICOSECOND,
-        "fs" => units::FEMTOSECOND,
-        "kJ/mol" => units::KILOJOULE_PER_MOLE,
-        "kcal/mol" => units::KILOCALORIE_PER_MOLE,
-        "deg" => units::DEGREE,
-        "rad" => units::RADIAN,
+        "A" => PropertyUnit::Angstrom,
+        "nm" => PropertyUnit::Nanometer,
+        "pm" => PropertyUnit::Picometer,
+        "bohr" => PropertyUnit::Bohr,
+        "Da" => PropertyUnit::Dalton,
+        "e" => PropertyUnit::ElementaryCharge,
+        "K" => PropertyUnit::Kelvin,
+        "ps" => PropertyUnit::Picosecond,
+        "fs" => PropertyUnit::Femtosecond,
+        "kJ/mol" => PropertyUnit::KilojoulePerMole,
+        "kcal/mol" => PropertyUnit::KilocaloriePerMole,
+        "deg" => PropertyUnit::Degree,
+        "rad" => PropertyUnit::Radian,
         _ => return None,
     };
     Some((unit, canonical))

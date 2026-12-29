@@ -1,7 +1,7 @@
 use crate::support::hierarchy_record;
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element, Molecule, MoleculeEditor, MoleculeError};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::stereo::{
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId, StereoGroupKind,
     TetrahedralOrientation,
@@ -11,7 +11,7 @@ use kekule::topology::{
     edit::{EditAtomId, EditBondId, TopologyEditError, TopologyEditor},
     AtomSiteMetadata, MoleculeClass, MoleculeInstanceId, Topology,
 };
-use kekule::units::{Length, ANGSTROM, NANOMETER};
+use kekule::units::Length;
 use std::num::NonZeroU16;
 use std::sync::Arc;
 
@@ -828,9 +828,7 @@ fn bond_replacement_rolls_back_failed_group_merges_and_preserves_the_handle() {
 }
 
 #[test]
-fn structure_property_batch_recreation_preserves_unit_symbols_and_signed_zero() {
-    use kekule::units::Unit;
-
+fn structure_property_batch_recreation_preserves_signed_zero() {
     let mut editor = structure("C").into_editor();
     let atom = editor.topology().atom_ids().next().unwrap();
     editor
@@ -841,12 +839,10 @@ fn structure_property_batch_recreation_preserves_unit_symbols_and_signed_zero() 
             atom,
             Some(PropertyValue::Real {
                 value: 0.0,
-                unit: NANOMETER,
+                unit: PropertyUnit::Nanometer,
             }),
         )
         .unwrap();
-    let alias = Unit::new(NANOMETER.dimension(), NANOMETER.scale(), Some("custom_nm")).unwrap();
-    assert_eq!(alias, NANOMETER); // Unit equality deliberately ignores symbols.
     editor
         .properties_mut()
         .atoms_mut()
@@ -858,13 +854,13 @@ fn structure_property_batch_recreation_preserves_unit_symbols_and_signed_zero() 
                     atom,
                     Some(PropertyValue::Real {
                         value: -0.0,
-                        unit: alias,
+                        unit: PropertyUnit::Nanometer,
                     }),
                 ),
             ],
         )
         .unwrap();
-    let Some(PropertyValue::Real { value, unit }) = editor
+    let Some(PropertyValue::Real { value, .. }) = editor
         .properties()
         .atoms()
         .value(&key("length"), atom)
@@ -873,7 +869,6 @@ fn structure_property_batch_recreation_preserves_unit_symbols_and_signed_zero() 
         panic!("expected recreated real column");
     };
     assert!(value.is_sign_negative());
-    assert_eq!(unit.symbol(), Some("custom_nm"));
     editor.finish().unwrap();
 }
 
@@ -917,14 +912,14 @@ fn editor_property_batches_are_transactional_and_follow_ordered_update_semantics
                             atoms[1],
                             Some(PropertyValue::Real {
                                 value: 10.0,
-                                unit: ANGSTROM,
+                                unit: PropertyUnit::Angstrom,
                             }),
                         ),
                         (
                             atoms[1],
                             Some(PropertyValue::Real {
                                 value: 2.0,
-                                unit: NANOMETER,
+                                unit: PropertyUnit::Nanometer,
                             }),
                         ),
                     ],
@@ -938,7 +933,7 @@ fn editor_property_batches_are_transactional_and_follow_ordered_update_semantics
                     .unwrap(),
                 Some(PropertyValue::Real {
                     value: 20.0,
-                    unit: ANGSTROM
+                    unit: PropertyUnit::Angstrom
                 })
             );
             let snapshot = editor.properties().atoms().get(&key("edited"));
@@ -952,7 +947,7 @@ fn editor_property_batches_are_transactional_and_follow_ordered_update_semantics
                             atoms[0],
                             Some(PropertyValue::Real {
                                 value: 1.0,
-                                unit: ANGSTROM
+                                unit: PropertyUnit::Angstrom
                             })
                         ),
                         (atoms[1], Some(PropertyValue::String("bad type".into()))),

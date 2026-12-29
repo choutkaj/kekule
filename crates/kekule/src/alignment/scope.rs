@@ -77,7 +77,6 @@ pub trait RmsdScope<'a>: sealed::Sealed {
 /// use kekule::math::Point3;
 /// use kekule::structure::{Positions, Structure};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, ANGSTROM};
 ///
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let at = |x: f64| -> Result<Structure, Box<dyn std::error::Error>> {

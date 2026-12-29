@@ -462,7 +462,6 @@ impl StructureSet {
     /// use kekule::math::Point3;
     /// use kekule::structure::{Geometry, Positions, StructureSet};
     /// use kekule::topology::AtomSelection;
-    /// use kekule::units::{Quantity, NANOMETER};
     ///
     /// let topology = kekule::smiles::to_topology("CC")?;
     /// let mut set = StructureSet::new(topology.clone());

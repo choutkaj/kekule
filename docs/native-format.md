@@ -369,20 +369,17 @@ table      := row_count:count column_count:count
               (key:str type:u8 length:u32 column)[column_count]
 column     := present:bits(row_count) cell[populated]           type 0, 1, 3
             | unit present:bits(row_count) f64[populated]       type 2
-unit       := length:u32 exponent:i32[7] scale:f64 symbol:opt str
+unit       := length:u32 symbol:str
 ```
 
 Keys are valid `PropertyKey`s, strictly ascending in byte order within each
 owner or table, skipped entries included. `type` is `0` bool (cells `bool`),
 `1` int (`i64`), `2` real (`f64` in the `unit`), or `3` string (`str`). Each
 value and column is an entry of `length` bytes, and a reader skips one of a
-type it does not know. A stored column has at least one present cell. Unit
-exponents are in the order length, mass, time, temperature, amount, charge,
-angle; `scale` converts to SI. A unit is an entry too, so a new field of it
-is a trailing addition. The writer stores the symbol of the first of
-Kekule's unit constants equal to the unit, whatever symbol the unit carries,
-and the reader restores it. Equal units therefore encode to equal bytes, and
-a unit constant keeps its symbol.
+type it does not know. A stored column has at least one present cell. A
+unit is the symbol of a `PropertyUnit`, such as `nm`, `kJ/mol` or `1` for a
+pure number; the reader rejects a symbol it does not know. A unit is an entry
+too, so a new field of it is a trailing addition.
 
 ```text
 molecule_properties  := owner table(atoms) table(bonds)
@@ -499,7 +496,7 @@ periods      := count (key:str unit min:f64 max:f64)[count]
 GEXT         := (empty)
 ```
 
-Values are in Kekule's canonical units: positions and cell vectors in nm,
+Values are in Kekule's fixed units: positions and cell vectors in nm,
 B factors in nm², velocities in nm/ps, forces in kJ/(mol·nm), and time in
 ps. Cell vectors are
 the columns a, b, c; `periodic_axes` bits 0–2 mark a, b, c. `origin` is a
@@ -607,7 +604,7 @@ symmetry_link := partner partner connection_id:opt str connection_type:str
 partner      := atom:u64 operation:usize cells:i32[3]
 ```
 
-A crystal's vectors and origin are in the canonical length unit, each
+A crystal's vectors and origin are in nm, each
 `x y z`, and its operations are in the order that numbers its copies, each
 as its text, such as `-x+1/2,y,-z`. The reader requires them to be a group
 whose operations keep the cell's lengths and angles. A partner's atom is
@@ -615,7 +612,7 @@ whose operations keep the cell's lengths and angles. A partner's atom is
 from zero, and its cells the whole cells along the three vectors.
 
 An operation's rotation is its three columns, each `x y z`; its translation
-is in the canonical length unit. Polymer types: `0` polypeptide(L), `1`
+is in nm. Polymer types: `0` polypeptide(L), `1`
 polypeptide(D), `2` polydeoxyribonucleotide, `3` polyribonucleotide, `4`
 DNA/RNA hybrid, `5` peptide nucleic acid, `6` cyclic-pseudo-peptide, `7`
 polysaccharide(D), `8` polysaccharide(L), `9` another value. Sequence
@@ -724,7 +721,7 @@ Decoder checks:
 | Owner | Checks |
 | --- | --- |
 | Molecule | Atomic numbers 1–118. A radical's spin is `0` or a multiplicity `m` with `1 <= m <= electrons + 1` and `m` of the other parity than the electron count; no spin without electrons. An inferred hydrogen declaration has count `0`. Known bond orders, stereo kinds, carriers, orientations, and group kinds. |
-| Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units with finite, positive scale. |
+| Properties | Valid, strictly ascending keys. One row per entity of the table's scope. At least one present cell per column. Units named by a known symbol. |
 | Geometry | Positions, velocities, and forces finite, one per atom. A cell has finite vectors, at least one periodic axis, and a volume above `f64::EPSILON` nm³; periodic-axis bits above bit 2 are zero. Occupancies and B factors finite. |
 | Structure set | One place in the order per geometry; finite times and coordinates. A set's geometry has no owner values. Column periods finite, start below end, keys valid and strictly ascending; a periodic column the set holds is a real column of the period's dimension. Provenance, when the set states it, numbers one per geometry; a description states none. |
 | Provenance | Known structural codes. Dictionary indices name table values, and a table has no more values than rows. Required strings present. Packed widths 1, 2, 4, or 8. An assembly operation is a rigid motion: every entry of RᵀR and its determinant within 10⁻³ of the identity's. |

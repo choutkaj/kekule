@@ -5,9 +5,8 @@ use std::fmt;
 
 use crate::properties::{
     LiveRows, OwnerProperties, PropertyColumn, PropertyError, PropertyKey, PropertyTable,
-    PropertyTableMut, PropertyValue, PropertyValueRef,
+    PropertyTableMut, PropertyUnit, PropertyValue, PropertyValueRef,
 };
-use crate::units::{Quantity, CANONICAL_TIME_UNIT, DIMENSIONLESS};
 
 use super::{Order, Periods, SetRequirement, StructureSet, StructureSetError};
 
@@ -134,7 +133,8 @@ pub(crate) fn move_owner_values(
             column
                 .check_value(key, value)
                 .map_err(|error| match error {
-                    PropertyError::TypeMismatch { .. } | PropertyError::Unit(_) => {
+                    PropertyError::TypeMismatch { .. }
+                    | PropertyError::IncompatibleUnits { .. } => {
                         StructureSetError::ColumnTypeMismatch {
                             key: key.clone(),
                             geometry,
@@ -284,9 +284,8 @@ impl StructureSet {
     /// it. Geometries added later have missing cells.
     ///
     /// ```
-    /// use kekule::properties::{PropertyColumn, PropertyKey};
+    /// use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
     /// use kekule::structure::{GeometryIndex, Positions, Geometry, StructureSet};
-    /// use kekule::units::KILOJOULE_PER_MOLE;
     ///
     /// let topology = kekule::smiles::to_topology("O")?;
     /// let geometry = || Geometry::new(Positions::zeros(topology.atom_count()));
@@ -294,7 +293,7 @@ impl StructureSet {
     /// let energy = PropertyKey::new("energy")?;
     /// set.columns_mut().insert(
     ///     energy.clone(),
-    ///     PropertyColumn::Real { unit: KILOJOULE_PER_MOLE, values: vec![Some(-1.5), None] },
+    ///     PropertyColumn::Real { unit: PropertyUnit::KilojoulePerMole, values: vec![Some(-1.5), None] },
     /// )?;
     /// set.push(geometry(), None)?;
     /// assert_eq!(set.columns().len(), 3);
@@ -319,9 +318,9 @@ impl StructureSet {
         RowView::new(&self.columns, index)
     }
 
-    /// The values of `column` for every geometry, as numbers in their unit:
-    /// times in ps, steps and integer cells dimensionless, coordinates and
-    /// real cells in their stored unit. A missing cell is `None`; order
+    /// The values of `column` for every geometry, with their unit: times in
+    /// ps, steps and integer cells dimensionless, coordinates and real cells
+    /// in their stored unit. A missing cell is `None`; order
     /// values are never missing. Integers beyond 2^53 lose precision.
     ///
     /// # Errors
@@ -335,45 +334,40 @@ impl StructureSet {
     pub fn column_values(
         &self,
         column: &ColumnRef,
-    ) -> Result<Quantity<Vec<Option<f64>>>, StructureSetError> {
+    ) -> Result<(Vec<Option<f64>>, PropertyUnit), StructureSetError> {
         match column {
             ColumnRef::Time => {
                 let Some(Order::Time(axis)) = self.order() else {
                     return Err(SetRequirement::TimeOrder.into());
                 };
                 let times = axis.times().ok_or(SetRequirement::Times)?;
-                Ok(Quantity::new(
+                Ok((
                     times.iter().copied().map(Some).collect(),
-                    CANONICAL_TIME_UNIT,
+                    PropertyUnit::Picosecond,
                 ))
             }
             ColumnRef::Step => {
                 let steps = self.steps().ok_or(SetRequirement::Steps)?;
-                Ok(Quantity::new(
+                Ok((
                     steps.iter().map(|&step| Some(step as f64)).collect(),
-                    DIMENSIONLESS,
+                    PropertyUnit::Dimensionless,
                 ))
             }
             ColumnRef::Coordinate => {
                 let Some(Order::Coordinate { unit, values }) = self.order() else {
                     return Err(SetRequirement::CoordinateOrder.into());
                 };
-                Ok(Quantity::new(
-                    values.iter().copied().map(Some).collect(),
-                    *unit,
-                ))
+                Ok((values.iter().copied().map(Some).collect(), *unit))
             }
             ColumnRef::Key(key) => match self.columns.get(key) {
                 None => Err(StructureSetError::MissingColumn { key: key.clone() }),
-                Some(PropertyColumn::Real { unit, values }) => {
-                    Ok(Quantity::new(values.clone(), *unit))
-                }
-                Some(PropertyColumn::Int(values)) => Ok(Quantity::new(
+                Some(PropertyColumn::Real { unit, values }) => Ok((values.clone(), *unit)),
+                Some(PropertyColumn::Int(values)) => Ok((
                     values
                         .iter()
                         .map(|value| value.map(|value| value as f64))
                         .collect(),
-                    DIMENSIONLESS,
+                    PropertyUnit::Dimensionless,
                 )),
                 Some(_) => Err(StructureSetError::NonNumericColumn { key: key.clone() }),
             },

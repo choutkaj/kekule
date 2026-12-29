@@ -13,7 +13,7 @@ use crate::assembly::{
 };
 use crate::diagnostics::FormatError;
 use crate::math::{Matrix3, Vector3};
-use crate::units::{ANGSTROM, CANONICAL_LENGTH_UNIT};
+use crate::units::NM_PER_ANGSTROM;
 
 use super::atom_site::optional;
 use super::types::{AssemblyOmissionReason, Finding};
@@ -57,9 +57,7 @@ pub(super) fn operator(
             operator: id.to_owned(),
         });
     }
-    let scale = ANGSTROM
-        .conversion_factor_to(CANONICAL_LENGTH_UNIT)
-        .expect("lengths convert");
+    let scale = NM_PER_ANGSTROM;
     Ok(AssemblyOperation {
         operators: vec![id.to_owned()],
         rotation: rotation.nearest_rotation(),

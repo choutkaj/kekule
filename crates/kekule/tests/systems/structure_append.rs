@@ -1,12 +1,12 @@
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, AtomId, BondOrder, Element};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue};
 use kekule::structure::{Positions, Structure, StructureEditor, StructureError, StructureSet};
 use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass,
     MoleculeInstanceId, ResidueClass, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Area, Length, Quantity, ANGSTROM, KELVIN, NANOMETER};
+use kekule::units::{Area, Length};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -701,13 +701,13 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
         &mut destination,
         destination_atom,
         key("distance"),
-        PropertyValue::real(10.0, ANGSTROM).unwrap(),
+        PropertyValue::real(10.0, PropertyUnit::Angstrom).unwrap(),
     );
     set_atom_value(
         &mut source,
         source_atom,
         key("distance"),
-        PropertyValue::real(2.0, NANOMETER).unwrap(),
+        PropertyValue::real(2.0, PropertyUnit::Nanometer).unwrap(),
     );
     set_atom_value(
         &mut destination,
@@ -740,12 +740,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
             panic!("real value")
         };
         assert!(
-            (Quantity::new(value, unit)
-                .into_unit(NANOMETER)
-                .unwrap()
-                .into_value()
-                - expected)
-                .abs()
+            (value * unit.conversion_factor_to(PropertyUnit::Nanometer).unwrap() - expected).abs()
                 < 1e-12
         );
     }
@@ -769,7 +764,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
         &mut source,
         source_atom,
         key("distance"),
-        PropertyValue::real(300.0, KELVIN).unwrap(),
+        PropertyValue::real(300.0, PropertyUnit::Kelvin).unwrap(),
     );
     let mut editor = destination.to_editor();
     let before = format!("{editor:?}");
@@ -793,7 +788,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
         &mut source,
         source_atom,
         key("distance"),
-        PropertyValue::real(f64::MAX, NANOMETER).unwrap(),
+        PropertyValue::real(f64::MAX, PropertyUnit::Nanometer).unwrap(),
     );
     let mut editor = destination.to_editor();
     let before = format!("{editor:?}");

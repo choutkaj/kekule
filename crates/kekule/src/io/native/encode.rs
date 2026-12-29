@@ -24,7 +24,8 @@ use crate::perception::{
     rings::RingBasisModel, valence::ValenceModel, valence::ValenceValidation, Perception,
 };
 use crate::properties::{
-    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow, PropertyTable, PropertyValue,
+    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyRow, PropertyTable, PropertyUnit,
+    PropertyValue,
 };
 use crate::structure::{
     Geometry, GeometryIndex, GeometryProperties, GeometryView, Order, Structure, StructureSet,
@@ -32,7 +33,6 @@ use crate::structure::{
 };
 
 use crate::topology::{MoleculeClass, ResidueClass, Topology};
-use crate::units::{canonical_symbol, BaseDimension, Unit};
 
 mod provenance;
 
@@ -188,10 +188,9 @@ fn unrepresentable(message: impl Into<String>) -> FormatError {
     FormatError::write(Format::Native, DiagnosticKind::Unsupported, message)
 }
 
-/// The payload length of a unit entry with `symbol`: seven exponents, the
-/// scale, and the symbol.
-fn unit_length(symbol: Option<&str>) -> usize {
-    4 * BASE_DIMENSIONS.len() + 8 + 4 + symbol.map_or(0, str::len)
+/// The payload length of the entry of `unit`: its symbol.
+fn unit_length(unit: PropertyUnit) -> usize {
+    4 + unit.symbol().len()
 }
 
 /// The stored length of `value`, which must be below [`ABSENT_STRING`].
@@ -704,18 +703,9 @@ impl<W: Write> Encoder<'_, W> {
 
     // Properties.
 
-    /// A unit as an entry: its dimension, scale, and the symbol the reader
-    /// restores, if any.
-    fn unit(&mut self, unit: Unit) -> Result {
-        let symbol = canonical_symbol(unit);
-        self.sized(unit_length(symbol), |e| {
-            let dimension = unit.dimension();
-            for base in BASE_DIMENSIONS {
-                e.i32(dimension.exponent(base))?;
-            }
-            e.f64(unit.scale())?;
-            e.opt_str(symbol)
-        })
+    /// A unit as an entry: its symbol.
+    fn unit(&mut self, unit: PropertyUnit) -> Result {
+        self.sized(unit_length(unit), |e| e.str(unit.symbol()))
     }
 
     /// Owner values: each a key, a type, and the value as an entry.
@@ -726,7 +716,7 @@ impl<W: Write> Encoder<'_, W> {
             let (code, length) = match value {
                 PropertyValue::Bool(_) => (0, 1),
                 PropertyValue::Int(_) => (1, 8),
-                PropertyValue::Real { unit, .. } => (2, 12 + unit_length(canonical_symbol(*unit))),
+                PropertyValue::Real { unit, .. } => (2, 12 + unit_length(*unit)),
                 PropertyValue::String(value) => (3, 4 + value.len()),
             };
             self.u8(code)?;
@@ -757,9 +747,7 @@ impl<W: Write> Encoder<'_, W> {
                 PropertyColumn::Int(values) => (1, flags + 8 * values.iter().flatten().count()),
                 PropertyColumn::Real { unit, values } => (
                     2,
-                    4 + unit_length(canonical_symbol(*unit))
-                        + flags
-                        + 8 * values.iter().flatten().count(),
+                    4 + unit_length(*unit) + flags + 8 * values.iter().flatten().count(),
                 ),
                 PropertyColumn::String(values) => (
                     3,
@@ -1048,8 +1036,8 @@ impl<W: Write> Encoder<'_, W> {
             for (key, period) in head.periods {
                 self.str(key.as_str())?;
                 self.unit(period.unit())?;
-                self.f64(*period.min().value())?;
-                self.f64(*period.max().value())?;
+                self.f64(period.min())?;
+                self.f64(period.max())?;
             }
         }
         Ok(())
@@ -1064,16 +1052,6 @@ impl<W: Write> Encoder<'_, W> {
         self.chunk(PROV, |e| e.provenance_record(provenance))
     }
 }
-
-pub(super) const BASE_DIMENSIONS: [BaseDimension; 7] = [
-    BaseDimension::Length,
-    BaseDimension::Mass,
-    BaseDimension::Time,
-    BaseDimension::Temperature,
-    BaseDimension::Amount,
-    BaseDimension::Charge,
-    BaseDimension::Angle,
-];
 
 /// Three coordinates as one record.
 fn xyz(x: f64, y: f64, z: f64) -> [u8; 24] {

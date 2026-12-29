@@ -30,7 +30,9 @@ use kekule::perception::aromaticity::AromaticityModel;
 use kekule::perception::rings::{RingBasisModel, RingBasisState, RingMembership, RingSet};
 use kekule::perception::valence::{ValenceModel, ValenceValidation};
 use kekule::perception::Perception;
-use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue};
+use kekule::properties::{
+    Period, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit, PropertyValue,
+};
 use kekule::smiles;
 use kekule::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementKind,
@@ -44,9 +46,7 @@ use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
     ResidueClass, Topology, TopologyAtomIndex,
 };
-use kekule::units::{
-    Area, Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
-};
+use kekule::units::Area;
 
 use super::support::fixture;
 
@@ -713,7 +713,10 @@ fn perceived_molecule() -> Molecule {
     let mut properties = molecule.properties_mut();
     properties
         .owner_mut()
-        .insert(key("mass"), PropertyValue::real(94.11, DALTON).unwrap())
+        .insert(
+            key("mass"),
+            PropertyValue::real(94.11, PropertyUnit::Dalton).unwrap(),
+        )
         .unwrap();
     properties
         .owner_mut()
@@ -724,7 +727,7 @@ fn perceived_molecule() -> Molecule {
         .set_value(
             key("charge"),
             AtomId::new(0),
-            Some(PropertyValue::real(-0.5, ELEMENTARY_CHARGE).unwrap()),
+            Some(PropertyValue::real(-0.5, PropertyUnit::ElementaryCharge).unwrap()),
         )
         .unwrap();
     properties
@@ -855,7 +858,7 @@ fn topology() -> Topology {
         .set_value(
             key("score"),
             residue,
-            Some(PropertyValue::real(2.0, ANGSTROM).unwrap()),
+            Some(PropertyValue::real(2.0, PropertyUnit::Angstrom).unwrap()),
         )
         .unwrap();
     topology
@@ -962,7 +965,7 @@ fn structure_set_description() -> StructureSetDescription {
             properties
         })
         .with_order(Some(Order::Coordinate {
-            unit: DEGREE,
+            unit: PropertyUnit::Degree,
             values: vec![-0.0, 30.0, 60.0, 90.0],
         }))
         .unwrap()
@@ -980,7 +983,7 @@ fn columns_table() -> PropertyTable<GeometryIndex> {
         (
             "bias",
             PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
+                unit: PropertyUnit::KilojoulePerMole,
                 values: vec![Some(-0.0), None, Some(1e-300)],
             },
         ),
@@ -1020,13 +1023,12 @@ fn structure_set_periods() -> StructureSet {
         .insert(
             key("cv.phi"),
             PropertyColumn::Real {
-                unit: DEGREE,
+                unit: PropertyUnit::Degree,
                 values: vec![Some(-179.5), None, Some(180.0)],
             },
         )
         .unwrap();
-    let period =
-        |min, max| Period::new(Quantity::new(min, DEGREE), Quantity::new(max, DEGREE)).unwrap();
+    let period = |min, max| Period::new(min, max, PropertyUnit::Degree).unwrap();
     set.set_period(key("cv.phi"), Some(period(-180.0, 180.0)))
         .unwrap();
     set.set_period(key("cv.psi"), Some(period(0.0, 360.0)))
@@ -1326,8 +1328,8 @@ fn coded_molecule() -> Molecule {
 }
 
 /// Butane with its first bond moved to the third carbon, so that carbon's
-/// bonds are not in ascending order, and real properties in units without
-/// a symbol and with a symbol the reader does not restore.
+/// bonds are not in ascending order, and real properties in bohr and
+/// picometres.
 fn rewired_molecule() -> Molecule {
     let mut editor = smiles::to_molecules("CCCC")
         .unwrap()
@@ -1342,20 +1344,20 @@ fn rewired_molecule() -> Molecule {
         .unwrap()
         .collect::<Vec<_>>();
     assert_eq!(neighbors, [1, 3, 0].map(AtomId::new));
-    let dimension = ANGSTROM.dimension();
-    let unnamed = Unit::new(dimension, 2.0 * ANGSTROM.scale(), None).unwrap();
-    let foreign = Unit::new(dimension, 3.0 * ANGSTROM.scale(), Some("3A")).unwrap();
     let mut properties = molecule.properties_mut();
     properties
         .owner_mut()
-        .insert(key("spacing"), PropertyValue::real(1.5, unnamed).unwrap())
+        .insert(
+            key("spacing"),
+            PropertyValue::real(1.5, PropertyUnit::Bohr).unwrap(),
+        )
         .unwrap();
     properties
         .atoms_mut()
         .set_value(
             key("reach"),
             AtomId::new(2),
-            Some(PropertyValue::real(0.5, foreign).unwrap()),
+            Some(PropertyValue::real(0.5, PropertyUnit::Picometer).unwrap()),
         )
         .unwrap();
     molecule

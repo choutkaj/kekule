@@ -8,7 +8,7 @@ use std::{
 };
 
 use kekule::alignment::superpose;
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Forces, GeometryIndex, GeometryView, Positions, StructureSet, Velocities};
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrScalarPrecision, TrrWriteOptions};
@@ -483,7 +483,6 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
         math::{PeriodicCell, Vector3},
         structure::{Order, TimeAxis},
         topology::AtomSelection,
-        units::DIMENSIONLESS,
     };
     let directory = Directory::new();
     let topology = topology(&["O", "H", "H"], &[(0, 1), (0, 2)]);
@@ -528,7 +527,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
                 GeometryIndex::new(index),
                 Some(PropertyValue::Real {
                     value: 0.0,
-                    unit: DIMENSIONLESS,
+                    unit: PropertyUnit::Dimensionless,
                 }),
             )
             .unwrap();
@@ -791,7 +790,7 @@ fn structure_sets_save_and_load_as_every_format() {
     let mut scanned = set.clone();
     scanned
         .set_order(Some(Order::Coordinate {
-            unit: kekule::units::ANGSTROM,
+            unit: PropertyUnit::Angstrom,
             values: (0..set.len()).map(|index| index as f64).collect(),
         }))
         .unwrap();

@@ -8,7 +8,7 @@ use kekule::diagnostics::{
 };
 use kekule::math::{Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{
     DenseArrayError, Forces, Geometry, GeometryView, Order, OrderPlace, Positions, SetRequirement,
     Structure, StructureError, StructureKind, StructureSet, StructureSetError, StructureSetRead,
@@ -18,7 +18,7 @@ use kekule::topology::{
     InstanceAtomId, InstanceBondId, MoleculeInstanceId, Topology, TopologyAtomIndex,
     TopologyBondIndex,
 };
-use kekule::units::{Area, Length, Quantity, Time, ANGSTROM, DEGREE, NANOMETER, PICOSECOND};
+use kekule::units::{Area, Length, Time};
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
 const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
@@ -191,7 +191,7 @@ fn geometry_views_write_the_sdf_records_they_always_wrote() {
     // as data fields.
     let mut scan = set_at(&[0.0]);
     scan.set_order(Some(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values: vec![30.0],
     }))
     .unwrap();
@@ -271,9 +271,6 @@ fn every_error_reads_as_a_sentence() {
             format!("The structure set {text}.")
         );
     }
-    let unit = Quantity::new(1.0, ANGSTROM)
-        .value_in(PICOSECOND)
-        .unwrap_err();
     let errors = [
         (E::EmptySource, "There are no structures to collect."),
         (
@@ -342,11 +339,18 @@ fn every_error_reads_as_a_sentence() {
             E::Subset(kekule::topology::TopologySubsetError::EmptySelection),
             "Cannot subset the structure set.",
         ),
+        (
+            E::PlaceUnitMismatch {
+                geometry: 2,
+                order: PropertyUnit::Degree,
+                place: PropertyUnit::Angstrom,
+            },
+            "The place of geometry 2 is in A, which does not convert to deg, the unit of the order.",
+        ),
     ];
     for (error, text) in errors {
         assert_eq!(error.to_string(), text, "{error:?}");
     }
-    assert_eq!(E::from(unit).to_string(), unit.to_string());
     // Wrapped causes are the error's source.
     use std::error::Error;
     assert!(
@@ -693,7 +697,7 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     );
     assert_eq!(
         set.set_order(Some(Order::Coordinate {
-            unit: DEGREE,
+            unit: PropertyUnit::Degree,
             values: vec![0.0, f64::NAN],
         })),
         Err(StructureSetError::NonFiniteOrderValue { geometry: 1 })
@@ -774,26 +778,32 @@ fn an_order_has_one_value_per_geometry_in_every_column() {
     // A coordinate converts to the order's unit.
     let mut scan = set_at(&[0.0]);
     scan.set_order(Some(Order::Coordinate {
-        unit: NANOMETER,
+        unit: PropertyUnit::Nanometer,
         values: vec![0.1],
     }))
     .unwrap();
     scan.push(
         Geometry::new(single_position(1.0)),
-        Some(OrderPlace::Coordinate(Quantity::new(2.0, ANGSTROM))),
+        Some(OrderPlace::Coordinate {
+            value: 2.0,
+            unit: PropertyUnit::Angstrom,
+        }),
     )
     .unwrap();
     let Some(Order::Coordinate { unit, values }) = scan.order() else {
         panic!("the scan keeps its coordinate order");
     };
-    assert_eq!(*unit, NANOMETER);
+    assert_eq!(*unit, PropertyUnit::Nanometer);
     assert!((values[1] - 0.2).abs() < 1e-12);
     assert!(matches!(
         scan.push(
             Geometry::new(single_position(1.0)),
-            Some(OrderPlace::Coordinate(Quantity::new(2.0, PICOSECOND))),
+            Some(OrderPlace::Coordinate {
+                value: 2.0,
+                unit: PropertyUnit::Picosecond
+            }),
         ),
-        Err(StructureSetError::Unit(_))
+        Err(StructureSetError::PlaceUnitMismatch { .. })
     ));
     // An unordered set takes no place.
     let mut unordered = set_at(&[0.0]);

@@ -9,7 +9,7 @@ crystal contact.
 ```rust
 use kekule::crystal::{symmetry_mates, MateScope};
 use kekule::formats::StructureInterpretOptions;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 let interpretation = kekule::pdb::parse_str(entry, Default::default())?
     .interpret(StructureInterpretOptions::default())?;
@@ -17,7 +17,7 @@ let structure = interpretation.structure();
 let crystal = interpretation.provenance().crystal().expect("a crystal");
 
 // Every atom of another copy within 6 Å of the model.
-let mates = symmetry_mates(structure, crystal, Quantity::new(6.0, ANGSTROM))?;
+let mates = symmetry_mates(structure, crystal, Length::from_angstrom(6.0))?;
 for mate in mates.mates() {
     // The model atom it is a copy of, the copy such as 2_655, where it is.
     let (_source, _copy, _position) = (mate.atom(), mate.copy(), mate.position());

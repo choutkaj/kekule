@@ -11,7 +11,7 @@ use kekule::diagnostics::{DiagnosticKind, Format};
 use kekule::math::Point3;
 use kekule::molecule::Element;
 use kekule::parallel::Run;
-use kekule::properties::{PropertyColumn, PropertyKey};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::select::{
     self, HostRequest, HostRole, HostTerm, HostTermError, HostTermKind, HostValue, ReferencePoints,
     SelectEvaluateError, SelectEvaluateOptions, SelectParseOptions, SelectionExpr,
@@ -19,9 +19,6 @@ use kekule::select::{
 };
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, AtomView, MoleculeClass, ResidueClass, Topology};
-use kekule::units::{
-    DALTON, DEGREE, ELEMENTARY_CHARGE, KELVIN, KILOJOULE_PER_MOLE, NANOMETER, PICOSECOND,
-};
 use kekule::{mmcif, smiles};
 
 use super::support::fixture;
@@ -557,16 +554,16 @@ fn sam_with(records: &str) -> Structure {
         (
             "q",
             PropertyColumn::Real {
-                unit: ELEMENTARY_CHARGE,
+                unit: PropertyUnit::ElementaryCharge,
                 values: charges,
             },
         ),
-        ("mass", real(DALTON, sam::mass)),
-        ("radius", real(NANOMETER, sam::radius)),
-        ("t", real(PICOSECOND, sam::time)),
-        ("energy", real(KILOJOULE_PER_MOLE, sam::energy)),
-        ("angle", real(DEGREE, sam::angle)),
-        ("temperature", real(KELVIN, sam::temperature)),
+        ("mass", real(PropertyUnit::Dalton, sam::mass)),
+        ("radius", real(PropertyUnit::Nanometer, sam::radius)),
+        ("t", real(PropertyUnit::Picosecond, sam::time)),
+        ("energy", real(PropertyUnit::KilojoulePerMole, sam::energy)),
+        ("angle", real(PropertyUnit::Degree, sam::angle)),
+        ("temperature", real(PropertyUnit::Kelvin, sam::temperature)),
         ("label", PropertyColumn::String(labels)),
         (
             "flag",
@@ -1350,7 +1347,7 @@ fn properties_compare_in_their_units_and_scopes() {
             .insert(
                 key("q"),
                 PropertyColumn::Real {
-                    unit: ELEMENTARY_CHARGE,
+                    unit: PropertyUnit::ElementaryCharge,
                     values: vec![Some(-0.2), Some(0.1), Some(-0.6)],
                 },
             )
@@ -1359,7 +1356,7 @@ fn properties_compare_in_their_units_and_scopes() {
             .insert(
                 key("radius"),
                 PropertyColumn::Real {
-                    unit: NANOMETER,
+                    unit: PropertyUnit::Nanometer,
                     values: vec![Some(0.17), None, Some(0.15)],
                 },
             )

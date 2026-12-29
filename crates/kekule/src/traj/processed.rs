@@ -394,7 +394,6 @@ impl std::error::Error for ProcessingStepError {
 /// use kekule::structure::{Positions, Geometry, StructureSetRead, StructureSet};
 /// use kekule::topology::AtomSelection;
 /// use kekule::traj::{FitReference, Processed, ProcessingSteps};
-/// use kekule::units::{Quantity, NANOMETER};
 ///
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());

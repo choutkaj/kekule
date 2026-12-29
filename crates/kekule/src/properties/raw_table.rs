@@ -426,7 +426,13 @@ pub(super) fn value_for_column<'a>(
                 unit: source_unit,
             },
         ) => {
-            let value = value * source_unit.conversion_factor_to(*unit)?;
+            let factor = source_unit.conversion_factor_to(*unit).ok_or(
+                PropertyError::IncompatibleUnits {
+                    column: *unit,
+                    value: source_unit,
+                },
+            )?;
+            let value = value * factor;
             if !value.is_finite() {
                 return Err(PropertyError::NonFiniteValue { index: Some(index) });
             }

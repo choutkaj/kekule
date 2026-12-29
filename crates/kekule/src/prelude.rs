@@ -1,14 +1,13 @@
 //! Common foundational types for small examples and interactive use.
 //!
 //! The prelude is intentionally small: the molecule, its editor and parts, the
-//! topology and structure that hold it, and
-//! [`Quantity`]. It is the only module that repeats
+//! topology and structure that hold it. It is the only module that repeats
 //! items exported elsewhere. Format APIs, identifiers, and algorithms remain
 //! available through their focused modules.
 //!
 //! ```
 //! use kekule::prelude::*;
-//! use kekule::{math::Point3, units::ANGSTROM};
+//! use kekule::math::Point3;
 //!
 //! let mut editor = MoleculeEditor::new();
 //! let carbon = editor.add_atom(Atom::new(Element::from_symbol("C").unwrap()))?;
@@ -31,4 +30,3 @@ pub use crate::molecule::{
 };
 pub use crate::structure::{Positions, Structure};
 pub use crate::topology::Topology;
-pub use crate::units::Quantity;

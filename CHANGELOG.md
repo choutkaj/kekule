@@ -579,7 +579,7 @@ the main branch migrates by the table under "From the SampleSet API".
   `BondOrder`, `ValenceViolation`, and other report and stereo types.
 - Benchmarks of large interpretation, edits, clustering, pooled reads,
   weighted reductions, and selections over externally supplied entries.
-- `units::BAR` and `CANONICAL_PRESSURE_UNIT`.
+- `properties::PropertyUnit::Bar`, a pressure unit for property columns.
 - `clustering::Clustering` holds an optional cluster per geometry and a
   representative per cluster (`new`, `cluster_of`, `members`,
   `representative`, `sizes`, `select`, `geometries_of`). With log weights, it
@@ -731,7 +731,7 @@ the main branch migrates by the table under "From the SampleSet API".
   improper torsions (`PeriodicTorsion` of `FourierTerm`s), inversions,
   Lennard-Jones parameters with `SigmaMixing` and an optional `VdwCutoff`,
   charges, exclusions, `ScaledPair`s, `DistanceConstraint`s and masses
-  (standard atomic weights by default), all with `Quantity` values on dense
+  (standard atomic weights by default), all in fixed units on dense
   `TopologyAtomIndex`es, and validates them into an immutable system that
   exporters can read. `MmSystem::with_charges` replaces the charges of a
   system with electrostatics. `MmPotential::new(system)` evaluates it as a
@@ -878,9 +878,9 @@ the main branch migrates by the table under "From the SampleSet API".
 - The mmCIF reader reads an atom site that states no chain in a blank chain,
   as the PDB reader does, and reports it
   (`StructureInterpretIssue::ChainIdentifierMissing`).
-- `units::HARTREE` (CODATA 2018), `units::ELECTRONVOLT`, and `units::DEBYE`.
-  The two energies are molecular, as `JOULE` is: they convert to each other,
-  and to kJ/mol only after multiplying by `units::constants::AVOGADRO`.
+- The property units `Hartree` (CODATA 2018), `Electronvolt` and `Debye`.
+  The two energies are molecular, as `Joule` is: they convert to each other,
+  not to kJ/mol.
   Native files and SDF data fields keep their symbols
   (`hartree`, `eV`, `D`).
 - `math::RigidTransform::compose` and `inverse`. `a.compose(b)` applies `b`
@@ -918,6 +918,30 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** Physical values have fixed units, and the runtime unit
+  system is gone. `Quantity`, `ScaleValue`, `Unit`, `Dimension`,
+  `BaseDimension`, `UnitError`, the named and `CANONICAL_*` unit constants
+  and `units::constants` are removed, with every `Unit` error variant.
+  - Single values are typed scalars in `kekule::units`, each stored in one
+    fixed unit with named constructors and readers: `Length` (nm), `Area`
+    (nm²), `Angle` (rad), `Time` (ps), `MolarEnergy` (kJ/mol), `Charge` (e)
+    and `Temperature` (K), for example `Length::from_angstrom(1.5).as_nm()`.
+  - Bulk data are plain arrays in documented fixed units: positions, cell
+    vectors and translations in nm, velocities in nm/ps, forces and
+    gradients in kJ/(mol nm), times in ps, B factors in nm², charges in e and
+    masses in Da. `Positions::from_angstrom` and `from_bohr` read other
+    length units; `CellParameters` keep ångströms and degrees.
+  - Coordinate files name their length unit with `units::LengthUnit`, and
+    the XYZ options that take one no longer fail.
+  - Property columns carry a `properties::PropertyUnit`, a closed set of
+    units that convert only within their kind
+    (`PropertyError::IncompatibleUnits`). `Period::new` takes its bounds and
+    unit as plain values, `OrderPlace::Coordinate` is a value and a unit, and
+    native files store a unit as its symbol.
+  - In `kekule-mm`, `kekule-potentials`, `kekule-solvation` and
+    `kekule-nagl`, energies are `MolarEnergy`, lengths and angles typed
+    scalars, force constants plain values in kJ/(mol nm²) or kJ/(mol rad²),
+    and charge, sigma, epsilon and mass arrays plain `f64` slices.
 - **Breaking:** `kekule::macromolecular` is gone; its items move to the
   modules that own them. The options and reports of the mmCIF and PDB
   readers (`StructureInterpretOptions`, `StructureSetInterpretOptions`,

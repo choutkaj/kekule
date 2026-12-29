@@ -48,7 +48,6 @@
 //! };
 //! use kekule::structure::{Structure, Positions};
 //! use kekule::topology::AtomSelection;
-//! use kekule::units::{Quantity, ANGSTROM};
 //!
 //! // Two waters 2.9 Å apart, the first donating a hydrogen to the second
 //! // in heavy-atom mode (hydrogens implicit).

@@ -20,7 +20,6 @@ use super::{GeometryIndex, Order, Periods, StructureSet, StructureSetError};
 ///
 /// ```
 /// use kekule::structure::{Order, StructureSetDescription, TimeAxis};
-/// use kekule::units::{Quantity, PICOSECOND};
 ///
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let times = vec![0.0, 2.0, 4.0];

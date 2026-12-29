@@ -1,69 +1,63 @@
 //! Typed scalars: each kind converts between its units with the same factors
-//! the runtime unit system used, and keeps its own arithmetic.
+//! as property units, and keeps its own arithmetic.
 
-use kekule::units::{
-    constants::AVOGADRO, Angle, Area, Charge, Length, MolarEnergy, Quantity, Temperature, Time,
-    ANGSTROM, BOHR, DEGREE, ELECTRONVOLT, FEMTOSECOND, HARTREE, KILOCALORIE_PER_MOLE,
-    KILOJOULE_PER_MOLE, NANOMETER, PICOSECOND, RADIAN, SQUARE_ANGSTROM, SQUARE_NANOMETER,
-};
+use kekule::properties::PropertyUnit;
+use kekule::units::{Angle, Area, Charge, Length, MolarEnergy, Temperature, Time};
+
+/// The Avogadro constant of the 2019 SI, `6.022 140 76e23 1/mol`.
+const AVOGADRO: f64 = 6.022_140_76e23;
+
+/// `value` converted from `from` to `to` as a property value converts.
+fn converted(value: f64, from: PropertyUnit, to: PropertyUnit) -> f64 {
+    value * from.conversion_factor_to(to).unwrap()
+}
 
 #[test]
-fn conversions_match_the_runtime_unit_system_exactly() {
+fn conversions_match_the_property_unit_factors_exactly() {
+    use PropertyUnit as U;
     for value in [0.0, 1.0, 1.5, -2.25, 3.0e-7, 123.456] {
         let length = Length::from_angstrom(value);
-        assert_eq!(
-            length.as_nm(),
-            Quantity::new(value, ANGSTROM).value_in(NANOMETER).unwrap()
-        );
+        assert_eq!(length.as_nm(), converted(value, U::Angstrom, U::Nanometer));
         assert_eq!(
             Length::from_nm(value).as_angstrom(),
-            Quantity::new(value, NANOMETER).value_in(ANGSTROM).unwrap()
+            converted(value, U::Nanometer, U::Angstrom)
         );
         assert_eq!(
             Length::from_bohr(value).as_nm(),
-            Quantity::new(value, BOHR).value_in(NANOMETER).unwrap()
+            converted(value, U::Bohr, U::Nanometer)
+        );
+        assert_eq!(
+            Length::from_pm(value).as_nm(),
+            converted(value, U::Picometer, U::Nanometer)
         );
         assert_eq!(
             Area::from_angstrom2(value).as_nm2(),
-            Quantity::new(value, SQUARE_ANGSTROM)
-                .value_in(SQUARE_NANOMETER)
-                .unwrap()
+            converted(value, U::SquareAngstrom, U::SquareNanometer)
         );
         assert_eq!(
             Angle::from_degrees(value).as_radians(),
-            Quantity::new(value, DEGREE).value_in(RADIAN).unwrap()
+            converted(value, U::Degree, U::Radian)
         );
         assert_eq!(
             Angle::from_radians(value).as_degrees(),
-            Quantity::new(value, RADIAN).value_in(DEGREE).unwrap()
+            converted(value, U::Radian, U::Degree)
         );
         assert_eq!(
             Time::from_fs(value).as_ps(),
-            Quantity::new(value, FEMTOSECOND)
-                .value_in(PICOSECOND)
-                .unwrap()
+            converted(value, U::Femtosecond, U::Picosecond)
         );
         assert_eq!(
             MolarEnergy::from_kcal_per_mol(value).as_kj_per_mol(),
-            Quantity::new(value, KILOCALORIE_PER_MOLE)
-                .value_in(KILOJOULE_PER_MOLE)
-                .unwrap()
+            converted(value, U::KilocaloriePerMole, U::KilojoulePerMole)
         );
+        // A molecular energy is a molar one times the Avogadro constant.
         assert_eq!(
             MolarEnergy::from_hartree_per_molecule(value).as_kj_per_mol(),
-            Quantity::new(value, HARTREE)
-                .try_mul(AVOGADRO)
-                .unwrap()
-                .value_in(KILOJOULE_PER_MOLE)
-                .unwrap()
+            converted(value * AVOGADRO, U::Hartree, U::Kilojoule)
         );
         assert_eq!(
             MolarEnergy::from_electronvolts_per_molecule(value).as_kj_per_mol(),
-            Quantity::new(value, ELECTRONVOLT)
-                .try_mul(AVOGADRO)
-                .unwrap()
-                .value_in(KILOJOULE_PER_MOLE)
-                .unwrap()
+            converted(value * AVOGADRO, U::Electronvolt, U::Kilojoule)
         );
     }
 }

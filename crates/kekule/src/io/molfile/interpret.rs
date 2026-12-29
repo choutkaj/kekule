@@ -27,7 +27,7 @@ use crate::molecule::{
 use crate::molecule::{PerceptionError, PerceptionErrorKind};
 use crate::structure::{Positions, Structure, StructureBuilder, StructureError};
 use crate::topology::{Topology, TopologyAtomIndex};
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::LengthUnit;
 
 use super::document::{
     MolfileAtom, MolfileAtomParity, MolfileBondOrder, MolfileBondStereo, MolfileDocument,
@@ -333,8 +333,9 @@ fn set_charge(editor: &mut MoleculeEditor, atom: AtomId, charge: i8) {
 /// so staging IDs index the document's atom and bond blocks.
 fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatError> {
     let mut editor = MoleculeEditor::new();
-    let mut geometry = StagedCoordinates::with_atom_capacity(document.atoms().len(), ANGSTROM)
-        .map_err(chemistry)?;
+    let mut geometry =
+        StagedCoordinates::with_atom_capacity(document.atoms().len(), LengthUnit::Angstrom)
+            .map_err(chemistry)?;
     let mut atom_ids = Vec::with_capacity(document.atoms().len());
     for atom in document.atoms() {
         let id = editor.add_atom(molfile_atom(atom)?).map_err(|error| {
@@ -345,16 +346,14 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
             )
             .with_source(error)
         })?;
-        geometry
-            .set_position(id, Quantity::new(atom.position, ANGSTROM))
-            .map_err(|error| {
-                interpret_error_at(
-                    DiagnosticKind::Chemistry,
-                    atom.location,
-                    "Cannot set the atom's position.",
-                )
-                .with_source(error)
-            })?;
+        geometry.set_position(id, atom.position).map_err(|error| {
+            interpret_error_at(
+                DiagnosticKind::Chemistry,
+                atom.location,
+                "Cannot set the atom's position.",
+            )
+            .with_source(error)
+        })?;
         atom_ids.push(id);
     }
     let mut source_aromatic_bonds = BTreeSet::new();

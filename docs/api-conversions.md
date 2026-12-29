@@ -13,11 +13,9 @@ view. Ordinary getters and operations use semantic names. Copyable views may tak
 | Collection item view `to_structure()`, `payload().clone()` | Materialize an owned structure or payload while retaining the collection. |
 | `Structure::to_editor()`, `Topology::to_editor()` | Clone into a mutable draft. |
 | `Structure::into_editor()`, `Topology::into_editor()` | Consume the owner into a mutable draft. |
-| `Quantity::to_unit(unit)` | Convert a borrowed, cloneable payload. |
-| `Quantity::into_unit(unit)`, `Quantity::into_value()` | Consume the quantity; the payload need not be cloneable. |
 | `FrameBuffer::into_geometry()` | Consume a buffer; its geometry and place move without copying. |
 | `MemoryTrajectoryWriter::into_structure_set()` | Transfer writer ownership. |
-| `as_structure_view()` (`AsStructureView`), `Quantity::as_ref()`, `PropertyKey::as_str()` | Return borrowed projections. |
+| `as_structure_view()` (`AsStructureView`), `PropertyKey::as_str()` | Return borrowed projections. |
 
 Enums that applications show or store, such as `BondOrder`, `MoleculeClass` and
 `InteractionKind`, have `name()`, which `Display` writes and `str::parse` reads

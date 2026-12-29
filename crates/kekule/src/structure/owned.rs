@@ -35,7 +35,7 @@ use super::{subset_rows, DenseArrayError, Geometry, GeometryMut, Positions, Stru
 ///
 /// ```
 /// use kekule::{smiles, math::{Matrix3, PeriodicCell, RigidTransform, Vector3},
-///     structure::{Structure, Positions}, units::{Quantity, NANOMETER}};
+///     structure::{Structure, Positions}};
 /// let mut structure = Structure::new(smiles::to_topology("O")?, Positions::zeros(1))?;
 /// let cell = PeriodicCell::orthorhombic(
 ///     Vector3::new(1.0, 2.0, 3.0), [true; 3])?;

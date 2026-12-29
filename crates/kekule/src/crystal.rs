@@ -11,7 +11,7 @@
 //! use kekule::crystal::{symmetry_mates, MateScope};
 //! use kekule::formats::StructureInterpretOptions;
 //! use kekule::pdb;
-//! use kekule::units::{Length, Quantity, ANGSTROM};
+//! use kekule::units::Length;
 //!
 //! // Two waters in P 1 21 1; the screw axis places a copy of each nearby.
 //! let entry = "\

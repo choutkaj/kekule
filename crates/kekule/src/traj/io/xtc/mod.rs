@@ -25,7 +25,7 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::math::Point3;
-//! use kekule::units::{Quantity, Time, NANOMETER};
+//! use kekule::units::Time;
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::xtc::{
 //!     XtcReadOptions, XtcReader, XtcWriteOptions, XtcWriter,

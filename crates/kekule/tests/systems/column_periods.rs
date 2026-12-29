@@ -7,15 +7,14 @@ use std::sync::Arc;
 
 use kekule::math::Point3;
 use kekule::native::{self, NativeReadOptions};
-use kekule::properties::PropertyTable;
 use kekule::properties::{Period, PropertyColumn, PropertyError, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyTable, PropertyUnit};
 use kekule::structure::{
     Geometry, GeometryIndex, GeometryView, Order, Positions, StructureSet, StructureSetDescription,
     StructureSetError, StructureSetRead, StructureSetReadError,
 };
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
 use kekule::traj::{Processed, ProcessingSteps};
-use kekule::units::{Quantity, DEGREE, KILOJOULE_PER_MOLE, NANOMETER, RADIAN};
 
 fn key(name: &str) -> PropertyKey {
     PropertyKey::new(name).unwrap()
@@ -26,7 +25,7 @@ fn water() -> Arc<Topology> {
 }
 
 fn degrees() -> Period {
-    Period::new(Quantity::new(-180.0, DEGREE), Quantity::new(180.0, DEGREE)).unwrap()
+    Period::new(-180.0, 180.0, PropertyUnit::Degree).unwrap()
 }
 
 /// Three water geometries with a dihedral in degrees and an energy.
@@ -42,7 +41,7 @@ fn set_with_dihedral() -> StructureSet {
         .insert(
             key("cv.phi"),
             PropertyColumn::Real {
-                unit: DEGREE,
+                unit: PropertyUnit::Degree,
                 values: vec![Some(179.0), None, Some(-179.0)],
             },
         )
@@ -51,7 +50,7 @@ fn set_with_dihedral() -> StructureSet {
         .insert(
             key("energy"),
             PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
+                unit: PropertyUnit::KilojoulePerMole,
                 values: vec![Some(-1.0), Some(-2.0), Some(-3.0)],
             },
         )
@@ -63,39 +62,26 @@ fn set_with_dihedral() -> StructureSet {
 #[test]
 fn a_period_is_a_finite_circle_in_one_unit() {
     let period = degrees();
-    assert_eq!(period.min(), Quantity::new(-180.0, DEGREE));
-    assert_eq!(period.max(), Quantity::new(180.0, DEGREE));
-    assert_eq!(period.length(), Quantity::new(360.0, DEGREE));
-    assert_eq!(period.unit(), DEGREE);
-    // The end converts to the start's unit.
-    let mixed = Period::new(
-        Quantity::new(0.0, DEGREE),
-        Quantity::new(std::f64::consts::PI, RADIAN),
-    )
-    .unwrap();
-    assert_eq!(mixed.unit(), DEGREE);
-    assert!((mixed.max().value() - 180.0).abs() < 1e-12);
+    assert_eq!(period.min(), -180.0);
+    assert_eq!(period.max(), 180.0);
+    assert_eq!(period.length(), 360.0);
+    assert_eq!(period.unit(), PropertyUnit::Degree);
 
-    let empty = Period::new(Quantity::new(1.0, DEGREE), Quantity::new(1.0, DEGREE));
+    let empty = Period::new(1.0, 1.0, PropertyUnit::Degree);
     assert_eq!(empty.unwrap_err(), PropertyError::InvalidPeriod);
     assert_eq!(
         PropertyError::InvalidPeriod.to_string(),
         "The start of the period is not below its end."
     );
-    let reversed = Period::new(Quantity::new(180.0, DEGREE), Quantity::new(-180.0, DEGREE));
+    let reversed = Period::new(180.0, -180.0, PropertyUnit::Degree);
     assert_eq!(reversed.unwrap_err(), PropertyError::InvalidPeriod);
-    let infinite = Period::new(
-        Quantity::new(0.0, DEGREE),
-        Quantity::new(f64::INFINITY, DEGREE),
-    );
+    let infinite = Period::new(0.0, f64::INFINITY, PropertyUnit::Degree);
     assert_eq!(
         infinite.unwrap_err(),
         PropertyError::NonFiniteValue { index: None }
     );
-    let lengths = Period::new(Quantity::new(0.0, DEGREE), Quantity::new(1.0, NANOMETER));
-    assert!(matches!(lengths.unwrap_err(), PropertyError::Unit(_)));
     // Finite bounds may still be too far apart for a finite length.
-    let endless = Period::new(Quantity::new(-1e308, DEGREE), Quantity::new(1e308, DEGREE));
+    let endless = Period::new(-1e308, 1e308, PropertyUnit::Degree);
     assert_eq!(
         endless.unwrap_err(),
         PropertyError::NonFiniteValue { index: None }
@@ -111,8 +97,7 @@ fn a_periodic_column_stays_real_numbers_of_its_dimension() {
 
     // A period of another dimension, or on a column that is not real, is
     // refused and changes nothing.
-    let lengths =
-        Period::new(Quantity::new(0.0, NANOMETER), Quantity::new(1.0, NANOMETER)).unwrap();
+    let lengths = Period::new(0.0, 1.0, PropertyUnit::Nanometer).unwrap();
     let refused = StructureSetError::PeriodColumn { key: key("cv.phi") };
     assert_eq!(
         set.set_period(key("cv.phi"), Some(lengths)).unwrap_err(),
@@ -132,7 +117,7 @@ fn a_periodic_column_stays_real_numbers_of_its_dimension() {
             GeometryIndex::new(1),
             Some(PropertyValue::Real {
                 value: 0.5,
-                unit: RADIAN,
+                unit: PropertyUnit::Radian,
             }),
         )
         .unwrap();
@@ -140,7 +125,7 @@ fn a_periodic_column_stays_real_numbers_of_its_dimension() {
         PropertyValue::Int(3),
         PropertyValue::Real {
             value: 1.0,
-            unit: NANOMETER,
+            unit: PropertyUnit::Nanometer,
         },
     ] {
         assert_eq!(
@@ -297,11 +282,7 @@ fn loading_from_a_reader_checks_its_periods_against_its_columns() {
 #[test]
 fn the_native_format_keeps_the_periods() {
     let mut set = set_with_dihedral();
-    let radians = Period::new(
-        Quantity::new(0.0, RADIAN),
-        Quantity::new(std::f64::consts::TAU, RADIAN),
-    )
-    .unwrap();
+    let radians = Period::new(0.0, std::f64::consts::TAU, PropertyUnit::Radian).unwrap();
     set.set_period(key("cv.psi"), Some(radians)).unwrap();
     let bytes = native::write(&set, Default::default()).unwrap().0;
     let read = native::read(bytes.as_slice(), NativeReadOptions::default())
@@ -310,10 +291,7 @@ fn the_native_format_keeps_the_periods() {
         .unwrap();
     assert_eq!(read.periods(), set.periods());
     assert_eq!(read.periods()[1], (key("cv.psi"), radians));
-    assert_eq!(
-        read.period(&key("cv.phi")).unwrap().unit().symbol(),
-        Some("deg")
-    );
+    assert_eq!(read.period(&key("cv.phi")).unwrap().unit().symbol(), "deg");
 
     let description = StructureSetDescription::of(&set);
     let bytes = native::write(&description, Default::default()).unwrap().0;

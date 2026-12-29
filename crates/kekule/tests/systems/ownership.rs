@@ -5,14 +5,14 @@ use std::error::Error;
 use kekule::math::Point3;
 use kekule::molecule::{Atom, AtomId, BondId, BondOrder, Element, Molecule, MoleculeEditor};
 use kekule::properties::{
-    PropertyColumn, PropertyError, PropertyKey, PropertyValue, PropertyValueRef,
+    PropertyColumn, PropertyError, PropertyKey, PropertyUnit, PropertyValue, PropertyValueRef,
 };
 use kekule::smiles;
 use kekule::structure::{
     DenseArrayError, Geometry, Positions, Structure, StructureError, StructureSetError,
 };
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, TopologyAtomIndex};
-use kekule::units::{Length, Quantity, ANGSTROM, NANOMETER};
+use kekule::units::Length;
 
 fn two_atom_small(distance: f64) -> (Molecule, Positions, AtomId, AtomId, BondId) {
     let mut graph = kekule::molecule::MoleculeEditor::new();
@@ -142,9 +142,9 @@ fn scalar_and_column_views_preserve_each_property_kind() {
         ),
         (PropertyValue::Int(-3), PropertyColumn::Int(vec![Some(-3)])),
         (
-            PropertyValue::real(4.5, ANGSTROM).unwrap(),
+            PropertyValue::real(4.5, PropertyUnit::Angstrom).unwrap(),
             PropertyColumn::Real {
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
                 values: vec![Some(4.5)],
             },
         ),
@@ -179,30 +179,6 @@ fn structural_error_chains_wrap_the_array_error() {
     assert!(geometry.source().is_none());
     let error = StructureError::from(position_error.clone());
     assert_eq!(error.to_string(), position_error.to_string());
-}
-
-#[test]
-fn borrowed_quantity_conversion_retains_the_source() {
-    let source = Quantity::new(vec![1.0, 2.0], NANOMETER);
-    let converted = source.to_unit(ANGSTROM).unwrap();
-    assert_eq!(source.value(), &[1.0, 2.0]);
-    assert_eq!(converted.value(), &[10.0, 20.0]);
-    assert_eq!(converted.unit(), ANGSTROM);
-    assert_eq!(source.value_in(ANGSTROM).unwrap(), converted.into_value());
-}
-
-#[test]
-fn consuming_quantity_conversions_move_their_values() {
-    let converted = Quantity::new(vec![1.25, 2.5], NANOMETER)
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value();
-    assert_eq!(converted, [12.5, 25.0]);
-
-    let text = String::from("owned payload");
-    let pointer = text.as_ptr();
-    let moved = Quantity::new(text, ANGSTROM).into_value();
-    assert_eq!(moved.as_ptr(), pointer);
 }
 
 #[test]

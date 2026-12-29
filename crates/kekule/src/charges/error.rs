@@ -9,7 +9,7 @@ use crate::diagnostics::LengthMismatch;
 use crate::molecule::AtomId;
 use crate::perception::{PerceptionError, PreparationError};
 use crate::topology::{MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex};
-use crate::units::{Charge, UnitError};
+use crate::units::Charge;
 
 /// Why partial charges cannot be assigned or built.
 #[derive(Debug, Clone)]
@@ -22,8 +22,6 @@ pub enum ChargeError {
     /// There is not one charge per topology atom, or not one
     /// [`ChargeOrigin`](super::ChargeOrigin) per molecule instance.
     Count(LengthMismatch),
-    /// The charges are not in a unit of charge.
-    Unit(UnitError),
     /// The charge of an atom is not finite.
     NonFinite(TopologyAtomIndex),
     /// The charges of a molecule instance do not sum to its formal charge
@@ -74,7 +72,6 @@ impl fmt::Display for ChargeError {
                 write!(f, "The charge model {model} needs coordinates.")
             }
             Self::Count(mismatch) => mismatch.fmt(f),
-            Self::Unit(error) => error.fmt(f),
             Self::NonFinite(atom) => write!(f, "The charge of {atom} is not finite."),
             Self::Sum {
                 instance,
@@ -99,18 +96,11 @@ impl fmt::Display for ChargeError {
 impl std::error::Error for ChargeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Unit(error) => error.source(),
             Self::Model { source, .. } => Some(&**source),
             Self::GeometryRequired(_) | Self::Count(_) | Self::NonFinite(_) | Self::Sum { .. } => {
                 None
             }
         }
-    }
-}
-
-impl From<UnitError> for ChargeError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
     }
 }
 

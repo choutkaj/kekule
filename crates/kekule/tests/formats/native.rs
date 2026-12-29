@@ -14,7 +14,7 @@ use kekule::native::{
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb::PdbWriteOptions;
-use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{
     Forces, Geometry, Order, OrderPlace, Positions, Structure, StructureSet,
     StructureSetDescription, TimeAxis, Velocities,
@@ -23,10 +23,7 @@ use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, MoleculeClass, MoleculeInstanceId,
     ResidueClass, Topology, TopologyAtomIndex,
 };
-use kekule::units::{
-    Area, Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
-    NANOMETER,
-};
+use kekule::units::Area;
 use kekule::{mmcif, pdb, smiles};
 
 use super::support::{fixture, hierarchy_record};
@@ -183,14 +180,17 @@ fn molecules_round_trip_represented_chemistry_perception_and_properties() {
             .unwrap();
         properties
             .owner_mut()
-            .insert(key("mass"), PropertyValue::real(-0.0, DALTON).unwrap())
+            .insert(
+                key("mass"),
+                PropertyValue::real(-0.0, PropertyUnit::Dalton).unwrap(),
+            )
             .unwrap();
         properties
             .atoms_mut()
             .set_value(
                 key("charge"),
                 AtomId::new(0),
-                Some(PropertyValue::real(0.25, ELEMENTARY_CHARGE).unwrap()),
+                Some(PropertyValue::real(0.25, PropertyUnit::ElementaryCharge).unwrap()),
             )
             .unwrap();
         let decoded = round_trip(&molecule).into_molecule().unwrap();
@@ -209,7 +209,10 @@ fn annotated_methane() -> (Molecule, Vec<u8>) {
         .unwrap();
     properties
         .owner_mut()
-        .insert(key("mass"), PropertyValue::real(16.04, DALTON).unwrap())
+        .insert(
+            key("mass"),
+            PropertyValue::real(16.04, PropertyUnit::Dalton).unwrap(),
+        )
         .unwrap();
     properties
         .atoms_mut()
@@ -281,7 +284,7 @@ fn values_and_columns_of_unknown_types_are_skipped() {
 }
 
 #[test]
-fn equal_units_encode_to_equal_bytes() {
+fn a_unit_reads_back_by_its_symbol() {
     let write = |unit| {
         let mut molecule = smiles::to_molecules("C").unwrap().remove(0);
         molecule
@@ -293,17 +296,13 @@ fn equal_units_encode_to_equal_bytes() {
             .unwrap()
             .0
     };
-    let named = write(NANOMETER);
-    for symbol in [None, Some("nanometre")] {
-        let unit = Unit::new(NANOMETER.dimension(), NANOMETER.scale(), symbol).unwrap();
-        assert!(write(unit) == named, "{symbol:?}");
-    }
+    let named = write(PropertyUnit::Nanometer);
     let decoded = read_molecule(&named);
     let Some(PropertyValue::Real { unit, .. }) = decoded.properties().owner().get(&key("reach"))
     else {
         panic!("the value reads back");
     };
-    assert_eq!(unit.symbol(), Some("nm"));
+    assert_eq!(unit.symbol(), "nm");
 }
 
 /// A topology of `copies` instances of one carbon chain of `atoms` atoms.
@@ -486,7 +485,7 @@ fn rich_topology() -> Topology {
         .insert(
             key("partial_charge"),
             PropertyColumn::Real {
-                unit: ELEMENTARY_CHARGE,
+                unit: PropertyUnit::ElementaryCharge,
                 values: vec![
                     Some(0.1),
                     None,
@@ -520,7 +519,7 @@ fn rich_topology() -> Topology {
         .set_value(
             key("score"),
             residue,
-            Some(PropertyValue::real(2.0, ANGSTROM).unwrap()),
+            Some(PropertyValue::real(2.0, PropertyUnit::Angstrom).unwrap()),
         )
         .unwrap();
     properties
@@ -551,7 +550,7 @@ fn topologies_keep_ids_order_hierarchy_classes_and_properties() {
         .residues()
         .get(&key("score"))
         .map(|column| match column {
-            PropertyColumn::Real { unit, .. } => unit.symbol(),
+            PropertyColumn::Real { unit, .. } => Some(unit.symbol()),
             _ => None,
         });
     assert_eq!(unit, Some(Some("A")), "named unit symbols are restored");
@@ -860,7 +859,7 @@ fn rich_set() -> StructureSet {
         .insert(
             key("bias"),
             PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
+                unit: PropertyUnit::KilojoulePerMole,
                 values: vec![Some(1.5), None, Some(-0.0)],
             },
         )
@@ -891,7 +890,7 @@ fn structure_sets_keep_every_order_kind_and_geometry_field() {
         Some(Order::Time(TimeAxis::new(None, None).unwrap())),
         Some(Order::Step(vec![u64::MAX, 0, 7])),
         Some(Order::Coordinate {
-            unit: DEGREE,
+            unit: PropertyUnit::Degree,
             values: vec![-0.0, 1e-300, -90.5],
         }),
     ];
@@ -905,7 +904,7 @@ fn structure_sets_keep_every_order_kind_and_geometry_field() {
     // A coordinate keeps its sign bit and unit.
     let mut scan = rich_set();
     scan.set_order(Some(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values: vec![-0.0, 1.0, 2.0],
     }))
     .unwrap();
@@ -913,13 +912,16 @@ fn structure_sets_keep_every_order_kind_and_geometry_field() {
     let Some(Order::Coordinate { unit, values }) = decoded.order() else {
         panic!("a coordinate order");
     };
-    assert_eq!((*unit, values[0].to_bits()), (DEGREE, (-0.0_f64).to_bits()));
+    assert_eq!(
+        (*unit, values[0].to_bits()),
+        (PropertyUnit::Degree, (-0.0_f64).to_bits())
+    );
 
     // An empty set keeps its order.
     let mut empty = StructureSet::new(water_topology());
     empty
         .set_order(Some(Order::Coordinate {
-            unit: ANGSTROM,
+            unit: PropertyUnit::Angstrom,
             values: Vec::new(),
         }))
         .unwrap();
@@ -1062,8 +1064,7 @@ fn structure_set_descriptions_store_the_number_of_geometries() {
 #[test]
 fn stored_column_periods_are_checked() {
     let read = |bytes: &[u8]| native::read(bytes, NativeReadOptions::default());
-    let period =
-        |min, max| Period::new(Quantity::new(min, DEGREE), Quantity::new(max, DEGREE)).unwrap();
+    let period = |min, max| Period::new(min, max, PropertyUnit::Degree).unwrap();
     // Periods of the absent columns "p" and "q", beside an integer column
     // "n".
     let mut set = StructureSet::from_geometries(water_topology(), rich_geometries()).unwrap();
@@ -1147,7 +1148,7 @@ fn structure_sets_of_every_order_are_one_kind() {
     let mut scan =
         StructureSet::from_geometries(water_topology(), [Geometry::new(positions(0.0))]).unwrap();
     scan.set_order(Some(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values: vec![-0.0],
     }))
     .unwrap();
@@ -1279,7 +1280,8 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
             .owner_mut()
             .insert(
                 key("energy"),
-                PropertyValue::real(-1.5 - f64::from(index), KILOJOULE_PER_MOLE).unwrap(),
+                PropertyValue::real(-1.5 - f64::from(index), PropertyUnit::KilojoulePerMole)
+                    .unwrap(),
             )
             .unwrap();
         geometry
@@ -1315,22 +1317,22 @@ fn step_and_coordinate_orders_keep_places_cells_and_values() {
     )
     .unwrap();
     scan.set_order(Some(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values: vec![-0.0, 1e-300, 180.0, -90.5],
     }))
     .unwrap();
     let decoded = round_trip_set(&scan);
-    let Some(OrderPlace::Coordinate(first)) = decoded.get(0).unwrap().place() else {
+    let Some(OrderPlace::Coordinate { value, unit }) = decoded.get(0).unwrap().place() else {
         panic!("a coordinate order places its geometries by coordinate");
     };
-    assert_eq!(first.value().to_bits(), (-0.0_f64).to_bits());
-    assert_eq!(first.unit(), DEGREE);
+    assert_eq!(value.to_bits(), (-0.0_f64).to_bits());
+    assert_eq!(unit, PropertyUnit::Degree);
 
     // An empty set keeps its order's unit.
     let mut empty = StructureSet::new(water_topology());
     empty
         .set_order(Some(Order::Coordinate {
-            unit: ANGSTROM,
+            unit: PropertyUnit::Angstrom,
             values: Vec::new(),
         }))
         .unwrap();

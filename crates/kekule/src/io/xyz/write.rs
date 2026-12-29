@@ -15,7 +15,7 @@ use crate::structure::{
     AsStructureView, GeometryView, Positions, Structure, StructureSet, StructureView,
 };
 use crate::topology::Topology;
-use crate::units::{Unit, ANGSTROM, CANONICAL_LENGTH_UNIT};
+use crate::units::LengthUnit;
 
 const MAX_WRITER_COMMENT_BYTES: usize = 1_048_576;
 
@@ -96,7 +96,7 @@ pub(crate) fn topology_omissions(topology: &Topology) -> WriteReport {
 /// cannot carry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct XyzWriteOptions {
-    length_unit: Unit,
+    length_unit: LengthUnit,
     decimal_places: usize,
     comment: String,
     cell: UnrepresentablePolicy,
@@ -107,7 +107,7 @@ pub struct XyzWriteOptions {
 impl Default for XyzWriteOptions {
     fn default() -> Self {
         Self {
-            length_unit: ANGSTROM,
+            length_unit: LengthUnit::Angstrom,
             decimal_places: 8,
             comment: "written by kekule".into(),
             cell: UnrepresentablePolicy::Fail,
@@ -124,23 +124,10 @@ fn fail(kind: DiagnosticKind, message: impl Into<String>) -> FormatError {
 
 impl XyzWriteOptions {
     /// Sets [`Self::length_unit`].
-    ///
-    /// # Errors
-    ///
-    /// A write [`FormatError`] of kind [`DiagnosticKind::InvalidValue`] when
-    /// `length_unit` is not a unit of length.
-    pub fn with_length_unit(mut self, length_unit: Unit) -> Result<Self, FormatError> {
-        CANONICAL_LENGTH_UNIT
-            .conversion_factor_to(length_unit)
-            .map_err(|error| {
-                fail(
-                    DiagnosticKind::InvalidValue,
-                    format!("The unit {length_unit} is not a length unit."),
-                )
-                .with_source(error)
-            })?;
+    #[must_use]
+    pub const fn with_length_unit(mut self, length_unit: LengthUnit) -> Self {
         self.length_unit = length_unit;
-        Ok(self)
+        self
     }
 
     /// Sets [`Self::decimal_places`].
@@ -213,7 +200,7 @@ impl XyzWriteOptions {
     }
 
     /// The length unit coordinates are written in; angstrom by default.
-    pub const fn length_unit(&self) -> Unit {
+    pub const fn length_unit(&self) -> LengthUnit {
         self.length_unit
     }
 
@@ -263,11 +250,9 @@ impl XyzWriteOptions {
         }
     }
 
-    /// The factor from canonical lengths to [`Self::length_unit`].
-    pub(crate) fn output_factor(&self) -> f64 {
-        CANONICAL_LENGTH_UNIT
-            .conversion_factor_to(self.length_unit)
-            .expect("the XYZ output unit is checked to be a length when set")
+    /// The factor from nm to [`Self::length_unit`].
+    pub(crate) const fn output_factor(&self) -> f64 {
+        self.length_unit.unit_per_nm()
     }
 }
 

@@ -13,7 +13,6 @@ use std::fmt;
 
 use crate::diagnostics::TopologyMismatch;
 use crate::topology::{InstanceAtomId, SelectionError};
-use crate::units::UnitError;
 
 use super::{visit_geometry, StructureSetRead, StructureSetReadError, StructureView};
 
@@ -23,9 +22,6 @@ use super::{visit_geometry, StructureSetRead, StructureSetReadError, StructureVi
 pub enum ObservationError {
     /// The atom selection is invalid; see the source.
     Selection(SelectionError),
-    /// A quantity could not be converted to the canonical unit; see the
-    /// source.
-    Unit(UnitError),
     /// The selection names no atom or pair.
     EmptySelection,
     /// The statistic was finished before any observation.
@@ -126,7 +122,6 @@ impl fmt::Display for ObservationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Selection(_) => f.write_str("The selection is invalid."),
-            Self::Unit(_) => f.write_str("A quantity has the wrong unit."),
             Self::EmptySelection => f.write_str("The selection names no atom or pair."),
             Self::NoObservations => f.write_str("The statistic has no observations."),
             Self::InvalidCutoff => f.write_str("The contact cutoff is negative or not finite."),
@@ -173,7 +168,6 @@ impl std::error::Error for ObservationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Selection(error) => Some(error),
-            Self::Unit(error) => Some(error),
             Self::Read(error) => std::error::Error::source(error),
             Self::LogWeights(error) => Some(error),
             _ => None,

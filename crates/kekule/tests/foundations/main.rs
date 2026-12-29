@@ -3,5 +3,6 @@
 mod elements;
 mod math;
 mod names;
+mod properties;
 mod scalars;
 mod units;

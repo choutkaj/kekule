@@ -5,12 +5,13 @@ use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 // SI scales of the units the scalars convert from and to. A factor between
-// two units is the ratio of their scales, computed as below, so conversions
-// match the earlier runtime unit system bit for bit.
-const METER: f64 = 1.0;
-const NANOMETER: f64 = 1.0e-9;
-const ANGSTROM: f64 = 1.0e-10;
-const BOHR: f64 = 5.291_772_109_03e-11;
+// two units is the ratio of their scales, computed as below: the arithmetic
+// of the property-unit factors, so both convert a value to the same bits.
+pub(super) const METER: f64 = 1.0;
+pub(super) const NANOMETER: f64 = 1.0e-9;
+pub(super) const ANGSTROM: f64 = 1.0e-10;
+pub(super) const PICOMETER: f64 = 1.0e-12;
+pub(super) const BOHR: f64 = 5.291_772_109_03e-11;
 const SQUARE_NANOMETER: f64 = 1.0e-18;
 const SQUARE_ANGSTROM: f64 = 1.0e-20;
 const RADIAN: f64 = 1.0;
@@ -167,6 +168,7 @@ scalar! {
     from_nm / as_nm = NANOMETER, "in nm";
     from_angstrom / as_angstrom = ANGSTROM, "in Å";
     from_bohr / as_bohr = BOHR, "in bohr";
+    from_pm / as_pm = PICOMETER, "in pm";
     from_meters / as_meters = METER, "in m";
 }
 

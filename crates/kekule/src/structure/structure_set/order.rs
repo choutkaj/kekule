@@ -2,7 +2,8 @@
 //! geometry's place in it.
 
 use crate::diagnostics::{Countable, LengthMismatch};
-use crate::units::{Quantity, Time, Unit};
+use crate::properties::PropertyUnit;
+use crate::units::Time;
 
 use super::StructureSetError;
 
@@ -18,12 +19,12 @@ use super::StructureSetError;
 /// geometry and that every coordinate is finite.
 ///
 /// ```
+/// use kekule::properties::PropertyUnit;
 /// use kekule::structure::{Order, TimeAxis};
-/// use kekule::units::DEGREE;
 /// // A trajectory's frame times in ps, an optimization's steps, a dihedral scan.
 /// let time = Order::Time(TimeAxis::new(Some(vec![0.0, 2.0, 4.0]), None)?);
 /// let steps = Order::Step(vec![0, 1, 2]);
-/// let scan = Order::Coordinate { unit: DEGREE, values: vec![-60.0, 0.0, 60.0] };
+/// let scan = Order::Coordinate { unit: PropertyUnit::Degree, values: vec![-60.0, 0.0, 60.0] };
 /// assert_ne!(steps, scan);
 /// # let _ = time;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -42,7 +43,7 @@ pub enum Order {
     /// path length is.
     Coordinate {
         /// The unit the values are stored in.
-        unit: Unit,
+        unit: PropertyUnit,
         /// One finite value per geometry.
         values: Vec<f64>,
     },
@@ -139,13 +140,18 @@ pub enum OrderPlace {
     /// A place on a step order.
     Step(u64),
     /// A place on a coordinate order, converted to the order's unit.
-    Coordinate(Quantity<f64>),
+    Coordinate {
+        /// The coordinate, in `unit`.
+        value: f64,
+        /// The unit of `value`.
+        unit: PropertyUnit,
+    },
 }
 
 /// A checked place in an order's own representation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Stored {
-    /// A time and step in canonical units, each present when its column is.
+    /// A time in ps and a step, each present when its column is.
     Time(Option<f64>, Option<u64>),
     Step(u64),
     /// In the order's unit.
@@ -182,9 +188,10 @@ impl Order {
                 step: axis.step(index),
             },
             Self::Step(steps) => OrderPlace::Step(steps[index]),
-            Self::Coordinate { unit, values } => {
-                OrderPlace::Coordinate(Quantity::new(values[index], *unit))
-            }
+            Self::Coordinate { unit, values } => OrderPlace::Coordinate {
+                value: values[index],
+                unit: *unit,
+            },
         }
     }
 
@@ -220,8 +227,18 @@ impl Order {
                 Ok(Stored::Time(time, step))
             }
             (Self::Step(_), Some(OrderPlace::Step(step))) => Ok(Stored::Step(step)),
-            (Self::Coordinate { unit, .. }, Some(OrderPlace::Coordinate(coordinate))) => {
-                let value = coordinate.value_in(*unit)?;
+            (
+                Self::Coordinate { unit: order, .. },
+                Some(OrderPlace::Coordinate { value, unit: place }),
+            ) => {
+                let factor = place.conversion_factor_to(*order).ok_or(
+                    StructureSetError::PlaceUnitMismatch {
+                        geometry,
+                        order: *order,
+                        place,
+                    },
+                )?;
+                let value = value * factor;
                 if !value.is_finite() {
                     return Err(StructureSetError::NonFiniteOrderValue { geometry });
                 }

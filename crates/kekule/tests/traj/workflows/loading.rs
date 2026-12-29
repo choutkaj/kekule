@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::properties::{PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{StructureSet, StructureSetRead};
 use kekule::traj::io::trr::{
     TrrLambdaPolicy, TrrReadOptions, TrrWriteOptions, TRR_LAMBDA_PROPERTY,
@@ -15,7 +15,7 @@ use kekule::traj::io::{
     TrajectoryWriteOptions,
 };
 use kekule::traj::{TrajectoryFormat, TrajectoryIoErrorKind};
-use kekule::units::{DIMENSIONLESS, NANOMETER};
+use kekule::units::LengthUnit;
 
 use crate::support;
 use support::{codec_kind, frames_of, linear_carbon_topology, topology, Frame};
@@ -102,7 +102,7 @@ fn loading_retains_trr_cell_vectors_time_step_and_properties() {
             frame.properties().owner().get(&lambda_key),
             Some(&PropertyValue::Real {
                 value: 0.125 + index * 0.125,
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
             })
         );
     }
@@ -114,7 +114,7 @@ fn geometries_read_from_a_trr_file_keep_their_lambda_until_a_set_takes_them() {
     let lambda_key = PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap();
     let lambda = |index: usize| PropertyValue::Real {
         value: 0.125 + index as f64 * 0.125,
-        unit: DIMENSIONLESS,
+        unit: PropertyUnit::Dimensionless,
     };
     let file = open_indexed_trajectory(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
@@ -181,11 +181,7 @@ fn loading_accepts_owned_topology_and_honors_format_units_and_sequential_limits(
     assert!(read_structure_set(&input.0, linear_carbon_topology(1), Default::default()).is_err());
     let options = TrajectoryOpenOptions::default()
         .with_format_hint(TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz))
-        .with_xyz_options(
-            XyzReadOptions::default()
-                .with_length_unit(NANOMETER)
-                .unwrap(),
-        )
+        .with_xyz_options(XyzReadOptions::default().with_length_unit(LengthUnit::Nanometer))
         .with_limits(
             TrajectoryIoLimits::default()
                 .with_max_frames(2)

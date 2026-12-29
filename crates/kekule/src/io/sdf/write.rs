@@ -2,11 +2,10 @@
 use std::collections::BTreeSet;
 use std::io::Write;
 
-use crate::properties::{PropertyValueRef, MAX_PROPERTY_KEY_LEN};
+use crate::properties::{PropertyUnit, PropertyValueRef, MAX_PROPERTY_KEY_LEN};
 use crate::structure::{
     AsStructureView, GeometryView, OrderPlace, RowView, Structure, StructureKind, StructureView,
 };
-use crate::units::{named_unit, DIMENSIONLESS};
 
 use super::document::{SdfDataField, SdfRecordInterpretation};
 use crate::diagnostics::{
@@ -52,14 +51,14 @@ pub const SDF_STEP_FIELD: &str = "kekule.step";
 /// The data field a geometry's coordinate in a coordinate order is written
 /// to, in the order's unit, which [`SDF_COORDINATE_UNIT_FIELD`] names.
 pub const SDF_COORDINATE_FIELD: &str = "kekule.coordinate";
-/// The data field naming the unit of [`SDF_COORDINATE_FIELD`], as the
-/// unit displays itself: its symbol, such as `A` or `deg`, `1` for a
-/// dimensionless coordinate, or its scale and dimension.
+/// The data field naming the unit of [`SDF_COORDINATE_FIELD`] by its
+/// [`PropertyUnit::symbol`], such as `A` or `deg`, `1` for a dimensionless
+/// coordinate.
 pub const SDF_COORDINATE_UNIT_FIELD: &str = "kekule.coordinate.unit";
 /// The data field, and structure-set column, that holds a geometry's
 /// energy by convention: a real of an energy unit, written as any real
 /// column is, beside a `kekule.energy.unit` field naming its unit, such as
-/// `kJ/mol` ([`CANONICAL_ENERGY_UNIT`](crate::units::CANONICAL_ENERGY_UNIT)).
+/// `kJ/mol` ([`PropertyUnit::KilojoulePerMole`](crate::properties::PropertyUnit::KilojoulePerMole)).
 /// Kekule neither requires nor reserves it: it is the one name for hosts
 /// that exchange energies through SDF, so that their files agree.
 pub const SDF_ENERGY_FIELD: &str = "kekule.energy";
@@ -91,15 +90,12 @@ const PLACE_FIELDS: [&str; 3] = [
 /// dimensionless, and a string as it is. A geometry's step place follows as
 /// [`SDF_STEP_FIELD`], and
 /// a coordinate place as [`SDF_COORDINATE_FIELD`] with
-/// [`SDF_COORDINATE_UNIT_FIELD`]. A coordinate
-/// unit must be one of the unit constants of [`crate::units`], which the
-/// reader knows by symbol; another fails to write unless
-/// [`MolfileWriteOptions::geometry_metadata`] omits the coordinate. A geometry's
+/// [`SDF_COORDINATE_UNIT_FIELD`], which names the coordinate's
+/// [`PropertyUnit`] by its symbol. A geometry's
 /// time and MD step, and the velocities, forces, occupancies, and B factors
 /// of a geometry or structure, fail to write unless
 /// [`MolfileWriteOptions::geometry_metadata`] omits them; structure and set
-/// properties, and a cell SDF cannot carry (a real of a unit that is no
-/// unit constant of [`crate::units`], or an empty string, a string padded
+/// properties, and a cell SDF cannot carry (an empty string, a string padded
 /// with spaces, or one SDF cannot frame, or a real with a unit whose key
 /// leaves no room for `.unit` in a property key), fail unless
 /// [`MolfileWriteOptions::properties`] omits them. A cell named like a
@@ -217,38 +213,11 @@ fn write_record(
     let place = match record.structure.kind() {
         StructureKind::InSet(context) => context
             .place()
-            .filter(|place| matches!(place, OrderPlace::Step(_) | OrderPlace::Coordinate(_))),
+            .filter(|place| matches!(place, OrderPlace::Step(_) | OrderPlace::Coordinate { .. })),
         StructureKind::Standalone => None,
     };
     // Whether a geometry's own data uses the name.
     let reserved = |name: &str| place.is_some() && PLACE_FIELDS.contains(&name);
-    // A coordinate unit travels as the symbol of a unit constant, which the
-    // reader turns back into that unit.
-    let written_place = match place {
-        Some(OrderPlace::Coordinate(coordinate))
-            if named_unit(&coordinate.unit().to_string()) != Some(coordinate.unit()) =>
-        {
-            if options.geometry_metadata() == UnrepresentablePolicy::Fail {
-                return Err(FormatError::write(
-                    Format::Sdf,
-                    DiagnosticKind::Unsupported,
-                    format!(
-                        "SDF cannot represent the coordinate unit {}.",
-                        coordinate.unit()
-                    ),
-                )
-                .with_detail(FormatErrorDetail::UnrepresentableState(
-                    GeometryField::OrderCoordinate,
-                )));
-            }
-            omissions.record(WriteOmission::GeometryState {
-                field: GeometryField::OrderCoordinate,
-                geometries: 1,
-            });
-            None
-        }
-        place => place,
-    };
     let row = match record.structure.kind() {
         StructureKind::InSet(context) => context.row(),
         StructureKind::Standalone => None,
@@ -298,7 +267,7 @@ fn write_record(
         }
     }
     let mut own_fields = row_fields;
-    own_fields.extend(written_place.map_or_else(Vec::new, place_fields));
+    own_fields.extend(place.map_or_else(Vec::new, place_fields));
     let molfile = |error: FormatError| error.in_format(Format::Sdf);
     let ctab =
         render_structure(record.structure, record.title, options.version()).map_err(molfile)?;
@@ -354,18 +323,16 @@ fn row_fields(
                 // `{:?}` keeps a decimal point or an exponent, so the reader
                 // takes the value back as a real.
                 let number = SdfDataField::new(name, format!("{value:?}"));
-                if unit == DIMENSIONLESS {
+                if unit == PropertyUnit::Dimensionless {
                     Some(vec![number])
                 } else {
                     // The reader takes the unit field back only under a
                     // name that is a property key.
-                    let symbol = unit.to_string();
-                    let named = named_unit(&symbol) == Some(unit);
                     let fits = name.len() + UNIT_SUFFIX.len() <= MAX_PROPERTY_KEY_LEN;
-                    (named && fits).then(|| {
+                    fits.then(|| {
                         vec![
                             number,
-                            SdfDataField::new(format!("{name}{UNIT_SUFFIX}"), symbol),
+                            SdfDataField::new(format!("{name}{UNIT_SUFFIX}"), unit.symbol()),
                         ]
                     })
                 }
@@ -406,9 +373,9 @@ fn row_fields(
 fn place_fields(place: OrderPlace) -> Vec<SdfDataField> {
     match place {
         OrderPlace::Step(step) => vec![SdfDataField::new(SDF_STEP_FIELD, step.to_string())],
-        OrderPlace::Coordinate(coordinate) => vec![
-            SdfDataField::new(SDF_COORDINATE_FIELD, coordinate.value().to_string()),
-            SdfDataField::new(SDF_COORDINATE_UNIT_FIELD, coordinate.unit().to_string()),
+        OrderPlace::Coordinate { value, unit } => vec![
+            SdfDataField::new(SDF_COORDINATE_FIELD, value.to_string()),
+            SdfDataField::new(SDF_COORDINATE_UNIT_FIELD, unit.symbol()),
         ],
         _ => Vec::new(),
     }

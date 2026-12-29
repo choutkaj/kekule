@@ -86,7 +86,7 @@ impl Periods {
         };
         match value {
             None => Ok(()),
-            Some(PropertyValue::Real { unit, .. }) if unit.is_compatible(period.unit()) => Ok(()),
+            Some(PropertyValue::Real { unit, .. }) if unit.kind() == period.unit().kind() => Ok(()),
             Some(_) => Err(StructureSetError::PeriodColumn { key: key.clone() }),
         }
     }
@@ -100,7 +100,7 @@ fn check_column(
     period: Period,
 ) -> Result<(), StructureSetError> {
     match column {
-        PropertyColumn::Real { unit, .. } if unit.is_compatible(period.unit()) => Ok(()),
+        PropertyColumn::Real { unit, .. } if unit.kind() == period.unit().kind() => Ok(()),
         _ => Err(StructureSetError::PeriodColumn { key: key.clone() }),
     }
 }
@@ -113,9 +113,8 @@ impl StructureSet {
     /// operations that keep columns.
     ///
     /// ```
-    /// use kekule::properties::{Period, PropertyColumn, PropertyKey};
+    /// use kekule::properties::{Period, PropertyColumn, PropertyKey, PropertyUnit};
     /// use kekule::structure::{Geometry, Positions, StructureSet};
-    /// use kekule::units::{Quantity, DEGREE};
     ///
     /// let topology = kekule::smiles::to_topology("O")?;
     /// let geometry = || Geometry::new(Positions::zeros(topology.atom_count()));
@@ -123,9 +122,9 @@ impl StructureSet {
     /// let phi = PropertyKey::new("cv.phi")?;
     /// set.columns_mut().insert(
     ///     phi.clone(),
-    ///     PropertyColumn::Real { unit: DEGREE, values: vec![Some(179.0), Some(-179.0)] },
+    ///     PropertyColumn::Real { unit: PropertyUnit::Degree, values: vec![Some(179.0), Some(-179.0)] },
     /// )?;
-    /// let period = Period::new(Quantity::new(-180.0, DEGREE), Quantity::new(180.0, DEGREE))?;
+    /// let period = Period::new(-180.0, 180.0, PropertyUnit::Degree)?;
     /// set.set_period(phi.clone(), Some(period))?;
     /// assert_eq!(set.period(&phi), Some(period));
     /// // The column stays real angles.

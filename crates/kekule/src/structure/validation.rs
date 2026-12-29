@@ -53,7 +53,7 @@
 //! than binning it.
 //!
 //! ```
-//! use kekule::{math::Point3, smiles, units::{Quantity, ANGSTROM}};
+//! use kekule::{math::Point3, smiles};
 //! use kekule::structure::{Positions, Structure};
 //! use kekule::structure::validation::{validate, ValidationIssue, ValidationOptions};
 //!

@@ -6,21 +6,21 @@ use crate::algorithms::AtomPositionSource;
 use crate::math::Point3;
 use crate::molecule::{AtomId, Molecule};
 use crate::structure::{DenseArrayError, Positions};
-use crate::units::{Quantity, Unit, UnitError, ANGSTROM, CANONICAL_LENGTH_UNIT};
+use crate::units::LengthUnit;
 
-/// Sparse atom-local coordinates used only while a format graph is staged.
+/// Sparse atom-local coordinates used only while a format graph is staged,
+/// in the length unit of their source.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StagedCoordinates {
     positions: Vec<Option<Point3>>,
-    unit: Unit,
+    unit: LengthUnit,
 }
 
 impl StagedCoordinates {
     pub(crate) fn with_atom_capacity(
         atom_capacity: usize,
-        unit: Unit,
+        unit: LengthUnit,
     ) -> Result<Self, StagedCoordinateError> {
-        unit.conversion_factor_to(ANGSTROM)?;
         let mut positions = Vec::new();
         positions
             .try_reserve_exact(atom_capacity)
@@ -29,16 +29,16 @@ impl StagedCoordinates {
         Ok(Self { positions, unit })
     }
 
-    pub(crate) const fn unit(&self) -> Unit {
+    pub(crate) const fn unit(&self) -> LengthUnit {
         self.unit
     }
 
+    /// Stages `point`, in [`Self::unit`], as the position of `atom`.
     pub(crate) fn set_position(
         &mut self,
         atom: AtomId,
-        point: Quantity<Point3>,
+        point: Point3,
     ) -> Result<(), StagedCoordinateError> {
-        let point = point.into_unit(self.unit)?.into_value();
         if !point.is_finite() {
             return Err(StagedCoordinateError::NonFinitePosition { atom });
         }
@@ -56,9 +56,9 @@ impl StagedCoordinates {
         Ok(())
     }
 
-    pub(crate) fn position(&self, atom: AtomId) -> Option<Quantity<Point3>> {
+    /// The staged position of `atom`, in [`Self::unit`].
+    pub(crate) fn position(&self, atom: AtomId) -> Option<Point3> {
         self.position_value(atom)
-            .map(|point| Quantity::new(point, self.unit))
     }
 
     pub(crate) fn to_positions(
@@ -72,8 +72,7 @@ impl StagedCoordinates {
                     .ok_or(StagedCoordinateError::MissingPosition { atom })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let factor = self.unit.conversion_factor_to(CANONICAL_LENGTH_UNIT)?;
-        Ok(Positions::from_scaled(values, factor)?)
+        Ok(Positions::from_scaled(values, self.unit.nm_per_unit())?)
     }
 }
 
@@ -88,7 +87,6 @@ pub(crate) enum StagedCoordinateError {
     CapacityOverflow,
     MissingPosition { atom: AtomId },
     NonFinitePosition { atom: AtomId },
-    Unit(UnitError),
     Position(DenseArrayError),
 }
 
@@ -105,7 +103,6 @@ impl fmt::Display for StagedCoordinateError {
             Self::NonFinitePosition { atom } => {
                 write!(formatter, "The position of {atom} is not finite.")
             }
-            Self::Unit(error) => error.fmt(formatter),
             Self::Position(error) => error.fmt(formatter),
         }
     }
@@ -114,16 +111,9 @@ impl fmt::Display for StagedCoordinateError {
 impl std::error::Error for StagedCoordinateError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Unit(error) => error.source(),
             Self::Position(error) => error.source(),
             _ => None,
         }
-    }
-}
-
-impl From<UnitError> for StagedCoordinateError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
     }
 }
 

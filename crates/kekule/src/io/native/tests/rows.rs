@@ -9,13 +9,13 @@ use crate::diagnostics::Format;
 use crate::math::Point3;
 use crate::molecule::AtomId;
 use crate::native::{self, NativeReadOptions, NativeWriteOptions};
+use crate::properties::PropertyUnit;
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::smiles;
 use crate::structure::{Positions, Structure};
 use crate::topology::{
     AtomSiteId, AtomSiteMetadata, InstanceAtomId, ResidueId, Topology, TopologyBuilder,
 };
-use crate::units::DIMENSIONLESS;
 
 /// `count` waters in two chains whose residues and sites repeat labels, with
 /// absent, empty and non-ASCII strings side by side.
@@ -135,7 +135,7 @@ fn waters_structure() -> Structure {
             AtomSiteId::new(4),
             Some(PropertyValue::Real {
                 value: 0.5,
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
             }),
         )
         .unwrap();

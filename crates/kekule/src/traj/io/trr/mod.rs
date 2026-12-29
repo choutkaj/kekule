@@ -27,7 +27,7 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::math::{Point3, Vector3};
-//! use kekule::units::{Quantity, Time, NANOMETER, NANOMETER_PER_PICOSECOND};
+//! use kekule::units::Time;
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::trr::{
 //!     TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrWriteOptions, TrrWriter,
@@ -76,6 +76,7 @@ use crate::diagnostics::{
     WriteOmission, WriteReport,
 };
 use crate::math::{PeriodicCell, Point3, Vector3};
+use crate::properties::PropertyUnit;
 use crate::properties::{OwnerProperties, PropertyValue};
 use crate::structure::RowView;
 use crate::topology::Topology;
@@ -84,7 +85,6 @@ use crate::traj::{
     FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use crate::units::DIMENSIONLESS;
 use std::borrow::Cow;
 
 use super::cell::{gromacs_cell, standard_orientation};

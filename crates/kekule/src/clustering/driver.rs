@@ -18,7 +18,7 @@ use crate::structure::{
     visit_geometry, LogWeightError, StructureSet, StructureSetRead, StructureSetReadError,
 };
 use crate::topology::TopologyAtomIndex;
-use crate::units::{Length, UnitError};
+use crate::units::Length;
 
 /// The geometries a clustering groups, in member order: the geometries with
 /// a log weight by increasing index, or every geometry without log weights.
@@ -541,8 +541,6 @@ pub enum ClusteringError {
     LogWeights(LogWeightError),
     /// Fitting members or validating the fit atoms failed; see the source.
     Alignment(Box<AlignmentError>),
-    /// A quantity could not be converted to the required unit; see the source.
-    Unit(Box<UnitError>),
     /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
     /// it; no partial result is returned.
     Cancelled(Cancelled),
@@ -606,7 +604,6 @@ impl fmt::Display for ClusteringError {
             ),
             Self::LogWeights(error) => fmt::Display::fmt(error, formatter),
             Self::Alignment(_) => formatter.write_str("Cannot fit the members."),
-            Self::Unit(_) => formatter.write_str("A clustering quantity has the wrong unit."),
             Self::Cancelled(_) => formatter.write_str("Clustering stopped."),
             Self::Read(error) => fmt::Display::fmt(error, formatter),
         }
@@ -617,7 +614,6 @@ impl std::error::Error for ClusteringError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Alignment(error) | Self::PairRmsd { source: error, .. } => Some(error.as_ref()),
-            Self::Unit(error) => Some(error.as_ref()),
             Self::Cancelled(cancelled) => Some(cancelled),
             Self::LogWeights(error) => Some(error),
             Self::Read(error) => std::error::Error::source(error),
@@ -629,12 +625,6 @@ impl std::error::Error for ClusteringError {
 impl From<AlignmentError> for ClusteringError {
     fn from(error: AlignmentError) -> Self {
         Self::Alignment(Box::new(error))
-    }
-}
-
-impl From<UnitError> for ClusteringError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(Box::new(error))
     }
 }
 

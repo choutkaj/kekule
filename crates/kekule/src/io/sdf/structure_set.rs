@@ -4,9 +4,8 @@ use crate::diagnostics::{
 };
 use std::collections::BTreeMap;
 
-use crate::properties::{PropertyColumn, PropertyKey};
+use crate::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use crate::structure::{Geometry, Order, StructureSet, StructureSetError};
-use crate::units::{named_unit, Unit, DIMENSIONLESS};
 
 use super::document::SdfRecordInterpretation;
 use super::write::{SDF_COORDINATE_FIELD, SDF_COORDINATE_UNIT_FIELD, SDF_STEP_FIELD};
@@ -112,7 +111,7 @@ pub(crate) fn sdf_structure_set<'a>(
 /// value is a finite number, booleans when every value is `true` or
 /// `false`, and the trimmed text otherwise, so a field whose type differs
 /// between records reads as text. A real field `<name>` whose records, and
-/// only those, carry `<name>.unit` with one symbol of a unit constant holds
+/// only those, carry `<name>.unit` with one symbol of a [`PropertyUnit`] holds
 /// reals in that unit, and that unit field is no column of its own.
 fn record_columns(records: &[&SdfRecordInterpretation]) -> Vec<(PropertyKey, PropertyColumn)> {
     let place = [
@@ -169,7 +168,7 @@ fn record_columns(records: &[&SdfRecordInterpretation]) -> Vec<(PropertyKey, Pro
         })
         .filter(|(_, values)| values.iter().any(Option::is_some))
         .collect::<BTreeMap<_, _>>();
-    let mut units = BTreeMap::<&str, Unit>::new();
+    let mut units = BTreeMap::<&str, PropertyUnit>::new();
     for (name, values) in &fields {
         if let Some(unit) = record_unit(&fields, name, values) {
             units.insert(name, unit);
@@ -206,7 +205,7 @@ fn record_unit(
     fields: &BTreeMap<&str, Vec<Option<&str>>>,
     name: &str,
     values: &[Option<&str>],
-) -> Option<Unit> {
+) -> Option<PropertyUnit> {
     if !values.iter().flatten().all(|value| real(value).is_some()) {
         return None;
     }
@@ -223,7 +222,7 @@ fn record_unit(
     if present.any(|other| *other != symbol) {
         return None;
     }
-    named_unit(symbol)
+    PropertyUnit::from_symbol(symbol)
 }
 
 /// Whether a value marks a missing number: empty, `NaN`, `N/A`, or `NA`, in
@@ -261,7 +260,7 @@ fn text_column(values: &[Option<&str>]) -> PropertyColumn {
     }
     if let Some(values) = all(values, real) {
         return PropertyColumn::Real {
-            unit: DIMENSIONLESS,
+            unit: PropertyUnit::Dimensionless,
             values,
         };
     }
@@ -283,7 +282,7 @@ fn text_column(values: &[Option<&str>]) -> PropertyColumn {
 
 /// The step or coordinate order the records' fields state: none when no
 /// record has a step or a coordinate, otherwise every record's. The
-/// coordinate unit is named by the symbol of a unit constant.
+/// coordinate unit is named by the symbol of a [`PropertyUnit`].
 fn record_order(records: &[&SdfRecordInterpretation]) -> Result<Option<Order>, FormatError> {
     // Every record's place fields are read first, so a duplicate fails
     // wherever it is.
@@ -345,7 +344,7 @@ fn record_order(records: &[&SdfRecordInterpretation]) -> Result<Option<Order>, F
         }
         (None, Some(_)) => {
             let symbol = required(0, SDF_COORDINATE_UNIT_FIELD)?;
-            let unit = named_unit(symbol).ok_or_else(|| {
+            let unit = PropertyUnit::from_symbol(symbol).ok_or_else(|| {
                 invalid(
                     DiagnosticKind::InvalidValue,
                     1,

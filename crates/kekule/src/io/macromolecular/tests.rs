@@ -38,7 +38,7 @@ fn only_whole_p1_unit_cells_are_stated_cells() {
     ] {
         let actual = stated_cell(parameters, space_groups)
             .unwrap()
-            // Lengths pass through the canonical nanometre unit.
+            // Lengths pass through nm.
             .map(|cell| {
                 cell.to_parameters()
                     .unwrap()
