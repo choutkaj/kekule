@@ -53,7 +53,6 @@
 //! use kekule::smiles;
 //! use kekule::structure::{Structure, Positions};
 //! use kekule::topology::AtomSelection;
-//! use kekule::units::{Quantity, ANGSTROM};
 //!
 //! let topology = smiles::to_topology("CCC")?;
 //! let moving_points = [

@@ -393,7 +393,7 @@ fn cell_parameters_round_trip_through_the_standard_orientation() {
         let actual = cell.to_parameters().unwrap();
         let lengths = actual.lengths;
         let angles = actual.angles;
-        // Lengths pass through the canonical nanometre unit.
+        // Lengths pass through nm.
         for (actual, expected) in lengths.into_iter().chain(angles).zip(expected) {
             assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
         }

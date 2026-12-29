@@ -8,7 +8,6 @@ use crate::math::PeriodicCellError;
 use crate::properties::{PropertyDomain, PropertyError};
 use crate::topology::editor::{EditAtomId, TopologyEditError};
 use crate::topology::{HierarchyError, InstanceAtomId, TopologyBuildError, TopologySubsetError};
-use crate::units::UnitError;
 
 use super::DenseArrayError;
 
@@ -55,9 +54,6 @@ pub enum StructureError {
     Cell(Box<PeriodicCellError>),
     /// A periodic source cannot be imported under the destination's cell.
     IncompatibleAppendCell,
-    /// A quantity could not be converted to the required unit. The error
-    /// displays its cause and returns the cause's source.
-    Unit(Box<UnitError>),
     /// Editing the topology failed. The error displays its cause and returns
     /// the cause's source.
     Topology(TopologyEditError),
@@ -97,7 +93,6 @@ impl fmt::Display for StructureError {
             Self::IncompatibleAppendCell => formatter.write_str(
                 "The appended structure has a different periodic cell. Set the destination cell or remove the source cell first.",
             ),
-            Self::Unit(error) => error.fmt(formatter),
             Self::Topology(error) => error.fmt(formatter),
             Self::TopologyBuild(_) => formatter.write_str("Cannot build the topology."),
             Self::Hierarchy(_) => formatter.write_str("Cannot build the hierarchy."),
@@ -113,7 +108,6 @@ impl std::error::Error for StructureError {
             Self::Property(error) => error.source(),
             Self::AppendProperty { error, .. } => Some(error.as_ref()),
             Self::Cell(error) => error.source(),
-            Self::Unit(error) => error.source(),
             Self::Topology(error) => error.source(),
             Self::TopologyBuild(error) => Some(error.as_ref()),
             Self::Hierarchy(error) => Some(error),
@@ -142,12 +136,6 @@ impl From<PropertyError> for StructureError {
 impl From<PeriodicCellError> for StructureError {
     fn from(error: PeriodicCellError) -> Self {
         Self::Cell(Box::new(error))
-    }
-}
-
-impl From<UnitError> for StructureError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(Box::new(error))
     }
 }
 

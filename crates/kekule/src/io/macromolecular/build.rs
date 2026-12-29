@@ -15,7 +15,7 @@ use crate::molecule::{Atom, AtomId, Element, Graph, Molecule, MoleculeEditor, Sl
 use crate::structure::Positions;
 use crate::topology::{AtomSiteMetadata, HierarchyBuilder};
 use crate::topology::{InstanceAtomId, MoleculeInstanceId};
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::LengthUnit;
 
 use super::super::staged_coordinates::StagedCoordinates;
 use super::atom_site::AtomRow;
@@ -507,8 +507,8 @@ pub(super) fn build_molecule(
                 "A molecule group has no atoms.",
             )
         })?;
-    let mut coordinates =
-        StagedCoordinates::with_atom_capacity(atoms.len(), ANGSTROM).map_err(graph_error)?;
+    let mut coordinates = StagedCoordinates::with_atom_capacity(atoms.len(), LengthUnit::Angstrom)
+        .map_err(graph_error)?;
     for (step, (row, &atom)) in rows.iter().zip(&atoms).enumerate() {
         poll_every(cancellation, step)?;
         let point = row.point.ok_or_else(|| {
@@ -521,9 +521,7 @@ pub(super) fn build_molecule(
                 ),
             )
         })?;
-        coordinates
-            .set_position(atom, Quantity::new(point, ANGSTROM))
-            .map_err(graph_error)?;
+        coordinates.set_position(atom, point).map_err(graph_error)?;
     }
     let mut evidence = BondEvidenceMap::new();
     let mut listed = Vec::<ListedBond>::new();

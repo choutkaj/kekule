@@ -1,43 +1,22 @@
 //! XYZ read options.
 
-use super::super::codec_context;
-use super::FORMAT;
 use crate::diagnostics::UnsupportedContent;
-use crate::traj::trajectory::reason::Reason;
-use crate::traj::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use crate::units::{Unit, ANGSTROM, CANONICAL_LENGTH_UNIT};
-
-/// Fails unless `unit` is a length.
-pub(super) fn validate_length_unit(
-    unit: Unit,
-    source_label: &str,
-) -> Result<(), TrajectoryIoError> {
-    unit.conversion_factor_to(CANONICAL_LENGTH_UNIT)
-        .map(|_| ())
-        .map_err(|error| {
-            codec_context(
-                TrajectoryIoErrorKind::InconsistentMetadata,
-                TrajectoryIoOperation::Open,
-                Some(FORMAT),
-                source_label,
-                Reason::new("The XYZ length unit is not a length."),
-            )
-            .with_source(error)
-        })
-}
+#[cfg(doc)]
+use crate::traj::TrajectoryIoErrorKind;
+use crate::units::LengthUnit;
 
 /// XYZ length-unit interpretation, and what happens to columns after the
 /// coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct XyzReadOptions {
-    pub(super) length_unit: Unit,
+    pub(super) length_unit: LengthUnit,
     pub(super) extra_columns: UnsupportedContent,
 }
 
 impl Default for XyzReadOptions {
     fn default() -> Self {
         Self {
-            length_unit: ANGSTROM,
+            length_unit: LengthUnit::Angstrom,
             extra_columns: UnsupportedContent::Reject,
         }
     }
@@ -45,28 +24,21 @@ impl Default for XyzReadOptions {
 
 impl XyzReadOptions {
     /// Sets [`Self::length_unit`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
-    /// `length_unit` is not a length.
-    pub fn with_length_unit(mut self, length_unit: Unit) -> Result<Self, TrajectoryIoError> {
-        validate_length_unit(length_unit, "XYZ reader options")?;
+    #[must_use]
+    pub const fn with_length_unit(mut self, length_unit: LengthUnit) -> Self {
         self.length_unit = length_unit;
-        Ok(self)
+        self
     }
 
     /// The length unit of file coordinates; angstrom by default. Positions are
     /// converted to nm on publication.
-    pub const fn length_unit(&self) -> Unit {
+    pub const fn length_unit(&self) -> LengthUnit {
         self.length_unit
     }
 
     /// The factor that converts coordinates in [`Self::length_unit`] to nm.
-    pub(super) fn length_unit_scale(&self) -> f64 {
-        self.length_unit
-            .conversion_factor_to(CANONICAL_LENGTH_UNIT)
-            .expect("the length unit was checked")
+    pub(super) const fn length_unit_scale(&self) -> f64 {
+        self.length_unit.nm_per_unit()
     }
 
     /// Sets [`Self::extra_columns`].

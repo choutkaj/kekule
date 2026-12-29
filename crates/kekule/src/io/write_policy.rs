@@ -282,7 +282,7 @@ const fn set_context(view: StructureView<'_>) -> Option<SetContext<'_>> {
 fn place_field(context: SetContext<'_>) -> Option<GeometryField> {
     match context.place() {
         Some(OrderPlace::Step(_)) => Some(GeometryField::OrderStep),
-        Some(OrderPlace::Coordinate(_)) => Some(GeometryField::OrderCoordinate),
+        Some(OrderPlace::Coordinate { .. }) => Some(GeometryField::OrderCoordinate),
         _ => None,
     }
 }

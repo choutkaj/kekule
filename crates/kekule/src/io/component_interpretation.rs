@@ -17,7 +17,7 @@ use crate::molecule::{
 use crate::stereo::coordinates::materialize_coordinate_stereo;
 use crate::structure::{Positions, Structure, StructureBuilder};
 use crate::topology::{AtomSiteMetadata, InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::LengthUnit;
 
 use super::canonicalize_molecule_for_publication;
 use super::residue_bonds::{
@@ -445,8 +445,9 @@ fn build_molecule(
     let failed = || failed(component, "molecule");
     let state = hydrogen_state(component);
     let mut editor = MoleculeEditor::new();
-    let mut staged = StagedCoordinates::with_atom_capacity(component.atoms.len(), ANGSTROM)
-        .map_err(|error| failed().with_source(error))?;
+    let mut staged =
+        StagedCoordinates::with_atom_capacity(component.atoms.len(), LengthUnit::Angstrom)
+            .map_err(|error| failed().with_source(error))?;
     let mut points = Vec::with_capacity(component.atoms.len());
     let mut atoms = Vec::with_capacity(component.atoms.len());
     for template in &component.atoms {
@@ -477,7 +478,7 @@ fn build_molecule(
         let point: Point3 =
             template.positions[coordinates.index()].expect("every atom has a position");
         staged
-            .set_position(id, Quantity::new(point, ANGSTROM))
+            .set_position(id, point)
             .map_err(|error| failed().with_source(error))?;
         points.push(point);
         atoms.push(id);

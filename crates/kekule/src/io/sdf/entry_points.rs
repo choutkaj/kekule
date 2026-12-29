@@ -34,13 +34,12 @@ use crate::io::{
 /// [`COORDINATE_UNIT_FIELD`](crate::sdf::COORDINATE_UNIT_FIELD), as
 /// [`write()`] emits for geometries of a step
 /// or coordinate order, the geometries are ordered by them. The unit is the
-/// symbol of a unit constant of [`crate::units`].
+/// symbol of a [`PropertyUnit`](crate::properties::PropertyUnit).
 ///
 /// ```
 /// use kekule::math::Point3;
 /// use kekule::sdf;
 /// use kekule::structure::{Structure, Order, Positions};
-/// use kekule::units::{Quantity, ANGSTROM};
 ///
 /// let water = kekule::smiles::to_molecules("O")?.remove(0);
 /// let positions = Positions::from_angstrom(vec![Point3::new(0.0, 0.0, 0.0)])?;

@@ -16,7 +16,6 @@
 //! ```
 //! use kekule::math::Point3;
 //! use kekule::structure::{Structure, Positions};
-//! use kekule::units::{Quantity, ANGSTROM};
 //! use kekule::{sdf, smiles};
 //!
 //! let water = smiles::to_molecules("O")?.remove(0);

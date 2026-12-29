@@ -15,7 +15,6 @@
 //! use kekule::math::Point3;
 //! use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 //! use kekule::structure::Positions;
-//! use kekule::units::{Quantity, ANGSTROM};
 //!
 //! // Formaldehyde with its hydrogens, every bond drawn single.
 //! let mut editor = MoleculeEditor::new();

@@ -1,10 +1,10 @@
 //! Typed property columns.
 
 use super::{
-    validate_value_for_column, PropertyError, PropertyKey, PropertyValue, PropertyValueRef,
+    validate_value_for_column, PropertyError, PropertyKey, PropertyUnit, PropertyValue,
+    PropertyValueRef,
 };
 use crate::failure::{Countable, IndexOutOfRange};
-use crate::units::Unit;
 
 /// One homogeneous optional-valued property column.
 ///
@@ -20,7 +20,7 @@ pub enum PropertyColumn {
     /// Real cells sharing one unit.
     Real {
         /// The unit of every value.
-        unit: Unit,
+        unit: PropertyUnit,
         /// The magnitudes, in `unit`.
         values: Vec<Option<f64>>,
     },
@@ -109,7 +109,7 @@ impl PropertyColumn {
         Ok(())
     }
 
-    pub(super) fn converted_to(self, unit: Unit) -> Result<Self, PropertyError> {
+    pub(super) fn converted_to(self, unit: PropertyUnit) -> Result<Self, PropertyError> {
         let Self::Real {
             unit: source_unit,
             values,
@@ -117,7 +117,13 @@ impl PropertyColumn {
         else {
             return Ok(self);
         };
-        let factor = source_unit.conversion_factor_to(unit)?;
+        let factor =
+            source_unit
+                .conversion_factor_to(unit)
+                .ok_or(PropertyError::IncompatibleUnits {
+                    column: unit,
+                    value: source_unit,
+                })?;
         let values = values
             .into_iter()
             .enumerate()

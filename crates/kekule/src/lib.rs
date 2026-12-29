@@ -32,7 +32,7 @@
 //!
 //! | Domain | Modules |
 //! | --- | --- |
-//! | Foundations | [`units`] ([`constants`](units::constants)), [`math`], [`properties`], [`diagnostics`], [`parallel`] |
+//! | Foundations | [`units`], [`math`], [`properties`], [`diagnostics`], [`parallel`] |
 //! | Chemistry | [`molecule`], [`stereo`] ([`cip`](stereo::cip), [`coordinates`](stereo::coordinates), [`cleanup`](stereo::cleanup)), [`perception`] ([`valence`](perception::valence), [`rings`](perception::rings), [`aromaticity`](perception::aromaticity), [`conjugation`](perception::conjugation), [`resonance`](perception::resonance), [`hybridization`](perception::hybridization)), [`hydrogens`], [`descriptors`], [`sequence`] |
 //! | Queries | [`query`], [`smarts`], [`substructure`], [`select`] |
 //! | Standard forms | [`tautomers`], [`standardization`] |
@@ -60,7 +60,7 @@
 //!     math::Point3,
 //!     smiles,
 //!     structure::{Structure, Positions},
-//!     units::{Quantity, ANGSTROM},
+//!     
 //! };
 //!
 //! let mut molecules = smiles::to_molecules("CCO")?;

@@ -4,7 +4,7 @@ use kekule::diagnostics::{
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::topology::TopologyAtomIndex;
-use kekule::units::{Length, BOHR, KELVIN};
+use kekule::units::{Length, LengthUnit};
 use kekule::xyz::{self, XyzFrameSelection, XyzInterpretOptions, XyzStructureSetInterpretOptions};
 
 use crate::support::{issue_containing, issue_messages};
@@ -333,9 +333,7 @@ fn length_units_scale_bond_inference() {
     let bohr = "2\n\nH 0 0 0\nH 1.4 0 0\n";
     let interpretation = interpret(
         bohr,
-        XyzInterpretOptions::default()
-            .with_length_unit(BOHR)
-            .unwrap(),
+        XyzInterpretOptions::default().with_length_unit(LengthUnit::Bohr),
     );
     assert_eq!(interpretation.report().inferred_bonds().len(), 1);
     let distance = interpretation.report().inferred_bonds()[0].distance();
@@ -347,10 +345,6 @@ fn length_units_scale_bond_inference() {
         .report()
         .inferred_bonds()
         .is_empty());
-    let error = XyzInterpretOptions::default()
-        .with_length_unit(KELVIN)
-        .unwrap_err();
-    assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
 }
 
 #[test]

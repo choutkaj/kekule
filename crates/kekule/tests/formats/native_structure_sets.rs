@@ -4,10 +4,10 @@
 use kekule::diagnostics::{DiagnosticKind, Format, FormatError};
 use kekule::math::Point3;
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
+use kekule::properties::PropertyUnit;
 use kekule::structure::{
     Geometry, Order, Positions, StructureSet, StructureSetDescription, TimeAxis,
 };
-use kekule::units::DEGREE;
 
 use super::native_versions::resealed;
 
@@ -66,7 +66,7 @@ fn stored_order_values_and_positions_are_finite() {
         TimeAxis::new(Some(times.to_vec()), None).unwrap(),
     ));
     let scan = geometries(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values: times.to_vec(),
     });
     for (set, case) in [(timed, "time"), (scan, "coordinate")] {

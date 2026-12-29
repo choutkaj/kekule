@@ -4,7 +4,6 @@ use std::fmt;
 
 use crate::diagnostics::{Capitalized, LimitExceeded, TopologyMismatch};
 use crate::topology::{InstanceAtomId, InstanceBondId};
-use crate::units::UnitError;
 
 /// A Cartesian measurement or coordinate edit failed. A failed edit publishes
 /// no coordinates.
@@ -29,8 +28,6 @@ pub enum CoordinateError {
     InseparableFragment,
     /// The last reference must be selected and the first must be excluded.
     InvalidMovingSelection,
-    /// A quantity could not be converted to the canonical unit; see the source.
-    Unit(UnitError),
     /// An edit target is not finite, a target distance is not positive, or a
     /// target angle is outside [0, pi].
     InvalidTarget,
@@ -70,7 +67,6 @@ impl fmt::Display for CoordinateError {
             Self::InvalidMovingSelection => f.write_str(
                 "The moving selection lacks the last reference atom or contains the first.",
             ),
-            Self::Unit(error) => error.fmt(f),
             Self::InvalidTarget => f.write_str(
                 "The target is not finite, or its distance is not positive, or its angle is outside 0 to 180 degrees.",
             ),
@@ -95,17 +91,4 @@ impl fmt::Display for CoordinateError {
     }
 }
 
-impl std::error::Error for CoordinateError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unit(error) => error.source(),
-            _ => None,
-        }
-    }
-}
-
-impl From<UnitError> for CoordinateError {
-    fn from(error: UnitError) -> Self {
-        Self::Unit(error)
-    }
-}
+impl std::error::Error for CoordinateError {}

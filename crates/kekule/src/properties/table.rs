@@ -234,8 +234,9 @@ impl<'a, R: TableRow> PropertyTableMut<'a, R> {
     /// the number of rows (live rows, for editing handles),
     /// [`PropertyError::NonFiniteValue`] for a NaN or
     /// infinite real value, [`PropertyError::TypeMismatch`] when an existing
-    /// column under `key` has another type, [`PropertyError::Unit`] when real
-    /// values cannot be converted to the existing column's unit, and
+    /// column under `key` has another type,
+    /// [`PropertyError::IncompatibleUnits`] when real values cannot be
+    /// converted to the existing column's unit, and
     /// [`PropertyError::RemovedRow`] when a value lands in a removed row.
     pub fn insert(
         &mut self,
@@ -301,8 +302,9 @@ impl<'a, R: TableRow> PropertyTableMut<'a, R> {
     /// [`PropertyError::RemovedRow`] when it is a removed row,
     /// [`PropertyError::NonFiniteValue`] for a NaN or infinite real value,
     /// before or after conversion, [`PropertyError::TypeMismatch`] when the
-    /// existing column has another type, and [`PropertyError::Unit`] when the
-    /// value's unit is incompatible with the column's.
+    /// existing column has another type, and
+    /// [`PropertyError::IncompatibleUnits`] when the value's unit is of
+    /// another kind than the column's.
     pub fn set_value(
         &mut self,
         key: PropertyKey,
@@ -348,7 +350,7 @@ impl<'a, R: TableRow> PropertyTableMut<'a, R> {
         for (row, value) in values {
             staged.set_value(key.clone(), self.slot(row)?, value)?;
         }
-        // An equal column may still differ in signed zeros or unit symbols;
+        // An equal column may still differ in signed zeros;
         // only a draft that tracks publication keeps its stored column then.
         let changed = staged.get(&key) != self.table.raw.get(&key);
         if changed || self.revision.is_none() {

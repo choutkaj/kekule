@@ -140,7 +140,6 @@ impl Structure {
     /// use kekule::math::{PeriodicCell, Point3, Vector3};
     /// use kekule::smiles;
     /// use kekule::structure::{Positions, Structure};
-    /// use kekule::units::{Quantity, NANOMETER};
     ///
     /// // The C-C bond of an ethane crosses the boundary of a 1 nm cell.
     /// let points = [Point3::new(0.125, 0.0, 0.0), Point3::new(0.875, 0.0, 0.0)];

@@ -20,7 +20,7 @@ use super::chunks::{
     self, Tag, GEOM, GEXT, KEND, KNOWN, MAX_BLOCK_BYTES, MOLE, PARO, PCIP, PCNJ, PRES, PRNG, PROV,
     PVAL, SSET, TOPO,
 };
-use super::encode::{ABSENT_STRING, BASE_DIMENSIONS};
+use super::encode::ABSENT_STRING;
 use super::restore::{self, DefinitionParts, MoleculeParts, RestoredMolecule, TopologyParts};
 use super::{
     NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions, NATIVE_FORMAT_OLDEST,
@@ -45,8 +45,8 @@ use crate::perception::{
     Perception,
 };
 use crate::properties::{
-    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyTable, PropertyValue,
-    RawPropertyTable,
+    OwnerProperties, Period, PropertyColumn, PropertyKey, PropertyTable, PropertyUnit,
+    PropertyValue, RawPropertyTable,
 };
 use crate::structure::{
     Forces, Geometry, GeometryProperties, Order, Periods, Positions, Structure, StructureSet,
@@ -57,7 +57,6 @@ use crate::topology::{
     MoleculeInstanceId, RawAtomSites, RawChain, RawResidues, ResidueClass, ResidueId,
     ResidueLabels, Topology, TopologyProperties,
 };
-use crate::units::{unit_with_symbol, Dimension, Quantity, Unit};
 
 mod provenance;
 mod rows;
@@ -1231,21 +1230,14 @@ impl<R: Read> Decoder<'_, R> {
 
     // Properties.
 
-    fn unit(&mut self) -> Result<Unit> {
+    fn unit(&mut self) -> Result<PropertyUnit> {
         self.entry(Self::unit_fields)
     }
 
-    fn unit_fields(&mut self) -> Result<Unit> {
-        let mut dimension = Dimension::DIMENSIONLESS;
-        for base in BASE_DIMENSIONS {
-            dimension = dimension.with_exponent(base, self.i32()?);
-        }
-        let scale = self.f64()?;
-        let symbol = self.opt_str()?;
-        unit_with_symbol(dimension, scale, symbol.as_deref()).map_err(|error| {
-            self.invalid("A stored unit is not valid.")
-                .with_source(error)
-        })
+    fn unit_fields(&mut self) -> Result<PropertyUnit> {
+        let symbol = self.str()?;
+        PropertyUnit::from_symbol(&symbol)
+            .ok_or_else(|| self.invalid(format!("The stored unit {symbol:?} is unknown.")))
     }
 
     fn key(&mut self, previous: Option<&PropertyKey>) -> Result<PropertyKey> {
@@ -1805,12 +1797,10 @@ impl<R: Read> Decoder<'_, R> {
             let key = self.key(periods.last().map(|(key, _)| key))?;
             let unit = self.unit()?;
             let (min, max) = (self.f64()?, self.f64()?);
-            let period = Period::new(Quantity::new(min, unit), Quantity::new(max, unit)).map_err(
-                |error| {
-                    self.invalid("A stored column period is not valid.")
-                        .with_source(error)
-                },
-            )?;
+            let period = Period::new(min, max, unit).map_err(|error| {
+                self.invalid("A stored column period is not valid.")
+                    .with_source(error)
+            })?;
             periods.push((key, period));
         }
         Ok(periods)

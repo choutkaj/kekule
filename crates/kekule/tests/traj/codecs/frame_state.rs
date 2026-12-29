@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 
 use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission, WriteReport};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Forces, Order, OrderPlace, Positions, StructureSet, TimeAxis, Velocities};
 use kekule::topology::Topology;
 use kekule::traj::io::dcd::{DcdReadOptions, DcdReader, DcdTimePolicy, DcdWriteOptions, DcdWriter};
@@ -24,7 +24,7 @@ use kekule::traj::io::{
 use kekule::traj::{
     FrameView, TrajectoryFormat, TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryWriter,
 };
-use kekule::units::{Area, Time, DIMENSIONLESS};
+use kekule::units::{Area, Time};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support;
@@ -490,7 +490,7 @@ fn trr_omits_properties_but_keeps_its_lambda() {
                 PropertyKey::new(TRR_LAMBDA_PROPERTY).unwrap(),
                 PropertyValue::Real {
                     value: 0.25,
-                    unit: DIMENSIONLESS,
+                    unit: PropertyUnit::Dimensionless,
                 },
             )
             .unwrap();

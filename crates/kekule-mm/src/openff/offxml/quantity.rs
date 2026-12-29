@@ -5,8 +5,8 @@ use crate::openff::Result;
 /// A linear unit of the parser: integer exponents of length, mass, time,
 /// temperature, amount, charge and angle, and the SI scale of one unit.
 ///
-/// The scales and their arithmetic are those of Kekule's unit constants, so
-/// a parsed value converts to its fixed unit bit for bit as Kekule does.
+/// The scales and their arithmetic are those of Kekule's unit scales, so a
+/// parsed value converts to its fixed unit bit for bit as Kekule does.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct UnitScale {
     dimension: [i32; 7],
@@ -201,7 +201,7 @@ impl Parser<'_> {
             }
             Value {
                 magnitude: 1.0,
-                unit: named_unit(&self.source[start..self.position])?,
+                unit: unit_named(&self.source[start..self.position])?,
             }
         };
         if self.take("**") {
@@ -249,7 +249,7 @@ fn finite(value: f64) -> Result<()> {
     }
 }
 
-fn named_unit(name: &str) -> Result<UnitScale> {
+fn unit_named(name: &str) -> Result<UnitScale> {
     Ok(match name {
         "angstrom" | "angstroms" => ANG,
         "nanometer" | "nanometers" | "nm" => NM,

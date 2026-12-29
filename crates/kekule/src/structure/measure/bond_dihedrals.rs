@@ -133,7 +133,7 @@ impl BondDihedral {
         self.atoms
     }
 
-    /// Measures the fixed quartet in radians, with ordinary quantity conversions.
+    /// Measures the fixed quartet as an angle in radians.
     /// Returns `None` for absent references, zero-length consecutive coordinate
     /// differences, or collinear defining triples. Invalid topology and numerical
     /// overflow remain errors. Periodic cells are ignored; signed angles retain

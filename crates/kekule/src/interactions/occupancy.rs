@@ -110,7 +110,6 @@ impl Scope {
 /// use kekule::math::Point3;
 /// use kekule::structure::{Structure, Positions};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, ANGSTROM};
 ///
 /// let topology = kekule::smiles::to_topology("O.O")?;
 /// let features = InteractionFeatures::new(topology.clone());

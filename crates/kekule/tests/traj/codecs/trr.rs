@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kekule::diagnostics::{Cancellation, GeometryField, UnsupportedContent};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::trr::{
     IndexedTrrReader, TrrLambdaPolicy, TrrReadOptions, TrrReader, TrrScalarPrecision,
@@ -24,7 +24,7 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Time, DIMENSIONLESS, NANOMETER};
+use kekule::units::Time;
 use sha2::{Digest, Sha256};
 
 use crate::support;
@@ -44,7 +44,7 @@ fn lambda_key() -> PropertyKey {
 fn lambda(value: f64) -> PropertyValue {
     PropertyValue::Real {
         value,
-        unit: DIMENSIONLESS,
+        unit: PropertyUnit::Dimensionless,
     }
 }
 
@@ -757,7 +757,7 @@ fn trr_writer_validates_the_complete_frame_before_writing_its_header() {
         .insert(
             PropertyKey::new("conformational_entropy").unwrap(),
             PropertyColumn::Real {
-                unit: NANOMETER,
+                unit: PropertyUnit::Nanometer,
                 values: vec![Some(1.0); topology.bond_count()],
             },
         )

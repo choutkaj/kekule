@@ -325,7 +325,7 @@ const DIRECT_PAIRS: usize = 256;
 /// use kekule::interactions::GroupContactOccupancyAccumulator;
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Length, Quantity, NANOMETER};
+/// use kekule::units::Length;
 ///
 /// let topology = kekule::smiles::to_topology("CCCC")?;
 /// let atoms = topology.atom_ids();
@@ -772,7 +772,7 @@ impl StructureSet {
     /// ```
     /// use kekule::math::Point3;
     /// use kekule::structure::{Geometry, Positions, StructureSet};
-    /// use kekule::units::{Length, Quantity, NANOMETER};
+    /// use kekule::units::Length;
     ///
     /// let topology = kekule::smiles::to_topology("CC")?;
     /// let mut set = StructureSet::new(topology.clone());

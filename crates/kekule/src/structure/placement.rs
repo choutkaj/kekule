@@ -124,7 +124,6 @@
 //! ```
 //! use kekule::{smiles, structure::{Structure, Positions}};
 //! use kekule::hydrogens::AddHydrogensOptions;
-//! use kekule::units::{Quantity, NANOMETER};
 //! use kekule::math::Point3;
 //!
 //! // Ethanol's heavy atoms, then its hydrogens placed in the same draft.

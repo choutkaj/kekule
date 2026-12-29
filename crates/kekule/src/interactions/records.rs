@@ -277,7 +277,7 @@ impl Interaction {
     }
 
     /// The angles the interaction's criteria test, one per neighbor where
-    /// they concern neighbors, in the canonical angle unit (rad).
+    /// they concern neighbors, in rad.
     pub fn angles(&self) -> impl ExactSizeIterator<Item = (InteractionAngle, Angle)> + '_ {
         self.angles
             .iter()

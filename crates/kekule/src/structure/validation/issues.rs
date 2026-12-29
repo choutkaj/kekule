@@ -22,7 +22,7 @@ pub enum ValidationIssueKind {
 
 /// One problem [`validate`](super::validate) found. Atoms are dense indices
 /// of the validated structure's topology, in the order the value is
-/// measured along; lengths and angles are in the canonical units (nm, rad).
+/// measured along; lengths and angles are in nm and rad.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ValidationIssue {

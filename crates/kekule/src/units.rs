@@ -1,74 +1,41 @@
-//! Runtime physical quantities and composable units.
+//! Physical values in fixed units.
 //!
-//! A [`Quantity`] keeps its value in the unit chosen by the caller. Conversion
-//! is explicit and applies one scale factor to the complete scalar or
-//! collection value. Units use linear scale conversions and integer powers of
-//! the base dimensions supported by molecular structure and modelling.
+//! A single physical value is a typed scalar: [`Length`], [`Area`],
+//! [`Angle`], [`Time`], [`MolarEnergy`], [`Charge`] or [`Temperature`]. Each
+//! holds one `f64` in the fixed unit of its kind (nm, nm², rad, ps, kJ/mol,
+//! e, K) and converts only through named constructors and readers, such as
+//! [`Length::from_angstrom`] and [`Angle::as_degrees`], so a value of the
+//! wrong kind does not compile.
 //!
-//! Named units such as [`ANGSTROM`] and [`KILOJOULE_PER_MOLE`] are constants;
-//! the `CANONICAL_*` constants name the units Kekule stores and returns
-//! (for example nm for length and kJ/mol for energy), and [`constants`] holds
-//! exact SI constants as quantities.
+//! Bulk values are raw `f64` arrays in fixed units that their documentation
+//! states: positions in nm, velocities in nm/ps, forces in kJ/(mol nm),
+//! times in ps, charges in e, B-factors in nm². Coordinate files that write
+//! another length unit name it with a [`LengthUnit`], and real property
+//! values and columns carry a [`PropertyUnit`](crate::properties::PropertyUnit).
 //!
-//! Energies are molecular or molar, and the two do not convert into each
-//! other: [`JOULE`], [`HARTREE`] and [`ELECTRONVOLT`] measure the energy of one
-//! molecule, [`KILOJOULE_PER_MOLE`] and [`KILOCALORIE_PER_MOLE`] that of a mole
-//! of them. Multiply a molecular energy by [`constants::AVOGADRO`] to compare
-//! it with a molar one.
+//! The energy of one molecule, as quantum chemistry gives it, is not a molar
+//! energy: [`MolarEnergy::from_hartree_per_molecule`] multiplies it by the
+//! Avogadro constant.
 //!
 //! # Example
 //!
 //! ```
-//! use kekule::units::{Quantity, ANGSTROM, CANONICAL_LENGTH_UNIT, KELVIN, NANOMETER};
+//! use kekule::units::{Angle, Length, MolarEnergy};
 //!
-//! let bond = Quantity::new(1.5, ANGSTROM);
-//! assert_eq!(CANONICAL_LENGTH_UNIT, NANOMETER);
-//! assert_eq!(bond.value_in(NANOMETER)?, 0.15);
-//! assert!(bond.value_in(KELVIN).is_err());
+//! let bond = Length::from_angstrom(1.5);
+//! assert_eq!(bond.as_nm(), 0.15);
+//! assert_eq!(Angle::from_degrees(180.0).as_radians(), std::f64::consts::PI);
 //!
-//! // The energy of one molecule, as quantum chemistry gives it, per mole.
-//! use kekule::units::{constants::AVOGADRO, HARTREE, KILOJOULE_PER_MOLE};
-//! let barrier = Quantity::new(0.01, HARTREE);
-//! assert!(barrier.value_in(KILOJOULE_PER_MOLE).is_err());
-//! let molar = barrier.try_mul(AVOGADRO)?.value_in(KILOJOULE_PER_MOLE)?;
-//! assert!((molar - 26.255).abs() < 1.0e-3);
-//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! let barrier = MolarEnergy::from_hartree_per_molecule(0.01);
+//! assert!((barrier.as_kj_per_mol() - 26.255).abs() < 1.0e-3);
 //! ```
 
-mod dimension;
-mod error;
-mod named;
-mod quantity;
+mod length_unit;
 mod scalar;
-mod si_constants;
-mod unit;
 
-pub use dimension::{BaseDimension, Dimension};
-pub use error::UnitError;
-pub(crate) use named::{canonical_symbol, named_unit, unit_with_symbol};
-pub use named::{
-    ANGSTROM, BAR, BOHR, CANONICAL_ANGLE_UNIT, CANONICAL_AREA_UNIT, CANONICAL_CHARGE_UNIT,
-    CANONICAL_ENERGY_UNIT, CANONICAL_FORCE_CONSTANT_UNIT, CANONICAL_FORCE_UNIT,
-    CANONICAL_GRADIENT_UNIT, CANONICAL_LENGTH_UNIT, CANONICAL_MOLAR_MASS_UNIT,
-    CANONICAL_PRESSURE_UNIT, CANONICAL_TEMPERATURE_UNIT, CANONICAL_TIME_UNIT,
-    CANONICAL_VELOCITY_UNIT, COULOMB, CUBIC_BOHR, CUBIC_NANOMETER, DALTON, DEBYE, DEGREE,
-    DIMENSIONLESS, ELECTRONVOLT, ELEMENTARY_CHARGE, FEMTOSECOND, HARTREE, JOULE, KELVIN,
-    KILOCALORIE, KILOCALORIE_PER_MOLE, KILOGRAM, KILOJOULE, KILOJOULE_PER_MOLE,
-    KILOJOULE_PER_MOLE_PER_ANGSTROM, KILOJOULE_PER_MOLE_PER_NANOMETER,
-    KILOJOULE_PER_MOLE_PER_SQUARE_ANGSTROM, KILOJOULE_PER_MOLE_PER_SQUARE_NANOMETER, METER, MOLAR,
-    MOLE, NANOMETER, NANOMETER_PER_PICOSECOND, PER_NANOMETER, PICOSECOND, RADIAN, SECOND,
-    SQUARE_ANGSTROM, SQUARE_NANOMETER,
-};
-pub(crate) use quantity::sealed;
-pub use quantity::{Quantity, ScaleValue};
+pub use length_unit::LengthUnit;
 pub use scalar::{Angle, Area, Charge, Length, MolarEnergy, Temperature, Time};
 pub(crate) use scalar::{ANGSTROM_PER_NM, NM_PER_ANGSTROM};
-pub use unit::Unit;
-
-/// Exact physical constants of the 2019 SI, as quantities.
-pub mod constants {
-    pub use super::si_constants::{AVOGADRO, MOLAR_GAS_CONSTANT};
-}
 
 #[cfg(test)]
 mod tests;

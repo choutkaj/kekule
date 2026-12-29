@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use kekule::diagnostics::GeometryField;
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::xtc::{
     IndexedXtcReader, XtcMagic, XtcReadOptions, XtcReader, XtcWriteOptions, XtcWriter,
@@ -15,7 +15,7 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Time, NANOMETER};
+use kekule::units::Time;
 use sha2::{Digest, Sha256};
 
 use crate::support;
@@ -923,7 +923,7 @@ fn xtc_writer_rejects_unrepresentable_or_unpreserved_state() {
         .insert(
             PropertyKey::new("conformational_entropy").unwrap(),
             PropertyColumn::Real {
-                unit: NANOMETER,
+                unit: PropertyUnit::Nanometer,
                 values: vec![Some(1.0); topology.bond_count()],
             },
         )

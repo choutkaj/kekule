@@ -97,7 +97,7 @@ impl DistanceMatrix {
         Dendrogram::from_joins(self.members, joins)
     }
 
-    /// The distance between two members in canonical units.
+    /// The distance between two members in nm.
     pub(super) fn at(&self, first: usize, second: usize) -> f64 {
         match first.cmp(&second) {
             std::cmp::Ordering::Equal => 0.0,
@@ -512,7 +512,7 @@ impl PairFits<'_, '_> {
 /// use kekule::parallel::{Progress, Run, ScopedThreads};
 /// use kekule::structure::{Geometry, Positions, StructureSet};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Length, Quantity, ANGSTROM};
+/// use kekule::units::Length;
 ///
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());

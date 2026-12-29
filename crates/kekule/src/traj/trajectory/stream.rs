@@ -22,7 +22,7 @@ use super::{FrameView, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOpe
 /// - [`Self::read_next`] rejects a destination whose topology does not share
 ///   that layout, and on any error leaves the destination unchanged.
 /// - A frame is published only after every field it carries has been decoded
-///   and validated; coordinates are stored in canonical units.
+///   and validated; coordinates are stored in nm.
 /// - `Ok(false)` means a clean end of stream with no partial frame; a
 ///   truncated frame is an error.
 pub trait TrajectoryReader {

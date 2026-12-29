@@ -62,7 +62,6 @@ impl PartialCharges {
     /// ```
     /// use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
     /// use kekule::topology::Topology;
-    /// use kekule::units::{Quantity, ELEMENTARY_CHARGE};
     ///
     /// let ions = Topology::from_molecules(kekule::smiles::to_molecules("[Na+].[Cl-]")?)?;
     /// let origins = vec![

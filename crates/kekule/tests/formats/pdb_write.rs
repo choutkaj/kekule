@@ -12,10 +12,11 @@ use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterp
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{AtomId, BondOrder};
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
+use kekule::properties::PropertyUnit;
 use kekule::provenance::StructureProvenance;
 use kekule::structure::{Geometry, Order, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
-use kekule::units::{Length, DEGREE};
+use kekule::units::Length;
 use kekule::{mmcif, smiles};
 
 const CRAMBIN: &str = include_str!("../fixtures/pdb/1CRN.pdb");
@@ -514,7 +515,7 @@ fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
     )
     .unwrap();
     scan.set_order(Some(Order::Coordinate {
-        unit: DEGREE,
+        unit: PropertyUnit::Degree,
         values: vec![0.0, 120.0, 240.0],
     }))
     .unwrap();

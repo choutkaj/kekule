@@ -12,12 +12,12 @@ use kekule::formats::{self, AltLocPolicy, ModelSelection, StructureInterpretOpti
 use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifEntityClassifications, MmcifParseOptions, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::properties::{PropertyColumn, PropertyKey};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::provenance::EntityKind;
 use kekule::structure::Structure;
 
 use kekule::topology::{MoleculeInstanceId, TopologyAtomIndex};
-use kekule::units::{Area, DIMENSIONLESS};
+use kekule::units::Area;
 
 const MIXED: &str = r#"
 data_mixed
@@ -2024,7 +2024,7 @@ covale A N 1 A CA 1 doub
         .insert(
             PropertyKey::new("analysis_score").unwrap(),
             PropertyColumn::Real {
-                unit: DIMENSIONLESS,
+                unit: PropertyUnit::Dimensionless,
                 values: vec![Some(3.0), None, None, None],
             },
         )

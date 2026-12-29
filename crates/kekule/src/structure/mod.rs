@@ -71,7 +71,7 @@
 //! measurements and geometry edits.
 //!
 //! ```
-//! use kekule::{math::Point3, smiles, units::{Quantity, NANOMETER}};
+//! use kekule::{math::Point3, smiles};
 //! use kekule::structure::{Structure, Positions};
 //!
 //! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
@@ -90,7 +90,7 @@
 //! [`AngleEdit`]) once for repeated absolute targets on the same topology:
 //! ```
 //! use kekule::{smiles, math::Point3, structure::{Structure, Positions, DihedralEdit},
-//!     units::{Angle, Length, Quantity, ANGSTROM}};
+//!     units::{Angle, Length}};
 //! let topology = smiles::to_topology("CCCC")?;
 //! let positions = Positions::from_angstrom([
 //!     Point3::new(0.0, 1.0, 0.0), Point3::origin(),
@@ -111,7 +111,7 @@
 //! Explicit selections can intentionally deform rings or boundary bonds:
 //! ```
 //! use kekule::{structure::{AngleEdit, Structure}, topology::AtomSelection,
-//!     units::{Angle, Quantity}};
+//!     units::Angle};
 //! # fn example(structure: &mut Structure) -> Result<(), Box<dyn std::error::Error>> {
 //! let [a, b, c] = structure.topology().atom_ids()[..3].try_into().unwrap();
 //! let topology = structure.shared_topology();

@@ -125,12 +125,12 @@ impl fmt::Display for InteractionCriterion {
     }
 }
 
-/// A length criterion in the canonical unit (nm), finite and nonnegative.
+/// A length criterion in nm, finite and nonnegative.
 fn length(value: Length, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
     canonical(value.as_nm(), criterion, f64::INFINITY)
 }
 
-/// An angle criterion in the canonical unit (rad), between 0 and π.
+/// An angle criterion in rad, between 0 and π.
 fn angle(value: Angle, criterion: InteractionCriterion) -> Result<f64, InteractionError> {
     canonical(value.as_radians(), criterion, std::f64::consts::PI)
 }
@@ -650,7 +650,7 @@ impl InteractionCriteria {
     }
 }
 
-/// The criteria in canonical units (nm and rad).
+/// The criteria in nm and rad.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Canonical {
     pub(super) hydrogen_bond: HydrogenBond,

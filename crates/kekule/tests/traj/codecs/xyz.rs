@@ -9,7 +9,7 @@ use kekule::diagnostics::{
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
-use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::topology::Topology;
 use kekule::traj::io::xyz::{IndexedXyzReader, XyzReadOptions, XyzReader, XyzWriter};
 use kekule::traj::io::{
@@ -22,7 +22,7 @@ use kekule::traj::{
     FrameBuffer, FrameData, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
     TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Length, Time, ANGSTROM, NANOMETER, PICOSECOND};
+use kekule::units::{Length, LengthUnit, Time};
 use kekule::xyz::{XyzParseOptions, XyzWriteOptions};
 use sha2::{Digest, Sha256};
 
@@ -143,9 +143,7 @@ fn xyz_units_elements_limits_and_late_failures_are_explicit() {
         Cursor::new(input.as_bytes()),
         Arc::clone(&topology),
         TrajectoryOpenOptions::from(
-            XyzReadOptions::default()
-                .with_length_unit(NANOMETER)
-                .unwrap(),
+            XyzReadOptions::default().with_length_unit(LengthUnit::Nanometer),
         )
         .with_limits(TrajectoryIoLimits::default())
         .with_source_label("nanometers.xyz"),
@@ -257,9 +255,7 @@ H 4.0 5.0 6.0
         &mut XyzReader::new(
             Cursor::new(bytes),
             Arc::clone(&topology),
-            XyzReadOptions::default()
-                .with_length_unit(NANOMETER)
-                .unwrap(),
+            XyzReadOptions::default().with_length_unit(LengthUnit::Nanometer),
         )
         .unwrap(),
     );
@@ -273,9 +269,7 @@ H 4.0 5.0 6.0
     let mut indexed = IndexedXyzReader::new(
         support::cursor_after_leading_bytes(bytes),
         topology,
-        XyzReadOptions::default()
-            .with_length_unit(NANOMETER)
-            .unwrap(),
+        XyzReadOptions::default().with_length_unit(LengthUnit::Nanometer),
     )
     .unwrap();
     support::assert_indexes_every_frame_from_its_start(&mut indexed, &expected);
@@ -342,7 +336,7 @@ fn xyz_writer_is_strict_and_round_trips_without_owned_frames() {
         .insert(
             PropertyKey::new("conformational_entropy").unwrap(),
             PropertyColumn::Real {
-                unit: ANGSTROM,
+                unit: PropertyUnit::Angstrom,
                 values: vec![Some(1.0)],
             },
         )
@@ -1088,29 +1082,6 @@ fn xyz_options_refuse_invalid_values_when_set() {
         )
     );
     assert!(options.clone().with_comment("x".repeat(1_048_576)).is_ok());
-
-    let write = options.with_length_unit(PICOSECOND).unwrap_err();
-    assert!(std::error::Error::source(&write).is_some());
-    assert_eq!(
-        failure(write),
-        refused(
-            DiagnosticKind::InvalidValue,
-            None,
-            "The unit ps is not a length unit."
-        )
-    );
-    let read = XyzReadOptions::default()
-        .with_length_unit(PICOSECOND)
-        .unwrap_err();
-    assert_eq!(
-        (read.kind(), read.source_label(), read.to_string()),
-        (
-            TrajectoryIoErrorKind::InconsistentMetadata,
-            Some("XYZ reader options"),
-            "Cannot open the XYZ trajectory \"XYZ reader options\". The XYZ length unit is not a length."
-                .to_owned()
-        )
-    );
 }
 
 /// The x coordinates, in nanometres, of every frame `text` holds, read

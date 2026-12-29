@@ -16,7 +16,7 @@ use kekule::alignment::{aligned_rmsd, fitted_rmsd, rmsd, superpose, Geometries};
 use kekule::clustering::AllPairs;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{Matrix3, PeriodicCell, Point3, RigidTransform, Vector3};
-use kekule::properties::{PropertyColumn, PropertyKey};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::structure::{
     ColumnRef, Geometry, GeometryIndex, LogWeightError, ObservationError, Order, Positions,
     SetRequirement, StructureSet, StructureSetDescription, StructureSetError, StructureSetRead,
@@ -34,7 +34,7 @@ use kekule::traj::{
     FrameView, Processed, ProcessingSteps, SeekableTrajectoryReader, TrajectoryFormat,
     TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Length, Time, KILOJOULE_PER_MOLE};
+use kekule::units::{Length, Time};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::{
@@ -509,7 +509,7 @@ fn refresh_grows_the_columns_with_missing_cells() {
         .insert(
             bias.clone(),
             PropertyColumn::Real {
-                unit: KILOJOULE_PER_MOLE,
+                unit: PropertyUnit::KilojoulePerMole,
                 values: vec![Some(1.0), Some(2.0)],
             },
         )
@@ -538,9 +538,7 @@ fn refresh_grows_the_columns_with_missing_cells() {
     let loaded = StructureSet::from_reader(&set, [4, 1]).unwrap();
     assert_eq!(values(loaded.columns()), [None, Some(2.0)]);
     assert_eq!(
-        set.column_values(&ColumnRef::Key(bias.clone()))
-            .unwrap()
-            .into_value(),
+        set.column_values(&ColumnRef::Key(bias.clone())).unwrap().0,
         values(set.columns())
     );
 }
