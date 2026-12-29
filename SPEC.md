@@ -22,7 +22,9 @@ owner, the vocabulary, or a rule below.
   editor that mirrors another editor, no second container for the same data.
 - **Derived state is derived.** What follows from the represented chemistry
   (connected components, perception, classification, unique molecules) is
-  computed from it, never stored beside it as a second truth.
+  computed from it, never kept as a second truth. A topology may memoize such
+  values for its layout, and installed perception is one; any edit that could
+  change them drops them.
 - **Prefer deleting to generalising.** No storage generics, remapping
   frameworks, reduction frameworks, or extension traits without two real
   implementations. A feature nobody uses is removed, not kept configurable.
@@ -47,7 +49,12 @@ owner, the vocabulary, or a rule below.
 SMILES stays in `kekule` because the core compares molecules by canonical
 SMILES and builds its examples from it; it reads no files. Component templates
 (their types and the bundled table) are core data, since sequences and
-classification read them; reading a dictionary file belongs to `kekule-io`.
+classification read them, and the bundled table is CIF, so generic CIF syntax
+(`cif`) is in `kekule` too; reading a dictionary file belongs to `kekule-io`.
+What every reader shares is public `kekule` API: `diagnostics` (`FormatError`,
+`Issue`, `WriteReport`, omission policies, with public constructors; a
+format's own detail is a typed source) and the normalization of source
+aromaticity and stereo.
 `kekule-traj` depends on `kekule-io` for the one XYZ frame grammar that both
 read.
 
@@ -111,7 +118,8 @@ position: `AtomIndex`, `BondIndex`, `ResidueIndex`, and `ChainIndex` are dense
 Atom order is the order of construction: format readers keep the source's
 atom-row order, so coordinate-file index `i` is atom `i`. An edit keeps
 surviving atoms in order and appends added atoms, and returns an `EditMap`
-from the old indices of atoms, bonds, residues, and chains to the new ones.
+from the old indices of atoms, bonds, residues, and chains to the new ones
+(`None` for removed ones). Native files keep every index exactly.
 
 An atom carries element, isotope, formal charge, radical electrons, its
 implicit-hydrogen declaration, and atom map number. A bond joins two distinct
@@ -126,26 +134,32 @@ A topology may be empty or disconnected. Connectivity is a query:
 ### Molecules
 
 `Molecule<'a>` borrows a topology and one component: its atoms in topology
-order, its bonds, and the topology's reads restricted to them. It is connected
-by construction, so code that needs one connected graph (charge models,
-conformer embedding, internal coordinates) takes a `Molecule`. Molecules are
-ordered by their first atom. `Molecule::to_topology` copies one out as a
-topology of its own, with the `EditMap` of the copy.
+order, its bonds, and the topology's reads restricted to them. Its reads take
+topology indices; `local_index(atom)` gives the dense `0..n` order that models
+consume. It is connected by construction, so code that needs one connected
+graph (charge models, conformer embedding, internal coordinates) takes a
+`Molecule`. Molecules are ordered by their first atom. `Molecule::to_topology`
+copies one out as a topology of its own, with the `EditMap` of the copy.
 
-`Topology::unique_molecules()` groups molecules whose atoms, bonds, and
-stereo are equal up to atom order, and maps each one's atoms onto a representative. It is the one
-place that decides molecular equality for reuse: perception, charges, force
-fields, and the mmCIF entity writer do work once per unique molecule through
-it and copy the result to every member.
+`Topology::unique_molecules()` groups equal molecules and maps each one's
+atoms onto its class's representative, the class's first molecule. Two
+molecules are equal when their atoms, in molecule order, have equal element,
+isotope, charge, radicals, hydrogen declaration, and atom map, and their bonds
+and stereo are equal; no perception is involved. It is the one place that
+decides molecular equality for reuse: perception, charges, force fields, and
+the mmCIF entity writer do work once per unique molecule through it and copy
+the result to every member.
 
 ### Hydrogens
 
 Explicit hydrogens are atoms. Implicit hydrogens are a per-atom declaration:
 either a fixed count, known without perception and never overwritten by it,
 or inferred by the valence model. Edits keep fixed counts consistent with
-valence: an atom that loses bond valence gains hydrogens and one that gains
-bond valence gives them up, and `finish` fails while an atom owes a hydrogen
-it does not have. Adding and removing explicit hydrogens preserves
+valence: a source atom whose bond valence the edit lowers gains hydrogens and
+one whose bond valence it raises gives them up, and `finish` fails while an
+atom owes a hydrogen it does not have. This applies to atoms of the source
+topology and to atoms a subset cuts bonds from; atoms the edit adds keep the
+counts they were declared with. Adding and removing explicit hydrogens preserves
 composition and stereo.
 
 ### Represented stereo
@@ -153,8 +167,11 @@ composition and stereo.
 Represented stereo is configurational: tetrahedral centers, double bonds,
 cumulenes, and atropisomeric axes, each specified or unknown, optionally in
 an enhanced stereo group. One validator checks every stereo element against
-its focus and carriers. An edit that invalidates an element prunes it and
-reports it; an edit that only moves a carrier lets the element follow. CIP
+its focus and carriers. `finish` compares the result with the source: a
+source element the result can no longer carry is pruned and reported, one
+whose carrier only moved follows it, and an invalid element set in the draft
+fails `finish`. Groups may span molecules; a `Molecule` and its copy restrict
+a group to their own members. CIP
 descriptors are perceived, transactional, and report what cannot be ranked
 rather than treating it as a tie. The [stereo support](docs/stereo-support.md)
 document lists what each format reads and writes.
@@ -163,10 +180,11 @@ document lists what each format reads and writes.
 
 The hierarchy is part of the topology: chains hold residues, residues hold
 atoms. Every atom belongs to at most one residue and every residue to exactly
-one chain. Atom names are an atom column. Residues and chains carry their
-source labels: name, sequence number, insertion code, and the mmCIF label and
-author identifiers in their own namespaces. Residues need not be contiguous in
-atom order. A residue may span molecules and a molecule may span residues;
+one chain, and residues and chains are never empty: an edit that empties one
+removes it. Atom names are two atom columns, the label and the author name.
+Residues and chains carry their source labels: name, sequence number,
+insertion code, and the mmCIF label and author identifiers in their own
+namespaces. Residues need not be contiguous in atom order. A residue may span molecules and a molecule may span residues;
 hierarchy never implies bonds.
 
 Polymer vocabulary (backbone roles, guide atoms, one-letter codes, chain
@@ -181,12 +199,14 @@ roles such as receptor.
 
 ### Layout
 
-Every topology carries a layout token. Building or editing atoms, bonds,
-stereo, or hierarchy mints a new one; perception, property edits, and clones
-keep it. `shares_layout` compares tokens. Values that address atoms by index
-(selections, structures, potentials, prepared analyses) accept any topology
-sharing their layout. `PartialEq` compares content: atoms, bonds, stereo, and
-hierarchy, in order, without perception or properties.
+Every topology carries a layout token. `finish` mints a new one unless the
+edit changed only properties, and decoding a file mints one; perception,
+property edits, and clones keep it. `shares_layout` compares tokens. Values
+that address atoms by index (selections, structures, potentials, prepared
+analyses) accept any topology sharing their layout. A prepared value copies
+what it read from perception, so rebinding it to another snapshot does not
+refresh it. `PartialEq` compares content: atoms, bonds, stereo, and
+hierarchy including atom names, in order, without perception or properties.
 
 ## Perception
 
@@ -208,6 +228,10 @@ the one preparation that charge models and force fields type from: a perceived
 copy of a molecule with every hydrogen explicit, under a stated
 `PreparationPolicy`.
 
+A `ChargeModel` charges one `Molecule`; `charges::assign` charges a whole
+topology once per unique molecule. `PartialCharges` holds one charge per atom
+and the model that gave each.
+
 Bond orders, charges, and hydrogen counts that a source does not state are
 not invented. `bond_orders` infers them from coordinates as an explicit
 operation, and format readers use it only when an option asks.
@@ -218,14 +242,19 @@ operation, and format readers use it only when an option asks.
 an empty one and `Topology::edit()` starts one from a topology. It adds and
 removes atoms and bonds, changes atom and bond chemistry, stereo, hierarchy,
 and properties, appends other topologies, and finishes into a new topology
-and its `EditMap`. Drafts may hold any state; `finish` validates it and
-returns the draft with the error on failure.
+and its `EditMap`. In a draft, source atoms keep their indices, added atoms
+take the next ones, and removed atoms stay as tombstones until `finish`
+compacts them. Drafts may hold any state; `finish` validates it and returns
+the draft with the error on failure. Appending fails as a whole on
+conflicting property types or units.
 
 A structure is edited by editing its topology and remapping its geometry:
-`Geometry::remap(&EditMap, added)` keeps the rows of surviving atoms and takes
-positions for added atoms, either supplied or computed by `build::placement`
-from the current geometry. There is no structure editor that repeats topology
-edits.
+`Geometry::remap(&EditMap, &new_topology, added)` keeps the rows of surviving
+atoms and takes positions for added atoms, either supplied or computed by
+`build::placement` from the current geometry. Added atoms have missing
+occupancies and B factors; remap fails when the geometry has velocities or
+forces and the added atoms' are not supplied. There is no structure editor
+that repeats topology edits.
 
 Subsets (`Topology::subset`, `Structure::subset`) take an atom selection and
 keep the induced bonds; they may cut molecules freely, since molecules are
@@ -262,9 +291,11 @@ whose row type names the entity domain, and one scalar map,
 | `Geometry` | Atoms | Yes |
 | `StructureSet` | — | Yes |
 
-Per-geometry values of a set, such as each frame's energy, are scalar
-properties of each geometry; `StructureSet::column` reads one key across the
-set. A column has one type, a real column one `PropertyUnit`, missing entries
+Per-geometry values, such as each frame's energy or the fields a source
+states per record or coordinate model, are scalar properties of each
+geometry. A `StructureSet` checks that a key has one type and unit across its
+geometries when a geometry enters or is edited, so `StructureSet::column`,
+which reads one key across the set, cannot fail. A column has one type, a real column one `PropertyUnit`, missing entries
 are explicit, and a column always has one row per entity. Properties never
 define identity, layout, or perception. Arbitrary source fields stay in format
 reports unless their meaning is defined; occupancy, B factors, positions,
@@ -285,8 +316,9 @@ is no unit algebra. Stored numbers are finite.
 position per atom, and one entry per atom in every per-atom column it has. A
 periodic cell spans three vectors from its origin. A rigid motion of a whole
 geometry moves its cell with it. Cartesian measurements never apply periodic
-imaging implicitly; making molecules whole across a boundary is an explicit
-operation.
+imaging implicitly. Periodic kernels (fractional coordinates, wrapping,
+centering, making molecules whole) are explicit operations in `kekule`;
+`kekule-traj` owns only the ones that need frame order.
 
 `Structure` pairs an `Arc<Topology>` with one geometry and checks the atom
 count when built. `StructureView<'a>` borrows a topology and a geometry, so
@@ -395,9 +427,9 @@ and identifies content by a `TrajectoryFileFingerprint`.
 
 A trajectory has one fixed topology. Frame selection never renumbers stored
 times or steps. Codecs never invent frame state, except times and steps
-numbered under an explicit policy, which they report. Periodic preprocessing
-(centering, wrapping, unwrapping, making molecules whole) acts on whole
-molecules; unwrapping keeps temporal state and needs ordered frames.
+numbered under an explicit policy, which they report. Unwrapping keeps
+temporal state across frames, needs ordered frames, and acts on whole
+molecules.
 
 ## Companion crates
 
@@ -424,10 +456,6 @@ labelled approximate.
 
 **`kekule-nagl`.** `NaglModel` is a `ChargeModel` that charges one molecule at
 a time on a prepared copy, never mutating its input.
-
-**Charges.** A `ChargeModel` charges one `Molecule`; `charges::assign` charges
-a whole topology once per unique molecule. `PartialCharges` holds one charge
-per atom and the model that gave each.
 
 ## API rules
 
@@ -483,8 +511,14 @@ defect to fix, not a precedent.
 - Facts several areas report share one payload in `diagnostics`
   (`IndexOutOfRange`, `LengthMismatch`, `TopologyMismatch`, `LimitExceeded`).
 - An error is at most 120 bytes; larger payloads are boxed.
+- An operation that fails or is cancelled leaves its receiver unchanged: an
+  in-place perception, superposition, `refresh`, an accumulator, a reader
+  filling a caller's geometry. A mutation guard keeps invariants without
+  relying on `Drop`.
 - Cancellation is cooperative and fails with `diagnostics::Cancelled`; an
   operation never returns a partial result.
+- A work limit fails with `diagnostics::LimitExceeded`, never with a silently
+  truncated result. A result less complete than its model intends says so.
 - Public functions do not panic on any input their types allow. Internal
   invariants use `expect` naming the invariant; library code never calls
   `unwrap`.
@@ -522,6 +556,7 @@ public API computes for comparison with pinned reference toolkits; see the
 ### Stability
 
 Before 1.0 any release may break the API and the native format. From 1.0 the
-owners, formats, `select`, and the native format are stable; the analyses,
+owners, formats, `select`, the native format, and `TrajectoryFileFingerprint`
+(which hosts store) are stable; the analyses,
 `build`, and its fragment entries may change in a minor release. Every change
 is a CHANGELOG entry, marked **Breaking:** when it breaks callers.
