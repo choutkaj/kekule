@@ -135,6 +135,28 @@ fn sequential_xyz_is_transactional_reuses_positions_and_clears_stale_state() {
 }
 
 #[test]
+fn a_geometry_read_by_one_reader_is_refilled_by_a_reader_of_other_bonds() {
+    // Same atom count, another nonzero bond count.
+    let chain = build_topology(&["C", "C", "C"], &[(0, 1), (1, 2)]);
+    let ring = build_topology(&["C", "C", "C"], &[(0, 1), (1, 2), (0, 2)]);
+    let input = "3\n\nC 0 0 0\nC 1.5 0 0\nC 0.75 1.3 0\n";
+    let reader = |topology: &Arc<Topology>| {
+        XyzReader::new(
+            Cursor::new(input.as_bytes()),
+            Arc::clone(topology),
+            TrajectoryOpenOptions::default(),
+        )
+        .unwrap()
+    };
+    let mut frame = Geometry::default();
+    assert!(reader(&chain).read_next(&mut frame).unwrap());
+    assert_eq!(frame.properties().bonds().len(), 2);
+    assert!(reader(&ring).read_next(&mut frame).unwrap());
+    assert_eq!(frame.properties().bonds().len(), 3);
+    assert!(kekule::structure::StructureView::new(&ring, &frame).is_ok());
+}
+
+#[test]
 fn xyz_units_elements_limits_and_late_failures_are_explicit() {
     let topology = topology();
     let input = "2\nnm\nC 0.1 0.2 0.3\nH 0.4 0.5 0.6\n";

@@ -131,10 +131,13 @@ impl<'a> FrameData<'a> {
         if destination.atom_count() != atoms {
             *destination = Geometry::new(Positions::zeros(atoms));
         }
-        // Columns go before binding, so bond rows of another topology rebind.
-        GeometryPropertiesMut::new(&mut destination.data_in_place().properties).clear();
+        // Columns and bond rows go before binding, so a geometry bound to
+        // another topology rebinds.
+        let properties = &mut destination.data_in_place().properties;
+        GeometryPropertiesMut::new(properties).clear();
+        properties.bonds_raw_mut().resize_missing(0);
         GeometryData::bind(destination.data_mut(), topology)
-            .expect("the geometry has a position per atom and no columns");
+            .expect("the geometry has a position per atom and no bond rows");
         let data = destination.data_in_place();
         data.positions.copy_from_validated(self.positions, scale);
         data.cell = self.cell;
