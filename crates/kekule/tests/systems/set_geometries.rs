@@ -32,10 +32,7 @@ fn carbon_monoxide() -> (Structure, AtomIndex) {
     editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
     let topology = Arc::new(editor.finish().unwrap().0);
     let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
-    (
-        Structure::new(topology, positions).unwrap(),
-        carbon,
-    )
+    (Structure::new(topology, positions).unwrap(), carbon)
 }
 
 #[test]

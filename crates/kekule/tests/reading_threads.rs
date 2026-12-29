@@ -16,8 +16,8 @@ use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
-use kekule::topology::TopologyEditor;
 use kekule::topology::Topology;
+use kekule::topology::TopologyEditor;
 use kekule::traj::io::dcd::DcdWriteOptions;
 use kekule::traj::io::trr::{TrrLambdaPolicy, TrrWriteOptions};
 use kekule::traj::io::{

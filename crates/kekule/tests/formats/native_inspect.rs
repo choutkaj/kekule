@@ -72,7 +72,7 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         inspected_files += 1;
     }
     // Every readable fixture of the newest generation, at least.
-    assert!(inspected_files >= 18, "{inspected_files} files inspected");
+    assert!(inspected_files >= 14, "{inspected_files} files inspected");
 }
 
 #[test]

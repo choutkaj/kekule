@@ -290,10 +290,8 @@ impl TopologyEditor {
             self.hydrogen_credits.insert(atom, added);
         }
         if settled != count {
-            self.graph
-                .atom_mut(atom)
-                .expect("a live atom")
-                .hydrogens = ImplicitHydrogens::Fixed(settled);
+            self.graph.atom_mut(atom).expect("a live atom").hydrogens =
+                ImplicitHydrogens::Fixed(settled);
             self.trade_stereo_carriers();
         }
     }

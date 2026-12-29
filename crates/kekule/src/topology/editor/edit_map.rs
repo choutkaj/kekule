@@ -183,5 +183,4 @@ impl EditMap {
             && same(&self.residues)
             && same(&self.chains)
     }
-
 }

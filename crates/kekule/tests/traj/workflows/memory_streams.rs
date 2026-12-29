@@ -4,7 +4,7 @@
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, AtomIndex, BondIndex};
+use kekule::topology::{AtomIndex, AtomSelection, BondIndex};
 use kekule::units::Time;
 
 use crate::support::{linear_carbon_topology, time_ordered};
@@ -114,7 +114,10 @@ fn strided_frames_cut_to_atoms_keep_their_state() {
         .iter()
         .all(|(_, atom)| atom.element().symbol() == "C"));
     assert_eq!(
-        topology.neighbors(carbons[0].0).unwrap().collect::<Vec<_>>(),
+        topology
+            .neighbors(carbons[0].0)
+            .unwrap()
+            .collect::<Vec<_>>(),
         [carbons[1].0]
     );
 
@@ -132,10 +135,7 @@ fn strided_frames_cut_to_atoms_keep_their_state() {
     let bond = geometry
         .properties()
         .bonds()
-        .value(
-            &PropertyKey::new("bond").unwrap(),
-            BondIndex::new(0),
-        )
+        .value(&PropertyKey::new("bond").unwrap(), BondIndex::new(0))
         .unwrap();
     assert_eq!(bond, Some(PropertyValue::Int(4)));
 }

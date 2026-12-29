@@ -933,11 +933,15 @@ impl TopologyEditor {
         own.atoms()
             .raw()
             .check_rows_of(properties.atoms().raw())
-            .map_err(TopologyEditError::append_property(PropertyDomain::TopologyAtoms))?;
+            .map_err(TopologyEditError::append_property(
+                PropertyDomain::TopologyAtoms,
+            ))?;
         own.bonds()
             .raw()
             .check_rows_of(properties.bonds().raw())
-            .map_err(TopologyEditError::append_property(PropertyDomain::TopologyBonds))?;
+            .map_err(TopologyEditError::append_property(
+                PropertyDomain::TopologyBonds,
+            ))?;
         own.chains()
             .raw()
             .check_rows_of(properties.chains().raw())
@@ -1068,7 +1072,6 @@ impl TopologyEditor {
             .map_err(TopologyEditError::append_property(PropertyDomain::Residues))?;
         Ok(())
     }
-
 }
 
 use crate::fixed_u32_id::FixedId;

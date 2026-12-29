@@ -58,7 +58,7 @@ fn content_names_the_format_without_an_extension() {
             StructureFormat::Molfile,
         ),
         ("traj/ase-3.26.0-water.xyz", StructureFormat::Xyz),
-        ("native/v1/molecule.kekule", StructureFormat::Native),
+        ("native/v2/topology.kekule", StructureFormat::Native),
     ];
     for (relative, format) in cases {
         let bytes = read(relative);

@@ -50,9 +50,15 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).expect("decodes");
     let again = match &decoded {
-        NativeObject::Topology(value) => native::write(value, NativeWriteOptions::default()),
-        NativeObject::Structure(value) => native::write(value, NativeWriteOptions::default()),
-        NativeObject::StructureSet(value) => native::write(value, NativeWriteOptions::default()),
+        NativeObject::Topology(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
+        NativeObject::Structure(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
+        NativeObject::StructureSet(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
         other => panic!("unexpected {:?}", other.kind()),
     }
     .expect("re-encodes")

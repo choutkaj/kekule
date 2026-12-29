@@ -13,9 +13,9 @@ use kekule::native::{
     NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use kekule::pdb::PdbWriteOptions;
+use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::perception::Perception;
 use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::{Area, Time};
 use kekule::{mmcif, pdb, smiles};
@@ -34,9 +34,15 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).unwrap();
     let (again, report) = match &decoded {
-        NativeObject::Topology(value) => native::write(value.as_ref(), NativeWriteOptions::default()),
-        NativeObject::Structure(value) => native::write(value.as_ref(), NativeWriteOptions::default()),
-        NativeObject::StructureSet(value) => native::write(value.as_ref(), NativeWriteOptions::default()),
+        NativeObject::Topology(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
+        NativeObject::Structure(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
+        NativeObject::StructureSet(value) => {
+            native::write(value.as_ref(), NativeWriteOptions::default())
+        }
         NativeObject::SourcedStructure(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
@@ -349,7 +355,11 @@ fn rewired_bonds_round_trip() {
             neighbors.sort_unstable();
             neighbors
         };
-        assert_eq!(neighbors(&decoded), neighbors(&rewired), "neighbors of {atom}");
+        assert_eq!(
+            neighbors(&decoded),
+            neighbors(&rewired),
+            "neighbors of {atom}"
+        );
     }
 }
 
@@ -1492,7 +1502,10 @@ fn stored_indices_are_the_decoded_indices() {
     let decoded = round_trip(&topology).into_topology().unwrap();
     for (atom, stored) in topology.atoms() {
         assert_eq!(decoded.atom(atom), Some(stored));
-        assert_eq!(decoded.label_atom_name(atom), topology.label_atom_name(atom));
+        assert_eq!(
+            decoded.label_atom_name(atom),
+            topology.label_atom_name(atom)
+        );
         assert_eq!(
             decoded.residue_of(atom).map(|residue| residue.index()),
             topology.residue_of(atom).map(|residue| residue.index())

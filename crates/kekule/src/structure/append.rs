@@ -73,9 +73,11 @@ impl Structure {
             .chain(sources.iter().map(|source| &**source))
             .filter(|geometry| geometry.atom_count() > 0)
             .collect::<Vec<&Geometry>>();
-        let velocities = dynamics(&parts, |data| data.velocities.as_ref().map(Velocities::values))?
-            .map(Velocities::new)
-            .transpose()?;
+        let velocities = dynamics(&parts, |data| {
+            data.velocities.as_ref().map(Velocities::values)
+        })?
+        .map(Velocities::new)
+        .transpose()?;
         let forces = dynamics(&parts, |data| data.forces.as_ref().map(Forces::values))?
             .map(Forces::new)
             .transpose()?;
@@ -146,10 +148,15 @@ fn compatible_cells(left: PeriodicCell, right: PeriodicCell) -> bool {
         .iter()
         .chain(&right)
         .flat_map(|v| [v.x.abs(), v.y.abs(), v.z.abs()])
-        .chain([left_origin, right_origin].iter().flat_map(|p| [p.x.abs(), p.y.abs(), p.z.abs()]))
+        .chain(
+            [left_origin, right_origin]
+                .iter()
+                .flat_map(|p| [p.x.abs(), p.y.abs(), p.z.abs()]),
+        )
         .fold(0.0_f64, f64::max);
     let tolerance = 16.0 * f64::EPSILON * scale;
-    let close = |a: [f64; 3], b: [f64; 3]| a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= tolerance);
+    let close =
+        |a: [f64; 3], b: [f64; 3]| a.iter().zip(&b).all(|(a, b)| (a - b).abs() <= tolerance);
     left.iter()
         .zip(&right)
         .all(|(a, b)| close([a.x, a.y, a.z], [b.x, b.y, b.z]))

@@ -351,5 +351,5 @@ fn check(decoded: NativeObject, source: &Structure) -> Result<Structure, Box<dyn
     {
         return Err("the decoded structure differs in size".into());
     }
-    Ok(decoded)
+    Ok(*decoded)
 }

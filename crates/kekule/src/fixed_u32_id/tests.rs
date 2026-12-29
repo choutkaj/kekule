@@ -25,4 +25,3 @@ fn every_identifier_space_checks_its_boundary() {
     check_boundary::<ChainIndex>(Countable::Chain);
     check_boundary::<ResidueIndex>(Countable::Residue);
 }
-

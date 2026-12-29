@@ -2381,7 +2381,8 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         );
     }
 
-    let named = smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap()).with_name("ethanol 1");
+    let named =
+        smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap()).with_name("ethanol 1");
     let line = smiles::write(named, SmilesWriteOptions::default())
         .map(|(text, _)| text)
         .unwrap();
@@ -2402,7 +2403,8 @@ fn molfile_titles_and_smiles_names_round_trip_and_reject_unreadable_text() {
         assert_eq!(
             described(
                 smiles::write(
-                    smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap()).with_name(name),
+                    smiles::SmilesSource::molecule(ethanol.molecules().next().unwrap())
+                        .with_name(name),
                     SmilesWriteOptions::default()
                 )
                 .map(|(text, _)| text)
@@ -2947,23 +2949,23 @@ fn atom_field_messages_agree_with_their_subjects() {
     };
     assert_eq!(
         message("[CH4]", true),
-        "Cannot write the mmCIF output. The fixed implicit hydrogen count of atom 0 of instance 0 has no mmCIF representation."
+        "Cannot write the mmCIF output. The fixed implicit hydrogen count of atom 0 has no mmCIF representation."
     );
     assert_eq!(
         message("[CH3]", true),
-        "Cannot write the mmCIF output. The radical electrons of atom 0 of instance 0 have no mmCIF representation."
+        "Cannot write the mmCIF output. The radical electrons of atom 0 have no mmCIF representation."
     );
     assert_eq!(
         message("[13CH4]", true),
-        "Cannot write the mmCIF output. The isotope of atom 0 of instance 0 has no mmCIF representation."
+        "Cannot write the mmCIF output. The isotope of atom 0 has no mmCIF representation."
     );
     assert_eq!(
         message("[CH3]", false),
-        "Cannot write the PDB output. The radical electrons of atom 0 of instance 0 have no PDB representation."
+        "Cannot write the PDB output. The radical electrons of atom 0 have no PDB representation."
     );
     assert_eq!(
         message("[CH4]", false),
-        "Cannot write the PDB output. The fixed implicit hydrogen count of atom 0 of instance 0 has no PDB representation."
+        "Cannot write the PDB output. The fixed implicit hydrogen count of atom 0 has no PDB representation."
     );
 }
 
@@ -3078,22 +3080,14 @@ fn structures_with_unwritable_state() -> Vec<(Structure, GeometryField, WriteOmi
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(
-            key(),
-            AtomIndex::new(1),
-            Some(PropertyValue::Int(1)),
-        )
+        .set_value(key(), AtomIndex::new(1), Some(PropertyValue::Int(1)))
         .unwrap();
     let mut bonds = base.clone();
     bonds
         .geometry_mut()
         .properties_mut()
         .bonds_mut()
-        .set_value(
-            key(),
-            BondIndex::new(0),
-            Some(PropertyValue::Int(2)),
-        )
+        .set_value(key(), BondIndex::new(0), Some(PropertyValue::Int(2)))
         .unwrap();
     let mut owner = base.clone();
     owner
@@ -3477,11 +3471,7 @@ fn pdb_and_mmcif_refuse_or_report_structure_and_set_properties() {
         .unwrap()
         .properties_mut()
         .atoms_mut()
-        .set_value(
-            key(),
-            AtomIndex::new(0),
-            Some(PropertyValue::Int(3)),
-        )
+        .set_value(key(), AtomIndex::new(0), Some(PropertyValue::Int(3)))
         .unwrap();
     let error = pdb::write(&set, PdbWriteOptions::default()).unwrap_err();
     assert_eq!(

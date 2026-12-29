@@ -172,10 +172,7 @@ impl<'a> PreparedTopologyTarget<'a> {
                         // same molecule position as the member's atom.
                         let matched = TopologyQueryMatch {
                             topology: self.topology.clone(),
-                            atoms: indices
-                                .iter()
-                                .map(|&i| member[i])
-                                .collect(),
+                            atoms: indices.iter().map(|&i| member[i]).collect(),
                         };
                         debug_assert!(indices
                             .iter()

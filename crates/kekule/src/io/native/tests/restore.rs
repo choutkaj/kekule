@@ -106,7 +106,11 @@ fn restore_keeps_every_stored_index_and_label() {
 }
 
 /// A rejected part, a test of the violation it must fail with, and its kind.
-type Rejected = (TopologyParts<'static>, fn(&Violation) -> bool, DiagnosticKind);
+type Rejected = (
+    TopologyParts<'static>,
+    fn(&Violation) -> bool,
+    DiagnosticKind,
+);
 
 /// The parts restore rejects, each with what it must fail with.
 fn rejected() -> Vec<Rejected> {

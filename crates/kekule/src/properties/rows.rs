@@ -56,7 +56,6 @@ impl std::fmt::Debug for LiveRows<'_> {
 }
 
 impl LiveRows<'_> {
-
     pub(super) fn check(self, row: usize) -> Result<(), PropertyError> {
         match self {
             Self::Slots(slots) if !slots.is_live(row) => {

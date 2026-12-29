@@ -959,7 +959,11 @@ fn renamed_copies_keep_their_labels_and_atom_names() {
     }
 }
 
-fn geometry_value(structure: &Structure, atom: AtomIndex, name: &PropertyKey) -> Option<PropertyValue> {
+fn geometry_value(
+    structure: &Structure,
+    atom: AtomIndex,
+    name: &PropertyKey,
+) -> Option<PropertyValue> {
     structure.properties().atoms().value(name, atom).unwrap()
 }
 
@@ -1006,7 +1010,10 @@ fn geometry_rows_follow_their_atoms_with_units_converted() {
         .unwrap();
     geometry.set_time(Some(Time::from_ps(9.0))).unwrap();
     let (target, _) = append(&destination, &[source.as_structure_view()]);
-    assert_eq!(target.occupancies(), Some(&[Some(0.5), None, None, None][..]));
+    assert_eq!(
+        target.occupancies(),
+        Some(&[Some(0.5), None, None, None][..])
+    );
     assert_eq!(
         target.b_factor(AtomIndex::new(3)).map(Area::as_angstrom2),
         Some(20.0)
@@ -1045,7 +1052,11 @@ fn geometry_rows_follow_their_atoms_with_units_converted() {
         .geometry_mut()
         .properties_mut()
         .atoms_mut()
-        .set_value(key("distance"), AtomIndex::new(0), Some(PropertyValue::Bool(true)))
+        .set_value(
+            key("distance"),
+            AtomIndex::new(0),
+            Some(PropertyValue::Bool(true)),
+        )
         .unwrap();
     assert!(matches!(
         destination.appended(&[source.as_structure_view()]),
@@ -1122,7 +1133,10 @@ fn velocities_and_forces_append_only_when_every_part_has_them() {
     };
     let destination = dynamic("CC", 1.0);
     let source = dynamic("O", 10.0);
-    let (target, _) = append(&destination, &[source.as_structure_view(), empty().as_structure_view()]);
+    let (target, _) = append(
+        &destination,
+        &[source.as_structure_view(), empty().as_structure_view()],
+    );
     let expected = [1.0, 2.0, 10.0].map(|x| Vector3::new(x, 0.0, 0.0));
     assert_eq!(target.velocities().unwrap().values(), expected);
     assert_eq!(target.forces().unwrap().values(), expected);

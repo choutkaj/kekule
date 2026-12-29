@@ -12,7 +12,7 @@ use kekule::structure::{
     Forces, Geometry, Positions, StructureSet, StructureSetError, StructureView, Velocities,
 };
 use kekule::topology::TopologyEditor;
-use kekule::topology::{AtomSelection, Topology, BondIndex};
+use kekule::topology::{AtomSelection, BondIndex, Topology};
 use kekule::units::Time;
 
 fn chain(atoms: usize) -> Arc<Topology> {

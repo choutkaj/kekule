@@ -839,7 +839,8 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
-    let topology = Arc::new(kekule::smiles::to_topology(&vec!["[H]O[H]"; waters].join(".")).unwrap());
+    let topology =
+        Arc::new(kekule::smiles::to_topology(&vec!["[H]O[H]"; waters].join(".")).unwrap());
     assert_eq!(topology.bond_count(), 2 * waters);
     let points = (0..topology.atom_count())
         .map(|atom| {

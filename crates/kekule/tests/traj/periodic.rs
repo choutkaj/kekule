@@ -4,7 +4,7 @@ use std::sync::Arc;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use kekule::structure::{Forces, Positions, StructureSet, Velocities};
-use kekule::topology::{AtomSelection, Topology, AtomIndex};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::traj::periodic::{self, PeriodicError};
 use kekule::units::Time;
 

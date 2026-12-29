@@ -816,7 +816,6 @@ impl SlotCompaction {
     pub(crate) fn atom(&self, draft: AtomIndex) -> AtomIndex {
         self.atoms[draft.index()].expect("live draft atom")
     }
-
 }
 
 fn live_slots<Id>(slots: &[Option<Id>]) -> Vec<usize> {

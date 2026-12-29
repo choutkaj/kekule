@@ -93,8 +93,7 @@ pub(crate) struct AtomNames {
     pub(crate) author: Option<Arc<str>>,
 }
 
-impl AtomNames {
-}
+impl AtomNames {}
 
 /// The hierarchy of a published topology.
 ///
@@ -241,7 +240,6 @@ impl Hierarchy {
     pub(crate) fn atom_names(&self, atom: AtomIndex) -> Option<&AtomNames> {
         self.atom_names.get(atom.index())
     }
-
 }
 
 /// The kinds of hierarchy node a lookup finds.

@@ -66,5 +66,5 @@ pub use molecules::{Molecule, UniqueMember, UniqueMolecule, UniqueMolecules};
 pub use properties::{TopologyProperties, TopologyPropertiesMut};
 pub(crate) use selection::{expand_mask, Expansion};
 pub use selection::{AtomSelection, BondSelection, BondSelectionMode, SelectionError};
-pub use system::Topology;
 pub(crate) use system::implicit_hydrogen_count;
+pub use system::Topology;

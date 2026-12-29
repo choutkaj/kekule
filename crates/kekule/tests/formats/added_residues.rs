@@ -85,9 +85,10 @@ fn atom(editor: &TopologyEditor, residue: ResidueIndex, name: &str) -> AtomIndex
 /// Lets `atom` take the hydrogens its bonds leave it, where the reader
 /// fixed those of a chain end.
 fn free_hydrogens(editor: &mut TopologyEditor, atom: AtomIndex) {
-    let mut atom = editor.atom_mut(atom).unwrap();
-    atom.set_hydrogens(ImplicitHydrogens::Inferred);
-    drop(atom);
+    editor
+        .atom_mut(atom)
+        .unwrap()
+        .set_hydrogens(ImplicitHydrogens::Inferred);
 }
 
 /// A new residue after `previous` in its chain.

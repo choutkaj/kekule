@@ -207,9 +207,6 @@ fn occupancies_and_b_factors_follow_structures_into_geometries() {
     assert_eq!(member.b_factors().unwrap(), structure.b_factors().unwrap());
     assert_eq!(member.cell(), Some(&cell()));
     assert_eq!(member.occupancy(ATOM0), Some(0.5));
-    assert_eq!(
-        member.occupancy(AtomIndex::new(2)),
-        None
-    );
+    assert_eq!(member.occupancy(AtomIndex::new(2)), None);
     assert_eq!(member.to_structure(), structure);
 }
