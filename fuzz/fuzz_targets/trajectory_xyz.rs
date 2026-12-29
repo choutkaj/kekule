@@ -16,7 +16,7 @@ use libfuzzer_sys::fuzz_target;
 fn topology() -> &'static Arc<Topology> {
     static TOPOLOGY: OnceLock<Arc<Topology>> = OnceLock::new();
     TOPOLOGY.get_or_init(|| {
-        let mut graph = MoleculeEditor::new();
+        let mut graph = TopologyEditor::new();
         let mut previous = None;
         for symbol in ["C", "H"] {
             let atom = graph

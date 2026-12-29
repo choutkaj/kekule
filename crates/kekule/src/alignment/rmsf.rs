@@ -201,7 +201,7 @@ fn combine_into(
 /// }
 /// let result = rmsf.finish()?;
 /// for (atom, fluctuation) in result.atoms() {
-///     let residue = result.selection().topology().atom(atom).and_then(|atom| atom.residue());
+///     let residue = result.selection().topology().residue_of(atom);
 ///     // Atom identity, optional residue, and the unit-bearing value stay associated.
 ///     # let _ = (residue, fluctuation);
 /// }

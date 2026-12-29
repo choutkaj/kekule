@@ -367,7 +367,8 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
     let structure = structure(right_angle(), Positions::from_nm);
     let [a, b, c, _] =
         <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
-    for invalid in [AtomIndex::new(99)] {
+    {
+        let invalid = AtomIndex::new(99);
         let error = CoordinateError::InvalidAtomId(invalid);
         assert_eq!(
             measure::distance(

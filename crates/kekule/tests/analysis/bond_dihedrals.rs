@@ -229,7 +229,8 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
             TopologyMismatch::Structure
         ))
     );
-    for invalid in [BondIndex::new(99)] {
+    {
+        let invalid = BondIndex::new(99);
         assert!(
             matches!(BondDihedral::new(structure.shared_topology(), invalid, Default::default()), Err(BondDihedralError::InvalidBondId(id)) if id == invalid)
         );

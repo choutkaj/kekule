@@ -477,7 +477,7 @@ pub(crate) struct PdbBiomoleculeGenerator {
 /// let document = pdb::parse_str(entry, PdbParseOptions::default())?;
 /// assert_eq!(document.id_code(), Some("1ABC"));
 /// let structure = document.interpret(Default::default())?.into_structure();
-/// let charges = structure.topology().atoms().map(|atom| atom.atom().formal_charge());
+/// let charges = structure.topology().atoms().map(|(_, atom)| atom.formal_charge());
 /// assert_eq!(charges.collect::<Vec<_>>(), [0, 2]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

@@ -80,8 +80,8 @@ impl std::error::Error for BondDihedralError {
 /// use kekule::structure::{measure::BondDihedral, Structure};
 /// # fn example(structure: &Structure) -> Result<(), Box<dyn std::error::Error>> {
 /// let topology = structure.shared_topology();
-/// let definitions = topology.bond_ids().iter()
-///     .map(|&bond| BondDihedral::new(topology.clone(), bond, Default::default()))
+/// let definitions = topology.bond_ids()
+///     .map(|bond| BondDihedral::new(topology.clone(), bond, Default::default()))
 ///     .collect::<Result<Vec<_>, _>>()?;
 /// for definition in &definitions {
 ///     let angle = definition.measure(structure.as_structure_view())?;

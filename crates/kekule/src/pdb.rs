@@ -44,7 +44,7 @@
 //! let document = pdb::parse_str(text, Default::default())?;
 //! let interpretation = document.interpret(Default::default())?;
 //! assert_eq!(interpretation.structure().atom_count(), 3);
-//! assert_eq!(interpretation.topology().instance_count(), 1);
+//! assert_eq!(interpretation.topology().molecule_count(), 1);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

@@ -12,10 +12,10 @@ use libfuzzer_sys::fuzz_target;
 fn encode(object: &NativeObject) -> Option<Vec<u8>> {
     let options = NativeWriteOptions::default();
     let bytes = match object {
-        NativeObject::Topology(value) => native::write(value, options),
-        NativeObject::Structure(value) => native::write(value, options),
+        NativeObject::Topology(value) => native::write(value.as_ref(), options),
+        NativeObject::Structure(value) => native::write(value.as_ref(), options),
         NativeObject::SourcedStructure(value) => native::write(value.as_ref(), options),
-        NativeObject::StructureSet(value) => native::write(value, options),
+        NativeObject::StructureSet(value) => native::write(value.as_ref(), options),
         NativeObject::SourcedStructureSet(value) => native::write(value.as_ref(), options),
         _ => return None,
     };
@@ -113,9 +113,9 @@ fuzz_target!(|data: &[u8]| {
         exercise(topology);
     }
     match &object {
-        NativeObject::Structure(value) => write_structure(value),
+        NativeObject::Structure(value) => write_structure(value.as_ref()),
         NativeObject::SourcedStructure(value) => write_structure(value.as_ref()),
-        NativeObject::StructureSet(value) => write_structure(value),
+        NativeObject::StructureSet(value) => write_structure(value.as_ref()),
         NativeObject::SourcedStructureSet(value) => write_structure(value.as_ref()),
         NativeObject::Topology(value) => write_at_origin(value),
         _ => {}

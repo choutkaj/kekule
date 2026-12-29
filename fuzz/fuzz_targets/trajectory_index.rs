@@ -27,7 +27,7 @@ struct Case {
 }
 
 fn topology(symbols: &[&str]) -> Arc<Topology> {
-    let mut graph = MoleculeEditor::new();
+    let mut graph = TopologyEditor::new();
     let mut previous = None;
     for symbol in symbols {
         let atom = graph

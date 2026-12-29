@@ -29,7 +29,7 @@ fn trajectory_frames_keep_the_same_tied_references_through_degenerate_geometry()
     assert_eq!(
         atoms,
         [
-            structure.topology().atom_ids().nth(0).unwrap(),
+            structure.topology().atom_ids().next().unwrap(),
             structure.topology().atom_ids().nth(1).unwrap(),
             structure.topology().atom_ids().nth(3).unwrap(),
             structure.topology().atom_ids().nth(4).unwrap()

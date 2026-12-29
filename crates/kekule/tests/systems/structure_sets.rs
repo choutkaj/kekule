@@ -934,7 +934,7 @@ fn structure_view_materialization_clones_geometry_and_shares_topology() {
     let mut source = Structure::new(single_atom_topology(), single_position(1.0)).unwrap();
     let topology = source.shared_topology();
     let score = key("score");
-    let atom = topology.atom_ids().nth(0).unwrap();
+    let atom = topology.atom_ids().next().unwrap();
     source
         .geometry_mut()
         .properties_mut()
