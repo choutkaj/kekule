@@ -396,65 +396,6 @@ fn properties_can_be_mutated_without_topology_changes() {
 }
 
 #[test]
-fn atom_and_bond_properties_follow_stable_ids_across_tombstones() {
-    let mut molecule = crate::topology::TopologyEditor::new();
-    let first = molecule.add_atom(carbon()).unwrap();
-    let removed = molecule.add_atom(carbon()).unwrap();
-    let last = molecule.add_atom(oxygen()).unwrap();
-    let removed_bond = molecule
-        .add_bond(first, removed, BondOrder::Single)
-        .unwrap();
-    let retained_bond = molecule.add_bond(first, last, BondOrder::Double).unwrap();
-    let tag = PropertyKey::new("tag").unwrap();
-    molecule
-        .properties_mut()
-        .atoms_mut()
-        .set_value(tag.clone(), last, Some(PropertyValue::Int(3)))
-        .unwrap();
-    molecule
-        .properties_mut()
-        .bonds_mut()
-        .set_value(
-            tag.clone(),
-            retained_bond,
-            Some(PropertyValue::String("retained".into())),
-        )
-        .unwrap();
-    molecule.delete_bond(removed_bond).unwrap();
-    molecule.delete_atom(removed).unwrap();
-
-    assert!(molecule
-        .properties_mut()
-        .atoms_mut()
-        .set_value(tag.clone(), removed, Some(PropertyValue::Int(9)))
-        .is_err());
-    assert!(molecule
-        .properties_mut()
-        .bonds_mut()
-        .set_value(tag.clone(), removed_bond, Some(PropertyValue::Int(9)))
-        .is_err());
-    assert!(!molecule.properties().atoms().row_has_data(removed).unwrap());
-    assert!(!molecule
-        .properties()
-        .bonds()
-        .row_has_data(removed_bond)
-        .unwrap());
-
-    assert_eq!(
-        molecule.properties().atoms().value(&tag, last).unwrap(),
-        Some(PropertyValue::Int(3))
-    );
-    assert_eq!(
-        molecule
-            .properties()
-            .bonds()
-            .value(&tag, retained_bond)
-            .unwrap(),
-        Some(PropertyValue::String("retained".into()))
-    );
-}
-
-#[test]
 fn property_and_coordinate_edits_preserve_computed_state() {
     let (mut mol, atoms, bonds) = ring_molecule(
         &["C", "C", "C"],

@@ -47,7 +47,7 @@ Higher, modeling-oriented objects are built around `Topology` and contain actual
 
 ```text
 Structure    = Topology + positions, cell, occupancies, B-factors, properties
-StructureSet = Topology + Geometries (positions, cell, occupancies, B-factors, velocities, forces, time, step, own, atom and bond properties)
+StructureSet = Topology + Geometries (positions, cell, occupancies, B-factors, velocities, forces, time, step, own and atom properties)
                + set properties
 IndexedTrajectory = a trajectory file read by geometry index, loading chosen geometries into a StructureSet
 Log weights  = an optional natural-log weight per geometry, a plain slice

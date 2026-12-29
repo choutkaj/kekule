@@ -1114,3 +1114,68 @@ fn editor_publication_leaves_out_of_model_oxohalogens_for_valence_validation() {
     assert!(edited.perceive().is_err(), "valence must reject this graph");
     assert_eq!(topology, before);
 }
+
+#[test]
+fn atom_and_bond_properties_follow_stable_ids_across_tombstones() {
+    let mut molecule = TopologyEditor::new();
+    let first = molecule.add_atom(atom("C")).unwrap();
+    let removed = molecule.add_atom(atom("C")).unwrap();
+    let last = molecule.add_atom(atom("O")).unwrap();
+    let removed_bond = molecule
+        .add_bond(first, removed, BondOrder::Single)
+        .unwrap();
+    let retained_bond = molecule.add_bond(first, last, BondOrder::Double).unwrap();
+    let tag = PropertyKey::new("tag").unwrap();
+    molecule
+        .properties_mut()
+        .atoms_mut()
+        .set_value(tag.clone(), last, Some(PropertyValue::Int(3)))
+        .unwrap();
+    molecule
+        .properties_mut()
+        .bonds_mut()
+        .set_value(
+            tag.clone(),
+            retained_bond,
+            Some(PropertyValue::String("retained".into())),
+        )
+        .unwrap();
+    molecule.delete_bond(removed_bond).unwrap();
+    molecule.delete_atom(removed).unwrap();
+
+    assert!(molecule
+        .properties_mut()
+        .atoms_mut()
+        .set_value(tag.clone(), removed, Some(PropertyValue::Int(9)))
+        .is_err());
+    assert!(molecule
+        .properties_mut()
+        .bonds_mut()
+        .set_value(tag.clone(), removed_bond, Some(PropertyValue::Int(9)))
+        .is_err());
+    assert_eq!(
+        molecule.properties().atoms().row_has_data(removed),
+        Err(PropertyError::RemovedRow {
+            index: removed.index()
+        })
+    );
+    assert_eq!(
+        molecule.properties().bonds().row_has_data(removed_bond),
+        Err(PropertyError::RemovedRow {
+            index: removed_bond.index()
+        })
+    );
+
+    assert_eq!(
+        molecule.properties().atoms().value(&tag, last).unwrap(),
+        Some(PropertyValue::Int(3))
+    );
+    assert_eq!(
+        molecule
+            .properties()
+            .bonds()
+            .value(&tag, retained_bond)
+            .unwrap(),
+        Some(PropertyValue::String("retained".into()))
+    );
+}
