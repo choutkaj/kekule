@@ -8,14 +8,18 @@ use kekule::diagnostics::TopologyMismatch;
 use kekule::interactions::{
     find_interactions_within, HydrogenBondCriteria, HydrogenBondOccupancyAccumulator,
     HydrophobicCriteria, InteractionCriteria, InteractionCriterion, InteractionError,
-    InteractionFeatures, InteractionKind, Interactions, MetalCoordinationCriteria,
+    InteractionFeatures, InteractionKind, InteractionRole, Interactions, MetalCoordinationCriteria,
     PiStackingCriteria, SaltBridgeCriteria,
 };
 use kekule::math::{Point3, Vector3};
 use kekule::structure::ObservationError;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{Angle, Length, Quantity, ANGSTROM};
+use kekule::units::{Angle, Length};
+
+/// Just inside and just outside a threshold.
+const INSIDE: f64 = 1.0 - 1e-9;
+const OUTSIDE: f64 = 1.0 + 1e-9;
 
 fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
     let topology = kekule::smiles::to_topology(smiles).expect("valid SMILES");
@@ -24,7 +28,7 @@ fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
         points.len(),
         "one point per atom of {smiles}"
     );
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).expect("finite");
+    let positions = Positions::from_angstrom(points.to_vec()).expect("finite");
     let structure = Structure::new(Arc::clone(&topology), positions).expect("bound");
     (topology, structure)
 }
@@ -173,11 +177,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     let features = InteractionFeatures::new(Arc::clone(&topology));
     let all = AtomSelection::all(Arc::clone(&topology));
     let observe = |x: f64| {
-        let positions = Positions::new(Quantity::new(
-            vec![p(0.0, 0.0, 0.0), p(x, 0.0, 0.0)],
-            ANGSTROM,
-        ))
-        .unwrap();
+        let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(x, 0.0, 0.0)]).unwrap();
         let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
         find_interactions_within(
             &features,
@@ -237,11 +237,7 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     let other_criteria = InteractionCriteria::default().with_hydrogen_bond(
         HydrogenBondCriteria::default().with_distance(Length::from_angstrom(3.6)),
     );
-    let positions = Positions::new(Quantity::new(
-        vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)],
-        ANGSTROM,
-    ))
-    .unwrap();
+    let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)]).unwrap();
     let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
     let other =
         find_interactions_within(&features, &structure, &all, &all, &other_criteria).unwrap();
@@ -320,4 +316,60 @@ fn stacked_rings_have_no_hydrophobic_contacts_between_them() {
         &InteractionCriteria::default(),
     );
     assert!(contacts(&found).is_empty());
+}
+
+#[test]
+fn ring_center_and_normal() {
+    let ring = hexagon(
+        p(1.0, 2.0, 3.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        Vector3::new(0.0, 1.0, 0.0),
+    );
+    let (topology, structure) = structure("c1ccccc1", &ring);
+    let features = InteractionFeatures::new(topology);
+    let (center, normal) = features
+        .aromatic_rings()
+        .next()
+        .unwrap()
+        .center_and_normal(&structure)
+        .unwrap();
+    assert!((center - p(0.1, 0.2, 0.3)).norm() < 1e-12);
+    assert!((normal.z.abs() - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn salt_bridge_distance() {
+    // Acetate's oxygens center at x = 0.6 Å; methylammonium's nitrogen is d
+    // beyond it. Atom order: C, C, O, O, C, N.
+    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
+        let d = 4.0 * scale;
+        let points = [
+            p(-1.5, 0.0, 0.0),
+            p(0.0, 0.0, 0.0),
+            p(0.6, 1.0, 0.0),
+            p(0.6, -1.0, 0.0),
+            p(0.6 + d + 1.47, 0.0, 0.0),
+            p(0.6 + d, 0.0, 0.0),
+        ];
+        let found = find_with(
+            "CC(=O)[O-].C[NH3+]",
+            &points,
+            0..4,
+            4..6,
+            &InteractionCriteria::default(),
+        );
+        let bridges = found
+            .of_kind(InteractionKind::SaltBridge)
+            .collect::<Vec<_>>();
+        assert_eq!(bridges.len(), expected);
+        if let Some(bridge) = bridges.first() {
+            assert_eq!(bridge.first().role(), InteractionRole::Anion);
+            assert_eq!(bridge.first().atoms().len(), 3);
+            let center = bridge
+                .first()
+                .center()
+                .scaled(Length::from_nm(1.0).as_angstrom());
+            assert!((center - p(0.6, 0.0, 0.0)).norm() < 1e-9);
+        }
+    }
 }

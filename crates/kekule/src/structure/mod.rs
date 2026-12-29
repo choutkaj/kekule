@@ -1,6 +1,6 @@
 //! Geometry-bearing structures of coordinate-free topologies.
 //!
-//! - Dense per-atom arrays: [`Positions`] (canonical length unit, nm),
+//! - Dense per-atom arrays: [`Positions`] (nm),
 //!   [`Velocities`] (nm/ps) and [`Forces`] (kJ/(mol·nm)). They carry no atom
 //!   identity and are validated against a topology by their owner.
 //! - [`Geometry`]: the one owned coordinate payload, one arrangement of a
@@ -74,14 +74,12 @@
 //! use kekule::{math::Point3, smiles, units::{Quantity, NANOMETER}};
 //! use kekule::structure::{Structure, Positions};
 //!
-//! let positions = Positions::new(Quantity::new(
-//!     [Point3::origin(), Point3::new(0.125, 0.0, 0.0)], NANOMETER,
-//! ))?;
+//! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
 //! let structure = Structure::new(smiles::to_topology("CO")?, positions)?;
 //! assert_eq!(structure.atom_count(), 2);
 //! let oxygen = structure.topology().atom_ids()[1];
-//! let position = structure.position(oxygen).unwrap().into_unit(NANOMETER)?;
-//! assert_eq!(position.into_value(), Point3::new(0.125, 0.0, 0.0));
+//! let position = structure.position(oxygen).unwrap();
+//! assert_eq!(position, Point3::new(0.125, 0.0, 0.0));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -94,10 +92,10 @@
 //! use kekule::{smiles, math::Point3, structure::{Structure, Positions, DihedralEdit},
 //!     units::{Angle, Length, Quantity, ANGSTROM}};
 //! let topology = smiles::to_topology("CCCC")?;
-//! let positions = Positions::new(Quantity::new([
+//! let positions = Positions::from_angstrom([
 //!     Point3::new(0.0, 1.0, 0.0), Point3::origin(),
 //!     Point3::new(1.5, 0.0, 0.0), Point3::new(1.5, 1.0, 1.0),
-//! ], ANGSTROM))?;
+//! ])?;
 //! let mut structure = Structure::new(topology, positions)?;
 //! let [a, b, c, d] = structure.topology().atom_ids().try_into().unwrap();
 //! structure.set_distance(b, c, Length::from_angstrom(1.6))?;

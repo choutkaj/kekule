@@ -7,7 +7,7 @@ use crate::properties::{PropertyColumn, PropertyKey, PropertyValue};
 use crate::structure::{Forces, Geometry, OrderPlace, Positions, Velocities};
 use crate::topology::TopologyBuilder;
 use crate::traj::TrajectoryIoErrorKind;
-use crate::units::{Quantity, Time, NANOMETER, PICOSECOND};
+use crate::units::Time;
 
 use super::*;
 
@@ -95,7 +95,7 @@ fn linear_carbon_topology(atom_count: usize) -> Arc<Topology> {
 /// steps `10 i`.
 fn annotated() -> StructureSet {
     let mut set = StructureSet::new(linear_carbon_topology(3));
-    let times = Quantity::new(Vec::new(), PICOSECOND);
+    let times = Vec::new();
     set.set_order(Some(Order::Time(
         TimeAxis::new(Some(times), Some(Vec::new())).unwrap(),
     )))
@@ -105,24 +105,17 @@ fn annotated() -> StructureSet {
         .unwrap();
     for index in 0..4 {
         let mut geometry = Geometry::new(
-            Positions::new(Quantity::new(
-                [
-                    Point3::new(index as f64, 0.0, 0.0),
-                    Point3::new(0.1, 0.0, 0.0),
-                    Point3::new(0.0, 0.1, 0.0),
-                ],
-                NANOMETER,
-            ))
+            Positions::from_nm([
+                Point3::new(index as f64, 0.0, 0.0),
+                Point3::new(0.1, 0.0, 0.0),
+                Point3::new(0.0, 0.1, 0.0),
+            ])
             .unwrap(),
         );
         geometry.set_velocities(Some(Velocities::zeros(3))).unwrap();
         geometry.set_forces(Some(Forces::zeros(3))).unwrap();
         geometry.set_cell(Some(
-            PeriodicCell::orthorhombic(
-                Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-                [true; 3],
-            )
-            .unwrap(),
+            PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap(),
         ));
         let mut properties = geometry.properties_mut();
         properties
@@ -276,7 +269,7 @@ fn sampled_sets_are_the_same_in_memory_and_streamed() {
         loaded
             .iter()
             .map(|geometry| (
-                geometry.positions().values().value()[0].x,
+                geometry.positions().values()[0].x,
                 geometry
                     .row()
                     .and_then(|row| row.get(&frame_key))
@@ -306,14 +299,10 @@ fn sampled_sets_are_the_same_in_memory_and_streamed() {
         .unwrap();
     // Frames 1 and 3, with the first two atoms of each, in their own box,
     // and with their rows.
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
     for (geometry, frame) in loaded.iter().zip([1.0, 3.0]) {
         assert_eq!(
-            geometry.positions().values().value().to_vec(),
+            geometry.positions().values().to_vec(),
             [Point3::new(frame, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)]
         );
         assert_eq!(geometry.cell(), Some(&cell));
@@ -342,8 +331,8 @@ fn sampled_sets_are_the_same_in_memory_and_streamed() {
     let frame = set.get(3).unwrap();
     assert_eq!(geometry.place(), frame.place());
     assert_eq!(
-        geometry.positions().values().value().to_vec(),
-        frame.positions().values().value()[..2].to_vec()
+        geometry.positions().values().to_vec(),
+        frame.positions().values()[..2].to_vec()
     );
     assert_eq!(geometry.cell(), frame.cell());
     assert!(geometry.properties().owner().is_empty());

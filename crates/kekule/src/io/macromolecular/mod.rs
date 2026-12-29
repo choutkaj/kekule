@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use crate::math::{CellParameters, PeriodicCell, PeriodicCellError};
 use crate::structure::StructureBuilder;
-use crate::units::{Quantity, ANGSTROM, DEGREE, SQUARE_ANGSTROM, SQUARE_NANOMETER};
+use crate::units::{SQUARE_ANGSTROM, SQUARE_NANOMETER};
 
 use super::definition_reuse::DefinitionReuse;
 use super::residue_bonds::inference::unobserved_hydrogens;
@@ -88,8 +88,8 @@ fn stated_cell(
         return Ok(Err(CellOmissionReason::Placeholder));
     }
     PeriodicCell::from_parameters(CellParameters {
-        lengths: Quantity::new([a, b, c], ANGSTROM),
-        angles: Quantity::new([alpha, beta, gamma], DEGREE),
+        lengths: [a, b, c],
+        angles: [alpha, beta, gamma],
     })
     .map(Ok)
 }
@@ -588,10 +588,7 @@ fn publish_structure(
         .map_err(graph_error)?;
     structure
         .geometry_mut()
-        .set_b_factors(Some(crate::units::Quantity::new(
-            b_factors,
-            SQUARE_NANOMETER,
-        )))
+        .set_b_factors(Some(b_factors))
         .map_err(graph_error)?;
     report.finish(&structure, &provenance);
     Ok(StructureInterpretation {

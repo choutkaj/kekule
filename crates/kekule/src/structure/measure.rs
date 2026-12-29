@@ -2,7 +2,7 @@
 //!
 //! Cells are ignored: these operations never wrap, image, unwrap, or align
 //! coordinates. Apply the desired preprocessing before measuring. Angles use
-//! radians and distances use the canonical length unit; results support ordinary
+//! radians and distances are in nm; results support ordinary
 //! [`Quantity`] conversions. No structural ownership is materialized.
 //!
 //! [`distance`], [`angle`], and [`dihedral`] take a [`ConnectivityCheck`]:
@@ -21,9 +21,7 @@
 //! use kekule::{math::Point3, smiles, units::{Quantity, NANOMETER}};
 //! use kekule::structure::{measure::{self, ConnectivityCheck}, Structure, Positions};
 //!
-//! let positions = Positions::new(Quantity::new(
-//!     [Point3::origin(), Point3::new(0.125, 0.0, 0.0)], NANOMETER,
-//! ))?;
+//! let positions = Positions::from_nm([Point3::origin(), Point3::new(0.125, 0.0, 0.0)])?;
 //! let structure = Structure::new(smiles::to_topology("CO")?, positions)?;
 //! let [c, o] = structure.topology().atom_ids().try_into().unwrap();
 //! let length = measure::distance(

@@ -9,7 +9,6 @@ use kekule::{
     math::Point3,
     structure::{Positions, StructureSet},
     topology::{edit::TopologyEditor, MoleculeClass, Topology},
-    units::{Quantity, ANGSTROM},
 };
 use kekule::{
     molecule::{Atom, AtomId, BondOrder, Element, ImplicitHydrogens, Molecule, MoleculeEditor},
@@ -76,7 +75,7 @@ pub(crate) fn perceived_smiles(source: &str) -> Molecule {
 
 /// Positions in angstrom.
 pub(crate) fn positions(points: Vec<Point3>) -> Positions {
-    Positions::new(Quantity::new(points, ANGSTROM)).expect("finite test positions")
+    Positions::from_angstrom(points).expect("finite test positions")
 }
 
 /// A topology of one instance of each of `molecules`, in that order, with
@@ -507,7 +506,7 @@ pub(crate) fn geometry_atoms(set: &StructureSet) -> Vec<Vec<(&'static str, [f64;
                 .as_structure_view()
                 .atoms()
                 .map(|atom| {
-                    let position = atom.position().into_value();
+                    let position = atom.position();
                     (
                         atom.element().symbol(),
                         [position.x, position.y, position.z].map(angstroms),

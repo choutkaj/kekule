@@ -12,7 +12,7 @@ use kekule::structure::Structure;
 use kekule::topology::{
     InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, TopologyAtomIndex,
 };
-use kekule::units::{Quantity, ANGSTROM, NANOMETER};
+use kekule::units::ANGSTROM;
 use kekule_nagl::NaglModel;
 use kekule_potentials::{EvaluationError, Potential, SingularGeometry, TermKey, Workspace};
 use kekule_solvation::{GbsaPotential, SolvationError, SolvationErrorKind};
@@ -277,7 +277,7 @@ fn unsupported_structures_are_rejected() {
         potential.energy(other.as_structure_view()),
         Err(EvaluationError::TopologyMismatch(_))
     ));
-    let edges = Quantity::new(Vector3::new(5.0, 5.0, 5.0), NANOMETER);
+    let edges = Vector3::new(5.0, 5.0, 5.0);
     let cell = PeriodicCell::orthorhombic(edges, [true; 3]).unwrap();
     periodic.geometry_mut().set_cell(Some(cell));
     assert!(matches!(

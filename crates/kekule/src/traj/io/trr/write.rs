@@ -280,45 +280,21 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
                     ),
                 ));
             }
-            let factor = CANONICAL_LENGTH_UNIT
-                .conversion_factor_to(NANOMETER)
-                .map_err(|error| writer_unit(&self.source_label, "cell", error))?;
-            let vectors =
-                standard_orientation(cell.vectors().into_value(), FORMAT, &self.source_label)?;
-            Some((vectors, factor))
+            Some(standard_orientation(
+                cell.vectors(),
+                FORMAT,
+                &self.source_label,
+            )?)
         } else {
             None
         };
         let positions = frame.positions().values();
-        let position_factor = CANONICAL_LENGTH_UNIT
-            .conversion_factor_to(NANOMETER)
-            .map_err(|error| writer_unit(&self.source_label, "positions", error))?;
-        let velocity_factor = frame
-            .velocities()
-            .map(|velocities| {
-                velocities
-                    .values()
-                    .unit()
-                    .conversion_factor_to(NANOMETER_PER_PICOSECOND)
-                    .map_err(|error| writer_unit(&self.source_label, "velocities", error))
-            })
-            .transpose()?;
-        let force_factor = frame
-            .forces()
-            .map(|forces| {
-                forces
-                    .values()
-                    .unit()
-                    .conversion_factor_to(KILOJOULE_PER_MOLE_PER_NANOMETER)
-                    .map_err(|error| writer_unit(&self.source_label, "forces", error))
-            })
-            .transpose()?;
+        // Kekule stores TRR's own units: nm, nm/ps and kJ/(mol·nm).
 
-        if let Some((vectors, factor)) = &cell_data {
+        if let Some(vectors) = &cell_data {
             encode_vectors_to_raw(
                 &mut self.raw,
                 vectors,
-                *factor,
                 self.options.precision,
                 &self.source_label,
                 "cell",
@@ -343,31 +319,23 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
         }
         encode_points_to_raw(
             &mut self.raw,
-            positions.value(),
-            position_factor,
+            positions,
             self.options.precision,
             &self.source_label,
         )?;
-        if let (Some(velocities), Some(factor)) = (
-            frame.velocities().map(|values| values.values()),
-            velocity_factor,
-        ) {
+        if let Some(velocities) = frame.velocities().map(|values| values.values()) {
             encode_vectors_to_raw(
                 &mut self.raw,
-                velocities.value(),
-                factor,
+                velocities,
                 self.options.precision,
                 &self.source_label,
                 "velocity",
             )?;
         }
-        if let (Some(forces), Some(factor)) =
-            (frame.forces().map(|values| values.values()), force_factor)
-        {
+        if let Some(forces) = frame.forces().map(|values| values.values()) {
             encode_vectors_to_raw(
                 &mut self.raw,
-                forces.value(),
-                factor,
+                forces,
                 self.options.precision,
                 &self.source_label,
                 "force",
@@ -420,11 +388,10 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
             self.options.precision,
             &self.source_label,
         )?;
-        if let Some((vectors, factor)) = cell_data {
+        if let Some(vectors) = cell_data {
             encode_vectors_to_raw(
                 &mut self.raw,
                 &vectors,
-                factor,
                 self.options.precision,
                 &self.source_label,
                 "cell",
@@ -433,33 +400,25 @@ impl<W: Write> TrajectoryWriter for TrrWriter<W> {
         }
         encode_points_to_raw(
             &mut self.raw,
-            positions.value(),
-            position_factor,
+            positions,
             self.options.precision,
             &self.source_label,
         )?;
         write_bytes(&mut self.writer, &self.raw, &self.source_label)?;
-        if let (Some(velocities), Some(factor)) = (
-            frame.velocities().map(|values| values.values()),
-            velocity_factor,
-        ) {
+        if let Some(velocities) = frame.velocities().map(|values| values.values()) {
             encode_vectors_to_raw(
                 &mut self.raw,
-                velocities.value(),
-                factor,
+                velocities,
                 self.options.precision,
                 &self.source_label,
                 "velocity",
             )?;
             write_bytes(&mut self.writer, &self.raw, &self.source_label)?;
         }
-        if let (Some(forces), Some(factor)) =
-            (frame.forces().map(|values| values.values()), force_factor)
-        {
+        if let Some(forces) = frame.forces().map(|values| values.values()) {
             encode_vectors_to_raw(
                 &mut self.raw,
-                forces.value(),
-                factor,
+                forces,
                 self.options.precision,
                 &self.source_label,
                 "force",
@@ -535,14 +494,12 @@ pub(crate) fn check_append_frames(
 pub(super) fn encode_points_to_raw(
     raw: &mut Vec<u8>,
     points: &[Point3],
-    factor: f64,
     precision: TrrScalarPrecision,
     source_label: &str,
 ) -> Result<(), TrajectoryIoError> {
     encode_triplets_to_raw(
         raw,
         points.iter().map(|p| [p.x, p.y, p.z]),
-        factor,
         precision,
         source_label,
         "position",
@@ -553,7 +510,6 @@ pub(super) fn encode_points_to_raw(
 pub(super) fn encode_vectors_to_raw(
     raw: &mut Vec<u8>,
     vectors: &[Vector3],
-    factor: f64,
     precision: TrrScalarPrecision,
     source_label: &str,
     field: &'static str,
@@ -561,7 +517,6 @@ pub(super) fn encode_vectors_to_raw(
     encode_triplets_to_raw(
         raw,
         vectors.iter().map(|v| [v.x, v.y, v.z]),
-        factor,
         precision,
         source_label,
         field,
@@ -572,7 +527,6 @@ pub(super) fn encode_vectors_to_raw(
 pub(super) fn encode_triplets_to_raw(
     raw: &mut Vec<u8>,
     values: impl ExactSizeIterator<Item = [f64; 3]>,
-    factor: f64,
     precision: TrrScalarPrecision,
     source_label: &str,
     field: &'static str,
@@ -593,7 +547,7 @@ pub(super) fn encode_triplets_to_raw(
         })?;
     for triplet in values {
         for value in triplet {
-            push_scalar(raw, value * factor, precision, source_label, field)?;
+            push_scalar(raw, value, precision, source_label, field)?;
         }
     }
     Ok(())

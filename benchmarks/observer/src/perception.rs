@@ -26,7 +26,6 @@ use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlock};
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, MoleculeEditor};
 use kekule::structure::Positions;
-use kekule::units::{Quantity, ANGSTROM};
 use serde_json::{json, Value};
 
 /// A mode: its name, whether it reads ideal coordinates, whether hydrogens
@@ -428,8 +427,7 @@ fn assign(
             explicit[b] += 1;
         }
     }
-    let positions = Positions::from_vec(Quantity::new(points, ANGSTROM))
-        .map_err(|error| format!("build: {error}"))?;
+    let positions = Positions::from_angstrom(points).map_err(|error| format!("build: {error}"))?;
     let options = BondOrderOptions::default().with_total_charge(total_charge);
     let started = Instant::now();
     let assigned = assign_bond_orders(&mut editor, &positions, &options);

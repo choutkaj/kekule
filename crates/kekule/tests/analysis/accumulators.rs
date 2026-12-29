@@ -6,14 +6,14 @@ use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAcc
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Geometry, LogWeightError, ObservationError, Positions, StructureSet};
 use kekule::topology::{AtomSelection, InstanceAtomId, SelectionError, Topology};
-use kekule::units::{Length, Quantity, ANGSTROM, NANOMETER};
+use kekule::units::Length;
 
 fn linear_carbon_topology() -> Arc<Topology> {
     kekule::smiles::to_topology("CCC").unwrap()
 }
 
 fn positions(points: [Point3; 3]) -> Positions {
-    Positions::new(Quantity::new(points, NANOMETER)).unwrap()
+    Positions::from_nm(points).unwrap()
 }
 
 /// One frame per row, with the three atoms on the x axis.
@@ -84,7 +84,7 @@ fn weighted_accumulators_match_hand_computation() {
     assert_eq!(rmsf.observation_count(), 3);
     assert_eq!(rmsf.total_weight(), 4.0);
     let rmsf = rmsf.finish().unwrap();
-    for (value, expected) in rmsf.values().value().iter().zip(expected_weighted_rmsf()) {
+    for (value, expected) in rmsf.values().iter().zip(expected_weighted_rmsf()) {
         close(*value, expected);
     }
     assert_eq!(rmsf.total_weight(), 4.0);
@@ -109,7 +109,7 @@ fn weighted_statistics_observe_the_sample_probabilities() {
     let rmsf = ensemble
         .rmsf(&AtomSelection::all(top.clone()), Some(&weights))
         .unwrap();
-    for (value, expected) in rmsf.values().value().iter().zip(expected_weighted_rmsf()) {
+    for (value, expected) in rmsf.values().iter().zip(expected_weighted_rmsf()) {
         close(*value, expected);
     }
     assert_eq!(rmsf.observation_count(), 3);
@@ -136,12 +136,7 @@ fn weighted_statistics_observe_the_sample_probabilities() {
     let extreme = extreme
         .rmsf(&AtomSelection::all(top.clone()), Some(&extreme_weights))
         .unwrap();
-    for (value, expected) in extreme
-        .values()
-        .value()
-        .iter()
-        .zip(expected_weighted_rmsf())
-    {
+    for (value, expected) in extreme.values().iter().zip(expected_weighted_rmsf()) {
         close(*value, expected);
     }
 
@@ -178,8 +173,8 @@ fn equal_weights_reproduce_frame_counting() {
     // Frame counts and population variances (division by N).
     assert_eq!(rmsf.total_weight(), 3.0);
     assert_eq!(contacts.contact_weights(), &[2.0, 0.0]);
-    close(rmsf.values().value()[0], (8.0_f64 / 3.0).sqrt());
-    close(rmsf.values().value()[1], (14.0_f64 / 3.0).sqrt());
+    close(rmsf.values()[0], (8.0_f64 / 3.0).sqrt());
+    close(rmsf.values()[1], (14.0_f64 / 3.0).sqrt());
 
     // Any common weight gives the same statistics.
     let mut scaled_rmsf = RmsfAccumulator::new(&all).unwrap();
@@ -192,9 +187,8 @@ fn equal_weights_reproduce_frame_counting() {
         .finish()
         .unwrap()
         .values()
-        .value()
         .iter()
-        .zip(rmsf.values().value())
+        .zip(rmsf.values())
     {
         close(*scaled, *unit);
     }
@@ -210,9 +204,8 @@ fn equal_weights_reproduce_frame_counting() {
         .rmsf(&all, Some(&weights))
         .unwrap()
         .values()
-        .value()
         .iter()
-        .zip(rmsf.values().value())
+        .zip(rmsf.values())
     {
         close(*geometry, *frame);
     }
@@ -261,9 +254,9 @@ fn trajectory_statistics_agree_with_independent_computation() {
         }
         close(value.as_nm().powi(2), pairwise / (2.0 * 9.0));
     }
-    close(rmsf.values().value()[0], (8.0_f64 / 3.0).sqrt());
-    close(rmsf.values().value()[1], (14.0_f64 / 3.0).sqrt());
-    close(rmsf.values().value()[2], 0.0);
+    close(rmsf.values()[0], (8.0_f64 / 3.0).sqrt());
+    close(rmsf.values()[1], (14.0_f64 / 3.0).sqrt());
+    close(rmsf.values()[2], 0.0);
     let subset = t
         .rmsf(
             &AtomSelection::from_atoms(Arc::clone(&top), [ids[2], ids[0]]).unwrap(),
@@ -274,9 +267,9 @@ fn trajectory_statistics_agree_with_independent_computation() {
         subset.atoms().map(|(atom, _)| atom).collect::<Vec<_>>(),
         [ids[0], ids[2]]
     );
-    assert_eq!(subset.values().value(), &[rmsf.values().value()[0], 0.0]);
+    assert_eq!(subset.values(), &[rmsf.values()[0], 0.0]);
     close(
-        rmsf.values().value_in(ANGSTROM).unwrap()[0],
+        rmsf.values()[0] * Length::from_nm(1.0).as_angstrom(),
         (8.0_f64 / 3.0).sqrt() * 10.0,
     );
     assert_eq!(
@@ -360,7 +353,7 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
     let rmsf = rmsf.finish().unwrap();
     let contacts = contacts.finish().unwrap();
     assert_eq!(rmsf.observation_count(), 2);
-    assert_eq!(rmsf.values().value(), &[0.0, 0.0, 0.0]);
+    assert_eq!(rmsf.values(), &[0.0, 0.0, 0.0]);
     assert_eq!(contacts.observation_count(), 2);
     assert_eq!(contacts.contact_weights(), &[2.0, 2.0]);
 }
@@ -421,10 +414,7 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
         Err(ObservationError::NoObservations)
     ));
     let one = trajectory(&top, &[[0.0, 0.0, 1.0]]);
-    assert_eq!(
-        one.rmsf(&all, None).unwrap().values().value(),
-        &[0.0, 0.0, 0.0]
-    );
+    assert_eq!(one.rmsf(&all, None).unwrap().values(), &[0.0, 0.0, 0.0]);
     assert_eq!(
         one.contact_occupancy([(ids[0], ids[1])], Length::from_nm(0.0), None)
             .unwrap()
@@ -445,11 +435,7 @@ fn stored_coordinate_statistics_do_not_implicitly_image_or_align_periodic_frames
     let top = linear_carbon_topology();
     let ids = top.atom_ids();
     let mut t = trajectory(&top, &[[0.0, 9.0, 2.0], [1.0, 10.0, 3.0]]);
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(10.0, 10.0, 10.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap();
     for index in 0..t.len() {
         t.get_mut(index).unwrap().set_cell(Some(cell));
     }
@@ -464,7 +450,6 @@ fn stored_coordinate_statistics_do_not_implicitly_image_or_align_periodic_frames
         .rmsf(&AtomSelection::all(Arc::clone(&top)), None)
         .unwrap()
         .values()
-        .value()
     {
         close(*value, 0.5);
     }
@@ -519,9 +504,9 @@ fn brute_group_contact(
 fn frames_trajectory(top: &Arc<Topology>, frames: &[Vec<Point3>]) -> StructureSet {
     StructureSet::from_geometries(
         top.clone(),
-        frames.iter().map(|points| {
-            Geometry::new(Positions::new(Quantity::new(points.clone(), NANOMETER)).unwrap())
-        }),
+        frames
+            .iter()
+            .map(|points| Geometry::new(Positions::from_nm(points.clone()).unwrap())),
     )
     .unwrap()
 }
@@ -764,7 +749,7 @@ fn set_reductions_leave_out_geometries_without_a_log_weight() {
     close(rmsf.total_weight(), 1.0);
     // Atom 0 at 0 and 4 with probabilities 0.2 and 0.8: mean 3.2, variance
     // 0.2 × 3.2² + 0.8 × 0.8² = 2.56.
-    close(rmsf.values().value()[0], 1.6);
+    close(rmsf.values()[0], 1.6);
 
     assert_eq!(
         t.rmsf(&all, Some(&[Some(0.0), None])).unwrap_err(),

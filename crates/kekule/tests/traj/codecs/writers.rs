@@ -17,9 +17,10 @@ use kekule::traj::{
     FrameBuffer, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
     TrajectoryWriter,
 };
-use kekule::units::{Quantity, Time, ANGSTROM, NANOMETER};
+use kekule::units::{Length, Time};
 
 use crate::support;
+use kekule::structure::Positions;
 use support::{codec_error, seen, ByteBudgetSink};
 
 const CODECS: [TrajectoryFormat; 4] = [
@@ -118,14 +119,15 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
     let mut frame = FrameBuffer::new(Arc::clone(topology));
     frame
         .geometry_mut()
-        .set_positions(Quantity::new(
-            [
+        .set_positions(
+            &Positions::from_angstrom([
                 Point3::new(shift, 1.0, 2.0),
                 Point3::new(3.0, 4.0 + shift, 5.0),
                 Point3::new(6.0, 7.0, 8.0 + shift),
-            ],
-            ANGSTROM,
-        ))
+            ])
+            .unwrap()
+            .into_values(),
+        )
         .unwrap();
     match format {
         TrajectoryFormat::Xyz => {}
@@ -133,7 +135,7 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
             frame.set_step(Some(index));
             frame.geometry_mut().set_cell(Some(cell(
                 [[10.0, 0.0, 0.0], [2.0, 11.0, 0.0], [1.0, 3.0, 12.0]],
-                ANGSTROM,
+                Length::from_angstrom(1.0).as_nm(),
             )));
         }
         TrajectoryFormat::Trr | TrajectoryFormat::Xtc => {
@@ -142,7 +144,7 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
             if format == TrajectoryFormat::Xtc {
                 frame.geometry_mut().set_cell(Some(cell(
                     [[3.0, 0.0, 0.0], [0.0, 3.0, 0.0], [0.0, 0.0, 3.0]],
-                    NANOMETER,
+                    1.0,
                 )));
             }
         }
@@ -151,9 +153,10 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
     frame
 }
 
-fn cell(vectors: [[f64; 3]; 3], unit: kekule::units::Unit) -> PeriodicCell {
+/// A cell from vectors that `nm_per_unit` converts to nm.
+fn cell(vectors: [[f64; 3]; 3], nm_per_unit: f64) -> PeriodicCell {
     PeriodicCell::new(
-        Quantity::new(vectors.map(|[x, y, z]| Vector3::new(x, y, z)), unit),
+        vectors.map(|[x, y, z]| Vector3::new(x, y, z) * nm_per_unit),
         [true; 3],
     )
     .unwrap()
@@ -180,7 +183,7 @@ fn rejected_frame(
         TrajectoryFormat::Dcd => {
             frame.geometry_mut().set_cell(Some(cell(
                 [[0.0, 10.0, 0.0], [-11.0, 2.0, 0.0], [3.0, 1.0, 12.0]],
-                ANGSTROM,
+                Length::from_angstrom(1.0).as_nm(),
             )));
             (
                 TrajectoryIoErrorKind::UnsupportedVariant,

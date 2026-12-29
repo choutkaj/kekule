@@ -6,7 +6,7 @@ use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::structure::{CoordinateError, StructureView};
 use crate::topology::{AtomSelection, TopologyAtomIndex};
-use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 use super::norm;
 
@@ -25,10 +25,7 @@ use super::norm;
 /// use kekule::{math::Point3, smiles, units::{Length, Quantity, ANGSTROM}};
 /// use kekule::structure::{measure::NeighborSearch, Positions, Structure};
 ///
-/// let positions = Positions::new(Quantity::new(
-///     [Point3::origin(), Point3::new(1.5, 0.0, 0.0), Point3::new(4.0, 0.0, 0.0)],
-///     ANGSTROM,
-/// ))?;
+/// let positions = Positions::from_angstrom([Point3::origin(), Point3::new(1.5, 0.0, 0.0), Point3::new(4.0, 0.0, 0.0)])?;
 /// let structure = Structure::new(smiles::to_topology("C.C.C")?, positions)?;
 /// let search = NeighborSearch::new(
 ///     structure.as_structure_view(), None, Length::from_angstrom(2.0),
@@ -38,7 +35,7 @@ use super::norm;
 /// assert_eq!(pairs[0].0.map(|atom| atom.index()), [0, 1]);
 /// assert!((pairs[0].1.as_angstrom() - 1.5).abs() < 1e-12);
 ///
-/// let near = search.near(Quantity::new(Point3::new(3.0, 0.0, 0.0), ANGSTROM))?;
+/// let near = search.near(Point3::new(3.0, 0.0, 0.0).scaled(Length::from_angstrom(1.0).as_nm()));
 /// let atoms = near.iter().map(|(atom, _)| atom.index()).collect::<Vec<_>>();
 /// assert_eq!(atoms, [1, 2]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -49,7 +46,7 @@ pub struct NeighborSearch {
     grid: PointGrid<u32>,
     /// The indexed atoms with their positions, in dense order.
     atoms: Vec<(TopologyAtomIndex, Point3)>,
-    /// The cutoff in the canonical length unit.
+    /// The cutoff in nm.
     cutoff: f64,
 }
 
@@ -71,7 +68,7 @@ impl NeighborSearch {
         if !cutoff.is_finite() || cutoff < 0.0 {
             return Err(CoordinateError::InvalidCutoff);
         }
-        let positions = view.positions().values().into_value();
+        let positions = view.positions().values();
         let atoms = match atoms {
             Some(selection) => {
                 selection
@@ -119,19 +116,9 @@ impl NeighborSearch {
     }
 
     /// The indexed atoms within the cutoff of `point`, with their distances
-    /// in the canonical length unit, by ascending atom index. A point that
+    /// in nm, by ascending atom index. A point that
     /// is not finite has none.
-    ///
-    /// # Errors
-    ///
-    /// [`CoordinateError::Unit`] when `point` is not a length.
-    pub fn near(
-        &self,
-        point: Quantity<Point3>,
-    ) -> Result<Vec<(TopologyAtomIndex, Length)>, CoordinateError> {
-        let point = point
-            .value_in(CANONICAL_LENGTH_UNIT)
-            .map_err(CoordinateError::Unit)?;
+    pub fn near(&self, point: Point3) -> Vec<(TopologyAtomIndex, Length)> {
         let mut found = Vec::new();
         if point.is_finite() {
             self.grid.for_each_near(&point, |other, slot| {
@@ -141,10 +128,10 @@ impl NeighborSearch {
             });
         }
         found.sort_by_key(|(atom, _)| *atom);
-        Ok(found
+        found
             .into_iter()
             .map(|(atom, distance)| (atom, Length::from_nm(distance)))
-            .collect())
+            .collect()
     }
 
     /// Every pair of distinct indexed atoms within the cutoff of each other,

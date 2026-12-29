@@ -88,9 +88,8 @@ fn same_frame(actual: GeometryView<'_>, expected: GeometryView<'_>, tolerance: f
     for (a, b) in actual
         .positions()
         .values()
-        .value()
         .iter()
-        .zip(expected.positions().values().value().iter())
+        .zip(expected.positions().values().iter())
     {
         close(a.x, b.x);
         close(a.y, b.y);
@@ -99,12 +98,7 @@ fn same_frame(actual: GeometryView<'_>, expected: GeometryView<'_>, tolerance: f
     assert_eq!(actual.cell().is_some(), expected.cell().is_some());
     if let (Some(a), Some(b)) = (actual.cell(), expected.cell()) {
         assert_eq!(a.periodic_axes(), b.periodic_axes());
-        for (a, b) in a
-            .vectors()
-            .into_value()
-            .into_iter()
-            .zip(b.vectors().into_value())
-        {
+        for (a, b) in a.vectors().into_iter().zip(b.vectors()) {
             close(a.x, b.x);
             close(a.y, b.y);
             close(a.z, b.z);
@@ -122,8 +116,8 @@ fn same_frame(actual: GeometryView<'_>, expected: GeometryView<'_>, tolerance: f
     ] {
         assert_eq!(actual.is_some(), expected.is_some());
         if let (Some(a), Some(b)) = (actual, expected) {
-            assert_eq!(a.value().len(), b.value().len());
-            for (a, b) in a.value().iter().zip(b.value().iter()) {
+            assert_eq!(a.len(), b.len());
+            for (a, b) in a.iter().zip(b.iter()) {
                 close(a.x, b.x);
                 close(a.y, b.y);
                 close(a.z, b.z);
@@ -340,16 +334,12 @@ fn rejected_saves_leave_no_destination_or_temporary_file() {
 /// One frame of three atoms whose first x coordinate is `shift` angstroms.
 fn single_frame(shift: f64) -> Frame {
     use kekule::math::Point3;
-    use kekule::units::{Quantity, ANGSTROM};
 
-    let positions = Positions::new(Quantity::new(
-        [
-            Point3::new(shift, 0.0, 0.0),
-            Point3::new(1.0, 0.0, 0.0),
-            Point3::new(2.0, 0.0, 0.0),
-        ],
-        ANGSTROM,
-    ))
+    let positions = Positions::from_angstrom([
+        Point3::new(shift, 0.0, 0.0),
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(2.0, 0.0, 0.0),
+    ])
     .unwrap();
     Frame::new(positions)
 }
@@ -493,7 +483,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
         math::{PeriodicCell, Vector3},
         structure::{Order, TimeAxis},
         topology::AtomSelection,
-        units::{Quantity, DIMENSIONLESS, NANOMETER, PICOSECOND},
+        units::DIMENSIONLESS,
     };
     let directory = Directory::new();
     let topology = topology(&["O", "H", "H"], &[(0, 1), (0, 2)]);
@@ -503,19 +493,12 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
         Default::default(),
     )
     .unwrap();
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
     let count = source.len();
     source
         .set_order(Some(Order::Time(
             TimeAxis::new(
-                Some(Quantity::new(
-                    (0..count).map(|index| index as f64).collect(),
-                    PICOSECOND,
-                )),
+                Some((0..count).map(|index| index as f64).collect()),
                 Some((0..count).map(|index| index as u64 * 5).collect()),
             )
             .unwrap(),
@@ -571,9 +554,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     assert_eq!(expected.len(), 3);
     for (index, geometry) in expected.iter().enumerate() {
         let points = geometry.positions().values();
-        for (atom, (point, reference)) in
-            points.value().iter().zip(first.value().iter()).enumerate()
-        {
+        for (atom, (point, reference)) in points.iter().zip(first.iter()).enumerate() {
             assert!(
                 (*point - *reference).norm() < 1.0e-12,
                 "geometry {index}, atom {atom}: {point:?} against {reference:?}"
@@ -581,8 +562,8 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
         }
         // The fit rotates the cell with the frame, here by no more than
         // rounding.
-        let vectors = geometry.cell().unwrap().vectors().into_value();
-        for (vector, expected) in vectors.into_iter().zip(cell.vectors().into_value()) {
+        let vectors = geometry.cell().unwrap().vectors();
+        for (vector, expected) in vectors.into_iter().zip(cell.vectors()) {
             assert!((vector - expected).norm() < 1.0e-12, "geometry {index}");
         }
         assert_eq!(
@@ -786,12 +767,7 @@ fn structure_sets_save_and_load_as_every_format() {
         for (index, (read, stored)) in read.iter().zip(&set).enumerate() {
             let values = read.positions().values();
             let expected = stored.positions().values();
-            for (atom, (point, stored)) in values
-                .value()
-                .iter()
-                .zip(expected.value().iter())
-                .enumerate()
-            {
+            for (atom, (point, stored)) in values.iter().zip(expected.iter()).enumerate() {
                 assert!(
                     (*point - *stored).norm() <= tolerance,
                     "{format}: geometry {index}, atom {atom}: {point:?} against {stored:?}"
@@ -895,7 +871,6 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     use kekule::math::{PeriodicCell, Point3, Vector3};
     use kekule::structure::{Geometry, StructureError, StructureSetError};
     use kekule::topology::Topology;
-    use kekule::units::{Quantity, NANOMETER};
 
     // Ten thousand waters: 30,000 atoms and 20,000 bonds.
     let waters = 10_000;
@@ -908,13 +883,9 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
             Point3::new(atom * 0.001, (atom * 0.37) % 3.0, (atom * 0.11) % 3.0)
         })
         .collect::<Vec<_>>();
-    let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+    let positions = Positions::from_nm(points).unwrap();
     // A solvated system in a box, as XTC stores it.
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(30.0, 3.0, 3.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(30.0, 3.0, 3.0), [true; 3]).unwrap();
     let mut geometry = Geometry::new(positions.clone()).with_cell(cell);
     assert_eq!(
         FrameView::new(&topology, &geometry, None, Some(5)).unwrap_err(),
@@ -924,10 +895,10 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
             0
         )))
     );
-    let stored = geometry.positions().values().value().as_ptr();
+    let stored = geometry.positions().values().as_ptr();
     geometry.bind(&topology).unwrap();
     // Binding gives the geometry bond rows without copying its positions.
-    assert_eq!(geometry.positions().values().value().as_ptr(), stored);
+    assert_eq!(geometry.positions().values().as_ptr(), stored);
 
     let time = Time::from_ps(10.0);
     let directory = Directory::new();
@@ -954,9 +925,8 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
     for (read, written) in frame
         .positions()
         .values()
-        .value()
         .iter()
-        .zip(positions.values().value().iter())
+        .zip(positions.values().iter())
     {
         assert!((*read - *written).norm() < 1.0e-3);
     }
@@ -965,16 +935,15 @@ fn a_standalone_geometry_bound_to_a_solvated_topology_writes_as_a_frame() {
 #[test]
 fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
     use kekule::structure::{Geometry, StructureError, StructureSetError};
-    use kekule::units::{Quantity, NANOMETER};
 
     let ethanol = kekule::smiles::to_topology("CCO").unwrap();
     let water = kekule::smiles::to_topology("O").unwrap();
     let points = (0..ethanol.atom_count())
         .map(|atom| kekule::math::Point3::new(atom as f64, 0.5, -0.25))
         .collect::<Vec<_>>();
-    let mut geometry = Geometry::new(Positions::new(Quantity::new(points, NANOMETER)).unwrap());
+    let mut geometry = Geometry::new(Positions::from_nm(points).unwrap());
     let before = geometry.clone();
-    let stored = geometry.positions().values().value().as_ptr();
+    let stored = geometry.positions().values().as_ptr();
 
     // Another atom count fails and leaves the geometry as it was.
     assert!(matches!(
@@ -983,7 +952,7 @@ fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
     ));
     assert_eq!(geometry, before);
     assert!(geometry.shares_storage_with(&before));
-    assert_eq!(geometry.positions().values().value().as_ptr(), stored);
+    assert_eq!(geometry.positions().values().as_ptr(), stored);
 
     // Bound, the geometry refuses the bond rows of another topology with as
     // many atoms and keeps its own.
@@ -1018,7 +987,7 @@ fn a_failed_binding_changes_nothing_and_a_binding_copies_a_shared_geometry() {
         )))
     );
     assert!(FrameView::new(&ethanol, &copy, None, None).is_ok());
-    assert_eq!(before.positions().values().value().as_ptr(), stored);
+    assert_eq!(before.positions().values().as_ptr(), stored);
 }
 
 #[test]

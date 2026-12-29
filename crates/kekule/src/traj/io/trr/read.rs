@@ -567,7 +567,7 @@ impl<R: Read + Seek> TrrReader<R> {
         decoded: &TrrDecodedFrame,
         destination: &mut FrameBuffer,
     ) -> Result<(), TrajectoryIoError> {
-        let mut data = FrameData::new(Quantity::new(positions, NANOMETER))
+        let mut data = FrameData::new(positions)
             .with_time(Time::from_ps(decoded.header.time))
             .with_step(decoded.header.step)
             .with_owner_properties(properties);
@@ -575,10 +575,10 @@ impl<R: Read + Seek> TrrReader<R> {
             data = data.with_cell(cell);
         }
         if decoded.header.has_velocities() {
-            data = data.with_velocities(Quantity::new(velocities, NANOMETER_PER_PICOSECOND));
+            data = data.with_velocities(velocities);
         }
         if decoded.header.has_forces() {
-            data = data.with_forces(Quantity::new(forces, KILOJOULE_PER_MOLE_PER_NANOMETER));
+            data = data.with_forces(forces);
         }
         destination.replace_from_data(data).map_err(Into::into)
     }

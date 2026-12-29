@@ -1,5 +1,6 @@
 use super::*;
 use crate::traj::trajectory::reason::Reason;
+use crate::units::NM_PER_ANGSTROM;
 
 /// Sequential DCD reader over one seekable stream.
 pub struct DcdReader<R> {
@@ -655,7 +656,7 @@ impl<R: Read + Seek> DcdReader<R> {
         decoded: DcdDecodedFrame,
         destination: &mut FrameBuffer,
     ) -> Result<(), TrajectoryIoError> {
-        let mut data = FrameData::new(Quantity::new(positions, ANGSTROM)).with_step(decoded.step);
+        let mut data = FrameData::scaled(positions, NM_PER_ANGSTROM).with_step(decoded.step);
         if let Some(cell) = decoded.cell {
             data = data.with_cell(cell);
         }
@@ -894,7 +895,7 @@ pub(super) fn decode_cell(
         ));
     }
     PeriodicCell::new(
-        Quantity::new([ax, bx, Vector3::new(cx, cy, cz_squared.sqrt())], ANGSTROM),
+        [ax, bx, Vector3::new(cx, cy, cz_squared.sqrt())].map(|vector| vector * NM_PER_ANGSTROM),
         [true; 3],
     )
     .map_err(|error| {

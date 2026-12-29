@@ -11,7 +11,7 @@ use crate::{
     math::{PeriodicCellError, Point3},
     properties::PropertyKey,
     topology::{HierarchyError, InstanceAtomId, Topology},
-    units::{Length, Quantity, UnitError, CANONICAL_LENGTH_UNIT},
+    units::{Length, UnitError},
 };
 use std::{fmt, sync::Arc};
 
@@ -106,21 +106,18 @@ pub struct SoluteRadii {
     radii: Vec<f64>,
 }
 impl SoluteRadii {
-    /// Binds one radius per atom, in `topology`'s dense atom order, accepting
-    /// any length unit.
+    /// Binds one radius per atom in nm, in `topology`'s dense atom order.
     ///
     /// # Errors
     ///
-    /// Returns [`SystemBuildError::Unit`] when the unit is not a length,
-    /// [`SystemBuildError::RadiusCountMismatch`] when the count differs from the
+    /// Returns [`SystemBuildError::RadiusCountMismatch`] when the count differs from the
     /// atom count, and [`SystemBuildError::InvalidRadius`] for a negative or
     /// non-finite radius.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
-        radii: Quantity<Vec<f64>>,
+        radii: Vec<f64>,
     ) -> Result<Self, SystemBuildError> {
         let topology = topology.into();
-        let radii = radii.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
         if radii.len() != topology.atom_count() {
             return Err(SystemBuildError::RadiusCountMismatch(LengthMismatch::new(
                 Countable::SoluteRadius,
@@ -135,7 +132,7 @@ impl SoluteRadii {
     }
 }
 
-/// Solvation controls. All concentration and distance inputs accept compatible units.
+/// Solvation controls.
 ///
 /// Existing waters and ions are retained. Salt is additional, not a target inferred
 /// from existing ions. No protonation or missing-atom reconstruction is performed.
@@ -527,7 +524,7 @@ impl From<HierarchyError> for SystemBuildError {
 /// ([`SystemBuildError::MissingCell`]) and be periodic along all three axes
 /// ([`SystemBuildError::NotFullyPeriodic`]). Invalid options return
 /// [`SystemBuildError::InvalidIonicStrength`], [`SystemBuildError::InvalidIonSeparation`],
-/// [`SystemBuildError::Unit`] or [`SystemBuildError::TopologyMismatch`];
+/// or [`SystemBuildError::TopologyMismatch`];
 /// a solute element without a reference radius returns
 /// [`SystemBuildError::MissingElementRadius`]. A cell with no room for water returns
 /// [`SystemBuildError::NoSolventSpace`], too few separated sites for the ions

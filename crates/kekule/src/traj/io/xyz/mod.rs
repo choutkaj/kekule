@@ -28,7 +28,7 @@
 //! use std::sync::Arc;
 //!
 //! use kekule::math::Point3;
-//! use kekule::units::{Quantity, ANGSTROM};
+//! use kekule::units::Length;
 //! use kekule::{smiles, topology::Topology};
 //! use kekule::traj::io::xyz::{XyzReadOptions, XyzReader, XyzWriter};
 //! use kekule::xyz::XyzWriteOptions;
@@ -37,7 +37,7 @@
 //! let molecule = smiles::to_molecules("[He]")?.pop().unwrap();
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
 //! let mut frame = FrameBuffer::new(Arc::clone(&topology));
-//! frame.geometry_mut().set_positions(Quantity::new(vec![Point3::new(1.5, 0.0, 0.0)], ANGSTROM))?;
+//! frame.geometry_mut().set_positions(&[Point3::new(0.15, 0.0, 0.0)])?;
 //!
 //! let options = XyzWriteOptions::default().with_decimal_places(3)?.with_comment("helium")?;
 //! let mut writer = XyzWriter::new(Vec::new(), Arc::clone(&topology), options)?;
@@ -48,7 +48,7 @@
 //! let mut reader = XyzReader::new(Cursor::new(bytes), topology, XyzReadOptions::default())?;
 //! let mut frame = reader.frame_buffer();
 //! assert!(reader.read_next(&mut frame)?);
-//! let position = frame.positions().get(0).unwrap().value_in(ANGSTROM)?;
+//! let position = frame.positions().get(0).unwrap().scaled(Length::from_nm(1.0).as_angstrom());
 //! assert_eq!(position, Point3::new(1.5, 0.0, 0.0));
 //! assert!(!reader.read_next(&mut frame)?);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -69,7 +69,6 @@ use crate::traj::{
     FrameBuffer, FrameData, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use crate::units::Quantity;
 
 use super::codec::frame_error;
 use super::frame_state::{check_frame_state, record};

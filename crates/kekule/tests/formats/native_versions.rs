@@ -45,9 +45,7 @@ use kekule::topology::{
     ResidueClass, Topology, TopologyAtomIndex,
 };
 use kekule::units::{
-    Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
-    KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND, PICOSECOND,
-    SQUARE_ANGSTROM,
+    Area, Quantity, Unit, ANGSTROM, DALTON, DEGREE, ELEMENTARY_CHARGE, KILOJOULE_PER_MOLE,
 };
 
 use super::support::fixture;
@@ -868,26 +866,20 @@ fn water_topology() -> Arc<Topology> {
 }
 
 fn positions(seed: f64) -> Positions {
-    Positions::new(Quantity::new(
-        vec![
-            Point3::new(seed, -0.0, 1e-300),
-            Point3::new(1.0 / 3.0, seed, -2.5),
-        ],
-        NANOMETER,
-    ))
+    Positions::from_nm(vec![
+        Point3::new(seed, -0.0, 1e-300),
+        Point3::new(1.0 / 3.0, seed, -2.5),
+    ])
     .unwrap()
 }
 
 fn cell() -> PeriodicCell {
     PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(3.0, 0.0, 0.0),
-                Vector3::new(0.1, 3.0, 0.0),
-                Vector3::new(0.0, 0.0, 3.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(3.0, 0.0, 0.0),
+            Vector3::new(0.1, 3.0, 0.0),
+            Vector3::new(0.0, 0.0, 3.0),
+        ],
         [true, true, false],
     )
     .unwrap()
@@ -901,7 +893,12 @@ fn rich_geometry(seed: f64) -> Geometry {
         .set_occupancies(Some(vec![Some(0.5), None]))
         .unwrap();
     geometry
-        .set_b_factors(Some(Quantity::new(vec![None, Some(-0.0)], SQUARE_ANGSTROM)))
+        .set_b_factors(Some(
+            vec![None, Some(-0.0)]
+                .into_iter()
+                .map(|b| b.map(|b| Area::from_angstrom2(b).as_nm2()))
+                .collect(),
+        ))
         .unwrap();
     geometry
         .properties_mut()
@@ -910,20 +907,12 @@ fn rich_geometry(seed: f64) -> Geometry {
         .unwrap();
     geometry
         .set_velocities(Some(
-            Velocities::from_vec(Quantity::new(
-                vec![Vector3::new(1.0, -2.0, 3.0); 2],
-                NANOMETER_PER_PICOSECOND,
-            ))
-            .unwrap(),
+            Velocities::new(vec![Vector3::new(1.0, -2.0, 3.0); 2]).unwrap(),
         ))
         .unwrap();
     geometry
         .set_forces(Some(
-            Forces::from_vec(Quantity::new(
-                vec![Vector3::new(-1.0, 0.5, 1e-300); 2],
-                KILOJOULE_PER_MOLE_PER_NANOMETER,
-            ))
-            .unwrap(),
+            Forces::new(vec![Vector3::new(-1.0, 0.5, 1e-300); 2]).unwrap(),
         ))
         .unwrap();
     geometry
@@ -945,7 +934,7 @@ fn structure_set() -> StructureSet {
     set.properties_mut()
         .insert(key("method"), PropertyValue::String("REMD".into()))
         .unwrap();
-    let times = Quantity::new(vec![0.0, 0.002, 0.004], PICOSECOND);
+    let times = vec![0.0, 0.002, 0.004];
     set.set_order(Some(Order::Time(
         TimeAxis::new(Some(times), Some(vec![0, 1, u64::MAX])).unwrap(),
     )))
@@ -1459,7 +1448,7 @@ fn classified_topology() -> Topology {
 fn structure_set_times() -> StructureSet {
     let geometries = [0.25, 0.5].map(|seed| Geometry::new(positions(seed)));
     let mut set = StructureSet::from_geometries(water_topology(), Vec::from(geometries)).unwrap();
-    let times = Quantity::new(vec![0.0, 1.0], PICOSECOND);
+    let times = vec![0.0, 1.0];
     set.set_order(Some(Order::Time(TimeAxis::new(Some(times), None).unwrap())))
         .unwrap();
     set

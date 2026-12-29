@@ -709,8 +709,8 @@ fn write_model_block_to(
 /// The lengths in angstroms and angles in degrees of `cell`.
 pub(in crate::io) fn cell_values(cell: PeriodicCell) -> Result<[f64; 6], PeriodicCellError> {
     let parameters = cell.to_parameters()?;
-    let [a, b, c] = *parameters.lengths.value();
-    let [alpha, beta, gamma] = *parameters.angles.value();
+    let [a, b, c] = parameters.lengths;
+    let [alpha, beta, gamma] = parameters.angles;
     Ok([a, b, c, alpha, beta, gamma])
 }
 
@@ -722,9 +722,8 @@ fn block_cell<'a>(
 ) -> Result<Option<[f64; 6]>, FormatError> {
     // The format states no origin, so cells that differ only in origin are
     // one cell; each geometry's origin is reported on its own.
-    let lattice = |cell: Option<&PeriodicCell>| {
-        cell.map(|cell| (cell.vectors().into_value(), cell.periodic_axes()))
-    };
+    let lattice =
+        |cell: Option<&PeriodicCell>| cell.map(|cell| (cell.vectors(), cell.periodic_axes()));
     let mut cells = cells.into_iter();
     let first = cells.next().flatten();
     let parameters = if cells.any(|cell| lattice(cell) != lattice(first)) {

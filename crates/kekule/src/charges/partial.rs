@@ -6,7 +6,7 @@ use super::{ChargeError, ChargeModel, ChargeOrigin, ChargeSystem};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::structure::StructureView;
 use crate::topology::{InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::{Charge, Quantity, CANONICAL_CHARGE_UNIT};
+use crate::units::Charge;
 
 /// How far a molecule instance's charges may sum from its formal charge:
 /// 1e-6 e.
@@ -39,14 +39,13 @@ impl PartialCharges {
     ///
     /// # Errors
     ///
-    /// - [`ChargeError::Unit`] if `charges` are not charges.
     /// - [`ChargeError::Count`] unless there is one charge per atom.
     /// - [`ChargeError::NonFinite`] for the first charge that is not finite.
     /// - [`ChargeError::Sum`] for the first instance whose charges miss its
     ///   formal charge.
     pub fn from_values(
         topology: impl Into<Arc<Topology>>,
-        charges: Quantity<Vec<f64>>,
+        charges: Vec<f64>,
         origin: ChargeOrigin,
     ) -> Result<Self, ChargeError> {
         let topology = topology.into();
@@ -70,7 +69,7 @@ impl PartialCharges {
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.library")),
     ///     ChargeOrigin::new(ChargeModelName::from_static("example.model")),
     /// ];
-    /// let values = Quantity::new(vec![1.0, -1.0], ELEMENTARY_CHARGE);
+    /// let values = vec![1.0, -1.0];
     /// let charges = PartialCharges::from_instances(ions, values, origins)?;
     /// assert_eq!(charges.origins()[1].model().as_str(), "example.model");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -78,7 +77,6 @@ impl PartialCharges {
     ///
     /// # Errors
     ///
-    /// - [`ChargeError::Unit`] if `charges` are not charges.
     /// - [`ChargeError::Count`] unless there is one charge per atom and one
     ///   origin per instance.
     /// - [`ChargeError::NonFinite`] for the first charge that is not finite.
@@ -86,11 +84,10 @@ impl PartialCharges {
     ///   formal charge.
     pub fn from_instances(
         topology: impl Into<Arc<Topology>>,
-        charges: Quantity<Vec<f64>>,
+        charges: Vec<f64>,
         origins: Vec<ChargeOrigin>,
     ) -> Result<Self, ChargeError> {
         let topology = topology.into();
-        let charges = charges.into_unit(CANONICAL_CHARGE_UNIT)?.into_value();
         let atoms = topology.atom_count();
         if charges.len() != atoms {
             return Err(ChargeError::Count(LengthMismatch::new(
@@ -144,14 +141,8 @@ impl PartialCharges {
     }
 
     /// The charges in e, in dense atom order.
-    pub fn charges(&self) -> Quantity<&[f64]> {
-        Quantity::new(self.charges.as_slice(), CANONICAL_CHARGE_UNIT)
-    }
-
-    /// A copy of the charges in e, in dense atom order, as a system builder
-    /// takes them.
-    pub fn to_quantity(&self) -> Quantity<Vec<f64>> {
-        Quantity::new(self.charges.clone(), CANONICAL_CHARGE_UNIT)
+    pub fn charges(&self) -> &[f64] {
+        self.charges.as_slice()
     }
 
     /// The charge of one atom, or `None` when the topology has no such atom.

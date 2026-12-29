@@ -21,7 +21,7 @@ use kekule::mmcif;
 use kekule::pdb::{self, PdbWriteErrorKind};
 use kekule::structure::{Structure, StructureView};
 use kekule::topology::{Topology, TopologyAtomIndex};
-use kekule::units::ANGSTROM;
+use kekule::units::Length;
 
 fn curated_bio() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../datasets/bio/curated/pdb");
@@ -128,14 +128,12 @@ fn assert_same_structure(reread: StructureView<'_>, source: StructureView<'_>, l
             .positions()
             .get(index)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         let q = source
             .positions()
             .get(index)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         assert!(
             close(p.x, q.x, 5.1e-4) && close(p.y, q.y, 5.1e-4) && close(p.z, q.z, 5.1e-4),
             "{label}: coordinates {index}"

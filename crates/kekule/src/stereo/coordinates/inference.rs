@@ -254,7 +254,7 @@ impl<'a> MoleculePositions<'a> {
 impl AtomPositionSource for MoleculePositions<'_> {
     fn position_value(&self, atom: AtomId) -> Option<Point3> {
         let index = self.atom_to_dense.get(atom.index()).copied().flatten()?;
-        self.positions.get(index).map(|point| point.into_value())
+        self.positions.get(index)
     }
 }
 

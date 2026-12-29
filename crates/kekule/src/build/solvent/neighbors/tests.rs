@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    math::{PeriodicCell, Vector3},
-    units::{Quantity, NANOMETER},
-};
+use crate::math::{PeriodicCell, Vector3};
 #[test]
 fn periodic_bins_match_exhaustive_search() {
     for basis in [
@@ -22,15 +19,13 @@ fn periodic_bins_match_exhaustive_search() {
             Vector3::new(0.0, 0.0, 4.0),
         ],
     ] {
-        let geometry =
-            Lattice::new(PeriodicCell::new(Quantity::new(basis, NANOMETER), [true; 3]).unwrap())
-                .unwrap();
+        let geometry = Lattice::new(PeriodicCell::new(basis, [true; 3]).unwrap()).unwrap();
         for cutoff in [0.05, 0.4, 2.5] {
             let mut search = Neighbors::new(&geometry, cutoff).unwrap();
             let points: Vec<_> = (0..80)
                 .map(|i| {
                     Point3::origin()
-                        + geometry.cartesian_canonical([
+                        + geometry.cartesian([
                             (i * 7 % 79) as f64 / 79.0,
                             (i * 31 % 79) as f64 / 79.0,
                             (i * 13 % 79) as f64 / 79.0,
@@ -42,7 +37,7 @@ fn periodic_bins_match_exhaustive_search() {
             }
             for i in 0..95 {
                 let query = Point3::origin()
-                    + geometry.cartesian_canonical([
+                    + geometry.cartesian([
                         i as f64 / 95.0 - 1.0,
                         (i * 17 % 95) as f64 / 95.0,
                         1.999999,
@@ -61,8 +56,7 @@ fn periodic_bins_match_exhaustive_search() {
                     .iter()
                     .enumerate()
                     .filter_map(|(j, p)| {
-                        (geometry.minimum_image_canonical(query - *p).unwrap().norm() < cutoff)
-                            .then_some(j)
+                        (geometry.minimum_image(query - *p).unwrap().norm() < cutoff).then_some(j)
                     })
                     .collect();
                 assert_eq!(observed, expected, "cutoff={cutoff}, query={query:?}");
@@ -84,14 +78,11 @@ fn incremental_packing_matches_exhaustive_search() {
     };
     let geometry = Lattice::new(
         PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(2.2, 0.0, 0.0),
-                    Vector3::new(0.9, 2.0, 0.0),
-                    Vector3::new(0.3, -0.4, 1.8),
-                ],
-                NANOMETER,
-            ),
+            [
+                Vector3::new(2.2, 0.0, 0.0),
+                Vector3::new(0.9, 2.0, 0.0),
+                Vector3::new(0.3, -0.4, 1.8),
+            ],
             [true; 3],
         )
         .unwrap(),
@@ -103,20 +94,12 @@ fn incremental_packing_matches_exhaustive_search() {
     let mut accepted: Vec<Point3> = Vec::new();
     for _ in 0..600 {
         let point = Point3::origin()
-            + geometry.cartesian_canonical([
-                unit() * 3.0 - 1.0,
-                unit() * 2.0 - 0.5,
-                unit() * 3.0 - 2.0,
-            ]);
+            + geometry.cartesian([unit() * 3.0 - 1.0, unit() * 2.0 - 0.5, unit() * 3.0 - 2.0]);
         let observed = search
             .any(point, |index, distance| distance < cutoffs[index])
             .unwrap();
         let expected = accepted.iter().enumerate().any(|(index, other)| {
-            geometry
-                .minimum_image_canonical(point - *other)
-                .unwrap()
-                .norm()
-                < cutoffs[index]
+            geometry.minimum_image(point - *other).unwrap().norm() < cutoffs[index]
         });
         assert_eq!(observed, expected, "{point:?}");
         if !observed && accepted.len() < cutoffs.len() {

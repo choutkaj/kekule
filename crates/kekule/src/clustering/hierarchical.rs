@@ -8,14 +8,14 @@ use crate::alignment::{
 use crate::math::DisjointSets;
 use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
 use crate::structure::{StructureSet, StructureSetRead};
-use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 use super::driver::{undirected, Clustered, FittedAtoms};
 use super::run::Tracker;
 use super::{Clustering, ClusteringError};
 
 /// Symmetric pairwise distances between the members of one clustering,
-/// stored once per unordered pair in [`CANONICAL_LENGTH_UNIT`].
+/// stored once per unordered pair in nm.
 ///
 /// Members are numbered by member position, from zero. The condensed order
 /// lists the pairs `(i, j)` with `i < j` row by row:
@@ -38,16 +38,12 @@ impl DistanceMatrix {
     /// # Errors
     ///
     /// - [`ClusteringError::MatrixTooLarge`] when the pair count overflows.
-    /// - [`ClusteringError::Unit`] when `distances` are not lengths.
     /// - [`ClusteringError::CondensedLength`] for the wrong number of
     ///   distances, and [`ClusteringError::InvalidDistance`] naming the first
     ///   negative or non-finite one.
-    pub fn from_condensed(
-        members: usize,
-        distances: Quantity<Vec<f64>>,
-    ) -> Result<Self, ClusteringError> {
+    pub fn from_condensed(members: usize, distances: Vec<f64>) -> Result<Self, ClusteringError> {
         let expected = condensed_len(members)?;
-        let values = distances.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
+        let values = distances;
         if values.len() != expected {
             return Err(ClusteringError::CondensedLength {
                 members,
@@ -84,8 +80,8 @@ impl DistanceMatrix {
     }
 
     /// Every distance in condensed order.
-    pub fn condensed(&self) -> Quantity<&[f64]> {
-        Quantity::new(self.values.as_slice(), CANONICAL_LENGTH_UNIT)
+    pub fn condensed(&self) -> &[f64] {
+        self.values.as_slice()
     }
 
     /// Agglomerative clustering of the members under `linkage`.
@@ -526,7 +522,7 @@ impl PairFits<'_, '_> {
 ///         Point3::new(1.5 * stretch, 0.0, 0.0),
 ///         Point3::new(2.0, 1.2, 0.0),
 ///     ];
-///     set.push(Geometry::new(Positions::new(Quantity::new(points, ANGSTROM))?), None)?;
+///     set.push(Geometry::new(Positions::from_angstrom(points)?), None)?;
 /// }
 /// // Geometries 1 to 4 weigh the same; geometry 0 is left out.
 /// let log_weights = [None, Some(0.0), Some(0.0), Some(0.0), Some(0.0)];

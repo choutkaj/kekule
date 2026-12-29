@@ -59,10 +59,7 @@
 //!
 //! // Water with one hydrogen 2 Å from its oxygen.
 //! let topology = smiles::to_topology("[H]O[H]")?;
-//! let positions = Positions::new(Quantity::new(
-//!     [Point3::new(0.96, 0.0, 0.0), Point3::origin(), Point3::new(-0.5, 1.9, 0.0)],
-//!     ANGSTROM,
-//! ))?;
+//! let positions = Positions::from_angstrom([Point3::new(0.96, 0.0, 0.0), Point3::origin(), Point3::new(-0.5, 1.9, 0.0)])?;
 //! let structure = Structure::new(topology, positions)?;
 //! let report = validate(structure.as_structure_view(), None, &ValidationOptions::default())?;
 //! assert_eq!(report.issues().len(), 1);

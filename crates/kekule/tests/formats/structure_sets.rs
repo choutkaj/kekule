@@ -12,9 +12,7 @@ use kekule::structure::{
     Geometry, Order, OrderPlace, Positions, Structure, StructureSet, TimeAxis, Velocities,
 };
 use kekule::topology::{AtomSelection, TopologyAtomIndex};
-use kekule::units::{
-    Quantity, Time, Unit, ANGSTROM, CANONICAL_VELOCITY_UNIT, DEGREE, NANOMETER, PICOSECOND,
-};
+use kekule::units::{Length, Time, Unit, ANGSTROM, DEGREE};
 
 const WATERS: &str = "3
 first
@@ -141,8 +139,7 @@ fn assert_waters(set: &StructureSet) {
                 .positions()
                 .get(index)
                 .unwrap()
-                .value_in(ANGSTROM)
-                .unwrap();
+                .scaled(Length::from_nm(1.0).as_angstrom());
             for (actual, expected) in [point.x, point.y, point.z].into_iter().zip([x, y, z]) {
                 assert!((actual - expected).abs() <= 1e-9, "{actual} != {expected}");
             }
@@ -165,11 +162,7 @@ fn methanes() -> StructureSet {
     let structures = [0.0, 1.0].map(|x| {
         Structure::new(
             topology.clone(),
-            Positions::new(Quantity::new(
-                [kekule::math::Point3::new(x, 0.0, 0.0)],
-                ANGSTROM,
-            ))
-            .unwrap(),
+            Positions::from_angstrom([kekule::math::Point3::new(x, 0.0, 0.0)]).unwrap(),
         )
         .unwrap()
     });
@@ -316,7 +309,7 @@ fn sdf_records_that_do_not_form_an_order_are_refused() {
 fn sdf_records_of_different_topologies_do_not_form_a_structure_set() {
     let water = Structure::new(
         kekule::smiles::to_topology("O").unwrap(),
-        Positions::new(Quantity::new([Point3::new(0.0, 0.0, 0.0)], ANGSTROM)).unwrap(),
+        Positions::from_angstrom([Point3::new(0.0, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
     let records = [
@@ -337,7 +330,7 @@ fn methane_record(x: f64, fields: &[(&str, &str)]) -> SdfRecordInterpretation {
     let topology = kekule::smiles::to_topology("C").unwrap();
     let structure = Structure::new(
         topology,
-        Positions::new(Quantity::new([Point3::new(x, 0.0, 0.0)], ANGSTROM)).unwrap(),
+        Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap(),
     )
     .unwrap();
     let fields = fields
@@ -368,8 +361,7 @@ fn sdf_structure_sets_state_only_what_the_records_state() {
             .positions()
             .get(0)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
             .x
     };
     assert!(close((x(&set, 0), x(&set, 1)), (0.0, 1.0)));
@@ -416,11 +408,8 @@ fn coordinate_set(unit: Unit) -> StructureSet {
     let topology = kekule::smiles::to_topology("C").unwrap();
     let mut set = StructureSet::from_geometries(
         topology,
-        [0.0, 1.0].map(|x| {
-            Geometry::new(
-                Positions::new(Quantity::new([Point3::new(x, 0.0, 0.0)], ANGSTROM)).unwrap(),
-            )
-        }),
+        [0.0, 1.0]
+            .map(|x| Geometry::new(Positions::from_angstrom([Point3::new(x, 0.0, 0.0)]).unwrap())),
     )
     .unwrap();
     set.set_order(Some(Order::Coordinate {
@@ -598,36 +587,25 @@ fn water_frames() -> StructureSet {
     .unwrap()
     .into_structure();
     let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(20.0, 21.0, 22.0), ANGSTROM),
+        (Vector3::new(20.0, 21.0, 22.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
     )
     .unwrap();
     let mut frames = StructureSet::new(structure.shared_topology());
-    let axis = TimeAxis::new(
-        Some(Quantity::new(Vec::new(), PICOSECOND)),
-        Some(Vec::new()),
-    )
-    .unwrap();
+    let axis = TimeAxis::new(Some(Vec::new()), Some(Vec::new())).unwrap();
     frames.set_order(Some(Order::Time(axis))).unwrap();
     for index in 0..4_u32 {
         let shift = f64::from(index) * 0.25;
         let points = structure
             .positions()
             .values()
-            .value()
             .iter()
             .map(|point| Point3::new(point.x + shift, point.y, point.z - shift))
             .collect::<Vec<_>>();
-        let mut geometry =
-            Geometry::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap())
-                .with_cell(cell);
+        let mut geometry = Geometry::new(Positions::from_nm(points).unwrap()).with_cell(cell);
         geometry
             .set_velocities(Some(
-                Velocities::new(Quantity::new(
-                    [Vector3::new(1.0, 2.0, 3.0); 3],
-                    CANONICAL_VELOCITY_UNIT,
-                ))
-                .unwrap(),
+                Velocities::new([Vector3::new(1.0, 2.0, 3.0); 3]).unwrap(),
             ))
             .unwrap();
         let place = OrderPlace::Time {

@@ -658,7 +658,7 @@ impl ForceField {
         }
         result.vdw = atom_vdw.into_iter().flatten().collect();
         if let ChargeMethod::Supplied(supplied) = method {
-            result.charges = supplied.to_quantity();
+            result.charges = Quantity::new(supplied.charges().to_vec(), ELEMENTARY_CHARGE);
             result.charge_origins = supplied.origins().to_vec();
         } else {
             let charges: Vec<&[f64]> = topology
@@ -724,7 +724,7 @@ impl ForceField {
             }
         }
         Ok(Some(ChargeAssignment {
-            charges: charges.to_quantity(),
+            charges: Quantity::new(charges.charges().to_vec(), ELEMENTARY_CHARGE),
             origin,
         }))
     }

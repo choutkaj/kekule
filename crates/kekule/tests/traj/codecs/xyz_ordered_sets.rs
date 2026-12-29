@@ -13,7 +13,7 @@ use kekule::structure::{Geometry, GeometryIndex, Order, OrderPlace, StructureSet
 use kekule::traj::io::xyz::XyzWriter;
 use kekule::traj::io::TrajectoryWriteOptions;
 use kekule::traj::TrajectoryWriter;
-use kekule::units::{Quantity, ANGSTROM, KILOJOULE_PER_MOLE, NANOMETER};
+use kekule::units::{Quantity, ANGSTROM, KILOJOULE_PER_MOLE};
 use kekule::xyz::XyzWriteOptions;
 
 use crate::support::Frame;
@@ -183,7 +183,7 @@ fn a_step_or_coordinate_order_writes_one_frame_per_geometry_once_its_places_are_
     for (geometry, read) in history.iter().zip(&read) {
         let written = geometry.positions().values();
         let read = read.positions().values();
-        for (a, b) in written.value().iter().zip(read.value().iter()) {
+        for (a, b) in written.iter().zip(read.iter()) {
             assert!((*a - *b).norm() < 1e-12);
         }
     }
@@ -243,11 +243,7 @@ fn geometry_energies_and_set_values_are_rejected_or_omitted_with_a_report() {
 }
 
 fn cell() -> PeriodicCell {
-    PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap()
+    PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap()
 }
 
 #[test]

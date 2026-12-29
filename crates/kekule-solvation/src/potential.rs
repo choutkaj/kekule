@@ -134,11 +134,7 @@ impl AlpbPotential {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let model = Model::new(
-            charges.to_quantity().into_value(),
-            &values,
-            parameters.globals(),
-        );
+        let model = Model::new(charges.charges().to_vec(), &values, parameters.globals());
         Ok(Self {
             topology,
             parameters: parameters.clone(),
@@ -206,7 +202,7 @@ impl AlpbPotential {
         scratch: &mut Scratch,
         gradients: &mut Gradients<'_>,
     ) -> Result<[f64; TERMS], EvaluationError> {
-        let x = structure.positions().values().into_value();
+        let x = structure.positions().values();
         self.model
             .evaluate(x, scratch, gradients)
             .map_err(|atoms| coincident(&self.topology, atoms))

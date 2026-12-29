@@ -8,7 +8,7 @@ use crate::structure::{
     AsStructureView, MergeMismatch, ObservationError, StructureSet, StructureSetRead,
 };
 use crate::topology::{AtomSelection, InstanceAtomId, TopologyAtomIndex};
-use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 
 /// The share `w / (W + w)` of a weight `w` added to a total `W`, and the
 /// factor `W w / (W + w)` of its squared deviation from the previous mean,
@@ -274,7 +274,6 @@ impl RmsfAccumulator {
                 ObservationError::TopologyMismatch(TopologyMismatch::Observation(index))
             })?;
         let positions = structure.positions().values();
-        let positions = *positions.value();
         let atoms = self.selection.indices();
         let (share, spread) = shares(self.total_weight, weight, total);
         let first = self.observations == 0;
@@ -405,7 +404,7 @@ impl RmsfAccumulator {
             .collect();
         Ok(RmsfResult {
             selection: self.selection,
-            values: Quantity::new(values, CANONICAL_LENGTH_UNIT),
+            values,
             total_weight: self.total_weight,
             observations: self.observations,
         })
@@ -418,7 +417,7 @@ impl RmsfAccumulator {
 #[derive(Debug, Clone)]
 pub struct RmsfResult {
     selection: AtomSelection,
-    values: Quantity<Vec<f64>>,
+    values: Vec<f64>,
     total_weight: f64,
     observations: usize,
 }
@@ -430,7 +429,7 @@ impl RmsfResult {
     }
     /// One RMSF per selected atom in selection order, in the canonical length
     /// unit (nm).
-    pub fn values(&self) -> &Quantity<Vec<f64>> {
+    pub fn values(&self) -> &[f64] {
         &self.values
     }
     /// The number of structures reduced.
@@ -445,12 +444,9 @@ impl RmsfResult {
     /// Resolves each value to its source atom. Residues can be obtained through
     /// `result.selection().topology().atom(atom).and_then(|atom| atom.residue())`.
     pub fn atoms(&self) -> impl ExactSizeIterator<Item = (InstanceAtomId, Length)> + '_ {
-        self.selection.atom_ids().zip(
-            self.values
-                .value()
-                .iter()
-                .map(|value| Length::from_nm(*value)),
-        )
+        self.selection
+            .atom_ids()
+            .zip(self.values.iter().map(|value| Length::from_nm(*value)))
     }
 }
 
@@ -473,14 +469,14 @@ impl StructureSet {
     /// // The first atom sits at x = 0 with weight 3 and at x = 1 with weight 1.
     /// for x in [0.0, 1.0] {
     ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.15, 0.0, 0.0)];
-    ///     set.push(Geometry::new(Positions::new(Quantity::new(points, NANOMETER))?), None)?;
+    ///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
     /// }
     /// let log_weights = [Some(3.0_f64.ln()), Some(0.0)];
     ///
     /// // Weighted mean 0.25, weighted variance 0.75 × 0.25² + 0.25 × 0.75² = 0.1875.
     /// let fluctuation = set.rmsf(&AtomSelection::all(topology), Some(&log_weights))?;
-    /// assert!((fluctuation.values().value()[0] - 0.1875_f64.sqrt()).abs() < 1e-12);
-    /// assert_eq!(fluctuation.values().value()[1], 0.0);
+    /// assert!((fluctuation.values()[0] - 0.1875_f64.sqrt()).abs() < 1e-12);
+    /// assert_eq!(fluctuation.values()[1], 0.0);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

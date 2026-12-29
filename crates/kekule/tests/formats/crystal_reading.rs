@@ -5,7 +5,7 @@ use kekule::crystal::{symmetry_mates, Crystal};
 use kekule::diagnostics::{Issue, Severity};
 use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
-use kekule::units::{Length, Quantity, ANGSTROM};
+use kekule::units::Length;
 
 fn cryst1(lengths: [f64; 3], angles: [f64; 3], group: &str) -> String {
     let ([a, b, c], [alpha, beta, gamma]) = (lengths, angles);
@@ -156,7 +156,10 @@ fn an_entry_states_its_crystal() {
             "x+1/2,-y+1/2,-z"
         ]
     );
-    let vectors = crystal.cell().vectors().value_in(ANGSTROM).unwrap();
+    let vectors = crystal
+        .cell()
+        .vectors()
+        .map(|vector| vector.scaled(Length::from_nm(1.0).as_angstrom()));
     assert!((vectors[0].x - 10.0).abs() < 1e-12 && (vectors[2].z - 30.0).abs() < 1e-12);
     assert!(crystal.cell().is_at_coordinate_origin());
     assert!(crystal_issues(&interpretation).is_empty());
@@ -361,20 +364,22 @@ fn a_stated_fractionalization_places_the_cell() {
     let interpretation = interpret(&entry(shifted));
     assert_eq!(crystal_issues(&interpretation), [FRACTIONALIZATION_STATED]);
     let crystal = interpretation.provenance().crystal().unwrap();
-    let origin = crystal.cell().origin().value_in(ANGSTROM).unwrap();
+    let origin = crystal
+        .cell()
+        .origin()
+        .scaled(Length::from_nm(1.0).as_angstrom());
     assert!(
         (origin - Point3::new(-2.5, 0.0, 0.0)).norm() < 1e-9,
         "{origin:?}"
     );
     // -x+1/2,-y,z+1/2 about the shifted origin: X goes to -X instead of
     // 5 - X.
-    let point = Quantity::new(Point3::new(1.0, 2.0, 3.0), ANGSTROM);
+    let point = (Point3::new(1.0, 2.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm());
     let image = |crystal: &Crystal| {
         let image = crystal
             .image("2_555".parse().unwrap(), point)
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         [image.x, image.y, image.z].map(|value| (value * 1e6).round() / 1e6)
     };
     assert_eq!(image(&unshifted), [4.0, -2.0, 18.0]);
@@ -403,8 +408,7 @@ fn a_stated_fractionalization_places_the_cell() {
         .unwrap()
         .cell()
         .vectors()
-        .value_in(ANGSTROM)
-        .unwrap();
+        .map(|vector| vector.scaled(Length::from_nm(1.0).as_angstrom()));
     assert!((vectors[0] - kekule::math::Vector3::new(0.0, 10.0, 0.0)).norm() < 1e-9);
     assert!((vectors[1] - kekule::math::Vector3::new(-20.0, 0.0, 0.0)).norm() < 1e-9);
     assert!((vectors[2] - kekule::math::Vector3::new(0.0, 0.0, 30.0)).norm() < 1e-9);
@@ -510,14 +514,10 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
         crystal
             .image(
                 links[0].copies()[partner],
-                Quantity::new(
-                    positions.values().into_value()[index.index()],
-                    kekule::units::NANOMETER,
-                ),
+                positions.values()[index.index()],
             )
             .unwrap()
-            .value_in(ANGSTROM)
-            .unwrap()
+            .scaled(Length::from_nm(1.0).as_angstrom())
     });
     assert!(((placed[0] - placed[1]).norm() - expected).abs() < 1e-9);
 
@@ -686,8 +686,7 @@ _struct_ncs_oper.code
         .unwrap()
         .cell()
         .origin()
-        .value_in(ANGSTROM)
-        .unwrap();
+        .scaled(Length::from_nm(1.0).as_angstrom());
     assert!((origin - Point3::new(-2.5, 0.0, 0.0)).norm() < 1e-9);
 }
 
@@ -755,7 +754,7 @@ _struct_conn.ptnr2_symmetry
 /// distance.
 fn symmetry_links(interpretation: &StructureInterpretation) -> Vec<(String, [String; 2], f64)> {
     let topology = interpretation.structure().topology();
-    let positions = interpretation.structure().positions().values().into_value();
+    let positions = interpretation.structure().positions().values();
     let crystal = interpretation.provenance().crystal().expect("a crystal");
     let links = interpretation
         .provenance()
@@ -765,13 +764,9 @@ fn symmetry_links(interpretation: &StructureInterpretation) -> Vec<(String, [Str
             let [left, right] = [0, 1].map(|partner| {
                 let index = topology.atom_index(link.atoms()[partner]).unwrap();
                 crystal
-                    .image(
-                        link.copies()[partner],
-                        Quantity::new(positions[index.index()], kekule::units::NANOMETER),
-                    )
+                    .image(link.copies()[partner], positions[index.index()])
                     .unwrap()
-                    .value_in(ANGSTROM)
-                    .unwrap()
+                    .scaled(Length::from_nm(1.0).as_angstrom())
             });
             (
                 link.connection_id().unwrap_or_default().to_owned(),

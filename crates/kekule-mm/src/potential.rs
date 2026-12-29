@@ -74,7 +74,7 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 /// let nm = |value| Quantity::new(value, NANOMETER);
 /// # let topology = smiles::to_topology("[Na+].[Cl-]")?;
 /// # let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.4, 0.0, 0.0)];
-/// # let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+/// # let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 /// # let system = MmSystem::builder(structure.shared_topology())
 /// #     .with_lennard_jones(
 /// #         Quantity::new(vec![0.26, 0.41], NANOMETER),
@@ -341,7 +341,7 @@ impl MmPotential {
         run: Run<'_>,
     ) -> Result<[f64; kernels::COMPONENTS], EvaluationError> {
         let topology = self.system.topology();
-        let x = structure.positions().values().into_value();
+        let x = structure.positions().values();
         let located = |error: Singular| EvaluationError::InvalidGeometry {
             term: error.interaction,
             atoms: error

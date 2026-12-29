@@ -32,7 +32,7 @@ use crate::diagnostics::GeometryField;
 ///
 /// let topology = kekule::smiles::to_topology("O")?;
 /// let mut set = StructureSet::new(topology.clone());
-/// let times = Quantity::new(Vec::new(), PICOSECOND);
+/// let times = Vec::new();
 /// set.set_order(Some(Order::Time(TimeAxis::new(Some(times), Some(Vec::new()))?)))?;
 /// let place = OrderPlace::Time { time: Some(Time::from_ps(2.0)), step: Some(1000) };
 /// set.push(Geometry::new(Positions::zeros(topology.atom_count())), Some(place))?;
@@ -189,7 +189,7 @@ impl<'a> FrameView<'a> {
     }
 }
 
-/// `time` in [`CANONICAL_TIME_UNIT`], checked finite.
+/// `time` in ps, checked finite.
 pub(super) fn canonical_time(time: Option<Time>) -> Result<Option<Time>, StructureSetError> {
     time.map(|time| {
         if !time.is_finite() {

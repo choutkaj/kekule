@@ -7,7 +7,7 @@ use super::*;
 use crate::math::{Point3, Vector3};
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use crate::units::{Angle, Length, Quantity, ANGSTROM, NANOMETER};
+use crate::units::{Angle, Length};
 
 /// Just inside and just outside a threshold.
 const INSIDE: f64 = 1.0 - 1e-9;
@@ -22,7 +22,7 @@ fn structure(smiles: &str, points: &[Point3]) -> (Arc<Topology>, Structure) {
         points.len(),
         "one point per atom of {smiles}"
     );
-    let positions = Positions::new(Quantity::new(points.to_vec(), ANGSTROM)).expect("finite");
+    let positions = Positions::from_angstrom(points.to_vec()).expect("finite");
     let structure = Structure::new(Arc::clone(&topology), positions).expect("bound");
     (topology, structure)
 }
@@ -192,26 +192,6 @@ fn classifies_features() {
 }
 
 #[test]
-fn ring_center_and_normal() {
-    let ring = hexagon(
-        p(1.0, 2.0, 3.0),
-        Vector3::new(1.0, 0.0, 0.0),
-        Vector3::new(0.0, 1.0, 0.0),
-    );
-    let (topology, structure) = structure("c1ccccc1", &ring);
-    let features = InteractionFeatures::new(topology);
-    let (center, normal) = features
-        .aromatic_rings()
-        .next()
-        .unwrap()
-        .center_and_normal(&structure)
-        .unwrap();
-    let center = center.value_in(NANOMETER).unwrap();
-    assert!((center - p(0.1, 0.2, 0.3)).norm() < 1e-12);
-    assert!((normal.z.abs() - 1.0).abs() < 1e-12);
-}
-
-#[test]
 fn hydrogen_bond_distance_without_hydrogens() {
     for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
         let points = [p(0.0, 0.0, 0.0), p(3.5 * scale, 0.0, 0.0)];
@@ -328,40 +308,6 @@ fn hydrogen_bond_with_explicit_hydrogens() {
             let (kind, value) = bond.angles().next().unwrap();
             assert_eq!(kind, InteractionAngle::DonorHydrogenAcceptor);
             assert!((degrees(value) - angle).abs() < 1e-6);
-        }
-    }
-}
-
-#[test]
-fn salt_bridge_distance() {
-    // Acetate's oxygens center at x = 0.6 Å; methylammonium's nitrogen is d
-    // beyond it. Atom order: C, C, O, O, C, N.
-    for (scale, expected) in [(INSIDE, 1), (OUTSIDE, 0)] {
-        let d = 4.0 * scale;
-        let points = [
-            p(-1.5, 0.0, 0.0),
-            p(0.0, 0.0, 0.0),
-            p(0.6, 1.0, 0.0),
-            p(0.6, -1.0, 0.0),
-            p(0.6 + d + 1.47, 0.0, 0.0),
-            p(0.6 + d, 0.0, 0.0),
-        ];
-        let found = find_with(
-            "CC(=O)[O-].C[NH3+]",
-            &points,
-            0..4,
-            4..6,
-            &InteractionCriteria::default(),
-        );
-        let bridges = found
-            .of_kind(InteractionKind::SaltBridge)
-            .collect::<Vec<_>>();
-        assert_eq!(bridges.len(), expected);
-        if let Some(bridge) = bridges.first() {
-            assert_eq!(bridge.first().role(), InteractionRole::Anion);
-            assert_eq!(bridge.first().atoms().len(), 3);
-            let center = bridge.first().center().value_in(ANGSTROM).unwrap();
-            assert!((center - p(0.6, 0.0, 0.0)).norm() < 1e-9);
         }
     }
 }

@@ -399,25 +399,21 @@ pub(crate) fn coordinate_axis_graph(three_dimensional: bool) -> (Molecule, Posit
     } else {
         Point3::new(1.0, -1.0, 0.0)
     };
-    let positions = Positions::new(crate::units::Quantity::new(
-        vec![
-            Point3::new(0.0, 0.0, 0.0),
-            Point3::new(1.0, 0.0, 0.0),
-            Point3::new(0.0, 1.0, 0.0),
-            Point3::new(0.0, -1.0, 0.0),
-            right_reference_point,
-            right_other_point,
-        ],
-        crate::units::ANGSTROM,
-    ))
+    let positions = Positions::from_angstrom(vec![
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(1.0, 0.0, 0.0),
+        Point3::new(0.0, 1.0, 0.0),
+        Point3::new(0.0, -1.0, 0.0),
+        right_reference_point,
+        right_other_point,
+    ])
     .unwrap();
     let mol = mol.finish().expect("connected axis molecule");
     (mol, positions, axis)
 }
 
 pub(crate) fn test_positions(points: Vec<Point3>) -> Positions {
-    Positions::new(crate::units::Quantity::new(points, crate::units::ANGSTROM))
-        .expect("finite test positions")
+    Positions::from_angstrom(points).expect("finite test positions")
 }
 
 pub(crate) fn ring_molecule(

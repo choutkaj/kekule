@@ -56,7 +56,7 @@ impl Potential for Bowl {
         workspace: &mut Workspace,
         _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
-        let x = structure.positions().values().into_value();
+        let x = structure.positions().values();
         let mut energy = 0.0;
         let mut gradient = Vec::with_capacity(x.len());
         for (index, (p, c)) in x.iter().zip(&self.centers).enumerate() {
@@ -87,7 +87,7 @@ impl Potential for Bowl {
 fn structure(points: &[Point3]) -> Structure {
     Structure::new(
         kekule::smiles::to_topology("CCO").unwrap(),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
+        Positions::from_nm(points).unwrap(),
     )
     .unwrap()
 }
@@ -126,13 +126,7 @@ fn lbfgs_converges_on_an_ill_conditioned_bowl() {
         "{} iterations",
         result.iterations()
     );
-    for (p, c) in result
-        .positions()
-        .values()
-        .into_value()
-        .iter()
-        .zip(centers())
-    {
+    for (p, c) in result.positions().values().iter().zip(centers()) {
         assert!((p.x - c.x).abs() < 1e-6 && (p.y - c.y).abs() < 1e-7 && (p.z - c.z).abs() < 1e-9);
     }
     assert!(result.final_evaluation().max_gradient_norm().into_value() <= 1e-6);
@@ -390,7 +384,7 @@ impl Potential for Chain {
         workspace: &mut Workspace,
         _: Run<'_>,
     ) -> Result<Energy, EvaluationError> {
-        let x = structure.positions().values().into_value();
+        let x = structure.positions().values();
         let mut energy = 0.0;
         let gradient = workspace.begin(x.len());
         for i in 1..x.len() {
@@ -430,8 +424,8 @@ fn fixed_atoms_keep_their_bits_and_pull_on_the_moving_atoms() {
     )
     .unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
-    let input = structure.positions().values().into_value();
-    let output = result.positions().values().into_value();
+    let input = structure.positions().values();
+    let output = result.positions().values();
     for i in [0, 2] {
         let bits = |p: &Point3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
         assert_eq!(bits(&output[i]), bits(&input[i]));
@@ -471,8 +465,8 @@ fn moving_atoms_converge_in_an_ill_conditioned_bowl_with_others_fixed() {
     )
     .unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
-    let output = result.positions().values().into_value();
-    assert_eq!(output[1], structure.positions().values().into_value()[1]);
+    let output = result.positions().values();
+    assert_eq!(output[1], structure.positions().values()[1]);
     for i in [0, 2] {
         assert!((output[i] - centers()[i]).norm() < 1e-6);
     }
@@ -504,7 +498,7 @@ fn a_restraint_holds_an_atom_near_its_reference() {
         assert_eq!(result.status(), MinimizationStatus::Converged);
         let o = Point3::origin();
         let expected = o + (2.0 * (centers()[2] - o) + k * (reference - o)) / (2.0 + k);
-        let position = result.positions().values().into_value()[2];
+        let position = result.positions().values()[2];
         assert!((position - expected).norm() < 1e-7, "k {k}: {position:?}");
         let restraint = 0.5 * k * (position - reference).norm_squared();
         assert!((result.restraint_energy().into_value() - restraint).abs() < 1e-12);
@@ -529,7 +523,7 @@ fn a_restraint_holds_an_atom_near_its_reference() {
         &tight(1e-4).with_scope(stiff.clone()),
     )
     .unwrap();
-    let position = result.positions().values().into_value()[2];
+    let position = result.positions().values()[2];
     assert!((position - Point3::new(0.1, 0.1, 0.1)).norm() < 1e-5);
     // A restraint on a fixed atom adds a constant energy and no force.
     let fixed = moving(&structure, &[0, 1])
@@ -546,8 +540,8 @@ fn a_restraint_holds_an_atom_near_its_reference() {
     )
     .unwrap();
     assert_eq!(result.status(), MinimizationStatus::Converged);
-    let start = structure.positions().values().into_value()[2];
-    assert_eq!(result.positions().values().into_value()[2], start);
+    let start = structure.positions().values()[2];
+    assert_eq!(result.positions().values()[2], start);
     let constant = (start - reference).norm_squared();
     assert!((result.restraint_energy().into_value() - constant).abs() < 1e-15);
 }
@@ -572,8 +566,8 @@ fn scoped_observers_see_restraint_energies_and_can_stop() {
         |step| {
             seen.push((step.restraint_energy().into_value(), step.max_gradient()));
             assert_eq!(
-                step.positions().values().into_value()[2],
-                structure.positions().values().into_value()[2]
+                step.positions().values()[2],
+                structure.positions().values()[2]
             );
             if step.iteration() == 2 {
                 ControlFlow::Break(())

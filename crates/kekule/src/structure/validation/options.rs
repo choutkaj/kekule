@@ -48,7 +48,7 @@ pub struct ValidationOptions {
     /// In the canonical angle unit.
     angle_tolerance: f64,
     open_polymer_valences_reported: bool,
-    /// In the canonical length unit.
+    /// In nm.
     hydrogen_bond_allowance: Option<f64>,
 }
 
@@ -185,7 +185,7 @@ impl ValidationOptions {
     }
 
     /// How much closer than its least distance a hydrogen-bond donor and
-    /// acceptor may come before they clash, in the canonical length unit;
+    /// acceptor may come before they clash, in nm;
     /// default `None`, no allowance.
     pub fn hydrogen_bond_allowance(&self) -> Option<Length> {
         self.hydrogen_bond_allowance.map(Length::from_nm)

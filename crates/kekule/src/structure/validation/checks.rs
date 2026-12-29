@@ -49,7 +49,7 @@ pub fn validate(
     }
     let scope = Scope {
         topology,
-        positions: view.positions().values().into_value(),
+        positions: view.positions().values(),
         targets: &targets,
         targeted: &targeted,
         options,
@@ -74,7 +74,7 @@ pub fn validate(
 /// What one validation reads.
 struct Scope<'a> {
     topology: &'a Topology,
-    /// In the canonical length unit.
+    /// In nm.
     positions: &'a [Point3],
     /// The target atoms, ascending.
     targets: &'a [usize],
@@ -142,7 +142,7 @@ const fn length(value: f64) -> Length {
     Length::from_nm(value)
 }
 
-/// The radii of an element, in the canonical length unit, that its least
+/// The radii of an element, in nm, that its least
 /// distances take.
 #[derive(Debug, Clone, Copy)]
 struct Radii {

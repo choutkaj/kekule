@@ -30,7 +30,7 @@ fn point(view: StructureView<'_>, atom: InstanceAtomId) -> Result<Point3, Coordi
         .topology()
         .atom_index(atom)
         .ok_or(CoordinateError::InvalidAtomId(atom))?;
-    Ok(view.positions().values().value()[index.index()])
+    Ok(view.positions().values()[index.index()])
 }
 
 fn check_connectivity(

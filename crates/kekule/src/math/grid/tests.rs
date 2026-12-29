@@ -1,6 +1,5 @@
 use super::*;
 use crate::math::{PeriodicCell, Vector3};
-use crate::units::{Quantity, NANOMETER};
 
 /// A deterministic linear congruential generator.
 struct Lcg(u64);
@@ -314,10 +313,7 @@ fn lattices() -> Vec<Lattice> {
         ],
     ]
     .into_iter()
-    .map(|basis| {
-        Lattice::new(PeriodicCell::new(Quantity::new(basis, NANOMETER), [true; 3]).unwrap())
-            .unwrap()
-    })
+    .map(|basis| Lattice::new(PeriodicCell::new(basis, [true; 3]).unwrap()).unwrap())
     .collect()
 }
 
@@ -349,19 +345,17 @@ fn periodic_grids_agree_with_brute_force() {
                         random.unit() * 2.0 - 1.0,
                     ]
                 };
-                let point = Point3::origin() + lattice.cartesian_canonical(fractional);
+                let point = Point3::origin() + lattice.cartesian(fractional);
                 grid.insert(point, points.len()).unwrap();
                 points.push(point);
             }
             assert_eq!(grid.len(), points.len());
-            let distance =
-                |a: Point3, b: Point3| lattice.minimum_image_canonical(a - b).unwrap().norm();
+            let distance = |a: Point3, b: Point3| lattice.minimum_image(a - b).unwrap().norm();
             for (index, &candidate) in points.iter().enumerate() {
                 let query = if index % 2 == 0 {
                     candidate
                 } else {
-                    Point3::origin()
-                        + lattice.cartesian_canonical([random.unit() * 4.0 - 2.0, 0.5, 1.0])
+                    Point3::origin() + lattice.cartesian([random.unit() * 4.0 - 2.0, 0.5, 1.0])
                 };
                 let mut visited = Vec::new();
                 let found = grid

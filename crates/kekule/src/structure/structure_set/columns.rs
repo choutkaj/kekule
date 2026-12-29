@@ -343,7 +343,7 @@ impl StructureSet {
                 };
                 let times = axis.times().ok_or(SetRequirement::Times)?;
                 Ok(Quantity::new(
-                    times.value().iter().copied().map(Some).collect(),
+                    times.iter().copied().map(Some).collect(),
                     CANONICAL_TIME_UNIT,
                 ))
             }

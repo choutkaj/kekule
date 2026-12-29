@@ -67,14 +67,11 @@
 //! let mut ethanol = molecules.pop().expect("one connected component");
 //! ethanol.perceive()?;
 //!
-//! let positions = Positions::new(Quantity::new(
-//!     vec![
+//! let positions = Positions::from_angstrom(vec![
 //!         Point3::new(0.0, 0.0, 0.0),
 //!         Point3::new(1.5, 0.0, 0.0),
 //!         Point3::new(2.8, 0.0, 0.0),
-//!     ],
-//!     ANGSTROM,
-//! ))?;
+//!     ])?;
 //! let structure = Structure::from_molecule(ethanol, &positions)?;
 //!
 //! assert_eq!(structure.topology().instance_count(), 1);

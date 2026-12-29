@@ -273,7 +273,7 @@ impl IndexedFileTrajectoryReader {
 
 fn time_order(index: &TrajectoryFrameIndex) -> Order {
     Order::Time(TimeAxis::from_columns(
-        index.times().map(|times| times.value().to_vec()),
+        index.times().map(|times| times.to_vec()),
         index.steps().map(<[u64]>::to_vec),
     ))
 }

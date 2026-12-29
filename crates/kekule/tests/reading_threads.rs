@@ -27,10 +27,7 @@ use kekule::traj::io::{
     TrajectoryWriteOptions,
 };
 use kekule::traj::TrajectoryFormat;
-use kekule::units::{
-    Quantity, Time, KILOJOULE_PER_MOLE_PER_NANOMETER, NANOMETER, NANOMETER_PER_PICOSECOND,
-    PICOSECOND,
-};
+use kekule::units::Time;
 use kekule::xyz::XyzWriteOptions;
 
 /// Atoms of the test system: an array of their positions has a size no
@@ -128,11 +125,7 @@ fn topology() -> Arc<Topology> {
 /// velocities and forces when `with_vectors` is set.
 fn trajectory(topology: &Arc<Topology>, with_vectors: bool) -> StructureSet {
     let mut set = StructureSet::new(Arc::clone(topology));
-    let axis = TimeAxis::new(
-        Some(Quantity::new(Vec::new(), PICOSECOND)),
-        Some(Vec::new()),
-    )
-    .unwrap();
+    let axis = TimeAxis::new(Some(Vec::new()), Some(Vec::new())).unwrap();
     set.set_order(Some(Order::Time(axis))).unwrap();
     for step in 0..3_u32 {
         let shift = f64::from(step);
@@ -140,25 +133,14 @@ fn trajectory(topology: &Arc<Topology>, with_vectors: bool) -> StructureSet {
             .map(|atom| Point3::new(0.01 * atom as f64 + 0.1 * shift, 0.2, 0.3))
             .collect::<Vec<_>>();
         let vectors = vec![Vector3::new(0.5, -0.25, shift); ATOMS];
-        let cell = PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(12.0, 12.0, 12.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap();
-        let mut geometry =
-            Geometry::new(Positions::from_vec(Quantity::new(points, NANOMETER)).unwrap())
-                .with_cell(cell);
+        let cell = PeriodicCell::orthorhombic(Vector3::new(12.0, 12.0, 12.0), [true; 3]).unwrap();
+        let mut geometry = Geometry::new(Positions::from_nm(points).unwrap()).with_cell(cell);
         if with_vectors {
             geometry
-                .set_velocities(Some(
-                    Velocities::new(Quantity::new(vectors.clone(), NANOMETER_PER_PICOSECOND))
-                        .unwrap(),
-                ))
+                .set_velocities(Some(Velocities::new(vectors.clone()).unwrap()))
                 .unwrap();
             geometry
-                .set_forces(Some(
-                    Forces::new(Quantity::new(vectors, KILOJOULE_PER_MOLE_PER_NANOMETER)).unwrap(),
-                ))
+                .set_forces(Some(Forces::new(vectors).unwrap()))
                 .unwrap();
         }
         let place = OrderPlace::Time {

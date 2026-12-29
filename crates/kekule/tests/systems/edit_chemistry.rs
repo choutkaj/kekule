@@ -9,7 +9,6 @@ use kekule::structure::placement::AttachmentSite;
 use kekule::structure::StructureEditor;
 use kekule::topology::edit::{EditAtomId, EditBond, EditBondId, PrunedStereo, TopologyEditor};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{Quantity, NANOMETER};
 use std::sync::Arc;
 
 fn molecules(text: &str) -> Vec<Molecule> {
@@ -316,9 +315,7 @@ fn attaching_lithium_to_ethane_gives_ethyllithium() {
     let mut editor = StructureEditor::new();
     let carbon = Element::from_symbol("C").unwrap();
     let methyl = |count| Atom::new(carbon).with_hydrogens(ImplicitHydrogens::Fixed(count));
-    let first = editor
-        .place_atom(methyl(4), Quantity::new(Point3::origin(), NANOMETER))
-        .unwrap();
+    let first = editor.place_atom(methyl(4), Point3::origin()).unwrap();
     let toward = |x| AttachmentSite::Toward(Vector3::new(x, 0.0, 0.0));
     editor
         .attach_atom(first, methyl(3), BondOrder::Single, toward(1.0))
@@ -649,9 +646,7 @@ fn attaching_to_a_radical_takes_its_electron() {
     let methyl = Atom::new(element)
         .with_hydrogens(ImplicitHydrogens::Fixed(3))
         .with_radical(AtomRadical::new(1, None));
-    let parent = editor
-        .place_atom(methyl, Quantity::new(Point3::origin(), NANOMETER))
-        .unwrap();
+    let parent = editor.place_atom(methyl, Point3::origin()).unwrap();
     editor
         .attach_atom(
             parent,
@@ -780,13 +775,12 @@ fn a_center_made_nitrogen_loses_its_implicit_hydrogen_stereo() {
 /// `points` (nm), as a 3D model shows them.
 fn explicit_structure(text: &str, points: &[[f64; 3]]) -> kekule::structure::Structure {
     let topology = kekule::smiles::to_topology(text).unwrap();
-    let positions = kekule::structure::Positions::new(Quantity::new(
+    let positions = kekule::structure::Positions::from_nm(
         points
             .iter()
             .map(|&[x, y, z]| Point3::new(x, y, z))
             .collect::<Vec<_>>(),
-        NANOMETER,
-    ))
+    )
     .unwrap();
     let mut editor = kekule::structure::Structure::new(topology, positions)
         .unwrap()
@@ -971,13 +965,12 @@ fn an_atom_attached_at_a_lone_pair_takes_its_place() {
         ("CC[N@@]1CC1(C)C", "O", -1, "CC[N@+]1([O-])CC1(C)C"),
     ] {
         let topology = kekule::smiles::to_topology(text).unwrap();
-        let positions = kekule::structure::Positions::new(Quantity::new(
+        let positions = kekule::structure::Positions::from_nm(
             points
                 .iter()
                 .map(|&[x, y, z]| Point3::new(x, y, z))
                 .collect::<Vec<_>>(),
-            NANOMETER,
-        ))
+        )
         .unwrap();
         let source = kekule::structure::Structure::new(topology, positions).unwrap();
         let settled = published_step(&source, |_, atoms| (Vec::new(), vec![atoms[2]]));
@@ -986,7 +979,7 @@ fn an_atom_attached_at_a_lone_pair_takes_its_place() {
             editor
                 .replace_atom(atoms[2], old.with_formal_charge(1))
                 .unwrap();
-            let point = |atom: EditAtomId| editor.position(atom).unwrap().into_value();
+            let point = |atom: EditAtomId| editor.position(atom).unwrap();
             let center = point(atoms[2]);
             let mut lone_pair = Vector3::zero();
             for neighbor in editor.topology().neighbors(atoms[2]).unwrap() {

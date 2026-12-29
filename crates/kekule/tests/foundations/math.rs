@@ -5,7 +5,7 @@ use kekule::math::{
     Lattice, Matrix3, PeriodicCell, PeriodicCellError, Point3, RigidTransform, RigidTransformError,
     Vector3,
 };
-use kekule::units::{Angle, Quantity, ANGSTROM, DEGREE, KELVIN, NANOMETER};
+use kekule::units::{Angle, Length};
 
 #[test]
 fn vector_norm_preserves_representable_extreme_magnitudes() {
@@ -21,32 +21,22 @@ fn vector_norm_preserves_representable_extreme_magnitudes() {
 
 #[test]
 fn a_cell_has_an_origin_its_center_and_equality_include() {
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 2.0, 3.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 2.0, 3.0), [true; 3]).unwrap();
     assert!(cell.is_at_coordinate_origin());
-    assert_eq!(cell.center().into_value(), Point3::new(0.5, 1.0, 1.5));
-    let placed = cell
-        .with_origin(Quantity::new(Point3::new(1.0, 0.0, -2.0), NANOMETER))
-        .unwrap();
+    assert_eq!(cell.center(), Point3::new(0.5, 1.0, 1.5));
+    let placed = cell.with_origin(Point3::new(1.0, 0.0, -2.0)).unwrap();
     assert!(!placed.is_at_coordinate_origin());
-    assert_eq!(placed.origin().into_value(), Point3::new(1.0, 0.0, -2.0));
-    assert_eq!(placed.center().into_value(), Point3::new(1.5, 1.0, -0.5));
+    assert_eq!(placed.origin(), Point3::new(1.0, 0.0, -2.0));
+    assert_eq!(placed.center(), Point3::new(1.5, 1.0, -0.5));
     assert_ne!(placed, cell);
     assert_eq!(placed.vectors(), cell.vectors());
     assert!(matches!(
-        cell.with_origin(Quantity::new(Point3::new(f64::NAN, 0.0, 0.0), NANOMETER)),
+        cell.with_origin(Point3::new(f64::NAN, 0.0, 0.0)),
         Err(PeriodicCellError::NonFiniteOrigin)
-    ));
-    assert!(matches!(
-        cell.with_origin(Quantity::new(Point3::origin(), KELVIN)),
-        Err(PeriodicCellError::Unit(_))
     ));
     let lattice = Lattice::new(placed).unwrap();
     let fractional = lattice
-        .fractional_point(Quantity::new(Point3::new(1.5, 1.0, -0.5), NANOMETER))
+        .fractional_point(Point3::new(1.5, 1.0, -0.5))
         .unwrap();
     assert!(fractional.iter().all(|value| (value - 0.5).abs() < 1e-15));
 }
@@ -95,7 +85,7 @@ impl Numbers {
                 1.0 - 2.0 * (x * x + y * y),
             ),
         );
-        RigidTransform::new(rotation, Quantity::new(self.vector(10.0), NANOMETER)).unwrap()
+        RigidTransform::new(rotation, self.vector(10.0)).unwrap()
     }
 }
 
@@ -170,7 +160,7 @@ fn long_compositions_stay_rigid() {
             Vector3::new(-sin, cos, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
         ),
-        Quantity::new(Vector3::zero(), NANOMETER),
+        Vector3::zero(),
     )
     .unwrap();
     let mut chain = RigidTransform::identity();
@@ -189,7 +179,7 @@ fn long_compositions_stay_rigid() {
 #[test]
 fn an_overflowing_translation_is_refused() {
     let far = |x: f64, y: f64| {
-        let translation = Quantity::new(Vector3::new(x, y, 0.0), NANOMETER);
+        let translation = Vector3::new(x, y, 0.0);
         RigidTransform::new(Matrix3::identity(), translation).unwrap()
     };
     assert_eq!(
@@ -203,7 +193,7 @@ fn an_overflowing_translation_is_refused() {
             Vector3::new(half, half, 0.0),
             Vector3::new(0.0, 0.0, 1.0),
         ),
-        Quantity::new(Vector3::new(f64::MAX, -f64::MAX, 0.0), NANOMETER),
+        Vector3::new(f64::MAX, -f64::MAX, 0.0),
     )
     .unwrap();
     assert_eq!(turned.inverse(), Err(RigidTransformError::NonFinite));
@@ -363,32 +353,25 @@ fn point_and_vector_arithmetic_preserves_meaning() {
 }
 
 #[test]
-fn periodic_cells_validate_units_axes_and_volume() {
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 2.0, 3.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+fn periodic_cells_validate_axes_and_volume() {
+    let cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 2.0, 3.0), [true; 3]).unwrap();
     assert!(cell.is_orthorhombic());
     assert_eq!(
-        cell.vectors().value(),
-        &[
+        cell.vectors(),
+        [
             Vector3::new(1.0, 0.0, 0.0),
             Vector3::new(0.0, 2.0, 0.0),
             Vector3::new(0.0, 0.0, 3.0)
         ]
     );
-    assert_eq!(cell.vectors().unit(), NANOMETER);
     assert_eq!(
         PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(1.0, 0.0, 0.0),
-                    Vector3::new(2.0, 0.0, 0.0),
-                    Vector3::new(0.0, 0.0, 1.0)
-                ],
-                ANGSTROM
-            ),
+            ([
+                Vector3::new(1.0, 0.0, 0.0),
+                Vector3::new(2.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0)
+            ])
+            .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
             [true; 3]
         ),
         Err(PeriodicCellError::DegenerateVectors)
@@ -398,8 +381,8 @@ fn periodic_cells_validate_units_axes_and_volume() {
 #[test]
 fn cell_parameters_round_trip_through_the_standard_orientation() {
     let parameters = |values: [f64; 6]| CellParameters {
-        lengths: Quantity::new([values[0], values[1], values[2]], ANGSTROM),
-        angles: Quantity::new([values[3], values[4], values[5]], DEGREE),
+        lengths: [values[0], values[1], values[2]],
+        angles: [values[3], values[4], values[5]],
     };
     for expected in [
         [20.0, 30.0, 40.0, 90.0, 90.0, 90.0],
@@ -408,9 +391,8 @@ fn cell_parameters_round_trip_through_the_standard_orientation() {
         let cell = PeriodicCell::from_parameters(parameters(expected)).unwrap();
         assert_eq!(cell.is_orthorhombic(), expected[3..] == [90.0; 3]);
         let actual = cell.to_parameters().unwrap();
-        assert_eq!(actual.angles.unit(), DEGREE);
-        let lengths = actual.lengths.into_value();
-        let angles = actual.angles.into_value();
+        let lengths = actual.lengths;
+        let angles = actual.angles;
         // Lengths pass through the canonical nanometre unit.
         for (actual, expected) in lengths.into_iter().chain(angles).zip(expected) {
             assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
@@ -424,14 +406,12 @@ fn cell_parameters_round_trip_through_the_standard_orientation() {
         Err(PeriodicCellError::PartiallyPeriodic)
     );
     let rotated = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(0.0, 2.0, 0.0),
-                Vector3::new(-2.0, 0.0, 0.0),
-                Vector3::new(0.0, 0.0, 2.0),
-            ],
-            ANGSTROM,
-        ),
+        ([
+            Vector3::new(0.0, 2.0, 0.0),
+            Vector3::new(-2.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 2.0),
+        ])
+        .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
         [true; 3],
     )
     .unwrap();
@@ -463,7 +443,7 @@ fn rigid_transform_rejects_scaling() {
         Vector3::new(0.0, 0.0, 1.0),
     );
     assert_eq!(
-        RigidTransform::new(scaled, Quantity::new(Vector3::zero(), NANOMETER)),
+        RigidTransform::new(scaled, Vector3::zero()),
         Err(RigidTransformError::NonRigidRotation)
     );
 }

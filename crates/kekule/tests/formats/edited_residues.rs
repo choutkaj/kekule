@@ -10,7 +10,7 @@ use kekule::provenance::SequenceSource;
 use kekule::structure::{Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};
 use kekule::topology::AtomSiteMetadata;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 const EMA: &str = include_str!("../fixtures/mmcif/1EMA.cif");
 
@@ -171,7 +171,7 @@ fn fill_cap(
     let mut first = None;
     for &(name, [x, y, z]) in atoms {
         let element = Element::from_symbol(&name[..1]).unwrap();
-        let position = Quantity::new(Point3::new(x, y, z), ANGSTROM);
+        let position = (Point3::new(x, y, z)).scaled(Length::from_angstrom(1.0).as_nm());
         let added = editor.add_atom(Atom::new(element), position).unwrap();
         let order = if name == "O" {
             BondOrder::Double

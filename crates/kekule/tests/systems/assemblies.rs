@@ -6,7 +6,7 @@ use kekule::diagnostics::{Cancellation, Issue, Severity};
 use kekule::formats::{StructureInterpretOptions, StructureInterpretation};
 use kekule::math::Point3;
 use kekule::parallel::Run;
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 use kekule::{mmcif, pdb};
 
 const INSULIN_RECEPTOR_KINASE_CIF: &str = include_str!("../fixtures/mmcif/1IRO.cif");
@@ -27,8 +27,8 @@ fn from_pdb(text: &str) -> StructureInterpretation {
         .unwrap()
 }
 
-fn angstroms(point: Quantity<Point3>) -> Point3 {
-    point.into_unit(ANGSTROM).unwrap().into_value()
+fn angstroms(point: Point3) -> Point3 {
+    point.scaled(Length::from_nm(1.0).as_angstrom())
 }
 
 fn chain_labels(structure: &kekule::structure::Structure) -> Vec<(String, Option<String>)> {
@@ -85,9 +85,7 @@ fn assert_copies_are_placed(
         let rotation = operation.rotation();
         let shift = operation
             .translation()
-            .into_unit(ANGSTROM)
-            .unwrap()
-            .into_value();
+            .scaled(Length::from_nm(1.0).as_angstrom());
         for (offset, atom) in source.iter().enumerate().step_by(97) {
             let from = angstroms(structure.position(*atom).unwrap());
             let turned =
@@ -141,9 +139,7 @@ fn mmcif_assemblies_list_chains_and_crystal_operators() {
     assert!(generator.operations()[0].is_identity());
     let shift = generator.operations()[1]
         .translation()
-        .into_unit(ANGSTROM)
-        .unwrap()
-        .into_value();
+        .scaled(Length::from_nm(1.0).as_angstrom());
     assert!((shift.x - 64.04).abs() < 1e-9 && shift.y == 0.0 && shift.z == 0.0);
     assert_copies_are_placed(&interpretation, assembly, 1e-9);
 }
@@ -545,7 +541,9 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
         let turned = operation
             .rotation()
             .transform_vector(point - Point3::origin());
-        let shift = operation.translation().value_in(ANGSTROM).unwrap();
+        let shift = operation
+            .translation()
+            .scaled(Length::from_nm(1.0).as_angstrom());
         let moved = angstroms(built.structure().position(atom).unwrap());
         assert!((moved - (Point3::origin() + turned + shift)).norm() < 1e-9);
     }

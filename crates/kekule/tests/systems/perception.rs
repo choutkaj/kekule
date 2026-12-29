@@ -12,7 +12,6 @@ use kekule::topology::{
     MoleculeDefinitionId, MoleculeInstanceId, ResidueClass, SelectionError, Topology,
     TopologyAtomIndex, TopologyBondIndex,
 };
-use kekule::units::{Quantity, NANOMETER};
 use kekule::{
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens, MoleculeEditor},
     perception::Perception,
@@ -185,12 +184,11 @@ fn structure_perception_changes_snapshot_preserving_geometry_and_existing_bindin
     let topology = smiles::to_topology("c1ccccc1").unwrap();
     let selection =
         AtomSelection::from_atoms(Arc::clone(&topology), [topology.atom_ids()[0]]).unwrap();
-    let positions = Positions::new(Quantity::new(
+    let positions = Positions::from_nm(
         (0..6)
             .map(|i| Point3::new(f64::from(i), 1.0, 2.0))
             .collect::<Vec<_>>(),
-        NANOMETER,
-    ))
+    )
     .unwrap();
     let mut structure = Structure::new(Arc::clone(&topology), positions).unwrap();
     let mut geometry = structure.geometry_mut();
@@ -216,14 +214,10 @@ fn structure_perception_changes_snapshot_preserving_geometry_and_existing_bindin
         )
         .unwrap();
     structure.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(10.0, 10.0, 10.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap(),
     ));
     let original = structure.clone();
-    let positions_ptr = structure.positions().values().value().as_ptr();
+    let positions_ptr = structure.positions().values().as_ptr();
     structure.perceive().unwrap();
 
     assert_default_perception(structure.topology());
@@ -231,10 +225,7 @@ fn structure_perception_changes_snapshot_preserving_geometry_and_existing_bindin
     assert!(!Arc::ptr_eq(&topology, &structure.shared_topology()));
     assert!(Arc::ptr_eq(&topology, &original.shared_topology()));
     assert_eq!(structure.positions(), original.positions());
-    assert_eq!(
-        positions_ptr,
-        structure.positions().values().value().as_ptr()
-    );
+    assert_eq!(positions_ptr, structure.positions().values().as_ptr());
     assert_eq!(structure.cell(), original.cell());
     assert_eq!(structure.properties(), original.properties());
     // The new snapshot keeps the layout, so bindings made before perception
@@ -290,11 +281,7 @@ fn structure_set_perception_preserves_geometries_and_set_properties() {
     let topology = smiles::to_topology("c1ccccc1").unwrap();
     let mut member = Geometry::new(Positions::zeros(6));
     member.set_cell(Some(
-        PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(10.0, 10.0, 10.0), NANOMETER),
-            [true; 3],
-        )
-        .unwrap(),
+        PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap(),
     ));
     let mut properties = member.properties_mut();
     properties
@@ -323,7 +310,7 @@ fn structure_set_perception_preserves_geometries_and_set_properties() {
     let before = set.clone();
     let pointers = set
         .iter()
-        .map(|m| m.positions().values().value().as_ptr())
+        .map(|m| m.positions().values().as_ptr())
         .collect::<Vec<_>>();
     set.perceive().unwrap();
 
@@ -338,7 +325,7 @@ fn structure_set_perception_preserves_geometries_and_set_properties() {
             &set.shared_topology()
         ));
         assert_eq!(member.positions(), original.positions());
-        assert_eq!(member.positions().values().value().as_ptr(), pointer);
+        assert_eq!(member.positions().values().as_ptr(), pointer);
         assert_eq!(member.cell(), original.cell());
         assert_eq!(member.properties(), original.properties());
     }

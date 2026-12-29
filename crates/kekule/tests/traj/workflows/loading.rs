@@ -71,7 +71,7 @@ fn loading_detects_every_supported_format_and_retains_frame_order_and_topology()
         assert_eq!(trajectory.len(), 2, "{name}");
         for (frame, expected_x) in trajectory.iter().zip(first_xs) {
             assert_eq!(frame.positions().len(), topology.atom_count());
-            let actual_x = frame.positions().values().value()[0].x;
+            let actual_x = frame.positions().values()[0].x;
             assert!((actual_x - expected_x).abs() < 1.0e-6, "{name}: {actual_x}");
         }
     }
@@ -92,10 +92,10 @@ fn loading_retains_trr_cell_vectors_time_step_and_properties() {
         assert!(frame.cell().is_some());
         let velocities = frame.velocities().unwrap();
         let forces = frame.forces().unwrap();
-        assert_eq!(velocities.values().value().len(), 3);
-        assert_eq!(forces.values().value().len(), 3);
-        assert!((velocities.values().value()[0].x - (index + 0.5) * 0.1).abs() < 1.0e-6);
-        assert!((forces.values().value()[0].x - (index + 1.0) * 10.0).abs() < 1.0e-5);
+        assert_eq!(velocities.values().len(), 3);
+        assert_eq!(forces.values().len(), 3);
+        assert!((velocities.values()[0].x - (index + 0.5) * 0.1).abs() < 1.0e-6);
+        assert!((forces.values()[0].x - (index + 1.0) * 10.0).abs() < 1.0e-5);
         assert_eq!(frame.time().unwrap().as_ps(), index * 0.25);
         assert_eq!(frame.step(), Some(index as u64));
         assert_eq!(
@@ -195,14 +195,8 @@ fn loading_accepts_owned_topology_and_honors_format_units_and_sequential_limits(
     let owned = Arc::try_unwrap(linear_carbon_topology(1)).unwrap();
     let trajectory = read_structure_set(&input.0, owned, options).unwrap();
     assert_eq!(trajectory.len(), 2);
-    assert_eq!(
-        trajectory.get(0).unwrap().positions().values().value()[0].x,
-        1.0
-    );
-    assert_eq!(
-        trajectory.get(1).unwrap().positions().values().value()[0].x,
-        4.0
-    );
+    assert_eq!(trajectory.get(0).unwrap().positions().values()[0].x, 1.0);
+    assert_eq!(trajectory.get(1).unwrap().positions().values()[0].x, 4.0);
     for frame in trajectory.iter() {
         assert!(frame.cell().is_none());
         assert!(frame.velocities().is_none());

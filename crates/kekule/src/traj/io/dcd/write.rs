@@ -1,5 +1,6 @@
 use super::*;
 use crate::traj::trajectory::reason::Reason;
+use crate::units::ANGSTROM_PER_NM;
 
 /// Canonical DCD writer over one seekable stream.
 pub struct DcdWriter<W> {
@@ -38,7 +39,7 @@ impl<W: Write + Seek> DcdWriter<W> {
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the step
     /// sequence or `DELTA` does not fit the i32/f32 header or the time-policy
-    /// unit is not a time, [`TrajectoryIoErrorKind::LimitExceeded`] when the
+    /// unit is not a finite, positive time, [`TrajectoryIoErrorKind::LimitExceeded`] when the
     /// atom count is zero or exceeds `i32::MAX` or scratch cannot be reserved,
     /// and [`TrajectoryIoErrorKind::Io`] when writing the header fails.
     pub fn new(
@@ -387,7 +388,7 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
                 .with_source(error)
             })?;
         let positions = frame.positions().values();
-        for point in *positions.value() {
+        for point in positions {
             for value in [point.x * factor, point.y * factor, point.z * factor] {
                 if !value.is_finite() || !(value as f32).is_finite() {
                     return Err(codec_context(
@@ -413,7 +414,6 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
             })
             .transpose()?;
         let byte_len = positions
-            .value()
             .len()
             .checked_mul(4)
             .and_then(|len| u32::try_from(len).ok())
@@ -436,7 +436,7 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
         }
         for axis in 0..3 {
             self.axis.clear();
-            for point in *positions.value() {
+            for point in positions {
                 let value = match axis {
                     0 => point.x,
                     1 => point.y,
@@ -494,7 +494,7 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
 ///
 /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the step
 /// sequence or `DELTA` does not fit the i32/f32 header or the time-policy
-/// unit is not a time, and [`TrajectoryIoErrorKind::LimitExceeded`] when the
+/// unit is not a finite, positive time, and [`TrajectoryIoErrorKind::LimitExceeded`] when the
 /// atom count is zero or exceeds `i32::MAX`.
 pub(super) fn header_records(
     options: DcdWriteOptions,
@@ -624,16 +624,7 @@ pub(super) fn encode_cell(
             ),
         ));
     }
-    let [a, b, c] = cell.vectors().value_in(ANGSTROM).map_err(|error| {
-        codec_context(
-            TrajectoryIoErrorKind::InconsistentMetadata,
-            TrajectoryIoOperation::WriteFrame,
-            Some(FORMAT),
-            source_label,
-            Reason::new("The DCD cell unit is incompatible."),
-        )
-        .with_source(error)
-    })?;
+    let [a, b, c] = cell.vectors().map(|vector| vector * ANGSTROM_PER_NM);
     let [a, b, c] = standard_orientation([a, b, c], FORMAT, source_label)?;
     let length =
         |vector: Vector3| (vector.x * vector.x + vector.y * vector.y + vector.z * vector.z).sqrt();

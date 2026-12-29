@@ -19,7 +19,7 @@ use crate::structure::Positions;
 use crate::topology::edit::{EditAtomId, EditResidueId};
 use crate::topology::DraftHydrogenError;
 use crate::topology::{AtomSiteMetadata, CenterCarrier};
-use crate::units::{Length, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::Length;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod fusion;
@@ -339,7 +339,7 @@ impl StructureEditor {
         })
     }
 
-    /// Adds `atom` at `position` (any length unit) as a new molecule, with a
+    /// Adds `atom` at `position` (in nm) as a new molecule, with a
     /// chain and a residue `UNL` of its own; the atom is named by its element
     /// and `1` (`C1`). [`Self::add_hydrogens`] then completes it, so a carbon
     /// becomes methane. The chain's label is the first of `A`, `B`, …, `Z`,
@@ -352,7 +352,7 @@ impl StructureEditor {
     pub fn place_atom(
         &mut self,
         atom: Atom,
-        position: Quantity<Point3>,
+        position: Point3,
     ) -> Result<EditAtomId, PlacementError> {
         checked_point(position, None)?;
         let id = self.add_atom(atom, position)?;
@@ -557,7 +557,7 @@ impl StructureEditor {
     }
 
     /// Adds `fragment`'s whole capped molecule as a new molecule, its atoms
-    /// centered on `position` (any length unit) in the library's orientation,
+    /// centered on `position` (in nm) in the library's orientation,
     /// with a chain and a residue `UNL` of its own. Its ring atoms are named
     /// by element and locant (pyridine `N1`, `C2`, …, `C6`; naphthalene
     /// `C4A`), other heavy atoms by element and number, and hydrogens after
@@ -570,7 +570,7 @@ impl StructureEditor {
     pub fn place_fragment(
         &mut self,
         fragment: &Fragment,
-        position: Quantity<Point3>,
+        position: Point3,
     ) -> Result<PlacedFragment, PlacementError> {
         let target = checked_point(position, None)?;
         let points = fragment.points();
@@ -579,13 +579,12 @@ impl StructureEditor {
             sum + (*point - Point3::origin())
         }) / count;
         let shift = target - (Point3::origin() + centroid);
-        let positions = Positions::new(Quantity::new(
+        let positions = Positions::from_nm(
             points
                 .iter()
                 .map(|point| *point + shift)
                 .collect::<Vec<_>>(),
-            CANONICAL_LENGTH_UNIT,
-        ))
+        )
         .map_err(super::StructureError::from)?;
         let added = self.add_molecule(fragment.molecule().clone(), &positions)?;
         let residue = self.new_residue()?;
@@ -616,8 +615,7 @@ impl StructureEditor {
             .filter_map(|atom| self.topology.atom_slot(*atom).ok())
             .collect::<Vec<_>>();
         let rows = self.slots.positions.values();
-        rows.value()
-            .iter()
+        rows.iter()
             .enumerate()
             .take(self.topology.atom_slot_count())
             .filter(|(slot, point)| {
@@ -984,18 +982,14 @@ impl StructureEditor {
 
     /// The canonical draft position of a live atom.
     fn point(&self, atom: EditAtomId) -> Point3 {
-        self.position(atom)
-            .expect("live atoms have positions")
-            .into_unit(CANONICAL_LENGTH_UNIT)
-            .expect("positions are lengths")
-            .into_value()
+        self.position(atom).expect("live atoms have positions")
     }
 
     fn place_row(&mut self, atom: EditAtomId, point: Point3) {
         let slot = self.topology.atom_slot(atom).expect("live atom");
         self.slots
             .positions
-            .set(slot, Quantity::new(point, CANONICAL_LENGTH_UNIT))
+            .set(slot, point)
             .expect("placed positions are finite");
     }
 
@@ -1049,10 +1043,7 @@ const CLEAR_CONTACT: f64 = 0.2;
 const CLEARANCE_TIE: f64 = 1.0e-4;
 
 fn fragment_point(fragment: &Fragment, atom: AtomId) -> Point3 {
-    fragment
-        .position(atom)
-        .expect("a fragment atom")
-        .into_value()
+    fragment.position(atom).expect("a fragment atom")
 }
 
 /// The fragment's main substituent on its attachment atom among `kept`: a
@@ -1157,7 +1148,7 @@ fn draft_error(error: DraftHydrogenError, atom: EditAtomId) -> PlacementError {
     }
 }
 
-/// The ideal bond length in the canonical length unit.
+/// The ideal bond length in nm.
 fn bond_length(a: Element, b: Element, order: BondOrder) -> Result<f64, PlacementError> {
     ideal_bond_length(a, b, order)
         .map(Length::as_nm)

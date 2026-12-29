@@ -31,20 +31,20 @@ fn explicit(text: &str) -> Molecule {
 fn charges(molecule: &Molecule, iterations: u32) -> Vec<f64> {
     let options = GasteigerOptions::default().with_iterations(iterations);
     let charges = gasteiger_charges(molecule, options).unwrap();
-    assert_eq!(charges.atom_charges().value().len(), molecule.atom_count());
+    assert_eq!(charges.atom_charges().len(), molecule.atom_count());
     assert_eq!(
-        charges.implicit_hydrogen_charges().value().len(),
+        charges.implicit_hydrogen_charges().len(),
         molecule.atom_count()
     );
     for (atom, _) in molecule.atoms() {
         assert_eq!(
             charges.atom(atom).unwrap().as_e(),
-            charges.atom_charges().value()[atom.index()]
+            charges.atom_charges()[atom.index()]
         );
     }
     let absent = AtomId::new(u32::try_from(molecule.atom_count()).unwrap());
     assert!(charges.atom(absent).is_none());
-    charges.atom_charges().value().to_vec()
+    charges.atom_charges().to_vec()
 }
 
 fn close(actual: f64, expected: f64) {
@@ -68,11 +68,8 @@ fn one_iteration_of_methane_follows_the_table_by_hand() {
     let implicit = perceived("C");
     let result =
         gasteiger_charges(&implicit, GasteigerOptions::default().with_iterations(1)).unwrap();
-    close(result.atom_charges().value()[0], -4.0 * transfer);
-    close(
-        result.implicit_hydrogen_charges().value()[0],
-        4.0 * transfer,
-    );
+    close(result.atom_charges()[0], -4.0 * transfer);
+    close(result.implicit_hydrogen_charges()[0], 4.0 * transfer);
 }
 
 #[test]
@@ -96,12 +93,8 @@ fn charges_sum_to_the_formal_charge() {
         close(sum, formal);
         let implicit = perceived(text);
         let result = gasteiger_charges(&implicit, GasteigerOptions::default()).unwrap();
-        let sum: f64 = result.atom_charges().value().iter().sum::<f64>()
-            + result
-                .implicit_hydrogen_charges()
-                .value()
-                .iter()
-                .sum::<f64>();
+        let sum: f64 = result.atom_charges().iter().sum::<f64>()
+            + result.implicit_hydrogen_charges().iter().sum::<f64>();
         close(sum, formal);
     }
 }
@@ -124,17 +117,14 @@ fn implicit_hydrogens_take_the_charges_of_explicit_ones() {
         let molecule = explicit(text);
         let q = charges(&molecule, 12);
         for (atom, _) in implicit.atoms() {
-            close(q[atom.index()], result.atom_charges().value()[atom.index()]);
+            close(q[atom.index()], result.atom_charges()[atom.index()]);
             let hydrogens: f64 = molecule
                 .neighbors(atom)
                 .unwrap()
                 .filter(|&neighbour| neighbour.index() >= implicit.atom_count())
                 .map(|hydrogen| q[hydrogen.index()])
                 .sum();
-            close(
-                hydrogens,
-                result.implicit_hydrogen_charges().value()[atom.index()],
-            );
+            close(hydrogens, result.implicit_hydrogen_charges()[atom.index()]);
         }
     }
 }
@@ -181,7 +171,7 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         smiles::to_topology("[Na+].[Cl-]").unwrap(),
     )
     .unwrap();
-    assert_eq!(salt.charges().value(), &[1.0, -1.0]);
+    assert_eq!(salt.charges(), &[1.0, -1.0]);
 }
 
 #[test]

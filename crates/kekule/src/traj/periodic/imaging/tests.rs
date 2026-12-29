@@ -1,5 +1,4 @@
 use super::*;
-use crate::units::NANOMETER;
 
 #[test]
 fn nearest_images_match_exhaustive_cartesian_search_for_all_axis_flags() {
@@ -15,7 +14,7 @@ fn nearest_images_match_exhaustive_cartesian_search_for_all_axis_flags() {
     ] {
         for mask in 1..8 {
             let axes = std::array::from_fn(|axis| mask & (1 << axis) != 0);
-            let cell = PeriodicCell::new(Quantity::new(basis, NANOMETER), axes).unwrap();
+            let cell = PeriodicCell::new(basis, axes).unwrap();
             let lattice = frame_lattice(Some(cell), 7).unwrap();
             for geometry in 0..19 {
                 let delta = Vector3::new(
@@ -23,7 +22,7 @@ fn nearest_images_match_exhaustive_cartesian_search_for_all_axis_flags() {
                     f64::from((geometry * 11) % 29 - 14) / 9.0,
                     f64::from((geometry * 7) % 23 - 11) / 8.0,
                 );
-                let (nearest, images) = lattice.nearest_image_canonical(delta).unwrap();
+                let (nearest, images) = lattice.nearest_image(delta).unwrap();
                 let mut exhaustive = f64::INFINITY;
                 for a in -4..=4 {
                     for b in -4..=4 {
@@ -48,8 +47,7 @@ fn nearest_images_match_exhaustive_cartesian_search_for_all_axis_flags() {
                     assert!(axes[axis] || images[axis] == 0);
                 }
                 assert!(
-                    (nearest - (delta - lattice.cartesian_canonical(images.map(|n| n as f64))))
-                        .norm()
+                    (nearest - (delta - lattice.cartesian(images.map(|n| n as f64)))).norm()
                         < 1.0e-12
                 );
             }
@@ -59,14 +57,10 @@ fn nearest_images_match_exhaustive_cartesian_search_for_all_axis_flags() {
 
 #[test]
 fn rectangular_cells_use_independent_images_even_with_extreme_aspect_ratios() {
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(1.0, 1.0e-6, 1.0e6), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0e-6, 1.0e6), [true; 3]).unwrap();
     let lattice = frame_lattice(Some(cell), 0).unwrap();
     let (nearest, images) = lattice
-        .nearest_image_canonical(Vector3::new(1.25, 1.25e-6, 1.25e6))
+        .nearest_image(Vector3::new(1.25, 1.25e-6, 1.25e6))
         .unwrap();
     assert_eq!(images, [1; 3]);
     assert!((nearest.x - 0.25).abs() < 1.0e-14);
@@ -77,21 +71,18 @@ fn rectangular_cells_use_independent_images_even_with_extreme_aspect_ratios() {
 #[test]
 fn nearest_image_fails_explicitly_on_excessive_search_or_lost_integer_precision() {
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(1.0, 0.0, 0.0),
-                Vector3::new(0.99999, 1.0e-6, 0.0),
-                Vector3::new(0.0, 0.0, 1.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.99999, 1.0e-6, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        ],
         [true; 3],
     )
     .unwrap();
     let lattice = frame_lattice(Some(cell), 7).unwrap();
     let nearest_image = |delta| {
         lattice
-            .nearest_image_canonical(delta)
+            .nearest_image(delta)
             .map_err(|error| cell_error(error, 7))
     };
     assert!(matches!(

@@ -4,7 +4,7 @@
 
 use crate::parallel::{Progress, Run};
 use crate::structure::{AsStructureView, StructureSetRead, StructureView};
-use crate::units::{Length, Quantity};
+use crate::units::Length;
 
 use super::collection::{geometry_values, Measured};
 use super::{
@@ -29,7 +29,7 @@ use sealed::Token;
 ///
 /// - [`Pair`]: one moving view against one reference, one value.
 /// - [`Geometries`]: listed geometries of a set against one reference, one
-///   value per geometry in list order.
+///   value in nm per geometry in list order.
 /// - [`AllPairs`](crate::clustering::AllPairs): every unordered pair of
 ///   listed geometries, a [`DistanceMatrix`](crate::clustering::DistanceMatrix).
 ///
@@ -82,7 +82,7 @@ pub trait RmsdScope<'a>: sealed::Sealed {
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let at = |x: f64| -> Result<Structure, Box<dyn std::error::Error>> {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(1.0, 0.0, 0.0), Point3::new(0.0, 1.0, 0.0)];
-///     Ok(Structure::new(topology.clone(), Positions::new(Quantity::new(points, ANGSTROM))?)?)
+///     Ok(Structure::new(topology.clone(), Positions::from_angstrom(points)?)?)
 /// };
 /// let (moving, reference) = (at(0.3)?, at(0.0)?);
 /// let atoms = AtomSelection::all(topology.clone());
@@ -201,19 +201,18 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// use kekule::math::Point3;
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, NANOMETER};
 ///
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.1, 0.2, 0.3] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0), Point3::new(0.0, 0.1, 0.0)];
-///     set.push(Geometry::new(Positions::new(Quantity::new(points, NANOMETER))?), None)?;
+///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
 /// }
 /// let atoms = AtomSelection::all(topology);
 /// let all = rmsd(Geometries::new(&set, 0), &atoms, Default::default())?;
 /// let every_other = Geometries::new(&set, 0).indices((0..set.len()).step_by(2));
 /// let every_other = rmsd(every_other, &atoms, Default::default())?;
-/// assert_eq!(every_other.value(), &[all.value()[0], all.value()[2]]);
+/// assert_eq!(every_other, [all[0], all[2]]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub struct Geometries<'a> {
@@ -243,11 +242,7 @@ impl<'a> Geometries<'a> {
         self
     }
 
-    fn measure(
-        self,
-        measured: Measured<'_, '_>,
-        run: Run<'_>,
-    ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
+    fn measure(self, measured: Measured<'_, '_>, run: Run<'_>) -> Result<Vec<f64>, AlignmentError> {
         let indices = self
             .indices
             .unwrap_or_else(|| Box::new(0..self.reader.len()));
@@ -268,7 +263,7 @@ impl std::fmt::Debug for Geometries<'_> {
 impl sealed::Sealed for Geometries<'_> {}
 
 impl<'a> RmsdScope<'a> for Geometries<'a> {
-    type Output = Quantity<Vec<f64>>;
+    type Output = Vec<f64>;
     type Error = AlignmentError;
 
     fn direct(
@@ -277,7 +272,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
+    ) -> Result<Vec<f64>, AlignmentError> {
         self.measure(Measured::Direct(atoms, options), run)
     }
 
@@ -287,7 +282,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
+    ) -> Result<Vec<f64>, AlignmentError> {
         self.measure(Measured::Fitted(atoms, options), run)
     }
 
@@ -298,7 +293,7 @@ impl<'a> RmsdScope<'a> for Geometries<'a> {
         options: AlignedRmsdOptions<'_>,
         run: Run<'_>,
         _: Token,
-    ) -> Result<Quantity<Vec<f64>>, AlignmentError> {
+    ) -> Result<Vec<f64>, AlignmentError> {
         self.measure(Measured::Aligned(fit, measurement, options), run)
     }
 }
@@ -471,19 +466,18 @@ pub trait Superpose<'a>: sealed::Sealed {
 /// use kekule::math::Point3;
 /// use kekule::structure::{Positions, Geometry, StructureSet};
 /// use kekule::topology::AtomSelection;
-/// use kekule::units::{Quantity, NANOMETER};
 ///
 /// let topology = kekule::smiles::to_topology("CCO")?;
 /// let mut set = StructureSet::new(topology.clone());
 /// for x in [0.0, 0.5] {
 ///     let points = [Point3::new(x, 0.0, 0.0), Point3::new(x + 0.1, 0.0, 0.0), Point3::new(x, 0.1, 0.0)];
-///     set.push(Geometry::new(Positions::new(Quantity::new(points, NANOMETER))?), None)?;
+///     set.push(Geometry::new(Positions::from_nm(points)?), None)?;
 /// }
 /// let atoms = AtomSelection::all(topology);
 /// let report = superpose(&mut set, 0, &atoms, Default::default())?;
 /// assert_eq!(report.len(), 2);
 /// let after = rmsd(Geometries::new(&set, 0), &atoms, Default::default())?;
-/// assert!(after.value()[1] < 1.0e-12);
+/// assert!(after[1] < 1.0e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///

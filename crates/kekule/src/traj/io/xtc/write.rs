@@ -249,16 +249,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
                         ),
                     ));
                 }
-                let vectors = cell.vectors().value_in(NANOMETER).map_err(|error| {
-                    codec_context(
-                        TrajectoryIoErrorKind::InconsistentMetadata,
-                        TrajectoryIoOperation::WriteFrame,
-                        Some(FORMAT),
-                        &self.source_label,
-                        Reason::new("The XTC cell unit is incompatible."),
-                    )
-                    .with_source(error)
-                })?;
+                let vectors = cell.vectors();
                 let vectors = standard_orientation(vectors, FORMAT, &self.source_label)?;
                 for (target, value) in boxvec.iter_mut().zip(
                     vectors
@@ -288,20 +279,7 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
             }
         }
         let positions = frame.positions().values();
-        let factor = positions
-            .unit()
-            .conversion_factor_to(NANOMETER)
-            .map_err(|error| {
-                codec_context(
-                    TrajectoryIoErrorKind::InconsistentMetadata,
-                    TrajectoryIoOperation::WriteFrame,
-                    Some(FORMAT),
-                    &self.source_label,
-                    Reason::new("The XTC position unit is incompatible."),
-                )
-                .with_source(error)
-            })?;
-        let atom_count = positions.value().len();
+        let atom_count = positions.len();
         // Compressed frames store coordinates as integers relative to each
         // axis's minimum, so both the scaled values and their per-axis spans
         // must stay within GROMACS's range.
@@ -333,11 +311,8 @@ impl<W: Write> TrajectoryWriter for XtcWriter<W> {
         }
         let mut minimum = [i64::MAX; 3];
         let mut maximum = [i64::MIN; 3];
-        for point in *positions.value() {
-            for (axis, value) in [point.x * factor, point.y * factor, point.z * factor]
-                .into_iter()
-                .enumerate()
-            {
+        for point in positions {
+            for (axis, value) in [point.x, point.y, point.z].into_iter().enumerate() {
                 let value = finite_f32(value, &self.source_label, "position")?;
                 if compressed {
                     // GROMACS scales in f32 and rounds half away from zero.

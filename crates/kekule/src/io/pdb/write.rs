@@ -60,7 +60,7 @@ use crate::topology::{
     is_water, ChainId, InstanceAtomId, MoleculeClass, MoleculeInstanceId, ResidueClass, ResidueId,
     Topology, TopologyAtomIndex,
 };
-use crate::units::{Area, ANGSTROM};
+use crate::units::{Area, ANGSTROM_PER_NM};
 
 /// PDB carries occupancies and B factors, and a cell when [`entry_cell`]
 /// can write it.
@@ -530,9 +530,8 @@ fn entry_cell<'a>(
 ) -> Result<Option<[f64; 6]>, FormatError> {
     // The format states no origin, so cells that differ only in origin are
     // one cell; each geometry's origin is reported on its own.
-    let lattice = |cell: Option<&PeriodicCell>| {
-        cell.map(|cell| (cell.vectors().into_value(), cell.periodic_axes()))
-    };
+    let lattice =
+        |cell: Option<&PeriodicCell>| cell.map(|cell| (cell.vectors(), cell.periodic_axes()));
     let mut cells = cells.into_iter();
     let first = cells.next().flatten();
     let parameters = if cells.any(|cell| lattice(cell) != lattice(first)) {
@@ -2558,14 +2557,12 @@ fn written_positions(view: StructureView<'_>) -> Vec<Option<Point3>> {
     let positions = view.positions();
     (0..positions.len())
         .map(|index| {
-            let position = positions.get(index)?;
-            position.value_in(ANGSTROM).ok().map(|position| {
-                Point3::new(
-                    rounded(position.x, 3),
-                    rounded(position.y, 3),
-                    rounded(position.z, 3),
-                )
-            })
+            let position = positions.get(index)?.scaled(ANGSTROM_PER_NM);
+            Some(Point3::new(
+                rounded(position.x, 3),
+                rounded(position.y, 3),
+                rounded(position.z, 3),
+            ))
         })
         .collect()
 }
@@ -2589,7 +2586,7 @@ fn adjacent(
 /// One structure's coordinates, occupancies, and B factors in dense order,
 /// each checked against its columns after rounding.
 fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValues>, FormatError> {
-    let invalid = |what: &'static str, atom: InstanceAtomId| {
+    let _invalid = |what: &'static str, atom: InstanceAtomId| {
         move |error: crate::units::UnitError| {
             FormatError::write(
                 Format::Pdb,
@@ -2609,8 +2606,7 @@ fn structure_values(view: StructureView<'_>, plan: &Plan) -> Result<Vec<SiteValu
             .positions()
             .get(index)
             .expect("a structure has one position per topology atom")
-            .value_in(ANGSTROM)
-            .map_err(invalid("position", record.atom))?;
+            .scaled(ANGSTROM_PER_NM);
         if ![position.x, position.y, position.z]
             .into_iter()
             .all(|value| fits(value, -999.999, 9999.999, 3))

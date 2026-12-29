@@ -16,7 +16,7 @@ use kekule::traj::{
     FrameBuffer, FrameView, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError,
     TrajectoryIoErrorKind, TrajectoryIoOperation, TrajectoryReader,
 };
-use kekule::units::{Quantity, Time, CANONICAL_TIME_UNIT};
+use kekule::units::Time;
 
 /// A set's geometry as it leaves the set, carrying its row's cells as owner
 /// values, as a frame streamed from the set does.
@@ -148,9 +148,7 @@ pub(crate) fn time_ordered(
     for (index, frame) in frames.into_iter().enumerate() {
         if index == 0 {
             let axis = TimeAxis::new(
-                frame
-                    .time
-                    .map(|_| Quantity::new(Vec::new(), CANONICAL_TIME_UNIT)),
+                frame.time.map(|_| Vec::new()),
                 frame.step.map(|_| Vec::new()),
             )
             .unwrap();
@@ -298,7 +296,6 @@ pub(crate) fn x_coordinates(buffer: &FrameBuffer) -> Vec<f64> {
     buffer
         .positions()
         .values()
-        .value()
         .iter()
         .map(|point| point.x)
         .collect()

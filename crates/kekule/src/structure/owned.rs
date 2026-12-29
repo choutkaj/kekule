@@ -5,7 +5,6 @@ use crate::molecule::Molecule;
 use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
 use crate::topology::{AtomSelection, InstanceAtomId, Topology, TopologyAtomIndex};
-use crate::units::Quantity;
 
 use super::builder::StructureBuilder;
 use super::geometry_validation::is_bound;
@@ -39,14 +38,14 @@ use super::{subset_rows, DenseArrayError, Geometry, GeometryMut, Positions, Stru
 ///     structure::{Structure, Positions}, units::{Quantity, NANOMETER}};
 /// let mut structure = Structure::new(smiles::to_topology("O")?, Positions::zeros(1))?;
 /// let cell = PeriodicCell::orthorhombic(
-///     Quantity::new(Vector3::new(1.0, 2.0, 3.0), NANOMETER), [true; 3])?;
+///     Vector3::new(1.0, 2.0, 3.0), [true; 3])?;
 /// structure.geometry_mut().set_cell(Some(cell));
 /// // A quarter turn about z moves the positions and the cell.
 /// let turn = Matrix3::from_columns(
 ///     Vector3::new(0.0, 1.0, 0.0), Vector3::new(-1.0, 0.0, 0.0), Vector3::new(0.0, 0.0, 1.0));
-/// let still = Quantity::new(Vector3::zero(), NANOMETER);
+/// let still = Vector3::zero();
 /// structure.geometry_mut().apply_rigid_transform(&RigidTransform::new(turn, still)?)?;
-/// let [a, b, _] = structure.cell().unwrap().vectors().into_value();
+/// let [a, b, _] = structure.cell().unwrap().vectors();
 /// assert_eq!((a, b), (Vector3::new(0.0, 1.0, 0.0), Vector3::new(-2.0, 0.0, 0.0)));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -236,7 +235,7 @@ impl Structure {
     }
 
     /// The position of one atom, or `None` when `atom` is not in the topology.
-    pub fn position(&self, atom: InstanceAtomId) -> Option<Quantity<Point3>> {
+    pub fn position(&self, atom: InstanceAtomId) -> Option<Point3> {
         self.as_structure_view().position(atom)
     }
 
@@ -256,19 +255,18 @@ impl Structure {
         self.as_structure_view().atoms()
     }
 
-    /// Replaces the position of one atom, accepting any length unit.
+    /// Replaces the position of one atom, in nm.
     ///
     /// The structure is unchanged when an error is returned.
     ///
     /// # Errors
     ///
     /// Returns [`StructureError::InvalidAtomId`] when `atom` is not in the topology
-    /// and [`StructureError::Unit`] or [`StructureError::Positions`] when the unit
-    /// is not a length or the converted position is not finite.
+    /// and [`StructureError::Positions`] when the position is not finite.
     pub fn set_position(
         &mut self,
         atom: InstanceAtomId,
-        position: Quantity<Point3>,
+        position: Point3,
     ) -> Result<(), StructureError> {
         let index = atom_index(&self.topology, atom)?;
         self.geometry.set_position_at(index, position)
@@ -278,16 +276,13 @@ impl Structure {
     /// last value. Only the batch is staged, never the complete array.
     pub fn set_atom_positions(
         &mut self,
-        values: impl IntoIterator<Item = (InstanceAtomId, Quantity<Point3>)>,
+        values: impl IntoIterator<Item = (InstanceAtomId, Point3)>,
     ) -> Result<(), StructureError> {
         let staged = values
             .into_iter()
             .map(|(atom, position)| {
                 let index = atom_index(&self.topology, atom)?.index();
-                let point = position
-                    .into_unit(crate::units::CANONICAL_LENGTH_UNIT)
-                    .map_err(DenseArrayError::from)?
-                    .into_value();
+                let point = position;
                 if !point.is_finite() {
                     return Err(DenseArrayError::NonFinite { index }.into());
                 }

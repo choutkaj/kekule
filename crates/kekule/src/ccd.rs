@@ -34,7 +34,7 @@ use std::sync::{Arc, OnceLock};
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, SourceLocation};
 use crate::math::Point3;
 use crate::molecule::{Element, StereoDescriptor};
-use crate::units::{Quantity, ANGSTROM};
+use crate::units::Length;
 
 use crate::cif::{MmcifBlock, MmcifDocument};
 
@@ -209,8 +209,10 @@ impl ComponentAtom {
 
     /// The atom's position in one coordinate set, or `None` when the
     /// dictionary gives none or flags the set as missing.
-    pub fn position(&self, coordinates: ComponentCoordinates) -> Option<Quantity<Point3>> {
-        self.positions[coordinates.index()].map(|point| Quantity::new(point, ANGSTROM))
+    pub fn position(&self, coordinates: ComponentCoordinates) -> Option<Point3> {
+        let nm = Length::from_angstrom(1.0).as_nm();
+        self.positions[coordinates.index()]
+            .map(|point| Point3::new(point.x * nm, point.y * nm, point.z * nm))
     }
 
     fn is_named(&self, name: &str) -> bool {

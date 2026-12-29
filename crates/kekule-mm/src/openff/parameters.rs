@@ -425,7 +425,7 @@ impl ParameterizedTopology {
     /// let sodium = smiles::to_topology("[Na+]")?;
     /// let parameters = rosemary.parameterize(sodium, ChargeMethod::LibraryOnly)?;
     /// let charges = parameters.to_partial_charges()?;
-    /// assert_eq!(charges.charges().value(), &[1.0]);
+    /// assert_eq!(charges.charges(), &[1.0]);
     /// assert_eq!(charges.origins()[0].model().as_str(), "openff.library");
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -439,7 +439,7 @@ impl ParameterizedTopology {
     pub fn to_partial_charges(&self) -> Result<PartialCharges, ChargeError> {
         PartialCharges::from_instances(
             Arc::clone(&self.topology),
-            self.charges.clone(),
+            self.charges.value().clone(),
             self.charge_origins.clone(),
         )
     }

@@ -695,9 +695,9 @@ pub fn write_structure_set(
 /// use kekule::traj::TrajectoryFormat;
 /// # let topology = kekule::smiles::to_topology("[He]")?;
 /// # let points = vec![Point3::new(1.5, 0.0, 0.0)];
-/// # let geometry = Geometry::new(Positions::from_vec(Quantity::new(points, ANGSTROM))?);
+/// # let geometry = Geometry::new(Positions::from_angstrom(points)?);
 /// # let mut set = StructureSet::new(topology);
-/// # set.set_order(Some(Order::Time(TimeAxis::new(Some(Quantity::new(Vec::new(), PICOSECOND)), Some(Vec::new()))?)))?;
+/// # set.set_order(Some(Order::Time(TimeAxis::new(Some(Vec::new()), Some(Vec::new()))?)))?;
 /// # set.push(geometry, Some(OrderPlace::Time { time: Some(Time::from_ps(0.0)), step: Some(0) }))?;
 ///
 /// // A frame with a time, as read from XTC, written as DCD without it.

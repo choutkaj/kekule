@@ -16,7 +16,6 @@ use kekule::topology::{
     AtomSelection, InstanceAtomId, MoleculeInstanceId, Topology, TopologyAtomIndex,
     TopologyBondIndex,
 };
-use kekule::units::{Quantity, NANOMETER};
 
 const ATOM0: TopologyAtomIndex = TopologyAtomIndex::new(0);
 const BOND0: TopologyBondIndex = TopologyBondIndex::new(0);
@@ -37,11 +36,7 @@ fn carbon_monoxide() -> (Structure, InstanceAtomId) {
     editor.add_bond(carbon, oxygen, BondOrder::Single).unwrap();
     let topology = Arc::new(Topology::from_molecule(editor.finish().unwrap()).unwrap());
     let instance = MoleculeInstanceId::new(0);
-    let positions = Positions::new(Quantity::new(
-        [Point3::origin(), Point3::new(1.0, 0.0, 0.0)],
-        NANOMETER,
-    ))
-    .unwrap();
+    let positions = Positions::from_nm([Point3::origin(), Point3::new(1.0, 0.0, 0.0)]).unwrap();
     (
         Structure::new(topology, positions).unwrap(),
         InstanceAtomId::new(instance, carbon),
@@ -113,7 +108,7 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
             .is_err());
         assert_eq!(member.properties(), &properties);
         assert_eq!(
-            member.set_positions(Quantity::new(vec![Point3::origin(); 3], NANOMETER)),
+            member.set_positions(&[Point3::origin(); 3]),
             Err(StructureError::Positions(Box::new(
                 DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 3))
             )))

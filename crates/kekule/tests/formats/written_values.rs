@@ -88,7 +88,7 @@ fn b_factors_are_written_without_conversion_noise() {
         .unwrap();
     let factors = |read: &StructureInterpretation| {
         let factors = read.structure().b_factors().unwrap();
-        factors.into_value().to_vec()
+        factors.to_vec()
     };
     assert_eq!(factors(&read), factors(&source));
 }

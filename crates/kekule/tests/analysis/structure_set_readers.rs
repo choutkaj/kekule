@@ -28,7 +28,7 @@ use kekule::traj::io::{
     TrajectoryWriteOptions,
 };
 use kekule::traj::{FitReference, Processed, ProcessingSteps, TrajectoryFormat, TrajectoryIoError};
-use kekule::units::{Length, Quantity, NANOMETER, PICOSECOND};
+use kekule::units::Length;
 
 const ATOMS: usize = 6;
 
@@ -42,11 +42,7 @@ fn points(index: usize) -> Vec<Point3> {
         Vector3::new(-sin, cos, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
     );
-    let transform = RigidTransform::new(
-        rotation,
-        Quantity::new(Vector3::new(angle, -0.5 * angle, 0.2), NANOMETER),
-    )
-    .unwrap();
+    let transform = RigidTransform::new(rotation, Vector3::new(angle, -0.5 * angle, 0.2)).unwrap();
     let fold = if index.is_multiple_of(2) { 0.25 } else { -0.25 };
     (0..ATOMS)
         .map(|atom| {
@@ -63,16 +59,10 @@ fn points(index: usize) -> Vec<Point3> {
 /// Ten timed frames of a six-carbon chain.
 fn trajectory() -> StructureSet {
     let topology = kekule::smiles::to_topology(&"C".repeat(ATOMS)).unwrap();
-    let frames = (0..10).map(|index| {
-        Geometry::new(Positions::new(Quantity::new(points(index), NANOMETER)).unwrap())
-    });
+    let frames = (0..10).map(|index| Geometry::new(Positions::from_nm(points(index)).unwrap()));
     let mut set = StructureSet::from_geometries(topology, frames).unwrap();
     let times = (0..10).map(|index| 2.0 * index as f64).collect();
-    let axis = TimeAxis::new(
-        Some(Quantity::new(times, PICOSECOND)),
-        Some((0..10).collect()),
-    )
-    .unwrap();
+    let axis = TimeAxis::new(Some(times), Some((0..10).collect())).unwrap();
     set.set_order(Some(Order::Time(axis))).unwrap();
     set
 }
@@ -138,8 +128,12 @@ fn groups(topology: &Arc<Topology>) -> (Vec<AtomSelection>, Vec<(usize, usize)>)
     (groups, vec![(0, 1), (2, 0), (1, 2)])
 }
 
-fn bits(values: &[f64]) -> Vec<u64> {
-    values.iter().map(|value| value.to_bits()).collect()
+fn bits(values: impl AsRef<[f64]>) -> Vec<u64> {
+    values
+        .as_ref()
+        .iter()
+        .map(|value| value.to_bits())
+        .collect()
 }
 
 const CUTOFF: f64 = 0.45;
@@ -157,7 +151,7 @@ fn statistics_match(read: &StructureSet, held: &StructureSet, log_weights: Optio
             read.rmsf(&atoms, log_weights).unwrap(),
             held.rmsf(&atoms, log_weights).unwrap(),
         );
-        assert_eq!(bits(read.values().value()), bits(held.values().value()));
+        assert_eq!(bits(read.values()), bits(held.values()));
         assert_eq!(read.observation_count(), held.observation_count());
         assert_eq!(read.total_weight().to_bits(), held.total_weight().to_bits());
     }
@@ -213,18 +207,12 @@ fn statistics_over_a_reader_equal_the_set_in_memory() {
     let selected = memory.select(listed).unwrap();
     let selected_weights = listed.map(|geometry| log_weights[geometry]);
     assert_eq!(
-        bits(
-            file.rmsf(&atoms, Some(&only_listed))
-                .unwrap()
-                .values()
-                .value()
-        ),
+        bits(file.rmsf(&atoms, Some(&only_listed)).unwrap().values()),
         bits(
             selected
                 .rmsf(&atoms, Some(&selected_weights))
                 .unwrap()
                 .values()
-                .value()
         )
     );
 }
@@ -250,7 +238,7 @@ fn split_observations_of_a_reader_merge_into_the_whole() {
     let merged = first.finish().unwrap();
     let whole = memory.rmsf(&atoms, None).unwrap();
     assert_eq!(merged.observation_count(), whole.observation_count());
-    for (merged, whole) in merged.values().value().iter().zip(whole.values().value()) {
+    for (merged, whole) in merged.values().iter().zip(whole.values()) {
         assert!((merged - whole).abs() < 1.0e-12);
     }
 }
@@ -268,7 +256,7 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
         .with_measurement_weighting(Weighting::Explicit(&pair_weights));
     let structure = Structure::new(
         Arc::clone(&topology),
-        Positions::new(Quantity::new(points(11), NANOMETER)).unwrap(),
+        Positions::from_nm(points(11)).unwrap(),
     )
     .unwrap();
 
@@ -277,20 +265,12 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
     let held_structure = rmsd(Geometries::new(&memory, &structure), &fit, options).unwrap();
     // A set read from a file measures every geometry as the set in memory.
     assert_eq!(
-        bits(
-            rmsd(Geometries::new(&file, 3), &fit, options)
-                .unwrap()
-                .value()
-        ),
-        bits(held.value())
+        bits(rmsd(Geometries::new(&file, 3), &fit, options).unwrap()),
+        bits(&held)
     );
     assert_eq!(
-        bits(
-            aligned_rmsd(Geometries::new(&file, 3), &fit, &measured, aligned)
-                .unwrap()
-                .value()
-        ),
-        bits(held_aligned.value())
+        bits(aligned_rmsd(Geometries::new(&file, 3), &fit, &measured, aligned).unwrap()),
+        bits(&held_aligned)
     );
     assert!(matches!(
         rmsd(Geometries::new(&file, 10), &fit, options),
@@ -299,7 +279,7 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
     let listed = [9, 0, 3, 3, 6];
     for reader in [&file as &dyn StructureSetRead, &memory] {
         let read = rmsd(Geometries::new(reader, 3).indices(0..10), &fit, options).unwrap();
-        assert_eq!(bits(read.value()), bits(held.value()));
+        assert_eq!(bits(read), bits(&held));
         let read = aligned_rmsd(
             Geometries::new(reader, 3).indices(0..10),
             &fit,
@@ -307,7 +287,7 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
             aligned,
         )
         .unwrap();
-        assert_eq!(bits(read.value()), bits(held_aligned.value()));
+        assert_eq!(bits(read), bits(&held_aligned));
         let read = rmsd(
             Geometries::new(reader, &structure).indices(listed),
             &fit,
@@ -315,8 +295,8 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
         )
         .unwrap();
         assert_eq!(
-            bits(read.value()),
-            listed.map(|index| held_structure.value()[index].to_bits())
+            bits(read),
+            listed.map(|index| held_structure[index].to_bits())
         );
         let cancelled = Cancellation::new(|| true);
         assert!(matches!(
@@ -358,7 +338,7 @@ fn rmsd_of_listed_geometries_equals_the_set_in_memory() {
             options,
         )
         .unwrap();
-        assert!(none.value().is_empty());
+        assert!(none.is_empty());
     }
     assert!(matches!(
         rmsd(Geometries::new(&file, 10).indices([0]), &fit, options),

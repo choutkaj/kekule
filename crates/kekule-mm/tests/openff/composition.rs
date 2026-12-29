@@ -365,7 +365,7 @@ impl kekule::charges::ChargeModel for Zeros {
             self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let atoms = definition.molecule().atom_count();
             Ok::<_, std::convert::Infallible>(DefinitionCharges::new(
-                kekule::units::Quantity::new(vec![0.0; atoms], ELEMENTARY_CHARGE),
+                vec![0.0; atoms],
                 ChargeOrigin::new(self.name()),
             ))
         })
@@ -439,12 +439,8 @@ fn supplied_charges_replace_library_charges_for_every_atom() {
     let topology = smiles::to_topology("[H]O[H].[H]O[H]").unwrap();
     let origin = ChargeOrigin::new(ChargeModelName::from_static("test.supplied"));
     let values = vec![0.3, -0.6, 0.3, 0.35, -0.7, 0.35];
-    let charges = PartialCharges::from_values(
-        Arc::clone(&topology),
-        kekule::units::Quantity::new(values.clone(), ELEMENTARY_CHARGE),
-        origin,
-    )
-    .unwrap();
+    let charges =
+        PartialCharges::from_values(Arc::clone(&topology), values.clone(), origin).unwrap();
     let p = ff
         .parameterize(Arc::clone(&topology), ChargeMethod::Supplied(&charges))
         .unwrap();

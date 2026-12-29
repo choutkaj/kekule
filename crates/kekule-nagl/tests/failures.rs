@@ -134,11 +134,11 @@ mod ash {
         let assigned = charges::assign(&ash, topology.clone()).unwrap();
         let direct = ash.assign_charges(&explicit("O")).unwrap();
         assert_eq!(
-            &assigned.charges().value()[..3],
+            &assigned.charges()[..3],
             direct.charges().value().as_slice()
         );
         assert_eq!(
-            &assigned.charges().value()[12..],
+            &assigned.charges()[12..],
             direct.charges().value().as_slice()
         );
         assert_eq!(assigned.origins().len(), 3);

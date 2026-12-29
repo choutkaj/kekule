@@ -15,7 +15,7 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, Time, NANOMETER};
+use kekule::units::{Time, NANOMETER};
 use sha2::{Digest, Sha256};
 
 use crate::support;
@@ -36,20 +36,14 @@ fn source_frame(topology: &Arc<Topology>, shift: f64, step: u64) -> FrameBuffer 
             )
         })
         .collect::<Vec<_>>();
-    frame
-        .geometry_mut()
-        .set_positions(Quantity::new(positions, NANOMETER))
-        .unwrap();
+    frame.geometry_mut().set_positions(&positions).unwrap();
     frame.geometry_mut().set_cell(Some(
         PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(2.0, 0.0, 0.0),
-                    Vector3::new(0.1, 2.1, 0.0),
-                    Vector3::new(0.2, 0.3, 2.2),
-                ],
-                NANOMETER,
-            ),
+            [
+                Vector3::new(2.0, 0.0, 0.0),
+                Vector3::new(0.1, 2.1, 0.0),
+                Vector3::new(0.2, 0.3, 2.2),
+            ],
             [true; 3],
         )
         .unwrap(),
@@ -129,16 +123,13 @@ fn xtc_rejects_cells_degenerate_after_f32_rounding_before_appending_bytes() {
     let before = writer.writer().clone();
     frame.geometry_mut().set_cell(Some(
         PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(1.0, 0.0, 0.0),
-                    Vector3::new(0.0, 1.0, 0.0),
-                    // Just above the smallest volume a cell may have; f32
-                    // rounds it to that volume.
-                    Vector3::new(0.0, 0.0, f64::EPSILON * (1.0 + 2.0_f64.powi(-30))),
-                ],
-                NANOMETER,
-            ),
+            [
+                Vector3::new(1.0, 0.0, 0.0),
+                Vector3::new(0.0, 1.0, 0.0),
+                // Just above the smallest volume a cell may have; f32
+                // rounds it to that volume.
+                Vector3::new(0.0, 0.0, f64::EPSILON * (1.0 + 2.0_f64.powi(-30))),
+            ],
             [true; 3],
         )
         .unwrap(),
@@ -186,8 +177,8 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
                 if step == 1 {
                     frame
                         .geometry_mut()
-                        .set_positions(Quantity::new(
-                            (0..atom_count)
+                        .set_positions(
+                            &(0..atom_count)
                                 .map(|i| {
                                     Point3::new(
                                         (i * 37 % 101) as f64,
@@ -196,8 +187,7 @@ fn xtc_aggregate_scratch_is_bounded_for_small_compressed_and_indexed_reads() {
                                     )
                                 })
                                 .collect::<Vec<_>>(),
-                            NANOMETER,
-                        ))
+                        )
                         .unwrap();
                 }
                 let mut writer = XtcWriter::new(
@@ -379,7 +369,7 @@ fn xtc_round_trips_small_and_compressed_frames_with_both_magic_variants() {
         .unwrap();
         support::assert_rejects_unrelated_buffer(&mut reader);
         let mut destination = FrameBuffer::new(Arc::clone(&topology));
-        let pointer = destination.positions().values().value().as_ptr();
+        let pointer = destination.positions().values().as_ptr();
         assert!(reader.read_next(&mut destination).unwrap());
         let expected = (0..atom_count)
             .map(|index| 0.1 * index as f64)
@@ -393,7 +383,7 @@ fn xtc_round_trips_small_and_compressed_frames_with_both_magic_variants() {
             .map(|index| 0.1 * index as f64 + 0.01)
             .collect::<Vec<_>>();
         assert_x_close(&destination, &expected, 0.0011);
-        assert_eq!(destination.positions().values().value().as_ptr(), pointer);
+        assert_eq!(destination.positions().values().as_ptr(), pointer);
         assert!(!reader.read_next(&mut destination).unwrap());
 
         let mut indexed = IndexedXtcReader::new(
@@ -431,7 +421,7 @@ fn xtc_round_trips_frames_whose_packed_integers_exceed_64_bits() {
     let mut frame = source_frame(&topology, 0.0, 3);
     frame
         .geometry_mut()
-        .set_positions(Quantity::new(positions.clone(), NANOMETER))
+        .set_positions(&positions.clone())
         .unwrap();
     for magic in [XtcMagic::Xtc1995, XtcMagic::Xtc2023] {
         let options = XtcWriteOptions::default()
@@ -454,7 +444,7 @@ fn xtc_round_trips_frames_whose_packed_integers_exceed_64_bits() {
         let mut destination = reader.frame_buffer();
         assert!(reader.read_next(&mut destination).unwrap());
         assert_eq!(
-            *destination.positions().values().value(),
+            destination.positions().values(),
             &positions[..],
             "{magic:?}"
         );
@@ -967,10 +957,7 @@ fn xtc_writer_bounds_scaled_coordinates_and_axis_spans_like_gromacs() {
         let positions = (0..topology.atom_count())
             .map(|atom| Point3::new(if atom == 0 { first } else { rest }, 0.0, 0.0))
             .collect::<Vec<_>>();
-        frame
-            .geometry_mut()
-            .set_positions(Quantity::new(positions, NANOMETER))
-            .unwrap();
+        frame.geometry_mut().set_positions(&positions).unwrap();
         frame
     };
     for (first, rest, rejection) in [
@@ -1133,14 +1120,11 @@ fn xtc_writer_refuses_cells_outside_the_gromacs_orientation() {
     let mut frame = source_frame(&topology, 0.0, 0);
     frame.geometry_mut().set_cell(Some(
         PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(0.0, 2.0, 0.0),
-                    Vector3::new(-2.0, 0.0, 0.0),
-                    Vector3::new(0.0, 0.0, 2.0),
-                ],
-                NANOMETER,
-            ),
+            [
+                Vector3::new(0.0, 2.0, 0.0),
+                Vector3::new(-2.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 2.0),
+            ],
             [true; 3],
         )
         .unwrap(),

@@ -334,7 +334,7 @@ impl FittedAtoms {
                     .map(|position| {
                         tracker.poll()?;
                         visit_geometry(reader, members[position], ClusteringError::Read, |view| {
-                            let points = *view.positions().values().value();
+                            let points = view.positions().values();
                             let points = self
                                 .fitted
                                 .iter()

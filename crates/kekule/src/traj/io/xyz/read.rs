@@ -223,10 +223,10 @@ impl<R: BufRead> XyzReader<R> {
 
     pub(super) fn publish(&self, destination: &mut FrameBuffer) -> Result<(), TrajectoryIoError> {
         destination
-            .replace_from_data(FrameData::new(Quantity::new(
+            .replace_from_data(FrameData::scaled(
                 self.positions.as_slice(),
-                self.options.length_unit,
-            )))
+                self.options.length_unit_scale(),
+            ))
             .map_err(Into::into)
     }
 }

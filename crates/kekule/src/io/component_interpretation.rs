@@ -502,8 +502,8 @@ fn build_molecule(
     }
     canonicalize_molecule_for_publication(&mut editor, Some(&staged), &[])
         .map_err(|error| failed().with_source(error))?;
-    let positions = Positions::from_vec(Quantity::new(points, ANGSTROM))
-        .map_err(|error| failed().with_source(error))?;
+    let positions =
+        Positions::from_angstrom(points).map_err(|error| failed().with_source(error))?;
     let (snapshot, _) = editor.snapshot();
     match snapshot.clone().perceive() {
         Err(error) if error.kind() == PerceptionErrorKind::InvalidValence => {

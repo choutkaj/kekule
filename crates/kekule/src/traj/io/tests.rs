@@ -49,13 +49,12 @@ fn index_hard_capacity_uses_the_smallest_configured_bound() {
 fn a_clone_of_a_set_over_a_file_reads_nothing() {
     use crate::math::Point3;
     use crate::structure::{Geometry, Positions, StructureSet, StructureSetRead};
-    use crate::units::{Quantity, NANOMETER};
 
     let topology = crate::smiles::to_topology("CC").unwrap();
     let mut set = StructureSet::new(std::sync::Arc::clone(&topology));
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];
-        let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+        let positions = Positions::from_nm(points).unwrap();
         set.push(Geometry::new(positions), None).unwrap();
     }
     let path = std::env::temp_dir().join(format!(
@@ -106,7 +105,7 @@ fn a_release_waits_for_the_reads_running() {
         Geometry, Positions, StructureSet, StructureSetRead, StructureSetReadError,
     };
     use crate::traj::TrajectoryIoErrorKind;
-    use crate::units::{Quantity, NANOMETER};
+
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc};
     use std::time::Duration;
@@ -115,7 +114,7 @@ fn a_release_waits_for_the_reads_running() {
     let mut set = StructureSet::new(Arc::clone(&topology));
     for shift in [0.0, 0.1, 0.2] {
         let points = vec![Point3::new(shift, 0.0, 0.0), Point3::new(0.15, shift, 0.0)];
-        let positions = Positions::new(Quantity::new(points, NANOMETER)).unwrap();
+        let positions = Positions::from_nm(points).unwrap();
         set.push(Geometry::new(positions), None).unwrap();
     }
     let path =

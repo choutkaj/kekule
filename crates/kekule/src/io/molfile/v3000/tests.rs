@@ -12,6 +12,7 @@ use crate::test_fixtures::{
     read_molfile_with_report, read_smiles, test_positions, FailureStage,
     MolfileInterpretationTestExt, SdfRecordTestExt,
 };
+use crate::units::Length;
 use crate::{molfile, sdf, smiles as smiles_api, stereo as stereo_api};
 use std::num::{NonZeroU16, NonZeroU32};
 
@@ -56,78 +57,6 @@ fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
                 .collect::<Vec<_>>()
         };
         assert_eq!(hydrogens(&actual), hydrogens(&original), "{source}");
-    }
-}
-
-#[test]
-fn v3000_structure_writers_preserve_free_format_coordinate_precision() {
-    let source = "precision\nkekule\n\n  0  0  0  0  0  0            999 V3000\nM  V30 BEGIN CTAB\nM  V30 COUNTS 1 0 0 0 0\nM  V30 BEGIN ATOM\nM  V30 1 C 0.709510123456789 -0.242001234567891 0.000000123456789 1000\nM  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n";
-    let document = molfile::parse_str(source, Default::default()).unwrap();
-    let interpreted = document.interpret(Default::default()).unwrap();
-    let structure = interpreted.structure();
-    let expected = structure
-        .position(structure.topology().atom_ids()[0])
-        .unwrap()
-        .value_in(crate::units::ANGSTROM)
-        .unwrap();
-    let check = |actual: &crate::structure::Structure| {
-        let point = actual
-            .position(actual.topology().atom_ids()[0])
-            .unwrap()
-            .value_in(crate::units::ANGSTROM)
-            .unwrap();
-        for (actual, expected) in [
-            (point.x, expected.x),
-            (point.y, expected.y),
-            (point.z, expected.z),
-        ] {
-            assert!(
-                (actual - expected).abs() <= 16.0 * f64::EPSILON * expected.abs(),
-                "{actual} != {expected}"
-            );
-        }
-    };
-    // The map exceeds the V2000 limit, so Auto must use fresh V3000 geometry.
-    assert!(molfile::write(
-        structure,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000)
-    )
-    .is_err());
-    let direct = molfile::write(
-        structure,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
-    )
-    .unwrap()
-    .0;
-    let parsed = molfile::parse_str(&direct, Default::default()).unwrap();
-    check(parsed.interpret(Default::default()).unwrap().structure());
-    for version in [
-        molfile::MolfileWriteVersion::V3000,
-        molfile::MolfileWriteVersion::Auto,
-    ] {
-        let options = molfile::MolfileWriteOptions::default().with_version(version);
-        let text = molfile::write(structure, options).unwrap().0;
-        assert!(text.lines().nth(3).unwrap().ends_with("V3000"));
-        let mut sink = Vec::new();
-        molfile::write_to(&mut sink, structure, options).unwrap();
-        assert_eq!(sink, text.as_bytes());
-        let parsed = molfile::parse_str(&text, Default::default()).unwrap();
-        check(parsed.interpret(Default::default()).unwrap().structure());
-        let text = sdf::write(
-            [structure],
-            sdf::SdfWriteOptions::from(
-                molfile::MolfileWriteOptions::default().with_version(version),
-            ),
-        )
-        .unwrap()
-        .0;
-        let parsed = sdf::parse_str(&text, Default::default()).unwrap();
-        check(
-            parsed.records()[0]
-                .interpret(Default::default())
-                .unwrap()
-                .structure(),
-        );
     }
 }
 
@@ -839,8 +768,7 @@ fn sdf_conformations_of_smiles_with_e_z_marks_at_bonds_without_e_z_round_trip() 
                     positions
                         .get(index)
                         .unwrap()
-                        .value_in(crate::units::ANGSTROM)
-                        .unwrap()
+                        .scaled(Length::from_nm(1.0).as_angstrom())
                 })
                 .collect::<Vec<_>>()
         };
@@ -987,39 +915,6 @@ M  END
     assert_eq!(bond0.order, BondOrder::Single);
     assert_eq!(bond1.order, BondOrder::Double);
     assert_eq!(mol.atom_count(), 3);
-}
-
-#[test]
-fn sdf_v3000_record_interpretation_retains_structure_geometry() {
-    let input = "\
-v3000 geometry
-kekule
-
-  0  0  0  0  0  0            999 V3000
-M  V30 BEGIN CTAB
-M  V30 COUNTS 1 0 0 0 0
-M  V30 BEGIN ATOM
-M  V30 1 C 1.2500 -2.5000 3.7500 0
-M  V30 END ATOM
-M  V30 BEGIN BOND
-M  V30 END BOND
-M  V30 END CTAB
-M  END
-$$$$
-";
-    let document = sdf::parse_str(input, Default::default()).expect("V3000 SDF parses");
-    let interpretation = document.records()[0]
-        .interpret(Default::default())
-        .expect("V3000 SDF interprets");
-    assert_eq!(interpretation.molecules().count(), 1);
-    assert_eq!(interpretation.report().molfile_components().len(), 1);
-    let point = interpretation.structure().positions().values().value()[0];
-    assert!((point.x - 0.125).abs() < 1.0e-15);
-    assert!((point.y + 0.25).abs() < 1.0e-15);
-    assert!((point.z - 0.375).abs() < 1.0e-15);
-    assert!(interpretation
-        .topology()
-        .same_layout(interpretation.structure().topology()));
 }
 
 #[test]

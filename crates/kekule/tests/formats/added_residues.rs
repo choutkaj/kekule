@@ -18,7 +18,7 @@ use kekule::provenance::{
 use kekule::structure::{Structure, StructureEditor};
 use kekule::topology::edit::{EditAtomId, EditResidueId};
 use kekule::topology::{AtomSiteMetadata, ResidueId, Topology};
-use kekule::units::{Quantity, ANGSTROM};
+use kekule::units::Length;
 
 const OXP: &str = include_str!("../fixtures/mmcif/2OXP.cif");
 const AKE: &str = include_str!("../fixtures/mmcif/1AKE.cif");
@@ -117,7 +117,7 @@ fn add_backbone(
     for (name, step) in ["N", "CA", "C", "O"].into_iter().zip(0..) {
         let element = Element::from_symbol(&name[..1]).unwrap();
         let position = Point3::new(x + 1.4 * f64::from(step), y, z);
-        let position = Quantity::new(position, ANGSTROM);
+        let position = position.scaled(Length::from_angstrom(1.0).as_nm());
         let atom = editor.add_atom(Atom::new(element), position).unwrap();
         if let Some(&bonded) = backbone.last() {
             let order = if name == "O" {
@@ -450,7 +450,7 @@ fn selenomethionine(rebuilt: &[&str]) -> (Structure, StructureProvenance, i32) {
     let author = editor.topology().residue(other).unwrap();
     let author = author.author_seq_id().unwrap().to_owned();
     let nitrogen = editor.position(atom(&editor, other, "N")).unwrap();
-    let nitrogen = nitrogen.into_unit(ANGSTROM).unwrap().into_value();
+    let nitrogen = nitrogen.scaled(Length::from_nm(1.0).as_angstrom());
     let deleted = atoms(&editor, other).into_iter().map(|(atom, _)| atom);
     editor.delete_atoms(deleted).unwrap();
     let mut previous = residue(&editor, "B", number - 1);

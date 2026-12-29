@@ -14,10 +14,11 @@ use kekule::traj::{
     FrameBuffer, SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, Time, ANGSTROM};
+use kekule::units::{Length, Time, ANGSTROM};
 use sha2::{Digest, Sha256};
 
 use crate::support;
+use kekule::structure::Positions;
 use support::{
     buffer_snapshot, codec_error, codec_kind, fixed_atom_fixture, seen, topology as build_topology,
     x_coordinates as xs, Frame, GuardedCursor, NoBackwardSeekCursor, RestoreSeekFailure,
@@ -44,10 +45,11 @@ fn set_frame(
 ) {
     buffer
         .geometry_mut()
-        .set_positions(Quantity::new(
-            coordinates.map(|[x, y, z]| Point3::new(x, y, z)),
-            ANGSTROM,
-        ))
+        .set_positions(
+            &Positions::from_angstrom(coordinates.map(|[x, y, z]| Point3::new(x, y, z)))
+                .unwrap()
+                .into_values(),
+        )
         .unwrap();
     buffer.set_step(Some(step));
     buffer.set_time(time.map(Time::from_ps)).unwrap();
@@ -77,14 +79,12 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
             let cy = (cosine - cosine * cosine) / sine;
             let cz = (1.0 - cosine * cosine - cy * cy).sqrt();
             let cell = PeriodicCell::new(
-                Quantity::new(
-                    [
-                        Vector3::new(10.0, 0.0, 0.0),
-                        Vector3::new(10.0 * cosine, 10.0 * sine, 0.0),
-                        Vector3::new(10.0 * cosine, 10.0 * cy, 10.0 * cz),
-                    ],
-                    ANGSTROM,
-                ),
+                ([
+                    Vector3::new(10.0, 0.0, 0.0),
+                    Vector3::new(10.0 * cosine, 10.0 * sine, 0.0),
+                    Vector3::new(10.0 * cosine, 10.0 * cy, 10.0 * cz),
+                ])
+                .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
                 [true; 3],
             )
             .unwrap();
@@ -96,14 +96,12 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
         // storage. That representation must fail before appending frame bytes.
         let before = writer.writer().clone();
         let unrepresentable = PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(1.0, 0.0, 0.0),
-                    Vector3::new(1.0, 1e-10, 0.0),
-                    Vector3::new(0.0, 0.0, 1.0),
-                ],
-                ANGSTROM,
-            ),
+            ([
+                Vector3::new(1.0, 0.0, 0.0),
+                Vector3::new(1.0, 1e-10, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+            ])
+            .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
             [true; 3],
         )
         .unwrap();
@@ -136,9 +134,8 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
                 .cell()
                 .unwrap()
                 .vectors()
-                .value()
                 .iter()
-                .zip(expected.vectors().value())
+                .zip(expected.vectors())
             {
                 assert!((actual.x - expected.x).abs() < 1e-11);
                 assert!((actual.y - expected.y).abs() < 1e-11);
@@ -303,14 +300,12 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
     )
     .unwrap();
     let canonical = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(10.0, 0.0, 0.0),
-                Vector3::new(-2.0, 20.0, 0.0),
-                Vector3::new(1.0, -3.0, 30.0),
-            ],
-            ANGSTROM,
-        ),
+        ([
+            Vector3::new(10.0, 0.0, 0.0),
+            Vector3::new(-2.0, 20.0, 0.0),
+            Vector3::new(1.0, -3.0, 30.0),
+        ])
+        .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
         [true; 3],
     )
     .unwrap();
@@ -350,7 +345,11 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
         ],
     ] {
         frame.geometry_mut().set_cell(Some(
-            PeriodicCell::new(Quantity::new(vectors, ANGSTROM), [true; 3]).unwrap(),
+            PeriodicCell::new(
+                vectors.map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
+                [true; 3],
+            )
+            .unwrap(),
         ));
         assert_eq!(
             writer.write_frame(frame.frame_view()).map_err(seen),
@@ -382,9 +381,8 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
             .cell()
             .unwrap()
             .vectors()
-            .value()
             .iter()
-            .zip(canonical.vectors().value())
+            .zip(canonical.vectors())
         {
             assert!((actual.x - expected.x).abs() < 1.0e-12);
             assert!((actual.y - expected.y).abs() < 1.0e-12);
@@ -418,14 +416,12 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         )
         .unwrap();
         let cell = PeriodicCell::new(
-            Quantity::new(
-                [
-                    Vector3::new(10.0, 0.0, 0.0),
-                    Vector3::new(2.0, 11.0, 0.0),
-                    Vector3::new(1.0, 3.0, 12.0),
-                ],
-                ANGSTROM,
-            ),
+            ([
+                Vector3::new(10.0, 0.0, 0.0),
+                Vector3::new(2.0, 11.0, 0.0),
+                Vector3::new(1.0, 3.0, 12.0),
+            ])
+            .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
             [true; 3],
         )
         .unwrap();
@@ -894,7 +890,7 @@ fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
     .unwrap();
     let header_bytes = writer.writer().get_ref().len();
     let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), ANGSTROM),
+        (Vector3::new(2.0, 2.0, 2.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
     )
     .unwrap();

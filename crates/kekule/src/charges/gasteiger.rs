@@ -10,7 +10,7 @@ use super::{
 };
 use crate::molecule::{AtomId, ConjugationPerception, Molecule};
 use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
-use crate::units::{Charge, Quantity, CANONICAL_CHARGE_UNIT};
+use crate::units::Charge;
 
 /// The damping of the first iteration's charge transfer (RDKit's `DAMP`).
 const DAMP: f64 = 0.5;
@@ -135,15 +135,15 @@ pub struct GasteigerCharges {
 impl GasteigerCharges {
     /// The charge of every atom in e, in atom ID order (RDKit's
     /// `_GasteigerCharge`).
-    pub fn atom_charges(&self) -> Quantity<&[f64]> {
-        Quantity::new(self.atoms.as_slice(), CANONICAL_CHARGE_UNIT)
+    pub fn atom_charges(&self) -> &[f64] {
+        self.atoms.as_slice()
     }
 
     /// The total charge of every atom's implicit hydrogens in e, in atom ID
     /// order, zero for an atom without any (RDKit's `_GasteigerHCharge`).
     /// Each of an atom's implicit hydrogens carries an equal share.
-    pub fn implicit_hydrogen_charges(&self) -> Quantity<&[f64]> {
-        Quantity::new(self.hydrogens.as_slice(), CANONICAL_CHARGE_UNIT)
+    pub fn implicit_hydrogen_charges(&self) -> &[f64] {
+        self.hydrogens.as_slice()
     }
 
     /// The charge of one atom, or `None` when the molecule has no such atom.
@@ -228,8 +228,8 @@ impl GasteigerCharges {
 /// methane.perceive()?;
 /// let charges = gasteiger_charges(&methane, GasteigerOptions::default().with_iterations(1))?;
 /// let carbon = -4.0 * 0.81 / 20.02 * 0.5;
-/// assert!((charges.atom_charges().value()[0] - carbon).abs() < 1e-12);
-/// assert!((charges.implicit_hydrogen_charges().value()[0] + carbon).abs() < 1e-12);
+/// assert!((charges.atom_charges()[0] - carbon).abs() < 1e-12);
+/// assert!((charges.implicit_hydrogen_charges()[0] + carbon).abs() < 1e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -479,7 +479,7 @@ impl ChargeModel for Gasteiger {
         ComputedCharges::per_definition(system.topology(), |definition| {
             let charges = self.definition(definition.molecule())?;
             Ok::<_, ChargeModelError>(DefinitionCharges::new(
-                Quantity::new(charges, CANONICAL_CHARGE_UNIT),
+                charges,
                 ChargeOrigin::new(Self::NAME).with_detail(self.options),
             ))
         })

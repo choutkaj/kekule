@@ -15,7 +15,6 @@ use crate::provenance::{
 use crate::sequence::{CodeOrigin, ResidueCode};
 use crate::structure::{Structure, StructureSet};
 use crate::topology::{ChainId, InstanceAtomId, MoleculeInstanceId, ResidueId};
-use crate::units::{Quantity, NANOMETER};
 
 const MODELS: &str = "data_demo
 loop_
@@ -78,18 +77,15 @@ fn atom_provenance(id: InstanceAtomId, order: usize, full: bool) -> AtomProvenan
 /// are in another order than the table's.
 fn crystal() -> Crystal {
     let cell = PeriodicCell::new(
-        Quantity::new(
-            [
-                Vector3::new(1.0, 0.0, 0.0),
-                Vector3::new(0.0, 2.0, 0.0),
-                Vector3::new(0.0, 0.0, 3.0),
-            ],
-            NANOMETER,
-        ),
+        [
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 2.0, 0.0),
+            Vector3::new(0.0, 0.0, 3.0),
+        ],
         [true; 3],
     )
     .unwrap()
-    .with_origin(Quantity::new(Point3::new(-0.25, 0.0, 0.5), NANOMETER))
+    .with_origin(Point3::new(-0.25, 0.0, 0.5))
     .unwrap();
     let operations = [
         "x,y,z",
@@ -327,7 +323,6 @@ fn x_angstroms(set: &StructureSet) -> Vec<Vec<f64>> {
             geometry
                 .positions()
                 .values()
-                .value()
                 .iter()
                 .map(|position| position.x * 10.0)
                 .collect()
@@ -357,7 +352,6 @@ fn every_provenance_field_round_trips() {
     assert!(set.iter().all(|geometry| geometry
         .positions()
         .values()
-        .value()
         .iter()
         .all(|position| position.y == 0.0 && position.z == 0.0)));
     let provenance = provenance(false);

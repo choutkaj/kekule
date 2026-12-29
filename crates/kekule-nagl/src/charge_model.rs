@@ -91,7 +91,10 @@ impl ChargeModel for NaglModel {
         ComputedCharges::per_definition(system.topology(), |definition| {
             let assigned = self.assign_charges(definition.molecule())?;
             let origin = ChargeOrigin::from(assigned.origin());
-            Ok::<_, crate::NaglError>(DefinitionCharges::new(assigned.charges, origin))
+            Ok::<_, crate::NaglError>(DefinitionCharges::new(
+                assigned.charges.into_value(),
+                origin,
+            ))
         })
     }
 }

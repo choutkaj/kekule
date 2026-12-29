@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::math::{Matrix3, Vector3};
 use crate::topology::Topology;
-use crate::units::{Quantity, CANONICAL_LENGTH_UNIT};
 
 /// How far a stated operator's rotation part may be from orthonormal, per
 /// entry, and its determinant from 1. Sources state matrices to four to six
@@ -127,7 +126,7 @@ impl AssemblyGenerator {
 pub struct AssemblyOperation {
     pub(crate) operators: Vec<String>,
     pub(crate) rotation: Matrix3,
-    /// In the canonical length unit.
+    /// In nm.
     pub(crate) translation: Vector3,
 }
 
@@ -150,8 +149,8 @@ impl AssemblyOperation {
     }
 
     /// The translation.
-    pub fn translation(&self) -> Quantity<Vector3> {
-        Quantity::new(self.translation, CANONICAL_LENGTH_UNIT)
+    pub fn translation(&self) -> Vector3 {
+        self.translation
     }
 
     /// Whether it leaves every point where it is: an identity rotation and

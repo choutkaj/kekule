@@ -19,7 +19,7 @@ use crate::topology::edit::{EditAtomId, EditCorrespondence};
 use crate::topology::{
     AtomSelection, ChainId, InstanceAtomId, InstanceBondId, Topology, TopologyAtomIndex,
 };
-use crate::units::ANGSTROM;
+use crate::units::ANGSTROM_PER_NM;
 
 use super::{
     Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
@@ -510,8 +510,7 @@ fn bond_disulfides(
             let point = editor
                 .position(handle)
                 .expect("copied atoms are live")
-                .value_in(ANGSTROM)
-                .expect("positions are lengths");
+                .scaled(ANGSTROM_PER_NM);
             sulfurs.push((index, handle, point));
         }
     }
@@ -526,8 +525,7 @@ fn bond_disulfides(
             let point = editor
                 .position(handle)
                 .expect("live atoms have positions")
-                .value_in(ANGSTROM)
-                .expect("positions are lengths");
+                .scaled(ANGSTROM_PER_NM);
             (atom.element, point)
         })
         .collect::<Vec<_>>();

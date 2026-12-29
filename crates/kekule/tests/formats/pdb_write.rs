@@ -15,7 +15,7 @@ use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWrite
 use kekule::provenance::StructureProvenance;
 use kekule::structure::{Geometry, Order, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{InstanceAtomId, MoleculeInstanceId, Topology};
-use kekule::units::{Length, Quantity, ANGSTROM, DEGREE};
+use kekule::units::{Length, DEGREE};
 use kekule::{mmcif, smiles};
 
 const CRAMBIN: &str = include_str!("../fixtures/pdb/1CRN.pdb");
@@ -285,11 +285,7 @@ fn bonds_without_a_template_are_conect_listings_by_order() {
     let points = (0..5)
         .map(|index| Point3::new(f64::from(index) * 1.4, 0.0, 0.0))
         .collect::<Vec<_>>();
-    let structure = Structure::new(
-        topology,
-        Positions::from_vec(Quantity::new(points, ANGSTROM)).unwrap(),
-    )
-    .unwrap();
+    let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
     let omit = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
     let (written, report) = pdb::write(&structure, omit).unwrap();
     // [O-] and [Na+] fix their counts.
@@ -474,9 +470,7 @@ fn geometries(
 #[test]
 fn structure_sets_write_one_model_per_geometry() {
     let topology = smiles::to_topology("C").unwrap();
-    let positions = |x: f64| {
-        Positions::from_vec(Quantity::new(vec![Point3::new(x, 0.0, 0.0)], ANGSTROM)).unwrap()
-    };
+    let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let set = geometries(Arc::clone(&topology), [positions(0.0), positions(1.0)]);
     let written = pdb::write(&set, Default::default())
         .map(|(text, _)| text)
@@ -513,9 +507,7 @@ fn structure_sets_write_one_model_per_geometry() {
 #[test]
 fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
     let topology = smiles::to_topology("C").unwrap();
-    let positions = |x: f64| {
-        Positions::from_vec(Quantity::new(vec![Point3::new(x, 0.0, 0.0)], ANGSTROM)).unwrap()
-    };
+    let positions = |x: f64| Positions::from_angstrom(vec![Point3::new(x, 0.0, 0.0)]).unwrap();
     let mut scan = StructureSet::from_geometries(
         Arc::clone(&topology),
         (0..3).map(|index| Geometry::new(positions(f64::from(index)))),
@@ -639,7 +631,7 @@ fn ordered_structure_sets_write_models_and_their_places_fail_unless_omitted() {
 fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
     let topology = smiles::to_topology("C").unwrap();
     let cell = |lengths: Vector3, periodic: [bool; 3]| {
-        PeriodicCell::orthorhombic(Quantity::new(lengths, ANGSTROM), periodic).unwrap()
+        PeriodicCell::orthorhombic(lengths * Length::from_angstrom(1.0).as_nm(), periodic).unwrap()
     };
     let structure = |cell| {
         Structure::new(Arc::clone(&topology), Positions::zeros(1))
@@ -686,7 +678,7 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
 fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
     let topology = smiles::to_topology("C").unwrap();
     let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(10.0, 20.0, 30.0), ANGSTROM),
+        (Vector3::new(10.0, 20.0, 30.0)) * Length::from_angstrom(1.0).as_nm(),
         [true; 3],
     )
     .unwrap();
@@ -702,7 +694,7 @@ fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
     let (expected, report) = pdb::write(&structure(cell), Default::default()).unwrap();
     assert!(!report.omissions().contains(&origin));
     let placed = cell
-        .with_origin(Quantity::new(Point3::new(1.0, 2.0, 3.0), ANGSTROM))
+        .with_origin((Point3::new(1.0, 2.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm()))
         .unwrap();
     let (text, report) = pdb::write(&structure(placed), Default::default()).unwrap();
     assert_eq!(text, expected);

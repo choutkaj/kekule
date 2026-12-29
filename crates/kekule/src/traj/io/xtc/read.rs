@@ -867,7 +867,7 @@ impl<R: Read + Seek> XtcReader<R> {
         info: &XtcFrameInfo,
         destination: &mut FrameBuffer,
     ) -> Result<(), TrajectoryIoError> {
-        let mut data = FrameData::new(Quantity::new(positions, NANOMETER))
+        let mut data = FrameData::new(positions)
             .with_time(Time::from_ps(info.time))
             .with_step(info.step);
         if let Some(cell) = info.cell {

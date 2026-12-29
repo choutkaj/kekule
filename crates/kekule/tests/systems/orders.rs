@@ -16,9 +16,7 @@ use kekule::structure::{
     StructureError, StructureKind, StructureSet, StructureSetError,
 };
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{
-    Quantity, ANGSTROM, DEGREE, KILOJOULE_PER_MOLE, NANOMETER, RADIAN, SQUARE_NANOMETER,
-};
+use kekule::units::{Quantity, ANGSTROM, DEGREE, KILOJOULE_PER_MOLE, RADIAN};
 
 fn chain(atoms: usize) -> Arc<Topology> {
     let mut editor = MoleculeEditor::new();
@@ -37,14 +35,11 @@ fn chain(atoms: usize) -> Arc<Topology> {
 
 /// Positions of a bent three-carbon chain, its last atom moved by `shift`.
 fn positions(shift: f64) -> Positions {
-    Positions::new(Quantity::new(
-        [
-            Point3::new(0.0, 0.0, 0.0),
-            Point3::new(0.15, 0.0, 0.0),
-            Point3::new(0.2, 0.14 + shift, 0.0),
-        ],
-        NANOMETER,
-    ))
+    Positions::from_nm([
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(0.15, 0.0, 0.0),
+        Point3::new(0.2, 0.14 + shift, 0.0),
+    ])
     .unwrap()
 }
 
@@ -222,11 +217,7 @@ fn geometries_must_lie_on_the_order_and_fit_its_topology() {
 
 #[test]
 fn geometry_views_borrow_as_structures_with_their_place() {
-    let cell = PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(2.0, 2.0, 2.0), NANOMETER),
-        [true; 3],
-    )
-    .unwrap();
+    let cell = PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true; 3]).unwrap();
     let mut scan = ordered(coordinates(ANGSTROM));
     let geometry = with_energy(Geometry::new(positions(0.0)).with_cell(cell), -3.0);
     let place = OrderPlace::Coordinate(Quantity::new(1.25, ANGSTROM));
@@ -280,7 +271,7 @@ fn sets_from_structures_take_a_step_order_and_require_one_layout() {
                 .unwrap();
             structure
                 .geometry_mut()
-                .set_b_factors(Some(Quantity::new(vec![Some(0.1); 3], SQUARE_NANOMETER)))
+                .set_b_factors(Some(vec![Some(0.1); 3]))
                 .unwrap();
             structure
         })
@@ -322,7 +313,7 @@ fn geometries_move_on_the_order_and_are_selected_with_their_places() {
         ),
         Err(StructureSetError::PlaceMismatch { geometry: 1 })
     );
-    let origin = Quantity::new([Point3::origin(); 3], NANOMETER);
+    let origin = &[Point3::origin(); 3];
     set.get_mut(1).unwrap().set_positions(origin).unwrap();
     assert_eq!(set.get(1).unwrap().place(), Some(OrderPlace::Step(6)));
     // A removed geometry claims no place.
@@ -331,10 +322,7 @@ fn geometries_move_on_the_order_and_are_selected_with_their_places() {
     assert_eq!(set.order(), Some(&Order::Step(vec![6, 10, 15])));
     // A replacement takes the place of the geometry it replaces.
     let replaced = set.replace(0, Geometry::new(positions(0.2))).unwrap();
-    assert_eq!(
-        replaced.positions().values().value(),
-        &[Point3::origin(); 3]
-    );
+    assert_eq!(replaced.positions().values(), &[Point3::origin(); 3]);
     assert_eq!(set.get(0).unwrap().place(), Some(OrderPlace::Step(6)));
     set.set_place(0, Some(OrderPlace::Step(7))).unwrap();
     assert_eq!(
@@ -446,9 +434,9 @@ fn ordered_sets_superpose_and_measure_rmsd_geometry_by_geometry() {
         AlignmentOptions::default(),
     )
     .unwrap();
-    assert_eq!(rmsd.value().len(), 4);
-    assert_eq!(rmsd.value()[0], 0.0);
-    assert!(rmsd.value()[3] > rmsd.value()[1]);
+    assert_eq!(rmsd.len(), 4);
+    assert_eq!(rmsd[0], 0.0);
+    assert!(rmsd[3] > rmsd[1]);
     let report = superpose(&mut set, 0, &atoms, AlignmentOptions::default()).unwrap();
     assert_eq!(report.len(), 4);
     assert_eq!(report.reference_index(), Some(0));
@@ -463,9 +451,8 @@ fn ordered_sets_superpose_and_measure_rmsd_geometry_by_geometry() {
         AlignmentOptions::default(),
     )
     .unwrap()
-    .value()
     .iter()
-    .zip(aligned.value())
+    .zip(aligned)
     {
         assert!((direct - fitted).abs() < 1e-9);
     }

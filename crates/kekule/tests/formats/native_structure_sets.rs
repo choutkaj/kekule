@@ -7,7 +7,7 @@ use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
 use kekule::structure::{
     Geometry, Order, Positions, StructureSet, StructureSetDescription, TimeAxis,
 };
-use kekule::units::{Quantity, DEGREE, NANOMETER, PICOSECOND};
+use kekule::units::DEGREE;
 
 use super::native_versions::resealed;
 
@@ -21,9 +21,8 @@ const X: [f64; 3] = [0.111_111, 0.222_222, 0.333_333];
 /// Three one-atom geometries at [`X`] nm in `order`.
 fn geometries(order: Order) -> StructureSet {
     let topology = kekule::smiles::to_topology("O").unwrap();
-    let geometries = X.map(|x| {
-        Geometry::new(Positions::new(Quantity::new([Point3::new(x, 0.0, 0.0)], NANOMETER)).unwrap())
-    });
+    let geometries =
+        X.map(|x| Geometry::new(Positions::from_nm([Point3::new(x, 0.0, 0.0)]).unwrap()));
     let mut set = StructureSet::from_geometries(topology, geometries).unwrap();
     set.set_order(Some(order)).unwrap();
     set
@@ -64,7 +63,7 @@ fn assert_invalid(bytes: &[u8], message: &str, case: &str) {
 fn stored_order_values_and_positions_are_finite() {
     let times = [0.5, 1.5, 2.5];
     let timed = geometries(Order::Time(
-        TimeAxis::new(Some(Quantity::new(times.to_vec(), PICOSECOND)), None).unwrap(),
+        TimeAxis::new(Some(times.to_vec()), None).unwrap(),
     ));
     let scan = geometries(Order::Coordinate {
         unit: DEGREE,

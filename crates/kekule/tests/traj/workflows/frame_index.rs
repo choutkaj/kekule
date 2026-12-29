@@ -21,7 +21,7 @@ use kekule::traj::{
     SeekableTrajectoryReader, TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind,
     TrajectoryIoOperation, TrajectoryReader, TrajectoryWriter,
 };
-use kekule::units::{Quantity, Time, NANOMETER, PICOSECOND};
+use kekule::units::Time;
 
 use crate::support;
 use support::{linear_carbon_topology, topology, Frame};
@@ -142,7 +142,7 @@ fn forge(index: &TrajectoryFrameIndex, starts: &[u64]) -> Vec<u8> {
     let times = index.times();
     for time in times
         .as_ref()
-        .map(|times| &times.value()[..starts.len()])
+        .map(|times| &times[..starts.len()])
         .unwrap_or_default()
     {
         forged.extend_from_slice(&time.to_le_bytes());
@@ -172,10 +172,7 @@ fn assert_stamps(index: &TrajectoryFrameIndex, frames: &[Frame]) {
     );
     let indexed_times = index.times().map_or_else(
         || vec![None; frames.len()],
-        |times| {
-            assert_eq!(times.unit(), PICOSECOND);
-            times.value().iter().copied().map(Some).collect()
-        },
+        |times| times.iter().copied().map(Some).collect(),
     );
     assert_eq!(indexed_steps, steps);
     assert_eq!(indexed_times, times);
@@ -815,13 +812,8 @@ fn mixed_precision_trr(path: &Path) -> Arc<Topology> {
             .with_source_label("mixed.trr"),
         )
         .unwrap();
-        let mut frame = Frame::new(
-            Positions::from_vec(Quantity::new(
-                vec![Point3::new(step as f64, 0.0, 0.0); 3],
-                NANOMETER,
-            ))
-            .unwrap(),
-        );
+        let mut frame =
+            Frame::new(Positions::from_nm(vec![Point3::new(step as f64, 0.0, 0.0); 3]).unwrap());
         frame.set_step(Some(step as u64));
         frame.set_time(Some(Time::from_ps(step as f64))).unwrap();
         let frame = frame.bound(&topology);

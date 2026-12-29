@@ -33,18 +33,18 @@
 //!
 //! let molecule = smiles::to_molecules("CC")?.pop().unwrap();
 //! let topology = Arc::new(Topology::from_molecule(molecule)?);
-//! let lengths = Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER);
+//! let lengths = Vector3::new(1.0, 1.0, 1.0);
 //! let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
 //! let points = vec![Point3::new(0.125, 0.0, 0.0), Point3::new(0.875, 0.0, 0.0)];
-//! let positions = Positions::from_vec(Quantity::new(points, NANOMETER))?;
+//! let positions = Positions::from_nm(points)?;
 //! let frame = Geometry::new(positions).with_cell(cell);
 //! let mut trajectory = StructureSet::from_geometries(topology, [frame])?;
 //!
 //! periodic::make_molecules_whole(&mut trajectory)?;
 //! let frame = trajectory.get(0).unwrap();
-//! let moved = frame.positions().get(1).unwrap().value_in(NANOMETER)?;
+//! let moved = frame.positions().get(1).unwrap();
 //! assert_eq!(moved, Point3::new(-0.125, 0.0, 0.0));
-//! let anchor = frame.positions().get(0).unwrap().value_in(NANOMETER)?;
+//! let anchor = frame.positions().get(0).unwrap();
 //! assert_eq!(anchor, Point3::new(0.125, 0.0, 0.0));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

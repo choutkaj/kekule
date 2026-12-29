@@ -254,7 +254,8 @@ impl<R: BufRead + Seek> IndexedCodec for XyzReader<R> {
         let positions = std::mem::take(&mut self.positions);
         read?;
         Ok(DecodedGeometry {
-            positions: Quantity::new(positions, self.options.length_unit),
+            positions,
+            position_scale: self.options.length_unit_scale(),
             cell: None,
             velocities: None,
             forces: None,

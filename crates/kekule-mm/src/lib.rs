@@ -93,7 +93,7 @@
 //!
 //! let topology = smiles::to_topology("[H][H]")?;
 //! let points = vec![Point3::new(0.0, 0.0, 0.0), Point3::new(0.1, 0.0, 0.0)];
-//! let structure = Structure::new(topology, Positions::new(Quantity::new(points, NANOMETER))?)?;
+//! let structure = Structure::new(topology, Positions::from_nm(points)?)?;
 //!
 //! let atoms = [TopologyAtomIndex::new(0), TopologyAtomIndex::new(1)];
 //! let bond = HarmonicBond::new(

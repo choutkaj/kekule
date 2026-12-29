@@ -19,7 +19,7 @@ use kekule::mmcif::{self, MmcifDocument, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbWriteOptions};
 use kekule::topology::AtomSiteView;
-use kekule::units::ANGSTROM;
+use kekule::units::Length;
 
 use crate::dictionary_contract as contract;
 use crate::support::{fixture, issue_containing};
@@ -362,8 +362,7 @@ pub(crate) fn heavy_atoms(
             let point = atom
                 .position(ComponentCoordinates::Ideal)
                 .unwrap()
-                .value_in(ANGSTROM)
-                .unwrap();
+                .scaled(Length::from_nm(1.0).as_angstrom());
             (
                 atom.name().to_owned(),
                 atom.element().symbol().to_owned(),
@@ -538,7 +537,7 @@ fn enol() -> Vec<(String, String, [f64; 3])> {
     let mut atoms = atoms
         .map(|atom| {
             let point = atom.position(ComponentCoordinates::Ideal).unwrap();
-            let point = point.value_in(ANGSTROM).unwrap();
+            let point = point.scaled(Length::from_nm(1.0).as_angstrom());
             let element = atom.element().symbol().to_owned();
             (atom.name().to_owned(), element, [point.x, point.y, point.z])
         })

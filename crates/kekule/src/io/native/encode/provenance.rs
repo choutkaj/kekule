@@ -171,8 +171,8 @@ impl<W: Write> Encoder<'_, W> {
 
     fn crystal(&mut self, crystal: &Crystal) -> Result {
         let cell = crystal.cell();
-        self.vectors(cell.vectors().value())?;
-        self.points(&[*cell.origin().value()])?;
+        self.vectors(&cell.vectors())?;
+        self.points(&[cell.origin()])?;
         let operations = crystal.space_group().operations();
         self.count(operations.len())?;
         for operation in operations {

@@ -12,7 +12,7 @@ use crate::molecule::{
 };
 use crate::structure::StructureView;
 use crate::topology::{InstanceAtomId, MoleculeInstanceId};
-use crate::units::ANGSTROM;
+use crate::units::ANGSTROM_PER_NM;
 
 use crate::diagnostics::{Capitalized, FormatError};
 use crate::io::molfile::interpret::{
@@ -154,12 +154,7 @@ impl<'a> MolfileRecord<'a> {
                     MOLFILE_WRITE
                         .invalid_structure(format!("{} has no position.", Capitalized(qualified)))
                 })?
-                .value_in(ANGSTROM)
-                .map_err(|error| {
-                    MOLFILE_WRITE
-                        .invalid_structure(format!("Cannot read the position of {qualified}."))
-                        .with_source(error)
-                })?;
+                .scaled(ANGSTROM_PER_NM);
             // V2000 has four-place fixed-width fields. V3000 emits round-trip
             // decimal values. Stereo projection must use each format's actual
             // emitted coordinates, including V2000 tie rounding.

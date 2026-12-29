@@ -1,13 +1,14 @@
 //! Superposition through explicit atom correspondences between independent
 //! layouts.
 
-use kekule::alignment::{AlignmentError, AlignmentOptions, AtomCorrespondence, Weighting};
+use kekule::alignment::{
+    AlignmentError, AlignmentOptions, AtomCorrespondence, PeriodicPolicy, Weighting,
+};
 use kekule::diagnostics::TopologyMismatch;
-use kekule::math::Point3;
+use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element, MoleculeEditor};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomSelection, Topology};
-use kekule::units::{Quantity, NANOMETER};
 
 fn structure(points: &[Point3]) -> Structure {
     let mut editor = MoleculeEditor::new();
@@ -23,7 +24,7 @@ fn structure(points: &[Point3]) -> Structure {
     }
     Structure::new(
         Topology::from_molecule(editor.finish().unwrap().clone()).unwrap(),
-        Positions::new(Quantity::new(points, NANOMETER)).unwrap(),
+        Positions::from_nm(points).unwrap(),
     )
     .unwrap()
 }
@@ -139,4 +140,106 @@ fn correspondence_weights_follow_pairs_and_share_existing_numerical_kernel() {
         )
         .is_err());
     }
+}
+
+#[test]
+fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_units() {
+    let source = points();
+    let moving = structure(&source);
+    let target = [
+        transformed(source[2]),
+        transformed(source[0]),
+        Point3::new(100., 100., 100.),
+        transformed(source[3]),
+        transformed(source[1]),
+    ];
+    let mut reference = structure(&target);
+    // Keep the same physical positions while exercising a different input unit.
+    reference = Structure::new(
+        reference.shared_topology(),
+        Positions::from_angstrom(target.map(|p| Point3::new(p.x * 10., p.y * 10., p.z * 10.)))
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        AtomCorrespondence::from_same_layout(moving.shared_topology(), reference.shared_topology()),
+        Err(AlignmentError::LayoutMismatch)
+    ));
+    let order = [(3, 3), (0, 1), (2, 0), (1, 4)];
+    let correspondence = pairs(&moving, &reference, &order);
+    assert_eq!(
+        correspondence.atom_pairs().collect::<Vec<_>>(),
+        order.map(|(a, b)| (
+            moving.topology().atom_ids()[a],
+            reference.topology().atom_ids()[b]
+        ))
+    );
+    let fit = kekule::alignment::fit(
+        moving.as_structure_view(),
+        reference.as_structure_view(),
+        &correspondence,
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(fit.selected_atom_count(), 4);
+    for p in source {
+        assert!((fit.transform().transform_point(p) - transformed(p)).norm() < 1e-12);
+    }
+}
+
+#[test]
+fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
+    let mut moving = structure(&points());
+    let reference = structure(&[Point3::new(0., 0., 0.); 4]);
+    let correspondence = pairs(&moving, &reference, &[(0, 0), (1, 1), (2, 2), (3, 3)]);
+    assert!(matches!(
+        kekule::alignment::fit(
+            moving.as_structure_view(),
+            reference.as_structure_view(),
+            &correspondence,
+            Default::default()
+        ),
+        Err(AlignmentError::DegenerateGeometry { .. })
+    ));
+    let short = pairs(&moving, &reference, &[(0, 0), (1, 1)]);
+    assert!(matches!(
+        kekule::alignment::fit(
+            moving.as_structure_view(),
+            reference.as_structure_view(),
+            &short,
+            Default::default()
+        ),
+        Err(AlignmentError::InsufficientSelectedAtoms { selected: 2, .. })
+    ));
+    let empty = pairs(&moving, &reference, &[]);
+    assert!(empty.is_empty());
+    assert!(matches!(
+        kekule::alignment::fit(
+            moving.as_structure_view(),
+            reference.as_structure_view(),
+            &empty,
+            Default::default()
+        ),
+        Err(AlignmentError::InsufficientSelectedAtoms { selected: 0, .. })
+    ));
+    moving.geometry_mut().set_cell(Some(
+        kekule::math::PeriodicCell::new(
+            [
+                Vector3::new(10., 0., 0.),
+                Vector3::new(0., 10., 0.),
+                Vector3::new(0., 0., 10.),
+            ],
+            [true; 3],
+        )
+        .unwrap(),
+    ));
+    assert!(matches!(
+        kekule::alignment::fit(
+            moving.as_structure_view(),
+            reference.as_structure_view(),
+            &correspondence,
+            AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic)
+        ),
+        Err(AlignmentError::PeriodicCoordinates { moving: true, .. })
+    ));
 }

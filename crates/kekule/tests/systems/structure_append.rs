@@ -6,7 +6,7 @@ use kekule::topology::{
     edit::TopologyEditor, AtomSiteMetadata, InstanceAtomId, InstanceBondId, MoleculeClass,
     MoleculeInstanceId, ResidueClass, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Area, Quantity, ANGSTROM, KELVIN, NANOMETER};
+use kekule::units::{Area, Length, Quantity, ANGSTROM, KELVIN, NANOMETER};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -53,12 +53,11 @@ fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
 }
 fn positions(count: usize) -> Positions {
-    Positions::new(Quantity::new(
+    Positions::from_angstrom(
         (0..count)
             .map(|i| Point3::new(i as f64 + 0.25, 2.0, -1.0))
             .collect::<Vec<_>>(),
-        ANGSTROM,
-    ))
+    )
     .unwrap()
 }
 fn structure(smiles: &str) -> Structure {
@@ -530,7 +529,7 @@ fn append_composes_with_generic_atom_bond_edits_and_preserves_geometry_through_s
     let hydrogen = editor
         .add_atom(
             atom("H"),
-            Quantity::new(Point3::new(9.0, 1.0, 2.0), ANGSTROM),
+            (Point3::new(9.0, 1.0, 2.0)).scaled(Length::from_angstrom(1.0).as_nm()),
         )
         .unwrap();
     editor.add_bond(left, hydrogen, BondOrder::Single).unwrap();
@@ -563,9 +562,7 @@ fn append_composes_with_generic_atom_bond_edits_and_preserves_geometry_through_s
         .id();
     assert_eq!(
         linked.position(h).unwrap(),
-        Quantity::new(Point3::new(9.0, 1.0, 2.0), ANGSTROM)
-            .into_unit(NANOMETER)
-            .unwrap()
+        Point3::new(9.0, 1.0, 2.0).scaled(Length::from_angstrom(1.0).as_nm())
     );
     let removed = imported.bond(source_bond).unwrap();
     editor.delete_bond(removed).unwrap();
@@ -631,9 +628,7 @@ fn import_handles_reject_foreign_drafts_and_remain_invalid_after_clear_and_recov
     editor.clear();
     let failure = editor.try_finish().unwrap_err();
     let mut editor = failure.into_draft();
-    editor
-        .add_atom(atom("Na"), Quantity::new(Point3::origin(), NANOMETER))
-        .unwrap();
+    editor.add_atom(atom("Na"), Point3::origin()).unwrap();
     assert!(editor.position(imported_atom).is_none());
     assert!(editor.delete_atom(imported_atom).is_err());
     let result = editor.finish().unwrap();
@@ -649,10 +644,7 @@ fn import_handles_reject_foreign_drafts_and_remain_invalid_after_clear_and_recov
         "Na"
     );
     assert_eq!(
-        result
-            .position(result.topology().atom_ids()[0])
-            .unwrap()
-            .into_value(),
+        result.position(result.topology().atom_ids()[0]).unwrap(),
         Point3::origin()
     );
 }
@@ -731,10 +723,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
     );
     source
         .geometry_mut()
-        .set_positions(Quantity::new(
-            vec![Point3::new(2.0, 3.0, 4.0), Point3::new(-1.0, 8.0, 0.0)],
-            NANOMETER,
-        ))
+        .set_positions(&[Point3::new(2.0, 3.0, 4.0), Point3::new(-1.0, 8.0, 0.0)])
         .unwrap();
     let mut editor = destination.to_editor();
     editor.append_structure(&source).unwrap();
@@ -819,11 +808,7 @@ fn coordinates_and_property_units_are_preserved_with_missing_rows() {
 }
 
 fn cell(size: f64, axes: [bool; 3]) -> PeriodicCell {
-    PeriodicCell::orthorhombic(
-        Quantity::new(Vector3::new(size, size, size), NANOMETER),
-        axes,
-    )
-    .unwrap()
+    PeriodicCell::orthorhombic(Vector3::new(size, size, size), axes).unwrap()
 }
 
 #[test]
@@ -843,7 +828,7 @@ fn periodic_cell_rules_are_explicit_and_transactional() {
     assert_eq!(format!("{editor:?}"), before);
     editor.set_cell(Some(
         PeriodicCell::orthorhombic(
-            Quantity::new(Vector3::new(40.0, 40.0, 40.0), ANGSTROM),
+            (Vector3::new(40.0, 40.0, 40.0)) * Length::from_angstrom(1.0).as_nm(),
             [true; 3],
         )
         .unwrap(),

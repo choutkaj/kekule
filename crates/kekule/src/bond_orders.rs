@@ -26,15 +26,12 @@
 //!     let hydrogen = editor.add_atom(Atom::new(Element::H))?;
 //!     editor.add_bond(carbon, hydrogen, BondOrder::Single)?;
 //! }
-//! let positions = Positions::from_vec(Quantity::new(
-//!     vec![
+//! let positions = Positions::from_angstrom(vec![
 //!         Point3::new(0.0, 0.0, 0.0),
 //!         Point3::new(1.21, 0.0, 0.0),
 //!         Point3::new(-0.55, 0.94, 0.0),
 //!         Point3::new(-0.55, -0.94, 0.0),
-//!     ],
-//!     ANGSTROM,
-//! ))?;
+//!     ])?;
 //!
 //! let assignment = assign_bond_orders(&mut editor, &positions, &BondOrderOptions::default())?;
 //! assert_eq!(editor.bond(carbonyl).unwrap().order(), BondOrder::Double);

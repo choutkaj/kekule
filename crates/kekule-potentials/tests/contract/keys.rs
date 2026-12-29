@@ -286,7 +286,6 @@ fn energies_decompose_under_open_keys() {
     ])
     .unwrap();
     let polar = energy.component(&key("alpb.polar")).unwrap();
-    assert_eq!(polar.unit(), CANONICAL_ENERGY_UNIT);
     assert!((polar.into_value() - 4.184).abs() < 1e-12);
     assert_eq!(energy.total().into_value(), 1.0 + polar.into_value());
     assert_eq!(energy.component(&ComponentKey::ANGLES), None);
@@ -311,9 +310,7 @@ fn component_evaluations_are_validated() {
     )
     .unwrap();
     assert_eq!(component.key(), &key("alpb.polar"));
-    assert_eq!(component.energy().unit(), CANONICAL_ENERGY_UNIT);
     assert!((component.energy().into_value() - 4.184).abs() < 1e-12);
-    assert_eq!(component.gradient().unit(), CANONICAL_GRADIENT_UNIT);
     for g in component.gradient().value() {
         let expected = Vector3::new(10.0, 20.0, 30.0);
         assert!((*g - expected).norm() < 1e-12, "{g:?}");

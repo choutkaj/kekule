@@ -3,7 +3,6 @@
 use std::fmt;
 
 use super::{Matrix3, Point3, Vector3};
-use crate::units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT};
 
 /// A validated rotation and translation: a point is rotated about the
 /// origin, then translated.
@@ -13,7 +12,6 @@ use crate::units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT};
 ///
 /// ```
 /// use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
-/// use kekule::units::{Quantity, NANOMETER};
 ///
 /// // A quarter turn about z, which takes x to y, and a step along x.
 /// let turn = RigidTransform::new(
@@ -22,11 +20,11 @@ use crate::units::{Quantity, UnitError, CANONICAL_LENGTH_UNIT};
 ///         Vector3::new(-1.0, 0.0, 0.0),
 ///         Vector3::new(0.0, 0.0, 1.0),
 ///     ),
-///     Quantity::new(Vector3::zero(), NANOMETER),
+///     Vector3::zero(),
 /// )?;
 /// let step = RigidTransform::new(
 ///     Matrix3::identity(),
-///     Quantity::new(Vector3::new(1.0, 0.0, 0.0), NANOMETER),
+///     Vector3::new(1.0, 0.0, 0.0),
 /// )?;
 ///
 /// // The argument applies first: turn, then step.
@@ -52,32 +50,17 @@ impl RigidTransform {
         }
     }
 
-    /// A rotation followed by a translation of any length unit.
+    /// A rotation followed by a translation in nm.
     ///
     /// The rotation must be orthonormal with determinant +1, within an
     /// absolute tolerance of 1e-10 per entry.
     ///
     /// # Errors
     ///
-    /// [`RigidTransformError::Unit`] when `translation` is not a length,
     /// [`RigidTransformError::NonFinite`] when a component is not finite, and
     /// [`RigidTransformError::NonRigidRotation`] when `rotation` is not a
     /// proper rotation.
-    pub fn new(
-        rotation: Matrix3,
-        translation: Quantity<Vector3>,
-    ) -> Result<Self, RigidTransformError> {
-        let translation = translation
-            .value_in(CANONICAL_LENGTH_UNIT)
-            .map_err(RigidTransformError::Unit)?;
-        Self::from_canonical(rotation, translation)
-    }
-
-    /// [`Self::new`] for a translation already in the canonical length unit.
-    pub(crate) fn from_canonical(
-        rotation: Matrix3,
-        translation: Vector3,
-    ) -> Result<Self, RigidTransformError> {
+    pub fn new(rotation: Matrix3, translation: Vector3) -> Result<Self, RigidTransformError> {
         if !rotation.is_finite() || !translation.is_finite() {
             return Err(RigidTransformError::NonFinite);
         }
@@ -115,7 +98,7 @@ impl RigidTransform {
     ///
     /// [`RigidTransformError::NonFinite`] when the translation overflows.
     pub fn compose(self, first: Self) -> Result<Self, RigidTransformError> {
-        Self::from_canonical(
+        Self::new(
             self.rotation.multiply(first.rotation).nearest_rotation(),
             self.rotation.transform_vector(first.translation) + self.translation,
         )
@@ -129,7 +112,7 @@ impl RigidTransform {
     /// [`RigidTransformError::NonFinite`] when the translation overflows.
     pub fn inverse(self) -> Result<Self, RigidTransformError> {
         let rotation = self.rotation.nearest_rotation().transpose();
-        Self::from_canonical(
+        Self::new(
             rotation,
             Vector3::zero() - rotation.transform_vector(self.translation),
         )
@@ -140,14 +123,14 @@ impl RigidTransform {
         self.rotation
     }
 
-    /// The translation, in the canonical length unit (nm).
-    pub fn translation(self) -> Quantity<Vector3> {
-        Quantity::new(self.translation, CANONICAL_LENGTH_UNIT)
+    /// The translation, in nm.
+    pub fn translation(self) -> Vector3 {
+        self.translation
     }
 
     /// Rotates `point` about the origin, then translates it.
     ///
-    /// `point` is taken to be in the canonical length unit (nm), the unit of
+    /// `point` is taken to be in nm, the unit of
     /// [`Self::translation`].
     pub fn transform_point(self, point: Point3) -> Point3 {
         let rotated = self
@@ -176,8 +159,6 @@ impl Default for RigidTransform {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum RigidTransformError {
-    /// The translation is not a length; see the source.
-    Unit(UnitError),
     /// A rotation or translation component is not finite.
     NonFinite,
     /// The rotation matrix is not orthonormal with determinant +1.
@@ -187,7 +168,6 @@ pub enum RigidTransformError {
 impl fmt::Display for RigidTransformError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unit(_) => formatter.write_str("The translation is not a length."),
             Self::NonFinite => formatter.write_str("The rotation or translation is not finite."),
             Self::NonRigidRotation => {
                 formatter.write_str("The rotation matrix is not orthonormal with determinant +1.")
@@ -196,11 +176,4 @@ impl fmt::Display for RigidTransformError {
     }
 }
 
-impl std::error::Error for RigidTransformError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Unit(error) => Some(error),
-            Self::NonFinite | Self::NonRigidRotation => None,
-        }
-    }
-}
+impl std::error::Error for RigidTransformError {}

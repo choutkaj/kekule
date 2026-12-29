@@ -12,7 +12,7 @@ use kekule::math::Point3;
 use kekule::smiles;
 use kekule::structure::{Geometry, GeometryView, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology, TopologyAtomIndex};
-use kekule::units::{Length, Quantity, NANOMETER};
+use kekule::units::Length;
 
 /// Atoms on a cubic lattice of this many points a side.
 const SIDE: usize = 47;
@@ -216,7 +216,7 @@ fn frames(topology: &Arc<Topology>, atoms: usize) -> Result<StructureSet, Box<dy
                 )
             })
             .collect::<Vec<_>>();
-        Positions::new(Quantity::new(points, NANOMETER)).map(Geometry::new)
+        Positions::from_nm(points).map(Geometry::new)
     };
     Ok(StructureSet::from_geometries(
         Arc::clone(topology),

@@ -7,7 +7,6 @@ use crate::math::{PeriodicCell, Vector3};
 use crate::traj::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
 };
-use crate::units::{Quantity, NANOMETER};
 
 use super::codec::frame_error;
 use super::codec_context;
@@ -57,7 +56,7 @@ pub(crate) fn gromacs_cell(
             )),
         };
     }
-    PeriodicCell::new(Quantity::new(vectors, NANOMETER), [true; 3])
+    PeriodicCell::new(vectors, [true; 3])
         .map(Some)
         .map_err(|error| {
             frame_error(

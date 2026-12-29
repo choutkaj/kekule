@@ -6,23 +6,22 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::smiles;
 use kekule::structure::{CoordinateError, Geometry, Positions, Structure, StructureSet};
 use kekule::traj::periodic;
-use kekule::units::{Quantity, CANONICAL_VELOCITY_UNIT, NANOMETER};
 
 fn structure(smiles: &str, points: &[[f64; 3]], cell: Option<PeriodicCell>) -> Structure {
     let points = points.iter().map(|&[x, y, z]| Point3::new(x, y, z));
-    let positions = Positions::new(Quantity::new(points.collect::<Vec<_>>(), NANOMETER)).unwrap();
+    let positions = Positions::from_nm(points.collect::<Vec<_>>()).unwrap();
     let mut structure = Structure::new(smiles::to_topology(smiles).unwrap(), positions).unwrap();
     structure.geometry_mut().set_cell(cell);
     structure
 }
 
 fn cube() -> PeriodicCell {
-    let lengths = Quantity::new(Vector3::new(1.0, 1.0, 1.0), NANOMETER);
+    let lengths = Vector3::new(1.0, 1.0, 1.0);
     PeriodicCell::orthorhombic(lengths, [true; 3]).unwrap()
 }
 
 fn points(structure: &Structure) -> &[Point3] {
-    structure.positions().values().into_value()
+    structure.positions().values()
 }
 
 fn whole_as_set(structure: &Structure) -> Vec<Point3> {
@@ -30,13 +29,7 @@ fn whole_as_set(structure: &Structure) -> Vec<Point3> {
         Geometry::new(structure.positions().clone()).with_cell(*structure.cell().unwrap());
     let mut set = StructureSet::from_geometries(structure.shared_topology(), [geometry]).unwrap();
     periodic::make_molecules_whole(&mut set).unwrap();
-    let whole = set
-        .get(0)
-        .unwrap()
-        .positions()
-        .values()
-        .into_value()
-        .to_vec();
+    let whole = set.get(0).unwrap().positions().values().to_vec();
     whole
 }
 
@@ -53,11 +46,7 @@ fn molecules_are_rejoined_and_everything_else_is_kept() {
         ],
         Some(cube()),
     );
-    let velocities = kekule::structure::Velocities::new(Quantity::new(
-        [Vector3::new(1.0, 2.0, 3.0); 4],
-        CANONICAL_VELOCITY_UNIT,
-    ))
-    .unwrap();
+    let velocities = kekule::structure::Velocities::new([Vector3::new(1.0, 2.0, 3.0); 4]).unwrap();
     broken
         .geometry_mut()
         .set_velocities(Some(velocities))
@@ -99,7 +88,7 @@ fn skewed_and_partly_periodic_cells_take_the_shortest_bond_image() {
         ([true; 3], [0.031, -0.102]),
         ([true, false, true], [-0.069, 0.098]),
     ] {
-        let cell = PeriodicCell::new(Quantity::new(vectors, NANOMETER), axes).unwrap();
+        let cell = PeriodicCell::new(vectors, axes).unwrap();
         let mut whole = structure("CC", &[[0.0; 3], [0.931, 0.098, 0.0]], Some(cell));
         let as_set = whole_as_set(&whole);
         whole.make_molecules_whole().unwrap();
@@ -141,7 +130,7 @@ fn a_failure_names_its_cause_and_changes_nothing() {
         Vector3::new(1.0, 1.0e-9, 0.0),
         Vector3::new(0.0, 0.0, 1.0e9),
     ];
-    let cell = PeriodicCell::new(Quantity::new(vectors, NANOMETER), [true; 3]).unwrap();
+    let cell = PeriodicCell::new(vectors, [true; 3]).unwrap();
     let mut flat = structure("CC", &[[0.0; 3], [0.3, 0.4e-9, 0.0]], Some(cell));
     let error = flat.make_molecules_whole().unwrap_err();
     assert!(

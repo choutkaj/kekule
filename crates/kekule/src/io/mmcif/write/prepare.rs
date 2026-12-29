@@ -20,7 +20,7 @@ use crate::structure::StructureView;
 use crate::topology::{
     AtomSiteView, InstanceAtomId, MoleculeDefinition, MoleculeInstance, ResidueId,
 };
-use crate::units::{Area, ANGSTROM};
+use crate::units::{Area, ANGSTROM_PER_NM};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -548,8 +548,7 @@ fn collect_macro_rows(
             position: structure
                 .position(qualified)
                 .ok_or_else(|| missing_position(qualified))?
-                .value_in(ANGSTROM)
-                .map_err(|error| invalid_position(qualified).with_source(error))?,
+                .scaled(ANGSTROM_PER_NM),
             occupancy: structure.occupancy(dense_index(structure, qualified)?),
             b_factor: structure
                 .b_factor(dense_index(structure, qualified)?)
@@ -614,8 +613,7 @@ fn collect_small_rows(
             position: structure
                 .position(qualified)
                 .ok_or_else(|| missing_position(qualified))?
-                .value_in(ANGSTROM)
-                .map_err(|error| invalid_position(qualified).with_source(error))?,
+                .scaled(ANGSTROM_PER_NM),
             occupancy: structure.occupancy(dense_index(structure, qualified)?),
             b_factor: structure
                 .b_factor(dense_index(structure, qualified)?)
@@ -994,10 +992,6 @@ fn written_b_factor(stored: Area) -> f64 {
 
 fn missing_position(atom: InstanceAtomId) -> FormatError {
     invalid_structure(format!("{} has no position.", Capitalized(atom)))
-}
-
-fn invalid_position(atom: InstanceAtomId) -> FormatError {
-    invalid_structure(format!("The position of {atom} is invalid."))
 }
 
 pub(super) fn validate_geometry(

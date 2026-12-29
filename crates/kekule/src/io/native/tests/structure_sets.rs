@@ -6,7 +6,6 @@ use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::Point3;
 use crate::native::{self, NativeSource, NativeWriteOptions};
 use crate::structure::{Geometry, Order, Positions, StructureSet};
-use crate::units::{Quantity, NANOMETER};
 
 /// Steps that mark where the order is stored.
 const STEPS: [u64; 3] = [
@@ -18,9 +17,8 @@ const X: [f64; 3] = [0.111_111, 0.222_222, 0.333_333];
 /// Three one-atom geometries at [`X`] nm in `order`.
 fn geometries(order: Order) -> StructureSet {
     let topology = crate::smiles::to_topology("O").unwrap();
-    let geometries = X.map(|x| {
-        Geometry::new(Positions::new(Quantity::new([Point3::new(x, 0.0, 0.0)], NANOMETER)).unwrap())
-    });
+    let geometries =
+        X.map(|x| Geometry::new(Positions::from_nm([Point3::new(x, 0.0, 0.0)]).unwrap()));
     let mut set = StructureSet::from_geometries(topology, geometries).unwrap();
     set.set_order(Some(order)).unwrap();
     set
@@ -91,7 +89,7 @@ fn sourced_structure_sets_store_their_geometries_and_one_provenance_each() {
     );
     let geometry = steps + 29;
     assert_eq!(&bytes[geometry..geometry + 4], b"GEOM");
-    let first = set.get(0).unwrap().positions().values().value()[0];
+    let first = set.get(0).unwrap().positions().values()[0];
     let stored = [first.x, first.y, first.z]
         .iter()
         .flat_map(|value| value.to_le_bytes())

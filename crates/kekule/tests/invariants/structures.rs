@@ -6,6 +6,7 @@ use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
 use kekule::structure::Structure;
 
 use crate::support::fixture;
+use kekule::units::Length;
 
 /// Every bond by the dense indices of its atoms, with its order, sorted.
 fn bonds(structure: &Structure) -> Vec<(usize, usize, String)> {
@@ -94,9 +95,8 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         for (left, right) in original
             .positions()
             .values()
-            .value()
             .iter()
-            .zip(reread.positions().values().value().iter())
+            .zip(reread.positions().values().iter())
         {
             let delta = (left.x - right.x)
                 .abs()
@@ -243,7 +243,6 @@ fn large_tiled_structure_round_trips_through_mmcif() {
 
 fn tiled_round_trip(copies: u32) {
     use kekule::math::{Matrix3, RigidTransform, Vector3};
-    use kekule::units::{Quantity, ANGSTROM};
 
     // The entry read through PDB, as an application that opened it there
     // does: its atom sites keep author identity alone.
@@ -267,7 +266,11 @@ fn tiled_round_trip(copies: u32) {
         shifted
             .geometry_mut()
             .apply_rigid_transform(
-                &RigidTransform::new(Matrix3::identity(), Quantity::new(offset, ANGSTROM)).unwrap(),
+                &RigidTransform::new(
+                    Matrix3::identity(),
+                    offset * Length::from_angstrom(1.0).as_nm(),
+                )
+                .unwrap(),
             )
             .unwrap();
         let appended = editor.append_structure(&shifted).unwrap();

@@ -12,7 +12,6 @@ use kekule::perception::PreparationError;
 use kekule::topology::{
     InstanceAtomId, MoleculeDefinitionId, MoleculeInstanceId, Topology, TopologyAtomIndex,
 };
-use kekule::units::{Quantity, ELEMENTARY_CHARGE};
 use kekule_nagl::{ModelIdentity, NaglModel, NaglOrigin, NaglSource};
 use kekule_potentials::Potential;
 use kekule_solvation::{AlpbOptions, AlpbParameters, AlpbPotential, SolvationErrorKind};
@@ -99,7 +98,7 @@ fn the_eeq_graph_set_names_an_element_it_lacks() {
 
 /// The same water charges, said to come from `origin`.
 fn water_from(origin: ChargeOrigin) -> PartialCharges {
-    let values = Quantity::new(vec![-0.8, 0.4, 0.4], ELEMENTARY_CHARGE);
+    let values = vec![-0.8, 0.4, 0.4];
     PartialCharges::from_values(topology("O", true), values, origin).unwrap()
 }
 

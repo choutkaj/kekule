@@ -466,8 +466,8 @@ fn sibling_blocks_are_interpreted_independently() {
     assert_eq!(second.structure().atom_count(), 2);
     assert_eq!(first.structure().topology().instance_count(), 1);
     assert_eq!(second.structure().topology().instance_count(), 2);
-    assert_eq!(first.structure().positions().values().value()[0].x, 0.0);
-    assert!((second.structure().positions().values().value()[0].x - 0.5).abs() < 1.0e-15);
+    assert_eq!(first.structure().positions().values()[0].x, 0.0);
+    assert!((second.structure().positions().values()[0].x - 0.5).abs() < 1.0e-15);
 }
 
 #[test]
@@ -624,7 +624,6 @@ fn interpretation_builds_connected_typed_instances_and_complete_positions() {
     assert!(structure
         .positions()
         .values()
-        .value()
         .iter()
         .all(|point| point.x.is_finite()));
     let topology = structure.topology();
@@ -1096,7 +1095,7 @@ fn multiple_coordinate_models_require_explicit_selection() {
         .unwrap();
     assert_eq!(selected.provenance().selected_model(), Some("2"));
     assert_eq!(selected.structure().atom_count(), 1);
-    assert!((selected.structure().positions().values().value()[0].x - 0.8).abs() < 1.0e-15);
+    assert!((selected.structure().positions().values()[0].x - 0.8).abs() < 1.0e-15);
     assert_eq!(selected.provenance().ignored_coordinate_models(), vec!["1"]);
 
     let first = document
@@ -1209,7 +1208,7 @@ fn multimodel_interpretation_builds_shared_topology_with_distinct_properties() {
     }));
     let first_positions = set
         .iter()
-        .map(|member| member.positions().values().value()[0].x)
+        .map(|member| member.positions().values()[0].x)
         .collect::<Vec<_>>();
     assert!((first_positions[0] - 0.0).abs() < 1.0e-15);
     assert!((first_positions[1] - 0.5).abs() < 1.0e-15);
@@ -1484,7 +1483,7 @@ ATOM 4 C CA GLY A 1 1 B 0.9 11.0 0.0 0.0 2
     assert_eq!(set.topology().atom_count(), 1);
     let selected_positions = set
         .iter()
-        .map(|member| member.positions().values().value()[0].x)
+        .map(|member| member.positions().values()[0].x)
         .collect::<Vec<_>>();
     assert!((selected_positions[0] - 0.0).abs() < 1.0e-15);
     assert!((selected_positions[1] - 1.1).abs() < 1.0e-15);
@@ -1528,7 +1527,7 @@ fn alternate_location_policy_is_explicit_and_reported() {
         .replace(" 3.0 0.0 0.0 1", " . 1.0 3.0 0.0 0.0 1");
     let document = parse(&input);
     let result = document.interpret(Default::default()).unwrap();
-    assert!((result.structure().positions().values().value()[0].x - 0.5).abs() < 1.0e-15);
+    assert!((result.structure().positions().values()[0].x - 0.5).abs() < 1.0e-15);
     // The row of label A, the less occupied, is left out.
     let omitted = issue_containing(result.report().issues(), " of other alternate locations ");
     assert_eq!(

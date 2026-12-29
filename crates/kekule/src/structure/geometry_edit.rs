@@ -18,7 +18,7 @@ use std::{
 use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, RigidTransform, Vector3};
 use crate::topology::{AtomSelection, InstanceAtomId, Topology};
-use crate::units::{Angle, Length, Quantity, CANONICAL_LENGTH_UNIT};
+use crate::units::{Angle, Length};
 
 use super::{measure, CoordinateError, Structure, StructureView};
 
@@ -113,7 +113,7 @@ impl<const N: usize> Prepared<N> {
 
     fn points(&self, structure: StructureView<'_>) -> [Point3; N] {
         let values = structure.positions().values();
-        self.indices.map(|i| values.value()[i])
+        self.indices.map(|i| values[i])
     }
 
     fn value(points: [Point3; N]) -> Result<f64, CoordinateError> {
@@ -359,7 +359,7 @@ fn stage(
         .map(|index| index.index())
         .filter(|index| !pivots.contains(index))
         .map(|index| {
-            let point = transform(values.value()[index]);
+            let point = transform(values[index]);
             if !point.is_finite() {
                 return Err(CoordinateError::NumericalFailure);
             }
@@ -423,9 +423,8 @@ impl Structure {
     pub fn translate(
         &mut self,
         selection: &AtomSelection,
-        displacement: Quantity<Vector3>,
+        displacement: Vector3,
     ) -> Result<(), CoordinateError> {
-        let displacement = displacement.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
         if !displacement.is_finite() {
             return Err(CoordinateError::NonFiniteInput);
         }
@@ -439,11 +438,10 @@ impl Structure {
     pub fn rotate(
         &mut self,
         selection: &AtomSelection,
-        origin: Quantity<Point3>,
+        origin: Point3,
         axis: Vector3,
         angle: Angle,
     ) -> Result<(), CoordinateError> {
-        let origin = origin.into_unit(CANONICAL_LENGTH_UNIT)?.into_value();
         let angle = angle.as_radians();
         if !origin.is_finite() || !axis.is_finite() {
             return Err(CoordinateError::NonFiniteInput);
@@ -464,7 +462,7 @@ impl Structure {
     }
 
     /// Applies a validated rigid transform atomically to a selection's atoms.
-    /// Translation is in canonical length units, as in [`RigidTransform`]. The
+    /// Translation is in nm, as in [`RigidTransform`]. The
     /// cell, topology, properties, velocities, and forces are preserved,
     /// including for an all-atom selection;
     /// [`GeometryMut::apply_rigid_transform`](super::GeometryMut::apply_rigid_transform)

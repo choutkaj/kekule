@@ -74,13 +74,8 @@ fn dssp_is_a_coordinate_snapshot_and_does_not_mutate_the_structure() {
     assert_eq!(structure, before);
 
     let first_atom = structure.topology().atom_ids()[0];
-    let position = structure
-        .position(first_atom)
-        .expect("first position")
-        .map(|mut point| {
-            point.x += 0.25;
-            point
-        });
+    let mut position = structure.position(first_atom).expect("first position");
+    position.x += 0.25;
     structure
         .set_position(first_atom, position)
         .expect("finite coordinate update");
@@ -130,13 +125,8 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
 fn dssp_rejects_coordinates_outside_its_spatial_index_range_without_panicking() {
     let mut structure = crambin_structure();
     let first_atom = structure.topology().atom_ids()[0];
-    let position = structure
-        .position(first_atom)
-        .expect("first position")
-        .map(|mut point| {
-            point.x = f32::MAX as f64;
-            point
-        });
+    let mut position = structure.position(first_atom).expect("first position");
+    position.x = f32::MAX as f64;
     structure
         .set_position(first_atom, position)
         .expect("coordinate remains finite in the structure");
@@ -197,13 +187,12 @@ fn dssp_instance_membership_handles_many_reused_solvent_instances() {
     use kekule::molecule::AtomId;
     use kekule::structure::Positions;
     use kekule::topology::AtomSiteMetadata;
-    use kekule::units::{Quantity, ANGSTROM};
+
     use std::sync::Arc;
 
     let mut editor = crambin_structure().into_editor();
     let water = Arc::new(kekule::smiles::to_molecules("O").unwrap().pop().unwrap());
-    let water_position =
-        Positions::new(Quantity::new(vec![Point3::new(100., 100., 100.)], ANGSTROM)).unwrap();
+    let water_position = Positions::from_angstrom(vec![Point3::new(100., 100., 100.)]).unwrap();
     let chain = editor.add_chain("water", None).unwrap();
     let mut ignored = Vec::new();
     let count = 10_000;
@@ -242,7 +231,7 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
     use kekule::structure::{Positions, Structure};
     use kekule::topology::edit::TopologyEditor;
     use kekule::topology::AtomSiteMetadata;
-    use kekule::units::{Quantity, ANGSTROM};
+
     use std::sync::Arc;
 
     for (labels, authors) in [(true, false), (false, true), (false, false)] {
@@ -302,11 +291,8 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
                 topology.atom_site_at(index).unwrap().residue().id()
             })
             .collect::<Vec<_>>();
-        let structure = Structure::new(
-            topology,
-            Positions::new(Quantity::new(points, ANGSTROM)).unwrap(),
-        )
-        .unwrap();
+        let structure =
+            Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
         let result = dssp::assign(&structure, DsspOptions::default()).unwrap();
         if labels || authors {
             keys.reverse();
@@ -339,7 +325,7 @@ fn adenylate_kinase_structure() -> kekule::structure::Structure {
 fn tiled(structure: &kekule::structure::Structure, copies: usize) -> kekule::structure::Structure {
     use kekule::math::Point3;
     let positions = structure.positions().values();
-    let points = positions.value();
+    let points = positions;
     let (low, high) = points.iter().fold(
         (
             Point3::new(f64::MAX, f64::MAX, f64::MAX),
@@ -365,12 +351,12 @@ fn tiled(structure: &kekule::structure::Structure, copies: usize) -> kekule::str
         let mut moved = structure.clone();
         moved
             .geometry_mut()
-            .set_positions(positions.map(|points| {
-                points
+            .set_positions(
+                &positions
                     .iter()
                     .map(|point| Point3::new(point.x + x, point.y + y, point.z + z))
-                    .collect::<Vec<_>>()
-            }))
+                    .collect::<Vec<_>>(),
+            )
             .expect("translated positions stay finite");
         editor
             .append_structure(&moved)
@@ -470,10 +456,8 @@ fn dssp_threads_report_the_serial_error() {
         .set_position(oxygen, structure.position(carbon).unwrap())
         .unwrap();
     let mut broken = carbonyl.clone();
-    let position = broken.position(far).unwrap().map(|mut point| {
-        point.x = f32::MAX as f64;
-        point
-    });
+    let mut position = broken.position(far).unwrap();
+    position.x = f32::MAX as f64;
     broken.set_position(far, position).unwrap();
     for (structure, expected) in [(&carbonyl, "degenerate"), (&broken, "out of range")] {
         let serial = dssp::assign(structure, DsspOptions::default());
@@ -501,10 +485,8 @@ fn moved(
 ) -> kekule::structure::Structure {
     let atom = backbone_atom(structure, index, atom);
     let mut moved = structure.clone();
-    let position = moved.position(atom).unwrap().map(|mut point| {
-        point.x += offset / 10.0;
-        point
-    });
+    let mut position = moved.position(atom).unwrap();
+    position.x += offset / 10.0;
     moved.set_position(atom, position).unwrap();
     moved
 }
