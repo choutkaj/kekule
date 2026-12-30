@@ -39,6 +39,8 @@ pub enum XyzFault {
     NotFinite(String),
     /// A line after a blank line after the last frame is not blank.
     ContentAfterBlank,
+    /// A frame has more lines than a line number can count.
+    TooManyLines,
     /// An atom line has columns after its coordinates.
     ExtraColumns,
     /// An atom line's first token is neither an element symbol nor an
@@ -114,6 +116,9 @@ impl fmt::Display for XyzFaultAt {
             }
             XyzFault::ContentAfterBlank => {
                 formatter.write_str("Content follows a blank line after the last frame.")
+            }
+            XyzFault::TooManyLines => {
+                formatter.write_str("The frame has more lines than can be counted.")
             }
             XyzFault::ExtraColumns => {
                 line(formatter)?;
@@ -196,6 +201,8 @@ pub enum FrameError {
         /// Where the line lies, counted on from the blank line.
         line: FrameLine,
     },
+    /// The frame has more lines than a [`FrameLine`] can number.
+    TooManyLines,
 }
 
 /// Why a line is no atom line, owning the value it names.
@@ -229,6 +236,7 @@ impl FrameError {
             }
             Self::AtomLine { atom, error, .. } => XyzFault::from(error.clone()).at(Some(atom + 1)),
             Self::ContentAfterBlank { .. } => XyzFault::ContentAfterBlank.at(None),
+            Self::TooManyLines => XyzFault::TooManyLines.at(None),
         }
     }
 }
@@ -256,7 +264,10 @@ pub trait FrameSink {
     /// The reader's error for lines that are not a frame.
     fn reject(&mut self, error: FrameError) -> Self::Error;
 
-    /// The frame declares `count` atoms, a positive number.
+    /// The frame declares `count` atoms, a positive number. It is unchecked
+    /// file input that may be far larger than the lines that follow, so a
+    /// sink checks it against its own limit before it reserves memory for
+    /// it.
     fn count(&mut self, count: usize) -> Result<(), Self::Error>;
 
     /// The frame's comment line.
@@ -301,7 +312,9 @@ where
     };
     sink.comment(comment)?;
     for atom in 0..count {
-        let line = atom + 2;
+        let Some(line) = atom.checked_add(2) else {
+            return Err(sink.reject(FrameError::TooManyLines));
+        };
         let Some(text) = lines.next_line(LineRole::Atom)? else {
             return Err(sink.reject(FrameError::EndsBeforeAtom {
                 declared: count,
@@ -325,18 +338,22 @@ where
 /// # Errors
 ///
 /// The error of `lines`, or the one [`FrameSink::reject`] makes of
-/// [`FrameError::ContentAfterBlank`].
+/// [`FrameError::ContentAfterBlank`], or of [`FrameError::TooManyLines`]
+/// for a line after the last one a [`FrameLine`] can number.
 pub fn read_tail<L, S>(lines: &mut L, sink: &mut S, line: FrameLine) -> Result<(), L::Error>
 where
     L: FrameLines,
     S: FrameSink<Error = L::Error>,
 {
-    let mut line = line;
+    let mut line = Some(line);
     while let Some(text) = lines.next_line(LineRole::Tail)? {
+        let Some(at) = line else {
+            return Err(sink.reject(FrameError::TooManyLines));
+        };
         if !text.trim().is_empty() {
-            return Err(sink.reject(FrameError::ContentAfterBlank { line }));
+            return Err(sink.reject(FrameError::ContentAfterBlank { line: at }));
         }
-        line += 1;
+        line = at.checked_add(1);
     }
     Ok(())
 }

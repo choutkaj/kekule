@@ -32,6 +32,10 @@
 //!         format!("{error:?}")
 //!     }
 //!     fn count(&mut self, count: usize) -> Result<(), String> {
+//!         // The count is file input: limit it before reserving for it.
+//!         if count > 1_000 {
+//!             return Err(format!("The frame declares {count} atoms, more than 1000."));
+//!         }
 //!         self.0.reserve(count);
 //!         Ok(())
 //!     }

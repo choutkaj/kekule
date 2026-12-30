@@ -8,12 +8,12 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::Element;
 use kekule::smiles;
 use kekule::structure::{Positions, Structure, Velocities};
-use kekule::units::{LengthUnit, Time};
+use kekule::units::Time;
 use kekule::xyz::frame::{
     looks_like_xyz, read_frame, read_tail, AtomLine, AtomLineFault, FrameError, FrameLine,
     FrameLines, FrameSink, LineRole, XyzFault,
 };
-use kekule::xyz::{self, XyzWriteOptions};
+use kekule::xyz::{self, XyzFrameWriter, XyzWriteOptions};
 
 /// Lines of a text, with the role each was read as.
 struct Lines<'a> {
@@ -265,7 +265,7 @@ fn xyz_detection_needs_a_count_a_comment_and_a_known_element() {
 }
 
 #[test]
-fn a_frame_is_written_in_the_output_unit_and_reads_back() {
+fn frames_streamed_one_by_one_read_back_through_the_grammar() {
     let topology = smiles::to_topology("[H]O[H]").unwrap();
     let points = [
         Point3::new(0.1, 0.0, 0.0),
@@ -278,61 +278,108 @@ fn a_frame_is_written_in_the_output_unit_and_reads_back() {
         .unwrap()
         .with_decimal_places(3)
         .unwrap();
+    // A stream writes each frame with one frame writer.
+    let frames = XyzFrameWriter::new(structure.shared_topology(), options).unwrap();
     let mut text = Vec::new();
-    xyz::write_frame(&mut text, structure.as_structure_view(), &options).unwrap();
+    for _ in 0..2 {
+        frames
+            .write_frame(&mut text, structure.as_structure_view())
+            .unwrap();
+    }
     let text = String::from_utf8(text).unwrap();
-    assert_eq!(
-        text,
-        "3\nframe 1\nH 1.000 0.000 0.000\nO 0.000 0.000 0.000\nH 0.000 -1.000 2.500\n"
-    );
-    let frame = first_frame(&text).unwrap();
-    assert_eq!(frame.comment, "frame 1");
-    assert_eq!(frame.atoms[2].4, Point3::new(0.0, -1.0, 2.5));
-    // The whole-structure writer writes the same frame.
-    let (whole, _) = xyz::write(&structure, options.clone()).unwrap();
-    assert_eq!(whole, text);
-
-    let options = options.with_length_unit(LengthUnit::Nanometer);
-    let mut text = Vec::new();
-    xyz::write_frame(&mut text, structure.as_structure_view(), &options).unwrap();
-    assert!(String::from_utf8(text)
-        .unwrap()
-        .contains("H 0.000 -0.100 0.250"));
+    let frame_text = "3\nframe 1\nH 1.000 0.000 0.000\nO 0.000 0.000 0.000\nH 0.000 -1.000 2.500\n";
+    assert_eq!(text, frame_text.repeat(2));
+    let mut lines = Lines::of(&text);
+    for _ in 0..2 {
+        let mut frame = Frame::default();
+        assert!(read_frame(&mut lines, &mut frame).unwrap());
+        assert_eq!(frame.comment, "frame 1");
+        assert_eq!(frame.atoms[2].4, Point3::new(0.0, -1.0, 2.5));
+    }
+    assert!(!read_frame(&mut lines, &mut Frame::default()).unwrap());
 }
 
 #[test]
-fn a_coordinate_not_finite_in_the_output_unit_writes_nothing() {
+fn a_streamed_frame_fails_or_reports_what_the_options_refuse() {
     let topology = smiles::to_topology("[He]").unwrap();
-    let positions = Positions::from_nm([Point3::new(f64::MAX, 0.0, 0.0)]).unwrap();
-    let structure = Structure::new(topology, positions).unwrap();
+    let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap();
+    let mut structure = Structure::new(topology, positions).unwrap();
+    structure.geometry_mut().set_cell(Some(
+        PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap(),
+    ));
+    // The default options fail on every cell, and nothing is written.
     let mut text = Vec::new();
-    let error = xyz::write_frame(
-        &mut text,
-        structure.as_structure_view(),
-        &XyzWriteOptions::default(),
-    )
-    .unwrap_err();
-    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    let error = xyz::write_to(&mut text, &structure, XyzWriteOptions::default()).unwrap_err();
     assert_eq!(
-        error.to_string(),
-        "A coordinate is not finite in the output unit."
+        error.detail(),
+        Some(&kekule::diagnostics::FormatErrorDetail::UnrepresentableState(GeometryField::Cell))
+    );
+    assert!(text.is_empty());
+    let omit = XyzWriteOptions::default().with_cell(UnrepresentablePolicy::Omit);
+    let report = xyz::write_to(&mut text, &structure, omit).unwrap();
+    assert!(
+        report
+            .omissions()
+            .contains(&WriteOmission::Cell { structures: 1 }),
+        "{report:?}"
+    );
+
+    // So does a coordinate that is not finite in the output unit.
+    let huge = Positions::from_nm([Point3::new(f64::MAX, 0.0, 0.0)]).unwrap();
+    let structure = Structure::new(structure.shared_topology(), huge).unwrap();
+    let mut text = Vec::new();
+    let error = xyz::write_to(&mut text, &structure, XyzWriteOptions::default()).unwrap_err();
+    assert!(
+        error.to_string().contains("not finite in the output unit"),
+        "{error}"
     );
     assert!(text.is_empty());
 }
 
 #[test]
-fn topology_omissions_start_the_report_of_an_xyz_file() {
+fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
     for smiles_text in ["[He]", "CC(=O)[O-]", "C[C@H](N)O"] {
         let topology = smiles::to_topology(smiles_text).unwrap();
         let positions =
             Positions::from_nm(vec![Point3::new(0.0, 0.0, 0.0); topology.atom_count()]).unwrap();
         let structure = Structure::new(topology, positions).unwrap();
-        let (_, report) = xyz::write(&structure, XyzWriteOptions::default()).unwrap();
-        let omissions = xyz::topology_omissions(structure.topology());
-        assert_eq!(report.omissions(), omissions.omissions(), "{smiles_text}");
+        let (text, report) = xyz::write(&structure, XyzWriteOptions::default()).unwrap();
+        let frames =
+            XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default()).unwrap();
+        // A structure leaves out nothing but its topology content.
+        assert_eq!(
+            report.omissions(),
+            frames.topology_omissions().omissions(),
+            "{smiles_text}"
+        );
+        let mut written = Vec::new();
+        let frame = frames
+            .write_frame(&mut written, structure.as_structure_view())
+            .unwrap();
+        assert!(frame.is_empty(), "{frame:?}");
+        assert_eq!(String::from_utf8(written).unwrap(), text);
     }
     let bonded = smiles::to_topology("CC").unwrap();
-    assert!(!xyz::topology_omissions(&bonded).is_empty());
+    let frames = XyzFrameWriter::new(bonded, XyzWriteOptions::default()).unwrap();
+    assert!(!frames.topology_omissions().is_empty());
+
+    // A frame of another topology, or a topology without atoms, is refused.
+    let other = Structure::new(
+        smiles::to_topology("[He]").unwrap(),
+        Positions::from_nm([Point3::new(0.0, 0.0, 0.0)]).unwrap(),
+    )
+    .unwrap();
+    let mut written = Vec::new();
+    let error = frames
+        .write_frame(&mut written, other.as_structure_view())
+        .unwrap_err();
+    assert_eq!(
+        error.kind(),
+        kekule::diagnostics::DiagnosticKind::Inconsistent
+    );
+    assert!(written.is_empty());
+    let empty = kekule::topology::TopologyEditor::new().finish().unwrap().0;
+    assert!(XyzFrameWriter::new(empty, XyzWriteOptions::default()).is_err());
 }
 
 #[test]
@@ -394,4 +441,24 @@ fn state_policies_fail_or_omit_what_a_format_cannot_carry() {
         StatePolicies::new(Carries::POSITIONS).with_properties(UnrepresentablePolicy::Omit);
     assert_eq!(properties.check(view), Err(GeometryField::Cell));
     let _ = Carries::POSITIONS.with_sites(true).with_properties(true);
+}
+
+#[test]
+fn line_numbers_past_the_last_countable_one_are_refused() {
+    // A blank line at the last countable line number may be read; the line
+    // after it has no number.
+    let mut lines = Lines::of("\n\n");
+    let error = read_tail(&mut lines, &mut Frame::default(), usize::MAX).unwrap_err();
+    assert_eq!(error, FrameError::TooManyLines);
+    assert!(!error.is_truncated());
+    assert_eq!(
+        error.fault().to_string(),
+        "The frame has more lines than can be counted."
+    );
+    let mut lines = Lines::of("\n");
+    read_tail(&mut lines, &mut Frame::default(), usize::MAX).unwrap();
+    // Content there is still content after a blank line.
+    let mut lines = Lines::of("H\n");
+    let error = read_tail(&mut lines, &mut Frame::default(), usize::MAX).unwrap_err();
+    assert_eq!(error, FrameError::ContentAfterBlank { line: usize::MAX });
 }

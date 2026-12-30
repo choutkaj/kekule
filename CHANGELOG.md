@@ -1288,12 +1288,13 @@ messages are sentences, and breaking changes run through the workspace.
 
 - **Breaking:** `kekule-traj` depends only on the public API of `kekule`.
   For it, `kekule` adds `structure::GeometryBuilder`, the XYZ frame grammar
-  in `xyz::frame`, `xyz::write_frame` and `xyz::topology_omissions`,
-  `diagnostics::{Carries, StatePolicies}`, `LengthUnit::{nm_per_unit,
-  unit_per_nm}`, `Lattice::periodic_axes`, and `UnknownName::new`. Its
-  trajectory codecs, streaming readers and writers, `IndexedTrajectory`,
-  `TrajectoryFileFingerprint`, and unwrapping keep their names at the crate
-  root (`kekule_traj::io`, `kekule_traj::periodic`); `kekule` has no `traj`
+  in `xyz::frame`, `xyz::XyzFrameWriter`, `diagnostics::{Carries,
+  StatePolicies}`, `Length::{from_unit, in_unit}` for a `LengthUnit` chosen
+  at run time, `Lattice::periodic_axes`, and `UnknownName::new`. The XYZ
+  trajectory writer writes each frame with an `XyzFrameWriter`, under the
+  same policies as the structure writer. The trajectory codecs, streaming
+  readers and writers, `IndexedTrajectory`, `TrajectoryFileFingerprint`,
+  and unwrapping keep their names in `kekule-traj` (`kekule_traj::io`, `kekule_traj::periodic`); `kekule` has no `traj`
   module.
 - **Breaking:** `kekule-traj` has no `analysis` module.
 - The default XYZ comment and DCD title name `kekule`, not `kekule-traj`.

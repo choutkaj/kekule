@@ -2,12 +2,12 @@
 
 use super::super::codec::{header_error, limit_error};
 use super::{DcdEndian, FORMAT};
-use kekule::units::LengthUnit;
+use kekule::units::Length;
 
 /// nm in one ångström, the unit DCD stores coordinates and cells in.
-pub(super) const NM_PER_ANGSTROM: f64 = LengthUnit::Angstrom.nm_per_unit();
+pub(super) const NM_PER_ANGSTROM: f64 = Length::from_angstrom(1.0).as_nm();
 /// Ångström in one nm.
-pub(super) const ANGSTROM_PER_NM: f64 = LengthUnit::Angstrom.unit_per_nm();
+pub(super) const ANGSTROM_PER_NM: f64 = Length::from_nm(1.0).as_angstrom();
 use crate::trajectory::reason::Reason;
 use crate::{TrajectoryIoError, TrajectoryIoOperation};
 
