@@ -880,8 +880,13 @@ fn directional_mark_for_emitted_bond(
     left: AtomIndex,
     right: AtomIndex,
 ) -> SmilesDirectionToken {
-    debug_assert!(endpoint == left || endpoint == right);
-    if endpoint == left {
+    let side = [left, right]
+        .iter()
+        .position(|&atom| atom == endpoint)
+        .expect(
+            "carrier bonds come from incident_bonds(endpoint), so endpoint is one of their atoms",
+        );
+    if side == 0 {
         direction_at_endpoint
     } else {
         invert_directional_mark(direction_at_endpoint)

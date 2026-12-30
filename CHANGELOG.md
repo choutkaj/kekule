@@ -1717,8 +1717,12 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Removed
 
-- **Breaking:** `SmilesRecords::new` and `SdfRecords::new` are removed:
-  `smiles::records` and `sdf::records` open a record stream.
+- **Breaking:** `SmilesRecords::new`, `SdfRecords::new`, and
+  `XyzFrames::new` are removed: `smiles::records`, `sdf::records`, and
+  `xyz::frames` open a record stream.
+- **Breaking:** `XyzFault::MissingField`, `NotNumber`, and `NotFinite` are
+  replaced by `XyzFault::AtomLine(AtomLineFault)`, which carries the same
+  fault; messages are unchanged.
 - **Breaking:** `WaterModel` and `SolventOptions::water_model` and
   `with_water_model` are removed: `solvate` adds TIP3P water, the one model
   it had.
