@@ -1286,6 +1286,11 @@ messages are sentences, and breaking changes run through the workspace.
   with too few hydrogens fails with `NoFreePosition` past the parent's
   largest valence.
 
+- **Breaking:** a trajectory writer of a topology without atoms, and a
+  reader of a header that declares none, fail with the new
+  `TrajectoryIoErrorKind::Unsupported`, as `kekule`'s structure writers do,
+  instead of `LimitExceeded`, which now means only an exceeded bound. The
+  XTC writer reports these open-time refusals as `Open`, not `ReadHeader`.
 - **Breaking:** `kekule-traj` depends only on the public API of `kekule`.
   For it, `kekule` adds `structure::GeometryBuilder`, the XYZ frame grammar
   in `xyz::frame`, `xyz::XyzFrameWriter`, `diagnostics::{Carries,

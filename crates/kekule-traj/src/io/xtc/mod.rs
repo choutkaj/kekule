@@ -78,7 +78,8 @@ use kekule::units::LengthUnit;
 
 use super::cell::{gromacs_cell, standard_orientation};
 use super::codec::{
-    frame_error, header_error, limit_error, read_exact, stream_error, validate_atom_count,
+    frame_error, header_error, limit_error, read_exact, require_atoms, stream_error,
+    validate_atom_count,
 };
 use super::frame_state::{check_frame_state, record};
 use super::indexed_reader::{indexed_reader_traits, IndexedCodec, IndexedReader, IndexedSource};

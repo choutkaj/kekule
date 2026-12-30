@@ -96,6 +96,25 @@ pub(super) fn writer_limit(
     )
 }
 
+/// Fails for a writer of a topology without atoms, which no trajectory
+/// format writes, with the error the structure writers give it.
+pub(super) fn require_atoms(
+    format: TrajectoryFormat,
+    atom_count: usize,
+    source_label: &str,
+) -> Result<(), TrajectoryIoError> {
+    if atom_count == 0 {
+        return Err(codec_context(
+            TrajectoryIoErrorKind::Unsupported,
+            TrajectoryIoOperation::Open,
+            Some(format),
+            source_label,
+            Reason::new("The topology has no atoms."),
+        ));
+    }
+    Ok(())
+}
+
 /// Fails unless a header's `count` atoms are at least one and at most the
 /// limit, or `ceiling` where the format holds fewer.
 pub(super) fn validate_atom_count(
@@ -115,7 +134,14 @@ pub(super) fn validate_atom_count(
         )
     };
     if count == 0 {
-        return Err(error(Some(Reason::new("The header declares no atoms."))));
+        return Err(stream_error(
+            format,
+            TrajectoryIoErrorKind::Unsupported,
+            TrajectoryIoOperation::ReadHeader,
+            source_label,
+            None,
+            Reason::new("The header declares no atoms."),
+        ));
     }
     let limit = limits.max_atoms().min(ceiling);
     if count > limit {

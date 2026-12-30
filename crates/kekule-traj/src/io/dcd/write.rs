@@ -38,8 +38,9 @@ impl<W: Write + Seek> DcdWriter<W> {
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the step
     /// sequence or `DELTA` does not fit the i32/f32 header or the time-policy
-    /// unit is not a finite, positive time, [`TrajectoryIoErrorKind::LimitExceeded`] when the
-    /// atom count is zero or exceeds `i32::MAX` or scratch cannot be reserved,
+    /// unit is not a finite, positive time, [`TrajectoryIoErrorKind::Unsupported`]
+    /// when the topology has no atoms, [`TrajectoryIoErrorKind::LimitExceeded`]
+    /// when the atom count exceeds `i32::MAX` or scratch cannot be reserved,
     /// and [`TrajectoryIoErrorKind::Io`] when writing the header fails.
     pub fn new(
         writer: W,
@@ -482,21 +483,23 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
 ///
 /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the step
 /// sequence or `DELTA` does not fit the i32/f32 header or the time-policy
-/// unit is not a finite, positive time, and [`TrajectoryIoErrorKind::LimitExceeded`] when the
-/// atom count is zero or exceeds `i32::MAX`.
+/// unit is not a finite, positive time, [`TrajectoryIoErrorKind::Unsupported`]
+/// when the atom count is zero, and [`TrajectoryIoErrorKind::LimitExceeded`]
+/// when it exceeds `i32::MAX`.
 pub(super) fn header_records(
     options: DcdWriteOptions,
     atom_count: usize,
     source_label: &str,
 ) -> Result<Vec<u8>, TrajectoryIoError> {
-    if atom_count == 0 || atom_count > i32::MAX as usize {
+    require_atoms(FORMAT, atom_count, source_label)?;
+    if atom_count > i32::MAX as usize {
         return Err(codec_context(
             TrajectoryIoErrorKind::LimitExceeded,
             TrajectoryIoOperation::Open,
             Some(FORMAT),
             source_label,
             Reason::owned(format!(
-                "The trajectory has {atom_count} atoms. The header holds 1 to 2,147,483,647."
+                "The trajectory has {atom_count} atoms. The header holds at most 2,147,483,647."
             )),
         ));
     }

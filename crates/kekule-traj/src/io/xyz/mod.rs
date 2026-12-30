@@ -72,7 +72,7 @@ use kekule::structure::GeometryBuilder;
 use kekule::structure::Positions;
 use kekule::topology::Topology;
 
-use super::codec::frame_error;
+use super::codec::{frame_error, require_atoms};
 use super::frame_state::{check_frame_state, record};
 use super::indexed_reader::{
     indexed_reader_traits, IndexFacts, IndexedCodec, IndexedReader, IndexedSource,

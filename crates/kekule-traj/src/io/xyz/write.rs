@@ -39,7 +39,7 @@ impl<W: Write> XyzWriter<W> {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::LimitExceeded`] for a topology without
+    /// Returns [`TrajectoryIoErrorKind::Unsupported`] for a topology without
     /// atoms.
     pub fn new(
         writer: W,
@@ -59,15 +59,7 @@ impl<W: Write> XyzWriter<W> {
         options: XyzWriteOptions,
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
-        if topology.atom_count() == 0 {
-            return Err(codec_context(
-                TrajectoryIoErrorKind::LimitExceeded,
-                TrajectoryIoOperation::Open,
-                Some(FORMAT),
-                &source_label,
-                Reason::new("The topology has no atoms."),
-            ));
-        }
+        require_atoms(FORMAT, topology.atom_count(), &source_label)?;
         let frames =
             XyzFrameWriter::new(Arc::clone(&topology), options.clone()).map_err(|error| {
                 codec_context(
