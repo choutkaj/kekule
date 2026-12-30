@@ -1,8 +1,5 @@
 use crate::algorithms::AromaticityOptions;
-use crate::io::{
-    MarkWarning, BondMark, BondMarkKind,
-    MarkError, MarkIssue,
-};
+use crate::io::{BondMark, BondMarkKind, MarkError, MarkIssue, MarkWarning};
 use crate::math::Point3;
 use crate::molecule::{
     Atom, BondOrder, Element, ImplicitHydrogens, Perception, RingMembership, StereoElementKind,

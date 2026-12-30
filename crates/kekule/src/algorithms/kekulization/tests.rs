@@ -25,9 +25,13 @@ fn aromatic_localization_limit_is_structured_and_transactional() {
         .expect("imported aromatic component");
     let before = molecule.clone();
 
-    let error =
-        try_localize_aromatic_component_with_limit(molecule.graph(), &component, &aromatic_bonds, 0)
-            .expect_err("zero matching budget should fail structurally");
+    let error = try_localize_aromatic_component_with_limit(
+        molecule.graph(),
+        &component,
+        &aromatic_bonds,
+        0,
+    )
+    .expect_err("zero matching budget should fail structurally");
 
     assert!(matches!(
         error,

@@ -445,8 +445,7 @@ fn source_aromatic_bonds_count_once_whatever_order_they_hold() {
         })
         .collect::<std::collections::BTreeSet<_>>();
 
-    let orders =
-        localize_aromatic_bonds(molecule.as_topology().unwrap(), &aromatic_bonds).unwrap();
+    let orders = localize_aromatic_bonds(molecule.as_topology().unwrap(), &aromatic_bonds).unwrap();
     for (bond, order) in orders {
         molecule.set_bond_order(bond, order).unwrap();
     }

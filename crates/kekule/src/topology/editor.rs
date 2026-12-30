@@ -22,10 +22,10 @@ use crate::molecule::{
 use std::num::{NonZeroU16, NonZeroU32};
 
 use super::graph::{Graph, Removals};
-use working::Working;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::system::{explicit_hydrogen_count, LayoutId};
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex, Topology};
+use working::Working;
 
 mod edit_map;
 mod error;

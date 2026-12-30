@@ -5,16 +5,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::Range;
 
-use crate::io::localize_source_aromatic_bonds;
 use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, Issue, SourceLocation, UnsupportedContent,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
-    canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo,
-    MarkWarning, BondMark, BondMarkKind,
-    MarkError,
+    canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo, BondMark,
+    BondMarkKind, MarkError, MarkWarning,
 };
+use crate::io::{finish_draft, localize_source_aromatic_bonds, working_topology};
 use crate::molecule::{
     AlleneStereo, Atom, AtomRadical, AxisOrientation, BondOrder, Element, Graph, ImplicitHydrogens,
     StereoCarrier, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation,
@@ -336,7 +335,7 @@ fn interpret_smiles_program(
                 .set_radical(Some(*radical));
             continue;
         }
-        let graph = editor.graph();
+        let graph = working_topology(&mut editor).graph();
         let atom = graph.atom(atom_id).expect("source atom is live");
         if let ImplicitHydrogens::Fixed(hydrogens) = atom.hydrogens {
             let electrons = crate::molecule::valence_model::rdkit_bracket_radical_electrons(
@@ -407,7 +406,7 @@ fn interpret_smiles_program(
         .enumerate()
         .map(|(dense, id)| (id, StereoElementId::from_index(dense)))
         .collect::<BTreeMap<_, _>>();
-    let (topology, ids) = editor.publish().map_err(|error| {
+    let (topology, ids) = finish_draft(editor).map_err(|error| {
         interpret_error(
             DiagnosticKind::Chemistry,
             atom_mappings
@@ -670,7 +669,10 @@ fn add_smiles_chirality_elements(
     for pending in &program.chirality {
         let center = atoms[pending.center];
         let atom_offset = program.atoms[pending.center].span.start;
-        match (pending.class, editor.graph().allene_chain_ends(center)) {
+        match (
+            pending.class,
+            working_topology(editor).graph().allene_chain_ends(center),
+        ) {
             (SmilesChiralityClass::Allene, None) => {
                 return Err(interpret_error(
                     DiagnosticKind::Chemistry,
@@ -699,7 +701,11 @@ fn add_smiles_chirality_elements(
                 }
                 continue;
             }
-            (_, None) if editor.graph().is_cumulated_interior(center) => {
+            (_, None)
+                if working_topology(editor)
+                    .graph()
+                    .is_cumulated_interior(center) =>
+            {
                 return Err(interpret_error(
                     DiagnosticKind::Chemistry,
                     atom_offset,
@@ -709,13 +715,13 @@ fn add_smiles_chirality_elements(
             (_, None) => {}
         }
         let carriers = resolve_smiles_tetrahedral_carriers(
-            editor.graph(),
+            working_topology(editor).graph(),
             center,
             atoms,
             &program.neighbor_orders[pending.center],
         );
         if carriers.len() < 4 {
-            if let Some(partner) = multiple_bond_partner(editor.graph(), center) {
+            if let Some(partner) = multiple_bond_partner(working_topology(editor).graph(), center) {
                 // OpenSMILES 6.3 proposes marks at both ends as cis/trans.
                 if marked.contains(&partner) {
                     return Err(interpret_error(
@@ -801,7 +807,7 @@ fn add_smiles_allene_element(
                     carriers.push(StereoCarrier::ImplicitHydrogen);
                 }
                 SmilesStereoCarrier::ImplicitHydrogens => {
-                    let graph = editor.graph();
+                    let graph = working_topology(editor).graph();
                     let atom = graph.atom(end).expect("allene ends are live");
                     let count = crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
                         graph, end, atom,

@@ -1,7 +1,6 @@
 use crate::algorithms::AromaticityOptions;
 use crate::io::{
-    canonicalize_molecule_for_publication, BondMark, BondMarkKind,
-    MarkError, MarkIssue,
+    canonicalize_molecule_for_publication, BondMark, BondMarkKind, MarkError, MarkIssue,
 };
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Perception};

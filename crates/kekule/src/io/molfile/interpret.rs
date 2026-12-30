@@ -14,8 +14,8 @@ use crate::algorithms::{
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
-    canonicalize_molecule_for_publication, localize_source_aromatic_bonds, MarkWarning, BondMark,
-    BondMarkKind, MarkError,
+    canonicalize_molecule_for_publication, finish_draft, localize_source_aromatic_bonds,
+    working_topology, BondMark, BondMarkKind, MarkError, MarkWarning,
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
@@ -266,14 +266,12 @@ fn assign_implicit_charges(
     document: &MolfileDocument,
 ) -> BTreeMap<AtomIndex, Vec<ImplicitCharge>> {
     let atoms = editor
-        .graph()
-        .atoms()
-        .map(|(id, _)| id)
+        .atom_ids()
         .zip(document.atoms().iter().map(MolfileAtom::location))
         .collect::<Vec<_>>();
     let mut found = BTreeMap::<AtomIndex, Vec<ImplicitCharge>>::new();
     for &(id, location) in &atoms {
-        let graph = editor.graph();
+        let graph = working_topology(editor).graph();
         let atom = graph.atom(id).expect("staged atoms are live");
         let Some(charges) = implied_charges(graph, id, atom, |_| true) else {
             continue;
@@ -296,7 +294,7 @@ fn assign_implicit_charges(
         found.entry(id).or_default().push(implicit);
     }
     for &(id, location) in &atoms {
-        let graph = editor.graph();
+        let graph = working_topology(editor).graph();
         let atom = graph.atom(id).expect("staged atoms are live");
         if is_metal_donor(graph, id, atom) {
             editor
@@ -309,7 +307,7 @@ fn assign_implicit_charges(
                 .push(ImplicitCharge::MetalDonor(location));
         }
     }
-    let graph = editor.graph();
+    let graph = working_topology(editor).graph();
     for &(id, location) in &atoms {
         let atom = graph.atom(id).expect("staged atoms are live");
         if let Some(valence) = incomplete_metal_valence(graph, id, atom) {
@@ -954,9 +952,7 @@ pub(crate) fn interpret_molfile_document(
         .filter(|mark| {
             matches!(
                 mark.kind,
-                BondMarkKind::WedgeUp
-                    | BondMarkKind::WedgeDown
-                    | BondMarkKind::WedgeEither
+                BondMarkKind::WedgeUp | BondMarkKind::WedgeDown | BondMarkKind::WedgeEither
             )
         })
         .map(|mark| mark.from)
@@ -964,7 +960,7 @@ pub(crate) fn interpret_molfile_document(
         .collect::<Vec<_>>();
     materialize_molfile_stereo_hydrogens(&mut editor, tetrahedral_centers);
     source_stereo.extend(crate::io::molfile_double_bond_geometry_marks(
-        editor.graph(),
+        working_topology(&mut editor).graph(),
         &source_stereo,
     ));
     let first_location = atom_lines.first().copied();
@@ -982,11 +978,12 @@ pub(crate) fn interpret_molfile_document(
     // A drawn configuration the coordinates do not specify was never
     // asserted, so nothing reports its removal. Classifying the double
     // bonds perceives the graph, which a drawing without E/Z skips.
-    let double_bonds = if crate::io::has_specified_double_bond_stereo(editor.graph()) {
-        molfile_coordinate_double_bonds(&editor.snapshot_keeping_ids(), &geometry)?
-    } else {
-        None
-    };
+    let double_bonds =
+        if crate::io::has_specified_double_bond_stereo(working_topology(&mut editor).graph()) {
+            molfile_coordinate_double_bonds(working_topology(&mut editor), &geometry)?
+        } else {
+            None
+        };
     if let Some(double_bonds) = double_bonds {
         crate::io::remove_unkept_source_stereo(
             &mut editor,
@@ -1006,7 +1003,7 @@ pub(crate) fn interpret_molfile_document(
     // drawing's wedges and parities depend on the chiral flag.
     let drawing = molfile_coordinates_are_flat(&molfile_points(editor.atom_ids(), &geometry)?);
     let (inferred, unsupported_valence) =
-        match molfile_coordinate_stereo(&editor.snapshot_keeping_ids(), &geometry)? {
+        match molfile_coordinate_stereo(working_topology(&mut editor), &geometry)? {
             Ok(inferred) => (inferred, None),
             Err(error) => (Vec::new(), Some(error)),
         };
@@ -1047,7 +1044,7 @@ pub(crate) fn interpret_molfile_document(
         .enumerate()
         .map(|(dense, id)| (id, StereoElementId::from_index(dense)))
         .collect::<BTreeMap<_, _>>();
-    let (topology, ids) = editor.publish().map_err(|error| {
+    let (topology, ids) = finish_draft(editor).map_err(|error| {
         interpret_error(
             DiagnosticKind::Chemistry,
             first_location,
@@ -1208,7 +1205,8 @@ fn install_v3000_atom_cfg(
         // except that hydrogen, explicit or omitted, is numbered last. A
         // parity at an atom without tetrahedral carriers, as at an inverting
         // or protonated amine nitrogen, marks no stereocenter.
-        let Some(carriers) = crate::io::source_tetrahedral_carriers(molecule.graph(), center)
+        let Some(carriers) =
+            crate::io::source_tetrahedral_carriers(working_topology(molecule).graph(), center)
         else {
             continue;
         };
@@ -1240,7 +1238,7 @@ fn install_v3000_atom_cfg(
         }
         if orientation.is_some_and(|asserted| {
             crate::algorithms::tetrahedral_orientation_at(
-                molecule.graph(),
+                working_topology(molecule).graph(),
                 geometry,
                 center,
                 &carriers,
@@ -1329,7 +1327,13 @@ fn install_molfile_stereo_groups(
                     "A V3000 stereo group lists an atom twice.",
                 ));
             }
-            let candidates = molfile_stereo_group_members_at_atom(molecule.graph(), atom);
+            // The working state numbers stereo densely once some is removed.
+            let ids = molecule.stereo_element_ids().collect::<Vec<_>>();
+            let candidates =
+                molfile_stereo_group_members_at_atom(working_topology(molecule).graph(), atom)
+                    .into_iter()
+                    .map(|dense| ids[dense.index()])
+                    .collect::<Vec<_>>();
             let [member] = candidates.as_slice() else {
                 return Err(error(
                     DiagnosticKind::Chemistry,
@@ -1384,20 +1388,25 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
     molecule: &mut TopologyEditor,
     centers: impl IntoIterator<Item = AtomIndex>,
 ) {
-    for center in centers {
-        let Some(atom) = molecule.atom(center) else {
-            continue;
-        };
-        if !atom.hydrogens.is_inferred()
-            || molecule.incident_bonds(center).map(Iterator::count) != Some(3)
-            || crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
-                molecule.stored_graph(),
-                center,
-                atom,
-            ) != 1
-        {
-            continue;
-        }
+    let centers = centers.into_iter().collect::<Vec<_>>();
+    if centers.is_empty() {
+        return;
+    }
+    // Fixing one center's hydrogen leaves the others' counts as they were.
+    let graph = working_topology(molecule).graph();
+    let fixed = centers
+        .into_iter()
+        .filter(|&center| {
+            graph.atom(center).is_some_and(|atom| {
+                atom.hydrogens.is_inferred()
+                    && graph.incident_bonds(center).map(Iterator::count) == Some(3)
+                    && crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
+                        graph, center, atom,
+                    ) == 1
+            })
+        })
+        .collect::<Vec<_>>();
+    for center in fixed {
         molecule
             .atom_mut(center)
             .expect("source stereo center exists")

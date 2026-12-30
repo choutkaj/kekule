@@ -73,8 +73,7 @@ pub(crate) use stereo::{
 };
 pub use stereo::{
     cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, AtomPositionSource,
-    StereoCandidate, StereoCleanupReport, StereoDetectionOptions, StereoError,
-    StereoSearchOptions,
+    StereoCandidate, StereoCleanupReport, StereoDetectionOptions, StereoError, StereoSearchOptions,
 };
 pub(crate) use valence::{
     implied_charges, incomplete_metal_valence, is_metal, is_metal_donor, metal_bond_reading,

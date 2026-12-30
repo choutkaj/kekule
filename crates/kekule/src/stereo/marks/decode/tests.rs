@@ -3,8 +3,8 @@
 
 use crate::algorithms::AtomPositionSource;
 use crate::io::{
-    canonicalize_molecule_for_publication, MarkWarning, BondMark,
-    BondMarkKind, MarkError, MarkIssue,
+    canonicalize_molecule_for_publication, BondMark, BondMarkKind, MarkError, MarkIssue,
+    MarkWarning,
 };
 use crate::math::Point3;
 use crate::molecule::{
@@ -483,10 +483,7 @@ fn normalization_reports_ambiguous_tetrahedral_wedge_marks() {
 
 #[test]
 fn a_wedge_without_coordinates_does_not_define_atom_order_parity() {
-    for kind in [
-        BondMarkKind::WedgeUp,
-        BondMarkKind::WedgeDown,
-    ] {
+    for kind in [BondMarkKind::WedgeUp, BondMarkKind::WedgeDown] {
         let (mut molecule, center, _, bond) = tetrahedral_marked_graph();
         let report = canonicalize_molecule_for_publication(
             &mut molecule,
@@ -532,10 +529,7 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
     assert!(coordinate_result.elements.is_empty());
     let marked_report = canonicalize_molecule_for_publication(&mut marked, None, &marked_source)
         .expect("a stray wedge is dropped");
-    assert_eq!(
-        marked_report.warnings,
-        [MarkWarning::StrayWedge { bond }]
-    );
+    assert_eq!(marked_report.warnings, [MarkWarning::StrayWedge { bond }]);
     assert!(marked_report.created_stereo_elements.is_empty());
     assert!(marked.stereo_elements().next().is_none());
 

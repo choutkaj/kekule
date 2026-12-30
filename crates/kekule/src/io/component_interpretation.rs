@@ -22,8 +22,8 @@ use super::residue_bonds::{
     reader_protonation, template_bond_order, AtomEvidence, Protonation, ResidueEvidence,
 };
 use super::staged_coordinates::StagedCoordinates;
-use crate::io::localize_source_aromatic_bonds;
 use crate::ccd::{component_error, Component, ComponentCoordinates};
+use crate::io::{finish_draft, localize_source_aromatic_bonds};
 
 /// Which coordinates [`Component::interpret`] gives the structure.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -435,7 +435,7 @@ fn build_molecule(
 ) -> Result<(Topology, Positions), FormatError> {
     let failed = || failed(component, "molecule");
     let state = hydrogen_state(component);
-    let mut editor = TopologyEditor::unsettled();
+    let mut editor = TopologyEditor::new();
     let mut staged =
         StagedCoordinates::with_atom_capacity(component.atoms.len(), LengthUnit::Angstrom)
             .map_err(|error| failed().with_source(error))?;
@@ -496,9 +496,7 @@ fn build_molecule(
         .map_err(|error| failed().with_source(error))?;
     let positions =
         Positions::from_angstrom(points).map_err(|error| failed().with_source(error))?;
-    let (molecule, _) = editor
-        .publish()
-        .map_err(|error| failed().with_source(error))?;
+    let (molecule, _) = finish_draft(editor).map_err(|error| failed().with_source(error))?;
     let molecule = match Perception::of(&molecule) {
         Err(error) if error.kind() == PerceptionErrorKind::InvalidValence => {
             let atom = error
@@ -675,9 +673,7 @@ fn build_structure(
             .set_author_atom_name(atom, Some(&template.name))
             .map_err(|error| failed().with_source(error))?;
     }
-    let (topology, _) = editor
-        .publish()
-        .map_err(|error| failed().with_source(error))?;
+    let (topology, _) = finish_draft(editor).map_err(|error| failed().with_source(error))?;
     Structure::new(topology, positions.clone()).map_err(|error| failed().with_source(error))
 }
 

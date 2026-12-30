@@ -176,7 +176,6 @@ impl Draft for TopologyEditor {
     }
 }
 
-
 /// Each neutral in-model oxohalogen, in atom order, with its oxo oxygens
 /// and their bonds in the order of the halogen's bonds: the rewrite of
 /// [`TopologyEditor::normalize_oxohalogens`].

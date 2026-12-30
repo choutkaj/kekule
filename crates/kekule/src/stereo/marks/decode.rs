@@ -12,7 +12,7 @@ use crate::algorithms::{
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
 use crate::molecule::{RingMembership, StereoValidationError};
-use crate::topology::{TopologyEditError, Topology};
+use crate::topology::{Topology, TopologyEditError};
 
 /// A stereo mark a source states on a bond, drawn from `from`, one of its
 /// atoms.
@@ -220,8 +220,7 @@ pub(crate) fn molfile_double_bond_geometry_marks(
         .filter(|mark| {
             matches!(
                 mark.kind,
-                BondMarkKind::DoubleBondEither
-                    | BondMarkKind::MolfileDoubleBondGeometry
+                BondMarkKind::DoubleBondEither | BondMarkKind::MolfileDoubleBondGeometry
             )
         })
         .map(|mark| mark.bond)
@@ -245,12 +244,12 @@ fn validate_source_stereo_marks(
         .iter()
         .filter_map(|mark| match molecule.bond(mark.bond) {
             None => Some(MarkIssue::MissingSourceBondMark { bond: mark.bond }),
-            Some(bond) if ![bond.a(), bond.b()].contains(&mark.from) => Some(
-                MarkIssue::InvalidSourceBondMarkEndpoint {
+            Some(bond) if ![bond.a(), bond.b()].contains(&mark.from) => {
+                Some(MarkIssue::InvalidSourceBondMarkEndpoint {
                     bond: mark.bond,
                     from: mark.from,
-                },
-            ),
+                })
+            }
             Some(_) => None,
         })
         .collect::<Vec<_>>();
@@ -423,9 +422,9 @@ fn tetrahedral_element_from_wedge(
     mut carriers: Vec<StereoCarrier>,
 ) -> Option<StereoElement> {
     let mut orientation = match mark.kind {
-        BondMarkKind::WedgeUp | BondMarkKind::WedgeDown => Some(
-            tetrahedral_wedge_orientation(geometry, center, &carriers, mark.kind)?,
-        ),
+        BondMarkKind::WedgeUp | BondMarkKind::WedgeDown => Some(tetrahedral_wedge_orientation(
+            geometry, center, &carriers, mark.kind,
+        )?),
         BondMarkKind::WedgeEither => None,
         _ => unreachable!("non-wedge mark passed to tetrahedral wedge assembly"),
     };
@@ -1415,13 +1414,11 @@ fn select_directional_mark(
             Some(*first)
         }
         _ => {
-            issues.push(
-                MarkIssue::AmbiguousDirectionalBondMarks {
-                    double_bond: focus_bond,
-                    endpoint,
-                    mark_count: marks.len(),
-                },
-            );
+            issues.push(MarkIssue::AmbiguousDirectionalBondMarks {
+                double_bond: focus_bond,
+                endpoint,
+                mark_count: marks.len(),
+            });
             None
         }
     }
@@ -1469,14 +1466,10 @@ fn report_unassembled_source_marks(
         match mark.kind {
             BondMarkKind::DirectionalUp | BondMarkKind::DirectionalDown => {
                 if !used_marks.contains(&mark.bond) {
-                    warnings.push(MarkWarning::UnpairedDirectionalBondMark {
-                        bond: mark.bond,
-                    });
+                    warnings.push(MarkWarning::UnpairedDirectionalBondMark { bond: mark.bond });
                 }
             }
-            BondMarkKind::WedgeUp
-            | BondMarkKind::WedgeDown
-            | BondMarkKind::WedgeEither => {
+            BondMarkKind::WedgeUp | BondMarkKind::WedgeDown | BondMarkKind::WedgeEither => {
                 if !used_marks.contains(&mark.bond) {
                     warnings.push(
                         match unrepresentable_wedge_stereo(molecule, mark, several_axes) {
@@ -1490,8 +1483,7 @@ fn report_unassembled_source_marks(
                     );
                 }
             }
-            BondMarkKind::DoubleBondEither
-            | BondMarkKind::MolfileDoubleBondGeometry => {
+            BondMarkKind::DoubleBondEither | BondMarkKind::MolfileDoubleBondGeometry => {
                 if !used_marks.contains(&mark.bond) {
                     issues.push(MarkIssue::UnsupportedSourceBondMark {
                         bond: mark.bond,
@@ -1581,9 +1573,7 @@ fn directional_mark_at_endpoint(
 fn is_wedge(kind: BondMarkKind) -> bool {
     matches!(
         kind,
-        BondMarkKind::WedgeUp
-            | BondMarkKind::WedgeDown
-            | BondMarkKind::WedgeEither
+        BondMarkKind::WedgeUp | BondMarkKind::WedgeDown | BondMarkKind::WedgeEither
     )
 }
 
@@ -1797,12 +1787,8 @@ impl std::error::Error for MarkError {
 impl MarkError {
     pub(crate) fn atom_location_hint(&self) -> Option<AtomIndex> {
         self.issues.iter().find_map(|issue| match issue {
-            MarkIssue::InvalidSourceBondMarkEndpoint { from, .. } => {
-                Some(*from)
-            }
-            MarkIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => {
-                Some(*endpoint)
-            }
+            MarkIssue::InvalidSourceBondMarkEndpoint { from, .. } => Some(*from),
+            MarkIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => Some(*endpoint),
             MarkIssue::InvalidStereo(
                 StereoViolation::MissingStereoAtom { atom, .. }
                 | StereoViolation::InvalidTetrahedralCarrierCount { center: atom, .. }
@@ -1821,9 +1807,7 @@ impl MarkError {
             MarkIssue::MissingSourceBondMark { bond }
             | MarkIssue::InvalidSourceBondMarkEndpoint { bond, .. }
             | MarkIssue::UnsupportedSourceBondMark { bond, .. } => Some(*bond),
-            MarkIssue::AmbiguousDirectionalBondMarks {
-                double_bond, ..
-            } => Some(*double_bond),
+            MarkIssue::AmbiguousDirectionalBondMarks { double_bond, .. } => Some(*double_bond),
             MarkIssue::InvalidStereo(
                 StereoViolation::MissingStereoBond { bond, .. }
                 | StereoViolation::InvalidDoubleBondOrder { bond, .. }

@@ -539,7 +539,7 @@ fn validate_directional_projection(
     mol: &Topology,
     directional: &BTreeMap<BondIndex, DirectionalSmilesConstraint>,
 ) -> Result<(), FormatError> {
-    use crate::io::{read_back_source_stereo, without_stereo, BondMark, BondMarkKind};
+    use crate::io::{normalize_source_stereo, BondMark, BondMarkKind};
     let expected = mol
         .stereo_elements()
         .filter_map(|(_, element)| match &element.kind {
@@ -561,19 +561,19 @@ fn validate_directional_projection(
             },
         })
         .collect::<Vec<_>>();
-    let decoded = read_back_source_stereo(&without_stereo(mol), None, &marks)
-        .map_err(|error| {
-            SMILES_WRITE
-                .unsupported("Bond directions cannot state the double-bond stereo.")
-                .with_source(error)
-        })?
-        .elements;
-    if decoded.len() != expected.len() {
+    let mut decoded = mol.edit();
+    decoded.clear_stereo();
+    normalize_source_stereo(&mut decoded, None, &marks).map_err(|error| {
+        SMILES_WRITE
+            .unsupported("Bond directions cannot state the double-bond stereo.")
+            .with_source(error)
+    })?;
+    if decoded.stereo_elements().count() != expected.len() {
         return Err(
             SMILES_WRITE.unsupported("Bond directions would add or lose double-bond stereo.")
         );
     }
-    for element in &decoded {
+    for (_, element) in decoded.stereo_elements() {
         let StereoElementKind::DoubleBond(actual) = &element.kind else {
             unreachable!()
         };

@@ -8,9 +8,8 @@ use super::fragments::{keep_largest_fragment, remove_salts_and_solvents};
 use super::normalize::{normalize, NormalizationRule};
 use super::options::{StandardizationOptions, StandardizationStep};
 use crate::algorithms::{
-    canonical_atom_ranking, perceive_aromaticity, perceive_rings,
-    perceive_valence, remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions,
-    ValenceOptions,
+    canonical_atom_ranking, perceive_aromaticity, perceive_rings, perceive_valence,
+    remove_hydrogens_keeping, AromaticityOptions, RingPerceptionOptions, ValenceOptions,
 };
 use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
@@ -444,8 +443,11 @@ impl Part {
                         .set_hydrogens(ImplicitHydrogens::Fixed(hydrogens[atom.index()]));
                 }
             }
-            let working = editor.as_topology().expect("no atom or bond is removed yet");
-            let Ok(orders) = crate::perception::aromaticity::localize_aromatic_bonds(working, &bonds)
+            let working = editor
+                .as_topology()
+                .expect("no atom or bond is removed yet");
+            let Ok(orders) =
+                crate::perception::aromaticity::localize_aromatic_bonds(working, &bonds)
             else {
                 return Ok(None);
             };

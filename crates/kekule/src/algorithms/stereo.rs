@@ -17,16 +17,16 @@ use eligibility::{
     has_repeated_terminal_ligands, tetrahedral_carriers, unclassified_tetrahedral_geometry,
 };
 pub use error::StereoError;
+pub use geometry::AtomPositionSource;
 pub(crate) use geometry::{
     allene_orientation_at, axis_orientation_in, coordinates_are_planar, coordinates_contradict,
     double_bond_orientation_at, tetrahedral_orientation_at, tetrahedral_orientation_from_points,
 };
-pub use geometry::AtomPositionSource;
 pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub use perception::{
-    cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCleanupReport, StereoDetectionOptions,
-    StereoSearchOptions,
+    cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCleanupReport,
+    StereoDetectionOptions, StereoSearchOptions,
 };
 
 /// A stereogenic site found by [`detect_stereo_candidates`], with the

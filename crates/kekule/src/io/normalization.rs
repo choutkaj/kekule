@@ -9,7 +9,7 @@ use crate::stereo::marks::{
     keeps_source_stereo, stereo_from_marks, AtomPositionSource, BondMark, MarkError, MarkIssue,
     MarkWarning, MarkedStereo,
 };
-use crate::topology::{BondIndex, Topology, TopologyEditor};
+use crate::topology::{BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
 
 /// What publication did beyond canonicalizing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -32,21 +32,21 @@ pub(crate) fn canonicalize_molecule_for_publication(
 }
 
 /// Adds the stereo elements [`stereo_from_marks`] reads from `marks` to
-/// `editor`.
-fn normalize_source_stereo(
+/// `editor`, as readers do and writers check their marks by.
+pub(crate) fn normalize_source_stereo(
     editor: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
     marks: &[BondMark],
 ) -> Result<NormalizationReport, MarkError> {
-    let working = editor
-        .as_topology()
-        .expect("readers remove no atoms or bonds");
+    let working = working_topology(editor);
     let MarkedStereo { elements, warnings } = stereo_from_marks(working, geometry, marks)?;
     let mut created_stereo_elements = Vec::with_capacity(elements.len());
     for element in elements {
-        let id = editor.add_stereo_element(element).map_err(|error| MarkError {
-            issues: vec![MarkIssue::CouldNotCreateStereoElement(error)],
-        })?;
+        let id = editor
+            .add_stereo_element(element)
+            .map_err(|error| MarkError {
+                issues: vec![MarkIssue::CouldNotCreateStereoElement(error)],
+            })?;
         created_stereo_elements.push(id);
     }
     // Each element was checked against the valid stereo before it.
@@ -59,32 +59,21 @@ fn normalize_source_stereo(
     })
 }
 
-/// `molecule` without its stereo, which writers read their marks back on.
-pub(crate) fn without_stereo(molecule: &Topology) -> Topology {
-    let mut editor = molecule.edit();
-    editor.clear_stereo();
-    let (bare, _) = editor
-        .finish()
-        .expect("a finished topology without its stereo finishes");
-    bare
+/// The working state of a reader's draft as a topology, for the kernels
+/// that read one. Readers remove no atoms or bonds before they finish.
+pub(crate) fn working_topology(editor: &mut TopologyEditor) -> &Topology {
+    editor
+        .as_topology()
+        .expect("readers remove no atoms or bonds")
 }
 
-/// The stereo a reader adds for `marks` on `bare`, a topology without
-/// stereo, and the marks' warnings: what a writer checks its marks by.
-pub(crate) fn read_back_source_stereo(
-    bare: &Topology,
-    geometry: Option<&dyn AtomPositionSource>,
-    marks: &[BondMark],
-) -> Result<MarkedStereo, MarkError> {
-    let mut draft = bare.edit();
-    let report = normalize_source_stereo(&mut draft, geometry, marks)?;
-    let elements = (report.created_stereo_elements.iter())
-        .map(|&id| draft.stereo_element(id).expect("added").clone())
-        .collect();
-    Ok(MarkedStereo {
-        elements,
-        warnings: report.warnings,
-    })
+/// Finishes a reader's draft. A reader drops the draft on failure, so it
+/// prunes ineligible stereo in place first, which spares `finish` a copy.
+pub(crate) fn finish_draft(
+    mut editor: TopologyEditor,
+) -> Result<(Topology, EditMap), TopologyEditError> {
+    editor.prune_ineligible_stereo();
+    editor.finish().map_err(|error| error.into_parts().0)
 }
 
 /// Sets the Kekulé orders [`localize_aromatic_bonds`] gives a reader's
@@ -96,9 +85,7 @@ pub(crate) fn localize_source_aromatic_bonds(
     if aromatic_bonds.is_empty() {
         return Ok(());
     }
-    let working = editor
-        .as_topology()
-        .expect("readers remove no atoms or bonds");
+    let working = working_topology(editor);
     for (bond, order) in localize_aromatic_bonds(working, aromatic_bonds)? {
         editor
             .set_bond_order(bond, order)
@@ -164,14 +151,16 @@ pub(crate) fn remove_nonstereogenic_source_stereo(
     }
     // The working state numbers stereo densely once the draft removed some.
     let ids = editor.stereo_element_ids().collect::<Vec<_>>();
-    let working = editor
-        .as_topology()
-        .expect("readers remove no atoms or bonds");
+    let working = working_topology(editor);
     let Ok(plan) = plan_stereo_cleanup(working, Default::default()) else {
         return Vec::new();
     };
     let mut removed = Vec::new();
-    for id in plan.removed_elements().iter().map(|dense| ids[dense.index()]) {
+    for id in plan
+        .removed_elements()
+        .iter()
+        .map(|dense| ids[dense.index()])
+    {
         let element = editor
             .stereo_element(id)
             .expect("planned elements are live")

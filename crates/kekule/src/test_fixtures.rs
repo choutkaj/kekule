@@ -4,10 +4,7 @@
 //! Tests import what they use by name; nothing here is glob-imported.
 
 use crate::diagnostics::DiagnosticKind;
-use crate::io::{
-    canonicalize_molecule_for_publication, NormalizationReport, BondMark,
-    MarkError,
-};
+use crate::io::{canonicalize_molecule_for_publication, BondMark, MarkError, NormalizationReport};
 use crate::math::Point3;
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception, StereoElement,
@@ -146,9 +143,7 @@ pub(crate) fn read_smiles_with_report(
 }
 
 pub(crate) trait CanonicalizeFixture {
-    fn canonicalize_fixture(
-        &mut self,
-    ) -> Result<NormalizationReport, MarkError>;
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, MarkError>;
 
     fn canonicalize_fixture_with_source_stereo(
         &mut self,
@@ -166,9 +161,7 @@ pub(crate) fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEd
 }
 
 impl CanonicalizeFixture for Topology {
-    fn canonicalize_fixture(
-        &mut self,
-    ) -> Result<NormalizationReport, MarkError> {
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, MarkError> {
         edit(self, |editor| editor.canonicalize_fixture())
     }
 
@@ -183,9 +176,7 @@ impl CanonicalizeFixture for Topology {
 }
 
 impl CanonicalizeFixture for TopologyEditor {
-    fn canonicalize_fixture(
-        &mut self,
-    ) -> Result<NormalizationReport, MarkError> {
+    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, MarkError> {
         canonicalize_molecule_for_publication(self, None, &[])
     }
 

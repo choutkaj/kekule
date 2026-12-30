@@ -79,16 +79,13 @@ pub(super) fn bond_stereo_code(
     version: MolfileVersion,
 ) -> Result<Option<u8>, FormatError> {
     let mark = match (bond.order, bond.stereo) {
-        (_, None)
-        | (BondOrder::Double, Some(BondMarkKind::MolfileDoubleBondGeometry)) => {
+        (_, None) | (BondOrder::Double, Some(BondMarkKind::MolfileDoubleBondGeometry)) => {
             return Ok(None)
         }
         (BondOrder::Single, Some(BondMarkKind::WedgeUp)) => MolfileBondStereo::Up,
         (BondOrder::Single, Some(BondMarkKind::WedgeDown)) => MolfileBondStereo::Down,
         (BondOrder::Single, Some(BondMarkKind::WedgeEither))
-        | (BondOrder::Double, Some(BondMarkKind::DoubleBondEither)) => {
-            MolfileBondStereo::Either
-        }
+        | (BondOrder::Double, Some(BondMarkKind::DoubleBondEither)) => MolfileBondStereo::Either,
         _ => {
             return Err(
                 MOLFILE_WRITE.unsupported("A bond stereo mark does not apply to its bond order.")
