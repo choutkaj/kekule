@@ -4,10 +4,11 @@
 //! externally supplied data using tools/trajectory-reference/export_periodic.py.
 //! This is a scientific development check, not a routine CI or release gate.
 
+use kekule::structure::periodic::{self, MoleculeImager};
 use kekule::structure::StructureSet;
 use kekule::traj::{
     io::read_structure_set,
-    periodic::{self, MoleculeImager, TrajectoryUnwrapper},
+    periodic::{unwrap_trajectory, TrajectoryUnwrapper},
 };
 use kekule::{
     molecule::{Atom, BondOrder, Element},
@@ -151,7 +152,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut imaged = source.clone();
     periodic::image_molecules(&mut imaged, &anchors)?;
     let mut unwrapped = source.clone();
-    periodic::unwrap_trajectory(&mut unwrapped)?;
+    unwrap_trajectory(&mut unwrapped)?;
     let imager = MoleculeImager::new(topology.clone());
     let mut unwrapper = TrajectoryUnwrapper::new(topology.clone());
     for (index, frame) in source.iter().enumerate() {

@@ -6,9 +6,10 @@ use kekule::alignment::{
 };
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::structure::periodic::{self, MoleculeImager, PeriodicError};
 use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::AtomSelection;
-use kekule::traj::periodic::{self, MoleculeImager, PeriodicError, TrajectoryUnwrapper};
+use kekule::traj::periodic::{unwrap_trajectory, TrajectoryUnwrapper, UnwrapError};
 use kekule::units::Time;
 
 use crate::support::{self, linear_carbon_topology, time_ordered, Frame, FrameExt};
@@ -120,7 +121,7 @@ fn streaming_and_loaded_whole_image_and_unwrap_preserve_identical_complete_frame
         ]
     });
     let mut expected_unwrap = expected_whole.clone();
-    periodic::unwrap_trajectory(&mut expected_unwrap).unwrap();
+    unwrap_trajectory(&mut expected_unwrap).unwrap();
     // Each atom moves by under half a cell between frames: atom 0 by +0.2
     // (crossing x = 1), +0.3, +0.4, and +0.4 (crossing again).
     let unwrapped_xs = [0.9, 1.1, 1.4, 1.8, 2.2];
@@ -158,7 +159,7 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     for index in [10, 9, 12] {
         assert_eq!(
             unwrapper.unwrap(index, &mut buffer),
-            Err(PeriodicError::NonSequentialFrame {
+            Err(UnwrapError::NonSequentialFrame {
                 previous: 10,
                 frame: index
             })
@@ -171,7 +172,7 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     let missing = format!("{buffer:?}");
     assert_eq!(
         unwrapper.unwrap(11, &mut buffer),
-        Err(PeriodicError::MissingCell { frame: 11 })
+        Err(UnwrapError::MissingCell { frame: 11 })
     );
     assert_eq!(format!("{buffer:?}"), missing);
     assert_eq!(unwrapper.last_frame_index(), Some(10));
@@ -187,9 +188,7 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     let mut foreign = Geometry::new(Positions::zeros(4));
     assert_eq!(
         unwrapper.unwrap(101, &mut foreign),
-        Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(
-            101
-        )))
+        Err(UnwrapError::TopologyMismatch(TopologyMismatch::Frame(101)))
     );
     assert_eq!(unwrapper.last_frame_index(), Some(100));
     assert_eq!(
@@ -208,8 +207,8 @@ fn unwrapping_checks_that_time_increases_transactionally() {
     }
     let before = format!("{set:?}");
     assert_eq!(
-        periodic::unwrap_trajectory(&mut set),
-        Err(PeriodicError::NonMonotonicTime { frame: 2 })
+        unwrap_trajectory(&mut set),
+        Err(UnwrapError::NonMonotonicTime { frame: 2 })
     );
     assert_eq!(format!("{set:?}"), before);
 }
@@ -228,7 +227,7 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
     let before = buffer.clone();
     assert!(matches!(
         unwrapper.unwrap(1, &mut buffer),
-        Err(PeriodicError::AmbiguousDisplacement {
+        Err(UnwrapError::AmbiguousDisplacement {
             frame: 1,
             axis: 0,
             ..
@@ -243,14 +242,14 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
     let before = buffer.clone();
     assert_eq!(
         unwrapper.unwrap(1, &mut buffer),
-        Err(PeriodicError::PeriodicAxesChanged { frame: 1 })
+        Err(UnwrapError::PeriodicAxesChanged { frame: 1 })
     );
     assert_eq!(buffer, before);
     assert_eq!(unwrapper.last_frame_index(), Some(0));
     let mut buffer = frame_of(&set, 1);
     unwrapper.unwrap(1, &mut buffer).unwrap();
     let mut unwrapped = set.clone();
-    periodic::unwrap_trajectory(&mut unwrapped).unwrap();
+    unwrap_trajectory(&mut unwrapped).unwrap();
     // Unwrapped atom by atom: atom 0 and atom 2 move as in the whole
     // molecule; atom 1 starts wrapped at 0.1 and moves by +0.2, +0.3, +0.4
     // (from 0.6 to 0.0, crossing x = 1), and +0.4.

@@ -1,5 +1,5 @@
-//! Trajectory codecs, workflows, topology bindings and periodic
-//! reconstruction of `kekule::traj`.
+//! Trajectory codecs, workflows, topology bindings and unwrapping of
+//! `kekule::traj`.
 
 mod support;
 

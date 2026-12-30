@@ -20,6 +20,7 @@ mod hierarchy;
 mod inversion;
 mod ownership;
 mod perception;
+mod periodic;
 mod placement;
 mod polymer;
 mod properties;

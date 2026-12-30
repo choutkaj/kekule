@@ -1,6 +1,6 @@
 //! Making bonded molecules whole across a periodic boundary:
 //! [`Structure::make_molecules_whole`], and the plan it shares with
-//! `traj::periodic`, which applies it to many frames.
+//! [`super::periodic`], which applies it to many frames.
 
 use std::collections::VecDeque;
 
@@ -130,10 +130,10 @@ impl Structure {
     /// properties, velocities, and forces are kept. A structure whose
     /// molecules are whole does not change.
     ///
-    /// [`make_molecules_whole`](crate::traj::periodic::make_molecules_whole)
+    /// [`periodic::make_molecules_whole`](super::periodic::make_molecules_whole)
     /// does the same to every geometry of a set, and
-    /// [`MoleculeImager`](crate::traj::periodic::MoleculeImager) to the frames
-    /// of a stream.
+    /// [`MoleculeImager`](super::periodic::MoleculeImager) to one geometry at
+    /// a time.
     ///
     /// ```
     /// use kekule::math::{PeriodicCell, Point3, Vector3};

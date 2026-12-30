@@ -394,7 +394,7 @@ through the workspace.
 - `XyzWriter::report` and `FileTrajectoryWriter::report` list what XYZ leaves
   out, and `XyzWriteOptions::cell` omits cells; `WriteOmission` gains
   `FormalCharges` and `AtomSites`, `WriteReport` `is_empty` and `FromIterator`.
-- `MoleculeImager::image_onto` and `traj::periodic::image_onto` image each
+- `MoleculeImager::image_onto` and `structure::periodic::image_onto` image each
   molecule of a frame nearest a reference structure.
 - `IndexedFileTrajectoryReader::to_frame_index` exports a `TrajectoryFrameIndex`
   (with `times`, `steps`, `to_bytes`), a cache of the scan:
@@ -825,7 +825,7 @@ through the workspace.
   `RigidTransformError::NonFinite` when the translation overflows.
 - `Structure::make_molecules_whole` rejoins molecules split across the
   periodic boundary in one structure, with the kernel and results of
-  `traj::periodic::make_molecules_whole`. `CoordinateError` gains
+  `structure::periodic::make_molecules_whole`. `CoordinateError` gains
   `MissingCell`, `InconsistentBondImages`, and `LimitExceeded`.
 - `AssemblyStructure::correspondence` gives the source atom and the copy of
   every atom of an assembly (`assembly::AssemblyCorrespondence`), and
@@ -854,6 +854,14 @@ through the workspace.
 
 ### Changed
 
+- **Breaking:** Making molecules whole and imaging them move from
+  `traj::periodic` to `structure::periodic`: `make_molecules_whole`,
+  `image_molecules`, `image_onto`, `MoleculeImager`, and `PeriodicError`.
+  `traj::periodic` keeps unwrapping (`unwrap_trajectory`,
+  `TrajectoryUnwrapper`), which returns the new `UnwrapError`; the
+  unwrapping variants `NonSequentialFrame`, `NonMonotonicTime`,
+  `PeriodicAxesChanged`, and `AmbiguousDisplacement` move from
+  `PeriodicError` to it.
 - **Breaking:** A stereo group may span molecules end to end. The CXSMILES
   and Molfile readers keep such a group as one group, where they split an
   absolute group and rejected the others, and the SMILES writer states it

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::smiles;
+use kekule::structure::periodic;
 use kekule::structure::{CoordinateError, Geometry, Positions, Structure, StructureSet};
-use kekule::traj::periodic;
 
 fn structure(smiles: &str, points: &[[f64; 3]], cell: Option<PeriodicCell>) -> Structure {
     let points = points.iter().map(|&[x, y, z]| Point3::new(x, y, z));

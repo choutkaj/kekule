@@ -38,6 +38,8 @@
 //!   distance-based selections, and neighbor searches within a cutoff.
 //! - [`validation`]: valences, charges, bond lengths, clashes, and angles a
 //!   structure's atoms hold against what the builder would make.
+//! - [`periodic`]: molecules made whole, imaged around anchors, or imaged
+//!   onto a reference, on a set or one geometry at a time.
 //! - Geometry edits: [`DistanceEdit`], [`AngleEdit`] and [`DihedralEdit`] (see
 //!   below), rigid motions with [`GeometryMut::apply_rigid_transform`] and
 //!   [`Structure::transform_atoms`], and [`Structure::make_molecules_whole`].
@@ -105,7 +107,7 @@
 //! Geometry edits are atomic, use stored Cartesian coordinates, and preserve
 //! topology, properties, and cell. Apply periodic preprocessing explicitly:
 //! [`Structure::make_molecules_whole`] rejoins molecules split across the
-//! periodic boundary.
+//! periodic boundary, and [`periodic`] does so for sets and single geometries.
 //! [`Structure::translate`], [`Structure::rotate`], and [`Structure::transform_atoms`] also
 //! support rigid selection manipulation and keep the cell;
 //! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell included.
@@ -121,6 +123,7 @@ mod geometry_validation;
 pub mod measure;
 pub(crate) mod observation;
 mod owned;
+pub mod periodic;
 mod positions;
 mod properties;
 pub(crate) mod scalars;

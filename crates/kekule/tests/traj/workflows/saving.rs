@@ -471,8 +471,9 @@ fn replace_policy_atomically_replaces_an_existing_destination() {
 
 #[test]
 fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
+    use kekule::structure::periodic::{self, MoleculeImager};
     use kekule::traj::io::{create_trajectory_writer, open_trajectory, trr::TRR_LAMBDA_PROPERTY};
-    use kekule::traj::periodic::{self, MoleculeImager, TrajectoryUnwrapper};
+    use kekule::traj::periodic::{unwrap_trajectory, TrajectoryUnwrapper};
     use kekule::traj::{TrajectoryReader, TrajectoryWriter};
     use kekule::{
         math::{PeriodicCell, Vector3},
@@ -533,7 +534,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     let atoms = AtomSelection::all(topology.clone());
     let mut expected = loaded;
     periodic::make_molecules_whole(&mut expected).unwrap();
-    periodic::unwrap_trajectory(&mut expected).unwrap();
+    unwrap_trajectory(&mut expected).unwrap();
     superpose(&mut expected, 0, &atoms, Default::default()).unwrap();
     // The fixture's water is whole in the 2 nm cell and moves by less than
     // half a cell, so making it whole and unwrapping keep it; each of its
