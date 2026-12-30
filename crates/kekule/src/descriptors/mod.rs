@@ -40,10 +40,10 @@ pub use crate::algorithms::{
     canonical_atom_ranking, rotatable_bonds, CanonicalAtomRanking, RotatableBondOptions,
     RotatableBondSet,
 };
+pub(crate) use data::most_abundant_isotope;
 pub use error::MolecularDescriptorError;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};
-pub(crate) use data::most_abundant_isotope;
 pub use mass::{atomic_mass, average_mass, monoisotopic_mass};
 
 #[cfg(test)]

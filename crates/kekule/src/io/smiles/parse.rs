@@ -9,8 +9,8 @@ use crate::diagnostics::{
     read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
 
-use crate::diagnostics::read_line;
 use super::cx::{parse_cx_fields, SmilesCxField};
+use crate::diagnostics::read_line;
 
 /// One source record: base SMILES, an optional CX extension, and an optional name.
 ///

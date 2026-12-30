@@ -793,7 +793,9 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         each("1AKE", "molecule 0 2", |atom| {
             matches!(atom.molecule(), 0 | 2)
         }),
-        each("1AKE", "unique_molecule 1", |atom| atom.unique_molecule() == 1),
+        each("1AKE", "unique_molecule 1", |atom| {
+            atom.unique_molecule() == 1
+        }),
         each("1AKE", "molclass protein small_molecule", |atom| {
             matches!(
                 atom.class(),
