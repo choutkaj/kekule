@@ -115,8 +115,8 @@ pub(in crate::io) enum StandardLink<A> {
 }
 
 /// The reader's rule for the standard `link` between two residues adjacent
-/// along a chain, which readers and writers share, so that a writer leaves
-/// out exactly the links a reader rebuilds. `left` and `right` find the
+/// along a chain; writers use it to leave out exactly the links a reader
+/// rebuilds. `left` and `right` find the
 /// earlier and the later residue's atoms by name. `bonded_elsewhere` tells
 /// whether a bond joins an atom to one of another residue than its partner,
 /// coordination aside, and `within_distance` whether two atoms lie within
@@ -195,10 +195,7 @@ impl SourceBondOrder {
 /// protonation `variants` (see [`protonation`]). `ends` says whether the
 /// residue's sequence has residues before and after it: a linking atom
 /// without links on such a side bonds across a gap, unless the residue
-/// shows a true chain end there. A true end has more hydrogens on its
-/// linking atom than a link leaves, as `H1` to `H3` of an N terminus or
-/// `HO3'` of a 3' end, or a leaving heavy atom bonded to it, as `OXT`.
-/// Writers call it too.
+/// shows a true chain end there (see [`shows_end`]). Writers call it too.
 pub(in crate::io) fn reader_protonation<'c>(
     template: &'c Component,
     variants: impl IntoIterator<Item = &'c Component>,
@@ -467,9 +464,9 @@ pub(in crate::io) fn is_acid_hydroxyl<L: SlotLiveness>(
     }
 }
 
-/// The valence a bond to another residue gives an atom, which is the number
-/// of hydrogens it replaces: one for a single bond, two for a double bond.
-/// Zero-order and dative bonds replace none.
+/// The valence a bond of `order` gives each of its atoms, which for a bond
+/// to another residue is the number of hydrogens it replaces. Zero-order
+/// and dative bonds give none.
 const fn link_valence(order: BondOrder) -> usize {
     match order {
         BondOrder::Zero | BondOrder::Dative => 0,

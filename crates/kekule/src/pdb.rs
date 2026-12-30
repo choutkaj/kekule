@@ -3,9 +3,9 @@
 //! A PDB file holds one entry, whose coordinate models share one
 //! interpretation scope. Parsing types the unit-cell, coordinate,
 //! chain-termination, model, and connection records and keeps every other
-//! record verbatim;
-//! interpretation runs the pipeline [`mmcif`](crate::mmcif) uses and returns the same
-//! reports, whose types live in [`formats`](crate::formats).
+//! record verbatim; interpretation runs the pipeline [`mmcif`](crate::mmcif)
+//! uses and returns the same reports, whose types live in
+//! [`formats`](crate::formats).
 //!
 //! The format has no entity or label records. A chain's polymer is the run of
 //! residues its `TER` record ends, or, without one, the residues from its first
@@ -27,10 +27,10 @@
 //! Interpretation keeps coordinate records in source order as atom order.
 //! [`write()`](crate::pdb::write) emits each residue's records together in
 //! atom order and each chain's residues in chain order, so an interpreted
-//! entry interprets back to the same atoms in the same order, and a residue
-//! an edit inserts reads back in its place. Atoms an edit appends to a
-//! residue read back after that residue's other atoms, and a residue without
-//! a place in a stated sequence after the sequence's `TER`.
+//! entry reads back to the same atoms in the same order. After an edit, an
+//! inserted residue reads back in its place, atoms appended to a residue
+//! after its other atoms, and a residue without a place in a stated
+//! sequence after the sequence's `TER`.
 //!
 //! ```
 //! use kekule::pdb;

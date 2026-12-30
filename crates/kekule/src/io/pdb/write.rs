@@ -2,24 +2,19 @@
 //!
 //! A written entry holds these records, in this order:
 //! - `SEQRES` for chains whose sequence has residues the structure lacks
-//!   or that a chain break opens inside, with the residues' names where the source's entity gives them and
-//!   `UNK` elsewhere;
-//! - `LINK` for the metal coordination the source's provenance states, when the
-//!   source has them ([`PdbSource::with_provenance`]);
+//!   or that a chain break opens inside, naming the residues the source's
+//!   entity gives and `UNK` elsewhere;
+//! - `LINK` for the metal coordination of the source's provenance
+//!   ([`PdbSource::with_provenance`]);
 //! - `CRYST1` for a representable cell;
-//! - `MODEL` and `ENDMDL` around each geometry of a structure set, none
-//!   for a single structure;
+//! - `MODEL` and `ENDMDL` around each geometry of a structure set;
 //! - `ATOM` and `HETATM`, each residue's atoms together in atom order and
 //!   each chain's residues in chain order, unplaced ones after a sequence,
-//!   with a `TER` after the
-//!   last polymer residue of each chain holding amino acids or nucleotides;
+//!   with a `TER` after the last polymer residue of each chain holding
+//!   amino acids or nucleotides;
 //! - `CONECT` for the bonds a reader cannot derive from the Chemical
 //!   Component Dictionary;
 //! - `END`.
-//!
-//! A chain identifier longer than the one-character chain column, such as
-//! the `SOL1` and `ION1` chains [`crate::build::solvate`] adds, is
-//! written as a segment identifier under [`PdbChainIdPolicy::SegmentId`].
 use crate::algorithms::within_bonding_distance;
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
@@ -57,7 +52,7 @@ use crate::io::write_policy::{
     Carries, StatePolicies,
 };
 use crate::math::{PeriodicCell, PeriodicCellError, Point3};
-use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
+use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use crate::topology::{
     is_water, AtomIndex, ChainIndex, MoleculeClass, ResidueClass, ResidueIndex, Topology,
@@ -86,22 +81,20 @@ pub enum PdbChainIdPolicy {
     #[default]
     Fail,
     /// Write an identifier of up to four printable ASCII characters, such as
-    /// a chain [`crate::build::solvate`] adds, in the segment identifier
-    /// columns 73-76 and leave the chain column blank, as CHARMM and NAMD
-    /// name segments. Kekule's PDB reader, like CHARMM and VMD, reads the
-    /// segment of an atom with a blank chain column as its chain, so the
-    /// chain keeps its identifier; readers that take chains from the chain
-    /// column alone see a blank chain. [`WriteOmission::ChainIds`] counts the
-    /// chains written so; a longer identifier still fails.
+    /// the `SOL1` and `ION1` chains [`crate::build::solvate`] adds, in the
+    /// segment columns 73-76 with a blank chain column, as CHARMM and NAMD
+    /// do. Kekule's reader, like CHARMM and VMD, reads such a segment back as
+    /// the chain; readers of the chain column alone see a blank chain.
+    /// [`WriteOmission::ChainIds`] counts these chains; a longer identifier
+    /// still fails.
     SegmentId,
 }
 
 /// Options of the PDB writer.
 ///
 /// The default fails on every state PDB cannot carry. Identifiers that do
-/// not fit their columns fail, as omitting or shortening them would change
-/// which atoms a reader identifies, except chain identifiers that
-/// [`PdbChainIdPolicy::SegmentId`] writes as segment identifiers.
+/// not fit their columns always fail, since shortening them would change
+/// which atoms a reader identifies; only [`Self::chain_ids`] relaxes this.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PdbWriteOptions {
     geometry_metadata: UnrepresentablePolicy,
@@ -115,15 +108,13 @@ pub struct PdbWriteOptions {
 }
 
 impl PdbWriteOptions {
-    /// The state of geometries that PDB cannot carry, whether of a structure,
-    /// a structure set, or a trajectory frame. A PDB reader gives geometries
-    /// without an order, so by default a set fails to write when a geometry
-    /// has a place in its order (a frame's time and MD step among them),
-    /// velocities, or forces, or when its time order has neither times nor
-    /// steps; so does a single geometry with a place, or a geometry or
-    /// structure with velocities or forces.
-    /// [`UnrepresentablePolicy::Omit`] writes the models without them and
-    /// reports a [`WriteOmission::GeometryState`] for each field.
+    /// Geometry state PDB cannot carry, of a structure, a structure set, or
+    /// a trajectory frame. PDB models have no order, so by default writing
+    /// fails for a geometry with a place in an order (a frame's time and MD
+    /// step among them), velocities, or forces, and for a set whose time
+    /// order has neither times nor steps. [`UnrepresentablePolicy::Omit`]
+    /// writes without them and reports a [`WriteOmission::GeometryState`]
+    /// per field.
     pub const fn geometry_metadata(&self) -> UnrepresentablePolicy {
         self.geometry_metadata
     }
@@ -138,10 +129,10 @@ impl PdbWriteOptions {
         self
     }
 
-    /// A structure's per-atom and own properties and the
-    /// properties and columns of a structure set or of a geometry's set,
-    /// which PDB cannot carry: by default a structure or set with any fails to write, and
-    /// under [`UnrepresentablePolicy::Omit`] the report names each
+    /// Properties PDB cannot carry: a structure's per-atom and own
+    /// properties, and the properties and columns of a structure set or a
+    /// geometry's set. By default any fails to write; under
+    /// [`UnrepresentablePolicy::Omit`] the report names each
     /// ([`WriteOmission::GeometryState`]).
     pub const fn properties(&self) -> UnrepresentablePolicy {
         self.properties
@@ -164,11 +155,11 @@ impl PdbWriteOptions {
         }
     }
 
-    /// A periodic cell `CRYST1` cannot carry as the structure's cell: one not
-    /// periodic along all three axes, not in the standard crystallographic
-    /// orientation, differing between geometries, or written as PDB's
-    /// 1 Å placeholder cube. By default such a cell fails to write;
-    /// representable cells are written as `CRYST1` in space group P 1.
+    /// A periodic cell `CRYST1` cannot carry: not periodic along all three
+    /// axes, not in the standard crystallographic orientation, differing
+    /// between geometries, or written as PDB's 1 Å placeholder cube. By
+    /// default it fails to write. Representable cells are written as
+    /// `CRYST1` in space group P 1.
     pub const fn cell(&self) -> UnrepresentablePolicy {
         self.cell
     }
@@ -180,17 +171,16 @@ impl PdbWriteOptions {
         self
     }
 
-    /// Fixed implicit-hydrogen counts, which PDB cannot carry: readers infer
-    /// implicit hydrogens from valence. A count readers fix again is written
-    /// as it is: that of an atom whose residue lacks a leaving atom bonded to
-    /// it, such as the carbonyl carbon of a residue without `OXT`, or of a
-    /// polymer linking atom whose neighbour the chain lacks, such as the `N`
-    /// after a gap. `SEQRES` states the residues past a chain end that is
-    /// such a gap. By default
-    /// another atom with one fails to write; [`UnrepresentablePolicy::Omit`]
-    /// writes it without the count and reports
-    /// [`WriteOmission::ImplicitHydrogens`]. Structures whose files list
-    /// every atom, such as XYZ interpretations, fix their counts at zero.
+    /// Fixed implicit-hydrogen counts. Readers infer implicit hydrogens from
+    /// valence, except that they fix them again on an atom whose residue
+    /// lacks a leaving atom bonded to it (the carbonyl carbon of a residue
+    /// without `OXT`) and on a polymer linking atom whose neighbour the chain
+    /// lacks (the `N` after a gap, with `SEQRES` stating the residues past a
+    /// chain end); such counts are written as they are. By default any other
+    /// fixed count fails to write; [`UnrepresentablePolicy::Omit`] writes the
+    /// atom without it and reports [`WriteOmission::ImplicitHydrogens`].
+    /// Structures from files that list every atom, such as XYZ, fix their
+    /// counts at zero.
     pub const fn implicit_hydrogens(&self) -> UnrepresentablePolicy {
         self.implicit_hydrogens
     }
@@ -207,15 +197,13 @@ impl PdbWriteOptions {
 
     /// Other represented chemistry PDB cannot carry: isotopes other than
     /// deuterium and tritium, radicals, atom maps, represented stereo, bonds
-    /// `CONECT` cannot state (see [`PdbWriteErrorKind::UnsupportedBondOrder`]),
-    /// residue bonds that differ from the dictionary readers apply (see
-    /// [`PdbWriteErrorKind::DictionaryBondConflict`]), charges readers
-    /// derive differently (see [`PdbWriteErrorKind::ChargeNotReadBack`]),
-    /// and atoms the structure leaves unbonded that readers bond from their
-    /// distance (see [`PdbWriteErrorKind::InferredBond`]). By
-    /// default it fails to write; [`UnrepresentablePolicy::Omit`] writes the
-    /// records without it and reports each kind left out. Fixed implicit-hydrogen counts have
-    /// their own policy, [`Self::implicit_hydrogens`].
+    /// `CONECT` cannot state ([`PdbWriteErrorKind::UnsupportedBondOrder`]),
+    /// residue bonds that differ from the dictionary readers apply
+    /// ([`PdbWriteErrorKind::DictionaryBondConflict`]), charges readers
+    /// derive differently ([`PdbWriteErrorKind::ChargeNotReadBack`]), and
+    /// unbonded atoms readers bond from their distance
+    /// ([`PdbWriteErrorKind::InferredBond`]). By default it fails to write;
+    /// [`UnrepresentablePolicy::Omit`] leaves it out and reports each kind.
     pub const fn chemistry(&self) -> UnrepresentablePolicy {
         self.chemistry
     }
@@ -241,11 +229,11 @@ impl PdbWriteOptions {
         self
     }
 
-    /// The templates readers of the entry consult before the bundled ones,
-    /// as [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
-    /// gives them. The writer leaves out the bonds and fixed hydrogen
-    /// counts that reading with them gives back, and checks residue bonds
-    /// against them. `None` by default: readers use the bundled templates.
+    /// The templates readers consult before the bundled ones, as
+    /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
+    /// gives them. The writer leaves out the bonds and fixed hydrogen counts
+    /// they give back and checks residue bonds against them. `None` by
+    /// default: readers use the bundled templates.
     pub fn components(&self) -> Option<&Arc<ComponentLibrary>> {
         self.components.as_ref()
     }
@@ -257,11 +245,10 @@ impl PdbWriteOptions {
         self
     }
 
-    /// The component dictionary readers of the entry consult, as
+    /// The component dictionary readers consult, as
     /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
-    /// gives it. Without it, a reader cannot tell the bonds the writer
-    /// leaves out, so set it only when readers have the dictionary. `None`
-    /// by default.
+    /// gives it. Set it only when readers have the dictionary, since the
+    /// writer leaves out the bonds it gives. `None` by default.
     pub fn dictionary(&self) -> Option<&Arc<ComponentDictionary>> {
         self.dictionary.as_ref()
     }
@@ -284,10 +271,8 @@ fn fail(issue: PdbWriteErrorKind) -> FormatError {
 /// Convert from `&Structure`, `&StructureSet`, [`StructureView`],
 /// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
 /// or `&StructureSetInterpretation`; all but the first three keep their
-/// source's provenance. [`Self::structure`] accepts
-/// any borrowed structure view, such as a geometry of a structure set or a
-/// trajectory frame, whose own state fails to write unless the write
-/// options omit it.
+/// provenance. [`Self::structure`] accepts any structure view, such as a
+/// geometry of a set or a trajectory frame.
 #[derive(Debug, Clone, Copy)]
 pub struct PdbSource<'a> {
     content: Content<'a>,
@@ -309,9 +294,7 @@ impl<'a> PdbSource<'a> {
         }
     }
 
-    /// A structure set, one `MODEL` per geometry in geometry order. The state PDB
-    /// cannot carry follows [`PdbWriteOptions::geometry_metadata`], and the
-    /// set's and geometries' properties [`PdbWriteOptions::properties`].
+    /// A structure set, one `MODEL` per geometry in geometry order.
     pub fn structure_set(set: &'a StructureSet) -> Self {
         Self {
             content: Content::StructureSet(set),
@@ -319,22 +302,20 @@ impl<'a> PdbSource<'a> {
         }
     }
 
-    /// States the metal coordination of the source's provenance as `LINK`
-    /// records: one record of it for a structure, one per geometry for a structure
-    /// set. Coordination between residues is no bond of the
-    /// structure, so without provenance the entry has no `LINK` records.
+    /// States the metal coordination of `provenance` as `LINK` records:
+    /// one provenance for a structure, one per geometry for a structure set.
+    /// Without provenance the entry has no `LINK` records.
     ///
     /// Each record names both partners as their atom records do, with blank
-    /// alternate locations, the identity symmetry operator `1555`, and the
-    /// partners' distance in the first structure. `LINK` records belong to
-    /// the entry rather than to a model, so a structure set states the
-    /// coordination every provenance states. Each pair of atoms is stated once.
+    /// alternate locations, the identity operator `1555`, and the partners'
+    /// distance in the first structure. Each pair of atoms is stated once.
     /// A record is left out and counted as [`WriteOmission::Coordination`]
     /// when:
     /// - the structure no longer matches the provenance: a partner is missing,
     ///   or it has other names or another component than the
     ///   provenance recorded;
-    /// - another provenance of the structure set does not state it;
+    /// - another provenance of the structure set does not state it, as
+    ///   `LINK` records belong to the entry, not to a model;
     /// - a partner's chain is written as a segment identifier, which the
     ///   `LINK` chain column cannot hold;
     /// - the partners are not one metal and one non-metal, such as two metal
@@ -712,6 +693,18 @@ struct AtomResidue {
     place: Option<i32>,
 }
 
+impl AtomResidue {
+    /// Whether the residue is an amino acid or nucleotide of a polymer,
+    /// written as `ATOM` records.
+    const fn is_standard(&self) -> bool {
+        self.polymer
+            && matches!(
+                self.class,
+                ResidueClass::AminoAcid | ResidueClass::DnaNucleotide | ResidueClass::RnaNucleotide
+            )
+    }
+}
+
 /// One atom's identity columns before validation.
 struct Identity {
     residue: AtomResidue,
@@ -878,9 +871,8 @@ impl<'o> Plan<'o> {
                     charge: atom.formal_charge,
                 }));
             }
-            let element =
-                structure_element_symbol(atom.element, atom.isotope.map(std::num::NonZero::get))
-                    .unwrap_or_else(|| atom.element.symbol());
+            let element = structure_element_symbol(atom.element, isotope)
+                .unwrap_or_else(|| atom.element.symbol());
             let identity = Self::identity(topology, atom_id, &mut synthetic);
             let (chain, segment) = match single_character(&identity.chain_id) {
                 Some(chain) => (chain, String::new()),
@@ -946,13 +938,7 @@ impl<'o> Plan<'o> {
                     name,
                 }));
             }
-            let standard = identity.residue.polymer
-                && matches!(
-                    identity.residue.class,
-                    ResidueClass::AminoAcid
-                        | ResidueClass::DnaNucleotide
-                        | ResidueClass::RnaNucleotide
-                );
+            let standard = identity.residue.is_standard();
             debug_assert_eq!(atom_id.index(), records.len(), "records are by dense index");
             records.push(AtomRecord {
                 atom: atom_id,
@@ -1132,10 +1118,7 @@ impl<'o> Plan<'o> {
         strict: bool,
     ) -> Result<ConectPlan, FormatError> {
         let chain_positions = residue_chain_positions(topology);
-        let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
-        for (index, residue) in residues.iter().enumerate() {
-            members.entry(&residue.key).or_default().push(index);
-        }
+        let members = residue_members(residues);
         // Whether a reader moves a hydrogen, `atoms[0]`, off its bond to
         // `atoms[1]` of its residue in some structure.
         let moves = |atoms: [usize; 2]| {
@@ -1461,19 +1444,16 @@ impl<'o> Plan<'o> {
     }
 }
 
-/// The last record of each chain's polymer. A residue of a polymer
-/// molecule is the polymer's when it is a standard residue, links through
-/// its `N` or `P` to the `C` or `O3'` of the polymer residue before it, as a
-/// C-terminal `NH2` or `NME` cap does, or has a place in its sequence and a
-/// polymer template or linking atom, which readers need to place it.
-/// Ligands bonded to the polymer, such as retinal to its lysine, follow the
-/// `TER`. Each hierarchy chain holding amino acids or nucleotides ends in a
-/// `TER` of its own, so chains that share an identifier stay apart. Another
-/// chain continues the chain before it with its identifier, as a reader
-/// joins it to that chain, and has no `TER` without one. `reader_polymer`
-/// tells whether readers take an atom's residue as polymer before a `TER`.
-/// `records` and `residues` are by dense index and written in `order`; the
-/// ends are dense indices.
+/// The dense index of the last record of each chain's polymer, which a
+/// `TER` follows. A residue of a polymer molecule belongs to the polymer
+/// when it is a standard residue, when its `N` or `P` links to the `C` or
+/// `O3'` of the polymer residue before it (a C-terminal `NH2` or `NME`
+/// cap), or when it has a sequence place and `reader_polymer` says readers
+/// take it as polymer before a `TER`. Ligands bonded to the polymer, such
+/// as retinal to its lysine, follow the `TER`. Each hierarchy chain holding
+/// amino acids or nucleotides gets its own `TER`, so chains sharing an
+/// identifier stay apart; another chain with that identifier continues the
+/// chain before it, as a reader joins them, and gets no `TER` of its own.
 fn polymer_ends(
     topology: &Topology,
     records: &[AtomRecord],
@@ -1483,15 +1463,7 @@ fn polymer_ends(
 ) -> Vec<usize> {
     let polymer_chains = residues
         .iter()
-        .filter(|residue| {
-            residue.polymer
-                && matches!(
-                    residue.class,
-                    ResidueClass::AminoAcid
-                        | ResidueClass::DnaNucleotide
-                        | ResidueClass::RnaNucleotide
-                )
-        })
+        .filter(|residue| residue.is_standard())
         .map(|residue| residue.chain)
         .collect::<BTreeSet<_>>();
     // By identifier, the last chain holding amino acids or nucleotides.
@@ -1585,11 +1557,7 @@ fn listed_metal_bond(
     hydrogens: &BTreeSet<&ResidueKey>,
     atoms: [usize; 2],
 ) -> MetalListing {
-    let atom = |index: usize| {
-        topology
-            .atom(AtomIndex::from_index(index))
-            .expect("records follow atoms")
-    };
+    let atom = |index: usize| atom_of(topology, index);
     let in_template = |left: usize, right: usize| {
         let template = template?;
         let named = |index: usize| template.atom(records[index].name.trim());
@@ -1641,10 +1609,7 @@ fn residue_templates<'r, 'c>(
     records: &'r [AtomRecord],
     residues: &'r [AtomResidue],
 ) -> BTreeMap<&'r ResidueKey, ResidueTemplate<'c>> {
-    let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
-    for (index, residue) in residues.iter().enumerate() {
-        members.entry(&residue.key).or_default().push(index);
-    }
+    let members = residue_members(residues);
     let element = |index: usize| element_of(topology, index);
     members
         .into_iter()
@@ -1795,22 +1760,18 @@ struct PolymerMember<'a> {
 }
 
 impl<'o> Plan<'o> {
-    /// Leaves the charge columns of neutral atoms blank, as wwPDB files do.
-    /// The columns hold a digit and a sign, so a lone `0` is no charge other
-    /// programs expect. It stays in the residues where a reader derives another
-    /// charge, or reports a missing one, without it: those of `templated` that
-    /// are not in `unneeded`, water with other than none or two hydrogens, and
-    /// the residues without a template for which [`Self::implies_charges`].
+    /// Leaves the charge columns of neutral atoms blank, as wwPDB files do,
+    /// except in residues where a reader would derive another charge or
+    /// report a missing one without the `0`: templated residues not in
+    /// `unneeded`, and residues without a template for which
+    /// [`Self::implies_charges`].
     fn blank_zeros(&mut self, topology: &Topology, unneeded: &BTreeSet<ResidueKey>) {
         let templated = self
             .templated
             .iter()
             .map(|residue| &residue.key)
             .collect::<BTreeSet<_>>();
-        let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
-        for (index, residue) in self.residues.iter().enumerate() {
-            members.entry(&residue.key).or_default().push(index);
-        }
+        let members = residue_members(&self.residues);
         let blank = members
             .into_iter()
             .filter(|(key, atoms)| {
@@ -1832,16 +1793,13 @@ impl<'o> Plan<'o> {
 
     /// Whether a reader that finds no charge on the neutral atoms of a residue
     /// without a template, `atoms` by dense index, may give one a charge or
-    /// report that none is stated: the residue is one atom or holds a metal, the
-    /// bonds of an atom [imply a charge](implied_charges), or the Chemical
-    /// Component Dictionary charges a neutral atom of the component or, by its
-    /// bonds, an acid hydroxyl.
+    /// report that none is stated: a water other than one heavy atom with
+    /// none or two hydrogens, a residue of one atom or with a metal, an atom
+    /// whose bonds
+    /// [imply a charge](implied_charges), or a neutral atom the Chemical
+    /// Component Dictionary charges, by name or as an acid hydroxyl.
     fn implies_charges(&self, topology: &Topology, atoms: &[usize]) -> bool {
-        let atom = |index: usize| {
-            topology
-                .atom(AtomIndex::from_index(index))
-                .expect("records follow atoms")
-        };
+        let atom = |index: usize| atom_of(topology, index);
         let name = &self.records[atoms[0]].residue_name;
         if is_water(name) {
             let hydrogens = atoms
@@ -1874,35 +1832,34 @@ impl<'o> Plan<'o> {
         })
     }
 
-    /// Asks the reader's rules for the protonation states of the templated
-    /// residues, given the coordination the entry states as `LINK` records (`links`,
-    /// as dense indices) and the first structure's occupancies, and checks
-    /// that readers give the structure back:
-    /// - fixed implicit hydrogen counts readers do not fix again fail, or
-    ///   are counted as [`WriteOmission::ImplicitHydrogens`] under
-    ///   [`UnrepresentablePolicy::Omit`];
-    /// - residue bonds that differ from the template or variant readers
-    ///   choose fail as [`PdbWriteErrorKind::DictionaryBondConflict`], or
-    ///   are counted as [`WriteOmission::DictionaryBonds`];
-    /// - charges readers derive differently fail as
-    ///   [`PdbWriteErrorKind::ChargeNotReadBack`], or are counted as
-    ///   [`WriteOmission::FormalCharges`];
-    /// - atoms readers bond from their distance in any of `structures`, the
-    ///   written coordinates of each structure, that the structure leaves
-    ///   unbonded fail as [`PdbWriteErrorKind::InferredBond`], or are
-    ///   counted as [`WriteOmission::InferredBonds`].
+    /// Reads the entry back with the reader's rules, given the `LINK`
+    /// coordination (`links`, dense indices), the first structure's
+    /// occupancies, and each structure's written coordinates
+    /// (`structures`), and checks that readers give the structure back.
+    /// Each mismatch fails, or under [`UnrepresentablePolicy::Omit`] is
+    /// counted:
+    /// - fixed hydrogen counts readers do not fix again
+    ///   ([`WriteOmission::ImplicitHydrogens`]);
+    /// - residue bonds that differ from the candidate readers choose
+    ///   ([`PdbWriteErrorKind::DictionaryBondConflict`],
+    ///   [`WriteOmission::DictionaryBonds`]);
+    /// - charges readers derive differently
+    ///   ([`PdbWriteErrorKind::ChargeNotReadBack`],
+    ///   [`WriteOmission::FormalCharges`]);
+    /// - unbonded atoms readers bond from their distance in any structure
+    ///   ([`PdbWriteErrorKind::InferredBond`],
+    ///   [`WriteOmission::InferredBonds`]).
     ///
-    /// A chain gets `SEQRES` records when its residues' places in their
-    /// sequence (`label_seq_id`) leave residues out, or when a residue's
-    /// linking atom has the fixed hydrogens of a gap: at the chain's first
-    /// or last polymer residue, or at a chain break inside it. They name
-    /// the modelled residues, the residues `provenance`'s sequence names
-    /// elsewhere, and `UNK` where none is known, or wherever names a reader
-    /// could align elsewhere. Readers key `SEQRES` by chain letter, so a
-    /// letter that several chains share gets none. Without
-    /// them, a reader's neighbours of a residue are those of its run
-    /// between `TER` records and changes of chain or segment, and a break
-    /// between two of them is a gap unless either shows a true end.
+    /// It also plans `SEQRES`: a chain gets it when its `label_seq_id`
+    /// places leave residues out, or when a linking atom has the fixed
+    /// hydrogens of a gap at the chain's ends or at a break inside it. The
+    /// records name the modelled residues, the residues `provenance`'s
+    /// sequence names elsewhere, and `UNK` where none is known or where a
+    /// reader could align the names elsewhere. A chain letter several chains
+    /// share gets none, as readers key `SEQRES` by letter. Without `SEQRES`,
+    /// a reader's neighbours of a residue are those of its run between `TER`
+    /// records and changes of chain or segment, and a break between two of
+    /// them is a gap unless either shows a true end.
     #[allow(clippy::too_many_arguments)]
     fn check_reader(
         &mut self,
@@ -1919,11 +1876,7 @@ impl<'o> Plan<'o> {
         for &index in links.iter().flatten() {
             *coordinated.entry(index).or_default() += 1;
         }
-        let atom = |index: usize| {
-            topology
-                .atom(AtomIndex::from_index(index))
-                .expect("records follow atoms")
-        };
+        let atom = |index: usize| atom_of(topology, index);
         let hydrogen = |index: usize| atom(index).element.atomic_number() == 1;
         let positions = &structures[0];
         let (read_residues, read_of) =
@@ -2396,10 +2349,7 @@ impl<'o> Plan<'o> {
         templates: TemplateSources<'_>,
     ) -> [BTreeSet<[usize; 2]>; 2] {
         let key = |index: usize| &self.residues[index].key;
-        let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
-        for (index, residue) in self.residues.iter().enumerate() {
-            members.entry(&residue.key).or_default().push(index);
-        }
+        let members = residue_members(&self.residues);
         let named = |start: usize| {
             let members = &members[key(start)];
             move |name: &str| {
@@ -2573,12 +2523,25 @@ fn residue_chain_positions(topology: &Topology) -> BTreeMap<ResidueIndex, (usize
     positions
 }
 
-/// The element of the atom at dense `index`.
-fn element_of(topology: &Topology, index: usize) -> Element {
+/// The atom at dense `index`.
+fn atom_of(topology: &Topology, index: usize) -> &Atom {
     topology
         .atom(AtomIndex::from_index(index))
         .expect("records follow atoms")
-        .element
+}
+
+/// The element of the atom at dense `index`.
+fn element_of(topology: &Topology, index: usize) -> Element {
+    atom_of(topology, index).element
+}
+
+/// Each residue's atoms by dense index.
+fn residue_members(residues: &[AtomResidue]) -> BTreeMap<&ResidueKey, Vec<usize>> {
+    let mut members = BTreeMap::<&ResidueKey, Vec<usize>>::new();
+    for (index, residue) in residues.iter().enumerate() {
+        members.entry(&residue.key).or_default().push(index);
+    }
+    members
 }
 
 /// Whether a bond joins the atoms at dense indices `a` and `b`.
