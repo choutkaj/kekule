@@ -403,7 +403,9 @@ impl MmcifEntityClassifications {
 /// chain states that ID, so chains never share a name they did not share.
 ///
 /// Reading the block back gives one chain per asym, labelled with its asym
-/// ID, and the same residues, atoms, and bonds in the same order; the chains
+/// ID, and the same atoms in the same order, with the same residues and
+/// bonds ([`write`](crate::mmcif::write) says which may come back in another
+/// order); the chains
 /// under one author name hold the residues of the source chains under that
 /// name. The source hierarchy keeps its labels as appended; only the
 /// written asym IDs tell its chains apart.
