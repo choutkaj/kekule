@@ -2,8 +2,9 @@
 //! projected against them.
 use std::collections::BTreeMap;
 
+use super::stereo::project_molfile_stereo_bond_marks;
 use crate::algorithms::{is_metal, onium_hydrogens, AtomPositionSource};
-use crate::io::{project_molfile_stereo_bond_marks, SourceStereoBondMarkKind};
+use crate::io::SourceStereoBondMarkKind;
 use crate::math::Point3;
 use crate::molecule::valence_model::{
     explicit_valence, rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens,

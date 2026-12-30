@@ -9,6 +9,7 @@ use crate::io::write_policy::{check_geometry_state, Carries, StatePolicies, MOLF
 use crate::io::MolfileVersion;
 
 mod record;
+mod stereo;
 mod v2000;
 mod v3000;
 
