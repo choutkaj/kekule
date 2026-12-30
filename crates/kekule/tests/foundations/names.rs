@@ -1,5 +1,5 @@
-//! The stable text names of public enums. Applications store them, so a
-//! released name must not change.
+//! The text names of public enums. Applications store them, so from 1.0 a
+//! name must not change.
 
 use std::fmt::{Debug, Display};
 use std::str::FromStr;

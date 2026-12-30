@@ -1,7 +1,7 @@
-//! The trajectory fingerprint is frozen at version 1: fixed inputs give the
-//! fixed bytes of `tests/fixtures/traj/fingerprint-v1.tsv`, which an
-//! independent implementation of `docs/trajectory-fingerprint.md` computed.
-//! Neither the inputs below nor the fixture ever change.
+//! Version 1 of the trajectory fingerprint: fixed inputs give the fixed
+//! bytes of `tests/fixtures/traj/fingerprint-v1.tsv`, which an independent
+//! implementation of `docs/trajectory-fingerprint.md` computed. Neither the
+//! inputs below nor the fixture change; a new version gets its own fixture.
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};

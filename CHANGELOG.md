@@ -361,8 +361,8 @@ messages are sentences, and breaking changes run through the workspace.
 - The selection language in `kekule::select`: `select::parse` reads text such
   as `within 5 of resname LIG and not water`, and `evaluate` or
   `evaluate_structure` gives an `AtomSelection` (`docs/selection-language.md`).
-  The language is append-only: keywords, operators, and results keep their
-  meaning. A conformance corpus pins every keyword, operator, unit, and
+  From 1.0 the language is append-only: keywords, operators, and results
+  keep their meaning. A conformance corpus pins every keyword, operator, unit, and
   class name in its role, and tests fail for one without a corpus line.
 - `SelectionResolver` resolves host `#...`, `$name`, and keyword terms and adds
   `select::ReferencePoints` from other structures to `within`;
@@ -414,7 +414,7 @@ messages are sentences, and breaking changes run through the workspace.
 - `TrajectoryFileFingerprint` (`of_path`, `matches_path`, `same_content`,
   `is_prefix_of_path`, `Display`/`FromStr`) identifies a file, and
   `TrajectoryFrameIndex::prefix_fingerprint` its first frames. Its sampling
-  and its 56-byte encoding are frozen at version 1
+  and its 56-byte encoding are version 1, frozen from 1.0
   (`docs/trajectory-fingerprint.md`), pinned by a fixture of fixed inputs.
 - Files still being written: `TrajectoryOpenOptions::with_growing`,
   `IndexedFileTrajectoryReader::refresh`, `TrajectoryIoErrorKind::Incomplete`;

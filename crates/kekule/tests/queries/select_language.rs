@@ -1072,8 +1072,8 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
          # tests/fixtures/placement/ccd-ideal.sdf with the test's atom properties.\n\
          # SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.\n\
          # Expected sets come from per-atom reference predicates, not from the\n\
-         # evaluator. The corpus is append-only: a line never changes or goes, and\n\
-         # every keyword, operator, unit, and class name has a line.\n",
+         # evaluator. From 1.0 the corpus is append-only: a line never changes or\n\
+         # goes. Every keyword, operator, unit, and class name has a line.\n",
     );
     for (name, expression, predicate) in cases() {
         let structure = &structures[name];
@@ -1099,18 +1099,21 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
         .unwrap()
         .replace("\r\n", "\n");
     if std::env::var_os("KEKULE_BLESS").is_some() {
-        // Blessing appends lines; the meaning of existing ones is frozen.
-        let cases = |text: &str| {
-            text.lines()
-                .filter(|line| !line.starts_with('#'))
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        };
-        let (old, new) = (cases(&committed), cases(&file));
-        assert!(
-            new.starts_with(&old),
-            "the selection corpus is append-only: change no line, add new ones last"
-        );
+        // From 1.0 blessing only appends lines: the meaning of existing ones is
+        // frozen. Before 1.0 a language change rewrites the lines it changes.
+        if env!("CARGO_PKG_VERSION_MAJOR") != "0" {
+            let cases = |text: &str| {
+                text.lines()
+                    .filter(|line| !line.starts_with('#'))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            let (old, new) = (cases(&committed), cases(&file));
+            assert!(
+                new.starts_with(&old),
+                "From 1.0 the selection corpus is append-only. Change no line, and add new ones last."
+            );
+        }
         std::fs::write(&path, &file).unwrap();
         return;
     }

@@ -8,11 +8,14 @@ frame index caches the scan of a trajectory file. The API lives in
 
 ## Fingerprint
 
-The fingerprint is frozen at version 1. Its sampling, its hash, and its
-encoding never change, so a stored fingerprint matches the same file
-forever. The fixture
+The fingerprint is at version 1. Before 1.0 ([SPEC](../SPEC.md#stability))
+its sampling, its hash, or its encoding may change: the change raises the
+version, a stored fingerprint of another version fails to decode, and the
+host fingerprints the file again. From 1.0 they never change, so a stored
+fingerprint matches the same file forever. The fixture
 [`tests/fixtures/traj/fingerprint-v1.tsv`](../crates/kekule-traj/tests/fixtures/traj/fingerprint-v1.tsv)
-pins fixed inputs to their bytes, and it is never regenerated.
+pins fixed inputs to the bytes of version 1; a new version gets a new
+fixture, computed independently of the crate.
 
 ### Fields
 

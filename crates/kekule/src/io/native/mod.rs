@@ -68,8 +68,8 @@ fn check_magic(magic: [u8; 8], offset: u64) -> Result<(), FormatError> {
 /// change of the container or of a record's layout raises it.
 pub const NATIVE_FORMAT_VERSION: u32 = 2;
 
-/// The oldest native format version this crate reads. Once a version is
-/// released, it never rises.
+/// The oldest native format version this crate reads. Before 1.0 it rises
+/// with every break; from 1.0 it never rises.
 pub const NATIVE_FORMAT_OLDEST: u32 = 2;
 
 /// Default [`NativeReadOptions::max_input_bytes`]: 64 GiB.
