@@ -371,14 +371,10 @@ fn high_degree_graph_uses_rdkit_depth_first_fallback() {
             vec![2, 3, 4],
         ]
     );
+    let membership = molecule.perception().rings().unwrap().membership();
     assert!(molecule
-        .perception()
-        .rings()
-        .map(|rings| rings.membership())
-        .unwrap()
-        .bond_flags()
-        .iter()
-        .all(|flag| *flag));
+        .bond_ids()
+        .all(|bond| membership.bond_in_ring(bond)));
 }
 
 #[test]

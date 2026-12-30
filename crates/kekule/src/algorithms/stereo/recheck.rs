@@ -7,39 +7,23 @@ use crate::topology::{Topology, TopologyEditor};
 
 impl TopologyEditor {
     /// Removes and records the stored stereo that chemistry edits since the
-    /// last check made non-stereogenic. Each element is judged in the draft
-    /// as it was before those edits and as it is now, by perception's local
-    /// candidate rules and the full symmetry analysis of
-    /// [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo); it goes
-    /// when the edits took its stereo focus away:
+    /// last check left without a stereo focus: an element whose
+    /// implicit-hydrogen carriers no longer match their atoms, and one that
+    /// was a focus before the edits and is not now, because a focus atom is
+    /// in no valence state its element and charge allow, perception's local
+    /// candidate rules refuse it with its carriers, or the full symmetry
+    /// analysis of [`cleanup_stereo`](crate::stereo::cleanup::cleanup_stereo)
+    /// proves it degenerate, however far from it the edit was.
     ///
-    /// - Its implicit-hydrogen carriers no longer match their atoms'
-    ///   implicit hydrogens, as a center left with no hydrogen for its
-    ///   implicit-hydrogen carrier.
-    /// - It was a stereo focus, or undecided, before, and is not now: a
-    ///   focus atom is in no valence state its element and charge allow, as
-    ///   a carbinol carbon whose C–O bond was made double keeping its
-    ///   hydrogen; the local candidate rules refuse it with its carriers, as
-    ///   a carbinol carbon made a carbonyl or an alkene end made the middle
-    ///   of an allene; or the full symmetry analysis proves it degenerate,
-    ///   as the center of hexan-3-ol made pentan-3-ol, or an atropisomer
-    ///   axis whose ring an element edit makes symmetric, however far from
-    ///   it the edit was.
+    /// Each molecule is judged on its own, and only the state at the check
+    /// counts, not the steps between checks. An element stays while its
+    /// molecule's valence cannot be perceived, and so does one the rules
+    /// refused before the edits. Elements added since the last check are
+    /// left to the checks of graph edits.
     ///
-    /// An element the rules refused before the edits stays, so an edit never
-    /// removes stereo for reasons that have nothing to do with it, and so
-    /// does one while its molecule's valence cannot be perceived. Elements
-    /// added since the last check are left to the checks of graph edits.
-    /// Edits between two checks are not judged one by one, so a conversion
-    /// that passes through a state outside the allowed valences, as a
-    /// sulfoxide whose S=O bond is made single before the charges that make
-    /// it a sulfonium, keeps its stereo when it is complete at the check.
-    ///
-    /// [`Self::finish`] and [`Self::take_pruned_stereo_elements`] run it
-    /// first, and
+    /// [`Self::finish`] and [`Self::take_pruned_stereo`] run it first, and
     /// [`Self::validate`] checks the draft as it leaves it. Hydrogen
-    /// transforms, which change how hydrogens are represented and carry
-    /// stereo across themselves, trigger no check.
+    /// transforms schedule no check.
     pub fn prune_ineligible_stereo(&mut self) {
         let check = self.stereo_check();
         self.clear_stereo_baseline();
@@ -184,14 +168,6 @@ impl TopologyEditor {
                 Some((id, traded(element, had, holds)))
             })
             .collect()
-    }
-
-    /// Runs [`Self::prune_ineligible_stereo`], then returns the elements
-    /// pruning removed since the last call and clears that record, so a
-    /// caller can check one edit at a time.
-    pub fn take_pruned_stereo_elements(&mut self) -> Vec<StereoElementId> {
-        self.prune_ineligible_stereo();
-        self.take_pruned_record()
     }
 }
 

@@ -21,7 +21,6 @@ pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CoordinateStereoOptions {
     infer_axes: bool,
-    perception: StereoSearchOptions,
 }
 
 impl CoordinateStereoOptions {
@@ -35,18 +34,6 @@ impl CoordinateStereoOptions {
     #[must_use]
     pub const fn with_infer_axes(mut self, infer_axes: bool) -> Self {
         self.infer_axes = infer_axes;
-        self
-    }
-
-    /// Bounds for chemical candidate perception before coordinate inference.
-    pub const fn perception(&self) -> StereoSearchOptions {
-        self.perception
-    }
-
-    /// Sets [`Self::perception`].
-    #[must_use]
-    pub const fn with_perception(mut self, perception: StereoSearchOptions) -> Self {
-        self.perception = perception;
         self
     }
 }
@@ -133,9 +120,9 @@ pub fn infer_coordinate_stereo(
     crate::molecule::validate_represented_stereo(mol.graph())?;
     let perceived = perceived_for_stereo(mol)?;
     let mol = perceived.as_ref();
-    let candidates = detect_stereo_candidates(mol, options.perception)?;
+    let candidates = detect_stereo_candidates(mol, StereoSearchOptions::default())?;
     let axes = if options.infer_axes {
-        stereogenic_axes(mol, options.perception)?
+        stereogenic_axes(mol, StereoSearchOptions::default())?
     } else {
         Vec::new()
     };
@@ -147,7 +134,7 @@ pub fn infer_coordinate_stereo(
         .collect();
     let elements = infer_coordinate_stereo_elements(mol, &source, &axes, &candidates);
     Ok(CoordinateStereoResult {
-        elements: without_dependent_configurations(mol, elements, options.perception),
+        elements: without_dependent_configurations(mol, elements, StereoSearchOptions::default()),
         disagreements,
     })
 }

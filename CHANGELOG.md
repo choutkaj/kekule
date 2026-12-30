@@ -887,6 +887,22 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Changed
 
+- **Breaking:** A stereo group may span molecules end to end. The CXSMILES
+  and Molfile readers keep such a group as one group, where they split an
+  absolute group and rejected the others, and the SMILES writer states it
+  as one CX group. A draft's stereo check judges each molecule on its own,
+  so a molecule whose valence cannot be perceived no longer keeps the stale
+  stereo of another. Removed, as duplicates or options nobody set:
+  `TopologyEditor::take_pruned_stereo_elements` (use `take_pruned_stereo`),
+  `PerceptionErrorKind::ContributorEdit`,
+  `CoordinateStereoOptions::perception` and `with_perception`,
+  `RingMembership::from_flags`, `atom_flags`, and `bond_flags`,
+  `HydrogenCountAdjustment::removed_graph_hydrogens`, and the `for_graph`
+  constructors of `RingPerceptionOptions` and `AromaticityOptions` (use
+  `for_molecule`).
+- `Topology::perceive` no longer copies a topology of one molecule, and
+  `Structure::perceive` and `StructureSet::perceive` perceive their topology
+  in place when nothing else holds it.
 - **Breaking:** Properties have one table type, `PropertyTable<R>`, and one
   scalar map, `OwnerProperties`. A topology has atom, bond, chain, and
   residue tables; a geometry has an atom table only, so geometry bond rows,
@@ -2015,6 +2031,9 @@ the main branch migrates by the table under "From the SampleSet API".
 
 ### Fixed
 
+- A ring fused onto atoms the same placement draft added takes their fixed
+  hydrogen counts down, as it does at the draft's source atoms, so a
+  one-draft build no longer leaves them over-valent.
 - `AlpbPotential::new` accepts nitrogen drawn with five bonds, such as
   `[H]C([H])([H])N(=O)=O`, typing it as its charge-separated form; it failed
   to perceive its valence.

@@ -221,7 +221,6 @@ impl RetainedHydrogen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HydrogenCountAdjustment {
     pub(crate) parent: AtomIndex,
-    pub(crate) removed_graph_hydrogens: usize,
     pub(crate) explicit_hydrogens: usize,
     pub(crate) implicit_hydrogens: usize,
     pub(crate) hydrogens: ImplicitHydrogens,
@@ -231,11 +230,6 @@ impl HydrogenCountAdjustment {
     /// The parent atom, named as before the removal.
     pub const fn parent(&self) -> AtomIndex {
         self.parent
-    }
-
-    /// Graph hydrogens collapsed into the parent's implicit count.
-    pub const fn removed_graph_hydrogens(&self) -> usize {
-        self.removed_graph_hydrogens
     }
 
     /// Explicit graph hydrogen neighbors retained on the parent.
@@ -580,12 +574,8 @@ pub(crate) fn remove_hydrogens_keeping(
         }
     }
 
-    report.adjustments = assign_collapsed_hydrogen_counts(
-        &mut editor,
-        &expected_totals,
-        &by_parent,
-        &fixed_count_parents,
-    )?;
+    report.adjustments =
+        assign_collapsed_hydrogen_counts(&mut editor, &expected_totals, &fixed_count_parents)?;
     report.removed.sort_by_key(|entry| entry.hydrogen);
     report.retained.sort_by_key(|entry| entry.hydrogen);
     report.adjustments.sort_by_key(|entry| entry.parent);
@@ -1013,7 +1003,6 @@ pub(crate) fn stereo_hydrogen_parents<L: SlotLiveness>(
 pub(crate) fn assign_collapsed_hydrogen_counts(
     editor: &mut TopologyEditor,
     expected_totals: &BTreeMap<AtomIndex, usize>,
-    by_parent: &BTreeMap<AtomIndex, Vec<AtomIndex>>,
     fixed_count_parents: &BTreeSet<AtomIndex>,
 ) -> Result<Vec<HydrogenCountAdjustment>, HydrogenTransformError> {
     let mut adjustments = Vec::with_capacity(expected_totals.len());
@@ -1040,7 +1029,6 @@ pub(crate) fn assign_collapsed_hydrogen_counts(
         editor.declare_transformed_hydrogens(*parent, hydrogens)?;
         adjustments.push(HydrogenCountAdjustment {
             parent: *parent,
-            removed_graph_hydrogens: by_parent[parent].len(),
             explicit_hydrogens,
             implicit_hydrogens: *expected,
             hydrogens,

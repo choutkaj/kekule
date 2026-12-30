@@ -1,18 +1,10 @@
 //! Represented stereochemistry, its validation, and stereo algorithms.
 //!
 //! The root holds the stereo elements and groups a
-//! [`Topology`](crate::topology::Topology) represents, the [`CumulatedChain`] of double bonds that an allene's or a
-//! cumulene's stereo spans, the issues stereo validation reports, and the
-//! shared symmetry-search bounds. Edits, publication, and
-//! [`TopologyEditor::validate`](crate::topology::TopologyEditor::validate)
-//! share one validator.
-//! Expert algorithms live in submodules: [`cip`] assigns
-//! opt-in CIP descriptors, [`coordinates`] infers
-//! and materializes stereo from coordinates, and
-//! [`cleanup`] detects stereogenic candidates and removes
-//! ineligible assertions. Coordinate inference and candidate detection are
-//! read-only; coordinate materialization is an explicitly named representation
-//! transform.
+//! [`Topology`](crate::topology::Topology) represents and the issues their
+//! one validator reports. [`cip`] assigns CIP descriptors, [`coordinates`]
+//! infers stereo from coordinates and materializes it, and [`cleanup`]
+//! detects stereogenic candidates and removes ineligible assertions.
 //!
 //! ```
 //! use kekule::smiles;

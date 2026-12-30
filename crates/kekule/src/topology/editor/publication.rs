@@ -12,8 +12,8 @@ use super::{
 impl TopologyEditor {
     /// Validates the draft and publishes it with dense indices, after
     /// [`Self::prune_ineligible_stereo`], with the [`EditMap`] from draft
-    /// indices to published ones; on failure, returns the draft, so pruned,
-    /// with the error for repair through [`DraftError::into_draft`].
+    /// indices to published ones; on failure, returns the draft as it was
+    /// with the error, for repair through [`DraftError::into_draft`].
     ///
     /// Live atoms, bonds, chains, and residues keep their draft order;
     /// residues are numbered in chain order. A draft whose atoms, bonds,
@@ -64,12 +64,6 @@ impl TopologyEditor {
         self.prune_ineligible_stereo();
         self.check()?;
         Ok(self.publish_validated())
-    }
-
-    /// Publishes chemistry copied whole from a topology, which passed the
-    /// checks already: canonicalizes stored stereo and renumbers densely.
-    pub(crate) fn publish_copy(self) -> (Topology, EditMap) {
-        self.publish_validated()
     }
 
     /// Applies Kekule's canonical oxohalogen representation (the RDKit halogen
@@ -124,9 +118,10 @@ impl TopologyEditor {
         halogens
     }
 
-    /// Canonicalizes stored stereo, which drops perception computed before
-    /// it changed, and renumbers densely.
-    fn publish_validated(mut self) -> (Topology, EditMap) {
+    /// Publishes a draft that passed the checks, or whose chemistry was
+    /// copied whole from a topology: canonicalizes stored stereo, which drops
+    /// perception computed before it changed, and renumbers densely.
+    pub(crate) fn publish_validated(mut self) -> (Topology, EditMap) {
         if self.canonicalize_stored_stereo_elements() {
             self.stereo_changed();
         }

@@ -165,7 +165,7 @@ impl Topology {
         let (mut topology, _) = if cuts {
             editor.publish()?
         } else {
-            editor.publish_copy()
+            editor.publish_validated()
         };
 
         let mut residue_map = vec![None; self.residue_count()];

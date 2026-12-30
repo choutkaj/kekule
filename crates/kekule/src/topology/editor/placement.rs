@@ -633,7 +633,7 @@ impl TopologyEditor {
             atoms[hydrogen.index()] = None;
             self.remove_atom(hydrogen)?;
         }
-        let adjustments = assign_collapsed_hydrogen_counts(self, &totals, &by_parent, &fixed)
+        let adjustments = assign_collapsed_hydrogen_counts(self, &totals, &fixed)
             .expect("planned counts fit and name live parents")
             .into_iter()
             .map(|adjustment| (adjustment.parent, adjustment))
@@ -674,7 +674,6 @@ impl TopologyEditor {
                         .get(&entry.parent)
                         .map(|adjustment| HydrogenCountAdjustment {
                             parent: entry.parent,
-                            removed_graph_hydrogens: adjustment.removed_graph_hydrogens,
                             explicit_hydrogens: adjustment.explicit_hydrogens,
                             implicit_hydrogens: adjustment.implicit_hydrogens,
                             hydrogens: adjustment.hydrogens,

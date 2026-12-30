@@ -38,34 +38,16 @@ pub(crate) enum Standing {
 }
 
 /// The standing of each element of `elements` in `mol`, a dense copy of a
-/// draft, in the same order.
+/// draft, in the same order, each molecule judged on its own.
 ///
-/// An element is [`Standing::Unrepresentable`] when its implicit-hydrogen
-/// carriers do not match their atoms' implicit hydrogens, else
-/// [`Standing::OutsideValence`] when a focus atom is outside its allowed
-/// valences, else [`Standing::Undecided`] when the valence of its molecule
-/// cannot be perceived. Otherwise it is
-/// [`Standing::Degenerate`] when the local candidate rules no longer admit it
-/// with its own carriers: a tetrahedral element needs its center's local
-/// carriers ([`tetrahedral_carriers`]: ligand directions, at most one
-/// implicit hydrogen, a lone pair where the center's element and
-/// environment make one stereogenic) to be exactly its carriers, no two of
-/// them the same terminal ligand, or, at a center outside the tetrahedral
-/// model with a bond neither single nor double, implicit hydrogens that
-/// match its carriers; a double-bond element needs its bond to be a
-/// candidate before symmetry analysis (supported geometry, not aromatic, one
-/// or two carriers at each endpoint, no repeated terminal ligand) and each
-/// endpoint's carrier among that endpoint's carriers; an axis needs its bond
-/// to be an axis candidate ([`axis_candidate`]: single, both ends trigonal
-/// with two atom substituents) holding its carriers, no end bearing two
-/// identical terminal ligands. It is degenerate too when the full symmetry
-/// analysis ([`super::detect_stereo_candidates`], and for an axis the same
-/// analysis with the axis as a candidate) finds its focus degenerate.
-/// Centers outside the tetrahedral model and elements whose analysis exceeds
-/// its default bounds are [`Standing::Stereogenic`].
-///
-/// Each molecule is judged on its own, so a molecule whose valence cannot be
-/// perceived leaves the elements of the others decided.
+/// In order: [`Standing::Unrepresentable`] when its implicit-hydrogen
+/// carriers do not match their atoms, [`Standing::OutsideValence`] when a
+/// focus atom is outside its allowed valences, [`Standing::Undecided`] when
+/// its molecule's valence cannot be perceived, and [`Standing::Degenerate`]
+/// when perception's local candidate rules no longer admit it with its own
+/// carriers or the full symmetry analysis finds its focus degenerate.
+/// Centers outside the tetrahedral model and elements whose analysis
+/// exceeds its default bounds are [`Standing::Stereogenic`].
 pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
     if mol.molecule_count() <= 1 {
         return molecule_standing(mol, elements);

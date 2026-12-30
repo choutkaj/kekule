@@ -1,15 +1,10 @@
-//! Derived valence, rings, aromaticity, conjugation, resonance, explicit
-//! resonance enumeration, and hybridization.
+//! Derived valence, rings, aromaticity, conjugation, resonance, and
+//! hybridization.
 //!
-//! [`Topology::perceive`](crate::topology::Topology::perceive) installs Kekule's default
-//! transactional perception profile, once per unique molecule. The nested modules expose the individual expert algorithms.
-//! Perception does not alter represented graph chemistry and is invalidated by
-//! relevant graph edits.
-//!
-//! A [`Perception`] holds one optional section per
-//! step (valence, rings, aromaticity, conjugation, resonance and CIP). Each
-//! section records the model or policy that produced it, and an absent
-//! section has not been perceived. Hybridization is not a section:
+//! [`Topology::perceive`](crate::topology::Topology::perceive) installs the
+//! default profile once per unique molecule; the submodules run single
+//! steps. A [`Perception`] holds one optional section per step, each with
+//! the model that produced it. Hybridization is no section:
 //! [`hybridization::atom_hybridizations`] reads installed sections and
 //! returns its own result.
 //!
@@ -28,12 +23,9 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! [`prepare`] returns the perceived private copy of one molecule, with every
-//! hydrogen explicit, that atom typing and charge models read, by one
-//! [`PreparationPolicy`] that every such model in Kekule's companion crates
-//! shares: charge separation of pentavalent nitrogen and phosphorus,
-//! perception, and the rejection of implicit hydrogens and, optionally,
-//! radicals.
+//! [`prepare`] returns the perceived copy of one molecule, every hydrogen
+//! explicit, that atom typing and charge models read, under one
+//! [`PreparationPolicy`].
 
 /// Resonance delocalization perception, installed by default perception,
 /// and explicit RDKit-like contributor enumeration.
