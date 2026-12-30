@@ -116,14 +116,14 @@ pub(super) fn delocalized_groups<'a>(
         Some(rings) => Cow::Borrowed(rings.membership()),
         None => Cow::Owned(compute_ring_membership(mol.graph())),
     };
-    let slots = mol.graph.atom_slot_count() + mol.graph.bond_slot_count();
+    let slots = mol.graph.atom_count() + mol.graph.bond_count();
     let limit = MIN_WORK.max(slots.saturating_mul(WORK_PER_SLOT));
     let mut search = Search {
         mol,
         aromaticity,
         rings,
-        atoms: vec![None; mol.graph.atom_slot_count()],
-        orders: vec![UNREAD; mol.graph.bond_slot_count()],
+        atoms: vec![None; mol.graph.atom_count()],
+        orders: vec![UNREAD; mol.graph.bond_count()],
         left: limit,
         limit,
         cancellation,

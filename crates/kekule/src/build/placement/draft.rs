@@ -56,7 +56,7 @@ impl<'a> Placement<'a> {
         topology: &'a mut TopologyEditor,
         positions: &'a mut Vec<Point3>,
     ) -> Result<Self, PlacementError> {
-        let slots = topology.graph().atom_slot_count();
+        let slots = topology.atom_rows();
         if positions.len() != slots {
             return Err(
                 StructureError::from(DenseArrayError::CountMismatch(LengthMismatch::new(
@@ -117,7 +117,7 @@ impl<'a> Placement<'a> {
 
     /// Sets the position of `atom`, growing the rows to the draft's slots.
     fn place_row(&mut self, atom: AtomIndex, point: Point3) {
-        let slots = self.topology.graph().atom_slot_count();
+        let slots = self.topology.atom_rows();
         if self.positions.len() < slots {
             self.positions.resize(slots, Point3::origin());
         }
@@ -150,7 +150,7 @@ pub fn finish(
     topology: TopologyEditor,
     positions: &[Point3],
 ) -> Result<(Structure, EditMap), PlacementError> {
-    let slots = topology.graph().atom_slot_count();
+    let slots = topology.atom_rows();
     if positions.len() != slots {
         return Err(
             StructureError::from(DenseArrayError::CountMismatch(LengthMismatch::new(
@@ -487,7 +487,7 @@ impl Placement<'_> {
         atom: Atom,
         position: Point3,
     ) -> Result<AtomIndex, PlacementError> {
-        let position = checked_point(position, self.topology.graph().atom_slot_count())?;
+        let position = checked_point(position, self.topology.atom_rows())?;
         let id = self.topology.add_atom(atom)?;
         self.place_row(id, position);
         let residue = self.new_residue()?;
@@ -689,7 +689,7 @@ impl Placement<'_> {
         fragment: &Fragment,
         position: Point3,
     ) -> Result<PlacedFragment, PlacementError> {
-        let target = checked_point(position, self.topology.graph().atom_slot_count())?;
+        let target = checked_point(position, self.topology.atom_rows())?;
         let points = fragment.points();
         let count = points.len() as f64;
         let centroid = points.iter().fold(Vector3::zero(), |sum, point| {
@@ -720,7 +720,7 @@ impl Placement<'_> {
         self.positions
             .iter()
             .enumerate()
-            .take(self.topology.graph().atom_slot_count())
+            .take(self.topology.atom_rows())
             .filter(|(slot, point)| {
                 (**point - center).norm_squared() <= reach * reach
                     && !excluded.contains(slot)

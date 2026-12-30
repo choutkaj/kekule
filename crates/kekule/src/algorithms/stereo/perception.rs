@@ -201,51 +201,52 @@ pub struct StereoCleanupReport {
 
 impl StereoCleanupReport {
     /// The removed stereo elements, in element order. Their IDs refer to the
-    /// editor before cleanup.
+    /// molecule before cleanup.
     pub fn removed_elements(&self) -> &[StereoElementId] {
         &self.removed_elements
     }
 
-    /// Assertions whose local geometry is outside this cleanup model. These
-    /// are preserved, not classified as chemically invalid from their absence
-    /// in the candidate set.
+    /// Assertions whose local geometry is outside this cleanup model, by
+    /// their IDs in the molecule before cleanup. These are preserved, not
+    /// classified as chemically invalid from their absence in the candidate
+    /// set.
     pub fn unclassified_elements(&self) -> &[StereoElementId] {
         &self.unclassified_elements
     }
 }
 
 /// Removes chemically ineligible or symmetry-degenerate tetrahedral,
-/// double-bond and allene assertions in an explicit, transactional editor
-/// operation.
+/// double-bond and allene assertions: a new topology without them, its
+/// [`EditMap`] from `molecule`, and what was removed.
 ///
 /// Surviving assertions retain their carrier ordering and configuration. Group
 /// membership is pruned by the normal checked editor operations. Unsupported
 /// local geometries and axial assertions are reported as unclassified and
 /// preserved. Default perception and parsing never invoke this operation.
-/// Failure leaves the editor, its properties and installed perception untouched.
 ///
 /// # Errors
 ///
-/// The errors of [`detect_stereo_candidates`] for the editor's working
-/// molecule.
+/// The errors of [`detect_stereo_candidates`] for `molecule`, and
+/// [`StereoError::CouldNotFinish`] when the topology without the removed
+/// assertions cannot be finished.
 pub fn cleanup_stereo(
-    editor: &mut TopologyEditor,
+    molecule: &Topology,
     options: StereoSearchOptions,
-) -> Result<StereoCleanupReport, StereoError> {
-    let report = stereo_cleanup_plan(editor, options)?;
-    if !report.removed_elements.is_empty() {
-        let mut staged = editor.clone();
-        for &id in &report.removed_elements {
-            staged
-                .remove_stereo_element(id)
-                .expect("collected live stereo element");
-        }
-        *editor = staged;
+) -> Result<(Topology, EditMap, StereoCleanupReport), StereoError> {
+    let mut editor = molecule.edit();
+    let report = stereo_cleanup_plan(&editor, options)?;
+    for &id in &report.removed_elements {
+        editor
+            .remove_stereo_element(id)
+            .expect("collected live stereo element");
     }
-    Ok(report)
+    let (published, map) = editor
+        .publish()
+        .map_err(|error| StereoError::CouldNotFinish(Box::new(error)))?;
+    Ok((published, map, report))
 }
 
-/// The assertions [`cleanup_stereo`] removes from `editor` and those it
+/// The assertions [`cleanup_stereo`] removes from `editor`'s molecule and those it
 /// leaves unclassified, without changing the editor.
 pub(crate) fn stereo_cleanup_plan(
     editor: &TopologyEditor,

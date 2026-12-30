@@ -4,10 +4,8 @@ use crate::draft::{Draft, DraftError};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{Atom, BondOrder};
 
-use super::super::graph::{Graph, SlotLiveness};
-use super::{
-    stereo_violations, AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor,
-};
+use super::super::graph::Graph;
+use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
 
 impl TopologyEditor {
     /// Validates the draft and publishes it with dense indices, after
@@ -93,9 +91,9 @@ impl TopologyEditor {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn normalize_oxohalogens(&mut self) -> Vec<AtomIndex> {
-        let halogens = unnormalized_oxohalogens(self.graph());
+        let halogens = unnormalized_oxohalogens(&self.graph);
         for &atom_id in &halogens {
-            let oxo_bonds = oxo_bonds_to_oxygen(self.graph(), atom_id);
+            let oxo_bonds = oxo_bonds_to_oxygen(&self.graph, atom_id);
             // Explicit valence is at most seven, hence at most three oxo bonds.
             // Out-of-model graphs are left for valence validation.
             let formal_charge = i8::try_from(oxo_bonds.len()).expect("at most three oxo bonds");
@@ -147,10 +145,10 @@ impl Draft for TopologyEditor {
         }
         self.debug_assert_storage();
         self.check_hydrogen_deficits()?;
-        if let Some(issue) = stereo_violations(self.graph()).into_iter().next() {
+        if let Some(issue) = self.stereo_violations().into_iter().next() {
             return Err(TopologyEditError::invalid_stereo(issue));
         }
-        if let Some(atom) = unnormalized_oxohalogens(self.graph()).first() {
+        if let Some(atom) = unnormalized_oxohalogens(&self.graph).first() {
             return Err(TopologyEditError::UnnormalizedOxohalogen { atom: *atom });
         }
         Ok(())
@@ -182,7 +180,7 @@ pub(crate) fn canonicalize_represented_chemistry(editor: &mut TopologyEditor) {
 }
 
 /// Neutral in-model oxohalogens that still carry oxo double bonds.
-fn unnormalized_oxohalogens<L: SlotLiveness>(graph: &Graph<L>) -> Vec<AtomIndex> {
+fn unnormalized_oxohalogens(graph: &Graph) -> Vec<AtomIndex> {
     graph
         .atoms()
         .filter_map(|(atom_id, atom)| {
@@ -195,7 +193,7 @@ fn unnormalized_oxohalogens<L: SlotLiveness>(graph: &Graph<L>) -> Vec<AtomIndex>
         .collect()
 }
 
-fn is_rdkit_oxohalogen<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomIndex, atom: &Atom) -> bool {
+fn is_rdkit_oxohalogen(graph: &Graph, atom_id: AtomIndex, atom: &Atom) -> bool {
     // RDKit 2026.03.3 halogenCleanup: oxygen-only neighbors and represented
     // explicit valence 3, 5 or 7. Bridging ester oxygen is allowed. This reads
     // represented bond/H contributions, never installed perception.
@@ -215,10 +213,7 @@ fn is_rdkit_oxohalogen<L: SlotLiveness>(graph: &Graph<L>, atom_id: AtomIndex, at
         })
 }
 
-fn oxo_bonds_to_oxygen<L: SlotLiveness>(
-    graph: &Graph<L>,
-    atom_id: AtomIndex,
-) -> Vec<(AtomIndex, BondIndex)> {
+fn oxo_bonds_to_oxygen(graph: &Graph, atom_id: AtomIndex) -> Vec<(AtomIndex, BondIndex)> {
     graph
         .incident_bonds(atom_id)
         .into_iter()

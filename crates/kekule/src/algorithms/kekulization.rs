@@ -12,7 +12,7 @@ use std::fmt;
 use std::ops::ControlFlow;
 
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::{Atom, BondOrder, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::molecule::{Atom, BondOrder, Graph, ImplicitHydrogens};
 use crate::topology::TopologyEditor;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -248,7 +248,7 @@ fn try_localize_aromatic_component_with_limit(
     max_matching_states: usize,
 ) -> Result<bool, AromaticLocalizationError> {
     let component_atoms = component.iter().copied().collect::<BTreeSet<_>>();
-    let slots = molecule.graph().atom_slot_count();
+    let slots = molecule.graph().atom_count();
     let mut demand = vec![false; slots];
     let mut demanded = 0usize;
     for atom_id in component {
@@ -355,8 +355,8 @@ fn try_localize_aromatic_component_with_limit(
     Ok(true)
 }
 
-fn source_aromatic_bond_components<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn source_aromatic_bond_components(
+    molecule: &Graph,
     aromatic_bonds: &BTreeSet<BondIndex>,
 ) -> Vec<Vec<AtomIndex>> {
     let mut adjacency = BTreeMap::<AtomIndex, Vec<AtomIndex>>::new();

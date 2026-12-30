@@ -176,19 +176,6 @@ macro_rules! graph_reads {
                 self.graph.cumulated_chain(bond)
             }
 
-            /// Atom slots, deleted ones included; per-atom scratch arrays have
-            /// this length.
-            #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn atom_slot_count(&self) -> usize {
-                self.graph.atom_slot_count()
-            }
-
-            /// Bond slots, deleted ones included.
-            #[allow(dead_code, reason = "each owner uses a different subset")]
-            pub(crate) fn bond_slot_count(&self) -> usize {
-                self.graph.bond_slot_count()
-            }
-
             #[allow(dead_code, reason = "each owner uses a different subset")]
             pub(crate) fn require_atom(
                 &self,

@@ -1,272 +1,33 @@
-//! Graph storage for published molecules ([`Graph`]) and editor drafts
-//! ([`DraftGraph`]).
+//! The one graph type: dense columns of atoms, bonds, adjacency, and
+//! represented stereo, numbered `0..n` in every identifier space.
+//!
+//! A [`Topology`](super::Topology) owns one. A
+//! [`TopologyEditor`](super::TopologyEditor) owns one too, as a transaction:
+//! it appends atoms, bonds, and stereo, and records what an edit removes in
+//! [`Removals`] beside the graph, which
+//! [`TopologyEditor::finish`](super::TopologyEditor::finish) applies once
+//! ([`Graph::compact`]). A removed bond leaves the adjacency at once, so a
+//! removed atom is isolated, and no stereo element the editor keeps names a
+//! removed atom or bond.
 use crate::fixed_u32_id::FixedId;
 use std::fmt;
-use std::iter::{DoubleEndedIterator, Enumerate};
 
 use super::{AtomIndex, BondIndex, TopologyEditError};
 use crate::molecule::{Atom, Bond, StereoElement, StereoElementId, StereoGroup, StereoGroupId};
-use sealed::Value;
-
-mod sealed {
-    pub(crate) trait Sealed {}
-
-    /// What one graph slot stores.
-    pub(crate) trait Value: Clone + PartialEq + std::fmt::Debug {}
-
-    impl<T: Clone + PartialEq + std::fmt::Debug> Value for T {}
-}
-
-/// Whether the identifier spaces of a [`Graph`] may hold deleted entities.
-///
-/// A [`Dense`] graph belongs to a published [`Molecule`](super::Molecule) and
-/// numbers every identifier space `0..n`. A [`Sparse`] graph, the
-/// [`DraftGraph`] of a [`TopologyEditor`](super::TopologyEditor), keeps the
-/// slots of deleted atoms, bonds, and stereo so draft IDs stay stable until
-/// publication renumbers them. Reads skip deleted slots under either policy.
-/// The trait is sealed.
-pub(crate) trait SlotLiveness: sealed::Sealed + 'static {
-    type Slot<T: Value>: Value;
-    fn value<T: Value>(slot: &Self::Slot<T>) -> Option<&T>;
-}
-
-/// Every slot is live: the graph of a published [`Molecule`](super::Molecule).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Dense {}
-
-/// Deleted slots remain until publication: the graph of a
-/// [`TopologyEditor`](super::TopologyEditor) draft.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Sparse {}
-
-impl sealed::Sealed for Dense {}
-impl sealed::Sealed for Sparse {}
-
-impl SlotLiveness for Dense {
-    type Slot<T: Value> = T;
-
-    fn value<T: Value>(slot: &T) -> Option<&T> {
-        Some(slot)
-    }
-}
-
-impl SlotLiveness for Sparse {
-    type Slot<T: Value> = Option<T>;
-
-    fn value<T: Value>(slot: &Option<T>) -> Option<&T> {
-        slot.as_ref()
-    }
-}
-
-/// One identifier space: its slots and how many of them are live.
-pub(crate) struct Slots<T: Value, L: SlotLiveness> {
-    slots: Vec<L::Slot<T>>,
-    live: usize,
-}
-
-impl<T: Value, L: SlotLiveness> Clone for Slots<T, L> {
-    fn clone(&self) -> Self {
-        Self {
-            slots: self.slots.clone(),
-            live: self.live,
-        }
-    }
-}
-
-impl<T: Value, L: SlotLiveness> fmt::Debug for Slots<T, L> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.slots.fmt(formatter)
-    }
-}
-
-impl<T: Value, L: SlotLiveness> PartialEq for Slots<T, L> {
-    fn eq(&self, other: &Self) -> bool {
-        self.slots == other.slots
-    }
-}
-
-impl<T: Value, L: SlotLiveness> Default for Slots<T, L> {
-    fn default() -> Self {
-        Self {
-            slots: Vec::new(),
-            live: 0,
-        }
-    }
-}
-
-impl<T: Value, L: SlotLiveness> Slots<T, L> {
-    pub(crate) fn len(&self) -> usize {
-        self.live
-    }
-
-    pub(crate) fn slot_count(&self) -> usize {
-        self.slots.len()
-    }
-
-    pub(crate) fn get(&self, index: usize) -> Option<&T> {
-        self.slots.get(index).and_then(L::value)
-    }
-
-    pub(crate) fn iter(&self) -> LiveSlots<'_, T, L> {
-        LiveSlots {
-            slots: self.slots.iter().enumerate(),
-            remaining: self.live,
-        }
-    }
-
-    fn to_sparse(&self) -> Slots<T, Sparse> {
-        Slots {
-            slots: self
-                .slots
-                .iter()
-                .map(|slot| L::value(slot).cloned())
-                .collect(),
-            live: self.live,
-        }
-    }
-}
-
-impl<T: Value> Slots<T, Dense> {
-    pub(crate) fn from_values(values: Vec<T>) -> Self {
-        Self {
-            live: values.len(),
-            slots: values,
-        }
-    }
-
-    fn get_mut(&mut self, index: usize) -> Option<&mut T> {
-        self.slots.get_mut(index)
-    }
-}
-
-impl<T: Value> Slots<T, Sparse> {
-    /// Stores `value` in a new slot and returns its index.
-    fn push(&mut self, value: T) -> usize {
-        self.slots.push(Some(value));
-        self.live += 1;
-        self.slots.len() - 1
-    }
-
-    fn take(&mut self, index: usize) -> Option<T> {
-        let value = self.slots.get_mut(index)?.take()?;
-        self.live -= 1;
-        Some(value)
-    }
-
-    fn get_mut(&mut self, index: usize) -> Option<&mut T> {
-        self.slots.get_mut(index).and_then(Option::as_mut)
-    }
-
-    pub(crate) fn has_deleted(&self) -> bool {
-        self.live != self.slots.len()
-    }
-
-    /// The dense index each slot receives at publication; deleted slots get
-    /// `None`.
-    fn dense_indices<Id>(&self, id: impl Fn(u32) -> Id) -> Vec<Option<Id>> {
-        let mut next = 0;
-        self.slots
-            .iter()
-            .map(|slot| {
-                slot.as_ref().map(|_| {
-                    next += 1;
-                    id(next - 1)
-                })
-            })
-            .collect()
-    }
-
-    /// Collects in place when `Option<T>` is no larger than `T`, so publishing a
-    /// draft without deletions keeps its storage.
-    fn into_dense(self, mut map: impl FnMut(T) -> T) -> Slots<T, Dense> {
-        Slots::from_values(
-            self.slots
-                .into_iter()
-                .filter_map(|slot| slot.map(&mut map))
-                .collect(),
-        )
-    }
-}
-
-impl<T: Value> From<Slots<T, Dense>> for Slots<T, Sparse> {
-    fn from(slots: Slots<T, Dense>) -> Self {
-        Self {
-            live: slots.live,
-            slots: slots.slots.into_iter().map(Some).collect(),
-        }
-    }
-}
-
-/// The live slots of one identifier space, with their indices.
-pub(crate) struct LiveSlots<'a, T: Value + 'a, L: SlotLiveness> {
-    slots: Enumerate<std::slice::Iter<'a, L::Slot<T>>>,
-    remaining: usize,
-}
-
-impl<'a, T: Value + 'a, L: SlotLiveness> Iterator for LiveSlots<'a, T, L> {
-    type Item = (usize, &'a T);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let found = self
-            .slots
-            .by_ref()
-            .find_map(|(index, slot)| L::value(slot).map(|value| (index, value)))?;
-        self.remaining -= 1;
-        Some(found)
-    }
-
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        (self.remaining, Some(self.remaining))
-    }
-}
-
-impl<T: Value, L: SlotLiveness> DoubleEndedIterator for LiveSlots<'_, T, L> {
-    fn next_back(&mut self) -> Option<Self::Item> {
-        loop {
-            let (index, slot) = self.slots.next_back()?;
-            if let Some(value) = L::value(slot) {
-                self.remaining -= 1;
-                return Some((index, value));
-            }
-        }
-    }
-}
-
-impl<T: Value, L: SlotLiveness> ExactSizeIterator for LiveSlots<'_, T, L> {}
 
 /// Authoritative represented chemistry: atoms, bonds, adjacency, and
-/// represented stereochemistry.
-///
-/// A published [`Molecule`](super::Molecule) owns a dense `Graph`; a
-/// [`TopologyEditor`](super::TopologyEditor) owns a [`DraftGraph`] whose
-/// deleted slots publication removes by renumbering every identifier space
-/// densely (see [`SlotLiveness`]). Both answer the same reads. Counts are
-/// constant time and iteration is exact-size, in ascending ID order.
-pub(crate) struct Graph<L: SlotLiveness = Dense> {
-    pub(crate) atoms: Slots<Atom, L>,
-    pub(crate) bonds: Slots<Bond, L>,
+/// represented stereochemistry, in dense columns. Counts are constant time
+/// and iteration is exact-size, in ascending index order.
+#[derive(Clone, Default)]
+pub(crate) struct Graph {
+    pub(crate) atoms: Vec<Atom>,
+    pub(crate) bonds: Vec<Bond>,
     pub(crate) adjacency: Vec<Vec<BondIndex>>,
-    pub(crate) stereo_elements: Slots<StereoElement, L>,
-    pub(crate) stereo_groups: Slots<StereoGroup, L>,
+    pub(crate) stereo_elements: Vec<StereoElement>,
+    pub(crate) stereo_groups: Vec<StereoGroup>,
 }
 
-/// The graph of a [`TopologyEditor`](super::TopologyEditor) draft, which may
-/// hold deleted slots and be empty or disconnected.
-pub(crate) type DraftGraph = Graph<Sparse>;
-
-impl<L: SlotLiveness> Clone for Graph<L> {
-    fn clone(&self) -> Self {
-        Self {
-            atoms: self.atoms.clone(),
-            bonds: self.bonds.clone(),
-            adjacency: self.adjacency.clone(),
-            stereo_elements: self.stereo_elements.clone(),
-            stereo_groups: self.stereo_groups.clone(),
-        }
-    }
-}
-
-impl<L: SlotLiveness> fmt::Debug for Graph<L> {
+impl fmt::Debug for Graph {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Graph")
@@ -279,19 +40,7 @@ impl<L: SlotLiveness> fmt::Debug for Graph<L> {
     }
 }
 
-impl<L: SlotLiveness> Default for Graph<L> {
-    fn default() -> Self {
-        Self {
-            atoms: Slots::default(),
-            bonds: Slots::default(),
-            adjacency: Vec::new(),
-            stereo_elements: Slots::default(),
-            stereo_groups: Slots::default(),
-        }
-    }
-}
-
-impl<L: SlotLiveness> PartialEq for Graph<L> {
+impl PartialEq for Graph {
     fn eq(&self, other: &Self) -> bool {
         // Adjacency is an index over represented bonds. Rewiring can change its
         // traversal order without changing any asserted atom, bond, or stereo.
@@ -302,7 +51,7 @@ impl<L: SlotLiveness> PartialEq for Graph<L> {
     }
 }
 
-impl<L: SlotLiveness> Graph<L> {
+impl Graph {
     /// Number of atoms.
     pub(crate) fn atom_count(&self) -> usize {
         self.atoms.len()
@@ -313,21 +62,11 @@ impl<L: SlotLiveness> Graph<L> {
         self.bonds.len()
     }
 
-    /// Atom slots, deleted ones included; per-atom scratch arrays have this
-    /// length.
-    pub(crate) fn atom_slot_count(&self) -> usize {
-        self.atoms.slot_count()
-    }
-
-    /// Bond slots, deleted ones included.
-    pub(crate) fn bond_slot_count(&self) -> usize {
-        self.bonds.slot_count()
-    }
-
     /// The sum of the asserted formal charges; it needs no perception.
     pub(crate) fn formal_charge(&self) -> i64 {
-        self.atoms()
-            .map(|(_, atom)| i64::from(atom.formal_charge))
+        self.atoms
+            .iter()
+            .map(|atom| i64::from(atom.formal_charge))
             .sum()
     }
 
@@ -342,6 +81,7 @@ impl<L: SlotLiveness> Graph<L> {
     ) -> impl ExactSizeIterator<Item = (AtomIndex, &Atom)> + DoubleEndedIterator + '_ {
         self.atoms
             .iter()
+            .enumerate()
             .map(|(index, atom)| (AtomIndex::from_index(index), atom))
     }
 
@@ -349,7 +89,7 @@ impl<L: SlotLiveness> Graph<L> {
     pub(crate) fn atom_ids(
         &self,
     ) -> impl ExactSizeIterator<Item = AtomIndex> + DoubleEndedIterator + '_ {
-        self.atoms().map(|(id, _)| id)
+        (0..self.atoms.len()).map(AtomIndex::from_index)
     }
 
     /// One bond, or `None` when `id` names no bond of this graph.
@@ -363,6 +103,7 @@ impl<L: SlotLiveness> Graph<L> {
     ) -> impl ExactSizeIterator<Item = (BondIndex, &Bond)> + DoubleEndedIterator + '_ {
         self.bonds
             .iter()
+            .enumerate()
             .map(|(index, bond)| (BondIndex::from_index(index), bond))
     }
 
@@ -370,7 +111,7 @@ impl<L: SlotLiveness> Graph<L> {
     pub(crate) fn bond_ids(
         &self,
     ) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
-        self.bonds().map(|(id, _)| id)
+        (0..self.bonds.len()).map(BondIndex::from_index)
     }
 
     /// Neighbours of one atom in adjacency order, or `None` when `id` names no
@@ -391,11 +132,10 @@ impl<L: SlotLiveness> Graph<L> {
         &self,
         id: AtomIndex,
     ) -> Option<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_> {
-        self.atom(id)?;
-        Some(self.adjacency[id.index()].iter().map(|bond_id| {
+        Some(self.adjacency.get(id.index())?.iter().map(|bond_id| {
             let bond = self
                 .bond(*bond_id)
-                .expect("adjacency references only live bonds");
+                .expect("adjacency references only stored bonds");
             (*bond_id, bond)
         }))
     }
@@ -421,6 +161,7 @@ impl<L: SlotLiveness> Graph<L> {
     {
         self.stereo_elements
             .iter()
+            .enumerate()
             .map(|(index, element)| (StereoElementId::from_index(index), element))
     }
 
@@ -428,7 +169,7 @@ impl<L: SlotLiveness> Graph<L> {
     pub(crate) fn stereo_element_ids(
         &self,
     ) -> impl ExactSizeIterator<Item = StereoElementId> + DoubleEndedIterator + '_ {
-        self.stereo_elements().map(|(id, _)| id)
+        (0..self.stereo_elements.len()).map(StereoElementId::from_index)
     }
 
     /// One stereo group, or `None` when `id` names no group of this graph.
@@ -443,16 +184,14 @@ impl<L: SlotLiveness> Graph<L> {
     {
         self.stereo_groups
             .iter()
+            .enumerate()
             .map(|(index, group)| (StereoGroupId::from_index(index), group))
     }
 
     /// Connected components in ascending order of their smallest atom, each
     /// sorted; isolated atoms are components of their own.
-    ///
-    /// A published molecule has exactly one. Drafts and format interpretation
-    /// staging may have none or several.
     pub(crate) fn connected_components(&self) -> Vec<Vec<AtomIndex>> {
-        let mut seen = vec![false; self.atom_slot_count()];
+        let mut seen = vec![false; self.atom_count()];
         let mut components = Vec::new();
         for start in self.atom_ids() {
             if seen[start.index()] {
@@ -465,7 +204,7 @@ impl<L: SlotLiveness> Graph<L> {
                 component.push(atom);
                 let mut neighbors = self
                     .neighbors(atom)
-                    .expect("component traversal visits live atoms")
+                    .expect("component traversal visits stored atoms")
                     .filter(|neighbor| !seen[neighbor.index()])
                     .collect::<Vec<_>>();
                 neighbors.sort_unstable_by(|left, right| right.cmp(left));
@@ -488,14 +227,14 @@ impl<L: SlotLiveness> Graph<L> {
         let Some(start) = self.atom_ids().next() else {
             return false;
         };
-        let mut seen = vec![false; self.atom_slot_count()];
+        let mut seen = vec![false; self.atom_count()];
         seen[start.index()] = true;
         let mut stack = vec![start];
         let mut reached = 1;
         while let Some(atom) = stack.pop() {
             for neighbor in self
                 .neighbors(atom)
-                .expect("component traversal visits live atoms")
+                .expect("component traversal visits stored atoms")
             {
                 if !std::mem::replace(&mut seen[neighbor.index()], true) {
                     reached += 1;
@@ -506,17 +245,17 @@ impl<L: SlotLiveness> Graph<L> {
         reached == self.atom_count()
     }
 
-    /// [`Self::atom`] for staging code that reports a missing atom.
+    /// [`Self::atom`] for code that reports a missing atom.
     pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, TopologyEditError> {
         self.atom(id).ok_or(TopologyEditError::InvalidAtom(id))
     }
 
-    /// [`Self::bond`] for staging code that reports a missing bond.
+    /// [`Self::bond`] for code that reports a missing bond.
     pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, TopologyEditError> {
         self.bond(id).ok_or(TopologyEditError::InvalidBond(id))
     }
 
-    /// [`Self::neighbors`] for staging code that reports a missing atom.
+    /// [`Self::neighbors`] for code that reports a missing atom.
     pub(crate) fn require_neighbors(
         &self,
         id: AtomIndex,
@@ -524,7 +263,7 @@ impl<L: SlotLiveness> Graph<L> {
         self.neighbors(id).ok_or(TopologyEditError::InvalidAtom(id))
     }
 
-    /// [`Self::incident_bonds`] for staging code that reports a missing atom.
+    /// [`Self::incident_bonds`] for code that reports a missing atom.
     pub(crate) fn require_incident_bonds(
         &self,
         id: AtomIndex,
@@ -533,7 +272,7 @@ impl<L: SlotLiveness> Graph<L> {
             .ok_or(TopologyEditError::InvalidAtom(id))
     }
 
-    /// [`Self::bond_between`] for staging code that reports a missing atom.
+    /// [`Self::bond_between`] for code that reports a missing atom.
     pub(crate) fn require_bond_between(
         &self,
         a: AtomIndex,
@@ -544,7 +283,7 @@ impl<L: SlotLiveness> Graph<L> {
         Ok(self.bond_between(a, b))
     }
 
-    /// [`Self::stereo_element`] for staging code that reports a missing element.
+    /// [`Self::stereo_element`] for code that reports a missing element.
     pub(crate) fn require_stereo_element(
         &self,
         id: StereoElementId,
@@ -552,30 +291,155 @@ impl<L: SlotLiveness> Graph<L> {
         self.stereo_element(id)
             .ok_or(TopologyEditError::InvalidStereoElement(id))
     }
+}
 
-    /// [`Self::stereo_group`] for staging code that reports a missing group.
-    pub(crate) fn require_stereo_group(
-        &self,
-        id: StereoGroupId,
-    ) -> Result<&StereoGroup, TopologyEditError> {
-        self.stereo_group(id)
-            .ok_or(TopologyEditError::InvalidStereoGroup(id))
+/// Storage primitives for [`TopologyEditor`](super::TopologyEditor), which
+/// checks identifier capacity and keeps stereo and properties consistent
+/// around them, and for crate-private copies of a topology that re-derive
+/// their own perception and never escape the crate.
+impl Graph {
+    pub(crate) fn push_atom(&mut self, atom: Atom) -> AtomIndex {
+        self.adjacency.push(Vec::new());
+        self.atoms.push(atom);
+        AtomIndex::from_index(self.atoms.len() - 1)
+    }
+
+    pub(crate) fn atom_mut(&mut self, id: AtomIndex) -> Option<&mut Atom> {
+        self.atoms.get_mut(id.index())
+    }
+
+    /// Stores a bond between distinct, unbonded atoms.
+    pub(crate) fn push_bond(&mut self, bond: Bond) -> BondIndex {
+        let (a, b) = bond.endpoints();
+        self.bonds.push(bond);
+        let id = BondIndex::from_index(self.bonds.len() - 1);
+        self.adjacency[a.index()].push(id);
+        self.adjacency[b.index()].push(id);
+        id
+    }
+
+    /// Takes a bond out of the adjacency, leaving its row for
+    /// [`Self::compact`] to drop.
+    pub(crate) fn detach_bond(&mut self, id: BondIndex) {
+        let bond = &self.bonds[id.index()];
+        for atom in [bond.a, bond.b] {
+            self.adjacency[atom.index()].retain(|incident| *incident != id);
+        }
+    }
+
+    /// Mutable bond state; changing endpoints here would break adjacency, so
+    /// rewire through [`Self::rewire_bond`].
+    pub(crate) fn bond_mut(&mut self, id: BondIndex) -> Option<&mut Bond> {
+        self.bonds.get_mut(id.index())
+    }
+
+    /// Replaces a bond with one between distinct, unbonded atoms.
+    pub(crate) fn rewire_bond(&mut self, id: BondIndex, replacement: Bond) {
+        self.detach_bond(id);
+        self.adjacency[replacement.a.index()].push(id);
+        self.adjacency[replacement.b.index()].push(id);
+        self.bonds[id.index()] = replacement;
+    }
+
+    pub(crate) fn push_stereo_element(&mut self, element: StereoElement) -> StereoElementId {
+        self.stereo_elements.push(element);
+        StereoElementId::from_index(self.stereo_elements.len() - 1)
+    }
+
+    pub(crate) fn stereo_element_mut(&mut self, id: StereoElementId) -> Option<&mut StereoElement> {
+        self.stereo_elements.get_mut(id.index())
+    }
+
+    pub(crate) fn push_stereo_group(&mut self, group: StereoGroup) -> StereoGroupId {
+        self.stereo_groups.push(group);
+        StereoGroupId::from_index(self.stereo_groups.len() - 1)
+    }
+
+    pub(crate) fn stereo_group_mut(&mut self, id: StereoGroupId) -> Option<&mut StereoGroup> {
+        self.stereo_groups.get_mut(id.index())
+    }
+
+    /// Removes every stereo element and group.
+    pub(crate) fn clear_stereo(&mut self) {
+        self.stereo_elements.clear();
+        self.stereo_groups.clear();
+    }
+
+    /// Drops the removed atoms, bonds, stereo elements, and stereo groups and
+    /// renumbers what remains densely, preserving relative order, so
+    /// canonical stereo carrier order survives.
+    pub(crate) fn compact(self, removed: &Removals) -> (Graph, Compaction) {
+        let compaction = Compaction {
+            atoms: removed
+                .atoms
+                .dense_indices(self.atoms.len(), AtomIndex::new),
+            bonds: removed
+                .bonds
+                .dense_indices(self.bonds.len(), BondIndex::new),
+            stereo_elements: removed
+                .stereo_elements
+                .dense_indices(self.stereo_elements.len(), StereoElementId::new),
+            stereo_groups: removed
+                .stereo_groups
+                .dense_indices(self.stereo_groups.len(), StereoGroupId::new),
+        };
+        if removed.is_empty() {
+            return (self, compaction);
+        }
+        let atom = |id: AtomIndex| compaction.atoms[id.index()].expect("kept atom reference");
+        let bond = |id: BondIndex| compaction.bonds[id.index()].expect("kept bond reference");
+        let adjacency = self
+            .adjacency
+            .into_iter()
+            .enumerate()
+            .filter(|(slot, _)| !removed.atoms.contains(*slot))
+            .map(|(_, incident)| incident.into_iter().map(bond).collect())
+            .collect();
+        let graph = Graph {
+            atoms: removed.atoms.retain(self.atoms),
+            bonds: removed
+                .bonds
+                .retain(self.bonds)
+                .into_iter()
+                .map(|value| Bond::new(atom(value.a), atom(value.b), value.order))
+                .collect(),
+            adjacency,
+            stereo_elements: removed
+                .stereo_elements
+                .retain(self.stereo_elements)
+                .into_iter()
+                .map(|mut element| {
+                    element.map_references(atom, bond);
+                    element.group = element.group.map(|id| {
+                        compaction.stereo_groups[id.index()].expect("kept stereo group reference")
+                    });
+                    element
+                })
+                .collect(),
+            stereo_groups: removed
+                .stereo_groups
+                .retain(self.stereo_groups)
+                .into_iter()
+                .map(|mut group| {
+                    for member in &mut group.members {
+                        *member = compaction.stereo_elements[member.index()]
+                            .expect("kept stereo group member");
+                    }
+                    group
+                })
+                .collect(),
+        };
+        (graph, compaction)
     }
 }
 
-impl<L: SlotLiveness> Graph<L> {
-    /// A dense copy as a [`Topology`](super::Topology) without perception,
-    /// hierarchy, properties or publication's checks, for crate algorithms
-    /// that perceive a draft. It must not escape the crate.
-    pub(crate) fn to_topology(&self) -> (super::Topology, SlotCompaction) {
-        let draft = DraftGraph {
-            atoms: self.atoms.to_sparse(),
-            bonds: self.bonds.to_sparse(),
-            adjacency: self.adjacency.clone(),
-            stereo_elements: self.stereo_elements.to_sparse(),
-            stereo_groups: self.stereo_groups.to_sparse(),
-        };
-        let (graph, compaction) = draft.into_dense();
+impl Graph {
+    /// A copy of `self` without the rows of `removed`, as a
+    /// [`Topology`](super::Topology) without hierarchy or properties and
+    /// without the checks of `finish`, for crate algorithms that perceive an
+    /// editor's graph. It must not escape the crate.
+    pub(crate) fn to_topology(&self, removed: &Removals) -> (super::Topology, Compaction) {
+        let (graph, compaction) = self.clone().compact(removed);
         let properties =
             super::TopologyProperties::with_rows(graph.atom_count(), graph.bond_count(), 0, 0);
         let hierarchy = super::Hierarchy::empty(graph.atom_count());
@@ -586,237 +450,178 @@ impl<L: SlotLiveness> Graph<L> {
     }
 }
 
-impl Graph {
-    /// A published atom's payload, for crate-private projection copies that
-    /// re-derive their own perception and never escape the crate.
-    pub(crate) fn projected_atom_mut(&mut self, id: AtomIndex) -> Option<&mut Atom> {
-        self.atoms.get_mut(id.index())
-    }
+/// What an editor's edits removed from its graph, applied once by
+/// [`Graph::compact`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Removals {
+    pub(crate) atoms: Marks,
+    pub(crate) bonds: Marks,
+    pub(crate) stereo_elements: Marks,
+    pub(crate) stereo_groups: Marks,
+}
 
-    /// A published bond's payload, under the terms of
-    /// [`Self::projected_atom_mut`].
-    pub(crate) fn projected_bond_mut(&mut self, id: BondIndex) -> Option<&mut Bond> {
-        self.bonds.get_mut(id.index())
-    }
-
-    /// Drops all stereo of a projection, under the terms of
-    /// [`Self::projected_atom_mut`].
-    pub(crate) fn clear_projected_stereo(&mut self) {
-        self.stereo_elements = Slots::default();
-        self.stereo_groups = Slots::default();
-    }
-
-    /// The same chemistry as a draft whose IDs equal the published ones.
-    pub(crate) fn into_draft(self) -> DraftGraph {
-        Graph {
-            atoms: self.atoms.into(),
-            bonds: self.bonds.into(),
-            adjacency: self.adjacency,
-            stereo_elements: self.stereo_elements.into(),
-            stereo_groups: self.stereo_groups.into(),
-        }
+impl Removals {
+    /// Whether nothing is removed.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.atoms.is_empty()
+            && self.bonds.is_empty()
+            && self.stereo_elements.is_empty()
+            && self.stereo_groups.is_empty()
     }
 }
 
-/// Storage primitives for [`TopologyEditor`](super::TopologyEditor), which
-/// checks identifier capacity and keeps stereo, perception, and properties
-/// consistent around them.
-impl DraftGraph {
-    pub(crate) fn push_atom(&mut self, atom: Atom) -> AtomIndex {
-        self.adjacency.push(Vec::new());
-        AtomIndex::from_index(self.atoms.push(atom))
+/// The removed rows of one column. It grows on the first mark, so a column
+/// nothing was removed from costs nothing.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Marks {
+    marked: Vec<bool>,
+    count: usize,
+}
+
+impl PartialEq for Marks {
+    fn eq(&self, other: &Self) -> bool {
+        self.count == other.count && self.indices().eq(other.indices())
+    }
+}
+
+impl Eq for Marks {}
+
+impl Marks {
+    /// Whether row `index` is removed.
+    pub(crate) fn contains(&self, index: usize) -> bool {
+        self.marked.get(index).copied().unwrap_or(false)
     }
 
-    /// Removes an atom whose bonds are already deleted.
-    pub(crate) fn take_atom(&mut self, id: AtomIndex) -> Option<Atom> {
-        let atom = self.atoms.take(id.index())?;
-        debug_assert!(self.adjacency[id.index()].is_empty());
-        Some(atom)
-    }
-
-    pub(crate) fn atom_mut(&mut self, id: AtomIndex) -> Option<&mut Atom> {
-        self.atoms.get_mut(id.index())
-    }
-
-    /// Stores a bond between live, distinct, unbonded atoms.
-    pub(crate) fn push_bond(&mut self, bond: Bond) -> BondIndex {
-        let (a, b) = bond.endpoints();
-        let id = BondIndex::from_index(self.bonds.push(bond));
-        self.adjacency[a.index()].push(id);
-        self.adjacency[b.index()].push(id);
-        id
-    }
-
-    pub(crate) fn take_bond(&mut self, id: BondIndex) -> Option<Bond> {
-        let bond = self.bonds.take(id.index())?;
-        for atom in [bond.a, bond.b] {
-            self.adjacency[atom.index()].retain(|incident| *incident != id);
+    /// Marks row `index` removed; returns whether it was kept before.
+    pub(crate) fn insert(&mut self, index: usize) -> bool {
+        if self.contains(index) {
+            return false;
         }
-        Some(bond)
-    }
-
-    /// Mutable bond state; changing endpoints here would break adjacency, so
-    /// rewire through [`Self::rewire_bond`].
-    pub(crate) fn bond_mut(&mut self, id: BondIndex) -> Option<&mut Bond> {
-        self.bonds.get_mut(id.index())
-    }
-
-    /// Replaces a live bond with one between live, distinct, unbonded atoms.
-    pub(crate) fn rewire_bond(&mut self, id: BondIndex, replacement: Bond) {
-        let previous = self.bonds.get(id.index()).expect("live bond").clone();
-        for atom in [previous.a, previous.b] {
-            self.adjacency[atom.index()].retain(|incident| *incident != id);
+        if self.marked.len() <= index {
+            self.marked.resize(index + 1, false);
         }
-        self.adjacency[replacement.a.index()].push(id);
-        self.adjacency[replacement.b.index()].push(id);
-        *self.bonds.get_mut(id.index()).expect("live bond") = replacement;
+        self.marked[index] = true;
+        self.count += 1;
+        true
     }
 
-    /// The ID the next stereo element receives, which issues name.
-    pub(crate) fn next_stereo_element_id(&self) -> StereoElementId {
-        StereoElementId::new(u32::try_from(self.stereo_elements.slot_count()).unwrap_or(u32::MAX))
+    /// How many rows are removed.
+    pub(crate) fn count(&self) -> usize {
+        self.count
     }
 
-    /// The ID the next stereo group receives, which issues name.
-    pub(crate) fn next_stereo_group_id(&self) -> StereoGroupId {
-        StereoGroupId::new(u32::try_from(self.stereo_groups.slot_count()).unwrap_or(u32::MAX))
+    pub(crate) fn is_empty(&self) -> bool {
+        self.count == 0
     }
 
-    pub(crate) fn push_stereo_element(&mut self, element: StereoElement) -> StereoElementId {
-        StereoElementId::from_index(self.stereo_elements.push(element))
+    /// Unmarks every row.
+    pub(crate) fn clear(&mut self) {
+        self.marked.clear();
+        self.count = 0;
     }
 
-    pub(crate) fn stereo_element_mut(&mut self, id: StereoElementId) -> Option<&mut StereoElement> {
-        self.stereo_elements.get_mut(id.index())
-    }
-
-    /// Removes an element and drops it from every group listing it, deleting
-    /// a group it leaves empty.
-    pub(crate) fn take_stereo_element(&mut self, id: StereoElementId) -> Option<StereoElement> {
-        let element = self.stereo_elements.take(id.index())?;
-        for index in 0..self.stereo_groups.slot_count() {
-            let emptied = self.stereo_groups.get_mut(index).is_some_and(|group| {
-                group.members.retain(|member| *member != id);
-                group.members.is_empty()
-            });
-            if emptied {
-                self.stereo_groups.take(index);
-            }
-        }
-        Some(element)
-    }
-
-    pub(crate) fn push_stereo_group(&mut self, group: StereoGroup) -> StereoGroupId {
-        StereoGroupId::from_index(self.stereo_groups.push(group))
-    }
-
-    pub(crate) fn stereo_group_mut(&mut self, id: StereoGroupId) -> Option<&mut StereoGroup> {
-        self.stereo_groups.get_mut(id.index())
-    }
-
-    pub(crate) fn take_stereo_group(&mut self, id: StereoGroupId) -> Option<StereoGroup> {
-        self.stereo_groups.take(id.index())
-    }
-
-    /// Removes every stereo element and group, restarting their IDs.
-    pub(crate) fn clear_stereo(&mut self) {
-        self.stereo_elements = Slots::default();
-        self.stereo_groups = Slots::default();
-    }
-
-    /// Whether any identifier space holds a deleted slot.
-    pub(crate) fn has_deleted(&self) -> bool {
-        self.atoms.has_deleted()
-            || self.bonds.has_deleted()
-            || self.stereo_elements.has_deleted()
-            || self.stereo_groups.has_deleted()
-    }
-
-    /// Renumbers every identifier space densely, preserving relative order, so
-    /// canonical stereo carrier order survives.
-    pub(crate) fn into_dense(self) -> (Graph, SlotCompaction) {
-        let compaction = SlotCompaction {
-            atoms: self.atoms.dense_indices(AtomIndex::new),
-            bonds: self.bonds.dense_indices(BondIndex::new),
-            stereo_elements: self.stereo_elements.dense_indices(StereoElementId::new),
-            stereo_groups: self.stereo_groups.dense_indices(StereoGroupId::new),
-        };
-        if !self.has_deleted() {
-            let graph = Graph {
-                atoms: self.atoms.into_dense(|atom| atom),
-                bonds: self.bonds.into_dense(|bond| bond),
-                adjacency: self.adjacency,
-                stereo_elements: self.stereo_elements.into_dense(|element| element),
-                stereo_groups: self.stereo_groups.into_dense(|group| group),
-            };
-            return (graph, compaction);
-        }
-        let atom = |id: AtomIndex| compaction.atoms[id.index()].expect("live atom reference");
-        let bond = |id: BondIndex| compaction.bonds[id.index()].expect("live bond reference");
-        let adjacency = self
-            .adjacency
+    /// The removed rows in ascending order.
+    pub(crate) fn indices(&self) -> impl Iterator<Item = usize> + '_ {
+        self.marked
             .iter()
             .enumerate()
-            .filter(|(slot, _)| self.atoms.get(*slot).is_some())
-            .map(|(_, incident)| incident.iter().map(|&id| bond(id)).collect())
-            .collect();
-        let graph = Graph {
-            atoms: self.atoms.into_dense(|atom| atom),
-            bonds: self
-                .bonds
-                .into_dense(|value| Bond::new(atom(value.a), atom(value.b), value.order)),
-            adjacency,
-            stereo_elements: self.stereo_elements.into_dense(|mut element| {
-                element.map_references(atom, bond);
-                element.group = element.group.map(|id| {
-                    compaction.stereo_groups[id.index()].expect("live stereo group reference")
-                });
-                element
-            }),
-            stereo_groups: self.stereo_groups.into_dense(|mut group| {
-                for member in &mut group.members {
-                    *member = compaction.stereo_elements[member.index()]
-                        .expect("live stereo group member");
-                }
-                group
-            }),
-        };
-        (graph, compaction)
+            .filter_map(|(index, marked)| marked.then_some(index))
+    }
+
+    /// The dense index each of `len` rows receives; removed rows get `None`.
+    fn dense_indices<Id>(&self, len: usize, id: impl Fn(u32) -> Id) -> Vec<Option<Id>> {
+        let mut next = 0;
+        (0..len)
+            .map(|index| {
+                (!self.contains(index)).then(|| {
+                    next += 1;
+                    id(next - 1)
+                })
+            })
+            .collect()
+    }
+
+    /// The kept rows of `rows`, in order.
+    fn retain<T>(&self, rows: Vec<T>) -> Vec<T> {
+        if self.is_empty() {
+            return rows;
+        }
+        rows.into_iter()
+            .enumerate()
+            .filter_map(|(index, row)| (!self.contains(index)).then_some(row))
+            .collect()
     }
 }
 
-/// Dense renumbering of one draft's identifier spaces at publication.
+/// An exact-size iterator over the rows a filter keeps, for reads that skip
+/// removed rows and know how many remain.
+pub(crate) struct Kept<I> {
+    rows: I,
+    remaining: usize,
+}
+
+impl<I> Kept<I> {
+    pub(crate) fn new(rows: I, remaining: usize) -> Self {
+        Self { rows, remaining }
+    }
+}
+
+impl<I: Iterator> Iterator for Kept<I> {
+    type Item = I::Item;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let row = self.rows.next()?;
+        self.remaining -= 1;
+        Some(row)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+impl<I: DoubleEndedIterator> DoubleEndedIterator for Kept<I> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        let row = self.rows.next_back()?;
+        self.remaining -= 1;
+        Some(row)
+    }
+}
+
+impl<I: Iterator> ExactSizeIterator for Kept<I> {}
+
+/// The dense renumbering of one editor's graph at `finish`.
 ///
-/// Each vector is indexed by a draft slot; deleted slots map to `None`.
+/// Each vector is indexed by a row of the editor's graph; removed rows map to
+/// `None`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SlotCompaction {
+pub(crate) struct Compaction {
     pub(crate) atoms: Vec<Option<AtomIndex>>,
     pub(crate) bonds: Vec<Option<BondIndex>>,
     pub(crate) stereo_elements: Vec<Option<StereoElementId>>,
     pub(crate) stereo_groups: Vec<Option<StereoGroupId>>,
 }
 
-impl SlotCompaction {
-    /// The draft slots that survive in each space, in published order.
-    pub(crate) fn live_atom_slots(&self) -> Vec<usize> {
-        live_slots(&self.atoms)
+impl Compaction {
+    /// The rows that survive in each space, in published order.
+    pub(crate) fn kept_atoms(&self) -> Vec<usize> {
+        kept(&self.atoms)
     }
 
-    pub(crate) fn live_bond_slots(&self) -> Vec<usize> {
-        live_slots(&self.bonds)
+    pub(crate) fn kept_bonds(&self) -> Vec<usize> {
+        kept(&self.bonds)
     }
 
-    /// The published ID of live draft atom `draft`.
-    pub(crate) fn atom(&self, draft: AtomIndex) -> AtomIndex {
-        self.atoms[draft.index()].expect("live draft atom")
+    /// The new index of kept atom `atom`.
+    pub(crate) fn atom(&self, atom: AtomIndex) -> AtomIndex {
+        self.atoms[atom.index()].expect("a kept atom")
     }
 }
 
-fn live_slots<Id>(slots: &[Option<Id>]) -> Vec<usize> {
-    slots
-        .iter()
+fn kept<Id>(rows: &[Option<Id>]) -> Vec<usize> {
+    rows.iter()
         .enumerate()
-        .filter_map(|(slot, id)| id.as_ref().map(|_| slot))
+        .filter_map(|(row, id)| id.as_ref().map(|_| row))
         .collect()
 }
 

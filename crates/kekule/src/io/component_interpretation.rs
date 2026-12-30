@@ -496,8 +496,10 @@ fn build_molecule(
         .map_err(|error| failed().with_source(error))?;
     let positions =
         Positions::from_angstrom(points).map_err(|error| failed().with_source(error))?;
-    let (snapshot, _) = editor.snapshot();
-    match Perception::of(&snapshot) {
+    let (molecule, _) = editor
+        .publish()
+        .map_err(|error| failed().with_source(error))?;
+    let molecule = match Perception::of(&molecule) {
         Err(error) if error.kind() == PerceptionErrorKind::InvalidValence => {
             let atom = error
                 .violations()
@@ -508,16 +510,15 @@ fn build_molecule(
                 atom_name: component.atoms[atom.index()].name.clone(),
                 violations: error.violations().to_vec(),
             });
+            molecule
         }
         Err(error) => return Err(failed().with_source(error)),
         Ok(_) => {
-            materialize_coordinate_stereo(&mut editor, &positions, Default::default())
-                .map_err(|error| failed().with_source(error))?;
+            materialize_coordinate_stereo(&molecule, &positions, Default::default())
+                .map_err(|error| failed().with_source(error))?
+                .0
         }
-    }
-    let (molecule, _) = editor
-        .publish()
-        .map_err(|error| failed().with_source(error))?;
+    };
     Ok((molecule, positions))
 }
 

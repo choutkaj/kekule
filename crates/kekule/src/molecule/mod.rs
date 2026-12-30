@@ -36,7 +36,7 @@ pub(crate) mod perception;
 pub(crate) mod stereo;
 pub(crate) mod valence_model;
 
-pub(crate) use crate::topology::graph::{DraftGraph, Graph, SlotLiveness};
+pub(crate) use crate::topology::graph::Graph;
 pub(crate) use crate::topology::validate_represented_stereo;
 pub(crate) use crate::topology::{AtomIndex, BondIndex};
 pub use atom_bond::{Atom, AtomRadical, Bond, BondOrder, ImplicitHydrogens};

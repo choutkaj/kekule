@@ -53,6 +53,9 @@ pub enum StereoError {
     /// Adding a stereo element perceived from coordinates failed; see the
     /// source.
     CouldNotCreateElement(Box<TopologyEditError>),
+    /// Finishing the topology a stereo operation edited failed; see the
+    /// source.
+    CouldNotFinish(Box<TopologyEditError>),
 }
 
 impl StereoError {
@@ -91,6 +94,9 @@ impl fmt::Display for StereoError {
             Self::CouldNotCreateElement(_) => {
                 f.write_str("Cannot add a stereo element perceived from coordinates.")
             }
+            Self::CouldNotFinish(_) => {
+                f.write_str("Cannot finish the topology with its new stereo.")
+            }
         }
     }
 }
@@ -100,7 +106,7 @@ impl std::error::Error for StereoError {
         match self {
             Self::Perception(error) => Some(error),
             Self::InvalidStereo(error) => Some(error),
-            Self::CouldNotCreateElement(error) => Some(error),
+            Self::CouldNotCreateElement(error) | Self::CouldNotFinish(error) => Some(error),
             _ => None,
         }
     }

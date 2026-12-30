@@ -2662,7 +2662,7 @@ impl<'r> Resolver<'r, '_> {
 
     fn report_fragmented_residues(&mut self, residues: &BTreeMap<ResidueKey, ResidueAtoms>) {
         let components = self.graph.connected_components();
-        let mut component_of = vec![None; self.graph.atom_slot_count()];
+        let mut component_of = vec![None; self.graph.atom_rows()];
         for (index, component) in components.iter().enumerate() {
             for atom in component {
                 component_of[atom.index()] = Some(index);

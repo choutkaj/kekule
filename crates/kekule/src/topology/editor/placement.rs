@@ -82,7 +82,7 @@ impl TopologyEditor {
         &self,
         atom: AtomIndex,
     ) -> Result<(usize, AddedHydrogenOrigin), TopologyEditError> {
-        let value = self.graph.require_atom(atom)?;
+        let value = self.require_atom(atom)?;
         Ok(match value.hydrogens {
             ImplicitHydrogens::Fixed(count) => (usize::from(count), AddedHydrogenOrigin::Fixed),
             ImplicitHydrogens::Inferred => (
@@ -95,7 +95,7 @@ impl TopologyEditor {
     /// Whether `atom`'s represented valence breaks the valence model's
     /// strict rules.
     pub(crate) fn exceeds_valence(&self, atom: AtomIndex) -> Result<bool, TopologyEditError> {
-        let value = self.graph.require_atom(atom)?;
+        let value = self.require_atom(atom)?;
         Ok(rdkit_valence_violation(&self.graph, atom, value).is_some())
     }
 
@@ -113,8 +113,8 @@ impl TopologyEditor {
         atom: AtomIndex,
         count: usize,
     ) -> Result<(), DraftHydrogenError> {
-        self.graph.require_atom(atom)?;
-        for (_, value) in self.graph.stereo_elements() {
+        self.require_atom(atom)?;
+        for (_, value) in self.stereo_elements() {
             let implicit = match &value.kind {
                 StereoElementKind::Tetrahedral(stereo) if stereo.center == atom => stereo
                     .carriers
@@ -133,7 +133,6 @@ impl TopologyEditor {
                     if count > 0
                         && stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen)
                         && self
-                            .graph
                             .bond(stereo.axis)
                             .is_some_and(|bond| bond.a() == atom || bond.b() == atom) =>
                 {
@@ -157,7 +156,7 @@ impl TopologyEditor {
         count: usize,
         origin: AddedHydrogenOrigin,
     ) -> Result<Vec<(AtomIndex, BondIndex)>, TopologyEditError> {
-        self.graph.require_atom(parent)?;
+        self.require_atom(parent)?;
         if count == 0 {
             return Ok(Vec::new());
         }
@@ -193,15 +192,14 @@ impl TopologyEditor {
         replaced: Option<AtomIndex>,
         removed: &[AtomIndex],
     ) -> Result<(AtomIndex, BondIndex), TopologyEditError> {
-        self.graph.require_atom(parent)?;
+        self.require_atom(parent)?;
         let mut changes = ValenceChanges::default();
         changes.change(parent, None, Some(order));
         for &hydrogen in replaced.iter().chain(removed) {
             let bond = self
-                .graph
                 .require_bond_between(parent, hydrogen)?
                 .ok_or(TopologyEditError::InvalidAtom(hydrogen))?;
-            let bond = self.graph.require_bond(bond)?.order;
+            let bond = self.require_bond(bond)?.order;
             changes.change(parent, Some(bond), None);
         }
         let counts = self.fixed_counts_after(&changes)?;
@@ -245,23 +243,17 @@ impl TopologyEditor {
         if added > 0 {
             return Ok(());
         }
-        let names_implicit = self
-            .graph
-            .stereo_elements()
-            .any(|(_, value)| match &value.kind {
-                StereoElementKind::Tetrahedral(stereo) => {
-                    stereo.center == atom
-                        && stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen)
-                }
-                kind @ (StereoElementKind::DoubleBond(_) | StereoElementKind::Allene(_)) => kind
-                    .end_carriers()
-                    .into_iter()
-                    .flatten()
-                    .any(|(end, carrier)| {
-                        end == atom && carrier == StereoCarrier::ImplicitHydrogen
-                    }),
-                StereoElementKind::Axis(_) => false,
-            });
+        let names_implicit = self.stereo_elements().any(|(_, value)| match &value.kind {
+            StereoElementKind::Tetrahedral(stereo) => {
+                stereo.center == atom && stereo.carriers.contains(&StereoCarrier::ImplicitHydrogen)
+            }
+            kind @ (StereoElementKind::DoubleBond(_) | StereoElementKind::Allene(_)) => kind
+                .end_carriers()
+                .into_iter()
+                .flatten()
+                .any(|(end, carrier)| end == atom && carrier == StereoCarrier::ImplicitHydrogen),
+            StereoElementKind::Axis(_) => false,
+        });
         if names_implicit {
             return Err(DraftHydrogenError::Stereo(atom));
         }
@@ -288,7 +280,7 @@ impl TopologyEditor {
         for &hydrogen in removed {
             self.remove_atom(hydrogen)?;
         }
-        let origin = match self.graph.require_atom(atom)?.hydrogens {
+        let origin = match self.require_atom(atom)?.hydrogens {
             ImplicitHydrogens::Fixed(_) => AddedHydrogenOrigin::Fixed,
             ImplicitHydrogens::Inferred => AddedHydrogenOrigin::Inferred,
         };
@@ -299,7 +291,7 @@ impl TopologyEditor {
             .collect();
         let (implicit, _) = self.materializable_hydrogens(atom)?;
         let fixed = origin == AddedHydrogenOrigin::Fixed || implicit > 0;
-        if fixed && self.graph.require_atom(atom)?.hydrogens != ImplicitHydrogens::Fixed(0) {
+        if fixed && self.require_atom(atom)?.hydrogens != ImplicitHydrogens::Fixed(0) {
             self.declare_transformed_hydrogens(atom, ImplicitHydrogens::Fixed(0))?;
         }
         self.hydrogen_deficits.remove(&atom);
@@ -316,10 +308,9 @@ impl TopologyEditor {
         atom: AtomIndex,
         hydrogen: AtomIndex,
     ) -> Result<(), TopologyEditError> {
-        self.graph.require_atom(atom)?;
-        self.graph.require_atom(hydrogen)?;
+        self.require_atom(atom)?;
+        self.require_atom(hydrogen)?;
         let elements = self
-            .graph
             .stereo_elements()
             .filter_map(|(id, element)| match &element.kind {
                 StereoElementKind::Tetrahedral(stereo)
@@ -361,7 +352,7 @@ impl TopologyEditor {
         &mut self,
         plan: &FusionPlan,
     ) -> Result<Vec<AtomIndex>, TopologyEditError> {
-        let shared = self.graph.require_bond(plan.shared)?.clone();
+        let shared = self.require_bond(plan.shared)?.clone();
         let count = plan.atoms.len();
         let end_of = |index: usize| index.checked_sub(count);
         let mut changes = ValenceChanges::default();
@@ -380,10 +371,9 @@ impl TopologyEditor {
         for end in &plan.ends {
             for &hydrogen in end.replaced.iter().chain(&end.removed) {
                 let bond = self
-                    .graph
                     .require_bond_between(end.atom, hydrogen)?
                     .ok_or(TopologyEditError::InvalidAtom(hydrogen))?;
-                changes.change(end.atom, Some(self.graph.require_bond(bond)?.order), None);
+                changes.change(end.atom, Some(self.require_bond(bond)?.order), None);
             }
         }
         // The ring takes the ends' hydrogens, so their counts follow even at
@@ -398,7 +388,6 @@ impl TopologyEditor {
         // The ring fixes the configuration of the double bond it shares, so
         // the bond's stereo is dropped and reported as pruned.
         let fixed = self
-            .graph
             .stereo_elements()
             .filter(|(_, element)| {
                 matches!(&element.kind, StereoElementKind::DoubleBond(stereo) if stereo.bond == plan.shared)
@@ -442,16 +431,15 @@ impl TopologyEditor {
         &self,
         bond: BondIndex,
     ) -> Result<Option<bool>, TopologyEditError> {
-        self.graph.require_bond(bond)?;
+        self.require_bond(bond)?;
         let is_hydrogen = |carrier: StereoCarrier| match carrier {
             StereoCarrier::ImplicitHydrogen => true,
             StereoCarrier::Atom(atom) => self
-                .graph
                 .atom(atom)
                 .is_some_and(|atom| atom.element.atomic_number() == 1),
             _ => false,
         };
-        for (_, element) in self.graph.stereo_elements() {
+        for (_, element) in self.stereo_elements() {
             let StereoElementKind::DoubleBond(stereo) = &element.kind else {
                 continue;
             };
@@ -479,21 +467,20 @@ impl TopologyEditor {
         focus: Result<AtomIndex, BondIndex>,
     ) -> Result<bool, TopologyEditError> {
         match focus {
-            Ok(atom) => self.graph.require_atom(atom).map(drop)?,
-            Err(bond) => self.graph.require_bond(bond).map(drop)?,
+            Ok(atom) => self.require_atom(atom).map(drop)?,
+            Err(bond) => self.require_bond(bond).map(drop)?,
         }
-        let found =
-            self.graph
-                .stereo_elements()
-                .find_map(|(id, element)| match (&element.kind, focus) {
-                    (StereoElementKind::Tetrahedral(stereo), Ok(atom)) if stereo.center == atom => {
-                        Some((id, element.inverted()))
-                    }
-                    (StereoElementKind::DoubleBond(stereo), Err(bond)) if stereo.bond == bond => {
-                        Some((id, element.inverted()))
-                    }
-                    _ => None,
-                });
+        let found = self
+            .stereo_elements()
+            .find_map(|(id, element)| match (&element.kind, focus) {
+                (StereoElementKind::Tetrahedral(stereo), Ok(atom)) if stereo.center == atom => {
+                    Some((id, element.inverted()))
+                }
+                (StereoElementKind::DoubleBond(stereo), Err(bond)) if stereo.bond == bond => {
+                    Some((id, element.inverted()))
+                }
+                _ => None,
+            });
         let Some((id, inverted)) = found else {
             return Ok(false);
         };
@@ -507,8 +494,8 @@ impl TopologyEditor {
         &self,
         atom: AtomIndex,
     ) -> Result<Option<StoredCenter>, TopologyEditError> {
-        self.graph.require_atom(atom)?;
-        for (_, element) in self.graph.stereo_elements() {
+        self.require_atom(atom)?;
+        for (_, element) in self.stereo_elements() {
             let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
                 continue;
             };
@@ -545,7 +532,7 @@ impl TopologyEditor {
         let mut entries = Vec::new();
         let mut seen = BTreeSet::new();
         for &parent in parents {
-            self.graph.require_atom(parent)?;
+            self.require_atom(parent)?;
             if seen.insert(parent) {
                 entries.push(Entry {
                     parent,
@@ -556,8 +543,8 @@ impl TopologyEditor {
         }
         let mut candidates = BTreeSet::new();
         for entry in &mut entries {
-            for hydrogen in self.graph.require_neighbors(entry.parent)? {
-                let atom = self.graph.atom(hydrogen).expect("neighbors are live");
+            for hydrogen in self.require_neighbors(entry.parent)? {
+                let atom = self.atom(hydrogen).expect("neighbors are live");
                 if atom.element.atomic_number() != 1 {
                     continue;
                 }
@@ -614,16 +601,16 @@ impl TopologyEditor {
         let fixed = stereo_hydrogen_parents(&self.graph, &removable);
         let bindings = stereo_hydrogen_bindings(&self.graph, &removable);
 
-        let mut atoms = (0..self.graph.atom_slot_count())
+        let mut atoms = (0..self.atom_rows())
             .map(|slot| {
                 let atom = AtomIndex::from_index(slot);
-                self.graph.atom(atom).map(|_| atom)
+                self.atom(atom).map(|_| atom)
             })
             .collect::<Vec<_>>();
-        let mut bonds = (0..self.graph.bond_slot_count())
+        let mut bonds = (0..self.bond_rows())
             .map(|slot| {
                 let bond = BondIndex::from_index(slot);
-                self.graph.bond(bond).map(|_| bond)
+                self.bond(bond).map(|_| bond)
             })
             .collect::<Vec<_>>();
         for &hydrogen in &removable {
@@ -633,7 +620,7 @@ impl TopologyEditor {
                 bindings.get(&hydrogen).map(Vec::as_slice).unwrap_or(&[]),
             )
             .map_err(|_| DraftHydrogenError::Stereo(hydrogen))?;
-            for (bond, _) in self.graph.require_incident_bonds(hydrogen)? {
+            for (bond, _) in self.require_incident_bonds(hydrogen)? {
                 bonds[bond.index()] = None;
             }
             atoms[hydrogen.index()] = None;
@@ -648,12 +635,7 @@ impl TopologyEditor {
             removed: Vec::new(),
             retained: Vec::new(),
             adjustments: Vec::new(),
-            edit_map: EditMap::new(
-                atoms,
-                bonds,
-                self.graph.atom_slot_count(),
-                self.graph.atom_slot_count(),
-            ),
+            edit_map: EditMap::new(atoms, bonds, self.atom_rows(), self.atom_rows()),
         };
         // A selected hydrogen collapsed into its selected parent is reported
         // under that parent only.

@@ -1,4 +1,5 @@
 use crate::molecule::*;
+use crate::topology::graph::Removals;
 use crate::topology::{EditMap, Topology, TopologyEditor};
 
 mod axis_geometry;
@@ -260,8 +261,8 @@ pub(crate) fn locally_eligible_double_bonds(
 /// Shared represented-graph geometry bounds for source decoding and perception.
 /// Ring size is graph-theoretic and independent of the selected ring basis.
 /// A heteroatom endpoint does not by itself exclude cis/trans stereochemistry.
-pub(crate) fn double_bond_geometry_is_supported<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn double_bond_geometry_is_supported(
+    mol: &Graph,
     bond_id: BondIndex,
     bond: &Bond,
 ) -> bool {
@@ -299,8 +300,8 @@ pub(crate) fn double_bond_endpoint_carriers(
     carriers
 }
 
-pub(crate) fn atom_axis_carriers<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn atom_axis_carriers(
+    mol: &Graph,
     endpoint: AtomIndex,
     axis: BondIndex,
 ) -> Option<Vec<AtomIndex>> {
@@ -391,17 +392,14 @@ pub(crate) fn stereogenic_axis_candidates(
 /// annotations decode the same nitrogen centers that coordinate inference
 /// finds. It is read from a perceived copy of the graph; a graph outside the
 /// valence model has no such nitrogen.
-pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
-    mol: &Graph<L>,
-    center: AtomIndex,
-) -> bool {
+pub(crate) fn nitrogen_lone_pair_is_stereogenic(mol: &Graph, center: AtomIndex) -> bool {
     if mol
         .atom(center)
         .is_none_or(|atom| atom.element.symbol() != "N")
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_topology();
+    let (molecule, compaction) = mol.to_topology(&Removals::default());
     prepared(&molecule).is_ok_and(|perception| {
         nitrogen::lone_pair_is_stereogenic(
             Perceived::unchecked(&molecule, &perception),
@@ -415,8 +413,8 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
 /// inverts, under the model of [`nitrogen_lone_pair_is_stereogenic`]. Source
 /// annotations then assert no configuration there, as coordinate inference
 /// finds none. A graph that cannot be perceived keeps its assertion.
-pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn nitrogen_exchanges_hydrogen(
+    mol: &Graph,
     center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
@@ -426,7 +424,7 @@ pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
     {
         return false;
     }
-    let (molecule, compaction) = mol.to_topology();
+    let (molecule, compaction) = mol.to_topology(&Removals::default());
     let carriers: Vec<_> = carriers
         .iter()
         .map(|carrier| match carrier {
@@ -446,8 +444,8 @@ pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
 /// Each stereo element of `source` that survives an edit with `map` into
 /// `published`, with the element of `published` on its focus, in source
 /// order.
-pub(crate) fn mapped_stereo_elements<L: SlotLiveness>(
-    source: &Graph<L>,
+pub(crate) fn mapped_stereo_elements<'a>(
+    source: impl Iterator<Item = (StereoElementId, &'a StereoElement)>,
     map: &EditMap,
     published: &Topology,
 ) -> Vec<(StereoElementId, StereoElementId)> {
@@ -456,7 +454,6 @@ pub(crate) fn mapped_stereo_elements<L: SlotLiveness>(
         .map(|(id, element)| (element.kind.focus(), id))
         .collect::<std::collections::BTreeMap<_, _>>();
     source
-        .stereo_elements()
         .filter_map(|(id, element)| {
             let focus = match element.kind.focus() {
                 StereoFocus::Atom(atom) => StereoFocus::Atom(map.atom(atom)?),

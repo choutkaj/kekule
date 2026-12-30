@@ -37,7 +37,7 @@ impl CanonicalOrder {
         max_work: usize,
     ) -> Result<Self, FormatError> {
         let atoms = molecule.atom_ids().collect::<Vec<_>>();
-        let slots = molecule.graph.atom_slot_count();
+        let slots = molecule.graph.atom_count();
         let mut dense = vec![usize::MAX; slots];
         for (index, atom) in atoms.iter().enumerate() {
             dense[atom.index()] = index;

@@ -82,21 +82,19 @@ fn prepare(component: &mut Component) -> Result<(), Failure> {
     // Default perception of the source fails as "perception" before any
     // stereo work; the stereo edits below no longer read it.
     Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
-    let mut editor = topology.edit();
-    stereo::cleanup::cleanup_stereo(&mut editor, Default::default())
+    (*topology, _, _) = stereo::cleanup::cleanup_stereo(topology, Default::default())
         .map_err(|e| Failure::new("stereo", e))?;
     if let Some(positions) = &component.positions {
-        stereo::coordinates::materialize_coordinate_stereo(
-            &mut editor,
+        (*topology, _, _) = stereo::coordinates::materialize_coordinate_stereo(
+            topology,
             positions,
             Default::default(),
         )
         .map_err(|e| Failure::new("stereo", e))?;
-        stereo::cleanup::cleanup_stereo(&mut editor, Default::default())
+        (*topology, _, _) = stereo::cleanup::cleanup_stereo(topology, Default::default())
             .map_err(|e| Failure::new("stereo", e))?;
     }
     // Stereo edits keep every atom, so atom indices still key `source`.
-    (*topology, _) = editor.finish().map_err(|e| Failure::new("stereo", e))?;
     component.perception = Perception::of(topology).map_err(|e| Failure::new("perception", e))?;
     Ok(())
 }

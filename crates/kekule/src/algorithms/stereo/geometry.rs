@@ -69,8 +69,8 @@ pub(crate) fn coordinates_contradict(
 /// them, give a configuration when the center lies at least
 /// [`STEREO_ANGLE_TOLERANCE_DEGREES`] out of the plane of the three: an ideal
 /// tetrahedral center lies 19.5° out of that plane, a flat one 0°.
-pub(crate) fn tetrahedral_orientation_at<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn tetrahedral_orientation_at(
+    mol: &Graph,
     coordinates: &dyn AtomPositionSource,
     center: AtomIndex,
     carriers: &[StereoCarrier],
@@ -168,8 +168,8 @@ fn square_planar_side(directions: &[Vector3]) -> bool {
 /// every pair of substituents across the bond agrees on, each pair read by
 /// [`double_bond_orientation_from_points`]. A substituent other than the
 /// endpoint's carrier, like an implicit hydrogen, is on its opposite side.
-pub(crate) fn double_bond_orientation_at<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn double_bond_orientation_at(
+    mol: &Graph,
     coordinates: &dyn AtomPositionSource,
     stereo: &DoubleBondStereo,
 ) -> Option<DoubleBondOrientation> {
@@ -199,8 +199,8 @@ pub(crate) fn double_bond_orientation_at<L: SlotLiveness>(
 /// reverses its reading. `None` when a pair's dihedral angle lies within
 /// [`STEREO_ANGLE_TOLERANCE_DEGREES`] of 0° or 180°, as in a flat drawing,
 /// or a substituent within that tolerance of the line.
-pub(crate) fn allene_orientation_at<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn allene_orientation_at(
+    mol: &Graph,
     coordinates: &dyn AtomPositionSource,
     stereo: &AlleneStereo,
 ) -> Option<AxisOrientation> {
@@ -227,8 +227,8 @@ pub(crate) fn allene_orientation_at<L: SlotLiveness>(
 /// `read` takes `[left, right, left substituent, right substituent]`; a
 /// substituent other than its endpoint's carrier reverses its reading.
 /// `None` when a pair gives none or two pairs disagree.
-fn agreed_reading<L: SlotLiveness>(
-    mol: &Graph<L>,
+fn agreed_reading(
+    mol: &Graph,
     coordinates: &dyn AtomPositionSource,
     (left, left_carrier): (AtomIndex, StereoCarrier),
     (right, right_carrier): (AtomIndex, StereoCarrier),

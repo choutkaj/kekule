@@ -304,7 +304,7 @@ impl Frame {
     /// without stereo.
     pub(super) fn project(&self, state: &State) -> Topology {
         let mut projected = self.project_with_stereo(state);
-        projected.graph.clear_projected_stereo();
+        projected.graph.clear_stereo();
         projected
     }
 
@@ -318,7 +318,7 @@ impl Frame {
         for atom in atoms {
             let site: &mut Atom = projected
                 .graph
-                .projected_atom_mut(AtomIndex::new(atom as u32))
+                .atom_mut(AtomIndex::new(atom as u32))
                 .expect("live atom");
             site.formal_charge = state.charges[atom];
             site.hydrogens = ImplicitHydrogens::Fixed(state.hydrogens[atom]);
@@ -326,7 +326,7 @@ impl Frame {
         for (bond, order) in state.orders.iter().enumerate() {
             projected
                 .graph
-                .projected_bond_mut(BondIndex::new(bond as u32))
+                .bond_mut(BondIndex::new(bond as u32))
                 .expect("live bond")
                 .order = *order;
         }

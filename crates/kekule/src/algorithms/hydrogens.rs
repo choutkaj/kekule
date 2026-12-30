@@ -4,7 +4,7 @@ use std::fmt;
 
 use crate::molecule::{
     AlleneStereo, Atom, BondOrder, DoubleBondStereo, Element, Graph, ImplicitHydrogens, Perception,
-    SlotLiveness, StereoCarrier, StereoElementId, StereoElementKind,
+    StereoCarrier, StereoElementId, StereoElementKind,
 };
 use crate::topology::TopologyProperties;
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
@@ -750,8 +750,8 @@ pub(crate) fn materialize_stereo_hydrogen_carriers(
     Ok(())
 }
 
-pub(crate) fn removable_hydrogen<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(crate) fn removable_hydrogen(
+    molecule: &Graph,
     properties: &TopologyProperties,
     hydrogen: AtomIndex,
     atom: &Atom,
@@ -805,8 +805,8 @@ pub(crate) fn removable_hydrogen<L: SlotLiveness>(
     Ok(Ok((parent, bond_id)))
 }
 
-pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(crate) fn stereo_hydrogen_is_collapsible(
+    molecule: &Graph,
     implicit: &dyn Fn(AtomIndex) -> Option<usize>,
     hydrogen: AtomIndex,
     parent: AtomIndex,
@@ -886,8 +886,8 @@ pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
 /// implicit or collapsible hydrogen, as on a terminal `=CH2`, would lose which
 /// ligand the assertion names, so that reference stays a graph atom. An
 /// unknown count is rejected afterwards as missing valence perception.
-fn collapses_to_sole_implicit_hydrogen<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn collapses_to_sole_implicit_hydrogen(
+    molecule: &Graph,
     implicit: &dyn Fn(AtomIndex) -> Option<usize>,
     hydrogen: AtomIndex,
     parent: AtomIndex,
@@ -899,8 +899,8 @@ fn collapses_to_sole_implicit_hydrogen<L: SlotLiveness>(
         })
 }
 
-pub(crate) fn stereo_hydrogen_bindings<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(crate) fn stereo_hydrogen_bindings(
+    molecule: &Graph,
     removable: &BTreeSet<AtomIndex>,
 ) -> BTreeMap<AtomIndex, Vec<StereoElementId>> {
     let mut bindings = BTreeMap::<AtomIndex, Vec<StereoElementId>>::new();
@@ -975,8 +975,8 @@ pub(crate) fn collapse_stereo_hydrogen_carrier(
     Ok(())
 }
 
-pub(crate) fn stereo_hydrogen_parents<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(crate) fn stereo_hydrogen_parents(
+    molecule: &Graph,
     removable: &BTreeSet<AtomIndex>,
 ) -> BTreeSet<AtomIndex> {
     let mut parents = BTreeSet::new();
@@ -1031,8 +1031,11 @@ pub(crate) fn assign_collapsed_hydrogen_counts(
         let atom = editor.require_atom(*parent)?;
         let keeps_inference = atom.hydrogens.is_inferred()
             && !fixed_count_parents.contains(parent)
-            && usize::from(rdkit_inferred_hydrogen_count(editor.graph(), *parent, atom))
-                == *expected;
+            && usize::from(rdkit_inferred_hydrogen_count(
+                editor.stored_graph(),
+                *parent,
+                atom,
+            )) == *expected;
         let hydrogens = if keeps_inference {
             ImplicitHydrogens::Inferred
         } else {

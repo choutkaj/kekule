@@ -4,9 +4,9 @@
 //! A format such as XYZ, or a ligand of a PDB entry that has no component
 //! template, states atoms and positions but no bond orders or charges.
 //! [`infer_bond_orders`] reads the most plausible ones from the geometry
-//! without changing the molecule, [`assign_bond_orders`] writes them into a
-//! topology draft, and [`assign_listed_bond_orders`] into listed atoms of
-//! one. Each is an explicit operation: nothing in Kekule runs
+//! without changing the molecule, [`assign_bond_orders`] returns a new
+//! topology with them, and [`assign_listed_bond_orders`] one with them on
+//! listed atoms. Each is an explicit operation: nothing in Kekule runs
 //! it unasked. XYZ and mmCIF or PDB interpretation offer it as an option that
 //! is off by default.
 //!
@@ -33,8 +33,10 @@
 //!         Point3::new(-0.55, -0.94, 0.0),
 //!     ])?;
 //!
-//! let assignment = assign_bond_orders(&mut editor, &positions, &BondOrderOptions::default())?;
-//! assert_eq!(editor.bond(carbonyl).unwrap().order(), BondOrder::Double);
+//! let (molecule, _) = editor.finish()?;
+//! let (assigned, _, assignment) =
+//!     assign_bond_orders(&molecule, &positions, &BondOrderOptions::default())?;
+//! assert_eq!(assigned.bond(carbonyl).unwrap().order(), BondOrder::Double);
 //! assert!(assignment.issues().is_empty());
 //! assert!(assignment.alternatives().is_empty());
 //! # Ok::<(), Box<dyn std::error::Error>>(())

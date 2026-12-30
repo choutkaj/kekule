@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use super::graph::{Graph, SlotLiveness};
+use super::graph::Graph;
 use super::hierarchy::Hierarchy;
 use super::molecules::Components;
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
@@ -171,10 +171,7 @@ impl Topology {
 crate::topology::reads::graph_reads!(Topology);
 
 /// [`Topology::explicit_hydrogens`] for a published or draft graph.
-pub(crate) fn explicit_hydrogen_count<L: SlotLiveness>(
-    graph: &Graph<L>,
-    atom: AtomIndex,
-) -> Option<usize> {
+pub(crate) fn explicit_hydrogen_count(graph: &Graph, atom: AtomIndex) -> Option<usize> {
     Some(
         graph
             .incident_bonds(atom)?
@@ -194,8 +191,8 @@ pub(crate) fn explicit_hydrogen_count<L: SlotLiveness>(
 
 /// [`Perception::implicit_hydrogens`] for a published or draft graph and its
 /// perception.
-pub(crate) fn implicit_hydrogen_count<L: SlotLiveness>(
-    graph: &Graph<L>,
+pub(crate) fn implicit_hydrogen_count(
+    graph: &Graph,
     perception: &Perception,
     atom: AtomIndex,
 ) -> Option<usize> {

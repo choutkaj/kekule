@@ -110,18 +110,14 @@ impl fmt::Display for ValenceViolation {
 /// non-strict valence perception. Aromaticity uses this only when the atom has
 /// no installed hydrogen assignment, and hydrogen collapse uses it to decide
 /// whether inference reproduces a collapsed count.
-pub(crate) fn rdkit_inferred_hydrogen_count<L: SlotLiveness>(
-    mol: &Graph<L>,
-    atom_id: AtomIndex,
-    atom: &Atom,
-) -> u8 {
+pub(crate) fn rdkit_inferred_hydrogen_count(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> u8 {
     rdkit_atom_inferred_hydrogen_count(mol, atom_id, atom, false).unwrap_or(0)
 }
 
 /// The hydrogens strict valence perception infers on `atom` from the graph,
 /// or `None` when the atom breaks its rules.
-pub(crate) fn rdkit_strict_inferred_hydrogen_count<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn rdkit_strict_inferred_hydrogen_count(
+    mol: &Graph,
     atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
@@ -146,8 +142,8 @@ pub(crate) fn rdkit_hydrogens_at_valence(atom: &Atom, valence: usize, bonded: bo
 }
 
 /// The violation strict valence perception would report for one atom, if any.
-pub(crate) fn rdkit_valence_violation<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn rdkit_valence_violation(
+    mol: &Graph,
     atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<ValenceViolation> {
@@ -219,8 +215,8 @@ pub(crate) fn rdkit_bracket_radical_electrons(
     u8::try_from(electrons).expect("octet deficits with i8 charges fit in u8")
 }
 
-pub(crate) fn rdkit_atom_inferred_hydrogen_count<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn rdkit_atom_inferred_hydrogen_count(
+    mol: &Graph,
     atom_id: AtomIndex,
     atom: &Atom,
     strict: bool,
@@ -396,11 +392,7 @@ pub(crate) const fn is_main_group_metal(atomic_number: u8) -> bool {
 /// The hydrogens RDKit's rule, which Molfile readers share, infers on an
 /// atom with inferred hydrogens. It differs from this model on main-group
 /// metals and on hydrogen atoms joined only by zero-order or dative bonds.
-pub(crate) fn rdkit_reader_hydrogens<L: SlotLiveness>(
-    mol: &Graph<L>,
-    atom_id: AtomIndex,
-    atom: &Atom,
-) -> u8 {
+pub(crate) fn rdkit_reader_hydrogens(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> u8 {
     let explicit = explicit_valence(mol, atom_id) + usize::from(atom.hydrogens.represented_count());
     hydrogens_at_valence(atom_id, atom, explicit, true, false, Hydrides::Rdkit).unwrap_or(0)
 }
@@ -453,7 +445,7 @@ fn can_be_rdkit_hypervalent_anion(atom: &Atom, effective_atomic_number: u8) -> b
     }
 }
 
-pub(crate) fn explicit_valence<L: SlotLiveness>(mol: &Graph<L>, atom: AtomIndex) -> usize {
+pub(crate) fn explicit_valence(mol: &Graph, atom: AtomIndex) -> usize {
     mol.incident_bonds(atom)
         .into_iter()
         .flatten()

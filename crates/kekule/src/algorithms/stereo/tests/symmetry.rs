@@ -141,7 +141,6 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         .stereo_elements()
         .map(|(id, element)| (id, element.clone()))
         .collect();
-    let mut editor = molecule.edit();
     for options in [
         stereo_api::StereoSearchOptions::default()
             .with_max_atoms(1)
@@ -151,14 +150,14 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
             .unwrap(),
     ] {
         assert!(matches!(
-            stereo_api::cleanup::cleanup_stereo(&mut editor, options),
+            stereo_api::cleanup::cleanup_stereo(&molecule, options),
             Err(stereo_api::StereoError::LimitExceeded(_))
         ));
-        assert_eq!(&editor.snapshot().0, &before);
+        assert_eq!(&molecule, &before);
     }
-    let report = stereo_api::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+    let (cleaned, _, report) =
+        stereo_api::cleanup::cleanup_stereo(&molecule, Default::default()).unwrap();
     assert_eq!(report.removed_elements, vec![elements[0].0]);
-    let (cleaned, _) = editor.finish().unwrap();
     assert_eq!(cleaned.stereo_elements().count(), 1);
     // The removed element's slot is dropped; the survivor is renumbered.
     let (survivor, kept) = cleaned.stereo_elements().next().unwrap();
@@ -202,14 +201,10 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
         .unwrap();
     let molecule = editor.finish().unwrap().0;
     assert!(molecule.stereo_element(id).is_some());
-    let mut editor = molecule.edit();
-    assert_eq!(
-        stereo_api::cleanup::cleanup_stereo(&mut editor, Default::default())
-            .unwrap()
-            .removed_elements,
-        vec![id]
-    );
-    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
+    let (cleaned, _, report) =
+        stereo_api::cleanup::cleanup_stereo(&molecule, Default::default()).unwrap();
+    assert_eq!(report.removed_elements, vec![id]);
+    assert_eq!(cleaned.stereo_elements().count(), 0);
     assert_eq!(molecule.stereo_elements().count(), 1);
 }
 
@@ -217,11 +212,11 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
 fn stereo_cleanup_preserves_and_reports_unclassified_geometry() {
     let molecule = read_smiles("C([Sb@](F)Cl)([Sb@@](F)Cl)(Br)I").unwrap();
     let before = molecule.clone();
-    let mut editor = molecule.edit();
-    let result = stereo_api::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+    let (cleaned, _, result) =
+        stereo_api::cleanup::cleanup_stereo(&molecule, Default::default()).unwrap();
     assert!(result.removed_elements.is_empty());
     assert_eq!(result.unclassified_elements.len(), 2);
-    assert_eq!(editor.finish().unwrap().0, before);
+    assert_eq!(cleaned, before);
     let candidates =
         stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
     assert!(candidates.iter().any(|candidate| matches!(candidate,

@@ -910,6 +910,20 @@ messages are sentences, and breaking changes run through the workspace.
   which counts every atom with an inferred count without one; and
   `SmilesSource::with_perception` writes from it. Each fails with
   `TopologyMismatch::Perception` for a perception of another layout.
+- **Breaking:** Kernels that rewrite represented chemistry take a finished
+  topology and return a new one with its `EditMap`, never editing a draft:
+  `materialize_coordinate_stereo` and `state_coordinate_stereo` return
+  `(Topology, EditMap, report)`, `cleanup_stereo` returns `(Topology,
+  EditMap, StereoCleanupReport)`, and `assign_bond_orders` and
+  `assign_listed_bond_orders` return `(Topology, EditMap,
+  BondOrderAssignment)`. Their reports name the source topology's elements,
+  except created elements, which they name in the new topology and list
+  only when the new topology keeps them; `StereoError::CouldNotFinish`
+  reports a stereo edit whose topology cannot be finished.
+- A `TopologyEditor` holds one dense graph and records what it removes
+  beside it; `finish` applies the removals once and renumbers. Reads skip
+  removed atoms, bonds and stereo, as before, and removing a bond detaches
+  it at once.
 
 - **Breaking:** Making molecules whole and imaging them move from
   `kekule_traj::periodic` to `structure::periodic`: `make_molecules_whole`,

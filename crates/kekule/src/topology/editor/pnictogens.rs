@@ -53,7 +53,7 @@ impl TopologyEditor {
     /// ```
     pub fn normalize_pnictogens(&mut self, repeated: RepeatedSeparation) -> Vec<AtomIndex> {
         // RDKit lists the nitrogens before it changes any.
-        let nitrogens = pentavalent(self.graph(), "N");
+        let nitrogens = pentavalent(&self.graph, "N");
         let mut separated = vec![false; nitrogens.len()];
         for (element, from, to) in [
             ("O", BondOrder::Double, BondOrder::Single),
@@ -63,7 +63,7 @@ impl TopologyEditor {
                 if *separated && repeated == RepeatedSeparation::Skip {
                     continue;
                 }
-                let partner = neutral_partners(self.graph(), nitrogen, element, from).next();
+                let partner = neutral_partners(&self.graph, nitrogen, element, from).next();
                 if let Some(partner) = partner {
                     self.separate_charges(nitrogen, partner, to);
                     *separated = true;
@@ -76,8 +76,8 @@ impl TopologyEditor {
             .filter_map(|(nitrogen, separated)| separated.then_some(nitrogen))
             .collect();
 
-        for phosphorus in pentavalent(self.graph(), "P") {
-            let graph = self.graph();
+        for phosphorus in pentavalent(&self.graph, "P") {
+            let graph = &self.graph;
             let bonds: Vec<_> = graph
                 .incident_bonds(phosphorus)
                 .into_iter()
@@ -122,7 +122,7 @@ impl TopologyEditor {
 }
 
 /// The neutral atoms of the element whose represented valence is five.
-fn pentavalent<L: SlotLiveness>(graph: &Graph<L>, symbol: &str) -> Vec<AtomIndex> {
+fn pentavalent(graph: &Graph, symbol: &str) -> Vec<AtomIndex> {
     graph
         .atoms()
         .filter(|&(id, atom)| {
@@ -137,8 +137,8 @@ fn pentavalent<L: SlotLiveness>(graph: &Graph<L>, symbol: &str) -> Vec<AtomIndex
 
 /// The neutral neighbors of `atom` of one element that a bond of `order`
 /// joins to it, in bond order, each with that bond.
-fn neutral_partners<'a, L: SlotLiveness>(
-    graph: &'a Graph<L>,
+fn neutral_partners<'a>(
+    graph: &'a Graph,
     atom: AtomIndex,
     symbol: &'a str,
     order: BondOrder,

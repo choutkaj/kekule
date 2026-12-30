@@ -60,7 +60,7 @@ pub enum CumulatedChainCenter {
     Bond(BondIndex),
 }
 
-impl<L: SlotLiveness> Graph<L> {
+impl Graph {
     /// Whether `atom` lies inside a cumulated chain: it has exactly two
     /// bonds, both double.
     pub(crate) fn is_cumulated_interior(&self, atom: AtomIndex) -> bool {

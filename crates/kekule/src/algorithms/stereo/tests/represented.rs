@@ -115,7 +115,8 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
             },
         )))
         .expect("tetrahedral stereo element");
-    crate::molecule::validate_represented_stereo(tetrahedral.graph())
+    tetrahedral
+        .validate_stereo()
         .expect("implicit lone-pair availability is chemically interpretive");
 
     let mut double_bond = crate::topology::TopologyEditor::new();
@@ -348,8 +349,7 @@ fn stereo_validation_accepts_structural_axis_elements() {
         })),
     );
 
-    let error = crate::molecule::validate_represented_stereo(mol.graph())
-        .expect_err("axis should be invalid");
+    let error = mol.validate_stereo().expect_err("axis should be invalid");
 
     assert_eq!(
         error.violations,

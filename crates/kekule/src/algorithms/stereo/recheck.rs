@@ -55,11 +55,11 @@ impl TopologyEditor {
         let Some(baseline) = self.stereo_baseline() else {
             return check;
         };
-        let ids = self.graph().stereo_element_ids().collect::<Vec<_>>();
+        let ids = self.stereo_element_ids().collect::<Vec<_>>();
         if ids.is_empty() {
             return check;
         }
-        let (mut molecule, compaction) = self.graph().to_topology();
+        let (mut molecule, compaction) = self.stored_graph().to_topology(&self.removed);
         let dense = ids
             .iter()
             .map(|id| compaction.stereo_elements[id.index()].expect("a live element"))
@@ -108,7 +108,7 @@ impl TopologyEditor {
             }
         }
         // A refused element goes when it was not refused before.
-        let (before_molecule, before_compaction) = baseline.to_topology();
+        let (before_molecule, before_compaction) = baseline.0.to_topology(&baseline.1);
         let held = refused
             .into_iter()
             .filter_map(|id| {
@@ -151,17 +151,16 @@ impl TopologyEditor {
     /// pair, as they hold them now
     /// ([`traded_carrier`]).
     fn carrier_trades(&self) -> Vec<(StereoElementId, StereoElement)> {
-        self.graph()
-            .stereo_elements()
+        self.stereo_elements()
             .filter_map(|(id, element)| {
                 let StereoElementKind::Tetrahedral(stereo) = &element.kind else {
                     return None;
                 };
-                let value = self.graph().atom(stereo.center)?;
+                let value = self.atom(stereo.center)?;
                 let implicit = match value.hydrogens {
                     ImplicitHydrogens::Fixed(count) => count,
                     ImplicitHydrogens::Inferred => {
-                        rdkit_inferred_hydrogen_count(self.graph(), stereo.center, value)
+                        rdkit_inferred_hydrogen_count(self.stored_graph(), stereo.center, value)
                     }
                 };
                 let (had, holds) = traded_carrier(element, usize::from(implicit))?;

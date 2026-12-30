@@ -487,10 +487,7 @@ impl AxisOrientation {
     }
 }
 
-pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(
-    molecule: &Graph<L>,
-    center: AtomIndex,
-) -> bool {
+pub(crate) fn has_tetrahedral_stereo(molecule: &Graph, center: AtomIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -499,10 +496,7 @@ pub(crate) fn has_tetrahedral_stereo<L: SlotLiveness>(
     })
 }
 
-pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(
-    molecule: &Graph<L>,
-    bond: BondIndex,
-) -> bool {
+pub(crate) fn has_double_bond_stereo(molecule: &Graph, bond: BondIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -511,7 +505,7 @@ pub(crate) fn has_double_bond_stereo<L: SlotLiveness>(
     })
 }
 
-pub(crate) fn has_allene_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: AtomIndex) -> bool {
+pub(crate) fn has_allene_stereo(molecule: &Graph, center: AtomIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -520,7 +514,7 @@ pub(crate) fn has_allene_stereo<L: SlotLiveness>(molecule: &Graph<L>, center: At
     })
 }
 
-pub(crate) fn has_axis_stereo<L: SlotLiveness>(molecule: &Graph<L>, axis: BondIndex) -> bool {
+pub(crate) fn has_axis_stereo(molecule: &Graph, axis: BondIndex) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(
             &element.kind,
@@ -701,7 +695,7 @@ pub enum StereoGroupKind {
     Or,
 }
 
-impl<L: SlotLiveness> Graph<L> {
+impl Graph {
     /// The ends of a double-bond assertion's focus, `left` then `right`, each
     /// with the atom next to it on the way to the other: the endpoints of an
     /// ordinary double bond, or the ends of an odd cumulene whose middle

@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use crate::molecule::*;
 use crate::topology::Topology;
 
-pub(crate) fn compute_ring_membership<L: SlotLiveness>(mol: &Graph<L>) -> RingMembership {
-    let mut graph = vec![Vec::<(AtomIndex, BondIndex)>::new(); mol.atom_slot_count()];
+pub(crate) fn compute_ring_membership(mol: &Graph) -> RingMembership {
+    let mut graph = vec![Vec::<(AtomIndex, BondIndex)>::new(); mol.atom_count()];
     let mut live_bonds = Vec::new();
     for (bond_id, bond) in mol.bonds() {
         if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
@@ -16,9 +16,9 @@ pub(crate) fn compute_ring_membership<L: SlotLiveness>(mol: &Graph<L>) -> RingMe
         live_bonds.push(bond_id);
     }
 
-    let mut discovery = vec![None; mol.atom_slot_count()];
-    let mut low = vec![0usize; mol.atom_slot_count()];
-    let mut bridge = vec![false; mol.bond_slot_count()];
+    let mut discovery = vec![None; mol.atom_count()];
+    let mut low = vec![0usize; mol.atom_count()];
+    let mut bridge = vec![false; mol.bond_count()];
     let mut time = 0usize;
     for atom_id in mol.atom_ids() {
         if discovery[atom_id.index()].is_none() {
@@ -34,8 +34,8 @@ pub(crate) fn compute_ring_membership<L: SlotLiveness>(mol: &Graph<L>) -> RingMe
     }
 
     let mut membership = RingMembership {
-        atom_flags: vec![false; mol.atom_slot_count()],
-        bond_flags: vec![false; mol.bond_slot_count()],
+        atom_flags: vec![false; mol.atom_count()],
+        bond_flags: vec![false; mol.bond_count()],
     };
     for bond_id in live_bonds {
         if !bridge[bond_id.index()] {
@@ -48,11 +48,7 @@ pub(crate) fn compute_ring_membership<L: SlotLiveness>(mol: &Graph<L>) -> RingMe
     membership
 }
 
-pub(crate) fn bond_in_ring_smaller_than<L: SlotLiveness>(
-    mol: &Graph<L>,
-    bond_id: BondIndex,
-    ring_size: usize,
-) -> bool {
+pub(crate) fn bond_in_ring_smaller_than(mol: &Graph, bond_id: BondIndex, ring_size: usize) -> bool {
     let Some(bond) = mol.bond(bond_id) else {
         return false;
     };
@@ -60,7 +56,7 @@ pub(crate) fn bond_in_ring_smaller_than<L: SlotLiveness>(
         return false;
     }
     let max_path_edges = ring_size - 2;
-    let mut seen = vec![false; mol.atom_slot_count()];
+    let mut seen = vec![false; mol.atom_count()];
     let mut queue = VecDeque::from([(bond.a(), 0usize)]);
     seen[bond.a().index()] = true;
     while let Some((atom, depth)) = queue.pop_front() {
@@ -354,10 +350,7 @@ impl RingPerceptionOptions {
     /// chemistry bound and is kept. Explicitly supplied options are always
     /// absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
-        Self::for_graph(
-            molecule.graph.atom_slot_count(),
-            molecule.graph.bond_slot_count(),
-        )
+        Self::for_graph(molecule.graph.atom_count(), molecule.graph.bond_count())
     }
 }
 
@@ -410,8 +403,8 @@ pub(crate) fn perceive_rings_cancellable(
     }
     let mut tracker = RingWorkTracker::new(
         options,
-        mol.atom_slot_count(),
-        mol.bond_slot_count(),
+        mol.atom_count(),
+        mol.bond_count(),
         cancellation.cloned(),
     )?;
     let membership = compute_ring_membership(mol.graph());
@@ -428,7 +421,7 @@ pub(crate) fn perceive_rings_cancellable(
             return Err(PerceptionError::incomplete_ring_coverage(uncovered_bonds));
         }
     }
-    let rings = symmetrize_ring_set(rings, extras, mol.bond_slot_count(), &mut tracker)?;
+    let rings = symmetrize_ring_set(rings, extras, mol.bond_count(), &mut tracker)?;
     let rings = RingSet::from_rings(rings);
     perception.install_ring_basis(
         membership,
@@ -457,9 +450,9 @@ impl ActiveRingGraph {
     }
 
     fn with_ring_bonds(mol: &Topology, membership: &RingMembership) -> Self {
-        let mut adjacency = vec![Vec::new(); mol.atom_slot_count()];
-        let mut active_bonds = vec![false; mol.bond_slot_count()];
-        let mut atom_degrees = vec![0usize; mol.atom_slot_count()];
+        let mut adjacency = vec![Vec::new(); mol.atom_count()];
+        let mut active_bonds = vec![false; mol.bond_count()];
+        let mut atom_degrees = vec![0usize; mol.atom_count()];
         for (bond_id, bond) in mol.bonds() {
             if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
                 continue;
@@ -553,8 +546,8 @@ fn figueras_sssr_candidates(
     let mut all_sssr = Vec::new();
     let mut all_extras = Vec::new();
     let mut discovered = RingMembership {
-        atom_flags: vec![false; mol.atom_slot_count()],
-        bond_flags: vec![false; mol.bond_slot_count()],
+        atom_flags: vec![false; mol.atom_count()],
+        bond_flags: vec![false; mol.bond_count()],
     };
 
     for fragment in fragments {
@@ -575,7 +568,7 @@ fn figueras_sssr_candidates(
             .copied()
             .filter(|atom| graph.atom_degrees[atom.index()] < 2)
             .collect::<VecDeque<_>>();
-        let mut done = vec![false; mol.atom_slot_count()];
+        let mut done = vec![false; mol.atom_count()];
         let mut atoms_done = 0usize;
         let mut fragment_candidates = Vec::<Ring>::new();
 
@@ -647,7 +640,7 @@ fn figueras_sssr_candidates(
             }
         }
         let (kept, extras) = if fragment_candidates.len() > expected {
-            remove_extra_rings(fragment_candidates, mol.bond_slot_count(), tracker)?
+            remove_extra_rings(fragment_candidates, mol.bond_count(), tracker)?
         } else {
             (fragment_candidates, Vec::new())
         };
@@ -665,7 +658,7 @@ fn figueras_sssr_candidates(
 }
 
 fn active_fragments(mol: &Topology, graph: &ActiveRingGraph) -> Vec<Vec<AtomIndex>> {
-    let mut seen = vec![false; mol.atom_slot_count()];
+    let mut seen = vec![false; mol.atom_count()];
     let mut fragments = Vec::new();
     for start in mol.atom_ids() {
         if seen[start.index()] {
@@ -1078,9 +1071,9 @@ fn recover_connecting_cycles(
 ) -> Result<(), PerceptionError> {
     let graph = ActiveRingGraph::new(mol);
     let fragment_atoms = fragment.iter().copied().collect::<BTreeSet<_>>();
-    let mut dead = vec![false; mol.bond_slot_count()];
+    let mut dead = vec![false; mol.bond_count()];
     loop {
-        tracker.add_work(mol.bond_slot_count())?;
+        tracker.add_work(mol.bond_count())?;
         let candidate = mol.bonds().find(|(id, bond)| {
             graph.active_bonds[id.index()]
                 && fragment_atoms.contains(&bond.a())
@@ -1150,8 +1143,8 @@ fn depth_first_ring_basis(
         next_edge: usize,
     }
     let graph = ActiveRingGraph::new(mol);
-    let mut colors = vec![0; mol.atom_slot_count()];
-    let mut positions = vec![0; mol.atom_slot_count()];
+    let mut colors = vec![0; mol.atom_count()];
+    let mut positions = vec![0; mol.atom_count()];
     let mut rings = Vec::new();
     let mut stack = Vec::<Frame>::new();
     for root in mol.atom_ids() {

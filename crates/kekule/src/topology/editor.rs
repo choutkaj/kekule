@@ -21,7 +21,7 @@ use crate::molecule::{
 };
 use std::num::{NonZeroU16, NonZeroU32};
 
-use super::graph::{DraftGraph, Graph, SlotLiveness};
+use super::graph::{Graph, Removals};
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::system::{explicit_hydrogen_count, LayoutId};
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex, Topology};
@@ -42,8 +42,8 @@ use fixed_counts::ValenceChanges;
 pub(crate) use hierarchy::DraftHierarchy;
 pub use pnictogens::RepeatedSeparation;
 pub(crate) use publication::canonicalize_represented_chemistry;
+pub(crate) use stereo::validate_represented_stereo;
 pub use stereo::PrunedStereo;
-pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 
 /// Transactional construction and editing of a [`Topology`].
 ///
@@ -84,7 +84,11 @@ pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 /// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct TopologyEditor {
-    pub(super) graph: DraftGraph,
+    /// The topology's graph, with the rows of added atoms, bonds, and stereo
+    /// appended; removed rows stay until [`Self::finish`].
+    pub(super) graph: Graph,
+    /// The rows edits removed from [`Self::graph`].
+    pub(crate) removed: Removals,
     pub(super) hierarchy: DraftHierarchy,
     properties: TopologyProperties,
     /// The topology the draft started from, by layout and size.
@@ -104,7 +108,7 @@ pub struct TopologyEditor {
     pruned_values: Vec<StereoElement>,
     /// The graph before the first chemistry edit since stored stereo was last
     /// checked, when it held stereo: what the check compares against.
-    baseline: Option<Box<DraftGraph>>,
+    baseline: Option<Box<(Graph, Removals)>>,
 }
 
 /// The layout and size of the topology a draft started from.
@@ -120,7 +124,8 @@ pub(crate) struct Source {
 impl Default for TopologyEditor {
     fn default() -> Self {
         Self {
-            graph: DraftGraph::default(),
+            graph: Graph::default(),
+            removed: Removals::default(),
             hierarchy: DraftHierarchy::default(),
             properties: TopologyProperties::default(),
             source: None,
@@ -134,8 +139,6 @@ impl Default for TopologyEditor {
         }
     }
 }
-
-crate::topology::reads::graph_reads!(TopologyEditor);
 
 impl TopologyEditor {
     /// An empty draft.
@@ -173,7 +176,7 @@ impl TopologyEditor {
             residues: topology.residue_count(),
         };
         Self {
-            graph: topology.graph.into_draft(),
+            graph: topology.graph,
             hierarchy: DraftHierarchy::from_hierarchy(topology.hierarchy),
             properties: topology.properties,
             source: Some(source),
@@ -181,15 +184,32 @@ impl TopologyEditor {
         }
     }
 
-    /// The draft graph.
-    pub(crate) fn graph(&self) -> &DraftGraph {
+    /// The editor's graph as a whole, for kernels that read all of it, as
+    /// format readers do on drafts that only grow. It holds removed rows
+    /// until [`Self::finish`], so it is a faithful graph only while nothing is
+    /// removed, which debug builds check; [`Self::stored_graph`] serves
+    /// reads that follow bonds from a kept atom.
+    pub(crate) fn graph(&self) -> &Graph {
+        debug_assert!(
+            self.removed.is_empty(),
+            "a whole-graph read of an editor that removed rows"
+        );
         &self.graph
     }
 
-    /// Raw draft storage for interpreters that rewrite bond orders or atoms
-    /// in bulk. Obtaining it drops perception; writes skip stereo pruning,
-    /// which publication's validation backs up, and hydrogen settlement.
-    pub(crate) fn graph_mut(&mut self) -> &mut DraftGraph {
+    /// The editor's graph, removed rows included. A removed bond is out of
+    /// the adjacency and a removed atom is isolated, so a read that starts at
+    /// a kept atom and follows its bonds, or the references of kept stereo,
+    /// sees only what the editor holds.
+    pub(crate) fn stored_graph(&self) -> &Graph {
+        &self.graph
+    }
+
+    /// Raw storage for interpreters that rewrite bond orders or atoms in
+    /// bulk. Obtaining it records a chemistry change; writes skip stereo
+    /// pruning, which publication's validation backs up, and hydrogen
+    /// settlement.
+    pub(crate) fn graph_mut(&mut self) -> &mut Graph {
         self.chemistry_changed();
         &mut self.graph
     }
@@ -214,6 +234,7 @@ impl TopologyEditor {
 
     /// See [`Topology::explicit_hydrogens`].
     pub fn explicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
+        self.atom(atom)?;
         explicit_hydrogen_count(&self.graph, atom)
     }
 
@@ -234,17 +255,23 @@ impl TopologyEditor {
 
     /// Whether the draft has no live atoms.
     pub fn is_empty(&self) -> bool {
-        self.graph.atom_count() == 0
+        self.atom_count() == 0
     }
 
     /// Live connected components in atom order, including isolated atoms.
     pub fn connected_components(&self) -> Vec<Vec<AtomIndex>> {
-        self.graph.connected_components()
+        let mut components = self.graph.connected_components();
+        // A removed atom is isolated, so it is a component of its own.
+        components.retain(|component| self.atom(component[0]).is_some());
+        components
     }
 
     /// Whether the draft holds exactly one connected component.
     pub fn is_connected(&self) -> bool {
-        self.graph.is_connected()
+        if self.removed.atoms.is_empty() {
+            return self.graph.is_connected();
+        }
+        self.connected_components().len() == 1
     }
 
     /// Setters for one atom's represented chemistry. Each setter call drops
@@ -253,7 +280,7 @@ impl TopologyEditor {
     ///
     /// Returns `None` when `atom` names no live atom of this draft.
     pub fn atom_mut(&mut self, atom: AtomIndex) -> Option<AtomMut<'_>> {
-        self.graph.atom(atom)?;
+        self.atom(atom)?;
         Some(AtomMut {
             editor: self,
             id: atom,
@@ -275,7 +302,7 @@ impl TopologyEditor {
     /// [`TopologyEditError::CapacityExceeded`] when the draft already holds
     /// the maximum number of atom slots.
     pub fn add_atom(&mut self, atom: Atom) -> Result<AtomIndex, TopologyEditError> {
-        self.add_atom_at_slot(atom, self.graph.atom_slot_count())
+        self.add_atom_at_slot(atom, self.atom_rows())
     }
 
     /// Checks that `atoms` more atoms and `bonds` more bonds fit, so an edit
@@ -286,11 +313,11 @@ impl TopologyEditor {
     /// [`TopologyEditError::CapacityExceeded`] when they do not.
     pub(crate) fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), TopologyEditError> {
         if let Some(last) = atoms.checked_sub(1) {
-            checked_id::<AtomIndex>(self.graph.atom_slot_count() + last, Countable::Atom)
+            checked_id::<AtomIndex>(self.atom_rows() + last, Countable::Atom)
                 .map_err(TopologyEditError::CapacityExceeded)?;
         }
         if let Some(last) = bonds.checked_sub(1) {
-            checked_id::<BondIndex>(self.graph.bond_slot_count() + last, Countable::Bond)
+            checked_id::<BondIndex>(self.bond_rows() + last, Countable::Bond)
                 .map_err(TopologyEditError::CapacityExceeded)?;
         }
         Ok(())
@@ -305,11 +332,11 @@ impl TopologyEditor {
     ) -> Result<AtomIndex, TopologyEditError> {
         checked_id::<AtomIndex>(slot, Countable::Atom)
             .map_err(TopologyEditError::CapacityExceeded)?;
-        debug_assert_eq!(slot, self.graph.atom_slot_count());
+        debug_assert_eq!(slot, self.atom_rows());
         let id = self.graph.push_atom(atom);
         self.properties
             .atoms_mut()
-            .resize_missing(self.graph.atom_slot_count());
+            .resize_missing(self.graph.atom_count());
         self.hierarchy.push_atom();
         self.chemistry_changed();
         Ok(id)
@@ -361,7 +388,7 @@ impl TopologyEditor {
         let atoms = atoms.into_iter().collect::<BTreeSet<_>>();
         let mut changes = ValenceChanges::default();
         for &atom in &atoms {
-            for (_, bond) in self.graph.require_incident_bonds(atom)? {
+            for (_, bond) in self.require_incident_bonds(atom)? {
                 let other = bond.other_atom(atom);
                 if !atoms.contains(&other) {
                     changes.change(other, Some(bond.order), None);
@@ -379,7 +406,7 @@ impl TopologyEditor {
 
     /// [`Self::delete_atom`] without settling the neighbors' hydrogen counts.
     pub(crate) fn remove_atom(&mut self, atom: AtomIndex) -> Result<Atom, TopologyEditError> {
-        self.graph.require_atom(atom)?;
+        self.require_atom(atom)?;
         self.take_stereo_baseline();
         self.hand_places_to_implicit_hydrogens(atom);
         let incident = self.graph.adjacency[atom.index()].clone();
@@ -387,8 +414,7 @@ impl TopologyEditor {
             self.remove_bond(bond)?;
         }
         let removed = self
-            .graph
-            .take_atom(atom)
+            .remove_atom_row(atom)
             .ok_or(TopologyEditError::InvalidAtom(atom))?;
         self.properties.atoms_mut().remove_row(atom.index());
         self.hierarchy.remove_atom(atom);
@@ -413,10 +439,9 @@ impl TopologyEditor {
     ) -> Result<Vec<(AtomIndex, Atom)>, TopologyEditError> {
         let retained = atoms.into_iter().collect::<BTreeSet<_>>();
         for &atom in &retained {
-            self.graph.require_atom(atom)?;
+            self.require_atom(atom)?;
         }
         let removed = self
-            .graph
             .atom_ids()
             .filter(|atom| !retained.contains(atom))
             .collect::<Vec<_>>();
@@ -471,15 +496,15 @@ impl TopologyEditor {
     }
 
     fn check_new_bond(&self, a: AtomIndex, b: AtomIndex) -> Result<(), TopologyEditError> {
-        self.graph.require_atom(a)?;
-        self.graph.require_atom(b)?;
+        self.require_atom(a)?;
+        self.require_atom(b)?;
         if a == b {
             return Err(TopologyEditError::SelfBond(a));
         }
-        if self.graph.bond_between(a, b).is_some() {
+        if self.bond_between(a, b).is_some() {
             return Err(TopologyEditError::DuplicateBond { a, b });
         }
-        checked_id::<BondIndex>(self.graph.bond_slot_count(), Countable::Bond)
+        checked_id::<BondIndex>(self.bond_rows(), Countable::Bond)
             .map_err(TopologyEditError::CapacityExceeded)?;
         Ok(())
     }
@@ -528,8 +553,8 @@ impl TopologyEditor {
         atom: AtomIndex,
         replaced: Option<AtomIndex>,
     ) -> Result<BondIndex, TopologyEditError> {
-        self.graph.require_atom(parent)?;
-        self.graph.require_atom(atom)?;
+        self.require_atom(parent)?;
+        self.require_atom(atom)?;
         let replacements = match replaced {
             Some(hydrogen) => {
                 self.carrier_replacements(parent, StereoCarrier::Atom(hydrogen), atom)
@@ -554,7 +579,7 @@ impl TopologyEditor {
 
     /// Whether `atom` has exactly one implicit hydrogen.
     fn one_implicit_hydrogen(&self, atom: AtomIndex) -> bool {
-        self.graph.atom(atom).is_some_and(|value| {
+        self.atom(atom).is_some_and(|value| {
             let implicit = match value.hydrogens {
                 ImplicitHydrogens::Fixed(count) => count,
                 ImplicitHydrogens::Inferred => {
@@ -573,8 +598,7 @@ impl TopologyEditor {
         carrier: StereoCarrier,
         other: AtomIndex,
     ) -> Vec<(StereoElementId, StereoElement)> {
-        self.graph
-            .stereo_elements()
+        self.stereo_elements()
             .filter_map(|(id, element)| {
                 let mut element = element.clone();
                 let mut changed = false;
@@ -626,7 +650,7 @@ impl TopologyEditor {
         let id = self.graph.push_bond(Bond::new(a, b, order));
         self.properties
             .bonds_mut()
-            .resize_missing(self.graph.bond_slot_count());
+            .resize_missing(self.graph.bond_count());
         self.chemistry_changed();
         Ok(id)
     }
@@ -658,7 +682,7 @@ impl TopologyEditor {
         let bonds = bonds.into_iter().collect::<BTreeSet<_>>();
         let mut changes = ValenceChanges::default();
         for &id in &bonds {
-            let bond = self.graph.require_bond(id)?;
+            let bond = self.require_bond(id)?;
             changes.bond([bond.a(), bond.b()], Some(bond.order), None);
         }
         let counts = self.fixed_counts_after(&changes)?;
@@ -672,11 +696,10 @@ impl TopologyEditor {
 
     /// [`Self::delete_bond`] without settling hydrogen counts.
     pub(crate) fn remove_bond(&mut self, bond: BondIndex) -> Result<Bond, TopologyEditError> {
-        self.graph.require_bond(bond)?;
+        self.require_bond(bond)?;
         self.take_stereo_baseline();
         let removed = self
-            .graph
-            .take_bond(bond)
+            .remove_bond_row(bond)
             .ok_or(TopologyEditError::InvalidBond(bond))?;
         // A deleted bond may connect a focus to a carrier even when it is not
         // itself a stereo focus. Ring opening can leave both atoms alive and
@@ -696,7 +719,7 @@ impl TopologyEditor {
     ///
     /// [`TopologyEditError::InvalidAtom`] when `id` is deleted or foreign.
     pub fn replace_atom(&mut self, id: AtomIndex, atom: Atom) -> Result<Atom, TopologyEditError> {
-        if self.graph.require_atom(id)? == &atom {
+        if self.require_atom(id)? == &atom {
             return Ok(atom);
         }
         let mut guard = self.require_atom_mut(id)?;
@@ -722,15 +745,14 @@ impl TopologyEditor {
         id: BondIndex,
         replacement: Bond,
     ) -> Result<Bond, TopologyEditError> {
-        let previous = self.graph.require_bond(id)?.clone();
+        let previous = self.require_bond(id)?.clone();
         let (a, b) = replacement.endpoints();
-        self.graph.require_atom(a)?;
-        self.graph.require_atom(b)?;
+        self.require_atom(a)?;
+        self.require_atom(b)?;
         if a == b {
             return Err(TopologyEditError::SelfBond(a));
         }
         if self
-            .graph
             .require_bond_between(a, b)?
             .is_some_and(|other| other != id)
         {
@@ -750,7 +772,6 @@ impl TopologyEditor {
         self.take_stereo_baseline();
         self.graph.rewire_bond(id, replacement);
         let invalid = self
-            .graph
             .stereo_elements()
             .filter_map(|(element_id, element)| {
                 (element.references_bond(id)
@@ -787,7 +808,7 @@ impl TopologyEditor {
         id: BondIndex,
         order: BondOrder,
     ) -> Result<(), TopologyEditError> {
-        let bond = self.graph.require_bond(id)?.clone();
+        let bond = self.require_bond(id)?.clone();
         if bond.order == order {
             return Ok(());
         }
@@ -804,7 +825,7 @@ impl TopologyEditor {
         id: BondIndex,
         order: BondOrder,
     ) -> Result<(), TopologyEditError> {
-        let bond = self.graph.require_bond(id)?;
+        let bond = self.require_bond(id)?;
         if bond.order == order {
             return Ok(());
         }
@@ -828,7 +849,7 @@ impl TopologyEditor {
         a: AtomIndex,
         b: AtomIndex,
     ) -> Result<(), TopologyEditError> {
-        let order = self.graph.require_bond(id)?.order;
+        let order = self.require_bond(id)?.order;
         self.replace_bond(id, Bond::new(a, b, order))?;
         Ok(())
     }
@@ -898,14 +919,14 @@ impl TopologyEditor {
             .map_err(TopologyEditError::append_property(PropertyDomain::Residues))
     }
 
-    fn append_graph<L: SlotLiveness>(
+    fn append_graph(
         &mut self,
-        source: &Graph<L>,
+        source: &Graph,
         properties: &TopologyProperties,
     ) -> Result<EditMap, TopologyEditError> {
         self.check_room(source.atom_count(), source.bond_count())?;
-        let mut atoms = vec![None; source.atom_slot_count()];
-        let mut bonds = vec![None; source.bond_slot_count()];
+        let mut atoms = vec![None; source.atom_count()];
+        let mut bonds = vec![None; source.bond_count()];
         for (id, atom) in source.atoms() {
             let added = self.graph.push_atom(atom.clone());
             self.hierarchy.push_atom();
@@ -918,10 +939,10 @@ impl TopologyEditor {
         }
         self.properties
             .atoms_mut()
-            .resize_missing(self.graph.atom_slot_count());
+            .resize_missing(self.graph.atom_count());
         self.properties
             .bonds_mut()
-            .resize_missing(self.graph.bond_slot_count());
+            .resize_missing(self.graph.bond_count());
         let (live, rows): (Vec<_>, Vec<_>) = atoms
             .iter()
             .enumerate()
@@ -969,8 +990,8 @@ impl TopologyEditor {
         Ok(EditMap::new(
             atoms,
             bonds,
-            source.atom_slot_count(),
-            self.graph.atom_slot_count(),
+            source.atom_count(),
+            self.atom_rows(),
         ))
     }
 

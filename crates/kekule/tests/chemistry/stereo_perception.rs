@@ -86,9 +86,7 @@ fn from_coordinates_with(
     points: &[V],
     options: CoordinateStereoOptions,
 ) -> Topology {
-    let mut editor = molecule.edit();
-    materialize_coordinate_stereo(&mut editor, &positions(points), options).unwrap();
-    let (out, _) = editor.finish().unwrap();
+    let (out, _, _) = materialize_coordinate_stereo(molecule, &positions(points), options).unwrap();
     Perception::of(&out).unwrap();
     out
 }
@@ -941,17 +939,14 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
                 ),
             )))
             .unwrap();
-        let report = cleanup_stereo(&mut editor, Default::default()).unwrap();
+        let (asserted, _) = editor.finish().unwrap();
+        let (cleaned, _, report) = cleanup_stereo(&asserted, Default::default()).unwrap();
         assert_eq!(report.removed_elements().len(), removed, "{source}");
         assert!(report.unclassified_elements().is_empty(), "{source}");
-        assert_eq!(
-            editor.finish().unwrap().0.stereo_elements().count(),
-            1 - removed
-        );
+        assert_eq!(cleaned.stereo_elements().count(), 1 - removed);
     }
     let molecule = read("C[N@+]1CC1C");
-    let mut editor = molecule.edit();
-    let report = cleanup_stereo(&mut editor, Default::default()).unwrap();
+    let (_, _, report) = cleanup_stereo(&molecule, Default::default()).unwrap();
     assert!(report.removed_elements().is_empty());
     assert_eq!(report.unclassified_elements().len(), 1);
 }

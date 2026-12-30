@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::failure::Countable;
 use crate::fixed_u32_id::checked_id;
 
-use super::super::graph::{Graph, SlotLiveness};
+use super::super::graph::{Graph, Removals};
 use super::{AtomIndex, BondIndex, TopologyEditError, TopologyEditor};
 use crate::molecule::*;
 
@@ -99,7 +99,7 @@ impl TopologyEditor {
 
     /// The draft graph before the first chemistry edit since stored stereo
     /// was last checked, when it held stereo.
-    pub(crate) fn stereo_baseline(&self) -> Option<&DraftGraph> {
+    pub(crate) fn stereo_baseline(&self) -> Option<&(Graph, Removals)> {
         self.baseline.as_deref()
     }
 
@@ -126,21 +126,18 @@ impl TopologyEditor {
         &mut self,
         mut element: StereoElement,
     ) -> Result<StereoElementId, TopologyEditError> {
-        let pending = self.graph.next_stereo_element_id();
+        let pending = self.next_stereo_element_id();
         if element.group.is_some() {
             return Err(TopologyEditError::invalid_stereo(
                 StereoViolation::GroupMembershipOutsideGroupEdit { element: pending },
             ));
         }
+        self.require_kept_references(&element)?;
         self.graph.validate_stereo_element(pending, &element)?;
-        self.graph
-            .validate_unique_stereo_focus(pending, &element, None)?;
+        self.validate_unique_stereo_focus(pending, &element, None)?;
         self.graph.canonicalize_stereo_element(&mut element);
-        checked_id::<StereoElementId>(
-            self.graph.stereo_elements.slot_count(),
-            Countable::StereoElement,
-        )
-        .map_err(TopologyEditError::CapacityExceeded)?;
+        checked_id::<StereoElementId>(self.graph.stereo_elements.len(), Countable::StereoElement)
+            .map_err(TopologyEditError::CapacityExceeded)?;
         let id = self.graph.push_stereo_element(element);
         self.changed = true;
         Ok(id)
@@ -159,11 +156,8 @@ impl TopologyEditor {
             "a copied element joins its group later"
         );
         self.graph.canonicalize_stereo_element(&mut element);
-        checked_id::<StereoElementId>(
-            self.graph.stereo_elements.slot_count(),
-            Countable::StereoElement,
-        )
-        .map_err(TopologyEditError::CapacityExceeded)?;
+        checked_id::<StereoElementId>(self.graph.stereo_elements.len(), Countable::StereoElement)
+            .map_err(TopologyEditError::CapacityExceeded)?;
         let id = self.graph.push_stereo_element(element);
         self.changed = true;
         Ok(id)
@@ -184,15 +178,15 @@ impl TopologyEditor {
         id: StereoElementId,
         mut replacement: StereoElement,
     ) -> Result<StereoElement, TopologyEditError> {
-        let current = self.graph.require_stereo_element(id)?;
+        let current = self.require_stereo_element(id)?;
         if replacement.group != current.group {
             return Err(TopologyEditError::invalid_stereo(
                 StereoViolation::GroupMembershipOutsideGroupEdit { element: id },
             ));
         }
+        self.require_kept_references(&replacement)?;
         self.graph.validate_stereo_element(id, &replacement)?;
-        self.graph
-            .validate_unique_stereo_focus(id, &replacement, Some(id))?;
+        self.validate_unique_stereo_focus(id, &replacement, Some(id))?;
         self.graph.canonicalize_stereo_element(&mut replacement);
         let previous = std::mem::replace(
             self.graph
@@ -229,8 +223,7 @@ impl TopologyEditor {
         id: StereoElementId,
     ) -> Result<StereoElement, TopologyEditError> {
         let mut element = self
-            .graph
-            .take_stereo_element(id)
+            .remove_stereo_element_row(id)
             .ok_or(TopologyEditError::InvalidStereoElement(id))?;
         self.changed = true;
         element.group = None;
@@ -252,10 +245,10 @@ impl TopologyEditor {
         &mut self,
         group: StereoGroup,
     ) -> Result<StereoGroupId, TopologyEditError> {
-        let pending = self.graph.next_stereo_group_id();
+        let pending = self.next_stereo_group_id();
         validate_group_members(pending, &group)?;
         for &member in &group.members {
-            if let Some(group) = self.graph.require_stereo_element(member)?.group {
+            if let Some(group) = self.require_stereo_element(member)?.group {
                 return Err(TopologyEditError::invalid_stereo(
                     StereoViolation::StereoElementAlreadyGrouped {
                         element: member,
@@ -264,11 +257,8 @@ impl TopologyEditor {
                 ));
             }
         }
-        checked_id::<StereoGroupId>(
-            self.graph.stereo_groups.slot_count(),
-            Countable::StereoGroup,
-        )
-        .map_err(TopologyEditError::CapacityExceeded)?;
+        checked_id::<StereoGroupId>(self.graph.stereo_groups.len(), Countable::StereoGroup)
+            .map_err(TopologyEditError::CapacityExceeded)?;
         let members = group.members.clone();
         let id = self.graph.push_stereo_group(group);
         for member in members {
@@ -292,8 +282,7 @@ impl TopologyEditor {
         id: StereoGroupId,
     ) -> Result<StereoGroup, TopologyEditError> {
         let group = self
-            .graph
-            .take_stereo_group(id)
+            .remove_stereo_group_row(id)
             .ok_or(TopologyEditError::InvalidStereoGroup(id))?;
         for &member in &group.members {
             if let Some(element) = self.graph.stereo_element_mut(member) {
@@ -313,11 +302,10 @@ impl TopologyEditor {
         id: StereoGroupId,
         replacement: StereoGroup,
     ) -> Result<StereoGroup, TopologyEditError> {
-        let previous = self.graph.require_stereo_group(id)?.clone();
+        let previous = self.require_stereo_group(id)?.clone();
         validate_group_members(id, &replacement)?;
         for &member in &replacement.members {
             if let Some(group) = self
-                .graph
                 .require_stereo_element(member)?
                 .group
                 .filter(|&group| group != id)
@@ -363,7 +351,7 @@ impl TopologyEditor {
         let carrier_count = carriers.len();
         carriers.try_into().map_err(|_| {
             TopologyEditError::invalid_stereo(StereoViolation::InvalidTetrahedralCarrierCount {
-                element: self.graph.next_stereo_element_id(),
+                element: self.next_stereo_element_id(),
                 center,
                 carrier_count,
             })
@@ -375,7 +363,6 @@ impl TopologyEditor {
     /// whether any element changed.
     pub(crate) fn canonicalize_stored_stereo_elements(&mut self) -> bool {
         let replacements = self
-            .graph
             .stereo_elements()
             .filter_map(|(id, element)| {
                 let mut canonical = element.clone();
@@ -412,11 +399,13 @@ impl TopologyEditor {
                     atoms.iter().any(|&atom| axis.a() == atom || axis.b() == atom)
                 }))
         };
-        let removed = graph
+        let removed = self
             .stereo_elements()
             .filter_map(|(id, element)| {
-                (involves(element) && graph.validate_stereo_element_refs(id, element).is_err())
-                    .then_some(id)
+                (involves(element)
+                    && (self.require_kept_references(element).is_err()
+                        || graph.validate_stereo_element_refs(id, element).is_err()))
+                .then_some(id)
             })
             .collect::<Vec<_>>();
         self.remove_pruned_stereo(removed);
@@ -427,11 +416,12 @@ impl TopologyEditor {
     /// changed.
     pub(super) fn prune_invalid_cumulenes(&mut self) {
         let graph = &self.graph;
-        let removed = graph
+        let removed = self
             .stereo_elements()
             .filter_map(|(id, element)| {
                 (spans_chain(graph, element)
-                    && graph.validate_stereo_element_refs(id, element).is_err())
+                    && (self.require_kept_references(element).is_err()
+                        || graph.validate_stereo_element_refs(id, element).is_err()))
                 .then_some(id)
             })
             .collect::<Vec<_>>();
@@ -441,7 +431,6 @@ impl TopologyEditor {
     /// Removes and records the stereo elements that reference `atom`.
     pub(super) fn prune_stereo_for_atom(&mut self, atom: AtomIndex) {
         let removed = self
-            .graph
             .stereo_elements()
             .filter_map(|(id, element)| element.references_atom(atom).then_some(id))
             .collect();
@@ -451,7 +440,6 @@ impl TopologyEditor {
     /// Removes and records the stereo elements focused on `bond`.
     pub(crate) fn prune_stereo_for_bond(&mut self, bond: BondIndex) {
         let removed = self
-            .graph
             .stereo_elements()
             .filter_map(|(id, element)| element.references_bond(bond).then_some(id))
             .collect();
@@ -474,7 +462,7 @@ impl TopologyEditor {
                 .is_some_and(|bond| bond.order == BondOrder::Single)
         };
         let deleted = StereoCarrier::Atom(atom);
-        let replacements = graph
+        let replacements = self
             .stereo_elements()
             .filter_map(|(id, element)| {
                 let mut element = element.clone();
@@ -527,17 +515,17 @@ impl TopologyEditor {
     /// next stereo check compares against, unless a baseline is kept already
     /// or the draft holds no stereo. Returns whether it took one.
     pub(super) fn take_stereo_baseline(&mut self) -> bool {
-        if self.baseline.is_some() || self.graph.stereo_elements().next().is_none() {
+        if self.baseline.is_some() || self.stereo_elements().next().is_none() {
             return false;
         }
-        self.baseline = Some(Box::new(self.graph.clone()));
+        self.baseline = Some(Box::new((self.graph.clone(), self.removed.clone())));
         true
     }
 
     /// Whether `atom`, which was `before`, has another element, isotope,
     /// charge, radical, or implicit-hydrogen count.
     pub(super) fn atom_chemistry_changed(&self, atom: AtomIndex, before: &Atom) -> bool {
-        let Some(after) = self.graph.atom(atom) else {
+        let Some(after) = self.atom(atom) else {
             return true;
         };
         let implicit = |value: &Atom| match value.hydrogens {
@@ -561,15 +549,91 @@ impl TopologyEditor {
         atom: AtomIndex,
         hydrogens: ImplicitHydrogens,
     ) -> Result<(), TopologyEditError> {
-        self.graph.require_atom(atom)?;
+        self.require_atom(atom)?;
         self.chemistry_changed();
         self.graph.atom_mut(atom).expect("checked atom").hydrogens = hydrogens;
         Ok(())
     }
 
+    pub(super) fn validate_unique_stereo_focus(
+        &self,
+        id: StereoElementId,
+        element: &StereoElement,
+        replacing: Option<StereoElementId>,
+    ) -> Result<(), TopologyEditError> {
+        if let Some((previous, _)) = self.stereo_elements().find(|(stored_id, stored)| {
+            Some(*stored_id) != replacing && stored.kind.focus() == element.kind.focus()
+        }) {
+            return Err(TopologyEditError::invalid_stereo(
+                StereoViolation::DuplicateStereoFocus {
+                    element: id,
+                    previous,
+                },
+            ));
+        }
+        Ok(())
+    }
+
+    /// Fails with the first removed atom or bond `element` names, as a
+    /// missing one: no kept stereo names what an edit removed.
+    fn require_kept_references(&self, element: &StereoElement) -> Result<(), TopologyEditError> {
+        if self.removed.atoms.is_empty() && self.removed.bonds.is_empty() {
+            return Ok(());
+        }
+        #[derive(Clone, Copy)]
+        enum Missing {
+            Atom(AtomIndex),
+            Bond(BondIndex),
+        }
+        let missing = std::cell::Cell::new(None);
+        let mut copy = element.clone();
+        copy.map_references(
+            |atom| {
+                if missing.get().is_none() && self.removed.atoms.contains(atom.index()) {
+                    missing.set(Some(Missing::Atom(atom)));
+                }
+                atom
+            },
+            |bond| {
+                if missing.get().is_none() && self.removed.bonds.contains(bond.index()) {
+                    missing.set(Some(Missing::Bond(bond)));
+                }
+                bond
+            },
+        );
+        match missing.get() {
+            None => Ok(()),
+            Some(Missing::Atom(atom)) => Err(TopologyEditError::InvalidAtom(atom)),
+            Some(Missing::Bond(bond)) => Err(TopologyEditError::InvalidBond(bond)),
+        }
+    }
+
+    /// The violations of the kept stereo against the graph; see
+    /// [`stereo_violations`].
+    pub(crate) fn stereo_violations(&self) -> Vec<StereoViolation> {
+        stereo_set_violations(
+            &self.graph,
+            self.stereo_elements(),
+            self.stereo_groups(),
+            |id| self.stereo_element(id),
+            |id| self.stereo_group(id),
+            |element| self.require_kept_references(element),
+        )
+    }
+
+    /// [`validate_represented_stereo`] of the kept stereo.
+    pub(crate) fn validate_stereo(&self) -> Result<(), StereoValidationError> {
+        let issues = self.stereo_violations();
+        if issues.is_empty() {
+            Ok(())
+        } else {
+            Err(StereoValidationError { violations: issues })
+        }
+    }
+
     pub(crate) fn remove_pruned_stereo(&mut self, removed: Vec<StereoElementId>) {
         for &id in &removed {
-            if let Some(element) = self.graph.take_stereo_element(id) {
+            if let Some(element) = self.remove_stereo_element_row(id) {
                 self.pruned_values.push(element);
             }
         }
@@ -577,7 +641,7 @@ impl TopologyEditor {
     }
 }
 
-impl<L: SlotLiveness> Graph<L> {
+impl Graph {
     /// Checks `element`, which has or receives ID `id`, completely: its
     /// graph references and the hydrogen declarations its implicit-hydrogen
     /// carriers rely on. Explicit stereo edits and publication use this;
@@ -854,25 +918,6 @@ impl<L: SlotLiveness> Graph<L> {
         Ok(())
     }
 
-    pub(super) fn validate_unique_stereo_focus(
-        &self,
-        id: StereoElementId,
-        element: &StereoElement,
-        replacing: Option<StereoElementId>,
-    ) -> Result<(), TopologyEditError> {
-        if let Some((previous, _)) = self.stereo_elements().find(|(stored_id, stored)| {
-            Some(*stored_id) != replacing && stored.kind.focus() == element.kind.focus()
-        }) {
-            return Err(TopologyEditError::invalid_stereo(
-                StereoViolation::DuplicateStereoFocus {
-                    element: id,
-                    previous,
-                },
-            ));
-        }
-        Ok(())
-    }
-
     pub(crate) fn canonicalize_stereo_element(&self, element: &mut StereoElement) {
         match &mut element.kind {
             StereoElementKind::Tetrahedral(stereo) => {
@@ -1113,10 +1158,31 @@ impl<L: SlotLiveness> Graph<L> {
 /// hydrogen declarations, unique foci, and consistent groups. Each element or
 /// group reports at most its first issue; the result lists every failing one
 /// in element order, then group order.
-pub(crate) fn stereo_violations<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<StereoViolation> {
+pub(crate) fn stereo_violations(molecule: &Graph) -> Vec<StereoViolation> {
+    stereo_set_violations(
+        molecule,
+        molecule.stereo_elements(),
+        molecule.stereo_groups(),
+        |id| molecule.stereo_element(id),
+        |id| molecule.stereo_group(id),
+        |_| Ok(()),
+    )
+}
+
+/// [`stereo_violations`] of a set of elements and groups held beside
+/// `molecule`, which `element` and `group` look up by ID; `kept` fails for
+/// an element that names an atom or bond an edit removed.
+fn stereo_set_violations<'a>(
+    molecule: &Graph,
+    elements: impl Iterator<Item = (StereoElementId, &'a StereoElement)>,
+    groups: impl Iterator<Item = (StereoGroupId, &'a StereoGroup)>,
+    element: impl Fn(StereoElementId) -> Option<&'a StereoElement>,
+    group: impl Fn(StereoGroupId) -> Option<&'a StereoGroup>,
+    kept: impl Fn(&StereoElement) -> Result<(), TopologyEditError>,
+) -> Vec<StereoViolation> {
     let mut issues = Vec::new();
     let mut foci = BTreeMap::new();
-    for (element_id, element) in molecule.stereo_elements() {
+    for (element_id, element) in elements {
         if let Some(previous) = foci.insert(element.kind.focus(), element_id) {
             issues.push(StereoViolation::DuplicateStereoFocus {
                 element: element_id,
@@ -1124,7 +1190,9 @@ pub(crate) fn stereo_violations<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<Ste
             });
             continue;
         }
-        if let Err(error) = molecule.validate_stereo_element(element_id, element) {
+        if let Err(error) =
+            kept(element).and_then(|()| molecule.validate_stereo_element(element_id, element))
+        {
             issues.push(match error {
                 TopologyEditError::InvalidStereo(issue) => *issue,
                 TopologyEditError::InvalidBond(bond) => StereoViolation::MissingStereoBond {
@@ -1140,7 +1208,7 @@ pub(crate) fn stereo_violations<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<Ste
             continue;
         }
         if let Some(group_id) = element.group {
-            match molecule.stereo_group(group_id) {
+            match group(group_id) {
                 None => issues.push(StereoViolation::MissingStereoGroup {
                     element: element_id,
                     group: group_id,
@@ -1155,16 +1223,16 @@ pub(crate) fn stereo_violations<L: SlotLiveness>(molecule: &Graph<L>) -> Vec<Ste
             }
         }
     }
-    for (group_id, group) in molecule.stereo_groups() {
-        if let Err(issue) = validate_stereo_group(molecule, group_id, group) {
+    for (group_id, stored) in groups {
+        if let Err(issue) = validate_stereo_group(&element, group_id, stored) {
             issues.push(issue);
         }
     }
     issues
 }
 
-fn validate_stereo_group<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn validate_stereo_group<'a>(
+    element: &impl Fn(StereoElementId) -> Option<&'a StereoElement>,
     group_id: StereoGroupId,
     group: &StereoGroup,
 ) -> Result<(), StereoViolation> {
@@ -1179,7 +1247,7 @@ fn validate_stereo_group<L: SlotLiveness>(
                 element: element_id,
             });
         }
-        let element = molecule.stereo_element(element_id).ok_or({
+        let element = element(element_id).ok_or({
             StereoViolation::MissingStereoGroupMember {
                 group: group_id,
                 element: element_id,
@@ -1197,9 +1265,7 @@ fn validate_stereo_group<L: SlotLiveness>(
 
 /// [`stereo_violations`] as a result for callers that need valid
 /// represented stereo.
-pub(crate) fn validate_represented_stereo<L: SlotLiveness>(
-    molecule: &Graph<L>,
-) -> Result<(), StereoValidationError> {
+pub(crate) fn validate_represented_stereo(molecule: &Graph) -> Result<(), StereoValidationError> {
     let issues = stereo_violations(molecule);
     if issues.is_empty() {
         Ok(())
@@ -1263,7 +1329,7 @@ fn sorted_atom_pair(left: AtomIndex, right: AtomIndex) -> (AtomIndex, AtomIndex)
 /// Whether `element` relates the ends of a cumulated chain: an allene, or an
 /// odd cumulene's double-bond element, whose ends its middle bond does not
 /// join. It references neither the chain's other atoms nor its other bonds.
-fn spans_chain<L: SlotLiveness>(graph: &Graph<L>, element: &StereoElement) -> bool {
+fn spans_chain(graph: &Graph, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Allene(_) => true,
         StereoElementKind::DoubleBond(stereo) => graph

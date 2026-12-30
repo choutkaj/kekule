@@ -96,11 +96,7 @@ pub(crate) const fn is_metal(element: Element) -> bool {
 /// OpenSMILES specifies these hydrogens for its organic subset. Formats that
 /// state charges, such as Molfile and mmCIF component tables, more likely
 /// omit charges than draw such a hydride ([`implied_charges`]).
-pub(crate) fn onium_hydrogens<L: SlotLiveness>(
-    mol: &Graph<L>,
-    atom_id: AtomIndex,
-    atom: &Atom,
-) -> Option<u8> {
+pub(crate) fn onium_hydrogens(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> Option<u8> {
     if atom.formal_charge != 0 || atom.radical.is_some() || !atom.hydrogens.is_inferred() {
         return None;
     }
@@ -140,8 +136,8 @@ pub(crate) enum ImpliedCharges {
 /// an atom with more bonds than any neutral valence allows. `None` for every
 /// other atom, and for a metal donor ([`is_metal_donor`]). `may_charge` says
 /// which neighbors may take -1.
-pub(crate) fn implied_charges<L: SlotLiveness>(
-    mol: &Graph<L>,
+pub(crate) fn implied_charges(
+    mol: &Graph,
     atom_id: AtomIndex,
     atom: &Atom,
     may_charge: impl Fn(AtomIndex) -> bool,
@@ -178,8 +174,8 @@ pub(crate) fn implied_charges<L: SlotLiveness>(
 /// ([`ImpliedCharges::Separated`]): a neutral chalcogen whose only non-metal
 /// neighbor is `atom_id`, or else a neutral boron or aluminium atom. Its bonds
 /// to metals may be donor bonds ([`is_metal_donor`]).
-fn charge_partner<L: SlotLiveness>(
-    mol: &Graph<L>,
+fn charge_partner(
+    mol: &Graph,
     atom_id: AtomIndex,
     may_charge: impl Fn(AtomIndex) -> bool,
 ) -> Option<AtomIndex> {
@@ -213,7 +209,7 @@ fn charge_partner<L: SlotLiveness>(
     chalcogen.or(acceptor)
 }
 
-fn non_metal_neighbors<L: SlotLiveness>(mol: &Graph<L>, atom_id: AtomIndex) -> Option<usize> {
+fn non_metal_neighbors(mol: &Graph, atom_id: AtomIndex) -> Option<usize> {
     let mut count = 0;
     for neighbor in mol.neighbors(atom_id)? {
         if !is_metal(mol.atom(neighbor)?.element) {
@@ -229,11 +225,7 @@ fn non_metal_neighbors<L: SlotLiveness>(mol: &Graph<L>, atom_id: AtomIndex) -> O
 /// the phosphorus of a phosphine on palladium, a sulfide bridging three iron
 /// atoms, or the sulfur of a sulfoxide on ruthenium. Its bonds to metals are
 /// then donor bonds drawn as covalent ones, and it takes no hydrogens.
-pub(crate) fn is_metal_donor<L: SlotLiveness>(
-    mol: &Graph<L>,
-    atom_id: AtomIndex,
-    atom: &Atom,
-) -> bool {
+pub(crate) fn is_metal_donor(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> bool {
     if is_metal(atom.element) || atom.radical.is_some() || !atom.hydrogens.is_inferred() {
         return false;
     }
@@ -314,12 +306,7 @@ pub(crate) fn metal_bond_reading(
     }
 }
 
-fn valid_charge<L: SlotLiveness>(
-    mol: &Graph<L>,
-    atom_id: AtomIndex,
-    atom: &Atom,
-    charge: i8,
-) -> Option<i8> {
+fn valid_charge(mol: &Graph, atom_id: AtomIndex, atom: &Atom, charge: i8) -> Option<i8> {
     let mut charged = atom.clone();
     charged.formal_charge = charge;
     rdkit_valence_violation(mol, atom_id, &charged)
@@ -334,11 +321,7 @@ fn valid_charge<L: SlotLiveness>(
 /// or a hydrogen. Radical electrons count toward the valence. A valence above
 /// the allowed ones is a [`ValenceViolation`] instead, unless the element
 /// allows any higher valence.
-pub(crate) fn incomplete_metal_valence<L: SlotLiveness>(
-    mol: &Graph<L>,
-    atom_id: AtomIndex,
-    atom: &Atom,
-) -> Option<u8> {
+pub(crate) fn incomplete_metal_valence(mol: &Graph, atom_id: AtomIndex, atom: &Atom) -> Option<u8> {
     if !atom.hydrogens.is_inferred() || !is_main_group_metal(atom.element.atomic_number()) {
         return None;
     }
