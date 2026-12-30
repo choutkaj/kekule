@@ -923,8 +923,8 @@ messages are sentences, and breaking changes run through the workspace.
   - SMILES, Molfile, SDF, and XYZ interpretations give one topology per
     record (`into_topology`), and `smiles::to_topology` replaces
     `to_molecules`. `StructureProvenance` keeps one record per atom.
-  - The selection language's `instance N` is the molecule at position `N`
-    and `definition N` the unique-molecule class `N`.
+  - The selection language's `molecule N` is the molecule at position `N`
+    and `unique_molecule N` the unique-molecule class `N`.
   - Fixed implicit-hydrogen counts settle as edits change bond valence, and
     a later change of an atom's charge, element, or radical settles the
     hydrogens it gained again, so neither the order nor the batching of a
