@@ -55,12 +55,10 @@ pub use native::{
 };
 pub use normalization::UnrepresentableStereoReason;
 pub(crate) use normalization::{
-    canonicalize_molecule_for_publication, NormalizationError, NormalizationWarning,
+    canonicalize_molecule_for_publication, NormalizationWarning, SourceStereoNormalizationError,
 };
 #[cfg(test)]
-pub(crate) use normalization::{
-    NormalizationReport, SourceStereoNormalizationError, SourceStereoNormalizationIssue,
-};
+pub(crate) use normalization::{NormalizationReport, SourceStereoNormalizationIssue};
 pub(crate) use pdb::{
     parse_pdb_reader, parse_pdb_str, write_pdb, write_pdb_to, PdbAtom, PdbAtomKind, PdbConect,
     PdbPartner,

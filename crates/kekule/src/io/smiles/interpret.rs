@@ -11,8 +11,9 @@ use crate::diagnostics::{
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
-    canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo, NormalizationError,
+    canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo,
     NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
+    SourceStereoNormalizationError,
 };
 use crate::molecule::{
     AlleneStereo, Atom, AtomRadical, AxisOrientation, BondOrder, Element, Graph, ImplicitHydrogens,
@@ -524,7 +525,7 @@ fn omitted_stereo_issues(
 }
 
 fn canonicalization_error_offset(
-    error: &NormalizationError,
+    error: &SourceStereoNormalizationError,
     atom_mappings: &[SmilesAtomMapping],
     bond_mappings: &[SmilesBondMapping],
     fallback: usize,

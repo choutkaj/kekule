@@ -11,13 +11,6 @@ use super::source_stereo::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 
-/// A failure to publish interpreted chemistry.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum NormalizationError {
-    /// The source stereo cannot be represented.
-    SourceStereo(SourceStereoNormalizationError),
-}
-
 /// What publication did beyond canonicalizing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NormalizationReport {
@@ -182,38 +175,8 @@ impl std::error::Error for SourceStereoNormalizationError {
     }
 }
 
-impl fmt::Display for NormalizationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::SourceStereo(error) => write!(f, "{error}"),
-        }
-    }
-}
-
-impl std::error::Error for NormalizationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::SourceStereo(error) => std::error::Error::source(error),
-        }
-    }
-}
-
-impl NormalizationError {
-    pub(crate) fn atom_location_hint(&self) -> Option<AtomIndex> {
-        match self {
-            Self::SourceStereo(error) => error.atom_location_hint(),
-        }
-    }
-
-    pub(crate) fn bond_location_hint(&self) -> Option<BondIndex> {
-        match self {
-            Self::SourceStereo(error) => error.bond_location_hint(),
-        }
-    }
-}
-
 impl SourceStereoNormalizationError {
-    fn atom_location_hint(&self) -> Option<AtomIndex> {
+    pub(crate) fn atom_location_hint(&self) -> Option<AtomIndex> {
         self.issues.iter().find_map(|issue| match issue {
             SourceStereoNormalizationIssue::InvalidSourceBondMarkEndpoint { from, .. } => {
                 Some(*from)
@@ -234,7 +197,7 @@ impl SourceStereoNormalizationError {
         })
     }
 
-    fn bond_location_hint(&self) -> Option<BondIndex> {
+    pub(crate) fn bond_location_hint(&self) -> Option<BondIndex> {
         self.issues.iter().find_map(|issue| match issue {
             SourceStereoNormalizationIssue::MissingSourceBondMark { bond }
             | SourceStereoNormalizationIssue::InvalidSourceBondMarkEndpoint { bond, .. }
@@ -262,12 +225,11 @@ pub(crate) fn canonicalize_molecule_for_publication(
     molecule: &mut TopologyEditor,
     geometry: Option<&dyn crate::algorithms::AtomPositionSource>,
     source_stereo: &[SourceStereoBondMark],
-) -> Result<NormalizationReport, NormalizationError> {
+) -> Result<NormalizationReport, SourceStereoNormalizationError> {
     canonicalize_represented_chemistry(molecule);
     // Decoding marks must not see perception the rewrites have invalidated.
     molecule.clear_perception();
-    let report = normalize_source_stereo(molecule, geometry, source_stereo)
-        .map_err(NormalizationError::SourceStereo)?;
+    let report = normalize_source_stereo(molecule, geometry, source_stereo)?;
     // New stereo elements invalidate stereo perception; publication clears
     // all of it.
     molecule.clear_perception();

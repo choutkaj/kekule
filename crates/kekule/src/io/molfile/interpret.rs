@@ -15,8 +15,8 @@ use crate::algorithms::{
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
-    canonicalize_molecule_for_publication, NormalizationError, NormalizationWarning,
-    SourceStereoBondMark, SourceStereoBondMarkKind,
+    canonicalize_molecule_for_publication, NormalizationWarning, SourceStereoBondMark,
+    SourceStereoBondMarkKind, SourceStereoNormalizationError,
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
@@ -1511,7 +1511,7 @@ pub(super) fn molfile_coordinate_stereo(
 }
 
 fn canonicalization_error_location(
-    error: &NormalizationError,
+    error: &SourceStereoNormalizationError,
     atom_lines: &[SourceLocation],
     bond_lines: &[SourceLocation],
 ) -> Option<SourceLocation> {
