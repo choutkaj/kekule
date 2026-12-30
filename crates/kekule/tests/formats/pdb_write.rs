@@ -433,7 +433,7 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
 }
 
 #[test]
-fn interleaved_residues_are_written_each_in_one_run() {
+fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
     // Two methanols, the second's hydroxyl hydrogen between the first's
     // atoms: SMILES keeps the written atom order across its components.
     let topology = smiles::to_topology("[H]1.[H]2.O1C.O2C").unwrap();
@@ -459,11 +459,19 @@ fn interleaved_residues_are_written_each_in_one_run() {
     let structure =
         Structure::new(topology, Positions::from_angstrom(points.to_vec()).unwrap()).unwrap();
     let omit = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
-    let (written, _) = pdb::write(&structure, omit).unwrap();
+    let error = pdb::write(&structure, omit.clone()).unwrap_err();
+    assert_eq!(
+        error.format_detail::<PdbWriteErrorKind>(),
+        Some(&PdbWriteErrorKind::NonContiguousResidue {
+            atom: AtomIndex::new(2)
+        })
+    );
+    let (ordered, map) = structure.topology().in_hierarchy_order();
+    let ordered = structure.edited(ordered, &map, &[]).unwrap();
+    let (written, _) = pdb::write(&ordered, omit).unwrap();
     let reread = interpret(&written);
     let topology = reread.topology();
-    // Each methanol's atoms in atom order, the methanols in order of their
-    // first atom.
+    // Each methanol's atoms in atom order, the methanols in molecule order.
     let order = [0, 2, 3, 1, 4, 5];
     let read = topology
         .atom_ids()

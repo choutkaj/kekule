@@ -6,7 +6,7 @@ use kekule::formats::StructureInterpretation;
 use kekule::hydrogens::AddHydrogensOptions;
 use kekule::math::Point3;
 use kekule::mmcif;
-use kekule::pdb::{self, PdbSource, PdbWriteOptions};
+use kekule::pdb::{self, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::structure::Structure;
 use kekule::topology::{polymer, AtomIndex, TopologyEditor};
@@ -78,7 +78,7 @@ fn omit_hydrogens() -> PdbWriteOptions {
 }
 
 #[test]
-fn added_hydrogens_join_their_residue_in_atom_order() {
+fn added_hydrogens_join_their_residue_in_hierarchy_order() {
     let source = read(&entry(&[
         hetatm(1, "O", "HOH", 'A', 1, 0.0),
         hetatm(2, "O", "HOH", 'A', 2, 3.0),
@@ -86,6 +86,17 @@ fn added_hydrogens_join_their_residue_in_atom_order() {
     .into_structure();
     let oxygen = atom(&source.topology().edit(), 0);
     let (edited, _) = hydrogens_added(&source, &[oxygen]);
+    // The hydrogens follow the second water in atom order.
+    let error = pdb::write(&edited, omit_hydrogens()).unwrap_err();
+    assert!(
+        matches!(
+            error.format_detail::<PdbWriteErrorKind>(),
+            Some(PdbWriteErrorKind::NonContiguousResidue { .. })
+        ),
+        "{error}"
+    );
+    let (ordered, map) = edited.topology().in_hierarchy_order();
+    let edited = edited.edited(ordered, &map, &[]).unwrap();
     let (written, _) = pdb::write(&edited, omit_hydrogens()).unwrap();
     let residues = records(&written, "HETATM")
         .iter()
@@ -749,7 +760,6 @@ fn crambin_with_links_deleted() -> Structure {
 fn atoms_left_unbonded_that_readers_bond_are_reported() {
     use kekule::diagnostics::WriteOmission;
     use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
-    use kekule::pdb::PdbWriteErrorKind;
 
     let edited = crambin_with_links_deleted();
     // No record keeps the atoms apart, so writing fails by default.

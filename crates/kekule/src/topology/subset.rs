@@ -63,7 +63,7 @@ impl Topology {
 
     /// This topology with its atoms in hierarchy order: each residue's atoms
     /// in residue order, keeping their own order, then the atoms outside the
-    /// hierarchy in atom order. Bonds, residues, chains, stereo, and
+    /// hierarchy molecule by molecule, in molecule order. Bonds, residues, chains, stereo, and
     /// properties are kept; only atom indices change, as the map says, and
     /// [`Geometry::remap`](crate::structure::Geometry::remap) carries
     /// coordinates through it. Formats that group records by residue, such
@@ -88,11 +88,16 @@ impl Topology {
             );
             atoms[start..].sort_unstable();
         }
-        atoms.extend(
-            (0..self.atom_count())
-                .map(AtomIndex::from_index)
-                .filter(|&atom| self.hierarchy.atom_residue(atom).is_none()),
-        );
+        for molecule in self.molecules() {
+            let start = atoms.len();
+            atoms.extend(
+                molecule
+                    .atoms()
+                    .iter()
+                    .filter(|&&atom| self.hierarchy.atom_residue(atom).is_none()),
+            );
+            atoms[start..].sort_unstable();
+        }
         let (mut topology, map) = self
             .induced(&atoms)
             .expect("a reordering cuts no bond and adds no atom");

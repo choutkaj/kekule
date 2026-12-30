@@ -423,9 +423,11 @@ fn a_residue_whose_atoms_another_residue_interleaves_fails_in_pdb_until_ordered(
     );
 
     let (ordered, provenance) = in_hierarchy_order(&edited, &provenance);
+    // `CG` is no atom of the alanine template, so readers do not fix the
+    // count of its carbonyl carbon.
     let (text, _) = pdb::write(
         PdbSource::structure(&ordered).with_provenance(std::slice::from_ref(&provenance)),
-        PdbWriteOptions::default(),
+        PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit),
     )
     .unwrap();
     let read = read_pdb(&text);
