@@ -11,23 +11,25 @@ use crate::molecule::BondOrder;
 use super::altloc::{inventory, source::conformations};
 use super::assemblies::read_mmcif_assemblies;
 use super::atom_site::{
-    coordinate_model_ids, optional, optional_i32, read_asym_entities, read_atom_rows,
-    read_entity_types, require_atoms, required, row_error, AtomRow,
+    atom_site_table, coordinate_model_ids, optional, optional_i32, read_asym_entities,
+    read_atom_rows, read_entity_types, require_atoms, required, row_error, AtomRow,
 };
 use super::connections::{
     AuthorConnectionSelector, ConnectionPartnerSelector, DeclaredBond, DeclaredOrder,
     LabelConnectionSelector, PartnerSpec,
 };
 use super::connectivity::{load_templates, ConnectivityCatalog};
-use super::crystal::{asymmetric_unit_operations, block_crystal, stated_copy, CopyNames};
+use super::crystal::{
+    block_crystal, block_space_groups, cell_number, stated_copy, CopyNames, CELL_TAGS,
+};
 use super::sequences::read_polymer_entities;
 use super::structure_set::{interpret_models, no_coordinate_models};
 use super::types::{
-    structure_set_error, CellOmissionReason, ConflictingSelector, ConnectionResolutionReason,
-    ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    structure_set_error, ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions,
+    StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
+    StructureSetInterpretOptions, StructureSetInterpretation,
 };
-use super::{interpret_source, stated_cell, AltLocResidue, SourceContent, UnknownElementPolicy};
+use super::{interpret_source, source_cell, AltLocResidue, SourceContent, UnknownElementPolicy};
 
 pub(crate) fn interpret_mmcif(
     document: &MmcifDocument,
@@ -104,13 +106,7 @@ pub(crate) fn alternate_location_inventory(
 ) -> Result<Vec<AltLocResidue>, FormatError> {
     let entities = read_entity_types(block)?;
     let asym = read_asym_entities(block)?;
-    let table = block.category("_atom_site")?.ok_or_else(|| {
-        structure_error(
-            DiagnosticKind::Inconsistent,
-            None,
-            "The data block has no _atom_site category.",
-        )
-    })?;
+    let table = atom_site_table(block)?;
     let rows = read_atom_rows(
         &table,
         &entities,
@@ -164,13 +160,7 @@ fn mmcif_source(
     poll(cancellation)?;
     let entities = read_entity_types(block)?;
     let asym_entities = read_asym_entities(block)?;
-    let atom_table = block.category("_atom_site")?.ok_or_else(|| {
-        structure_error(
-            DiagnosticKind::Inconsistent,
-            None,
-            "The data block has no _atom_site category.",
-        )
-    })?;
+    let atom_table = atom_site_table(block)?;
     if atom_table.row_count() == 0 {
         return Err(structure_error(
             DiagnosticKind::Inconsistent,
@@ -224,10 +214,7 @@ fn mmcif_source(
     })
 }
 
-/// The periodic cell of the block's coordinates: `_cell` when it is a whole
-/// unit cell under [`stated_cell`]'s rule and `crystal`, the block's, has
-/// no operation but the identity, with the space group that makes stated
-/// parameters no cell.
+/// The block's `_cell` as a [`source_cell`] under `crystal`, the block's.
 fn read_cell(
     block: &MmcifBlock,
     crystal: Option<&Crystal>,
@@ -236,79 +223,34 @@ fn read_cell(
         return Ok((None, None));
     };
     let mut parameters = [None; 6];
-    let mut stated = None;
-    for (parameter, tag) in parameters.iter_mut().zip([
-        "_cell.length_a",
-        "_cell.length_b",
-        "_cell.length_c",
-        "_cell.angle_alpha",
-        "_cell.angle_beta",
-        "_cell.angle_gamma",
-    ]) {
+    for (parameter, tag) in parameters.iter_mut().zip(CELL_TAGS) {
         let Some(text) = optional(&table, 0, tag) else {
             continue;
         };
-        stated.get_or_insert_with(|| table.value(0, tag).expect("stated value").location());
-        // A standard uncertainty may follow in parentheses, as in `54.21(3)`.
-        let number = text.split_once('(').map_or(text, |(number, _)| number);
-        *parameter = Some(
-            number
-                .parse::<f64>()
-                .ok()
-                .filter(|value| value.is_finite())
-                .ok_or_else(|| {
-                    row_error(
-                        &table,
-                        0,
-                        DiagnosticKind::InvalidValue,
-                        format!("The {tag} value {text:?} is not a number."),
-                    )
-                })?,
-        );
+        *parameter = Some(cell_number(text).ok_or_else(|| {
+            row_error(
+                &table,
+                0,
+                DiagnosticKind::InvalidValue,
+                format!("The {tag} value {text:?} is not a number."),
+            )
+        })?);
     }
     // A `_cell` that states no lengths or angles omits nothing.
-    if stated.is_none() {
+    if parameters.iter().all(Option::is_none) {
         return Ok((None, None));
     }
-    let mut space_groups = Vec::new();
-    for tag in [
-        "_symmetry.space_group_name_H-M",
-        "_space_group.name_H-M_alt",
-    ] {
-        let category = tag.split_once('.').expect("qualified tag").0;
-        if let Some(table) = block.category(category)? {
-            if let Some(name) = optional(&table, 0, tag) {
-                let location = table.value(0, tag).expect("stated value").location();
-                space_groups.push((name.to_owned(), location));
-            }
-        }
-    }
-    let names = space_groups
-        .iter()
-        .map(|(name, _)| name.as_str())
-        .collect::<Vec<_>>();
-    match stated_cell(parameters, &names) {
-        Ok(Ok(cell)) => match asymmetric_unit_operations(crystal) {
-            None => Ok((Some(cell), None)),
-            // The coordinates are the asymmetric unit under the listed
-            // operations, whose cell translates alone are not the crystal.
-            Some(_) => Ok((None, None)),
-        },
-        Ok(Err(reason)) => {
-            let space_group = match reason {
-                CellOmissionReason::SpaceGroup(name) => Some(name),
-                _ => None,
-            };
-            Ok((None, space_group))
-        }
-        Err(error) => Err(row_error(
+    let space_groups = block_space_groups(block)?;
+    let names = space_groups.iter().map(String::as_str).collect::<Vec<_>>();
+    source_cell(parameters, &names, crystal).map_err(|error| {
+        row_error(
             &table,
             0,
             DiagnosticKind::InvalidValue,
             "The _cell is not a valid periodic cell.",
         )
-        .with_source(error)),
-    }
+        .with_source(error)
+    })
 }
 
 pub(super) fn polymer_asym_order(
@@ -405,15 +347,9 @@ fn connection_partner(
     copies: &CopyNames,
 ) -> Result<PartnerSpec, FormatError> {
     let symmetry_tag = format!("_struct_conn.ptnr{partner}_symmetry");
-    let symmetry = optional(table, row, &symmetry_tag);
-    let copy = match stated_copy(symmetry, copies) {
-        None => None,
-        Some(Ok(copy)) => Some(copy),
-        Some(Err(())) => {
-            return Ok(Err(ConnectionResolutionReason::UnsupportedSymmetry {
-                symmetry: symmetry.unwrap_or_default().to_owned(),
-            }));
-        }
+    let copy = match stated_copy(optional(table, row, &symmetry_tag), copies) {
+        Ok(copy) => copy,
+        Err(reason) => return Ok(Err(reason)),
     };
 
     let label_alt_tag = format!("_struct_conn.ptnr{partner}_label_alt_id");

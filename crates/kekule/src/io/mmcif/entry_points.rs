@@ -1,5 +1,6 @@
 //! The public mmCIF entry points that `crate::mmcif` re-exports.
 
+use super::write::write_mmcif_to;
 use crate::cif::{MmcifDocument, MmcifParseOptions};
 use crate::diagnostics::FormatError;
 use crate::io::{MmcifBlockSource, MmcifWriteOptions};
@@ -59,7 +60,11 @@ pub fn parse_reader(
 /// between residues or without a metal, and the bonds of components whose
 /// residues differ. Reading the block back
 /// gives every bond with its order, though bonds may come back in another
-/// order within a molecule. Each partner is selected by label and author
+/// order within a molecule, and residues in the order of their first atoms,
+/// so a residue whose atoms an edit appends reads back after its chain's other
+/// residues;
+/// [`Topology::in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order)
+/// puts the atoms in chain order first. Each partner is selected by label and author
 /// sequence numbers, so that waters of one asym are told apart.
 ///
 /// Metal coordination between residues is no bond of the structure: the
@@ -96,7 +101,10 @@ pub fn write<'a, B: Into<MmcifBlockSource<'a>>>(
     blocks: impl IntoIterator<Item = B>,
     options: MmcifWriteOptions,
 ) -> Result<(String, crate::diagnostics::WriteReport), FormatError> {
-    crate::io::write_mmcif(blocks, options)
+    let mut output = Vec::new();
+    let report = write_mmcif_to(&mut output, blocks, options)?;
+    let text = String::from_utf8(output).expect("mmCIF writer emits UTF-8");
+    Ok((text, report))
 }
 
 /// Streams the blocks [`write()`] would return and returns its report.
@@ -115,5 +123,5 @@ pub fn write_to<'a, B: Into<MmcifBlockSource<'a>>>(
     blocks: impl IntoIterator<Item = B>,
     options: MmcifWriteOptions,
 ) -> Result<crate::diagnostics::WriteReport, FormatError> {
-    crate::io::write_mmcif_to(writer, blocks, options)
+    write_mmcif_to(writer, blocks, options)
 }

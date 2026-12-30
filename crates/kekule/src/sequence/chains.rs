@@ -4,10 +4,9 @@ use std::collections::HashMap;
 
 use super::codes::{
     covalent_components, is_trace, linking_kind, residue_component, residue_components,
-    residue_unknown, unknown_code, CodeSources, ResidueCode,
+    residue_unknown, unknown_code, ResidueCode,
 };
 use super::SequenceOptions;
-use crate::ccd::{ComponentLinking, TemplateSources};
 use crate::topology::polymer::PolymerKind;
 use crate::topology::{ChainIndex, ResidueIndex, Topology};
 
@@ -73,10 +72,7 @@ impl ChainMonomer {
 /// Water, ions, ligands and free monomers a chain holds are left out
 /// ([`residue_code`](super::residue_code)).
 pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<ChainSequence> {
-    let sources = CodeSources::new(
-        None,
-        TemplateSources::of_caller(options.components().map(AsRef::as_ref)),
-    );
+    let sources = options.sources();
     let mut known =
         HashMap::<(&str, Option<&'static str>), Option<(ResidueCode, PolymerKind)>>::new();
     // The code, kind, and covalent components of each residue whose
@@ -93,7 +89,10 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
             .entry((component, unknown))
             .or_insert_with(|| {
                 let code = sources.code(component, unknown)?;
-                let kind = monomer_kind(sources.linking(component), residue_kind)?;
+                let kind = sources
+                    .linking(component)
+                    .and_then(linking_kind)
+                    .or(residue_kind)?;
                 Some((code, kind))
             })
             .clone();
@@ -139,13 +138,4 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
         }
     }
     sequences
-}
-
-/// The kind of a monomer: its component's polymer linkage, else its
-/// residue's polymer kind.
-fn monomer_kind(
-    linking: Option<ComponentLinking>,
-    residue: Option<PolymerKind>,
-) -> Option<PolymerKind> {
-    linking.and_then(linking_kind).or(residue)
 }

@@ -120,15 +120,19 @@ impl AtomSiteFields {
     }
 }
 
-pub(super) fn coordinate_model_ids(block: &MmcifBlock) -> Result<Vec<String>, FormatError> {
-    let table = block.category("_atom_site")?.ok_or_else(|| {
+/// The block's `_atom_site` category, which it must have.
+pub(super) fn atom_site_table<'a>(block: &'a MmcifBlock) -> Result<MmcifCategory<'a>, FormatError> {
+    block.category("_atom_site")?.ok_or_else(|| {
         structure_error(
             DiagnosticKind::Inconsistent,
             None,
             "The data block has no _atom_site category.",
         )
-    })?;
-    let table = &table;
+    })
+}
+
+pub(super) fn coordinate_model_ids(block: &MmcifBlock) -> Result<Vec<String>, FormatError> {
+    let table = &atom_site_table(block)?;
     let model_num = Field::resolve(table, "_atom_site.pdbx_PDB_model_num");
     let mut seen = BTreeSet::new();
     let mut models = Vec::new();
@@ -496,6 +500,22 @@ pub(super) fn required<'a>(
             DiagnosticKind::InvalidValue,
             Some(value.line()),
             format!("The required {tag} is missing."),
+        )
+    })
+}
+
+pub(super) fn required_i32(
+    table: &MmcifCategory<'_>,
+    row: usize,
+    key: impl FieldKey,
+) -> Result<i32, FormatError> {
+    let text = required(table, row, key)?;
+    text.parse().map_err(|_| {
+        row_error(
+            table,
+            row,
+            DiagnosticKind::InvalidValue,
+            format!("The {} value {text:?} is not a whole number.", key.tag()),
         )
     })
 }

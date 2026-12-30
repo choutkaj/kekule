@@ -22,6 +22,10 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- `Topology::in_hierarchy_order` returns the topology with each residue's
+  atoms in residue order, and the `EditMap` that `Geometry::remap` and
+  `StructureProvenance::follow_edit` take, so an edited structure writes to
+  PDB.
 - `Element::display_radius` gives the van der Waals radius molecular
   graphics draws an element with (Bondi–Mantina, else Bondi, else Alvarez),
   which structure validation now uses; `AtomView::is_polar_hydrogen` tells a
@@ -1781,6 +1785,14 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Fixed
 
+- The PDB writer writes atoms in topology order again and fails with
+  `PdbWriteErrorKind::NonContiguousResidue` for a residue whose atoms are
+  not consecutive, as an edit that appends atoms to a residue leaves it,
+  instead of regrouping its records.
+- The PDB writer names the atoms of a water outside the hierarchy, such as
+  one built from SMILES, `O`, `H1` and `H2`, as the mmCIF writer does, so it
+  reads back; the generated names `H1`, `O2` and `H3` failed against the
+  `HOH` template.
 - A ring fused onto atoms the same placement draft added takes their fixed
   hydrogen counts down, as it does at the draft's source atoms, so a
   one-draft build no longer leaves them over-valent.

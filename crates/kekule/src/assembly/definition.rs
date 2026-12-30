@@ -25,10 +25,7 @@ pub(crate) fn is_rotation(rotation: Matrix3, tolerance: f64) -> bool {
 }
 
 /// One biological assembly a source states: copies of its chains, each
-/// placed by an operation, such as a virus capsid from 60 point-symmetry
-/// operators or a dimer from a crystal's two-fold axis.
-///
-/// [`Self::to_structure`] builds it from the interpreted structure.
+/// placed by an operation. [`Self::to_structure`] builds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Assembly {
     pub(crate) id: String,
@@ -182,8 +179,7 @@ impl AssemblyOperation {
     }
 }
 
-/// Operations compare entry by entry, bit for bit, so an operation equals
-/// itself and its decoded copy.
+/// Operations compare entry by entry, bit for bit.
 impl PartialEq for AssemblyOperation {
     fn eq(&self, other: &Self) -> bool {
         let bits = |rotation: Matrix3, translation: Vector3| {

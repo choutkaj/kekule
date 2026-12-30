@@ -1,12 +1,10 @@
 //! Structural mmCIF parsing, interpretation, and writing.
 //!
-//! Data blocks are independent interpretation scopes. One selected coordinate
-//! model naturally produces a [`crate::structure::Structure`], while compatible
-//! coordinate models from one block may produce a
-//! [`crate::structure::StructureSet`]. Ordinary writing derives mmCIF entity kinds
-//! from canonical topology classification; source reports and explicit
-//! classifications remain available for faithful round trips and expert
-//! overrides.
+//! Each data block is interpreted on its own: one selected coordinate model
+//! gives a [`crate::structure::Structure`], and the compatible coordinate
+//! models of one block a [`crate::structure::StructureSet`]. Writers derive
+//! entity kinds from canonical topology classification unless a source
+//! carries its provenance or explicit classifications.
 //!
 //! Interpretation keeps selected `_atom_site` rows in source order as atom
 //! order, and writers emit `_atom_site` rows in atom order, so coordinate

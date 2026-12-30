@@ -10,24 +10,11 @@ use crate::units::{Angle, Length};
 /// Defaults: atoms clash closer than 60 % of the sum of their van der Waals
 /// radii, or 75 % of the sum of their covalent radii where one is a metal; a
 /// bond is reported beyond 25 % of its ideal length either way, and an
-/// angle beyond 25° of its ideal. Good crystal structures stay within them:
-/// localized aromatic and peptide bonds, carboxylates, riding hydrogens,
-/// short hydrogen bonds, and metal coordination included. The van der
-/// Waals fraction lies below the shortest contacts of a hydrogen bond, and
-/// the covalent one below metal–ligand distances, which are near the sum of
-/// the covalent radii.
-///
-/// An atom of a polymer is reported only above every valence of its element
-/// and charge, since a deposited structure leaves atoms short of valence
-/// beside the residues it lacks.
-/// [`Self::with_open_polymer_valences_reported`] reports those too, for a
-/// structure that is meant to be complete.
-///
-/// A hydrogen bond brings a polar hydrogen within 1.5–1.6 Å of its
-/// acceptor, about 0.57 of the sum of their van der Waals radii, so short
-/// hydrogen bonds such as a water's to a carboxylate are clashes by default.
-/// [`Self::with_hydrogen_bond_allowance`] lets a donor and an acceptor
-/// overlap further, as MolProbity's Probe does.
+/// angle beyond 25° of its ideal. Good crystal structures stay within them,
+/// except that a hydrogen bond brings a polar hydrogen within 1.5–1.6 Å of
+/// its acceptor, about 0.57 of the sum of their van der Waals radii: short
+/// hydrogen bonds are clashes unless
+/// [`Self::with_hydrogen_bond_allowance`] sets an allowance.
 ///
 /// ```
 /// use kekule::structure::validation::ValidationOptions;
@@ -45,11 +32,9 @@ pub struct ValidationOptions {
     clash_fraction: f64,
     metal_clash_fraction: f64,
     bond_tolerance: f64,
-    /// In rad.
-    angle_tolerance: f64,
+    angle_tolerance: Angle,
     open_polymer_valences_reported: bool,
-    /// In nm.
-    hydrogen_bond_allowance: Option<f64>,
+    hydrogen_bond_allowance: Option<Length>,
 }
 
 impl Default for ValidationOptions {
@@ -58,7 +43,7 @@ impl Default for ValidationOptions {
             clash_fraction: 0.6,
             metal_clash_fraction: 0.75,
             bond_tolerance: 0.25,
-            angle_tolerance: 25.0_f64.to_radians(),
+            angle_tolerance: Angle::from_degrees(25.0),
             open_polymer_valences_reported: false,
             hydrogen_bond_allowance: None,
         }
@@ -120,7 +105,7 @@ impl ValidationOptions {
     /// An angle is reported when it differs from the nearest ideal angle of
     /// its centre's shape by more than this; default 25°.
     pub const fn angle_tolerance(&self) -> Angle {
-        Angle::from_radians(self.angle_tolerance)
+        self.angle_tolerance
     }
 
     /// Sets [`Self::angle_tolerance`].
@@ -130,19 +115,13 @@ impl ValidationOptions {
     /// [`ValidationError::InvalidOption`] for a tolerance that is not from 0°
     /// to 180°.
     pub fn with_angle_tolerance(mut self, tolerance: Angle) -> Result<Self, ValidationError> {
-        self.angle_tolerance = match tolerance.as_radians() {
-            value if (0.0..=std::f64::consts::PI).contains(&value) => value,
-            _ => {
-                return Err(ValidationError::InvalidOption(
-                    ValidationOption::AngleTolerance,
-                ))
-            }
-        };
+        if !(0.0..=std::f64::consts::PI).contains(&tolerance.as_radians()) {
+            return Err(ValidationError::InvalidOption(
+                ValidationOption::AngleTolerance,
+            ));
+        }
+        self.angle_tolerance = tolerance;
         Ok(self)
-    }
-
-    pub(super) const fn angle_tolerance_radians(&self) -> f64 {
-        self.angle_tolerance
     }
 
     /// Whether an atom of a polymer (a protein, a nucleic acid, a
@@ -153,21 +132,12 @@ impl ValidationOptions {
         self.open_polymer_valences_reported
     }
 
-    /// Sets [`Self::open_polymer_valences_reported`].
-    ///
-    /// Report them in a structure that is meant to be complete, such as the
-    /// output of a preparation or a file a modelling program wrote: there
-    /// an atom short of valence is a chain end left open, as at a break
-    /// that no cap closes. A deposited structure has such atoms beside the
-    /// residues its model lacks, on both sides of a chain break and at the
-    /// first and last residue of a chain modelled short of its sequence,
-    /// and at a chain end that lacks an atom, as the terminal oxygen of a
-    /// last residue.
-    ///
-    /// An implicit hydrogen counts toward a valence like any other, so an
-    /// atom is not reported for a hydrogen that is not an atom of the
-    /// structure: Kekule's readers count a hydrogen that a residue's model
-    /// lacks on its atom.
+    /// Sets [`Self::open_polymer_valences_reported`]. Report them in a
+    /// structure meant to be complete, such as the output of a preparation,
+    /// where an atom short of valence is a chain end left open; a deposited
+    /// structure has such atoms beside every residue or atom its model lacks.
+    /// An implicit hydrogen counts toward a valence, and readers count a
+    /// hydrogen a residue's model lacks on its atom.
     ///
     /// ```
     /// use kekule::structure::validation::ValidationOptions;
@@ -185,13 +155,8 @@ impl ValidationOptions {
     }
 
     /// How much closer than its least distance a hydrogen-bond donor and
-    /// acceptor may come before they clash, in nm;
-    /// default `None`, no allowance.
-    pub fn hydrogen_bond_allowance(&self) -> Option<Length> {
-        self.hydrogen_bond_allowance.map(Length::from_nm)
-    }
-
-    pub(super) const fn hydrogen_bond_allowance_nanometers(&self) -> Option<f64> {
+    /// acceptor may come before they clash; default `None`, no allowance.
+    pub const fn hydrogen_bond_allowance(&self) -> Option<Length> {
         self.hydrogen_bond_allowance
     }
 
@@ -242,17 +207,12 @@ impl ValidationOptions {
         mut self,
         allowance: Option<Length>,
     ) -> Result<Self, ValidationError> {
-        self.hydrogen_bond_allowance = match allowance {
-            None => None,
-            Some(allowance) => match allowance.as_nm() {
-                value if value.is_finite() && value >= 0.0 => Some(value),
-                _ => {
-                    return Err(ValidationError::InvalidOption(
-                        ValidationOption::HydrogenBondAllowance,
-                    ))
-                }
-            },
-        };
+        if allowance.is_some_and(|allowance| !(allowance.is_finite() && allowance.as_nm() >= 0.0)) {
+            return Err(ValidationError::InvalidOption(
+                ValidationOption::HydrogenBondAllowance,
+            ));
+        }
+        self.hydrogen_bond_allowance = allowance;
         Ok(self)
     }
 }

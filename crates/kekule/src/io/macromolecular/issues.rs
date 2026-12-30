@@ -210,12 +210,9 @@ impl Finding {
                 subjects.residues.push(residue);
                 subjects.location_line = Some(*source_line);
             }
-            Self::ResidueAlternativeOmitted {
-                residue, reason, ..
-            } => {
+            Self::ResidueAlternativeOmitted { residue, kept, .. } => {
                 subjects.residues.push(residue);
-                let super::altloc::ResidueAlternativeReason::PlaceTaken { residue, .. } = reason;
-                subjects.residues.push(residue);
+                subjects.residues.push(&kept.residue);
             }
             Self::AlternateLocationIncomplete {
                 residue,

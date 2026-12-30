@@ -110,6 +110,12 @@ impl SequenceOptions {
         self.components = components;
         self
     }
+
+    /// The caller's library, then the bundled templates and the dictionary's
+    /// codes.
+    pub(super) fn sources(&self) -> CodeSources<'_> {
+        CodeSources::new(None, TemplateSources::of_caller(self.components.as_deref()))
+    }
 }
 
 /// The code of the component `id` when it links into a polypeptide or a
@@ -117,21 +123,14 @@ impl SequenceOptions {
 /// any other component, or one no library knows. A residue of the component
 /// has the code only as a monomer of a polymer ([`residue_code`]).
 pub fn component_code(id: &str, options: &SequenceOptions) -> Option<ResidueCode> {
-    CodeSources::new(
-        None,
-        TemplateSources::of_caller(options.components.as_deref()),
-    )
-    .code(id, None)
+    options.sources().code(id, None)
 }
 
 /// The code of a monomer of a polymer, from its component; an amino acid or
 /// nucleotide whose component has no code takes the unknown, `X` or `N`.
 /// `None` for other residues, such as ligands and free monomers.
 pub fn residue_code(residue: ResidueView<'_>, options: &SequenceOptions) -> Option<ResidueCode> {
-    let sources = CodeSources::new(
-        None,
-        TemplateSources::of_caller(options.components.as_deref()),
-    );
+    let sources = options.sources();
     let code = candidate_code(&sources, residue)?;
     let in_polymer = residue.label_seq_id().is_some()
         || is_trace(residue)
@@ -141,10 +140,7 @@ pub fn residue_code(residue: ResidueView<'_>, options: &SequenceOptions) -> Opti
 
 /// The code of a residue whose component is a monomer's, whether or not it is
 /// part of a polymer.
-pub(super) fn candidate_code(
-    sources: &CodeSources<'_>,
-    residue: ResidueView<'_>,
-) -> Option<ResidueCode> {
+fn candidate_code(sources: &CodeSources<'_>, residue: ResidueView<'_>) -> Option<ResidueCode> {
     sources.code(residue_component(residue), residue_unknown(residue))
 }
 

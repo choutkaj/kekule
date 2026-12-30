@@ -28,6 +28,9 @@ use crate::topology::TopologyEditor;
 
 use crate::io::macromolecular as raw;
 
+use super::atom_site::{optional, required, required_i32, row_error};
+use super::build::graph_error;
+
 use crate::io::residue_bonds::inference::{
     adjacent_residues, atom_evidence, leaves_out_hydrogen, match_template, polymer_sides,
     template_bond, undeclared_link, BondedAtom, DonorBonds, Mismatch, PolymerPlace, PolymerSides,
@@ -140,7 +143,7 @@ pub(super) fn complete_editor_connectivity<'a>(
     let residues = residue_atoms(atoms, cancellation)?;
     resolver.resolve(residues, listed)?;
     raw::poll(cancellation)?;
-    localize_source_aromatic_bonds(editor, &source_aromatic_bonds).map_err(interpret_error)
+    localize_source_aromatic_bonds(editor, &source_aromatic_bonds).map_err(graph_error)
 }
 
 /// The bond of `candidate`, a template or one of its variants, between the
@@ -727,7 +730,7 @@ impl<'r> Resolver<'r, '_> {
                     let stated = self
                         .graph
                         .require_bond_between(left, right)
-                        .map_err(interpret_error)?
+                        .map_err(graph_error)?
                         .is_some()
                         || listed.iter().any(|listed| {
                             !listed.unstated_metal_bond
@@ -899,10 +902,7 @@ impl<'r> Resolver<'r, '_> {
         let mut ids = Vec::with_capacity(residue.sites.len());
         let mut atoms = Vec::with_capacity(residue.sites.len());
         for site in &residue.sites {
-            let atom = self
-                .graph
-                .require_atom(site.atom)
-                .map_err(interpret_error)?;
+            let atom = self.graph.require_atom(site.atom).map_err(graph_error)?;
             index.insert(site.atom, atoms.len());
             ids.push(site.atom);
             atoms.push(SiteAtom {
@@ -968,7 +968,7 @@ impl<'r> Resolver<'r, '_> {
                     ),
                 )
                 .exceeding(limit),
-                other => interpret_error(other),
+                other => graph_error(other),
             },
         )?;
         let mut valence = vec![0_usize; atoms.len()];
@@ -978,7 +978,7 @@ impl<'r> Resolver<'r, '_> {
             if assignment.order(bond).is_some() {
                 self.graph
                     .set_bond_order(bond_ids[bond], order)
-                    .map_err(interpret_error)?;
+                    .map_err(graph_error)?;
                 multiple_bonds += usize::from(order != BondOrder::Single);
             }
             for atom in site.atoms {
@@ -996,7 +996,7 @@ impl<'r> Resolver<'r, '_> {
             let mut state = self
                 .graph
                 .require_atom_mut(site.atom)
-                .map_err(interpret_error)?;
+                .map_err(graph_error)?;
             let declaration = hydrogen_declaration(&state, charge, valence[atom], hydrogens);
             state.set_formal_charge(charge);
             state.set_hydrogens(declaration);
@@ -1091,22 +1091,19 @@ impl<'r> Resolver<'r, '_> {
     /// table apply, else those of the complete Chemical Component Dictionary
     /// ([`Self::dictionary_charges`]), whose neutral acid hydroxyls then take
     /// their pH 7 state where the bonds state orders; a `?` in either is
-    /// reported. Otherwise charges follow from bonds ([`implied_charges`]).
-    /// A source can state bond orders but no charges, as the component
-    /// tables of wwPDB entry files do. A neutral atom with more bonds than its valence allows, such as
-    /// the methylated N7 of 7-methylguanosine, takes the charge that makes
-    /// its valence valid, +1 before -1, and an onium centre, such as a sulfur
+    /// reported. Otherwise charges follow from bonds ([`implied_charges`]):
+    /// a neutral atom with more bonds than its valence allows, such as the
+    /// methylated N7 of 7-methylguanosine, takes the charge that makes its
+    /// valence valid, +1 before -1, and an onium centre, such as a sulfur
     /// bonded to three carbons, takes +1 rather than a hydrogen. A singly
     /// bonded chalcogen or boron neighbor of either takes -1 with its +1, as
     /// the oxygen of DMSO drawn with a single bond. An onium centre without
     /// such a neighbor stays neutral when some of the residue's bonds have
-    /// no stated order: they come from atom distances
-    /// ([`raw::Finding::ResidueBondsInferred`]) or from
-    /// records without orders
-    /// ([`raw::Finding::ResidueBondOrdersUnstated`]), which
-    /// then lists it. Metal donors ([`is_metal_donor`]) take no hydrogens. Stated
-    /// charges are kept. Alkali, alkaline-earth, and p-block metals at a
-    /// valence their element does not allow are reported.
+    /// no stated order ([`raw::Finding::ResidueBondsInferred`],
+    /// [`raw::Finding::ResidueBondOrdersUnstated`]), which then lists it.
+    /// Metal donors ([`is_metal_donor`]) take no hydrogens. Alkali,
+    /// alkaline-earth, and p-block metals at a valence their element does
+    /// not allow are reported.
     fn assign_implied_charges(&mut self, residue: &ResidueAtoms) -> Result<(), FormatError> {
         let id = residue.key.id(self.model_id);
         let component_id = normalized(&residue.key.component_id);
@@ -1156,7 +1153,7 @@ impl<'r> Resolver<'r, '_> {
                     Some(charge) => {
                         self.graph
                             .require_atom_mut(site.atom)
-                            .map_err(interpret_error)?
+                            .map_err(graph_error)?
                             .set_formal_charge(charge);
                         if block_charge.is_none() {
                             dictionary_charged.push((site.name.clone(), charge));
@@ -1166,10 +1163,7 @@ impl<'r> Resolver<'r, '_> {
                 }
                 continue;
             }
-            let atom = self
-                .graph
-                .require_atom(site.atom)
-                .map_err(interpret_error)?;
+            let atom = self.graph.require_atom(site.atom).map_err(graph_error)?;
             let charges = match implied_charges(self.graph.graph(), site.atom, atom, may_charge) {
                 None => continue,
                 Some(ImpliedCharges::Onium) if unstated_orders.is_some() => {
@@ -1185,7 +1179,7 @@ impl<'r> Resolver<'r, '_> {
             for (atom, charge) in charges {
                 self.graph
                     .require_atom_mut(atom)
-                    .map_err(interpret_error)?
+                    .map_err(graph_error)?
                     .set_formal_charge(charge);
                 let name = &residue.site(atom).expect("charged atoms are sites").name;
                 charged_atoms.push((name.clone(), charge));
@@ -1206,7 +1200,7 @@ impl<'r> Resolver<'r, '_> {
                 {
                     self.graph
                         .require_atom_mut(site.atom)
-                        .map_err(interpret_error)?
+                        .map_err(graph_error)?
                         .set_formal_charge(-1);
                     deprotonated = true;
                 }
@@ -1222,23 +1216,17 @@ impl<'r> Resolver<'r, '_> {
         let mut incomplete = false;
         let mut donors = Vec::new();
         for site in &residue.sites {
-            let atom = self
-                .graph
-                .require_atom(site.atom)
-                .map_err(interpret_error)?;
+            let atom = self.graph.require_atom(site.atom).map_err(graph_error)?;
             if is_metal_donor(self.graph.graph(), site.atom, atom) {
                 self.graph
                     .require_atom_mut(site.atom)
-                    .map_err(interpret_error)?
+                    .map_err(graph_error)?
                     .set_hydrogens(ImplicitHydrogens::Fixed(0));
                 donors.push(site.name.clone());
             }
         }
         for site in &residue.sites {
-            let atom = self
-                .graph
-                .require_atom(site.atom)
-                .map_err(interpret_error)?;
+            let atom = self.graph.require_atom(site.atom).map_err(graph_error)?;
             if let Some(valence) = incomplete_metal_valence(self.graph.graph(), site.atom, atom) {
                 incomplete = true;
                 self.issues.push(raw::Finding::MetalValenceIncomplete {
@@ -1477,7 +1465,7 @@ impl<'r> Resolver<'r, '_> {
             if self
                 .graph
                 .require_bond_between(left, right)
-                .map_err(interpret_error)?
+                .map_err(graph_error)?
                 .is_some()
             {
                 continue;
@@ -1562,7 +1550,7 @@ impl<'r> Resolver<'r, '_> {
             if self
                 .graph
                 .require_bond_between(left, right)
-                .map_err(interpret_error)?
+                .map_err(graph_error)?
                 .is_some()
             {
                 continue;
@@ -1604,7 +1592,7 @@ impl<'r> Resolver<'r, '_> {
             if self
                 .graph
                 .require_bond_between(left, right)
-                .map_err(interpret_error)?
+                .map_err(graph_error)?
                 .is_some()
             {
                 continue;
@@ -1668,7 +1656,7 @@ impl<'r> Resolver<'r, '_> {
                 for (id, bond) in self
                     .graph
                     .require_incident_bonds(donor)
-                    .map_err(interpret_error)?
+                    .map_err(graph_error)?
                 {
                     let partner = bond.other_atom(donor);
                     if pairs.contains(&[donor.min(partner), donor.max(partner)]) {
@@ -1677,7 +1665,7 @@ impl<'r> Resolver<'r, '_> {
                         bonds.add(bond.order(), self.source_aromatic_bonds.contains(&id));
                     }
                 }
-                let atom = self.graph.require_atom(donor).map_err(interpret_error)?;
+                let atom = self.graph.require_atom(donor).map_err(graph_error)?;
                 match bonds.reading(atom, hydrogens) {
                     None => aromatic.push(pair),
                     Some(MetalBondReading::Covalent) => {}
@@ -1696,11 +1684,11 @@ impl<'r> Resolver<'r, '_> {
                 let bond = self
                     .graph
                     .require_bond_between(left, right)
-                    .map_err(interpret_error)?
+                    .map_err(graph_error)?
                     .expect("an unstated metal bond was added");
                 self.graph
                     .set_bond_order(bond, BondOrder::Dative)
-                    .map_err(interpret_error)?;
+                    .map_err(graph_error)?;
             }
             if unstated > 0 {
                 self.issues.push(raw::Finding::MetalBondsUnstated {
@@ -1723,7 +1711,7 @@ impl<'r> Resolver<'r, '_> {
     ) -> Result<Option<bool>, FormatError> {
         let mut aromatic = BTreeSet::new();
         for &id in self.source_aromatic_bonds.iter() {
-            let bond = self.graph.require_bond(id).map_err(interpret_error)?;
+            let bond = self.graph.require_bond(id).map_err(graph_error)?;
             if residue.site(bond.a).is_some() && residue.site(bond.b).is_some() {
                 aromatic.insert(id);
             }
@@ -1734,11 +1722,11 @@ impl<'r> Resolver<'r, '_> {
                 for &[left, right] in pairs {
                     let bond = trial
                         .require_bond_between(left, right)
-                        .map_err(interpret_error)?
+                        .map_err(graph_error)?
                         .expect("an unstated metal bond was added");
                     trial
                         .set_bond_order(bond, BondOrder::Dative)
-                        .map_err(interpret_error)?;
+                        .map_err(graph_error)?;
                 }
             }
             Ok(localize_source_aromatic_bonds(&mut trial, &aromatic).is_ok())
@@ -1792,7 +1780,7 @@ impl<'r> Resolver<'r, '_> {
             if self
                 .graph
                 .require_bond_between(left, right)
-                .map_err(interpret_error)?
+                .map_err(graph_error)?
                 .is_some()
             {
                 continue;
@@ -1817,7 +1805,7 @@ impl<'r> Resolver<'r, '_> {
     /// bond, as charges do. Without one, `None`: the bond has its stated
     /// order, and [`Self::decide_metal_bonds`] decides a single bond between
     /// a metal and a non-metal, as for a PDB `CONECT` record within one
-    /// residue. A source and its PDB rendering then give the same bonds.
+    /// residue.
     fn is_coordination(
         &self,
         bond: &ComponentBond,
@@ -1863,7 +1851,7 @@ impl<'r> Resolver<'r, '_> {
                     && self
                         .graph
                         .require_bond_between(left.atom, right.atom)
-                        .map_err(interpret_error)?
+                        .map_err(graph_error)?
                         .is_none()
                 {
                     self.add_bond(
@@ -2054,7 +2042,7 @@ impl<'r> Resolver<'r, '_> {
             if self
                 .graph
                 .require_neighbors(site.atom)
-                .map_err(interpret_error)?
+                .map_err(graph_error)?
                 .any(|neighbor| right.site(neighbor).is_some())
             {
                 return Ok(true);
@@ -2075,7 +2063,7 @@ impl<'r> Resolver<'r, '_> {
         Ok(self
             .graph
             .require_incident_bonds(atom)
-            .map_err(interpret_error)?
+            .map_err(graph_error)?
             .filter(|(_, bond)| bond.order() != BondOrder::Dative)
             .map(|(_, bond)| bond.other_atom(atom))
             .any(|neighbor| neighbor != partner && residue.site(neighbor).is_none()))
@@ -2102,7 +2090,7 @@ impl<'r> Resolver<'r, '_> {
             if self
                 .graph
                 .require_incident_bonds(hydrogen)
-                .map_err(interpret_error)?
+                .map_err(graph_error)?
                 .next()
                 .is_some()
             {
@@ -2315,7 +2303,7 @@ impl<'r> Resolver<'r, '_> {
                 None => {}
             }
             let explicit = self.hydrogen_neighbours(atom)?;
-            let mut graph_atom = self.graph.require_atom_mut(atom).map_err(interpret_error)?;
+            let mut graph_atom = self.graph.require_atom_mut(atom).map_err(graph_error)?;
             graph_atom.set_formal_charge(state.charge);
             if let Some(fixed) = state.fixed_hydrogens(explicit) {
                 graph_atom.set_hydrogens(fixed);
@@ -2524,7 +2512,7 @@ impl<'r> Resolver<'r, '_> {
         let bonded = self
             .graph
             .require_incident_bonds(site.atom)
-            .map_err(interpret_error)?
+            .map_err(graph_error)?
             .map(|(_, bond)| {
                 let neighbor = bond.other_atom(site.atom);
                 let inside = residue.site(neighbor);
@@ -2581,7 +2569,7 @@ impl<'r> Resolver<'r, '_> {
         Ok(self
             .graph
             .require_neighbors(atom)
-            .map_err(interpret_error)?
+            .map_err(graph_error)?
             .filter(|&neighbor| {
                 self.graph
                     .atom(neighbor)
@@ -2620,7 +2608,7 @@ impl<'r> Resolver<'r, '_> {
             let Some(existing) = self
                 .graph
                 .require_bond_between(left, right)
-                .map_err(interpret_error)?
+                .map_err(graph_error)?
             else {
                 continue;
             };
@@ -2632,7 +2620,7 @@ impl<'r> Resolver<'r, '_> {
                 .unwrap_or_else(|| SourceBondOrder::of_template(bond).staged_order());
             self.graph
                 .set_order_unsettled(existing, order)
-                .map_err(interpret_error)?;
+                .map_err(graph_error)?;
             self.evidence.insert(
                 (left.min(right), left.max(right)),
                 raw::BondEvidence::Template {
@@ -2658,7 +2646,7 @@ impl<'r> Resolver<'r, '_> {
                 let bonds = self
                     .graph
                     .require_incident_bonds(site.atom)
-                    .map_err(interpret_error)?
+                    .map_err(graph_error)?
                     .count();
                 if bonds > 1 {
                     self.issues.push(raw::Finding::HydrogenWithSeveralBonds {
@@ -2800,17 +2788,17 @@ fn add_bond_if_missing(
 ) -> Result<(), FormatError> {
     let existing = graph
         .require_bond_between(left, right)
-        .map_err(interpret_error)?;
+        .map_err(graph_error)?;
     let Some(existing) = existing else {
         let bond = graph
             .add_bond(left, right, source_order.staged_order())
-            .map_err(interpret_error)?;
+            .map_err(graph_error)?;
         if source_order == SourceBondOrder::Aromatic {
             source_aromatic_bonds.insert(bond);
         }
         return Ok(());
     };
-    let existing_order = graph.require_bond(existing).map_err(interpret_error)?.order;
+    let existing_order = graph.require_bond(existing).map_err(graph_error)?.order;
     let consistent = match source_order {
         SourceBondOrder::Aromatic => source_aromatic_bonds.contains(&existing),
         SourceBondOrder::Localized(order) => {
@@ -2822,9 +2810,14 @@ fn add_bond_if_missing(
             SourceBondOrder::Localized(order) => order.to_string(),
             SourceBondOrder::Aromatic => "aromatic".to_owned(),
         };
-        return Err(chemistry_error(format!(
-            "The bond records give one atom pair two orders: {existing_order} and {source_order}."
-        )));
+        return Err(structure_error(
+            DiagnosticKind::Chemistry,
+            None,
+            format!(
+                "The bond records give one atom pair two orders: {existing_order} and \
+                 {source_order}."
+            ),
+        ));
     }
     Ok(())
 }
@@ -2864,64 +2857,6 @@ fn is_nucleic_acid(value: &str) -> bool {
 
 fn normalized(value: &str) -> String {
     value.to_ascii_uppercase()
-}
-
-fn required<'a>(
-    table: &'a MmcifCategory<'_>,
-    row: usize,
-    tag: &str,
-) -> Result<&'a str, FormatError> {
-    let value = table.value(row, tag).ok_or_else(|| {
-        row_error(
-            table,
-            row,
-            DiagnosticKind::InvalidValue,
-            format!("The required {tag} is missing."),
-        )
-    })?;
-    value.optional_text().ok_or_else(|| {
-        row_error(
-            table,
-            row,
-            DiagnosticKind::InvalidValue,
-            format!("The required {tag} is missing."),
-        )
-    })
-}
-
-fn required_i32(table: &MmcifCategory<'_>, row: usize, tag: &str) -> Result<i32, FormatError> {
-    required(table, row, tag)?.parse::<i32>().map_err(|_| {
-        row_error(
-            table,
-            row,
-            DiagnosticKind::InvalidValue,
-            format!("The {tag} value is not a whole number."),
-        )
-    })
-}
-
-fn optional<'a>(table: &'a MmcifCategory<'_>, row: usize, tag: &str) -> Option<&'a str> {
-    table
-        .value(row, tag)
-        .and_then(|value| value.optional_text())
-}
-
-fn row_error(
-    table: &MmcifCategory<'_>,
-    row: usize,
-    kind: DiagnosticKind,
-    message: impl Into<String>,
-) -> FormatError {
-    structure_error(kind, table.row_line(row), message)
-}
-
-/// Molecule construction failed with `source` as the cause.
-fn interpret_error(source: impl std::error::Error + Send + Sync + 'static) -> FormatError {
-    chemistry_error("Cannot build the molecule.").with_source(source)
-}
-
-fn chemistry_error(message: impl Into<String>) -> FormatError {
-    structure_error(DiagnosticKind::Chemistry, None, message)
 }
 
 #[cfg(test)]

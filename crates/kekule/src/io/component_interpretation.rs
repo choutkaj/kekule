@@ -331,84 +331,78 @@ impl Component {
         &self,
         options: ComponentInterpretOptions,
     ) -> Result<ComponentInterpretation, FormatError> {
-        interpret_component(self, options)
-    }
-}
-
-fn interpret_component(
-    component: &Component,
-    options: ComponentInterpretOptions,
-) -> Result<ComponentInterpretation, FormatError> {
-    let id = component.id();
-    let mut issues = Vec::new();
-    let coordinates = match options.coordinates {
-        ComponentCoordinatePreference::Ideal => ComponentCoordinates::Ideal,
-        ComponentCoordinatePreference::Model => ComponentCoordinates::Model,
-        ComponentCoordinatePreference::IdealElseModel => {
-            if component.has_coordinates(ComponentCoordinates::Ideal)
-                || !component.has_coordinates(ComponentCoordinates::Model)
-            {
-                ComponentCoordinates::Ideal
-            } else {
-                issues.push(ComponentFinding::ModelCoordinatesUsed {
-                    atom_names: names_without(component, ComponentCoordinates::Ideal),
-                });
-                ComponentCoordinates::Model
+        let component = self;
+        let id = component.id();
+        let mut issues = Vec::new();
+        let coordinates = match options.coordinates {
+            ComponentCoordinatePreference::Ideal => ComponentCoordinates::Ideal,
+            ComponentCoordinatePreference::Model => ComponentCoordinates::Model,
+            ComponentCoordinatePreference::IdealElseModel => {
+                if component.has_coordinates(ComponentCoordinates::Ideal)
+                    || !component.has_coordinates(ComponentCoordinates::Model)
+                {
+                    ComponentCoordinates::Ideal
+                } else {
+                    issues.push(ComponentFinding::ModelCoordinatesUsed {
+                        atom_names: names_without(component, ComponentCoordinates::Ideal),
+                    });
+                    ComponentCoordinates::Model
+                }
             }
-        }
-    };
-    let without = names_without(component, coordinates);
-    if !without.is_empty() || component.atoms.is_empty() {
-        let set = match coordinates {
-            ComponentCoordinates::Ideal => "ideal",
-            ComponentCoordinates::Model => "model",
         };
-        return Err(component_error(
-            DiagnosticKind::InvalidValue,
-            None,
-            if without.is_empty() {
-                format!("Component {id:?} has no atoms.")
-            } else {
-                format!(
-                    "{} of component {id:?} {} no {set} coordinates.",
-                    Names("Atom", &without),
-                    if without.len() == 1 { "has" } else { "have" },
-                )
-            },
-        ));
-    }
-    let unknown_charges = component
-        .atoms
-        .iter()
-        .filter(|atom| atom.formal_charge.is_none())
-        .map(|atom| atom.name.clone())
-        .collect::<Vec<_>>();
-    if !unknown_charges.is_empty() {
-        issues.push(ComponentFinding::ChargesUnknown {
-            atom_names: unknown_charges,
-        });
-    }
+        let without = names_without(component, coordinates);
+        if !without.is_empty() || component.atoms.is_empty() {
+            let set = match coordinates {
+                ComponentCoordinates::Ideal => "ideal",
+                ComponentCoordinates::Model => "model",
+            };
+            return Err(component_error(
+                DiagnosticKind::InvalidValue,
+                None,
+                if without.is_empty() {
+                    format!("Component {id:?} has no atoms.")
+                } else {
+                    format!(
+                        "{} of component {id:?} {} no {set} coordinates.",
+                        Names("Atom", &without),
+                        if without.len() == 1 { "has" } else { "have" },
+                    )
+                },
+            ));
+        }
+        let unknown_charges = component
+            .atoms
+            .iter()
+            .filter(|atom| atom.formal_charge.is_none())
+            .map(|atom| atom.name.clone())
+            .collect::<Vec<_>>();
+        if !unknown_charges.is_empty() {
+            issues.push(ComponentFinding::ChargesUnknown {
+                atom_names: unknown_charges,
+            });
+        }
 
-    let (molecule, positions) = build_molecule(component, coordinates, &mut issues)?;
-    let unsupported = issues.iter().any(|issue| {
-        matches!(
-            issue,
-            ComponentFinding::CoordinateStereoValenceUnsupported { .. }
-        )
-    });
-    if !unsupported {
-        issues.extend(stereo_mismatches(component, &molecule)?);
+        let (molecule, positions) = build_molecule(component, coordinates, &mut issues)?;
+        let unsupported = issues.iter().any(|issue| {
+            matches!(
+                issue,
+                ComponentFinding::CoordinateStereoValenceUnsupported { .. }
+            )
+        });
+        if !unsupported {
+            issues.extend(stereo_mismatches(component, &molecule)?);
+        }
+        let structure = build_structure(component, molecule, &positions)?;
+        Ok(ComponentInterpretation {
+            structure,
+            report: ComponentInterpretationReport {
+                coordinates,
+                issues: (issues.iter())
+                    .map(|finding| finding.to_issue(component))
+                    .collect(),
+            },
+        })
     }
-    let structure = build_structure(component, molecule, &positions)?;
-    Ok(ComponentInterpretation {
-        structure,
-        report: ComponentInterpretationReport {
-            coordinates,
-            issues: (issues.iter())
-                .map(|finding| finding.to_issue(component))
-                .collect(),
-        },
-    })
 }
 
 fn names_without(component: &Component, coordinates: ComponentCoordinates) -> Vec<String> {
@@ -690,24 +684,4 @@ fn build_structure(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::ComponentFinding;
-
-    #[test]
-    fn unstated_charges_name_one_atom_or_several() {
-        let unknown = |names: &[&str]| {
-            ComponentFinding::ChargesUnknown {
-                atom_names: names.iter().map(|name| (*name).to_owned()).collect(),
-            }
-            .to_string()
-        };
-        assert_eq!(
-            unknown(&["N"]),
-            r#"Atom "N" has no stated charge. It is read as neutral."#
-        );
-        assert_eq!(
-            unknown(&["N", "CA", "O"]),
-            r#"Atoms "N", "CA" and "O" have no stated charge. They are read as neutral."#
-        );
-    }
-}
+mod tests;

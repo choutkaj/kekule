@@ -3,9 +3,9 @@
 //! A PDB file holds one entry, whose coordinate models share one
 //! interpretation scope. Parsing types the unit-cell, coordinate,
 //! chain-termination, model, and connection records and keeps every other
-//! record verbatim;
-//! interpretation runs the pipeline [`mmcif`](crate::mmcif) uses and returns the same
-//! reports, whose types live in [`formats`](crate::formats).
+//! record verbatim; interpretation runs the pipeline [`mmcif`](crate::mmcif)
+//! uses and returns the same reports, whose types live in
+//! [`formats`](crate::formats).
 //!
 //! The format has no entity or label records. A chain's polymer is the run of
 //! residues its `TER` record ends, or, without one, the residues from its first
@@ -24,13 +24,14 @@
 //! and the report lists them. A `CRYST1` cell is the structure's periodic cell
 //! under the rule mmCIF `_cell` follows; otherwise the report says why not.
 //!
-//! Interpretation keeps coordinate records in source order as atom order.
-//! [`write()`](crate::pdb::write) emits each residue's records together in
-//! atom order, and the residues in the order of their first atom, so an
-//! entry whose residues are consecutive in atom order, as an interpreted one
-//! is, interprets back to the same atoms in the same order. Readers group
-//! consecutive records into residues, so atoms an edit appends to a residue
-//! read back after that residue's other atoms.
+//! Interpretation keeps coordinate records in source order as atom order,
+//! and [`write()`](crate::pdb::write) emits records in atom order, so an
+//! entry reads back to the same atoms in the same order, and residues in the
+//! order of their first atoms. Readers group consecutive records into
+//! residues, so a residue whose atoms are not consecutive fails to write, as
+//! an edit that appends atoms to a residue leaves it;
+//! [`Topology::in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order)
+//! puts the atoms in chain order.
 //!
 //! ```
 //! use kekule::pdb;

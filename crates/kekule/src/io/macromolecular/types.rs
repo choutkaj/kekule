@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 
-use super::altloc::{AltLocDecision, AltLocPolicy, ResidueAlternativeReason, SourceResidueId};
+use super::altloc::{AltLocDecision, AltLocPolicy, KeptAlternative, SourceResidueId};
 use super::crystal::CrystalFinding;
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
 use crate::diagnostics::{
@@ -392,11 +392,8 @@ impl Default for StructureInterpretOptions {
     }
 }
 
-/// Non-fatal scientific interpretation issues retained in the report.
-///
-/// Connection issues preserve source identity and distinguish unresolved
-/// selectors from ambiguous selectors. Neither case creates a topology bond.
-#[non_exhaustive]
+/// What reading a source found, before [`StructureInterpretationReport::finish`]
+/// makes it an [`Issue`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Finding {
     /// A structural instance has no declared entity type, so its kind was
@@ -556,8 +553,8 @@ pub(crate) enum Finding {
         component_id: String,
         /// The label of its atoms.
         alternative: String,
-        /// Why it was left out.
-        reason: ResidueAlternativeReason,
+        /// The kept atoms at its place.
+        kept: KeptAlternative,
     },
     /// An atom whose element symbol is `X` was left out, as
     /// [`UnknownElementPolicy::Omit`] asks.
@@ -1289,8 +1286,8 @@ impl fmt::Display for Finding {
                 residue,
                 component_id,
                 alternative,
-                reason:
-                    ResidueAlternativeReason::PlaceTaken {
+                kept:
+                    KeptAlternative {
                         residue: kept,
                         component_id: kept_component,
                         alternative: kept_alternative,
@@ -1992,7 +1989,6 @@ pub(crate) enum CellOmissionReason {
 }
 
 /// Why a stated biological assembly is not listed.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum AssemblyOmissionReason {
     /// The assembly has no identifier.
@@ -2140,7 +2136,6 @@ impl fmt::Display for ConflictingSelector {
 }
 
 /// Why a connection record's partner could not be resolved uniquely.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ConnectionResolutionReason {
     /// The record names a symmetry mate that cannot be placed: its symmetry
@@ -2204,10 +2199,6 @@ impl fmt::Display for ConnectionResolutionReason {
 /// It describes the structure as read, by its IDs, and is kept nowhere: the
 /// [native format](crate::native) does not store it, and an edit does not
 /// change it. What the source states is the [`StructureProvenance`].
-///
-/// Applied connection counts include only uniquely resolved local covalent and
-/// metal-coordination records. Unresolved and ambiguous connection partners
-/// are [issues](Self::issues).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretationReport {
     pub(crate) applied_connections: usize,
@@ -2299,7 +2290,7 @@ impl StructureInterpretation {
     }
 
     /// The topology of [`Self::structure`].
-    pub fn topology(&self) -> &crate::topology::Topology {
+    pub fn topology(&self) -> &Topology {
         self.structure.topology()
     }
 
@@ -2334,7 +2325,7 @@ impl StructureInterpretation {
 }
 
 /// Interpretation stopped because its cancellation was requested.
-pub(in crate::io) fn cancelled(cancelled: Cancelled) -> FormatError {
+fn cancelled(cancelled: Cancelled) -> FormatError {
     FormatError::interpret(Format::Mmcif, DiagnosticKind::Cancelled, "").with_source(cancelled)
 }
 
@@ -2354,7 +2345,7 @@ pub(in crate::io) fn poll_every(
 }
 
 /// A structure-set-level failure with typed `detail`.
-pub(in crate::io) fn structure_set_error(
+pub(super) fn structure_set_error(
     kind: DiagnosticKind,
     message: impl Into<String>,
     detail: FormatErrorDetail,

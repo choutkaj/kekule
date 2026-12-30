@@ -147,7 +147,7 @@ impl<'c> ReadBlock<'c> {
                         (
                             rows[other].type_symbol == "D",
                             rows[other].occupancy,
-                            rows[other].label_alt_id.as_deref(),
+                            None,
                             Some(written(rows[other].position, precision)),
                         )
                     });
@@ -717,7 +717,7 @@ fn component_table(
     for &residue in of_component {
         let mut names = BTreeSet::new();
         for &row in residues[residue] {
-            if rows[row].label_alt_id.is_some() || !names.insert(&rows[row].label_atom_id) {
+            if !names.insert(&rows[row].label_atom_id) {
                 return None;
             }
             for &(other, connection) in &neighbours[row] {

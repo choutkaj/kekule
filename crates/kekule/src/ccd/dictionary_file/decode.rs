@@ -171,7 +171,7 @@ impl<'b> Decoder<'b> {
         }
     }
 
-    pub(super) fn end(&self) -> Result<()> {
+    fn end(&self) -> Result<()> {
         if self.left() == 0 {
             Ok(())
         } else {

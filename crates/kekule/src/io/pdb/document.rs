@@ -4,8 +4,7 @@
 //! `HETATM`), chain termination (`TER`), model (`MODEL`, `ENDMDL`), and
 //! connection (`CONECT`, `LINK`, `SSBOND`) records are typed by their fixed
 //! columns; every other record is kept verbatim. Numbers wider than their
-//! columns follow the hybrid-36 convention, or VMD's hexadecimal one where
-//! the numbering proves it.
+//! columns follow the hybrid-36 convention.
 //!
 //! VMD writes serial numbers above 99,999 and residue numbers above 9,999
 //! as lower-case hexadecimal in the same columns, such as `186a0` for
@@ -541,9 +540,6 @@ impl PdbDocument {
         &self.biomolecules
     }
 
-    /// The coordinate records from which atom serial numbers or residue
-    /// numbers read as hexadecimal, in source order.
-    ///
     /// Interprets one selected coordinate model under the model,
     /// alternate-location, and connectivity policy of `options`.
     ///
@@ -566,10 +562,8 @@ impl PdbDocument {
 
     /// Interprets the coordinate models that `options` selects, by default
     /// all of them, as an unordered structure set with one provenance and one
-    /// report per geometry.
-    /// The set has no weights or clusters; without log weights, a set
-    /// reduction weighs its models the same. Occupancy is not converted into
-    /// a weight.
+    /// report per geometry. The set has no weights or clusters, so a set
+    /// reduction weighs its models the same; occupancy is not a weight.
     ///
     /// # Errors
     ///

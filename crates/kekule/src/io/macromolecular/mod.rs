@@ -95,6 +95,24 @@ fn stated_cell(
     .map(Ok)
 }
 
+/// The periodic cell of a source's coordinates, the [`stated_cell`] when
+/// `crystal`, the source's, has no operation but the identity, and the space
+/// group that makes the stated parameters no cell.
+fn source_cell(
+    parameters: [Option<f64>; 6],
+    space_groups: &[&str],
+    crystal: Option<&Crystal>,
+) -> Result<(Option<PeriodicCell>, Option<String>), PeriodicCellError> {
+    let asymmetric_unit =
+        crystal.is_some_and(|crystal| crystal.space_group().operations().len() > 1);
+    Ok(match stated_cell(parameters, space_groups)? {
+        Ok(_) if asymmetric_unit => (None, None),
+        Ok(cell) => (Some(cell), None),
+        Err(CellOmissionReason::SpaceGroup(name)) => (None, Some(name)),
+        Err(_) => (None, None),
+    })
+}
+
 /// Everything interpretation reads from one source, an mmCIF data block or a
 /// PDB entry, typed once before any coordinate model or alternative is chosen.
 struct SourceContent {
@@ -346,7 +364,6 @@ impl PreparedSource {
 fn omit_unobserved_hydrogens(
     rows: &[AtomRow],
     mut selected: Vec<(usize, usize)>,
-    model_id: &str,
     report: &mut StructureInterpretationReport,
 ) -> Vec<(usize, usize)> {
     let residue = |row: &AtomRow| {
@@ -369,25 +386,7 @@ fn omit_unobserved_hydrogens(
         if unobserved {
             omitted
                 .entry(residue(row))
-                .or_insert_with(|| {
-                    (
-                        SourceResidueId::new(
-                            model_id,
-                            &row.asym_id,
-                            SourceResidueId::naming_chain(
-                                row.label_asym_id.as_deref(),
-                                row.label_seq_id,
-                                row.auth_asym_id.as_deref(),
-                            ),
-                            row.label_seq_id,
-                            row.auth_seq_id.as_deref(),
-                            row.insertion_code.as_deref(),
-                            row.occurrence,
-                            &row.comp_id,
-                        ),
-                        Vec::new(),
-                    )
-                })
+                .or_insert_with(|| (SourceResidueId::of(row), Vec::new()))
                 .1
                 .push(row.atom_name.clone());
         }
@@ -426,7 +425,7 @@ fn publish_structure(
         .as_deref()
         .expect("selected model is recorded")
         .to_owned();
-    let selected = omit_unobserved_hydrogens(&rows, selected, &selected_model, &mut report);
+    let selected = omit_unobserved_hydrogens(&rows, selected, &mut report);
     let selected_rows = selected
         .iter()
         .map(|&(position, _)| &rows[position])

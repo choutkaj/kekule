@@ -1,8 +1,8 @@
 //! Alternate locations are source alternatives, not additional coordinate models.
-//!
 //! Selection keeps unlabelled shared atoms and chooses whole residues (or explicit
-//! groups). Occupancy ranking is a deterministic representative-selection heuristic,
-//! not a joint probability or a guarantee of compatibility between unrelated groups.
+//! groups). Occupancy ranking is a deterministic heuristic for one
+//! representative, not a joint probability or a guarantee that unrelated groups
+//! are compatible.
 
 mod select;
 pub(super) mod source;
@@ -525,20 +525,16 @@ pub enum AltLocSelectionReason {
     },
 }
 
-/// Why a residue all of whose atoms carry one alternate-location label was
-/// left out.
+/// The kept atoms of another alternate location that lie at the place of a
+/// residue left out as a whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub(crate) enum ResidueAlternativeReason {
-    /// Atoms of another alternate location that were kept lie at its place.
-    PlaceTaken {
-        /// The residue of those atoms.
-        residue: SourceResidueId,
-        /// That residue's component.
-        component_id: String,
-        /// Their alternate-location label.
-        alternative: String,
-    },
+pub(crate) struct KeptAlternative {
+    /// The residue of those atoms.
+    pub(crate) residue: SourceResidueId,
+    /// That residue's component.
+    pub(crate) component_id: String,
+    /// Their alternate-location label.
+    pub(crate) alternative: String,
 }
 
 /// Source correspondence for one residue's alternate-location decision.

@@ -71,6 +71,13 @@ pub enum PdbWriteErrorKind {
         /// The author sequence number, if any.
         number: Option<String>,
     },
+    /// The residue's atoms are not consecutive in atom order, which writers
+    /// keep, so a reader would split the residue. Write the topology
+    /// [`in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order).
+    NonContiguousResidue {
+        /// The first atom that resumes the residue.
+        atom: AtomIndex,
+    },
     /// More atom and `TER` records than five hybrid-36 columns number.
     TooManyAtoms {
         /// The serial numbers the entry would need.
@@ -115,13 +122,10 @@ pub enum PdbWriteErrorKind {
     UnsupportedStereo(usize),
     /// A bond `CONECT` cannot state, with [`PdbWriteOptions::chemistry`] set
     /// to fail. Readers take a pair listed once as single, twice as double,
-    /// and three times as triple, and a metal and a non-metal of different
-    /// residues as dative whatever their listing. Within one residue, a
-    /// metal bond reads as covalent or dative by its non-metal's other
-    /// bonds. Zero-order and quadruple bonds, dative bonds between other
-    /// pairs, metal bonds within one residue whose order that reading does
-    /// not give, and other orders between a metal and a non-metal of
-    /// different residues have no listing.
+    /// and three times as triple; a metal and a non-metal of different
+    /// residues as dative whatever the listing; and a metal bond within one
+    /// residue as covalent or dative by its non-metal's other bonds. Other
+    /// orders, such as zero-order and quadruple bonds, have no listing.
     UnsupportedBondOrder {
         /// The bond.
         bond: BondIndex,
@@ -134,13 +138,12 @@ pub enum PdbWriteErrorKind {
         /// Why the cell cannot be written.
         reason: CellReason,
     },
-    /// The bonds between two named heavy atoms of a residue the bundled
-    /// [`ComponentLibrary`] covers differ from its template, which a reader
-    /// applies to the residue whatever `CONECT` lists, with
-    /// [`PdbWriteOptions::chemistry`] set to fail. A source with its own
-    /// component bond table, such as an mmCIF `_chem_comp_bond` category that
-    /// states a heme's iron-nitrogen bonds as single where the dictionary has
-    /// coordination, can hold such bonds.
+    /// The bond between two named heavy atoms of a residue the bundled
+    /// [`ComponentLibrary`] covers differs from its template, which a reader
+    /// applies whatever `CONECT` lists, with [`PdbWriteOptions::chemistry`]
+    /// set to fail; as a heme's iron-nitrogen bonds read from an mmCIF
+    /// `_chem_comp_bond` table as single where the dictionary has
+    /// coordination.
     DictionaryBondConflict {
         /// The two atoms.
         atoms: [AtomIndex; 2],
@@ -230,6 +233,11 @@ impl fmt::Display for PdbWriteErrorKind {
                 ),
                 None => write!(f, "The residue of {atom} has no sequence number."),
             },
+            Self::NonContiguousResidue { atom } => write!(
+                f,
+                "{} resumes its residue after atoms of another residue. Order the atoms by residue first.",
+                Capitalized(atom)
+            ),
             Self::TooManyAtoms { serials } => write!(
                 f,
                 "The entry needs {} serial numbers. PDB has {}.",

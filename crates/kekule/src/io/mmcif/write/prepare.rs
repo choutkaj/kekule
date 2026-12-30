@@ -12,7 +12,9 @@ use crate::ccd::{structure_element_symbol, TemplateSources};
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Capitalized, Format, FormatError};
 use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};
-use crate::io::residue_bonds::{link_sides, reads_as_metal_donor, writer_templates};
+use crate::io::residue_bonds::{
+    link_sides, reads_as_metal_donor, water_atom_name, writer_templates,
+};
 use crate::math::Point3;
 use crate::molecule::{Atom, BondOrder, ImplicitHydrogens};
 use crate::structure::StructureView;
@@ -29,7 +31,6 @@ pub(super) struct AtomRow {
     pub(super) group_pdb: String,
     pub(super) type_symbol: String,
     pub(super) label_atom_id: String,
-    pub(super) label_alt_id: Option<String>,
     pub(super) label_comp_id: String,
     pub(super) label_seq_id: Option<i32>,
     pub(super) insertion_code: Option<String>,
@@ -482,7 +483,6 @@ fn collect_macro_rows(
             group_pdb,
             type_symbol: type_symbol(atom).to_owned(),
             label_atom_id: label_atom_id.clone(),
-            label_alt_id: None,
             label_comp_id: label_comp_id.clone(),
             // Only a polymer's residues have places in a sequence.
             label_seq_id: residue
@@ -546,7 +546,6 @@ fn collect_small_rows(
             group_pdb: assignment.kind.default_group_pdb().to_owned(),
             type_symbol: type_symbol(atom).to_owned(),
             label_atom_id: atom_name.clone(),
-            label_alt_id: None,
             label_comp_id: component_id.to_owned(),
             label_seq_id: None,
             insertion_code: None,
@@ -564,24 +563,6 @@ fn collect_small_rows(
         });
     }
     Ok(())
-}
-
-/// The Chemical Component Dictionary names of water atoms: `O`, `H1`, `H2`.
-fn water_atom_name(molecule: Molecule<'_>, atom: AtomIndex) -> String {
-    let topology = molecule.topology();
-    let hydrogen = molecule
-        .atoms()
-        .iter()
-        .filter(|&&candidate| {
-            topology
-                .atom(candidate)
-                .is_some_and(|candidate| candidate.element.atomic_number() == 1)
-        })
-        .position(|&id| id == atom);
-    match hydrogen {
-        Some(index) => format!("H{}", index + 1),
-        None => "O".to_owned(),
-    }
 }
 
 /// The atom's `type_symbol`: its element alone for an isotope the format
@@ -998,7 +979,6 @@ fn same_static_atom_row(left: &AtomRow, right: &AtomRow) -> bool {
         && left.group_pdb == right.group_pdb
         && left.type_symbol == right.type_symbol
         && left.label_atom_id == right.label_atom_id
-        && left.label_alt_id == right.label_alt_id
         && left.label_comp_id == right.label_comp_id
         && left.label_seq_id == right.label_seq_id
         && left.insertion_code == right.insertion_code

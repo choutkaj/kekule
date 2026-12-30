@@ -46,6 +46,9 @@ use crate::ccd::{Component, ComponentBond, ComponentBondOrder as TemplateOrder, 
 use crate::molecule::valence_model::allowed_valences_with_charge;
 use crate::molecule::{BondOrder, Element};
 
+use super::inference::template_bond;
+use super::{is_hydrogen, link_valence};
+
 /// What the model shows about one template heavy atom of a residue.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::io) struct AtomEvidence {
@@ -144,12 +147,7 @@ impl Protonation<'_> {
     /// The order the state gives a bond of the candidate, or `None` for an
     /// aromatic bond that readers localize.
     pub(in crate::io) fn bond_order(&self, bond: &ComponentBond) -> Option<BondOrder> {
-        let [a, b] = bond.atoms();
-        self.reordered
-            .iter()
-            .find(|(atoms, _)| *atoms == [a, b] || *atoms == [b, a])
-            .map(|&(_, order)| order)
-            .or_else(|| super::template_bond_order(bond))
+        current_order(&self.reordered, bond)
     }
 
     /// Whether `other` gives the residue the same state, whatever became of
@@ -575,7 +573,7 @@ fn linked_charge(
     let valence = matched_valence(candidate, index, evidence, reordered)? + links + hydrogens;
     let mut own = 0;
     for (_, bond) in neighbours(candidate, index).filter(|(_, bond)| !bond.metal_coordination()) {
-        own += valence_of(current_order(&[], bond)?);
+        own += link_valence(current_order(&[], bond)?);
     }
     if valence <= own || holds(candidate, index, charge, valence) {
         return None;
@@ -583,17 +581,6 @@ fn linked_charge(
     [charge + 1, charge - 1]
         .into_iter()
         .find(|&charge| holds(candidate, index, charge, valence))
-}
-
-/// The valence a bond of this order gives each of its atoms.
-const fn valence_of(order: BondOrder) -> usize {
-    match order {
-        BondOrder::Single => 1,
-        BondOrder::Double => 2,
-        BondOrder::Triple => 3,
-        BondOrder::Quadruple => 4,
-        BondOrder::Zero | BondOrder::Dative => 0,
-    }
 }
 
 /// The valence the bonds of the template atom `index` to the heavy atoms
@@ -614,7 +601,7 @@ fn matched_valence(
         {
             continue;
         }
-        valence += valence_of(current_order(reordered, bond)?);
+        valence += link_valence(current_order(reordered, bond)?);
     }
     Some(valence)
 }
@@ -894,7 +881,7 @@ fn find_path(
     let last = *path.last()?;
     let previous = path.len().checked_sub(2).map(|at| path[at]);
     let previous_order = previous.and_then(|previous| {
-        let bond = bond_between(candidate, previous, last)?;
+        let bond = template_bond(candidate, [previous, last])?;
         current_order(reordered, bond)
     });
     for (next, bond) in neighbours(candidate, last) {
@@ -1052,7 +1039,7 @@ fn toggled(
 ) -> Option<ReorderedBonds> {
     let mut swapped = reordered.to_vec();
     for &[a, b] in bonds {
-        let bond = bond_between(candidate, a, b)?;
+        let bond = template_bond(candidate, [a, b])?;
         let order = match current_order(reordered, bond)? {
             BondOrder::Single => BondOrder::Double,
             BondOrder::Double => BondOrder::Single,
@@ -1064,22 +1051,11 @@ fn toggled(
     Some(swapped)
 }
 
-fn bond_between(candidate: &Component, a: usize, b: usize) -> Option<&ComponentBond> {
-    candidate.bonds().iter().find(|bond| {
-        let atoms = bond.atoms();
-        atoms == [a, b] || atoms == [b, a]
-    })
-}
-
 /// Records a resonance swap of two bonds to one centre, one single and one
 /// double, by their template atoms.
 fn set_swapped(candidate: &Component, reordered: &mut ReorderedBonds, pair: [[usize; 2]; 2]) {
     let order_of = |reordered: &[([usize; 2], BondOrder)], atoms: [usize; 2]| {
-        let bond = candidate.bonds().iter().find(|bond| {
-            let [a, b] = bond.atoms();
-            [a, b] == atoms || [b, a] == atoms
-        })?;
-        current_order(reordered, bond)
+        current_order(reordered, template_bond(candidate, atoms)?)
     };
     let (Some(first), Some(second)) = (order_of(reordered, pair[0]), order_of(reordered, pair[1]))
     else {
@@ -1330,7 +1306,7 @@ fn heavy_valence(
         {
             continue;
         }
-        valence += valence_of(current_order(&[], bond)?);
+        valence += link_valence(current_order(&[], bond)?);
     }
     Some(valence)
 }
@@ -1403,7 +1379,7 @@ pub(in crate::io) fn expected_hydrogens(
 /// nitrogen of the amino group `NH2` with two hydrogens and nothing else.
 /// Zero for a hydrogen, for an atom a metal coordinates, whose valence the
 /// coordination completes, and where a bond has no localized order.
-pub(in crate::io) fn open_template_valence(component: &Component, index: usize) -> usize {
+fn open_template_valence(component: &Component, index: usize) -> usize {
     let atom = &component.atoms()[index];
     if is_hydrogen(atom.element()) {
         return 0;
@@ -1416,7 +1392,7 @@ pub(in crate::io) fn open_template_valence(component: &Component, index: usize) 
         let Some(order) = current_order(&[], bond) else {
             return 0;
         };
-        valence += valence_of(order);
+        valence += link_valence(order);
     }
     let charge = atom.formal_charge().unwrap_or(0);
     allowed_valences_with_charge(atom.element().atomic_number(), charge)
@@ -1448,10 +1424,6 @@ fn in_ring(component: &Component, index: usize) -> bool {
         }
         false
     })
-}
-
-fn is_hydrogen(element: Element) -> bool {
-    element.atomic_number() == 1
 }
 
 fn is_carbon(element: Element) -> bool {
