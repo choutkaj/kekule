@@ -20,67 +20,34 @@ pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
 /// Options for read-only coordinate-derived stereo inference.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CoordinateStereoOptions {
-    infer_axes: bool,
-}
-
-impl CoordinateStereoOptions {
     /// Infer the conservative coordinate-axis subset in addition to
     /// tetrahedral and double-bond stereo.
-    pub const fn infer_axes(&self) -> bool {
-        self.infer_axes
-    }
-
-    /// Sets [`Self::infer_axes`].
-    #[must_use]
-    pub const fn with_infer_axes(mut self, infer_axes: bool) -> Self {
-        self.infer_axes = infer_axes;
-        self
-    }
+    pub infer_axes: bool,
 }
 
 /// Coordinate-derived stereo for the foci the molecule leaves unasserted, and
 /// the asserted stereo the coordinates contradict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoordinateStereoResult {
-    pub(crate) elements: Vec<StereoElement>,
-    pub(crate) disagreements: Vec<StereoElementId>,
-}
-
-impl CoordinateStereoResult {
     /// New elements for stereocenters, double bonds, and (when enabled) axes
     /// without a stereo element, ready to materialize.
-    pub fn elements(&self) -> &[StereoElement] {
-        &self.elements
-    }
-
+    pub elements: Vec<StereoElement>,
     /// Existing specified elements whose configuration is the opposite of the
     /// one their carriers have in the coordinates, in element order. Unknown
     /// configurations and degenerate or flat geometry are never contradictions.
-    pub fn disagreements(&self) -> &[StereoElementId] {
-        &self.disagreements
-    }
+    pub disagreements: Vec<StereoElementId>,
 }
 
 /// Stereo elements created by an explicit coordinate-stereo materialization.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoordinateStereoMaterializationReport {
-    pub(crate) created_elements: Vec<StereoElementId>,
-    pub(crate) disagreements: Vec<StereoElementId>,
-}
-
-impl CoordinateStereoMaterializationReport {
     /// The stereo elements added, by their IDs in the new topology, in
     /// creation order.
-    pub fn created_elements(&self) -> &[StereoElementId] {
-        &self.created_elements
-    }
-
+    pub created_elements: Vec<StereoElementId>,
     /// Existing elements the coordinates contradict, by their IDs in the
     /// source molecule; materialization leaves them unchanged. See
     /// [`CoordinateStereoResult::disagreements`].
-    pub fn disagreements(&self) -> &[StereoElementId] {
-        &self.disagreements
-    }
+    pub disagreements: Vec<StereoElementId>,
 }
 
 /// Infers coordinate-derived stereo without changing the molecule.
@@ -175,7 +142,7 @@ fn without_dependent_configurations(
     elements
         .into_iter()
         .zip(ids)
-        .filter(|(_, id)| !plan.removed_elements().contains(id))
+        .filter(|(_, id)| !plan.removed_elements.contains(id))
         .map(|(element, _)| element)
         .collect()
 }

@@ -30,7 +30,7 @@ impl<R: Read + Seek> IndexedXtcReader<R> {
         Self::build(
             reader,
             topology.into(),
-            options.xtc,
+            options.xtc_options,
             source,
             false,
             &IndexBuildControl::default(),

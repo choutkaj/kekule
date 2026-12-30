@@ -88,10 +88,10 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     // would leave no precision for the bonded energy in a difference.
     let (mut bonded, mut vdw) = (0.0, 0.0);
     for component in energy.components() {
-        if *component.key() == ComponentKey::VAN_DER_WAALS {
-            vdw += component.energy().as_kj_per_mol();
+        if component.key == ComponentKey::VAN_DER_WAALS {
+            vdw += component.energy.as_kj_per_mol();
         } else {
-            bonded += component.energy().as_kj_per_mol();
+            bonded += component.energy.as_kj_per_mol();
         }
     }
     facts.push(json!(["uff", "bonded", bonded / KCAL]));

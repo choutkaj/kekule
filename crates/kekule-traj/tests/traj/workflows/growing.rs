@@ -107,24 +107,30 @@ fn squeezed(step: u64) -> Frame {
 
 /// Write options keeping what each format holds of [`frame`].
 fn options(format: TrajectoryFormat) -> TrajectoryWriteOptions {
-    TrajectoryWriteOptions::new(format)
-        .with_dcd_options(
-            DcdWriteOptions::default()
-                .with_unit_cells(true)
-                .with_geometry_metadata(UnrepresentablePolicy::Omit),
-        )
-        .with_trr_options(
-            TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-        )
-        .with_xyz_options(
-            XyzWriteOptions::default()
-                .with_cell(UnrepresentablePolicy::Omit)
-                .with_geometry_metadata(UnrepresentablePolicy::Omit),
-        )
+    TrajectoryWriteOptions {
+        dcd_options: DcdWriteOptions {
+            unit_cells: true,
+            geometry_metadata: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
+        trr_options: TrrWriteOptions {
+            lambda_policy: TrrLambdaPolicy::RequireZero,
+            ..Default::default()
+        },
+        xyz_options: XyzWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            geometry_metadata: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(format)
+    }
 }
 
 fn growing() -> TrajectoryOpenOptions {
-    TrajectoryOpenOptions::default().with_growing(true)
+    TrajectoryOpenOptions {
+        growing: true,
+        ..Default::default()
+    }
 }
 
 /// The complete encoding of `set` in `format`.
@@ -181,7 +187,10 @@ fn every_format_follows_a_file_its_writer_appends_to() {
         let mut writer = create_trajectory_stream_writer(
             BufWriter::new(file),
             topology(),
-            options(format).with_source_label("live"),
+            TrajectoryWriteOptions {
+                source_label: Some("live".into()),
+                ..options(format)
+            },
         )
         .unwrap();
         for frame in written.iter().take(2) {
@@ -205,7 +214,7 @@ fn every_format_follows_a_file_its_writer_appends_to() {
         writer.flush().unwrap();
         assert_eq!(reader.refresh().unwrap(), 4, "{format}");
         assert_eq!(reader.frame_count(), Some(6));
-        assert_eq!(reader.metadata().indexed_frame_count(), Some(6));
+        assert_eq!(reader.metadata().indexed_frame_count, Some(6));
         // Sequential reads continue into the new frames.
         let mut sequential = 2;
         while reader.read_next(&mut buffer).unwrap() {
@@ -235,7 +244,10 @@ fn every_format_follows_a_file_its_writer_appends_to() {
         let mut reopened = open_indexed_trajectory(
             &path,
             topology(),
-            TrajectoryOpenOptions::default().with_frame_index(index.to_bytes()),
+            TrajectoryOpenOptions {
+                frame_index: Some(index.to_bytes().into()),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(frames(&mut reopened), read, "{format}");
@@ -405,7 +417,10 @@ fn refresh_refuses_a_file_whose_indexed_bytes_changed() {
         let reopened = open_indexed_trajectory(
             &path,
             topology(),
-            growing().with_frame_index(before.to_bytes()),
+            TrajectoryOpenOptions {
+                frame_index: Some(before.to_bytes().into()),
+                ..growing()
+            },
         );
         let fresh = open_indexed_trajectory(&path, topology(), growing());
         match (reopened, fresh) {
@@ -554,19 +569,22 @@ fn files_without_a_complete_frame_or_header_are_incomplete() {
     let mut writer = create_trajectory_stream_writer(
         BufWriter::new(file),
         topology(),
-        options(TrajectoryFormat::Dcd).with_source_label("live"),
+        TrajectoryWriteOptions {
+            source_label: Some("live".into()),
+            ..options(TrajectoryFormat::Dcd)
+        },
     )
     .unwrap();
     writer.flush().unwrap();
     let mut reader = open_indexed_trajectory(&path, topology(), growing()).unwrap();
     assert_eq!(reader.frame_count(), Some(0));
-    assert_eq!(reader.metadata().declared_frame_count(), Some(0));
+    assert_eq!(reader.metadata().declared_frame_count, Some(0));
     let shared = topology();
     let first = frame(0);
     writer.write_frame(first.view(&shared)).unwrap();
     writer.flush().unwrap();
     assert_eq!(reader.refresh().unwrap(), 1);
-    assert_eq!(reader.metadata().declared_frame_count(), Some(1));
+    assert_eq!(reader.metadata().declared_frame_count, Some(1));
 }
 
 #[test]
@@ -589,13 +607,10 @@ fn growing_dcd_frames_are_counted_in_the_file_whatever_the_header_says() {
         let mut reader = open_indexed_trajectory(&path, topology(), growing()).unwrap();
         assert_eq!(reader.frame_count(), Some(2), "NSET {count}");
         assert_eq!(reader.pending_byte_count(), 10);
-        assert_eq!(
-            reader.metadata().declared_frame_count(),
-            Some(count as usize)
-        );
+        assert_eq!(reader.metadata().declared_frame_count, Some(count as usize));
         fs::write(&path, with_count(3, bytes.len())).unwrap();
         assert_eq!(reader.refresh().unwrap(), 1, "NSET {count}");
-        assert_eq!(reader.metadata().declared_frame_count(), Some(3));
+        assert_eq!(reader.metadata().declared_frame_count, Some(3));
     }
     // A complete file is counted the same way, and its report notes the
     // header's other count.
@@ -604,7 +619,7 @@ fn growing_dcd_frames_are_counted_in_the_file_whatever_the_header_says() {
     assert_eq!(reader.frame_count(), Some(3));
     assert!(reader
         .open_report()
-        .notes()
+        .notes
         .contains(&TrajectoryOpenNote::DcdFrameCount {
             declared: 2,
             counted: 3
@@ -666,7 +681,10 @@ fn every_flush_leaves_a_complete_trajectory_a_strict_reader_opens() {
         let mut writer = create_trajectory_stream_writer(
             BufWriter::with_capacity(16, file),
             topology(),
-            options(format).with_source_label("live"),
+            TrajectoryWriteOptions {
+                source_label: Some("live".into()),
+                ..options(format)
+            },
         )
         .unwrap();
         for (count, frame) in written.iter().enumerate() {
@@ -699,7 +717,10 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
             let mut writer = create_trajectory_stream_writer(
                 BufWriter::with_capacity(37, file),
                 topology(),
-                options(format).with_source_label("live"),
+                TrajectoryWriteOptions {
+                    source_label: Some("live".into()),
+                    ..options(format)
+                },
             )
             .unwrap();
             let written = trajectory(0..FRAMES);
@@ -744,7 +765,10 @@ fn a_reader_refreshing_while_a_writer_appends_sees_every_frame_whole() {
         let mut reopened = open_indexed_trajectory(
             &path,
             topology(),
-            TrajectoryOpenOptions::default().with_frame_index(reader.to_frame_index().to_bytes()),
+            TrajectoryOpenOptions {
+                frame_index: Some(reader.to_frame_index().to_bytes().into()),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(support::read_all(&mut reopened).len(), FRAMES as usize);

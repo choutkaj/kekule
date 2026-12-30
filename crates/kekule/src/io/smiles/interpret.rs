@@ -30,23 +30,10 @@ use super::parse::{
 /// Policy for SMILES interpretation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SmilesInterpretOptions {
-    unsupported: UnsupportedContent,
-}
-
-impl SmilesInterpretOptions {
     /// What to do with CXSMILES fields Kekule does not interpret. They fail
     /// interpretation by default; [`UnsupportedContent::Report`] omits them and
     /// lists them in [`SmilesInterpretation::omitted_cx_field_spans`].
-    pub const fn unsupported(&self) -> UnsupportedContent {
-        self.unsupported
-    }
-
-    /// Sets [`Self::unsupported`].
-    #[must_use]
-    pub const fn with_unsupported(mut self, unsupported: UnsupportedContent) -> Self {
-        self.unsupported = unsupported;
-        self
-    }
+    pub unsupported: UnsupportedContent,
 }
 
 /// A SMILES interpretation failure concerning byte `offset` of a record.
@@ -65,68 +52,32 @@ pub(super) fn interpret_error(
 /// CXSMILES atom references count it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmilesAtomMapping {
-    atom: AtomIndex,
-    source_span: Range<usize>,
-}
-
-impl SmilesAtomMapping {
     /// The atom in the topology, which is also its zero-based position in
     /// the record.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
-
+    pub atom: AtomIndex,
     /// Byte range of the atom token in [`SmilesDocument::source`].
-    pub fn source_span(&self) -> Range<usize> {
-        self.source_span.clone()
-    }
+    pub source_span: Range<usize>,
 }
 
 /// Correspondence between one interpreted bond and its source syntax.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmilesBondMapping {
-    bond: BondIndex,
-    source_offset: usize,
-}
-
-impl SmilesBondMapping {
     /// The bond in the topology.
-    pub const fn bond(&self) -> BondIndex {
-        self.bond
-    }
-
+    pub bond: BondIndex,
     /// Byte offset of the bond's source syntax in [`SmilesDocument::source`];
     /// for a directional bond, the offset of its `/` or `\`.
-    pub const fn source_offset(&self) -> usize {
-        self.source_offset
-    }
+    pub source_offset: usize,
 }
 
 /// Source correspondence and issues of one interpreted SMILES record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SmilesInterpretationReport {
-    atom_mappings: Vec<SmilesAtomMapping>,
-    bond_mappings: Vec<SmilesBondMapping>,
-    created_stereo_elements: Vec<StereoElementId>,
-    issues: Vec<Issue>,
-}
-
-impl SmilesInterpretationReport {
     /// One mapping per atom of the topology, in atom order.
-    pub fn atom_mappings(&self) -> &[SmilesAtomMapping] {
-        &self.atom_mappings
-    }
-
+    pub atom_mappings: Vec<SmilesAtomMapping>,
     /// One mapping per bond of the topology, in bond order.
-    pub fn bond_mappings(&self) -> &[SmilesBondMapping] {
-        &self.bond_mappings
-    }
-
+    pub bond_mappings: Vec<SmilesBondMapping>,
     /// Canonical stereo elements decoded from directional source bond syntax.
-    pub fn created_stereo_elements(&self) -> &[StereoElementId] {
-        &self.created_stereo_elements
-    }
-
+    pub created_stereo_elements: Vec<StereoElementId>,
     /// The stereo marks the topology omits, each an issue naming its atoms
     /// by their index in the interpretation's topology, with the byte column
     /// of the mark's atom or bond in the record.
@@ -156,9 +107,7 @@ impl SmilesInterpretationReport {
     ///   have E/Z: the bond is next to no double bond, the double bond's
     ///   other end has no mark, or the double bond is in a ring of fewer than
     ///   eight atoms, as RDKit ignores it.
-    pub fn issues(&self) -> &[Issue] {
-        &self.issues
-    }
+    pub issues: Vec<Issue>,
 }
 
 /// Canonical interpretation of one SMILES record as one topology.

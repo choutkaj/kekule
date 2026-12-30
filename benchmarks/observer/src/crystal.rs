@@ -122,7 +122,10 @@ fn interpret(
     path: &str,
     text: &str,
 ) -> Result<(StructureInterpretation, HashMap<String, f64>), String> {
-    let options = StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
+    let options = StructureInterpretOptions {
+        model_selection: ModelSelection::First,
+        ..StructureInterpretOptions::default()
+    };
     let lower = path.to_ascii_lowercase();
     let mut stated = HashMap::new();
     if lower.ends_with(".cif") || lower.ends_with(".mmcif") {
@@ -204,7 +207,7 @@ fn observe(path: &str, options: &Options) -> Result<Value, String> {
     let provenance = interpretation.provenance();
     let mut issues = Vec::new();
     let mut unplaced = Vec::new();
-    for issue in interpretation.report().issues() {
+    for issue in &interpretation.report().issues {
         let message = issue.message();
         if is_crystal_issue(message) {
             issues.push(message.to_owned());
@@ -365,9 +368,9 @@ fn digest(mates: &SymmetryMates) -> String {
         copy.hash(&mut hasher);
     }
     for mate in mates.mates() {
-        mate.atom().hash(&mut hasher);
-        mate.copy().hash(&mut hasher);
-        let point = mate.position();
+        mate.atom.hash(&mut hasher);
+        mate.copy.hash(&mut hasher);
+        let point = mate.position;
         for value in xyz(point) {
             value.to_bits().hash(&mut hasher);
         }
@@ -410,7 +413,7 @@ fn contacts(
         .collect::<Vec<_>>();
     for (mate, image) in mates.mates().zip(&images) {
         let [x, y, z] = cell(image);
-        let source = mate.atom().index();
+        let source = mate.atom.index();
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
@@ -432,7 +435,7 @@ fn contacts(
                             close.push(json!({
                                 "atom": names[atom],
                                 "mate": names[source],
-                                "copy": mate.copy().to_string(),
+                                "copy": mate.copy.to_string(),
                                 "distance": separation,
                                 "occupancies": [occupancies[atom], occupancies[source]],
                             }));
@@ -447,7 +450,7 @@ fn contacts(
         "copies": mates.copies().iter().map(ToString::to_string).collect::<Vec<_>>(),
         "atoms": mates.atom_count(),
         "special": mates.special_positions().iter().map(|special| {
-            json!([names[special.atom().index()], special.copy().to_string()])
+            json!([names[special.atom.index()], special.copy.to_string()])
         }).collect::<Vec<_>>(),
         "pairs": pairs,
         "heavy_pairs": heavy_pairs,

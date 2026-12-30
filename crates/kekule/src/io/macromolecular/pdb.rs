@@ -50,9 +50,9 @@ pub(crate) fn interpret_pdb(
     let source = pdb_source(
         document,
         options.requires_entity_metadata(),
-        options.unknown_elements(),
-        options.connectivity(),
-        options.cancellation(),
+        options.unknown_elements,
+        &options.connectivity,
+        options.cancellation.as_ref(),
     )?;
     interpret_source(source, &options)
 }
@@ -75,9 +75,9 @@ pub(crate) fn interpret_pdb_structure_set(
         pdb_source(
             document,
             options.requires_entity_metadata(),
-            options.unknown_elements(),
-            options.connectivity(),
-            options.cancellation(),
+            options.unknown_elements,
+            &options.connectivity,
+            options.cancellation.as_ref(),
         )
     })
 }

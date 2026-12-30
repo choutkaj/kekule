@@ -201,7 +201,7 @@ impl Placement<'_> {
             ),
         };
         Ok(AtomDomains {
-            domains,
+            domain_count: domains,
             shape,
             implicit_hydrogens: implicit,
             lone_pairs,
@@ -318,7 +318,7 @@ impl Placement<'_> {
             }
             let (mut count, origin) = self.topology.materializable_hydrogens(atom)?;
             if origin == AddedHydrogenOrigin::Inferred
-                && options.scope() == AddHydrogensScope::FixedOnly
+                && options.scope == AddHydrogensScope::FixedOnly
             {
                 count = 0;
             }
@@ -345,10 +345,10 @@ impl Placement<'_> {
             total = total.saturating_add(count);
             plans.push((atom, origin, points));
         }
-        if total > options.max_added_hydrogens() {
+        if total > options.max_added_hydrogens {
             return Err(PlacementError::LimitExceeded(LimitExceeded::new(
                 Resource::Hydrogens,
-                options.max_added_hydrogens(),
+                options.max_added_hydrogens,
                 total,
             )));
         }
@@ -469,7 +469,7 @@ impl Placement<'_> {
         Ok(AttachedAtom {
             atom: new,
             bond,
-            replaced,
+            replaced_hydrogens: replaced,
         })
     }
 
@@ -588,7 +588,7 @@ impl Placement<'_> {
             }
             _ => 0.0,
         };
-        let parent_shape = self.atom_domains(parent)?.shape();
+        let parent_shape = self.atom_domains(parent)?.shape;
         let fragment_shape = fragment_attachment_shape(molecule, attachment);
         let steps: &[f64] = match (parent_shape, fragment_shape) {
             // A linear fragment turns into itself; a linear parent has no
@@ -672,7 +672,7 @@ impl Placement<'_> {
             atoms,
             attachment: first,
             bond,
-            replaced,
+            replaced_hydrogens: replaced,
         })
     }
 

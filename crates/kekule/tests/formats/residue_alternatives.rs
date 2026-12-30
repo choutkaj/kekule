@@ -20,7 +20,10 @@ fn site() -> pdb::PdbDocument {
 
 fn read(document: &pdb::PdbDocument, policy: AltLocPolicy) -> StructureInterpretation {
     document
-        .interpret(StructureInterpretOptions::default().with_altloc_policy(policy))
+        .interpret(StructureInterpretOptions {
+            altloc_policy: policy,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap()
 }
 
@@ -44,18 +47,18 @@ fn components(result: &StructureInterpretation) -> Vec<String> {
 fn left_out(result: &StructureInterpretation) -> Vec<[String; 4]> {
     let decided = result
         .report()
-        .alternate_locations()
+        .alternate_locations
         .iter()
-        .filter_map(|decision| match decision.reason() {
+        .filter_map(|decision| match &decision.reason {
             AltLocSelectionReason::ResidueOmitted {
                 kept_component_id,
                 kept_label,
                 ..
             } => {
-                assert_eq!(decision.available_labels().len(), 1);
+                assert_eq!(decision.available_labels.len(), 1);
                 Some([
-                    decision.component_id().to_owned(),
-                    decision.available_labels()[0].clone(),
+                    decision.component_id.to_owned(),
+                    decision.available_labels[0].clone(),
                     kept_component_id.clone(),
                     kept_label.clone(),
                 ])
@@ -75,7 +78,7 @@ fn left_out_issues(result: &StructureInterpretation) -> Vec<[String; 4]> {
     };
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message())
         .filter(|message| message.contains(" and is not read. Alternate location "))
@@ -103,27 +106,27 @@ fn a_sulfate_at_the_place_of_a_more_occupied_inhibitor_is_left_out() {
     assert_eq!(left_out(&result), [strings(["SO4", "B", "BZB", "A"])]);
     // The report says which rows were left out, and the kept atoms say
     // which label they had.
-    let decisions = result.report().alternate_locations();
+    let decisions = &result.report().alternate_locations;
     let sulfate = decisions
         .iter()
-        .find(|decision| decision.component_id() == "SO4")
+        .find(|decision| decision.component_id == "SO4")
         .unwrap();
     let inhibitor = decisions
         .iter()
-        .find(|decision| decision.component_id() == "BZB")
+        .find(|decision| decision.component_id == "BZB")
         .unwrap();
     assert_eq!(
-        sulfate.reason(),
-        &AltLocSelectionReason::ResidueOmitted {
-            kept: inhibitor.residue().clone(),
+        sulfate.reason,
+        AltLocSelectionReason::ResidueOmitted {
+            kept: inhibitor.residue.clone(),
             kept_component_id: "BZB".to_owned(),
             kept_label: "A".to_owned(),
         }
     );
-    assert_eq!(inhibitor.selected_labels(), ["A"]);
-    assert_eq!(sulfate.available_labels(), ["B"]);
-    assert!(sulfate.selected_labels().is_empty());
-    assert_eq!(sulfate.omitted_source_lines().len(), 5);
+    assert_eq!(inhibitor.selected_labels, ["A"]);
+    assert_eq!(sulfate.available_labels, ["B"]);
+    assert!(sulfate.selected_labels.is_empty());
+    assert_eq!(sulfate.omitted_source_lines.len(), 5);
     let labels = result
         .provenance()
         .atoms()
@@ -144,7 +147,10 @@ fn the_preferred_label_decides_which_residue_stays() {
 
 #[test]
 fn a_selection_can_keep_every_residue() {
-    let kept = AltLocSelection::default().with_overlapping_residues_kept(true);
+    let kept = AltLocSelection {
+        overlapping_residues_kept: true,
+        ..AltLocSelection::default()
+    };
     let result = read(&site(), AltLocPolicy::Configured(kept));
     assert_eq!(components(&result), ["SER", "BZB", "SO4"]);
     assert_eq!(left_out(&result), Vec::<[String; 4]>::new());
@@ -157,9 +163,12 @@ fn an_override_reads_the_residue_it_names_and_the_other_gives_way() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .find(|residue| residue.labels() == ["B"])
+        .find(|residue| residue.labels == ["B"])
         .unwrap();
-    let selection = AltLocSelection::default().with_override(sulfate.residue().clone(), "B");
+    let mut selection = AltLocSelection::default();
+    selection
+        .overrides
+        .insert(sulfate.residue.clone(), "B".into());
     let result = read(&document, AltLocPolicy::Configured(selection));
     assert_eq!(components(&result), ["SER", "SO4"]);
     assert_eq!(left_out(&result), [strings(["BZB", "A", "SO4", "B"])]);
@@ -189,7 +198,10 @@ _atom_site.Cartn_z\n{rows}\n"
 
 fn interpret(document: &MmcifDocument, policy: AltLocPolicy) -> StructureInterpretation {
     document
-        .interpret(StructureInterpretOptions::default().with_altloc_policy(policy))
+        .interpret(StructureInterpretOptions {
+            altloc_policy: policy,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap()
 }
 
@@ -233,7 +245,7 @@ fn of_two_waters_at_one_place_the_more_occupied_stays() {
     );
     let result = interpret(&tied, AltLocPolicy::HighestOccupancy);
     assert_eq!(left_out(&result), [strings(["HOH", "B", "HOH", "A"])]);
-    assert!(!has_issue(result.report().issues(), "equal occupancy"));
+    assert!(!has_issue(&result.report().issues, "equal occupancy"));
 }
 
 #[test]
@@ -245,7 +257,7 @@ fn waters_without_labels_are_both_read_however_near() {
     let result = interpret(&document, AltLocPolicy::HighestOccupancy);
     assert_eq!(result.structure().atom_count(), 2);
     assert!(!has_issue(
-        result.report().issues(),
+        &result.report().issues,
         "and is not read. Alternate location "
     ));
 }

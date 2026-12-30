@@ -118,7 +118,6 @@ impl StructureProvenance {
 /// structure names that structure as read; after an edit,
 /// [`StructureProvenance::follow_edit`] gives the provenance of the edited
 /// structure.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourcedStructureError {
     /// The provenance names this atom: one with source identity, a partner

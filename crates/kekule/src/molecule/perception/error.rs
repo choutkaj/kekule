@@ -9,7 +9,6 @@ use crate::topology::TopologyEditError;
 use crate::topology::{AtomIndex, BondIndex};
 
 /// The perception step that failed.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionStep {
     /// Valence and inferred hydrogens.
@@ -75,7 +74,6 @@ impl PerceptionStep {
 /// A kind that names one atom, bond or limit carries it. A kind whose data
 /// is a list reads it from the error: [`PerceptionError::violations`] and
 /// [`PerceptionError::uncovered_bonds`].
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionErrorKind {
     /// The step needs another step's section, which is not installed.

@@ -294,7 +294,10 @@ fn declared_frame_counts_are_bounded_before_allocation() {
     let bytes = index(vec![0, 100, 200], 400).to_bytes();
     let error = TrajectoryFrameIndex::from_bytes(
         &bytes,
-        &TrajectoryIoLimits::default().with_max_index_entries(2),
+        &TrajectoryIoLimits {
+            max_index_entries: 2,
+            ..TrajectoryIoLimits::default()
+        },
     )
     .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::LimitExceeded);

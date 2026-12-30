@@ -25,10 +25,11 @@ fuzz_target!(|data: &[u8]| {
         perceive_resonance(&mol, &mut perception)
             .expect("default perception supplies aromaticity and hydrogens");
         assert_eq!(perception, before);
-        let options = ResonanceOptions::default()
-            .with_flags(ResonanceFlags::from_bits(mask).unwrap())
-            .with_max_structures(16)
-            .with_max_total_work(10_000);
+        let options = ResonanceOptions {
+            flags: ResonanceFlags::from_bits(mask).unwrap(),
+            max_structures: 16,
+            max_total_work: 10_000,
+        };
         let perceived = Perceived::new(&mol, &perception).expect("its own perception");
         if let Ok(forms) = enumerate_resonance(perceived, options) {
             for i in 0..forms.contributors().len() {

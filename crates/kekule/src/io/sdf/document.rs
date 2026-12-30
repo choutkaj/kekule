@@ -19,64 +19,15 @@ use crate::io::molfile::interpret::{MolfileInterpretOptions, MolfileInterpretati
 /// Resource and record-boundary policy for SDF parsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SdfParseOptions {
-    allow_missing_final_delimiter: bool,
-    max_input_bytes: usize,
-    max_records: usize,
-    max_record_bytes: usize,
-}
-
-impl SdfParseOptions {
     /// Accept a nonempty final record without its terminating `$$$$` line.
-    pub const fn allow_missing_final_delimiter(&self) -> bool {
-        self.allow_missing_final_delimiter
-    }
-
-    /// Sets [`Self::allow_missing_final_delimiter`].
-    #[must_use]
-    pub const fn with_allow_missing_final_delimiter(
-        mut self,
-        allow_missing_final_delimiter: bool,
-    ) -> Self {
-        self.allow_missing_final_delimiter = allow_missing_final_delimiter;
-        self
-    }
-
+    pub allow_missing_final_delimiter: bool,
     /// Maximum UTF-8 byte length of a complete input parsed as one document.
     /// Streaming record readers hold one record at a time and ignore it.
-    pub const fn max_input_bytes(&self) -> usize {
-        self.max_input_bytes
-    }
-
-    /// Sets [`Self::max_input_bytes`].
-    #[must_use]
-    pub const fn with_max_input_bytes(mut self, max_input_bytes: usize) -> Self {
-        self.max_input_bytes = max_input_bytes;
-        self
-    }
-
+    pub max_input_bytes: usize,
     /// Maximum number of nonempty records.
-    pub const fn max_records(&self) -> usize {
-        self.max_records
-    }
-
-    /// Sets [`Self::max_records`].
-    #[must_use]
-    pub const fn with_max_records(mut self, max_records: usize) -> Self {
-        self.max_records = max_records;
-        self
-    }
-
+    pub max_records: usize,
     /// Maximum normalized byte length of one record, excluding its delimiter.
-    pub const fn max_record_bytes(&self) -> usize {
-        self.max_record_bytes
-    }
-
-    /// Sets [`Self::max_record_bytes`].
-    #[must_use]
-    pub const fn with_max_record_bytes(mut self, max_record_bytes: usize) -> Self {
-        self.max_record_bytes = max_record_bytes;
-        self
-    }
+    pub max_record_bytes: usize,
 }
 
 impl SdfParseOptions {
@@ -313,10 +264,17 @@ impl SdfRecordInterpretation {
 /// location) for a record built with [`SdfRecordInterpretation::new`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SdfRecordInterpretationReport {
-    record: usize,
-    location: Option<SourceLocation>,
-    molfile: Option<MolfileInterpretationReport>,
-    omitted: Vec<MolfileUnsupported>,
+    /// The 1-based source record number; 0 for records not produced by parsing.
+    pub record: usize,
+    /// The first line of the source record; `None` for records not produced
+    /// by parsing.
+    pub location: Option<SourceLocation>,
+    /// Molfile source correspondence; `None` for records not produced by
+    /// parsing.
+    pub molfile: Option<MolfileInterpretationReport>,
+    /// Unsupported Molfile content omitted under
+    /// [`UnsupportedContent::Report`](crate::diagnostics::UnsupportedContent::Report).
+    pub omitted: Vec<MolfileUnsupported>,
 }
 
 impl SdfRecordInterpretationReport {
@@ -327,29 +285,6 @@ impl SdfRecordInterpretationReport {
             molfile: None,
             omitted: Vec::new(),
         }
-    }
-
-    /// The 1-based source record number; 0 for records not produced by parsing.
-    pub const fn record(&self) -> usize {
-        self.record
-    }
-
-    /// The first line of the source record; `None` for records not produced
-    /// by parsing.
-    pub const fn location(&self) -> Option<SourceLocation> {
-        self.location
-    }
-
-    /// Molfile source correspondence; `None` for records not produced by
-    /// parsing.
-    pub fn molfile(&self) -> Option<&MolfileInterpretationReport> {
-        self.molfile.as_ref()
-    }
-
-    /// Unsupported Molfile content omitted under
-    /// [`UnsupportedContent::Report`](crate::diagnostics::UnsupportedContent::Report).
-    pub fn omitted(&self) -> &[MolfileUnsupported] {
-        &self.omitted
     }
 }
 

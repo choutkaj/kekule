@@ -125,7 +125,7 @@ pub trait SeekableTrajectoryReader: TrajectoryReader {
 /// another process sees as whole frames; while a frame is being written, or
 /// between flushes of a buffered stream, the file may end in part of a
 /// frame, which an indexed reader opened with
-/// [`TrajectoryOpenOptions::with_growing`](crate::io::TrajectoryOpenOptions::with_growing)
+/// [`TrajectoryOpenOptions::growing`](crate::io::TrajectoryOpenOptions::growing)
 /// takes as not yet written. A simulation whose trajectory is viewed while
 /// it runs writes through a stream writer over the destination file
 /// ([`crate::io::create_trajectory_stream_writer`]) and flushes after each

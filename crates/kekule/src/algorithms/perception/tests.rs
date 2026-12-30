@@ -64,7 +64,7 @@ fn interpretation_owns_source_stereo_before_default_perception() {
     let (molecule, report) =
         read_smiles_with_report("C/C=C\\F").expect("directional smiles should interpret");
 
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     assert_eq!(molecule.stereo_elements().count(), 1);
 
     let perception = Perception::of(&molecule).expect("directional perception");

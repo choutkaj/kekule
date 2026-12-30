@@ -15,15 +15,14 @@ use super::write::{
 use super::{SmilesDocument, SmilesInterpretOptions, SmilesParseOptions, SmilesRecords};
 use crate::diagnostics::{
     read_bounded, DiagnosticKind, Format, FormatError, FormatErrorDetail, SourceLocation,
-    TopologyMismatch, WriteReport,
+    WriteReport,
 };
-use crate::io::write_policy::SMILES_WRITE;
+use crate::io::write_policy::{check_perception, SMILES_WRITE};
 use crate::molecule::StereoElementId;
 use crate::topology::{AtomIndex, Molecule, Topology};
 
 /// SMILES output policy of [`write()`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SmilesWriteMode {
     /// Non-canonical SMILES without stereo. A bracket atom may combine
     /// declared and inferred hydrogens; whether they were inferred is not
@@ -76,22 +75,11 @@ pub enum SmilesWriteMode {
 /// [`SmilesWriteMode::Ordinary`] SMILES.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SmilesWriteOptions {
-    mode: SmilesWriteMode,
+    /// The output policy.
+    pub mode: SmilesWriteMode,
 }
 
 impl SmilesWriteOptions {
-    /// The output policy.
-    pub const fn mode(&self) -> SmilesWriteMode {
-        self.mode
-    }
-
-    /// Sets [`Self::mode`].
-    #[must_use]
-    pub const fn with_mode(mut self, mode: SmilesWriteMode) -> Self {
-        self.mode = mode;
-        self
-    }
-
     /// Options for [`SmilesWriteMode::Ordinary`] output.
     pub const fn ordinary() -> Self {
         Self {
@@ -121,7 +109,9 @@ impl SmilesWriteOptions {
 /// # Errors
 ///
 /// Returns a [`FormatError`] of kind [`DiagnosticKind::Limit`] when the
-/// input exceeds `options`, and [`DiagnosticKind::Syntax`],
+/// input exceeds `options` or when [`SmilesParseOptions::max_atoms`] or
+/// [`SmilesParseOptions::max_bonds`] exceeds the identifier range
+/// (`u32::MAX`), and [`DiagnosticKind::Syntax`],
 /// [`DiagnosticKind::InvalidValue`] or [`DiagnosticKind::Unsupported`]
 /// when the record is malformed or uses syntax Kekule does not read.
 pub fn parse_str(input: &str, options: SmilesParseOptions) -> Result<SmilesDocument, FormatError> {
@@ -139,7 +129,8 @@ pub fn parse_reader(
     reader: impl std::io::Read,
     options: SmilesParseOptions,
 ) -> Result<SmilesDocument, FormatError> {
-    let input = read_bounded(reader, options.max_input_bytes(), Format::Smiles)
+    options.check()?;
+    let input = read_bounded(reader, options.max_input_bytes, Format::Smiles)
         .map_err(|error| error.at(SourceLocation::at_column(1, 1)))?;
     parse_str(&input, options)
 }
@@ -150,6 +141,9 @@ pub fn parse_reader(
 /// Blank lines are skipped. Each item is one record or the failure of one
 /// line, located at its input line; reading continues after a malformed
 /// line. Memory is bounded by one line.
+///
+/// Atom or bond bounds beyond the identifier range (`u32::MAX`) fail as
+/// the only item, before anything is read.
 pub fn records<R: std::io::Read>(reader: R, options: SmilesParseOptions) -> SmilesRecords<R> {
     SmilesRecords::new(reader, options)
 }
@@ -187,7 +181,9 @@ pub fn to_topology(input: &str) -> Result<Topology, FormatError> {
 /// ```
 /// use kekule::smiles::{self, SmilesSource};
 /// let ethanol = smiles::to_topology("CCO")?;
-/// let (line, _) = smiles::write(SmilesSource::topology(&ethanol).with_name("ethanol"), Default::default())?;
+/// let mut source = SmilesSource::topology(&ethanol);
+/// source.name = Some("ethanol");
+/// let (line, _) = smiles::write(source, Default::default())?;
 /// assert_eq!(line, "CCO ethanol");
 /// let document = smiles::parse_str(&line, Default::default())?;
 /// assert_eq!(document.name(), Some("ethanol"));
@@ -196,8 +192,16 @@ pub fn to_topology(input: &str) -> Result<Topology, FormatError> {
 #[derive(Debug, Clone, Copy)]
 pub struct SmilesSource<'a> {
     content: SmilesContent<'a>,
-    perception: Option<&'a Perception>,
-    name: Option<&'a str>,
+    /// A perception of the source's topology that aromaticity and inferred
+    /// hydrogens are read from; `None` by default, when inferred hydrogens
+    /// and aromaticity are unknown. Writing fails when it describes another
+    /// topology.
+    pub perception: Option<&'a Perception>,
+    /// The name written after the SMILES, separated by one space; `None` by
+    /// default. Writing fails for an empty name, one with surrounding
+    /// whitespace, or one spanning lines, which would not read back as the
+    /// same name.
+    pub name: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -224,33 +228,6 @@ impl<'a> SmilesSource<'a> {
             perception: None,
             name: None,
         }
-    }
-
-    /// Reads aromaticity and inferred hydrogens from `perception`, which
-    /// must describe the source's topology. Without one, inferred hydrogens
-    /// and aromaticity are unknown.
-    ///
-    /// # Errors
-    ///
-    /// [`TopologyMismatch::Perception`] when `perception` describes another
-    /// topology.
-    pub fn with_perception(mut self, perception: &'a Perception) -> Result<Self, TopologyMismatch> {
-        let topology = match self.content {
-            SmilesContent::Topology(topology) => topology,
-            SmilesContent::Molecule(molecule) => molecule.topology(),
-        };
-        Perceived::new(topology, perception)?;
-        self.perception = Some(perception);
-        Ok(self)
-    }
-
-    /// Writes `name` after the SMILES, separated by one space. Writing
-    /// fails for an empty name, one with surrounding whitespace, or one
-    /// spanning lines, which would not read back as the same name.
-    #[must_use]
-    pub const fn with_name(mut self, name: &'a str) -> Self {
-        self.name = Some(name);
-        self
     }
 }
 
@@ -288,7 +265,7 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
 /// Every mode keeps isotopes and total hydrogen counts. A bracket atom whose
 /// hydrogens are inferred needs the source's perception
-/// ([`SmilesSource::with_perception`]). Radical electrons are stated by bracket valence,
+/// ([`SmilesSource::perception`]). Radical electrons are stated by bracket valence,
 /// with redundant CX `^1`, `^2` or `^5` for one, two or three electrons;
 /// explicit spin multiplicities are not supported.
 ///
@@ -299,7 +276,11 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 ///
 /// # Errors
 ///
-/// Returns a [`FormatError`] of kind [`DiagnosticKind::MissingPerception`]
+/// Returns a [`FormatError`] of kind [`DiagnosticKind::Inconsistent`], with
+/// [`TopologyMismatch::Perception`](crate::diagnostics::TopologyMismatch::Perception)
+/// as its source, when
+/// [`SmilesSource::perception`] describes another topology,
+/// [`DiagnosticKind::MissingPerception`]
 /// when required perception is not installed,
 /// [`DiagnosticKind::Unsupported`] when the mode cannot represent the
 /// chemistry without loss, and [`DiagnosticKind::Limit`] when a
@@ -325,6 +306,11 @@ pub fn write<'a>(
     options: SmilesWriteOptions,
 ) -> Result<(String, WriteReport), FormatError> {
     let source = source.into();
+    let topology = match source.content {
+        SmilesContent::Topology(topology) => topology,
+        SmilesContent::Molecule(molecule) => molecule.topology(),
+    };
+    check_perception(Format::Smiles, topology, source.perception)?;
     if let Some(name) = source.name {
         if name.is_empty() || name.trim() != name || name.contains(['\r', '\n']) {
             return Err(FormatError::write(
@@ -339,10 +325,6 @@ pub fn write<'a>(
     let perception = match source.perception {
         Some(perception) => perception,
         None => {
-            let topology = match source.content {
-                SmilesContent::Topology(topology) => topology,
-                SmilesContent::Molecule(molecule) => molecule.topology(),
-            };
             empty = Perception::empty(topology);
             &empty
         }

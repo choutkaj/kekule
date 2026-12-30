@@ -245,8 +245,8 @@ fn both_models_reproduce_complete_openff_parameterization() {
                 counts[0] += 1;
             } else {
                 let detail = origin.detail::<NaglOrigin>().unwrap();
-                assert_eq!(detail.model(), model.identity());
-                match detail.source() {
+                assert_eq!(&detail.model, model.identity());
+                match detail.source {
                     NaglSource::Lookup { .. } => counts[1] += 1,
                     _ => counts[2] += 1,
                 }

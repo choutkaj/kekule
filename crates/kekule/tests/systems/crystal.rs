@@ -284,9 +284,9 @@ fn the_identity_may_be_listed_anywhere() {
         let mut places = mates
             .mates()
             .map(|mate| {
-                let point = mate.position().scaled(Length::from_nm(1.0).as_angstrom());
+                let point = mate.position.scaled(Length::from_nm(1.0).as_angstrom());
                 (
-                    mate.atom().index(),
+                    mate.atom.index(),
                     [point.x, point.y, point.z].map(|value| (value * 1e6).round() as i64),
                 )
             })
@@ -458,9 +458,9 @@ fn found(mates: &SymmetryMates) -> Vec<(SymmetryCopy, usize, Point3)> {
         .mates()
         .map(|mate| {
             (
-                mate.copy(),
-                mate.atom().index(),
-                mate.position().scaled(Length::from_nm(1.0).as_angstrom()),
+                mate.copy,
+                mate.atom.index(),
+                mate.position.scaled(Length::from_nm(1.0).as_angstrom()),
             )
         })
         .collect()
@@ -525,7 +525,7 @@ fn an_atom_on_a_symmetry_axis_is_not_its_own_mate() {
     let special = mates
         .special_positions()
         .iter()
-        .map(|special| (special.atom().index(), special.copy().to_string()))
+        .map(|special| (special.atom.index(), special.copy.to_string()))
         .collect::<Vec<_>>();
     assert_eq!(special, [(1, "2_555".to_owned())]);
     // The water's copy across the axis is a mate; the ion's is the ion.
@@ -649,7 +649,7 @@ fn the_environment_is_the_model_then_the_residues_of_its_mates() {
     // water 1, but for its second hydrogen, 3.2 Å away.
     let listed = mates
         .mates()
-        .map(|mate| (mate.copy().to_string(), mate.atom().index()))
+        .map(|mate| (mate.copy.to_string(), mate.atom.index()))
         .collect::<Vec<_>>();
     assert_eq!(
         listed,
@@ -749,7 +749,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
     let (structure, crystal) = waters();
     // Within the model the waters do not meet.
     let topology = structure.shared_topology();
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let all = kekule::topology::AtomSelection::all(Arc::clone(&topology));
     let within = find_interactions_within(
         &features,
@@ -764,7 +764,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
     let mates = symmetry_mates(&structure, &crystal, Length::from_angstrom(6.0)).unwrap();
     let environment = mates.to_structure(&structure, MateScope::Residues).unwrap();
     let built = environment.structure();
-    let features = InteractionFeatures::new(built.shared_topology());
+    let features = InteractionFeatures::new(built.shared_topology(), None).unwrap();
     let across = find_interactions_within(
         &features,
         built,
@@ -776,10 +776,10 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
     let bonds = across
         .interactions()
         .iter()
-        .filter(|interaction| interaction.kind() == InteractionKind::HydrogenBond)
+        .filter(|interaction| interaction.kind == InteractionKind::HydrogenBond)
         .map(|interaction| {
             let source = |end: &kekule::interactions::InteractionEnd| {
-                end.atoms()
+                end.atoms
                     .iter()
                     .map(|atom| {
                         let copy = environment.atom_copies()[atom.index()]
@@ -790,7 +790,7 @@ fn a_hydrogen_bond_is_found_across_a_crystal_contact() {
                     })
                     .collect::<Vec<_>>()
             };
-            (source(interaction.first()), source(interaction.second()))
+            (source(&interaction.first), source(&interaction.second))
         })
         .collect::<Vec<_>>();
     // Water 2 donates to water 1 of copy 2_555, and water 1 accepts from
@@ -830,5 +830,5 @@ fn an_environment_takes_whole_molecules_and_refuses_mirror_images() {
         .unwrap_err();
     assert_eq!(error, CrystalError::ImproperCopy { operation: 2 });
     // The positions and identities of such mates are there all the same.
-    assert!(mates.mates().all(|mate| mate.copy().operation() == 1));
+    assert!(mates.mates().all(|mate| mate.copy.operation() == 1));
 }

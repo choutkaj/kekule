@@ -45,12 +45,18 @@
 //! frame.set_time(Some(Time::from_ps(1.0)))?;
 //!
 //! // Frames without a lambda property need the RequireZero policy.
-//! let options = TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
+//! let options = TrrWriteOptions {
+//!     lambda_policy: TrrLambdaPolicy::RequireZero,
+//!     ..TrrWriteOptions::default()
+//! };
 //! let mut writer = TrrWriter::new(Vec::new(), Arc::clone(&topology), options)?;
 //! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //!
-//! let read_options = TrrReadOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
+//! let read_options = TrrReadOptions {
+//!     lambda_policy: TrrLambdaPolicy::RequireZero,
+//!     ..TrrReadOptions::default()
+//! };
 //! let mut reader = TrrReader::new(Cursor::new(bytes), topology, read_options)?;
 //! let mut buffer = Geometry::default();
 //! assert!(reader.read_next(&mut buffer)?);
@@ -92,7 +98,7 @@ use super::codec::{
     frame_error, header_error, limit_error, read_exact, read_operation, require_atoms,
     validate_atom_count, writer_limit,
 };
-use super::frame_state::{check_frame_state, record, writer_field_error};
+use super::frame_state::{check_frame_state, frame_interval, record, writer_field_error};
 use super::indexed_reader::{
     end_full_index, full_index_error, indexed_reader_traits, IndexFacts, IndexedCodec,
     IndexedReader, IndexedSource,

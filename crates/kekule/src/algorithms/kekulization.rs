@@ -176,7 +176,6 @@ const MAX_AROMATIC_LOCALIZATION_MATCHING_STATES: usize = 100_000;
 
 /// Aromatic bonds that cannot be localized.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AromaticLocalizationError {
     /// The component of `atom` has no Kekulé form under the fixed rules.
     NoKekuleForm(AtomIndex),

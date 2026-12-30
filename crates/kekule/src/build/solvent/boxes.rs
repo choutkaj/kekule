@@ -8,7 +8,6 @@ use crate::{
 /// The cell shape for [`BoxSizing::Padding`]. Every shape has the same
 /// minimum image distance, the computed width.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum BoxShape {
     /// A cubic cell, the default.
     #[default]
@@ -20,7 +19,6 @@ pub enum BoxShape {
 }
 /// How [`add_periodic_box`] sizes the box.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum BoxSizing {
     /// An orthorhombic box with these edge lengths, in nm.
     Dimensions(Vector3),

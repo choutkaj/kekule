@@ -144,7 +144,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         _: Token,
     ) -> Result<Length, AlignmentError> {
         run.check().map_err(AlignmentError::Cancelled)?;
-        let value = super::fit(self.moving, self.reference, atoms, options)?.rmsd();
+        let value = super::fit(self.moving, self.reference, atoms, options)?.rmsd;
         run.report(Progress::of(1, 1));
         Ok(value)
     }
@@ -163,10 +163,10 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
         let measurement_sets = measurement.pair_sets(moving, reference)?;
         check_fit_count(fit.pair_count())?;
         check_measurement_count(measurement.pair_count())?;
-        let fit_weights = NormalizedWeights::new(options.fit().weighting, fit.pair_count())?;
+        let fit_weights = NormalizedWeights::new(options.fit.weighting, fit.pair_count())?;
         let measurement_weights =
-            NormalizedWeights::new(options.measurement_weighting(), measurement.pair_count())?;
-        let policy = options.fit().periodic_policy;
+            NormalizedWeights::new(options.measurement_weighting, measurement.pair_count())?;
+        let policy = options.fit.periodic_policy;
         let alignment = best_kabsch(moving, reference, &fit_sets, fit_weights, policy)?;
         let value = best_measure(
             moving,
@@ -174,7 +174,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
             &measurement_sets,
             measurement_weights,
             policy,
-            Some(alignment.transform()),
+            Some(alignment.transform),
         )?;
         run.report(Progress::of(1, 1));
         Ok(Length::from_nm(value))

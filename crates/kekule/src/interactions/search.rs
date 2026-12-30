@@ -10,6 +10,7 @@ use crate::math::{self, Point3, PointGrid, Vector3};
 use crate::molecule::Element;
 use crate::structure::{AsStructureView, StructureView};
 use crate::topology::{AtomIndex, AtomSelection, ResidueIndex, Topology};
+use crate::units::{Angle, Length};
 
 use super::criteria::Canonical;
 use super::features::{ring_geometry, InteractionFeatures};
@@ -750,8 +751,8 @@ impl<'a> Search<'a> {
             first: self.first_topology,
             second: self.second_topology,
             within: self.within,
-            hydrogen_bond: criteria.hydrogen_bond(),
-            min_bond_separation: criteria.min_bond_separation(),
+            hydrogen_bond: criteria.hydrogen_bond,
+            min_bond_separation: criteria.min_bond_separation,
             interactions: kept,
         }
     }
@@ -1041,14 +1042,14 @@ fn evaluate(
     b: &Candidate,
 ) -> Option<Interaction> {
     let distance = (a.point - b.point).norm();
-    let build = |kind, angles, offset| Interaction {
+    let build = |kind, angles, offset: Option<f64>| Interaction {
         kind,
         first: end(p_side, p, a),
         second: end(q_side, q, b),
-        distance,
+        distance: Length::from_nm(distance),
         hydrogen_distance: None,
-        offset,
-        angles,
+        offset: offset.map(Length::from_nm),
+        angles: in_radians(angles),
     };
     match (p, q) {
         (Role::Donor, Role::Acceptor) => hydrogen_bond(criteria, p_side, q_side, a, b),
@@ -1184,9 +1185,17 @@ fn hydrogen_bond(
         kind: InteractionKind::HydrogenBond,
         first,
         second: end(acceptor_side, Role::Acceptor, b),
-        distance,
-        hydrogen_distance,
+        distance: Length::from_nm(distance),
+        hydrogen_distance: hydrogen_distance.map(Length::from_nm),
         offset: None,
-        angles,
+        angles: in_radians(angles),
     })
+}
+
+/// Angles measured in rad as typed angles.
+fn in_radians(angles: Vec<(InteractionAngle, f64)>) -> Vec<(InteractionAngle, Angle)> {
+    angles
+        .into_iter()
+        .map(|(angle, value)| (angle, Angle::from_radians(value)))
+        .collect()
 }

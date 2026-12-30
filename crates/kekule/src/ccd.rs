@@ -40,7 +40,6 @@ use crate::cif::{MmcifBlock, MmcifDocument};
 
 /// Polymer linkage a component takes part in, from its dictionary type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ComponentLinking {
     /// Peptide-linking residues and termini (`L-PEPTIDE LINKING`, ...).
     Peptide,
@@ -105,7 +104,6 @@ impl ComponentLinking {
 
 /// The coordinate sets of a dictionary entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ComponentCoordinates {
     /// Idealized coordinates computed for the component
     /// (`pdbx_model_Cartn_*_ideal`).
@@ -218,7 +216,6 @@ impl ComponentAtom {
 
 /// Bond order as the dictionary states it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ComponentBondOrder {
     /// `SING`, the default when the order is not stated.
     Single,

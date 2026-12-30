@@ -6,13 +6,11 @@ fuzz_target!(|data: &[u8]| {
     let Ok(input) = std::str::from_utf8(data) else {
         return;
     };
-    let options = SelectParseOptions::default()
-        .with_max_input_bytes(4096)
-        .expect("positive fuzz bounds")
-        .with_max_depth(64)
-        .expect("positive fuzz bounds")
-        .with_host_keywords(["displayed", "selected"])
-        .expect("valid host keywords");
+    let options = SelectParseOptions {
+        max_input_bytes: 4096,
+        max_depth: 64,
+        host_keywords: vec!["displayed".to_owned(), "selected".to_owned()],
+    };
     match select::parse(input, options.clone()) {
         Ok(expression) => {
             // Canonical text parses back to an equal expression and is a

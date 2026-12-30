@@ -110,7 +110,10 @@ fn configuration(policy: &AltLocPolicy) -> AltLocSelection {
         AltLocPolicy::ErrorOnAlternateLocations => AltLocPreference::ErrorOnAlternateLocations,
         AltLocPolicy::Configured(selection) => return selection.clone(),
     };
-    AltLocSelection::default().with_default_preference(default)
+    AltLocSelection {
+        default_preference: default,
+        ..AltLocSelection::default()
+    }
 }
 
 fn selection_error(
@@ -401,7 +404,7 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
             selected.extend(candidate_rows(residue, &BTreeSet::new())?);
         } else {
             if matches!(
-                selection.default,
+                selection.default_preference,
                 AltLocPreference::ErrorOnAlternateLocations
             ) && !selection.overrides.contains_key(&residue.id)
             {
@@ -509,10 +512,13 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
                     id: chosen.id.clone(),
                 }
             } else if selection.overrides.contains_key(&residue.id)
-                || matches!(selection.default, AltLocPreference::SelectLabel(_))
+                || matches!(
+                    selection.default_preference,
+                    AltLocPreference::SelectLabel(_)
+                )
             {
                 AltLocSelectionReason::ExactSelection
-            } else if let AltLocPreference::PreferLabel(label) = &selection.default {
+            } else if let AltLocPreference::PreferLabel(label) = &selection.default_preference {
                 if labels.contains(label) {
                     AltLocSelectionReason::PreferredLabel
                 } else {
@@ -715,7 +721,7 @@ fn residue_alternatives_left_out(
             sites.entry(joined.find(index)).or_default().push(index);
         }
     }
-    let preferred = match &selection.default {
+    let preferred = match &selection.default_preference {
         AltLocPreference::SelectLabel(label) | AltLocPreference::PreferLabel(label) => Some(label),
         _ => None,
     };
@@ -968,20 +974,21 @@ fn candidates_of<'a>(
                 break;
             }
             let selected_labels = labels_of(&retained);
-            let exact = selection
-                .overrides
-                .get(&residue.id)
-                .or(match &selection.default {
-                    AltLocPreference::SelectLabel(label) => Some(label),
-                    _ => None,
-                });
+            let exact =
+                selection
+                    .overrides
+                    .get(&residue.id)
+                    .or(match &selection.default_preference {
+                        AltLocPreference::SelectLabel(label) => Some(label),
+                        _ => None,
+                    });
             if let Some(label) = exact {
                 if selected_labels.len() != 1 || !selected_labels.contains(label) {
                     valid = false;
                     break;
                 }
             } else {
-                match &selection.default {
+                match &selection.default_preference {
                     AltLocPreference::ErrorOnAlternateLocations => {
                         return Err(selection_error(
                             residue,

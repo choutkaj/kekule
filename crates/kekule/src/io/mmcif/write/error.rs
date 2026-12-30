@@ -20,7 +20,6 @@ pub(crate) const MAX_COORDINATE_PRECISION: usize = 15;
 /// A failure specific to the mmCIF writer: the typed
 /// [`format_detail`](crate::diagnostics::FormatError::format_detail) of a
 /// write-stage [`FormatError`].
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MmcifWriteErrorKind {
     /// [`MmcifWriteOptions::block_name`] or
@@ -434,7 +433,6 @@ fn class_name(class: MoleculeClass) -> &'static str {
 
 /// The part of an mmCIF block that its coordinate models share, named by
 /// [`MmcifWriteErrorKind::IncompatibleGeometry`].
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MmcifSharedCategory {
     /// The `_entity` representation.

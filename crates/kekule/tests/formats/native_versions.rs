@@ -111,7 +111,7 @@ const FIXTURES: &[Fixture] = &[
                 .interpret(Default::default())
                 .unwrap();
             assert!(!interpretation.provenance().assemblies().is_empty());
-            assert!(!interpretation.report().alternate_locations().is_empty());
+            assert!(!interpretation.report().alternate_locations.is_empty());
             write(&interpretation)
         },
     ),
@@ -175,7 +175,6 @@ fn encode(object: &NativeObject) -> Vec<u8> {
         NativeObject::SourcedStructure(value) => write(value.as_ref()),
         NativeObject::StructureSet(value) => write(value.as_ref()),
         NativeObject::SourcedStructureSet(value) => write(value.as_ref()),
-        _ => unreachable!("every kind is listed"),
     }
 }
 

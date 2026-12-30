@@ -142,12 +142,14 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
         .map(|(id, element)| (id, element.clone()))
         .collect();
     for options in [
-        stereo_api::StereoSearchOptions::default()
-            .with_max_atoms(1)
-            .unwrap(),
-        stereo_api::StereoSearchOptions::default()
-            .with_max_search_states(1)
-            .unwrap(),
+        stereo_api::StereoSearchOptions {
+            max_atoms: 1,
+            ..Default::default()
+        },
+        stereo_api::StereoSearchOptions {
+            max_search_states: 1,
+            ..Default::default()
+        },
     ] {
         assert!(matches!(
             stereo_api::cleanup::cleanup_stereo(&molecule, options),

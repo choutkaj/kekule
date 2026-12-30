@@ -286,10 +286,10 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
         };
         let mut actual = interpretation
             .report()
-            .bonds()
+            .bonds
             .iter()
-            .filter(|bond| *bond.evidence() == BondEvidence::BranchLink)
-            .map(|bond| bond.atoms().map(asym_of))
+            .filter(|bond| bond.evidence == BondEvidence::BranchLink)
+            .map(|bond| bond.atoms.map(asym_of))
             .collect::<Vec<_>>();
         actual.sort();
         let expected = links
@@ -299,7 +299,7 @@ fn branch_links_bond_each_copy_within_bonding_distance() {
         assert_eq!(actual, expected, "{rows}");
         let actual_breaks = interpretation
             .report()
-            .issues()
+            .issues
             .iter()
             .map(|issue| issue.message())
             .filter(|message| {

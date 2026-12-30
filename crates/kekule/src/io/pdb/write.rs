@@ -5,7 +5,7 @@
 //!   or that a chain break opens inside, naming the residues the source's
 //!   entity gives and `UNK` elsewhere;
 //! - `LINK` for the metal coordination of the source's provenance
-//!   ([`PdbSource::with_provenance`]);
+//!   ([`PdbSource::provenance`]);
 //! - `CRYST1` for a representable cell;
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set;
 //! - `ATOM` and `HETATM` in atom order, with a `TER` after the last
@@ -72,7 +72,6 @@ const MAX_RESIDUE_NUMBER: i64 = 2_436_111;
 
 /// How the PDB writer writes a chain identifier longer than PDB's
 /// one-character chain column.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum PdbChainIdPolicy {
     /// Fail with [`PdbWriteErrorKind::InvalidChainId`].
@@ -95,17 +94,6 @@ pub enum PdbChainIdPolicy {
 /// which atoms a reader identifies; only [`Self::chain_ids`] relaxes this.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PdbWriteOptions {
-    geometry_metadata: UnrepresentablePolicy,
-    properties: UnrepresentablePolicy,
-    cell: UnrepresentablePolicy,
-    implicit_hydrogens: UnrepresentablePolicy,
-    chemistry: UnrepresentablePolicy,
-    chain_ids: PdbChainIdPolicy,
-    components: Option<Arc<ComponentLibrary>>,
-    dictionary: Option<Arc<ComponentDictionary>>,
-}
-
-impl PdbWriteOptions {
     /// Geometry state PDB cannot carry, of a structure, a structure set, or
     /// a trajectory frame. PDB models have no order, so by default writing
     /// fails for a geometry with a place in an order (a frame's time and MD
@@ -113,62 +101,19 @@ impl PdbWriteOptions {
     /// order has neither times nor steps. [`UnrepresentablePolicy::Omit`]
     /// writes without them and reports a [`WriteOmission::GeometryState`]
     /// per field.
-    pub const fn geometry_metadata(&self) -> UnrepresentablePolicy {
-        self.geometry_metadata
-    }
-
-    /// Sets [`Self::geometry_metadata`].
-    #[must_use]
-    pub const fn with_geometry_metadata(
-        mut self,
-        geometry_metadata: UnrepresentablePolicy,
-    ) -> Self {
-        self.geometry_metadata = geometry_metadata;
-        self
-    }
-
+    pub geometry_metadata: UnrepresentablePolicy,
     /// Properties PDB cannot carry: a structure's per-atom and own
     /// properties, and the properties and columns of a structure set or a
     /// geometry's set. By default any fails to write; under
     /// [`UnrepresentablePolicy::Omit`] the report names each
     /// ([`WriteOmission::GeometryState`]).
-    pub const fn properties(&self) -> UnrepresentablePolicy {
-        self.properties
-    }
-
-    /// Sets [`Self::properties`].
-    #[must_use]
-    pub const fn with_properties(mut self, properties: UnrepresentablePolicy) -> Self {
-        self.properties = properties;
-        self
-    }
-
-    /// The policies for the state of one structure.
-    const fn state_policies(&self) -> StatePolicies {
-        StatePolicies {
-            carries: PDB_CARRIES,
-            geometry_metadata: self.geometry_metadata,
-            properties: self.properties,
-            cell: self.cell,
-        }
-    }
-
+    pub properties: UnrepresentablePolicy,
     /// A periodic cell `CRYST1` cannot carry: not periodic along all three
     /// axes, not in the standard crystallographic orientation, differing
     /// between geometries, or written as PDB's 1 Å placeholder cube. By
     /// default it fails to write. Representable cells are written as
     /// `CRYST1` in space group P 1.
-    pub const fn cell(&self) -> UnrepresentablePolicy {
-        self.cell
-    }
-
-    /// Sets [`Self::cell`].
-    #[must_use]
-    pub const fn with_cell(mut self, cell: UnrepresentablePolicy) -> Self {
-        self.cell = cell;
-        self
-    }
-
+    pub cell: UnrepresentablePolicy,
     /// Fixed implicit-hydrogen counts. Readers infer implicit hydrogens from
     /// valence, except that they fix them again on an atom whose residue
     /// lacks a leaving atom bonded to it (the carbonyl carbon of a residue
@@ -179,20 +124,7 @@ impl PdbWriteOptions {
     /// atom without it and reports [`WriteOmission::ImplicitHydrogens`].
     /// Structures from files that list every atom, such as XYZ, fix their
     /// counts at zero.
-    pub const fn implicit_hydrogens(&self) -> UnrepresentablePolicy {
-        self.implicit_hydrogens
-    }
-
-    /// Sets [`Self::implicit_hydrogens`].
-    #[must_use]
-    pub const fn with_implicit_hydrogens(
-        mut self,
-        implicit_hydrogens: UnrepresentablePolicy,
-    ) -> Self {
-        self.implicit_hydrogens = implicit_hydrogens;
-        self
-    }
-
+    pub implicit_hydrogens: UnrepresentablePolicy,
     /// Other represented chemistry PDB cannot carry: isotopes other than
     /// deuterium and tritium, radicals, atom maps, represented stereo, bonds
     /// `CONECT` cannot state ([`PdbWriteErrorKind::UnsupportedBondOrder`]),
@@ -202,60 +134,33 @@ impl PdbWriteOptions {
     /// unbonded atoms readers bond from their distance
     /// ([`PdbWriteErrorKind::InferredBond`]). By default it fails to write;
     /// [`UnrepresentablePolicy::Omit`] leaves it out and reports each kind.
-    pub const fn chemistry(&self) -> UnrepresentablePolicy {
-        self.chemistry
-    }
-
-    /// Sets [`Self::chemistry`].
-    #[must_use]
-    pub const fn with_chemistry(mut self, chemistry: UnrepresentablePolicy) -> Self {
-        self.chemistry = chemistry;
-        self
-    }
-
+    pub chemistry: UnrepresentablePolicy,
     /// Chain identifiers longer than PDB's one-character chain column: by
     /// default they fail; [`PdbChainIdPolicy::SegmentId`] writes those of up
     /// to four characters as segment identifiers.
-    pub const fn chain_ids(&self) -> PdbChainIdPolicy {
-        self.chain_ids
-    }
-
-    /// Sets [`Self::chain_ids`].
-    #[must_use]
-    pub const fn with_chain_ids(mut self, chain_ids: PdbChainIdPolicy) -> Self {
-        self.chain_ids = chain_ids;
-        self
-    }
-
+    pub chain_ids: PdbChainIdPolicy,
     /// The templates readers consult before the bundled ones, as
     /// [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen counts
     /// they give back and checks residue bonds against them. `None` by
     /// default: readers use the bundled templates.
-    pub fn components(&self) -> Option<&Arc<ComponentLibrary>> {
-        self.components.as_ref()
-    }
-
-    /// Sets [`Self::components`].
-    #[must_use]
-    pub fn with_components(mut self, components: Option<Arc<ComponentLibrary>>) -> Self {
-        self.components = components;
-        self
-    }
-
+    pub components: Option<Arc<ComponentLibrary>>,
     /// The component dictionary readers consult, as
     /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
     /// gives it. Set it only when readers have the dictionary, since the
     /// writer leaves out the bonds it gives. `None` by default.
-    pub fn dictionary(&self) -> Option<&Arc<ComponentDictionary>> {
-        self.dictionary.as_ref()
-    }
+    pub dictionary: Option<Arc<ComponentDictionary>>,
+}
 
-    /// Sets [`Self::dictionary`].
-    #[must_use]
-    pub fn with_dictionary(mut self, dictionary: Option<Arc<ComponentDictionary>>) -> Self {
-        self.dictionary = dictionary;
-        self
+impl PdbWriteOptions {
+    /// The policies for the state of one structure.
+    const fn state_policies(&self) -> StatePolicies {
+        StatePolicies {
+            carries: PDB_CARRIES,
+            geometry_metadata: self.geometry_metadata,
+            properties: self.properties,
+            cell: self.cell,
+        }
     }
 }
 
@@ -270,11 +175,36 @@ fn fail(issue: PdbWriteErrorKind) -> FormatError {
 /// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
 /// or `&StructureSetInterpretation`; all but the first three keep their
 /// provenance. [`Self::structure`] accepts any structure view, such as a
-/// geometry of a set or a trajectory frame.
+/// geometry of a set or a trajectory frame. Set [`Self::provenance`] on the
+/// value a constructor or conversion gives.
 #[derive(Debug, Clone, Copy)]
 pub struct PdbSource<'a> {
     content: Content<'a>,
-    provenance: Option<&'a [StructureProvenance]>,
+    /// The provenance whose metal coordination the entry states as `LINK`
+    /// records: one provenance for a structure, one per geometry for a
+    /// structure set. Without provenance, as for a source made by
+    /// [`Self::structure`] or [`Self::structure_set`], the entry has no
+    /// `LINK` records.
+    ///
+    /// Each record names both partners as their atom records do, with blank
+    /// alternate locations, the identity operator `1555`, and the partners'
+    /// distance in the first structure. Each pair of atoms is stated once.
+    /// A record is left out and counted as [`WriteOmission::Coordination`]
+    /// when:
+    /// - the structure no longer matches the provenance: a partner is missing,
+    ///   or it has other names or another component than the
+    ///   provenance recorded;
+    /// - another provenance of the structure set does not state it, as
+    ///   `LINK` records belong to the entry, not to a model;
+    /// - a partner's chain is written as a segment identifier, which the
+    ///   `LINK` chain column cannot hold;
+    /// - the partners are not one metal and one non-metal, such as two metal
+    ///   ions an mmCIF `metalc` row joins: readers take such a `LINK` for a
+    ///   bond;
+    /// - a partner's identifiers also name another atom: readers take a blank
+    ///   chain or insertion code in a `LINK` for any, so residue `10` also
+    ///   names residue `10A`.
+    pub provenance: Option<&'a [StructureProvenance]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -298,34 +228,6 @@ impl<'a> PdbSource<'a> {
             content: Content::StructureSet(set),
             provenance: None,
         }
-    }
-
-    /// States the metal coordination of `provenance` as `LINK` records:
-    /// one provenance for a structure, one per geometry for a structure set.
-    /// Without provenance the entry has no `LINK` records.
-    ///
-    /// Each record names both partners as their atom records do, with blank
-    /// alternate locations, the identity operator `1555`, and the partners'
-    /// distance in the first structure. Each pair of atoms is stated once.
-    /// A record is left out and counted as [`WriteOmission::Coordination`]
-    /// when:
-    /// - the structure no longer matches the provenance: a partner is missing,
-    ///   or it has other names or another component than the
-    ///   provenance recorded;
-    /// - another provenance of the structure set does not state it, as
-    ///   `LINK` records belong to the entry, not to a model;
-    /// - a partner's chain is written as a segment identifier, which the
-    ///   `LINK` chain column cannot hold;
-    /// - the partners are not one metal and one non-metal, such as two metal
-    ///   ions an mmCIF `metalc` row joins: readers take such a `LINK` for a
-    ///   bond;
-    /// - a partner's identifiers also name another atom: readers take a blank
-    ///   chain or insertion code in a `LINK` for any, so residue `10` also
-    ///   names residue `10A`.
-    #[must_use]
-    pub fn with_provenance(mut self, provenance: &'a [StructureProvenance]) -> Self {
-        self.provenance = Some(provenance);
-        self
     }
 }
 
@@ -352,28 +254,37 @@ impl<'a> From<StructureView<'a>> for PdbSource<'a> {
 
 impl<'a> From<&'a SourcedStructureSet> for PdbSource<'a> {
     fn from(sourced: &'a SourcedStructureSet) -> Self {
-        Self::structure_set(sourced.structure_set()).with_provenance(sourced.provenance())
+        Self {
+            provenance: Some(sourced.provenance()),
+            ..Self::structure_set(sourced.structure_set())
+        }
     }
 }
 
 impl<'a> From<&'a SourcedStructure> for PdbSource<'a> {
     fn from(sourced: &'a SourcedStructure) -> Self {
-        Self::structure(sourced.structure())
-            .with_provenance(std::slice::from_ref(sourced.provenance()))
+        Self {
+            provenance: Some(std::slice::from_ref(sourced.provenance())),
+            ..Self::structure(sourced.structure())
+        }
     }
 }
 
 impl<'a> From<&'a StructureSetInterpretation> for PdbSource<'a> {
     fn from(interpretation: &'a StructureSetInterpretation) -> Self {
-        Self::structure_set(interpretation.structure_set())
-            .with_provenance(interpretation.provenance())
+        Self {
+            provenance: Some(interpretation.provenance()),
+            ..Self::structure_set(interpretation.structure_set())
+        }
     }
 }
 
 impl<'a> From<&'a StructureInterpretation> for PdbSource<'a> {
     fn from(interpretation: &'a StructureInterpretation) -> Self {
-        Self::structure(interpretation.structure())
-            .with_provenance(std::slice::from_ref(interpretation.provenance()))
+        Self {
+            provenance: Some(std::slice::from_ref(interpretation.provenance())),
+            ..Self::structure(interpretation.structure())
+        }
     }
 }
 
@@ -435,8 +346,8 @@ pub(crate) fn write_pdb_to<'a>(
     let templates = writer_templates(
         Format::Pdb,
         views[0].topology(),
-        options.components(),
-        options.dictionary(),
+        options.components.as_ref(),
+        options.dictionary.as_ref(),
     )?;
     let templates = templates.sources();
     let mut plan = Plan::new(
@@ -1239,7 +1150,7 @@ impl<'o> Plan<'o> {
 
     /// The coordination of the provenance that the entry states, as pairs of
     /// dense indices in the first one's record order; see
-    /// [`PdbSource::with_provenance`] for what is left out.
+    /// [`PdbSource::provenance`] for what is left out.
     fn links(
         &self,
         views: &[StructureView<'_>],

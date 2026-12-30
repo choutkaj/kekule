@@ -19,7 +19,6 @@ use crate::topology::{AtomIndex, BondIndex};
 
 /// Whether an enumeration found every tautomer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum TautomerCompletion {
     /// Every tautomer the transforms reach was found.
     Complete,
@@ -32,28 +31,14 @@ pub enum TautomerCompletion {
 /// A transform applied to a tautomer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TautomerStep {
-    transform: TautomerTransform,
-    reversed: bool,
-    atoms: Vec<AtomIndex>,
-}
-
-impl TautomerStep {
     /// The transform.
-    pub const fn transform(&self) -> TautomerTransform {
-        self.transform
-    }
-
+    pub transform: TautomerTransform,
     /// Whether the transform was undone rather than applied; see
     /// [`TautomerOptions::reversible`].
-    pub const fn is_reversed(&self) -> bool {
-        self.reversed
-    }
-
+    pub reversed: bool,
     /// The input atoms of its path, from the one that lost the hydrogen to
     /// the one that gained it.
-    pub fn atoms(&self) -> &[AtomIndex] {
-        &self.atoms
-    }
+    pub atoms: Vec<AtomIndex>,
 }
 
 /// A hydrogen that sits on another atom than in the input.
@@ -62,82 +47,37 @@ impl TautomerStep {
 /// one, whichever route the transforms took.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MovedHydrogen {
-    from: AtomIndex,
-    to: AtomIndex,
-    hydrogen: Option<AtomIndex>,
-}
-
-impl MovedHydrogen {
     /// The input atom that lost it.
-    pub const fn from(&self) -> AtomIndex {
-        self.from
-    }
-
+    pub from: AtomIndex,
     /// The input atom that gained it.
-    pub const fn to(&self) -> AtomIndex {
-        self.to
-    }
-
+    pub to: AtomIndex,
     /// The input's hydrogen atom that was removed, or `None` when the
     /// hydrogen was implicit.
-    pub const fn hydrogen(&self) -> Option<AtomIndex> {
-        self.hydrogen
-    }
+    pub hydrogen: Option<AtomIndex>,
 }
 
 /// One tautomer of a molecule.
 #[derive(Debug, Clone)]
 pub struct Tautomer {
-    molecule: Topology,
-    atom_map: Vec<Option<AtomIndex>>,
-    canonical_smiles: Option<String>,
-    score: i32,
-    moved_hydrogens: Vec<MovedHydrogen>,
-    steps: Vec<TautomerStep>,
-}
-
-impl Tautomer {
     /// The tautomer. It carries no perception.
-    pub const fn topology(&self) -> &Topology {
-        &self.molecule
-    }
-
-    /// Takes the tautomer out of the report.
-    pub fn into_topology(self) -> Topology {
-        self.molecule
-    }
-
+    pub topology: Topology,
     /// The input atom of each atom of [`Self::topology`], by atom index.
     /// `None` is a hydrogen atom that replaces a removed one. Every other
     /// atom of the input is present once.
-    pub fn atom_map(&self) -> &[Option<AtomIndex>] {
-        &self.atom_map
-    }
-
+    pub atom_map: Vec<Option<AtomIndex>>,
     /// The canonical SMILES, which identifies the tautomer whatever input it
     /// was made from. `None` when SMILES cannot state it: for zero-order and
     /// dative bonds, and for a double bond without a configuration between two
     /// with one that share its substituents.
-    pub fn canonical_smiles(&self) -> Option<&str> {
-        self.canonical_smiles.as_deref()
-    }
-
+    pub canonical_smiles: Option<String>,
     /// The score by which the canonical tautomer is chosen, higher first.
-    pub const fn score(&self) -> i32 {
-        self.score
-    }
-
+    pub score: i32,
     /// Where hydrogens sit differently than in the input. Empty for the
     /// input itself.
-    pub fn moved_hydrogens(&self) -> &[MovedHydrogen] {
-        &self.moved_hydrogens
-    }
-
+    pub moved_hydrogens: Vec<MovedHydrogen>,
     /// The transforms that lead from the input to this tautomer, one of
     /// possibly several routes. Empty for the input itself.
-    pub fn steps(&self) -> &[TautomerStep] {
-        &self.steps
-    }
+    pub steps: Vec<TautomerStep>,
 }
 
 /// The tautomers of one molecule.
@@ -260,31 +200,12 @@ pub fn canonical_tautomer(
 /// The canonical tautomer and how it was found.
 #[derive(Debug, Clone)]
 pub struct CanonicalTautomer {
-    tautomer: Tautomer,
-    completion: TautomerCompletion,
-    cleared_stereo: Vec<StereoElement>,
-}
-
-impl CanonicalTautomer {
     /// The tautomer.
-    pub const fn tautomer(&self) -> &Tautomer {
-        &self.tautomer
-    }
-
-    /// Takes the tautomer out of the report.
-    pub fn into_tautomer(self) -> Tautomer {
-        self.tautomer
-    }
-
+    pub tautomer: Tautomer,
     /// Whether every tautomer was compared.
-    pub const fn completion(&self) -> TautomerCompletion {
-        self.completion
-    }
-
+    pub completion: TautomerCompletion,
     /// As [`TautomerSet::cleared_stereo`].
-    pub fn cleared_stereo(&self) -> &[StereoElement] {
-        &self.cleared_stereo
-    }
+    pub cleared_stereo: Vec<StereoElement>,
 }
 
 impl Closure {
@@ -320,13 +241,13 @@ impl<'a> Publisher<'a> {
     fn new(input: &'a Topology, closure: &'a Closure) -> Self {
         // Publication keeps order, so frame atom `k` is the `k`th kept input
         // atom.
-        let map = closure.removal.edit_map();
+        let map = &closure.removal.edit_map;
         let mut hydrogens = BTreeMap::<_, Vec<_>>::new();
-        for removed in closure.removal.removed() {
+        for removed in &closure.removal.removed {
             hydrogens
-                .entry(removed.parent())
+                .entry(removed.parent)
                 .or_default()
-                .push(removed.hydrogen());
+                .push(removed.hydrogen);
         }
         for list in hydrogens.values_mut() {
             list.sort_unstable();
@@ -356,7 +277,7 @@ impl<'a> Publisher<'a> {
     fn cleared_ids(&self) -> impl Iterator<Item = crate::molecule::StereoElementId> + '_ {
         mapped_stereo_elements(
             self.input.graph().stereo_elements(),
-            self.closure.removal.edit_map(),
+            &self.closure.removal.edit_map,
             self.closure.frame.molecule(),
         )
         .into_iter()
@@ -372,7 +293,7 @@ impl<'a> Publisher<'a> {
             .build(index, &moved)
             .map_err(TautomerError::Publication)?;
         Ok(Tautomer {
-            molecule,
+            topology: molecule,
             atom_map,
             canonical_smiles: member.key.is_smiles.then(|| member.key.text.clone()),
             score: score(&self.closure.frame, &member.state),

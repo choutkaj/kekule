@@ -110,10 +110,12 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 fuzz_target!(|data: &[u8]| {
-    let limits = TrajectoryIoLimits::default()
-        .with_max_frames(64)
-        .with_max_index_entries(64)
-        .with_max_index_bytes(512);
+    let limits = TrajectoryIoLimits {
+        max_frames: 64,
+        max_index_entries: 64,
+        max_index_bytes: 512,
+        ..TrajectoryIoLimits::default()
+    };
 
     // Any accepted encoding is canonical.
     if let Ok(index) = TrajectoryFrameIndex::from_bytes(data, &limits) {
@@ -187,7 +189,10 @@ fuzz_target!(|data: &[u8]| {
     let Ok(mut reader) = open_indexed_trajectory(
         &case.path,
         Arc::clone(&case.topology),
-        TrajectoryOpenOptions::default().with_frame_index(forged),
+        TrajectoryOpenOptions {
+            frame_index: Some(forged.into()),
+            ..TrajectoryOpenOptions::default()
+        },
     ) else {
         return;
     };

@@ -142,7 +142,7 @@ fn canonical_hydrogen_graph(
     // and aromatic system.
     let mut perception = Perception::empty(&normalized);
     restore_projection_valence(&mut perception, mol.perception(), &removal);
-    let ids = removal.edit_map();
+    let ids = &removal.edit_map;
     perception.project_aromaticity(
         mol.perception(),
         &normalized,
@@ -250,7 +250,7 @@ fn restore_projection_valence(
     let Some(valence) = original.valence() else {
         return;
     };
-    let ids = removal.edit_map();
+    let ids = &removal.edit_map;
     let mut inferred = valence
         .inferred_hydrogens()
         .filter_map(|(atom, count)| Some((ids.atom(atom)?, count)))

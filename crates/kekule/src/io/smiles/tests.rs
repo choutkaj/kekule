@@ -215,21 +215,32 @@ fn aromatic_bond_count(molecule: Perceived<'_>) -> usize {
 
 #[test]
 fn smiles_parse_options_bound_input_atoms_and_bonds() {
-    let input_error =
-        smiles_api::parse_str("CC", SmilesParseOptions::default().with_max_input_bytes(1))
-            .expect_err("SMILES input byte limit should apply");
+    let input_error = smiles_api::parse_str(
+        "CC",
+        SmilesParseOptions {
+            max_input_bytes: 1,
+            ..SmilesParseOptions::default()
+        },
+    )
+    .expect_err("SMILES input byte limit should apply");
     assert!(input_error.message().contains("input"));
 
     let atom_error = smiles_api::parse_str(
         "CC",
-        SmilesParseOptions::default().with_max_atoms(1).unwrap(),
+        SmilesParseOptions {
+            max_atoms: 1,
+            ..SmilesParseOptions::default()
+        },
     )
     .expect_err("SMILES atom limit should apply");
     assert!(atom_error.message().contains("atom limit"));
 
     let bond_error = smiles_api::parse_str(
         "CC",
-        SmilesParseOptions::default().with_max_bonds(0).unwrap(),
+        SmilesParseOptions {
+            max_bonds: 0,
+            ..SmilesParseOptions::default()
+        },
     )
     .expect_err("SMILES bond limit should apply");
     assert!(bond_error.message().contains("bond limit"));
@@ -265,17 +276,17 @@ fn smiles_record_metadata_does_not_change_source_atom_order_or_connectivity() {
                 .collect::<Vec<_>>(),
             indices
         );
-        let mappings = interpreted.report().atom_mappings();
-        assert_eq!(mappings.len(), bare.report().atom_mappings().len());
+        let mappings = &interpreted.report().atom_mappings;
+        assert_eq!(mappings.len(), bare.report().atom_mappings.len());
         for (index, (mapping, original)) in mappings
             .iter()
-            .zip(bare.report().atom_mappings())
+            .zip(&bare.report().atom_mappings)
             .enumerate()
         {
-            assert_eq!(mapping.atom(), AtomIndex::from_index(index));
+            assert_eq!(mapping.atom, AtomIndex::from_index(index));
             assert_eq!(
-                mapping.source_span(),
-                original.source_span().start + 1..original.source_span().end + 1
+                mapping.source_span,
+                original.source_span.start + 1..original.source_span.end + 1
             );
         }
     }
@@ -581,7 +592,9 @@ fn unsupported_cxsmiles_fields_are_typed_and_reported_on_request() {
         "The CXSMILES field \"c:1\" is not supported."
     );
 
-    let report = SmilesInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
+    let report = SmilesInterpretOptions {
+        unsupported: UnsupportedContent::Report,
+    };
     let interpretation = document.interpret(report).unwrap();
     let omitted = interpretation
         .omitted_cx_field_spans()
@@ -639,7 +652,10 @@ fn smiles_record_stream_locates_records_and_isolates_malformed_lines() {
         )
     );
 
-    let options = SmilesParseOptions::default().with_max_input_bytes(8);
+    let options = SmilesParseOptions {
+        max_input_bytes: 8,
+        ..SmilesParseOptions::default()
+    };
     let limited = smiles_api::records(b"CCO\nCCCCCCCCCCCC\nO\n".as_slice(), options)
         .map(|record| record.map(|document| document.base_smiles().to_owned()))
         .map(|record| record.map_err(|error| (error.kind(), error.location())))
@@ -677,17 +693,34 @@ fn smiles_record_rejects_malformed_framing_and_multiple_records() {
 #[test]
 fn smiles_record_limits_cover_metadata_and_syntax_errors_point_into_base() {
     let source = "\tCC |unknown:999| molecule";
-    let options = SmilesParseOptions::default()
-        .with_max_input_bytes(source.len())
-        .with_max_atoms(2)
-        .unwrap()
-        .with_max_bonds(1)
-        .unwrap();
+    let options = SmilesParseOptions {
+        max_input_bytes: source.len(),
+        max_atoms: 2,
+        max_bonds: 1,
+    };
     assert!(smiles_api::parse_str(source, options).is_ok());
     for (options, message) in [
-        (options.with_max_input_bytes(source.len() - 1), "size limit"),
-        (options.with_max_atoms(1).unwrap(), "atom limit"),
-        (options.with_max_bonds(0).unwrap(), "bond limit"),
+        (
+            SmilesParseOptions {
+                max_input_bytes: source.len() - 1,
+                ..options
+            },
+            "size limit",
+        ),
+        (
+            SmilesParseOptions {
+                max_atoms: 1,
+                ..options
+            },
+            "atom limit",
+        ),
+        (
+            SmilesParseOptions {
+                max_bonds: 0,
+                ..options
+            },
+            "bond limit",
+        ),
     ] {
         assert!(smiles_api::parse_str(source, options)
             .unwrap_err()
@@ -2144,14 +2177,12 @@ fn smiles_drops_configurations_only_symmetry_shows_are_no_stereo() {
             .unwrap()
             .into_parts();
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
-        assert_eq!(report.issues().len(), 1, "{source}: {:?}", report.issues());
+        assert_eq!(report.issues.len(), 1, "{source}: {:?}", report.issues);
         assert!(
-            report.issues()[0]
-                .message()
-                .ends_with("is no stereocenter.")
-                || report.issues()[0].message().ends_with("cannot have E/Z."),
+            report.issues[0].message().ends_with("is no stereocenter.")
+                || report.issues[0].message().ends_with("cannot have E/Z."),
             "{source}: {}",
-            report.issues()[0]
+            report.issues[0]
         );
         let written = smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::isomeric())
             .map(|(text, _)| text)
@@ -2188,7 +2219,7 @@ fn omitted_double_bonds(
     report: &smiles_api::SmilesInterpretationReport,
 ) -> Vec<BondIndex> {
     report
-        .issues()
+        .issues
         .iter()
         .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
         .map(|issue| {
@@ -2234,7 +2265,7 @@ fn smiles_omits_e_z_at_double_bonds_without_e_z() {
             "{source}: {kinds:?}"
         );
         assert_eq!(kinds.len(), tetrahedral, "{source}");
-        assert_eq!(report.created_stereo_elements().len(), 0, "{source}");
+        assert_eq!(report.created_stereo_elements.len(), 0, "{source}");
     }
 }
 
@@ -2250,7 +2281,7 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
     ] {
         let (kinds, report, omitted) = smiles_stereo(source);
         assert!(omitted.is_empty(), "{source}");
-        assert_eq!(report.created_stereo_elements().len(), 1, "{source}");
+        assert_eq!(report.created_stereo_elements.len(), 1, "{source}");
         let [StereoElementKind::DoubleBond(stereo)] = kinds.as_slice() else {
             panic!("{source}: expected one double-bond element, found {kinds:?}");
         };
@@ -2265,7 +2296,7 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
     let omitted = topology
         .molecules()
         .map(|molecule| {
-            (components.report().issues().iter())
+            (components.report().issues.iter())
                 .filter(|issue| issue.message().ends_with("The bond cannot have E/Z."))
                 .filter(|issue| {
                     !issue.atoms().is_empty()

@@ -90,9 +90,9 @@ fn independent_layouts_align_without_changing_identity_or_coordinates() {
         Default::default(),
     )
     .unwrap();
-    assert!(fit.rmsd().as_angstrom() < 1e-10);
+    assert!(fit.rmsd.as_angstrom() < 1e-10);
     for p in points() {
-        assert!((fit.transform().transform_point(p) - transformed(p)).norm() < 1e-12);
+        assert!((fit.transform.transform_point(p) - transformed(p)).norm() < 1e-12);
     }
     assert_eq!((moving, reference), before);
 }
@@ -106,7 +106,10 @@ fn correspondence_weights_follow_pairs_and_share_existing_numerical_kernel() {
     let order = [(3, 3), (0, 0), (2, 2), (1, 1)];
     let correspondence = pairs(&moving, &reference, &order);
     let weights = [8., 1., 4., 2.];
-    let options = AlignmentOptions::default().with_weighting(Weighting::Explicit(&weights));
+    let options = AlignmentOptions {
+        weighting: Weighting::Explicit(&weights),
+        ..AlignmentOptions::default()
+    };
     let fit = kekule::alignment::fit(
         moving.as_structure_view(),
         reference.as_structure_view(),
@@ -121,23 +124,29 @@ fn correspondence_weights_follow_pairs_and_share_existing_numerical_kernel() {
         moving.as_structure_view(),
         reference_on_shared_topology.as_structure_view(),
         &AtomSelection::all(moving.shared_topology()),
-        AlignmentOptions::default().with_weighting(Weighting::Explicit(&reordered_weights)),
+        AlignmentOptions {
+            weighting: Weighting::Explicit(&reordered_weights),
+            ..AlignmentOptions::default()
+        },
     )
     .unwrap();
-    assert!((fit.rmsd().as_nm() - expected.rmsd().as_nm()).abs() < 1e-12);
+    assert!((fit.rmsd.as_nm() - expected.rmsd.as_nm()).abs() < 1e-12);
     for p in points() {
         assert!(
-            (fit.transform().transform_point(p) - expected.transform().transform_point(p)).norm()
+            (fit.transform.transform_point(p) - expected.transform.transform_point(p)).norm()
                 < 1e-12
         );
     }
-    assert!(fit.rmsd().as_nm() > 0.01);
+    assert!(fit.rmsd.as_nm() > 0.01);
     for weights in [&[1., 2.][..], &[1., 0., 1., 1.], &[1., f64::NAN, 1., 1.]] {
         assert!(kekule::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &correspondence,
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(weights))
+            AlignmentOptions {
+                weighting: Weighting::Explicit(weights),
+                ..AlignmentOptions::default()
+            }
         )
         .is_err());
     }
@@ -182,9 +191,9 @@ fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_u
         Default::default(),
     )
     .unwrap();
-    assert_eq!(fit.selected_atom_count(), 4);
+    assert_eq!(fit.selected_atom_count, 4);
     for p in source {
-        assert!((fit.transform().transform_point(p) - transformed(p)).norm() < 1e-12);
+        assert!((fit.transform.transform_point(p) - transformed(p)).norm() < 1e-12);
     }
 }
 
@@ -239,7 +248,10 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
             moving.as_structure_view(),
             reference.as_structure_view(),
             &correspondence,
-            AlignmentOptions::default().with_periodic_policy(PeriodicPolicy::RejectPeriodic)
+            AlignmentOptions {
+                periodic_policy: PeriodicPolicy::RejectPeriodic,
+                ..AlignmentOptions::default()
+            }
         ),
         Err(AlignmentError::PeriodicCoordinates { moving: true, .. })
     ));

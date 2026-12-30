@@ -5,7 +5,9 @@ use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField, LimitExceeded,
     Omissions, UnrepresentablePolicy, WriteOmission,
 };
+use crate::molecule::{Perceived, Perception};
 use crate::structure::{StructureSet, StructureView};
+use crate::topology::Topology;
 
 /// Constructors of write-stage [`FormatError`]s for one format, following the
 /// writer failure taxonomy: cannot encode, missing perception, limit,
@@ -51,21 +53,45 @@ impl WriteErrors {
     }
 }
 
+/// Fails unless `perception`, when a writer's source names one, was computed
+/// for the layout of `topology`: an [`DiagnosticKind::Inconsistent`] write
+/// error with the [`TopologyMismatch::Perception`](crate::diagnostics::TopologyMismatch::Perception)
+/// as its source.
+pub(crate) fn check_perception(
+    format: Format,
+    topology: &Topology,
+    perception: Option<&Perception>,
+) -> Result<(), FormatError> {
+    match perception {
+        Some(perception) => Perceived::new(topology, perception)
+            .map(|_| ())
+            .map_err(|mismatch| {
+                FormatError::write(format, DiagnosticKind::Inconsistent, "").with_source(mismatch)
+            }),
+        None => Ok(()),
+    }
+}
+
 /// The geometry state a format carries beyond positions, for
 /// [`StatePolicies`]. Per-atom and set properties are never carried.
 ///
 /// Start from [`Self::POSITIONS`] and add what the format carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Carries {
-    pub(crate) cell: bool,
-    pub(crate) time: bool,
-    pub(crate) step: bool,
-    pub(crate) velocities: bool,
-    pub(crate) forces: bool,
-    /// Occupancies and B factors.
-    pub(crate) sites: bool,
-    /// A geometry's or frame's own properties.
-    pub(crate) properties: bool,
+    /// Whether the format carries a periodic cell.
+    pub cell: bool,
+    /// Whether the format carries a time.
+    pub time: bool,
+    /// Whether the format carries an MD step.
+    pub step: bool,
+    /// Whether the format carries velocities.
+    pub velocities: bool,
+    /// Whether the format carries forces.
+    pub forces: bool,
+    /// Whether the format carries occupancies and B factors.
+    pub sites: bool,
+    /// Whether the format carries a geometry's or frame's own properties.
+    pub properties: bool,
 }
 
 impl Carries {
@@ -79,55 +105,6 @@ impl Carries {
         sites: false,
         properties: false,
     };
-
-    /// Whether the format carries a periodic cell.
-    #[must_use]
-    pub const fn with_cell(mut self, carried: bool) -> Self {
-        self.cell = carried;
-        self
-    }
-
-    /// Whether the format carries a time.
-    #[must_use]
-    pub const fn with_time(mut self, carried: bool) -> Self {
-        self.time = carried;
-        self
-    }
-
-    /// Whether the format carries an MD step.
-    #[must_use]
-    pub const fn with_step(mut self, carried: bool) -> Self {
-        self.step = carried;
-        self
-    }
-
-    /// Whether the format carries velocities.
-    #[must_use]
-    pub const fn with_velocities(mut self, carried: bool) -> Self {
-        self.velocities = carried;
-        self
-    }
-
-    /// Whether the format carries forces.
-    #[must_use]
-    pub const fn with_forces(mut self, carried: bool) -> Self {
-        self.forces = carried;
-        self
-    }
-
-    /// Whether the format carries occupancies and B factors.
-    #[must_use]
-    pub const fn with_sites(mut self, carried: bool) -> Self {
-        self.sites = carried;
-        self
-    }
-
-    /// Whether the format carries a geometry's own properties.
-    #[must_use]
-    pub const fn with_properties(mut self, carried: bool) -> Self {
-        self.properties = carried;
-        self
-    }
 }
 
 /// What a writer does with the geometry state its format cannot carry: the
@@ -150,21 +127,30 @@ impl Carries {
 /// let policies = StatePolicies::new(Carries::POSITIONS);
 /// let view = structure.as_structure_view();
 /// assert_eq!(policies.check(view), Err(GeometryField::Time));
-/// let omitting = policies.with_geometry_metadata(UnrepresentablePolicy::Omit);
+/// let omitting = StatePolicies {
+///     geometry_metadata: UnrepresentablePolicy::Omit,
+///     ..policies
+/// };
 /// assert_eq!(omitting.check(view).unwrap().len(), 1);
 /// // A format that carries times loses nothing.
-/// let carried = StatePolicies::new(Carries::POSITIONS.with_time(true));
+/// let carried = StatePolicies::new(Carries {
+///     time: true,
+///     ..Carries::POSITIONS
+/// });
 /// assert!(carried.check(view).unwrap().is_empty());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct StatePolicies {
-    pub(crate) carries: Carries,
-    /// Times, MD steps, velocities, forces, occupancies, and B factors.
-    pub(crate) geometry_metadata: UnrepresentablePolicy,
-    /// Per-atom, own, and set properties.
-    pub(crate) properties: UnrepresentablePolicy,
-    pub(crate) cell: UnrepresentablePolicy,
+    /// The geometry state the format carries.
+    pub carries: Carries,
+    /// The policy for times, MD steps, velocities, forces, occupancies, and
+    /// B factors.
+    pub geometry_metadata: UnrepresentablePolicy,
+    /// The policy for per-atom, own, and set properties.
+    pub properties: UnrepresentablePolicy,
+    /// The policy for a periodic cell.
+    pub cell: UnrepresentablePolicy,
 }
 
 impl StatePolicies {
@@ -178,28 +164,6 @@ impl StatePolicies {
             properties: UnrepresentablePolicy::Fail,
             cell: UnrepresentablePolicy::Fail,
         }
-    }
-
-    /// The policy for times, MD steps, velocities, forces, occupancies, and
-    /// B factors.
-    #[must_use]
-    pub const fn with_geometry_metadata(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.geometry_metadata = policy;
-        self
-    }
-
-    /// The policy for per-atom, own, and set properties.
-    #[must_use]
-    pub const fn with_properties(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.properties = policy;
-        self
-    }
-
-    /// The policy for a periodic cell.
-    #[must_use]
-    pub const fn with_cell(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.cell = policy;
-        self
     }
 
     /// The policy that decides about `field`.

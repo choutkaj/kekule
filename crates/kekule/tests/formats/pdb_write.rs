@@ -27,7 +27,10 @@ const KRAS: &str = include_str!("../fixtures/mmcif/9UOH.cif");
 fn interpret(text: &str) -> Structure {
     pdb::parse_str(text, Default::default())
         .unwrap()
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap()
         .into_structure()
 }
@@ -149,10 +152,13 @@ fn chains_named_by_segment_round_trip_under_the_segment_policy() {
         PdbWriteErrorKind::InvalidChainId { chain_id, .. } if chain_id == "PROA"
     ));
     assert!(error.message().contains("does not fit PDB's chain columns"));
-    let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
+    let options = PdbWriteOptions {
+        chain_ids: PdbChainIdPolicy::SegmentId,
+        ..PdbWriteOptions::default()
+    };
     let (written, report) = pdb::write(&reread, options.clone()).unwrap();
     assert_eq!(written, segmented);
-    assert_eq!(report.omissions(), [WriteOmission::ChainIds { chains: 2 }]);
+    assert_eq!(report.omissions, [WriteOmission::ChainIds { chains: 2 }]);
     // Each chain's polymer still ends in its own TER record.
     let ters = |text: &str| text.lines().filter(|line| line.starts_with("TER")).count();
     assert_eq!(ters(&written), 2);
@@ -177,7 +183,10 @@ fn solvated() -> Structure {
     .unwrap();
     build::solvate(
         &mut structure,
-        &SolventOptions::default().with_ionic_strength(0.15),
+        &SolventOptions {
+            ionic_strength: 0.15,
+            ..SolventOptions::default()
+        },
     )
     .unwrap();
     structure
@@ -209,9 +218,12 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
     ));
 
     // PDB writes the solvent chains as segments, which read back as chains.
-    let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
+    let options = PdbWriteOptions {
+        chain_ids: PdbChainIdPolicy::SegmentId,
+        ..PdbWriteOptions::default()
+    };
     let (text, report) = pdb::write(&structure, options.clone()).unwrap();
-    assert!(report.omissions().contains(&WriteOmission::ChainIds {
+    assert!(report.omissions.contains(&WriteOmission::ChainIds {
         chains: solvent.len()
     }));
     for line in text.lines().filter(|line| line.starts_with("HETATM")) {
@@ -271,7 +283,10 @@ fn chain_ids_longer_than_a_segment_fail_under_the_segment_policy() {
         .unwrap();
     let (topology, map) = editor.finish().unwrap();
     let renamed = source.edited(topology, &map, &[]).unwrap();
-    let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
+    let options = PdbWriteOptions {
+        chain_ids: PdbChainIdPolicy::SegmentId,
+        ..PdbWriteOptions::default()
+    };
     let error = pdb::write(&renamed, options).unwrap_err();
     assert!(matches!(
         issue(&error),
@@ -288,11 +303,14 @@ fn bonds_without_a_template_are_conect_listings_by_order() {
         .map(|index| Point3::new(f64::from(index) * 1.4, 0.0, 0.0))
         .collect::<Vec<_>>();
     let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
-    let omit = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let omit = PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let (written, report) = pdb::write(&structure, omit).unwrap();
     // [O-] and [Na+] fix their counts.
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::ImplicitHydrogens { atoms: 2 }]
     );
     let lines = written.lines().collect::<Vec<_>>();
@@ -382,7 +400,10 @@ HETATM 1 O O {component} {chain} 1 . 0.000 0.000 0.000 1 {chain} 1
         PdbWriteErrorKind::InvalidResidueName { name, .. } if name == "LONG"
     ));
     // Omitting chemistry does not relax identifiers.
-    let options = PdbWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit);
+    let options = PdbWriteOptions {
+        chemistry: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     assert!(pdb::write(&structure(&cif("AB", "HOH")), options)
         .map(|(text, _)| text)
         .is_err());
@@ -404,12 +425,18 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
         }
     ));
     // The chemistry policy no longer covers implicit hydrogens.
-    let chemistry = PdbWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit);
+    let chemistry = PdbWriteOptions {
+        chemistry: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     assert!(pdb::write(&structure, chemistry.clone()).is_err());
-    let hydrogens = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let hydrogens = PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let (_, report) = pdb::write(&structure, hydrogens.clone()).unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::ImplicitHydrogens { atoms: 1 }]
     );
 
@@ -429,7 +456,7 @@ fn chemistry_pdb_cannot_carry_fails_unless_omitted() {
     assert!(pdb::write(&structure, hydrogens).is_err());
     let (written, report) = pdb::write(&structure, chemistry).unwrap();
     assert!(!written.contains("CONECT"));
-    assert_eq!(report.omissions(), [WriteOmission::Bonds { bonds: 1 }]);
+    assert_eq!(report.omissions, [WriteOmission::Bonds { bonds: 1 }]);
 }
 
 #[test]
@@ -458,7 +485,10 @@ fn interleaved_molecules_fail_until_put_in_hierarchy_order() {
     ];
     let structure =
         Structure::new(topology, Positions::from_angstrom(points.to_vec()).unwrap()).unwrap();
-    let omit = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let omit = PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let error = pdb::write(&structure, omit.clone()).unwrap_err();
     assert_eq!(
         error.format_detail::<PdbWriteErrorKind>(),
@@ -615,10 +645,13 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
         error.to_string(),
         "Cannot write the PDB output. The time of geometry 1 has no PDB representation."
     );
-    let options = PdbWriteOptions::default().with_geometry_metadata(UnrepresentablePolicy::Omit);
+    let options = PdbWriteOptions {
+        geometry_metadata: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let (written, report) = pdb::write(&scan, options.clone()).unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::GeometryState {
             field: GeometryField::Time,
             geometries: 3
@@ -677,7 +710,7 @@ fn timed_structure_sets_write_models_and_their_times_fail_unless_omitted() {
     );
     let (_, report) = pdb::write(pdb::PdbSource::structure(&lone), options.clone()).unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::GeometryState {
             field: GeometryField::Step,
             geometries: 1
@@ -755,10 +788,13 @@ fn cells_crystal_records_cannot_carry_fail_unless_omitted() {
             &PdbWriteErrorKind::UnrepresentableCell { reason },
             "{reason:?}"
         );
-        let options = PdbWriteOptions::default().with_cell(UnrepresentablePolicy::Omit);
+        let options = PdbWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            ..PdbWriteOptions::default()
+        };
         let (text, report) = pdb::write(&source, options).unwrap();
         assert!(!text.contains("CRYST1"));
-        assert_eq!(report.omissions(), [WriteOmission::Cell { structures: 1 }]);
+        assert_eq!(report.omissions, [WriteOmission::Cell { structures: 1 }]);
     }
 }
 
@@ -780,19 +816,19 @@ fn a_placed_cell_writes_from_the_coordinate_origin_and_is_reported() {
         geometries: 1,
     };
     let (expected, report) = pdb::write(&structure(cell), Default::default()).unwrap();
-    assert!(!report.omissions().contains(&origin));
+    assert!(!report.omissions.contains(&origin));
     let placed = cell
         .with_origin((Point3::new(1.0, 2.0, 3.0)).scaled(Length::from_angstrom(1.0).as_nm()))
         .unwrap();
     let (text, report) = pdb::write(&structure(placed), Default::default()).unwrap();
     assert_eq!(text, expected);
-    assert!(report.omissions().contains(&origin), "{report:?}");
+    assert!(report.omissions.contains(&origin), "{report:?}");
 
     // Geometries whose cells differ only in origin share one CRYST1.
     let set = StructureSet::from_structures([structure(cell), structure(placed)]).unwrap();
     let (text, report) = pdb::write(&set, Default::default()).unwrap();
     assert_eq!(text.matches("CRYST1").count(), 1);
-    assert!(report.omissions().contains(&origin), "{report:?}");
+    assert!(report.omissions.contains(&origin), "{report:?}");
     let mmcif = mmcif::write([&set], Default::default());
     assert!(mmcif.is_ok(), "{mmcif:?}");
 }
@@ -874,7 +910,10 @@ fn source_atom(
 fn interpretation(text: &str) -> StructureInterpretation {
     pdb::parse_str(text, Default::default())
         .unwrap()
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap()
 }
 
@@ -897,7 +936,7 @@ fn metal_coordination_round_trips_as_link_records() {
     }));
 
     let (written, report) = pdb::write(&source, Default::default()).unwrap();
-    assert!(report.omissions().is_empty());
+    assert!(report.omissions.is_empty());
     // The written records are the deposited ones, in the format's columns.
     let deposited = records(RUBREDOXIN, "LINK")
         .into_iter()
@@ -922,7 +961,7 @@ fn metal_coordination_round_trips_as_link_records() {
 
     // Without provenance the entry states no coordination and no sequence.
     let (bare, report) = pdb::write(source.structure(), Default::default()).unwrap();
-    assert!(report.omissions().is_empty());
+    assert!(report.omissions.is_empty());
     assert!(records(&bare, "LINK").is_empty());
     assert!(coordination_of(&interpretation(&bare)).is_empty());
     assert_eq!(
@@ -955,10 +994,10 @@ fn mmcif_metal_coordination_round_trips_through_pdb() {
         .unwrap();
     let (topology, map) = editor.finish().unwrap();
     let structure = source.structure().edited(topology, &map, &[]).unwrap();
-    let source =
-        PdbSource::structure(&structure).with_provenance(std::slice::from_ref(source.provenance()));
-    let (written, report) = pdb::write(source, Default::default()).unwrap();
-    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+    let mut edited = PdbSource::structure(&structure);
+    edited.provenance = Some(std::slice::from_ref(source.provenance()));
+    let (written, report) = pdb::write(edited, Default::default()).unwrap();
+    assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(records(&written, "LINK").len(), 2);
     assert_eq!(coordination_of(&interpretation(&written)), stated);
 }
@@ -982,14 +1021,12 @@ fn coordination_the_entry_cannot_state_is_reported() {
     let without_iron = edited(&|editor| {
         editor.delete_atom(iron).unwrap();
     });
-    let (written, report) = pdb::write(
-        PdbSource::structure(&without_iron).with_provenance(provenance),
-        Default::default(),
-    )
-    .unwrap();
+    let mut pdb_source = PdbSource::structure(&without_iron);
+    pdb_source.provenance = Some(provenance);
+    let (written, report) = pdb::write(pdb_source, Default::default()).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::Coordination { records: 4 }]
     );
 
@@ -997,15 +1034,13 @@ fn coordination_the_entry_cannot_state_is_reported() {
     let renamed = edited(&|editor| {
         editor.set_author_atom_name(cysteine_6, Some("SX")).unwrap();
     });
-    let (written, report) = pdb::write(
-        PdbSource::structure(&renamed).with_provenance(provenance),
-        Default::default(),
-    )
-    .unwrap();
+    let mut pdb_source2 = PdbSource::structure(&renamed);
+    pdb_source2.provenance = Some(provenance);
+    let (written, report) = pdb::write(pdb_source2, Default::default()).unwrap();
     assert_eq!(records(&written, "LINK").len(), 3);
     assert!(!written.contains("LINK         SG  CYS A   6"));
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::Coordination { records: 1 }]
     );
 
@@ -1017,15 +1052,16 @@ fn coordination_the_entry_cannot_state_is_reported() {
                 .unwrap();
         }
     });
-    let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
-    let (written, report) = pdb::write(
-        PdbSource::structure(&segmented).with_provenance(provenance),
-        options,
-    )
-    .unwrap();
+    let options = PdbWriteOptions {
+        chain_ids: PdbChainIdPolicy::SegmentId,
+        ..PdbWriteOptions::default()
+    };
+    let mut pdb_source3 = PdbSource::structure(&segmented);
+    pdb_source3.provenance = Some(provenance);
+    let (written, report) = pdb::write(pdb_source3, options).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [
             WriteOmission::ChainIds { chains: 1 },
             WriteOmission::Coordination { records: 4 }
@@ -1072,17 +1108,15 @@ metalc1 metalc A ZN ZN B ZN ZN
     let (written, report) = pdb::write(&ions, Default::default()).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::Coordination { records: 1 }]
     );
     assert_eq!(interpretation(&written).topology().molecule_count(), 2);
 
     // One report per structure.
-    let error = pdb::write(
-        PdbSource::structure(source.structure()).with_provenance(&[]),
-        Default::default(),
-    )
-    .unwrap_err();
+    let mut pdb_source4 = PdbSource::structure(source.structure());
+    pdb_source4.provenance = Some(&[]);
+    let error = pdb::write(pdb_source4, Default::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     assert_eq!(
         issue(&error),
@@ -1121,7 +1155,7 @@ fn coordination_link_records_would_not_select_is_reported() {
     let (written, report) = pdb::write(&source, Default::default()).unwrap();
     assert!(records(&written, "LINK").is_empty());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::Coordination { records: 1 }]
     );
 
@@ -1134,7 +1168,7 @@ fn coordination_link_records_would_not_select_is_reported() {
     let source = interpretation(&text);
     let (written, report) = pdb::write(&source, Default::default()).unwrap();
     assert_eq!(records(&written, "LINK").len(), 1);
-    assert!(report.omissions().is_empty());
+    assert!(report.omissions.is_empty());
     assert_eq!(
         coordination_of(&interpretation(&written)),
         coordination_of(&source)
@@ -1174,11 +1208,9 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
 
     // LINK records belong to the entry, so geometries that agree keep them all.
     let agreeing = [full.provenance().clone(), full.provenance().clone()];
-    let (written, report) = pdb::write(
-        PdbSource::structure_set(&set).with_provenance(&agreeing),
-        options.clone(),
-    )
-    .unwrap();
+    let mut pdb_source = PdbSource::structure_set(&set);
+    pdb_source.provenance = Some(&agreeing);
+    let (written, report) = pdb::write(pdb_source, options.clone()).unwrap();
     assert_eq!(records(&written, "LINK").len(), 4);
     // They are the entry's own four records.
     let source_links = RUBREDOXIN
@@ -1190,22 +1222,20 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     assert_eq!(records(&written, "MODEL").len(), 2);
     assert!(written.find("LINK") < written.find("MODEL"));
     assert!(!report
-        .omissions()
+        .omissions
         .iter()
         .any(|omission| matches!(omission, WriteOmission::Coordination { .. })));
 
     // A record one geometry does not state is left out of the entry.
     let differing = [full.provenance().clone(), partial.provenance().clone()];
-    let (written, report) = pdb::write(
-        PdbSource::structure_set(&set).with_provenance(&differing),
-        options.clone(),
-    )
-    .unwrap();
+    let mut pdb_source2 = PdbSource::structure_set(&set);
+    pdb_source2.provenance = Some(&differing);
+    let (written, report) = pdb::write(pdb_source2, options.clone()).unwrap();
     assert_eq!(records(&written, "LINK").len(), 3);
     assert_eq!(records(&written, "LINK"), source_links[1..]);
     let differing_written = written.clone();
     assert!(report
-        .omissions()
+        .omissions
         .contains(&WriteOmission::Coordination { records: 1 }));
     let reread = pdb::parse_str(&written, Default::default())
         .unwrap()
@@ -1223,20 +1253,15 @@ fn structure_sets_state_the_coordination_every_geometry_states() {
     }
     // The order of the provenance does not matter.
     let reversed = [partial.provenance().clone(), full.provenance().clone()];
-    let written = pdb::write(
-        PdbSource::structure_set(&set).with_provenance(&reversed),
-        options.clone(),
-    )
-    .unwrap()
-    .0;
+    let mut pdb_source3 = PdbSource::structure_set(&set);
+    pdb_source3.provenance = Some(&reversed);
+    let written = pdb::write(pdb_source3, options.clone()).unwrap().0;
     assert_eq!(records(&written, "LINK").len(), 3);
     assert_eq!(written, differing_written);
 
-    let error = pdb::write(
-        PdbSource::structure_set(&set).with_provenance(std::slice::from_ref(full.provenance())),
-        options,
-    )
-    .unwrap_err();
+    let mut pdb_source4 = PdbSource::structure_set(&set);
+    pdb_source4.provenance = Some(std::slice::from_ref(full.provenance()));
+    let error = pdb::write(pdb_source4, options).unwrap_err();
     assert_eq!(
         issue(&error),
         &PdbWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
@@ -1274,8 +1299,10 @@ fn writing_grows_linearly_with_a_molecule_s_atoms() {
             .interpret(Default::default())
             .unwrap();
         assert_eq!(read.structure().topology().molecule_count(), 1);
-        let options =
-            PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+        let options = PdbWriteOptions {
+            implicit_hydrogens: UnrepresentablePolicy::Omit,
+            ..PdbWriteOptions::default()
+        };
         (0..5)
             .map(|_| {
                 let start = std::time::Instant::now();
@@ -1305,7 +1332,10 @@ fn waters_built_from_smiles_take_the_names_of_the_water_template() {
         Point3::new(4.76, 0.93, 0.0),
     ];
     let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
-    let options = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let options = PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let (text, _) = pdb::write(&structure, options).unwrap();
     let names = text
         .lines()

@@ -37,8 +37,8 @@
 //! let (assigned, _, assignment) =
 //!     assign_bond_orders(&molecule, &positions, &BondOrderOptions::default())?;
 //! assert_eq!(assigned.bond(carbonyl).unwrap().order(), BondOrder::Double);
-//! assert!(assignment.issues().is_empty());
-//! assert!(assignment.alternatives().is_empty());
+//! assert!(assignment.issues.is_empty());
+//! assert!(assignment.alternatives.is_empty());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -116,7 +116,7 @@
 //! neighbor is a carbon is a hydroxyl group if that carbon stands as a
 //! saturated one, and an anion's if it is flat. Where every other hydrogen
 //! is an atom, such an oxygen is read as an alkoxide unless
-//! [`BondOrderOptions::with_hydroxyl_hydrogens_added`] says that the model
+//! [`BondOrderOptions::hydroxyl_hydrogens_added`] says that the model
 //! lacks the hydrogens of hydroxyl groups.
 //!
 //! # Ambiguity
@@ -136,7 +136,7 @@
 //! cannot tell such a model from the molecule it shows. Where hydrogens are
 //! missing, the assignment with every disputed bond single is listed
 //! whatever its penalty
-//! ([`BondOrderAlternative::is_without_disputed_bonds`]).
+//! ([`BondOrderAlternative::without_disputed_bonds`]).
 //!
 //! Three rules weigh what errors of deposited coordinates most often turn
 //! into another molecule, and only where atoms take implicit hydrogens. A

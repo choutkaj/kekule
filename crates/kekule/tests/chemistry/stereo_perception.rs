@@ -115,10 +115,10 @@ fn labels(molecule: &Topology) -> BTreeMap<String, String> {
         .stereo_elements()
         .map(|(id, element)| {
             let label = report
-                .assigned()
+                .assigned
                 .iter()
-                .find(|assignment| assignment.element() == id)
-                .map_or_else(|| "-".to_owned(), |a| a.descriptor().to_string());
+                .find(|assignment| assignment.element == id)
+                .map_or_else(|| "-".to_owned(), |a| a.descriptor.to_string());
             (focus(&ranked, &element.kind), label)
         })
         .collect()
@@ -500,8 +500,8 @@ fn a_nearly_flat_center_leaves_an_asserted_configuration_standing() {
         let (_, flat) = alanine_at(1e-4);
         let inferred =
             infer_coordinate_stereo(&molecule, &positions(&flat), Default::default()).unwrap();
-        assert!(inferred.disagreements().is_empty(), "{source}");
-        assert!(inferred.elements().is_empty(), "{source}");
+        assert!(inferred.disagreements.is_empty(), "{source}");
+        assert!(inferred.elements.is_empty(), "{source}");
     }
 }
 
@@ -633,10 +633,10 @@ fn an_axis_needs_distinct_substituents_at_each_end() {
         infer_coordinate_stereo(
             molecule,
             &positions(points),
-            CoordinateStereoOptions::default().with_infer_axes(true),
+            CoordinateStereoOptions { infer_axes: true },
         )
         .unwrap()
-        .elements()
+        .elements
         .iter()
         .filter(|element| matches!(element.kind, StereoElementKind::Axis(_)))
         .count()
@@ -659,7 +659,7 @@ fn an_axis_needs_distinct_substituents_at_each_end() {
         let read = from_coordinates_with(
             &molecule,
             &points,
-            CoordinateStereoOptions::default().with_infer_axes(true),
+            CoordinateStereoOptions { infer_axes: true },
         );
         let found: Vec<String> = labels(&read).into_values().collect();
         assert_eq!(
@@ -941,14 +941,14 @@ fn nitrogen_cleanup_removes_inverting_centers_and_keeps_unclassified_radicals() 
             .unwrap();
         let (asserted, _) = editor.finish().unwrap();
         let (cleaned, _, report) = cleanup_stereo(&asserted, Default::default()).unwrap();
-        assert_eq!(report.removed_elements().len(), removed, "{source}");
-        assert!(report.unclassified_elements().is_empty(), "{source}");
+        assert_eq!(report.removed_elements.len(), removed, "{source}");
+        assert!(report.unclassified_elements.is_empty(), "{source}");
         assert_eq!(cleaned.stereo_elements().count(), 1 - removed);
     }
     let molecule = read("C[N@+]1CC1C");
     let (_, _, report) = cleanup_stereo(&molecule, Default::default()).unwrap();
-    assert!(report.removed_elements().is_empty());
-    assert_eq!(report.unclassified_elements().len(), 1);
+    assert!(report.removed_elements.is_empty());
+    assert_eq!(report.unclassified_elements.len(), 1);
 }
 
 #[test]
@@ -990,9 +990,10 @@ fn stereo_symmetry_does_not_enumerate_unconstrained_hydrogen_permutations() {
         let found = detect_stereo_candidates(
             &read(&source),
             kekule::stereo::cleanup::StereoDetectionOptions {
-                search: kekule::stereo::StereoSearchOptions::default()
-                    .with_max_search_states(20_000)
-                    .unwrap(),
+                search: kekule::stereo::StereoSearchOptions {
+                    max_search_states: 20_000,
+                    ..kekule::stereo::StereoSearchOptions::default()
+                },
                 perception: None,
             },
         )

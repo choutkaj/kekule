@@ -262,7 +262,10 @@ fn molfile_control_text_in_positional_headers_is_not_a_terminator() {
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
         let written = molfile::write(
             &original,
-            MolfileWriteOptions::default().with_version(version),
+            MolfileWriteOptions {
+                version,
+                ..MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0;
@@ -286,7 +289,10 @@ fn molfile_control_text_in_positional_headers_is_not_a_terminator() {
 fn sdf_control_text_title_round_trips_or_is_rejected_before_writing() {
     let mol = molfile::write(
         &molecule("CO"),
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -296,7 +302,10 @@ fn sdf_control_text_title_round_trips_or_is_rejected_before_writing() {
         .unwrap()
         .into_structure();
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
-        let options = SdfWriteOptions::from(MolfileWriteOptions::default().with_version(version));
+        let options = SdfWriteOptions::from(MolfileWriteOptions {
+            version,
+            ..MolfileWriteOptions::default()
+        });
         let record = SdfRecordInterpretation::new("M  END", structure.clone(), Vec::new());
         let written = sdf::write(&[record], options).unwrap().0;
         let document = sdf::parse_str(&written, Default::default()).unwrap();
@@ -337,8 +346,10 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
         let (original, _) = editor.finish().unwrap();
         let written = molfile::write(
             &original,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0;

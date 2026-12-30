@@ -36,20 +36,10 @@ impl InteractionAtom {
 /// hydrogens, as of a hydroxyl or ammonium, keep one bond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HydrogenBondKey {
-    donor: InteractionAtom,
-    acceptor: InteractionAtom,
-}
-
-impl HydrogenBondKey {
     /// The donor atom.
-    pub const fn donor(&self) -> InteractionAtom {
-        self.donor
-    }
-
+    pub donor: InteractionAtom,
     /// The acceptor atom.
-    pub const fn acceptor(&self) -> InteractionAtom {
-        self.acceptor
-    }
+    pub acceptor: InteractionAtom,
 }
 
 /// What every observation of one accumulator must share.
@@ -110,7 +100,7 @@ impl Scope {
 /// use kekule::topology::AtomSelection;
 ///
 /// let topology = kekule::smiles::to_topology("O.O")?;
-/// let features = InteractionFeatures::new(topology.clone());
+/// let features = InteractionFeatures::new(topology.clone(), None)?;
 /// let all = AtomSelection::all(topology.clone());
 /// let criteria = InteractionCriteria::default();
 /// let mut accumulator = HydrogenBondOccupancyAccumulator::new();

@@ -5,7 +5,6 @@ use crate::fixed_u32_id::checked_id;
 
 /// Why a query stereo constraint or group is invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum QueryStereoViolation {
     /// An atom's carrier frame names a different tetrahedral focus.
     FrameFocusMismatch,
@@ -561,7 +560,6 @@ impl QueryGraphBuilder {
 }
 
 /// A query graph edit or build was rejected.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryGraphError {
     /// The graph has no atoms.

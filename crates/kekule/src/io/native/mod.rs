@@ -230,7 +230,6 @@ impl<'a> From<&'a SourcedStructureSet> for NativeSource<'a> {
 /// new publication with a fresh layout and the stored indices. It holds no
 /// perception, which the format does not store.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum NativeObject {
     /// A topology.
     Topology(Box<Topology>),
@@ -346,7 +345,6 @@ impl NativeObject {
 /// hold, so there are none yet; the type keeps the writer's signature when
 /// one is added.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct NativeWriteOptions {}
 
 /// Options and resource limits of the native reader.
@@ -357,11 +355,21 @@ pub struct NativeWriteOptions {}
 /// [`LimitExceeded`](crate::diagnostics::LimitExceeded).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeReadOptions {
-    max_input_bytes: usize,
-    max_atoms: usize,
-    max_bonds: usize,
-    max_items: usize,
-    max_string_bytes: usize,
+    /// Maximum bytes read, trailer included, at least 1; 64 GiB by default.
+    pub max_input_bytes: usize,
+    /// Maximum atoms of one topology, at least 1; 100,000,000 by default.
+    pub max_atoms: usize,
+    /// Maximum bonds of one topology, at least 1; 200,000,000 by default.
+    pub max_bonds: usize,
+    /// Maximum geometries of a structure set, including geometries a
+    /// record stores only the number of.
+    ///
+    /// It also bounds every other stored list that atoms or bonds do not
+    /// bound: property columns and owner values, and hierarchy chains
+    /// and residues. At least 1; 100,000,000 by default.
+    pub max_items: usize,
+    /// Maximum bytes of one stored string, at least 1; 1 MiB by default.
+    pub max_string_bytes: usize,
 }
 
 impl Default for NativeReadOptions {
@@ -376,68 +384,26 @@ impl Default for NativeReadOptions {
     }
 }
 
-macro_rules! native_limit {
-    ($(#[$meta:meta])* $field:ident, $setter:ident, $name:literal) => {
-        $(#[$meta])*
-        pub const fn $field(&self) -> usize {
-            self.$field
-        }
-
-        #[doc = concat!("Sets [`Self::", stringify!($field), "`].")]
-        ///
-        /// # Errors
-        ///
-        /// [`DiagnosticKind::Limit`] when the bound is zero.
-        pub fn $setter(mut self, $field: usize) -> Result<Self, FormatError> {
-            if $field == 0 {
+impl NativeReadOptions {
+    /// Fails with [`DiagnosticKind::Limit`] for a bound of zero.
+    pub(super) fn check(&self) -> Result<(), FormatError> {
+        for (bound, name) in [
+            (self.max_input_bytes, "input size limit"),
+            (self.max_atoms, "atom limit"),
+            (self.max_bonds, "bond limit"),
+            (self.max_items, "item limit"),
+            (self.max_string_bytes, "string size limit"),
+        ] {
+            if bound == 0 {
                 return Err(FormatError::parse(
                     Format::Native,
                     DiagnosticKind::Limit,
-                    concat!("The ", $name, " is 0. Set a positive limit."),
+                    format!("The {name} is 0. Set a positive limit."),
                 ));
             }
-            self.$field = $field;
-            Ok(self)
         }
-    };
-}
-
-impl NativeReadOptions {
-    native_limit!(
-        /// Maximum bytes read, trailer included; 64 GiB by default.
-        max_input_bytes,
-        with_max_input_bytes,
-        "input size limit"
-    );
-    native_limit!(
-        /// Maximum atoms of one topology; 100,000,000 by default.
-        max_atoms,
-        with_max_atoms,
-        "atom limit"
-    );
-    native_limit!(
-        /// Maximum bonds of one topology; 200,000,000 by default.
-        max_bonds,
-        with_max_bonds,
-        "bond limit"
-    );
-    native_limit!(
-        /// Maximum geometries of a structure set, including geometries a
-        /// record stores only the number of.
-        ///
-        /// It also bounds every other stored list that atoms or bonds do not
-        /// bound: property columns and owner values, and hierarchy chains
-        /// and residues. 100,000,000 by default.
-        max_items,
-        with_max_items,
-        "item limit"
-    );
-    native_limit!(
-        /// Maximum bytes of one stored string; 1 MiB by default.
-        max_string_bytes,
-        with_max_string_bytes,
-        "string size limit"
-    );
+        Ok(())
+    }
 }
 
 #[cfg(test)]

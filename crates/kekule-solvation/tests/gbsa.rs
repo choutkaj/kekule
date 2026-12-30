@@ -211,7 +211,7 @@ fn components_sum_to_the_total_on_every_route() {
     assert_eq!(keys, ["gbsa.generalized_born", "gbsa.surface"]);
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, expected) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.energy(), expected.energy());
+        assert_eq!(component.energy(), expected.energy);
         for (sum, &g) in sum.iter_mut().zip(component.gradient()) {
             *sum += g;
         }

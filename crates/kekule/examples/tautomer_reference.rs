@@ -9,9 +9,7 @@ use kekule::diagnostics::ErrorChain;
 use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{standardize, StandardizationOptions, StandardizationStep as Step};
-use kekule::tautomers::{
-    enumerate_tautomers, Tautomer, TautomerCompletion, TautomerOptions, TautomerSet,
-};
+use kekule::tautomers::{enumerate_tautomers, TautomerCompletion, TautomerOptions, TautomerSet};
 use kekule::topology::{RepeatedSeparation, Topology};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -77,8 +75,10 @@ fn molecule(source: &str) -> Result<Option<Topology>, Box<dyn Error>> {
 }
 
 fn names(set: &TautomerSet) -> Vec<&str> {
-    let name = |tautomer| Tautomer::canonical_smiles(tautomer).unwrap_or("");
-    set.tautomers().iter().map(name).collect()
+    set.tautomers()
+        .iter()
+        .map(|tautomer| tautomer.canonical_smiles.as_deref().unwrap_or(""))
+        .collect()
 }
 
 /// The tautomers by RDKit's directional rule and by the default.
@@ -88,12 +88,15 @@ fn tautomers(source: &str) -> Observed {
     };
     let mut result = json!({});
     for (key, reversible) in [("forward", false), ("closed", true)] {
-        let options = TautomerOptions::default().with_reversible(reversible);
+        let options = TautomerOptions {
+            reversible,
+            ..TautomerOptions::default()
+        };
         let start = Instant::now();
         let set = enumerate_tautomers(&molecule, &options)?;
         result[key] = json!({
             "complete": set.completion() == TautomerCompletion::Complete,
-            "canonical": set.canonical().canonical_smiles().unwrap_or(""),
+            "canonical": set.canonical().canonical_smiles.as_deref().unwrap_or(""),
             "tautomers": names(&set),
             "milliseconds": start.elapsed().as_secs_f64() * 1e3,
         });
@@ -108,7 +111,10 @@ fn round_trips(source: &str) -> Observed {
     };
     let set = enumerate_tautomers(
         &molecule,
-        &TautomerOptions::default().with_max_tautomers(60),
+        &TautomerOptions {
+            max_tautomers: 60,
+            ..TautomerOptions::default()
+        },
     )?;
     if set.completion() != TautomerCompletion::Complete || names(&set).contains(&"") {
         return Ok(json!({ "skipped": true }));
@@ -116,12 +122,12 @@ fn round_trips(source: &str) -> Observed {
     let expected = names(&set).into_iter().collect::<BTreeSet<_>>();
     let (mut other_set, mut other_canonical) = (Vec::new(), Vec::new());
     for tautomer in set.tautomers() {
-        let back = enumerate_tautomers(tautomer.topology(), &TautomerOptions::default())?;
+        let back = enumerate_tautomers(&tautomer.topology, &TautomerOptions::default())?;
         if names(&back).into_iter().collect::<BTreeSet<_>>() != expected {
-            other_set.push(tautomer.canonical_smiles());
+            other_set.push(tautomer.canonical_smiles.as_deref());
         }
-        if back.canonical().canonical_smiles() != set.canonical().canonical_smiles() {
-            other_canonical.push(tautomer.canonical_smiles());
+        if back.canonical().canonical_smiles != set.canonical().canonical_smiles {
+            other_canonical.push(tautomer.canonical_smiles.as_deref());
         }
     }
     Ok(json!({
@@ -135,7 +141,10 @@ fn round_trips(source: &str) -> Observed {
 /// disconnection.
 fn standard_forms(source: &str) -> Observed {
     let molecules = molecules(source)?;
-    let defaults = StandardizationOptions::default;
+    let defaults = |steps: &[Step]| StandardizationOptions {
+        steps: steps.to_vec(),
+        ..StandardizationOptions::default()
+    };
     let parent = [
         Step::Normalize,
         Step::Reionize,
@@ -145,30 +154,25 @@ fn standard_forms(source: &str) -> Observed {
         Step::Reionize,
     ];
     let runs = [
-        ("normalize", defaults().with_steps([Step::Normalize])),
-        ("reionize", defaults().with_steps([Step::Reionize])),
-        ("neutralize", defaults().with_steps([Step::Neutralize])),
+        ("normalize", defaults(&[Step::Normalize])),
+        ("reionize", defaults(&[Step::Reionize])),
+        ("neutralize", defaults(&[Step::Neutralize])),
         (
             "neutralize_all",
-            defaults()
-                .with_steps([Step::Neutralize])
-                .with_neutralize_all(true),
+            StandardizationOptions {
+                neutralize_all: true,
+                ..defaults(&[Step::Neutralize])
+            },
         ),
-        (
-            "salts",
-            defaults().with_steps([Step::RemoveSaltsAndSolvents]),
-        ),
-        (
-            "largest",
-            defaults().with_steps([Step::KeepLargestFragment]),
-        ),
-        ("parent", defaults().with_steps(parent)),
+        ("salts", defaults(&[Step::RemoveSaltsAndSolvents])),
+        ("largest", defaults(&[Step::KeepLargestFragment])),
+        ("parent", defaults(&parent)),
     ];
     let mut result = json!({});
     for (key, options) in runs {
         let standard = standardize(&molecules, &options)?;
         let mut parts = Vec::new();
-        for part in standard.topology().molecules() {
+        for part in standard.topology.molecules() {
             let (molecule, _) = part.to_topology();
             let perception = Perception::of(&molecule)?;
             let written = smiles::write(

@@ -46,8 +46,13 @@ fn rows(case: &CoordinateCase, hydrogens: bool, component: &str, asym: &str) -> 
 }
 
 fn perceiving() -> StructureInterpretOptions {
-    StructureInterpretOptions::default()
-        .with_connectivity(ConnectivityOptions::default().with_perceive_bond_orders(true))
+    StructureInterpretOptions {
+        connectivity: ConnectivityOptions {
+            perceive_bond_orders: true,
+            ..ConnectivityOptions::default()
+        },
+        ..StructureInterpretOptions::default()
+    }
 }
 
 fn interpret(text: &str, options: StructureInterpretOptions) -> StructureInterpretation {
@@ -76,7 +81,7 @@ fn canonical(source: &str) -> String {
 fn perceived(result: &StructureInterpretation) -> Vec<&Issue> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| Perceived::of(issue).is_some())
         .collect()
@@ -142,7 +147,7 @@ fn residues_without_a_template_keep_single_bonds_unless_perception_is_asked_for(
     assert_eq!(molecules(&result), canonical(&aspirin.drawn));
     assert_eq!(single(&result), 8);
     // The issue follows the one that reports the residue's unknown orders.
-    let issues = result.report().issues();
+    let issues = &result.report().issues;
     let place = issues
         .iter()
         .position(|issue| {

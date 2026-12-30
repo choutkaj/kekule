@@ -14,8 +14,8 @@ use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 use kekule_potentials::{
     minimize, minimize_with, Energy, EvaluationError, MinimizationError, MinimizationScope,
-    MinimizationStatus, MinimizeOption, MinimizeOptions, Potential, RestraintProblem,
-    SingularGeometry, TermKey, Workspace,
+    MinimizationStatus, MinimizeOption, MinimizeOptions, PositionRestraint, Potential,
+    RestraintProblem, SingularGeometry, TermKey, Workspace,
 };
 
 /// `sum_i sum_axis k_axis * scale * (x - center_i)^2`, optionally singular
@@ -106,9 +106,31 @@ fn centers() -> Vec<Point3> {
 }
 
 fn tight(tolerance: f64) -> MinimizeOptions {
-    MinimizeOptions::default()
-        .with_gradient_tolerance(tolerance)
-        .unwrap()
+    MinimizeOptions {
+        gradient_tolerance: tolerance,
+        ..MinimizeOptions::default()
+    }
+}
+
+fn scoped(tolerance: f64, scope: MinimizationScope) -> MinimizeOptions {
+    MinimizeOptions {
+        scope: Some(scope),
+        ..tight(tolerance)
+    }
+}
+
+fn restrained(
+    mut scope: MinimizationScope,
+    atom: AtomIndex,
+    reference: Point3,
+    force_constant: f64,
+) -> MinimizationScope {
+    scope.restraints.push(PositionRestraint {
+        atom,
+        reference,
+        force_constant,
+    });
+    scope
 }
 
 #[test]
@@ -116,18 +138,14 @@ fn lbfgs_converges_on_an_ill_conditioned_bowl() {
     let structure = start();
     let bowl = Bowl::new(&structure, centers());
     let result = minimize(&bowl, structure.as_structure_view(), &tight(1e-6)).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert_eq!(result.status, MinimizationStatus::Converged);
     // Steepest descent needs on the order of the condition number (1e4) steps.
-    assert!(
-        result.iterations() < 100,
-        "{} iterations",
-        result.iterations()
-    );
-    for (p, c) in result.positions().values().iter().zip(centers()) {
+    assert!(result.iterations < 100, "{} iterations", result.iterations);
+    for (p, c) in result.positions.values().iter().zip(centers()) {
         assert!((p.x - c.x).abs() < 1e-6 && (p.y - c.y).abs() < 1e-7 && (p.z - c.z).abs() < 1e-9);
     }
-    assert!(result.final_evaluation().max_gradient_norm() <= 1e-6);
-    assert!(result.evaluations() > result.iterations());
+    assert!(result.final_evaluation.max_gradient_norm() <= 1e-6);
+    assert!(result.evaluations > result.iterations);
 }
 
 #[test]
@@ -140,10 +158,10 @@ fn every_accepted_step_is_observed_and_observers_can_stop() {
         structure.as_structure_view(),
         &tight(1e-6),
         |step| {
-            energies.push(step.energy().total().as_kj_per_mol());
-            assert_eq!(step.iteration(), energies.len());
-            assert_eq!(step.positions().len(), 3);
-            if step.iteration() == 3 {
+            energies.push(step.energy.total().as_kj_per_mol());
+            assert_eq!(step.iteration, energies.len());
+            assert_eq!(step.positions.len(), 3);
+            if step.iteration == 3 {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -152,11 +170,11 @@ fn every_accepted_step_is_observed_and_observers_can_stop() {
         Run::default(),
     )
     .unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Stopped);
-    assert_eq!(result.iterations(), 3);
+    assert_eq!(result.status, MinimizationStatus::Stopped);
+    assert_eq!(result.iterations, 3);
     assert!(energies.windows(2).all(|w| w[1] < w[0]));
     assert_eq!(
-        result.final_evaluation().energy().total().as_kj_per_mol(),
+        result.final_evaluation.energy().total().as_kj_per_mol(),
         energies[2]
     );
 }
@@ -199,10 +217,7 @@ fn every_evaluation_goes_through_one_workspace() {
     };
     let result = minimize(&counted, structure.as_structure_view(), &tight(1e-6)).unwrap();
     assert_eq!(counted.compute_energy.load(Ordering::Relaxed), 0);
-    assert_eq!(
-        counted.compute.load(Ordering::Relaxed),
-        result.evaluations()
-    );
+    assert_eq!(counted.compute.load(Ordering::Relaxed), result.evaluations);
     // The same path as the bowl's own `evaluate`, so the same result.
     let direct = minimize(
         &Bowl::new(&structure, centers()),
@@ -219,25 +234,31 @@ fn every_evaluation_goes_through_one_workspace() {
                 .as_structure_view(),
         )
         .unwrap();
-    assert_eq!(result.final_evaluation(), &evaluation);
+    assert_eq!(result.final_evaluation, evaluation);
 }
 
 #[test]
 fn iteration_limit_is_reported() {
     let structure = start();
     let bowl = Bowl::new(&structure, centers());
-    let options = tight(1e-9).with_max_iterations(2);
+    let options = MinimizeOptions {
+        max_iterations: 2,
+        ..tight(1e-9)
+    };
     let result = minimize(&bowl, structure.as_structure_view(), &options).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::MaxIterations);
-    assert_eq!(result.iterations(), 2);
+    assert_eq!(result.status, MinimizationStatus::MaxIterations);
+    assert_eq!(result.iterations, 2);
     let converged = minimize(
         &bowl,
         structure.as_structure_view(),
-        &tight(1e9).with_max_iterations(0),
+        &MinimizeOptions {
+            max_iterations: 0,
+            ..tight(1e9)
+        },
     )
     .unwrap();
-    assert_eq!(converged.status(), MinimizationStatus::Converged);
-    assert_eq!(converged.positions(), structure.positions());
+    assert_eq!(converged.status, MinimizationStatus::Converged);
+    assert_eq!(&converged.positions, structure.positions());
 }
 
 #[test]
@@ -246,9 +267,12 @@ fn singular_trials_are_backtracked_but_other_failures_abort() {
     let mut bowl = Bowl::new(&structure, centers());
     // The minimum at x = 0.4 lies just inside a wall the long trial steps cross.
     bowl.wall = 0.401;
-    let options = tight(1e-6).with_max_step(Length::from_nm(1.0)).unwrap();
+    let options = MinimizeOptions {
+        max_step: Length::from_nm(1.0),
+        ..tight(1e-6)
+    };
     let result = minimize(&bowl, structure.as_structure_view(), &options).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert_eq!(result.status, MinimizationStatus::Converged);
 
     bowl.wall = 0.2;
     let error = minimize(&bowl, structure.as_structure_view(), &options).unwrap_err();
@@ -284,9 +308,9 @@ fn gradients_inconsistent_with_the_energy_stop_the_line_search() {
         &MinimizeOptions::default(),
     )
     .unwrap();
-    assert_eq!(result.status(), MinimizationStatus::LineSearchFailed);
-    assert_eq!(result.iterations(), 0);
-    assert_eq!(result.positions(), structure.positions());
+    assert_eq!(result.status, MinimizationStatus::LineSearchFailed);
+    assert_eq!(result.iterations, 0);
+    assert_eq!(&result.positions, structure.positions());
 }
 
 #[test]
@@ -295,12 +319,13 @@ fn displacements_that_round_away_stop_the_line_search() {
     let structure = structure(&[far; 3]);
     let mut bowl = Bowl::new(&structure, vec![Point3::new(1e15 + 1.0, 1e15, 1e15); 3]);
     bowl.stiffness = [1.0; 3];
-    let options = MinimizeOptions::default()
-        .with_max_step(Length::from_nm(1e-6))
-        .unwrap();
+    let options = MinimizeOptions {
+        max_step: Length::from_nm(1e-6),
+        ..MinimizeOptions::default()
+    };
     let result = minimize(&bowl, structure.as_structure_view(), &options).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::LineSearchFailed);
-    assert_eq!(result.positions(), structure.positions());
+    assert_eq!(result.status, MinimizationStatus::LineSearchFailed);
+    assert_eq!(&result.positions, structure.positions());
 }
 
 #[test]
@@ -309,11 +334,14 @@ fn progress_is_independent_of_the_gradient_scale() {
     let ratio = |scale: f64| {
         let mut bowl = Bowl::new(&structure, centers());
         bowl.scale = scale;
-        let options = tight(1e-300).with_max_iterations(3);
+        let options = MinimizeOptions {
+            max_iterations: 3,
+            ..tight(1e-300)
+        };
         let result = minimize(&bowl, structure.as_structure_view(), &options).unwrap();
-        assert_eq!(result.iterations(), 3, "scale {scale}");
-        let initial = result.initial_energy().total().as_kj_per_mol();
-        result.final_evaluation().energy().total().as_kj_per_mol() / initial
+        assert_eq!(result.iterations, 3, "scale {scale}");
+        let initial = result.initial_energy.total().as_kj_per_mol();
+        result.final_evaluation.energy().total().as_kj_per_mol() / initial
     };
     let reference = ratio(1.0);
     assert!(reference < 1.0);
@@ -327,29 +355,35 @@ fn progress_is_independent_of_the_gradient_scale() {
 }
 
 #[test]
-fn invalid_options_are_rejected_when_set() {
-    let tolerance = |value: f64| {
-        MinimizeOptions::default()
-            .with_gradient_tolerance(value)
-            .unwrap_err()
+fn invalid_options_are_rejected_when_minimizing() {
+    let structure = start();
+    let bowl = Bowl::new(&structure, centers());
+    let rejected = |options: MinimizeOptions| {
+        minimize(&bowl, structure.as_structure_view(), &options).unwrap_err()
     };
+    let default = MinimizeOptions::default;
     for (error, option) in [
-        (tolerance(0.0), MinimizeOption::GradientTolerance),
-        (tolerance(f64::NAN), MinimizeOption::GradientTolerance),
+        (rejected(tight(0.0)), MinimizeOption::GradientTolerance),
+        (rejected(tight(f64::NAN)), MinimizeOption::GradientTolerance),
         (
-            MinimizeOptions::default()
-                .with_max_step(Length::from_nm(0.0))
-                .unwrap_err(),
+            rejected(MinimizeOptions {
+                max_step: Length::from_nm(0.0),
+                ..default()
+            }),
             MinimizeOption::MaxStep,
         ),
         (
-            MinimizeOptions::default().with_memory(0).unwrap_err(),
+            rejected(MinimizeOptions {
+                memory: 0,
+                ..default()
+            }),
             MinimizeOption::Memory,
         ),
         (
-            MinimizeOptions::default()
-                .with_max_line_search_evaluations(0)
-                .unwrap_err(),
+            rejected(MinimizeOptions {
+                max_line_search_evaluations: 0,
+                ..default()
+            }),
             MinimizeOption::MaxLineSearchEvaluations,
         ),
     ] {
@@ -413,12 +447,12 @@ fn fixed_atoms_keep_their_bits_and_pull_on_the_moving_atoms() {
     let result = minimize(
         &chain,
         structure.as_structure_view(),
-        &tight(1e-8).with_scope(scope.clone()),
+        &scoped(1e-8, scope.clone()),
     )
     .unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert_eq!(result.status, MinimizationStatus::Converged);
     let input = structure.positions().values();
-    let output = result.positions().values();
+    let output = result.positions.values();
     for i in [0, 2] {
         let bits = |p: &Point3| [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()];
         assert_eq!(bits(&output[i]), bits(&input[i]));
@@ -426,24 +460,21 @@ fn fixed_atoms_keep_their_bits_and_pull_on_the_moving_atoms() {
     // The fixed neighbours set the minimum: their midpoint.
     let midpoint = input[0] + (input[2] - input[0]) / 2.0;
     assert!((output[1] - midpoint).norm() < 1e-9, "{:?}", output[1]);
-    assert!(result.max_gradient() <= 1e-8);
+    assert!(result.max_gradient <= 1e-8);
     // Fixed atoms still feel forces; the convergence measure ignores them.
-    assert!(result.final_evaluation().max_gradient_norm() > 1e-3);
-    assert_eq!(result.restraint_energy().as_kj_per_mol(), 0.0);
+    assert!(result.final_evaluation.max_gradient_norm() > 1e-3);
+    assert_eq!(result.restraint_energy.as_kj_per_mol(), 0.0);
     // Moving every atom reaches the unconstrained minimum instead.
     let free = minimize(&chain, structure.as_structure_view(), &tight(1e-8)).unwrap();
     let all = minimize(
         &chain,
         structure.as_structure_view(),
-        &tight(1e-8).with_scope(MinimizationScope::all(structure.shared_topology())),
+        &scoped(1e-8, MinimizationScope::all(structure.shared_topology())),
     )
     .unwrap();
     assert_eq!(free, all);
-    assert_eq!(
-        free.max_gradient(),
-        free.final_evaluation().max_gradient_norm()
-    );
-    assert!(free.final_evaluation().energy().total().as_kj_per_mol() < 1e-14);
+    assert_eq!(free.max_gradient, free.final_evaluation.max_gradient_norm());
+    assert!(free.final_evaluation.energy().total().as_kj_per_mol() < 1e-14);
 }
 
 #[test]
@@ -454,11 +485,11 @@ fn moving_atoms_converge_in_an_ill_conditioned_bowl_with_others_fixed() {
     let result = minimize(
         &bowl,
         structure.as_structure_view(),
-        &tight(1e-6).with_scope(scope.clone()),
+        &scoped(1e-6, scope.clone()),
     )
     .unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
-    let output = result.positions().values();
+    assert_eq!(result.status, MinimizationStatus::Converged);
+    let output = result.positions.values();
     assert_eq!(output[1], structure.positions().values()[1]);
     for i in [0, 2] {
         assert!((output[i] - centers()[i]).norm() < 1e-6);
@@ -475,57 +506,61 @@ fn a_restraint_holds_an_atom_near_its_reference() {
     // `k/2 |r - r_ref|^2` against the bowl's `|r - c|^2` balances at
     // `(2c + k r_ref) / (2 + k)`.
     for k in [10.0, 1.0e6] {
-        let scope = MinimizationScope::all(structure.shared_topology())
-            .with_position_restraint(atom, reference, k)
-            .unwrap();
+        let scope = restrained(
+            MinimizationScope::all(structure.shared_topology()),
+            atom,
+            reference,
+            k,
+        );
         let result = minimize(
             &bowl,
             structure.as_structure_view(),
-            &tight(1e-6).with_scope(scope.clone()),
+            &scoped(1e-6, scope.clone()),
         )
         .unwrap();
-        assert_eq!(result.status(), MinimizationStatus::Converged);
+        assert_eq!(result.status, MinimizationStatus::Converged);
         let o = Point3::origin();
         let expected = o + (2.0 * (centers()[2] - o) + k * (reference - o)) / (2.0 + k);
-        let position = result.positions().values()[2];
+        let position = result.positions.values()[2];
         assert!((position - expected).norm() < 1e-7, "k {k}: {position:?}");
         let restraint = 0.5 * k * (position - reference).norm_squared();
-        assert!((result.restraint_energy().as_kj_per_mol() - restraint).abs() < 1e-12);
+        assert!((result.restraint_energy.as_kj_per_mol() - restraint).abs() < 1e-12);
         // The potential's own evaluation excludes the restraint.
         let minimized = result.to_structure(structure.as_structure_view()).unwrap();
         assert_eq!(
-            &bowl.evaluate(minimized.as_structure_view()).unwrap(),
-            result.final_evaluation()
+            bowl.evaluate(minimized.as_structure_view()).unwrap(),
+            result.final_evaluation
         );
     }
     // A stiff restraint holds the atom within 1e-5 nm.
     let angstrom = Length::from_angstrom(1.0).as_nm();
-    let stiff = MinimizationScope::all(structure.shared_topology())
-        .with_position_restraint(atom, Point3::new(angstrom, angstrom, angstrom), 1.0e7)
-        .unwrap();
+    let stiff = restrained(
+        MinimizationScope::all(structure.shared_topology()),
+        atom,
+        Point3::new(angstrom, angstrom, angstrom),
+        1.0e7,
+    );
     let result = minimize(
         &bowl,
         structure.as_structure_view(),
-        &tight(1e-4).with_scope(stiff.clone()),
+        &scoped(1e-4, stiff.clone()),
     )
     .unwrap();
-    let position = result.positions().values()[2];
+    let position = result.positions.values()[2];
     assert!((position - Point3::new(0.1, 0.1, 0.1)).norm() < 1e-5);
     // A restraint on a fixed atom adds a constant energy and no force.
-    let fixed = moving(&structure, &[0, 1])
-        .with_position_restraint(atom, reference, 2.0)
-        .unwrap();
+    let fixed = restrained(moving(&structure, &[0, 1]), atom, reference, 2.0);
     let result = minimize(
         &bowl,
         structure.as_structure_view(),
-        &tight(1e-6).with_scope(fixed.clone()),
+        &scoped(1e-6, fixed.clone()),
     )
     .unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert_eq!(result.status, MinimizationStatus::Converged);
     let start = structure.positions().values()[2];
-    assert_eq!(result.positions().values()[2], start);
+    assert_eq!(result.positions.values()[2], start);
     let constant = (start - reference).norm_squared();
-    assert!((result.restraint_energy().as_kj_per_mol() - constant).abs() < 1e-15);
+    assert!((result.restraint_energy.as_kj_per_mol() - constant).abs() < 1e-15);
 }
 
 #[test]
@@ -533,21 +568,24 @@ fn scoped_observers_see_restraint_energies_and_can_stop() {
     let structure = start();
     let bowl = Bowl::new(&structure, centers());
     let atom = AtomIndex::new(0);
-    let scope = moving(&structure, &[0, 1])
-        .with_position_restraint(atom, Point3::new(0.3, -0.2, 0.1), 100.0)
-        .unwrap();
+    let scope = restrained(
+        moving(&structure, &[0, 1]),
+        atom,
+        Point3::new(0.3, -0.2, 0.1),
+        100.0,
+    );
     let mut seen = Vec::new();
     let result = minimize_with(
         &bowl,
         structure.as_structure_view(),
-        &tight(1e-6).with_scope(scope),
+        &scoped(1e-6, scope),
         |step| {
-            seen.push((step.restraint_energy().as_kj_per_mol(), step.max_gradient()));
+            seen.push((step.restraint_energy.as_kj_per_mol(), step.max_gradient));
             assert_eq!(
-                step.positions().values()[2],
+                step.positions.values()[2],
                 structure.positions().values()[2]
             );
-            if step.iteration() == 2 {
+            if step.iteration == 2 {
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -556,12 +594,12 @@ fn scoped_observers_see_restraint_energies_and_can_stop() {
         Run::default(),
     )
     .unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Stopped);
-    assert_eq!(result.iterations(), 2);
+    assert_eq!(result.status, MinimizationStatus::Stopped);
+    assert_eq!(result.iterations, 2);
     let (restraint, max_gradient) = seen[1];
     assert!(restraint > 0.0);
-    assert_eq!(result.restraint_energy().as_kj_per_mol(), restraint);
-    assert_eq!(result.max_gradient(), max_gradient);
+    assert_eq!(result.restraint_energy.as_kj_per_mol(), restraint);
+    assert_eq!(result.max_gradient, max_gradient);
 }
 
 #[test]
@@ -572,14 +610,14 @@ fn an_empty_scope_converges_without_moving() {
     let result = minimize(
         &bowl,
         structure.as_structure_view(),
-        &tight(1e-6).with_scope(scope.clone()),
+        &scoped(1e-6, scope.clone()),
     )
     .unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
-    assert_eq!(result.iterations(), 0);
-    assert_eq!(result.evaluations(), 1);
-    assert_eq!(result.positions(), structure.positions());
-    assert_eq!(result.max_gradient(), 0.0);
+    assert_eq!(result.status, MinimizationStatus::Converged);
+    assert_eq!(result.iterations, 0);
+    assert_eq!(result.evaluations, 1);
+    assert_eq!(&result.positions, structure.positions());
+    assert_eq!(result.max_gradient, 0.0);
 }
 
 #[test]
@@ -592,7 +630,7 @@ fn invalid_scopes_and_restraints_are_rejected() {
         minimize(
             &bowl,
             structure.as_structure_view(),
-            &tight(1e-6).with_scope(foreign.clone())
+            &scoped(1e-6, foreign.clone())
         )
         .unwrap_err(),
         MinimizationError::TopologyMismatch(TopologyMismatch::Selection)
@@ -602,36 +640,30 @@ fn invalid_scopes_and_restraints_are_rejected() {
     let scope = || MinimizationScope::all(structure.shared_topology());
     let origin = Point3::origin();
     let unknown = AtomIndex::new(u32::try_from(structure.atom_count()).unwrap());
+    let rejected = |atom, reference, force_constant| {
+        let scope = restrained(scope(), atom, reference, force_constant);
+        minimize(&bowl, structure.as_structure_view(), &scoped(1e-6, scope)).unwrap_err()
+    };
     let problem = |error: MinimizationError| match error {
         MinimizationError::InvalidRestraint { atom, problem } => (atom, problem),
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(
-        problem(
-            scope()
-                .with_position_restraint(unknown, origin, 1.0)
-                .unwrap_err()
-        ),
+        problem(rejected(unknown, origin, 1.0)),
         (unknown, RestraintProblem::UnknownAtom)
     );
     let nan = Point3::new(f64::NAN, 0.0, 0.0);
     assert_eq!(
-        problem(scope().with_position_restraint(atom, nan, 1.0).unwrap_err()),
+        problem(rejected(atom, nan, 1.0)),
         (atom, RestraintProblem::NonFiniteReference)
     );
     for value in [-1.0, f64::INFINITY, f64::NAN] {
         assert_eq!(
-            problem(
-                scope()
-                    .with_position_restraint(atom, origin, value)
-                    .unwrap_err()
-            ),
+            problem(rejected(atom, origin, value)),
             (atom, RestraintProblem::ForceConstant)
         );
     }
-    let error = scope()
-        .with_position_restraint(atom, origin, -1.0)
-        .unwrap_err();
+    let error = rejected(atom, origin, -1.0);
     assert_eq!(
         error.to_string(),
         format!(
@@ -639,14 +671,14 @@ fn invalid_scopes_and_restraints_are_rejected() {
         )
     );
     // A zero force constant is allowed and changes nothing.
-    let zero = scope().with_position_restraint(atom, origin, 0.0).unwrap();
-    assert_eq!(zero.position_restraints()[0].force_constant(), 0.0);
-    assert_eq!(zero.position_restraints()[0].atom(), atom);
+    let zero = restrained(scope(), atom, origin, 0.0);
+    assert_eq!(zero.restraints[0].force_constant, 0.0);
+    assert_eq!(zero.restraints[0].atom, atom);
     assert_eq!(
         minimize(
             &bowl,
             structure.as_structure_view(),
-            &tight(1e-6).with_scope(zero.clone())
+            &scoped(1e-6, zero.clone())
         )
         .unwrap(),
         minimize(&bowl, structure.as_structure_view(), &tight(1e-6)).unwrap()
@@ -708,7 +740,7 @@ fn evaluations_share_the_executor_and_cancellation_but_not_the_progress() {
     let potential = observed(0);
     let result = minimize(&potential).unwrap();
     let threads = potential.threads.into_inner().unwrap();
-    assert_eq!(threads, vec![3; result.evaluations()]);
+    assert_eq!(threads, vec![3; result.evaluations]);
     assert!(!reports.lock().unwrap().contains(&999));
     // Cancelled in its first evaluation, and in one of the line search.
     for evaluation in [1, 4] {

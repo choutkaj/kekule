@@ -29,7 +29,6 @@ fn pruned(source: &Topology, ids: impl IntoIterator<Item = StereoElementId>) -> 
                 ends: [stereo.left, stereo.right],
             },
             StereoElementKind::Axis(stereo) => PrunedStereo::Axis { bond: stereo.axis },
-            other => panic!("no pruned form for {other:?}"),
         })
         .collect()
 }
@@ -791,8 +790,8 @@ fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
     let (cleaned, _, report) =
         kekule::stereo::cleanup::cleanup_stereo(&restated, Default::default()).unwrap();
 
-    assert_eq!(report.removed_elements(), asserted);
-    assert_eq!(report.unclassified_elements(), []);
+    assert_eq!(report.removed_elements, asserted);
+    assert_eq!(report.unclassified_elements, []);
     assert_eq!(cleaned.stereo_elements().count(), 0);
 }
 
@@ -818,7 +817,7 @@ fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
         let (cleaned, _, report) =
             kekule::stereo::cleanup::cleanup_stereo(&source, Default::default()).unwrap();
 
-        assert_eq!(report.removed_elements().len(), 1, "{tag}");
+        assert_eq!(report.removed_elements.len(), 1, "{tag}");
         let elements = cleaned.stereo_elements().collect::<Vec<_>>();
         let [(id, element)] = elements[..] else {
             panic!("{tag}: expected one element, got {elements:?}");

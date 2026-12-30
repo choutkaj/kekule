@@ -36,7 +36,7 @@ fn interpret(text: &str) -> StructureInterpretation {
 fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message().to_owned())
         .filter(|message| !message.contains(" has no entity type."))

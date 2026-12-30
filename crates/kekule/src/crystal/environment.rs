@@ -12,7 +12,6 @@ use super::{CrystalError, SymmetryCopy, SymmetryMates};
 /// How much of a copy [`SymmetryMates::to_structure`] builds around its
 /// mates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[non_exhaustive]
 pub enum MateScope {
     /// Every residue with a mate, whole. A bond to a residue that is left
     /// out is cut and capped as a subset caps it: the atom takes an implicit

@@ -39,10 +39,11 @@ fn force_field_molecules_minimize_in_water() {
 
 /// Minimizes a molecule, or returns `false` where Rosemary does not cover it.
 fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel) -> bool {
-    let options = MinimizeOptions::default()
-        .with_gradient_tolerance(TOLERANCE)
-        .unwrap()
-        .with_max_iterations(20_000);
+    let options = MinimizeOptions {
+        gradient_tolerance: TOLERANCE,
+        max_iterations: 20_000,
+        ..MinimizeOptions::default()
+    };
     let molecule = golden.molecule.clone();
     let topology = Arc::new(molecule);
     let Ok(solute) = force_field.parameterize(Arc::clone(&topology), ash) else {
@@ -61,16 +62,14 @@ fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel)
     let start = structure(&topology, golden.points.clone());
     let result = minimize(&potential, start.as_structure_view(), &options).unwrap();
     assert_eq!(
-        result.status(),
+        result.status,
         MinimizationStatus::Converged,
         "{} after {} iterations",
         golden.id,
-        result.iterations()
+        result.iterations
     );
-    let last = result.final_evaluation();
+    let last = &result.final_evaluation;
     assert!(last.max_gradient_norm() <= TOLERANCE);
-    assert!(
-        last.energy().total().as_kj_per_mol() < result.initial_energy().total().as_kj_per_mol()
-    );
+    assert!(last.energy().total().as_kj_per_mol() < result.initial_energy.total().as_kj_per_mol());
     true
 }

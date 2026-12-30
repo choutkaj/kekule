@@ -5,7 +5,6 @@ use crate::topology::{AtomIndex, Topology};
 
 /// The kind of polymer a monomer links into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum PolymerKind {
     /// A polypeptide: amino acids joined by peptide bonds.
     Peptide,
@@ -22,7 +21,6 @@ pub enum PolymerKind {
 /// the sugar's chain `O5' C5' C4' C3' O3'`. [`backbone_role`] recognizes
 /// the names of other conventions too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-#[non_exhaustive]
 pub enum BackboneRole {
     /// The amide nitrogen of an amino acid, `N`.
     N,

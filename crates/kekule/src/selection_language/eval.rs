@@ -237,7 +237,7 @@ impl<'a> Evaluator<'a> {
             expression,
             topology,
             perception: options
-                .perception()
+                .perception
                 .filter(|perception| perception.fits(topology)),
             structure,
             options,
@@ -427,7 +427,7 @@ impl<'a> Evaluator<'a> {
         role: HostRole,
     ) -> Result<HostValue> {
         let (term, span) = self.term(node);
-        let Some(resolver) = self.options.resolver() else {
+        let Some(resolver) = self.options.resolver else {
             return Err(SelectEvaluateError::NoResolver { term, span });
         };
         let value = resolver
@@ -448,7 +448,7 @@ impl<'a> Evaluator<'a> {
     /// The points a resolver adds to a `within` reference that is not a host
     /// term.
     fn reference_points(&self, reference: &SelectionExpr) -> Result<ReferencePoints> {
-        let Some(resolver) = self.options.resolver() else {
+        let Some(resolver) = self.options.resolver else {
             return Ok(ReferencePoints::default());
         };
         resolver
@@ -768,7 +768,7 @@ impl<'a> Evaluator<'a> {
         let mut bits = Bits::empty(self.len());
         let mut cancelled = None;
         target
-            .visit(&query, self.options.smarts(), |matched| {
+            .visit(&query, self.options.smarts, |matched| {
                 // Each match costs more than a poll.
                 if let Err(source) = Cancellation::poll(cancellation) {
                     cancelled = Some(source);

@@ -72,12 +72,9 @@ fn topology_export_has_one_extension_and_record_global_indices() {
         smiles::SmilesWriteMode::Canonical,
     ] {
         let topology = combined(&[&first, &second]);
-        let text = smiles::write(
-            &topology,
-            smiles::SmilesWriteOptions::default().with_mode(mode),
-        )
-        .map(|(text, _)| text)
-        .unwrap();
+        let text = smiles::write(&topology, smiles::SmilesWriteOptions { mode })
+            .map(|(text, _)| text)
+            .unwrap();
         assert_eq!(text.matches('|').count(), 2, "{text}");
         let restored = smiles::to_topology(&text).unwrap();
         assert_eq!(restored.molecule_count(), 2);
@@ -131,7 +128,10 @@ fn matches(target: &str, query: &str) -> bool {
     !PreparedTarget::new(Perceived::new(&target, &perception).unwrap())
         .all(
             &query,
-            SubstructureMatchOptions::default().with_use_enhanced_stereo(true),
+            SubstructureMatchOptions {
+                use_enhanced_stereo: true,
+                ..SubstructureMatchOptions::default()
+            },
         )
         .unwrap()
         .is_empty()
@@ -244,7 +244,7 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
         assert_eq!(source.stereo_elements().count(), count, "{fields}");
         let (cleaned, _, report) =
             kekule::stereo::cleanup::cleanup_stereo(&source, Default::default()).unwrap();
-        assert!(report.removed_elements().is_empty(), "{fields}");
+        assert!(report.removed_elements.is_empty(), "{fields}");
         assert_eq!(cleaned.stereo_elements().count(), count);
         assert_eq!(
             cleaned.stereo_groups().count(),
@@ -300,7 +300,10 @@ fn topology_matching_does_not_correlate_equal_molecules() {
         .unwrap()
         .all(
             &query,
-            SubstructureMatchOptions::default().with_use_enhanced_stereo(true),
+            SubstructureMatchOptions {
+                use_enhanced_stereo: true,
+                ..SubstructureMatchOptions::default()
+            },
         )
         .unwrap();
     assert!(!matches.is_empty());

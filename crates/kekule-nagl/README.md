@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     topology.add_hydrogens(&perception, Default::default())?;
     let model = NaglModel::ash()?;
     let molecule = topology.molecule(0).ok_or("no molecule")?;
-    println!("{:?}", model.assign_charges(molecule)?.charges());
+    println!("{:?}", model.assign_charges(molecule)?.charges);
     // Or through Kekule's charge contract, once per unique molecule.
     let checked = charges::assign(&model, topology)?;
     println!("{:?}", checked.charges());

@@ -77,7 +77,10 @@ fn open<W: Write + Seek + 'static>(
             XyzWriter::new(
                 sink,
                 topology,
-                TrajectoryWriteOptions::new(TrajectoryFormat::Xyz).with_source_label(label),
+                TrajectoryWriteOptions {
+                    source_label: Some(label),
+                    ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
+                },
             )
             .unwrap(),
         ),
@@ -85,8 +88,13 @@ fn open<W: Write + Seek + 'static>(
             DcdWriter::new(
                 sink,
                 topology,
-                TrajectoryWriteOptions::from(DcdWriteOptions::default().with_unit_cells(true))
-                    .with_source_label(label),
+                TrajectoryWriteOptions {
+                    source_label: Some(label),
+                    ..TrajectoryWriteOptions::from(DcdWriteOptions {
+                        unit_cells: true,
+                        ..Default::default()
+                    })
+                },
             )
             .unwrap(),
         ),
@@ -94,10 +102,13 @@ fn open<W: Write + Seek + 'static>(
             TrrWriter::new(
                 sink,
                 topology,
-                TrajectoryWriteOptions::from(
-                    TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-                )
-                .with_source_label(label),
+                TrajectoryWriteOptions {
+                    source_label: Some(label),
+                    ..TrajectoryWriteOptions::from(TrrWriteOptions {
+                        lambda_policy: TrrLambdaPolicy::RequireZero,
+                        ..Default::default()
+                    })
+                },
             )
             .unwrap(),
         ),
@@ -105,11 +116,13 @@ fn open<W: Write + Seek + 'static>(
             XtcWriter::new(
                 sink,
                 topology,
-                TrajectoryWriteOptions::new(TrajectoryFormat::Xtc).with_source_label(label),
+                TrajectoryWriteOptions {
+                    source_label: Some(label),
+                    ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
+                },
             )
             .unwrap(),
         ),
-        _ => unreachable!("every supported codec is listed"),
     }
 }
 
@@ -149,7 +162,6 @@ fn valid_frame(format: TrajectoryFormat, topology: &Arc<Topology>, index: u64) -
                 )));
             }
         }
-        _ => unreachable!("every supported codec is listed"),
     }
     frame
 }
@@ -211,7 +223,6 @@ fn rejected_frame(
                 None,
             )
         }
-        _ => unreachable!("every supported codec is listed"),
     };
     let mut error = codec_error(
         kind,
@@ -367,13 +378,14 @@ fn the_xyz_writer_refuses_or_omits_the_own_values_of_a_frame() {
     assert_eq!(error.field(), Some(GeometryField::Properties));
     assert_eq!(error.frame(), Some(1));
     let mut sink = Cursor::new(Vec::new());
-    let omit = options.clone().with_properties(UnrepresentablePolicy::Omit);
+    let mut omit = options.clone();
+    omit.xyz_options.properties = UnrepresentablePolicy::Omit;
     let report = write_structure_set_to(&mut sink, &last, omit).unwrap();
     let omitted = WriteOmission::GeometryState {
         field: GeometryField::Properties,
         geometries: 1,
     };
-    assert!(report.omissions().contains(&omitted), "{report:?}");
+    assert!(report.omissions.contains(&omitted), "{report:?}");
     let bare = kekule::structure::StructureSet::from_geometries(
         last.shared_topology(),
         last.iter()
@@ -391,14 +403,16 @@ fn every_writer_refuses_an_empty_topology_as_unsupported_before_writing() {
     let empty = Arc::new(kekule::topology::TopologyEditor::new().finish().unwrap().0);
     for format in CODECS {
         let mut sink = Cursor::new(Vec::new());
-        let options = TrajectoryWriteOptions::new(format).with_source_label(label(format));
+        let options = TrajectoryWriteOptions {
+            source_label: Some(label(format)),
+            ..TrajectoryWriteOptions::new(format)
+        };
         let topology = Arc::clone(&empty);
         let error = match format {
             TrajectoryFormat::Xyz => XyzWriter::new(&mut sink, topology, options).err(),
             TrajectoryFormat::Dcd => DcdWriter::new(&mut sink, topology, options).err(),
             TrajectoryFormat::Trr => TrrWriter::new(&mut sink, topology, options).err(),
             TrajectoryFormat::Xtc => XtcWriter::new(&mut sink, topology, options).err(),
-            _ => unreachable!("{format}"),
         };
         let Some(error) = error else {
             panic!("{format} writes an empty topology");

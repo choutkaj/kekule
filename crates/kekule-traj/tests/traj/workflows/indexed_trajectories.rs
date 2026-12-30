@@ -98,7 +98,10 @@ fn open_growing(path: &Path, topology: &Arc<Topology>) -> IndexedTrajectory {
     open(
         path,
         topology,
-        TrajectoryOpenOptions::default().with_growing(true),
+        TrajectoryOpenOptions {
+            growing: true,
+            ..Default::default()
+        },
     )
 }
 
@@ -163,7 +166,7 @@ fn append(
 ) {
     let (mut writer, report) =
         append_trajectory(path, Arc::clone(topology), KeepFrames::First(from), options).unwrap();
-    assert_eq!(report.kept_frames(), from);
+    assert_eq!(report.kept_frames, from);
     for frame in all.iter().take(to).skip(from) {
         writer.write_frame(frame).unwrap();
     }
@@ -206,7 +209,10 @@ fn every_read_is_the_indexed_frame_of_every_format() {
         let reopened = open(
             &path,
             &topology,
-            TrajectoryOpenOptions::default().with_frame_index(index.as_slice()),
+            TrajectoryOpenOptions {
+                frame_index: Some(index.as_slice().into()),
+                ..Default::default()
+            },
         );
         assert_eq!(reopened.frame_index(), trajectory.frame_index());
         for (index, frame) in frames.iter().enumerate() {
@@ -306,7 +312,7 @@ fn refresh_takes_appended_frames() {
     // A restarted run continues the file after its three frames.
     let (mut writer, report) =
         append_trajectory(&path, Arc::clone(&topology), KeepFrames::First(3), options).unwrap();
-    assert_eq!(report.kept_frames(), 3);
+    assert_eq!(report.kept_frames, 3);
     for frame in all.iter().skip(3).take(2) {
         writer.write_frame(frame).unwrap();
     }
@@ -392,9 +398,13 @@ fn chain_trr(directory: &Directory, topology: &Arc<Topology>, count: u64) -> Pat
 }
 
 fn trr_options() -> TrajectoryWriteOptions {
-    TrajectoryWriteOptions::new(TrajectoryFormat::Trr).with_trr_options(
-        TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-    )
+    TrajectoryWriteOptions {
+        trr_options: TrrWriteOptions {
+            lambda_policy: TrrLambdaPolicy::RequireZero,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
+    }
 }
 
 /// Reads every frame of `trajectory` on `threads` threads at once, each in
@@ -659,19 +669,21 @@ fn refresh_takes_a_replacement_that_begins_with_the_indexed_frames() {
 
 /// Write options keeping what each format holds of [`chain`].
 fn growing_options(format: TrajectoryFormat) -> TrajectoryWriteOptions {
-    TrajectoryWriteOptions::new(format)
-        .with_dcd_options(
-            DcdWriteOptions::default()
-                .with_unit_cells(true)
-                .with_step_sequence(0, 10)
-                .unwrap()
-                .with_geometry_metadata(UnrepresentablePolicy::Omit),
-        )
-        .with_xyz_options(
-            XyzWriteOptions::default()
-                .with_cell(UnrepresentablePolicy::Omit)
-                .with_geometry_metadata(UnrepresentablePolicy::Omit),
-        )
+    TrajectoryWriteOptions {
+        dcd_options: DcdWriteOptions {
+            unit_cells: true,
+            start_step: 0,
+            step_interval: 10,
+            geometry_metadata: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
+        xyz_options: XyzWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            geometry_metadata: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(format)
+    }
 }
 
 #[test]
@@ -771,7 +783,10 @@ fn a_trajectory_from_an_open_reader_and_its_clone_read_without_opening_the_file(
     let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc);
     write_structure_set(&path, &head, options.clone()).unwrap();
 
-    let growing = TrajectoryOpenOptions::default().with_growing(true);
+    let growing = TrajectoryOpenOptions {
+        growing: true,
+        ..Default::default()
+    };
     let reader = open_indexed_trajectory(&path, Arc::clone(&topology), growing).unwrap();
     let mut trajectory = reader.into_indexed_trajectory();
     let opened = open_growing(&path, &topology);
@@ -908,8 +923,14 @@ fn reads_under(
     history: History,
 ) -> bool {
     fs::write(file.path, &file.opened).unwrap();
-    let limits = TrajectoryIoLimits::default().with_max_scratch_bytes(bytes);
-    let options = TrajectoryOpenOptions::default().with_limits(limits);
+    let limits = TrajectoryIoLimits {
+        max_scratch_bytes: bytes,
+        ..Default::default()
+    };
+    let options = TrajectoryOpenOptions {
+        limits,
+        ..Default::default()
+    };
     let Ok(trajectory) = open_indexed_trajectory(file.path, Arc::clone(topology), options)
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
     else {
@@ -987,9 +1008,13 @@ fn a_frame_meets_the_scratch_limit_alike_whatever_the_reader_read_before() {
             "uneven-{rewrite}.{}",
             format.to_string().to_ascii_lowercase()
         ));
-        let options = growing_options(format).with_trr_options(
-            TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-        );
+        let options = TrajectoryWriteOptions {
+            trr_options: TrrWriteOptions {
+                lambda_policy: TrrLambdaPolicy::RequireZero,
+                ..Default::default()
+            },
+            ..growing_options(format)
+        };
         write_structure_set(&path, &trajectory, options).unwrap();
         let opened = fs::read(&path).unwrap();
         let read = if rewrite {
@@ -1016,11 +1041,17 @@ fn a_frame_meets_the_scratch_limit_alike_whatever_the_reader_read_before() {
             panic!("{format}: frame 1 reads under {} bytes", fresh - 1);
         }
         fs::write(&path, &file.opened).unwrap();
-        let limits = TrajectoryIoLimits::default().with_max_scratch_bytes(fresh - 1);
+        let limits = TrajectoryIoLimits {
+            max_scratch_bytes: fresh - 1,
+            ..Default::default()
+        };
         if let Ok(indexed) = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions::default().with_limits(limits),
+            TrajectoryOpenOptions {
+                limits,
+                ..Default::default()
+            },
         )
         .map(IndexedFileTrajectoryReader::into_indexed_trajectory)
         {

@@ -193,7 +193,10 @@ fn strip_pdb(text: &str) -> String {
 
 /// The first model of the entry.
 fn read(entry: &Entry, text: &str) -> Result<StructureInterpretation, String> {
-    let first = || StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
+    let first = || StructureInterpretOptions {
+        model_selection: ModelSelection::First,
+        ..StructureInterpretOptions::default()
+    };
     let result = if entry.pdb {
         pdb::parse_str(text, Default::default()).and_then(|document| document.interpret(first()))
     } else {
@@ -209,7 +212,7 @@ fn stated_charges(result: &StructureInterpretation) -> BTreeSet<(String, i32)> {
     let topology = result.topology();
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| {
             // `Atom "OD2" of <residue> (component "ASP") states charge +1. ...`,

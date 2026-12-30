@@ -189,7 +189,7 @@ fn naive_leaders(
                 Default::default(),
             )
             .unwrap()
-            .rmsd()
+            .rmsd
             .as_nm();
             if rmsd <= radius && nearest.is_none_or(|(_, best)| rmsd < best) {
                 nearest = Some((cluster, rmsd));

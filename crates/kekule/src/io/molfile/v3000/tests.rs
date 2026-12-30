@@ -33,16 +33,20 @@ fn v3000_fixed_hydrogens_use_molecular_valence_not_query_constraints() {
             .unwrap();
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0
         } else {
             molfile::write(
                 &original,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0
@@ -73,7 +77,10 @@ fn v3000_stereo_projection_uses_unrounded_coordinates() {
     // Four-place rounding collapses the drawing and cannot preserve its E/Z.
     assert!(molfile::write(
         interpreted.structure(),
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000)
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }
     )
     .is_err());
     for version in [
@@ -82,7 +89,10 @@ fn v3000_stereo_projection_uses_unrounded_coordinates() {
     ] {
         let text = molfile::write(
             interpreted.structure(),
-            molfile::MolfileWriteOptions::default().with_version(version),
+            molfile::MolfileWriteOptions {
+                version,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0;
@@ -116,10 +126,7 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
         for cfg in 0..=3 {
             let source = atom_cfg_tetrahedron(cfg, fourth);
             let (molecule, report) = read_molfile_with_report(&source).unwrap();
-            assert_eq!(
-                report.created_stereo_elements().len(),
-                usize::from(cfg != 0)
-            );
+            assert_eq!(report.created_stereo_elements.len(), usize::from(cfg != 0));
             if cfg == 0 {
                 continue;
             }
@@ -156,15 +163,19 @@ fn v3000_atom_cfg_preserves_parity_unknown_and_atom_block_order() {
             for output in [
                 molfile::write(
                     interpreted.structure(),
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V2000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V2000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 )
                 .unwrap()
                 .0,
                 molfile::write(
                     interpreted.structure(),
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V3000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V3000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 )
                 .unwrap()
                 .0,
@@ -209,7 +220,7 @@ fn v3000_atom_cfg_yields_to_contradicting_3d_coordinates() {
         (3, None, false),
     ] {
         let (molecule, report) = read_molfile_with_report(&source(cfg)).unwrap();
-        match report.issues() {
+        match report.issues.as_slice() {
             [] => assert!(!contradicted, "CFG={cfg}"),
             [issue] => {
                 assert!(contradicted, "CFG={cfg}");
@@ -247,7 +258,10 @@ fn v3000_atom_cfg_checks_redundant_wedges_and_unknown_precedence() {
     let interpreted = document.interpret(Default::default()).unwrap();
     let wedged = molfile::write(
         interpreted.structure(),
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -343,15 +357,19 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
         for output in [
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0,
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0,
@@ -375,13 +393,17 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
         for output in [
             molfile::write(
                 &molecule,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             ),
             molfile::write(
                 &molecule,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             ),
         ] {
             assert!(output
@@ -397,13 +419,17 @@ fn molfile_structure_preserves_drawn_e_z_and_rejects_inconsistent_or_degenerate_
             for output in [
                 molfile::write(
                     &structure,
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V2000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V2000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 ),
                 molfile::write(
                     &structure,
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V3000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V3000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 ),
             ] {
                 assert!(output
@@ -428,15 +454,19 @@ fn molfile_structure_preserves_drawn_stereo_on_large_ring_imines() {
     for output in [
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0,
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0,
@@ -489,7 +519,10 @@ fn molfile_drawn_double_bond_unknown_annotations_override_coordinates() {
     .unwrap();
     let source = molfile::write(
         &structure,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -532,15 +565,19 @@ fn molfile_structure_does_not_promote_unasserted_alkene_geometry_to_specified_st
     for output in [
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0,
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0,
@@ -640,7 +677,10 @@ fn molfile_writes_no_e_z_at_ineligible_double_bonds() {
         ] {
             let written = molfile::write(
                 interpretation.structure(),
-                molfile::MolfileWriteOptions::default().with_version(version),
+                molfile::MolfileWriteOptions {
+                    version,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0;
@@ -736,7 +776,7 @@ fn lifted_conformation(molecule: &Topology) -> Positions {
             Default::default(),
         )
         .unwrap();
-        if inferred.disagreements().is_empty() {
+        if inferred.disagreements.is_empty() {
             return positions;
         }
     }
@@ -840,15 +880,19 @@ fn molfile_structure_e_z_preserves_explicit_carrier_pairs_and_explicit_hydrogen(
         for output in [
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0,
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0,
@@ -892,8 +936,8 @@ M  END
 ";
 
     let (small, report) = read_molfile_with_report(input).expect("V3000 should parse");
-    let [issue] = report.issues() else {
-        panic!("one issue: {:?}", report.issues());
+    let [issue] = report.issues.as_slice() else {
+        panic!("one issue: {:?}", report.issues);
     };
     assert_eq!(issue.severity(), crate::diagnostics::Severity::Warning);
     assert!(
@@ -964,7 +1008,7 @@ M  END
                 .hydrogens,
             ImplicitHydrogens::Fixed(1)
         );
-        assert_eq!(report.created_stereo_elements().len(), 1);
+        assert_eq!(report.created_stereo_elements.len(), 1);
         assert_eq!(parsed.stereo_elements().count(), 1);
         assert_eq!(
             parsed
@@ -980,14 +1024,16 @@ M  END
         let interpreted = document.interpret(Default::default()).unwrap();
         let written = molfile::write(
             interpreted.structure(),
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .expect("canonical stereo should project with its drawing")
         .0;
         let (reparsed, report) =
             read_molfile_with_report(&written).expect("projected V3000 stereo should re-interpret");
-        assert_eq!(report.created_stereo_elements().len(), 1);
+        assert_eq!(report.created_stereo_elements.len(), 1);
         assert_eq!(reparsed.stereo_elements().count(), 1);
         assert_eq!(
             reparsed
@@ -1027,9 +1073,9 @@ M  END
 
     let (molecule, report) =
         read_molfile_with_report(input).expect("V3000 either bond should interpret");
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     let element = molecule
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("canonical double-bond stereo element");
     assert!(element.is_explicitly_unknown());
     assert!(matches!(
@@ -1039,7 +1085,10 @@ M  END
 
     let written = molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .expect("unknown stereo should project")
     .0;
@@ -1257,10 +1306,10 @@ fn mol_v3000_bond_block_is_optional_without_declared_bonds() {
         "M  V30 END CTAB",
         "M  V30 BEGIN COLLECTION\nM  V30 MDLV30/HILITE ATOMS=(1 1)\nM  V30 END COLLECTION\nM  V30 END CTAB",
     );
-    let hilite = molfile::MolfileUnsupported::new(
-        molfile::MolfileUnsupportedContent::Collection("MDLV30/HILITE".to_owned()),
-        SourceLocation::at_line(11),
-    );
+    let hilite = molfile::MolfileUnsupported {
+        content: molfile::MolfileUnsupportedContent::Collection("MDLV30/HILITE".to_owned()),
+        location: SourceLocation::at_line(11),
+    };
     for (input, charges, unsupported) in [
         (ions, vec![1, -1], vec![]),
         (methane, vec![0], vec![]),
@@ -1278,10 +1327,9 @@ fn mol_v3000_bond_block_is_optional_without_declared_bonds() {
         );
         assert_eq!(document.unsupported(), unsupported);
         let structure = document
-            .interpret(
-                molfile::MolfileInterpretOptions::default()
-                    .with_unsupported(UnsupportedContent::Report),
-            )
+            .interpret(molfile::MolfileInterpretOptions {
+                unsupported: UnsupportedContent::Report,
+            })
             .unwrap()
             .into_structure();
         assert_eq!(structure.topology().molecule_count(), charges.len());
@@ -1309,21 +1357,30 @@ M  END
 
     let input_error = molfile::parse_str(
         input,
-        molfile::MolfileParseOptions::default().with_max_input_bytes(input.len() - 1),
+        molfile::MolfileParseOptions {
+            max_input_bytes: input.len() - 1,
+            ..molfile::MolfileParseOptions::default()
+        },
     )
     .expect_err("Molfile input limit should apply");
     assert!(input_error.message().contains("input"));
 
     let atom_error = molfile::parse_str(
         input,
-        molfile::MolfileParseOptions::default().with_max_v3000_atoms(0),
+        molfile::MolfileParseOptions {
+            max_v3000_atoms: 0,
+            ..molfile::MolfileParseOptions::default()
+        },
     )
     .expect_err("V3000 atom limit should apply");
     assert!(atom_error.message().contains("atom limit"));
 
     let line_error = molfile::parse_str(
         input,
-        molfile::MolfileParseOptions::default().with_max_v3000_logical_line_bytes(4),
+        molfile::MolfileParseOptions {
+            max_v3000_logical_line_bytes: 4,
+            ..molfile::MolfileParseOptions::default()
+        },
     )
     .expect_err("V3000 logical line limit should apply");
     assert!(line_error
@@ -1385,7 +1442,10 @@ fn mol_v3000_writer_round_trips_supported_metadata() {
     let molecule = molecule.into_unchecked();
     let written = molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .expect("V3000 should write")
     .0;
@@ -1439,13 +1499,17 @@ fn mol_writers_reject_radical_states_that_require_guessing_or_losing_spin() {
         for result in [
             molfile::write(
                 &molecule,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             ),
             molfile::write(
                 &molecule,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             ),
         ] {
             assert!(result
@@ -1468,7 +1532,10 @@ fn mol_writers_encode_single_electron_radicals_as_doublets() {
     assert_eq!(molecule.atoms().next().unwrap().1.radical, doublet);
     let v2000 = molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1478,7 +1545,10 @@ fn mol_writers_encode_single_electron_radicals_as_doublets() {
     );
     let v3000 = molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1504,7 +1574,10 @@ fn v3000_explicit_zero_radical_matches_the_default() {
     let molecule = read_smiles("CC").unwrap();
     let source = molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1515,8 +1588,10 @@ fn v3000_explicit_zero_radical_matches_the_default() {
     assert_eq!(
         molfile::write(
             &parsed,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000)
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            }
         )
         .unwrap()
         .0,
@@ -1542,7 +1617,10 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
     let molecule = molecule.into_unchecked();
     assert!(molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000)
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        }
     )
     .expect_err("invalid stereo element should be rejected")
     .message()
@@ -1582,7 +1660,10 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
         .expect("double-bond stereo");
     assert!(molfile::write(
         &molecule.snapshot().0,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000)
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        }
     )
     .expect_err("specified double-bond stereo should be rejected")
     .message()
@@ -1600,7 +1681,10 @@ fn mol_v3000_writer_rejects_unsupported_stereo_and_bonds() {
         .expect("bond");
     assert!(molfile::write(
         &molecule.snapshot().0,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000)
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        }
     )
     .expect_err("quadruple should be rejected")
     .message()

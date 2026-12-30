@@ -55,7 +55,7 @@ impl<R: BufRead> XyzReader<R> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source = options.read_source(FORMAT);
-        Self::open(reader, topology.into(), options.xyz, source)
+        Self::open(reader, topology.into(), options.xyz_options, source)
     }
 
     /// Opens the stream like [`Self::new`] with the format options and
@@ -112,7 +112,7 @@ impl<R: BufRead> XyzReader<R> {
         } else {
             TrajectoryIoOperation::ReadFrame
         };
-        if self.frame_cursor >= self.source.limits.max_frames() {
+        if self.frame_cursor >= self.source.limits.max_frames {
             if self.at_end(operation, scan)? {
                 return Ok(false);
             }
@@ -126,7 +126,7 @@ impl<R: BufRead> XyzReader<R> {
             )
             .exceeding(
                 "The trajectory exceeds",
-                LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames()),
+                LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames),
             ));
         }
         let (mut lines, mut frame) = self.frame_parts(operation, retain_positions, scan);
@@ -202,7 +202,7 @@ impl<R: BufRead> XyzReader<R> {
         let Some((line, consumed)) = read_line(
             &mut self.reader,
             &mut self.line,
-            self.source.limits.max_text_line_bytes(),
+            self.source.limits.max_text_line_bytes,
             position_bytes,
             &self.source.limits,
             &self.source.label,
@@ -224,7 +224,7 @@ impl<R: BufRead> XyzReader<R> {
 
     pub(super) fn publish(&self, destination: &mut Geometry) -> Result<(), TrajectoryIoError> {
         GeometryBuilder::new(self.positions.as_slice())
-            .with_length_unit(self.options.length_unit())
+            .with_length_unit(self.options.length_unit)
             .fill(self.topology(), destination)
             .map_err(Into::into)
     }
@@ -270,9 +270,9 @@ impl<R: BufRead> FrameLines for StreamLines<'_, R> {
     fn next_line(&mut self, role: LineRole) -> Result<Option<&str>, TrajectoryIoError> {
         let limits = &self.source.limits;
         let limit = if role == LineRole::Comment {
-            limits.max_comment_bytes()
+            limits.max_comment_bytes
         } else {
-            limits.max_text_line_bytes()
+            limits.max_text_line_bytes
         };
         let Some((text, consumed)) = read_line(
             &mut *self.reader,
@@ -524,7 +524,7 @@ pub(super) fn validate_atom_limit(
     limits: &TrajectoryIoLimits,
     source_label: &str,
 ) -> Result<(), TrajectoryIoError> {
-    if atom_count > limits.max_atoms() {
+    if atom_count > limits.max_atoms {
         return Err(codec_context(
             TrajectoryIoErrorKind::LimitExceeded,
             TrajectoryIoOperation::ReadHeader,
@@ -534,7 +534,7 @@ pub(super) fn validate_atom_limit(
         )
         .exceeding(
             "The atom count exceeds",
-            LimitExceeded::new(Resource::Atoms, limits.max_atoms(), atom_count),
+            LimitExceeded::new(Resource::Atoms, limits.max_atoms, atom_count),
         ));
     }
     let scratch_bytes = atom_count
@@ -548,7 +548,7 @@ pub(super) fn validate_atom_limit(
                 Reason::new("The position buffer exceeds this platform's address range."),
             )
         })?;
-    if scratch_bytes > limits.max_scratch_bytes() {
+    if scratch_bytes > limits.max_scratch_bytes {
         return Err(codec_context(
             TrajectoryIoErrorKind::LimitExceeded,
             TrajectoryIoOperation::ReadHeader,
@@ -560,7 +560,7 @@ pub(super) fn validate_atom_limit(
             "The position buffer exceeds",
             LimitExceeded::new(
                 Resource::BufferBytes,
-                limits.max_scratch_bytes(),
+                limits.max_scratch_bytes,
                 scratch_bytes,
             ),
         ));
@@ -575,7 +575,7 @@ pub(super) fn validate_frame_bytes(
     frame: usize,
     operation: TrajectoryIoOperation,
 ) -> Result<(), TrajectoryIoError> {
-    if frame_bytes > limits.max_frame_bytes() {
+    if frame_bytes > limits.max_frame_bytes {
         return Err(frame_error(
             FORMAT,
             TrajectoryIoErrorKind::LimitExceeded,
@@ -586,7 +586,7 @@ pub(super) fn validate_frame_bytes(
         )
         .exceeding(
             "The frame exceeds",
-            exceeded_bytes(limits.max_frame_bytes(), frame_bytes),
+            exceeded_bytes(limits.max_frame_bytes, frame_bytes),
         ));
     }
     Ok(())
@@ -685,7 +685,7 @@ pub(super) fn read_line<'a, R: BufRead>(
             // Grow geometrically so a long line is not copied once per buffered
             // chunk, but never past the line limit or the remaining budget.
             let remaining = other_scratch_bytes
-                .and_then(|bytes| limits.max_scratch_bytes().checked_sub(bytes))
+                .and_then(|bytes| limits.max_scratch_bytes.checked_sub(bytes))
                 .unwrap_or(0);
             let target = line
                 .capacity()
@@ -697,7 +697,7 @@ pub(super) fn read_line<'a, R: BufRead>(
                 line,
                 target,
                 other_scratch_bytes,
-                limits.max_scratch_bytes(),
+                limits.max_scratch_bytes,
                 |reason| {
                     frame_error(
                         FORMAT,

@@ -12,7 +12,6 @@ use super::xyz::atom_line::looks_like_xyz;
 /// Trajectory formats that carry coordinates without chemistry are
 /// trajectory formats of the `kekule-traj` crate; XYZ is both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum StructureFormat {
     /// SMILES and CXSMILES records, one per line ([`crate::smiles`]).
     Smiles,

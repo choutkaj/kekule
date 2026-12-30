@@ -29,7 +29,6 @@ pub fn ideal_bond_length(a: Element, b: Element, order: BondOrder) -> Option<Len
 
 /// The arrangement of an atom's electron domains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum AtomShape {
     /// One domain, as of a hydrogen.
     Terminal,
@@ -74,35 +73,20 @@ impl AtomShape {
 /// An atom's perceived ideal geometry; see the [module](crate::build::placement) for the rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AtomDomains {
-    pub(crate) domains: usize,
-    pub(crate) shape: Option<AtomShape>,
-    pub(crate) implicit_hydrogens: usize,
-    pub(crate) lone_pairs: usize,
-}
-
-impl AtomDomains {
     /// The number of electron domains: neighbors, implicit hydrogens, and
     /// the lone pairs that take sites.
-    pub const fn domain_count(&self) -> usize {
-        self.domains
-    }
+    pub domain_count: usize,
     /// The arrangement of the atom's domains, or `None` for an atom with none
     /// (an isolated atom without hydrogens or lone pairs) or, from
     /// [`atom_domains`], with more than six.
-    pub const fn shape(&self) -> Option<AtomShape> {
-        self.shape
-    }
+    pub shape: Option<AtomShape>,
     /// Implicit hydrogens, which take free sites when made explicit.
-    pub const fn implicit_hydrogens(&self) -> usize {
-        self.implicit_hydrogens
-    }
+    pub implicit_hydrogens: usize,
     /// Lone pairs that take sites of the shape; a conjugated nitrogen's lone
     /// pair takes none. Two radical electrons take one site, so a carbene,
     /// singlet (H–C–H about 102°) or triplet (about 134°), places bent at
     /// the trigonal 120°.
-    pub const fn lone_pairs(&self) -> usize {
-        self.lone_pairs
-    }
+    pub lone_pairs: usize,
 }
 
 /// The ideal geometry of topology atom `atom`, or `None` when it names no
@@ -122,7 +106,7 @@ impl AtomDomains {
 /// let topology = smiles::to_topology("CC(=O)N")?;
 /// let shapes = topology
 ///     .atom_ids()
-///     .map(|atom| atom_domains(&topology, atom).and_then(|domains| domains.shape()))
+///     .map(|atom| atom_domains(&topology, atom).and_then(|domains| domains.shape))
 ///     .collect::<Vec<_>>();
 /// assert_eq!(shapes[0], Some(AtomShape::Tetrahedral));
 /// assert_eq!(shapes[1], Some(AtomShape::TrigonalPlanar));
@@ -155,7 +139,7 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
     );
     let (domains, lone_pairs) = perceive_domains(input);
     Some(AtomDomains {
-        domains,
+        domain_count: domains,
         shape: AtomShape::from_domains(domains),
         implicit_hydrogens: implicit,
         lone_pairs,

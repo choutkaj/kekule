@@ -16,7 +16,6 @@ use crate::molecule::BondOrder;
 /// The names are those of RDKit's transform set, where `f` and `r` are the
 /// forward and reverse direction of one equilibrium.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum TautomerTransform {
     /// A carbonyl or thiocarbonyl compound to its enol.
     KetoEnol,

@@ -243,7 +243,6 @@ pub struct CellParameters {
 /// Cell vectors or axis flags do not describe a valid periodic cell, or a
 /// calculation on the cell's [`Lattice`](super::Lattice) failed.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum PeriodicCellError {
     /// No axis is marked periodic.
     NoPeriodicAxes,

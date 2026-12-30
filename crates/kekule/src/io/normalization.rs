@@ -156,11 +156,7 @@ pub(crate) fn remove_nonstereogenic_source_stereo(
         return Vec::new();
     };
     let mut removed = Vec::new();
-    for id in plan
-        .removed_elements()
-        .iter()
-        .map(|dense| ids[dense.index()])
-    {
+    for id in plan.removed_elements.iter().map(|dense| ids[dense.index()]) {
         let element = editor
             .stereo_element(id)
             .expect("planned elements are live")

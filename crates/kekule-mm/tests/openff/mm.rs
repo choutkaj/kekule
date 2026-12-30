@@ -166,7 +166,7 @@ fn energy_components_match_an_independent_smirnoff_reference() {
         energy
             .components()
             .iter()
-            .map(|c| c.key().clone())
+            .map(|c| c.key.clone())
             .collect::<Vec<_>>(),
         keys
     );
@@ -241,8 +241,8 @@ fn gradient_differentiates_energy_and_components_add_up() {
         );
     }
     for (component, reported) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.key(), reported.key());
-        assert_eq!(component.energy(), reported.energy());
+        assert_eq!(component.key(), &reported.key);
+        assert_eq!(component.energy(), reported.energy);
     }
 }
 
@@ -375,12 +375,12 @@ fn replacement_charges_change_only_electrostatics() {
         neutral.energy(structure.as_structure_view()).unwrap(),
     );
     for c in a.components() {
-        let other = n.component(c.key()).unwrap();
-        if *c.key() == ComponentKey::ELECTROSTATICS {
-            assert_ne!(c.energy(), other);
+        let other = n.component(&c.key).unwrap();
+        if c.key == ComponentKey::ELECTROSTATICS {
+            assert_ne!(c.energy, other);
             assert_eq!(other.as_kj_per_mol(), 0.0);
         } else {
-            assert_eq!(c.energy(), other);
+            assert_eq!(c.energy, other);
         }
     }
     assert!(matches!(
@@ -422,24 +422,25 @@ fn minimization_reaches_a_stationary_point_without_changing_its_input() {
     let potential = MmPotential::new(parameterize(&topology).to_mm_system().unwrap());
     let structure = structure(&topology);
     let original = structure.clone();
-    let options = MinimizeOptions::default()
-        .with_gradient_tolerance(1e-3)
-        .unwrap()
-        .with_max_iterations(5_000);
+    let options = MinimizeOptions {
+        gradient_tolerance: 1e-3,
+        max_iterations: 5_000,
+        ..MinimizeOptions::default()
+    };
     let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert_eq!(result.status, MinimizationStatus::Converged);
     assert_eq!(structure, original);
-    let initial = result.initial_energy().total().as_kj_per_mol();
-    let last = result.final_evaluation();
+    let initial = result.initial_energy.total().as_kj_per_mol();
+    let last = &result.final_evaluation;
     assert!(last.energy().total().as_kj_per_mol() < initial);
     assert!(last.max_gradient_norm() <= 1e-3);
 
     let minimized = result.to_structure(structure.as_structure_view()).unwrap();
     assert!(Arc::ptr_eq(&minimized.shared_topology(), &topology));
-    assert_eq!(minimized.positions(), result.positions());
+    assert_eq!(minimized.positions(), &result.positions);
     assert_eq!(
-        &potential.evaluate(minimized.as_structure_view()).unwrap(),
-        result.final_evaluation()
+        potential.evaluate(minimized.as_structure_view()).unwrap(),
+        result.final_evaluation
     );
     // Bonds relax to their 0.11 nm equilibrium within a small strain.
     for b in parameterize(&topology).bonds() {
@@ -462,18 +463,20 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let moving = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
         topology.molecule_of(atom).unwrap().index() == 1
     });
-    let options = MinimizeOptions::default()
-        .with_gradient_tolerance(1e-3)
-        .unwrap()
-        .with_max_iterations(5_000);
-    let scoped = options
-        .clone()
-        .with_scope(MinimizationScope::moving(moving.clone()));
+    let options = MinimizeOptions {
+        gradient_tolerance: 1e-3,
+        max_iterations: 5_000,
+        ..MinimizeOptions::default()
+    };
+    let scoped = MinimizeOptions {
+        scope: Some(MinimizationScope::moving(moving.clone())),
+        ..options.clone()
+    };
     let result = minimize(&potential, structure.as_structure_view(), &scoped).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
-    assert!(result.max_gradient() <= 1e-3);
+    assert_eq!(result.status, MinimizationStatus::Converged);
+    assert!(result.max_gradient <= 1e-3);
     let before = structure.positions().values();
-    let after = result.positions().values();
+    let after = result.positions.values();
     for (index, (a, b)) in before.iter().zip(after).enumerate() {
         if moving.contains(AtomIndex::new(u32::try_from(index).unwrap())) {
             continue;
@@ -488,7 +491,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let minimized = result.to_structure(structure.as_structure_view()).unwrap();
     for atom in topology.atom_ids() {
         let gradient = result
-            .final_evaluation()
+            .final_evaluation
             .gradient_for(minimized.as_structure_view(), atom)
             .unwrap()
             .norm();
@@ -496,7 +499,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
             assert!(gradient <= 1e-3);
         }
     }
-    assert!(result.final_evaluation().max_gradient_norm() > 1e-2);
+    assert!(result.final_evaluation.max_gradient_norm() > 1e-2);
     // Without its neighbour, the same molecule relaxes elsewhere.
     let alone = structure.subset(&moving).unwrap();
     let single = MmPotential::new(
@@ -507,7 +510,7 @@ fn a_molecule_relaxes_against_a_fixed_neighbour() {
     let isolated = minimize(&single, alone.as_structure_view(), &options).unwrap();
     let shift = after[7..]
         .iter()
-        .zip(isolated.positions().values())
+        .zip(isolated.positions.values())
         .map(|(a, b)| (*a - *b).norm())
         .fold(0.0, f64::max);
     assert!(shift > 1e-4, "neighbour changed nothing: {shift}");
@@ -580,7 +583,7 @@ fn potentials_are_shareable_trait_objects() {
     let structure = structure(&topology);
     let view: StructureView<'_> = structure.as_structure_view();
     let result = minimize(potential.as_ref(), view, &MinimizeOptions::default()).unwrap();
-    assert!(result.iterations() > 0);
+    assert!(result.iterations > 0);
 }
 
 #[test]

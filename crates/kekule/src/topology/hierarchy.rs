@@ -248,7 +248,6 @@ impl Hierarchy {
 }
 
 /// The kinds of hierarchy node a lookup finds.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HierarchyIdKind {
     /// Chains.
@@ -270,7 +269,6 @@ impl fmt::Display for HierarchyIdKind {
 }
 
 /// Why a hierarchy lookup by name or label failed.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HierarchyError {
     /// The lookup found no match.

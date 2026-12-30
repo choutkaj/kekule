@@ -12,7 +12,6 @@ use crate::structure::CoordinateError;
 
 /// Failure to prepare or measure a deterministic bond dihedral.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum BondDihedralError {
     /// The bond is not in the topology.
     InvalidBondId(BondIndex),

@@ -25,6 +25,7 @@ impl<'a> PreparedTarget<'a> {
         complete: bool,
         visitor: &mut dyn FnMut(&[AtomIndex]) -> bool,
     ) -> Result<MatchCompletion, SubstructureMatchError> {
+        options.check()?;
         engine::visit(&self.data, query, options, complete, &mut |indices| {
             let atoms = indices
                 .iter()
@@ -39,6 +40,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// # Errors
     ///
+    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// zero or above its ceiling,
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
     /// target perception that is not installed or whose ring basis is the
@@ -66,6 +69,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// # Errors
     ///
+    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// zero or above its ceiling,
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
     /// target perception that is not installed or whose ring basis is the
@@ -95,6 +100,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// # Errors
     ///
+    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// zero or above its ceiling,
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
     /// target perception that is not installed or whose ring basis is the
@@ -120,7 +127,6 @@ impl<'a> PreparedTarget<'a> {
 
 /// Why a tagged query cannot be prepared or matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum TaggedMatchError {
     /// The query has no tagged atom.
     MissingTags,
@@ -155,7 +161,6 @@ impl std::error::Error for TaggedMatchError {
 
 /// Which tagged tuples [`TaggedQuery::find_matches`] returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum TupleMode {
     /// Every tuple of every embedding, including repeated tuples.
     All,

@@ -5,7 +5,6 @@
 /// residues. It is distinct from contextual roles such as ligand or receptor
 /// and from format-specific categories such as mmCIF entity kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum MoleculeClass {
     /// A polypeptide.
     Protein,
@@ -45,7 +44,6 @@ named_enum! {
 /// identifier and atoms. It describes component identity rather than
 /// contextual roles or source-format entity semantics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum ResidueClass {
     /// An amino-acid residue.
     AminoAcid,

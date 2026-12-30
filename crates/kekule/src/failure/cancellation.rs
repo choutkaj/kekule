@@ -108,7 +108,6 @@ impl std::panic::RefUnwindSafe for Cancellation {}
 
 /// An operation stopped because its [`Cancellation`] was requested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct Cancelled;
 
 impl fmt::Display for Cancelled {

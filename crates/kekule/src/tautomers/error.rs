@@ -9,7 +9,6 @@ use crate::topology::TopologyEditError;
 
 /// Tautomers could not be enumerated.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum TautomerError {
     /// [`TautomerOptions::fixed_atoms`](super::TautomerOptions::fixed_atoms)
     /// or [`TautomerOptions::mobile_atoms`](super::TautomerOptions::mobile_atoms)

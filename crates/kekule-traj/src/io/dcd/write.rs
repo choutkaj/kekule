@@ -6,6 +6,8 @@ pub struct DcdWriter<W> {
     pub(super) writer: W,
     pub(super) topology: Arc<Topology>,
     pub(super) options: DcdWriteOptions,
+    /// The header's `DELTA`, from the checked options.
+    pub(super) delta: f32,
     pub(super) source_label: String,
     pub(super) header_start: u64,
     pub(super) frame_count: usize,
@@ -49,7 +51,7 @@ impl<W: Write + Seek> DcdWriter<W> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source_label = options.stream_label(FORMAT);
-        Self::open(writer, topology.into(), options.dcd, source_label)
+        Self::open(writer, topology.into(), options.dcd_options, source_label)
     }
 
     /// Opens the writer like [`Self::new`] with the format options and
@@ -104,6 +106,7 @@ impl<W: Write + Seek> DcdWriter<W> {
         header_start: u64,
         frame_count: usize,
     ) -> Result<Self, TrajectoryIoError> {
+        let delta = options.header_delta()?;
         let mut axis = Vec::new();
         axis.try_reserve_exact(topology.atom_count()).map_err(|_| {
             limit_error(
@@ -118,6 +121,7 @@ impl<W: Write + Seek> DcdWriter<W> {
             writer,
             topology,
             options,
+            delta,
             source_label,
             header_start,
             frame_count,
@@ -333,7 +337,7 @@ impl<W: Write + Seek> TrajectoryWriter for DcdWriter<W> {
                 // as f32. A time therefore matches when it agrees to f32
                 // precision; rounding a timestep such as 0.002 to f32
                 // already moves it by up to half an f32 epsilon.
-                let expected = (expected_step as f64) * f64::from(self.options.delta);
+                let expected = (expected_step as f64) * f64::from(self.delta);
                 if !actual.is_finite()
                     || (actual - expected).abs() > f64::from(f32::EPSILON) * expected.abs()
                 {
@@ -491,6 +495,7 @@ pub(super) fn header_records(
     atom_count: usize,
     source_label: &str,
 ) -> Result<Vec<u8>, TrajectoryIoError> {
+    let delta = options.header_delta()?;
     require_atoms(FORMAT, atom_count, source_label)?;
     if atom_count > i32::MAX as usize {
         return Err(codec_context(
@@ -511,7 +516,7 @@ pub(super) fn header_records(
     let atoms = options
         .endian
         .encode_i32(i32::try_from(atom_count).expect("checked atom count"));
-    for payload in [&encode_header(options, 0)[..], &title, &atoms] {
+    for payload in [&encode_header(options, delta, 0)[..], &title, &atoms] {
         write_record(
             &mut records,
             options.endian,
@@ -567,7 +572,13 @@ pub(crate) fn check_append_header(
     Ok(())
 }
 
-pub(super) fn encode_header(options: DcdWriteOptions, frames: i32) -> [u8; HEADER_BYTES] {
+/// The header record of a writer with `options` and the header's `DELTA`
+/// `delta`, counting `frames` frames.
+pub(super) fn encode_header(
+    options: DcdWriteOptions,
+    delta: f32,
+    frames: i32,
+) -> [u8; HEADER_BYTES] {
     let mut header = [0_u8; HEADER_BYTES];
     header[..4].copy_from_slice(b"CORD");
     let controls = [
@@ -580,7 +591,7 @@ pub(super) fn encode_header(options: DcdWriteOptions, frames: i32) -> [u8; HEADE
         0,
         0,
         0,
-        i32::from_ne_bytes(options.delta.to_bits().to_ne_bytes()),
+        i32::from_ne_bytes(delta.to_bits().to_ne_bytes()),
         i32::from(options.unit_cells),
         0,
         0,
@@ -595,7 +606,7 @@ pub(super) fn encode_header(options: DcdWriteOptions, frames: i32) -> [u8; HEADE
     for (chunk, control) in header[4..].as_chunks_mut::<4>().0.iter_mut().zip(controls) {
         chunk.copy_from_slice(&options.endian.encode_i32(control));
     }
-    header[40..44].copy_from_slice(&options.endian.encode_f32(options.delta));
+    header[40..44].copy_from_slice(&options.endian.encode_f32(delta));
     header
 }
 

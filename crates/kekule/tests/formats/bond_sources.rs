@@ -85,16 +85,16 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     };
     let mut bonds = result
         .report()
-        .bonds()
+        .bonds
         .iter()
         .map(|bond| {
-            let [a, b] = bond.atoms();
+            let [a, b] = bond.atoms;
             let topology = result.topology();
             let id = topology.bond_between(a, b).unwrap();
             let (a, b) = (name(a), name(b));
             let (a, b) = if a <= b { (a, b) } else { (b, a) };
             let order = topology.bond(id).unwrap().order();
-            (a, b, order, bond.evidence().clone())
+            (a, b, order, bond.evidence.clone())
         })
         .collect::<Vec<_>>();
     bonds.sort_by(|left, right| (&left.0, &left.1).cmp(&(&right.0, &right.1)));
@@ -126,7 +126,7 @@ fn charges(result: &StructureInterpretation) -> Vec<(String, i8)> {
 fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message())
         .filter(|message| {
@@ -251,12 +251,12 @@ fn conect_records_without_repeats_state_no_bond_orders() {
         .all(|(_, _, order)| *order == BondOrder::Single));
     assert_eq!(issues(&read), [bond_orders_unstated(&author(1), "LIG", 6)]);
     assert_eq!(
-        read.report().issues()[0].to_string(),
+        read.report().issues[0].to_string(),
         "Author residue \"1\" of chain \"A\" in model \"1\" (component \"LIG\") is bonded \
          by records that state no orders, and no template gives them. Its 6 bonds between \
          heavy atoms are read as single."
     );
-    assert_eq!(read.report().issues()[0].severity(), Severity::Warning);
+    assert_eq!(read.report().issues[0].severity(), Severity::Warning);
 
     // Files that list double bonds twice, as Maestro and Kekule write, keep
     // their orders.
@@ -328,7 +328,7 @@ fn records_within_a_templated_residue_are_checked_against_its_template() {
                    of chain \"A\" in model \"1\" (component \"SO4\"). Its template does not \
                    bond them.";
     assert_eq!(issues(&read), [message]);
-    assert_eq!(read.report().issues()[0].to_string(), message);
+    assert_eq!(read.report().issues[0].to_string(), message);
 }
 
 /// A glycine dipeptide of chain A, entity 1, labelled 1 and 2.
@@ -423,7 +423,7 @@ fn struct_conn_rows_within_a_residue_keep_its_template() {
                    residue 1 of chain \"A\" in model \"1\" (component \"GLY\"). Its template \
                    has a double bond.";
     assert_eq!(issues(&read), [message]);
-    assert_eq!(read.report().issues()[0].to_string(), message);
+    assert_eq!(read.report().issues[0].to_string(), message);
 }
 
 #[test]
@@ -451,7 +451,7 @@ fn struct_conn_rows_without_orders_leave_onium_centres_neutral() {
     let unstated = read("?");
     assert_eq!(charges(&unstated), []);
     let issue = crate::support::issue_containing(
-        unstated.report().issues(),
+        &unstated.report().issues,
         "is bonded by records that state no orders",
     );
     assert_eq!(
@@ -473,7 +473,7 @@ fn struct_conn_rows_without_orders_leave_onium_centres_neutral() {
     let stated = read("sing");
     assert_eq!(charges(&stated), [("S".to_owned(), 1)]);
     assert!(!crate::support::has_issue(
-        stated.report().issues(),
+        &stated.report().issues,
         "is bonded by records that state no orders"
     ));
 }
@@ -619,14 +619,14 @@ fn absent_linking_atoms_break_the_chain() {
             terminal_atom_missing(&author(2), "GLY"),
         ]
     );
-    assert_eq!(read.report().issues()[0].to_string(), linking);
+    assert_eq!(read.report().issues[0].to_string(), linking);
     // The break names both residues.
     let residues = read
         .topology()
         .residues()
         .map(|residue| residue.index())
         .collect::<Vec<_>>();
-    assert_eq!(read.report().issues()[0].residues(), residues);
+    assert_eq!(read.report().issues[0].residues(), residues);
 }
 
 #[test]
@@ -656,11 +656,11 @@ fn charmm_atom_names_under_dictionary_names_read_with_charmm_templates() {
     assert_eq!(read.topology().molecule_count(), 1);
     assert_eq!(issues(&read), [charmm_template(&author(1), "ILE")]);
     assert_eq!(
-        read.report().issues()[0].to_string(),
+        read.report().issues[0].to_string(),
         "Author residue \"1\" of chain \"A\" in model \"1\" (component \"ILE\") fits no \
          dictionary template. It is read with the CHARMM template of that name."
     );
-    assert_eq!(read.report().issues()[0].severity(), Severity::Note);
+    assert_eq!(read.report().issues[0].severity(), Severity::Note);
 }
 
 #[test]
@@ -682,11 +682,14 @@ fn mmcif_writing_fails_on_residues_that_lack_a_template_bond() {
     ));
     let (_, report) = mmcif::write(
         [&read],
-        MmcifWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit),
+        MmcifWriteOptions {
+            chemistry: UnrepresentablePolicy::Omit,
+            ..MmcifWriteOptions::default()
+        },
     )
     .unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::DictionaryBonds { residues: 1 }]
     );
 }
@@ -759,9 +762,13 @@ fn residues_bonded_to_a_chain_through_linking_atoms_are_part_of_it() {
     )
     .collect::<Vec<_>>();
     let text = lines.join("\n") + "\nEND\n";
-    let options = StructureInterpretOptions::default().with_connectivity(
-        ConnectivityOptions::default().with_components(Some(Arc::new(ComponentLibrary::amber()))),
-    );
+    let options = StructureInterpretOptions {
+        connectivity: ConnectivityOptions {
+            components: Some(Arc::new(ComponentLibrary::amber())),
+            ..ConnectivityOptions::default()
+        },
+        ..StructureInterpretOptions::default()
+    };
     let read = pdb::parse_str(&text, Default::default())
         .unwrap()
         .interpret(options)
@@ -908,7 +915,7 @@ fn residues_fitting_no_template_take_the_bonds_records_state() {
     );
     assert_eq!(issues(&read), [fits_no_template(&author(1), "GLY")]);
     assert_eq!(
-        read.report().issues()[0].to_string(),
+        read.report().issues[0].to_string(),
         "Author residue \"1\" of chain \"A\" in model \"1\" (component \"GLY\") fits no \
          template of its name. Its bonds are read from its connection records."
     );

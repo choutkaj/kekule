@@ -157,7 +157,7 @@ fn source_stereo_is_canonicalized_once_during_interpretation() {
     let (mut molecule, interpretation) =
         read_smiles_with_report("C/C=C\\F").expect("directional SMILES should interpret");
 
-    assert_eq!(interpretation.created_stereo_elements().len(), 1);
+    assert_eq!(interpretation.created_stereo_elements.len(), 1);
     let once = molecule.clone();
 
     let second = molecule

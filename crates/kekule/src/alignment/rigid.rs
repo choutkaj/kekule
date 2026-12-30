@@ -31,7 +31,6 @@ const JACOBI_MAX_SWEEPS: usize = 24;
 
 /// The atoms paired between a moving and a reference view.
 #[derive(Debug, Clone, Copy)]
-#[non_exhaustive]
 pub enum FitAtoms<'a> {
     /// Each selected atom pairs with itself; both views and the selection share
     /// one topology layout. Pairs follow sorted selection order.
@@ -374,39 +373,14 @@ pub(super) fn kabsch_pairs(
 /// Options shared by fitting and RMSD measurement.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AlignmentOptions<'a> {
-    pub(super) weighting: Weighting<'a>,
-    pub(super) periodic_policy: PeriodicPolicy,
-}
-
-impl<'a> AlignmentOptions<'a> {
     /// Per-pair weighting.
-    pub const fn weighting(&self) -> Weighting<'a> {
-        self.weighting
-    }
-
-    /// Sets [`Self::weighting`].
-    #[must_use]
-    pub const fn with_weighting(mut self, weighting: Weighting<'a>) -> Self {
-        self.weighting = weighting;
-        self
-    }
-
+    pub weighting: Weighting<'a>,
     /// Handling of views carrying periodic cells.
-    pub const fn periodic_policy(&self) -> PeriodicPolicy {
-        self.periodic_policy
-    }
-
-    /// Sets [`Self::periodic_policy`].
-    #[must_use]
-    pub const fn with_periodic_policy(mut self, periodic_policy: PeriodicPolicy) -> Self {
-        self.periodic_policy = periodic_policy;
-        self
-    }
+    pub periodic_policy: PeriodicPolicy,
 }
 
 /// Per-pair weighting for fitting and RMSD.
 #[derive(Debug, Clone, Copy, Default)]
-#[non_exhaustive]
 pub enum Weighting<'a> {
     /// Give every pair equal weight.
     #[default]
@@ -417,7 +391,6 @@ pub enum Weighting<'a> {
 
 /// Policy for views carrying periodic cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[non_exhaustive]
 pub enum PeriodicPolicy {
     /// Reject either input when it carries a periodic cell.
     RejectPeriodic,
@@ -430,31 +403,16 @@ pub enum PeriodicPolicy {
 /// One successful proper rigid fit from moving to reference coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RigidAlignment {
-    transform: RigidTransform,
-    rmsd: Length,
-    selected_atom_count: usize,
-}
-
-impl RigidAlignment {
     /// The transform mapping moving coordinates into reference coordinates.
-    pub const fn transform(&self) -> RigidTransform {
-        self.transform
-    }
-
+    pub transform: RigidTransform,
     /// Post-fit weighted RMSD.
-    pub const fn rmsd(&self) -> Length {
-        self.rmsd
-    }
-
+    pub rmsd: Length,
     /// Number of atom pairs the fit used.
-    pub const fn selected_atom_count(&self) -> usize {
-        self.selected_atom_count
-    }
+    pub selected_atom_count: usize,
 }
 
 /// The geometry whose numerical rank was insufficient for a determined fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AlignmentGeometry {
     /// The selected moving coordinates are rank deficient.
     Moving,
@@ -466,7 +424,6 @@ pub enum AlignmentGeometry {
 
 /// A structured rigid-alignment failure.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum AlignmentError {
     /// The reference does not share the moving structure's topology layout
     /// ([`TopologyMismatch::Reference`]), the atom selection does not share
@@ -512,7 +469,7 @@ pub enum AlignmentError {
         side: CorrespondenceSide,
     },
     /// A pruning cutoff is not a positive, finite length
-    /// ([`PruningOptions::with_cutoff`](super::PruningOptions::with_cutoff)).
+    /// ([`PruningOptions::cutoff`](super::PruningOptions::cutoff)).
     InvalidPruningCutoff,
     /// The selection admits more permutations ([`Resource::Permutations`]) or
     /// the symmetry search examined more candidate mappings

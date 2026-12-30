@@ -107,46 +107,22 @@ impl SymmetryMates {
 /// One symmetry mate: a copy of an atom of the structure.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SymmetryMate {
-    atom: AtomIndex,
-    copy: SymmetryCopy,
-    position: Point3,
-}
-
-impl SymmetryMate {
     /// The atom of the structure the mate is a copy of.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
-
+    pub atom: AtomIndex,
     /// The copy that holds the mate.
-    pub const fn copy(&self) -> SymmetryCopy {
-        self.copy
-    }
-
+    pub copy: SymmetryCopy,
     /// Where the mate is.
-    pub fn position(&self) -> Point3 {
-        self.position
-    }
+    pub position: Point3,
 }
 
 /// An atom on a special position: a symmetry operation places it onto
 /// itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SpecialPosition {
-    atom: AtomIndex,
-    copy: SymmetryCopy,
-}
-
-impl SpecialPosition {
     /// The atom.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
-
+    pub atom: AtomIndex,
     /// A copy that places the atom onto itself.
-    pub const fn copy(&self) -> SymmetryCopy {
-        self.copy
-    }
+    pub copy: SymmetryCopy,
 }
 
 /// The symmetry mates of `structure` in `crystal`: every atom of another

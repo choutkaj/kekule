@@ -191,7 +191,10 @@ fn perceive_localized_aromaticity(
     work.charge(mol.graph.atom_count())?;
     work.charge(mol.graph.bond_count())?;
     if perception.rings().and_then(RingPerception::basis).is_none() {
-        let ring_options = options.ring_options.with_scope(RingPerceptionScope::Basis);
+        let ring_options = RingPerceptionOptions {
+            scope: RingPerceptionScope::Basis,
+            ..options.ring_options
+        };
         perceive_rings(mol, perception, ring_options)?;
     }
     if model.is_mdl()

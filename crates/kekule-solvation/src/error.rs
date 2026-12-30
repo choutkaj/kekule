@@ -9,7 +9,6 @@ use kekule::topology::AtomIndex;
 
 /// What went wrong, with its typed payload.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum SolvationErrorKind {
     /// The parameter text is not JSON, or has a missing, unknown or repeated
     /// field or one of the wrong type; the reader's failure is the source.
@@ -58,7 +57,7 @@ pub enum SolvationErrorKind {
     /// one the ALPB parameters were fitted for, so energies would be wrong.
     ///
     /// Charge the topology with the parameters' model.
-    /// [`AlpbOptions::with_any_charge_model`](crate::AlpbOptions::with_any_charge_model)
+    /// [`AlpbOptions::any_charge_model`](crate::AlpbOptions::any_charge_model)
     /// accepts the charges anyway.
     ChargeModel {
         /// The first such molecule, by its index in the topology.

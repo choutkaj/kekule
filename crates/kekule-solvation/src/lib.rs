@@ -56,7 +56,7 @@
 //! None is for [`kekule::charges::Gasteiger`]: a set fitted for it in the same
 //! way gave torsional forces no better than an unfitted model.
 //! [`AlpbPotential::new`] checks that charges and parameters match;
-//! [`AlpbOptions::with_any_charge_model`] turns the check off. A set for
+//! [`AlpbOptions::any_charge_model`] turns the check off. A set for
 //! another charge model has to be fitted, and is read with
 //! [`AlpbParameters::from_json`].
 //!

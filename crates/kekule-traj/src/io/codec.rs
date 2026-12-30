@@ -143,7 +143,7 @@ pub(super) fn validate_atom_count(
             Reason::new("The header declares no atoms."),
         ));
     }
-    let limit = limits.max_atoms().min(ceiling);
+    let limit = limits.max_atoms.min(ceiling);
     if count > limit {
         return Err(error(None).exceeding(
             "The atom count exceeds",

@@ -430,7 +430,10 @@ fn assign(
         }
     }
     let positions = Positions::from_angstrom(points).map_err(|error| format!("build: {error}"))?;
-    let options = BondOrderOptions::default().with_total_charge(total_charge);
+    let options = BondOrderOptions {
+        total_charge,
+        ..BondOrderOptions::default()
+    };
     let (molecule, _) = editor.finish().map_err(|error| format!("build: {error}"))?;
     let started = Instant::now();
     let assigned = assign_bond_orders(&molecule, &positions, &options);
@@ -461,12 +464,12 @@ fn assign(
         .iter()
         .map(|&index| explicit[index])
         .collect::<Vec<_>>();
-    for atom in assignment.atoms() {
-        let Some(&place) = source.get(&atom.atom()).and_then(|index| place.get(index)) else {
+    for atom in &assignment.atoms {
+        let Some(&place) = source.get(&atom.atom).and_then(|index| place.get(index)) else {
             continue;
         };
-        charges[place] = atom.formal_charge();
-        hydrogens[place] += atom.implicit_hydrogens();
+        charges[place] = atom.formal_charge;
+        hydrogens[place] += atom.implicit_hydrogens;
     }
     let unresolved = assignment
         .unresolved_atoms()
@@ -484,7 +487,7 @@ fn assign(
         orders.push(order);
     }
     let unreachable = assignment
-        .issues()
+        .issues
         .iter()
         .any(|issue| matches!(issue, BondOrderIssue::TotalChargeUnreachable { .. }));
     Ok(json!({
@@ -492,10 +495,10 @@ fn assign(
         "hydrogens": hydrogens,
         "orders": orders,
         "unresolved": unresolved,
-        "alternatives": assignment.alternatives().len(),
-        "completeness": format!("{:?}", assignment.hydrogens()),
+        "alternatives": assignment.alternatives.len(),
+        "completeness": format!("{:?}", assignment.hydrogens),
         "charge_unreachable": unreachable,
-        "penalty": (assignment.penalty() * 1.0e3).round() / 1.0e3,
+        "penalty": (assignment.penalty * 1.0e3).round() / 1.0e3,
         "seconds": seconds,
     }))
 }

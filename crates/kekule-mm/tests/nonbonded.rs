@@ -449,7 +449,6 @@ impl Potential for Plain {
                         VdwCutoff::Switched { start, end } => {
                             switched(r2, energy, scale, start.as_nm(), end.as_nm())
                         }
-                        other => panic!("{other:?} is not in this test"),
                     };
                     vdw += energy;
                     add(scale);
@@ -488,7 +487,7 @@ impl Potential for Plain {
             .energy()
             .components()
             .iter()
-            .map(EnergyComponent::energy);
+            .map(|component| component.energy);
         let mut energies: Vec<_> = energies.collect();
         energies[4] = MolarEnergy::from_kj_per_mol(vdw);
         energies.push(MolarEnergy::from_kj_per_mol(coulomb));
@@ -615,7 +614,7 @@ fn components_have_the_sums_of_the_total() {
     assert_eq!(components.len(), 6);
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, energy) in components.iter().zip(total.energy().components()) {
-        assert_eq!(component.energy(), energy.energy());
+        assert_eq!(component.energy(), energy.energy);
         for (sum, g) in sum.iter_mut().zip(component.gradient()) {
             *sum += *g;
         }
@@ -747,10 +746,11 @@ fn a_gradient_differentiates_the_energy_across_list_rebuilds() {
 fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
     let structure = deposited("1IRO.cif");
     let system = with_cutoffs(parameterized(&structure), 0.8);
-    let options = MinimizeOptions::default()
-        .with_max_iterations(40)
-        .with_gradient_tolerance(10.0)
-        .unwrap();
+    let options = MinimizeOptions {
+        max_iterations: 40,
+        gradient_tolerance: 10.0,
+        ..MinimizeOptions::default()
+    };
     let start = moved(
         &structure,
         jittered(structure.positions().values(), 0.01, 1),
@@ -769,11 +769,11 @@ fn a_minimization_takes_the_same_steps_with_a_list_and_threads() {
     );
     assert_eq!(threaded.unwrap(), expected);
     assert!(
-        executor.1.into_inner() >= expected.evaluations(),
+        executor.1.into_inner() >= expected.evaluations,
         "the minimizer passes its executor on"
     );
     // The atoms moved farther than the default list serves.
-    let final_points = expected.positions().values();
+    let final_points = expected.positions.values();
     let points = view.positions().values();
     let farthest = points
         .iter()

@@ -205,19 +205,22 @@ fn an_unranked_element_leaves_the_others_their_descriptors() {
     // The second center's chains first differ at their third carbons.
     let (molecule, mut perception) = perceived("F[C@H](Cl)CC[C@H](O)CCCF");
     let elements = molecule.stereo_element_ids().collect::<Vec<_>>();
-    let shallow = CipAssignmentOptions::default().with_max_depth(1);
+    let shallow = CipAssignmentOptions {
+        max_depth: 1,
+        ..CipAssignmentOptions::default()
+    };
 
     let strict = assign_cip_descriptors(&molecule, &mut perception, shallow).unwrap_err();
     assert!(perception.cip().is_none());
 
     let report = assign_rankable_cip_descriptors(&molecule, &mut perception, shallow).unwrap();
-    assert_eq!(report.unranked(), strict.cip_failures());
-    let [CipAssignmentFailure::LimitExceeded { element, .. }] = report.unranked() else {
+    assert_eq!(report.unranked, strict.cip_failures());
+    let [CipAssignmentFailure::LimitExceeded { element, .. }] = report.unranked.as_slice() else {
         panic!("one limit: {report:?}");
     };
     assert_eq!(*element, elements[1]);
-    assert_eq!(report.unranked()[0].element(), Some(elements[1]));
-    assert!(report.skipped().is_empty());
+    assert_eq!(report.unranked[0].element(), Some(elements[1]));
+    assert!(report.skipped.is_empty());
     let shallow_labels = installed(&perception);
     assert_eq!(
         shallow_labels.keys().copied().collect::<Vec<_>>(),
@@ -227,7 +230,7 @@ fn an_unranked_element_leaves_the_others_their_descriptors() {
     // Bounds that suffice rank both, by either function.
     let report =
         assign_rankable_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
-    assert!(report.unranked().is_empty());
+    assert!(report.unranked.is_empty());
     let all = installed(&perception);
     assert_eq!(all.len(), 2);
     assert_eq!(all[&elements[0]], shallow_labels[&elements[0]]);
@@ -263,25 +266,26 @@ fn partial_assignments_agree_with_the_complete_one() {
             .map(|depth| (depth, CipAssignmentOptions::DEFAULT_MAX_NODES))
             .chain((0..60).map(|nodes| (CipAssignmentOptions::DEFAULT_MAX_DEPTH, nodes)))
         {
-            let options = CipAssignmentOptions::default()
-                .with_max_depth(depth)
-                .with_max_nodes(nodes);
+            let options = CipAssignmentOptions {
+                max_depth: depth,
+                max_nodes: nodes,
+            };
             let strict = assign_cip_descriptors(&molecule, &mut perception.clone(), options);
             let report =
                 assign_rankable_cip_descriptors(&molecule, &mut perception, options).unwrap();
             let context = format!("{source} at depth {depth}, {nodes} nodes");
-            for assigned in report.assigned() {
-                assert!(complete.assigned().contains(assigned), "{context}");
+            for assigned in &report.assigned {
+                assert!(complete.assigned.contains(assigned), "{context}");
             }
-            for skipped in report.skipped() {
-                assert!(complete.skipped().contains(skipped), "{context}");
+            for skipped in &report.skipped {
+                assert!(complete.skipped.contains(skipped), "{context}");
             }
-            let unranked = report.unranked().iter().map(|failure| {
+            let unranked = report.unranked.iter().map(|failure| {
                 assert!(!failure.to_string().is_empty());
                 failure.element().expect("an element")
             });
-            let mut accounted = (report.assigned().iter().map(|assigned| assigned.element()))
-                .chain(report.skipped().iter().map(|skipped| skipped.element()))
+            let mut accounted = (report.assigned.iter().map(|assigned| assigned.element))
+                .chain(report.skipped.iter().map(|skipped| skipped.element))
                 .chain(unranked)
                 .collect::<Vec<_>>();
             accounted.sort_unstable();
@@ -290,12 +294,12 @@ fn partial_assignments_agree_with_the_complete_one() {
                 molecule.stereo_element_ids().collect::<Vec<_>>(),
                 "{context}"
             );
-            assert_eq!(installed(&perception).len(), report.assigned().len());
+            assert_eq!(installed(&perception).len(), report.assigned.len());
             match strict {
                 Ok(strict) => assert_eq!(strict, report, "{context}"),
-                Err(_) => assert!(!report.unranked().is_empty(), "{context}"),
+                Err(_) => assert!(!report.unranked.is_empty(), "{context}"),
             }
-            if !report.unranked().is_empty() && !report.assigned().is_empty() {
+            if !report.unranked.is_empty() && !report.assigned.is_empty() {
                 partial += 1;
             }
         }
@@ -335,14 +339,17 @@ fn a_partial_assignment_still_needs_a_sound_molecule() {
     let mut perception = Perception::of(&molecule).unwrap();
     let report =
         assign_rankable_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
-    assert!(report.unranked().is_empty());
-    let [skipped] = report.skipped() else {
+    assert!(report.unranked.is_empty());
+    let [skipped] = report.skipped.as_slice() else {
         panic!("one skipped element: {report:?}");
     };
-    assert_eq!(skipped.reason(), CipSkippedReason::NotStereogenic);
+    assert_eq!(skipped.reason, CipSkippedReason::NotStereogenic);
     // Bounds too small to compare the two methyls leave it unranked.
-    let none = CipAssignmentOptions::default().with_max_nodes(0);
+    let none = CipAssignmentOptions {
+        max_nodes: 0,
+        ..CipAssignmentOptions::default()
+    };
     let report = assign_rankable_cip_descriptors(&molecule, &mut perception, none).unwrap();
-    assert!(report.skipped().is_empty());
-    assert_eq!(report.unranked().len(), 1);
+    assert!(report.skipped.is_empty());
+    assert_eq!(report.unranked.len(), 1);
 }

@@ -39,7 +39,7 @@
 //! assert_eq!(interpretation.structure().atom_count(), 3);
 //!
 //! let (written, report) = mmcif::write([interpretation.structure()], Default::default())?;
-//! assert!(report.omissions().is_empty());
+//! assert!(report.omissions.is_empty());
 //! let reread = mmcif::parse_str(&written, Default::default())?.interpret(Default::default())?;
 //! assert_eq!(reread.structure().atom_count(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -49,6 +49,7 @@ pub use crate::cif::{
     MmcifBlock, MmcifDocument, MmcifEntry, MmcifItem, MmcifLoopTable, MmcifParseOptions, MmcifValue,
 };
 pub use crate::io::mmcif::entry_points::{parse_reader, parse_str, write, write_to};
+pub use crate::io::mmcif::MmcifEntities;
 pub use crate::io::{
     MmcifBlockSource, MmcifEntityClassifications, MmcifSharedCategory, MmcifWriteErrorKind,
     MmcifWriteOptions,

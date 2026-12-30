@@ -35,6 +35,8 @@ use crate::units::{Angle, MolarEnergy};
 ///   evaluate.
 /// - [`DsspError::LimitExceeded`] when the work exceeds a bound of
 ///   [`DsspOptions::limits`].
+/// - [`DsspError::InvalidPolyprolineStretch`] when
+///   [`DsspOptions::min_polyproline_stretch`] is neither 2 nor 3.
 pub fn assign(
     structure: &(impl AsStructureView + ?Sized),
     options: DsspOptions,
@@ -90,6 +92,7 @@ pub fn assign_with(
     options: DsspOptions,
     run: Run<'_>,
 ) -> Result<DsspResult, DsspError> {
+    options.check()?;
     let structure = structure.as_structure_view();
     run.check().map_err(DsspError::Cancelled)?;
     let prepared =
@@ -211,6 +214,8 @@ impl DsspPlan {
     ///
     /// # Errors
     ///
+    /// [`DsspError::InvalidPolyprolineStretch`] when the plan's
+    /// [`DsspOptions::min_polyproline_stretch`] is neither 2 nor 3,
     /// [`DsspError::TopologyMismatch`] when `structure`'s topology does not
     /// share the plan's layout, otherwise the errors of [`assign`].
     pub fn assign(
@@ -231,6 +236,7 @@ impl DsspPlan {
         structure: &(impl AsStructureView + ?Sized),
         run: Run<'_>,
     ) -> Result<DsspResult, DsspError> {
+        self.options.check()?;
         let structure = structure.as_structure_view();
         if !structure.topology().shares_layout(&self.topology) {
             return Err(DsspError::TopologyMismatch(TopologyMismatch::Structure));
@@ -242,7 +248,6 @@ impl DsspPlan {
 
 /// DSSP 4 summary assignment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum DsspSecondaryStructure {
     /// No assigned structure, code `' '`.
     Loop,
@@ -319,51 +324,24 @@ impl TryFrom<char> for DsspSecondaryStructure {
 /// Source hierarchy labels retained as metadata, not result identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DsspResidueSource {
-    pub(crate) residue_name: String,
-    pub(crate) chain_label_id: String,
-    pub(crate) chain_author_id: Option<String>,
-    pub(crate) label_sequence_id: Option<i32>,
-    pub(crate) author_sequence_id: Option<String>,
-    pub(crate) insertion_code: Option<String>,
-}
-
-impl DsspResidueSource {
     /// Residue (component) name, such as `ALA`.
-    pub fn residue_name(&self) -> &str {
-        &self.residue_name
-    }
-
+    pub residue_name: String,
     /// Label chain identifier of the residue's hierarchy chain.
-    pub fn chain_label_id(&self) -> &str {
-        &self.chain_label_id
-    }
-
+    pub chain_label_id: String,
     /// Author chain identifier; `None` when the hierarchy carries none.
-    pub fn chain_author_id(&self) -> Option<&str> {
-        self.chain_author_id.as_deref()
-    }
-
+    pub chain_author_id: Option<String>,
     /// Label sequence number; `None` when the hierarchy carries none, as for
     /// PDB input.
-    pub const fn label_sequence_id(&self) -> Option<i32> {
-        self.label_sequence_id
-    }
-
+    pub label_sequence_id: Option<i32>,
     /// Author sequence number as written; `None` when the hierarchy carries
     /// none.
-    pub fn author_sequence_id(&self) -> Option<&str> {
-        self.author_sequence_id.as_deref()
-    }
-
+    pub author_sequence_id: Option<String>,
     /// Insertion code; `None` when the residue has none.
-    pub fn insertion_code(&self) -> Option<&str> {
-        self.insertion_code.as_deref()
-    }
+    pub insertion_code: Option<String>,
 }
 
 /// Whether a residue starts a chain segment in the analyzed snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum DsspChainBreak {
     /// The residue continues the segment of the preceding analyzed residue.
     None,
@@ -377,7 +355,6 @@ pub enum DsspChainBreak {
 
 /// Position of a residue inside one DSSP helix pattern.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum DsspHelixPosition {
     /// The residue is not part of this helix pattern (DSSP blank).
     None,
@@ -398,26 +375,14 @@ pub enum DsspHelixPosition {
 /// cutoff.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DsspHydrogenBond {
-    pub(crate) partner: ResidueIndex,
-    /// DSSP electrostatic energy in kcal/mol, the unit DSSP computes in.
-    pub(crate) energy_kcal_per_mol: f64,
-}
-
-impl DsspHydrogenBond {
     /// The partner residue; it is always present in the same [`DsspResult`].
-    pub const fn partner(&self) -> ResidueIndex {
-        self.partner
-    }
-
+    pub partner: ResidueIndex,
     /// DSSP electrostatic energy.
-    pub const fn energy(&self) -> MolarEnergy {
-        MolarEnergy::from_kcal_per_mol(self.energy_kcal_per_mol)
-    }
+    pub energy: MolarEnergy,
 }
 
 /// Whether a beta bridge pairs strands running the same way or opposite ways.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum DsspBridgeDirection {
     /// Both strands run in the same direction.
     Parallel,
@@ -428,200 +393,98 @@ pub enum DsspBridgeDirection {
 /// One beta partner produced by DSSP bridge/ladder construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DsspBetaPartner {
-    pub(crate) partner: ResidueIndex,
-    pub(crate) ladder: usize,
-    pub(crate) direction: DsspBridgeDirection,
-}
-
-impl DsspBetaPartner {
     /// The bridge partner residue; it is always present in the same
     /// [`DsspResult`].
-    pub const fn partner(&self) -> ResidueIndex {
-        self.partner
-    }
-
+    pub partner: ResidueIndex,
     /// Zero-based deterministic ladder identifier.
-    pub const fn ladder(&self) -> usize {
-        self.ladder
-    }
-
+    pub ladder: usize,
     /// Whether the bridge is parallel or antiparallel.
-    pub const fn direction(&self) -> DsspBridgeDirection {
-        self.direction
-    }
+    pub direction: DsspBridgeDirection,
 }
 
 /// DSSP values for one analyzed residue.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DsspResidue {
-    pub(super) key: ResidueIndex,
-    pub(super) source: DsspResidueSource,
-    pub(super) secondary_structure: DsspSecondaryStructure,
-    pub(super) chain_break: DsspChainBreak,
-    pub(super) phi: Option<f64>,
-    pub(super) psi: Option<f64>,
-    pub(super) omega: Option<f64>,
-    pub(super) alpha: Option<f64>,
-    pub(super) kappa: Option<f64>,
-    pub(super) tco: Option<f64>,
-    pub(super) acceptors: [Option<DsspHydrogenBond>; 2],
-    pub(super) donors: [Option<DsspHydrogenBond>; 2],
-    pub(super) beta_partners: [Option<DsspBetaPartner>; 2],
-    pub(super) sheet: Option<usize>,
-    pub(super) strand: Option<usize>,
-    pub(super) helix_positions: [DsspHelixPosition; 4],
-}
-
-impl DsspResidue {
     /// The analyzed hierarchy residue of the input structure.
-    pub const fn key(&self) -> ResidueIndex {
-        self.key
-    }
-
+    pub key: ResidueIndex,
     /// Source hierarchy labels of the residue.
-    pub fn source(&self) -> &DsspResidueSource {
-        &self.source
-    }
-
+    pub source: DsspResidueSource,
     /// DSSP 4 summary assignment.
-    pub const fn secondary_structure(&self) -> DsspSecondaryStructure {
-        self.secondary_structure
-    }
-
+    pub secondary_structure: DsspSecondaryStructure,
     /// Whether the residue starts a chain or a new segment after a gap.
-    pub const fn chain_break(&self) -> DsspChainBreak {
-        self.chain_break
-    }
-
-    /// Backbone torsion `C(i-1)-N-CA-C`, in degrees within (-180°, 180°].
+    pub chain_break: DsspChainBreak,
+    /// Backbone torsion `C(i-1)-N-CA-C`, within (-180°, 180°].
     ///
     /// `None` for the first residue of a segment or when the torsion is
     /// geometrically undefined.
-    pub fn phi(&self) -> Option<Angle> {
-        self.phi.map(Angle::from_degrees)
-    }
-
-    /// Backbone torsion `N-CA-C-N(i+1)`, in degrees.
+    pub phi: Option<Angle>,
+    /// Backbone torsion `N-CA-C-N(i+1)`.
     ///
     /// `None` for the last residue of a segment or when the torsion is
     /// geometrically undefined.
-    pub fn psi(&self) -> Option<Angle> {
-        self.psi.map(Angle::from_degrees)
-    }
-
-    /// Peptide torsion `CA-C-N(i+1)-CA(i+1)`, in degrees.
+    pub psi: Option<Angle>,
+    /// Peptide torsion `CA-C-N(i+1)-CA(i+1)`.
     ///
     /// `None` for the last residue of a segment or when the torsion is
     /// geometrically undefined.
-    pub fn omega(&self) -> Option<Angle> {
-        self.omega.map(Angle::from_degrees)
-    }
-
-    /// Virtual torsion `CA(i-1)-CA(i)-CA(i+1)-CA(i+2)`, in degrees.
+    pub omega: Option<Angle>,
+    /// Virtual torsion `CA(i-1)-CA(i)-CA(i+1)-CA(i+2)`.
     ///
     /// `None` unless the residue has one preceding and two following
     /// residues in its segment, or when the torsion is geometrically
     /// undefined.
-    pub fn alpha(&self) -> Option<Angle> {
-        self.alpha.map(Angle::from_degrees)
-    }
-
-    /// Virtual bend angle between `CA(i-2)->CA(i)` and `CA(i)->CA(i+2)`, in
-    /// degrees within [0°, 180°].
+    pub alpha: Option<Angle>,
+    /// Virtual bend angle between `CA(i-2)->CA(i)` and `CA(i)->CA(i+2)`,
+    /// within [0°, 180°].
     ///
     /// `None` unless the residue has two residues on each side in its
     /// segment whose label sequence numbers, when both are known, span
     /// exactly four.
-    pub fn kappa(&self) -> Option<Angle> {
-        self.kappa.map(Angle::from_degrees)
-    }
-
+    pub kappa: Option<Angle>,
     /// Cosine of the angle between this residue's and the preceding residue's
     /// `C->O` carbonyl vectors, in [-1, 1].
     ///
     /// `None` for the first residue of a segment or a zero-length carbonyl.
-    pub const fn tco(&self) -> Option<f64> {
-        self.tco
-    }
-
+    pub tco: Option<f64>,
     /// Up to two strongest acceptors for this residue's N-H donor.
-    pub const fn acceptors(&self) -> &[Option<DsspHydrogenBond>; 2] {
-        &self.acceptors
-    }
-
+    pub acceptors: [Option<DsspHydrogenBond>; 2],
     /// Up to two strongest N-H donors to this residue's carbonyl oxygen.
-    pub const fn donors(&self) -> &[Option<DsspHydrogenBond>; 2] {
-        &self.donors
-    }
-
+    pub donors: [Option<DsspHydrogenBond>; 2],
     /// Up to two beta-bridge partners, in DSSP's ladder order.
-    pub const fn beta_partners(&self) -> &[Option<DsspBetaPartner>; 2] {
-        &self.beta_partners
-    }
-
+    pub beta_partners: [Option<DsspBetaPartner>; 2],
     /// One-based sheet identifier, matching DSSP's sheet construction; `None`
     /// when the residue is in no ladder.
-    pub const fn sheet(&self) -> Option<usize> {
-        self.sheet
-    }
-
+    pub sheet: Option<usize>,
     /// One-based deterministic strand identifier; `None` when the residue is
     /// in no ladder.
-    pub const fn strand(&self) -> Option<usize> {
-        self.strand
-    }
-
+    pub strand: Option<usize>,
     /// Positions in the 3-10 (`i+3`), alpha (`i+4`), pi (`i+5`), and
     /// polyproline-II patterns, in that order.
-    pub const fn helix_positions(&self) -> &[DsspHelixPosition; 4] {
-        &self.helix_positions
-    }
+    pub helix_positions: [DsspHelixPosition; 4],
 }
 
 /// Aggregate counts for one DSSP assignment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DsspStatistics {
-    pub(super) analyzed_residues: usize,
-    pub(super) chain_segments: usize,
-    pub(super) hydrogen_bonds: usize,
-    pub(super) beta_bridges: usize,
-    pub(super) intra_chain_beta_bridges: usize,
-    pub(super) inter_chain_beta_bridges: usize,
-    pub(super) secondary_structure_counts: BTreeMap<DsspSecondaryStructure, usize>,
+    /// Number of residues in [`DsspResult::residues`].
+    pub analyzed_residues: usize,
+    /// Number of continuous backbone segments, counting every
+    /// [`DsspChainBreak::NewChain`] and [`DsspChainBreak::Gap`] start.
+    pub chain_segments: usize,
+    /// Number of donor hydrogen bonds below DSSP's -0.5 kcal/mol cutoff.
+    pub hydrogen_bonds: usize,
+    /// Number of beta bridges before ladder merging.
+    pub beta_bridges: usize,
+    /// Number of beta bridges between residues of one chain.
+    pub intra_chain_beta_bridges: usize,
+    /// Number of beta bridges between residues of different chains.
+    pub inter_chain_beta_bridges: usize,
+    /// Residue counts for every [`DsspSecondaryStructure::ALL`] entry,
+    /// including zero counts.
+    pub secondary_structure_counts: BTreeMap<DsspSecondaryStructure, usize>,
 }
 
 impl DsspStatistics {
-    /// Number of residues in [`DsspResult::residues`].
-    pub const fn analyzed_residues(&self) -> usize {
-        self.analyzed_residues
-    }
-
-    /// Number of continuous backbone segments, counting every
-    /// [`DsspChainBreak::NewChain`] and [`DsspChainBreak::Gap`] start.
-    pub const fn chain_segments(&self) -> usize {
-        self.chain_segments
-    }
-
-    /// Number of donor hydrogen bonds below DSSP's -0.5 kcal/mol cutoff.
-    pub const fn hydrogen_bonds(&self) -> usize {
-        self.hydrogen_bonds
-    }
-
-    /// Number of beta bridges before ladder merging.
-    pub const fn beta_bridges(&self) -> usize {
-        self.beta_bridges
-    }
-
-    /// Number of beta bridges between residues of one chain.
-    pub const fn intra_chain_beta_bridges(&self) -> usize {
-        self.intra_chain_beta_bridges
-    }
-
-    /// Number of beta bridges between residues of different chains.
-    pub const fn inter_chain_beta_bridges(&self) -> usize {
-        self.inter_chain_beta_bridges
-    }
-
     /// Number of analyzed residues with this summary assignment; zero when
     /// none has it.
     pub fn secondary_structure_count(&self, structure: DsspSecondaryStructure) -> usize {
@@ -630,17 +493,10 @@ impl DsspStatistics {
             .copied()
             .unwrap_or_default()
     }
-
-    /// Residue counts for every [`DsspSecondaryStructure::ALL`] entry,
-    /// including zero counts.
-    pub fn secondary_structure_counts(&self) -> &BTreeMap<DsspSecondaryStructure, usize> {
-        &self.secondary_structure_counts
-    }
 }
 
 /// Reason an otherwise hierarchy-visible residue was not analyzed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum DsspSkipReason {
     /// The residue lacks these backbone atoms.
     MissingBackboneAtoms {
@@ -652,128 +508,49 @@ pub enum DsspSkipReason {
 /// A peptide residue that was not analyzed; it also breaks its chain segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DsspSkippedResidue {
-    pub(crate) key: ResidueIndex,
-    pub(crate) source: DsspResidueSource,
-    pub(crate) reason: DsspSkipReason,
-}
-
-impl DsspSkippedResidue {
     /// The skipped hierarchy residue of the input structure.
-    pub const fn key(&self) -> ResidueIndex {
-        self.key
-    }
-
+    pub key: ResidueIndex,
     /// Source hierarchy labels of the residue.
-    pub fn source(&self) -> &DsspResidueSource {
-        &self.source
-    }
-
+    pub source: DsspResidueSource,
     /// Why the residue was skipped.
-    pub fn reason(&self) -> &DsspSkipReason {
-        &self.reason
-    }
+    pub reason: DsspSkipReason,
 }
 
 /// Non-fatal extraction and work accounting for one assignment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DsspReport {
-    pub(super) molecules_without_residues: Vec<usize>,
-    pub(super) non_peptide_residues: usize,
-    pub(super) skipped_residues: Vec<DsspSkippedResidue>,
-    pub(super) detected_gaps: usize,
-    pub(super) reconstructed_amide_hydrogens: usize,
-    pub(super) candidate_hydrogen_bond_pairs: usize,
-    pub(super) generated_ladders: usize,
-}
-
-impl DsspReport {
     /// The molecules, by position in
     /// [`Topology::molecules`](crate::topology::Topology::molecules), with no
     /// atom in a residue, in order; their atoms are not analyzed.
-    pub fn molecules_without_residues(&self) -> &[usize] {
-        &self.molecules_without_residues
-    }
-
+    pub molecules_without_residues: Vec<usize>,
     /// Hierarchy residues ignored as non-peptide: residues classified as
     /// neither amino acid nor other, and unclassified residues without any
     /// backbone atom.
-    pub const fn non_peptide_residues(&self) -> usize {
-        self.non_peptide_residues
-    }
-
+    pub non_peptide_residues: usize,
     /// Peptide residues skipped for an incomplete backbone, in analysis order.
-    pub fn skipped_residues(&self) -> &[DsspSkippedResidue] {
-        &self.skipped_residues
-    }
-
+    pub skipped_residues: Vec<DsspSkippedResidue>,
     /// Number of residues marked [`DsspChainBreak::Gap`].
-    pub const fn detected_gaps(&self) -> usize {
-        self.detected_gaps
-    }
-
+    pub detected_gaps: usize,
     /// Number of amide hydrogens placed from the preceding residue's carbonyl;
     /// prolines and the first analyzed residue get none.
-    pub const fn reconstructed_amide_hydrogens(&self) -> usize {
-        self.reconstructed_amide_hydrogens
-    }
-
+    pub reconstructed_amide_hydrogens: usize,
     /// Number of residue pairs with `CA` atoms within 9 Å, the pairs whose
     /// hydrogen-bond energies were evaluated.
-    pub const fn candidate_hydrogen_bond_pairs(&self) -> usize {
-        self.candidate_hydrogen_bond_pairs
-    }
-
+    pub candidate_hydrogen_bond_pairs: usize,
     /// Number of provisional ladders before DSSP bulge merging.
-    pub const fn generated_ladders(&self) -> usize {
-        self.generated_ladders
-    }
+    pub generated_ladders: usize,
 }
 
 /// Bounded work limits for DSSP analysis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DsspLimits {
-    pub(super) max_residues: usize,
-    pub(super) max_candidate_pairs: usize,
-    pub(super) max_ladders: usize,
-}
-
-impl DsspLimits {
     /// Maximum residues with a complete backbone analyzed in one run.
-    pub const fn max_residues(&self) -> usize {
-        self.max_residues
-    }
-
-    /// Sets [`Self::max_residues`].
-    #[must_use]
-    pub const fn with_max_residues(mut self, max_residues: usize) -> Self {
-        self.max_residues = max_residues;
-        self
-    }
-
+    pub max_residues: usize,
     /// Maximum residue pairs with `CA` atoms within 9 Å evaluated for
     /// hydrogen bonds; see [`DsspReport::candidate_hydrogen_bond_pairs`].
-    pub const fn max_candidate_pairs(&self) -> usize {
-        self.max_candidate_pairs
-    }
-
-    /// Sets [`Self::max_candidate_pairs`].
-    #[must_use]
-    pub const fn with_max_candidate_pairs(mut self, max_candidate_pairs: usize) -> Self {
-        self.max_candidate_pairs = max_candidate_pairs;
-        self
-    }
-
+    pub max_candidate_pairs: usize,
     /// Maximum provisional ladders retained before DSSP bulge merging.
-    pub const fn max_ladders(&self) -> usize {
-        self.max_ladders
-    }
-
-    /// Sets [`Self::max_ladders`].
-    #[must_use]
-    pub const fn with_max_ladders(mut self, max_ladders: usize) -> Self {
-        self.max_ladders = max_ladders;
-        self
-    }
+    pub max_ladders: usize,
 }
 
 impl DsspLimits {
@@ -798,45 +575,22 @@ impl Default for DsspLimits {
 /// DSSP 4 assignment options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DsspOptions {
-    pub(super) min_polyproline_stretch: usize,
-    pub(super) limits: DsspLimits,
+    /// The fewest consecutive qualifying residues of a polyproline-II helix:
+    /// 2 or 3, as DSSP 4 accepts, and 3 by default.
+    pub min_polyproline_stretch: usize,
+    /// Work bounds; exceeding one fails with [`DsspError::LimitExceeded`].
+    pub limits: DsspLimits,
 }
 
 impl DsspOptions {
-    /// The fewest consecutive qualifying residues of a polyproline-II helix:
-    /// 2 or 3, as DSSP 4 accepts, and 3 by default.
-    pub const fn min_polyproline_stretch(&self) -> usize {
-        self.min_polyproline_stretch
-    }
-
-    /// Sets [`Self::min_polyproline_stretch`].
-    ///
-    /// # Errors
-    ///
-    /// [`DsspError::InvalidPolyprolineStretch`] unless the stretch is 2 or 3.
-    pub fn with_min_polyproline_stretch(
-        mut self,
-        min_polyproline_stretch: usize,
-    ) -> Result<Self, DsspError> {
-        if !matches!(min_polyproline_stretch, 2 | 3) {
+    /// Checks the options an assignment runs with.
+    fn check(self) -> Result<(), DsspError> {
+        if !matches!(self.min_polyproline_stretch, 2 | 3) {
             return Err(DsspError::InvalidPolyprolineStretch {
-                value: min_polyproline_stretch,
+                value: self.min_polyproline_stretch,
             });
         }
-        self.min_polyproline_stretch = min_polyproline_stretch;
-        Ok(self)
-    }
-
-    /// Work bounds; exceeding one fails with [`DsspError::LimitExceeded`].
-    pub const fn limits(&self) -> DsspLimits {
-        self.limits
-    }
-
-    /// Sets [`Self::limits`].
-    #[must_use]
-    pub const fn with_limits(mut self, limits: DsspLimits) -> Self {
-        self.limits = limits;
-        self
+        Ok(())
     }
 }
 
@@ -851,7 +605,6 @@ impl Default for DsspOptions {
 
 /// Why DSSP assignment failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum DsspError {
     /// A character is not a DSSP secondary-structure code.
     InvalidCode {

@@ -16,7 +16,6 @@ use super::{HydrogenBondCriteria, InteractionCriterion};
 
 /// Invalid interaction inputs or a failed occupancy observation.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum InteractionError {
     /// A structure ([`TopologyMismatch::Structure`]) or selection
     /// ([`TopologyMismatch::Selection`]) does not share its features'
@@ -93,7 +92,6 @@ impl From<ObservationError> for InteractionError {
 
 /// The type of an interaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum InteractionKind {
     /// A hydrogen bond from a donor to an acceptor.
     HydrogenBond,
@@ -129,7 +127,6 @@ named_enum! {
 
 /// The part one end plays in an interaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum InteractionRole {
     /// A hydrogen-bond donor.
     Donor,
@@ -168,7 +165,6 @@ named_enum! {
 
 /// The angle an [`Interaction`] reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum InteractionAngle {
     /// D–H…A of a hydrogen bond with an explicit hydrogen.
     DonorHydrogenAcceptor,
@@ -191,97 +187,43 @@ pub enum InteractionAngle {
 /// One end of an [`Interaction`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct InteractionEnd {
-    pub(super) role: InteractionRole,
-    pub(super) atoms: Vec<AtomIndex>,
-    pub(super) hydrogen: Option<AtomIndex>,
-    pub(super) center: Point3,
-    pub(super) normal: Option<Vector3>,
-}
-
-impl InteractionEnd {
     /// The part this end plays.
-    pub const fn role(&self) -> InteractionRole {
-        self.role
-    }
-
+    pub role: InteractionRole,
     /// The end's atoms in its own side's topology: one atom, a ring's atoms
     /// in order around it, or a charged group's atoms, charged atoms first.
-    pub fn atoms(&self) -> &[AtomIndex] {
-        &self.atoms
-    }
-
+    pub atoms: Vec<AtomIndex>,
     /// The explicit hydrogen of a hydrogen-bond donor, when it has one.
-    pub const fn hydrogen(&self) -> Option<AtomIndex> {
-        self.hydrogen
-    }
-
+    pub hydrogen: Option<AtomIndex>,
     /// The point to draw the interaction to, in nm: the atom's position, a
     /// ring's center, or a charged group's charge center.
-    pub fn center(&self) -> Point3 {
-        self.center
-    }
-
+    pub center: Point3,
     /// A ring's unit normal; `None` for other ends.
-    pub const fn normal(&self) -> Option<Vector3> {
-        self.normal
-    }
+    pub normal: Option<Vector3>,
 }
 
 /// One non-covalent interaction between an end of the first side, or set,
 /// and an end of the second.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Interaction {
-    pub(super) kind: InteractionKind,
-    pub(super) first: InteractionEnd,
-    pub(super) second: InteractionEnd,
-    pub(super) distance: f64,
-    pub(super) hydrogen_distance: Option<f64>,
-    pub(super) offset: Option<f64>,
-    pub(super) angles: Vec<(InteractionAngle, f64)>,
-}
-
-impl Interaction {
     /// The interaction's type.
-    pub const fn kind(&self) -> InteractionKind {
-        self.kind
-    }
-
+    pub kind: InteractionKind,
     /// The end from the first side or set.
-    pub const fn first(&self) -> &InteractionEnd {
-        &self.first
-    }
-
+    pub first: InteractionEnd,
     /// The end from the second side or set.
-    pub const fn second(&self) -> &InteractionEnd {
-        &self.second
-    }
-
-    /// The distance between the ends' centers in nm: donor to acceptor,
-    /// halogen to acceptor, metal to ligand, atom to atom, or between charge
-    /// and ring centers.
-    pub const fn distance(&self) -> Length {
-        Length::from_nm(self.distance)
-    }
-
+    pub second: InteractionEnd,
+    /// The distance between the ends' centers: donor to acceptor, halogen to
+    /// acceptor, metal to ligand, atom to atom, or between charge and ring
+    /// centers.
+    pub distance: Length,
     /// The hydrogen–acceptor distance of a hydrogen bond with an explicit
     /// hydrogen.
-    pub fn hydrogen_distance(&self) -> Option<Length> {
-        self.hydrogen_distance.map(Length::from_nm)
-    }
-
+    pub hydrogen_distance: Option<Length>,
     /// The offset of π stacking or cation–π; see [`PiStackingCriteria`] and
     /// [`CationPiCriteria`].
-    pub fn offset(&self) -> Option<Length> {
-        self.offset.map(Length::from_nm)
-    }
-
+    pub offset: Option<Length>,
     /// The angles the interaction's criteria test, one per neighbor where
-    /// they concern neighbors, in rad.
-    pub fn angles(&self) -> impl ExactSizeIterator<Item = (InteractionAngle, Angle)> + '_ {
-        self.angles
-            .iter()
-            .map(|&(angle, value)| (angle, Angle::from_radians(value)))
-    }
+    /// they concern neighbors.
+    pub angles: Vec<(InteractionAngle, Angle)>,
 }
 
 /// The interactions one search found, sorted by kind, then by the first and

@@ -33,7 +33,7 @@ fn lookup_and_inference_paths_charge_any_size() {
     assert!(large.atom_count() > 1024);
     let assignment = model.assign_charges(large.molecule(0).unwrap()).unwrap();
     assert!(matches!(assignment.source, crate::NaglSource::Inference));
-    assert_eq!(assignment.model(), model.identity());
+    assert_eq!(&assignment.model, model.identity());
     assert_eq!(
         assignment.charges,
         model

@@ -2,7 +2,7 @@
 
 use kekule::dssp::{self, DsspOptions};
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
-use kekule::mmcif::{self, MmcifBlockSource, MmcifWriteOptions};
+use kekule::mmcif::{self, MmcifBlockSource, MmcifEntities, MmcifWriteOptions};
 use kekule::structure::Structure;
 
 use crate::support::fixture;
@@ -24,7 +24,10 @@ fn bonds(structure: &Structure) -> Vec<(usize, usize, String)> {
 
 fn interpret(text: &str) -> (Structure, kekule::provenance::StructureProvenance) {
     let (structure, provenance, _) = (mmcif::parse_str(text, Default::default()).unwrap())
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap()
         .into_parts();
     (structure, provenance)
@@ -42,8 +45,11 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         let entry = path.file_name().unwrap().to_string_lossy().into_owned();
         let (original, provenance) = interpret(&std::fs::read_to_string(&path).unwrap());
         let written = mmcif::write(
-            [MmcifBlockSource::structure(&original)
-                .with_provenance(std::slice::from_ref(&provenance))],
+            [{
+                let mut block = MmcifBlockSource::structure(&original);
+                block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+                block
+            }],
             MmcifWriteOptions::default(),
         )
         .map(|(text, _)| text)
@@ -53,8 +59,12 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         // the same text and reads back with the same atoms, bonds, stereo and
         // hierarchy.
         let rewritten = mmcif::write(
-            [MmcifBlockSource::structure(&reread)
-                .with_provenance(std::slice::from_ref(&reread_provenance))],
+            [{
+                let mut block = MmcifBlockSource::structure(&reread);
+                block.entities =
+                    MmcifEntities::Provenance(std::slice::from_ref(&reread_provenance));
+                block
+            }],
             MmcifWriteOptions::default(),
         )
         .unwrap()
@@ -86,7 +96,7 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
         };
         assert_eq!(residues(&reread), residues(&original), "{entry}: residues");
 
-        let digits = i32::try_from(MmcifWriteOptions::default().coordinate_precision()).unwrap();
+        let digits = i32::try_from(MmcifWriteOptions::default().coordinate_precision).unwrap();
         // Half a unit in the last written place, plus rounding slack.
         let precision = 0.5 * 10f64.powi(-digits) + 1e-12;
         for (left, right) in original
@@ -106,7 +116,7 @@ fn mmcif_round_trip_preserves_topology_coordinates_and_secondary_structure() {
             dssp::assign(structure, DsspOptions::default())
                 .unwrap()
                 .residues()
-                .map(|residue| residue.secondary_structure().code())
+                .map(|residue| residue.secondary_structure.code())
                 .collect::<String>()
         };
         assert_eq!(
@@ -194,8 +204,11 @@ fn mmcif_states_only_the_bonds_templates_and_polymer_linkage_do_not_imply() {
         let (structure, provenance) =
             interpret(&std::fs::read_to_string(fixture(&format!("mmcif/{entry}.cif"))).unwrap());
         let written = mmcif::write(
-            [MmcifBlockSource::structure(&structure)
-                .with_provenance(std::slice::from_ref(&provenance))],
+            [{
+                let mut block = MmcifBlockSource::structure(&structure);
+                block.entities = MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+                block
+            }],
             MmcifWriteOptions::default(),
         )
         .unwrap()
@@ -343,7 +356,10 @@ fn large_untemplated_structure_round_trips_through_mmcif() {
         .unwrap()
         .into_structure();
     assert_eq!(structure.topology().bond_count(), 32_000);
-    let options = MmcifWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let options = MmcifWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..MmcifWriteOptions::default()
+    };
     let written = mmcif::write([&structure], options).unwrap().0;
     assert!(struct_conn_rows(&written).is_empty());
     assert_eq!(

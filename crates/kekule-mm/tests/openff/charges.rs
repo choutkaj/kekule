@@ -41,7 +41,7 @@ fn native_charges_match_external_reference() {
         assert_eq!(origin.model_id(), Some("openff-gnn-am1bcc-1.0.0"));
         assert!(origin.detail::<LibraryCharges>().is_none());
         let detail = origin.detail::<kekule_nagl::NaglOrigin>().unwrap();
-        assert_eq!(detail.model(), model.identity());
+        assert_eq!(&detail.model, model.identity());
         let own = &p.charge_origins()[0];
         assert_eq!(own.model_id(), origin.model_id());
         assert_eq!(own.detail::<kekule_nagl::NaglOrigin>(), Some(detail));

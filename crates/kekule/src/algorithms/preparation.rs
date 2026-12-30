@@ -19,76 +19,39 @@ use crate::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology, Topolog
 /// use kekule::perception::PreparationPolicy;
 ///
 /// // As OpenFF NAGL reads a molecule that RDKit sanitized.
-/// let nagl = PreparationPolicy::default()
-///     .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
-///     .with_radicals_rejected(true);
-/// assert!(nagl.radicals_rejected());
+/// let nagl = PreparationPolicy {
+///     pnictogen_separation: Some(RepeatedSeparation::LikeRdkit),
+///     radicals_rejected: true,
+///     ..PreparationPolicy::default()
+/// };
+/// assert!(nagl.radicals_rejected);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PreparationPolicy {
-    pnictogens: Option<RepeatedSeparation>,
-    radicals_rejected: bool,
-    permissive_valence: bool,
-}
-
-impl Default for PreparationPolicy {
-    fn default() -> Self {
-        Self {
-            pnictogens: Some(RepeatedSeparation::Skip),
-            radicals_rejected: false,
-            permissive_valence: false,
-        }
-    }
-}
-
-impl PreparationPolicy {
-    /// Sets how neutral nitrogen and phosphorus drawn with five bonds are
+    /// How neutral nitrogen and phosphorus drawn with five bonds are
     /// charge-separated, by
     /// [`TopologyEditor::normalize_pnictogens`](crate::topology::TopologyEditor::normalize_pnictogens),
     /// or `None` to leave them as drawn.
-    #[must_use]
-    pub const fn with_pnictogen_separation(
-        mut self,
-        separation: Option<RepeatedSeparation>,
-    ) -> Self {
-        self.pnictogens = separation;
-        self
-    }
-
-    /// How pentavalent nitrogen and phosphorus are charge-separated, or
-    /// `None` when they are left as drawn.
-    pub const fn pnictogen_separation(&self) -> Option<RepeatedSeparation> {
-        self.pnictogens
-    }
-
-    /// Sets whether radicals are rejected. A metal ion without bonds is no
+    pub pnictogen_separation: Option<RepeatedSeparation>,
+    /// Whether radicals are rejected. A metal ion without bonds is no
     /// radical, whatever its unpaired electrons.
-    #[must_use]
-    pub const fn with_radicals_rejected(mut self, rejected: bool) -> Self {
-        self.radicals_rejected = rejected;
-        self
-    }
-
-    /// Whether radicals are rejected.
-    pub const fn radicals_rejected(&self) -> bool {
-        self.radicals_rejected
-    }
-
-    /// Sets whether only valence is perceived, with permissive validation,
+    pub radicals_rejected: bool,
+    /// Whether only valence is perceived, with permissive validation,
     /// instead of everything [`Perception::of`](crate::perception::Perception::of) perceives.
     ///
     /// Permissive valence accepts the valences the strict model rejects, as
     /// of metal complexes or ClF3, so it suits models that read only the
     /// graph and the hydrogen counts.
-    #[must_use]
-    pub const fn with_permissive_valence(mut self, permissive: bool) -> Self {
-        self.permissive_valence = permissive;
-        self
-    }
+    pub permissive_valence: bool,
+}
 
-    /// Whether only valence is perceived, with permissive validation.
-    pub const fn permissive_valence(&self) -> bool {
-        self.permissive_valence
+impl Default for PreparationPolicy {
+    fn default() -> Self {
+        Self {
+            pnictogen_separation: Some(RepeatedSeparation::Skip),
+            radicals_rejected: false,
+            permissive_valence: false,
+        }
     }
 }
 
@@ -130,7 +93,7 @@ pub fn prepare(
 ) -> Result<(Topology, Perception), PreparationError> {
     let atoms = molecule.atoms();
     let (copy, _) = molecule.to_topology();
-    let copy = separated(copy, policy.pnictogens)?;
+    let copy = separated(copy, policy.pnictogen_separation)?;
     let perceived = if policy.permissive_valence {
         let options = ValenceOptions {
             validation: ValenceValidation::Permissive,
@@ -199,7 +162,6 @@ fn separated(
 
 /// Why [`prepare`] cannot ready a molecule.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum PreparationError {
     /// The copy whose pentavalent nitrogen and phosphorus were
     /// charge-separated cannot be published; see the source.

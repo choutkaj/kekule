@@ -17,7 +17,6 @@ use crate::topology::{Topology, TopologyEditError};
 /// A stereo mark a source states on a bond, drawn from `from`, one of its
 /// atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct BondMark {
     /// The marked bond.
     pub bond: BondIndex,
@@ -37,7 +36,6 @@ impl BondMark {
 
 /// What a bond stereo mark states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum BondMarkKind {
     /// A bond that leaves `from` upward, as SMILES `/` states it.
     DirectionalUp,
@@ -174,7 +172,6 @@ pub fn stereo_from_marks(
 
 /// The stereo [`stereo_from_marks`] reads from a source's marks.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct MarkedStereo {
     /// The stereo elements the marks state, in canonical form, tetrahedral
     /// centers first, then allenes, atropisomeric axes and double bonds.
@@ -1591,7 +1588,6 @@ const COORDINATE_EPSILON: f64 = 1.0e-8;
 
 /// A source stereo mark that states no stereo element, and is dropped.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MarkWarning {
     /// The wedges at `center` lack coordinates, have degenerate geometry, or
     /// conflict, so no configuration is read; one mark alone can be
@@ -1644,7 +1640,6 @@ pub enum MarkWarning {
 
 /// Why kekule cannot represent the stereo a wedge marks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum UnrepresentableStereoReason {
     /// The atom has a zero-order or dative bond, as a phosphine bound to a
     /// metal by a coordination bond does. A stereocenter's carriers are
@@ -1676,7 +1671,6 @@ impl fmt::Display for UnrepresentableStereoReason {
 /// A source stereo mark that cannot be read, or stereo that marks cannot
 /// be read against.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum MarkIssue {
     /// A mark names a bond the molecule does not have.
     MissingSourceBondMark {
@@ -1716,7 +1710,6 @@ pub enum MarkIssue {
 
 /// The marks [`stereo_from_marks`] cannot read.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub struct MarkError {
     /// Every issue, the first in [`Display`](std::fmt::Display).
     pub issues: Vec<MarkIssue>,

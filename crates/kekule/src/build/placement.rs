@@ -131,7 +131,7 @@
 //! let atoms = draft.atom_ids().collect::<Vec<_>>();
 //! let report = Placement::new(&mut draft, &mut points)?
 //!     .add_hydrogens(atoms, AddHydrogensOptions::default())?;
-//! assert_eq!(report.added().len(), 6);
+//! assert_eq!(report.added.len(), 6);
 //! let (ethanol, _) = placement::finish(&structure, draft, &points)?;
 //! assert_eq!(ethanol.atom_count(), 9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

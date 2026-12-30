@@ -291,7 +291,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     Reason::new("The compressed coordinates have no bytes."),
                 ));
             }
-            if compressed_bytes as u64 > limits.max_record_bytes() {
+            if compressed_bytes as u64 > limits.max_record_bytes {
                 return Err(limit_error(
                     FORMAT,
                     TrajectoryIoOperation::ReadFrame,
@@ -301,10 +301,10 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 )
                 .exceeding(
                     "The compressed coordinates exceed",
-                    exceeded_bytes(limits.max_record_bytes(), compressed_bytes as u64),
+                    exceeded_bytes(limits.max_record_bytes, compressed_bytes as u64),
                 ));
             }
-            if compressed_bytes > limits.max_scratch_bytes() {
+            if compressed_bytes > limits.max_scratch_bytes {
                 return Err(limit_error(
                     FORMAT,
                     TrajectoryIoOperation::ReadFrame,
@@ -316,7 +316,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                     "The compressed coordinates exceed",
                     LimitExceeded::new(
                         Resource::BufferBytes,
-                        limits.max_scratch_bytes(),
+                        limits.max_scratch_bytes,
                         compressed_bytes,
                     ),
                 ));
@@ -388,7 +388,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
                 Reason::new("The frame ends before it starts."),
             )
         })?;
-        if frame_bytes > limits.max_frame_bytes() {
+        if frame_bytes > limits.max_frame_bytes {
             return Err(limit_error(
                 FORMAT,
                 TrajectoryIoOperation::ReadFrame,
@@ -398,7 +398,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
             )
             .exceeding(
                 "The frame exceeds",
-                exceeded_bytes(limits.max_frame_bytes(), frame_bytes),
+                exceeded_bytes(limits.max_frame_bytes, frame_bytes),
             ));
         }
         let file_end = self.reader.seek(SeekFrom::End(0)).map_err(|error| {
@@ -515,7 +515,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
             coordinate_scalars,
             position_bytes
                 .and_then(|bytes| bytes.checked_add(self.scratch.capacity().max(raw_bytes))),
-            limits.max_scratch_bytes(),
+            limits.max_scratch_bytes,
             error,
         )?;
         reserve_scratch(
@@ -523,7 +523,7 @@ impl<R: Read + Seek> CheckedXtcReaderAdapter<R> {
             raw_bytes,
             position_bytes
                 .and_then(|bytes| bytes.checked_add(scratch_bytes(&self.decoded_positions)?)),
-            limits.max_scratch_bytes(),
+            limits.max_scratch_bytes,
             error,
         )?;
         self.decoded_positions.clear();
@@ -644,7 +644,7 @@ impl<R: Read + Seek> XtcReader<R> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source = options.read_source(FORMAT);
-        Self::open(reader, topology.into(), options.xtc, source)
+        Self::open(reader, topology.into(), options.xtc_options, source)
     }
 
     /// Opens the stream like [`Self::new`] with the format options and
@@ -670,7 +670,7 @@ impl<R: Read + Seek> XtcReader<R> {
             &mut positions,
             atom_count,
             Some(0),
-            limits.max_scratch_bytes(),
+            limits.max_scratch_bytes,
             |reason| {
                 limit_error(
                     FORMAT,
@@ -743,7 +743,7 @@ impl<R: Read + Seek> XtcReader<R> {
     }
 
     pub(super) fn parse_next(&mut self) -> Result<Option<XtcFrameInfo>, TrajectoryIoError> {
-        if self.frame_cursor >= self.source.limits.max_frames() {
+        if self.frame_cursor >= self.source.limits.max_frames {
             let clean_eof = if self.pending_info.is_some() {
                 false
             } else {
@@ -766,7 +766,7 @@ impl<R: Read + Seek> XtcReader<R> {
             )
             .exceeding(
                 "The trajectory exceeds",
-                LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames()),
+                LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames),
             ));
         }
         let Some(info) = self.next_info()? else {

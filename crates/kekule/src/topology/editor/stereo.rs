@@ -14,7 +14,6 @@ use crate::molecule::*;
 /// describes valid stereo, named by the draft indices of what it was about.
 /// Indices of atoms and bonds the edit deleted name nothing live.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum PrunedStereo {
     /// The stereo of a tetrahedral center.
     Tetrahedral {

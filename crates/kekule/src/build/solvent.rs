@@ -17,7 +17,6 @@ use std::{fmt, sync::Arc};
 
 /// Monovalent cations supported by the solvent builder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum PositiveIon {
     /// Li⁺.
     Lithium,
@@ -56,7 +55,6 @@ impl PositiveIon {
 }
 /// Monovalent anions supported by the solvent builder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NegativeIon {
     /// F⁻.
     Fluoride,
@@ -132,131 +130,31 @@ impl SoluteRadii {
 /// van der Waals radii, not force-field radii.
 #[derive(Debug, Clone)]
 pub struct SolventOptions {
-    neutralize: bool,
-    ionic_strength: f64,
-    positive_ion: PositiveIon,
-    negative_ion: NegativeIon,
-    seed: u64,
-    ion_separation: Length,
-    solute_radii: Option<SoluteRadii>,
-    net_charge: Option<i64>,
-    max_candidates: usize,
-}
-
-impl SolventOptions {
     /// Whether counterions are added to cancel the solute charge; default `true`.
-    pub const fn neutralize(&self) -> bool {
-        self.neutralize
-    }
-
-    /// Sets [`Self::neutralize`].
-    #[must_use]
-    pub fn with_neutralize(mut self, neutralize: bool) -> Self {
-        self.neutralize = neutralize;
-        self
-    }
-
+    pub neutralize: bool,
     /// Additional salt concentration of monovalent ion pairs, in mol/L;
     /// default 0.
-    pub const fn ionic_strength(&self) -> f64 {
-        self.ionic_strength
-    }
-
-    /// Sets [`Self::ionic_strength`].
-    #[must_use]
-    pub fn with_ionic_strength(mut self, ionic_strength: f64) -> Self {
-        self.ionic_strength = ionic_strength;
-        self
-    }
-
+    pub ionic_strength: f64,
     /// The cation used for counterions and salt; default [`PositiveIon::Sodium`].
-    pub const fn positive_ion(&self) -> PositiveIon {
-        self.positive_ion
-    }
-
-    /// Sets [`Self::positive_ion`].
-    #[must_use]
-    pub fn with_positive_ion(mut self, positive_ion: PositiveIon) -> Self {
-        self.positive_ion = positive_ion;
-        self
-    }
-
+    pub positive_ion: PositiveIon,
     /// The anion used for counterions and salt; default [`NegativeIon::Chloride`].
-    pub const fn negative_ion(&self) -> NegativeIon {
-        self.negative_ion
-    }
-
-    /// Sets [`Self::negative_ion`].
-    #[must_use]
-    pub fn with_negative_ion(mut self, negative_ion: NegativeIon) -> Self {
-        self.negative_ion = negative_ion;
-        self
-    }
-
+    pub negative_ion: NegativeIon,
     /// Seed of the ion-site shuffle; the same inputs and seed reproduce the
     /// placement.
-    pub const fn seed(&self) -> u64 {
-        self.seed
-    }
-
-    /// Sets [`Self::seed`].
-    #[must_use]
-    pub fn with_seed(mut self, seed: u64) -> Self {
-        self.seed = seed;
-        self
-    }
-
+    pub seed: u64,
     /// Minimum periodic distance from an added ion to any other monatomic
     /// ion, added or existing.
-    pub const fn ion_separation(&self) -> Length {
-        self.ion_separation
-    }
-
-    /// Sets [`Self::ion_separation`].
-    #[must_use]
-    pub fn with_ion_separation(mut self, ion_separation: Length) -> Self {
-        self.ion_separation = ion_separation;
-        self
-    }
-
+    pub ion_separation: Length,
     /// Explicit solute exclusion radii, or `None` to use each element's reference
     /// van der Waals radius.
-    pub fn solute_radii(&self) -> Option<&SoluteRadii> {
-        self.solute_radii.as_ref()
-    }
-
-    /// Sets [`Self::solute_radii`].
-    #[must_use]
-    pub fn with_solute_radii(mut self, solute_radii: Option<SoluteRadii>) -> Self {
-        self.solute_radii = solute_radii;
-        self
-    }
-
+    pub solute_radii: Option<SoluteRadii>,
     /// The solute charge for ion counting, in elementary charges, or `None`
     /// to sum formal charges. Atom charges are not rewritten.
-    pub const fn net_charge(&self) -> Option<i64> {
-        self.net_charge
-    }
-
-    /// Sets [`Self::net_charge`].
-    #[must_use]
-    pub fn with_net_charge(mut self, net_charge: Option<i64>) -> Self {
-        self.net_charge = net_charge;
-        self
-    }
-
+    pub net_charge: Option<i64>,
     /// Bound on tiled candidate waters examined, before cropping and clash removal.
-    pub const fn max_candidates(&self) -> usize {
-        self.max_candidates
-    }
-
-    /// Sets [`Self::max_candidates`].
-    #[must_use]
-    pub fn with_max_candidates(mut self, max_candidates: usize) -> Self {
-        self.max_candidates = max_candidates;
-        self
-    }
+    pub max_candidates: usize,
 }
+
 impl SolventOptions {
     /// The [`Default`] bound of [`Self::max_candidates`].
     pub const DEFAULT_MAX_CANDIDATES: usize = 10_000_000;
@@ -280,7 +178,6 @@ impl Default for SolventOptions {
 
 /// Where the solute charge used for ion counting came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SoluteChargeBasis {
     /// The sum of the topology's represented formal charges.
     FormalCharges,
@@ -290,62 +187,27 @@ pub enum SoluteChargeBasis {
 /// What [`solvate`] added and cleared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SolventReport {
-    pub(crate) waters_added: usize,
-    pub(crate) positive_ions_added: usize,
-    pub(crate) negative_ions_added: usize,
-    pub(crate) solute_charge: i64,
-    pub(crate) charge_basis: SoluteChargeBasis,
-    pub(crate) seed: u64,
-    pub(crate) cleared_topology_properties: Vec<PropertyKey>,
-    pub(crate) cleared_geometry_properties: Vec<PropertyKey>,
-}
-
-impl SolventReport {
     /// Number of water molecules added, after ion replacement.
-    pub const fn waters_added(&self) -> usize {
-        self.waters_added
-    }
-
+    pub waters_added: usize,
     /// Number of cations added, counterions and salt together.
-    pub const fn positive_ions_added(&self) -> usize {
-        self.positive_ions_added
-    }
-
+    pub positive_ions_added: usize,
     /// Number of anions added, counterions and salt together.
-    pub const fn negative_ions_added(&self) -> usize {
-        self.negative_ions_added
-    }
-
+    pub negative_ions_added: usize,
     /// Charge used for ion counting, in elementary-charge units.
-    pub const fn solute_charge(&self) -> i64 {
-        self.solute_charge
-    }
-
+    pub solute_charge: i64,
     /// Whether [`Self::solute_charge`] was summed or supplied.
-    pub const fn charge_basis(&self) -> SoluteChargeBasis {
-        self.charge_basis
-    }
-
+    pub charge_basis: SoluteChargeBasis,
     /// The ion-placement seed that was used.
-    pub const fn seed(&self) -> u64 {
-        self.seed
-    }
-
+    pub seed: u64,
     /// Topology owner property keys that solvation cleared.
-    pub fn cleared_topology_properties(&self) -> &[PropertyKey] {
-        &self.cleared_topology_properties
-    }
-
+    pub cleared_topology_properties: Vec<PropertyKey>,
     /// Geometry owner property keys that solvation cleared.
-    pub fn cleared_geometry_properties(&self) -> &[PropertyKey] {
-        &self.cleared_geometry_properties
-    }
+    pub cleared_geometry_properties: Vec<PropertyKey>,
 }
 
 /// Solvation options or the structure prevent adding a periodic box or
 /// filling the cell with solvent.
 #[derive(Debug)]
-#[non_exhaustive]
 pub enum SystemBuildError {
     /// The structure has no periodic cell.
     MissingCell,
@@ -501,7 +363,7 @@ impl From<StructureError> for SystemBuildError {
 /// })?;
 /// build::solvate(
 ///     &mut structure,
-///     &SolventOptions::default().with_ionic_strength(0.15),
+///     &SolventOptions { ionic_strength: 0.15, ..SolventOptions::default() },
 /// )?; // The successful report can simply be discarded.
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

@@ -155,10 +155,13 @@ fn saving_round_trips_all_codecs_using_defaults_or_explicit_native_options() {
             "mdanalysis-2.9.0-three-atoms.dcd",
             "dcd",
             topology(&["C", "H", "O"], &[(0, 1), (0, 2)]),
-            Some(
-                TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
-                    .with_dcd_options(DcdWriteOptions::default().with_unit_cells(true)),
-            ),
+            Some(TrajectoryWriteOptions {
+                dcd_options: DcdWriteOptions {
+                    unit_cells: true,
+                    ..Default::default()
+                },
+                ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+            }),
         ),
     ] {
         let trajectory =
@@ -225,14 +228,21 @@ fn explicit_format_overrides_extension_and_precision_is_preserved() {
     }
     writer.finish().unwrap();
     assert_eq!(fs::read(&streamed).unwrap(), fs::read(&saved).unwrap());
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
-        .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float64));
+    let options = TrajectoryWriteOptions {
+        trr_options: TrrWriteOptions {
+            precision: TrrScalarPrecision::Float64,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
+    };
     write_structure_set(&path, &trajectory, options).unwrap();
     let read = read_structure_set(
         path,
         topology,
-        TrajectoryOpenOptions::default()
-            .with_format_hint(TrajectoryFormatHint::Explicit(TrajectoryFormat::Trr)),
+        TrajectoryOpenOptions {
+            format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Trr),
+            ..Default::default()
+        },
     )
     .unwrap();
     for (actual, expected) in read.iter().zip(trajectory.iter()) {
@@ -457,8 +467,10 @@ fn replace_policy_atomically_replaces_an_existing_destination() {
     write_structure_set(
         &path,
         &replacement,
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
-            .with_overwrite_policy(OverwritePolicy::Replace),
+        TrajectoryWriteOptions {
+            overwrite_policy: OverwritePolicy::Replace,
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
+        },
     )
     .unwrap();
     let read =
@@ -527,8 +539,13 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
     }
     // Save the annotated input so both workflows exercise actual file readers.
     let input = directory.file("prepared.trr");
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
-        .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float64));
+    let options = TrajectoryWriteOptions {
+        trr_options: TrrWriteOptions {
+            precision: TrrScalarPrecision::Float64,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
+    };
     write_structure_set(&input, &selected, options.clone()).unwrap();
     let loaded = read_structure_set(&input, topology.clone(), Default::default()).unwrap();
     let atoms = AtomSelection::all(topology.clone());
@@ -592,7 +609,7 @@ fn complete_loaded_and_streaming_workflows_save_equivalent_frames() {
             Default::default(),
         )
         .unwrap();
-        frame.apply_rigid_transform(&alignment.transform()).unwrap();
+        frame.apply_rigid_transform(&alignment.transform).unwrap();
         writer.write_frame(frame.view(&topology)).unwrap();
         index += 1;
         if !reader.read_next(&mut frame).unwrap() {
@@ -623,16 +640,34 @@ fn converting_options(format: TrajectoryFormat) -> TrajectoryWriteOptions {
 
     use kekule::xyz::XyzWriteOptions;
 
-    TrajectoryWriteOptions::new(format)
-        .with_xyz_options(XyzWriteOptions::default().with_cell(UnrepresentablePolicy::Omit))
-        .with_dcd_options(DcdWriteOptions::default().with_unit_cells(true))
-        .with_trr_options(
-            TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-        )
-        .with_geometry_metadata(UnrepresentablePolicy::Omit)
-        .with_frame_timing(FrameTimingPolicy::Number)
-        .with_frame_interval(Time::from_ps(2.0))
-        .unwrap()
+    let mut options = TrajectoryWriteOptions {
+        xyz_options: XyzWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
+        dcd_options: DcdWriteOptions {
+            unit_cells: true,
+            ..Default::default()
+        },
+        trr_options: TrrWriteOptions {
+            lambda_policy: TrrLambdaPolicy::RequireZero,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(format)
+    };
+    let omit = UnrepresentablePolicy::Omit;
+    let number = FrameTimingPolicy::Number;
+    let interval = Time::from_ps(2.0);
+    options.xyz_options.geometry_metadata = omit;
+    options.dcd_options.geometry_metadata = omit;
+    options.dcd_options.frame_timing = number;
+    options.trr_options.geometry_metadata = omit;
+    options.trr_options.frame_timing = number;
+    options.trr_options.frame_interval = interval;
+    options.xtc_options.geometry_metadata = omit;
+    options.xtc_options.frame_timing = number;
+    options.xtc_options.frame_interval = interval;
+    options
 }
 
 fn dcd_fixture() -> StructureSet {
@@ -670,12 +705,12 @@ fn frames_without_times_save_as_every_format_by_omitting_or_numbering_state() {
             .collect::<Vec<_>>();
         match format {
             TrajectoryFormat::Xyz => {
-                assert!(report.omissions().contains(&WriteOmission::GeometryState {
+                assert!(report.omissions.contains(&WriteOmission::GeometryState {
                     field: GeometryField::Step,
                     geometries: frames,
                 }));
                 assert!(report
-                    .omissions()
+                    .omissions
                     .contains(&WriteOmission::Cell { structures: frames }));
                 assert_eq!(steps(&read), vec![None; frames]);
             }
@@ -782,7 +817,10 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
         create_trajectory_stream_writer(
             io::Cursor::new(Vec::new()),
             source.shared_topology(),
-            TrajectoryWriteOptions::default().with_source_label("host stream")
+            TrajectoryWriteOptions {
+                source_label: Some("host stream".into()),
+                ..Default::default()
+            }
         )
         .map(|_| ())
         .map_err(seen),
@@ -800,7 +838,10 @@ fn stream_writers_need_a_format_and_refuse_to_finish_after_a_failed_frame() {
     let mut writer = create_trajectory_stream_writer(
         io::Cursor::new(Vec::new()),
         source.shared_topology(),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xyz).with_source_label("host stream"),
+        TrajectoryWriteOptions {
+            source_label: Some("host stream".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
+        },
     )
     .unwrap();
     assert_eq!(writer.format(), TrajectoryFormat::Xyz);
@@ -905,7 +946,10 @@ fn writers_name_the_caller_label_or_else_the_path_or_the_format_stream() {
             "The XYZ trajectory has no frame. It needs at least one.",
         )
     };
-    let labelled = TrajectoryWriteOptions::default().with_source_label("custom");
+    let labelled = TrajectoryWriteOptions {
+        source_label: Some("custom".into()),
+        ..Default::default()
+    };
     assert_eq!(
         write_structure_set(&path, &empty, labelled).map_err(seen),
         Err(no_frame("custom"))
@@ -918,8 +962,15 @@ fn writers_name_the_caller_label_or_else_the_path_or_the_format_stream() {
         Err(no_frame("xyz stream"))
     );
     assert_eq!(
-        write_structure_set_to(&mut stream, &empty, options.with_source_label("custom"))
-            .map_err(seen),
+        write_structure_set_to(
+            &mut stream,
+            &empty,
+            TrajectoryWriteOptions {
+                source_label: Some("custom".into()),
+                ..options
+            }
+        )
+        .map_err(seen),
         Err(no_frame("custom"))
     );
 }

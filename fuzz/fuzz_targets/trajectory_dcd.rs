@@ -36,20 +36,24 @@ fn topology() -> &'static Arc<Topology> {
 
 fuzz_target!(|data: &[u8]| {
     let topology = topology();
-    let limits = TrajectoryIoLimits::default()
-        .with_max_atoms(8)
-        .with_max_frames(8)
-        .with_max_frame_bytes(4096)
-        .with_max_record_bytes(4096)
-        .with_max_scratch_bytes(4096)
-        .with_max_index_entries(8)
-        .with_max_index_bytes(64);
+    let limits = TrajectoryIoLimits {
+        max_atoms: 8,
+        max_frames: 8,
+        max_frame_bytes: 4096,
+        max_record_bytes: 4096,
+        max_scratch_bytes: 4096,
+        max_index_entries: 8,
+        max_index_bytes: 64,
+        ..TrajectoryIoLimits::default()
+    };
     if let Ok(mut reader) = DcdReader::new(
         Cursor::new(data),
         Arc::clone(topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(limits)
-            .with_source_label("fuzz-input.dcd"),
+        TrajectoryOpenOptions {
+            limits,
+            source_label: Some("fuzz-input.dcd".to_owned()),
+            ..TrajectoryOpenOptions::default()
+        },
     ) {
         let mut buffer = Geometry::default();
         for _ in 0..8 {

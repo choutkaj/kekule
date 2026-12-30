@@ -13,7 +13,6 @@ use super::StereoCarrier;
 /// Elements and groups are named by ID; an element or group being added is
 /// named by the ID it would receive.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum StereoViolation {
     /// Two elements assert the same focus.
     DuplicateStereoFocus {

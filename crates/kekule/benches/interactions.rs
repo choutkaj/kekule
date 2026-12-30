@@ -49,7 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let topology = structure.shared_topology();
 
     let started = Instant::now();
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None)?;
     let perceived = started.elapsed();
     println!(
         "informational only; target={}-{}; atoms={}; median of {PASSES} passes",
@@ -76,7 +76,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     });
     let all = AtomSelection::all(Arc::clone(&topology));
     let criteria = InteractionCriteria::default();
-    let unstacked = criteria.with_pi_stacking(criteria.pi_stacking().with_enabled(false));
+    let mut unstacked = criteria;
+    unstacked.pi_stacking.enabled = false;
     let within_by = |first: &AtomSelection, criteria: &InteractionCriteria| {
         let mut found = None;
         let time = median(|| {
@@ -143,7 +144,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // The inhibitor as its own structure against the block.
     let alone = structure.subset(&ligand)?;
-    let alone_features = InteractionFeatures::new(alone.shared_topology());
+    let alone_features = InteractionFeatures::new(alone.shared_topology(), None)?;
     let alone_atoms = AtomSelection::all(alone.shared_topology());
     // The block without that inhibitor, which the separate structure
     // replaces.

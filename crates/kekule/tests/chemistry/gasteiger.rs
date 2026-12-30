@@ -36,22 +36,22 @@ fn explicit(text: &str) -> (Topology, Perception) {
 
 fn charges(perceived: &(Topology, Perception), iterations: u32) -> Vec<f64> {
     let molecule = &perceived.0;
-    let options = GasteigerOptions::default().with_iterations(iterations);
+    let options = GasteigerOptions { iterations };
     let charges = gasteiger_charges(view(perceived), options).unwrap();
-    assert_eq!(charges.atom_charges().len(), molecule.atom_count());
+    assert_eq!(charges.atom_charges.len(), molecule.atom_count());
     assert_eq!(
-        charges.implicit_hydrogen_charges().len(),
+        charges.implicit_hydrogen_charges.len(),
         molecule.atom_count()
     );
     for (atom, _) in molecule.atoms() {
         assert_eq!(
             charges.atom(atom).unwrap().as_e(),
-            charges.atom_charges()[atom.index()]
+            charges.atom_charges[atom.index()]
         );
     }
     let absent = AtomIndex::new(u32::try_from(molecule.atom_count()).unwrap());
     assert!(charges.atom(absent).is_none());
-    charges.atom_charges().to_vec()
+    charges.atom_charges.to_vec()
 }
 
 fn close(actual: f64, expected: f64) {
@@ -73,13 +73,9 @@ fn one_iteration_of_methane_follows_the_table_by_hand() {
 
     // Implicit hydrogens take the same transfers as one total.
     let implicit = perceived("C");
-    let result = gasteiger_charges(
-        view(&implicit),
-        GasteigerOptions::default().with_iterations(1),
-    )
-    .unwrap();
-    close(result.atom_charges()[0], -4.0 * transfer);
-    close(result.implicit_hydrogen_charges()[0], 4.0 * transfer);
+    let result = gasteiger_charges(view(&implicit), GasteigerOptions { iterations: 1 }).unwrap();
+    close(result.atom_charges[0], -4.0 * transfer);
+    close(result.implicit_hydrogen_charges[0], 4.0 * transfer);
 }
 
 #[test]
@@ -92,7 +88,7 @@ fn zero_iterations_share_formal_charges_over_conjugated_atoms_of_one_element() {
     // C0 C1 O2 O3: so does the carboxylate's over both oxygens.
     let acetate = explicit("CC(=O)[O-]");
     assert_eq!(&charges(&acetate, 0)[..4], &[0.0, 0.0, -0.5, -0.5]);
-    assert_eq!(GasteigerOptions::default().iterations(), 12);
+    assert_eq!(GasteigerOptions::default().iterations, 12);
 }
 
 #[test]
@@ -103,8 +99,8 @@ fn charges_sum_to_the_formal_charge() {
         close(sum, formal);
         let implicit = perceived(text);
         let result = gasteiger_charges(view(&implicit), GasteigerOptions::default()).unwrap();
-        let sum: f64 = result.atom_charges().iter().sum::<f64>()
-            + result.implicit_hydrogen_charges().iter().sum::<f64>();
+        let sum: f64 = result.atom_charges.iter().sum::<f64>()
+            + result.implicit_hydrogen_charges.iter().sum::<f64>();
         close(sum, formal);
     }
 }
@@ -127,7 +123,7 @@ fn implicit_hydrogens_take_the_charges_of_explicit_ones() {
         let molecule = explicit(text);
         let q = charges(&molecule, 12);
         for (atom, _) in implicit.0.atoms() {
-            close(q[atom.index()], result.atom_charges()[atom.index()]);
+            close(q[atom.index()], result.atom_charges[atom.index()]);
             let hydrogens: f64 = molecule
                 .0
                 .neighbors(atom)
@@ -135,7 +131,7 @@ fn implicit_hydrogens_take_the_charges_of_explicit_ones() {
                 .filter(|&neighbour| neighbour.index() >= implicit.0.atom_count())
                 .map(|hydrogen| q[hydrogen.index()])
                 .sum();
-            close(hydrogens, result.implicit_hydrogen_charges()[atom.index()]);
+            close(hydrogens, result.implicit_hydrogen_charges[atom.index()]);
         }
     }
 }

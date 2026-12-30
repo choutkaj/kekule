@@ -236,7 +236,7 @@ impl IndexedReaderInner {
 /// trajectory of a running simulation, is followed with [`Self::refresh`],
 /// which indexes the frames appended since without scanning the indexed
 /// ones again; open such a file with
-/// [`TrajectoryOpenOptions::with_growing`], so a frame still being written
+/// [`TrajectoryOpenOptions::growing`], so a frame still being written
 /// is not yet an error. Sequential reads end after the last indexed frame.
 pub struct IndexedFileTrajectoryReader {
     inner: IndexedReaderInner,
@@ -276,11 +276,11 @@ impl IndexedFileTrajectoryReader {
 
     /// Exports the frame offsets, times, and steps with the fingerprint of
     /// the indexed bytes, for
-    /// [`TrajectoryOpenOptions::with_frame_index`]. The
+    /// [`TrajectoryOpenOptions::frame_index`]. The
     /// index shares the reader's offsets until either changes them.
     pub fn to_frame_index(&self) -> TrajectoryFrameIndex {
         TrajectoryFrameIndex::new(
-            self.metadata.format(),
+            self.metadata.format,
             self.fingerprint.clone(),
             Arc::clone(self.inner.source().shared_offsets()),
             self.inner.source().facts(),
@@ -303,7 +303,7 @@ impl IndexedFileTrajectoryReader {
         TrajectoryIoError::codec(
             TrajectoryIoErrorKind::Released,
             operation,
-            Some(self.metadata.format()),
+            Some(self.metadata.format),
         )
         .with_source_label(self.label.clone())
     }
@@ -311,7 +311,7 @@ impl IndexedFileTrajectoryReader {
     /// Opens the file at `path` as the handle of every reader of the slot,
     /// once it begins with the bytes every one of them indexed.
     pub(crate) fn reopen(&self, path: &Path) -> Result<(), TrajectoryIoError> {
-        let format = self.metadata.format();
+        let format = self.metadata.format;
         let label = self.label.as_str();
         let slot = self.slot();
         slot.reopen(path, |path| {
@@ -389,7 +389,7 @@ impl IndexedFileTrajectoryReader {
             Ok(length) if length < end => TrajectoryIoError::codec(
                 TrajectoryIoErrorKind::IndexMismatch,
                 TrajectoryIoOperation::ReadFrame,
-                Some(self.metadata.format()),
+                Some(self.metadata.format),
             )
             .with_source_label(self.label.clone())
             .with_frame(index)
@@ -405,7 +405,7 @@ impl IndexedFileTrajectoryReader {
     /// last opened or [refreshed](Self::refresh): a frame still being
     /// written, or more that arrived during the scan. Zero when the indexed
     /// frames reached the end of the file. Every refresh reads them again.
-    /// Only a reader opened with [`TrajectoryOpenOptions::with_growing`]
+    /// Only a reader opened with [`TrajectoryOpenOptions::growing`]
     /// leaves a partial frame pending; for others it is an error.
     pub fn pending_byte_count(&self) -> u64 {
         self.inner.source().pending_bytes()
@@ -419,7 +419,7 @@ impl IndexedFileTrajectoryReader {
     /// writers update as they append, are not compared (see
     /// [`TrajectoryFileFingerprint`]). The indexed frames are not read
     /// again: the scan starts after the last of them, and verifies every new
-    /// frame as opening does. Under [`TrajectoryOpenOptions::with_growing`] a
+    /// frame as opening does. Under [`TrajectoryOpenOptions::growing`] a
     /// final frame still being written stays pending
     /// ([`Self::pending_byte_count`]) until a later refresh; otherwise a
     /// partial frame is an error. Sequential reads resume
@@ -454,7 +454,10 @@ impl IndexedFileTrajectoryReader {
     ///
     /// let topology = smiles::to_topology("CC")?;
     /// // The trajectory of a running simulation.
-    /// let options = TrajectoryOpenOptions::default().with_growing(true);
+    /// let options = TrajectoryOpenOptions {
+    ///     growing: true,
+    ///     ..Default::default()
+    /// };
     /// let mut reader = open_indexed_trajectory("run.xtc", topology, options)?;
     /// let mut frame = kekule::structure::Geometry::default();
     /// loop {
@@ -481,7 +484,7 @@ impl IndexedFileTrajectoryReader {
             return Err(self.released(TrajectoryIoOperation::Index));
         };
         let label = self.label.clone();
-        let format = self.metadata.format();
+        let format = self.metadata.format;
         let mut file = File::open(&*path).map_err(|error| {
             io_context(TrajectoryIoOperation::Index, Some(format), &label, error)
         })?;
@@ -567,17 +570,17 @@ impl IndexedFileTrajectoryReader {
         match &self.inner {
             IndexedReaderInner::Xyz(_) => Ok(()),
             IndexedReaderInner::Xtc(reader) => {
-                xtc::check_append_frames(reader.first_info(), options.xtc_options(), &label)
+                xtc::check_append_frames(reader.first_info(), &options.xtc_options, &label)
             }
             IndexedReaderInner::Trr(reader) => trr::check_append_frames(
                 reader.first_header(),
                 reader.inner.facts().precision_mixed,
-                options.trr_options(),
+                &options.trr_options,
                 &label,
             ),
             IndexedReaderInner::Dcd(_) => {
-                let atoms = self.metadata.atom_count();
-                let dcd = *options.dcd_options();
+                let atoms = self.metadata.atom_count;
+                let dcd = options.dcd_options;
                 self.inner
                     .check_file(TrajectoryFormat::Dcd, &label, |file| {
                         file.seek(SeekFrom::Start(0)).map_err(|error| {
@@ -718,7 +721,7 @@ pub fn read_structure_set(
 ///     let structure = kekule::structure::StructureView::new(&topology, &frame)?;
 ///     assert_eq!(structure.atom_count(), 2);
 /// }
-/// println!("{:?}", reader.open_report().selected_format());
+/// println!("{:?}", reader.open_report().selected_format);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn open_trajectory(
@@ -746,7 +749,7 @@ pub fn open_trajectory(
     )?;
     let (inner, metadata, notes) = match detection.format {
         TrajectoryFormat::Xyz => {
-            let mut reader = xyz::XyzReader::open(reader, topology, options.xyz, source)?;
+            let mut reader = xyz::XyzReader::open(reader, topology, options.xyz_options, source)?;
             reader.validate_first_frame()?;
             let atom_count = reader.topology().atom_count();
             (
@@ -756,7 +759,7 @@ pub fn open_trajectory(
             )
         }
         TrajectoryFormat::Dcd => {
-            let reader = dcd::DcdReader::open(reader, topology, options.dcd, source)?;
+            let reader = dcd::DcdReader::open(reader, topology, options.dcd_options, source)?;
             let metadata = FileTrajectoryMetadata::dcd(reader.header(), None);
             (
                 SequentialReaderInner::Dcd(reader),
@@ -765,7 +768,7 @@ pub fn open_trajectory(
             )
         }
         TrajectoryFormat::Trr => {
-            let reader = trr::TrrReader::open(reader, topology, options.trr, source)?;
+            let reader = trr::TrrReader::open(reader, topology, options.trr_options, source)?;
             let metadata = FileTrajectoryMetadata::trr(reader.first_header(), None, false);
             (
                 SequentialReaderInner::Trr(Box::new(reader)),
@@ -774,8 +777,8 @@ pub fn open_trajectory(
             )
         }
         TrajectoryFormat::Xtc => {
-            let zero_box = options.xtc.zero_box();
-            let reader = xtc::XtcReader::open(reader, topology, options.xtc, source)?;
+            let zero_box = options.xtc_options.zero_box;
+            let reader = xtc::XtcReader::open(reader, topology, options.xtc_options, source)?;
             let metadata = FileTrajectoryMetadata::xtc(reader.first_info(), zero_box, None);
             (
                 SequentialReaderInner::Xtc(Box::new(reader)),
@@ -803,7 +806,7 @@ pub fn open_trajectory(
 /// available metadata, including XYZ element order. Opening scans and validates
 /// the entire file and stores bounded frame offsets for random access.
 /// `options` sets the format policies and limits. A file still being
-/// written opens with [`TrajectoryOpenOptions::with_growing`]: its complete
+/// written opens with [`TrajectoryOpenOptions::growing`]: its complete
 /// frames are indexed, a final frame still being written is
 /// [pending](IndexedFileTrajectoryReader::pending_byte_count), and
 /// [`IndexedFileTrajectoryReader::refresh`] indexes the frames written
@@ -814,7 +817,7 @@ pub fn open_trajectory(
 /// The bytes the file holds when it is opened must not change during the
 /// scan, though more may be appended. The reader fingerprints the indexed
 /// bytes, so [`IndexedFileTrajectoryReader::to_frame_index`] can export the
-/// offsets, and [`TrajectoryOpenOptions::with_frame_index`] reopens the file
+/// offsets, and [`TrajectoryOpenOptions::frame_index`] reopens the file
 /// from them without scanning it again.
 ///
 /// # Opening from a cached index
@@ -872,7 +875,10 @@ pub fn open_trajectory(
 /// let reader = open_indexed_trajectory("run.xtc", topology.clone(), Default::default())?;
 /// // Keep the index to open the file again without scanning it.
 /// let index = reader.to_frame_index().to_bytes();
-/// let options = TrajectoryOpenOptions::default().with_frame_index(index);
+/// let options = TrajectoryOpenOptions {
+///     frame_index: Some(index.into()),
+///     ..Default::default()
+/// };
 /// let trajectory =
 ///     open_indexed_trajectory("run.xtc", topology, options)?.into_indexed_trajectory();
 /// let geometry = trajectory.read(trajectory.len() - 1)?;
@@ -937,7 +943,7 @@ pub fn open_indexed_trajectory_with(
 ) -> Result<IndexedFileTrajectoryReader, TrajectoryIoError> {
     let (path, topology) = (path.as_ref(), topology.into());
     let cached = (options.frame_index.as_ref())
-        .and_then(|index| TrajectoryFrameIndex::from_bytes(&index.0, &options.limits).ok());
+        .and_then(|index| TrajectoryFrameIndex::from_bytes(index, &options.limits).ok());
     if let Some(index) = cached {
         match open_indexed(
             path,
@@ -1023,7 +1029,7 @@ fn open_indexed(
                 ));
             }
             let capacity = index_hard_capacity(&options.limits);
-            let max_frames = options.limits.max_frames();
+            let max_frames = options.limits.max_frames;
             // Frames without positions count against the frame limit too.
             let exceeded = if index.frame_count() > capacity {
                 Some(LimitExceeded::new(
@@ -1067,7 +1073,7 @@ fn open_indexed(
     };
     let (mut inner, metadata) = match format {
         TrajectoryFormat::Xyz => {
-            let xyz_options = options.xyz;
+            let xyz_options = options.xyz_options;
             let reader = match imported {
                 Some((offsets, facts)) => {
                     let mut reader = xyz::IndexedXyzReader::from_offsets(
@@ -1100,7 +1106,7 @@ fn open_indexed(
             )
         }
         TrajectoryFormat::Dcd => {
-            let dcd_options = options.dcd;
+            let dcd_options = options.dcd_options;
             let reader = match imported {
                 Some((offsets, _)) => {
                     let mut reader = dcd::IndexedDcdReader::from_offsets(
@@ -1128,7 +1134,7 @@ fn open_indexed(
             (IndexedReaderInner::Dcd(reader), metadata)
         }
         TrajectoryFormat::Trr => {
-            let trr_options = options.trr;
+            let trr_options = options.trr_options;
             let reader = match imported {
                 Some((offsets, facts)) => {
                     let mut reader = trr::IndexedTrrReader::from_offsets(
@@ -1161,8 +1167,8 @@ fn open_indexed(
             (IndexedReaderInner::Trr(Box::new(reader)), metadata)
         }
         TrajectoryFormat::Xtc => {
-            let zero_box = options.xtc.zero_box();
-            let xtc_options = options.xtc;
+            let zero_box = options.xtc_options.zero_box;
+            let xtc_options = options.xtc_options;
             let reader = match imported {
                 Some((offsets, _)) => {
                     let mut reader = xtc::IndexedXtcReader::from_offsets(

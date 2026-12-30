@@ -99,23 +99,38 @@ fn long_chain_ring_and_smiles_traversals_are_stack_safe() {
 fn ring_input_and_work_limits_return_actionable_errors() {
     let options_and_error = [
         (
-            RingPerceptionOptions::default().with_max_atoms(2),
+            RingPerceptionOptions {
+                max_atoms: 2,
+                ..RingPerceptionOptions::default()
+            },
             (Resource::Atoms, 3, 2),
         ),
         (
-            RingPerceptionOptions::default().with_max_bonds(2),
+            RingPerceptionOptions {
+                max_bonds: 2,
+                ..RingPerceptionOptions::default()
+            },
             (Resource::Bonds, 3, 2),
         ),
         (
-            RingPerceptionOptions::default().with_max_total_work(5),
+            RingPerceptionOptions {
+                max_total_work: 5,
+                ..RingPerceptionOptions::default()
+            },
             (Resource::Work, 6, 5),
         ),
         (
-            RingPerceptionOptions::default().with_max_path_expansions(0),
+            RingPerceptionOptions {
+                max_path_expansions: 0,
+                ..RingPerceptionOptions::default()
+            },
             (Resource::PathExpansions, 1, 0),
         ),
         (
-            RingPerceptionOptions::default().with_max_equivalent_shortest_paths(0),
+            RingPerceptionOptions {
+                max_equivalent_shortest_paths: 0,
+                ..RingPerceptionOptions::default()
+            },
             (Resource::ShortestPaths, 1, 0),
         ),
     ];
@@ -162,7 +177,10 @@ fn symmetric_cage_returns_named_candidate_limit_error() {
     let error = rings_api::perceive_rings(
         &mol,
         &mut perception,
-        RingPerceptionOptions::default().with_max_candidates(2),
+        RingPerceptionOptions {
+            max_candidates: 2,
+            ..RingPerceptionOptions::default()
+        },
     )
     .expect_err("symmetric cage should hit candidate limit");
     assert!(matches!(
@@ -291,7 +309,10 @@ fn focused_ring_resource_errors_are_transactional() {
     }
     let molecule = molecule.into_unchecked();
     let original = molecule.clone();
-    let ring_options = RingPerceptionOptions::default().with_max_path_expansions(0);
+    let ring_options = RingPerceptionOptions {
+        max_path_expansions: 0,
+        ..RingPerceptionOptions::default()
+    };
     let mut molecule_perception = Perception::empty(&molecule);
     let error = rings_api::perceive_rings(&molecule, &mut molecule_perception, ring_options)
         .expect_err("ring limit should fail focused perception");
@@ -311,7 +332,10 @@ fn focused_ring_resource_errors_are_transactional() {
         &aromatic,
         &mut aromatic_perception,
         AromaticityOptions {
-            ring_options: RingPerceptionOptions::default().with_max_atoms(0),
+            ring_options: RingPerceptionOptions {
+                max_atoms: 0,
+                ..RingPerceptionOptions::default()
+            },
             ..AromaticityOptions::default()
         },
     )
@@ -338,7 +362,10 @@ fn standalone_aromaticity_reuses_an_installed_ring_set() {
         &molecule,
         &mut perception,
         AromaticityOptions {
-            ring_options: RingPerceptionOptions::default().with_max_atoms(0),
+            ring_options: RingPerceptionOptions {
+                max_atoms: 0,
+                ..RingPerceptionOptions::default()
+            },
             ..AromaticityOptions::default()
         },
     )

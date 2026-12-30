@@ -49,7 +49,6 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
         NativeObject::SourcedStructureSet(value) => {
             native::write(value.as_ref(), NativeWriteOptions::default())
         }
-        _ => unreachable!("every kind is listed"),
     }
     .unwrap();
     // The native format holds everything, so its writer never omits.
@@ -575,19 +574,20 @@ fn interpreted_structures_keep_their_provenance() {
 fn interpreted_conformations_keep_one_provenance_per_geometry() {
     let text = std::fs::read_to_string(fixture("mmcif/1AKE.cif")).unwrap();
     let document = mmcif::parse_str(&text, Default::default()).unwrap();
-    let selections = StructureSetInterpretOptions::default()
-        .with_conformations(Some(
+    let selections = StructureSetInterpretOptions {
+        conformations: Some(
             ["A", "B"]
                 .map(|label| AltLocPolicy::SelectLabel(label.into()))
                 .to_vec(),
-        ))
-        .unwrap();
+        ),
+        ..StructureSetInterpretOptions::default()
+    };
     let interpretation = document.interpret_structure_set(selections).unwrap();
     assert_eq!(interpretation.reports().len(), 2);
     assert!(interpretation
         .reports()
         .iter()
-        .all(|report| !report.alternate_locations().is_empty()));
+        .all(|report| !report.alternate_locations.is_empty()));
     assert_ne!(interpretation.reports()[0], interpretation.reports()[1]);
     assert_eq!(interpretation.provenance().len(), 2);
     assert_ne!(
@@ -878,13 +878,14 @@ fn structure_sets_keep_every_geometry_time_step_and_field() {
 fn sourced_structure_sets_keep_one_provenance_per_geometry() {
     let text = std::fs::read_to_string(fixture("mmcif/1AKE.cif")).unwrap();
     let document = mmcif::parse_str(&text, Default::default()).unwrap();
-    let selections = StructureSetInterpretOptions::default()
-        .with_conformations(Some(
+    let selections = StructureSetInterpretOptions {
+        conformations: Some(
             ["A", "B"]
                 .map(|label| AltLocPolicy::SelectLabel(label.into()))
                 .to_vec(),
-        ))
-        .unwrap();
+        ),
+        ..StructureSetInterpretOptions::default()
+    };
     let conformations = document.interpret_structure_set(selections).unwrap();
     let bytes = native::write(&conformations, NativeWriteOptions::default())
         .unwrap()
@@ -1178,7 +1179,10 @@ fn geometry_steps_and_own_properties_keep_cells_and_values() {
         .0;
     let decoded = native::read(bytes.as_slice(), NativeReadOptions::default()).unwrap();
     assert_eq!(decoded.kind(), NativeKind::StructureSet);
-    let limited = NativeReadOptions::default().with_max_items(3).unwrap();
+    let limited = NativeReadOptions {
+        max_items: 3,
+        ..NativeReadOptions::default()
+    };
     let error = native::read(bytes.as_slice(), limited).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     for len in 0..bytes.len() {
@@ -1427,17 +1431,24 @@ fn limits_bound_declared_counts_before_allocation() {
         .0;
     let cases = [
         (
-            NativeReadOptions::default().with_max_atoms(4).unwrap(),
+            NativeReadOptions {
+                max_atoms: 4,
+                ..NativeReadOptions::default()
+            },
             Resource::Atoms,
         ),
         (
-            NativeReadOptions::default().with_max_bonds(1).unwrap(),
+            NativeReadOptions {
+                max_bonds: 1,
+                ..NativeReadOptions::default()
+            },
             Resource::Bonds,
         ),
         (
-            NativeReadOptions::default()
-                .with_max_input_bytes(64)
-                .unwrap(),
+            NativeReadOptions {
+                max_input_bytes: 64,
+                ..NativeReadOptions::default()
+            },
             Resource::InputBytes,
         ),
     ];
@@ -1457,7 +1468,14 @@ fn limits_bound_declared_counts_before_allocation() {
     huge[21..25].copy_from_slice(&u32::MAX.to_le_bytes());
     let error = native::read(huge.as_slice(), NativeReadOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
-    assert!(NativeReadOptions::default().with_max_items(0).is_err());
+    assert!(native::read(
+        huge.as_slice(),
+        NativeReadOptions {
+            max_items: 0,
+            ..NativeReadOptions::default()
+        }
+    )
+    .is_err());
 }
 
 #[test]
@@ -1568,13 +1586,19 @@ fn hierarchy_nodes_count_against_items_not_atoms() {
         .0;
     // Three atoms in three chains and residues: the atom limit does not
     // bound hierarchy nodes.
-    let options = NativeReadOptions::default().with_max_atoms(3).unwrap();
+    let options = NativeReadOptions {
+        max_atoms: 3,
+        ..NativeReadOptions::default()
+    };
     let decoded = native::read(bytes.as_slice(), options)
         .unwrap()
         .into_topology()
         .unwrap();
     assert_same_topology(&decoded, &topology);
-    let options = NativeReadOptions::default().with_max_items(2).unwrap();
+    let options = NativeReadOptions {
+        max_items: 2,
+        ..NativeReadOptions::default()
+    };
     let error = native::read(bytes.as_slice(), options).unwrap_err();
     assert_eq!(
         error.limit_exceeded().map(|limit| limit.resource()),
@@ -1610,9 +1634,9 @@ fn an_empty_sourced_structure_set_reads_back_sourced() {
 #[test]
 fn the_default_read_limits_are_the_documented_ones() {
     let options = NativeReadOptions::default();
-    assert_eq!(options.max_input_bytes(), 64 << 30);
-    assert_eq!(options.max_atoms(), 100_000_000);
-    assert_eq!(options.max_bonds(), 200_000_000);
-    assert_eq!(options.max_items(), 100_000_000);
-    assert_eq!(options.max_string_bytes(), 1 << 20);
+    assert_eq!(options.max_input_bytes, 64 << 30);
+    assert_eq!(options.max_atoms, 100_000_000);
+    assert_eq!(options.max_bonds, 200_000_000);
+    assert_eq!(options.max_items, 100_000_000);
+    assert_eq!(options.max_string_bytes, 1 << 20);
 }

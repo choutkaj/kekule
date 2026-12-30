@@ -45,81 +45,41 @@ impl AssemblyStructure {
 /// [`Assembly::to_structure`](super::Assembly::to_structure).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyReport {
-    pub(super) cut_bonds: Vec<AssemblyCut>,
-    pub(super) lost_stereo: Vec<AssemblyStereoLoss>,
-    pub(super) created_bonds: Vec<AssemblyBond>,
-}
-
-impl AssemblyReport {
     /// The source bonds a copy lost because no copy under its operation
     /// holds the partner, in copy order. Its atom with a fixed hydrogen count
     /// took a hydrogen in the bond's place.
-    pub fn cut_bonds(&self) -> &[AssemblyCut] {
-        &self.cut_bonds
-    }
-
+    pub cut_bonds: Vec<AssemblyCut>,
     /// The source stereo elements a copy lost because they name atoms of
     /// chains outside its generator, in copy order.
-    pub fn lost_stereo(&self) -> &[AssemblyStereoLoss] {
-        &self.lost_stereo
-    }
-
+    pub lost_stereo: Vec<AssemblyStereoLoss>,
     /// The disulfides formed between copies, nearest first.
-    pub fn created_bonds(&self) -> &[AssemblyBond] {
-        &self.created_bonds
-    }
+    pub created_bonds: Vec<AssemblyBond>,
 }
 
 /// A source bond one copy of an assembly lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyCut {
-    pub(super) bond: BondIndex,
-    pub(super) operation: String,
-}
-
-impl AssemblyCut {
     /// The bond in the source structure.
-    pub const fn bond(&self) -> BondIndex {
-        self.bond
-    }
-
+    pub bond: BondIndex,
     /// The name of the operation that placed the copy; see
     /// [`AssemblyOperation::name`](super::AssemblyOperation::name).
-    pub fn operation(&self) -> &str {
-        &self.operation
-    }
+    pub operation: String,
 }
 
 /// A source stereo element one copy of an assembly lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyStereoLoss {
-    pub(super) atoms: Vec<AtomIndex>,
-    pub(super) operation: String,
-}
-
-impl AssemblyStereoLoss {
     /// The element's focus in the source structure: a tetrahedral center,
     /// or the two atoms of a double bond or axis.
-    pub fn atoms(&self) -> &[AtomIndex] {
-        &self.atoms
-    }
-
+    pub atoms: Vec<AtomIndex>,
     /// The name of the operation that placed the copy; see
     /// [`AssemblyOperation::name`](super::AssemblyOperation::name).
-    pub fn operation(&self) -> &str {
-        &self.operation
-    }
+    pub operation: String,
 }
 
 /// A bond building an assembly created between copies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AssemblyBond {
-    pub(super) atoms: [AtomIndex; 2],
-}
-
-impl AssemblyBond {
     /// The bonded atoms in the assembly.
-    pub const fn atoms(&self) -> [AtomIndex; 2] {
-        self.atoms
-    }
+    pub atoms: [AtomIndex; 2],
 }

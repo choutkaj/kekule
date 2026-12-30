@@ -41,8 +41,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Retain one complete reference before the reusable input buffer advances.
     let reference = buffer.clone();
     let atoms = AtomSelection::all(topology.clone());
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
-        .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float64));
+    let options = TrajectoryWriteOptions {
+        trr_options: TrrWriteOptions {
+            precision: TrrScalarPrecision::Float64,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
+    };
     let mut writer = create_trajectory_writer(output, topology.clone(), options)?;
     let mut index = 0;
     loop {
@@ -52,7 +57,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             &atoms,
             Default::default(),
         )?;
-        buffer.apply_rigid_transform(&alignment.transform())?;
+        buffer.apply_rigid_transform(&alignment.transform)?;
         writer.write_frame(StructureView::new(&topology, &buffer)?)?;
         index += 1;
         if !reader.read_next(&mut buffer)? {

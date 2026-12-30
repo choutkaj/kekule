@@ -12,7 +12,6 @@ use crate::topology::polymer::PolymerKind;
 ///
 /// A gap of `k` monomers costs `open + k · extend`, as BLAST counts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum SequenceScoring {
     /// BLOSUM62 substitution scores, gap open 11 and extend 1, the BLASTp
     /// defaults. Two peptide chains take it.

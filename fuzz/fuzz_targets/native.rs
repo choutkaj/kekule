@@ -3,8 +3,8 @@ use kekule::mmcif::{MmcifBlockSource, MmcifWriteOptions};
 use kekule::molfile::{MolfileWriteOptions, MolfileWriteVersion};
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
 use kekule::pdb::PdbSource;
-use kekule::smiles::SmilesWriteOptions;
 use kekule::perception::{Perceived, Perception};
+use kekule::smiles::SmilesWriteOptions;
 use kekule::stereo::{cip, cleanup, StereoSearchOptions};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::Topology;
@@ -18,7 +18,6 @@ fn encode(object: &NativeObject) -> Option<Vec<u8>> {
         NativeObject::SourcedStructure(value) => native::write(value.as_ref(), options),
         NativeObject::StructureSet(value) => native::write(value.as_ref(), options),
         NativeObject::SourcedStructureSet(value) => native::write(value.as_ref(), options),
-        _ => return None,
     };
     Some(bytes.expect("a decoded object encodes").0)
 }
@@ -31,7 +30,6 @@ fn topology(object: &NativeObject) -> Option<&Topology> {
         NativeObject::SourcedStructure(value) => value.structure().topology(),
         NativeObject::StructureSet(value) => value.topology(),
         NativeObject::SourcedStructureSet(value) => value.structure_set().topology(),
-        _ => return None,
     })
 }
 
@@ -44,7 +42,10 @@ fn exercise(molecule: &Topology) {
     for version in [MolfileWriteVersion::V2000, MolfileWriteVersion::V3000] {
         let _ = kekule::molfile::write(
             molecule,
-            MolfileWriteOptions::default().with_version(version),
+            MolfileWriteOptions {
+                version,
+                ..MolfileWriteOptions::default()
+            },
         );
     }
     let _ = cleanup::detect_stereo_candidates(molecule, Default::default());
@@ -82,17 +83,13 @@ where
 }
 
 fuzz_target!(|data: &[u8]| {
-    let options = NativeReadOptions::default()
-        .with_max_input_bytes(1 << 16)
-        .expect("positive fuzz bounds")
-        .with_max_atoms(4096)
-        .expect("positive fuzz bounds")
-        .with_max_bonds(8192)
-        .expect("positive fuzz bounds")
-        .with_max_items(256)
-        .expect("positive fuzz bounds")
-        .with_max_string_bytes(256)
-        .expect("positive fuzz bounds");
+    let options = NativeReadOptions {
+        max_input_bytes: 1 << 16,
+        max_atoms: 4096,
+        max_bonds: 8192,
+        max_items: 256,
+        max_string_bytes: 256,
+    };
     let mut input = data;
     let Ok(object) = native::read(&mut input, options) else {
         return;
@@ -117,7 +114,6 @@ fuzz_target!(|data: &[u8]| {
         NativeObject::StructureSet(value) => write_structure(value.as_ref()),
         NativeObject::SourcedStructureSet(value) => write_structure(value.as_ref()),
         NativeObject::Topology(value) => write_at_origin(value),
-        _ => {}
     }
     if let Some(topology) = topology(&object) {
         exercise_topology(topology);

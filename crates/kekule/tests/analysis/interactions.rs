@@ -38,7 +38,7 @@ fn label(topology: &Topology, atom: AtomIndex) -> String {
 }
 
 fn labels(topology: &Topology, end: &InteractionEnd) -> String {
-    end.atoms()
+    end.atoms
         .iter()
         .map(|&atom| label(topology, atom))
         .collect::<Vec<_>>()
@@ -51,7 +51,7 @@ type Found = Vec<(InteractionKind, String, String, Interaction)>;
 /// whose every molecule perceives.
 fn of_ligand(structure: &Structure, ligand: &str) -> Found {
     let topology = structure.shared_topology();
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let unperceived = features
         .unperceived_molecules()
         .iter()
@@ -80,9 +80,9 @@ fn of_ligand(structure: &Structure, ligand: &str) -> Found {
         .iter()
         .map(|interaction| {
             (
-                interaction.kind(),
-                labels(&topology, interaction.first()),
-                labels(&topology, interaction.second()),
+                interaction.kind,
+                labels(&topology, &interaction.first),
+                labels(&topology, &interaction.second),
                 interaction.clone(),
             )
         })
@@ -109,7 +109,7 @@ fn expect<'a>(
         summary(found)
     );
     let interaction = &matches[0].3;
-    let measured = interaction.distance().as_angstrom();
+    let measured = interaction.distance.as_angstrom();
     assert!(
         (measured - distance).abs() < 5e-4,
         "{kind} {first} -- {second}: {measured}"
@@ -126,7 +126,7 @@ fn summary(found: &[(InteractionKind, String, String, Interaction)]) -> Vec<Stri
 }
 
 fn angle(interaction: &Interaction, index: usize) -> f64 {
-    interaction.angles().nth(index).unwrap().1.as_degrees()
+    interaction.angles[index].1.as_degrees()
 }
 
 #[test]
@@ -140,8 +140,8 @@ fn kras_g12c_inhibitor_9uoh() {
     let lysine = expect(&found, HydrogenBond, "A1L9E203:O43", "LYS16:NZ", 2.6464);
     // CE–NZ…O at the donor, which has no explicit hydrogens.
     assert!((angle(lysine, 0) - 102.017).abs() < 1e-3);
-    assert_eq!(lysine.second().role(), InteractionRole::Donor);
-    assert!(lysine.second().hydrogen().is_none());
+    assert_eq!(lysine.second.role, InteractionRole::Donor);
+    assert!(lysine.second.hydrogen.is_none());
     let tyrosine = expect(
         &found,
         PiStackingTShaped,
@@ -212,7 +212,7 @@ fn acetylcholinesterase_tacrine_1acj() {
         3.7682,
     );
     assert!((angle(phenylalanine, 0) - 22.737).abs() < 1e-3);
-    let offset = phenylalanine.offset().unwrap().as_angstrom();
+    let offset = phenylalanine.offset.unwrap().as_angstrom();
     assert!((offset - 0.2602).abs() < 1e-4);
     assert!(found.iter().any(|(kind, _, ring, _)| {
         *kind == InteractionKind::PiStackingParallel && ring.starts_with("TRP84:")
@@ -270,7 +270,7 @@ fn hydrophobic_contacts_do_not_depend_on_reporting_pi_stacking() {
     // contacts alone still drops the contacts between those rings.
     let structure = load("1ACJ");
     let topology = structure.shared_topology();
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let tacrine = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
         topology
             .residue_of(atom)
@@ -278,20 +278,20 @@ fn hydrophobic_contacts_do_not_depend_on_reporting_pi_stacking() {
     });
     let all = AtomSelection::all(Arc::clone(&topology));
     let defaults = InteractionCriteria::default();
-    let alone = defaults
-        .with_hydrogen_bond(defaults.hydrogen_bond().with_enabled(false))
-        .with_salt_bridge(defaults.salt_bridge().with_enabled(false))
-        .with_pi_stacking(defaults.pi_stacking().with_enabled(false))
-        .with_cation_pi(defaults.cation_pi().with_enabled(false))
-        .with_halogen_bond(defaults.halogen_bond().with_enabled(false))
-        .with_metal_coordination(defaults.metal_coordination().with_enabled(false));
+    let mut alone = defaults;
+    alone.hydrogen_bond.enabled = false;
+    alone.salt_bridge.enabled = false;
+    alone.pi_stacking.enabled = false;
+    alone.cation_pi.enabled = false;
+    alone.halogen_bond.enabled = false;
+    alone.metal_coordination.enabled = false;
     for (first, second) in [(&tacrine, &all), (&all, &tacrine), (&all, &all)] {
         let search = |criteria: &InteractionCriteria| {
             find_interactions_within(&features, &structure, first, second, criteria).unwrap()
         };
         let reported = search(&defaults);
         assert!(reported.interactions().iter().any(|interaction| matches!(
-            interaction.kind(),
+            interaction.kind,
             InteractionKind::PiStackingParallel | InteractionKind::PiStackingTShaped
         )));
         let contacts = |found: &kekule::interactions::Interactions| {
@@ -320,9 +320,9 @@ fn acetylcholinesterase_decamethonium_1acl() {
         "TRP84:CE3,TRP84:CZ3,TRP84:CH2,TRP84:CZ2,TRP84:CE2,TRP84:CD2",
         4.2925,
     );
-    let offset = cation.offset().unwrap().as_angstrom();
+    let offset = cation.offset.unwrap().as_angstrom();
     assert!((offset - 0.9205).abs() < 1e-4);
-    assert_eq!(cation.first().role(), InteractionRole::Cation);
+    assert_eq!(cation.first.role, InteractionRole::Cation);
     assert!(found.iter().any(|(kind, cation, ring, _)| {
         *kind == InteractionKind::CationPi && cation == "DME999:N1" && ring.starts_with("TRP279:")
     }));
@@ -376,7 +376,7 @@ fn split_structures_give_the_same_interactions() {
     // 9UOH's inhibitor and everything else, as one structure and as two.
     let structure = load("9UOH");
     let topology = structure.shared_topology();
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let ligand = AtomSelection::from_predicate(Arc::clone(&topology), |topology, atom, _| {
         topology
             .residue_of(atom)
@@ -390,8 +390,8 @@ fn split_structures_give_the_same_interactions() {
     let ligand_structure = structure.subset(&ligand).unwrap();
     let rest_structure = structure.subset(&rest).unwrap();
     let (ligand_features, rest_features) = (
-        InteractionFeatures::new(ligand_structure.shared_topology()),
-        InteractionFeatures::new(rest_structure.shared_topology()),
+        InteractionFeatures::new(ligand_structure.shared_topology(), None).unwrap(),
+        InteractionFeatures::new(rest_structure.shared_topology(), None).unwrap(),
     );
     let (ligand_atoms, rest_atoms) = (
         AtomSelection::all(ligand_structure.shared_topology()),
@@ -413,13 +413,14 @@ fn split_structures_give_the_same_interactions() {
     };
     let key = |interaction: &Interaction, first: &[AtomIndex], second: &[AtomIndex]| {
         (
-            interaction.kind(),
+            interaction.kind,
             first.to_vec(),
             second.to_vec(),
-            interaction.distance().as_angstrom(),
+            interaction.distance.as_angstrom(),
             interaction
-                .angles()
-                .map(|(kind, value)| (kind, value.as_degrees()))
+                .angles
+                .iter()
+                .map(|&(kind, value)| (kind, value.as_degrees()))
                 .collect::<Vec<_>>(),
         )
     };
@@ -429,8 +430,8 @@ fn split_structures_give_the_same_interactions() {
         .map(|interaction| {
             key(
                 interaction,
-                interaction.first().atoms(),
-                interaction.second().atoms(),
+                &interaction.first.atoms,
+                &interaction.second.atoms,
             )
         })
         .collect::<Vec<_>>();
@@ -440,8 +441,8 @@ fn split_structures_give_the_same_interactions() {
         .map(|interaction| {
             key(
                 interaction,
-                &source(&ligand, interaction.first().atoms()),
-                &source(&rest, interaction.second().atoms()),
+                &source(&ligand, &interaction.first.atoms),
+                &source(&rest, &interaction.second.atoms),
             )
         })
         .collect::<Vec<_>>();

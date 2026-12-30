@@ -276,7 +276,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_refuses_degenerate
         [[x, 0.2, 0.2], [x + 0.2, 0.2, 0.2], [x, 0.4, 0.2]]
     });
     for index in 0..expected.len() {
-        assert!(reports.alignment(index).unwrap().rmsd().as_nm() < 1.0e-12);
+        assert!(reports.alignment(index).unwrap().rmsd.as_nm() < 1.0e-12);
         // The fitted rotation is the identity to rounding, so the cell is
         // the unit cube still.
         assert_cell(&expected, index, [X, Y, Z]);
@@ -292,7 +292,7 @@ fn superposition_streams_the_same_transforms_and_metadata_and_refuses_degenerate
         )
         .unwrap();
         assert_eq!(&report, reports.alignment(index).unwrap());
-        buffer.apply_rigid_transform(&report.transform()).unwrap();
+        buffer.apply_rigid_transform(&report.transform).unwrap();
         assert_eq!(buffer, expected.geometries()[index]);
     }
     let mut buffer = frame_of(&set, 1);
@@ -334,7 +334,10 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
             .map(|(a, b)| (moving.atom_ids().nth(a).unwrap(), reference_ids[b])),
     )
     .unwrap();
-    let options = AlignmentOptions::default().with_weighting(Weighting::Explicit(&[4.0, 1.0, 2.0]));
+    let options = AlignmentOptions {
+        weighting: Weighting::Explicit(&[4.0, 1.0, 2.0]),
+        ..Default::default()
+    };
     let mut loaded = set.clone();
     superpose(&mut loaded, &reference, &correspondence, options).unwrap();
     // Every whole frame is frame 0 translated, and the paired reference
@@ -358,9 +361,7 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
             options,
         )
         .unwrap();
-        buffer
-            .apply_rigid_transform(&alignment.transform())
-            .unwrap();
+        buffer.apply_rigid_transform(&alignment.transform).unwrap();
         assert_eq!(buffer, loaded.geometries()[index]);
         assert_eq!(buffer.properties(), source.properties());
         assert_eq!((buffer.time(), buffer.step()), (time, step));

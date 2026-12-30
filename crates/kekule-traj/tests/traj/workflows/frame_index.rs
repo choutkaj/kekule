@@ -101,7 +101,10 @@ fn reopen(
     open_indexed_trajectory(
         path,
         Arc::clone(topology),
-        TrajectoryOpenOptions::default().with_frame_index(bytes),
+        TrajectoryOpenOptions {
+            frame_index: Some(bytes.into()),
+            ..Default::default()
+        },
     )
 }
 
@@ -109,7 +112,7 @@ fn reopen(
 fn scanned(reader: &IndexedFileTrajectoryReader) -> bool {
     reader
         .open_report()
-        .notes()
+        .notes
         .iter()
         .any(|note| matches!(note, TrajectoryOpenNote::IndexVerified(_)))
 }
@@ -221,7 +224,7 @@ fn exported_indexes_reopen_every_format_with_identical_frames_and_metadata() {
         assert_eq!(steps.last().unwrap().completed(), size);
 
         let index = built.to_frame_index();
-        assert_eq!(index.format(), built.metadata().format());
+        assert_eq!(index.format(), built.metadata().format);
         assert_eq!(index.frame_count(), expected.len());
         assert_eq!(index.fingerprint().byte_count(), size);
         assert_eq!(
@@ -247,7 +250,7 @@ fn exported_indexes_reopen_every_format_with_identical_frames_and_metadata() {
         assert_eq!(reopened.metadata(), built.metadata(), "{name}");
         assert_eq!(reopened.to_frame_index(), index);
         assert_eq!(
-            reopened.open_report().notes(),
+            reopened.open_report().notes,
             [TrajectoryOpenNote::IndexImported {
                 format: index.format(),
                 appended_frames: 0,
@@ -298,7 +301,7 @@ fn an_index_of_a_changed_or_different_file_is_ignored() {
     // Another format.
     ignored(&trr, &trr_topology);
     let reopened = reopen(&trr, &trr_topology, &bytes).unwrap();
-    assert_eq!(reopened.metadata().format(), TrajectoryFormat::Trr);
+    assert_eq!(reopened.metadata().format, TrajectoryFormat::Trr);
 
     // The same content rewritten in place keeps its size; restoring the
     // modification time leaves only the content hash to notice.
@@ -387,7 +390,10 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let result = open_indexed_trajectory_with(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions::default().with_frame_index(index.to_bytes()),
+            TrajectoryOpenOptions {
+                frame_index: Some(index.to_bytes().into()),
+                ..Default::default()
+            },
             Run::new().with_progress(&record),
         );
         let mut reopened = result.unwrap();
@@ -415,7 +421,7 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         assert_eq!(frames(&mut reopened), expected, "{name}");
         assert_eq!(reopened.pending_byte_count(), 0);
         assert_eq!(
-            reopened.open_report().notes(),
+            reopened.open_report().notes,
             [TrajectoryOpenNote::IndexImported {
                 format: index.format(),
                 appended_frames: 1,
@@ -439,7 +445,10 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let strict = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions::default().with_frame_index(extended.to_bytes()),
+            TrajectoryOpenOptions {
+                frame_index: Some(extended.to_bytes().into()),
+                ..Default::default()
+            },
         );
         match name.rsplit('.').next() {
             // XYZ accepts a last line without its line break.
@@ -453,9 +462,11 @@ fn an_index_opens_the_file_grown_by_appending_and_indexes_only_the_new_frames() 
         let growing = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            TrajectoryOpenOptions::default()
-                .with_growing(true)
-                .with_frame_index(extended.to_bytes()),
+            TrajectoryOpenOptions {
+                growing: true,
+                frame_index: Some(extended.to_bytes().into()),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(growing.frame_count(), Some(expected.len()), "{name}");
@@ -673,9 +684,11 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
     let directory = Directory::new();
     let path = directory.fixture("mdanalysis-2.9.0-three-atoms.dcd");
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
-    let with_policy = |policy| {
-        TrajectoryOpenOptions::default()
-            .with_dcd_options(DcdReadOptions::default().with_time_policy(policy).unwrap())
+    let with_policy = |policy| TrajectoryOpenOptions {
+        dcd_options: DcdReadOptions {
+            time_policy: policy,
+        },
+        ..Default::default()
     };
     let timed = with_policy(DcdTimePolicy::HeaderDelta {
         unit: Time::from_fs(1.0),
@@ -694,7 +707,10 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
     let mut reopened = open_indexed_trajectory(
         &path,
         Arc::clone(&topology),
-        timed.with_frame_index(bytes.as_slice()),
+        TrajectoryOpenOptions {
+            frame_index: Some(bytes.as_slice().into()),
+            ..timed
+        },
     )
     .unwrap();
     assert!(!scanned(&reopened));
@@ -712,7 +728,10 @@ fn dcd_indexes_record_times_under_the_header_delta_policy_they_were_built_with()
         let mut reopened = open_indexed_trajectory(
             &path,
             Arc::clone(&topology),
-            with_policy(policy).with_frame_index(bytes.as_slice()),
+            TrajectoryOpenOptions {
+                frame_index: Some(bytes.as_slice().into()),
+                ..with_policy(policy)
+            },
         )
         .unwrap();
         assert!(scanned(&reopened));
@@ -731,7 +750,10 @@ fn opening_from_an_index_respects_the_index_limits() {
     let index = open_indexed_trajectory(&path, Arc::clone(&topology), Default::default())
         .unwrap()
         .to_frame_index();
-    let limits = TrajectoryIoLimits::default().with_max_index_entries(index.frame_count() - 1);
+    let limits = TrajectoryIoLimits {
+        max_index_entries: index.frame_count() - 1,
+        ..Default::default()
+    };
     assert_eq!(
         kind(TrajectoryFrameIndex::from_bytes(&index.to_bytes(), &limits)),
         TrajectoryIoErrorKind::LimitExceeded
@@ -739,9 +761,11 @@ fn opening_from_an_index_respects_the_index_limits() {
     let error = open_indexed_trajectory(
         &path,
         topology,
-        TrajectoryOpenOptions::default()
-            .with_limits(limits)
-            .with_frame_index(index.to_bytes()),
+        TrajectoryOpenOptions {
+            limits,
+            frame_index: Some(index.to_bytes().into()),
+            ..Default::default()
+        },
     )
     .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::LimitExceeded);
@@ -804,12 +828,14 @@ fn mixed_precision_trr(path: &Path) -> Arc<Topology> {
         let mut writer = TrrWriter::new(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions::from(
-                TrrWriteOptions::default()
-                    .with_precision(precision)
-                    .with_lambda_policy(TrrLambdaPolicy::RequireZero),
-            )
-            .with_source_label("mixed.trr"),
+            TrajectoryWriteOptions {
+                source_label: Some("mixed.trr".into()),
+                ..TrajectoryWriteOptions::from(TrrWriteOptions {
+                    precision,
+                    lambda_policy: TrrLambdaPolicy::RequireZero,
+                    ..Default::default()
+                })
+            },
         )
         .unwrap();
         let mut frame =
@@ -835,11 +861,11 @@ fn trr_indexes_keep_mixed_precision_and_verify_it_per_frame() {
     let mixed = CoordinateEncoding::Lossless {
         precision: ScalarPrecision::Mixed,
     };
-    assert_eq!(built.metadata().coordinate_encoding(), mixed);
+    assert_eq!(built.metadata().coordinate_encoding, mixed);
     let bytes = built.to_frame_index().to_bytes();
     assert_eq!(bytes[13] & 1, 1);
     let mut reopened = reopen(&path, &topology, &bytes).unwrap();
-    assert_eq!(reopened.metadata().coordinate_encoding(), mixed);
+    assert_eq!(reopened.metadata().coordinate_encoding, mixed);
     assert_eq!(frames(&mut reopened), expected);
 
     // An index claiming uniform width rejects the f64 frame.

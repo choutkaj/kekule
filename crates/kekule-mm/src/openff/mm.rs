@@ -97,14 +97,14 @@ impl ParameterizedTopology {
 
     fn lower(&self) -> Result<MmSystem, ConversionFault> {
         let settings = self.nonbonded_settings();
-        if settings.vdw_nonperiodic_method() != VdwMethod::NoCutoff {
+        if settings.vdw_nonperiodic_method != VdwMethod::NoCutoff {
             return Err(ConversionFault::UnsupportedVdwMethod(
-                settings.vdw_nonperiodic_method(),
+                settings.vdw_nonperiodic_method,
             ));
         }
-        if settings.electrostatics_nonperiodic_method() != ElectrostaticsMethod::Coulomb {
+        if settings.electrostatics_nonperiodic_method != ElectrostaticsMethod::Coulomb {
             return Err(ConversionFault::UnsupportedElectrostaticsMethod(
-                settings.electrostatics_nonperiodic_method(),
+                settings.electrostatics_nonperiodic_method,
             ));
         }
         let mut bonds = Vec::with_capacity(self.bonds().len());

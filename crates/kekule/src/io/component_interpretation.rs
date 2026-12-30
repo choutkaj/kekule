@@ -27,7 +27,6 @@ use crate::io::{finish_draft, localize_source_aromatic_bonds};
 
 /// Which coordinates [`Component::interpret`] gives the structure.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ComponentCoordinatePreference {
     /// The ideal coordinates.
     Ideal,
@@ -42,22 +41,9 @@ pub enum ComponentCoordinatePreference {
 /// Options of [`Component::interpret`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ComponentInterpretOptions {
-    coordinates: ComponentCoordinatePreference,
-}
-
-impl ComponentInterpretOptions {
     /// Which coordinates the structure takes; the ideal ones, else the model
     /// ones, by default.
-    pub const fn coordinates(&self) -> ComponentCoordinatePreference {
-        self.coordinates
-    }
-
-    /// Sets [`Self::coordinates`].
-    #[must_use]
-    pub const fn with_coordinates(mut self, coordinates: ComponentCoordinatePreference) -> Self {
-        self.coordinates = coordinates;
-        self
-    }
+    pub coordinates: ComponentCoordinatePreference,
 }
 
 /// What [`Component::interpret`] found, in its own words until it is an
@@ -235,24 +221,14 @@ impl fmt::Display for Names<'_> {
 /// What [`Component::interpret`] chose and found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComponentInterpretationReport {
-    coordinates: ComponentCoordinates,
-    issues: Vec<Issue>,
-}
-
-impl ComponentInterpretationReport {
     /// The coordinates the structure has.
-    pub const fn coordinates(&self) -> ComponentCoordinates {
-        self.coordinates
-    }
-
+    pub coordinates: ComponentCoordinates,
     /// The atoms without ideal coordinates when the structure has the model
     /// ones, unknown charges, changed charges in dictionary order, an
     /// unsupported valence, then stereo mismatches in dictionary order of
     /// atoms and then bonds. Atoms are named by their dense index, which is
     /// their dictionary order.
-    pub fn issues(&self) -> &[Issue] {
-        &self.issues
-    }
+    pub issues: Vec<Issue>,
 }
 
 /// A dictionary entry interpreted as a structure, with its report.
@@ -276,8 +252,8 @@ impl ComponentInterpretationReport {
 ///
 /// let alanine = ComponentLibrary::bundled().get("ALA").expect("bundled");
 /// let interpretation = alanine.interpret(Default::default())?;
-/// assert_eq!(interpretation.report().coordinates(), ComponentCoordinates::Ideal);
-/// assert!(interpretation.report().issues().is_empty());
+/// assert_eq!(interpretation.report().coordinates, ComponentCoordinates::Ideal);
+/// assert!(interpretation.report().issues.is_empty());
 /// assert_eq!(interpretation.structure().atom_count(), 13);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```

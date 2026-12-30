@@ -99,14 +99,19 @@ fn mmcif_interpretation_stops_once_cancellation_is_requested() {
     let document = mmcif::parse_str(ADENYLATE_KINASE_CIF, Default::default()).unwrap();
     assert_cancellable(
         |cancellation| {
-            document.interpret(StructureInterpretOptions::default().with_cancellation(cancellation))
+            document.interpret(StructureInterpretOptions {
+                cancellation,
+                ..StructureInterpretOptions::default()
+            })
         },
         same_interpretation,
     );
     assert_cancellable(
         |cancellation| {
-            document.blocks()[0]
-                .interpret(StructureInterpretOptions::default().with_cancellation(cancellation))
+            document.blocks()[0].interpret(StructureInterpretOptions {
+                cancellation,
+                ..StructureInterpretOptions::default()
+            })
         },
         same_interpretation,
     );
@@ -126,17 +131,19 @@ fn mmcif_structure_set_interpretation_stops_once_cancellation_is_requested() {
     }
     assert_cancellable(
         |cancellation| {
-            document.interpret_structure_set(
-                StructureSetInterpretOptions::default().with_cancellation(cancellation),
-            )
+            document.interpret_structure_set(StructureSetInterpretOptions {
+                cancellation,
+                ..StructureSetInterpretOptions::default()
+            })
         },
         same_structure_set,
     );
     assert_cancellable(
         |cancellation| {
-            document.blocks()[0].interpret_structure_set(
-                StructureSetInterpretOptions::default().with_cancellation(cancellation),
-            )
+            document.blocks()[0].interpret_structure_set(StructureSetInterpretOptions {
+                cancellation,
+                ..StructureSetInterpretOptions::default()
+            })
         },
         same_structure_set,
     );
@@ -147,15 +154,19 @@ fn pdb_interpretation_stops_once_cancellation_is_requested() {
     let document = pdb::parse_str(ADENYLATE_KINASE_PDB, Default::default()).unwrap();
     assert_cancellable(
         |cancellation| {
-            document.interpret(StructureInterpretOptions::default().with_cancellation(cancellation))
+            document.interpret(StructureInterpretOptions {
+                cancellation,
+                ..StructureInterpretOptions::default()
+            })
         },
         same_interpretation,
     );
     assert_cancellable(
         |cancellation| {
-            document.interpret_structure_set(
-                StructureSetInterpretOptions::default().with_cancellation(cancellation),
-            )
+            document.interpret_structure_set(StructureSetInterpretOptions {
+                cancellation,
+                ..StructureSetInterpretOptions::default()
+            })
         },
         same_structure_set,
     );
@@ -167,7 +178,10 @@ fn pdb_interpretation_stops_once_cancellation_is_requested() {
     );
     let (cancellation, _) = requested_after(1);
     let error = document
-        .interpret(StructureInterpretOptions::default().with_cancellation(Some(cancellation)))
+        .interpret(StructureInterpretOptions {
+            cancellation: Some(cancellation),
+            ..StructureInterpretOptions::default()
+        })
         .unwrap_err();
     assert_eq!(error.format(), kekule::diagnostics::Format::Pdb);
 }
@@ -205,13 +219,19 @@ _atom_site.Cartn_z
     let document = mmcif::parse_str(&text, Default::default()).unwrap();
     let (never, polls) = requested_after(usize::MAX);
     document
-        .interpret(StructureInterpretOptions::default().with_cancellation(Some(never)))
+        .interpret(StructureInterpretOptions {
+            cancellation: Some(never),
+            ..StructureInterpretOptions::default()
+        })
         .unwrap();
     let polls = polls.load(Ordering::Relaxed);
     assert!(polls >= SITES, "interpretation polled only {polls} times");
     assert_cancellable(
         |cancellation| {
-            document.interpret(StructureInterpretOptions::default().with_cancellation(cancellation))
+            document.interpret(StructureInterpretOptions {
+                cancellation,
+                ..StructureInterpretOptions::default()
+            })
         },
         same_interpretation,
     );
@@ -231,18 +251,26 @@ fn options_with_a_cancellation_keep_their_auto_traits() {
 #[test]
 fn cancellation_is_an_identity_option() {
     let (cancellation, _) = requested_after(usize::MAX);
-    let options =
-        StructureInterpretOptions::default().with_cancellation(Some(cancellation.clone()));
-    assert_eq!(options.cancellation(), Some(&cancellation));
+    let options = StructureInterpretOptions {
+        cancellation: Some(cancellation.clone()),
+        ..StructureInterpretOptions::default()
+    };
+    assert_eq!(options.cancellation.as_ref(), Some(&cancellation));
     assert_eq!(
         options,
-        StructureInterpretOptions::default().with_cancellation(Some(cancellation))
+        StructureInterpretOptions {
+            cancellation: Some(cancellation),
+            ..StructureInterpretOptions::default()
+        }
     );
     let (other, _) = requested_after(usize::MAX);
     assert_ne!(
         options,
-        StructureInterpretOptions::default().with_cancellation(Some(other))
+        StructureInterpretOptions {
+            cancellation: Some(other),
+            ..StructureInterpretOptions::default()
+        }
     );
-    assert_eq!(StructureInterpretOptions::default().cancellation(), None);
-    assert_eq!(StructureSetInterpretOptions::default().cancellation(), None);
+    assert_eq!(StructureInterpretOptions::default().cancellation, None);
+    assert_eq!(StructureSetInterpretOptions::default().cancellation, None);
 }

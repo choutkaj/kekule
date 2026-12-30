@@ -99,7 +99,7 @@ current layout. The layout and its version change whenever the index needs
 to; no host keeps an index as data.
 
 `open_indexed_trajectory` takes the cached bytes from
-`TrajectoryOpenOptions::with_frame_index`. It uses them when they fit the
+`TrajectoryOpenOptions::frame_index`. It uses them when they fit the
 file and the open options. Otherwise it scans the file, as it does without
 them: opening never reports the cache as an error.
 An index does not fit when it has another version, its bytes are damaged,

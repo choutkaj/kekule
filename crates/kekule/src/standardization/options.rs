@@ -1,6 +1,5 @@
 /// One step of [`standardize`](super::standardize).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum StandardizationStep {
     /// Writes functional groups one way, by the
     /// [`NormalizationRule`](super::NormalizationRule)s: nitro groups,
@@ -44,10 +43,20 @@ named_enum! {
 /// then normalize and reionize what neutralizing left.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandardizationOptions {
-    steps: Vec<StandardizationStep>,
-    neutralize_all: bool,
-    protonation_only: bool,
-    prefer_organic: bool,
+    /// The steps, in the order they run. A step may appear more than once.
+    pub steps: Vec<StandardizationStep>,
+    /// Whether [`StandardizationStep::Neutralize`] removes every charge that
+    /// adding or removing hydrogens can remove, even when the total charge
+    /// moves away from zero.
+    pub neutralize_all: bool,
+    /// Whether [`StandardizationStep::Neutralize`] only adds and removes
+    /// protons. Without it, a borohydride loses a hydride and a carbocation
+    /// that has a hydrogen, such as `C[CH+]C`, gains one. A carbocation
+    /// without, such as a triarylmethyl dye, always stays.
+    pub protonation_only: bool,
+    /// Whether [`StandardizationStep::KeepLargestFragment`] prefers any
+    /// component with a carbon atom to one without.
+    pub prefer_organic: bool,
 }
 
 impl Default for StandardizationOptions {
@@ -67,61 +76,5 @@ impl Default for StandardizationOptions {
             protonation_only: false,
             prefer_organic: false,
         }
-    }
-}
-
-impl StandardizationOptions {
-    /// The steps, in the order they run.
-    pub fn steps(&self) -> &[StandardizationStep] {
-        &self.steps
-    }
-
-    /// Sets [`Self::steps`]. A step may appear more than once.
-    #[must_use]
-    pub fn with_steps(mut self, steps: impl IntoIterator<Item = StandardizationStep>) -> Self {
-        self.steps = steps.into_iter().collect();
-        self
-    }
-
-    /// Whether [`StandardizationStep::Neutralize`] removes every charge that
-    /// adding or removing hydrogens can remove, even when the total charge
-    /// moves away from zero.
-    pub const fn neutralize_all(&self) -> bool {
-        self.neutralize_all
-    }
-
-    /// Sets [`Self::neutralize_all`].
-    #[must_use]
-    pub const fn with_neutralize_all(mut self, neutralize_all: bool) -> Self {
-        self.neutralize_all = neutralize_all;
-        self
-    }
-
-    /// Whether [`StandardizationStep::Neutralize`] only adds and removes
-    /// protons. Without it, a borohydride loses a hydride and a carbocation
-    /// that has a hydrogen, such as `C[CH+]C`, gains one. A carbocation
-    /// without, such as a triarylmethyl dye, always stays.
-    pub const fn protonation_only(&self) -> bool {
-        self.protonation_only
-    }
-
-    /// Sets [`Self::protonation_only`].
-    #[must_use]
-    pub const fn with_protonation_only(mut self, protonation_only: bool) -> Self {
-        self.protonation_only = protonation_only;
-        self
-    }
-
-    /// Whether [`StandardizationStep::KeepLargestFragment`] prefers any
-    /// component with a carbon atom to one without.
-    pub const fn prefer_organic(&self) -> bool {
-        self.prefer_organic
-    }
-
-    /// Sets [`Self::prefer_organic`].
-    #[must_use]
-    pub const fn with_prefer_organic(mut self, prefer_organic: bool) -> Self {
-        self.prefer_organic = prefer_organic;
-        self
     }
 }

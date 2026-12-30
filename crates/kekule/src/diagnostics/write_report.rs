@@ -6,7 +6,6 @@ use crate::topology::AtomIndex;
 /// What a structure writer does with state its format cannot represent, such
 /// as a periodic cell in a Molfile. Representable state is always written.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum UnrepresentablePolicy {
     /// Fail rather than write a record that silently lacks the state.
     #[default]
@@ -29,7 +28,8 @@ pub enum UnrepresentablePolicy {
 /// counts and drops zero counts, as writers do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteReport {
-    omissions: Vec<WriteOmission>,
+    /// The omissions, in the order the writer first made each kind.
+    pub omissions: Vec<WriteOmission>,
 }
 
 impl WriteReport {
@@ -38,11 +38,6 @@ impl WriteReport {
         Self {
             omissions: Vec::new(),
         }
-    }
-
-    /// The omissions, in the order the writer first made each kind.
-    pub fn omissions(&self) -> &[WriteOmission] {
-        &self.omissions
     }
 
     /// Whether the writer omitted nothing.
@@ -60,7 +55,6 @@ impl FromIterator<WriteOmission> for WriteReport {
 }
 
 /// One kind of content a writer omitted, with how much of it.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WriteOmission {
     /// Implicit-hydrogen counts of this many atoms that readers of the format

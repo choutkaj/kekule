@@ -40,7 +40,10 @@ HETATM 916 O O . DOD D . 23.194 15.839 8.222 80 A 1
 ";
 
 fn omit() -> StructureInterpretOptions {
-    StructureInterpretOptions::default().with_unknown_elements(UnknownElementPolicy::Omit)
+    StructureInterpretOptions {
+        unknown_elements: UnknownElementPolicy::Omit,
+        ..StructureInterpretOptions::default()
+    }
 }
 
 fn check(read: &StructureInterpretation, line: usize) {
@@ -54,7 +57,7 @@ fn check(read: &StructureInterpretation, line: usize) {
     assert_eq!(names, ["ALA", "DOD"]);
     let omitted = read
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| {
             issue
@@ -85,7 +88,7 @@ fn atoms_of_unknown_elements_are_left_out_on_request() {
     // The bond that named the atom is reported, not dropped.
     assert!(read
         .report()
-        .issues()
+        .issues
         .iter()
         .any(|issue| issue.message().starts_with("Partner ")
             && issue.message().contains(" is not found.")));
@@ -96,7 +99,10 @@ fn atoms_of_unknown_elements_are_left_out_on_request() {
 
     let set = StructureSetInterpretOptions::default();
     assert!(mmcif.interpret_structure_set(set.clone()).is_err());
-    let set = set.with_unknown_elements(UnknownElementPolicy::Omit);
+    let set = StructureSetInterpretOptions {
+        unknown_elements: UnknownElementPolicy::Omit,
+        ..set
+    };
     for read in [
         mmcif.interpret_structure_set(set.clone()).unwrap(),
         pdb.interpret_structure_set(set).unwrap(),

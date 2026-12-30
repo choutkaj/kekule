@@ -225,7 +225,7 @@ fn bundle_validation_fails_before_charging() {
     let p = permuted
         .assign_charges(molecule.molecule(0).unwrap())
         .unwrap();
-    for (&a, &b) in p.charges().iter().zip(expected.charges()) {
+    for (&a, &b) in p.charges.iter().zip(&expected.charges) {
         close(a, b, 1e-6);
     }
     // A malformed lookup must fail, rather than silently discard surplus charges.

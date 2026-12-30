@@ -159,8 +159,8 @@ pub(super) fn parse_v3000_ctab(
             let parsed = parse_v3000_counts(&record.body)
                 .ok_or_else(|| syntax("The COUNTS line is malformed."))?;
             for limit in [
-                LimitExceeded::check(Resource::Atoms, options.max_v3000_atoms(), parsed.atoms),
-                LimitExceeded::check(Resource::Bonds, options.max_v3000_bonds(), parsed.bonds),
+                LimitExceeded::check(Resource::Atoms, options.max_v3000_atoms, parsed.atoms),
+                LimitExceeded::check(Resource::Bonds, options.max_v3000_bonds, parsed.bonds),
             ] {
                 if let Err(limit) = limit {
                     return Err(lines
@@ -226,7 +226,7 @@ fn collect_v3000_lines(
     let limit = |index| {
         let limit = LimitExceeded::first_beyond(
             Resource::RecordBytes,
-            options.max_v3000_logical_line_bytes(),
+            options.max_v3000_logical_line_bytes,
         );
         lines
             .error(
@@ -250,7 +250,7 @@ fn collect_v3000_lines(
                 "The line does not start with \"M  V30\".",
             )
         })?;
-        if body.len() > options.max_v3000_logical_line_bytes() {
+        if body.len() > options.max_v3000_logical_line_bytes {
             return Err(limit(start));
         }
         let mut body = body.to_owned();
@@ -273,8 +273,7 @@ fn collect_v3000_lines(
                     )
                 })?
                 .trim_start();
-            if body.len().saturating_add(continuation.len())
-                > options.max_v3000_logical_line_bytes()
+            if body.len().saturating_add(continuation.len()) > options.max_v3000_logical_line_bytes
             {
                 return Err(limit(start));
             }

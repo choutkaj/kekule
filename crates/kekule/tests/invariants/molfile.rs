@@ -80,7 +80,10 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
                 "V2000",
                 molfile::write(
                     &structure,
-                    MolfileWriteOptions::default().with_version(MolfileWriteVersion::V2000),
+                    MolfileWriteOptions {
+                        version: MolfileWriteVersion::V2000,
+                        ..MolfileWriteOptions::default()
+                    },
                 )
                 .map_err(|error| error.to_string()),
             ),
@@ -88,7 +91,10 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
                 "V3000",
                 molfile::write(
                     &structure,
-                    MolfileWriteOptions::default().with_version(MolfileWriteVersion::V3000),
+                    MolfileWriteOptions {
+                        version: MolfileWriteVersion::V3000,
+                        ..MolfileWriteOptions::default()
+                    },
                 )
                 .map_err(|error| error.to_string()),
             ),

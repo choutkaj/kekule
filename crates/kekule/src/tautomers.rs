@@ -13,11 +13,11 @@
 //! let set = enumerate_tautomers(&input, &TautomerOptions::default())?;
 //! let [_, other] = set.tautomers() else { panic!("two tautomers") };
 //!
-//! assert_eq!(other.canonical_smiles(), Some("Cc1ccn[nH]1"));
+//! assert_eq!(other.canonical_smiles.as_deref(), Some("Cc1ccn[nH]1"));
 //! // Atom by atom, the input's atoms, and the hydrogen that moved.
-//! assert!(other.atom_map().iter().copied().eq(input.atom_ids().map(Some)));
-//! let moved = other.moved_hydrogens()[0];
-//! assert_eq!((moved.from().index(), moved.to().index()), (4, 5));
+//! assert!(other.atom_map.iter().copied().eq(input.atom_ids().map(Some)));
+//! let moved = other.moved_hydrogens[0];
+//! assert_eq!((moved.from.index(), moved.to.index()), (4, 5));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -40,7 +40,7 @@
 //! Des.* **2010**, 24, 521. Like RDKit, a transform reads one canonical Kekulé
 //! form of each aromatic system. RDKit only applies transforms forward. Some
 //! have no reverse, so its set can depend on the tautomer it starts from. Here
-//! every transform is also undone; [`TautomerOptions::with_reversible`]
+//! every transform is also undone; [`TautomerOptions::reversible`]
 //! restores RDKit's rule.
 //!
 //! Enumeration states which forms are related by moving hydrogens. It does not

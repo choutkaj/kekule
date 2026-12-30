@@ -257,7 +257,7 @@ fn chains_without_author_ids_read_back_under_their_own_names() {
         mmcif::write([source.structure()], MmcifWriteOptions::default()),
     ] {
         let (text, report) = written.unwrap();
-        assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+        assert!(report.omissions.is_empty(), "{:?}", report.omissions);
         assert_eq!(
             asym_entities(&text)
                 .into_iter()
@@ -435,8 +435,10 @@ fn write_edit(source: &StructureInterpretation, draft: Draft, with_report: bool)
         source
             .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
+    let mut block2 = mmcif::MmcifBlockSource::structure(&edited);
+    block2.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
     let block = if with_report {
-        mmcif::MmcifBlockSource::structure(&edited).with_provenance(std::slice::from_ref(&followed))
+        block2
     } else {
         mmcif::MmcifBlockSource::structure(&edited)
     };
@@ -599,7 +601,10 @@ fn curated(name: &str) -> StructureInterpretation {
         .unwrap();
     mmcif::parse_str(&text, Default::default())
         .unwrap()
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap()
 }
 
@@ -637,7 +642,7 @@ fn entries_write_without_their_reports() {
         let source = curated(name);
         let (text, report) =
             mmcif::write([source.structure()], MmcifWriteOptions::default()).unwrap();
-        assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+        assert!(report.omissions.is_empty(), "{:?}", report.omissions);
         assert_eq!(entity_types(&text), types, "{name}");
         let reread = read_back(&text);
         assert_eq!(reread.atom_count(), source.structure().atom_count());
@@ -1203,11 +1208,9 @@ fn a_chain_the_caller_classifies_as_non_polymer_keeps_its_links() {
             .insert(molecule.index(), EntityKind::NonPolymer)
             .unwrap();
     }
-    let (text, _) = mmcif::write(
-        [MmcifBlockSource::structure(structure).with_classifications(&classifications)],
-        MmcifWriteOptions::default(),
-    )
-    .unwrap();
+    let mut block = MmcifBlockSource::structure(structure);
+    block.entities = mmcif::MmcifEntities::Classifications(&classifications);
+    let (text, _) = mmcif::write([block], MmcifWriteOptions::default()).unwrap();
     assert_eq!(site_bonds(&read_back(&text)), site_bonds(structure));
     let places = site_values(&text, ["_atom_site.label_seq_id"])
         .into_iter()

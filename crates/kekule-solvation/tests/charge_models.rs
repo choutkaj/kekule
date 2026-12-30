@@ -58,7 +58,9 @@ fn charges_must_come_from_the_model_of_the_parameters() {
             parameters: "openff-gnn-am1bcc-1.0.0".into(),
         }
     );
-    let options = AlpbOptions::default().with_any_charge_model(true);
+    let options = AlpbOptions {
+        any_charge_model: true,
+    };
     assert!(AlpbPotential::new(&gasteiger, &ash, options).is_ok());
 }
 
@@ -115,7 +117,9 @@ fn assert_ash_takes(origin: ChargeOrigin, refused: Option<&str>) {
         parameters: "openff-gnn-am1bcc-1.0.0".into(),
     });
     assert_eq!(prepare(&charges, &ash).err(), expected);
-    let options = AlpbOptions::default().with_any_charge_model(true);
+    let options = AlpbOptions {
+        any_charge_model: true,
+    };
     assert!(AlpbPotential::new(&charges, &ash, options).is_ok());
 }
 
@@ -192,7 +196,9 @@ fn eeq_graph_charges_reproduce_the_reference() {
 
 #[test]
 fn molecules_the_model_cannot_take_are_named() {
-    let options = AlpbOptions::default().with_any_charge_model(true);
+    let options = AlpbOptions {
+        any_charge_model: true,
+    };
     let ash = AlpbParameters::ash();
 
     let implicit = topology("CO", false);
@@ -226,7 +232,9 @@ fn molecules_the_model_cannot_take_are_named() {
 fn pentavalent_nitrogen_takes_the_types_of_its_charge_separated_form() {
     // Drawn with five bonds to nitrogen, which strict valence perception
     // rejects; preparation separates its charges on a private copy.
-    let options = AlpbOptions::default().with_any_charge_model(true);
+    let options = AlpbOptions {
+        any_charge_model: true,
+    };
     let ash = AlpbParameters::ash();
     let types = |smiles: &str| {
         let topology = Arc::new(kekule::smiles::to_topology(smiles).unwrap());

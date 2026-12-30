@@ -14,7 +14,7 @@
 //! let salt = smiles::to_topology("[Na+].O=C([O-])c1ccc(cc1)N(=O)=O")?;
 //! let standard = standardize(&salt, &StandardizationOptions::default())?;
 //!
-//! let acid = standard.topology();
+//! let acid = &standard.topology;
 //! assert_eq!(acid.molecule_count(), 1);
 //! let perception = kekule::perception::Perception::of(acid)?;
 //! let acid = kekule::perception::Perceived::new(acid, &perception)?;
@@ -24,8 +24,8 @@
 //! );
 //! // The acid starts at input atom 1, after the counterion. Its nitro group
 //! // was rewritten, the counterion removed, and the carboxylate protonated.
-//! assert_eq!(standard.source_atoms()[0].map(|atom| atom.index()), Some(1));
-//! assert_eq!(standard.changes().len(), 3);
+//! assert_eq!(standard.source_atoms[0].map(|atom| atom.index()), Some(1));
+//! assert_eq!(standard.changes.len(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

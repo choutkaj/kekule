@@ -4,51 +4,30 @@ use crate::failure::{LimitExceeded, Resource};
 /// Bounds for exact graph-symmetry searches used by stereo perception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StereoSearchOptions {
-    max_atoms: usize,
-    max_search_states: usize,
+    /// Maximum analysis vertices, including non-graph hydrogens. Must not be
+    /// zero.
+    pub max_atoms: usize,
+    /// Maximum trial atom mappings across all sites and refinement rounds.
+    /// Must not be zero.
+    pub max_search_states: usize,
 }
 
 impl StereoSearchOptions {
-    /// Maximum analysis vertices, including non-graph hydrogens.
-    pub const fn max_atoms(&self) -> usize {
-        self.max_atoms
-    }
-
-    /// Sets [`Self::max_atoms`].
-    ///
-    /// # Errors
-    ///
-    /// [`StereoError::InvalidLimit`] when `max_atoms` is zero.
-    pub fn with_max_atoms(mut self, max_atoms: usize) -> Result<Self, StereoError> {
-        if max_atoms == 0 {
+    /// Fails with [`StereoError::InvalidLimit`] for a zero bound.
+    pub(crate) fn check(&self) -> Result<(), StereoError> {
+        if self.max_atoms == 0 {
             return Err(StereoError::InvalidLimit {
                 resource: Resource::Atoms,
-                limit: max_atoms,
+                limit: self.max_atoms,
             });
         }
-        self.max_atoms = max_atoms;
-        Ok(self)
-    }
-
-    /// Maximum trial atom mappings across all sites and refinement rounds.
-    pub const fn max_search_states(&self) -> usize {
-        self.max_search_states
-    }
-
-    /// Sets [`Self::max_search_states`].
-    ///
-    /// # Errors
-    ///
-    /// [`StereoError::InvalidLimit`] when `max_search_states` is zero.
-    pub fn with_max_search_states(mut self, max_search_states: usize) -> Result<Self, StereoError> {
-        if max_search_states == 0 {
+        if self.max_search_states == 0 {
             return Err(StereoError::InvalidLimit {
                 resource: Resource::SearchStates,
-                limit: max_search_states,
+                limit: self.max_search_states,
             });
         }
-        self.max_search_states = max_search_states;
-        Ok(self)
+        Ok(())
     }
 }
 
@@ -146,6 +125,8 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, StereoError> {
 ///
 /// # Errors
 ///
+/// - [`StereoError::InvalidLimit`] when a bound of
+///   [`StereoDetectionOptions::search`] is zero.
 /// - [`StereoError::TopologyMismatch`] when the options' perception was
 ///   computed for another topology layout.
 /// - [`StereoError::LimitExceeded`] when the molecule has more than
@@ -158,6 +139,7 @@ pub fn detect_stereo_candidates(
     mol: &Topology,
     options: StereoDetectionOptions<'_>,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
+    options.search.check()?;
     let supplied = options
         .perception
         .map(|perception| Perceived::new(mol, perception).map_err(StereoError::TopologyMismatch))
@@ -195,24 +177,14 @@ pub fn detect_stereo_candidates(
 /// Stereo assertions removed by explicit chemical cleanup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StereoCleanupReport {
-    pub(crate) removed_elements: Vec<StereoElementId>,
-    pub(crate) unclassified_elements: Vec<StereoElementId>,
-}
-
-impl StereoCleanupReport {
     /// The removed stereo elements, in element order. Their IDs refer to the
     /// molecule before cleanup.
-    pub fn removed_elements(&self) -> &[StereoElementId] {
-        &self.removed_elements
-    }
-
+    pub removed_elements: Vec<StereoElementId>,
     /// Assertions whose local geometry is outside this cleanup model, by
     /// their IDs in the molecule before cleanup. These are preserved, not
     /// classified as chemically invalid from their absence in the candidate
     /// set.
-    pub fn unclassified_elements(&self) -> &[StereoElementId] {
-        &self.unclassified_elements
-    }
+    pub unclassified_elements: Vec<StereoElementId>,
 }
 
 /// Removes chemically ineligible or symmetry-degenerate tetrahedral,
@@ -233,6 +205,7 @@ pub fn cleanup_stereo(
     molecule: &Topology,
     options: StereoSearchOptions,
 ) -> Result<(Topology, EditMap, StereoCleanupReport), StereoError> {
+    options.check()?;
     let report = plan_stereo_cleanup(molecule, options)?;
     let mut editor = molecule.edit();
     for &id in &report.removed_elements {
@@ -259,7 +232,7 @@ pub fn cleanup_stereo(
 /// // Neopentane's central carbon has four methyl groups: no stereocenter.
 /// let neopentane = smiles::to_topology("C[C@](C)(C)C")?;
 /// let plan = plan_stereo_cleanup(&neopentane, Default::default())?;
-/// assert_eq!(plan.removed_elements().len(), neopentane.stereo_elements().count());
+/// assert_eq!(plan.removed_elements.len(), neopentane.stereo_elements().count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -270,6 +243,7 @@ pub fn plan_stereo_cleanup(
     molecule: &Topology,
     options: StereoSearchOptions,
 ) -> Result<StereoCleanupReport, StereoError> {
+    options.check()?;
     let atom = |atom| atom;
     let snapshot_bond = |bond| bond;
     let candidates = detect_stereo_candidates(

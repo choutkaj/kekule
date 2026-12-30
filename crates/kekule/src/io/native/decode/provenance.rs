@@ -56,7 +56,7 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn items(&mut self) -> Result<usize> {
-        self.count(self.options.max_items(), Resource::Values)
+        self.count(self.options.max_items, Resource::Values)
     }
 
     fn str_list(&mut self) -> Result<Vec<String>> {

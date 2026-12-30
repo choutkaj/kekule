@@ -48,10 +48,10 @@ fn molfile_document_reports_nonempty_content_after_m_end_as_unsupported() {
     let document = molfile::parse_str(input, Default::default()).expect("Molfile document parses");
     assert_eq!(
         document.unsupported(),
-        [molfile::MolfileUnsupported::new(
-            molfile::MolfileUnsupportedContent::TrailingContent,
-            SourceLocation::at_line(7),
-        )]
+        [molfile::MolfileUnsupported {
+            content: molfile::MolfileUnsupportedContent::TrailingContent,
+            location: SourceLocation::at_line(7),
+        }]
     );
     let error = document
         .interpret(Default::default())
@@ -192,7 +192,10 @@ M  END
 
     let molecules = read_sdf_molecules_with_options(
         input,
-        SdfParseOptions::default().with_allow_missing_final_delimiter(true),
+        SdfParseOptions {
+            allow_missing_final_delimiter: true,
+            ..SdfParseOptions::default()
+        },
     )
     .expect("record should parse");
 
@@ -228,7 +231,10 @@ M  END
 
     let document = sdf::parse_str(
         &input,
-        SdfParseOptions::default().with_allow_missing_final_delimiter(true),
+        SdfParseOptions {
+            allow_missing_final_delimiter: true,
+            ..SdfParseOptions::default()
+        },
     )
     .expect("the explicit permissive option accepts the final record");
     assert_eq!(document.records().len(), 2);
@@ -257,7 +263,10 @@ M  END
     let unterminated_field = format!("{molfile}>  <FIELD>\nvalue\n");
     let error = sdf::parse_str(
         &unterminated_field,
-        SdfParseOptions::default().with_allow_missing_final_delimiter(true),
+        SdfParseOptions {
+            allow_missing_final_delimiter: true,
+            ..SdfParseOptions::default()
+        },
     )
     .expect_err("a field at bare end-of-input still requires a blank terminator");
     assert!(error.message().contains("does not end with a blank line"));
@@ -278,20 +287,33 @@ $$$$
 
     let input_error = sdf::parse_str(
         record,
-        SdfParseOptions::default().with_max_input_bytes(record.len() - 1),
+        SdfParseOptions {
+            max_input_bytes: record.len() - 1,
+            ..SdfParseOptions::default()
+        },
     )
     .expect_err("input byte limit should apply before parsing");
     assert!(input_error.message().contains("input"));
 
-    let record_count_error =
-        sdf::parse_str(&two_records, SdfParseOptions::default().with_max_records(1))
-            .expect_err("record count limit should reject the second record");
+    let record_count_error = sdf::parse_str(
+        &two_records,
+        SdfParseOptions {
+            max_records: 1,
+            ..SdfParseOptions::default()
+        },
+    )
+    .expect_err("record count limit should reject the second record");
     assert_eq!(record_count_error.record(), Some(2));
     assert!(record_count_error.message().contains("record limit"));
 
-    let record_size_error =
-        sdf::parse_str(record, SdfParseOptions::default().with_max_record_bytes(1))
-            .expect_err("record byte limit should apply while scanning");
+    let record_size_error = sdf::parse_str(
+        record,
+        SdfParseOptions {
+            max_record_bytes: 1,
+            ..SdfParseOptions::default()
+        },
+    )
+    .expect_err("record byte limit should apply while scanning");
     assert_eq!(record_size_error.record(), Some(1));
     assert!(record_size_error.message().contains("record size limit"));
 }
@@ -500,10 +522,10 @@ fn sdf_v2000_fields_round_trip_leading_greater_than_lines_and_reject_unsafe_meta
     );
     let written = sdf::write(
         &[record],
-        sdf::SdfWriteOptions::from(
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
-        ),
+        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }),
     )
     .expect("representable field should write")
     .0;
@@ -534,10 +556,10 @@ fn sdf_v2000_fields_round_trip_leading_greater_than_lines_and_reject_unsafe_meta
         let record = SdfRecordInterpretation::new(title, test_structure(&molecule), vec![field]);
         let error = sdf::write(
             &[record],
-            sdf::SdfWriteOptions::from(
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
-            ),
+            sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            }),
         )
         .expect_err("unrepresentable SDF metadata must fail");
         assert!(error.to_string().contains(expected), "{expected}: {error}");
@@ -562,8 +584,10 @@ fn v2000_radical_codes_round_trip_exact_multiplicity() {
 
         let written = molfile::write(
             &parsed,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .expect("radical record should write")
         .0;
@@ -594,11 +618,13 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
             let interpreted = document
                 .interpret(Default::default())
                 .expect("source declaration interprets");
-            assert_eq!(interpreted.report().created_stereo_elements().len(), 1);
+            assert_eq!(interpreted.report().created_stereo_elements.len(), 1);
             let written = molfile::write(
                 interpreted.structure(),
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .expect("canonical stereo should project with its drawing")
             .0;
@@ -621,7 +647,7 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
 
             let (reparsed, report) =
                 read_molfile_with_report(&written).expect("projected stereo should re-interpret");
-            assert_eq!(report.created_stereo_elements().len(), 1);
+            assert_eq!(report.created_stereo_elements.len(), 1);
             assert_eq!(reparsed.stereo_elements().count(), 1);
             assert_eq!(
                 reparsed
@@ -717,7 +743,10 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
     let mut molecule = molecule.into_unchecked();
     assert!(molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000)
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }
     )
     .expect_err("specified double-bond stereo should be rejected")
     .message()
@@ -739,7 +768,10 @@ fn v2000_rejects_unsupported_stereo_and_bond_representations() {
     });
     assert!(molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000)
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }
     )
     .expect_err("quadruple bond should be rejected")
     .message()
@@ -772,10 +804,10 @@ $$$$
     let records = read_sdf_records(input).expect("sdf should parse");
     let sdf = sdf::write(
         &records,
-        sdf::SdfWriteOptions::from(
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
-        ),
+        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }),
     )
     .expect("sdf should write")
     .0;
@@ -811,8 +843,10 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         );
         let written = molfile::write(
             &parsed,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .expect("charge should write")
         .0;
@@ -882,7 +916,10 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
         .unwrap();
     let mol_text = molfile::write(
         &molecule,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .expect("metadata molecule should write")
     .0;
@@ -898,10 +935,10 @@ fn v2000_charge_codes_and_chunked_metadata_round_trip_semantically() {
     ];
     let sdf_text = sdf::write(
         &records,
-        sdf::SdfWriteOptions::from(
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
-        ),
+        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }),
     )
     .expect("two records should write")
     .0;
@@ -947,8 +984,10 @@ fn v2000_atom_fields_are_read_from_their_ctfile_columns() {
         let molecule = read_smiles(&format!("[CH4:{atom_map}]")).unwrap();
         let written = molfile::write(
             &molecule,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap()
         .0;
@@ -1105,17 +1144,18 @@ fn v2000_query_and_reaction_fields_are_unsupported_content() {
     ] {
         let document =
             molfile::parse_str(&v2000_ctab(atoms, bonds, &[]), Default::default()).unwrap();
-        let unsupported = [molfile::MolfileUnsupported::new(
-            expected.0,
-            SourceLocation::at_line(expected.1),
-        )];
+        let unsupported = [molfile::MolfileUnsupported {
+            content: expected.0,
+            location: SourceLocation::at_line(expected.1),
+        }];
         assert_eq!(document.unsupported(), unsupported);
         assert_eq!(
             document.interpret(Default::default()).unwrap_err().kind(),
             DiagnosticKind::Unsupported
         );
-        let report = molfile::MolfileInterpretOptions::default()
-            .with_unsupported(UnsupportedContent::Report);
+        let report = molfile::MolfileInterpretOptions {
+            unsupported: UnsupportedContent::Report,
+        };
         let interpretation = document.interpret(report).unwrap();
         assert_eq!(interpretation.omitted(), unsupported);
         let molecule = interpretation.topology();

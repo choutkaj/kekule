@@ -44,7 +44,9 @@ impl<R: Read + Seek> DcdReader<R> {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::InvalidHeader`],
+    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the
+    /// unit of [`DcdTimePolicy::HeaderDelta`] is not a finite, positive time,
+    /// [`TrajectoryIoErrorKind::InvalidHeader`],
     /// [`TrajectoryIoErrorKind::UnsupportedVariant`],
     /// [`TrajectoryIoErrorKind::TruncatedRecord`] or
     /// [`TrajectoryIoErrorKind::RecordMarkerMismatch`] for a malformed or
@@ -59,7 +61,7 @@ impl<R: Read + Seek> DcdReader<R> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source = options.read_source(FORMAT);
-        Self::open(reader, topology.into(), options.dcd, source)
+        Self::open(reader, topology.into(), options.dcd_options, source)
     }
 
     /// Opens the stream like [`Self::new`] with the format options and
@@ -70,6 +72,7 @@ impl<R: Read + Seek> DcdReader<R> {
         options: DcdReadOptions,
         source: ReadSource,
     ) -> Result<Self, TrajectoryIoError> {
+        validate_time_policy(options.time_policy, "DCD reader options")?;
         let source_label = &source.label;
         let limits = &source.limits;
         let atom_count = topology.atom_count();
@@ -266,7 +269,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 &mut free_indices,
                 free_count,
                 scratch_bytes(&record),
-                limits.max_scratch_bytes(),
+                limits.max_scratch_bytes,
                 reserve_error,
             )?;
             let mut seen = Vec::new();
@@ -275,7 +278,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 atom_count,
                 scratch_bytes(&record)
                     .and_then(|bytes| bytes.checked_add(scratch_bytes(&free_indices)?)),
-                limits.max_scratch_bytes(),
+                limits.max_scratch_bytes,
                 reserve_error,
             )?;
             seen.resize(atom_count, false);
@@ -314,7 +317,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 scratch_bytes(&record)
                     .and_then(|bytes| bytes.checked_add(scratch_bytes(&free_indices)?))
                     .and_then(|bytes| bytes.checked_add(scratch_bytes(&seen)?)),
-                limits.max_scratch_bytes(),
+                limits.max_scratch_bytes,
                 reserve_error,
             )?;
             fixed_indices.extend(
@@ -330,7 +333,7 @@ impl<R: Read + Seek> DcdReader<R> {
             &mut fixed_reference,
             fixed_count,
             index_bytes.and_then(|bytes| bytes.checked_add(scratch_bytes(&record)?)),
-            limits.max_scratch_bytes(),
+            limits.max_scratch_bytes,
             reserve_error,
         )?;
         let mut positions = Vec::new();
@@ -340,7 +343,7 @@ impl<R: Read + Seek> DcdReader<R> {
             index_bytes
                 .and_then(|bytes| bytes.checked_add(scratch_bytes(&fixed_reference)?))
                 .and_then(|bytes| bytes.checked_add(scratch_bytes(&record)?)),
-            limits.max_scratch_bytes(),
+            limits.max_scratch_bytes,
             reserve_error,
         )?;
         let data_start = reader.stream_position().map_err(|error| {
@@ -408,7 +411,7 @@ impl<R: Read + Seek> DcdReader<R> {
         })?;
         // Frames are counted in the stream, whatever the header's `NSET`
         // says: the stream ends cleanly before a frame's first record.
-        if self.frame_cursor >= self.source.limits.max_frames() {
+        if self.frame_cursor >= self.source.limits.max_frames {
             if probe_seekable_eof(
                 &mut self.reader,
                 TrajectoryIoOperation::ReadFrame,
@@ -426,7 +429,7 @@ impl<R: Read + Seek> DcdReader<R> {
             )
             .exceeding(
                 "The trajectory exceeds",
-                LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames()),
+                LimitExceeded::first_beyond(Resource::Frames, self.source.limits.max_frames),
             ));
         }
         let mut cell = None;
@@ -476,7 +479,7 @@ impl<R: Read + Seek> DcdReader<R> {
         };
         let coordinate_count = coordinate_indices.map_or(self.header.atom_count, <[usize]>::len);
         let coordinate_bytes = checked_coordinate_bytes(coordinate_count, &self.source.label)?;
-        if coordinate_bytes as u64 > self.source.limits.max_frame_bytes() {
+        if coordinate_bytes as u64 > self.source.limits.max_frame_bytes {
             return Err(limit_error(
                 FORMAT,
                 TrajectoryIoOperation::ReadFrame,
@@ -486,10 +489,7 @@ impl<R: Read + Seek> DcdReader<R> {
             )
             .exceeding(
                 "A coordinate record exceeds",
-                exceeded_bytes(
-                    self.source.limits.max_frame_bytes(),
-                    coordinate_bytes as u64,
-                ),
+                exceeded_bytes(self.source.limits.max_frame_bytes, coordinate_bytes as u64),
             ));
         }
         for axis in 0..3 {
@@ -553,7 +553,7 @@ impl<R: Read + Seek> DcdReader<R> {
                 Reason::new("The frame ends before it starts."),
             )
         })?;
-        if frame_bytes > self.source.limits.max_frame_bytes() {
+        if frame_bytes > self.source.limits.max_frame_bytes {
             return Err(limit_error(
                 FORMAT,
                 TrajectoryIoOperation::ReadFrame,
@@ -563,7 +563,7 @@ impl<R: Read + Seek> DcdReader<R> {
             )
             .exceeding(
                 "The frame exceeds",
-                exceeded_bytes(self.source.limits.max_frame_bytes(), frame_bytes),
+                exceeded_bytes(self.source.limits.max_frame_bytes, frame_bytes),
             ));
         }
         if capture_fixed_reference && self.frame_cursor == 0 && self.header.fixed_count > 0 {
@@ -968,19 +968,19 @@ pub(super) fn read_record<R: Read>(
         }
         return Err(context);
     }
-    if size as u64 > limits.max_record_bytes() {
+    if size as u64 > limits.max_record_bytes {
         return Err(
             limit_error(FORMAT, operation, source_label, frame, None).exceeding(
                 "A record exceeds",
-                exceeded_bytes(limits.max_record_bytes(), size as u64),
+                exceeded_bytes(limits.max_record_bytes, size as u64),
             ),
         );
     }
-    if size > limits.max_scratch_bytes() {
+    if size > limits.max_scratch_bytes {
         return Err(
             limit_error(FORMAT, operation, source_label, frame, None).exceeding(
                 "A record exceeds",
-                LimitExceeded::new(Resource::BufferBytes, limits.max_scratch_bytes(), size),
+                LimitExceeded::new(Resource::BufferBytes, limits.max_scratch_bytes, size),
             ),
         );
     }
@@ -988,7 +988,7 @@ pub(super) fn read_record<R: Read>(
         scratch,
         size,
         other_scratch_bytes,
-        limits.max_scratch_bytes(),
+        limits.max_scratch_bytes,
         |reason| limit_error(FORMAT, operation, source_label, frame, reason),
     )?;
     scratch.resize(size, 0);

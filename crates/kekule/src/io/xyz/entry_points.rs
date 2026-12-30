@@ -92,12 +92,14 @@ pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrame
 /// let structure = xyz::parse_str(text, Default::default())?
 ///     .interpret(Default::default())?
 ///     .into_structure();
-/// let options = xyz::XyzWriteOptions::default()
-///     .with_decimal_places(3)?
-///     .with_comment("water")?;
+/// let options = xyz::XyzWriteOptions {
+///     decimal_places: 3,
+///     comment: "water".into(),
+///     ..Default::default()
+/// };
 /// let (written, report) = xyz::write(&structure, options)?;
 /// assert_eq!(written, text);
-/// assert_eq!(report.omissions().len(), 1); // the two inferred bonds
+/// assert_eq!(report.omissions.len(), 1); // the two inferred bonds
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -105,6 +107,11 @@ pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrame
 ///
 /// A write [`FormatError`] of format
 /// [`Format::Xyz`](crate::diagnostics::Format::Xyz) and kind
+/// [`DiagnosticKind::InvalidValue`](crate::diagnostics::DiagnosticKind::InvalidValue)
+/// for more than 17 [`XyzWriteOptions::decimal_places`] or a
+/// [`XyzWriteOptions::comment`] that contains a line break, of kind
+/// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
+/// for a comment of more than 1 MiB, and of kind
 /// [`DiagnosticKind::Unsupported`](crate::diagnostics::DiagnosticKind::Unsupported)
 /// for a topology without atoms, a coordinate that is not finite in the
 /// output unit, and state `options` do not omit, such as a structure set's
@@ -112,7 +119,10 @@ pub fn frames<R: std::io::Read>(reader: R, options: XyzParseOptions) -> XyzFrame
 /// [`FormatErrorDetail::UnrepresentableState`](crate::diagnostics::FormatErrorDetail::UnrepresentableState);
 /// and of kind
 /// [`DiagnosticKind::Inconsistent`](crate::diagnostics::DiagnosticKind::Inconsistent)
-/// for a structure set without geometries. An error about one geometry of a
+/// for a structure set without geometries, and, with
+/// [`TopologyMismatch::Perception`](crate::diagnostics::TopologyMismatch::Perception)
+/// as its source, for an [`XyzSource::perception`] computed for another
+/// topology layout. An error about one geometry of a
 /// set names it as its 1-based [`record`](FormatError::record).
 pub fn write<'a>(
     source: impl Into<XyzSource<'a>>,

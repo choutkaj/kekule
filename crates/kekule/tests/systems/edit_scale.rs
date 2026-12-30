@@ -979,7 +979,7 @@ fn attach_carbon(draft: &mut Draft, parent: AtomIndex) -> AtomIndex {
         .placement()
         .attach_atom(parent, carbon(), BondOrder::Single, direction)
         .unwrap()
-        .atom()
+        .atom
 }
 
 /// Adds a carbon at `x` Å as a molecule and residue of its own.

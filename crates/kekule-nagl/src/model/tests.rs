@@ -61,6 +61,6 @@ fn invalid_charge_outputs_fail_without_publishing() {
         assert!(normalize_charges(values, 0, NaglSource::Inference, &model).is_err());
     }
     let q = normalize_charges(vec![0.2, 0.3], 1, NaglSource::Inference, &model).unwrap();
-    assert_eq!(q.model(), &model);
+    assert_eq!(q.model, model);
     assert!((q.charges.iter().sum::<f64>() - 1.0).abs() < 1e-14);
 }

@@ -12,21 +12,26 @@ one way. This page says what each does, how both were validated against RDKit's
 | The forms a ligand may bind in | `enumerate_tautomers` |
 | One form per compound, to find duplicates | `standardize`, then `canonical_tautomer` |
 | The neutral parent of a salt | `standardize` |
-| One step alone, such as charges only | `standardize` with `StandardizationOptions::with_steps` |
+| One step alone, such as charges only | `standardize` with `StandardizationOptions::steps` |
 
 ```rust
+use std::collections::BTreeSet;
+
 use kekule::molecule::AtomId;
 use kekule::tautomers::{enumerate_tautomers, TautomerOptions};
 
 // `ligand` is bonded to a cysteine through atom 7, which must not change.
-let options = TautomerOptions::default().with_fixed_atoms([AtomId::new(7)]);
+let options = TautomerOptions {
+    fixed_atoms: BTreeSet::from([AtomId::new(7)]),
+    ..TautomerOptions::default()
+};
 let set = enumerate_tautomers(&ligand, &options)?;
 for tautomer in set.tautomers() {
-    for moved in tautomer.moved_hydrogens() {
-        println!("{} to {}", moved.from(), moved.to());
+    for moved in &tautomer.moved_hydrogens {
+        println!("{} to {}", moved.from, moved.to);
     }
-    // `atom_map()[i]` is the input atom of atom `i`.
-    let coordinates_follow = tautomer.atom_map();
+    // `atom_map[i]` is the input atom of atom `i`.
+    let coordinates_follow = &tautomer.atom_map;
 }
 ```
 
@@ -51,7 +56,7 @@ perception.
 **Closed sets.** RDKit applies transforms forward only, and some have no
 reverse. The set it finds can then depend on the tautomer it starts from. Kekule
 also undoes each transform, so all members of a set give the same set. With
-`with_reversible(false)` it follows RDKit.
+`reversible: false` it follows RDKit.
 
 **Canonical tautomer.** The highest score wins, with RDKit's terms and weights:
 aromatic rings, then quinones, oximes, carbonyls, methyl groups, guanidines,
@@ -75,7 +80,7 @@ keep the largest fragment, neutralize, normalize, reionize.
 | Reionize | Charges bare Li, Na, K, Mg, Ca and Cl, then moves protons from the strongest acid to the weakest base over 33 acid and base pairs |
 | Remove salts and solvents | 61 counterions and solvents; never the last component |
 | Keep the largest fragment | Most atoms, then greatest weight, then least canonical SMILES |
-| Neutralize | Adds and removes hydrogens; anions that balance a quaternary cation stay unless `with_neutralize_all(true)`, and so do cations without a hydrogen |
+| Neutralize | Adds and removes hydrogens; anions that balance a quaternary cation stay unless `neutralize_all` is set, and so do cations without a hydrogen |
 
 Differences from RDKit, all intended:
 
@@ -102,7 +107,7 @@ otherwise.
 
 The reference is RDKit 2026.03.3 on the SMILES of the wwPDB Chemical Component
 Dictionary (CC0), run with `tools/tautomer-reference`. RDKit canonicalizes both
-sides. Tautomers are compared with `with_reversible(false)`.
+sides. Tautomers are compared with `reversible: false`.
 
 ### Tautomers
 
@@ -151,7 +156,7 @@ compared. The canonical tautomers of 931 of them agree.
 | --- | --- |
 | Every member gives the same set and canonical tautomer | 1,310 of 1,310 molecules, 11,950 tautomers |
 | 1 and 8 threads give the same result | 1,987 of 1,987 |
-| Tautobase, 524 pairs, each partner found from the other | 98.9 % (RDKit and `with_reversible(false)` 96.0 %) |
+| Tautobase, 524 pairs, each partner found from the other | 98.9 % (RDKit and `reversible: false` 96.0 %) |
 | Tautobase, both partners have one canonical tautomer | 98.9 % (RDKit 97.1 %) |
 
 The round trips are over a sample of 1,476 components, without those of more

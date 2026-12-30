@@ -34,8 +34,10 @@ impl<W: Write> TrrWriter<W> {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::Unsupported`] when the topology has
-    /// no atoms, and [`TrajectoryIoErrorKind::LimitExceeded`] when it has more
+    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
+    /// [`TrrWriteOptions::frame_interval`] is not a finite, nonnegative time,
+    /// [`TrajectoryIoErrorKind::Unsupported`] when the topology has no
+    /// atoms, and [`TrajectoryIoErrorKind::LimitExceeded`] when it has more
     /// than `i32::MAX / 3`.
     pub fn new(
         writer: W,
@@ -44,7 +46,7 @@ impl<W: Write> TrrWriter<W> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source_label = options.stream_label(FORMAT);
-        Self::open(writer, topology.into(), options.trr, source_label)
+        Self::open(writer, topology.into(), options.trr_options, source_label)
     }
 
     /// Opens the writer like [`Self::new`] with the format options and
@@ -55,6 +57,7 @@ impl<W: Write> TrrWriter<W> {
         options: TrrWriteOptions,
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
+        frame_interval(FORMAT, options.frame_interval)?;
         require_atoms(FORMAT, topology.atom_count(), &source_label)?;
         if topology.atom_count() > i32::MAX as usize / 3 {
             return Err(codec_context(

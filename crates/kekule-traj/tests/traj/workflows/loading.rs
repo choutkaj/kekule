@@ -158,13 +158,19 @@ fn a_lambda_written_to_trr_reads_back_on_each_geometry() {
     .unwrap();
     let lambdas = loaded.column(&lambda_key).unwrap();
     let mut stream = std::io::Cursor::new(Vec::new());
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr).with_trr_options(
-        TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::FrameProperty),
-    );
+    let options = TrajectoryWriteOptions {
+        trr_options: TrrWriteOptions {
+            lambda_policy: TrrLambdaPolicy::FrameProperty,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
+    };
     write_structure_set_to(&mut stream, &loaded, options).unwrap();
     let written = TemporaryInput::new(&stream.into_inner());
-    let trr = TrajectoryOpenOptions::default()
-        .with_format_hint(TrajectoryFormatHint::Explicit(TrajectoryFormat::Trr));
+    let trr = TrajectoryOpenOptions {
+        format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Trr),
+        ..Default::default()
+    };
     let reread = read_structure_set(&written.0, topology, trr).unwrap();
     assert_eq!(reread.len(), loaded.len());
     assert_eq!(reread.column(&lambda_key), Some(lambdas));
@@ -178,15 +184,20 @@ fn loading_accepts_owned_topology_and_honors_format_units_and_sequential_limits(
     input.0 = mislabeled_path;
     // An explicit format must override the conflicting file extension.
     assert!(read_structure_set(&input.0, linear_carbon_topology(1), Default::default()).is_err());
-    let options = TrajectoryOpenOptions::default()
-        .with_format_hint(TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz))
-        .with_xyz_options(XyzReadOptions::default().with_length_unit(LengthUnit::Nanometer))
-        .with_limits(
-            TrajectoryIoLimits::default()
-                .with_max_frames(2)
-                .with_max_index_entries(0)
-                .with_max_index_bytes(0),
-        );
+    let options = TrajectoryOpenOptions {
+        format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz),
+        xyz_options: XyzReadOptions {
+            length_unit: LengthUnit::Nanometer,
+            ..Default::default()
+        },
+        limits: TrajectoryIoLimits {
+            max_frames: 2,
+            max_index_entries: 0,
+            max_index_bytes: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     let owned = Arc::try_unwrap(linear_carbon_topology(1)).unwrap();
     let trajectory = read_structure_set(&input.0, owned, options).unwrap();
     assert_eq!(trajectory.len(), 2);
@@ -218,8 +229,13 @@ fn loading_reports_a_late_decode_error_instead_of_returning_a_prefix() {
 fn loading_preserves_resource_limits_and_topology_validation() {
     let path = fixture("ase-3.26.0-water.xyz");
     let water = topology(&["O", "H", "H"], &[(0, 1), (0, 2)]);
-    let options = TrajectoryOpenOptions::default()
-        .with_limits(TrajectoryIoLimits::default().with_max_frames(1));
+    let options = TrajectoryOpenOptions {
+        limits: TrajectoryIoLimits {
+            max_frames: 1,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     let error = read_structure_set(&path, water, options).unwrap_err();
     assert_eq!(
         codec_kind(&error),
@@ -233,9 +249,13 @@ fn loading_preserves_resource_limits_and_topology_validation() {
 #[test]
 fn loading_preserves_codec_policy_and_open_errors() {
     let topology = topology(&["C", "H", "O"], &[(0, 1), (0, 2)]);
-    let options = TrajectoryOpenOptions::default().with_trr_options(
-        TrrReadOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-    );
+    let options = TrajectoryOpenOptions {
+        trr_options: TrrReadOptions {
+            lambda_policy: TrrLambdaPolicy::RequireZero,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     let error = read_structure_set(
         fixture("mdanalysis-2.9.0-three-atoms.trr"),
         topology.clone(),
@@ -260,8 +280,10 @@ fn loading_rejects_an_empty_file_even_with_an_explicit_format() {
     // Path readers require a first frame, even when format detection is bypassed.
     let input = TemporaryInput::new(b"");
     let topology = linear_carbon_topology(1);
-    let options = TrajectoryOpenOptions::default()
-        .with_format_hint(TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz));
+    let options = TrajectoryOpenOptions {
+        format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz),
+        ..Default::default()
+    };
     let error = read_structure_set(&input.0, topology, options).unwrap_err();
     assert_eq!(
         codec_kind(&error),

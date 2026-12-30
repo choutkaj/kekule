@@ -28,7 +28,6 @@ pub enum ChargeSign {
 
 /// How a charged group was recognized.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum ChargedGroupKind {
     /// A carboxylic acid or carboxylate: a carbon bonded to two terminal
     /// oxygens, one of them by a double bond or negatively charged, and at
@@ -92,7 +91,7 @@ pub(super) struct HalogenRecord {
 /// structure set, each trajectory frame.
 ///
 /// Classification reads elements, formal charges, bonds, hydrogen counts,
-/// and aromaticity, from the perception [`Self::with_perception`] is given.
+/// and aromaticity, from the perception [`Self::new`] is given, if any.
 /// Otherwise it perceives a private copy of each unique molecule
 /// ([`Topology::unique_molecules`]) with the default
 /// [`PerceptionOptions`](crate::perception::PerceptionOptions) and maps the
@@ -159,37 +158,27 @@ impl fmt::Debug for InteractionFeatures {
 }
 
 impl InteractionFeatures {
-    /// Perceives the features of `topology`.
-    ///
-    /// ```
-    /// use kekule::interactions::InteractionFeatures;
-    ///
-    /// // Acetic acid and methylamine: a carboxylate and an amine. The
-    /// // acid's oxygens accept but, deprotonated at pH 7, do not donate.
-    /// let topology = kekule::smiles::to_topology("CC(=O)O.CN")?;
-    /// let features = InteractionFeatures::new(topology);
-    /// assert_eq!(features.charged_groups().len(), 2);
-    /// assert_eq!(features.donors().len(), 1);
-    /// assert_eq!(features.acceptors().len(), 2);
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn new(topology: impl Into<Arc<Topology>>) -> Self {
-        Self::build(topology.into(), None)
-    }
-
-    /// Classifies the features of `topology` from `perception`, which a
-    /// caller that already perceived the topology passes to skip perceiving
-    /// it again. It is read as given, so its models decide aromaticity. One
-    /// without valence, aromaticity or a complete ring set is not read: the
-    /// features are perceived as by [`Self::new`].
+    /// Classifies the features of `topology`, perceiving it unless the caller
+    /// passes a `perception` of it to skip perceiving it again. A perception
+    /// is read as given, so its models decide aromaticity; one without
+    /// valence, aromaticity or a complete ring set is not read, and the
+    /// features are perceived as without one.
     ///
     /// ```
     /// use kekule::interactions::InteractionFeatures;
     /// use kekule::perception::Perception;
     ///
+    /// // Acetic acid and methylamine: a carboxylate and an amine. The
+    /// // acid's oxygens accept but, deprotonated at pH 7, do not donate.
+    /// let topology = kekule::smiles::to_topology("CC(=O)O.CN")?;
+    /// let features = InteractionFeatures::new(topology, None)?;
+    /// assert_eq!(features.charged_groups().len(), 2);
+    /// assert_eq!(features.donors().len(), 1);
+    /// assert_eq!(features.acceptors().len(), 2);
+    ///
     /// let topology = kekule::smiles::to_topology("c1ccccc1O")?;
     /// let perception = Perception::of(&topology)?;
-    /// let features = InteractionFeatures::with_perception(topology, &perception)?;
+    /// let features = InteractionFeatures::new(topology, Some(&perception))?;
     /// assert_eq!(features.aromatic_rings().len(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
@@ -198,13 +187,15 @@ impl InteractionFeatures {
     ///
     /// [`TopologyMismatch::Perception`] when `perception` was computed for
     /// another topology layout.
-    pub fn with_perception(
+    pub fn new(
         topology: impl Into<Arc<Topology>>,
-        perception: &Perception,
+        perception: Option<&Perception>,
     ) -> Result<Self, TopologyMismatch> {
         let topology = topology.into();
-        Perceived::new(&topology, perception)?;
-        Ok(Self::build(topology, Some(perception)))
+        if let Some(perception) = perception {
+            Perceived::new(&topology, perception)?;
+        }
+        Ok(Self::build(topology, perception))
     }
 
     fn build(topology: Arc<Topology>, perception: Option<&Perception>) -> Self {
@@ -517,20 +508,10 @@ pub(super) fn ring_geometry(
 /// A halogen-bond donor of [`InteractionFeatures`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HalogenBondDonor {
-    halogen: AtomIndex,
-    carbon: AtomIndex,
-}
-
-impl HalogenBondDonor {
     /// The halogen atom.
-    pub const fn halogen(&self) -> AtomIndex {
-        self.halogen
-    }
-
+    pub halogen: AtomIndex,
     /// The carbon it is bonded to.
-    pub const fn carbon(&self) -> AtomIndex {
-        self.carbon
-    }
+    pub carbon: AtomIndex,
 }
 
 /// The features of one topology or molecule copy, by its atoms.

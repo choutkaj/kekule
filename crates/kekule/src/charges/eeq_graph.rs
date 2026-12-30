@@ -116,9 +116,11 @@ impl ChargeModel for EeqGraph {
 fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
     // The model reads only the graph, so valences the strict policy rejects,
     // such as those of ClF3, pass.
-    let policy = PreparationPolicy::default()
-        .with_pnictogen_separation(None)
-        .with_permissive_valence(true);
+    let policy = PreparationPolicy {
+        pnictogen_separation: None,
+        permissive_valence: true,
+        ..PreparationPolicy::default()
+    };
     let (prepared, _) = prepare(molecule, policy)?;
     let elements = element_parameters(molecule, &prepared)?;
     let neighbours: Vec<Vec<usize>> = prepared

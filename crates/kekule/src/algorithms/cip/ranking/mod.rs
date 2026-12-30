@@ -79,11 +79,11 @@ fn withdraw_dependent_results(
         return;
     }
     loop {
-        let dependent = (report.assigned.iter().map(CipAssignment::element))
+        let dependent = (report.assigned.iter().map(|assigned| assigned.element))
             .chain(
                 (report.skipped.iter())
                     .filter(|skipped| skipped.reason == CipSkippedReason::NotStereogenic)
-                    .map(CipSkipped::element),
+                    .map(|skipped| skipped.element),
             )
             .filter(|&element| ranking_rests_on(mol, element, options, &unranked))
             .collect::<HashSet<_>>();
@@ -1481,7 +1481,10 @@ fn auxiliary_descriptor_for_occurrence(
     let aux_context = LigandBuildContext {
         mol,
         descriptor_context,
-        options: options.with_max_depth(graph.nodes.len()),
+        options: CipAssignmentOptions {
+            max_depth: graph.nodes.len(),
+            ..options
+        },
         mancude_atoms,
         atropisomer_mode,
     };

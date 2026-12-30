@@ -6,7 +6,6 @@ use crate::structure::StructureError;
 use crate::topology::SelectionError;
 
 /// Why an assembly could not be built from a structure.
-#[non_exhaustive]
 #[derive(Debug)]
 pub enum AssemblyError {
     /// None of the chains the assembly lists has atoms in the structure, as

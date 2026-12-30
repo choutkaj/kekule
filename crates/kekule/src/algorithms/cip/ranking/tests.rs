@@ -132,16 +132,18 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
     for (smiles, options, resolved) in [
         (
             "[C@H](F)(Cl)CCCC",
-            CipAssignmentOptions::default()
-                .with_max_depth(32)
-                .with_max_nodes(1),
+            CipAssignmentOptions {
+                max_depth: 32,
+                max_nodes: 1,
+            },
             true,
         ),
         (
             "N[C@@H]([13CH2]CCC)CCCCO",
-            CipAssignmentOptions::default()
-                .with_max_depth(0)
-                .with_max_nodes(100_000),
+            CipAssignmentOptions {
+                max_depth: 0,
+                max_nodes: 100_000,
+            },
             false,
         ),
     ] {
@@ -1297,38 +1299,38 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
     let options = CipAssignmentOptions::default();
     let report = assign_cip_descriptors(&molecule, &mut perception, options).unwrap();
     let view = Perceived::unchecked(&molecule, &perception);
-    let [inner, _] = report.skipped() else {
+    let [inner, _] = report.skipped.as_slice() else {
         panic!("two nonstereogenic centers: {report:?}");
     };
-    let amine = report.assigned()[0].element();
-    let fluorinated = report.assigned()[1].element();
+    let amine = report.assigned[0].element;
+    let fluorinated = report.assigned[1].element;
     let rests =
         |element, unranked| ranking_rests_on(view, element, options, &HashSet::from([unranked]));
 
-    assert!(rests(amine, inner.element()));
+    assert!(rests(amine, inner.element));
     // A descriptor worked out in the amine's own digraph is known.
     assert!(!rests(amine, fluorinated));
     // Constitution ranks a fluorinated center whatever the others are.
-    assert!(!rests(fluorinated, inner.element()));
+    assert!(!rests(fluorinated, inner.element));
 
     // Were the inner center unranked, the amine would lose its descriptor and
     // the fluorinated centers keep theirs.
     let mut partial = report.clone();
     let failure = CipAssignmentFailure::UnresolvedPriority {
-        element: inner.element(),
+        element: inner.element,
     };
     partial.skipped.remove(0);
     partial.unranked.push(failure);
     withdraw_dependent_results(view, options, &mut partial);
     assert!(partial
-        .unranked()
+        .unranked
         .contains(&CipAssignmentFailure::UnresolvedPriority { element: amine }));
     assert!(partial
-        .assigned()
+        .assigned
         .iter()
-        .all(|assigned| assigned.element() != amine));
+        .all(|assigned| assigned.element != amine));
     assert!(partial
-        .assigned()
+        .assigned
         .iter()
-        .any(|assigned| assigned.element() == fluorinated));
+        .any(|assigned| assigned.element == fluorinated));
 }

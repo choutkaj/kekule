@@ -459,7 +459,6 @@ impl TryFrom<u8> for Element {
 
 /// A symbol or atomic number names no element.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ElementError {
     /// The text is not an IUPAC element symbol.
     UnknownSymbol(String),

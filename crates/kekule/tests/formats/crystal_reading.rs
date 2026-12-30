@@ -67,7 +67,7 @@ fn is_crystal_issue(issue: &Issue) -> bool {
 /// The messages of the crystal's issues, in order. Each is a note but a
 /// link to a symmetry mate, which is a warning.
 fn crystal_issues(interpretation: &StructureInterpretation) -> Vec<String> {
-    let issues = (interpretation.report().issues().iter())
+    let issues = (interpretation.report().issues.iter())
         .filter(|issue| is_crystal_issue(issue))
         .collect::<Vec<_>>();
     for issue in &issues {
@@ -89,7 +89,7 @@ fn crystal_issues(interpretation: &StructureInterpretation) -> Vec<String> {
 /// periodic cell, which it no longer does.
 fn reports_cell_omission(interpretation: &StructureInterpretation) -> bool {
     crate::support::has_issue(
-        interpretation.report().issues(),
+        &interpretation.report().issues,
         "is not the structure's periodic cell",
     )
 }
@@ -481,11 +481,11 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
         )]
     );
     let issue =
-        crate::support::issue_containing(interpretation.report().issues(), "Symmetry copies");
+        crate::support::issue_containing(&interpretation.report().issues, "Symmetry copies");
     assert_eq!(issue.location().map(|location| location.line()), Some(4));
     // The link is no bond and joins no molecules, and the provenance keeps
     // it with its atoms.
-    assert_eq!(interpretation.report().applied_connections(), 0);
+    assert_eq!(interpretation.report().applied_connections, 0);
     assert_eq!(interpretation.structure().topology().bond_count(), 0);
     let links = interpretation.provenance().symmetry_links();
     assert_eq!(links.len(), 1);
@@ -525,7 +525,7 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
     .concat();
     let interpretation = interpret(&entry);
     assert!(crystal_issues(&interpretation).is_empty());
-    assert_eq!(interpretation.report().applied_connections(), 1);
+    assert_eq!(interpretation.report().applied_connections, 1);
     assert!(interpretation.provenance().symmetry_links().is_empty());
 
     // A mate the crystal cannot place stays unresolved: an operation the
@@ -541,7 +541,7 @@ fn a_link_to_a_symmetry_mate_is_a_crystal_contact() {
     ] {
         let interpretation = interpret(&entry);
         assert!(interpretation.provenance().symmetry_links().is_empty());
-        let issues = interpretation.report().issues();
+        let issues = &interpretation.report().issues;
         let unresolved = issues.iter().find(|issue| {
             let message = issue.message();
             message.starts_with("Partner 2 of a connection of type \"LINK\" at line ")
@@ -768,7 +768,7 @@ fn symmetry_links(interpretation: &StructureInterpretation) -> Vec<(String, [Str
             )
         })
         .collect::<Vec<_>>();
-    let issues = (interpretation.report().issues().iter())
+    let issues = (interpretation.report().issues.iter())
         .filter(|issue| issue.message().starts_with("Symmetry copies "))
         .collect::<Vec<_>>();
     assert_eq!(issues.len(), links.len(), "{issues:#?}");
@@ -820,7 +820,7 @@ _space_group_symop.operation_xyz
     // The block numbers no operation 2.
     let unresolved = interpretation
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| {
             issue.message().starts_with("Partner ") && issue.message().contains(" is not found. ")

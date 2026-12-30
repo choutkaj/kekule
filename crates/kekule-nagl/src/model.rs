@@ -91,9 +91,11 @@ impl Prepared {
 }
 
 fn policy() -> PreparationPolicy {
-    PreparationPolicy::default()
-        .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
-        .with_radicals_rejected(true)
+    PreparationPolicy {
+        pnictogen_separation: Some(RepeatedSeparation::LikeRdkit),
+        radicals_rejected: true,
+        ..PreparationPolicy::default()
+    }
 }
 
 /// The prepared copy of `molecule`; see [`Prepared`].
@@ -184,7 +186,6 @@ fn model_error(detail: impl std::fmt::Display) -> Error {
 /// The `ChargeOrigin` of NAGL charges carries it, with the model, in its
 /// [`NaglOrigin`](crate::NaglOrigin) detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NaglSource {
     /// An exact entry of the model's lookup table, corrected to conserve the
     /// formal charge.
@@ -199,27 +200,13 @@ pub enum NaglSource {
 /// Partial charges for one molecule with their provenance.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NaglCharges {
-    pub(crate) charges: Vec<f64>,
-    pub(crate) source: NaglSource,
-    pub(crate) model: ModelIdentity,
-}
-
-impl NaglCharges {
     /// One finite charge per atom in e, in the molecule's atom order. They
     /// sum to the formal charge up to rounding.
-    pub fn charges(&self) -> &[f64] {
-        &self.charges
-    }
-
+    pub charges: Vec<f64>,
     /// Which path of the model supplied the charges.
-    pub fn source(&self) -> &NaglSource {
-        &self.source
-    }
-
+    pub source: NaglSource,
     /// The model that supplied the charges.
-    pub fn model(&self) -> &ModelIdentity {
-        &self.model
-    }
+    pub model: ModelIdentity,
 }
 /// Native CPU inference for a supported NAGL model configuration.
 ///

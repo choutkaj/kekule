@@ -16,8 +16,8 @@ so. Perception is the explicit step from there:
 | A `Topology` and its `Positions` | `infer_bond_orders` (no change) |
 | A `Topology` and its `Positions`, to change | `assign_bond_orders` (a new topology and its `EditMap`) |
 | A `Topology`, its `Positions`, and the atoms of a ligand or residue | `assign_listed_bond_orders` (a new topology and its `EditMap`) |
-| An XYZ document | `XyzInterpretOptions::with_bond_orders(Some(options))` |
-| An mmCIF or PDB entry with residues that have no template | `ConnectivityOptions::with_perceive_bond_orders(true)` |
+| An XYZ document | `XyzInterpretOptions::bond_orders` set to `Some(options)` |
+| An mmCIF or PDB entry with residues that have no template | `ConnectivityOptions::perceive_bond_orders` set to `true` |
 
 A residue with a component template never needs it: the template states its
 orders. The mmCIF and PDB option only touches residues reported as
@@ -33,10 +33,10 @@ use kekule::bond_orders::{assign_structure_bond_orders, BondOrderOptions};
 // `structure` has a ligand whose bonds are all single; `ligand` lists its atoms.
 let mut editor = structure.to_editor();
 let assignment = assign_structure_bond_orders(&mut editor, &ligand, &BondOrderOptions::default())?;
-for issue in assignment.issues() {
+for issue in &assignment.issues {
     eprintln!("{issue}");
 }
-if !assignment.alternatives().is_empty() {
+if !assignment.alternatives.is_empty() {
     // A tautomer or protonation state fits nearly as well: decide, or ask.
 }
 let structure = editor.finish()?;
@@ -49,26 +49,26 @@ implicit hydrogen count with the geometry they were read from (neighbour
 count, pyramidality, bond angle), and for every bond the order with its
 length. Beyond that:
 
-- `alternatives()`: the other assignments within
+- `alternatives`: the other assignments within
   `BondOrderOptions::ambiguity_margin` of the best, each as the atoms and
   bonds that differ. Resonance forms of the result are not alternatives; a
   tautomer, another protonation state or another total charge is. One more
   is listed whatever its penalty, the reading without disputed bonds
-  (`BondOrderAlternative::is_without_disputed_bonds`, see
+  (`BondOrderAlternative::without_disputed_bonds`, see
   [models that are wrong](#models-that-are-wrong)).
-- `issues()`: atoms that no bond orders, charge and hydrogen count give an
+- `issues`: atoms that no bond orders, charge and hydrogen count give an
   allowed valence (`AtomUnresolved`; they are left neutral and nothing is
   made a radical), a requested total charge no assignment has
   (`TotalChargeUnreachable`), and hydrogens found incomplete
   (`HydrogensIncomplete`).
-- `hydrogens()`: how the hydrogens were read. With no hydrogen atoms every
+- `hydrogens`: how the hydrogens were read. With no hydrogen atoms every
   atom takes the hydrogens its valence lacks; with hydrogens only on atoms
   other than carbon, carbons do; otherwise hydrogens are taken as complete,
   unless the complete reading needs a charged or unresolved atom and the
   geometry fits much better with hydrogens added, or a hydroxyl group lacks
   its hydrogen and the caller says that models do
   ([hydroxyl groups without their hydrogen](#hydroxyl-groups-without-their-hydrogen)).
-- `coordination_bonds()`: the bonds to metals, which kept their order.
+- `coordination_bonds`: the bonds to metals, which kept their order.
 
 ## What it cannot know
 
@@ -77,7 +77,7 @@ the neutral form its geometry fits: a carboxylic acid, not a carboxylate; an
 amine, not an ammonium; an amidine, not an amidinium. A charge is assigned
 only where no neutral form gives every atom a valence: a quaternary nitrogen,
 a nitro group, an N-oxide, an azide. State the total charge
-(`BondOrderOptions::with_total_charge`) when you know it, or run protonation
+(`BondOrderOptions::total_charge`) when you know it, or run protonation
 afterwards ([protonation](protonation.md)).
 
 Tautomers differ by a few hundredths of an ångström in their bond lengths.
@@ -86,7 +86,7 @@ a 2 Å crystal structure it often is not, and the alternatives say so when the
 two fit about equally.
 
 Strong acids are an exception a caller can ask for.
-`BondOrderOptions::with_strong_acids_ionized(true)` gives the acids of
+`BondOrderOptions::strong_acids_ionized`, set to `true`, gives the acids of
 phosphorus, sulfur, arsenic and selenium, and nitric acid, their anions
 where hydrogens are missing: an oxygen whose only neighbour is one of these
 elements, or a nitrogen that holds three such oxygens and nothing else,
@@ -127,7 +127,7 @@ its bond lengths have it.
 Where every other hydrogen is an atom, detection reads the hydrogens as
 complete and the oxygen as an alkoxide. Seven components of the dictionary
 are drawn that way, and they are right as read.
-`BondOrderOptions::with_hydroxyl_hydrogens_added(true)` reads the hydrogens
+`BondOrderOptions::hydroxyl_hydrogens_added`, set to `true`, reads the hydrogens
 as incomplete instead, with `HydrogensIncomplete` among the issues, and the
 oxygen takes its hydrogen. Set it for deposited models: of the five glucose
 residues of the cellopentaose of the neutron model 3X2P, three have every
@@ -166,7 +166,7 @@ in twenty, mostly in aromatic systems refined loosely, and stays.
 
 In each case the assignment lists one more alternative, the reading in
 which every such bond is single, with its penalty, however large
-(`BondOrderAlternative::is_without_disputed_bonds`). A caller that knows what
+(`BondOrderAlternative::without_disputed_bonds`). A caller that knows what
 the ligand is, or that shows the choice to a person, finds there what else
 the atoms may be. It is listed only where hydrogens are missing: hydrogen
 atoms decide these cases.

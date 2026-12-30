@@ -111,10 +111,12 @@ aromaticity::perceive_aromaticity(&molecule, &mut perception, mdl)?;
 let target = PreparedTarget::new(Perceived::new(&molecule, &perception)?);
 let query = smarts::parse_str("[#6:1]-[#8:2]", Default::default())?;
 let tagged = TaggedQuery::new(&query)?;
-let matches = tagged.find_matches(&target, SubstructureMatchOptions::default()
-.with_max_matches(100_000)
-.unwrap()
-.with_uniquify(false), TupleMode::Distinct)?;
+let options = SubstructureMatchOptions {
+    max_matches: 100_000,
+    uniquify: false,
+    ..SubstructureMatchOptions::default()
+};
+let matches = tagged.find_matches(&target, options, TupleMode::Distinct)?;
 assert_eq!(matches.len(), 1);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```

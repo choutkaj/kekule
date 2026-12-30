@@ -177,9 +177,11 @@ struct Read {
 }
 
 fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Read> {
-    let options = StructureInterpretOptions::default()
-        .with_model_selection(ModelSelection::First)
-        .with_connectivity(connectivity);
+    let options = StructureInterpretOptions {
+        model_selection: ModelSelection::First,
+        connectivity,
+        ..StructureInterpretOptions::default()
+    };
     let pdb = path.extension().is_some_and(|extension| extension == "pdb");
     let (interpretation, time) = if pdb {
         let document = pdb::parse_str(text, Default::default())?;
@@ -203,7 +205,7 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
         unmatched: BTreeSet::new(),
         time,
     };
-    for issue in report.issues() {
+    for issue in &report.issues {
         let message = issue.message();
         let set = if message.contains(" fits no dictionary template. It is read with the ") {
             &mut read.force_field
@@ -308,7 +310,10 @@ impl Comparison {
         let text = std::fs::read_to_string(path)?;
         let entry = path.file_name().unwrap_or_default().to_string_lossy();
         let without = read(path, &text, ConnectivityOptions::default());
-        let with = ConnectivityOptions::default().with_dictionary(Some(Arc::clone(dictionary)));
+        let with = ConnectivityOptions {
+            dictionary: Some(Arc::clone(dictionary)),
+            ..ConnectivityOptions::default()
+        };
         let with = read(path, &text, with);
         let (without, with) = match (without, with) {
             (Ok(without), Ok(with)) => (without, with),

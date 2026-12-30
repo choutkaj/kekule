@@ -46,7 +46,7 @@ fn rule_labels_match_the_toolkit() {
         macro_rules! check {
             ($handler:literal, $field:ident) => {
                 let observed: BTreeMap<_, _> = labels
-                    .$field()
+                    .$field
                     .iter()
                     .map(|(atoms, p)| {
                         let atoms = canonical(atoms.iter().map(|&a| map(&m, a)).collect());
@@ -69,7 +69,7 @@ fn rule_labels_match_the_toolkit() {
         check!("Angles", angles);
         check!("Constraints", constraints);
         check!("vdW", vdw);
-        assert!(labels.proper_torsions().is_empty() && labels.improper_torsions().is_empty());
+        assert!(labels.proper_torsions.is_empty() && labels.improper_torsions.is_empty());
     }
 }
 
@@ -229,5 +229,5 @@ fn divalent_ions_have_their_published_parameters() {
     }
     let bound = smiles::to_topology("[H][Zn+]").unwrap();
     let labels = ff.label_molecule(bound.molecule(0).unwrap()).unwrap();
-    assert_eq!(labels.unassigned().vdw().len(), 1);
+    assert_eq!(labels.unassigned.vdw.len(), 1);
 }

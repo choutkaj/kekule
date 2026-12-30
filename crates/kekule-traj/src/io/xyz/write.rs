@@ -48,7 +48,7 @@ impl<W: Write> XyzWriter<W> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source_label = options.stream_label(FORMAT);
-        Self::open(writer, topology.into(), options.xyz, source_label)
+        Self::open(writer, topology.into(), options.xyz_options, source_label)
     }
 
     /// Opens the writer like [`Self::new`] with the format options and
@@ -61,7 +61,7 @@ impl<W: Write> XyzWriter<W> {
     ) -> Result<Self, TrajectoryIoError> {
         require_atoms(FORMAT, topology.atom_count(), &source_label)?;
         let frames =
-            XyzFrameWriter::new(Arc::clone(&topology), options.clone()).map_err(|error| {
+            XyzFrameWriter::new(Arc::clone(&topology), options.clone(), None).map_err(|error| {
                 codec_context(
                     TrajectoryIoErrorKind::InvalidFrame,
                     TrajectoryIoOperation::Open,
@@ -166,12 +166,14 @@ impl<W: Write> TrajectoryWriter for XyzWriter<W> {
             &self.source_label,
             self.frame_count,
             frame,
-            StatePolicies::new(FIELDS.carries())
-                .with_geometry_metadata(self.options.geometry_metadata())
-                .with_properties(self.options.properties())
-                .with_cell(self.options.cell()),
+            StatePolicies {
+                carries: FIELDS.carries(),
+                geometry_metadata: self.options.geometry_metadata,
+                properties: self.options.properties,
+                cell: self.options.cell,
+            },
         )?;
-        let factor = Length::from_nm(1.0).in_unit(self.options.length_unit());
+        let factor = Length::from_nm(1.0).in_unit(self.options.length_unit);
         self.check_positions(frame.positions(), factor)?;
         self.write_positions(frame)?;
         self.record(omitted);

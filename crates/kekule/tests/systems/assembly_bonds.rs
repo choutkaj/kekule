@@ -100,16 +100,16 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     let interpretation = read(&text);
     let assembly = &interpretation.provenance().assemblies()[0];
     let built = assembly.to_structure(interpretation.structure()).unwrap();
-    assert_eq!(built.report().created_bonds().len(), 1);
-    assert!(built.report().cut_bonds().is_empty());
+    assert_eq!(built.report().created_bonds.len(), 1);
+    assert!(built.report().cut_bonds.is_empty());
     // The copies are one molecule, whose atoms still name theirs: the bond
     // joins one source sulfur under both operations.
     let correspondence = built.correspondence();
     assert_eq!(built.structure().topology().molecule_count(), 1);
     let [first, second] =
-        (built.report().created_bonds()[0].atoms()).map(|atom| correspondence.atom(atom).unwrap());
+        (built.report().created_bonds[0].atoms).map(|atom| correspondence.atom(atom).unwrap());
     assert_eq!(first.0, second.0);
-    let mut operations = [first.1, second.1].map(|copy| copy.operation().name());
+    let mut operations = [first.1, second.1].map(|copy| copy.operation.name());
     operations.sort_unstable();
     assert_eq!(operations, ["1", "2"]);
     let built = built.into_structure();
@@ -134,13 +134,13 @@ fn bonds_between_generators_under_one_operation_stay() {
     let assembly = &interpretation.provenance().assemblies()[0];
     assert_eq!(assembly.generators().len(), 2);
     let built = assembly.to_structure(interpretation.structure()).unwrap();
-    assert!(built.report().cut_bonds().is_empty());
-    assert!(built.report().created_bonds().is_empty());
+    assert!(built.report().cut_bonds.is_empty());
+    assert!(built.report().created_bonds.is_empty());
     let copies = built.correspondence().copies();
     assert_eq!(
         copies
             .iter()
-            .map(|copy| (copy.generator(), copy.operation().name()))
+            .map(|copy| (copy.generator, copy.operation.name()))
             .collect::<Vec<_>>(),
         [(0, "1".to_owned()), (1, "1".to_owned())]
     );
@@ -157,9 +157,9 @@ fn a_bond_to_a_chain_no_copy_holds_is_reported() {
     let interpretation = read(&block(&[("A", false), ("B", true)], a_to_b, "1 1 A"));
     let assembly = &interpretation.provenance().assemblies()[0];
     let built = assembly.to_structure(interpretation.structure()).unwrap();
-    let cut = built.report().cut_bonds();
+    let cut = &built.report().cut_bonds;
     assert_eq!(cut.len(), 1);
-    assert_eq!(cut[0].operation(), "1");
+    assert_eq!(cut[0].operation, "1");
     assert!(disulfides(built.structure()).is_empty());
 }
 
@@ -189,10 +189,10 @@ _struct_conn.id"
     let assembly = &interpretation.provenance().assemblies()[0];
     let built = assembly.to_structure(interpretation.structure()).unwrap();
     assert_eq!(
-        built.report().created_bonds().len(),
+        built.report().created_bonds.len(),
         disulfides(built.structure()).len()
     );
-    built.report().created_bonds().len()
+    built.report().created_bonds.len()
 }
 
 #[test]
@@ -238,16 +238,16 @@ fn stereo_across_generators_is_reported_lost() {
     let stated = structure.edited(stated, &map, &[]).unwrap();
     let assembly = &interpretation.provenance().assemblies()[0];
     let built = assembly.to_structure(&stated).unwrap();
-    assert!(built.report().cut_bonds().is_empty());
+    assert!(built.report().cut_bonds.is_empty());
     // Each chain's copy loses it.
-    let lost = built.report().lost_stereo();
+    let lost = &built.report().lost_stereo;
     assert_eq!(lost.len(), 2);
     let mut axis_atoms = vec![sulfur_a, sulfur_b];
     axis_atoms.sort_unstable();
     for loss in lost {
-        let mut atoms = loss.atoms().to_vec();
+        let mut atoms = loss.atoms.to_vec();
         atoms.sort_unstable();
         assert_eq!(atoms, axis_atoms);
-        assert_eq!(loss.operation(), "1");
+        assert_eq!(loss.operation, "1");
     }
 }

@@ -8,7 +8,6 @@ use super::Count;
 /// says only what was counted: [`Resource::Atoms`] in a ring perception error
 /// counts the atoms ring perception was asked to analyse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Resource {
     /// Bytes of input text.
     InputBytes,

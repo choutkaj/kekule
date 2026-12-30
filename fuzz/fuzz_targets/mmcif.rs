@@ -10,11 +10,12 @@ fuzz_target!(|data: &[u8]| {
     };
     if let Ok(document) = parse_str(
         input,
-        MmcifParseOptions::default()
-            .with_max_input_bytes(64 * 1024)
-            .with_max_tokens(16 * 1024)
-            .with_max_token_bytes(16 * 1024)
-            .with_max_atom_site_rows(4 * 1024),
+        MmcifParseOptions {
+            max_input_bytes: 64 * 1024,
+            max_tokens: 16 * 1024,
+            max_token_bytes: 16 * 1024,
+            max_atom_site_rows: 4 * 1024,
+        },
     ) {
         for block in document.blocks() {
             let _ = document.block(block.name());
@@ -32,13 +33,14 @@ fuzz_target!(|data: &[u8]| {
                             }
                         }
                     }
-                    _ => {}
                 }
             }
         }
 
-        let options =
-            StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
+        let options = StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        };
         if let Ok(interpreted) = document.interpret(options) {
             for atom in interpreted.structure().topology().atom_ids() {
                 let _ = interpreted.structure().topology().atom(atom);

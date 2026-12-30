@@ -54,11 +54,6 @@ pub(crate) use ranking::bond_reference_atoms;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Explicit bounds on rooted ligand expansion.
 pub struct CipAssignmentOptions {
-    max_depth: usize,
-    max_nodes: usize,
-}
-
-impl CipAssignmentOptions {
     /// Maximum number of bonds explored beyond a carrier atom.
     ///
     /// Constitutional comparisons retain their digraphs and compare at
@@ -67,28 +62,9 @@ impl CipAssignmentOptions {
     /// complete digraph. A tied, truncated digraph cannot advance to
     /// later sequence rules or establish that a center is nonstereogenic.
     /// Defaults to 64; the independent node bound also applies.
-    pub const fn max_depth(&self) -> usize {
-        self.max_depth
-    }
-
-    /// Sets [`Self::max_depth`].
-    #[must_use]
-    pub const fn with_max_depth(mut self, max_depth: usize) -> Self {
-        self.max_depth = max_depth;
-        self
-    }
-
+    pub max_depth: usize,
     /// Maximum nodes in one ligand expansion or shared auxiliary digraph.
-    pub const fn max_nodes(&self) -> usize {
-        self.max_nodes
-    }
-
-    /// Sets [`Self::max_nodes`].
-    #[must_use]
-    pub const fn with_max_nodes(mut self, max_nodes: usize) -> Self {
-        self.max_nodes = max_nodes;
-        self
-    }
+    pub max_nodes: usize,
 }
 
 impl CipAssignmentOptions {
@@ -112,72 +88,37 @@ impl Default for CipAssignmentOptions {
 /// is assigned, skipped, or unranked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CipAssignmentReport {
-    pub(crate) assigned: Vec<CipAssignment>,
-    pub(crate) skipped: Vec<CipSkipped>,
-    pub(crate) unranked: Vec<CipAssignmentFailure>,
-}
-
-impl CipAssignmentReport {
     /// The installed descriptors, in stereo element order.
-    pub fn assigned(&self) -> &[CipAssignment] {
-        &self.assigned
-    }
-
+    pub assigned: Vec<CipAssignment>,
     /// The stereo elements that have no descriptor to assign, in stereo
     /// element order.
-    pub fn skipped(&self) -> &[CipSkipped] {
-        &self.skipped
-    }
-
+    pub skipped: Vec<CipSkipped>,
     /// Why each stereo element that could not be ranked was not, in stereo
     /// element order; [`CipAssignmentFailure::element`] names the element.
     /// Whether it has a descriptor is unknown. Always empty from
     /// [`assign_cip_descriptors`], which fails instead.
-    pub fn unranked(&self) -> &[CipAssignmentFailure] {
-        &self.unranked
-    }
+    pub unranked: Vec<CipAssignmentFailure>,
 }
 
 /// A CIP descriptor installed on one stereo element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CipAssignment {
-    pub(crate) element: StereoElementId,
-    pub(crate) descriptor: StereoDescriptor,
-}
-
-impl CipAssignment {
     /// The stereo element that received the descriptor.
-    pub const fn element(&self) -> StereoElementId {
-        self.element
-    }
-
+    pub element: StereoElementId,
     /// The assigned descriptor.
-    pub const fn descriptor(&self) -> StereoDescriptor {
-        self.descriptor
-    }
+    pub descriptor: StereoDescriptor,
 }
 
 /// A stereo element that has no CIP descriptor to assign, and why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CipSkipped {
-    pub(crate) element: StereoElementId,
-    pub(crate) reason: CipSkippedReason,
-}
-
-impl CipSkipped {
     /// The skipped stereo element.
-    pub const fn element(&self) -> StereoElementId {
-        self.element
-    }
-
+    pub element: StereoElementId,
     /// Why no descriptor was assigned.
-    pub const fn reason(&self) -> CipSkippedReason {
-        self.reason
-    }
+    pub reason: CipSkippedReason,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 /// Why a stereo element received no CIP descriptor.
 pub enum CipSkippedReason {
     /// The element asserts stereo whose local configuration is unknown.
@@ -189,7 +130,6 @@ pub enum CipSkippedReason {
 
 /// One reason CIP descriptor assignment failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum CipAssignmentFailure {
     /// The molecule's stereo elements fail validation.
     InvalidStereo {
@@ -304,12 +244,15 @@ pub fn assign_cip_descriptors(
 /// // The chains of the second center first differ at their third carbons.
 /// let molecule = smiles::to_topology("F[C@H](Cl)CC[C@H](O)CCCF")?;
 /// let mut perception = kekule::perception::Perception::of(&molecule)?;
-/// let shallow = CipAssignmentOptions::default().with_max_depth(1);
+/// let shallow = CipAssignmentOptions {
+///     max_depth: 1,
+///     ..CipAssignmentOptions::default()
+/// };
 /// assert!(cip::assign_cip_descriptors(&molecule, &mut perception, shallow).is_err());
 ///
 /// let report = cip::assign_rankable_cip_descriptors(&molecule, &mut perception, shallow)?;
-/// assert_eq!(report.assigned().len(), 1);
-/// for failure in report.unranked() {
+/// assert_eq!(report.assigned.len(), 1);
+/// for failure in &report.unranked {
 ///     println!("{failure}");
 /// }
 /// # Ok::<(), Box<dyn std::error::Error>>(())

@@ -311,7 +311,7 @@ pub(super) fn neutralize(
     if !mixture.parts.iter().any(|part| part.has_charges()) {
         return Ok(());
     }
-    let (all, protonation_only) = (options.neutralize_all(), options.protonation_only());
+    let (all, protonation_only) = (options.neutralize_all, options.protonation_only);
     let queries = queries();
     let mut protonated = (mixture.sites(&queries.protonated)?.into_iter())
         .map(|site| Charged::new(mixture, site))

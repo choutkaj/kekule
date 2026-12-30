@@ -283,7 +283,10 @@ fn mmcif_semicolon_closing_line_preserves_following_tokens() {
 
 #[test]
 fn mmcif_semicolon_size_limit_counts_opening_line_and_newlines() {
-    let options = MmcifParseOptions::default().with_max_token_bytes(8);
+    let options = MmcifParseOptions {
+        max_token_bytes: 8,
+        ..MmcifParseOptions::default()
+    };
     for field in [";12345678\n;", ";1234\n678\n;"] {
         let doc = mmcif::parse_str(&format!("data_x\n_x.v\n{field}\n"), options).unwrap();
         assert_eq!(doc.blocks()[0].item("_x.v").unwrap().text().len(), 8);
@@ -298,8 +301,9 @@ fn mmcif_semicolon_size_limit_counts_opening_line_and_newlines() {
 #[test]
 fn mmcif_atom_site_row_limit_stops_at_the_first_excess_row() {
     use crate::diagnostics::{DiagnosticKind, SourceLocation};
-    let options = |max_atom_site_rows| {
-        MmcifParseOptions::default().with_max_atom_site_rows(max_atom_site_rows)
+    let options = |max_atom_site_rows| MmcifParseOptions {
+        max_atom_site_rows,
+        ..MmcifParseOptions::default()
     };
     // Each unterminated quote follows the excess row and is never tokenized.
     for (input, max_rows, line) in [
@@ -360,7 +364,10 @@ fn mmcif_readers_enforce_limits_while_reading_and_match_string_parsing() {
         mmcif::parse_reader(SINGLE_SITE.as_bytes(), Default::default()).unwrap(),
         mmcif::parse_str(SINGLE_SITE, Default::default()).unwrap()
     );
-    let limited = MmcifParseOptions::default().with_max_input_bytes(8);
+    let limited = MmcifParseOptions {
+        max_input_bytes: 8,
+        ..MmcifParseOptions::default()
+    };
     let error = mmcif::parse_reader(SINGLE_SITE.as_bytes(), limited).unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),

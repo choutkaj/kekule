@@ -81,18 +81,18 @@ fn unassigned_interactions_name_all_their_atoms() {
     );
     // Labels list the same interactions beside those with a rule.
     let labels = ff.label_molecule(methanol.molecule(0).unwrap()).unwrap();
-    let unassigned = labels.unassigned();
+    let unassigned = labels.unassigned;
     let pairs = [[0, 1], [1, 2], [1, 3], [1, 4]].map(|pair| pair.map(AtomIndex::new));
-    assert_eq!(unassigned.bonds(), pairs);
+    assert_eq!(unassigned.bonds, pairs);
     assert_eq!(
-        labels.bonds().keys().collect::<Vec<_>>(),
+        labels.bonds.keys().collect::<Vec<_>>(),
         [&[4, 5].map(AtomIndex::new)]
     );
-    assert_eq!((labels.angles().len(), unassigned.angles().len()), (7, 0));
+    assert_eq!((labels.angles.len(), unassigned.angles.len()), (7, 0));
     let torsions = [[0, 1, 4, 5], [2, 1, 4, 5], [3, 1, 4, 5]];
     let torsions = torsions.map(|atoms| atoms.map(AtomIndex::new));
-    assert_eq!(unassigned.proper_torsions(), torsions);
-    assert!(unassigned.vdw().is_empty() && !unassigned.is_empty());
+    assert_eq!(unassigned.proper_torsions, torsions);
+    assert!(unassigned.vdw.is_empty() && !unassigned.is_empty());
 }
 
 #[test]

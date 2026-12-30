@@ -229,9 +229,9 @@ impl ConnectivityCatalog {
     pub(super) fn new(options: &raw::ConnectivityOptions, templates: LoadedTemplates) -> Self {
         Self {
             templates,
-            infer_bonds_from_distance: options.infer_bonds_from_distance(),
-            perceive_bond_orders: options.perceive_bond_orders(),
-            coordination: options.coordination(),
+            infer_bonds_from_distance: options.infer_bonds_from_distance,
+            perceive_bond_orders: options.perceive_bond_orders,
+            coordination: options.coordination,
             ..Self::default()
         }
     }
@@ -626,9 +626,12 @@ pub(super) fn load_templates<'n>(
     options: &raw::ConnectivityOptions,
     ids: impl IntoIterator<Item = &'n str>,
 ) -> Result<LoadedTemplates, FormatError> {
-    LoadedTemplates::load(options.components(), options.dictionary(), ids).map_err(|error| {
-        structure_error(error.kind(), None, UNREADABLE_DICTIONARY).with_source(error)
-    })
+    LoadedTemplates::load(
+        options.components.as_ref(),
+        options.dictionary.as_ref(),
+        ids,
+    )
+    .map_err(|error| structure_error(error.kind(), None, UNREADABLE_DICTIONARY).with_source(error))
 }
 
 /// The dictionary charges of one residue, by atom, and the charges its

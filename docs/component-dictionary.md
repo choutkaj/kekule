@@ -20,9 +20,13 @@ let dictionary = Arc::new(ComponentDictionary::open("components.kekccd")?);
 let imatinib = dictionary.get("STI")?.expect("a CCD component");
 assert_eq!(imatinib.component().atoms().len(), 68);
 
-let options = StructureInterpretOptions::default().with_connectivity(
-    ConnectivityOptions::default().with_dictionary(Some(Arc::clone(&dictionary))),
-);
+let options = StructureInterpretOptions {
+    connectivity: ConnectivityOptions {
+        dictionary: Some(Arc::clone(&dictionary)),
+        ..ConnectivityOptions::default()
+    },
+    ..StructureInterpretOptions::default()
+};
 let text = std::fs::read_to_string("1iep.pdb")?;
 let structure = pdb::parse_str(&text, Default::default())?.interpret(options)?;
 ```
@@ -76,7 +80,7 @@ Where only a name is known, as for the linkage of a sequence's monomers, the
 order is the caller's library, the bundled one, and the dictionary.
 
 `ConnectivityOptions`, `MmcifWriteOptions`, and `PdbWriteOptions` each have
-`with_dictionary`. The mmCIF writer leaves out the bonds that a template
+a `dictionary`. The mmCIF writer leaves out the bonds that a template
 implies, so give it a dictionary only when the file's readers have one.
 Programs other than Kekule often lack one; without the option, the writer
 states every such bond. The PDB writer lists every bond of `HETATM` residues

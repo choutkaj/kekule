@@ -48,12 +48,12 @@
 //! let result = dssp::assign(&structure, DsspOptions::default())?;
 //! let residues = result.residues().collect::<Vec<_>>();
 //! assert_eq!(residues.len(), 2);
-//! assert_eq!(residues[0].chain_break(), DsspChainBreak::NewChain);
-//! assert_eq!(residues[1].chain_break(), DsspChainBreak::None);
-//! assert_eq!(residues[0].secondary_structure(), DsspSecondaryStructure::Loop);
-//! assert_eq!(residues[0].source().author_sequence_id(), Some("1"));
-//! assert!(residues[0].phi().is_none());
-//! assert_eq!(result.statistics().chain_segments(), 1);
+//! assert_eq!(residues[0].chain_break, DsspChainBreak::NewChain);
+//! assert_eq!(residues[1].chain_break, DsspChainBreak::None);
+//! assert_eq!(residues[0].secondary_structure, DsspSecondaryStructure::Loop);
+//! assert_eq!(residues[0].source.author_sequence_id.as_deref(), Some("1"));
+//! assert!(residues[0].phi.is_none());
+//! assert_eq!(result.statistics().chain_segments, 1);
 //! assert_eq!(
 //!     result.statistics().secondary_structure_count(DsspSecondaryStructure::Loop),
 //!     2

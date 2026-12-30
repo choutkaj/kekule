@@ -64,7 +64,10 @@ fn fallback_work_limit_preserves_installed_perception() {
     )
     .expect("membership perception cannot fail");
     let before = perception.clone();
-    let options = RingPerceptionOptions::default().with_max_total_work(20);
+    let options = RingPerceptionOptions {
+        max_total_work: 20,
+        ..RingPerceptionOptions::default()
+    };
     assert!(matches!(
         perceive_rings(&molecule, &mut perception, options).map_err(|error| error.kind()),
         Err(PerceptionErrorKind::LimitExceeded(limit)) if limit.resource() == Resource::Work
@@ -81,7 +84,10 @@ fn cycle_size_limit_returns_structured_error() {
     let error = rings_api::perceive_rings(
         &mol,
         &mut Perception::empty(&mol),
-        RingPerceptionOptions::default().with_max_cycle_size(5),
+        RingPerceptionOptions {
+            max_cycle_size: 5,
+            ..RingPerceptionOptions::default()
+        },
     )
     .expect_err("large cycle should hit cycle-size limit");
     assert!(matches!(

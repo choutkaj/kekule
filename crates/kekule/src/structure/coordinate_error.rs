@@ -8,7 +8,6 @@ use crate::topology::AtomIndex;
 /// A Cartesian measurement or coordinate edit failed. A failed edit publishes
 /// no coordinates.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum CoordinateError {
     /// A measurement or reference atom is not in the topology.
     InvalidAtomId(AtomIndex),

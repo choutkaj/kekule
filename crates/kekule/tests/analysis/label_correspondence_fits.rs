@@ -91,7 +91,7 @@ fn a_label_correspondence_feeds_the_fits() {
         AlignmentOptions::default(),
     )
     .unwrap();
-    assert!(result.rmsd().as_angstrom() < 1e-9);
+    assert!(result.rmsd.as_angstrom() < 1e-9);
     let correspondence: AtomCorrespondence = paired.into();
     assert_eq!(correspondence.len(), 4);
 }

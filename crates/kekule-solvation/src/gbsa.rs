@@ -147,9 +147,11 @@ impl GbsaPotential {
                 .expect("a class names a molecule");
             // Valences the valence model has no opinion on, such as those of
             // metal complexes, are accepted.
-            let policy = PreparationPolicy::default()
-                .with_pnictogen_separation(None)
-                .with_permissive_valence(true);
+            let policy = PreparationPolicy {
+                pnictogen_separation: None,
+                permissive_valence: true,
+                ..PreparationPolicy::default()
+            };
             prepare(molecule, policy)
                 .map_err(|error| SolvationError::preparation(molecule.index(), error))?;
         }

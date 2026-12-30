@@ -26,8 +26,10 @@ use super::{
 /// Syntax and resource limits for parsing an XYZ file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct XyzParseOptions {
-    max_input_bytes: usize,
-    max_atom_records: usize,
+    /// Maximum UTF-8 byte length of the input.
+    pub max_input_bytes: usize,
+    /// Maximum number of atom lines over all frames.
+    pub max_atom_records: usize,
 }
 
 impl XyzParseOptions {
@@ -35,30 +37,6 @@ impl XyzParseOptions {
     pub const DEFAULT_MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
     /// The [`Default`] bound of [`Self::max_atom_records`].
     pub const DEFAULT_MAX_ATOM_RECORDS: usize = 5_000_000;
-
-    /// Maximum UTF-8 byte length of the input.
-    pub const fn max_input_bytes(&self) -> usize {
-        self.max_input_bytes
-    }
-
-    /// Sets [`Self::max_input_bytes`].
-    #[must_use]
-    pub const fn with_max_input_bytes(mut self, max_input_bytes: usize) -> Self {
-        self.max_input_bytes = max_input_bytes;
-        self
-    }
-
-    /// Maximum number of atom lines over all frames.
-    pub const fn max_atom_records(&self) -> usize {
-        self.max_atom_records
-    }
-
-    /// Sets [`Self::max_atom_records`].
-    #[must_use]
-    pub const fn with_max_atom_records(mut self, max_atom_records: usize) -> Self {
-        self.max_atom_records = max_atom_records;
-        self
-    }
 }
 
 impl Default for XyzParseOptions {
@@ -211,7 +189,7 @@ impl XyzDocument {
     /// ];
     /// let document = XyzDocument::new(vec![XyzFrame::new("water", atoms)]);
     /// let interpretation = document.interpret(Default::default())?;
-    /// assert_eq!(interpretation.report().inferred_bonds().len(), 2);
+    /// assert_eq!(interpretation.report().inferred_bonds.len(), 2);
     /// assert_eq!(document.frames()[0].atoms()[2].location().line(), 3);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```

@@ -6,9 +6,11 @@ use kekule_traj::io::{detect_trajectory_format, TrajectoryFormatHint, Trajectory
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let limits = TrajectoryIoLimits::default()
-        .with_max_detection_bytes(512)
-        .with_max_scratch_bytes(512);
+    let limits = TrajectoryIoLimits {
+        max_detection_bytes: 512,
+        max_scratch_bytes: 512,
+        ..TrajectoryIoLimits::default()
+    };
     let mut cursor = Cursor::new(data);
     let start = cursor.position();
     let _ = detect_trajectory_format(

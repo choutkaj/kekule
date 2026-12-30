@@ -31,9 +31,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let (topology, _) = editor.finish()?;
     let topology = Arc::new(topology);
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
-        .with_overwrite_policy(OverwritePolicy::Replace)
-        .with_xtc_options(XtcWriteOptions::default().with_precision(1000.0)?);
+    let options = TrajectoryWriteOptions {
+        overwrite_policy: OverwritePolicy::Replace,
+        xtc_options: XtcWriteOptions {
+            precision: 1000.0,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
+    };
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     let cell = PeriodicCell::new(
         [

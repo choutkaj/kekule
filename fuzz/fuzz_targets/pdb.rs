@@ -10,15 +10,19 @@ fuzz_target!(|data: &[u8]| {
     };
     let Ok(document) = parse_str(
         input,
-        PdbParseOptions::default()
-            .with_max_input_bytes(64 * 1024)
-            .with_max_atom_records(4 * 1024),
+        PdbParseOptions {
+            max_input_bytes: 64 * 1024,
+            max_atom_records: 4 * 1024,
+        },
     ) else {
         return;
     };
     let _ = document.alternate_locations();
 
-    let options = StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
+    let options = StructureInterpretOptions {
+        model_selection: ModelSelection::First,
+        ..StructureInterpretOptions::default()
+    };
     if let Ok(interpreted) = document.interpret(options.clone()) {
         for atom in interpreted.structure().topology().atom_ids() {
             let _ = interpreted.structure().topology().atom(atom);

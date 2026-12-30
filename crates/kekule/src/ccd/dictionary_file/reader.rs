@@ -29,7 +29,7 @@ const CACHED_ENTRIES: usize = 512;
 ///
 /// Readers and writers take a dictionary beside the caller's own
 /// [`ComponentLibrary`], as
-/// [`ConnectivityOptions::with_dictionary`](crate::formats::ConnectivityOptions::with_dictionary)
+/// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
 /// describes. `tools/components` builds the file from the wwPDB's, and
 /// [`ComponentDictionaryWriter`](super::ComponentDictionaryWriter) from any
 /// templates.
@@ -45,9 +45,13 @@ const CACHED_ENTRIES: usize = 512;
 /// let imatinib = dictionary.get("STI")?.expect("the dictionary defines STI");
 /// assert_eq!(imatinib.component().name().len(), 72);
 ///
-/// let options = StructureInterpretOptions::default().with_connectivity(
-///     ConnectivityOptions::default().with_dictionary(Some(dictionary)),
-/// );
+/// let options = StructureInterpretOptions {
+///     connectivity: ConnectivityOptions {
+///         dictionary: Some(dictionary),
+///         ..ConnectivityOptions::default()
+///     },
+///     ..StructureInterpretOptions::default()
+/// };
 /// # Ok::<(), kekule::diagnostics::FormatError>(())
 /// ```
 pub struct ComponentDictionary {

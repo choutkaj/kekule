@@ -25,7 +25,6 @@ const MAX_REPEATS: usize = 20;
 /// A rewriting rule of
 /// [`StandardizationStep::Normalize`](super::StandardizationStep::Normalize).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum NormalizationRule {
     /// `N(=O)=O` to `[N+](=O)[O-]`, and its analogues.
     Nitro,

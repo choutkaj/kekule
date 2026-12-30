@@ -30,27 +30,14 @@ static KEYS: [ComponentKey; TERMS] = [
 /// How an [`AlpbPotential`] is prepared.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct AlpbOptions {
-    any_charge_model: bool,
-}
-
-impl AlpbOptions {
-    /// Sets whether charges of any model are accepted, instead of only those
-    /// of the model the parameters were fitted for. Off by default.
+    /// Whether charges of any model are accepted, instead of only those of
+    /// the model the parameters were fitted for. Off by default.
     ///
     /// With other charges, energies and gradients are those of a model nobody
     /// fitted, and can be wrong several times over. Use it for charges known
     /// to be close to the parameters' own, such as AM1-BCC charges of another
     /// source with [`AlpbParameters::ash`].
-    #[must_use]
-    pub const fn with_any_charge_model(mut self, any_charge_model: bool) -> Self {
-        self.any_charge_model = any_charge_model;
-        self
-    }
-
-    /// Whether charges of any model are accepted.
-    pub const fn any_charge_model(&self) -> bool {
-        self.any_charge_model
-    }
+    pub any_charge_model: bool,
 }
 
 /// The free energy of solvation in implicit water of one charged topology, as

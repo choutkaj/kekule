@@ -94,7 +94,7 @@ static KEYS: [ComponentKey; kernels::COMPONENTS] = [
 ///     |_| ControlFlow::Continue(()),
 ///     Run::new().with_executor(&threads),
 /// )?;
-/// assert_eq!(result.status(), MinimizationStatus::Converged);
+/// assert_eq!(result.status, MinimizationStatus::Converged);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]

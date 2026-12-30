@@ -116,8 +116,10 @@ impl Frame {
             })
             .collect::<Vec<_>>();
         // Projections state every hydrogen count, so nothing is inferred.
-        let options =
-            RingPerceptionOptions::for_molecule(&heavy).with_scope(RingPerceptionScope::Basis);
+        let options = RingPerceptionOptions {
+            scope: RingPerceptionScope::Basis,
+            ..RingPerceptionOptions::for_molecule(&heavy)
+        };
         let mut rings = Perception::empty(&heavy);
         perceive_rings(&heavy, &mut rings, options).map_err(perception)?;
 

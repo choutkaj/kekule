@@ -147,7 +147,7 @@ fn grow(editor: &mut Draft, parent: AtomIndex, symbol: &str) -> AtomIndex {
             AttachmentSite::Hydrogen(hydrogen),
         )
         .unwrap()
-        .atom();
+        .atom;
     editor.placement().settle_atoms([parent, atom]).unwrap();
     atom
 }
@@ -341,7 +341,7 @@ fn methane_charged_and_back_keeps_its_shape() {
 
     let report = charge(&mut editor, carbon, -1);
     assert_eq!((report.added_count(), report.removed_count()), (0, 0));
-    assert!(!report.atoms()[0].moved_hydrogens().is_empty());
+    assert!(!report.atoms[0].moved_hydrogens.is_empty());
     assert_settled(&editor, carbon, 3, &[TETRAHEDRAL]);
 
     let report = charge(&mut editor, carbon, 0);
@@ -350,9 +350,9 @@ fn methane_charged_and_back_keeps_its_shape() {
 
     // Settling again changes nothing.
     let report = editor.placement().settle_atoms([carbon]).unwrap();
-    let entry = &report.atoms()[0];
-    assert!(entry.added_hydrogens().is_empty() && entry.removed_hydrogens().is_empty());
-    assert!(entry.moved_hydrogens().is_empty());
+    let entry = &report.atoms[0];
+    assert!(entry.added_hydrogens.is_empty() && entry.removed_hydrogens.is_empty());
+    assert!(entry.moved_hydrogens.is_empty());
     // A carbon with four explicit hydrogens has no free position, and one
     // that lost a hydrogen gains it back.
     assert!(editor
@@ -382,7 +382,7 @@ fn ring_atoms_report_angles_they_cannot_take() {
         )
         .unwrap();
     let carbon = placed
-        .atoms()
+        .atoms
         .iter()
         .map(|(_, atom)| *atom)
         .find(|atom| !is_hydrogen(&editor, *atom))
@@ -390,11 +390,11 @@ fn ring_atoms_report_angles_they_cannot_take() {
     // A phenyl cation's carbon is linear by its domains, which the ring
     // does not allow.
     let report = charge(&mut editor, carbon, 1);
-    assert!(report.atoms()[0].angle_in_ring());
-    assert!(report.atoms()[0].turned_atoms().is_empty());
+    assert!(report.atoms[0].angle_in_ring);
+    assert!(report.atoms[0].turned_atoms.is_empty());
     assert_eq!(report.removed_count(), 1);
     let report = charge(&mut editor, carbon, 0);
-    assert!(!report.atoms()[0].angle_in_ring());
+    assert!(!report.atoms[0].angle_in_ring);
     assert_settled(&editor, carbon, 1, &[120.0]);
     assert_planar(&editor, carbon);
     // Pyridine's nitrogen takes no hydrogen.
@@ -519,8 +519,8 @@ fn sulfoxide_and_sulfone_grow_from_a_sulfide() {
                 AttachmentSite::Toward(directions[0]),
             )
             .unwrap();
-        assert!(attached.replaced_hydrogens().is_empty());
-        let oxygen = attached.atom();
+        assert!(attached.replaced_hydrogens.is_empty());
+        let oxygen = attached.atom;
         editor.placement().settle_atoms([sulfur, oxygen]).unwrap();
         assert_settled(&editor, sulfur, 0, &[TETRAHEDRAL]);
         assert_settled(&editor, oxygen, 0, &[]);
@@ -595,9 +595,9 @@ fn a_double_bond_in_place_of_a_hydrogen_takes_two() {
             AttachmentSite::Hydrogen(hydrogen),
         )
         .unwrap();
-    assert_eq!(attached.replaced_hydrogens().len(), 2);
-    assert_eq!(attached.replaced_hydrogens()[0], hydrogen);
-    let oxygen = attached.atom();
+    assert_eq!(attached.replaced_hydrogens.len(), 2);
+    assert_eq!(attached.replaced_hydrogens[0], hydrogen);
+    let oxygen = attached.atom;
     editor.placement().settle_atoms([carbon, oxygen]).unwrap();
     assert_settled(&editor, carbon, 2, &[120.0]);
     assert_planar(&editor, carbon);
@@ -616,8 +616,8 @@ fn a_double_bond_in_place_of_a_hydrogen_takes_two() {
             AttachmentSite::Hydrogen(hydrogen),
         )
         .unwrap();
-    assert_eq!(attached.replaced_hydrogens().len(), 3);
-    let nitrogen = attached.atom();
+    assert_eq!(attached.replaced_hydrogens.len(), 3);
+    let nitrogen = attached.atom;
     editor.placement().settle_atoms([carbon, nitrogen]).unwrap();
     assert_settled(&editor, carbon, 1, &[180.0]);
     assert_settled(&editor, nitrogen, 0, &[]);
@@ -657,7 +657,7 @@ fn pyramids_keep_their_face_and_lone_atoms_their_frame() {
     let mirrored = center + (offset - normal * (2.0 * offset.dot(normal)));
     editor.positions[hydrogen.index()] = mirrored.scaled(Length::from_angstrom(1.0).as_nm());
     let report = editor.placement().settle_atoms([nitrogen]).unwrap();
-    assert!(report.atoms()[0].moved_hydrogens().is_empty());
+    assert!(report.atoms[0].moved_hydrogens.is_empty());
     assert!((point(&editor, hydrogen) - mirrored).norm() < 1e-6);
 
     let (mut editor, oxygen) = built("O");
@@ -804,7 +804,7 @@ fn opening_a_ring_settles_both_atoms() {
         )
         .unwrap();
     let carbons = placed
-        .atoms()
+        .atoms
         .iter()
         .map(|(_, atom)| *atom)
         .filter(|atom| !is_hydrogen(&editor, *atom))
@@ -828,8 +828,8 @@ fn opening_a_ring_settles_both_atoms() {
         .set_bond_order(ring_bond, BondOrder::Double)
         .unwrap();
     let report = editor.placement().settle_bonds([ring_bond]).unwrap();
-    assert!(report.bonds()[0].in_ring());
-    assert!(report.bonds()[0].moved_atoms().is_empty());
+    assert!(report.bonds[0].in_ring);
+    assert!(report.bonds[0].moved_atoms.is_empty());
     editor
         .topology
         .set_bond_order(ring_bond, BondOrder::Single)
@@ -856,18 +856,18 @@ fn bonds_settle_by_moving_their_smaller_side() {
         .set_bond_order(id, BondOrder::Double)
         .unwrap();
     let report = editor.placement().settle_bonds([id]).unwrap();
-    let settled = &report.bonds()[0];
-    assert_eq!(settled.bond(), id);
-    assert!(!settled.in_ring());
+    let settled = &report.bonds[0];
+    assert_eq!(settled.bond, id);
+    assert!(!settled.in_ring);
     // The methyl end and its hydrogens move; the ethyl side stays.
-    assert_eq!(settled.moved_atoms().len(), 4);
-    assert!(settled.moved_atoms().contains(&first));
-    assert!(!settled.moved_atoms().contains(&third));
+    assert_eq!(settled.moved_atoms.len(), 4);
+    assert!(settled.moved_atoms.contains(&first));
+    assert!(!settled.moved_atoms.contains(&third));
     assert!((point(&editor, first) - before).norm() > 0.1);
     assert_length(&editor, first, second, BondOrder::Double);
     // An ideal bond does not move.
     let report = editor.placement().settle_bonds([id]).unwrap();
-    assert!(report.bonds()[0].moved_atoms().is_empty());
+    assert!(report.bonds[0].moved_atoms.is_empty());
 }
 
 #[test]
@@ -904,18 +904,18 @@ fn settling_in_place_bonds_two_molecules_where_they_stand() {
     let mut turning = editor.clone();
     let report = turning.placement().settle_atoms([middle, other]).unwrap();
     assert!(report
-        .atoms()
+        .atoms
         .iter()
-        .any(|atom| !atom.turned_atoms().is_empty()));
+        .any(|atom| !atom.turned_atoms.is_empty()));
 
     let report = editor
         .placement()
         .settle_atoms_in_place([middle, other])
         .unwrap();
     assert!(report
-        .atoms()
+        .atoms
         .iter()
-        .all(|atom| atom.turned_atoms().is_empty() && !atom.angle_in_ring()));
+        .all(|atom| atom.turned_atoms.is_empty() && !atom.angle_in_ring));
     for (atom, was) in before {
         assert!(
             (point(&editor, atom) - was).norm() < 1.0e-9,
@@ -955,7 +955,7 @@ fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
         )
         .unwrap();
     let carbon = placed
-        .atoms()
+        .atoms
         .iter()
         .map(|(_, atom)| *atom)
         .find(|atom| !is_hydrogen(&editor, *atom))
@@ -984,7 +984,7 @@ fn settling_in_place_blames_no_ring_for_the_angle_a_join_makes() {
         .placement()
         .settle_atoms_in_place([carbon, start])
         .unwrap();
-    assert!(report.atoms().iter().all(|atom| !atom.angle_in_ring()));
+    assert!(report.atoms.iter().all(|atom| !atom.angle_in_ring));
     assert_eq!(hydrogens(&editor, carbon).len(), 1);
     editor.finish();
 }
@@ -1046,7 +1046,7 @@ fn grow_free(editor: &mut Draft, parent: AtomIndex, symbol: &str) -> AtomIndex {
             AttachmentSite::Toward(direction),
         )
         .unwrap()
-        .atom();
+        .atom;
     editor.placement().settle_atoms([parent, atom]).unwrap();
     atom
 }
@@ -1145,11 +1145,11 @@ fn sulfur_four_to_six_settles_octahedral() {
                 AttachmentSite::Toward(direction),
             )
             .unwrap()
-            .atom();
+            .atom;
         editor.placement().settle_atoms([sulfur, fluorine]).unwrap()
     };
     assert_eq!(report.added_count(), 1);
-    assert!(!report.atoms()[0].turned_atoms().is_empty());
+    assert!(!report.atoms[0].turned_atoms.is_empty());
     assert_settled(&editor, sulfur, 1, &[90.0, 180.0]);
     assert_hypervalent(&editor, sulfur, [12, 0, 3]);
     editor.finish();
@@ -1166,7 +1166,7 @@ fn a_ring_holds_a_hypervalent_angle_and_says_so() {
         )
         .unwrap();
     let atom = placed
-        .atoms()
+        .atoms
         .iter()
         .map(|(_, atom)| *atom)
         .find(|atom| !is_hydrogen(&editor, *atom))
@@ -1190,15 +1190,15 @@ fn a_ring_holds_a_hypervalent_angle_and_says_so() {
             AttachmentSite::Toward(direction),
         )
         .unwrap()
-        .atom();
+        .atom;
     let report = editor.placement().settle_atoms([atom, chlorine]).unwrap();
     // The ring's angle at sulfur, near the pentagon's 108°, is far from the
     // seesaw's equatorial 120° and axial 90°; the ring stays, and the
     // chlorine turns.
-    let settled = &report.atoms()[0];
-    assert!(settled.angle_in_ring());
-    assert_eq!(settled.turned_atoms(), [chlorine]);
-    assert_eq!(settled.added_hydrogens().len(), 1);
+    let settled = &report.atoms[0];
+    assert!(settled.angle_in_ring);
+    assert_eq!(settled.turned_atoms, [chlorine]);
+    assert_eq!(settled.added_hydrogens.len(), 1);
     for (neighbor, before) in ring.iter().zip(&positions) {
         assert!((point(&editor, *neighbor) - *before).norm() < 1e-9);
     }
@@ -1252,7 +1252,7 @@ fn random_edit(editor: &mut Draft, random: &mut Random) -> bool {
             else {
                 return false;
             };
-            editor.placement().settle_atoms([atom, attached.atom()])
+            editor.placement().settle_atoms([atom, attached.atom])
         }
         3 => {
             let symbol = ELEMENTS[random.below(ELEMENTS.len())];
@@ -1354,7 +1354,7 @@ fn benzene() -> (Draft, Vec<AtomIndex>) {
         )
         .unwrap();
     let carbons = placed
-        .atoms()
+        .atoms
         .iter()
         .map(|(_, atom)| *atom)
         .filter(|atom| !is_hydrogen(&editor, *atom))
@@ -1399,7 +1399,7 @@ fn a_hydrogen_on_held_planar_neighbors_stands_normal_to_them() {
         .unwrap();
     editor.placement().settle_bonds([id]).unwrap();
     let report = editor.placement().settle_atoms([carbon, neighbor]).unwrap();
-    assert!(report.atoms()[0].angle_in_ring());
+    assert!(report.atoms[0].angle_in_ring);
     assert_eq!(hydrogens(&editor, carbon).len(), 1);
     // The clearest site, 90° from each of the three.
     assert!((hydrogen_clearance(&editor, carbon) - 90.0).abs() < ANGLE);
@@ -1462,7 +1462,7 @@ fn random_edits_of_rings_keep_hydrogens_clear() {
             for atom in atoms {
                 // Two ring neighbors at 120° leave four more domains of an
                 // octahedron at most about 83° apart.
-                let floor = match editor.placement().atom_domains(atom).unwrap().shape() {
+                let floor = match editor.placement().atom_domains(atom).unwrap().shape {
                     Some(AtomShape::Octahedral) => 79.5,
                     _ => 85.0,
                 };

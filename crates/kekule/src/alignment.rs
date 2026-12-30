@@ -36,7 +36,7 @@
 //! transform maps moving coordinates into reference coordinates:
 //!
 //! ```text
-//! aligned = result.transform().transform_point(canonical_moving)
+//! aligned = result.transform.transform_point(canonical_moving)
 //! ```
 //!
 //! Alignment never images periodic coordinates. The default fit uses stored
@@ -81,9 +81,9 @@
 //! )?;
 //! let canonical_moving = moving.positions().get(1).expect("atom 1");
 //! let canonical_reference = reference.positions().get(1).expect("atom 1");
-//! let aligned = result.transform().transform_point(canonical_moving);
+//! let aligned = result.transform.transform_point(canonical_moving);
 //! assert!((aligned.x - canonical_reference.x).abs() < 1.0e-12);
-//! assert!(result.rmsd().as_nm() < 1.0e-12);
+//! assert!(result.rmsd.as_nm() < 1.0e-12);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

@@ -156,20 +156,23 @@ impl File {
             "kekule-reading-threads-{}.{extension}",
             std::process::id()
         ));
-        let options = TrajectoryWriteOptions::new(format)
-            .with_trr_options(
-                TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-            )
-            .with_dcd_options(
-                DcdWriteOptions::default()
-                    .with_unit_cells(true)
-                    .with_geometry_metadata(UnrepresentablePolicy::Omit),
-            )
-            .with_xyz_options(
-                XyzWriteOptions::default()
-                    .with_cell(UnrepresentablePolicy::Omit)
-                    .with_geometry_metadata(UnrepresentablePolicy::Omit),
-            );
+        let options = TrajectoryWriteOptions {
+            trr_options: TrrWriteOptions {
+                lambda_policy: TrrLambdaPolicy::RequireZero,
+                ..Default::default()
+            },
+            dcd_options: DcdWriteOptions {
+                unit_cells: true,
+                geometry_metadata: UnrepresentablePolicy::Omit,
+                ..Default::default()
+            },
+            xyz_options: XyzWriteOptions {
+                cell: UnrepresentablePolicy::Omit,
+                geometry_metadata: UnrepresentablePolicy::Omit,
+                ..Default::default()
+            },
+            ..TrajectoryWriteOptions::new(format)
+        };
         // Only TRR stores velocities and forces.
         let with_vectors = format == TrajectoryFormat::Trr;
         write_structure_set(&path, &trajectory(topology, with_vectors), options).unwrap();
@@ -275,7 +278,6 @@ fn spoil_frame_2(path: &std::path::Path, format: TrajectoryFormat, offset: u64) 
             let at = usize::try_from(offset).unwrap() + 8;
             bytes[at..at + 4].copy_from_slice(&1000_i32.to_be_bytes());
         }
-        _ => unreachable!("the test writes four formats"),
     }
     let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
     file.seek(SeekFrom::Start(0)).unwrap();

@@ -21,12 +21,12 @@ fn connected_query_extensions_scale_with_local_adjacency() {
     let matches = PreparedTarget::new(Perceived::new(&m, &perception).unwrap())
         .all(
             &q,
-            SubstructureMatchOptions::default()
-                .with_max_matches(10_000)
-                .unwrap()
-                .with_max_search_states(30_000)
-                .unwrap()
-                .with_uniquify(false),
+            SubstructureMatchOptions {
+                max_matches: 10_000,
+                max_search_states: 30_000,
+                uniquify: false,
+                ..SubstructureMatchOptions::default()
+            },
         )
         .unwrap();
     assert_eq!(matches.len(), 2 * (1500 - 2));
@@ -66,10 +66,11 @@ fn combined(sources: &[&str]) -> (Arc<Topology>, Perception) {
     (Arc::new(topology), perception)
 }
 fn options() -> SubstructureMatchOptions {
-    SubstructureMatchOptions::default()
-        .with_max_matches(100_000)
-        .unwrap()
-        .with_uniquify(false)
+    SubstructureMatchOptions {
+        max_matches: 100_000,
+        uniquify: false,
+        ..SubstructureMatchOptions::default()
+    }
 }
 fn count(source: &str, pattern: &str) -> usize {
     target(&molecule(source))
@@ -223,7 +224,10 @@ fn complete_enumeration_never_silently_truncates() {
     let m = molecule(&"C".repeat(34));
     let q = smarts::parse_str("[#6].[#6]", Default::default()).unwrap();
     assert_eq!(target(&m).all(&q, options()).unwrap().len(), 34 * 33);
-    let capped = options().with_max_matches(1000).unwrap();
+    let capped = SubstructureMatchOptions {
+        max_matches: 1000,
+        ..options()
+    };
     // A match limit is a resource bound, never a silent truncation; callers
     // that want a prefix stop the visitor explicitly.
     let mut prefix = 0;
@@ -259,7 +263,13 @@ fn complete_enumeration_never_silently_truncates() {
     let small = molecule("CC");
     assert_eq!(
         target(&small)
-            .all(&q, options().with_max_matches(2).unwrap())
+            .all(
+                &q,
+                SubstructureMatchOptions {
+                    max_matches: 2,
+                    ..options()
+                }
+            )
             .unwrap()
             .len(),
         2
@@ -279,29 +289,43 @@ fn recursive_limits_errors_and_prerequisites_survive_negation() {
         ))
     ));
     assert!(matches!(
-        target(&molecule("CCCC")).all(&q, options().with_max_search_states(1).unwrap()),
+        target(&molecule("CCCC")).all(
+            &q,
+            SubstructureMatchOptions {
+                max_search_states: 1,
+                ..options()
+            }
+        ),
         Err(SubstructureMatchError::LimitExceeded { .. })
     ));
     for (source, opts) in [
         (
             "[$(CC)]",
-            SmartsParseOptions::default().with_max_atoms(2).unwrap(),
+            SmartsParseOptions {
+                max_atoms: 2,
+                ..SmartsParseOptions::default()
+            },
         ),
         (
             "[$(C-C)]-C",
-            SmartsParseOptions::default().with_max_bonds(1).unwrap(),
+            SmartsParseOptions {
+                max_bonds: 1,
+                ..SmartsParseOptions::default()
+            },
         ),
         (
             "[$([$([C])])]",
-            SmartsParseOptions::default()
-                .with_max_recursive_depth(1)
-                .unwrap(),
+            SmartsParseOptions {
+                max_recursive_depth: 1,
+                ..SmartsParseOptions::default()
+            },
         ),
         (
             "[$([C,N])]",
-            SmartsParseOptions::default()
-                .with_max_total_expression_nodes(2)
-                .unwrap(),
+            SmartsParseOptions {
+                max_total_expression_nodes: 2,
+                ..SmartsParseOptions::default()
+            },
         ),
     ] {
         assert_eq!(
@@ -455,11 +479,11 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
 fn topology_reuses_connected_matches_and_shares_budgets() {
     let (topology, perception) = combined(&["CC"; 100]);
     let query = smarts::parse_str("[#6:1]-[#6:2]", Default::default()).unwrap();
-    let small_budget = options()
-        .with_max_candidate_pairs(4)
-        .unwrap()
-        .with_max_search_states(20)
-        .unwrap();
+    let small_budget = SubstructureMatchOptions {
+        max_candidate_pairs: 4,
+        max_search_states: 20,
+        ..options()
+    };
     assert_eq!(
         PreparedTopologyTarget::new(&topology, &perception)
             .unwrap()
@@ -469,14 +493,15 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
         200
     );
     assert!(matches!(
-            PreparedTopologyTarget::new(&topology, &perception).unwrap().all(
-                &query,
-                small_budget
-    .with_max_matches(199)
-    .unwrap()
-            ),
-            Err(SubstructureMatchError::LimitExceeded { limit, .. }) if limit.resource() == Resource::Matches
-        ));
+        PreparedTopologyTarget::new(&topology, &perception).unwrap().all(
+            &query,
+            SubstructureMatchOptions {
+                max_matches: 199,
+                ..small_budget
+            }
+        ),
+        Err(SubstructureMatchError::LimitExceeded { limit, .. }) if limit.resource() == Resource::Matches
+    ));
 }
 
 #[test]
@@ -537,13 +562,12 @@ fn graph_complexity_exhaustion_remains_a_resource_error() {
     let input = "*".repeat(4097);
     let error = smarts::parse_str(
         &input,
-        SmartsParseOptions::default()
-            .with_max_atoms(5000)
-            .unwrap()
-            .with_max_bonds(5000)
-            .unwrap()
-            .with_max_total_expression_nodes(65536)
-            .unwrap(),
+        SmartsParseOptions {
+            max_atoms: 5000,
+            max_bonds: 5000,
+            max_total_expression_nodes: 65536,
+            ..SmartsParseOptions::default()
+        },
     )
     .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);

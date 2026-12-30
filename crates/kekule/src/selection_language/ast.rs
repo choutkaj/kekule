@@ -234,13 +234,12 @@ impl CompareOp {
 
 /// The syntax of a host term.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum HostTermKind {
     /// `#...`, such as `#3` or `#2-5`: the text after `#`.
     Reference,
     /// `$name`: the text after `$`.
     Named,
     /// A bare keyword registered with
-    /// [`SelectParseOptions::with_host_keywords`](super::SelectParseOptions::with_host_keywords).
+    /// [`SelectParseOptions::host_keywords`](super::SelectParseOptions::host_keywords).
     Keyword,
 }

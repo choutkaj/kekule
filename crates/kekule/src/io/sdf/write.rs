@@ -20,21 +20,8 @@ use crate::io::MolfileWriteOptions;
 /// properties are written as data fields ([`SdfRecordSource`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SdfWriteOptions {
-    molfile: MolfileWriteOptions,
-}
-
-impl SdfWriteOptions {
     /// The options of each record's CTAB.
-    pub const fn molfile(&self) -> MolfileWriteOptions {
-        self.molfile
-    }
-
-    /// Sets [`Self::molfile`].
-    #[must_use]
-    pub const fn with_molfile(mut self, molfile: MolfileWriteOptions) -> Self {
-        self.molfile = molfile;
-        self
-    }
+    pub molfile: MolfileWriteOptions,
 }
 
 impl From<MolfileWriteOptions> for SdfWriteOptions {
@@ -79,9 +66,17 @@ const SDF_CARRIES: Carries = Carries {
 /// number or a boolean reads back as one.
 #[derive(Debug, Clone, Copy)]
 pub struct SdfRecordSource<'a> {
-    structure: StructureView<'a>,
-    title: &'a str,
-    data_fields: &'a [SdfDataField],
+    /// The structure view the record's CTAB is written from.
+    pub structure: StructureView<'a>,
+    /// The Molfile title line of the record; empty by default. Writing fails
+    /// with `Unsupported` for a title containing a line break or equal to
+    /// `$$$$`.
+    pub title: &'a str,
+    /// The data fields, written in order; none by default. The geometry's
+    /// own properties still follow them. Writing fails with `Unsupported`
+    /// for a field SDF cannot frame (an empty, untrimmed, or bracketed name,
+    /// or a value with a carriage return, blank line, or `$$$$` line).
+    pub data_fields: &'a [SdfDataField],
 }
 
 impl<'a> SdfRecordSource<'a> {
@@ -98,24 +93,6 @@ impl<'a> SdfRecordSource<'a> {
             title: "",
             data_fields: &[],
         }
-    }
-
-    /// Sets the Molfile title line of the record. Writing fails with
-    /// `Unsupported` for a title containing a line break or equal to `$$$$`.
-    #[must_use]
-    pub fn with_title(mut self, title: &'a str) -> Self {
-        self.title = title;
-        self
-    }
-
-    /// Sets the data fields, written in order; the geometry's own properties
-    /// still follow them. Writing fails with `Unsupported` for a field SDF
-    /// cannot frame (an empty, untrimmed, or bracketed name, or a value with
-    /// a carriage return, blank line, or `$$$$` line).
-    #[must_use]
-    pub fn with_data_fields(mut self, data_fields: &'a [SdfDataField]) -> Self {
-        self.data_fields = data_fields;
-        self
     }
 }
 
@@ -182,9 +159,11 @@ impl<'a> SdfWriteInput<'a> for &'a StructureSet {
 
 impl<'a> From<&'a SdfRecordInterpretation> for SdfRecordSource<'a> {
     fn from(record: &'a SdfRecordInterpretation) -> Self {
-        Self::structure(record.structure())
-            .with_title(record.title())
-            .with_data_fields(record.data_fields())
+        Self {
+            title: record.title(),
+            data_fields: record.data_fields(),
+            ..Self::structure(record.structure())
+        }
     }
 }
 
@@ -209,7 +188,7 @@ pub(crate) fn write_sdf_to<'a>(
     let (set, records) = records.into_records();
     if let Some(set) = set.filter(|set| !set.is_empty() && !set.properties().is_empty()) {
         let field = GeometryField::SetProperties;
-        if options.molfile.properties() == UnrepresentablePolicy::Fail {
+        if options.molfile.properties == UnrepresentablePolicy::Fail {
             return Err(FormatError::write(
                 Format::Sdf,
                 DiagnosticKind::Unsupported,
@@ -245,7 +224,7 @@ fn write_record(
     )?;
     let own_fields = property_fields(
         record.structure.properties().owner(),
-        options.properties(),
+        options.properties,
         omissions,
     )?;
     for field in record.data_fields {
@@ -275,7 +254,7 @@ fn write_record(
     }
     let molfile = |error: FormatError| error.in_format(Format::Sdf);
     let ctab =
-        render_structure(record.structure, record.title, options.version()).map_err(molfile)?;
+        render_structure(record.structure, record.title, options.version).map_err(molfile)?;
     omissions.extend(omitted);
     let sink = |error| FormatError::sink(Format::Sdf, error);
     writer.write_all(ctab.as_bytes()).map_err(sink)?;

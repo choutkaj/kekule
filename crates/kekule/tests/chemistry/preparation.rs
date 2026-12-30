@@ -95,7 +95,10 @@ fn by_default_a_nitrogen_is_charge_separated_once() {
 
 #[test]
 fn without_separation_strict_perception_rejects_pentavalent_nitrogen() {
-    let policy = PreparationPolicy::default().with_pnictogen_separation(None);
+    let policy = PreparationPolicy {
+        pnictogen_separation: None,
+        ..PreparationPolicy::default()
+    };
     let error = prepare_molecule(&molecule("[H]C([H])([H])N(=O)=O"), policy).unwrap_err();
     let PreparationError::Perception(cause) = &error else {
         panic!("{error:?}");
@@ -111,9 +114,11 @@ fn without_separation_strict_perception_rejects_pentavalent_nitrogen() {
 
 #[test]
 fn permissive_valence_accepts_what_the_strict_model_rejects() {
-    let policy = PreparationPolicy::default()
-        .with_pnictogen_separation(None)
-        .with_permissive_valence(true);
+    let policy = PreparationPolicy {
+        pnictogen_separation: None,
+        permissive_valence: true,
+        ..PreparationPolicy::default()
+    };
     let (_, perception) = prepare_molecule(&molecule("FCl(F)F"), policy).unwrap();
     assert!(perception.valence().is_some());
     assert!(perception.aromaticity().is_none());
@@ -122,8 +127,10 @@ fn permissive_valence_accepts_what_the_strict_model_rejects() {
 
 #[test]
 fn separating_like_rdkit_must_keep_the_total_charge() {
-    let policy =
-        PreparationPolicy::default().with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit));
+    let policy = PreparationPolicy {
+        pnictogen_separation: Some(RepeatedSeparation::LikeRdkit),
+        ..PreparationPolicy::default()
+    };
     let error = prepare_molecule(&molecule("O=N#N"), policy).unwrap_err();
     assert_eq!(
         error,
@@ -155,7 +162,10 @@ fn implicit_hydrogens_are_rejected_naming_every_atom() {
 fn radicals_are_rejected_only_when_the_policy_says_so() {
     let methyl = molecule("[H][C]([H])[H]");
     assert!(prepare_molecule(&methyl, PreparationPolicy::default()).is_ok());
-    let policy = PreparationPolicy::default().with_radicals_rejected(true);
+    let policy = PreparationPolicy {
+        radicals_rejected: true,
+        ..PreparationPolicy::default()
+    };
     let error = prepare_molecule(&methyl, policy).unwrap_err();
     assert!(matches!(error, PreparationError::Radicals(_)));
     assert_eq!(error.to_string(), "Atom 1 is a radical.");
@@ -170,9 +180,11 @@ fn errors_stay_small() {
 
 /// The policy OpenFF NAGL reads molecules with, which RDKit sanitized.
 fn like_nagl() -> PreparationPolicy {
-    PreparationPolicy::default()
-        .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
-        .with_radicals_rejected(true)
+    PreparationPolicy {
+        pnictogen_separation: Some(RepeatedSeparation::LikeRdkit),
+        radicals_rejected: true,
+        ..PreparationPolicy::default()
+    }
 }
 
 // Expected graphs are RDKit's sanitized forms, which upstream identifies.

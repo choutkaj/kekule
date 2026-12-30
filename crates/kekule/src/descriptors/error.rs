@@ -9,7 +9,6 @@ use std::fmt;
 
 /// A structured failure from molecular formula or mass calculation.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MolecularDescriptorError {
     /// An atom's count is inferred and valence perception is not installed,
     /// as before [`Perception::of`](crate::perception::Perception::of) or after a chemical edit.

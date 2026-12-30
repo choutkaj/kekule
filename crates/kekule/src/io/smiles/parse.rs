@@ -197,9 +197,14 @@ pub(super) enum SmilesChiralityClass {
 /// Resource limits for parsing one SMILES record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmilesParseOptions {
-    max_input_bytes: usize,
-    max_atoms: usize,
-    max_bonds: usize,
+    /// Maximum UTF-8 byte length of the complete SMILES record.
+    pub max_input_bytes: usize,
+    /// Maximum parsed atom count, at most the identifier range
+    /// (`u32::MAX`).
+    pub max_atoms: usize,
+    /// Maximum parsed bond count, at most the identifier range
+    /// (`u32::MAX`).
+    pub max_bonds: usize,
 }
 
 impl SmilesParseOptions {
@@ -210,46 +215,12 @@ impl SmilesParseOptions {
     /// The [`Default`] bound of [`Self::max_bonds`].
     pub const DEFAULT_MAX_BONDS: usize = 2_000_000;
 
-    /// Maximum UTF-8 byte length of the complete SMILES record.
-    pub const fn max_input_bytes(&self) -> usize {
-        self.max_input_bytes
-    }
-
-    /// Sets [`Self::max_input_bytes`].
-    #[must_use]
-    pub const fn with_max_input_bytes(mut self, max_input_bytes: usize) -> Self {
-        self.max_input_bytes = max_input_bytes;
-        self
-    }
-
-    /// Maximum parsed atom count.
-    pub const fn max_atoms(&self) -> usize {
-        self.max_atoms
-    }
-
-    /// Sets [`Self::max_atoms`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound exceeds the identifier range (`u32::MAX`).
-    pub fn with_max_atoms(mut self, max_atoms: usize) -> Result<Self, FormatError> {
-        self.max_atoms = identifier_bound(max_atoms)?;
-        Ok(self)
-    }
-
-    /// Maximum parsed bond count.
-    pub const fn max_bonds(&self) -> usize {
-        self.max_bonds
-    }
-
-    /// Sets [`Self::max_bonds`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound exceeds the identifier range (`u32::MAX`).
-    pub fn with_max_bonds(mut self, max_bonds: usize) -> Result<Self, FormatError> {
-        self.max_bonds = identifier_bound(max_bonds)?;
-        Ok(self)
+    /// Fails with [`DiagnosticKind::Limit`] when the atom or bond bound
+    /// exceeds the identifier range (`u32::MAX`).
+    pub(super) fn check(&self) -> Result<(), FormatError> {
+        identifier_bound(self.max_atoms)?;
+        identifier_bound(self.max_bonds)?;
+        Ok(())
     }
 }
 
@@ -263,7 +234,7 @@ impl Default for SmilesParseOptions {
     }
 }
 
-fn identifier_bound(bound: usize) -> Result<usize, FormatError> {
+fn identifier_bound(bound: usize) -> Result<(), FormatError> {
     if bound > u32::MAX as usize {
         return Err(parse_error(
             DiagnosticKind::Limit,
@@ -271,7 +242,7 @@ fn identifier_bound(bound: usize) -> Result<usize, FormatError> {
             "Atom and bond limits cannot exceed 4,294,967,295.",
         ));
     }
-    Ok(bound)
+    Ok(())
 }
 
 /// A SMILES parse failure at byte `offset` of a record; `on_line` places the
@@ -298,6 +269,7 @@ fn parse_smiles_record_text(
     line: usize,
     options: SmilesParseOptions,
 ) -> Result<SmilesDocument, FormatError> {
+    options.check()?;
     if source.len() > options.max_input_bytes {
         let limit = LimitExceeded::new(Resource::InputBytes, options.max_input_bytes, source.len());
         return Err(parse_error(
@@ -1180,6 +1152,12 @@ impl<R: Read> Iterator for SmilesRecords<R> {
     type Item = Result<SmilesDocument, FormatError>;
 
     fn next(&mut self) -> Option<Self::Item> {
+        if self.lines_read == 0 && !self.done {
+            if let Err(error) = self.options.check() {
+                self.done = true;
+                return Some(Err(error.on_line(1)));
+            }
+        }
         while !self.done {
             let number = self.lines_read + 1;
             let truncated = match read_line(

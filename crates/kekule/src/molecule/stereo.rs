@@ -18,7 +18,6 @@ pub use violation::{StereoValidationError, StereoViolation};
 /// identify equivalent enhanced-group representatives under joint inversion;
 /// canonical SMILES normalizes that equivalence for supported encodings.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct StereoElement {
     /// The focus, carriers, and orientation of the assertion.
     pub kind: StereoElementKind,
@@ -118,7 +117,6 @@ impl StereoElement {
 
 /// The geometry of one stereo assertion and its focus.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum StereoElementKind {
     /// Tetrahedral configuration around a center atom.
     Tetrahedral(TetrahedralStereo),
@@ -221,7 +219,6 @@ impl StereoElementKind {
 
 /// Tetrahedral configuration around one center atom.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct TetrahedralStereo {
     /// The stereocenter.
     pub center: AtomIndex,
@@ -260,7 +257,6 @@ impl TetrahedralStereo {
 /// Checked insertion requires a [`BondOrder::Double`] focus bond and stores
 /// the ends in ascending ID order, exchanging the carriers with them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct DoubleBondStereo {
     /// The double bond, or the middle bond of the cumulated chain.
     pub bond: BondIndex,
@@ -301,7 +297,6 @@ impl DoubleBondStereo {
 /// Axial configuration about one bond, stated for one reference atom at each
 /// axis endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct AxisStereo {
     /// The bond whose endpoints define the axis.
     pub axis: BondIndex,
@@ -342,7 +337,6 @@ impl AxisStereo {
 /// carriers with them, and prefers an atom reference to an implicit
 /// hydrogen, inverting the orientation with each exchanged reference.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub struct AlleneStereo {
     /// The middle atom of the cumulated chain.
     pub center: AtomIndex,
@@ -388,7 +382,6 @@ impl AlleneStereo {
 /// Implicit carriers stand for a non-graph hydrogen or a lone pair of the focus
 /// atom they are listed for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum StereoCarrier {
     /// A graph atom bonded to the focus.
     Atom(AtomIndex),
@@ -528,7 +521,6 @@ pub(crate) fn has_axis_stereo(molecule: &Graph, axis: BondIndex) -> bool {
 /// Descriptors are derived perception, installed by CIP assignment; they are
 /// never part of represented stereo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum StereoDescriptor {
     /// `R` at a stereogenic center.
     R,
@@ -656,7 +648,6 @@ impl StereoDescriptor {
 /// A valid group has at least one member and no repeated member, and each
 /// element belongs to at most one group.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct StereoGroup {
     /// How the members' configurations are related.
     pub kind: StereoGroupKind,
@@ -680,7 +671,6 @@ impl StereoGroup {
 /// make independent choices. The kinds remain distinct even when they admit the
 /// same pair of configurations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum StereoGroupKind {
     /// Every member has the specified absolute configuration.
     Absolute,

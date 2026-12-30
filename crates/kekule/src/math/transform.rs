@@ -150,7 +150,6 @@ impl Default for RigidTransform {
 
 /// A rotation and translation do not form a proper rigid transform.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum RigidTransformError {
     /// A rotation or translation component is not finite.
     NonFinite,

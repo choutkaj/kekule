@@ -122,7 +122,6 @@ fn order(order: BondOrder) -> Value {
         BondOrder::Triple => json!(3),
         BondOrder::Quadruple => json!(4),
         BondOrder::Dative => json!("dative"),
-        other => unimplemented!("the observer does not report {other:?}"),
     }
 }
 
@@ -213,7 +212,6 @@ fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure>
         StereoCarrier::Atom(id) => component.atom(*id) as i64,
         StereoCarrier::ImplicitHydrogen => -1,
         StereoCarrier::ImplicitLonePair => -2,
-        other => unimplemented!("the observer does not report {other:?}"),
     };
     let mut members: BTreeMap<StereoElementId, Value> = BTreeMap::new();
     for (id, element) in topology.stereo_elements() {
@@ -310,7 +308,6 @@ fn stereo_facts(component: &Component, facts: &mut Facts) -> Result<(), Failure>
                     parity,
                 )
             }
-            other => unimplemented!("the observer does not report {other:?}"),
         };
         facts.push(json!(["stereo", kind, focus, "carriers", carriers]));
         facts.push(json!(["stereo", kind, focus, "parity", parity]));
@@ -340,7 +337,6 @@ fn group_kind(kind: StereoGroupKind) -> &'static str {
         StereoGroupKind::Racemic => "racemic",
         StereoGroupKind::And => "and",
         StereoGroupKind::Or => "or",
-        other => unimplemented!("the observer does not report {other:?}"),
     }
 }
 
@@ -563,7 +559,6 @@ fn candidates(components: &[Component], facts: &mut Facts) -> Result<(), Failure
                         true
                     ]));
                 }
-                other => unimplemented!("the observer does not report {other:?}"),
             }
         }
     }
@@ -586,7 +581,6 @@ fn descriptor(descriptor: StereoDescriptor) -> &'static str {
         StereoDescriptor::P => "P",
         StereoDescriptor::LowerM => "m",
         StereoDescriptor::LowerP => "p",
-        other => unimplemented!("the observer does not report {other:?}"),
     }
 }
 
@@ -625,7 +619,6 @@ fn cip(components: &mut [Component], facts: &mut Facts) -> Result<(), Failure> {
                     ("bond", ends(component, bond).to_vec())
                 }
                 StereoElementKind::Allene(s) => ("atom", vec![component.atom(s.center)]),
-                other => unimplemented!("the observer does not report {other:?}"),
             };
             facts.push(json!(["cip", kind, focus, "label", descriptor(label)]));
         }
@@ -699,10 +692,11 @@ fn smarts(components: &[Component], options: &Value, facts: &mut Facts) -> Resul
     let topology = Arc::new(combined.topology);
     let target = PreparedTopologyTarget::new(&topology, &combined.perception)
         .expect("the perception is the topology's");
-    let match_options = SubstructureMatchOptions::default()
-        .with_max_matches(MAX_MATCHES)
-        .expect("MAX_MATCHES is positive")
-        .with_uniquify(false);
+    let match_options = SubstructureMatchOptions {
+        max_matches: MAX_MATCHES,
+        uniquify: false,
+        ..SubstructureMatchOptions::default()
+    };
     for (index, smarts) in queries.iter().enumerate() {
         let smarts = smarts.as_str().unwrap_or_default();
         let graph = match kekule::smarts::parse_str(smarts, Default::default()) {
@@ -753,12 +747,9 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
             } else {
                 smiles::SmilesWriteMode::Isomeric
             };
-            smiles::write(
-                source,
-                smiles::SmilesWriteOptions::default().with_mode(mode),
-            )
-            .map(|(text, _)| text)
-            .map_err(|e| Failure::new("write", e))?
+            smiles::write(source, smiles::SmilesWriteOptions { mode })
+                .map(|(text, _)| text)
+                .map_err(|e| Failure::new("write", e))?
         }
         "molfile-v2000" | "molfile-v3000" | "sdf" => {
             let structure = match format {
@@ -789,10 +780,10 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
                 let record = sdf::SdfRecordInterpretation::new("", structure, vec![]);
                 sdf::write(
                     &[record],
-                    sdf::SdfWriteOptions::from(
-                        molfile::MolfileWriteOptions::default()
-                            .with_version(molfile::MolfileWriteVersion::V2000),
-                    ),
+                    sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V2000,
+                        ..molfile::MolfileWriteOptions::default()
+                    }),
                 )
                 .map_err(|e| Failure::new("write", e))?
                 .0
@@ -804,7 +795,10 @@ fn write(format: &str, text: &str, options: &Value) -> Result<Facts, Failure> {
                 };
                 molfile::write(
                     &structure,
-                    molfile::MolfileWriteOptions::default().with_version(version),
+                    molfile::MolfileWriteOptions {
+                        version,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 )
                 .map_err(|e| Failure::new("write", e))?
                 .0

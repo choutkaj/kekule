@@ -75,7 +75,7 @@ fn seen(interpretation: &molfile::MolfileInterpretation) -> Vec<Seen> {
             issue.atoms().iter().map(|atom| atom.index()).collect(),
         )
     };
-    interpretation.report().issues().iter().map(seen).collect()
+    interpretation.report().issues.iter().map(seen).collect()
 }
 
 /// The source line of the `index`th atom of a [`v2000`] record.
@@ -441,7 +441,10 @@ fn dative_acceptors_with_hydrogens_are_not_written() {
     for version in VERSIONS {
         let error = molfile::write(
             &molecule,
-            molfile::MolfileWriteOptions::default().with_version(version),
+            molfile::MolfileWriteOptions {
+                version,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap_err();
         assert_eq!(
@@ -475,7 +478,7 @@ fn stated_charges_and_default_valences_are_kept() {
             .map(|(_, charge, _)| charge)
             .collect::<Vec<_>>();
         assert_eq!(charges, expected);
-        assert!(interpretation.report().issues().is_empty());
+        assert!(interpretation.report().issues.is_empty());
     }
 }
 
@@ -489,7 +492,10 @@ fn smiles_onium_spellings_keep_their_opensmiles_hydrogen() {
 fn write(molecule: &Topology, version: molfile::MolfileWriteVersion) -> String {
     molfile::write(
         molecule,
-        molfile::MolfileWriteOptions::default().with_version(version),
+        molfile::MolfileWriteOptions {
+            version,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0
@@ -512,7 +518,7 @@ fn molfiles_written_from_onium_hydrides_read_back_unchanged() {
             ("S".to_owned(), 0, 1),
             "{version:?}"
         );
-        assert!(interpretation.report().issues().is_empty());
+        assert!(interpretation.report().issues.is_empty());
     }
 }
 
@@ -578,7 +584,7 @@ fn molfiles_state_the_hydrogens_readers_would_infer_otherwise() {
             assert_eq!(stated_valences(&text), expected, "{text}");
             let read = interpret(&text);
             assert_eq!(perceived(read.topology()), perceived(molecule), "{text}");
-            assert!(read.report().issues().is_empty(), "{text}");
+            assert!(read.report().issues.is_empty(), "{text}");
         }
     }
 }
@@ -633,6 +639,6 @@ fn metals_at_allowed_valences_are_not_reported() {
         let interpretation = interpret(&v2000(&atoms, &bonds));
         let molecule = interpretation.topology();
         assert_eq!(perceived(molecule)[0].2, 0, "{atoms:?}");
-        assert!(interpretation.report().issues().is_empty(), "{atoms:?}");
+        assert!(interpretation.report().issues.is_empty(), "{atoms:?}");
     }
 }

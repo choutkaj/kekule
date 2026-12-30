@@ -21,139 +21,28 @@ pub const MAX_SUBSTRUCTURE_QUERY_ATOMS: usize = 256;
 /// Resource bounds and match semantics for substructure search.
 ///
 /// [`Default`] gives fixed bounds, keeps one match per target atom set, and
-/// matches stereo by local parity only.
+/// matches stereo by local parity only. Every bound must be positive, and
+/// [`Self::max_query_atoms`] at most [`MAX_SUBSTRUCTURE_QUERY_ATOMS`]; the
+/// matching operations check this when they run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubstructureMatchOptions {
-    max_matches: usize,
-    max_search_states: usize,
-    max_query_atoms: usize,
-    max_candidate_pairs: usize,
-    uniquify: bool,
-    use_enhanced_stereo: bool,
-}
-
-impl SubstructureMatchOptions {
     /// Maximum matches. Enumeration with `all`, `visit`, or
     /// [`TaggedQuery::find_matches`] reports exceeding it as
     /// [`SubstructureMatchError::LimitExceeded`]; `first` stops at one match.
-    pub const fn max_matches(&self) -> usize {
-        self.max_matches
-    }
-
-    /// Sets [`Self::max_matches`].
-    ///
-    /// # Errors
-    ///
-    /// [`SubstructureMatchError::InvalidLimit`] when `max_matches` is zero.
-    pub fn with_max_matches(mut self, max_matches: usize) -> Result<Self, SubstructureMatchError> {
-        if max_matches == 0 {
-            return Err(SubstructureMatchError::InvalidLimit {
-                resource: Resource::Matches,
-                limit: max_matches,
-            });
-        }
-        self.max_matches = max_matches;
-        Ok(self)
-    }
-
+    pub max_matches: usize,
     /// Maximum candidate assignments visited by backtracking.
-    pub const fn max_search_states(&self) -> usize {
-        self.max_search_states
-    }
-
-    /// Sets [`Self::max_search_states`].
-    ///
-    /// # Errors
-    ///
-    /// [`SubstructureMatchError::InvalidLimit`] when `max_search_states` is zero.
-    pub fn with_max_search_states(
-        mut self,
-        max_search_states: usize,
-    ) -> Result<Self, SubstructureMatchError> {
-        if max_search_states == 0 {
-            return Err(SubstructureMatchError::InvalidLimit {
-                resource: Resource::SearchStates,
-                limit: max_search_states,
-            });
-        }
-        self.max_search_states = max_search_states;
-        Ok(self)
-    }
-
-    /// Maximum query size accepted by the recursive search.
-    pub const fn max_query_atoms(&self) -> usize {
-        self.max_query_atoms
-    }
-
-    /// Sets [`Self::max_query_atoms`].
-    ///
-    /// # Errors
-    ///
-    /// [`SubstructureMatchError::InvalidLimit`] when `max_query_atoms` is zero
-    /// or exceeds [`MAX_SUBSTRUCTURE_QUERY_ATOMS`].
-    pub fn with_max_query_atoms(
-        mut self,
-        max_query_atoms: usize,
-    ) -> Result<Self, SubstructureMatchError> {
-        if max_query_atoms == 0 || max_query_atoms > MAX_SUBSTRUCTURE_QUERY_ATOMS {
-            return Err(SubstructureMatchError::InvalidLimit {
-                resource: Resource::Atoms,
-                limit: max_query_atoms,
-            });
-        }
-        self.max_query_atoms = max_query_atoms;
-        Ok(self)
-    }
-
+    pub max_search_states: usize,
+    /// Maximum query size accepted by the recursive search, at most
+    /// [`MAX_SUBSTRUCTURE_QUERY_ATOMS`].
+    pub max_query_atoms: usize,
     /// Maximum query-atom by target-atom compatibility matrix size.
-    pub const fn max_candidate_pairs(&self) -> usize {
-        self.max_candidate_pairs
-    }
-
-    /// Sets [`Self::max_candidate_pairs`].
-    ///
-    /// # Errors
-    ///
-    /// [`SubstructureMatchError::InvalidLimit`] when `max_candidate_pairs` is zero.
-    pub fn with_max_candidate_pairs(
-        mut self,
-        max_candidate_pairs: usize,
-    ) -> Result<Self, SubstructureMatchError> {
-        if max_candidate_pairs == 0 {
-            return Err(SubstructureMatchError::InvalidLimit {
-                resource: Resource::CandidatePairs,
-                limit: max_candidate_pairs,
-            });
-        }
-        self.max_candidate_pairs = max_candidate_pairs;
-        Ok(self)
-    }
-
+    pub max_candidate_pairs: usize,
     /// Collapse query-automorphism duplicates by target atom set.
-    pub const fn uniquify(&self) -> bool {
-        self.uniquify
-    }
-
-    /// Sets [`Self::uniquify`].
-    #[must_use]
-    pub const fn with_uniquify(mut self, uniquify: bool) -> Self {
-        self.uniquify = uniquify;
-        self
-    }
-
+    pub uniquify: bool,
     /// Honor target enhanced groups as correlated configuration choices.
     /// Query stereo groups always enable this behavior. Plain SMARTS retains
     /// literal local-parity matching by default for backward compatibility.
-    pub const fn use_enhanced_stereo(&self) -> bool {
-        self.use_enhanced_stereo
-    }
-
-    /// Sets [`Self::use_enhanced_stereo`].
-    #[must_use]
-    pub const fn with_use_enhanced_stereo(mut self, use_enhanced_stereo: bool) -> Self {
-        self.use_enhanced_stereo = use_enhanced_stereo;
-        self
-    }
+    pub use_enhanced_stereo: bool,
 }
 
 impl SubstructureMatchOptions {
@@ -163,6 +52,25 @@ impl SubstructureMatchOptions {
     pub const DEFAULT_MAX_SEARCH_STATES: usize = 1_000_000;
     /// The [`Default`] bound of [`Self::max_candidate_pairs`].
     pub const DEFAULT_MAX_CANDIDATE_PAIRS: usize = 2_000_000;
+
+    /// Fails on the first bound that is zero or above its ceiling.
+    pub(crate) fn check(&self) -> Result<(), SubstructureMatchError> {
+        let invalid =
+            |resource, limit| Err(SubstructureMatchError::InvalidLimit { resource, limit });
+        if self.max_matches == 0 {
+            return invalid(Resource::Matches, self.max_matches);
+        }
+        if self.max_search_states == 0 {
+            return invalid(Resource::SearchStates, self.max_search_states);
+        }
+        if self.max_query_atoms == 0 || self.max_query_atoms > MAX_SUBSTRUCTURE_QUERY_ATOMS {
+            return invalid(Resource::Atoms, self.max_query_atoms);
+        }
+        if self.max_candidate_pairs == 0 {
+            return invalid(Resource::CandidatePairs, self.max_candidate_pairs);
+        }
+        Ok(())
+    }
 }
 
 impl Default for SubstructureMatchOptions {
@@ -182,11 +90,17 @@ impl Default for SubstructureMatchOptions {
 /// [`SubstructureMatchError::LimitExceeded`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubstructureMatchWork {
-    pub(crate) query_atoms: usize,
-    pub(crate) target_atoms: usize,
-    pub(crate) candidate_pairs: usize,
-    pub(crate) search_states: usize,
-    pub(crate) matches: usize,
+    /// Atoms in the query.
+    pub query_atoms: usize,
+    /// Atoms in the target.
+    pub target_atoms: usize,
+    /// Query-atom by target-atom compatibility pairs evaluated, including
+    /// those of recursive subqueries.
+    pub candidate_pairs: usize,
+    /// Candidate assignments visited by backtracking.
+    pub search_states: usize,
+    /// Matches found.
+    pub matches: usize,
 }
 
 impl SubstructureMatchWork {
@@ -198,32 +112,6 @@ impl SubstructureMatchWork {
             search_states: 0,
             matches: 0,
         }
-    }
-
-    /// Atoms in the query.
-    pub const fn query_atoms(&self) -> usize {
-        self.query_atoms
-    }
-
-    /// Atoms in the target.
-    pub const fn target_atoms(&self) -> usize {
-        self.target_atoms
-    }
-
-    /// Query-atom by target-atom compatibility pairs evaluated, including
-    /// those of recursive subqueries.
-    pub const fn candidate_pairs(&self) -> usize {
-        self.candidate_pairs
-    }
-
-    /// Candidate assignments visited by backtracking.
-    pub const fn search_states(&self) -> usize {
-        self.search_states
-    }
-
-    /// Matches found.
-    pub const fn matches(&self) -> usize {
-        self.matches
     }
 }
 
@@ -248,7 +136,6 @@ impl QueryMatch {
 
 /// Target perception a query predicate depends on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum QueryPerception {
     /// Valence perception, for hydrogen counts, connectivity, and valence.
     Valence,
@@ -273,7 +160,6 @@ impl fmt::Display for QueryPerception {
 }
 
 /// Substructure search could not run to completion.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubstructureMatchError {
     /// A configured bound is zero, or above its ceiling
@@ -341,7 +227,6 @@ impl std::error::Error for SubstructureMatchError {}
 
 /// Whether a streaming traversal exhausted the search or was stopped by its visitor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MatchCompletion {
     /// Every match was delivered.
     Complete,

@@ -137,8 +137,8 @@ impl Clustered {
         };
         let fitted = FittedAtoms::new(set, first, &[atoms])?;
         check_fit_count(atoms.pair_count())?;
-        let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
-        let policy = options.periodic_policy();
+        let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
+        let policy = options.periodic_policy;
         let tracker = Tracker::start(run, self.len(), atoms.pair_count())?;
         let loaded = fitted.load(set, &self.members, &tracker)?;
         let coordinates = FittedAtoms::coordinates(&loaded);
@@ -163,7 +163,7 @@ impl Clustered {
                     index: self.members[member],
                     source: Box::new(source),
                 })?
-                .rmsd()
+                .rmsd
                 .as_nm();
                 if rmsd <= radius && nearest.is_none_or(|(_, best)| rmsd < best) {
                     nearest = Some((first_cluster + offset, rmsd));
@@ -448,7 +448,6 @@ pub(super) fn undirected(atoms: FitAtoms<'_>) -> Result<FitAtoms<'_>, Clustering
 
 /// Failure of a clustering operation.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ClusteringError {
     /// A clustering radius is not finite and nonnegative.
     InvalidRadius,

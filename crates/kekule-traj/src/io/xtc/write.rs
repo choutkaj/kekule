@@ -42,7 +42,10 @@ impl<W: Write> XtcWriter<W> {
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InvalidPrecision`] for a precision that
-    /// is not finite and positive, [`TrajectoryIoErrorKind::Unsupported`]
+    /// is not finite and positive,
+    /// [`TrajectoryIoErrorKind::InconsistentMetadata`] when
+    /// [`XtcWriteOptions::frame_interval`] is not a finite, nonnegative time,
+    /// [`TrajectoryIoErrorKind::Unsupported`]
     /// when the topology has no atoms, and
     /// [`TrajectoryIoErrorKind::LimitExceeded`] when it has more than the
     /// magic's byte count allows.
@@ -53,7 +56,7 @@ impl<W: Write> XtcWriter<W> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source_label = options.stream_label(FORMAT);
-        Self::open(writer, topology.into(), options.xtc, source_label)
+        Self::open(writer, topology.into(), options.xtc_options, source_label)
     }
 
     /// Opens the writer like [`Self::new`] with the format options and
@@ -65,6 +68,7 @@ impl<W: Write> XtcWriter<W> {
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
         validate_precision(options.precision, &source_label)?;
+        frame_interval(FORMAT, options.frame_interval)?;
         require_atoms(FORMAT, topology.atom_count(), &source_label)?;
         if topology.atom_count() > i32::MAX as usize {
             return Err(limit_error(

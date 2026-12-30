@@ -104,22 +104,25 @@ fn frame(index: u64) -> Frame {
 
 /// Write options keeping what each format holds of [`frame`].
 fn options(format: TrajectoryFormat) -> TrajectoryWriteOptions {
-    TrajectoryWriteOptions::new(format)
-        .with_dcd_options(
-            DcdWriteOptions::default()
-                .with_unit_cells(true)
-                .with_step_sequence(0, INTERVAL)
-                .unwrap()
-                .with_geometry_metadata(UnrepresentablePolicy::Omit),
-        )
-        .with_trr_options(
-            TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero),
-        )
-        .with_xyz_options(
-            XyzWriteOptions::default()
-                .with_cell(UnrepresentablePolicy::Omit)
-                .with_geometry_metadata(UnrepresentablePolicy::Omit),
-        )
+    TrajectoryWriteOptions {
+        dcd_options: DcdWriteOptions {
+            unit_cells: true,
+            start_step: 0,
+            step_interval: INTERVAL,
+            geometry_metadata: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
+        trr_options: TrrWriteOptions {
+            lambda_policy: TrrLambdaPolicy::RequireZero,
+            ..Default::default()
+        },
+        xyz_options: XyzWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            geometry_metadata: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(format)
+    }
 }
 
 /// Writes `frames` to `writer`, flushing after each as a live run does.
@@ -137,7 +140,10 @@ fn straight_through(format: TrajectoryFormat, path: &Path, count: u64) -> Vec<u8
     let mut writer = create_trajectory_stream_writer(
         BufWriter::new(file),
         topology(),
-        options(format).with_source_label("run"),
+        TrajectoryWriteOptions {
+            source_label: Some("run".into()),
+            ..options(format)
+        },
     )
     .unwrap();
     write_frames(&mut writer, (0..count).map(frame));
@@ -205,10 +211,10 @@ fn a_run_continued_after_a_cut_at_any_byte_is_the_run_written_straight_through()
                 _ => KeepFrames::ThroughStep((complete as u64 - 1) * INTERVAL + INTERVAL / 2),
             };
             let report = continue_run(format, &path, keep, complete as u64, FRAMES);
-            assert_eq!(report.kept_frames(), complete, "{context}");
-            assert_eq!(report.dropped_frames(), 0, "{context}");
+            assert_eq!(report.kept_frames, complete, "{context}");
+            assert_eq!(report.dropped_frames, 0, "{context}");
             assert_eq!(
-                report.dropped_bytes(),
+                report.dropped_bytes,
                 cut as u64 - kept_end(complete),
                 "{context}"
             );
@@ -224,9 +230,9 @@ fn a_run_continued_after_a_cut_at_any_byte_is_the_run_written_straight_through()
                     complete as u64 - 1,
                     FRAMES,
                 );
-                assert_eq!(report.dropped_frames(), 1, "{context}");
+                assert_eq!(report.dropped_frames, 1, "{context}");
                 assert_eq!(
-                    report.dropped_bytes(),
+                    report.dropped_bytes,
                     cut as u64 - kept_end(complete - 1),
                     "{context}"
                 );
@@ -258,21 +264,21 @@ fn a_run_restarted_from_checkpoints_again_and_again_writes_one_trajectory() {
         let (mut writer, report) =
             append_trajectory(&path, topology(), keep(3), options(format)).unwrap();
         assert_eq!(
-            (report.kept_frames(), report.dropped_frames()),
+            (report.kept_frames, report.dropped_frames),
             (3, 1),
             "{format}"
         );
-        assert_eq!(report.dropped_bytes(), partial as u64 - ends[2], "{format}");
+        assert_eq!(report.dropped_bytes, partial as u64 - ends[2], "{format}");
         let expected_step = (format != TrajectoryFormat::Xyz).then_some(20);
-        assert_eq!(report.last_kept_step(), expected_step, "{format}");
+        assert_eq!(report.last_kept_step, expected_step, "{format}");
         write_frames(&mut writer, (3..5).map(frame));
         drop(writer);
         // Restarted at frame 4 (step 40); it dies right after the cut.
         drop(append_trajectory(&path, topology(), keep(5), options(format)).unwrap());
         // And once more from there, to the end.
         let report = continue_run(format, &path, keep(5), 5, 8);
-        assert_eq!(report.kept_frames(), 5, "{format}");
-        assert_eq!(report.dropped_bytes(), 0, "{format}");
+        assert_eq!(report.kept_frames, 5, "{format}");
+        assert_eq!(report.dropped_bytes, 0, "{format}");
         assert!(fs::read(&path).unwrap() == straight, "{format}");
     }
 }
@@ -280,8 +286,13 @@ fn a_run_restarted_from_checkpoints_again_and_again_writes_one_trajectory() {
 #[test]
 fn a_non_periodic_xtc_run_continues_under_the_writer_cell_policy() {
     let format = TrajectoryFormat::Xtc;
-    let zero_boxes = options(format)
-        .with_xtc_options(XtcWriteOptions::default().with_zero_box(ZeroBoxPolicy::NoCell));
+    let zero_boxes = TrajectoryWriteOptions {
+        xtc_options: XtcWriteOptions {
+            zero_box: ZeroBoxPolicy::NoCell,
+            ..Default::default()
+        },
+        ..options(format)
+    };
     let open_frame = |index: u64| {
         let mut frame = frame(index);
         frame.set_cell(None);
@@ -294,7 +305,10 @@ fn a_non_periodic_xtc_run_continues_under_the_writer_cell_policy() {
         let mut writer = create_trajectory_stream_writer(
             BufWriter::new(file),
             topology(),
-            zero_boxes.clone().with_source_label("run"),
+            TrajectoryWriteOptions {
+                source_label: Some("run".into()),
+                ..zero_boxes.clone()
+            },
         )
         .unwrap();
         write_frames(&mut writer, (0..count).map(open_frame));
@@ -302,8 +316,12 @@ fn a_non_periodic_xtc_run_continues_under_the_writer_cell_policy() {
         fs::read(&path).unwrap()
     };
     let straight = write(4);
-    let zero_box_reads = TrajectoryOpenOptions::default()
-        .with_xtc_options(XtcReadOptions::default().with_zero_box(ZeroBoxPolicy::NoCell));
+    let zero_box_reads = TrajectoryOpenOptions {
+        xtc_options: XtcReadOptions {
+            zero_box: ZeroBoxPolicy::NoCell,
+        },
+        ..Default::default()
+    };
     let (_, ends) = frame_ends_read(&path, zero_box_reads);
     // Cut inside the third frame, as a run killed while writing it.
     let cut = usize::try_from(ends[1]).unwrap() + 3;
@@ -315,7 +333,7 @@ fn a_non_periodic_xtc_run_continues_under_the_writer_cell_policy() {
         zero_boxes.clone(),
     )
     .unwrap();
-    assert_eq!((report.kept_frames(), report.dropped_frames()), (2, 0));
+    assert_eq!((report.kept_frames, report.dropped_frames), (2, 0));
     write_frames(&mut writer, (2..4).map(open_frame));
     drop(writer.finish().unwrap());
     assert!(fs::read(&path).unwrap() == straight);
@@ -379,7 +397,7 @@ fn the_scan_of_the_file_to_continue_can_be_cancelled_and_reports_progress() {
     let steps = steps.into_inner().unwrap();
     assert_eq!(steps.len(), 4 + 1);
     assert_eq!(steps.last(), Some(&Progress::new(size, size).with_items(4)));
-    assert_eq!(report.dropped_frames(), 2);
+    assert_eq!(report.dropped_frames, 2);
     write_frames(&mut writer, (2..4).map(frame));
     drop(writer.finish().unwrap());
     assert!(fs::read(&path).unwrap() == straight);
@@ -387,7 +405,10 @@ fn the_scan_of_the_file_to_continue_can_be_cancelled_and_reports_progress() {
 
 #[test]
 fn a_reader_following_the_file_sees_the_cut_and_then_the_appended_frames() {
-    let growing = || TrajectoryOpenOptions::default().with_growing(true);
+    let growing = || TrajectoryOpenOptions {
+        growing: true,
+        ..Default::default()
+    };
     for format in FORMATS {
         let directory = Directory::new();
         let path = directory.file(format);
@@ -466,26 +487,46 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
 
     let path = directory.file(TrajectoryFormat::Xtc);
     straight_through(TrajectoryFormat::Xtc, &path, 3);
-    let precision = XtcWriteOptions::default().with_precision(100.0).unwrap();
-    let other = options(TrajectoryFormat::Xtc).with_xtc_options(precision);
+    let precision = XtcWriteOptions {
+        precision: 100.0,
+        ..Default::default()
+    };
+    let other = TrajectoryWriteOptions {
+        xtc_options: precision,
+        ..options(TrajectoryFormat::Xtc)
+    };
     assert_refused(&path, keep, other, mismatch, "XTC precision");
-    let magic = XtcWriteOptions::default().with_magic(kekule_traj::io::xtc::XtcMagic::Xtc2023);
-    let other = options(TrajectoryFormat::Xtc).with_xtc_options(magic);
+    let magic = XtcWriteOptions {
+        magic: kekule_traj::io::xtc::XtcMagic::Xtc2023,
+        ..Default::default()
+    };
+    let other = TrajectoryWriteOptions {
+        xtc_options: magic,
+        ..options(TrajectoryFormat::Xtc)
+    };
     assert_refused(&path, keep, other, mismatch, "XTC magic");
     // Dropping every frame drops their settings too.
-    let other = options(TrajectoryFormat::Xtc).with_xtc_options(precision);
+    let other = TrajectoryWriteOptions {
+        xtc_options: precision,
+        ..options(TrajectoryFormat::Xtc)
+    };
     let (writer, report) =
         append_trajectory(&path, topology(), KeepFrames::First(0), other).unwrap();
-    assert_eq!(report.dropped_frames(), 3);
+    assert_eq!(report.dropped_frames, 3);
     drop(writer);
     assert!(fs::read(&path).unwrap().is_empty());
 
     let path = directory.file(TrajectoryFormat::Trr);
     straight_through(TrajectoryFormat::Trr, &path, 3);
-    let double = TrrWriteOptions::default()
-        .with_lambda_policy(TrrLambdaPolicy::RequireZero)
-        .with_precision(TrrScalarPrecision::Float64);
-    let other = options(TrajectoryFormat::Trr).with_trr_options(double);
+    let double = TrrWriteOptions {
+        lambda_policy: TrrLambdaPolicy::RequireZero,
+        precision: TrrScalarPrecision::Float64,
+        ..Default::default()
+    };
+    let other = TrajectoryWriteOptions {
+        trr_options: double,
+        ..options(TrajectoryFormat::Trr)
+    };
     assert_refused(&path, keep, other, mismatch, "TRR precision");
     // Lambdas the writer would not have written.
     let lambdas = TrajectoryWriteOptions::new(TrajectoryFormat::Trr);
@@ -505,7 +546,10 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
     let mut writer = create_trajectory_stream_writer(
         BufWriter::new(file),
         topology(),
-        lambdas.clone().with_source_label("run"),
+        TrajectoryWriteOptions {
+            source_label: Some("run".into()),
+            ..lambdas.clone()
+        },
     )
     .unwrap();
     write_frames(&mut writer, (0..3).map(lambda));
@@ -518,31 +562,60 @@ fn appending_with_settings_other_than_the_file_records_is_refused() {
         "The lambda value is truncated.",
     );
     let (writer, report) = append_trajectory(&path, topology(), keep, lambdas).unwrap();
-    assert_eq!(report.dropped_frames(), 1);
+    assert_eq!(report.dropped_frames, 1);
     drop(writer);
 
     let path = directory.file(TrajectoryFormat::Dcd);
     straight_through(TrajectoryFormat::Dcd, &path, 3);
-    let dcd = DcdWriteOptions::default()
-        .with_unit_cells(true)
-        .with_geometry_metadata(UnrepresentablePolicy::Omit);
+    let dcd = DcdWriteOptions {
+        unit_cells: true,
+        geometry_metadata: UnrepresentablePolicy::Omit,
+        ..Default::default()
+    };
     for (other, setting) in [
-        (dcd.with_step_sequence(0, 5).unwrap(), "step interval"),
-        (dcd.with_step_sequence(10, INTERVAL).unwrap(), "first step"),
         (
-            dcd.with_step_sequence(0, INTERVAL)
-                .unwrap()
-                .with_unit_cells(false),
+            DcdWriteOptions {
+                start_step: 0,
+                step_interval: 5,
+                ..dcd
+            },
+            "step interval",
+        ),
+        (
+            DcdWriteOptions {
+                start_step: 10,
+                step_interval: INTERVAL,
+                ..dcd
+            },
+            "first step",
+        ),
+        (
+            DcdWriteOptions {
+                start_step: 0,
+                step_interval: INTERVAL,
+                unit_cells: false,
+                ..dcd
+            },
             "unit-cell flag",
         ),
     ] {
-        let other = options(TrajectoryFormat::Dcd).with_dcd_options(other);
+        let other = TrajectoryWriteOptions {
+            dcd_options: other,
+            ..options(TrajectoryFormat::Dcd)
+        };
         assert_refused(&path, keep, other, mismatch, setting);
         // A DCD keeps its header with no frame kept.
         assert_refused(
             &path,
             KeepFrames::First(0),
-            options(TrajectoryFormat::Dcd).with_dcd_options(dcd.with_step_sequence(0, 5).unwrap()),
+            TrajectoryWriteOptions {
+                dcd_options: DcdWriteOptions {
+                    start_step: 0,
+                    step_interval: 5,
+                    ..dcd
+                },
+                ..options(TrajectoryFormat::Dcd)
+            },
             mismatch,
             setting,
         );
@@ -606,9 +679,27 @@ fn appending_refuses_what_it_cannot_continue_and_leaves_the_file() {
     .unwrap_err();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::Io);
     assert!(!missing.exists());
-    // Invalid options cannot be built, so none reach an unfinished header.
-    let error = DcdWriteOptions::default()
-        .with_step_sequence(0, 0)
-        .unwrap_err();
+    // Invalid options are refused before any of them reach an unfinished
+    // header.
+    let invalid = DcdWriteOptions {
+        start_step: 0,
+        step_interval: 0,
+        ..DcdWriteOptions::default()
+    };
+    let error =
+        kekule_traj::io::dcd::DcdWriter::new(std::io::Cursor::new(Vec::new()), topology(), invalid)
+            .err()
+            .unwrap();
     assert_eq!(error.kind(), TrajectoryIoErrorKind::InconsistentMetadata);
+    let path = directory.file(TrajectoryFormat::Dcd);
+    straight_through(TrajectoryFormat::Dcd, &path, 2);
+    let mut options = options(TrajectoryFormat::Dcd);
+    options.dcd_options.step_interval = 0;
+    assert_refused(
+        &path,
+        KeepFrames::First(0),
+        options,
+        TrajectoryIoErrorKind::InconsistentMetadata,
+        "zero step interval",
+    );
 }

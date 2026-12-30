@@ -98,7 +98,7 @@ fn is_charges_from_dictionary(message: &str) -> bool {
 fn dictionary_issues(result: &StructureInterpretation) -> Vec<Issue> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| {
             let message = issue.message();

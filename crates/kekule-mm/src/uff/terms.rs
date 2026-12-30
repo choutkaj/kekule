@@ -153,7 +153,6 @@ impl MoleculeTerms {
                         BondOrder::Double => 2.0,
                         BondOrder::Triple => 3.0,
                         BondOrder::Quadruple => 4.0,
-                        _ => unreachable!("preparation rejects bond orders it does not know"),
                     }
                 }
             })

@@ -5,7 +5,9 @@ use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::topology::AtomIndex;
 use kekule::units::{Length, LengthUnit};
-use kekule::xyz::{self, XyzFrameSelection, XyzInterpretOptions, XyzStructureSetInterpretOptions};
+use kekule::xyz::{
+    self, XyzFrameSelection, XyzInterpretOptions, XyzStructureSetInterpretOptions, XyzWriteOptions,
+};
 
 use crate::support::{issue_containing, issue_messages};
 
@@ -53,13 +55,13 @@ fn benzene_infers_single_bonds_and_fixes_hydrogens_at_zero() {
     assert_eq!(topology.atom_count(), 12);
     assert_eq!(topology.bond_count(), 12);
     let report = interpretation.report();
-    assert_eq!(report.inferred_bonds().len(), 12);
+    assert_eq!(report.inferred_bonds.len(), 12);
     assert!(report
-        .inferred_bonds()
+        .inferred_bonds
         .iter()
-        .all(|bond| bond.order() == BondOrder::Single));
-    assert_eq!(issue_messages(report.issues()), [ORDERS_UNKNOWN]);
-    assert_eq!(report.issues()[0].severity(), Severity::Note);
+        .all(|bond| bond.order == BondOrder::Single));
+    assert_eq!(issue_messages(&report.issues), [ORDERS_UNKNOWN]);
+    assert_eq!(report.issues[0].severity(), Severity::Note);
     // Dense atom order is the atom-line order.
     for row in 0..12 {
         let element = topology.atom(index(row)).unwrap().element();
@@ -68,10 +70,10 @@ fn benzene_infers_single_bonds_and_fixes_hydrogens_at_zero() {
     for (_, atom) in topology.atoms() {
         assert_eq!(atom.hydrogens(), ImplicitHydrogens::Fixed(0));
     }
-    let bond = report.inferred_bonds()[0];
-    assert_eq!(bond.atoms(), [index(0), index(1)]);
-    assert!((bond.distance().as_angstrom() - 1.39).abs() < 1e-3);
-    assert!((bond.cutoff().as_angstrom() - (0.76 + 0.76 + 0.45)).abs() < 1e-12);
+    let bond = report.inferred_bonds[0];
+    assert_eq!(bond.atoms, [index(0), index(1)]);
+    assert!((bond.distance.as_angstrom() - 1.39).abs() < 1e-3);
+    assert!((bond.cutoff.as_angstrom() - (0.76 + 0.76 + 0.45)).abs() < 1e-12);
     assert_eq!(report.bond_tolerance(), Length::from_angstrom(0.3));
     assert_eq!(report.long_bond_tolerance(), Length::from_angstrom(0.45));
 }
@@ -107,17 +109,17 @@ fn metal_ligand_contacts_are_dative_and_close_contacts_unbonded() {
     let text = "4\n\nFe 0 0 0\nCl 2.2 0 0\nHe 5 5 5\nHe 5.3 5 5\n";
     let interpretation = interpret(text, Default::default());
     let report = interpretation.report();
-    assert_eq!(report.inferred_bonds().len(), 1);
-    assert_eq!(report.inferred_bonds()[0].order(), BondOrder::Dative);
+    assert_eq!(report.inferred_bonds.len(), 1);
+    assert_eq!(report.inferred_bonds[0].order, BondOrder::Dative);
     assert_eq!(interpretation.topology().molecule_count(), 3);
     assert_eq!(
-        issue_messages(report.issues()),
+        issue_messages(&report.issues),
         [
             ORDERS_UNKNOWN,
             "Atoms 3 and 4 are only 0.30 Å apart. They are not bonded."
         ]
     );
-    let contact = &report.issues()[1];
+    let contact = &report.issues[1];
     assert_eq!(contact.severity(), Severity::Warning);
     assert_eq!(contact.atoms(), [index(2), index(3)]);
 }
@@ -131,14 +133,14 @@ fn elements_without_a_covalent_radius_use_the_reported_fallback() {
         Length::from_angstrom(0.77)
     );
     assert_eq!(
-        issue_messages(report.issues()),
+        issue_messages(&report.issues),
         [
             ORDERS_UNKNOWN,
             "Atom 1 (Es) has no tabulated covalent radius. Its bonds use the fallback radius.",
             "Atom 2 (Es) has no tabulated covalent radius. Its bonds use the fallback radius.",
         ]
     );
-    for (issue, atom) in report.issues()[1..].iter().zip([index(0), index(1)]) {
+    for (issue, atom) in report.issues[1..].iter().zip([index(0), index(1)]) {
         assert_eq!(issue.severity(), Severity::Warning);
         assert_eq!(issue.atoms(), [atom]);
     }
@@ -172,9 +174,12 @@ fn extra_columns_fail_unless_reported_as_omitted() {
     let error = interpret_error(text, Default::default());
     assert_eq!(error.kind(), DiagnosticKind::Unsupported);
     assert_eq!(error.location().unwrap().line(), 3);
-    let options = XyzInterpretOptions::default().with_extra_columns(UnsupportedContent::Report);
+    let options = XyzInterpretOptions {
+        extra_columns: UnsupportedContent::Report,
+        ..XyzInterpretOptions::default()
+    };
     let interpretation = interpret(text, options);
-    let issues = interpretation.report().issues();
+    let issues = &interpretation.report().issues;
     assert_eq!(
         issue_messages(issues),
         [
@@ -189,13 +194,13 @@ fn extra_columns_fail_unless_reported_as_omitted() {
         (&[index(0)][..], Some(SourceLocation::at_line(3)))
     );
     assert_eq!(
-        interpretation.report().comment(),
+        interpretation.report().comment,
         "Properties=species:S:1:pos:R:3:charge:R:1"
     );
     // The columns of several atom lines are one issue.
     let text = "2\nProperties=species:S:1:pos:R:3:charge:R:1\nHe 0 0 0 0.5\nHe 9 0 0 -0.5\n";
     let interpretation = interpret(text, options);
-    let issues = interpretation.report().issues();
+    let issues = &interpretation.report().issues;
     assert_eq!(
         issue_messages(issues),
         [
@@ -216,20 +221,29 @@ fn frame_selection_follows_the_request() {
     assert_eq!(error.kind(), DiagnosticKind::Inconsistent);
     let first = interpret(
         &two,
-        XyzInterpretOptions::default().with_frame(XyzFrameSelection::First),
+        XyzInterpretOptions {
+            frame: XyzFrameSelection::First,
+            ..XyzInterpretOptions::default()
+        },
     );
-    assert_eq!(first.report().frame(), 0);
+    assert_eq!(first.report().frame, 0);
     let second = interpret(
         &two,
-        XyzInterpretOptions::default().with_frame(XyzFrameSelection::Index(1)),
+        XyzInterpretOptions {
+            frame: XyzFrameSelection::Index(1),
+            ..XyzInterpretOptions::default()
+        },
     );
     assert_eq!(
-        (second.report().frame(), second.report().comment()),
+        (second.report().frame, second.report().comment.as_str()),
         (1, "second")
     );
     let error = interpret_error(
         &two,
-        XyzInterpretOptions::default().with_frame(XyzFrameSelection::Index(2)),
+        XyzInterpretOptions {
+            frame: XyzFrameSelection::Index(2),
+            ..XyzInterpretOptions::default()
+        },
     );
     assert_eq!(
         error.detail(),
@@ -251,7 +265,7 @@ fn frames_of_the_same_connectivity_form_a_structure_set() {
     let set = interpretation.structure_set();
     assert_eq!(set.len(), 2);
     assert_eq!(interpretation.reports().len(), 2);
-    assert_eq!(interpretation.reports()[1].comment(), "stretched");
+    assert_eq!(interpretation.reports()[1].comment, "stretched");
     let x = set.get(1).unwrap().positions().get(1).unwrap();
     assert!((x.scaled(Length::from_nm(1.0).as_angstrom()).x - 1.0).abs() < 1e-12);
     // An XYZ file states no time or step; each frame's coordinates are its
@@ -270,28 +284,29 @@ fn frames_of_the_same_connectivity_form_a_structure_set() {
     }
 
     let selected = document
-        .interpret_structure_set(
-            XyzStructureSetInterpretOptions::default()
-                .with_frames(Some(vec![1]))
-                .unwrap(),
-        )
+        .interpret_structure_set(XyzStructureSetInterpretOptions {
+            frames: Some(vec![1]),
+            ..XyzStructureSetInterpretOptions::default()
+        })
         .unwrap();
-    assert_eq!(selected.reports()[0].frame(), 1);
-    assert_eq!(selected.reports()[0].comment(), "stretched");
+    assert_eq!(selected.reports()[0].frame, 1);
+    assert_eq!(selected.reports()[0].comment, "stretched");
     assert_eq!(selected.structure_set().len(), 1);
     assert_points(
         selected.structure_set().get(0).unwrap().positions(),
         frames[1],
     );
-    assert!(XyzStructureSetInterpretOptions::default()
-        .with_frames(Some(Vec::new()))
+    assert!(document
+        .interpret_structure_set(XyzStructureSetInterpretOptions {
+            frames: Some(Vec::new()),
+            ..XyzStructureSetInterpretOptions::default()
+        })
         .is_err());
     let error = document
-        .interpret_structure_set(
-            XyzStructureSetInterpretOptions::default()
-                .with_frames(Some(vec![0, 0]))
-                .unwrap(),
-        )
+        .interpret_structure_set(XyzStructureSetInterpretOptions {
+            frames: Some(vec![0, 0]),
+            ..XyzStructureSetInterpretOptions::default()
+        })
         .unwrap_err();
     assert!(matches!(
         error.detail(),
@@ -331,17 +346,20 @@ fn length_units_scale_bond_inference() {
     let bohr = "2\n\nH 0 0 0\nH 1.4 0 0\n";
     let interpretation = interpret(
         bohr,
-        XyzInterpretOptions::default().with_length_unit(LengthUnit::Bohr),
+        XyzInterpretOptions {
+            length_unit: LengthUnit::Bohr,
+            ..XyzInterpretOptions::default()
+        },
     );
-    assert_eq!(interpretation.report().inferred_bonds().len(), 1);
-    let distance = interpretation.report().inferred_bonds()[0].distance();
+    assert_eq!(interpretation.report().inferred_bonds.len(), 1);
+    let distance = interpretation.report().inferred_bonds[0].distance;
     assert!((distance.as_bohr() - 1.4).abs() < 1e-9);
     let position = interpretation.structure().positions().get(1).unwrap();
     assert!((position.scaled(Length::from_nm(1.0).as_bohr()).x - 1.4).abs() < 1e-9);
     // Read as angstrom, the same numbers are too far apart to bond.
     assert!(interpret(bohr, Default::default())
         .report()
-        .inferred_bonds()
+        .inferred_bonds
         .is_empty());
 }
 
@@ -357,12 +375,17 @@ fn overlapping_atoms_hit_the_contact_limit() {
         error.limit_exceeded().unwrap().limit(),
         xyz::DEFAULT_XYZ_MAX_ATOM_CONTACTS
     );
-    let options = XyzInterpretOptions::default()
-        .with_max_atom_contacts(64)
-        .unwrap();
+    let options = XyzInterpretOptions {
+        max_atom_contacts: 64,
+        ..XyzInterpretOptions::default()
+    };
     assert_eq!(interpret(&text, options).topology().bond_count(), 0);
-    assert!(XyzInterpretOptions::default()
-        .with_max_atom_contacts(0)
+    assert!(xyz::parse_str(&text, Default::default())
+        .unwrap()
+        .interpret(XyzInterpretOptions {
+            max_atom_contacts: 0,
+            ..XyzInterpretOptions::default()
+        })
         .is_err());
 }
 
@@ -457,9 +480,12 @@ fn xyz_structures_export_to_pdb_and_mmcif_when_implicit_hydrogens_are_omitted() 
             .kind(),
         DiagnosticKind::Unsupported
     );
-    let options = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let options = PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let (text, report) = pdb::write(&structure, options).unwrap();
-    assert_eq!(report.omissions(), omitted);
+    assert_eq!(report.omissions, omitted);
     let reread = pdb::parse_str(&text, Default::default())
         .unwrap()
         .interpret(Default::default())
@@ -473,9 +499,12 @@ fn xyz_structures_export_to_pdb_and_mmcif_when_implicit_hydrogens_are_omitted() 
             .kind(),
         DiagnosticKind::Unsupported
     );
-    let options = MmcifWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let options = MmcifWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..MmcifWriteOptions::default()
+    };
     let (text, report) = mmcif::write([&structure], options.clone()).unwrap();
-    assert_eq!(report.omissions(), omitted);
+    assert_eq!(report.omissions, omitted);
     let reread = mmcif::parse_str(&text, Default::default())
         .unwrap()
         .interpret(Default::default())
@@ -484,7 +513,7 @@ fn xyz_structures_export_to_pdb_and_mmcif_when_implicit_hydrogens_are_omitted() 
     // `write_to` returns the same report.
     let mut sink = Vec::new();
     let streamed = mmcif::write_to(&mut sink, [&structure], options).unwrap();
-    assert_eq!(streamed.omissions(), omitted);
+    assert_eq!(streamed.omissions, omitted);
     assert_eq!(String::from_utf8(sink).unwrap(), text);
 }
 
@@ -498,12 +527,16 @@ fn omitting_implicit_hydrogens_still_rejects_other_chemistry() {
     // Carbon-13 is an isotope neither format can name.
     let topology = kekule::smiles::to_topology("[13CH4]").unwrap();
     let structure = Structure::new(topology, Positions::zeros(1)).unwrap();
-    let pdb_options =
-        PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let pdb_options = PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let error = pdb::write(&structure, pdb_options).unwrap_err();
     assert!(error.message().contains("isotope"), "{error}");
-    let mmcif_options =
-        MmcifWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let mmcif_options = MmcifWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..MmcifWriteOptions::default()
+    };
     let error = mmcif::write([&structure], mmcif_options).unwrap_err();
     assert!(error.message().contains("isotope"), "{error}");
 }
@@ -623,7 +656,10 @@ fn built_documents_fail_as_parsing_would_reject_them() {
         xyz::XyzFrame::new("", Vec::new()),
     ]);
     let error = document
-        .interpret(XyzInterpretOptions::default().with_frame(XyzFrameSelection::Index(1)))
+        .interpret(XyzInterpretOptions {
+            frame: XyzFrameSelection::Index(1),
+            ..XyzInterpretOptions::default()
+        })
         .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::InvalidValue);
     assert_eq!(error.location().map(|at| at.line()), Some(2));
@@ -649,18 +685,16 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
     use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteOmission};
     use kekule::math::{PeriodicCell, Vector3};
 
-    let options = || {
-        xyz::XyzWriteOptions::default()
-            .with_decimal_places(3)
-            .unwrap()
-            .with_comment("water")
-            .unwrap()
+    let options = || xyz::XyzWriteOptions {
+        decimal_places: 3,
+        comment: "water".into(),
+        ..xyz::XyzWriteOptions::default()
     };
     let mut structure = interpret(WATER, Default::default()).into_structure();
     let bonds = WriteOmission::Bonds { bonds: 2 };
     let (text, report) = xyz::write(&structure, options()).unwrap();
     assert_eq!(text, WATER);
-    assert_eq!(report.omissions(), [bonds]);
+    assert_eq!(report.omissions, [bonds]);
 
     // Occupancies are left out and reported under every policy.
     structure
@@ -670,7 +704,7 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
     let (text, report) = xyz::write(&structure, options()).unwrap();
     assert_eq!(text, WATER);
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [bonds, WriteOmission::Occupancies { structures: 1 }]
     );
 
@@ -690,11 +724,17 @@ fn a_structure_writes_as_one_frame_under_the_set_rules() {
         error.to_string(),
         "Cannot write the XYZ output. The periodic cell of the structure has no XYZ representation."
     );
-    let (text, report) =
-        xyz::write(&structure, options().with_cell(UnrepresentablePolicy::Omit)).unwrap();
+    let (text, report) = xyz::write(
+        &structure,
+        XyzWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            ..options()
+        },
+    )
+    .unwrap();
     assert_eq!(text, WATER);
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [
             bonds,
             WriteOmission::Cell { structures: 1 },
@@ -747,7 +787,7 @@ fn bicyclopentane() -> String {
 #[test]
 fn every_frame_reports_unknown_bond_orders_and_charges() {
     let interpretation = interpret(WATER, Default::default());
-    let issues = interpretation.report().issues();
+    let issues = &interpretation.report().issues;
     assert_eq!(issue_messages(issues), [ORDERS_UNKNOWN]);
     assert_eq!(issues[0].severity(), Severity::Note);
     assert_eq!((issues[0].location(), issues[0].atoms()), (None, &[][..]));
@@ -760,10 +800,10 @@ fn bicyclopentane_bridgeheads_stay_unbonded() {
     assert_eq!(topology.bond_count(), 14);
     let report = interpretation.report();
     assert!(!report
-        .inferred_bonds()
+        .inferred_bonds
         .iter()
-        .any(|bond| bond.atoms() == [index(0), index(1)]));
-    let unbonded = issue_containing(report.issues(), "near bonding distance");
+        .any(|bond| bond.atoms == [index(0), index(1)]));
+    let unbonded = issue_containing(&report.issues, "near bonding distance");
     assert_eq!(
         unbonded.message(),
         "Atoms 1 and 2 are 1.86 Å apart, near bonding distance. They are not bonded."
@@ -771,7 +811,7 @@ fn bicyclopentane_bridgeheads_stay_unbonded() {
     assert_eq!(unbonded.severity(), Severity::Warning);
     assert_eq!(unbonded.atoms(), [index(0), index(1)]);
     assert!(!crate::support::has_issue(
-        report.issues(),
+        &report.issues,
         "more than its largest valence"
     ));
 }
@@ -784,7 +824,7 @@ fn a_long_bond_within_valence_is_kept() {
     let interpretation = interpret(text, Default::default());
     assert_eq!(interpretation.topology().bond_count(), 5);
     assert_eq!(
-        issue_messages(interpretation.report().issues()),
+        issue_messages(&interpretation.report().issues),
         [ORDERS_UNKNOWN]
     );
 }
@@ -799,7 +839,7 @@ fn atoms_beyond_their_largest_valence_are_reported() {
     let interpretation = interpret(&text, Default::default());
     assert_eq!(interpretation.topology().bond_count(), 5);
     let exceeded = issue_containing(
-        interpretation.report().issues(),
+        &interpretation.report().issues,
         "more than its largest valence",
     );
     assert_eq!(
@@ -823,10 +863,10 @@ fn alkali_metals_do_not_bond_the_carbon_of_a_chelating_carboxylate() {
         let interpretation = interpret(&text, Default::default());
         let metal_bonds = interpretation
             .report()
-            .inferred_bonds()
+            .inferred_bonds
             .iter()
-            .filter(|bond| bond.atoms()[1] == index(7))
-            .map(|bond| (bond.atoms()[0], bond.order()))
+            .filter(|bond| bond.atoms[1] == index(7))
+            .map(|bond| (bond.atoms[0], bond.order))
             .collect::<Vec<_>>();
         assert_eq!(
             metal_bonds,
@@ -834,7 +874,7 @@ fn alkali_metals_do_not_bond_the_carbon_of_a_chelating_carboxylate() {
             "{metal}"
         );
         assert!(
-            interpretation.report().issues().iter().any(|issue| {
+            interpretation.report().issues.iter().any(|issue| {
                 issue.message().starts_with("Atoms 1 and 8 are ")
                     && issue
                         .message()
@@ -842,7 +882,7 @@ fn alkali_metals_do_not_bond_the_carbon_of_a_chelating_carboxylate() {
                     && issue.atoms() == [index(0), index(7)]
             }),
             "{metal}: {:#?}",
-            issue_messages(interpretation.report().issues())
+            issue_messages(&interpretation.report().issues)
         );
     }
 }
@@ -852,16 +892,16 @@ fn long_metal_carbon_contacts_are_reported_unbonded() {
     // The Li-C distance of methyllithium's tetramer.
     let interpretation = interpret("2\n\nLi 0 0 0\nC 0 0 2.28\n", Default::default());
     let report = interpretation.report();
-    assert!(report.inferred_bonds().is_empty());
+    assert!(report.inferred_bonds.is_empty());
     assert_eq!(
-        issue_messages(report.issues()),
+        issue_messages(&report.issues),
         [
             ORDERS_UNKNOWN,
             "Atoms 1 and 2 are 2.28 Å apart, near bonding distance. They are not bonded."
         ]
     );
-    assert_eq!(report.issues()[1].severity(), Severity::Warning);
-    assert_eq!(report.issues()[1].atoms(), [index(0), index(1)]);
+    assert_eq!(report.issues[1].severity(), Severity::Warning);
+    assert_eq!(report.issues[1].atoms(), [index(0), index(1)]);
 }
 
 /// A reader that counts the bytes taken from it.
@@ -895,7 +935,10 @@ fn the_first_frame_streams_without_the_rest_of_the_input() {
     // One buffer's worth at most.
     assert!(taken.get() <= 8 * 1024, "{} bytes read", taken.get());
     let structure = xyz::XyzDocument::new(vec![frame])
-        .interpret(XyzInterpretOptions::default().with_frame(XyzFrameSelection::First))
+        .interpret(XyzInterpretOptions {
+            frame: XyzFrameSelection::First,
+            ..XyzInterpretOptions::default()
+        })
         .unwrap()
         .into_structure();
     assert_eq!(structure.topology().atom_count(), 1);
@@ -946,7 +989,10 @@ fn streamed_frames_are_the_parsed_frames_and_fail_as_parsing_does() {
 fn streamed_limits_count_the_input_read_so_far() {
     let first = "1\n\nHe 0 0 0\n";
     let text = format!("{first}{first}");
-    let options = xyz::XyzParseOptions::default().with_max_input_bytes(first.len());
+    let options = xyz::XyzParseOptions {
+        max_input_bytes: first.len(),
+        ..xyz::XyzParseOptions::default()
+    };
     let mut frames = xyz::frames(text.as_bytes(), options);
     assert!(frames.next().unwrap().is_ok());
     let error = frames.next().unwrap().unwrap_err();
@@ -954,7 +1000,10 @@ fn streamed_limits_count_the_input_read_so_far() {
     assert_eq!(error.location().map(|at| at.line()), Some(4));
     assert!(frames.next().is_none());
 
-    let options = xyz::XyzParseOptions::default().with_max_atom_records(1);
+    let options = xyz::XyzParseOptions {
+        max_atom_records: 1,
+        ..xyz::XyzParseOptions::default()
+    };
     let mut frames = xyz::frames(text.as_bytes(), options);
     assert!(frames.next().unwrap().is_ok());
     let error = frames.next().unwrap().unwrap_err();
@@ -981,7 +1030,10 @@ impl std::io::Read for Endless {
 
 #[test]
 fn an_endless_line_ends_at_the_input_limit() {
-    let options = xyz::XyzParseOptions::default().with_max_input_bytes(64);
+    let options = xyz::XyzParseOptions {
+        max_input_bytes: 64,
+        ..xyz::XyzParseOptions::default()
+    };
     let error = xyz::frames(Endless, options).next().unwrap().unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(error.location().map(|at| at.line()), Some(1));
@@ -1042,7 +1094,10 @@ fn malformed_frames_fail_with_typed_kinds_and_lines() {
 
 #[test]
 fn limits_bound_input_and_atom_lines() {
-    let options = xyz::XyzParseOptions::default().with_max_atom_records(1);
+    let options = xyz::XyzParseOptions {
+        max_atom_records: 1,
+        ..xyz::XyzParseOptions::default()
+    };
     let error = xyz::parse_str("2\n\nHe 0 0 0\nHe 3 0 0\n", options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(
@@ -1053,7 +1108,10 @@ fn limits_bound_input_and_atom_lines() {
     let error =
         xyz::parse_str("18446744073709551615\n\n", xyz::XyzParseOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
-    let options = xyz::XyzParseOptions::default().with_max_input_bytes(3);
+    let options = xyz::XyzParseOptions {
+        max_input_bytes: 3,
+        ..xyz::XyzParseOptions::default()
+    };
     let error = xyz::parse_str("1\n\nHe 0 0 0\n", options).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
 }

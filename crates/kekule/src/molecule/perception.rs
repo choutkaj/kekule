@@ -53,7 +53,6 @@ pub enum AromaticityModel {
 
 /// How valence perception treats states RDKit's strict property cache rejects.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ValenceValidation {
     /// Reject invalid valence and implicit-hydrogen states.
     #[default]
@@ -461,7 +460,6 @@ impl Perception {
 /// A limit of installed perception that leaves it valid but incomplete, as
 /// [`Perception::warnings`] reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum PerceptionWarning {
     /// The smallest-ring search was incomplete, as in some cage compounds,
     /// and the ring set is depth-first cycles

@@ -21,7 +21,6 @@ use super::{
 /// structure view for an independent reference, whose atoms an
 /// [`super::AtomCorrespondence`] pairs when its topology differs.
 #[derive(Debug, Clone, Copy)]
-#[non_exhaustive]
 pub enum AlignmentReference<'a> {
     /// An item of the collection being measured.
     Index(usize),
@@ -44,57 +43,22 @@ impl<'a, T: AsStructureView + ?Sized> From<&'a T> for AlignmentReference<'a> {
 /// Options for fitting on one set of pairs and measuring another.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AlignedRmsdOptions<'a> {
-    fit: AlignmentOptions<'a>,
-    measurement_weighting: Weighting<'a>,
-}
-
-impl<'a> AlignedRmsdOptions<'a> {
     /// Fit weighting and the periodic policy applied to both steps.
-    pub const fn fit(&self) -> AlignmentOptions<'a> {
-        self.fit
-    }
-
-    /// Sets [`Self::fit`].
-    #[must_use]
-    pub const fn with_fit(mut self, fit: AlignmentOptions<'a>) -> Self {
-        self.fit = fit;
-        self
-    }
-
+    pub fit: AlignmentOptions<'a>,
     /// Weights of the measured pairs, in pair order.
-    pub const fn measurement_weighting(&self) -> Weighting<'a> {
-        self.measurement_weighting
-    }
-
-    /// Sets [`Self::measurement_weighting`].
-    #[must_use]
-    pub const fn with_measurement_weighting(
-        mut self,
-        measurement_weighting: Weighting<'a>,
-    ) -> Self {
-        self.measurement_weighting = measurement_weighting;
-        self
-    }
+    pub measurement_weighting: Weighting<'a>,
 }
 
 /// The alignments a collection superposition applied.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SuperpositionReport {
-    reference: Option<usize>,
-    alignments: Vec<RigidAlignment>,
+    /// The collection index of the reference, or `None` for an external one.
+    pub reference_index: Option<usize>,
+    /// One applied alignment per item, in collection order.
+    pub alignments: Vec<RigidAlignment>,
 }
 
 impl SuperpositionReport {
-    /// The collection index of the reference, or `None` for an external one.
-    pub const fn reference_index(&self) -> Option<usize> {
-        self.reference
-    }
-
-    /// One applied alignment per item, in collection order.
-    pub fn alignments(&self) -> &[RigidAlignment] {
-        &self.alignments
-    }
-
     /// The alignment applied to item `index`, or `None` when `index` is out of
     /// range.
     pub fn alignment(&self, index: usize) -> Option<&RigidAlignment> {
@@ -140,7 +104,7 @@ fn fit_items<'a>(
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(SuperpositionReport {
-        reference: reference_index,
+        reference_index,
         alignments,
     })
 }
@@ -264,7 +228,7 @@ impl<S: AsRef<[Pairs]>> Kernel<'_, S> {
             KernelKind::Fitted { sets, weights } => {
                 Ok(
                     best_kabsch(moving, reference, sets.as_ref(), *weights, self.policy)?
-                        .rmsd()
+                        .rmsd
                         .as_nm(),
                 )
             }
@@ -289,7 +253,7 @@ impl<S: AsRef<[Pairs]>> Kernel<'_, S> {
                     measurement_sets.as_ref(),
                     *measurement_weights,
                     self.policy,
-                    Some(fit.transform()),
+                    Some(fit.transform),
                 )
             }
         }
@@ -458,7 +422,7 @@ fn transforms(report: &SuperpositionReport) -> Vec<RigidTransform> {
     report
         .alignments
         .iter()
-        .map(RigidAlignment::transform)
+        .map(|alignment| alignment.transform)
         .collect()
 }
 
@@ -510,7 +474,7 @@ impl<'a> Superpose<'a> for Structure {
     ) -> Result<RigidAlignment, AlignmentError> {
         let alignment = super::fit(self.as_structure_view(), reference, atoms, options)?;
         self.geometry_mut()
-            .apply_rigid_transform(&alignment.transform())
+            .apply_rigid_transform(&alignment.transform)
             .map_err(AlignmentError::Transform)?;
         Ok(alignment)
     }

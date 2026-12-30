@@ -117,9 +117,13 @@ fn blank_element_columns_take_template_elements() {
             "HETATM", serial, name, residue, 'I', serial, position, "", "",
         )
     });
-    let charmm = StructureInterpretOptions::default().with_connectivity(
-        ConnectivityOptions::default().with_components(Some(Arc::new(ComponentLibrary::charmm()))),
-    );
+    let charmm = StructureInterpretOptions {
+        connectivity: ConnectivityOptions {
+            components: Some(Arc::new(ComponentLibrary::charmm())),
+            ..ConnectivityOptions::default()
+        },
+        ..StructureInterpretOptions::default()
+    };
     let read = pdb::parse_str(&entry(&ions), Default::default())
         .unwrap()
         .interpret(charmm)
@@ -264,11 +268,11 @@ fn metal_bonds_of_a_residue_without_hydrogens_are_covalent_and_reported() {
         unstated_metal_bonds(&read),
         [4],
         "{:?}",
-        read.report().issues()
+        read.report().issues
     );
     let unstated = read
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| {
             issue.message()
@@ -276,7 +280,7 @@ fn metal_bonds_of_a_residue_without_hydrogens_are_covalent_and_reported() {
                     source does not say if covalent or dative. They are read as covalent."
         })
         .count();
-    assert_eq!(unstated, 1, "{:?}", read.report().issues());
+    assert_eq!(unstated, 1, "{:?}", read.report().issues);
 
     // An mmCIF component table without coordination flags agrees.
     let cif = "data_x
@@ -347,7 +351,7 @@ fn first_atom_bonds(structure: &Structure) -> Vec<(usize, usize, BondOrder)> {
 /// bonds whose source does not say if covalent or dative.`
 fn unstated_metal_bonds(read: &StructureInterpretation) -> Vec<usize> {
     read.report()
-        .issues()
+        .issues
         .iter()
         .filter_map(|issue| {
             let (head, _) = (issue.message())
@@ -432,9 +436,10 @@ fn conect_multiplicity_counts_within_one_model() {
     let first = |text: &str| {
         pdb::parse_str(text, Default::default())
             .unwrap()
-            .interpret(
-                StructureInterpretOptions::default().with_model_selection(ModelSelection::First),
-            )
+            .interpret(StructureInterpretOptions {
+                model_selection: ModelSelection::First,
+                ..StructureInterpretOptions::default()
+            })
             .unwrap()
     };
     let double = ethene_models(&["CONECT    1    2    2", "CONECT    2    1    1"]);
@@ -514,10 +519,13 @@ fn charges_readers_derive_differently_are_not_written_silently() {
             read: 1
         }
     );
-    let options = PdbWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit);
+    let options = PdbWriteOptions {
+        chemistry: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let (_, report) = pdb::write(&structure, options).unwrap();
     assert!(
-        report.omissions().contains(&WriteOmission::FormalCharges {
+        report.omissions.contains(&WriteOmission::FormalCharges {
             atoms: 1,
             first: Some(nz)
         }),
@@ -536,10 +544,13 @@ fn charges_readers_derive_differently_are_not_written_silently() {
             read: 1
         }
     );
-    let options = MmcifWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit);
+    let options = MmcifWriteOptions {
+        chemistry: UnrepresentablePolicy::Omit,
+        ..MmcifWriteOptions::default()
+    };
     let (_, report) = mmcif::write([&structure], options).unwrap();
     assert!(
-        report.omissions().contains(&WriteOmission::FormalCharges {
+        report.omissions.contains(&WriteOmission::FormalCharges {
             atoms: 1,
             first: Some(nz)
         }),
@@ -879,7 +890,7 @@ fn reports_name_how_atoms_and_numbers_were_read() {
             "1",
         ),
     ]);
-    let issues = issue_messages(read(&text).report().issues());
+    let issues = issue_messages(&read(&text).report().issues);
     for issue in [
         "The atom record at line 1 has no element symbol. Its element comes from its residue's \
          template.",
@@ -908,13 +919,13 @@ fn reports_name_how_atoms_and_numbers_were_read() {
     // Hexadecimal numbers past the columns, and numbers that wrap around to
     // zero, as some writers number past the columns, read without an issue.
     let hexadecimal = entry(&[water("99999", "9999", 0.0), water("186a0", "2710", 3.0)]);
-    let issues = issue_messages(read(&hexadecimal).report().issues());
+    let issues = issue_messages(&read(&hexadecimal).report().issues);
     assert!(
         !issues.iter().any(|message| message.contains("hexadecimal")),
         "{issues:?}"
     );
     let wrapped = entry(&[water("99999", "9999", 0.0), water("0", "0", 3.0)]);
-    let issues = issue_messages(read(&wrapped).report().issues());
+    let issues = issue_messages(&read(&wrapped).report().issues);
     assert!(
         !issues.iter().any(|message| message.contains("restart")),
         "{issues:?}"
@@ -1032,7 +1043,10 @@ fn pdb_writes_metal_bonds_a_reader_gives_back() {
     // A covalent bond to an ammine nitrogen would read back as dative.
     let topology = smiles::to_topology("[H][N]([H])([H])[Pt]Cl").unwrap();
     let structure = Structure::new(topology, Positions::zeros(6)).unwrap();
-    let hydrogens = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let hydrogens = PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    };
     let error = pdb::write(&structure, hydrogens.clone()).unwrap_err();
     assert!(
         matches!(
@@ -1046,11 +1060,14 @@ fn pdb_writes_metal_bonds_a_reader_gives_back() {
     );
     let (written, report) = pdb::write(
         &structure,
-        hydrogens.with_chemistry(UnrepresentablePolicy::Omit),
+        PdbWriteOptions {
+            chemistry: UnrepresentablePolicy::Omit,
+            ..hydrogens
+        },
     )
     .unwrap();
     assert!(report
-        .omissions()
+        .omissions
         .contains(&WriteOmission::Bonds { bonds: 1 }));
     // The nitrogen lists its hydrogens only.
     assert!(
@@ -1192,7 +1209,7 @@ fn padded_hydrogen_names_read_as_hydrogen() {
         "CONECT    2    3".to_owned(),
     ]));
     assert_eq!(elements(read.structure()), ["C", "O", "H"]);
-    assert!(read.report().issues().iter().any(|issue| {
+    assert!(read.report().issues.iter().any(|issue| {
         let message = issue.message();
         message.ends_with(" has no element symbol. Its element comes from its atom name.")
             || message
@@ -1236,7 +1253,10 @@ fn each_model_takes_its_own_conect_records() {
     let model = |selection| {
         pdb::parse_str(&text, Default::default())
             .unwrap()
-            .interpret(StructureInterpretOptions::default().with_model_selection(selection))
+            .interpret(StructureInterpretOptions {
+                model_selection: selection,
+                ..StructureInterpretOptions::default()
+            })
             .unwrap()
             .into_structure()
     };
@@ -1478,7 +1498,7 @@ fn atoms_named_alike_in_a_residue_read_as_atoms_of_their_own() {
         residue.to_string(),
         r#"author residue "0" of chain "" in model "1""#
     );
-    let repeated = issue_containing(read.report().issues(), " repeats atom name");
+    let repeated = issue_containing(&read.report().issues, " repeats atom name");
     assert_eq!(
         repeated.message(),
         r#"Author residue "0" of chain "" in model "1" repeats atom names "C" and "O" from line 2. Each record reads as an atom of its own."#
@@ -1523,14 +1543,14 @@ fn each_model_reports_only_its_own_repeated_atom_names() {
     let document = pdb::parse_str(&entry(&lines), Default::default()).unwrap();
     for model in ["1", "2"] {
         let read = document
-            .interpret(
-                StructureInterpretOptions::default()
-                    .with_model_selection(ModelSelection::Select(model.to_owned())),
-            )
+            .interpret(StructureInterpretOptions {
+                model_selection: ModelSelection::Select(model.to_owned()),
+                ..StructureInterpretOptions::default()
+            })
             .unwrap();
         let repeated = read
             .report()
-            .issues()
+            .issues
             .iter()
             .map(|issue| issue.message())
             .filter(|message| message.contains(" repeats atom name"))
@@ -1606,7 +1626,7 @@ HETATM 3 O O LIG . . 0 ? 2.000 1.350 0.000
         bonds(structure),
         [(0, 1, BondOrder::Single), (1, 2, BondOrder::Single)]
     );
-    let issues = read.report().issues();
+    let issues = &read.report().issues;
     let missing = issue_containing(issues, " no chain identifier.");
     assert_eq!(
         missing.message(),

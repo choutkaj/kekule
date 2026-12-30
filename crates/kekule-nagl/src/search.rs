@@ -32,12 +32,11 @@ pub(crate) fn matching(pattern: &str, error: TaggedMatchError) -> Error {
 /// to charge; the floors and per-atom factors only stop a pathological
 /// pattern.
 pub(crate) fn options(atoms: usize) -> SubstructureMatchOptions {
-    SubstructureMatchOptions::default()
-        .with_max_matches(1_000_000_usize.max(atoms.saturating_mul(64)))
-        .expect("search bounds are positive")
-        .with_max_search_states(10_000_000_usize.max(atoms.saturating_mul(1_000)))
-        .expect("search bounds are positive")
-        .with_max_candidate_pairs(16_000_000_usize.max(atoms.saturating_mul(64)))
-        .expect("search bounds are positive")
-        .with_uniquify(false)
+    SubstructureMatchOptions {
+        max_matches: 1_000_000_usize.max(atoms.saturating_mul(64)),
+        max_search_states: 10_000_000_usize.max(atoms.saturating_mul(1_000)),
+        max_candidate_pairs: 16_000_000_usize.max(atoms.saturating_mul(64)),
+        uniquify: false,
+        ..SubstructureMatchOptions::default()
+    }
 }

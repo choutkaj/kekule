@@ -17,10 +17,10 @@ fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
         .into_parts();
     let explicit_single_offset = source.find('-').expect("explicit single marker") + 1;
     let fusion_single = report
-        .bond_mappings()
+        .bond_mappings
         .iter()
-        .find(|mapping| mapping.source_offset() == explicit_single_offset)
-        .map(|mapping| mapping.bond())
+        .find(|mapping| mapping.source_offset == explicit_single_offset)
+        .map(|mapping| mapping.bond)
         .expect("explicit fusion single mapping");
     assert_eq!(
         molecule.bond(fusion_single).unwrap().order,

@@ -122,7 +122,10 @@ fn xyz(options: XyzWriteOptions, frames: &[Frame]) -> (Vec<u8>, WriteReport) {
     let writer = XyzWriter::new(
         Vec::new(),
         topology(),
-        TrajectoryWriteOptions::from(options).with_source_label("state.xyz"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.xyz".into()),
+            ..TrajectoryWriteOptions::from(options)
+        },
     )
     .unwrap();
     write_all(writer, frames, |writer| {
@@ -135,7 +138,10 @@ fn dcd(options: DcdWriteOptions, frames: &[Frame]) -> (Vec<u8>, WriteReport) {
     let writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         topology(),
-        TrajectoryWriteOptions::from(options).with_source_label("state.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.dcd".into()),
+            ..TrajectoryWriteOptions::from(options)
+        },
     )
     .unwrap();
     write_all(writer, frames, |writer| {
@@ -148,7 +154,10 @@ fn trr(options: TrrWriteOptions, frames: &[Frame]) -> (Vec<u8>, WriteReport) {
     let writer = TrrWriter::new(
         Vec::new(),
         topology(),
-        TrajectoryWriteOptions::from(options).with_source_label("state.trr"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.trr".into()),
+            ..TrajectoryWriteOptions::from(options)
+        },
     )
     .unwrap();
     write_all(writer, frames, |writer| {
@@ -161,7 +170,10 @@ fn xtc(options: XtcWriteOptions, frames: &[Frame]) -> (Vec<u8>, WriteReport) {
     let writer = XtcWriter::new(
         Vec::new(),
         topology(),
-        TrajectoryWriteOptions::from(options).with_source_label("state.xtc"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.xtc".into()),
+            ..TrajectoryWriteOptions::from(options)
+        },
     )
     .unwrap();
     write_all(writer, frames, |writer| {
@@ -199,9 +211,11 @@ fn xyz_omits_and_reports_every_frame_state_it_cannot_carry() {
     });
     let (expected, topology_report) = xyz(XyzWriteOptions::default(), &plain);
     let (bytes, report) = xyz(
-        XyzWriteOptions::default()
-            .with_geometry_metadata(OMIT)
-            .with_properties(OMIT),
+        XyzWriteOptions {
+            geometry_metadata: OMIT,
+            properties: OMIT,
+            ..Default::default()
+        },
         &rich,
     );
     assert_eq!(bytes, expected);
@@ -216,7 +230,7 @@ fn xyz_omits_and_reports_every_frame_state_it_cannot_carry() {
     ]
     .map(|field| omitted(field, 2));
     let expected_report: WriteReport = topology_report
-        .omissions()
+        .omissions
         .iter()
         .copied()
         .chain(state)
@@ -227,7 +241,10 @@ fn xyz_omits_and_reports_every_frame_state_it_cannot_carry() {
     let writer = XyzWriter::new(
         Vec::new(),
         topology(),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xyz).with_source_label("state.xyz"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.xyz".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
+        },
     );
     assert_eq!(
         writer.unwrap().write_frame(view(&rich[0])).map_err(seen),
@@ -258,9 +275,11 @@ fn dcd_omits_and_reports_times_under_the_absent_policy_and_frame_state() {
     let (expected, plain_report) = dcd(DcdWriteOptions::default(), &plain);
     assert!(plain_report.is_empty());
     let (bytes, report) = dcd(
-        DcdWriteOptions::default()
-            .with_geometry_metadata(OMIT)
-            .with_properties(OMIT),
+        DcdWriteOptions {
+            geometry_metadata: OMIT,
+            properties: OMIT,
+            ..Default::default()
+        },
         &rich,
     );
     assert_eq!(bytes, expected);
@@ -287,7 +306,10 @@ fn dcd_omits_and_reports_times_under_the_absent_policy_and_frame_state() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         topology(),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("state.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.dcd".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+        },
     )
     .unwrap();
     assert_eq!(
@@ -303,11 +325,14 @@ fn dcd_omits_and_reports_times_under_the_absent_policy_and_frame_state() {
         .with_field(GeometryField::Time))
     );
     let (bytes, report) = dcd(
-        DcdWriteOptions::default().with_geometry_metadata(OMIT),
+        DcdWriteOptions {
+            geometry_metadata: OMIT,
+            ..Default::default()
+        },
         &timed,
     );
     assert_eq!(bytes, expected);
-    assert_eq!(report.omissions(), [omitted(GeometryField::Time, 2)]);
+    assert_eq!(report.omissions, [omitted(GeometryField::Time, 2)]);
 }
 
 #[test]
@@ -331,7 +356,10 @@ fn dcd_without_unit_cells_omits_and_reports_cells_under_the_cell_policy() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         topology(),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("state.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.dcd".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+        },
     )
     .unwrap();
     assert_eq!(
@@ -348,18 +376,33 @@ fn dcd_without_unit_cells_omits_and_reports_cells_under_the_cell_policy() {
     );
 
     // Omitting it writes the frames as without a cell.
-    let (bytes, report) = dcd(DcdWriteOptions::default().with_cell(OMIT), &boxed);
+    let (bytes, report) = dcd(
+        DcdWriteOptions {
+            cell: OMIT,
+            ..Default::default()
+        },
+        &boxed,
+    );
     assert_eq!(bytes, expected);
-    assert_eq!(report.omissions(), [WriteOmission::Cell { structures: 2 }]);
+    assert_eq!(report.omissions, [WriteOmission::Cell { structures: 2 }]);
 
     // With unit cells, every frame needs one, whatever the policy.
-    let unit_cells = DcdWriteOptions::default().with_unit_cells(true);
+    let unit_cells = DcdWriteOptions {
+        unit_cells: true,
+        ..Default::default()
+    };
     let (_, report) = dcd(unit_cells, &boxed);
     assert!(report.is_empty());
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         topology(),
-        TrajectoryWriteOptions::from(unit_cells.with_cell(OMIT)).with_source_label("state.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.dcd".into()),
+            ..TrajectoryWriteOptions::from(DcdWriteOptions {
+                cell: OMIT,
+                ..unit_cells
+            })
+        },
     )
     .unwrap();
     assert_eq!(
@@ -391,9 +434,11 @@ fn xtc_omits_and_reports_velocities_forces_and_properties() {
     let (expected, plain_report) = xtc(XtcWriteOptions::default(), &plain);
     assert!(plain_report.is_empty());
     let (bytes, report) = xtc(
-        XtcWriteOptions::default()
-            .with_geometry_metadata(OMIT)
-            .with_properties(OMIT),
+        XtcWriteOptions {
+            geometry_metadata: OMIT,
+            properties: OMIT,
+            ..Default::default()
+        },
         &rich,
     );
     assert_eq!(bytes, expected);
@@ -411,18 +456,27 @@ fn xtc_omits_and_reports_velocities_forces_and_properties() {
     // Omitting one kind of frame state never omits the other.
     for (options, field) in [
         (
-            XtcWriteOptions::default().with_geometry_metadata(OMIT),
+            XtcWriteOptions {
+                geometry_metadata: OMIT,
+                ..Default::default()
+            },
             GeometryField::AtomProperties,
         ),
         (
-            XtcWriteOptions::default().with_properties(OMIT),
+            XtcWriteOptions {
+                properties: OMIT,
+                ..Default::default()
+            },
             GeometryField::Velocities,
         ),
     ] {
         let mut writer = XtcWriter::new(
             Vec::new(),
             topology(),
-            TrajectoryWriteOptions::from(options).with_source_label("state.xtc"),
+            TrajectoryWriteOptions {
+                source_label: Some("state.xtc".into()),
+                ..TrajectoryWriteOptions::from(options)
+            },
         )
         .unwrap();
         assert_eq!(
@@ -462,7 +516,7 @@ fn xtc_writes_a_placed_cell_from_the_coordinate_origin_and_reports_it() {
     assert!(report.is_empty());
     let (bytes, report) = xtc(XtcWriteOptions::default(), &placed);
     assert_eq!(bytes, expected);
-    assert_eq!(report.omissions(), [omitted(GeometryField::CellOrigin, 2)]);
+    assert_eq!(report.omissions, [omitted(GeometryField::CellOrigin, 2)]);
 }
 
 #[test]
@@ -494,7 +548,13 @@ fn trr_omits_properties_but_keeps_its_lambda() {
     let (plain, rich) = plain_and_rich(with_lambda, |_| {});
 
     let (expected, _) = trr(TrrWriteOptions::default(), &plain);
-    let (bytes, report) = trr(TrrWriteOptions::default().with_properties(OMIT), &rich);
+    let (bytes, report) = trr(
+        TrrWriteOptions {
+            properties: OMIT,
+            ..Default::default()
+        },
+        &rich,
+    );
     assert_eq!(bytes, expected);
     let expected_report: WriteReport = [GeometryField::AtomProperties, GeometryField::Properties]
         .map(|field| omitted(field, 2))
@@ -512,8 +572,13 @@ fn trr_omits_properties_but_keeps_its_lambda() {
     let mut writer = TrrWriter::new(
         Vec::new(),
         topology(),
-        TrajectoryWriteOptions::from(TrrWriteOptions::default().with_properties(OMIT))
-            .with_source_label("state.trr"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.trr".into()),
+            ..TrajectoryWriteOptions::from(TrrWriteOptions {
+                properties: OMIT,
+                ..Default::default()
+            })
+        },
     )
     .unwrap();
     assert_eq!(
@@ -527,9 +592,18 @@ fn trr_omits_properties_but_keeps_its_lambda() {
             "The lambda policy names a property other than gromacs.trr.lambda.",
         ))
     );
-    let zero = TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
+    let zero = TrrWriteOptions {
+        lambda_policy: TrrLambdaPolicy::RequireZero,
+        ..Default::default()
+    };
     let (expected, _) = trr(zero, &(0..2).map(timed).collect::<Vec<_>>());
-    let (bytes, report) = trr(zero.with_properties(OMIT), &rich);
+    let (bytes, report) = trr(
+        TrrWriteOptions {
+            properties: OMIT,
+            ..zero
+        },
+        &rich,
+    );
     assert_eq!(bytes, expected);
     assert_eq!(report, expected_report);
 }
@@ -558,12 +632,16 @@ fn xtc_and_trr_number_frames_without_a_time_or_step() {
         })
         .collect::<Vec<_>>();
 
-    let xtc_options = XtcWriteOptions::default().with_zero_box(ZeroBoxPolicy::NoCell);
+    let xtc_options = XtcWriteOptions {
+        zero_box: ZeroBoxPolicy::NoCell,
+        ..Default::default()
+    };
     let (expected, _) = xtc(xtc_options, &explicit);
-    let numbered_xtc = xtc_options
-        .with_frame_timing(numbered)
-        .with_frame_interval(interval)
-        .unwrap();
+    let numbered_xtc = XtcWriteOptions {
+        frame_timing: numbered,
+        frame_interval: interval,
+        ..xtc_options
+    };
     let (bytes, report) = xtc(numbered_xtc, &unnumbered);
     assert_eq!(bytes, expected);
     assert!(report.is_empty());
@@ -571,7 +649,9 @@ fn xtc_and_trr_number_frames_without_a_time_or_step() {
         &mut XtcReader::new(
             Cursor::new(bytes),
             topology(),
-            XtcReadOptions::default().with_zero_box(ZeroBoxPolicy::NoCell),
+            XtcReadOptions {
+                zero_box: ZeroBoxPolicy::NoCell,
+            },
         )
         .unwrap(),
     );
@@ -581,12 +661,16 @@ fn xtc_and_trr_number_frames_without_a_time_or_step() {
         .collect::<Vec<_>>();
     assert_eq!(timing, [(Some(0), 0.0), (Some(1), 2.0), (Some(500), 4.0)]);
 
-    let trr_options = TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
+    let trr_options = TrrWriteOptions {
+        lambda_policy: TrrLambdaPolicy::RequireZero,
+        ..Default::default()
+    };
     let (expected, _) = trr(trr_options, &explicit);
-    let numbered_trr = trr_options
-        .with_frame_timing(numbered)
-        .with_frame_interval(interval)
-        .unwrap();
+    let numbered_trr = TrrWriteOptions {
+        frame_timing: numbered,
+        frame_interval: interval,
+        ..trr_options
+    };
     let (bytes, _) = trr(numbered_trr, &unnumbered);
     assert_eq!(bytes, expected);
 
@@ -594,7 +678,10 @@ fn xtc_and_trr_number_frames_without_a_time_or_step() {
     let mut writer = XtcWriter::new(
         Vec::new(),
         topology(),
-        TrajectoryWriteOptions::from(xtc_options).with_source_label("state.xtc"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.xtc".into()),
+            ..TrajectoryWriteOptions::from(xtc_options)
+        },
     )
     .unwrap();
     assert_eq!(
@@ -612,10 +699,12 @@ fn xtc_and_trr_number_frames_without_a_time_or_step() {
 
 #[test]
 fn dcd_numbers_frames_on_the_step_sequence() {
-    let numbered = DcdWriteOptions::default()
-        .with_step_sequence(100, 10)
-        .unwrap()
-        .with_frame_timing(FrameTimingPolicy::Number);
+    let numbered = DcdWriteOptions {
+        start_step: 100,
+        step_interval: 10,
+        frame_timing: FrameTimingPolicy::Number,
+        ..Default::default()
+    };
     let stepped = |steps: [u64; 3]| {
         (0..3)
             .map(|index| {
@@ -627,7 +716,10 @@ fn dcd_numbers_frames_on_the_step_sequence() {
     };
     let on_sequence = stepped([100, 110, 120]);
     let (expected, report) = dcd(
-        numbered.with_frame_timing(FrameTimingPolicy::Require),
+        DcdWriteOptions {
+            frame_timing: FrameTimingPolicy::Require,
+            ..numbered
+        },
         &on_sequence,
     );
     assert!(report.is_empty());
@@ -647,7 +739,7 @@ fn dcd_numbers_frames_on_the_step_sequence() {
     // frame, has the other steps replaced and reported.
     let (bytes, report) = dcd(numbered, &stepped([100, 120, 140]));
     assert_eq!(bytes, expected);
-    assert_eq!(report.omissions(), [omitted(GeometryField::Step, 2)]);
+    assert_eq!(report.omissions, [omitted(GeometryField::Step, 2)]);
     let read = read_all(
         &mut DcdReader::new(Cursor::new(bytes), topology(), DcdReadOptions::default()).unwrap(),
     );
@@ -655,12 +747,18 @@ fn dcd_numbers_frames_on_the_step_sequence() {
     assert_eq!(steps, [Some(100), Some(110), Some(120)]);
 
     // By default such frames still fail.
-    let options = numbered.with_frame_timing(FrameTimingPolicy::Require);
+    let options = DcdWriteOptions {
+        frame_timing: FrameTimingPolicy::Require,
+        ..numbered
+    };
     for frame in [unstepped[0].clone(), stepped([90, 110, 120])[0].clone()] {
         let mut writer = DcdWriter::new(
             Cursor::new(Vec::new()),
             topology(),
-            TrajectoryWriteOptions::from(options).with_source_label("state.dcd"),
+            TrajectoryWriteOptions {
+                source_label: Some("state.dcd".into()),
+                ..TrajectoryWriteOptions::from(options)
+            },
         )
         .unwrap();
         assert_eq!(
@@ -682,12 +780,17 @@ fn dcd_numbering_times_frames_with_the_header_delta() {
     let time_policy = DcdTimePolicy::HeaderDelta {
         unit: Time::from_ps(1.0),
     };
-    let options = DcdWriteOptions::default()
-        .with_step_sequence(0, 5)
-        .unwrap()
-        .with_header_delta(Time::from_ps(0.5), time_policy)
-        .unwrap();
-    let numbered = options.with_frame_timing(FrameTimingPolicy::Number);
+    let options = DcdWriteOptions {
+        start_step: 0,
+        step_interval: 5,
+        delta: Time::from_ps(0.5),
+        time_policy,
+        ..Default::default()
+    };
+    let numbered = DcdWriteOptions {
+        frame_timing: FrameTimingPolicy::Number,
+        ..options
+    };
     let timed = |times: [Option<f64>; 3], steps: [Option<u64>; 3]| {
         (0..3)
             .map(|index| {
@@ -734,9 +837,7 @@ fn dcd_numbering_times_frames_with_the_header_delta() {
         &mut DcdReader::new(
             Cursor::new(bytes),
             topology(),
-            DcdReadOptions::default()
-                .with_time_policy(time_policy)
-                .unwrap(),
+            DcdReadOptions { time_policy },
         )
         .unwrap(),
     );
@@ -750,7 +851,10 @@ fn dcd_numbering_times_frames_with_the_header_delta() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         topology(),
-        TrajectoryWriteOptions::from(options).with_source_label("state.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("state.dcd".into()),
+            ..TrajectoryWriteOptions::from(options)
+        },
     )
     .unwrap();
     assert_eq!(
@@ -785,17 +889,23 @@ fn frame_numbering_needs_a_finite_nonnegative_time_interval() {
                 &format!("The {format} frame interval is not a finite, nonnegative time."),
             )
         };
+        let xtc = XtcWriteOptions {
+            frame_interval: interval,
+            ..Default::default()
+        };
         assert_eq!(
-            XtcWriteOptions::default()
-                .with_frame_interval(interval)
+            XtcWriter::new(Vec::new(), topology(), xtc)
                 .map(|_| ())
                 .map_err(seen),
             Err(detail(TrajectoryFormat::Xtc)),
             "{interval:?}"
         );
+        let trr = TrrWriteOptions {
+            frame_interval: interval,
+            ..Default::default()
+        };
         assert_eq!(
-            TrrWriteOptions::default()
-                .with_frame_interval(interval)
+            TrrWriter::new(Vec::new(), topology(), trr)
                 .map(|_| ())
                 .map_err(seen),
             Err(detail(TrajectoryFormat::Trr)),
@@ -803,14 +913,18 @@ fn frame_numbering_needs_a_finite_nonnegative_time_interval() {
         );
     }
     let zero = Time::from_ps(0.0);
-    let xtc = XtcWriteOptions::default()
-        .with_frame_timing(FrameTimingPolicy::Number)
-        .with_frame_interval(zero)
-        .unwrap();
+    let xtc = XtcWriteOptions {
+        frame_timing: FrameTimingPolicy::Number,
+        frame_interval: zero,
+        ..Default::default()
+    };
     assert!(XtcWriter::new(
         Vec::new(),
         topology(),
-        TrajectoryWriteOptions::from(xtc).with_source_label("state")
+        TrajectoryWriteOptions {
+            source_label: Some("state".into()),
+            ..TrajectoryWriteOptions::from(xtc)
+        }
     )
     .is_ok());
 }
@@ -883,12 +997,15 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
     let [plain, sited, b_only] = plain_and_sited(bare_frame);
     let (expected, plain_report) = xyz(XyzWriteOptions::default(), &plain);
     let (bytes, report) = xyz(
-        XyzWriteOptions::default().with_geometry_metadata(OMIT),
+        XyzWriteOptions {
+            geometry_metadata: OMIT,
+            ..Default::default()
+        },
         &sited,
     );
     assert_eq!(bytes, expected);
     let expected_report: WriteReport = plain_report
-        .omissions()
+        .omissions
         .iter()
         .copied()
         .chain(sites)
@@ -901,7 +1018,10 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
         let mut writer = XyzWriter::new(
             Vec::new(),
             topology(),
-            TrajectoryWriteOptions::new(TrajectoryFormat::Xyz).with_source_label("state.xyz"),
+            TrajectoryWriteOptions {
+                source_label: Some("state.xyz".into()),
+                ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
+            },
         )
         .unwrap();
         assert_eq!(
@@ -919,11 +1039,14 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
     let [plain, sited, b_only] = plain_and_sited(stepped);
     let (expected, _) = dcd(DcdWriteOptions::default(), &plain);
     let (bytes, report) = dcd(
-        DcdWriteOptions::default().with_geometry_metadata(OMIT),
+        DcdWriteOptions {
+            geometry_metadata: OMIT,
+            ..Default::default()
+        },
         &sited,
     );
     assert_eq!(bytes, expected);
-    assert_eq!(report.omissions(), sites);
+    assert_eq!(report.omissions, sites);
     for (frames, field) in [
         (&sited, GeometryField::Occupancies),
         (&b_only, GeometryField::BFactors),
@@ -931,7 +1054,10 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
         let mut writer = DcdWriter::new(
             Cursor::new(Vec::new()),
             topology(),
-            TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("state.dcd"),
+            TrajectoryWriteOptions {
+                source_label: Some("state.dcd".into()),
+                ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+            },
         )
         .unwrap();
         assert_eq!(
@@ -946,12 +1072,21 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
         frame.set_time(time(index as f64)).unwrap();
         frame
     };
-    let zero = TrrWriteOptions::default().with_lambda_policy(TrrLambdaPolicy::RequireZero);
+    let zero = TrrWriteOptions {
+        lambda_policy: TrrLambdaPolicy::RequireZero,
+        ..Default::default()
+    };
     let [plain, sited, b_only] = plain_and_sited(timed);
     let (expected, _) = trr(zero, &plain);
-    let (bytes, report) = trr(zero.with_geometry_metadata(OMIT), &sited);
+    let (bytes, report) = trr(
+        TrrWriteOptions {
+            geometry_metadata: OMIT,
+            ..zero
+        },
+        &sited,
+    );
     assert_eq!(bytes, expected);
-    assert_eq!(report.omissions(), sites);
+    assert_eq!(report.omissions, sites);
     for (frames, field) in [
         (&sited, GeometryField::Occupancies),
         (&b_only, GeometryField::BFactors),
@@ -959,7 +1094,10 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
         let mut writer = TrrWriter::new(
             Vec::new(),
             topology(),
-            TrajectoryWriteOptions::from(zero).with_source_label("state.trr"),
+            TrajectoryWriteOptions {
+                source_label: Some("state.trr".into()),
+                ..TrajectoryWriteOptions::from(zero)
+            },
         )
         .unwrap();
         assert_eq!(
@@ -977,11 +1115,14 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
     let [plain, sited, b_only] = plain_and_sited(boxed);
     let (expected, _) = xtc(XtcWriteOptions::default(), &plain);
     let (bytes, report) = xtc(
-        XtcWriteOptions::default().with_geometry_metadata(OMIT),
+        XtcWriteOptions {
+            geometry_metadata: OMIT,
+            ..Default::default()
+        },
         &sited,
     );
     assert_eq!(bytes, expected);
-    assert_eq!(report.omissions(), sites);
+    assert_eq!(report.omissions, sites);
     for (frames, field) in [
         (&sited, GeometryField::Occupancies),
         (&b_only, GeometryField::BFactors),
@@ -989,7 +1130,10 @@ fn every_codec_refuses_occupancies_and_b_factors_or_reports_them() {
         let mut writer = XtcWriter::new(
             Vec::new(),
             topology(),
-            TrajectoryWriteOptions::new(TrajectoryFormat::Xtc).with_source_label("state.xtc"),
+            TrajectoryWriteOptions {
+                source_label: Some("state.xtc".into()),
+                ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
+            },
         )
         .unwrap();
         assert_eq!(
@@ -1017,14 +1161,16 @@ fn saved_structure_sets_report_occupancies_and_b_factors_once() {
     assert_eq!(error.kind(), TrajectoryIoErrorKind::UnsupportedField);
     assert_eq!(error.field(), Some(GeometryField::Occupancies));
     assert_eq!(error.frame(), Some(0));
-    let report = write_structure_set_to(
-        &mut Cursor::new(Vec::new()),
-        &set,
-        options.with_geometry_metadata(OMIT),
-    )
-    .unwrap();
+    let options = TrajectoryWriteOptions {
+        dcd_options: DcdWriteOptions {
+            geometry_metadata: OMIT,
+            ..options.dcd_options
+        },
+        ..options
+    };
+    let report = write_structure_set_to(&mut Cursor::new(Vec::new()), &set, options).unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [
             WriteOmission::Occupancies { structures: 2 },
             WriteOmission::BFactors { structures: 2 },

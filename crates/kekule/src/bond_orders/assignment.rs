@@ -43,7 +43,6 @@ const COMPLETE_HYDROGEN_GEOMETRY_WEIGHT: f64 = 0.1;
 
 /// Which hydrogens of the assigned atoms are atoms of the model.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum HydrogenCompleteness {
     /// Decided from the atoms: [`Self::Missing`] when none of them is a
     /// hydrogen, [`Self::PolarOnly`] when some are but no carbon holds one,
@@ -56,7 +55,7 @@ pub enum HydrogenCompleteness {
     /// that each lack a hydrogen read as a double bond: state
     /// [`Self::Incomplete`] where hydrogens are known to be missing. A
     /// hydroxyl group that lacks its hydrogen reads as an alkoxide, unless
-    /// [`BondOrderOptions::with_hydroxyl_hydrogens_added`] says otherwise.
+    /// [`BondOrderOptions::hydroxyl_hydrogens_added`] says otherwise.
     #[default]
     Auto,
     /// Every hydrogen is an atom, so no atom takes implicit hydrogens.
@@ -80,86 +79,24 @@ pub enum HydrogenCompleteness {
 /// [`assign_listed_bond_orders`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BondOrderOptions {
-    hydrogens: HydrogenCompleteness,
-    total_charge: Option<i32>,
-    ambiguity_margin: f64,
-    max_search_states: usize,
-    strong_acids_ionized: bool,
-    hydroxyl_hydrogens_added: bool,
-}
-
-impl Default for BondOrderOptions {
-    fn default() -> Self {
-        Self {
-            hydrogens: HydrogenCompleteness::Auto,
-            total_charge: None,
-            ambiguity_margin: DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
-            max_search_states: DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
-            strong_acids_ionized: false,
-            hydroxyl_hydrogens_added: false,
-        }
-    }
-}
-
-impl BondOrderOptions {
     /// Which hydrogens are atoms; [`HydrogenCompleteness::Auto`] by default.
-    pub const fn hydrogens(&self) -> HydrogenCompleteness {
-        self.hydrogens
-    }
-
-    /// Sets [`Self::hydrogens`].
-    #[must_use]
-    pub const fn with_hydrogens(mut self, hydrogens: HydrogenCompleteness) -> Self {
-        self.hydrogens = hydrogens;
-        self
-    }
-
+    pub hydrogens: HydrogenCompleteness,
     /// The sum of formal charges the atoms in scope must have, metals and
     /// other atoms that keep their charge included; `None`, the default,
     /// leaves it free. When no assignment reaches it, the unconstrained one
     /// is returned with [`BondOrderIssue::TotalChargeUnreachable`].
-    pub const fn total_charge(&self) -> Option<i32> {
-        self.total_charge
-    }
-
-    /// Sets [`Self::total_charge`].
-    #[must_use]
-    pub const fn with_total_charge(mut self, total_charge: Option<i32>) -> Self {
-        self.total_charge = total_charge;
-        self
-    }
-
+    pub total_charge: Option<i32>,
     /// The penalty above the chosen assignment's within which other
     /// assignments are reported as [`BondOrderAssignment::alternatives`];
     /// [`DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN`] by default. A penalty of one
     /// is a bond length one standard error (0.04 Å) outside the range of its
     /// order. Zero, a negative number or NaN reports none. An alternative
-    /// that [`BondOrderAlternative::is_without_disputed_bonds`] is reported
+    /// that [`BondOrderAlternative::without_disputed_bonds`] is reported
     /// whatever its penalty and whatever the margin.
-    pub const fn ambiguity_margin(&self) -> f64 {
-        self.ambiguity_margin
-    }
-
-    /// Sets [`Self::ambiguity_margin`].
-    #[must_use]
-    pub const fn with_ambiguity_margin(mut self, ambiguity_margin: f64) -> Self {
-        self.ambiguity_margin = ambiguity_margin;
-        self
-    }
-
+    pub ambiguity_margin: f64,
     /// The most partial assignments the search may hold at once;
     /// [`DEFAULT_BOND_ORDER_MAX_SEARCH_STATES`] by default.
-    pub const fn max_search_states(&self) -> usize {
-        self.max_search_states
-    }
-
-    /// Sets [`Self::max_search_states`].
-    #[must_use]
-    pub const fn with_max_search_states(mut self, max_search_states: usize) -> Self {
-        self.max_search_states = max_search_states;
-        self
-    }
-
+    pub max_search_states: usize,
     /// Whether the acids of phosphorus, sulfur, arsenic and selenium, and
     /// nitric acid, are assigned as their anions where hydrogens are
     /// missing; `false` by default. An oxygen whose only neighbor is one of
@@ -172,17 +109,7 @@ impl BondOrderOptions {
     /// a phosphate (pKa near 6.5) mostly so. An oxygen with a hydrogen atom
     /// or a stated charge keeps it, and so do carboxylic acids, nitro
     /// groups, nitrate esters and the oxygens that metals hold.
-    pub const fn strong_acids_ionized(&self) -> bool {
-        self.strong_acids_ionized
-    }
-
-    /// Sets [`Self::strong_acids_ionized`].
-    #[must_use]
-    pub const fn with_strong_acids_ionized(mut self, strong_acids_ionized: bool) -> Self {
-        self.strong_acids_ionized = strong_acids_ionized;
-        self
-    }
-
+    pub strong_acids_ionized: bool,
     /// Whether [`HydrogenCompleteness::Auto`] reads the hydrogens as
     /// [incomplete](HydrogenCompleteness::Incomplete) when the complete
     /// reading makes an alkoxide of a hydroxyl group: an oxygen without a
@@ -198,115 +125,63 @@ impl BondOrderOptions {
     /// alkoxide, and the atoms alone do not say which is the case.
     ///
     /// It decides nothing where the hydrogens are stated
-    /// ([`Self::with_hydrogens`]), where no carbon holds a hydrogen atom,
+    /// ([`Self::hydrogens`]), where no carbon holds a hydrogen atom,
     /// or for an oxygen on a flat carbon, as in a phenolate or an enolate.
-    pub const fn hydroxyl_hydrogens_added(&self) -> bool {
-        self.hydroxyl_hydrogens_added
-    }
+    pub hydroxyl_hydrogens_added: bool,
+}
 
-    /// Sets [`Self::hydroxyl_hydrogens_added`].
-    #[must_use]
-    pub const fn with_hydroxyl_hydrogens_added(mut self, hydroxyl_hydrogens_added: bool) -> Self {
-        self.hydroxyl_hydrogens_added = hydroxyl_hydrogens_added;
-        self
+impl Default for BondOrderOptions {
+    fn default() -> Self {
+        Self {
+            hydrogens: HydrogenCompleteness::Auto,
+            total_charge: None,
+            ambiguity_margin: DEFAULT_BOND_ORDER_AMBIGUITY_MARGIN,
+            max_search_states: DEFAULT_BOND_ORDER_MAX_SEARCH_STATES,
+            strong_acids_ionized: false,
+            hydroxyl_hydrogens_added: false,
+        }
     }
 }
 
 /// One atom's assigned state, with the geometry it was read from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AssignedAtom<A = AtomIndex> {
-    atom: A,
-    element: Element,
-    formal_charge: i8,
-    implicit_hydrogens: u8,
-    neighbors: usize,
-    pyramidality: Option<f64>,
-    angle: Option<f64>,
-}
-
-impl<A: Copy> AssignedAtom<A> {
     /// The atom.
-    pub const fn atom(&self) -> A {
-        self.atom
-    }
-
+    pub atom: A,
     /// Its element.
-    pub const fn element(&self) -> Element {
-        self.element
-    }
-
+    pub element: Element,
     /// The assigned formal charge.
-    pub const fn formal_charge(&self) -> i8 {
-        self.formal_charge
-    }
-
+    pub formal_charge: i8,
     /// The assigned implicit hydrogens: those the atom has beyond its
     /// hydrogen neighbors.
-    pub const fn implicit_hydrogens(&self) -> u8 {
-        self.implicit_hydrogens
-    }
-
+    pub implicit_hydrogens: u8,
     /// The number of its bonded neighbors, hydrogens and metals included.
-    pub const fn neighbors(&self) -> usize {
-        self.neighbors
-    }
-
+    pub neighbors: usize,
     /// How far an atom with three neighbors is from their plane: zero when
     /// flat, one at tetrahedral angles. `None` for another number of
     /// neighbors, or when two of them coincide.
-    pub const fn pyramidality(&self) -> Option<f64> {
-        self.pyramidality
-    }
-
+    pub pyramidality: Option<f64>,
     /// The angle between the bonds of an atom with two neighbors.
-    pub fn angle(&self) -> Option<Angle> {
-        self.angle.map(Angle::from_degrees)
-    }
+    pub angle: Option<Angle>,
 }
 
 /// One bond's assigned order, with its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AssignedBond<B = BondIndex> {
-    bond: B,
-    order: BondOrder,
-    length: f64,
-}
-
-impl<B: Copy> AssignedBond<B> {
     /// The bond.
-    pub const fn bond(&self) -> B {
-        self.bond
-    }
-
+    pub bond: B,
     /// The assigned order: single, double or triple.
-    pub const fn order(&self) -> BondOrder {
-        self.order
-    }
-
+    pub order: BondOrder,
     /// The distance between its atoms.
-    pub fn length(&self) -> Length {
-        Length::from_angstrom(self.length)
-    }
+    pub length: Length,
 }
 
 /// Another assignment within [`BondOrderOptions::ambiguity_margin`] of the
 /// chosen one: a tautomer, another protonation state, or another total
 /// charge. One more is listed whatever its penalty: the assignment
-/// [`Self::is_without_disputed_bonds`].
+/// [`Self::without_disputed_bonds`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct BondOrderAlternative<A = AtomIndex, B = BondIndex> {
-    without_disputed_bonds: bool,
-    penalty: f64,
-    atoms: Vec<AssignedAtom<A>>,
-    bonds: Vec<AssignedBond<B>>,
-}
-
-impl<A, B> BondOrderAlternative<A, B> {
-    /// Its penalty less the chosen assignment's; never negative.
-    pub const fn penalty(&self) -> f64 {
-        self.penalty
-    }
-
     /// Whether this is the assignment in which no bond between two carbons
     /// is multiple where its length and the shape of its atoms disagree.
     /// The chosen assignment has such a bond where one is as short as a
@@ -319,26 +194,19 @@ impl<A, B> BondOrderAlternative<A, B> {
     /// so the reading with these bonds single is listed even when its
     /// penalty is beyond the margin. It is listed only where atoms take
     /// implicit hydrogens.
-    pub const fn is_without_disputed_bonds(&self) -> bool {
-        self.without_disputed_bonds
-    }
-
+    pub without_disputed_bonds: bool,
+    /// Its penalty less the chosen assignment's; never negative.
+    pub penalty: f64,
     /// The atoms whose charge or implicit hydrogens differ from the chosen
     /// assignment's, with the state they have here.
-    pub fn atoms(&self) -> &[AssignedAtom<A>] {
-        &self.atoms
-    }
-
+    pub atoms: Vec<AssignedAtom<A>>,
     /// The bonds whose order differs from the chosen assignment's, with the
     /// order they have here.
-    pub fn bonds(&self) -> &[AssignedBond<B>] {
-        &self.bonds
-    }
+    pub bonds: Vec<AssignedBond<B>>,
 }
 
 /// A finding of bond order assignment that the caller should know of.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum BondOrderIssue<A = AtomIndex> {
     /// No bond orders, charge and hydrogen count give the atom a valence its
     /// element allows, as for a carbon with five neighbors or, when
@@ -360,7 +228,7 @@ pub enum BondOrderIssue<A = AtomIndex> {
     },
     /// Under [`HydrogenCompleteness::Auto`], the hydrogen atoms do not
     /// account for the geometry, or a hydroxyl group lacks its hydrogen
-    /// and [`BondOrderOptions::with_hydroxyl_hydrogens_added`] is set, so
+    /// and [`BondOrderOptions::hydroxyl_hydrogens_added`] is set, so
     /// atoms took implicit hydrogens
     /// ([`HydrogenCompleteness::Incomplete`]). State
     /// [`HydrogenCompleteness::Complete`] when every hydrogen is an atom.
@@ -395,52 +263,35 @@ impl<A: fmt::Display> fmt::Display for BondOrderIssue<A> {
 /// coordinates.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BondOrderAssignment<A = AtomIndex, B = BondIndex> {
-    atoms: Vec<AssignedAtom<A>>,
-    bonds: Vec<AssignedBond<B>>,
-    coordination_bonds: Vec<B>,
-    alternatives: Vec<BondOrderAlternative<A, B>>,
-    issues: Vec<BondOrderIssue<A>>,
-    hydrogens: HydrogenCompleteness,
-    penalty: f64,
-}
-
-impl<A: Copy, B: Copy> BondOrderAssignment<A, B> {
     /// The atoms that were assigned a charge and a hydrogen count, in atom
     /// order: the non-metal atoms in scope that form covalent bonds.
     /// Hydrogens, metals and noble gases are not among them and keep their
     /// state.
-    pub fn atoms(&self) -> &[AssignedAtom<A>] {
-        &self.atoms
-    }
-
+    pub atoms: Vec<AssignedAtom<A>>,
     /// The bonds that were assigned an order, in bond order: the single,
     /// double and triple bonds between two non-metal atoms in scope.
-    pub fn bonds(&self) -> &[AssignedBond<B>] {
-        &self.bonds
-    }
-
+    pub bonds: Vec<AssignedBond<B>>,
     /// The bonds between a metal and an atom in scope, in bond order. They
     /// keep their order: coordination is never made covalent, and a donor
     /// atom whose bonds to metals are dative or of order zero is assigned
     /// the charge of its anion where its valence asks for one.
-    pub fn coordination_bonds(&self) -> &[B] {
-        &self.coordination_bonds
-    }
-
+    pub coordination_bonds: Vec<B>,
     /// Other assignments within [`BondOrderOptions::ambiguity_margin`],
     /// most plausible first. Resonance forms of the chosen assignment are
     /// not among them: each differs in some atom's hydrogens or in the total
     /// charge.
-    pub fn alternatives(&self) -> &[BondOrderAlternative<A, B>] {
-        &self.alternatives
-    }
-
+    pub alternatives: Vec<BondOrderAlternative<A, B>>,
     /// What the caller should know of: atoms without a valence, a total
     /// charge that was not reached, and hydrogens found incomplete.
-    pub fn issues(&self) -> &[BondOrderIssue<A>] {
-        &self.issues
-    }
+    pub issues: Vec<BondOrderIssue<A>>,
+    /// How the hydrogens were read; never [`HydrogenCompleteness::Auto`].
+    pub hydrogens: HydrogenCompleteness,
+    /// The penalty of the assignment: zero when every bond length, angle and
+    /// plane fits the orders and no atom is charged.
+    pub penalty: f64,
+}
 
+impl<A: Copy, B: Copy> BondOrderAssignment<A, B> {
     /// The atoms no assignment gives a valence, in atom order; see
     /// [`BondOrderIssue::AtomUnresolved`].
     pub fn unresolved_atoms(&self) -> impl Iterator<Item = A> + '_ {
@@ -448,17 +299,6 @@ impl<A: Copy, B: Copy> BondOrderAssignment<A, B> {
             BondOrderIssue::AtomUnresolved { atom, .. } => Some(*atom),
             _ => None,
         })
-    }
-
-    /// How the hydrogens were read; never [`HydrogenCompleteness::Auto`].
-    pub const fn hydrogens(&self) -> HydrogenCompleteness {
-        self.hydrogens
-    }
-
-    /// The penalty of the assignment: zero when every bond length, angle and
-    /// plane fits the orders and no atom is charged.
-    pub const fn penalty(&self) -> f64 {
-        self.penalty
     }
 
     /// The sum of the assigned formal charges.
@@ -472,7 +312,6 @@ impl<A: Copy, B: Copy> BondOrderAssignment<A, B> {
 
 /// Failure to assign bond orders from coordinates.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum BondOrderError {
     /// `positions` does not hold one position per atom.
     PositionCountMismatch(LengthMismatch),
@@ -606,12 +445,12 @@ impl SiteAssignment {
             implicit_hydrogens: hydrogens,
             neighbors: output.shapes[atom].neighbours,
             pyramidality: output.shapes[atom].pyramidality,
-            angle: output.shapes[atom].angle,
+            angle: output.shapes[atom].angle.map(Angle::from_degrees),
         };
         let assigned_bond = |bond: usize, order: u8| AssignedBond {
             bond: bond_id(bond),
             order: order_of(order),
-            length: output.lengths[bond],
+            length: Length::from_angstrom(output.lengths[bond]),
         };
         let assigned = (0..atoms.len())
             .filter(|&atom| output.assigned[atom])

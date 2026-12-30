@@ -10,7 +10,6 @@ use crate::topology::TopologyEditor;
 /// nitrogen whose N=O it has just separated. `O=N#N` is the smallest
 /// molecule where it matters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum RepeatedSeparation {
     /// Separate each nitrogen once: `O=N#N` becomes `[O-][N+]#N`, nitrous
     /// oxide.

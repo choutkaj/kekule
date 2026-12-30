@@ -65,7 +65,7 @@ pub fn write_to<'a>(
 /// or an unknown object kind, and for the pre-release format
 /// ([`NativeReadErrorKind::PreRelease`](super::NativeReadErrorKind::PreRelease)),
 /// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
-/// when `options` is exceeded, and `InvalidValue`, `InvalidReference`,
+/// when a bound of `options` is zero or exceeded, and `InvalidValue`, `InvalidReference`,
 /// `Inconsistent`, or `Chemistry` when stored values do not reconstruct
 /// a valid owner or the checksum does not match. The decoded topology has
 /// no perception: the format stores none.

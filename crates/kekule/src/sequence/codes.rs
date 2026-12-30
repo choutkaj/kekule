@@ -11,7 +11,6 @@ use crate::topology::{AtomIndex, ResidueView, Topology};
 
 /// Where a residue's one-letter code comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum CodeOrigin {
     /// The code its component states.
     Component,
@@ -93,24 +92,13 @@ impl fmt::Display for ResidueCode {
 /// The component library that supplies codes.
 #[derive(Debug, Clone, Default)]
 pub struct SequenceOptions {
-    components: Option<Arc<ComponentLibrary>>,
+    /// The caller's component library, such as [`ComponentLibrary::amber`]
+    /// for structures with AMBER residue names, consulted before the bundled
+    /// templates and the dictionary's codes; `None` by default.
+    pub components: Option<Arc<ComponentLibrary>>,
 }
 
 impl SequenceOptions {
-    /// The caller's component library, consulted before the bundled templates
-    /// and the dictionary's codes; `None` by default.
-    pub fn components(&self) -> Option<&Arc<ComponentLibrary>> {
-        self.components.as_ref()
-    }
-
-    /// Sets the caller's component library, such as
-    /// [`ComponentLibrary::amber`] for structures with AMBER residue names.
-    #[must_use]
-    pub fn with_components(mut self, components: Option<Arc<ComponentLibrary>>) -> Self {
-        self.components = components;
-        self
-    }
-
     /// The caller's library, then the bundled templates and the dictionary's
     /// codes.
     pub(super) fn sources(&self) -> CodeSources<'_> {

@@ -146,9 +146,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         &potential,
         molecule.as_structure_view(),
         // Whole drug-like ligands from ideal geometries can take over 1000 steps.
-        &MinimizeOptions::default()
-            .with_max_iterations(5_000)
-            .with_scope(scope),
+        &MinimizeOptions {
+            max_iterations: 5_000,
+            scope: Some(scope),
+            ..MinimizeOptions::default()
+        },
         |_| {
             steps += 1;
             // A GUI returns `Break` here to keep the geometry so far.
@@ -159,7 +161,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let minimize_time = clock.elapsed();
 
     // Write the moving atoms back in one edit.
-    let minimized = result.positions().values();
+    let minimized = result.positions.values();
     for (k, &index) in molecules.indices().iter().enumerate() {
         if targets.contains(index) {
             system.set_position(index, minimized[k])?;
@@ -173,14 +175,14 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     println!(
         "potential energy: {:.3} -> {:.3} kJ/mol ({:?}, {} steps, {} evaluations, max moving gradient {:.3} kJ/(mol nm))",
-        result.initial_energy().total().as_kj_per_mol(),
-        result.final_evaluation().energy().total().as_kj_per_mol(),
-        result.status(),
-        result.iterations(),
-        result.evaluations(),
-        result.max_gradient(),
+        result.initial_energy.total().as_kj_per_mol(),
+        result.final_evaluation.energy().total().as_kj_per_mol(),
+        result.status,
+        result.iterations,
+        result.evaluations,
+        result.max_gradient,
     );
-    assert_eq!(steps, result.iterations());
+    assert_eq!(steps, result.iterations);
     println!("atoms outside the targets unchanged to the bit: {unchanged}");
     println!(
         "time: load {:.1} ms, subset {:.1} ms, parameterize {:.1} ms, minimize {:.1} ms",

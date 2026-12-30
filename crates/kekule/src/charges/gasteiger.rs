@@ -96,28 +96,15 @@ pub(super) fn parameters(element: u8, mode: Mode) -> Option<[f64; 3]> {
 /// less and less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GasteigerOptions {
-    iterations: u32,
+    /// The number of iterations. Zero iterations leave each atom its
+    /// initial charge: its formal charge, shared over the conjugated atoms
+    /// of its element that rule 4 of [`gasteiger_charges`] collects.
+    pub iterations: u32,
 }
 
 impl Default for GasteigerOptions {
     fn default() -> Self {
         Self { iterations: 12 }
-    }
-}
-
-impl GasteigerOptions {
-    /// Sets the number of iterations. Zero iterations leave each atom its
-    /// initial charge: its formal charge, shared over the conjugated atoms
-    /// of its element that rule 4 of [`gasteiger_charges`] collects.
-    #[must_use]
-    pub const fn with_iterations(mut self, iterations: u32) -> Self {
-        self.iterations = iterations;
-        self
-    }
-
-    /// The number of iterations.
-    pub const fn iterations(&self) -> u32 {
-        self.iterations
     }
 }
 
@@ -130,27 +117,22 @@ impl ChargeDetail for GasteigerOptions {}
 /// The result owns its values and is not tied to the topology.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GasteigerCharges {
-    atoms: Vec<f64>,
-    hydrogens: Vec<f64>,
-}
-
-impl GasteigerCharges {
     /// The charge of every atom in e, in atom order (RDKit's
     /// `_GasteigerCharge`).
-    pub fn atom_charges(&self) -> &[f64] {
-        self.atoms.as_slice()
-    }
-
+    pub atom_charges: Vec<f64>,
     /// The total charge of every atom's implicit hydrogens in e, in atom
     /// order, zero for an atom without any (RDKit's `_GasteigerHCharge`).
     /// Each of an atom's implicit hydrogens carries an equal share.
-    pub fn implicit_hydrogen_charges(&self) -> &[f64] {
-        self.hydrogens.as_slice()
-    }
+    pub implicit_hydrogen_charges: Vec<f64>,
+}
 
+impl GasteigerCharges {
     /// The charge of one atom, or `None` when the topology has no such atom.
     pub fn atom(&self, atom: AtomIndex) -> Option<Charge> {
-        self.atoms.get(atom.index()).copied().map(Charge::from_e)
+        self.atom_charges
+            .get(atom.index())
+            .copied()
+            .map(Charge::from_e)
     }
 }
 
@@ -227,10 +209,10 @@ impl GasteigerCharges {
 /// let methane = kekule::smiles::to_topology("C")?;
 /// let perception = kekule::perception::Perception::of(&methane)?;
 /// let methane = kekule::perception::Perceived::new(&methane, &perception)?;
-/// let charges = gasteiger_charges(methane, GasteigerOptions::default().with_iterations(1))?;
+/// let charges = gasteiger_charges(methane, GasteigerOptions { iterations: 1 })?;
 /// let carbon = -4.0 * 0.81 / 20.02 * 0.5;
-/// assert!((charges.atom_charges()[0] - carbon).abs() < 1e-12);
-/// assert!((charges.implicit_hydrogen_charges()[0] + carbon).abs() < 1e-12);
+/// assert!((charges.atom_charges[0] - carbon).abs() < 1e-12);
+/// assert!((charges.implicit_hydrogen_charges[0] + carbon).abs() < 1e-12);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
@@ -325,8 +307,8 @@ pub fn gasteiger_charges(
         damp *= DAMP_SCALE;
     }
     Ok(GasteigerCharges {
-        atoms: charges,
-        hydrogens: hydrogen_charges,
+        atom_charges: charges,
+        implicit_hydrogen_charges: hydrogen_charges,
     })
 }
 
@@ -436,7 +418,8 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
 /// [`gasteiger_charges`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Gasteiger {
-    options: GasteigerOptions,
+    /// The model's options.
+    pub options: GasteigerOptions,
 }
 
 impl Gasteiger {
@@ -445,11 +428,6 @@ impl Gasteiger {
     /// The model with `options`.
     pub const fn new(options: GasteigerOptions) -> Self {
         Self { options }
-    }
-
-    /// The model's options.
-    pub const fn options(&self) -> GasteigerOptions {
-        self.options
     }
 
     fn molecule_charges(&self, molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
@@ -469,7 +447,7 @@ impl Gasteiger {
             });
         }
         gasteiger_charges(copy, self.options)
-            .map(|charges| charges.atoms)
+            .map(|charges| charges.atom_charges)
             .map_err(|error| error.mapped(atoms, molecule.bonds()))
     }
 }

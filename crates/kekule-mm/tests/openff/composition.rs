@@ -63,14 +63,12 @@ fn composition_is_ordered_and_keeps_rosemary_model_and_unrelated_parameters() {
     assert_eq!(
         ff.label_molecule(organic.molecule(0).unwrap())
             .unwrap()
-            .bonds(),
-        original.bonds()
+            .bonds,
+        original.bonds
     );
     assert_eq!(
-        ff.label_molecule(organic.molecule(0).unwrap())
-            .unwrap()
-            .vdw(),
-        original.vdw()
+        ff.label_molecule(organic.molecule(0).unwrap()).unwrap().vdw,
+        original.vdw
     );
     let topology = Arc::new(molecule("O"));
     let p = ff
@@ -103,7 +101,7 @@ fn composition_is_ordered_and_keeps_rosemary_model_and_unrelated_parameters() {
     assert!(reversed
         .label_molecule(molecule("O").molecule(0).unwrap())
         .unwrap()
-        .bonds()
+        .bonds
         .values()
         .all(|p| p.id() != "water-bond"));
 }
@@ -134,12 +132,12 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
         .parameterize_partially(topology, ChargeMethod::LibraryOnly)
         .unwrap();
     let dense = |atoms: &[AtomIndex]| -> Vec<usize> { atoms.iter().map(|a| a.index()).collect() };
-    let bonds: Vec<_> = unassigned.bonds().iter().map(|a| dense(a)).collect();
+    let bonds: Vec<_> = unassigned.bonds.iter().map(|a| dense(a)).collect();
     // Both alcohols lack C-F and C-O, after the three atoms of water.
     assert_eq!(bonds, [[4, 6], [4, 7], [10, 12], [10, 13]]);
     assert_eq!((p.bonds().len(), p.angles().len()), (2 + 2 * 3, 1 + 2));
-    assert_eq!(unassigned.angles().len(), 2 * 6);
-    let torsions = unassigned.proper_torsions().iter();
+    assert_eq!(unassigned.angles.len(), 2 * 6);
+    let torsions = unassigned.proper_torsions.iter();
     let torsions: Vec<_> = torsions.map(|a| dense(a)).collect();
     assert_eq!(torsions, [[6, 4, 7, 8], [12, 10, 13, 14]]);
     // The missing torsion still counts towards the automatic divisor.
@@ -200,8 +198,8 @@ fn failed_composition_is_atomic_for_settings_and_model_conflicts() {
     assert_eq!(
         ff.label_molecule(molecule("O").molecule(0).unwrap())
             .unwrap()
-            .bonds(),
-        original.bonds()
+            .bonds,
+        original.bonds
     );
     assert_eq!(
         ff.charge_model().unwrap().model_file(),
@@ -308,14 +306,14 @@ fn nonbonded_methods_are_typed_and_keep_smirnoff_spelling() {
             .clone()
     };
     let defaults = settings(WATER);
-    assert_eq!(defaults.vdw_periodic_method(), VdwMethod::Cutoff);
-    assert_eq!(defaults.vdw_nonperiodic_method(), VdwMethod::NoCutoff);
+    assert_eq!(defaults.vdw_periodic_method, VdwMethod::Cutoff);
+    assert_eq!(defaults.vdw_nonperiodic_method, VdwMethod::NoCutoff);
     assert_eq!(
-        defaults.electrostatics_periodic_method(),
+        defaults.electrostatics_periodic_method,
         ElectrostaticsMethod::Ewald3DConductingBoundary
     );
     assert_eq!(
-        defaults.electrostatics_nonperiodic_method(),
+        defaults.electrostatics_nonperiodic_method,
         ElectrostaticsMethod::Coulomb
     );
     assert_eq!(VdwMethod::NoCutoff.smirnoff_name(), "no-cutoff");
@@ -334,10 +332,10 @@ fn nonbonded_methods_are_typed_and_keep_smirnoff_spelling() {
                 r#"<Electrostatics version="0.4" periodic_potential="Coulomb""#,
             ),
     );
-    assert_eq!(changed.vdw_periodic_method(), VdwMethod::NoCutoff);
-    assert_eq!(changed.vdw_nonperiodic_method(), VdwMethod::Cutoff);
+    assert_eq!(changed.vdw_periodic_method, VdwMethod::NoCutoff);
+    assert_eq!(changed.vdw_nonperiodic_method, VdwMethod::Cutoff);
     assert_eq!(
-        changed.electrostatics_periodic_method(),
+        changed.electrostatics_periodic_method,
         ElectrostaticsMethod::Coulomb
     );
     let pme = settings(&WATER.replace(
@@ -345,7 +343,7 @@ fn nonbonded_methods_are_typed_and_keep_smirnoff_spelling() {
         r#"<Electrostatics version="0.4" periodic_potential="PME""#,
     ));
     assert_eq!(
-        pme.electrostatics_periodic_method(),
+        pme.electrostatics_periodic_method,
         ElectrostaticsMethod::Ewald3DConductingBoundary
     );
 }

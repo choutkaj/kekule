@@ -370,10 +370,10 @@ pub(crate) fn try_cip_labels(
     let report = stereo::cip::assign_cip_descriptors(molecule, perception, Default::default())
         .map_err(|error| format!("{error:?}"))?;
     Ok(report
-        .assigned()
+        .assigned
         .iter()
         .map(|assignment| {
-            let element = molecule.stereo_element(assignment.element()).unwrap();
+            let element = molecule.stereo_element(assignment.element).unwrap();
             let focus = match &element.kind {
                 StereoElementKind::Tetrahedral(value) => StereoFocus::Atom(value.center.index()),
                 StereoElementKind::DoubleBond(value) => {
@@ -385,7 +385,7 @@ pub(crate) fn try_cip_labels(
                 }
                 other => unimplemented!("support cannot focus {other:?}"),
             };
-            (focus, format!("{:?}", assignment.descriptor()))
+            (focus, format!("{:?}", assignment.descriptor))
         })
         .collect())
 }
@@ -605,7 +605,6 @@ pub(crate) fn singleton_loops_as_scalars(input: &str) -> String {
                         }
                     }
                 }
-                other => unimplemented!("support cannot rewrite {other:?}"),
             }
         }
     }

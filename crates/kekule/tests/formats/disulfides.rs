@@ -117,10 +117,10 @@ fn disulfides(result: &StructureInterpretation) -> Vec<BondEvidence> {
     let name = |atom| result.provenance().atom(atom).unwrap().atom_name();
     result
         .report()
-        .bonds()
+        .bonds
         .iter()
-        .filter(|bond| bond.atoms().map(name) == ["SG", "SG"])
-        .map(|bond| bond.evidence().clone())
+        .filter(|bond| bond.atoms.map(name) == ["SG", "SG"])
+        .map(|bond| bond.evidence.clone())
         .collect()
 }
 
@@ -151,7 +151,7 @@ fn assert_neutral_with_explicit_hydrogens(result: &StructureInterpretation) {
 fn inferred(result: &StructureInterpretation) -> usize {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| {
             issue.message().contains(
@@ -167,7 +167,7 @@ fn inferred(result: &StructureInterpretation) -> usize {
 fn force_field_templates(result: &StructureInterpretation) -> Vec<(String, String)> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .filter_map(|issue| {
             let message = issue.message();
@@ -276,9 +276,13 @@ fn cysteines_without_a_disulfide_or_their_hg_stay_neutral() {
     let apart = read_pdb(&cystine_pdb("CYS", true, 20.0, &[]), Default::default());
     let no_inference = read_pdb(
         &cystine_pdb("CYS", true, 0.0, &[]),
-        StructureInterpretOptions::default().with_connectivity(
-            ConnectivityOptions::default().with_infer_bonds_from_distance(false),
-        ),
+        StructureInterpretOptions {
+            connectivity: ConnectivityOptions {
+                infer_bonds_from_distance: false,
+                ..ConnectivityOptions::default()
+            },
+            ..StructureInterpretOptions::default()
+        },
     );
     for result in [apart, no_inference] {
         assert_eq!(disulfides(&result), vec![]);
@@ -288,7 +292,7 @@ fn cysteines_without_a_disulfide_or_their_hg_stay_neutral() {
         assert_eq!(charges, Vec::<i8>::new());
         let missing = result
             .report()
-            .issues()
+            .issues
             .iter()
             .filter_map(|issue| {
                 // `<residue> (component "CYS") lacks hydrogens on atom "SG".

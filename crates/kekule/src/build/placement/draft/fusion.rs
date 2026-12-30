@@ -503,9 +503,9 @@ impl Placement<'_> {
         }
         Ok(FusedFragment {
             atoms: kept.iter().copied().zip(fused.iter().copied()).collect(),
-            fused: [0, 1].map(|end| (side.fused[end], ends[end])),
+            fused_atoms: [0, 1].map(|end| (side.fused[end], ends[end])),
             bond,
-            removed: plan
+            removed_hydrogens: plan
                 .ends
                 .iter()
                 .flat_map(|end| end.replaced.iter().chain(&end.removed).copied())

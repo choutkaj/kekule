@@ -42,12 +42,17 @@
 //! frame.set_time(Some(Time::from_ps(0.5)))?;
 //!
 //! // A frame without a cell is written as the GROMACS zero box.
-//! let options = XtcWriteOptions::default().with_zero_box(ZeroBoxPolicy::NoCell);
+//! let options = XtcWriteOptions {
+//!     zero_box: ZeroBoxPolicy::NoCell,
+//!     ..XtcWriteOptions::default()
+//! };
 //! let mut writer = XtcWriter::new(Vec::new(), Arc::clone(&topology), options)?;
 //! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;
 //!
-//! let read_options = XtcReadOptions::default().with_zero_box(ZeroBoxPolicy::NoCell);
+//! let read_options = XtcReadOptions {
+//!     zero_box: ZeroBoxPolicy::NoCell,
+//! };
 //! let mut reader = XtcReader::new(Cursor::new(bytes), topology, read_options)?;
 //! let mut buffer = Geometry::default();
 //! assert!(reader.read_next(&mut buffer)?);
@@ -81,7 +86,7 @@ use super::codec::{
     frame_error, header_error, limit_error, read_exact, require_atoms, stream_error,
     validate_atom_count,
 };
-use super::frame_state::{check_frame_state, record};
+use super::frame_state::{check_frame_state, frame_interval, record};
 use super::indexed_reader::{indexed_reader_traits, IndexedCodec, IndexedReader, IndexedSource};
 use super::limits::{exceeded_bytes, reserve_scratch, scratch_bytes};
 use super::options::ReadSource;

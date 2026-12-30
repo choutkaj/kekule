@@ -581,7 +581,7 @@ topology; the geometries of one structure set, hierarchy chains and
 residues, property columns and owner values, and the entries of provenance
 lists; and the byte length of one string. A provenance has at most one atom
 record per atom of its structure. Block lengths and skipped chunks count against the
-input bytes. The getters of `NativeReadOptions::default()` report the
+input bytes. The fields of `NativeReadOptions::default()` hold the
 defaults. Exceeding a limit is a `FormatError` of kind
 `DiagnosticKind::Limit` carrying `LimitExceeded`.
 
