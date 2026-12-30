@@ -59,7 +59,7 @@ impl MolfileInterpretOptions {
 
 /// A Molfile interpretation failure, located at the source line it concerns
 /// when it concerns one.
-pub(super) fn interpret_error(
+fn interpret_error(
     kind: DiagnosticKind,
     location: Option<SourceLocation>,
     message: impl Into<String>,
@@ -499,10 +499,9 @@ impl MolfileInterpretationReport {
 /// What interpretation found in a record, in its own words until it is an
 /// [`Issue`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum MolfileFinding {
-    /// Incompatible wedge marks cannot specify an axis configuration. The
-    /// source document retains the marks; the interpreted graph omits that
-    /// assertion and preserves its connectivity and unrelated stereo.
+enum MolfileFinding {
+    /// Wedge marks on an atropisomeric axis conflict, so its configuration
+    /// is not read.
     ConflictingAtropisomericWedgeMarks {
         /// The axis bond.
         axis: BondIndex,
@@ -511,9 +510,8 @@ pub(crate) enum MolfileFinding {
         /// The number of wedge marks on the axis.
         mark_count: usize,
     },
-    /// The represented graph is retained, but its valence is outside the
-    /// coordinate-stereo model. No new configuration is inferred. Resource
-    /// exhaustion and structural failures remain interpretation errors.
+    /// A valence is outside the coordinate-stereo model: the graph is kept,
+    /// and no configuration is inferred from the coordinates.
     CoordinateStereoValenceUnsupported {
         /// The first atom whose valence is outside the model.
         atom: AtomIndex,
@@ -523,8 +521,8 @@ pub(crate) enum MolfileFinding {
         /// atom, naming the atoms of the published molecule.
         violations: Vec<ValenceViolation>,
     },
-    /// Wedge geometry does not establish one configuration. A single mark may
-    /// be ambiguous; no represented stereo is created from an invalid drawing.
+    /// Wedge marks at a stereocenter, even a single one, do not set one
+    /// configuration, so none is read.
     AmbiguousTetrahedralWedgeMarks {
         /// The stereocenter.
         center: AtomIndex,
@@ -910,12 +908,10 @@ fn add_synthetic_hierarchy(editor: &mut TopologyEditor) -> Result<(), FormatErro
     Ok(())
 }
 
-/// Interprets source assertions and tetrahedral configurations carried by 3D
-/// coordinates. Coordinate inference uses the shared chemical eligibility and
-/// symmetry model; explicit unknown configurations remain unknown. Derived
-/// perception is temporary and is not installed on the published topology.
-/// Unsupported valence retains the graph with a diagnostic instead of imposing
-/// strict perception on document import. Resource failures remain errors.
+/// Interprets a document: its graph, its stereo marks and parities, and the
+/// configurations its 3D coordinates specify, leaving explicitly unknown ones
+/// unknown. No perception is installed on the result. A valence outside the
+/// coordinate-stereo model keeps the graph and is reported.
 pub(crate) fn interpret_molfile_document(
     document: &MolfileDocument,
     options: MolfileInterpretOptions,
@@ -1199,9 +1195,7 @@ pub(crate) fn interpret_molfile_document(
 
 /// Installs V3000 atom parities. A specified parity that contradicts the
 /// atom's 3D coordinates is skipped and recorded in `contradicted`, leaving the
-/// center to coordinate inference; flat drawings never contradict a parity. A
-/// parity at an atom without tetrahedral carriers marks no stereocenter and
-/// is skipped.
+/// center to coordinate inference; flat drawings never contradict a parity.
 fn install_v3000_atom_cfg(
     molecule: &mut TopologyEditor,
     declarations: &[(AtomIndex, MolfileAtomParity, SourceLocation)],
@@ -1211,10 +1205,10 @@ fn install_v3000_atom_cfg(
     let mut created = Vec::new();
     for &(center, parity, location) in declarations {
         let error = |kind, message: String| interpret_error_at(kind, location, message);
-        // Staged atoms keep atom-block order. CTfile parity uses
-        // that order, except hydrogen (explicit or omitted) is numbered last.
-        // A parity at an atom without tetrahedral carriers, as at an
-        // inverting or protonated amine nitrogen, marks no stereocenter.
+        // CTfile parity follows atom-block order, which staged atoms keep,
+        // except that hydrogen, explicit or omitted, is numbered last. A
+        // parity at an atom without tetrahedral carriers, as at an inverting
+        // or protonated amine nitrogen, marks no stereocenter.
         let Some(carriers) = crate::io::source_tetrahedral_carriers(molecule.graph(), center)
         else {
             continue;
@@ -1316,9 +1310,6 @@ fn install_molfile_stereo_groups(
     molecule: &mut TopologyEditor,
     groups: &[MolfileStereoGroup],
 ) -> Result<(), FormatError> {
-    if groups.is_empty() {
-        return Ok(());
-    }
     for group in groups {
         let error = |kind, message: &str| interpret_error_at(kind, group.location, message);
         let kind = match group.kind {
@@ -1387,6 +1378,9 @@ pub(super) fn molfile_stereo_group_members_at_atom<L: SlotLiveness>(
         .collect()
 }
 
+/// Fixes the hydrogen of each three-connected center whose valence leaves
+/// room for one: a Molfile's omitted fourth substituent is that hydrogen,
+/// which becomes a fixed carrier before normalization.
 pub(super) fn materialize_molfile_stereo_hydrogens(
     molecule: &mut TopologyEditor,
     centers: impl IntoIterator<Item = AtomIndex>,
@@ -1395,10 +1389,6 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
         let Some(atom) = molecule.atom(center) else {
             continue;
         };
-        // Molfile's omitted fourth substituent is an implicit hydrogen when
-        // its atom valence permits one. Resolve that format convention into a
-        // fixed carrier before the represented-only normalization kernel runs.
-        // No installed perception or unmarked coordinate inference is involved.
         if !atom.hydrogens.is_inferred()
             || molecule.incident_bonds(center).map(Iterator::count) != Some(3)
             || crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
@@ -1417,7 +1407,7 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
 }
 
 /// Whether Molfile coordinates form a flat XY drawing rather than a
-/// conformation. Import and the writer's header dimension code share it.
+/// conformation. Import and writer planning share it.
 pub(super) fn molfile_coordinates_are_flat(points: &[Point3]) -> bool {
     points
         .first()
@@ -1476,10 +1466,9 @@ pub(super) fn molfile_coordinate_double_bonds(
 }
 
 /// The tetrahedral and allene configurations a conformation's coordinates
-/// specify. Uses the same detached inference for import and for lossless
-/// writer planning. A flat XY drawing carries them through annotations only.
-/// The inner error is a valence outside the coordinate-stereo model, for
-/// which no configuration is inferred.
+/// specify, for import and for writer planning alike; none for a flat
+/// drawing, whose marks carry them. The inner error is a valence outside the
+/// coordinate-stereo model, for which none is inferred.
 pub(super) fn molfile_coordinate_stereo(
     molecule: &Topology,
     geometry: &dyn crate::algorithms::AtomPositionSource,

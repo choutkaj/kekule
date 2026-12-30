@@ -182,9 +182,9 @@ impl SdfRecord {
         self.location
     }
 
-    /// Interprets this independently meaningful record once into its richest
-    /// canonical one-structure state. Unsupported content fails or is omitted
-    /// and reported, as `options` selects.
+    /// Interprets the record into one structure, independently of its
+    /// siblings. Unsupported content fails or is omitted and reported, as
+    /// `options` selects.
     ///
     /// # Errors
     ///
@@ -233,10 +233,9 @@ impl SdfDocument {
     }
 }
 
-/// Rich canonical interpretation of one SDF record.
-///
-/// The owned structure is the single authoritative topology/geometry state;
-/// its topology's molecules are the record's connected components.
+/// The interpretation of one SDF record: its title, structure, data fields,
+/// and report. The topology's molecules are the record's connected
+/// components.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SdfRecordInterpretation {
     title: String,
@@ -246,11 +245,8 @@ pub struct SdfRecordInterpretation {
 }
 
 impl SdfRecordInterpretation {
-    /// Creates a writable SDF record from an already canonical structure.
-    ///
-    /// Source correspondence is empty because this value did not originate
-    /// from SDF parsing. Parsed records receive a populated report through the
-    /// authoritative interpreter.
+    /// A record to write, with the empty report of a record not produced by
+    /// parsing.
     pub fn new(
         title: impl Into<String>,
         structure: Structure,
@@ -269,7 +265,7 @@ impl SdfRecordInterpretation {
         &self.title
     }
 
-    /// The authoritative structure: topology and coordinates in angstroms.
+    /// The interpreted structure.
     pub fn structure(&self) -> &Structure {
         &self.structure
     }
@@ -279,13 +275,12 @@ impl SdfRecordInterpretation {
         self.structure.topology()
     }
 
-    /// Consumes the format wrapper into its structure.
+    /// The structure, discarding the rest.
     pub fn into_structure(self) -> Structure {
         self.structure
     }
 
-    /// Consumes the format wrapper and retains shared ownership of its exact
-    /// structure topology.
+    /// The structure's topology, without copying it.
     pub fn into_topology(self) -> Arc<Topology> {
         self.structure.shared_topology()
     }
@@ -325,7 +320,7 @@ pub struct SdfRecordInterpretationReport {
 }
 
 impl SdfRecordInterpretationReport {
-    pub(crate) const fn empty() -> Self {
+    const fn empty() -> Self {
         Self {
             record: 0,
             location: None,

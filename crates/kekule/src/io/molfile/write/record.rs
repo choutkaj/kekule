@@ -5,13 +5,18 @@ use std::collections::BTreeMap;
 use crate::algorithms::{is_metal, onium_hydrogens, AtomPositionSource};
 use crate::io::{project_molfile_stereo_bond_marks, SourceStereoBondMarkKind};
 use crate::math::Point3;
-use crate::molecule::valence_model::{rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens};
-use crate::molecule::{Atom, BondOrder, ImplicitHydrogens, StereoElementKind, StereoGroupKind};
+use crate::molecule::valence_model::{
+    explicit_valence, rdkit_inferred_hydrogen_count, rdkit_reader_hydrogens,
+};
+use crate::molecule::{
+    Atom, AtomRadical, BondOrder, ImplicitHydrogens, StereoElementKind, StereoGroupKind,
+};
 use crate::structure::StructureView;
 use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::units::ANGSTROM_PER_NM;
 
 use crate::diagnostics::{Capitalized, FormatError};
+use crate::io::molfile::document::{MolfileBondStereo, MolfileStereoGroupKind};
 use crate::io::molfile::interpret::{
     materialize_molfile_stereo_hydrogens, molfile_coordinate_double_bonds,
     molfile_coordinate_stereo, molfile_coordinates_are_flat, molfile_stereo_group_members_at_atom,
@@ -21,27 +26,91 @@ use crate::io::MolfileVersion;
 
 const PROGRAM: &str = "kekule";
 
-/// The hydrogens a writer states, as a valence, for an atom with inferred
-/// hydrogens that a reader would read otherwise: those of an onium centre,
-/// which this crate's reader charges instead, and a count that differs from
-/// RDKit's rule, which Molfile readers share, as the none of a metal atom.
-pub(super) fn stated_inferred_hydrogens(
-    molecule: &Topology,
-    atom_id: AtomIndex,
-    atom: &Atom,
-) -> Option<u8> {
-    onium_hydrogens(molecule.graph(), atom_id, atom).or_else(|| {
-        let hydrogens = rdkit_inferred_hydrogen_count(molecule.graph(), atom_id, atom);
-        (hydrogens != rdkit_reader_hydrogens(molecule.graph(), atom_id, atom)).then_some(hydrogens)
-    })
-}
-
 #[derive(Debug, Clone, Copy)]
 pub(super) struct MolfileAtom<'a> {
     pub(super) topology: &'a Topology,
     pub(super) id: AtomIndex,
     pub(super) atom: &'a Atom,
     pub(super) position: Point3,
+}
+
+impl MolfileAtom<'_> {
+    /// The total valence the writer states, bonds and hydrogens, for an atom
+    /// whose hydrogens are fixed or that a reader would otherwise read with
+    /// other hydrogens: an onium centre, which this crate's reader charges
+    /// instead, or a count that differs from RDKit's rule, which Molfile
+    /// readers share, as the none of a metal atom.
+    pub(super) fn stated_valence(&self) -> Option<usize> {
+        let graph = self.topology.graph();
+        let hydrogens = match self.atom.hydrogens {
+            ImplicitHydrogens::Fixed(count) => count,
+            ImplicitHydrogens::Inferred => {
+                onium_hydrogens(graph, self.id, self.atom).or_else(|| {
+                    let hydrogens = rdkit_inferred_hydrogen_count(graph, self.id, self.atom);
+                    (hydrogens != rdkit_reader_hydrogens(graph, self.id, self.atom))
+                        .then_some(hydrogens)
+                })?
+            }
+        };
+        Some(explicit_valence(graph, self.id) + usize::from(hydrogens))
+    }
+}
+
+/// The CTfile bond type of `order`, the same in both versions.
+pub(super) fn bond_code(order: BondOrder, version: MolfileVersion) -> Result<u8, FormatError> {
+    match order {
+        BondOrder::Zero => Ok(0),
+        BondOrder::Single => Ok(1),
+        BondOrder::Double => Ok(2),
+        BondOrder::Triple => Ok(3),
+        BondOrder::Dative => Ok(9),
+        BondOrder::Quadruple => {
+            Err(MOLFILE_WRITE
+                .unsupported(format!("{} cannot state quadruple bonds.", version.name())))
+        }
+    }
+}
+
+/// The V2000 stereo code or V3000 `CFG` value of a bond's mark; `None` for
+/// no mark and for the double-bond geometry that coordinates carry.
+pub(super) fn bond_stereo_code(
+    bond: &MolfileBond,
+    version: MolfileVersion,
+) -> Result<Option<u8>, FormatError> {
+    let mark = match (bond.order, bond.stereo) {
+        (_, None)
+        | (BondOrder::Double, Some(SourceStereoBondMarkKind::MolfileDoubleBondGeometry)) => {
+            return Ok(None)
+        }
+        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeUp)) => MolfileBondStereo::Up,
+        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeDown)) => MolfileBondStereo::Down,
+        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeEither))
+        | (BondOrder::Double, Some(SourceStereoBondMarkKind::DoubleBondEither)) => {
+            MolfileBondStereo::Either
+        }
+        _ => {
+            return Err(
+                MOLFILE_WRITE.unsupported("A bond stereo mark does not apply to its bond order.")
+            )
+        }
+    };
+    Ok(Some(mark.code(version, bond.order == BondOrder::Double)))
+}
+
+/// The CTfile radical code of a singlet (1), doublet (2), or triplet (3).
+pub(super) fn radical_code(
+    radical: AtomRadical,
+    version: MolfileVersion,
+) -> Result<u8, FormatError> {
+    match (radical.electron_count(), radical.spin_multiplicity()) {
+        (2, Some(1)) => Ok(1),
+        (1, Some(2)) => Ok(2),
+        (2, Some(3)) => Ok(3),
+        _ => Err(MOLFILE_WRITE.unsupported(format!(
+            "{} cannot state a radical other than a singlet, doublet or triplet.",
+            version.name()
+        ))),
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -66,7 +135,7 @@ pub(super) struct MolfileRecord<'a> {
 
 #[derive(Debug)]
 pub(super) struct MolfileStereoGroup {
-    pub(super) kind: StereoGroupKind,
+    pub(super) kind: MolfileStereoGroupKind,
     pub(super) atoms: Vec<u64>,
 }
 
@@ -86,6 +155,7 @@ impl<'a> MolfileRecord<'a> {
         out.push_str(&format!("{title}\n  {PROGRAM:<8}{:10}{dimension}\n\n", ""));
     }
 
+    /// A coordinate-free topology, written at the origin.
     pub(super) fn topology(topology: &'a Topology) -> Result<Self, FormatError> {
         let atoms = topology
             .atoms()
@@ -95,19 +165,11 @@ impl<'a> MolfileRecord<'a> {
                 atom,
                 position: Point3::default(),
             })
-            .collect::<Vec<_>>();
-        let projected = stereo_projections(topology, None)?;
-        let bonds = prepare_bonds(topology, &projected);
-        check_dative_acceptors(&atoms, &bonds)?;
-        let stereo_groups = project_stereo_groups(topology)?;
-        Ok(Self {
-            atoms,
-            bonds,
-            stereo_groups,
-            chiral: asserts_absolute_stereo(topology),
-        })
+            .collect();
+        Self::new(topology, atoms, false)
     }
 
+    /// A structure, at the coordinates `version` emits.
     pub(super) fn structure(
         structure: StructureView<'a>,
         version: MolfileVersion,
@@ -139,8 +201,21 @@ impl<'a> MolfileRecord<'a> {
                 position,
             });
         }
+        Self::new(topology, atoms, true)
+    }
+
+    /// Projects stereo against the positions of `atoms`, which are
+    /// coordinates when `has_coordinates`.
+    fn new(
+        topology: &'a Topology,
+        mut atoms: Vec<MolfileAtom<'a>>,
+        has_coordinates: bool,
+    ) -> Result<Self, FormatError> {
         let geometry = EmittedPositions(&atoms);
-        let projected = stereo_projections(topology, Some(&geometry))?;
+        let projected = stereo_projections(
+            topology,
+            has_coordinates.then_some(&geometry as &dyn AtomPositionSource),
+        )?;
         let bonds = prepare_bonds(topology, &projected);
         check_dative_acceptors(&atoms, &bonds)?;
         // Readers such as RDKit take any nonzero z as 3D, then derive stereo
@@ -173,16 +248,39 @@ fn serial(atom: AtomIndex) -> u64 {
     atom.index() as u64 + 1
 }
 
+/// The bonds in topology order, each drawn from its projected mark's atom.
 fn prepare_bonds(
     topology: &Topology,
     projected: &BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>,
 ) -> Vec<MolfileBond> {
+    let is_metal_atom = |atom| {
+        topology
+            .atom(atom)
+            .is_some_and(|atom| is_metal(atom.element))
+    };
     topology
         .bonds()
         .map(|(id, bond)| {
-            prepare_bond(id, bond.order, bond.endpoints(), projected, &|atom| {
-                is_metal_atom(topology, atom)
-            })
+            let order = bond.order;
+            let (a, b) = bond.endpoints();
+            // A dative bond is written toward its metal end, which readers
+            // take as the acceptor.
+            let (a, b) = if order == BondOrder::Dative && is_metal_atom(a) && !is_metal_atom(b) {
+                (b, a)
+            } else {
+                (a, b)
+            };
+            let projection = projected.get(&id).copied();
+            let (from, to) = match projection {
+                Some((from, _)) if from != a => (from, a),
+                _ => (a, b),
+            };
+            MolfileBond {
+                order,
+                from: serial(from),
+                to: serial(to),
+                stereo: projection.map(|(_, kind)| kind),
+            }
         })
         .collect()
 }
@@ -201,12 +299,6 @@ fn asserts_absolute_stereo(molecule: &Topology) -> bool {
                     == StereoGroupKind::Absolute
             })
     })
-}
-
-fn is_metal_atom(molecule: &Topology, atom: AtomIndex) -> bool {
-    molecule
-        .atom(atom)
-        .is_some_and(|atom| is_metal(atom.element))
 }
 
 /// Readers such as RDKit count a dative bond toward the valence of its
@@ -237,41 +329,6 @@ fn check_dative_acceptors(
         }
     }
     Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn prepare_bond(
-    id: BondIndex,
-    order: BondOrder,
-    endpoints: (AtomIndex, AtomIndex),
-    projected: &BTreeMap<BondIndex, (AtomIndex, SourceStereoBondMarkKind)>,
-    is_metal: &dyn Fn(AtomIndex) -> bool,
-) -> MolfileBond {
-    let projection = projected.get(&id).copied();
-    // A dative bond is written toward its metal end, which readers take as
-    // the acceptor.
-    let endpoints = if order == BondOrder::Dative && is_metal(endpoints.0) && !is_metal(endpoints.1)
-    {
-        (endpoints.1, endpoints.0)
-    } else {
-        endpoints
-    };
-    let (from, to) = projection
-        .map(|(from, _)| {
-            let other = if endpoints.0 == from {
-                endpoints.1
-            } else {
-                endpoints.0
-            };
-            (from, other)
-        })
-        .unwrap_or(endpoints);
-    MolfileBond {
-        order,
-        from: serial(from),
-        to: serial(to),
-        stereo: projection.map(|(_, kind)| kind),
-    }
 }
 
 fn stereo_projections(
@@ -340,54 +397,61 @@ fn stereo_projections(
     )
 }
 
+/// The stereo groups as V3000 collections, numbered by their position among
+/// the topology's groups. Every absolute group joins the first, since V3000
+/// has one `STEABS` collection.
 fn project_stereo_groups(molecule: &Topology) -> Result<Vec<MolfileStereoGroup>, FormatError> {
-    molecule
-        .stereo_groups()
-        .map(|(_, group)| {
-            if !matches!(
-                group.kind,
-                StereoGroupKind::Absolute | StereoGroupKind::And | StereoGroupKind::Or
-            ) {
+    let mut projected = Vec::<MolfileStereoGroup>::new();
+    for (number, (_, group)) in (1..).zip(molecule.stereo_groups()) {
+        let kind = match group.kind {
+            StereoGroupKind::Absolute => MolfileStereoGroupKind::Absolute,
+            StereoGroupKind::Or => MolfileStereoGroupKind::Or(number),
+            StereoGroupKind::And => MolfileStereoGroupKind::And(number),
+            _ => {
                 return Err(MOLFILE_WRITE
-                    .unsupported("A Molfile cannot state racemic or relative stereo groups."));
+                    .unsupported("A Molfile cannot state racemic or relative stereo groups."))
             }
-            let mut projected = MolfileStereoGroup {
-                kind: group.kind,
-                atoms: Vec::new(),
+        };
+        let mut atoms = Vec::with_capacity(group.members.len());
+        for member in &group.members {
+            let element = molecule
+                .stereo_element(*member)
+                .expect("a stereo group member is a live stereo element");
+            let candidates = match &element.kind {
+                StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
+                StereoElementKind::Allene(stereo) => vec![stereo.center],
+                StereoElementKind::Axis(stereo) => {
+                    let bond = molecule
+                        .bond(stereo.axis)
+                        .expect("an axis stereo element names a live bond");
+                    vec![bond.a(), bond.b()]
+                }
+                StereoElementKind::DoubleBond(_) => {
+                    return Err(MOLFILE_WRITE
+                        .unsupported("A Molfile stereo group cannot hold double-bond stereo."))
+                }
             };
-            for member in &group.members {
-                let element = molecule
-                    .stereo_element(*member)
-                    .expect("a stereo group member is a live stereo element");
-                let candidates = match &element.kind {
-                    StereoElementKind::Tetrahedral(stereo) => vec![stereo.center],
-                    StereoElementKind::Allene(stereo) => vec![stereo.center],
-                    StereoElementKind::Axis(stereo) => {
-                        let bond = molecule
-                            .bond(stereo.axis)
-                            .expect("an axis stereo element names a live bond");
-                        vec![bond.a(), bond.b()]
-                    }
-                    StereoElementKind::DoubleBond(_) => {
-                        return Err(MOLFILE_WRITE
-                            .unsupported("A Molfile stereo group cannot hold double-bond stereo."))
-                    }
-                };
-                let atom = candidates
-                    .into_iter()
-                    .find(|atom| {
-                        molfile_stereo_group_members_at_atom(molecule.graph(), *atom) == [*member]
-                    })
-                    .ok_or_else(|| {
-                        MOLFILE_WRITE
-                            .unsupported("A stereo group member has no atom of its own to list.")
-                    })?;
-                projected.atoms.push(serial(atom));
-            }
-            projected.atoms.sort_unstable();
-            Ok(projected)
-        })
-        .collect()
+            let atom = candidates
+                .into_iter()
+                .find(|atom| {
+                    molfile_stereo_group_members_at_atom(molecule.graph(), *atom) == [*member]
+                })
+                .ok_or_else(|| {
+                    MOLFILE_WRITE
+                        .unsupported("A stereo group member has no atom of its own to list.")
+                })?;
+            atoms.push(serial(atom));
+        }
+        atoms.sort_unstable();
+        match projected
+            .iter_mut()
+            .find(|group| kind == MolfileStereoGroupKind::Absolute && group.kind == kind)
+        {
+            Some(absolute) => absolute.atoms.extend(atoms),
+            None => projected.push(MolfileStereoGroup { kind, atoms }),
+        }
+    }
+    Ok(projected)
 }
 
 /// The positions a record emits, as stereo projection reads them.
