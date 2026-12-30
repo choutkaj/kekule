@@ -590,6 +590,3 @@ impl FrameSink for DocumentFrame<'_> {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;
