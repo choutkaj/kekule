@@ -4,11 +4,15 @@ use crate::math::{Point3, Vector3};
 use crate::molecule::*;
 use crate::topology::Topology;
 
-/// Positions of a molecule's atoms, looked up by atom ID.
+/// Positions of a molecule's atoms, looked up by atom index, some perhaps
+/// missing: the coordinates a source states, which
+/// [`stereo_from_marks`](crate::stereo::marks::stereo_from_marks) reads
+/// wedges against. Only directions matter, so any length unit serves.
 ///
-/// Public geometry remains dense `Positions`; format interpreters implement
-/// this for their sparse staged source coordinates.
-pub(crate) trait AtomPositionSource {
+/// Readers implement it for their staged source coordinates; a structure's
+/// geometry is dense [`Positions`](crate::structure::Positions).
+pub trait AtomPositionSource {
+    /// The position of `atom`, if the source states one.
     fn position_value(&self, atom: AtomIndex) -> Option<Point3>;
 }
 

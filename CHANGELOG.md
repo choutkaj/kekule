@@ -22,6 +22,19 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
+- Readers rewrite source chemistry through the public API, with public
+  kernels that read a topology and return the rewrite:
+  `perception::aromaticity::localize_aromatic_bonds` gives the Kekulé orders
+  of the bonds a source states as aromatic (`AromaticLocalizationError` when
+  they have none), `stereo::marks::stereo_from_marks` decodes directional
+  bonds, wedges and drawn double bonds (`BondMark`, `BondMarkKind`,
+  `AtomPositionSource`) into stereo elements with `MarkWarning`s for marks
+  that state none (`MarkError` for marks it cannot read),
+  `stereo::cleanup::plan_stereo_cleanup` gives what `cleanup_stereo` would
+  remove, and `standardization::oxohalogen_rewrites` gives the
+  `OxohalogenRewrite`s that `TopologyEditor::normalize_oxohalogens` applies.
+  `TopologyEditor::as_topology` lends a draft's working chemistry to them as
+  a topology.
 - `Topology::in_hierarchy_order` returns the topology with each residue's
   atoms in residue order, and the `EditMap` that `Geometry::remap` and
   `StructureProvenance::follow_edit` take, so an edited structure writes to
@@ -924,6 +937,8 @@ messages are sentences, and breaking changes run through the workspace.
   beside it; `finish` applies the removals once and renumbers. Reads skip
   removed atoms, bonds and stereo, as before, and removing a bond detaches
   it at once.
+- **Breaking:** `UnrepresentableStereoReason` moves from `molfile` to
+  `stereo::marks`, beside the mark warnings that carry it.
 
 - **Breaking:** Making molecules whole and imaging them move from
   `kekule_traj::periodic` to `structure::periodic`: `make_molecules_whole`,

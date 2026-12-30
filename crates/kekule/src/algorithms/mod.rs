@@ -16,7 +16,6 @@ mod rotatable_bonds;
 mod stereo;
 mod valence;
 
-pub(crate) use crate::topology::canonicalize_represented_chemistry;
 pub(crate) use aromaticity::{
     perceive_aromatic_perimeters_in_place, perceive_aromaticity_in_place,
 };
@@ -48,9 +47,9 @@ pub use hydrogens::{
     RetainedHydrogen, RetainedHydrogenReason,
 };
 pub(crate) use kekulization::{
-    breadth_first_sequence, first_matching, localize_source_aromatic_bonds, search_matchings,
-    MatchOrder, SearchStep,
+    breadth_first_sequence, first_matching, search_matchings, MatchOrder, SearchStep,
 };
+pub use kekulization::{localize_aromatic_bonds, AromaticLocalizationError};
 pub use open_valence::{open_valences, OpenValence};
 pub use perception::PerceptionOptions;
 pub(crate) use perception::{complete_ring_set, perceive_molecule, perceive_molecule_with};
@@ -69,12 +68,12 @@ pub(crate) use stereo::{
     coordinates_contradict, double_bond_endpoint_carriers, double_bond_geometry_is_supported,
     double_bond_orientation_at, locally_eligible_double_bonds, mapped_stereo_elements,
     nitrogen_exchanges_hydrogen, nitrogen_lone_pair_is_stereogenic, perceived_for_stereo,
-    stereo_cleanup_plan, stereo_is_stale, stereogenic_axes, tetrahedral_orientation_at,
-    tetrahedral_orientation_from_points, AtomPositionSource,
+    stereo_is_stale, stereogenic_axes, tetrahedral_orientation_at,
+    tetrahedral_orientation_from_points,
 };
 pub use stereo::{
-    cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport,
-    StereoDetectionOptions, StereoError, StereoSearchOptions,
+    cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, AtomPositionSource,
+    StereoCandidate, StereoCleanupReport, StereoDetectionOptions, StereoError, StereoSearchOptions,
 };
 pub(crate) use valence::{
     implied_charges, incomplete_metal_valence, is_metal, is_metal_donor, metal_bond_reading,

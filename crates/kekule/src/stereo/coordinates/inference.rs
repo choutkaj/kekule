@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::algorithms::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
-    double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, stereo_cleanup_plan,
+    double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, plan_stereo_cleanup,
     stereogenic_axes, tetrahedral_orientation_at, AtomPositionSource, StereoCandidate,
     StereoDetectionOptions, StereoError, StereoSearchOptions,
 };
@@ -168,7 +168,8 @@ fn without_dependent_configurations(
             Err(_) => return elements,
         }
     }
-    let Ok(plan) = stereo_cleanup_plan(&staged, options) else {
+    let working = staged.as_topology().expect("the draft only adds stereo");
+    let Ok(plan) = plan_stereo_cleanup(working, options) else {
         return elements;
     };
     elements

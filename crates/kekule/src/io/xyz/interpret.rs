@@ -1006,7 +1006,7 @@ impl Frame {
                 }
             }
         }
-        let (topology, _) = editor.publish().map_err(structure_error)?;
+        let (topology, _) = crate::io::finish_draft(editor).map_err(structure_error)?;
         let positions = Positions::from_scaled(self.points.clone(), unit.nm_per_unit())
             .map_err(structure_error)?;
         Structure::new(topology, positions).map_err(structure_error)

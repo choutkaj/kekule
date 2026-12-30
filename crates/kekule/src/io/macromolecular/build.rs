@@ -10,7 +10,7 @@ use crate::provenance::{AtomProvenance, EntityKind};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::fixed_u32_id::FixedId;
-use crate::io::canonicalize_molecule_for_publication;
+use crate::io::{canonicalize_molecule_for_publication, finish_draft};
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::molecule::{Atom, Element, StereoElement};
 use crate::topology::{AtomIndex, Topology, TopologyEditor};
@@ -336,11 +336,11 @@ pub(super) fn assemble_topology(
         .collect::<Vec<_>>();
     poll(cancellation)?;
     order.sort_unstable();
-    let mut editor = TopologyEditor::unsettled();
+    let mut editor = TopologyEditor::new();
     // Each group's draft atoms as atoms of the joined draft.
     let mut placed = groups
         .iter()
-        .map(|finished| vec![None; finished.editor.atom_rows()])
+        .map(|finished| vec![None; finished.editor.atom_count()])
         .collect::<Vec<Vec<Option<AtomIndex>>>>();
     let mut positions = Vec::with_capacity(order.len());
     let mut occupancies = Vec::with_capacity(order.len());
@@ -371,7 +371,7 @@ pub(super) fn assemble_topology(
                 )
             })
         };
-        let mut bond_ids = vec![None; finished.editor.bond_rows()];
+        let mut bond_ids = vec![None; finished.editor.bond_count()];
         for (step, ((id, bond), evidence)) in
             finished.editor.bonds().zip(&finished.bonds).enumerate()
         {
@@ -422,7 +422,7 @@ pub(super) fn assemble_topology(
     build_hierarchy(&mut editor, &atoms, polymer_asym_order, cancellation)?;
     poll(cancellation)?;
     // No atom is deleted, so atom `i` of the draft is atom `i` published.
-    let (topology, _) = editor.publish().map_err(graph_error)?;
+    let (topology, _) = finish_draft(editor).map_err(graph_error)?;
     Ok(AssembledTopology {
         topology,
         positions,
@@ -461,7 +461,7 @@ pub(super) fn build_molecule(
             *atom = Some(step);
         }
     }
-    let mut editor = TopologyEditor::unsettled();
+    let mut editor = TopologyEditor::new();
     let mut atoms = Vec::with_capacity(rows.len());
     for (step, row) in rows.iter().enumerate() {
         poll_every(cancellation, step)?;
@@ -540,7 +540,6 @@ pub(super) fn build_molecule(
         }
         record_evidence(&mut evidence, left, right, source);
         if editor
-            .graph()
             .require_bond_between(left, right)
             .map_err(graph_error)?
             .is_none()
@@ -550,17 +549,10 @@ pub(super) fn build_molecule(
                 .map_err(graph_error)?;
         } else {
             let existing = editor
-                .graph()
                 .require_bond_between(left, right)
                 .map_err(graph_error)?
                 .expect("existing bond was found");
-            if editor
-                .graph()
-                .require_bond(existing)
-                .map_err(graph_error)?
-                .order
-                != connection.order
-            {
+            if editor.require_bond(existing).map_err(graph_error)?.order != connection.order {
                 return Err(structure_error(
                     DiagnosticKind::Inconsistent,
                     None,

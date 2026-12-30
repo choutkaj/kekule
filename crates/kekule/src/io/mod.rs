@@ -15,11 +15,17 @@ pub(crate) mod pdb;
 mod residue_bonds;
 pub(crate) mod sdf;
 pub(crate) mod smiles;
-mod source_stereo;
 mod staged_coordinates;
 pub(crate) mod write_policy;
 pub(crate) mod xyz;
 
+#[cfg(test)]
+pub(crate) use crate::stereo::marks::MarkIssue;
+pub(crate) use crate::stereo::marks::{
+    allene_end_substituents, has_specified_double_bond_stereo, keeps_source_stereo,
+    molfile_double_bond_geometry_marks, source_tetrahedral_carriers, BondMark, BondMarkKind,
+    MarkError, MarkWarning,
+};
 pub use component_interpretation::{
     ComponentCoordinatePreference, ComponentInterpretOptions, ComponentInterpretation,
     ComponentInterpretationReport,
@@ -52,12 +58,13 @@ pub use native::{
     NativeReadErrorKind, NativeReadOptions, NativeSource, NativeWriteOptions,
     NATIVE_FILE_EXTENSION, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
-pub use normalization::UnrepresentableStereoReason;
-pub(crate) use normalization::{
-    canonicalize_molecule_for_publication, NormalizationWarning, SourceStereoNormalizationError,
-};
 #[cfg(test)]
-pub(crate) use normalization::{NormalizationReport, SourceStereoNormalizationIssue};
+pub(crate) use normalization::NormalizationReport;
+pub(crate) use normalization::{
+    canonicalize_molecule_for_publication, finish_draft, localize_source_aromatic_bonds,
+    normalize_source_stereo, remove_nonstereogenic_source_stereo, remove_unkept_source_stereo,
+    working_topology,
+};
 pub(crate) use pdb::{
     parse_pdb_reader, parse_pdb_str, write_pdb, write_pdb_to, PdbAtom, PdbAtomKind, PdbConect,
     PdbPartner,
@@ -76,12 +83,6 @@ pub use sdf::{
 pub use smiles::{
     SmilesAtomMapping, SmilesBondMapping, SmilesDocument, SmilesInterpretOptions,
     SmilesInterpretation, SmilesInterpretationReport, SmilesParseOptions, SmilesRecords,
-};
-pub(crate) use source_stereo::{
-    allene_end_substituents, has_specified_double_bond_stereo, keeps_source_stereo,
-    molfile_double_bond_geometry_marks, normalize_source_stereo,
-    remove_nonstereogenic_source_stereo, remove_unkept_source_stereo, source_tetrahedral_carriers,
-    SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 pub(crate) use xyz::{parse_xyz_reader, parse_xyz_str};
 pub use xyz::{

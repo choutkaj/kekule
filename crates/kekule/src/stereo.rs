@@ -48,12 +48,13 @@ pub mod cip {
 }
 
 pub mod coordinates;
+pub mod marks;
 
 /// Stereogenic candidate detection and chemical cleanup of represented
 /// stereo assertions.
 pub mod cleanup {
     pub use crate::algorithms::{
-        cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport,
-        StereoDetectionOptions,
+        cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, StereoCandidate,
+        StereoCleanupReport, StereoDetectionOptions,
     };
 }

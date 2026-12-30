@@ -2,10 +2,9 @@
 
 use kekule::diagnostics::{DiagnosticKind, Severity, SourceLocation};
 use kekule::molecule::ImplicitHydrogens;
-use kekule::molfile::{
-    self, MolfileInterpretation, MolfileInterpretationReport, UnrepresentableStereoReason,
-};
+use kekule::molfile::{self, MolfileInterpretation, MolfileInterpretationReport};
 use kekule::perception::Perception;
+use kekule::stereo::marks::UnrepresentableStereoReason;
 use kekule::stereo::{self, StereoCarrier, StereoDescriptor, StereoElementKind};
 use kekule::topology::{AtomIndex, Topology};
 

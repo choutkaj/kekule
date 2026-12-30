@@ -13,8 +13,7 @@ use std::ops::ControlFlow;
 
 use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::{Atom, BondOrder, Graph, ImplicitHydrogens};
-use crate::topology::TopologyEditor;
-use crate::topology::{AtomIndex, BondIndex};
+use crate::topology::{AtomIndex, BondIndex, Topology};
 
 /// The atom that a branch of [`search_matchings`] pairs next.
 #[derive(Debug, Clone, Copy)]
@@ -175,9 +174,10 @@ pub(crate) fn breadth_first_sequence(
 /// source-aromatic bonds.
 const MAX_AROMATIC_LOCALIZATION_MATCHING_STATES: usize = 100_000;
 
-/// Source-aromatic bonds that cannot be localized.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum AromaticLocalizationError {
+/// Aromatic bonds that cannot be localized.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AromaticLocalizationError {
     /// The component of `atom` has no Kekulé form under the fixed rules.
     NoKekuleForm(AtomIndex),
     /// Localizing the component of `atom` examined too many matching states.
@@ -206,31 +206,69 @@ impl fmt::Display for AromaticLocalizationError {
 
 impl std::error::Error for AromaticLocalizationError {}
 
-/// Localize source-aromatic bonds before an interpreter publishes a molecule.
+/// The Kekulé orders of `aromatic_bonds`, which a source states as
+/// aromatic: the single or double order of each, in bond order, for an
+/// interpreter to set before it publishes the molecule.
 ///
-/// Interpreters identify each source-aromatic edge here by ID. Localization
-/// alone decides the order of these bonds: each counts as one unit of valence
-/// whatever order it holds, and ends single or double. This keeps source
-/// syntax outside [`BondOrder`] while reusing the deterministic
-/// representation-localization rules.
-pub(crate) fn localize_source_aromatic_bonds(
-    molecule: &mut TopologyEditor,
+/// Each aromatic bond counts as one unit of valence whatever order it holds,
+/// so this keeps source syntax outside [`BondOrder`]. The rules read the
+/// represented state alone: atoms' elements, charges, radicals and
+/// hydrogen declarations, and the orders of the other bonds. They reserve
+/// the hydrogens a source-aromatic atom without a declaration takes before
+/// pairing the atoms that need one more unit of bond order; the atom with
+/// the fewest unpaired neighbors pairs first, with the lowest atom and bond
+/// indices first among equals.
+///
+/// ```
+/// use std::collections::BTreeSet;
+/// use kekule::molecule::{Atom, BondOrder, Element};
+/// use kekule::perception::aromaticity::localize_aromatic_bonds;
+/// use kekule::topology::TopologyEditor;
+///
+/// // Benzene as `c1ccccc1` states it, every ring bond aromatic.
+/// let mut editor = TopologyEditor::new();
+/// let atoms = (0..6)
+///     .map(|_| editor.add_atom(Atom::new(Element::C)))
+///     .collect::<Result<Vec<_>, _>>()?;
+/// let ring = (0..6)
+///     .map(|i| editor.add_bond(atoms[i], atoms[(i + 1) % 6], BondOrder::Single))
+///     .collect::<Result<BTreeSet<_>, _>>()?;
+/// let orders = localize_aromatic_bonds(editor.as_topology().unwrap(), &ring)?;
+/// for (bond, order) in orders {
+///     editor.set_bond_order(bond, order)?;
+/// }
+/// let (benzene, _) = editor.finish()?;
+/// let doubles = benzene.bonds().filter(|(_, bond)| bond.order() == BondOrder::Double);
+/// assert_eq!(doubles.count(), 3);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`AromaticLocalizationError::NoKekuleForm`] for a component of aromatic
+/// bonds without a Kekulé form under these rules, and
+/// [`AromaticLocalizationError::LimitExceeded`] for one whose search
+/// examines too many states.
+pub fn localize_aromatic_bonds(
+    molecule: &Topology,
     aromatic_bonds: &BTreeSet<BondIndex>,
-) -> Result<(), AromaticLocalizationError> {
-    for component in source_aromatic_bond_components(molecule.graph(), aromatic_bonds) {
-        if !try_localize_aromatic_component_with_limit(
-            molecule,
+) -> Result<Vec<(BondIndex, BondOrder)>, AromaticLocalizationError> {
+    let graph = molecule.graph();
+    let mut orders = Vec::with_capacity(aromatic_bonds.len());
+    for component in source_aromatic_bond_components(graph, aromatic_bonds) {
+        let Some(component_orders) = try_localize_aromatic_component_with_limit(
+            graph,
             &component,
             aromatic_bonds,
             MAX_AROMATIC_LOCALIZATION_MATCHING_STATES,
-        )? {
+        )?
+        else {
             return Err(AromaticLocalizationError::NoKekuleForm(component[0]));
-        }
+        };
+        orders.extend(component_orders);
     }
-    debug_assert!(aromatic_bonds.iter().all(|bond_id| molecule
-        .bond(*bond_id)
-        .is_some_and(|bond| matches!(bond.order, BondOrder::Single | BondOrder::Double))));
-    Ok(())
+    orders.sort_unstable_by_key(|&(bond, _)| bond);
+    Ok(orders)
 }
 
 /// Localize one imported aromatic-bond component using only represented state.
@@ -242,18 +280,18 @@ pub(crate) fn localize_source_aromatic_bonds(
 /// with the fewest unpaired neighbors is paired first, with the lowest atom
 /// and bond IDs first among equals.
 fn try_localize_aromatic_component_with_limit(
-    molecule: &mut TopologyEditor,
+    molecule: &Graph,
     component: &[AtomIndex],
     aromatic_bonds: &BTreeSet<BondIndex>,
     max_matching_states: usize,
-) -> Result<bool, AromaticLocalizationError> {
+) -> Result<Option<Vec<(BondIndex, BondOrder)>>, AromaticLocalizationError> {
     let component_atoms = component.iter().copied().collect::<BTreeSet<_>>();
-    let slots = molecule.graph().atom_count();
+    let slots = molecule.atom_count();
     let mut demand = vec![false; slots];
     let mut demanded = 0usize;
     for atom_id in component {
         let Some(atom) = molecule.atom(*atom_id) else {
-            return Ok(false);
+            return Ok(None);
         };
         let mut baseline_bond_valence = 0usize;
         let mut stated_multiple_bond = false;
@@ -270,7 +308,7 @@ fn try_localize_aromatic_component_with_limit(
         let Some(target_valence) =
             aromatic_localization_target_valence(atom, baseline_bond_valence)
         else {
-            return Ok(false);
+            return Ok(None);
         };
         let explicit_valence =
             baseline_bond_valence.saturating_add(usize::from(atom.hydrogens.represented_count()));
@@ -291,11 +329,11 @@ fn try_localize_aromatic_component_with_limit(
                 demand[atom_id.index()] = true;
                 demanded += 1;
             }
-            _ => return Ok(false),
+            _ => return Ok(None),
         }
     }
     if !demanded.is_multiple_of(2) {
-        return Ok(false);
+        return Ok(None);
     }
 
     let component_bonds = molecule
@@ -337,22 +375,23 @@ fn try_localize_aromatic_component_with_limit(
         Ok(())
     })?;
     let Some(matching) = matching else {
-        return Ok(false);
+        return Ok(None);
     };
 
     let selected_double_bonds = matching.into_iter().collect::<BTreeSet<_>>();
-    let graph = molecule.graph_mut();
-    for (bond_id, ..) in component_bonds {
-        graph
-            .bond_mut(bond_id)
-            .expect("component bond is live")
-            .order = if selected_double_bonds.contains(&bond_id.index()) {
-            BondOrder::Double
-        } else {
-            BondOrder::Single
-        };
-    }
-    Ok(true)
+    Ok(Some(
+        component_bonds
+            .into_iter()
+            .map(|(bond_id, ..)| {
+                let order = if selected_double_bonds.contains(&bond_id.index()) {
+                    BondOrder::Double
+                } else {
+                    BondOrder::Single
+                };
+                (bond_id, order)
+            })
+            .collect(),
+    ))
 }
 
 fn source_aromatic_bond_components(

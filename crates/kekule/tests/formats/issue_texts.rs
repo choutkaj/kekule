@@ -2,7 +2,7 @@
 //! as the source does.
 
 use kekule::diagnostics::{Issue, Severity, SourceLocation, UnsupportedContent};
-use kekule::molfile::UnrepresentableStereoReason;
+use kekule::stereo::marks::UnrepresentableStereoReason;
 use kekule::topology::AtomIndex;
 use kekule::xyz::XyzInterpretOptions;
 

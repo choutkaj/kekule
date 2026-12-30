@@ -1,6 +1,8 @@
 use kekule::diagnostics::Resource;
 use kekule::molecule::{Atom, BondOrder, Element};
-use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
+use kekule::perception::aromaticity::{
+    localize_aromatic_bonds, perceive_aromaticity, AromaticityModel, AromaticityOptions,
+};
 use kekule::perception::rings::RingPerceptionOptions;
 use kekule::perception::{Perception, PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
@@ -415,4 +417,46 @@ fn a_depth_first_ring_basis_is_a_perception_warning() {
         Perception::of(&topology).unwrap().warnings(),
         [kekule::perception::PerceptionWarning::RingBasisFallback]
     );
+}
+
+#[test]
+fn source_aromatic_bonds_count_once_whatever_order_they_hold() {
+    // Localization alone orders source-aromatic bonds: a double bond another
+    // step left on one, here two adjacent in benzene, counts as one unit and
+    // gives way to a Kekule structure.
+    let mut molecule = TopologyEditor::new();
+    let atoms = (0..6)
+        .map(|_| {
+            let atom = Atom::new(Element::from_symbol("C").unwrap())
+                .with_hydrogens(kekule::molecule::ImplicitHydrogens::Fixed(1));
+            molecule.add_atom(atom).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let aromatic_bonds = (0..6)
+        .map(|index| {
+            let order = if index < 2 {
+                BondOrder::Double
+            } else {
+                BondOrder::Single
+            };
+            molecule
+                .add_bond(atoms[index], atoms[(index + 1) % 6], order)
+                .unwrap()
+        })
+        .collect::<std::collections::BTreeSet<_>>();
+
+    let orders = localize_aromatic_bonds(molecule.as_topology().unwrap(), &aromatic_bonds).unwrap();
+    for (bond, order) in orders {
+        molecule.set_bond_order(bond, order).unwrap();
+    }
+
+    for atom in atoms {
+        let doubles = molecule
+            .incident_bonds(atom)
+            .into_iter()
+            .flatten()
+            .filter(|(_, bond)| bond.order() == BondOrder::Double)
+            .count();
+        assert_eq!(doubles, 1);
+    }
 }

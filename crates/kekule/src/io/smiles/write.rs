@@ -539,7 +539,7 @@ fn validate_directional_projection(
     mol: &Topology,
     directional: &BTreeMap<BondIndex, DirectionalSmilesConstraint>,
 ) -> Result<(), FormatError> {
-    use crate::io::{normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind};
+    use crate::io::{normalize_source_stereo, BondMark, BondMarkKind};
     let expected = mol
         .stereo_elements()
         .filter_map(|(_, element)| match &element.kind {
@@ -552,12 +552,12 @@ fn validate_directional_projection(
     }
     let marks = directional
         .iter()
-        .map(|(&bond, value)| SourceStereoBondMark {
+        .map(|(&bond, value)| BondMark {
             bond,
             from: value.endpoint,
             kind: match value.direction_at_endpoint {
-                SmilesDirectionToken::Up => SourceStereoBondMarkKind::DirectionalUp,
-                SmilesDirectionToken::Down => SourceStereoBondMarkKind::DirectionalDown,
+                SmilesDirectionToken::Up => BondMarkKind::DirectionalUp,
+                SmilesDirectionToken::Down => BondMarkKind::DirectionalDown,
             },
         })
         .collect::<Vec<_>>();

@@ -6,7 +6,6 @@ use crate::cif::{structure_error, MmcifBlock, MmcifCategory};
 use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::algorithms::localize_source_aromatic_bonds;
 use crate::algorithms::within_bonding_distance;
 use crate::algorithms::{
     implied_charges, incomplete_metal_valence, is_metal_donor, onium_hydrogens, ImpliedCharges,
@@ -20,6 +19,7 @@ use crate::ccd::{
     Component, ComponentBond as TemplateBond, ComponentLinking, DictionaryCharges, LoadedTemplates,
     ResidueTemplate,
 };
+use crate::io::{localize_source_aromatic_bonds, working_topology};
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_valence_violation;
 use crate::molecule::{BondOrder, Element, ImplicitHydrogens};
@@ -638,11 +638,12 @@ type DictionaryResidueCharges = (Option<BTreeMap<AtomIndex, Option<i8>>>, Vec<(S
 
 /// Whether an atom with inferred hydrogens has an allowed valence with
 /// `charge` at its bonds.
-fn holds_charge(graph: &TopologyEditor, atom_id: AtomIndex, charge: i8) -> bool {
+fn holds_charge(graph: &mut TopologyEditor, atom_id: AtomIndex, charge: i8) -> bool {
+    let graph = working_topology(graph).graph();
     graph.atom(atom_id).is_some_and(|atom| {
         let mut charged = atom.clone();
         charged.formal_charge = charge;
-        rdkit_valence_violation(graph.graph(), atom_id, &charged).is_none()
+        rdkit_valence_violation(graph, atom_id, &charged).is_none()
     })
 }
 
@@ -1163,12 +1164,13 @@ impl<'r> Resolver<'r, '_> {
                 }
                 continue;
             }
-            let atom = self.graph.require_atom(site.atom).map_err(graph_error)?;
-            let charges = match implied_charges(self.graph.graph(), site.atom, atom, may_charge) {
+            self.graph.require_atom(site.atom).map_err(graph_error)?;
+            let graph = working_topology(self.graph).graph();
+            let atom = graph.atom(site.atom).expect("a checked atom");
+            let charges = match implied_charges(graph, site.atom, atom, may_charge) {
                 None => continue,
                 Some(ImpliedCharges::Onium) if unstated_orders.is_some() => {
-                    let hydrogens =
-                        onium_hydrogens(self.graph.graph(), site.atom, atom).unwrap_or(0);
+                    let hydrogens = onium_hydrogens(graph, site.atom, atom).unwrap_or(0);
                     uncharged.push((site.name.clone(), hydrogens));
                     continue;
                 }
@@ -1195,7 +1197,7 @@ impl<'r> Resolver<'r, '_> {
                 if site.stated_charge.is_none()
                     && !block.is_some_and(|atoms| atoms.contains_key(&site.name))
                     && from_dictionary(site.atom).is_none()
-                    && is_acid_hydroxyl(self.graph.graph(), site.atom)
+                    && is_acid_hydroxyl(working_topology(self.graph).graph(), site.atom)
                     && holds_charge(self.graph, site.atom, -1)
                 {
                     self.graph
@@ -1216,8 +1218,10 @@ impl<'r> Resolver<'r, '_> {
         let mut incomplete = false;
         let mut donors = Vec::new();
         for site in &residue.sites {
-            let atom = self.graph.require_atom(site.atom).map_err(graph_error)?;
-            if is_metal_donor(self.graph.graph(), site.atom, atom) {
+            self.graph.require_atom(site.atom).map_err(graph_error)?;
+            let graph = working_topology(self.graph).graph();
+            let atom = graph.atom(site.atom).expect("a checked atom");
+            if is_metal_donor(graph, site.atom, atom) {
                 self.graph
                     .require_atom_mut(site.atom)
                     .map_err(graph_error)?
@@ -1226,8 +1230,10 @@ impl<'r> Resolver<'r, '_> {
             }
         }
         for site in &residue.sites {
-            let atom = self.graph.require_atom(site.atom).map_err(graph_error)?;
-            if let Some(valence) = incomplete_metal_valence(self.graph.graph(), site.atom, atom) {
+            self.graph.require_atom(site.atom).map_err(graph_error)?;
+            let graph = working_topology(self.graph).graph();
+            let atom = graph.atom(site.atom).expect("a checked atom");
+            if let Some(valence) = incomplete_metal_valence(graph, site.atom, atom) {
                 incomplete = true;
                 self.issues.push(raw::Finding::MetalValenceIncomplete {
                     residue: id.clone(),
@@ -2619,7 +2625,7 @@ impl<'r> Resolver<'r, '_> {
                 .bond_order(bond)
                 .unwrap_or_else(|| SourceBondOrder::of_template(bond).staged_order());
             self.graph
-                .set_order_unsettled(existing, order)
+                .set_bond_order(existing, order)
                 .map_err(graph_error)?;
             self.evidence.insert(
                 (left.min(right), left.max(right)),
@@ -2662,7 +2668,7 @@ impl<'r> Resolver<'r, '_> {
 
     fn report_fragmented_residues(&mut self, residues: &BTreeMap<ResidueKey, ResidueAtoms>) {
         let components = self.graph.connected_components();
-        let mut component_of = vec![None; self.graph.atom_rows()];
+        let mut component_of = vec![None; self.graph.atom_count()];
         for (index, component) in components.iter().enumerate() {
             for atom in component {
                 component_of[atom.index()] = Some(index);

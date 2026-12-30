@@ -85,6 +85,9 @@ pub mod rings {
 /// Aromatic membership is derived state; Kekule does not store an aromatic
 /// bond order in represented graph chemistry.
 pub mod aromaticity {
-    pub use crate::algorithms::{perceive_aromaticity, AromaticityOptions};
+    pub use crate::algorithms::{
+        localize_aromatic_bonds, perceive_aromaticity, AromaticLocalizationError,
+        AromaticityOptions,
+    };
     pub use crate::molecule::perception::{AromaticityModel, AromaticityPerception};
 }

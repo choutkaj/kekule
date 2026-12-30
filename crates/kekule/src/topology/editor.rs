@@ -25,6 +25,7 @@ use super::graph::{Graph, Removals};
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
 use super::system::{explicit_hydrogen_count, LayoutId};
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex, Topology};
+use working::Working;
 
 mod edit_map;
 mod error;
@@ -35,13 +36,14 @@ mod pnictogens;
 mod publication;
 mod stereo;
 mod storage;
+mod working;
 
 pub use edit_map::EditMap;
 pub use error::TopologyEditError;
 use fixed_counts::ValenceChanges;
 pub(crate) use hierarchy::DraftHierarchy;
 pub use pnictogens::RepeatedSeparation;
-pub(crate) use publication::canonicalize_represented_chemistry;
+pub(crate) use publication::oxohalogen_rewrites;
 pub(crate) use stereo::validate_represented_stereo;
 pub use stereo::PrunedStereo;
 
@@ -86,7 +88,7 @@ pub use stereo::PrunedStereo;
 pub struct TopologyEditor {
     /// The topology's graph, with the rows of added atoms, bonds, and stereo
     /// appended; removed rows stay until [`Self::finish`].
-    pub(super) graph: Graph,
+    pub(super) graph: Working,
     /// The rows edits removed from [`Self::graph`].
     pub(crate) removed: Removals,
     pub(super) hierarchy: DraftHierarchy,
@@ -124,7 +126,7 @@ pub(crate) struct Source {
 impl Default for TopologyEditor {
     fn default() -> Self {
         Self {
-            graph: Graph::default(),
+            graph: Working::default(),
             removed: Removals::default(),
             hierarchy: DraftHierarchy::default(),
             properties: TopologyProperties::default(),
@@ -176,7 +178,7 @@ impl TopologyEditor {
             residues: topology.residue_count(),
         };
         Self {
-            graph: topology.graph,
+            graph: Working::new(topology.graph),
             hierarchy: DraftHierarchy::from_hierarchy(topology.hierarchy),
             properties: topology.properties,
             source: Some(source),
@@ -195,6 +197,37 @@ impl TopologyEditor {
             "a whole-graph read of an editor that removed rows"
         );
         &self.graph
+    }
+
+    /// The draft's working chemistry as a topology, for the functions that
+    /// read one, such as
+    /// [`localize_aromatic_bonds`](crate::perception::aromaticity::localize_aromatic_bonds):
+    /// its atoms, bonds and stereo as they stand, with an empty hierarchy and
+    /// no property values. It is not checked as [`Self::finish`] checks a
+    /// topology.
+    /// Each call gives it a new layout, so a perception of an earlier state
+    /// does not fit it.
+    ///
+    /// Atoms and bonds keep their draft indices. Stereo elements and groups
+    /// keep theirs until the draft removes one; after that the topology is a
+    /// copy, numbered densely in draft order as [`Self::finish`] numbers
+    /// them. `None` once the draft has removed an atom or bond, whose rows
+    /// stay until `finish`.
+    ///
+    /// ```
+    /// use kekule::molecule::{Atom, BondOrder, Element};
+    /// use kekule::topology::TopologyEditor;
+    ///
+    /// let mut editor = TopologyEditor::new();
+    /// let carbon = editor.add_atom(Atom::new(Element::C))?;
+    /// let oxygen = editor.add_atom(Atom::new(Element::O))?;
+    /// editor.add_bond(carbon, oxygen, BondOrder::Double)?;
+    /// let working = editor.as_topology().expect("nothing was removed");
+    /// assert_eq!(working.bond_count(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn as_topology(&mut self) -> Option<&Topology> {
+        self.graph.lend(&self.removed)
     }
 
     /// The editor's graph, removed rows included. A removed bond is out of

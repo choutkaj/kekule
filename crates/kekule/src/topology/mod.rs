@@ -53,7 +53,7 @@ mod subset;
 mod system;
 
 pub use classes::{MoleculeClass, ResidueClass};
-pub(crate) use editor::canonicalize_represented_chemistry;
+pub(crate) use editor::oxohalogen_rewrites;
 pub(crate) use editor::validate_represented_stereo;
 pub use editor::{
     AtomMut, EditMap, PrunedStereo, RepeatedSeparation, TopologyEditError, TopologyEditor,

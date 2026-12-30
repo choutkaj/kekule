@@ -208,7 +208,7 @@ pub(crate) fn topology(parts: TopologyParts<'_>) -> Result<Topology, Violation> 
         }
     }
     *editor.properties_storage_mut() = properties;
-    let (topology, map) = editor.publish()?;
+    let (topology, map) = crate::io::finish_draft(editor)?;
     kept_indices(&map)?;
     let kept = topology.stereo_elements().len();
     if kept != stored_stereo {
