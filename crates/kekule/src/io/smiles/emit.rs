@@ -122,11 +122,12 @@ impl Emission {
         }
     }
 
-    /// The AND and OR groups this emission writes members of.
-    pub(crate) fn numbered_groups(&self) -> impl Iterator<Item = StereoGroupId> + '_ {
+    /// The groups this emission writes members of that canonical output may
+    /// invert: all but absolute ones.
+    pub(crate) fn invertible_groups(&self) -> impl Iterator<Item = StereoGroupId> + '_ {
         self.groups
             .iter()
-            .filter(|(_, kind, _)| matches!(kind, StereoGroupKind::And | StereoGroupKind::Or))
+            .filter(|(_, kind, _)| *kind != StereoGroupKind::Absolute)
             .map(|(id, ..)| *id)
     }
 

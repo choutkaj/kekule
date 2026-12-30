@@ -384,15 +384,17 @@ fn write_molecules<'a>(
         })
         .collect::<Result<Vec<_>, FormatError>>()?;
     if mode == SmilesWriteMode::Canonical {
-        // Equal components may sit in either order, and an AND or OR group
-        // across components would then be numbered by input order.
+        // Each component normalizes the inversion of its own share of a
+        // group, losing the configuration of one molecule relative to
+        // another, and equal components may sit in either order, numbering
+        // an AND or OR group by input order.
         let mut owners = BTreeMap::new();
         if parts.iter().enumerate().any(|(i, part)| {
-            part.numbered_groups()
+            part.invertible_groups()
                 .any(|group| *owners.entry(group).or_insert(i) != i)
         }) {
             return Err(SMILES_WRITE.unsupported(
-                "Canonical SMILES cannot state an AND or OR stereo group that spans molecules.",
+                "Canonical SMILES cannot state an AND, OR, or relative stereo group that spans molecules.",
             ));
         }
         let mut keyed = parts

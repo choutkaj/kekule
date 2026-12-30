@@ -47,8 +47,9 @@ quantitative Racemic groups, and multiple independent Relative groups. A global
 `r` flag shields unrelated specified centers with explicit absolute membership.
 Canonical output preserves supported stereo and isotopes, is invariant under
 atom numbering, and normalizes simultaneous inversion within a non-absolute
-group. It rejects an AND or OR group that spans molecules, since equal
-molecules could then be numbered in input order. Interpretation drops configurations at atoms and double bonds that
+group. It rejects an AND, OR, or relative group that spans molecules: each
+molecule's share would be inverted on its own, and equal molecules could be
+numbered in input order. Interpretation drops configurations at atoms and double bonds that
 are not stereogenic (see Stray source marks above); writers emit the stereo
 the molecule holds. `cleanup_stereo` removes redundant assertions stated
 otherwise, as through an editor.

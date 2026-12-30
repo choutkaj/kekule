@@ -988,26 +988,37 @@ fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
 }
 
 #[test]
-fn canonical_smiles_refuses_numbered_groups_across_molecules() {
+fn canonical_smiles_refuses_inverted_groups_across_molecules() {
+    let message = "Cannot write the SMILES output. Canonical SMILES cannot state an AND, OR, or relative stereo group that spans molecules.";
+    let canonical = |text: &str| {
+        let mut topology = molecule(text);
+        topology.perceive().unwrap();
+        smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)
+    };
     // Three equal molecules, two of them in one AND group: whichever two
     // they are, canonical SMILES cannot say so independently of input order.
     for field in ["&1:1,9,&2:5", "&1:1,5,&2:9", "&1:5,9,&2:1", "o1:1,5"] {
-        let mut topology = molecule(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|"));
-        topology.perceive().unwrap();
-        let error = smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "Cannot write the SMILES output. Canonical SMILES cannot state an AND or OR stereo group that spans molecules.",
-            "{field}"
-        );
+        let error =
+            canonical(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|")).unwrap_err();
+        assert_eq!(error.to_string(), message, "{field}");
     }
-    // An absolute group names no number, so input order cannot show.
+    // Each component inverts its own share of a group to normalize it, so
+    // a group across molecules would lose their relative configuration:
+    // these diastereomers would read the same.
+    for field in ["r", "&1:1,5", "o1:1,5"] {
+        for second in ["F[C@H](Cl)I", "F[C@@H](Cl)I"] {
+            let error = canonical(&format!("F[C@H](Cl)Br.{second} |{field}|")).unwrap_err();
+            assert_eq!(error.to_string(), message, "{field} {second}");
+        }
+    }
+    // An absolute group is never inverted and names no number, so it keeps
+    // the configurations and cannot show input order.
+    assert_ne!(
+        canonical("F[C@H](Cl)Br.F[C@H](Cl)I |a:1,5|").unwrap(),
+        canonical("F[C@H](Cl)Br.F[C@@H](Cl)I |a:1,5|").unwrap()
+    );
     let written = ["a:1,5", "a:5,9"].map(|field| {
-        let mut topology = molecule(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|"));
-        topology.perceive().unwrap();
-        smiles::write(&topology, smiles::SmilesWriteOptions::canonical())
-            .unwrap()
-            .0
+        canonical(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|")).unwrap()
     });
     assert_eq!(written[0], written[1]);
 }
