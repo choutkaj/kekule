@@ -2,8 +2,8 @@
 //! from bond marks, atom parities, and 3D coordinates, and one structure per
 //! record, with a source-line report.
 use crate::diagnostics::{
-    counted, CapacityExceeded, Countable, DiagnosticKind, Format, FormatError, Issue, Severity,
-    SourceLocation, UnsupportedContent,
+    CapacityExceeded, ChemistryError, ChemistryErrorKind, Count, Countable, DiagnosticKind, Format,
+    FormatError, Issue, Severity, SourceLocation, UnsupportedContent,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -15,14 +15,14 @@ use crate::algorithms::{
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
     canonicalize_molecule_for_publication, finish_draft, localize_source_aromatic_bonds,
-    working_topology, BondMark, BondMarkKind, MarkError, MarkWarning,
+    working_topology, BondMark, BondMarkKind, MarkWarning,
 };
 use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::{
-    Atom, AtomRadical, BondOrder, Element, Graph, ImplicitHydrogens, PerceptionError,
-    PerceptionErrorKind, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
-    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    Atom, AtomRadical, BondOrder, Element, Graph, ImplicitHydrogens, StereoElement,
+    StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralOrientation,
+    TetrahedralStereo,
 };
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
@@ -664,10 +664,14 @@ impl fmt::Display for MolfileFinding {
             } => write!(
                 formatter,
                 "The axis bond at {location} has {}. Its configuration is not read.",
-                counted(
-                    *mark_count,
-                    "conflicting wedge mark",
-                    "conflicting wedge marks"
+                format_args!(
+                    "{} {}",
+                    Count(*mark_count),
+                    if *mark_count == 1 {
+                        "conflicting wedge mark"
+                    } else {
+                        "conflicting wedge marks"
+                    }
                 )
             ),
             Self::CoordinateStereoValenceUnsupported {
@@ -693,10 +697,14 @@ impl fmt::Display for MolfileFinding {
                 formatter,
                 "The allene centered at the atom at {location} has {}. Its configuration is not \
                  read.",
-                counted(
-                    *mark_count,
-                    "wedge mark that does not set one configuration",
-                    "wedge marks that do not set one configuration"
+                format_args!(
+                    "{} {}",
+                    Count(*mark_count),
+                    if *mark_count == 1 {
+                        "wedge mark that does not set one configuration"
+                    } else {
+                        "wedge marks that do not set one configuration"
+                    }
                 )
             ),
             Self::AmbiguousTetrahedralWedgeMarks {
@@ -758,10 +766,14 @@ impl fmt::Display for MolfileFinding {
             Self::AbsoluteStereoWithoutChiralFlag { elements } => write!(
                 formatter,
                 "The chiral flag is unset, but {} {} read as absolute.",
-                counted(
-                    elements.len(),
-                    "drawn configuration",
-                    "drawn configurations"
+                format_args!(
+                    "{} {}",
+                    Count(elements.len()),
+                    if elements.len() == 1 {
+                        "drawn configuration"
+                    } else {
+                        "drawn configurations"
+                    }
                 ),
                 if elements.len() == 1 { "is" } else { "are" }
             ),
@@ -1010,8 +1022,11 @@ pub(crate) fn interpret_molfile_document(
                 .all(|(old, new)| { new.is_some_and(|new| new.index() == old) })
     );
     // Staged atoms are source atoms, so each violation has a source line.
-    let valence_issue = unsupported_valence.map(|error: PerceptionError| {
-        let violations = error.violations().to_vec();
+    let valence_issue = unsupported_valence.map(|error: ChemistryError| {
+        let violations = match error.kind() {
+            ChemistryErrorKind::InvalidValence(violations) => violations.to_vec(),
+            _ => Vec::new(),
+        };
         let first = violations
             .first()
             .expect("a valence error has a violation")
@@ -1381,10 +1396,7 @@ fn molfile_points(
                 interpret_error(
                     DiagnosticKind::Chemistry,
                     None,
-                    format!(
-                        "{} has no coordinates.",
-                        crate::diagnostics::Capitalized(atom)
-                    ),
+                    format!("Atom {} has no coordinates.", atom.index()),
                 )
             })
         })
@@ -1406,11 +1418,7 @@ pub(super) fn molfile_coordinate_double_bonds(
     let flat = molfile_coordinates_are_flat(&molfile_points(molecule.atom_ids(), geometry)?);
     match crate::algorithms::locally_eligible_double_bonds(molecule) {
         Ok(bonds) => Ok(Some(bonds)),
-        Err(crate::algorithms::StereoError::Perception(error))
-            if error.kind() == PerceptionErrorKind::InvalidValence =>
-        {
-            Ok(None)
-        }
+        Err(error) if invalid_valence(&error).is_some() => Ok(None),
         Err(_) if flat => Ok(None),
         Err(error) => Err(interpret_error(
             DiagnosticKind::Chemistry,
@@ -1428,7 +1436,7 @@ pub(super) fn molfile_coordinate_double_bonds(
 pub(super) fn molfile_coordinate_stereo(
     molecule: &Topology,
     geometry: &dyn crate::algorithms::AtomPositionSource,
-) -> Result<Result<Vec<StereoElement>, PerceptionError>, FormatError> {
+) -> Result<Result<Vec<StereoElement>, ChemistryError>, FormatError> {
     let points = molfile_points(molecule.atom_ids(), geometry)?;
     if molfile_coordinates_are_flat(&points) {
         return Ok(Ok(Vec::new()));
@@ -1440,18 +1448,16 @@ pub(super) fn molfile_coordinate_stereo(
         Default::default(),
     ) {
         Ok(inferred) => inferred,
-        Err(crate::algorithms::StereoError::Perception(error))
-            if error.kind() == PerceptionErrorKind::InvalidValence =>
-        {
-            return Ok(Err(error))
-        }
         Err(error) => {
+            if let Some(valence) = invalid_valence(&error) {
+                return Ok(Err(valence.clone()));
+            }
             return Err(interpret_error(
                 DiagnosticKind::Chemistry,
                 None,
                 "Cannot infer stereochemistry from the coordinates.",
             )
-            .with_source(error))
+            .with_source(error));
         }
     };
     Ok(Ok(inferred
@@ -1466,8 +1472,18 @@ pub(super) fn molfile_coordinate_stereo(
         .collect()))
 }
 
+/// The valence perception failure that stopped a stereo kernel, when that
+/// is why `error` failed: a valence outside the coordinate-stereo model.
+fn invalid_valence(error: &ChemistryError) -> Option<&ChemistryError> {
+    if !matches!(error.kind(), ChemistryErrorKind::Perception) {
+        return None;
+    }
+    let perception = std::error::Error::source(error)?.downcast_ref::<ChemistryError>()?;
+    matches!(perception.kind(), ChemistryErrorKind::InvalidValence(_)).then_some(perception)
+}
+
 fn canonicalization_error_location(
-    error: &MarkError,
+    error: &ChemistryError,
     atom_lines: &[SourceLocation],
     bond_lines: &[SourceLocation],
 ) -> Option<SourceLocation> {

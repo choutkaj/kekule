@@ -580,7 +580,8 @@ impl<R: Read + Seek> TrrReader<R> {
         if decoded.header.has_forces() {
             data = data.with_forces(forces);
         }
-        data.fill(self.topology(), destination).map_err(Into::into)
+        data.fill(self.topology(), destination)
+            .map_err(TrajectoryIoError::invalid_geometry)
     }
 
     pub(super) fn position(

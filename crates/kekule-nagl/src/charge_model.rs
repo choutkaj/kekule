@@ -1,8 +1,7 @@
 //! [`NaglModel`] as a [`ChargeModel`] of Kekule's charge contract, and the
 //! origin detail of its charges.
-use kekule::charges::{
-    ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges,
-};
+use kekule::charges::{ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
+use kekule::diagnostics::ChemistryError;
 use kekule::topology::Molecule;
 
 use crate::{ModelIdentity, NaglCharges, NaglModel, NaglSource};
@@ -73,15 +72,18 @@ impl NaglCharges {
 /// The model is named `openff.nagl`, needs no coordinates, and gives the
 /// molecule the [`ChargeOrigin`] of its [`NaglOrigin`].
 /// [`kekule::charges::assign`] charges each unique molecule once. A molecule
-/// the model cannot charge fails as [`ChargeError::Model`] naming it, with
-/// the [`crate::NaglError`] as the source.
+/// the model cannot charge fails as a [`ChemistryError`] of kind
+/// [`ChargeModel`](kekule::diagnostics::ChemistryErrorKind::ChargeModel)
+/// naming it, with the [`crate::NaglError`] as the source.
 impl ChargeModel for NaglModel {
     fn name(&self) -> ChargeModelName {
         NAME
     }
 
-    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
-        let assigned = self.assign_charges(molecule).map_err(ChargeError::model)?;
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
+        let assigned = self
+            .assign_charges(molecule)
+            .map_err(ChemistryError::charge_model)?;
         let origin = ChargeOrigin::from(assigned.origin());
         Ok(MoleculeCharges::new(assigned.charges, origin))
     }

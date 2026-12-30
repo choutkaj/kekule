@@ -9,10 +9,11 @@ use crate::algorithms::{
     compute_ring_membership, coordinates_are_planar, double_bond_geometry_is_supported,
     tetrahedral_orientation_from_points,
 };
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind, EditError, EditErrorKind};
 use crate::math::{Point3, Vector3};
+use crate::molecule::RingMembership;
 use crate::molecule::*;
-use crate::molecule::{RingMembership, StereoValidationError};
-use crate::topology::{Topology, TopologyEditError};
+use crate::topology::Topology;
 
 /// A stereo mark a source states on a bond, drawn from `from`, one of its
 /// atoms.
@@ -91,14 +92,16 @@ pub enum BondMarkKind {
 ///
 /// # Errors
 ///
-/// [`MarkError`] with every mark that names a missing bond, starts at an
-/// atom off its bond, conflicts at a double bond's endpoint, or is not
-/// supported, or with every violation of the stereo `molecule` holds.
+/// A [`ChemistryError`] of kind
+/// [`StereoMarks`](ChemistryErrorKind::StereoMarks) with every mark that
+/// names a missing bond, starts at an atom off its bond, conflicts at a
+/// double bond's endpoint, or is not supported, or with every violation of
+/// the stereo `molecule` holds.
 pub fn stereo_from_marks(
     molecule: &Topology,
     positions: Option<&dyn AtomPositionSource>,
     marks: &[BondMark],
-) -> Result<MarkedStereo, MarkError> {
+) -> Result<MarkedStereo, ChemistryError> {
     let graph = molecule.graph();
     crate::molecule::validate_represented_stereo(graph).map_err(source_validation_error)?;
     validate_source_stereo_marks(graph, marks)?;
@@ -162,7 +165,7 @@ pub fn stereo_from_marks(
         &mut warnings,
     );
     if !issues.is_empty() {
-        return Err(MarkError { issues });
+        return Err(mark_error(issues));
     }
     for element in &mut elements {
         graph.canonicalize_stereo_element(element);
@@ -236,7 +239,7 @@ pub(crate) fn molfile_double_bond_geometry_marks(
 fn validate_source_stereo_marks(
     molecule: &Graph,
     source_marks: &[BondMark],
-) -> Result<(), MarkError> {
+) -> Result<(), ChemistryError> {
     let issues = source_marks
         .iter()
         .filter_map(|mark| match molecule.bond(mark.bond) {
@@ -253,18 +256,20 @@ fn validate_source_stereo_marks(
     if issues.is_empty() {
         Ok(())
     } else {
-        Err(MarkError { issues })
+        Err(mark_error(issues))
     }
 }
 
-fn source_validation_error(error: StereoValidationError) -> MarkError {
-    MarkError {
-        issues: error
-            .violations
-            .into_iter()
+fn source_validation_error(error: EditError) -> ChemistryError {
+    let issues = match error.kind() {
+        EditErrorKind::InvalidStereo(violations) => violations
+            .iter()
+            .cloned()
             .map(MarkIssue::InvalidStereo)
             .collect(),
-    }
+        _ => Vec::new(),
+    };
+    mark_error(issues)
 }
 
 /// Wedge assembly ignores the order of the marked bond. Parsers reject a
@@ -1703,26 +1708,28 @@ pub enum MarkIssue {
     },
     /// The stereo the molecule already holds is invalid.
     InvalidStereo(StereoViolation),
-    /// A reader could not add a decoded element to its draft; see the
-    /// source.
-    CouldNotCreateStereoElement(TopologyEditError),
 }
 
-/// The marks [`stereo_from_marks`] cannot read.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MarkError {
-    /// Every issue, the first in [`Display`](std::fmt::Display).
-    pub issues: Vec<MarkIssue>,
+/// The marks [`stereo_from_marks`] cannot read, as a [`ChemistryError`]
+/// whose message writes the first issue.
+fn mark_error(issues: Vec<MarkIssue>) -> ChemistryError {
+    let message = match issues.first() {
+        None => "The source stereo cannot be represented.".to_owned(),
+        Some(issue) => issue.to_string(),
+    };
+    ChemistryError::new(ChemistryErrorKind::StereoMarks(issues), message)
 }
 
-/// Writes the first issue; [`Self::issues`] holds them all.
-impl fmt::Display for MarkError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.issues.first() {
-            None => formatter.write_str("The source stereo cannot be represented."),
-            Some(issue) => write!(formatter, "{issue}"),
-        }
-    }
+/// A reader could not add a decoded stereo element to its draft; `error`
+/// says why.
+pub(crate) fn could_not_create_stereo_element(
+    error: impl std::error::Error + Send + Sync + 'static,
+) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Edit,
+        "Cannot create the stereo element.",
+    )
+    .with_source(error)
 }
 
 impl fmt::Display for MarkIssue {
@@ -1741,14 +1748,13 @@ impl fmt::Display for MarkIssue {
                 mark_count,
             } => write!(
                 f,
-                "{} has {mark_count} conflicting directional marks next to the double {double_bond}.",
-                crate::diagnostics::Capitalized(endpoint)
+                "Atom {} has {mark_count} conflicting directional marks next to the double {double_bond}.",
+                endpoint.index()
             ),
             Self::UnsupportedSourceBondMark { bond, kind } => {
                 write!(f, "The {} on {bond} is not supported.", mark_name(*kind))
             }
             Self::InvalidStereo(issue) => write!(f, "{issue}"),
-            Self::CouldNotCreateStereoElement(_) => f.write_str("Cannot create the stereo element."),
         }
     }
 }
@@ -1766,20 +1772,19 @@ fn mark_name(kind: BondMarkKind) -> &'static str {
     }
 }
 
-/// The source is the editor error of the first issue, when that issue
-/// failed to create a stereo element.
-impl std::error::Error for MarkError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self.issues.first() {
-            Some(MarkIssue::CouldNotCreateStereoElement(error)) => Some(error),
-            _ => None,
-        }
+/// The issues of a [`StereoMarks`](ChemistryErrorKind::StereoMarks) error,
+/// or none.
+fn mark_issues(error: &ChemistryError) -> &[MarkIssue] {
+    match error.kind() {
+        ChemistryErrorKind::StereoMarks(issues) => issues,
+        _ => &[],
     }
 }
 
-impl MarkError {
+impl ChemistryError {
+    /// The first atom a stereo-mark issue names.
     pub(crate) fn atom_location_hint(&self) -> Option<AtomIndex> {
-        self.issues.iter().find_map(|issue| match issue {
+        mark_issues(self).iter().find_map(|issue| match issue {
             MarkIssue::InvalidSourceBondMarkEndpoint { from, .. } => Some(*from),
             MarkIssue::AmbiguousDirectionalBondMarks { endpoint, .. } => Some(*endpoint),
             MarkIssue::InvalidStereo(
@@ -1795,8 +1800,9 @@ impl MarkError {
         })
     }
 
+    /// The first bond a stereo-mark issue names.
     pub(crate) fn bond_location_hint(&self) -> Option<BondIndex> {
-        self.issues.iter().find_map(|issue| match issue {
+        mark_issues(self).iter().find_map(|issue| match issue {
             MarkIssue::MissingSourceBondMark { bond }
             | MarkIssue::InvalidSourceBondMarkEndpoint { bond, .. }
             | MarkIssue::UnsupportedSourceBondMark { bond, .. } => Some(*bond),

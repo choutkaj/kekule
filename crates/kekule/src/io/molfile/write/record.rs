@@ -16,7 +16,7 @@ use crate::structure::StructureView;
 use crate::topology::{AtomIndex, BondIndex, Topology};
 use crate::units::ANGSTROM_PER_NM;
 
-use crate::diagnostics::{Capitalized, FormatError};
+use crate::diagnostics::FormatError;
 use crate::io::molfile::document::{MolfileBondStereo, MolfileStereoGroupKind};
 use crate::io::molfile::interpret::{
     materialize_molfile_stereo_hydrogens, molfile_coordinate_double_bonds,
@@ -178,7 +178,7 @@ impl<'a> MolfileRecord<'a> {
             let position = structure
                 .position(id)
                 .ok_or_else(|| {
-                    MOLFILE_WRITE.invalid_structure(format!("{} has no position.", Capitalized(id)))
+                    MOLFILE_WRITE.invalid_structure(format!("Atom {} has no position.", id.index()))
                 })?
                 .scaled(ANGSTROM_PER_NM);
             // V2000 has four-place fixed-width fields. V3000 emits round-trip

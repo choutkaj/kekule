@@ -7,7 +7,7 @@ use crate::algorithms::{
     covalent_bonding_radius, is_metal, within_bonding_distance, COVALENT_BOND_TOLERANCE_ANGSTROM,
 };
 use crate::ccd::is_cysteine;
-use crate::diagnostics::Cancellation;
+use crate::diagnostics::{AnalysisError, Cancellation, EditError};
 use crate::fixed_u32_id::FixedId;
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::is_s_block_metal;
@@ -15,13 +15,15 @@ use crate::molecule::{BondOrder, Element, StereoCarrier, StereoElement, StereoEl
 use crate::parallel::Run;
 use crate::structure::{Geometry, Structure};
 use crate::topology::{
-    AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Topology, TopologyEditError,
-    TopologyEditor,
+    AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Topology, TopologyEditor,
 };
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 use crate::units::ANGSTROM_PER_NM;
 
 use super::{
-    Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut, AssemblyError,
+    error, Assembly, AssemblyBond, AssemblyCopy, AssemblyCorrespondence, AssemblyCut,
     AssemblyReport, AssemblyStereoLoss, AssemblyStructure,
 };
 
@@ -61,11 +63,11 @@ impl Assembly {
     ///
     /// # Errors
     ///
-    /// [`AssemblyError::NoAtoms`] when no listed chain has atoms in `structure`,
-    /// [`AssemblyError::RepeatedCopy`] when two copies of one chain would take
+    /// [`AnalysisErrorKind::NoAtoms`] when no listed chain has atoms in `structure`,
+    /// [`AnalysisErrorKind::RepeatedCopy`] when two copies of one chain would take
     /// the same identifiers, and the structure errors of taking the chains
-    /// and publishing the copies.
-    pub fn to_structure(&self, structure: &Structure) -> Result<AssemblyStructure, AssemblyError> {
+    /// and publishing the copies, as [`AnalysisErrorKind::AssemblyBuild`].
+    pub fn to_structure(&self, structure: &Structure) -> Result<AssemblyStructure, AnalysisError> {
         self.to_structure_with(structure, Run::default())
     }
 
@@ -73,23 +75,17 @@ impl Assembly {
     ///
     /// # Errors
     ///
-    /// As [`Self::to_structure`], and [`AssemblyError::Cancelled`] once
+    /// As [`Self::to_structure`], and [`AnalysisErrorKind::Cancelled`] once
     /// `run`'s cancellation is requested.
     pub fn to_structure_with(
         &self,
         structure: &Structure,
         run: Run<'_>,
-    ) -> Result<AssemblyStructure, AssemblyError> {
+    ) -> Result<AssemblyStructure, AnalysisError> {
         let cancellation = run.cancellation();
-        let cancelled = |source| AssemblyError::Cancelled {
-            assembly: self.id.clone(),
-            source,
-        };
-        let edit = |source| AssemblyError::Edit {
-            assembly: self.id.clone(),
-            source,
-        };
-        let edit_topology = |source: TopologyEditError| edit(source.into());
+        let cancelled = |source| error::cancelled(&self.id, source);
+        let edit = |source| error::build_failure(&self.id, source);
+        let edit_topology = |source: EditError| error::build_failure(&self.id, source);
         let topology = structure.shared_topology();
         let links = ChainLinks::of(&topology);
         let mut editor = TopologyEditor::new();
@@ -114,10 +110,7 @@ impl Assembly {
             }
             let selection =
                 AtomSelection::for_chains(Arc::clone(&topology), chains.iter().map(|(id, _)| *id))
-                    .map_err(|source| AssemblyError::Selection {
-                        assembly: self.id.clone(),
-                        source,
-                    })?;
+                    .map_err(|source| error::build_failure(&self.id, source))?;
             if selection.is_empty() {
                 continue;
             }
@@ -127,10 +120,7 @@ impl Assembly {
             } else {
                 structure
                     .subset(&selection)
-                    .map_err(|source| AssemblyError::Structure {
-                        assembly: self.id.clone(),
-                        source,
-                    })?
+                    .map_err(|source| error::build_failure(&self.id, source))?
             };
             let lost = if whole {
                 Vec::new()
@@ -158,10 +148,7 @@ impl Assembly {
                 for (chain, label) in &chains {
                     let named = copy_name(label, suffix.as_deref());
                     if !copies.insert((*chain, named.clone())) {
-                        return Err(AssemblyError::RepeatedCopy {
-                            assembly: self.id.clone(),
-                            chain: named,
-                        });
+                        return Err(error::repeated_copy(&self.id, &named));
                     }
                 }
                 let map = editor.append(part.topology()).map_err(edit_topology)?;
@@ -212,9 +199,7 @@ impl Assembly {
             }
         }
         if placed.is_empty() {
-            return Err(AssemblyError::NoAtoms {
-                assembly: self.id.clone(),
-            });
+            return Err(error::no_atoms(&self.id));
         }
         // Appending onto an empty draft numbers the copies' atoms densely and
         // deletes none, so the published copies keep the draft's indices.
@@ -299,7 +284,7 @@ impl Assembly {
         links: &ChainLinks,
         placed: &[PlacedCopy],
         editor: &mut TopologyEditor,
-    ) -> Result<Vec<AssemblyCut>, TopologyEditError> {
+    ) -> Result<Vec<AssemblyCut>, EditError> {
         let mut cut = Vec::new();
         for copy in placed {
             let operation = &self.generators[copy.generator].operations[copy.operation];
@@ -513,7 +498,7 @@ fn bond_disulfides(
     placed: &[PlacedCopy],
     copied: &Structure,
     editor: &mut TopologyEditor,
-) -> Result<Vec<[AtomIndex; 2]>, TopologyEditError> {
+) -> Result<Vec<[AtomIndex; 2]>, EditError> {
     let sulfur = Element::from_symbol("S").expect("sulfur");
     let mut sulfurs = Vec::<(usize, AtomIndex, Point3)>::new();
     for (index, copy) in placed.iter().enumerate() {

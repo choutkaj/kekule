@@ -9,7 +9,8 @@ use kekule::diagnostics::{Cancellation, TopologyMismatch};
 use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule_potentials::{
-    check_structure, ComponentKey, EvaluationError, MinimizationError, Potential, Sum, Workspace,
+    check_structure, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationError,
+    MinimizationErrorKind, Potential, Sum, Workspace,
 };
 
 use crate::support::{
@@ -121,19 +122,19 @@ fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     let view = other.as_structure_view();
-    let mismatch = EvaluationError::TopologyMismatch(TopologyMismatch::Structure);
-    assert_eq!(probe.evaluate(view).unwrap_err(), mismatch);
-    assert_eq!(probe.energy(view).unwrap_err(), mismatch);
+    let mismatch = EvaluationErrorKind::TopologyMismatch(TopologyMismatch::Structure);
+    assert_eq!(probe.evaluate(view).unwrap_err().kind(), &mismatch);
+    assert_eq!(probe.energy(view).unwrap_err().kind(), &mismatch);
     assert_eq!(
         probe
             .evaluate_into(view, &mut Workspace::new())
-            .unwrap_err(),
-        mismatch
+            .unwrap_err()
+            .kind(),
+        &mismatch
     );
-    assert_eq!(
-        check_structure(probe.topology(), view).unwrap_err(),
-        mismatch
-    );
+    let error = check_structure(probe.topology(), view).unwrap_err();
+    assert_eq!(error.kind(), &mismatch);
+    assert_eq!(error.to_string(), TopologyMismatch::Structure.to_string());
 
     let mut boxed = structure.clone();
     let edges = Vector3::new(3.0, 3.0, 3.0);
@@ -141,12 +142,12 @@ fn entry_points_check_the_layout_and_the_cell_before_the_potential_computes() {
     boxed.geometry_mut().set_cell(Some(cell));
     let view = boxed.as_structure_view();
     assert_eq!(
-        probe.evaluate(view).unwrap_err(),
-        EvaluationError::UnsupportedPeriodicCell
+        probe.evaluate(view).unwrap_err().kind(),
+        &EvaluationErrorKind::UnsupportedPeriodicCell
     );
     assert_eq!(
-        probe.energy(view).unwrap_err(),
-        EvaluationError::UnsupportedPeriodicCell
+        probe.energy(view).unwrap_err().kind(),
+        &EvaluationErrorKind::UnsupportedPeriodicCell
     );
     assert_eq!(calls.compute.load(Ordering::Relaxed), 0);
     assert_eq!(calls.compute_energy.load(Ordering::Relaxed), 0);
@@ -205,14 +206,14 @@ fn an_evaluation_under_a_run_matches_and_can_be_cancelled() {
     let error = potential
         .evaluate_into_with(view, &mut workspace, run)
         .unwrap_err();
-    assert!(matches!(error, EvaluationError::Cancelled(_)));
+    assert_eq!(error.kind(), &EvaluationErrorKind::Cancelled);
     assert_eq!(error, error.clone());
     assert_eq!(error.to_string(), "The evaluation stopped.");
     assert!(error.source().is_some());
-    assert!(matches!(
-        MinimizationError::from(error),
-        MinimizationError::Cancelled(_)
-    ));
+    assert_eq!(
+        MinimizationError::from(error).kind(),
+        &MinimizationErrorKind::Cancelled
+    );
 }
 
 #[test]
@@ -279,8 +280,8 @@ fn entry_points_reject_a_gradient_of_another_count() {
     let error = potential
         .evaluate_into(structure.as_structure_view(), &mut Workspace::new())
         .unwrap_err();
-    match error {
-        EvaluationError::GradientCountMismatch(mismatch) => {
+    match error.kind() {
+        EvaluationErrorKind::LengthMismatch(mismatch) => {
             assert_eq!(
                 mismatch.to_string(),
                 kekule::diagnostics::LengthMismatch::new(

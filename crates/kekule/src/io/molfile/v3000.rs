@@ -672,7 +672,11 @@ fn parse_v3000_collection(
                     DiagnosticKind::Inconsistent,
                     &format!(
                         "The stereo group {name:?} declares {} but lists {}.",
-                        crate::diagnostics::counted(count, "atom", "atoms"),
+                        format_args!(
+                            "{} {}",
+                            crate::diagnostics::Count(count),
+                            if count == 1 { "atom" } else { "atoms" }
+                        ),
                         members.len()
                     ),
                 ));

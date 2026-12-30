@@ -124,9 +124,9 @@ structure is evaluated) and the topology's atom properties, and fails when
 the key is in both or in neither. Atoms without a value never match.
 
 Terms marked *structure* and `within` need coordinates and fail with
-`SelectEvaluateError::RequiresStructure` when evaluated against a topology
+`AnalysisErrorKind::RequiresStructure` when evaluated against a topology
 alone. Chemistry terms read the perception the evaluation options supply and
-fail with `SelectEvaluateError::MissingPerception` when there is none or it
+fail with `AnalysisErrorKind::MissingPerception` when there is none or it
 was computed for a topology of another layout; evaluation never perceives.
 
 ## Operators
@@ -166,7 +166,7 @@ A resolver returns atoms of the evaluated topology, or points, for spatial
 queries across objects: `within 4 of #2` evaluated on one object can measure
 against another object's coordinates. Points are accepted only as the
 reference of `within`. Evaluating a host term without a resolver fails with
-`SelectEvaluateError::NoResolver`.
+`AnalysisErrorKind::NoResolver`.
 
 A `within` reference that is not a host term, such as `ligand` in
 `within 5 of ligand`, selects atoms of the evaluated structure, and a resolver
@@ -198,8 +198,8 @@ Parse errors are `diagnostics::FormatError` values of format
 `Format::Selection`, kind `Syntax`, `InvalidValue`, or `Limit`, carrying the
 byte span of the offending text (`FormatError::span`) and its line and
 column. `SelectParseOptions` bounds the text length and the nesting depth.
-Evaluation errors are `select::SelectEvaluateError`, which names the failing
-term and its span.
+Evaluation errors are `diagnostics::AnalysisError` values, which name the
+failing term; `AnalysisError::span` gives its span.
 
 ## Conformance
 

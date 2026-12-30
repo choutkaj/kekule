@@ -1,10 +1,11 @@
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::ChemistryErrorKind;
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::molecule::{BondOrder, Perception};
+use crate::perception::PerceptionStep;
 use crate::perception::{
     aromaticity as aromaticity_api, aromaticity::AromaticityOptions, rings as rings_api,
     rings::RingPerceptionOptions, valence as valence_api,
 };
-use crate::perception::{PerceptionError, PerceptionErrorKind, PerceptionStep};
 use crate::smiles as smiles_api;
 use crate::test_fixtures::{carbon, read_smiles, ring_molecule, CanonicalizeFixture};
 use crate::topology::AtomIndex;
@@ -145,10 +146,7 @@ fn ring_input_and_work_limits_return_actionable_errors() {
             .expect_err("configured ring resource limit should fail");
         assert_eq!(
             error,
-            PerceptionError::limit(
-                PerceptionStep::Rings,
-                LimitExceeded::new(expected.0, expected.2, expected.1)
-            )
+            PerceptionStep::Rings.limit(LimitExceeded::new(expected.0, expected.2, expected.1))
         );
         assert!(perception
             .rings()
@@ -185,7 +183,7 @@ fn symmetric_cage_returns_named_candidate_limit_error() {
     .expect_err("symmetric cage should hit candidate limit");
     assert!(matches!(
         error.kind(),
-        PerceptionErrorKind::LimitExceeded(limit)
+        ChemistryErrorKind::Limit(limit)
             if limit.resource() == Resource::CandidateCycles && limit.observed() > limit.limit()
     ));
     assert!(perception
@@ -316,10 +314,7 @@ fn focused_ring_resource_errors_are_transactional() {
     let mut molecule_perception = Perception::empty(&molecule);
     let error = rings_api::perceive_rings(&molecule, &mut molecule_perception, ring_options)
         .expect_err("ring limit should fail focused perception");
-    assert!(matches!(
-        error.kind(),
-        PerceptionErrorKind::LimitExceeded(_)
-    ));
+    assert!(matches!(error.kind(), ChemistryErrorKind::Limit(_)));
     assert_eq!(molecule, original);
     assert_eq!(molecule_perception, Perception::empty(&molecule));
 
@@ -340,7 +335,9 @@ fn focused_ring_resource_errors_are_transactional() {
         },
     )
     .expect_err("aromaticity should propagate ring limit");
-    assert!(error.step() == PerceptionStep::Rings);
+    assert!(error
+        .to_string()
+        .starts_with("Ring perception exceeded its "));
 }
 
 #[test]

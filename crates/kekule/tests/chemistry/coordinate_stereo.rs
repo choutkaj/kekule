@@ -1,6 +1,7 @@
 //! Stereo inferred from positions, and represented stereo restated from them
 //! with its enhanced stereo groups kept.
 
+use kekule::diagnostics::ChemistryErrorKind;
 use kekule::math::Point3;
 use kekule::perception::Perception;
 use kekule::stereo::cleanup::detect_stereo_candidates;
@@ -10,7 +11,7 @@ use kekule::stereo::coordinates::{
 };
 use kekule::stereo::{
     DoubleBondOrientation, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
-    StereoError, StereoGroup, StereoGroupKind, TetrahedralOrientation,
+    StereoGroup, StereoGroupKind, TetrahedralOrientation,
 };
 use kekule::structure::Positions;
 use kekule::topology::AtomIndex;
@@ -283,8 +284,10 @@ fn stating_is_transactional_on_mismatched_positions() {
     )
     .unwrap_err();
 
+    // Not a failure to add a perceived stereo element.
     assert!(
-        !matches!(error, StereoError::CouldNotCreateElement(_)),
+        !(matches!(error.kind(), ChemistryErrorKind::Edit)
+            && error.to_string() == "Cannot add a stereo element perceived from coordinates."),
         "{error:?}"
     );
     assert_eq!(molecule, before);

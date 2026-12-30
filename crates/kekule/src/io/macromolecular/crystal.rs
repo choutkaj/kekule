@@ -16,8 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::cif::MmcifBlock;
-use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOperation};
-use crate::diagnostics::FormatError;
+use crate::crystal::{Crystal, SpaceGroup, SymmetryCopy, SymmetryOperation};
+use crate::diagnostics::{FormatError, GeometryErrorKind};
 use crate::math::{CellParameters, Matrix3, PeriodicCell, Point3, Vector3};
 use crate::provenance::SymmetryLink;
 use crate::units::{Length, ANGSTROM_PER_NM, NM_PER_ANGSTROM};
@@ -509,12 +509,13 @@ fn read_crystal(
     }
     match Crystal::new(cell, space_group) {
         Ok(crystal) => Some(crystal),
-        Err(CrystalError::CellContradictsSpaceGroup { operation }) => {
-            issue(CrystalFinding::CellContradictsSpaceGroup { operation });
-            None
-        }
-        Err(_) => {
-            issue(CrystalFinding::CellInvalid);
+        Err(error) => {
+            issue(match *error.kind() {
+                GeometryErrorKind::CellContradictsSpaceGroup { operation } => {
+                    CrystalFinding::CellContradictsSpaceGroup { operation }
+                }
+                _ => CrystalFinding::CellInvalid,
+            });
             None
         }
     }

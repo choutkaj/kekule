@@ -8,7 +8,7 @@ use kekule::math::Vector3;
 use kekule::structure::StructureView;
 use kekule::topology::AtomIndex;
 
-use crate::potential::{max_norm, EvaluationError};
+use crate::potential::{max_norm, EvaluationError, EvaluationErrorKind};
 
 /// Reusable buffers for [`Potential::evaluate_into`](crate::Potential::evaluate_into).
 ///
@@ -176,19 +176,20 @@ pub(crate) fn check_gradient(
         return Err(count_mismatch(structure, gradient.len()));
     }
     if let Some(index) = gradient.iter().position(|g| !g.is_finite()) {
-        return Err(EvaluationError::NonFiniteGradient {
-            atom: AtomIndex::new(
-                u32::try_from(index).expect("atom positions fit the atom index width"),
-            ),
-        });
+        let atom =
+            AtomIndex::new(u32::try_from(index).expect("atom positions fit the atom index width"));
+        return Err(EvaluationError::new(
+            EvaluationErrorKind::NonFiniteGradient { atom },
+            format!("The gradient on {atom} is not finite."),
+        ));
     }
     Ok(())
 }
 
 fn count_mismatch(structure: StructureView<'_>, found: usize) -> EvaluationError {
-    EvaluationError::GradientCountMismatch(LengthMismatch::new(
-        Countable::Gradient,
-        structure.atom_count(),
-        found,
-    ))
+    let mismatch = LengthMismatch::new(Countable::Gradient, structure.atom_count(), found);
+    EvaluationError::new(
+        EvaluationErrorKind::LengthMismatch(mismatch),
+        mismatch.to_string(),
+    )
 }

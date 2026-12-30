@@ -16,7 +16,7 @@
 //!
 //! Each line search caps the largest atom displacement at
 //! [`MinimizeOptions::max_step`]. A trial whose coordinates are singular for the
-//! potential ([`EvaluationError::InvalidGeometry`]) is treated as an energy
+//! potential ([`EvaluationErrorKind::InvalidGeometry`]) is treated as an energy
 //! increase and the step is shortened; every other evaluation failure aborts.
 //! If a line search cannot reduce the energy, the curvature history is discarded
 //! and a steepest-descent step is tried before reporting
@@ -35,11 +35,12 @@ use std::sync::Arc;
 use kekule::diagnostics::{Cancelled, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
 use kekule::parallel::{Progress, Run};
-use kekule::structure::{DenseArrayError, Positions, Structure, StructureError, StructureView};
+use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 
-use crate::{Energy, Evaluation, EvaluationError, Potential, Workspace};
+use crate::error::error_type;
+use crate::{Energy, Evaluation, EvaluationError, EvaluationErrorKind, Potential, Workspace};
 
 const ARMIJO: f64 = 1e-4;
 const CURVATURE: f64 = 0.9;
@@ -145,7 +146,12 @@ impl MinimizationScope {
             force_constant,
         } in &self.restraints
         {
-            let invalid = |problem| MinimizationError::InvalidRestraint { atom, problem };
+            let invalid = |problem| {
+                MinimizationError::new(
+                    MinimizationErrorKind::InvalidRestraint { atom, problem },
+                    format!("The position restraint on {atom} is unusable. {problem}"),
+                )
+            };
             if atom.index() >= self.moving.topology().atom_count() {
                 return Err(invalid(RestraintProblem::UnknownAtom));
             }
@@ -241,8 +247,8 @@ impl Minimization {
     ///
     /// # Errors
     ///
-    /// [`MinimizationError::TopologyMismatch`] if `source` does not share
-    /// the minimized topology layout, and [`MinimizationError::Position`] if
+    /// [`MinimizationErrorKind::TopologyMismatch`] if `source` does not share
+    /// the minimized topology layout, and [`MinimizationErrorKind::Geometry`] if
     /// the coordinates cannot be stored.
     pub fn to_structure(&self, source: StructureView<'_>) -> Result<Structure, MinimizationError> {
         if !self
@@ -250,13 +256,15 @@ impl Minimization {
             .topology()
             .shares_layout(source.topology())
         {
-            return Err(MinimizationError::TopologyMismatch(
+            return Err(MinimizationError::topology_mismatch(
                 TopologyMismatch::Structure,
             ));
         }
         let mut structure = source.to_structure();
         let mut geometry = structure.geometry_mut();
-        geometry.set_positions(self.positions.values())?;
+        geometry
+            .set_positions(self.positions.values())
+            .map_err(MinimizationError::geometry)?;
         geometry.take_velocities();
         geometry.take_forces();
         Ok(structure)
@@ -272,19 +280,19 @@ impl Minimization {
 ///
 /// # Errors
 ///
-/// - [`MinimizationError::InvalidOptions`] if `options` are unusable: a
+/// - [`MinimizationErrorKind::InvalidOption`] if `options` are unusable: a
 ///   gradient tolerance or maximum step that is not finite and positive, or a
 ///   zero memory or line-search evaluation limit.
-/// - [`MinimizationError::TopologyMismatch`] if their scope does not share
+/// - [`MinimizationErrorKind::TopologyMismatch`] if their scope does not share
 ///   the layout of `structure`.
-/// - [`MinimizationError::InvalidRestraint`] if a restraint of the scope
+/// - [`MinimizationErrorKind::InvalidRestraint`] if a restraint of the scope
 ///   names an atom outside its topology, has a reference that is not finite,
 ///   or a force constant that is not finite and non-negative.
-/// - [`MinimizationError::Evaluation`] if the initial evaluation fails, or a
+/// - [`MinimizationErrorKind::Evaluation`] if the initial evaluation fails, or a
 ///   trial fails for a reason other than singular geometry.
-/// - [`MinimizationError::NumericalFailure`] if finite evaluations cannot
+/// - [`MinimizationErrorKind::NumericalFailure`] if finite evaluations cannot
 ///   produce a representable descent step.
-/// - [`MinimizationError::Position`] or [`MinimizationError::Geometry`] if
+/// - [`MinimizationErrorKind::Position`] or [`MinimizationErrorKind::Geometry`] if
 ///   trial coordinates cannot be stored.
 pub fn minimize<P: Potential + ?Sized>(
     potential: &P,
@@ -316,7 +324,7 @@ pub fn minimize<P: Potential + ?Sized>(
 ///
 /// # Errors
 ///
-/// As [`minimize`], and [`MinimizationError::Cancelled`] once `run`'s
+/// As [`minimize`], and [`MinimizationErrorKind::Cancelled`] once `run`'s
 /// cancellation is requested.
 pub fn minimize_with<P: Potential + ?Sized>(
     potential: &P,
@@ -335,7 +343,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
         }
     };
     if !scope.moving.topology().shares_layout(structure.topology()) {
-        return Err(MinimizationError::TopologyMismatch(
+        return Err(MinimizationError::topology_mismatch(
             TopologyMismatch::Selection,
         ));
     }
@@ -361,7 +369,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
     let status = loop {
         let max_gradient = max_atom_norm(&current.gradient);
         if !max_gradient.is_finite() {
-            return Err(MinimizationError::NumericalFailure(
+            return Err(MinimizationError::numerical_failure(
                 NumericalFailure::MaxGradientNorm,
             ));
         }
@@ -379,14 +387,14 @@ pub fn minimize_with<P: Potential + ?Sized>(
             direction = current.gradient.iter().map(|g| -g).collect();
             slope = dot(&current.gradient, &direction);
             if !(slope.is_finite() && slope < 0.0) {
-                return Err(MinimizationError::NumericalFailure(
+                return Err(MinimizationError::numerical_failure(
                     NumericalFailure::SteepestDescentSlope,
                 ));
             }
         }
         let alpha_max = limits.max_step / max_atom_norm(&direction);
         if !(alpha_max.is_finite() && alpha_max > 0.0) {
-            return Err(MinimizationError::NumericalFailure(
+            return Err(MinimizationError::numerical_failure(
                 NumericalFailure::StepLengthBound,
             ));
         }
@@ -488,18 +496,18 @@ fn validate(options: &MinimizeOptions) -> Result<Limits, MinimizationError> {
     let gradient_tolerance = options.gradient_tolerance;
     let max_step = options.max_step.as_nm();
     if !(gradient_tolerance.is_finite() && gradient_tolerance > 0.0) {
-        return Err(MinimizationError::InvalidOptions(
+        return Err(MinimizationError::invalid_option(
             MinimizeOption::GradientTolerance,
         ));
     }
     if !(max_step.is_finite() && max_step > 0.0) {
-        return Err(MinimizationError::InvalidOptions(MinimizeOption::MaxStep));
+        return Err(MinimizationError::invalid_option(MinimizeOption::MaxStep));
     }
     if options.memory == 0 {
-        return Err(MinimizationError::InvalidOptions(MinimizeOption::Memory));
+        return Err(MinimizationError::invalid_option(MinimizeOption::Memory));
     }
     if options.max_line_search_evaluations == 0 {
-        return Err(MinimizationError::InvalidOptions(
+        return Err(MinimizationError::invalid_option(
             MinimizeOption::MaxLineSearchEvaluations,
         ));
     }
@@ -586,7 +594,7 @@ impl Objective {
         }
         let objective = energy.total().as_kj_per_mol() + restraint_energy;
         if !objective.is_finite() {
-            return Err(EvaluationError::NonFiniteEnergy);
+            return Err(EvaluationError::non_finite_energy());
         }
         Ok(Point {
             x,
@@ -686,10 +694,12 @@ impl<P: Potential + ?Sized> Search<'_, P> {
         if x == from.x {
             return Ok(None);
         }
-        let positions = Positions::from_nm(self.objective.positions(&x))?;
+        let positions = Positions::from_nm(self.objective.positions(&x))
+            .map_err(MinimizationError::position)?;
         self.trial
             .geometry_mut()
-            .set_positions(positions.values())?;
+            .set_positions(positions.values())
+            .map_err(MinimizationError::geometry)?;
         let view = self.trial.as_structure_view();
         self.run.check()?;
         self.evaluations += 1;
@@ -897,11 +907,19 @@ impl fmt::Display for NumericalFailure {
     }
 }
 
-/// A minimization that could not run or could not continue.
-#[derive(Debug, Clone, PartialEq)]
-pub enum MinimizationError {
+error_type!(
+    /// A minimization that could not run or could not continue.
+    /// [`kind`](MinimizationError::kind) classifies what a caller can act on,
+    /// the `Display` text is the message, and `source()` is the typed cause.
+    MinimizationError,
+    MinimizationErrorKind
+);
+
+/// What stopped a minimization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MinimizationErrorKind {
     /// An option has an unusable value.
-    InvalidOptions(MinimizeOption),
+    InvalidOption(MinimizeOption),
     /// A position restraint is unusable.
     InvalidRestraint {
         /// The restrained atom.
@@ -912,8 +930,8 @@ pub enum MinimizationError {
     /// Finite evaluations cannot produce a representable descent step.
     NumericalFailure(NumericalFailure),
     /// The initial evaluation failed, or a trial failed for a reason other
-    /// than singular geometry.
-    Evaluation(Box<EvaluationError>),
+    /// than singular geometry; the source is the [`EvaluationError`].
+    Evaluation,
     /// The moving atoms of a [`MinimizationScope`]
     /// ([`TopologyMismatch::Selection`]) do not share the minimized
     /// structure's topology layout, or the view given to
@@ -921,71 +939,78 @@ pub enum MinimizationError {
     /// not share the minimized one.
     TopologyMismatch(TopologyMismatch),
     /// The minimized structure could not be built; see the source.
-    Geometry(StructureError),
+    Geometry,
     /// The positions could not be updated; see the source.
-    Position(Box<DenseArrayError>),
+    Position,
     /// The run's [`Cancellation`](kekule::diagnostics::Cancellation) stopped
-    /// [`minimize_with`].
-    Cancelled(Cancelled),
+    /// [`minimize_with`]; the source is the [`Cancelled`] value.
+    Cancelled,
 }
 
-impl fmt::Display for MinimizationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidOptions(option) => write!(f, "{option}"),
-            Self::InvalidRestraint { atom, problem } => {
-                write!(f, "The position restraint on {atom} is unusable. {problem}")
-            }
-            Self::NumericalFailure(failure) => {
-                write!(f, "Cannot continue the minimization. {failure}")
-            }
-            Self::Evaluation(_) => f.write_str("Cannot evaluate the potential."),
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::Geometry(_) => f.write_str("Cannot build the minimized structure."),
-            Self::Position(_) => f.write_str("Cannot update the positions."),
-            Self::Cancelled(_) => f.write_str("The minimization stopped."),
-        }
+impl Eq for MinimizationError {}
+
+impl MinimizationError {
+    fn invalid_option(option: MinimizeOption) -> Self {
+        Self::new(
+            MinimizationErrorKind::InvalidOption(option),
+            option.to_string(),
+        )
+    }
+
+    fn numerical_failure(failure: NumericalFailure) -> Self {
+        Self::new(
+            MinimizationErrorKind::NumericalFailure(failure),
+            format!("Cannot continue the minimization. {failure}"),
+        )
+    }
+
+    fn topology_mismatch(mismatch: TopologyMismatch) -> Self {
+        Self::new(
+            MinimizationErrorKind::TopologyMismatch(mismatch),
+            mismatch.to_string(),
+        )
+    }
+
+    /// The minimized structure could not be built because of `source`.
+    fn geometry(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::new(
+            MinimizationErrorKind::Geometry,
+            "Cannot build the minimized structure.",
+        )
+        .with_source(source)
+    }
+
+    /// The positions could not be updated because of `source`.
+    fn position(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::new(
+            MinimizationErrorKind::Position,
+            "Cannot update the positions.",
+        )
+        .with_source(source)
     }
 }
 
-impl std::error::Error for MinimizationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Evaluation(error) => Some(error.as_ref()),
-            Self::Geometry(error) => Some(error),
-            Self::Position(error) => Some(error.as_ref()),
-            Self::Cancelled(cancelled) => Some(cancelled),
-            Self::InvalidOptions(_)
-            | Self::InvalidRestraint { .. }
-            | Self::NumericalFailure(_)
-            | Self::TopologyMismatch(_) => None,
-        }
-    }
-}
-
+/// A cancelled evaluation cancels the minimization; any other failure is
+/// the source of an [`Evaluation`](MinimizationErrorKind::Evaluation) error.
 impl From<EvaluationError> for MinimizationError {
     fn from(error: EvaluationError) -> Self {
-        match error {
-            EvaluationError::Cancelled(cancelled) => Self::Cancelled(cancelled),
-            error => Self::Evaluation(Box::new(error)),
+        if *error.kind() == EvaluationErrorKind::Cancelled {
+            return Self::from(Cancelled);
         }
-    }
-}
-
-impl From<StructureError> for MinimizationError {
-    fn from(error: StructureError) -> Self {
-        Self::Geometry(error)
-    }
-}
-
-impl From<DenseArrayError> for MinimizationError {
-    fn from(error: DenseArrayError) -> Self {
-        Self::Position(Box::new(error))
+        Self::new(
+            MinimizationErrorKind::Evaluation,
+            "Cannot evaluate the potential.",
+        )
+        .with_source(error)
     }
 }
 
 impl From<Cancelled> for MinimizationError {
     fn from(cancelled: Cancelled) -> Self {
-        Self::Cancelled(cancelled)
+        Self::new(
+            MinimizationErrorKind::Cancelled,
+            "The minimization stopped.",
+        )
+        .with_source(cancelled)
     }
 }

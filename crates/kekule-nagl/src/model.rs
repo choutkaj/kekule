@@ -1,11 +1,11 @@
 //! The model: bundle loading, lookup, and inference.
-use crate::error::{atom_list, capitalized};
 use crate::search::options;
 use crate::{bundle, config, features, network};
 use crate::{identity, Error, ErrorKind, NaglErrorKind, Result};
 use kekule::{
+    diagnostics::{ChemistryError, ChemistryErrorKind},
     molecule::Element,
-    perception::{prepare, Perceived, Perception, PreparationError, PreparationPolicy},
+    perception::{prepare, Perceived, Perception, PreparationPolicy},
     query::QueryGraph,
     smarts,
     substructure::PreparedTarget,
@@ -108,14 +108,16 @@ pub(crate) fn prepare_molecule(molecule: Molecule<'_>) -> Result<Prepared> {
     })
 }
 
-fn preparation_error(error: PreparationError) -> Error {
-    match error {
-        PreparationError::ImplicitHydrogens(_) | PreparationError::Radicals(_) => {
-            let atoms = error.atoms().to_vec();
-            Error::new(ErrorKind::UnsupportedMolecule, &error).with_atoms(atoms)
+fn preparation_error(error: ChemistryError) -> Error {
+    let atoms = match error.kind() {
+        ChemistryErrorKind::ImplicitHydrogens(atoms) | ChemistryErrorKind::Radicals(atoms) => {
+            atoms.to_vec()
         }
-        _ => Error::chemistry("Cannot prepare the molecule.", error),
-    }
+        _ => return Error::chemistry("Cannot prepare the molecule.", error),
+    };
+    // The failure displays transparently; these kinds have no cause, so
+    // neither has the wrapper.
+    Error::new(ErrorKind::UnsupportedMolecule, &error).with_atoms(atoms)
 }
 
 // OpenFF Toolkit's Molecule representation does not retain isotopic masses.
@@ -152,24 +154,8 @@ pub(crate) fn lookup_molecule(input: Molecule<'_>) -> Result<Prepared> {
         .molecule(0)
         .expect("a copy of one molecule is one molecule");
     // The copy's atoms are numbered from 0; failures name the input's.
-    let (topology, perception) = prepare(molecule, policy()).map_err(|error| {
-        let named = |atoms: &[AtomIndex]| -> Box<[AtomIndex]> {
-            atoms
-                .iter()
-                .map(|atom| input.atoms()[atom.index()])
-                .collect()
-        };
-        preparation_error(match error {
-            PreparationError::ImplicitHydrogens(atoms) => {
-                PreparationError::ImplicitHydrogens(named(&atoms))
-            }
-            PreparationError::Radicals(atoms) => PreparationError::Radicals(named(&atoms)),
-            PreparationError::Perception(error) => {
-                PreparationError::Perception(error.mapped(input.atoms(), input.bonds()))
-            }
-            other => other,
-        })
-    })?;
+    let (topology, perception) = prepare(molecule, policy())
+        .map_err(|error| preparation_error(error.mapped(input.atoms(), input.bonds())))?;
     Ok(Prepared {
         topology,
         perception,
@@ -401,7 +387,7 @@ impl NaglModel {
     /// - [`NaglErrorKind::Chemistry`] if perceiving the private copy fails.
     /// - [`NaglErrorKind::Identity`] or [`NaglErrorKind::Model`] if a lookup hit
     ///   cannot be mapped onto its entry.
-    /// - [`NaglErrorKind::ResourceLimit`] if a bounded search exceeds its limit.
+    /// - [`NaglErrorKind::Limit`] if a bounded search exceeds its limit.
     /// - [`NaglErrorKind::Charges`] if charge equilibration is singular or yields
     ///   nonfinite charges.
     pub fn assign_charges(&self, molecule: Molecule<'_>) -> Result<NaglCharges> {
@@ -501,12 +487,12 @@ impl NaglModel {
                 match elements.as_slice() {
                     [element] => format!(
                         "The NAGL model does not support element {element} of {}.",
-                        atom_list(&atoms)
+                        atom_phrase(&atoms, false)
                     ),
                     [rest @ .., last] => format!(
                         "The NAGL model does not support elements {} and {last} of {}.",
                         rest.join(", "),
-                        atom_list(&atoms)
+                        atom_phrase(&atoms, false)
                     ),
                     [] => unreachable!("atoms outside the domain have elements"),
                 },
@@ -534,7 +520,7 @@ impl NaglModel {
                 NaglErrorKind::UnsupportedMolecule,
                 format!(
                     "{} {} a pattern the NAGL model excludes.",
-                    capitalized(&atom_list(&atoms)),
+                    atom_phrase(&atoms, true),
                     if atoms.len() == 1 { "matches" } else { "match" }
                 ),
             )
@@ -579,6 +565,22 @@ fn normalize_charges(
         source,
         model: model.clone(),
     })
+}
+
+/// Names atoms in a message, such as `atoms 3, 5 and 7`, or `Atoms 3, 5
+/// and 7` to start a sentence.
+fn atom_phrase(atoms: &[AtomIndex], sentence_start: bool) -> String {
+    let ids: Vec<_> = atoms.iter().map(|atom| atom.index().to_string()).collect();
+    let phrase = match ids.as_slice() {
+        [] => "no atoms".to_owned(),
+        [only] => format!("atom {only}"),
+        [rest @ .., last] => format!("atoms {} and {last}", rest.join(", ")),
+    };
+    if sentence_start {
+        phrase[..1].to_uppercase() + &phrase[1..]
+    } else {
+        phrase
+    }
 }
 
 #[cfg(test)]

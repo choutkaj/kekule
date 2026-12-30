@@ -10,7 +10,7 @@ use super::{MmcifSharedCategory, MmcifWriteErrorKind};
 use crate::build::placement::ResidueNames;
 use crate::ccd::{structure_element_symbol, TemplateSources};
 use crate::diagnostics::AtomField;
-use crate::diagnostics::{Capitalized, Format, FormatError};
+use crate::diagnostics::{Format, FormatError};
 use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};
 use crate::io::residue_bonds::{
     link_sides, reads_as_metal_donor, water_atom_name, writer_templates,
@@ -475,7 +475,7 @@ fn collect_macro_rows(
             .or(topology.author_atom_name(atom_id))
             .or_else(|| names.get(&atom_id).map(String::as_str))
             .map(str::to_owned)
-            .ok_or_else(|| invalid_structure(format!("{} has no name.", Capitalized(atom_id))))?;
+            .ok_or_else(|| invalid_structure(format!("Atom {} has no name.", atom_id.index())))?;
         let label_comp_id = residue.label_comp_id().unwrap_or(residue.name()).to_owned();
         rows.push(AtomRow {
             atom: atom_id,
@@ -671,7 +671,7 @@ impl<'a> ConnectionSelectors<'a> {
     ) -> Result<(), FormatError> {
         let row = &rows[*indexes
             .get(&atom)
-            .ok_or_else(|| invalid_structure(format!("{} has no atom row.", Capitalized(atom))))?];
+            .ok_or_else(|| invalid_structure(format!("Atom {} has no atom row.", atom.index())))?];
         let stated = |field: &Option<String>, candidate: &Option<String>| {
             field.is_none() || field == candidate
         };
@@ -925,7 +925,7 @@ fn written_b_factor(stored: Area) -> f64 {
 }
 
 fn missing_position(atom: AtomIndex) -> FormatError {
-    invalid_structure(format!("{} has no position.", Capitalized(atom)))
+    invalid_structure(format!("Atom {} has no position.", atom.index()))
 }
 
 pub(super) fn validate_geometry(

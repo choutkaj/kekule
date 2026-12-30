@@ -15,12 +15,13 @@ use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 use kekule_mm::{
-    CoulombCutoff, Dielectric, HarmonicBond, MmParameter, MmPotential, MmSystem, MmSystemError,
+    CoulombCutoff, Dielectric, HarmonicBond, MmParameter, MmPotential, MmSystem, MmSystemErrorKind,
     ScaledPair, SigmaMixing, VdwCutoff,
 };
 use kekule_potentials::{
     minimize, minimize_with, ComponentKey, Energy, EnergyComponent, Evaluation, EvaluationError,
-    MinimizationError, MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
+    EvaluationErrorKind, MinimizationErrorKind, MinimizeOptions, Potential, SingularGeometry,
+    TermKey, Workspace,
 };
 
 const COULOMB: f64 = 138.935_457_644_381_98;
@@ -143,8 +144,10 @@ fn coincident_atoms_fail_only_when_they_interact() {
     );
     let interacting = MmPotential::new(builder.clone().build().unwrap());
     assert_eq!(
-        interacting.energy(structure.as_structure_view()),
-        Err(EvaluationError::InvalidGeometry {
+        interacting
+            .energy(structure.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::InvalidGeometry {
             term: TermKey::NONBONDED_PAIR,
             atoms,
             kind: SingularGeometry::CoincidentAtoms,
@@ -846,8 +849,8 @@ fn fixed_atoms_leave_out_a_constant() {
     let other = AtomSelection::all(kekule::smiles::to_topology("O").unwrap());
     let error = MmPotential::new(parameterized(&structure)).with_fixed_atoms(&other);
     assert_eq!(
-        error.unwrap_err(),
-        MmSystemError::TopologyMismatch(TopologyMismatch::Selection)
+        error.unwrap_err().kind(),
+        &MmSystemErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
 }
 
@@ -868,11 +871,11 @@ fn threads_name_the_first_coincident_pair() {
         let atoms = [40, n - 1].map(|i| AtomIndex::new(u32::try_from(i).unwrap()));
         assert_eq!(
             expected,
-            EvaluationError::InvalidGeometry {
-                term: TermKey::NONBONDED_PAIR,
-                atoms: atoms.to_vec(),
-                kind: SingularGeometry::CoincidentAtoms,
-            }
+            EvaluationError::invalid_geometry(
+                TermKey::NONBONDED_PAIR,
+                atoms.to_vec(),
+                SingularGeometry::CoincidentAtoms,
+            )
         );
         let executor = threads(4);
         let run = Run::new().with_executor(&executor);
@@ -907,10 +910,12 @@ fn a_cancelled_evaluation_stops_and_can_be_repeated() {
                 Cancellation::new(move || counter.fetch_add(1, Ordering::Relaxed) >= 2);
             let run = Run::new().with_executor(&executor);
             let stopped = run.with_cancellation(&cancellation);
-            assert!(matches!(
-                potential.evaluate_into_with(view, &mut workspace, stopped),
-                Err(EvaluationError::Cancelled(_))
-            ));
+            assert_eq!(
+                potential
+                    .evaluate_into_with(view, &mut workspace, stopped)
+                    .map_err(|error| error.kind().clone()),
+                Err(EvaluationErrorKind::Cancelled)
+            );
             assert!(asked.load(Ordering::Relaxed) >= 3);
             let energy = potential
                 .evaluate_into_with(view, &mut workspace, run)
@@ -928,7 +933,10 @@ fn a_cancelled_evaluation_stops_and_can_be_repeated() {
             |_| ControlFlow::Continue(()),
             Run::new().with_cancellation(&cancellation),
         );
-        assert!(matches!(result, Err(MinimizationError::Cancelled(_))));
+        assert_eq!(
+            result.map(drop).map_err(|error| error.kind().clone()),
+            Err(MinimizationErrorKind::Cancelled)
+        );
     }
 }
 
@@ -968,7 +976,7 @@ fn cutoffs_dielectrics_and_skins_are_checked() {
     let system = MmSystem::builder(topology).build().unwrap();
     assert_eq!(system.coulomb_cutoff(), CoulombCutoff::None);
     assert_eq!(system.dielectric(), Dielectric::Constant(1.0));
-    let invalid = |parameter, value| MmSystemError::InvalidParameter { parameter, value };
+    let invalid = |parameter, value| MmSystemErrorKind::InvalidParameter { parameter, value };
     let texts = [
         (
             system
@@ -1025,8 +1033,9 @@ fn cutoffs_dielectrics_and_skins_are_checked() {
         system
             .clone()
             .with_vdw_cutoff(VdwCutoff::SigmaMultiple(0.0))
-            .unwrap_err(),
-        invalid(MmParameter::VdwCutoffMultiple, 0.0)
+            .unwrap_err()
+            .kind(),
+        &invalid(MmParameter::VdwCutoffMultiple, 0.0)
     );
     // The builder checks the same settings.
     let builder = || MmSystem::builder(system.shared_topology());

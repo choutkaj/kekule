@@ -3,7 +3,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
-use super::{CrystalError, SymmetryCopy, SymmetryOperation};
+use crate::diagnostics::GeometryError;
+
+use super::{SymmetryCopy, SymmetryOperation};
 
 /// The settings of the 230 space groups; `tools/space-groups` generates the
 /// table and records where it comes from.
@@ -105,7 +107,7 @@ fn key(operations: &[SymmetryOperation]) -> Vec<SymmetryOperation> {
 /// assert!(group.is_sohncke());
 /// assert_eq!(SpaceGroup::from_name("p212121")?, group);
 /// assert_eq!(SpaceGroup::from_operations(group.operations().iter().copied())?, group);
-/// # Ok::<(), kekule::crystal::CrystalError>(())
+/// # Ok::<(), kekule::diagnostics::GeometryError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpaceGroup {
@@ -129,8 +131,10 @@ impl SpaceGroup {
     ///
     /// # Errors
     ///
-    /// [`CrystalError::UnknownSpaceGroup`] when no setting has the name.
-    pub fn from_name(name: &str) -> Result<Self, CrystalError> {
+    /// A [`GeometryError`] of kind
+    /// [`UnknownSpaceGroup`](Kind::UnknownSpaceGroup) when no setting has the
+    /// name.
+    pub fn from_name(name: &str) -> Result<Self, GeometryError> {
         let table = table();
         let compact = compact(name);
         let found = table.names.get(&compact).or_else(|| {
@@ -145,8 +149,8 @@ impl SpaceGroup {
             moved.swap(bar - 1, bar);
             table.names.get(std::str::from_utf8(&moved).ok()?)
         });
-        let setting = &table.settings[*found.ok_or_else(|| CrystalError::UnknownSpaceGroup {
-            name: name.chars().take(64).collect(),
+        let setting = &table.settings[*found.ok_or_else(|| {
+            GeometryError::unknown_space_group(&name.chars().take(64).collect::<String>())
         })?];
         Ok(Self {
             tabulated: Some(Tabulated {
@@ -164,19 +168,18 @@ impl SpaceGroup {
     ///
     /// # Errors
     ///
-    /// [`CrystalError::NotAGroup`] when the list is empty or longer than 192,
+    /// A [`GeometryError`] of kind [`NotAGroup`](Kind::NotAGroup) when the
+    /// list is empty or longer than 192,
     /// repeats an operation, lacks the identity, or lacks the product of two
     /// of its operations, each up to whole cells.
     pub fn from_operations(
         operations: impl IntoIterator<Item = SymmetryOperation>,
-    ) -> Result<Self, CrystalError> {
+    ) -> Result<Self, GeometryError> {
         let operations = operations
             .into_iter()
             .take(MAX_OPERATIONS + 1)
             .collect::<Vec<_>>();
-        let not_a_group = CrystalError::NotAGroup {
-            operations: operations.len(),
-        };
+        let not_a_group = GeometryError::not_a_group(operations.len());
         if operations.is_empty() || operations.len() > MAX_OPERATIONS {
             return Err(not_a_group);
         }
@@ -298,3 +301,6 @@ impl SpaceGroup {
             .map(|(name, &setting)| (name.as_str(), table.settings[setting].name))
     }
 }
+
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind as Kind;

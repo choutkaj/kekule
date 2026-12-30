@@ -2,7 +2,7 @@
 //! or a topology.
 use std::fmt;
 
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind, LimitExceeded, Resource};
 use crate::query::{QueryAtomId, QueryGraph};
 use crate::topology::AtomIndex;
 use crate::topology::Topology;
@@ -12,7 +12,7 @@ mod prepared;
 mod selection;
 mod stereo;
 mod topology;
-pub use prepared::{PreparedTarget, TaggedMatchError, TaggedQuery, TupleMode};
+pub use prepared::{PreparedTarget, TaggedQuery, TupleMode};
 pub use topology::{PreparedTopologyTarget, TopologyQueryMatch};
 
 /// Absolute query-size ceiling for the recursive bounded matcher.
@@ -28,7 +28,7 @@ pub const MAX_SUBSTRUCTURE_QUERY_ATOMS: usize = 256;
 pub struct SubstructureMatchOptions {
     /// Maximum matches. Enumeration with `all`, `visit`, or
     /// [`TaggedQuery::find_matches`] reports exceeding it as
-    /// [`SubstructureMatchError::LimitExceeded`]; `first` stops at one match.
+    /// [`SubstructureLimit`](ChemistryErrorKind::SubstructureLimit); `first` stops at one match.
     pub max_matches: usize,
     /// Maximum candidate assignments visited by backtracking.
     pub max_search_states: usize,
@@ -54,9 +54,8 @@ impl SubstructureMatchOptions {
     pub const DEFAULT_MAX_CANDIDATE_PAIRS: usize = 2_000_000;
 
     /// Fails on the first bound that is zero or above its ceiling.
-    pub(crate) fn check(&self) -> Result<(), SubstructureMatchError> {
-        let invalid =
-            |resource, limit| Err(SubstructureMatchError::InvalidLimit { resource, limit });
+    pub(crate) fn check(&self) -> Result<(), ChemistryError> {
+        let invalid = |resource, limit| Err(invalid_limit(resource, limit));
         if self.max_matches == 0 {
             return invalid(Resource::Matches, self.max_matches);
         }
@@ -87,7 +86,7 @@ impl Default for SubstructureMatchOptions {
 }
 
 /// Work done by a substructure search, reported with
-/// [`SubstructureMatchError::LimitExceeded`].
+/// [`SubstructureLimit`](ChemistryErrorKind::SubstructureLimit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubstructureMatchWork {
     /// Atoms in the query.
@@ -159,71 +158,39 @@ impl fmt::Display for QueryPerception {
     }
 }
 
-/// Substructure search could not run to completion.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SubstructureMatchError {
-    /// A configured bound is zero, or above its ceiling
-    /// ([`MAX_SUBSTRUCTURE_QUERY_ATOMS`] for query atoms).
-    InvalidLimit {
-        /// The bounded resource.
-        resource: Resource,
-        /// The configured bound.
-        limit: usize,
-    },
-    /// The query needs this perception, which the target has not installed.
-    MissingPerception(QueryPerception),
-    /// The target's perception cannot answer the query: its ring basis is
-    /// the depth-first fallback, not the SSSR-like one.
-    IncompatiblePerception(QueryPerception),
-    /// A configured bound was exceeded; `work` is the work done before it.
-    LimitExceeded {
-        /// The exceeded bound.
-        limit: LimitExceeded,
-        /// The work done before the bound was exceeded.
-        work: SubstructureMatchWork,
-    },
+/// A configured bound on `resource` is zero, or above its ceiling
+/// ([`MAX_SUBSTRUCTURE_QUERY_ATOMS`] for query atoms).
+fn invalid_limit(resource: Resource, limit: usize) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::InvalidOption,
+        format!("The substructure search limit on {resource} is {limit}. Set a positive limit."),
+    )
 }
 
-impl SubstructureMatchError {
-    /// The work done before a bound was exceeded, or `None` for any other
-    /// error.
-    pub fn work(&self) -> Option<SubstructureMatchWork> {
-        match self {
-            Self::LimitExceeded { work, .. } => Some(*work),
-            Self::InvalidLimit { .. }
-            | Self::MissingPerception(_)
-            | Self::IncompatiblePerception(_) => None,
-        }
-    }
+/// The query needs `perception`, which the target has not installed.
+pub(crate) fn missing_perception(perception: QueryPerception) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::MissingTargetPerception(perception),
+        format!("The target has no current {perception} perception. Perceive it before matching."),
+    )
 }
 
-impl fmt::Display for SubstructureMatchError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidLimit { resource, limit } => write!(
-                f,
-                "The substructure search limit on {resource} is {limit}. Set a positive limit."
-            ),
-            Self::IncompatiblePerception(perception) => write!(
-                f,
-                "The target's {perception} perception is incompatible with the query."
-            ),
-            Self::MissingPerception(perception) => write!(
-                f,
-                "The target has no current {perception} perception. Perceive it before matching."
-            ),
-            Self::LimitExceeded { limit, .. } => {
-                write!(
-                    f,
-                    "The substructure search exceeded its {}.",
-                    limit.describe()
-                )
-            }
-        }
-    }
+/// The target's `perception` cannot answer the query: its ring basis is the
+/// depth-first fallback, not the SSSR-like one.
+pub(crate) fn incompatible_perception(perception: QueryPerception) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::IncompatiblePerception(perception),
+        format!("The target's {perception} perception is incompatible with the query."),
+    )
 }
 
-impl std::error::Error for SubstructureMatchError {}
+/// A configured bound was exceeded after `work`.
+pub(crate) fn search_limit(limit: LimitExceeded, work: SubstructureMatchWork) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::SubstructureLimit { limit, work },
+        format!("The substructure search exceeded its {}.", limit.describe()),
+    )
+}
 
 /// Whether a streaming traversal exhausted the search or was stopped by its visitor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

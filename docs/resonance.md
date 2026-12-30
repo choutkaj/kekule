@@ -48,7 +48,7 @@ Charges drive delocalization, so the result follows the represented protonation 
 
 ### Cost
 
-Only charged atoms start a search, and the search reads only the atoms and bonds its paths reach. A neutral molecule costs one scan of its formal charges. The path search is bounded by work that grows with the graph; exhaustion returns a `PerceptionError` of kind `LimitExceeded` and leaves all state intact. `Perception::of_with` polls its run's cancellation during the search.
+Only charged atoms start a search, and the search reads only the atoms and bonds its paths reach. A neutral molecule costs one scan of its formal charges. The path search is bounded by work that grows with the graph; exhaustion returns a `ChemistryError` of kind `Limit` and leaves all state intact. `Perception::of_with` polls its run's cancellation during the search.
 
 ## Perception sections
 

@@ -1,8 +1,6 @@
-//! The thresholds of structure validation and its error.
+//! The thresholds of structure validation and their check.
 
-use std::fmt;
-
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::units::{Angle, Length};
 
 /// The thresholds [`validate`](super::validate) holds a structure to.
@@ -33,20 +31,20 @@ use crate::units::{Angle, Length};
 pub struct ValidationOptions {
     /// Two atoms, neither a metal, clash closer than this fraction of the
     /// sum of their van der Waals radii; default 0.6. A fraction that is
-    /// negative or not finite fails with [`ValidationError::InvalidOption`].
+    /// negative or not finite fails with [`AnalysisErrorKind::InvalidValidationOption`].
     pub clash_fraction: f64,
     /// Two atoms, one a metal, clash closer than this fraction of the sum of
     /// their covalent radii; default 0.75. A fraction that is negative or
-    /// not finite fails with [`ValidationError::InvalidOption`].
+    /// not finite fails with [`AnalysisErrorKind::InvalidValidationOption`].
     pub metal_clash_fraction: f64,
     /// A bond is reported when its length differs from its ideal length by
     /// more than this fraction of the ideal; default 0.25. A fraction that
     /// is negative or not finite fails with
-    /// [`ValidationError::InvalidOption`].
+    /// [`AnalysisErrorKind::InvalidValidationOption`].
     pub bond_tolerance: f64,
     /// An angle is reported when it differs from the nearest ideal angle of
     /// its centre's shape by more than this; default 25°. A tolerance that
-    /// is not from 0° to 180° fails with [`ValidationError::InvalidOption`].
+    /// is not from 0° to 180° fails with [`AnalysisErrorKind::InvalidValidationOption`].
     pub angle_tolerance: Angle,
     /// Whether an atom of a polymer (a protein, a nucleic acid, a
     /// carbohydrate) is reported at any valence its element and charge do
@@ -98,7 +96,7 @@ pub struct ValidationOptions {
     /// clash fraction, so hydrogen bonds pass and true clashes remain.
     ///
     /// An allowance that is not a finite length of zero or more fails with
-    /// [`ValidationError::InvalidOption`].
+    /// [`AnalysisErrorKind::InvalidValidationOption`].
     ///
     /// [`ValidationIssue::Clash`]: super::ValidationIssue::Clash
     ///
@@ -132,7 +130,7 @@ impl Default for ValidationOptions {
 
 impl ValidationOptions {
     /// Checks every threshold against its range, in field order.
-    pub(super) fn check(&self) -> Result<(), ValidationError> {
+    pub(super) fn check(&self) -> Result<(), AnalysisError> {
         nonnegative(self.clash_fraction, ValidationOption::ClashFraction)?;
         nonnegative(
             self.metal_clash_fraction,
@@ -140,32 +138,46 @@ impl ValidationOptions {
         )?;
         nonnegative(self.bond_tolerance, ValidationOption::BondTolerance)?;
         if !(0.0..=std::f64::consts::PI).contains(&self.angle_tolerance.as_radians()) {
-            return Err(ValidationError::InvalidOption(
-                ValidationOption::AngleTolerance,
-            ));
+            return Err(invalid_option(ValidationOption::AngleTolerance));
         }
         if self
             .hydrogen_bond_allowance
             .is_some_and(|allowance| !(allowance.is_finite() && allowance.as_nm() >= 0.0))
         {
-            return Err(ValidationError::InvalidOption(
-                ValidationOption::HydrogenBondAllowance,
-            ));
+            return Err(invalid_option(ValidationOption::HydrogenBondAllowance));
         }
         Ok(())
     }
 }
 
-fn nonnegative(value: f64, option: ValidationOption) -> Result<(), ValidationError> {
+fn nonnegative(value: f64, option: ValidationOption) -> Result<(), AnalysisError> {
     if value.is_finite() && value >= 0.0 {
         Ok(())
     } else {
-        Err(ValidationError::InvalidOption(option))
+        Err(invalid_option(option))
     }
 }
 
+/// The error of a threshold `option` outside its range.
+fn invalid_option(option: ValidationOption) -> AnalysisError {
+    let message = match option {
+        ValidationOption::ClashFraction => "The clash fraction is negative or not finite.",
+        ValidationOption::MetalClashFraction => {
+            "The metal clash fraction is negative or not finite."
+        }
+        ValidationOption::BondTolerance => "The bond length tolerance is negative or not finite.",
+        ValidationOption::AngleTolerance => {
+            "The angle tolerance is not an angle from 0 to 180 degrees."
+        }
+        ValidationOption::HydrogenBondAllowance => {
+            "The hydrogen-bond allowance is not a length of zero or more."
+        }
+    };
+    AnalysisError::new(AnalysisErrorKind::InvalidValidationOption(option), message)
+}
+
 /// One threshold of [`ValidationOptions`], named by
-/// [`ValidationError::InvalidOption`].
+/// [`AnalysisErrorKind::InvalidValidationOption`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValidationOption {
     /// [`ValidationOptions::clash_fraction`].
@@ -178,48 +190,4 @@ pub enum ValidationOption {
     AngleTolerance,
     /// [`ValidationOptions::hydrogen_bond_allowance`].
     HydrogenBondAllowance,
-}
-
-/// Why structure validation could not run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ValidationError {
-    /// The atoms to validate are a selection of another topology layout than
-    /// the structure's.
-    TopologyMismatch(TopologyMismatch),
-    /// A threshold is outside its range: a fraction is negative or not
-    /// finite, the angle tolerance is not an angle from 0° to 180°, or the
-    /// hydrogen-bond allowance is not a finite length of zero or more.
-    InvalidOption(ValidationOption),
-}
-
-impl fmt::Display for ValidationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::InvalidOption(option) => f.write_str(match option {
-                ValidationOption::ClashFraction => "The clash fraction is negative or not finite.",
-                ValidationOption::MetalClashFraction => {
-                    "The metal clash fraction is negative or not finite."
-                }
-                ValidationOption::BondTolerance => {
-                    "The bond length tolerance is negative or not finite."
-                }
-                ValidationOption::AngleTolerance => {
-                    "The angle tolerance is not an angle from 0 to 180 degrees."
-                }
-                ValidationOption::HydrogenBondAllowance => {
-                    "The hydrogen-bond allowance is not a length of zero or more."
-                }
-            }),
-        }
-    }
-}
-
-impl std::error::Error for ValidationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::TopologyMismatch(mismatch) => mismatch.source(),
-            Self::InvalidOption(_) => None,
-        }
-    }
 }

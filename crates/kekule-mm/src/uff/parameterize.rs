@@ -3,10 +3,10 @@ use kekule::structure::StructureView;
 use kekule::topology::AtomIndex;
 
 use crate::uff::atom_types::UffAtomType;
-use crate::uff::error::UffError;
 use crate::uff::parameters::{UffAngle, UffBond, UffInversion, UffParameters, UffTorsion};
 use crate::uff::terms::{Angle, MoleculeTerms};
 use crate::uff::typing::Prepared;
+use crate::ForceFieldError;
 
 /// Assigns UFF atom types and parameters to every atom and interaction of a
 /// structure's topology.
@@ -40,15 +40,20 @@ use crate::uff::typing::Prepared;
 /// # Errors
 ///
 /// Every error names the molecule that failed, the first of its unique
-/// molecule, and its atoms by their topology indices:
+/// molecule ([`ForceFieldError::molecule`]), and its atoms by their topology
+/// indices:
 ///
-/// - [`UffError::Preparation`] if an atom has implicit hydrogens, or the
-///   molecule's chemistry cannot be prepared.
-/// - [`UffError::UnsupportedBond`] for a zero-order bond, or a dative bond
-///   that does not join exactly one metal.
-/// - [`UffError::UntypedAtoms`] if an atom's element has no row in the UFF
-///   parameter table.
-pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, UffError> {
+/// - [`ForceFieldErrorKind::Chemistry`] if an atom has implicit hydrogens, or
+///   the molecule's chemistry cannot be prepared; the source says why.
+/// - [`ForceFieldErrorKind::UnsupportedBond`] for a zero-order bond, or a
+///   dative bond that does not join exactly one metal.
+/// - [`ForceFieldErrorKind::Unparameterized`] if an atom's element has no row
+///   in the UFF parameter table.
+///
+/// [`ForceFieldErrorKind::Chemistry`]: crate::ForceFieldErrorKind::Chemistry
+/// [`ForceFieldErrorKind::UnsupportedBond`]: crate::ForceFieldErrorKind::UnsupportedBond
+/// [`ForceFieldErrorKind::Unparameterized`]: crate::ForceFieldErrorKind::Unparameterized
+pub fn parameterize(structure: StructureView<'_>) -> Result<UffParameters, ForceFieldError> {
     let topology = structure.shared_topology();
     let unique = topology.unique_molecules();
     let mut classes = Vec::with_capacity(unique.len());

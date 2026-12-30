@@ -122,7 +122,6 @@ pub mod descriptors;
 pub mod diagnostics;
 mod draft;
 pub mod dssp;
-mod failure;
 pub mod formats;
 pub mod hydrogens;
 pub mod interactions;

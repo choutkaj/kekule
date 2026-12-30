@@ -1,13 +1,14 @@
 //! The editor's storage: a dense [`Graph`] and the [`Removals`] its edits
 //! recorded, the reads that skip removed rows, and the one renumbering that
 //! applies the removals at `finish`.
+use crate::diagnostics::EditError;
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{Atom, Bond, CumulatedChain, StereoElement, StereoElementId};
 use crate::molecule::{StereoGroup, StereoGroupId};
 
 use super::super::graph::{Graph, Kept};
 use super::super::system::LayoutId;
-use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
+use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 
 /// An internal graph-storage invariant violation. The public API cannot
 /// produce one, so publication checks it only in debug builds.
@@ -182,34 +183,35 @@ impl TopologyEditor {
         self.graph.cumulated_chain(bond)
     }
 
-    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, TopologyEditError> {
-        self.atom(id).ok_or(TopologyEditError::InvalidAtom(id))
+    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, EditError> {
+        self.atom(id).ok_or_else(|| EditError::missing_atom(id))
     }
 
-    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, TopologyEditError> {
-        self.bond(id).ok_or(TopologyEditError::InvalidBond(id))
+    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, EditError> {
+        self.bond(id).ok_or_else(|| EditError::missing_bond(id))
     }
 
     pub(crate) fn require_neighbors(
         &self,
         id: AtomIndex,
-    ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, TopologyEditError> {
-        self.neighbors(id).ok_or(TopologyEditError::InvalidAtom(id))
+    ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, EditError> {
+        self.neighbors(id)
+            .ok_or_else(|| EditError::missing_atom(id))
     }
 
     pub(crate) fn require_incident_bonds(
         &self,
         id: AtomIndex,
-    ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, TopologyEditError> {
+    ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, EditError> {
         self.incident_bonds(id)
-            .ok_or(TopologyEditError::InvalidAtom(id))
+            .ok_or_else(|| EditError::missing_atom(id))
     }
 
     pub(crate) fn require_bond_between(
         &self,
         a: AtomIndex,
         b: AtomIndex,
-    ) -> Result<Option<BondIndex>, TopologyEditError> {
+    ) -> Result<Option<BondIndex>, EditError> {
         self.require_atom(a)?;
         self.require_atom(b)?;
         Ok(self.graph.bond_between(a, b))
@@ -218,17 +220,17 @@ impl TopologyEditor {
     pub(crate) fn require_stereo_element(
         &self,
         id: StereoElementId,
-    ) -> Result<&StereoElement, TopologyEditError> {
+    ) -> Result<&StereoElement, EditError> {
         self.stereo_element(id)
-            .ok_or(TopologyEditError::InvalidStereoElement(id))
+            .ok_or_else(|| EditError::missing_stereo_element(id))
     }
 
     pub(crate) fn require_stereo_group(
         &self,
         id: StereoGroupId,
-    ) -> Result<&StereoGroup, TopologyEditError> {
+    ) -> Result<&StereoGroup, EditError> {
         self.stereo_group(id)
-            .ok_or(TopologyEditError::InvalidStereoGroup(id))
+            .ok_or_else(|| EditError::missing_stereo_group(id))
     }
 
     /// Rows the editor's graph holds, removed ones included; per-atom

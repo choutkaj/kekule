@@ -1,10 +1,12 @@
 //! Weighted per-atom RMS fluctuation: [`RmsfAccumulator`], [`RmsfResult`],
 //! and [`StructureSet::rmsf`].
 
-use crate::diagnostics::TopologyMismatch;
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind;
+use crate::diagnostics::{GeometryError, TopologyMismatch};
 use crate::math::{Point3, Vector3};
 use crate::structure::observation::{merged_total, next_total, observations, observe_each};
-use crate::structure::{AsStructureView, MergeMismatch, ObservationError, StructureSet};
+use crate::structure::{AsStructureView, MergeMismatch, StructureSet};
 use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
@@ -228,12 +230,12 @@ impl RmsfAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::EmptySelection`] when `selection` has no
+    /// Returns [`GeometryErrorKind::EmptySelection`] when `selection` has no
     /// atom.
-    pub fn new(selection: &AtomSelection) -> Result<Self, ObservationError> {
+    pub fn new(selection: &AtomSelection) -> Result<Self, GeometryError> {
         let len = selection.indices().len();
         if len == 0 {
-            return Err(ObservationError::EmptySelection);
+            return Err(GeometryError::empty_selection());
         }
         Ok(Self {
             selection: selection.clone(),
@@ -250,25 +252,23 @@ impl RmsfAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::InvalidWeight`] when `weight` is not finite
-    /// and positive, [`ObservationError::WeightOverflow`] when the total weight
-    /// would leave the finite range, [`ObservationError::TopologyMismatch`]
+    /// Returns [`GeometryErrorKind::InvalidWeight`] when `weight` is not finite
+    /// and positive, [`GeometryErrorKind::WeightOverflow`] when the total weight
+    /// would leave the finite range, [`GeometryErrorKind::TopologyMismatch`]
     /// when the structure's topology is incompatible with the selection, and
-    /// [`ObservationError::NumericalFailure`] when a moment leaves the finite
+    /// [`GeometryErrorKind::StatisticOverflow`] when a moment leaves the finite
     /// range.
     pub fn observe(
         &mut self,
         index: usize,
         structure: &(impl AsStructureView + ?Sized),
         weight: f64,
-    ) -> Result<(), ObservationError> {
+    ) -> Result<(), GeometryError> {
         let structure = structure.as_structure_view();
         let total = next_total(index, self.total_weight, weight)?;
         self.selection
             .ensure_compatible(&structure.shared_topology())
-            .map_err(|_| {
-                ObservationError::TopologyMismatch(TopologyMismatch::Observation(index))
-            })?;
+            .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Observation(index)))?;
         let positions = structure.positions().values();
         let atoms = self.selection.indices();
         let (share, spread) = shares(self.total_weight, weight, total);
@@ -293,10 +293,7 @@ impl RmsfAccumulator {
             },
         );
         if let Err(slot) = updated {
-            return Err(ObservationError::NumericalFailure {
-                index,
-                atom: self.atom(slot),
-            });
+            return Err(GeometryError::statistic_overflow(index, self.atom(slot)));
         }
         self.extent = extent.unwrap_or(f64::INFINITY);
         self.total_weight = total;
@@ -316,22 +313,22 @@ impl RmsfAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::MergeMismatch`] when `other` selects atoms
+    /// Returns [`GeometryErrorKind::MergeMismatch`] when `other` selects atoms
     /// of another topology layout ([`MergeMismatch::Topology`]) or other atoms
     /// ([`MergeMismatch::Selection`]),
-    /// [`ObservationError::MergeWeightOverflow`] when the total weight would
-    /// leave the finite range, and [`ObservationError::MergeNumericalFailure`]
+    /// [`GeometryErrorKind::MergeWeightOverflow`] when the total weight would
+    /// leave the finite range, and [`GeometryErrorKind::MergeStatisticOverflow`]
     /// when a moment would.
-    pub fn merge(&mut self, other: &Self) -> Result<(), ObservationError> {
+    pub fn merge(&mut self, other: &Self) -> Result<(), GeometryError> {
         if !self
             .selection
             .topology()
             .shares_layout(other.selection.topology())
         {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Topology));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Topology));
         }
         if self.selection != other.selection {
-            return Err(ObservationError::MergeMismatch(MergeMismatch::Selection));
+            return Err(GeometryError::merge_mismatch(MergeMismatch::Selection));
         }
         let total = merged_total(self.total_weight, other.total_weight)?;
         if other.observations == 0 {
@@ -354,9 +351,7 @@ impl RmsfAccumulator {
                 },
             );
             if let Err(slot) = updated {
-                return Err(ObservationError::MergeNumericalFailure {
-                    atom: self.atom(slot),
-                });
+                return Err(GeometryError::merge_statistic_overflow(self.atom(slot)));
             }
             self.extent = extent;
         }
@@ -383,10 +378,10 @@ impl RmsfAccumulator {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::NoObservations`] when nothing was observed.
-    pub fn finish(self) -> Result<RmsfResult, ObservationError> {
+    /// Returns [`GeometryErrorKind::NoObservations`] when nothing was observed.
+    pub fn finish(self) -> Result<RmsfResult, GeometryError> {
         if self.observations == 0 {
-            return Err(ObservationError::NoObservations);
+            return Err(GeometryError::no_observations());
         }
         let values = self
             .moments
@@ -470,20 +465,21 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// Returns [`ObservationError::LogWeights`] when `log_weights` do not fit
-    /// the set, [`ObservationError::Selection`] when `selection` is
+    /// Returns [`GeometryErrorKind::LogWeightCount`] or
+    /// [`GeometryErrorKind::NonFiniteLogWeight`] when `log_weights` do not fit
+    /// the set, [`GeometryErrorKind::InvalidSelection`] when `selection` is
     /// incompatible with the set's topology,
-    /// [`ObservationError::NoObservations`] when no geometry is observed, and the
+    /// [`GeometryErrorKind::NoObservations`] when no geometry is observed, and the
     /// errors of [`RmsfAccumulator::new`] and [`RmsfAccumulator::observe`].
     pub fn rmsf(
         &self,
         selection: &AtomSelection,
         log_weights: Option<&[Option<f64>]>,
-    ) -> Result<RmsfResult, ObservationError> {
+    ) -> Result<RmsfResult, GeometryError> {
         let observations = observations(self.len(), log_weights)?;
         selection
             .ensure_compatible(self.topology())
-            .map_err(ObservationError::Selection)?;
+            .map_err(GeometryError::invalid_selection)?;
         let mut accumulator = RmsfAccumulator::new(selection)?;
         observe_each(self, &observations, |index, structure, weight| {
             accumulator.observe(index, &structure, weight)

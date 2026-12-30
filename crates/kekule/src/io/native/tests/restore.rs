@@ -3,16 +3,14 @@
 //! keeps.
 
 use super::provenance::{find, read, resealed};
-use crate::diagnostics::DiagnosticKind;
-use crate::io::native::restore::{self, ChainParts, ResidueParts, TopologyParts, Violation};
+use crate::diagnostics::{DiagnosticKind, EditError, EditErrorKind, FormatError};
+use crate::io::native::restore::{self, ChainParts, ResidueParts, TopologyParts};
 use crate::molecule::{
     Atom, Bond, BondOrder, Element, StereoElementId, StereoGroup, StereoGroupKind,
 };
 use crate::native::{self, NativeWriteOptions};
 use crate::test_fixtures::{chain_text, read_smiles};
-use crate::topology::{
-    AtomIndex, ChainIndex, ResidueIndex, ResidueLabels, TopologyEditError, TopologyProperties,
-};
+use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, ResidueLabels, TopologyProperties};
 
 fn bond(a: u32, b: u32) -> Bond {
     Bond::new(AtomIndex::new(a), AtomIndex::new(b), BondOrder::Single)
@@ -104,12 +102,23 @@ fn restore_keeps_every_stored_index_and_label() {
     );
 }
 
-/// A rejected part, a test of the violation it must fail with, and its kind.
+/// A rejected part, a test of the error it must fail with, and its kind.
 type Rejected = (
     TopologyParts<'static>,
-    fn(&Violation) -> bool,
+    fn(&FormatError) -> bool,
     DiagnosticKind,
 );
+
+/// The editor's rejection that caused `error`, if any.
+fn edit(error: &FormatError) -> Option<&EditErrorKind> {
+    let source = std::error::Error::source(error)?;
+    Some(source.downcast_ref::<EditError>()?.kind())
+}
+
+/// Whether `error` reads as `expected`, without a cause.
+fn reads_as(error: &FormatError, expected: &FormatError) -> bool {
+    error.message() == expected.message() && std::error::Error::source(error).is_none()
+}
 
 /// The parts restore rejects, each with what it must fail with.
 fn rejected() -> Vec<Rejected> {
@@ -117,27 +126,17 @@ fn rejected() -> Vec<Rejected> {
     vec![
         (
             parts(|parts| parts.bonds.push(bond(1, 5))),
-            |violation| {
-                matches!(
-                    violation,
-                    Violation::Edit(TopologyEditError::InvalidAtom(_))
-                )
-            },
+            |error| matches!(edit(error), Some(EditErrorKind::MissingAtom(_))),
             InvalidReference,
         ),
         (
             parts(|parts| parts.bonds.push(bond(2, 2))),
-            |violation| matches!(violation, Violation::Edit(TopologyEditError::SelfBond(_))),
+            |error| matches!(edit(error), Some(EditErrorKind::SelfBond(_))),
             Chemistry,
         ),
         (
             parts(|parts| parts.bonds.push(bond(1, 0))),
-            |violation| {
-                matches!(
-                    violation,
-                    Violation::Edit(TopologyEditError::DuplicateBond { .. })
-                )
-            },
+            |error| matches!(edit(error), Some(EditErrorKind::DuplicateBond { .. })),
             Chemistry,
         ),
         (
@@ -147,42 +146,27 @@ fn rejected() -> Vec<Rejected> {
                     vec![StereoElementId::new(0)],
                 ));
             }),
-            |violation| {
-                matches!(
-                    violation,
-                    Violation::Edit(TopologyEditError::InvalidStereoElement(_))
-                )
-            },
+            |error| matches!(edit(error), Some(EditErrorKind::MissingStereoElement(_))),
             InvalidReference,
         ),
         (
             parts(|parts| parts.residues[1].chain = ChainIndex::new(3)),
-            |violation| {
-                matches!(
-                    violation,
-                    Violation::Edit(TopologyEditError::InvalidChain(_))
-                )
-            },
+            |error| matches!(edit(error), Some(EditErrorKind::MissingChain(_))),
             InvalidReference,
         ),
         (
             parts(|parts| parts.atom_residues[2] = Some(ResidueIndex::new(5))),
-            |violation| {
-                matches!(
-                    violation,
-                    Violation::Edit(TopologyEditError::InvalidResidue(_))
-                )
-            },
+            |error| matches!(edit(error), Some(EditErrorKind::MissingResidue(_))),
             InvalidReference,
         ),
         (
             parts(|parts| parts.atom_residues[2] = Some(ResidueIndex::new(0))),
-            |violation| *violation == Violation::EmptyResidue(ResidueIndex::new(1)),
+            |error| reads_as(error, &restore::empty_residue(ResidueIndex::new(1))),
             Inconsistent,
         ),
         (
             parts(|parts| parts.chains.push(chain("B"))),
-            |violation| *violation == Violation::EmptyChain(ChainIndex::new(1)),
+            |error| reads_as(error, &restore::empty_chain(ChainIndex::new(1))),
             Inconsistent,
         ),
         (
@@ -190,7 +174,7 @@ fn rejected() -> Vec<Rejected> {
                 parts.chains.push(chain("B"));
                 parts.residues[0].chain = ChainIndex::new(1);
             }),
-            |violation| *violation == Violation::ResidueOrder(ResidueIndex::new(0)),
+            |error| reads_as(error, &restore::residue_order(ResidueIndex::new(0))),
             Inconsistent,
         ),
     ]
@@ -199,11 +183,11 @@ fn rejected() -> Vec<Rejected> {
 #[test]
 fn every_restore_check_rejects_its_case() {
     for (index, (parts, expected, kind)) in rejected().into_iter().enumerate() {
-        let Err(violation) = restore::topology(parts) else {
+        let Err(error) = restore::topology(parts) else {
             panic!("case {index} restores");
         };
-        assert!(expected(&violation), "case {index}: {violation:?}");
-        assert_eq!(violation.kind(), kind, "case {index}: {violation}");
+        assert!(expected(&error), "case {index}: {error:?}");
+        assert_eq!(error.kind(), kind, "case {index}: {error}");
     }
 }
 
@@ -211,24 +195,29 @@ fn every_restore_check_rejects_its_case() {
 fn restore_violations_read_as_plain_sentences() {
     let cases = [
         (
-            Violation::EmptyResidue(ResidueIndex::new(1)),
+            restore::empty_residue(ResidueIndex::new(1)),
             "Residue 1 holds no atoms.",
         ),
         (
-            Violation::EmptyChain(ChainIndex::new(2)),
+            restore::empty_chain(ChainIndex::new(2)),
             "Chain 2 holds no residues.",
         ),
         (
-            Violation::ResidueOrder(ResidueIndex::new(0)),
+            restore::residue_order(ResidueIndex::new(0)),
             "Residue 0 is out of chain order. Residues are numbered chain by chain.",
         ),
+        (restore::moved("Atom", 3), "Atom 3 does not keep its index."),
         (
-            Violation::StereoLost { stored: 4, kept: 3 },
+            restore::stereo_lost(4, 3),
             "The topology keeps 3 of its 4 stored stereo elements.",
         ),
     ];
-    for (violation, text) in cases {
-        assert_eq!(violation.to_string(), text);
+    for (error, text) in cases {
+        assert_eq!(
+            error.message(),
+            format!("The stored topology is not valid. {text}")
+        );
+        assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
     }
 }
 

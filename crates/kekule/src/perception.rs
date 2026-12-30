@@ -51,10 +51,8 @@ pub mod conjugation {
 pub mod hybridization {
     pub use crate::algorithms::{atom_hybridizations, AtomHybridizations, Hybridization};
 }
-pub use crate::algorithms::{prepare, PerceptionOptions, PreparationError, PreparationPolicy};
-pub use crate::molecule::perception::{
-    Perceived, Perception, PerceptionError, PerceptionErrorKind, PerceptionStep, PerceptionWarning,
-};
+pub use crate::algorithms::{prepare, PerceptionOptions, PreparationPolicy};
+pub use crate::molecule::perception::{Perceived, Perception, PerceptionStep, PerceptionWarning};
 
 /// Expert valence perception for canonical represented chemistry.
 ///
@@ -86,8 +84,7 @@ pub mod rings {
 /// bond order in represented graph chemistry.
 pub mod aromaticity {
     pub use crate::algorithms::{
-        localize_aromatic_bonds, perceive_aromaticity, AromaticLocalizationError,
-        AromaticityOptions,
+        localize_aromatic_bonds, perceive_aromaticity, AromaticityOptions,
     };
     pub use crate::molecule::perception::{AromaticityModel, AromaticityPerception};
 }

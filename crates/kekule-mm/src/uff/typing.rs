@@ -11,7 +11,42 @@ use kekule::perception::{prepare, PreparationPolicy};
 use kekule::perception::{Perceived, Perception};
 use kekule::topology::{AtomIndex, Molecule, Topology};
 
-use crate::uff::error::{UffError, UnsupportedBond};
+use crate::{ForceFieldError, ForceFieldErrorKind};
+
+/// Why a bond cannot be parameterized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum UnsupportedBond {
+    /// A zero-order bond, which UFF has no bond-stretch term for.
+    ZeroOrder,
+    /// A dative bond that does not join exactly one metal, so its acceptor is
+    /// unknown.
+    DativeWithoutMetal,
+    /// A bond order this version of the crate does not know, from a newer
+    /// `kekule`.
+    UnknownOrder,
+}
+
+impl UnsupportedBond {
+    /// The failure for the bond between `a` and `b` of `molecule`.
+    fn error(self, molecule: usize, [a, b]: [AtomIndex; 2]) -> ForceFieldError {
+        let (i, j) = (a.index(), b.index());
+        let message = match self {
+            Self::ZeroOrder => {
+                format!("The bond between atoms {i} and {j} of molecule {molecule} has order zero.")
+            }
+            Self::DativeWithoutMetal => format!(
+                "The dative bond between atoms {i} and {j} of molecule {molecule} does not join \
+                 exactly one metal."
+            ),
+            Self::UnknownOrder => format!(
+                "The bond between atoms {i} and {j} of molecule {molecule} has an unsupported order."
+            ),
+        };
+        ForceFieldError::new(ForceFieldErrorKind::UnsupportedBond(self), message)
+            .of_molecule(molecule)
+            .with_atoms([a, b])
+    }
+}
 
 /// A perceived copy of one molecule, whose atom and bond `k` are the
 /// molecule's atom and bond `k`, and the acceptor of each dative bond.
@@ -36,14 +71,13 @@ impl Prepared {
     /// The copy of `source` that typing reads, prepared with
     /// [`kekule::perception::prepare`] as RDKit's sanitization normalizes
     /// it, except that a nitrogen is charge-separated once.
-    pub(crate) fn new(source: Molecule<'_>) -> Result<Self, UffError> {
+    pub(crate) fn new(source: Molecule<'_>) -> Result<Self, ForceFieldError> {
         let acceptors = dative_acceptors(source)?;
         let (molecule, perception) =
             prepare(source, PreparationPolicy::default()).map_err(|error| {
-                UffError::Preparation {
-                    molecule: source.index(),
-                    source: Box::new(error),
-                }
+                let molecule = source.index();
+                ForceFieldError::chemistry(format!("Cannot prepare molecule {molecule}."), error)
+                    .of_molecule(molecule)
             })?;
         Ok(Self {
             molecule,
@@ -58,7 +92,7 @@ impl Prepared {
 /// Rejects zero-order bonds, dative bonds that do not join exactly one metal
 /// and bond orders this crate does not know, and names the metal acceptor of
 /// each dative bond.
-fn dative_acceptors(source: Molecule<'_>) -> Result<Vec<Option<AtomIndex>>, UffError> {
+fn dative_acceptors(source: Molecule<'_>) -> Result<Vec<Option<AtomIndex>>, ForceFieldError> {
     let topology = source.topology();
     let molecule = source.index();
     let local = |atom| {
@@ -74,13 +108,7 @@ fn dative_acceptors(source: Molecule<'_>) -> Result<Vec<Option<AtomIndex>>, UffE
             .expect("molecule bonds belong to its topology");
         let (a, b) = bond.endpoints();
         match bond.order() {
-            BondOrder::Zero => {
-                return Err(UffError::UnsupportedBond {
-                    molecule,
-                    atoms: [a, b],
-                    reason: UnsupportedBond::ZeroOrder,
-                })
-            }
+            BondOrder::Zero => return Err(UnsupportedBond::ZeroOrder.error(molecule, [a, b])),
             BondOrder::Dative => {
                 let metal = |atom| {
                     topology
@@ -92,13 +120,7 @@ fn dative_acceptors(source: Molecule<'_>) -> Result<Vec<Option<AtomIndex>>, UffE
                 acceptors[k] = match (metal(a), metal(b)) {
                     (true, false) => Some(local(a)),
                     (false, true) => Some(local(b)),
-                    _ => {
-                        return Err(UffError::UnsupportedBond {
-                            molecule,
-                            atoms: [a, b],
-                            reason: UnsupportedBond::DativeWithoutMetal,
-                        })
-                    }
+                    _ => return Err(UnsupportedBond::DativeWithoutMetal.error(molecule, [a, b])),
                 };
             }
             BondOrder::Single | BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple => {}

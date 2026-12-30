@@ -1,20 +1,21 @@
 use std::sync::Arc;
 
-use kekule::structure::DenseArrayError;
 use kekule::units::Length;
 use kekule::{
-    diagnostics::TopologyMismatch,
+    diagnostics::{EditError, GeometryErrorKind, TopologyMismatch},
     math::{PeriodicCell, Point3, Vector3},
     smiles,
     structure::{
         measure::{self, ConnectivityCheck},
-        CoordinateError, Positions, Structure,
+        Positions, Structure,
     },
     topology::{AtomIndex, AtomSelection},
 };
 
+use crate::errors::{assert_geometry_error, geometry_kind};
+
 /// Reads four points in one length unit.
-type Reader = fn([Point3; 4]) -> Result<Positions, DenseArrayError>;
+type Reader = fn([Point3; 4]) -> Result<Positions, EditError>;
 
 /// The molecule CCCC at `points`, read by `positions` in its unit.
 fn structure(points: [Point3; 4], positions: Reader) -> Structure {
@@ -192,13 +193,13 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
     );
     for [x, y] in [[a, c], [a, a]] {
         assert_eq!(
-            measure::distance(
+            geometry_kind(measure::distance(
                 structure.as_structure_view(),
                 x,
                 y,
                 ConnectivityCheck::ConsecutiveBonds
-            ),
-            Err(CoordinateError::MissingBond { a: x, b: y })
+            )),
+            GeometryErrorKind::NotBonded { a: x, b: y }
         );
         let unrestricted = measure::distance(
             structure.as_structure_view(),
@@ -221,17 +222,17 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
     for (atoms, missing) in [([a, c, d], [a, c]), ([a, b, d], [b, d])] {
         let [x, y, z] = atoms;
         assert_eq!(
-            measure::angle(
+            geometry_kind(measure::angle(
                 structure.as_structure_view(),
                 x,
                 y,
                 z,
                 ConnectivityCheck::ConsecutiveBonds
-            ),
-            Err(CoordinateError::MissingBond {
+            )),
+            GeometryErrorKind::NotBonded {
                 a: missing[0],
                 b: missing[1]
-            })
+            }
         );
         let unrestricted = measure::angle(
             structure.as_structure_view(),
@@ -260,18 +261,18 @@ fn optional_connectivity_reports_each_missing_consecutive_pair() {
     ] {
         let [w, x, y, z] = atoms;
         assert_eq!(
-            measure::dihedral(
+            geometry_kind(measure::dihedral(
                 structure.as_structure_view(),
                 w,
                 x,
                 y,
                 z,
                 ConnectivityCheck::ConsecutiveBonds
-            ),
-            Err(CoordinateError::MissingBond {
+            )),
+            GeometryErrorKind::NotBonded {
                 a: missing[0],
                 b: missing[1]
-            })
+            }
         );
         let unrestricted = measure::dihedral(
             structure.as_structure_view(),
@@ -305,36 +306,36 @@ fn identical_molecules_do_not_create_bonds_between_each_other() {
     let structure = Structure::new(topology, positions).unwrap();
     let [a, b, c, d] =
         <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
-    let missing = CoordinateError::MissingBond { a: b, b: c };
+    let missing = GeometryErrorKind::NotBonded { a: b, b: c };
     assert_eq!(
-        measure::distance(
+        geometry_kind(measure::distance(
             structure.as_structure_view(),
             b,
             c,
             ConnectivityCheck::ConsecutiveBonds
-        ),
-        Err(missing.clone())
+        )),
+        missing.clone()
     );
     assert_eq!(
-        measure::angle(
+        geometry_kind(measure::angle(
             structure.as_structure_view(),
             a,
             b,
             c,
             ConnectivityCheck::ConsecutiveBonds
-        ),
-        Err(missing.clone())
+        )),
+        missing.clone()
     );
     assert_eq!(
-        measure::dihedral(
+        geometry_kind(measure::dihedral(
             structure.as_structure_view(),
             a,
             b,
             c,
             d,
             ConnectivityCheck::ConsecutiveBonds
-        ),
-        Err(missing.clone())
+        )),
+        missing.clone()
     );
     assert!(measure::distance(
         structure.as_structure_view(),
@@ -369,36 +370,36 @@ fn connectivity_checks_reject_invalid_ids_before_missing_bonds() {
         <[AtomIndex; 4]>::try_from(structure.topology().atom_ids().collect::<Vec<_>>()).unwrap();
     {
         let invalid = AtomIndex::new(99);
-        let error = CoordinateError::InvalidAtomId(invalid);
+        let error = GeometryErrorKind::MissingAtom(invalid);
         assert_eq!(
-            measure::distance(
+            geometry_kind(measure::distance(
                 structure.as_structure_view(),
                 a,
                 invalid,
                 ConnectivityCheck::ConsecutiveBonds
-            ),
-            Err(error.clone())
+            )),
+            error.clone()
         );
         assert_eq!(
-            measure::angle(
+            geometry_kind(measure::angle(
                 structure.as_structure_view(),
                 a,
                 c,
                 invalid,
                 ConnectivityCheck::ConsecutiveBonds
-            ),
-            Err(error.clone())
+            )),
+            error.clone()
         );
         assert_eq!(
-            measure::dihedral(
+            geometry_kind(measure::dihedral(
                 structure.as_structure_view(),
                 a,
                 c,
                 b,
                 invalid,
                 ConnectivityCheck::ConsecutiveBonds
-            ),
-            Err(error.clone())
+            )),
+            error.clone()
         );
     }
 }
@@ -429,15 +430,15 @@ fn bonded_geometry_is_still_checked_independently() {
         180.0,
     );
     assert_eq!(
-        measure::dihedral(
+        geometry_kind(measure::dihedral(
             line.as_structure_view(),
             a,
             b,
             c,
             d,
             ConnectivityCheck::ConsecutiveBonds
-        ),
-        Err(CoordinateError::DegenerateGeometry)
+        )),
+        GeometryErrorKind::DegenerateGeometry
     );
     // Nonconsecutive repeats are allowed when the geometry remains defined.
     close(
@@ -467,25 +468,25 @@ fn bonded_geometry_is_still_checked_independently() {
         0.0
     );
     assert_eq!(
-        measure::angle(
+        geometry_kind(measure::angle(
             coincident.as_structure_view(),
             a,
             b,
             c,
             ConnectivityCheck::ConsecutiveBonds
-        ),
-        Err(CoordinateError::DegenerateGeometry)
+        )),
+        GeometryErrorKind::DegenerateGeometry
     );
     assert_eq!(
-        measure::dihedral(
+        geometry_kind(measure::dihedral(
             coincident.as_structure_view(),
             a,
             b,
             c,
             d,
             ConnectivityCheck::ConsecutiveBonds
-        ),
-        Err(CoordinateError::DegenerateGeometry)
+        )),
+        GeometryErrorKind::DegenerateGeometry
     );
 }
 
@@ -548,35 +549,35 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         180.0,
     );
     assert_eq!(
-        measure::angle(
+        geometry_kind(measure::angle(
             line.as_structure_view(),
             a[0],
             a[0],
             a[1],
             ConnectivityCheck::Unrestricted
-        ),
-        Err(CoordinateError::DegenerateGeometry)
+        )),
+        GeometryErrorKind::DegenerateGeometry
     );
     assert_eq!(
-        measure::dihedral(
+        geometry_kind(measure::dihedral(
             line.as_structure_view(),
             a[0],
             a[1],
             a[2],
             a[3],
             ConnectivityCheck::Unrestricted
-        ),
-        Err(CoordinateError::DegenerateGeometry)
+        )),
+        GeometryErrorKind::DegenerateGeometry
     );
     let invalid = AtomIndex::new(99);
     assert!(matches!(
-        measure::distance(
+        geometry_kind(measure::distance(
             line.as_structure_view(),
             invalid,
             a[0],
             ConnectivityCheck::Unrestricted
-        ),
-        Err(CoordinateError::InvalidAtomId(_))
+        )),
+        GeometryErrorKind::MissingAtom(_)
     ));
     let huge = structure(
         [
@@ -588,14 +589,15 @@ fn undefined_geometry_and_numerical_overflow_reject_without_nan_results() {
         Positions::from_nm,
     );
     let a = huge.topology().atom_ids().collect::<Vec<_>>();
-    assert_eq!(
+    assert_geometry_error(
         measure::distance(
             huge.as_structure_view(),
             a[0],
             a[1],
-            ConnectivityCheck::Unrestricted
+            ConnectivityCheck::Unrestricted,
         ),
-        Err(CoordinateError::NumericalFailure)
+        GeometryErrorKind::NumericalFailure,
+        "The coordinates exceed the numerical range or precision.",
     );
     let large = structure(
         [
@@ -693,39 +695,36 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
         empty
     );
     for cutoff in [-1.0, f64::NAN, f64::INFINITY] {
-        assert_eq!(
+        assert_geometry_error(
             measure::within(
                 structure.as_structure_view(),
                 &empty,
                 &reference,
-                Length::from_nm(cutoff)
+                Length::from_nm(cutoff),
             ),
-            Err(CoordinateError::InvalidCutoff)
+            GeometryErrorKind::InvalidCutoff,
+            "The distance cutoff is negative or not finite.",
         );
     }
     // An independently published equal topology does not.
     let foreign = AtomSelection::all(smiles::to_topology("CCCC").unwrap());
     assert_eq!(
-        measure::within(
+        geometry_kind(measure::within(
             structure.as_structure_view(),
             &foreign,
             &reference,
             Length::from_nm(1.0)
-        ),
-        Err(CoordinateError::TopologyMismatch(
-            TopologyMismatch::Selection
-        ))
+        )),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
     assert_eq!(
-        measure::within(
+        geometry_kind(measure::within(
             structure.as_structure_view(),
             &all,
             &foreign,
             Length::from_nm(1.0)
-        ),
-        Err(CoordinateError::TopologyMismatch(
-            TopologyMismatch::Selection
-        ))
+        )),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
     structure
         .set_position(ids[0], Point3::new(10.0, 0.0, 0.0))
@@ -942,20 +941,20 @@ fn neighbor_searches_check_their_cutoff_selection_and_points() {
         Length::from_angstrom(-1.0),
         Length::from_angstrom(f64::INFINITY),
     ] {
-        assert_eq!(
-            measure::NeighborSearch::new(view, None, cutoff).unwrap_err(),
-            CoordinateError::InvalidCutoff
+        assert_geometry_error(
+            measure::NeighborSearch::new(view, None, cutoff),
+            GeometryErrorKind::InvalidCutoff,
+            "The distance cutoff is negative or not finite.",
         );
     }
     let other = smiles::to_topology("C").unwrap();
     assert_eq!(
-        measure::NeighborSearch::new(
+        geometry_kind(measure::NeighborSearch::new(
             view,
             Some(&AtomSelection::all(other)),
             Length::from_angstrom(1.0)
-        )
-        .unwrap_err(),
-        CoordinateError::TopologyMismatch(TopologyMismatch::Selection)
+        )),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
     let search = measure::NeighborSearch::new(view, None, Length::from_angstrom(1.0)).unwrap();
     let nowhere = Point3::new(f64::NAN, 0.0, 0.0);

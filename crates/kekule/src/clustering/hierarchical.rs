@@ -10,9 +10,11 @@ use crate::parallel::{map_ranges, FirstFailure, Run, Stop};
 use crate::structure::StructureSet;
 use crate::units::Length;
 
+use super::driver::{fit_failure, invalid_cluster_count};
 use super::driver::{undirected, Clustered, FittedAtoms};
 use super::run::Tracker;
-use super::{Clustering, ClusteringError};
+use super::Clustering;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 
 /// Symmetric pairwise distances between the members of one clustering,
 /// stored once per unordered pair in nm.
@@ -36,25 +38,34 @@ impl DistanceMatrix {
     ///
     /// # Errors
     ///
-    /// - [`ClusteringError::MatrixTooLarge`] when the pair count overflows.
-    /// - [`ClusteringError::CondensedLength`] for the wrong number of
-    ///   distances, and [`ClusteringError::InvalidDistance`] naming the first
+    /// - [`AnalysisErrorKind::MatrixTooLarge`] when the pair count overflows.
+    /// - [`AnalysisErrorKind::CondensedLength`] for the wrong number of
+    ///   distances, and [`AnalysisErrorKind::InvalidDistance`] naming the first
     ///   negative or non-finite one.
-    pub fn from_condensed(members: usize, distances: Vec<f64>) -> Result<Self, ClusteringError> {
+    pub fn from_condensed(members: usize, distances: Vec<f64>) -> Result<Self, AnalysisError> {
         let expected = condensed_len(members)?;
         let values = distances;
         if values.len() != expected {
-            return Err(ClusteringError::CondensedLength {
-                members,
-                expected,
-                actual: values.len(),
-            });
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::CondensedLength {
+                    members,
+                    expected,
+                    actual: values.len(),
+                },
+                format!(
+                    "{members} members need {expected} condensed distances. {} were given.",
+                    values.len()
+                ),
+            ));
         }
         if let Some(index) = values
             .iter()
             .position(|value| !(value.is_finite() && *value >= 0.0))
         {
-            return Err(ClusteringError::InvalidDistance { index });
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::InvalidDistance { index },
+                format!("Condensed distance {index} is negative or not finite."),
+            ));
         }
         Ok(Self { members, values })
     }
@@ -222,16 +233,19 @@ impl Dendrogram {
     ///
     /// # Errors
     ///
-    /// For [`Cut::Height`], [`ClusteringError::InvalidHeight`] when the height
-    /// is negative or not finite; for [`Cut::Count`], [`ClusteringError::InvalidClusterCount`]
+    /// For [`Cut::Height`], [`AnalysisErrorKind::InvalidOption`] when the height
+    /// is negative or not finite; for [`Cut::Count`], [`AnalysisErrorKind::InvalidClusterCount`]
     /// when the count is outside one to the member count (zero only for no
     /// members).
-    pub fn cut(&self, cut: Cut) -> Result<Vec<usize>, ClusteringError> {
+    pub fn cut(&self, cut: Cut) -> Result<Vec<usize>, AnalysisError> {
         let applied = match cut {
             Cut::Height(height) => {
                 let height = height.as_nm();
                 if !(height.is_finite() && height >= 0.0) {
-                    return Err(ClusteringError::InvalidHeight);
+                    return Err(AnalysisError::new(
+                        AnalysisErrorKind::InvalidOption,
+                        "The dendrogram cut height is negative or not finite.",
+                    ));
                 }
                 self.merges
                     .iter()
@@ -245,10 +259,7 @@ impl Dendrogram {
                     (1..=self.members).contains(&count)
                 };
                 if !valid {
-                    return Err(ClusteringError::InvalidClusterCount {
-                        requested: count,
-                        members: self.members,
-                    });
+                    return Err(invalid_cluster_count(count, self.members));
                 }
                 self.members.saturating_sub(count)
             }
@@ -281,14 +292,14 @@ impl Dendrogram {
     /// # Errors
     ///
     /// The errors of [`Self::cut`], and
-    /// [`ClusteringError::MatrixMismatch`] when the dendrogram has another
+    /// [`AnalysisErrorKind::MatrixMismatch`] when the dendrogram has another
     /// number of members than `log_weights` has log weights, and
-    /// [`ClusteringError::LogWeights`] for a log weight that is not finite.
+    /// [`AnalysisErrorKind::Geometry`] for a log weight that is not finite.
     pub fn clustering(
         &self,
         cut: Cut,
         log_weights: Option<&[Option<f64>]>,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         let clustered = Clustered::new(log_weights.map_or(self.members, <[_]>::len), log_weights)?;
         clustered.check_matrix(self.members)?;
         let assignments = self.cut(cut)?;
@@ -339,7 +350,7 @@ impl Clustered {
         distances: &DistanceMatrix,
         linkage: Linkage,
         cut: Cut,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         self.check_matrix(distances.member_count())?;
         let assignments = distances.dendrogram(linkage).cut(cut)?;
         let representatives = weighted_medoids(&self.scaled_weights(), distances, &assignments);
@@ -361,7 +372,7 @@ impl PairFits<'_, '_> {
         members: &[Coordinates<'_>],
         geometries: &[usize],
         tracker: &Tracker<'_>,
-    ) -> Result<Vec<f64>, ClusteringError> {
+    ) -> Result<Vec<f64>, AnalysisError> {
         let count = members.len();
         let expected = condensed_len(count)?;
         let failure = FirstFailure::new();
@@ -382,11 +393,14 @@ impl PairFits<'_, '_> {
                         .measure(members[moving], members[reference])
                         .map_err(|source| {
                             failure.record(pair);
-                            ClusteringError::PairRmsd {
-                                first: geometries[moving],
-                                second: geometries[reference],
-                                source: Box::new(source),
-                            }
+                            let (first, second) = (geometries[moving], geometries[reference]);
+                            AnalysisError::new(
+                                AnalysisErrorKind::PairRmsd { first, second },
+                                format!(
+                                    "Cannot measure the RMSD of geometries {first} and {second}."
+                                ),
+                            )
+                            .with_source(source)
                         })?;
                     values.push(value);
                     fits += 1;
@@ -489,16 +503,16 @@ impl PairFits<'_, '_> {
 /// ```
 ///
 /// Over this scope the RMSD functions fail with
-/// - [`ClusteringError::DirectedCorrespondence`] when a pairing is an
+/// - [`AnalysisErrorKind::DirectedCorrespondence`] when a pairing is an
 ///   [`AtomCorrespondence`](crate::alignment::AtomCorrespondence);
-/// - [`ClusteringError::Alignment`] when a pairing does not belong to the
+/// - [`AnalysisErrorKind::Alignment`] when a pairing does not belong to the
 ///   set's layout, has too few pairs, or the explicit weights are invalid;
-/// - [`ClusteringError::PairRmsd`] naming both geometries when one pair's
+/// - [`AnalysisErrorKind::PairRmsd`] naming both geometries when one pair's
 ///   fit or measurement fails;
-/// - [`ClusteringError::MatrixTooLarge`] when the pair count overflows;
-/// - [`ClusteringError::IndexOutOfRange`] for the first listed index past
+/// - [`AnalysisErrorKind::MatrixTooLarge`] when the pair count overflows;
+/// - [`AnalysisErrorKind::IndexOutOfRange`] for the first listed index past
 ///   the set's geometries;
-/// - [`ClusteringError::Cancelled`] once a run's cancellation is requested.
+/// - [`AnalysisErrorKind::Cancelled`] once a run's cancellation is requested.
 #[derive(Clone)]
 pub struct AllPairs<'a> {
     set: &'a StructureSet,
@@ -524,12 +538,12 @@ impl<'a> AllPairs<'a> {
         self,
         measured: Measured<'_, '_>,
         run: Run<'_>,
-    ) -> Result<DistanceMatrix, ClusteringError> {
+    ) -> Result<DistanceMatrix, AnalysisError> {
         let members = self
             .indices
             .unwrap_or_else(|| (0..self.set.len()).collect());
         if let Some(&index) = members.iter().find(|&&index| index >= self.set.len()) {
-            return Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
+            return Err(AnalysisError::index_out_of_range(IndexOutOfRange::new(
                 Countable::Geometry,
                 index,
                 self.set.len(),
@@ -551,7 +565,9 @@ impl<'a> AllPairs<'a> {
         };
         let fitted = FittedAtoms::new(self.set, first, &pairings)?;
         let pair_count = pairings.iter().map(|atoms| atoms.pair_count()).sum();
-        let kernel = measured.kernel(fitted.sets.iter().map(Vec::as_slice))?;
+        let kernel = measured
+            .kernel(fitted.sets.iter().map(Vec::as_slice))
+            .map_err(fit_failure)?;
         let tracker = Tracker::start(run, expected, pair_count)?;
         let loaded = fitted.load(self.set, &members, &tracker)?;
         let coordinates = FittedAtoms::coordinates(&loaded);
@@ -577,7 +593,7 @@ impl sealed::Sealed for AllPairs<'_> {}
 
 impl<'a> RmsdScope<'a> for AllPairs<'a> {
     type Output = DistanceMatrix;
-    type Error = ClusteringError;
+    type Error = AnalysisError;
 
     fn direct(
         self,
@@ -585,7 +601,7 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: sealed::Token,
-    ) -> Result<DistanceMatrix, ClusteringError> {
+    ) -> Result<DistanceMatrix, AnalysisError> {
         self.matrix(Measured::Direct(atoms, options), run)
     }
 
@@ -595,7 +611,7 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         options: AlignmentOptions<'_>,
         run: Run<'_>,
         _: sealed::Token,
-    ) -> Result<DistanceMatrix, ClusteringError> {
+    ) -> Result<DistanceMatrix, AnalysisError> {
         self.matrix(Measured::Fitted(atoms, options), run)
     }
 
@@ -606,7 +622,7 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         options: AlignedRmsdOptions<'_>,
         run: Run<'_>,
         _: sealed::Token,
-    ) -> Result<DistanceMatrix, ClusteringError> {
+    ) -> Result<DistanceMatrix, AnalysisError> {
         self.matrix(Measured::Aligned(fit, measurement, options), run)
     }
 }
@@ -656,8 +672,8 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::LogWeights`] when `log_weights` do not fit the
-    /// set, [`ClusteringError::MatrixMismatch`] when the matrix
+    /// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
+    /// set, [`AnalysisErrorKind::MatrixMismatch`] when the matrix
     /// covers a different member count, and the errors of
     /// [`Dendrogram::cut`] for `cut`.
     pub fn cluster_hierarchical(
@@ -666,17 +682,22 @@ impl StructureSet {
         log_weights: Option<&[Option<f64>]>,
         linkage: Linkage,
         cut: Cut,
-    ) -> Result<Clustering, ClusteringError> {
+    ) -> Result<Clustering, AnalysisError> {
         Clustered::new(self.len(), log_weights)?.cluster_hierarchical(distances, linkage, cut)
     }
 }
 
 /// The number of unordered pairs of `members` members.
-fn condensed_len(members: usize) -> Result<usize, ClusteringError> {
+fn condensed_len(members: usize) -> Result<usize, AnalysisError> {
     members
         .checked_mul(members.saturating_sub(1))
         .map(|pairs| pairs / 2)
-        .ok_or(ClusteringError::MatrixTooLarge { members })
+        .ok_or_else(|| {
+            AnalysisError::new(
+                AnalysisErrorKind::MatrixTooLarge { members },
+                format!("The pairwise distances of {members} members are too many to store."),
+            )
+        })
 }
 
 /// The condensed position of the pair `(first, second)` with `first < second`.

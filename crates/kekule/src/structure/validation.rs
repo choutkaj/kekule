@@ -78,7 +78,7 @@ mod options;
 
 pub use checks::validate;
 pub use issues::{ValidationIssue, ValidationIssueKind, ValidationReport};
-pub use options::{ValidationError, ValidationOption, ValidationOptions};
+pub use options::{ValidationOption, ValidationOptions};
 
 #[cfg(doc)]
 use crate::build::placement::{atom_domains, builder_charges, builder_valences, ideal_bond_length};

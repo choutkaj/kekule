@@ -46,7 +46,7 @@
 //!   that grows with the square of their number; with a [`VdwCutoff`] and a
 //!   [`CoulombCutoff`] it grows with their number ([the
 //!   cost](MmPotential#cost)). Views with a periodic cell are rejected with
-//!   [`EvaluationError::UnsupportedPeriodicCell`](kekule_potentials::EvaluationError::UnsupportedPeriodicCell).
+//!   [`EvaluationErrorKind::UnsupportedPeriodicCell`](kekule_potentials::EvaluationErrorKind::UnsupportedPeriodicCell).
 //! - The energy decomposes into
 //!   [`ComponentKey::BONDS`](kekule_potentials::ComponentKey::BONDS),
 //!   `ANGLES` (harmonic and cosine angles), `PROPER_TORSIONS`,
@@ -68,7 +68,7 @@
 //!
 //! Evaluation follows the singular-geometry policy of `kekule-potentials`:
 //! gradients are exact and never capped, and coordinates are rejected with
-//! [`EvaluationError::InvalidGeometry`](kekule_potentials::EvaluationError::InvalidGeometry)
+//! [`EvaluationErrorKind::InvalidGeometry`](kekule_potentials::EvaluationErrorKind::InvalidGeometry)
 //! only where a requested quantity is undefined. For these terms, that is:
 //! nonbonded atoms closer than `1e-12` nm; a zero-length angle arm (or one
 //! whose squared length underflows); a torsion with a nonzero amplitude and
@@ -126,7 +126,9 @@ mod potential;
 mod system;
 mod terms;
 
-pub use error::{MmParameter, MmSystemError};
+pub use error::{
+    ForceFieldError, ForceFieldErrorKind, MmParameter, MmSystemError, MmSystemErrorKind,
+};
 pub use nonbonded::{CoulombCutoff, Dielectric, ScaledPair, SigmaMixing, VdwCutoff};
 pub use potential::MmPotential;
 pub use system::{MmSystem, MmSystemBuilder};

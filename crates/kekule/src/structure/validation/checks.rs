@@ -13,7 +13,11 @@ use crate::structure::StructureView;
 use crate::topology::{AtomIndex, AtomSelection, MoleculeClass, Topology};
 use crate::units::{Angle, Length};
 
-use super::{ValidationError, ValidationIssue, ValidationOptions, ValidationReport};
+use super::{ValidationIssue, ValidationOptions, ValidationReport};
+use crate::diagnostics::AnalysisError;
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// Validates the chemistry and geometry of the structure `view` shows around
 /// `atoms`, or of every atom when `None`, against `options`. An issue is
@@ -22,14 +26,14 @@ use super::{ValidationError, ValidationIssue, ValidationOptions, ValidationRepor
 ///
 /// # Errors
 ///
-/// [`ValidationError::InvalidOption`] when a threshold of `options` is
-/// outside its range, and [`ValidationError::TopologyMismatch`] when `atoms`
+/// [`AnalysisErrorKind::InvalidValidationOption`] when a threshold of `options` is
+/// outside its range, and [`AnalysisErrorKind::TopologyMismatch`] when `atoms`
 /// belongs to another topology layout.
 pub fn validate(
     view: StructureView<'_>,
     atoms: Option<&AtomSelection>,
     options: &ValidationOptions,
-) -> Result<ValidationReport, ValidationError> {
+) -> Result<ValidationReport, AnalysisError> {
     options.check()?;
     let topology = view.topology();
     let count = topology.atom_count();
@@ -37,7 +41,7 @@ pub fn validate(
         Some(selection) => {
             selection
                 .ensure_compatible(topology)
-                .map_err(|_| ValidationError::TopologyMismatch(TopologyMismatch::Selection))?;
+                .map_err(|_| AnalysisError::topology_mismatch(TopologyMismatch::Selection))?;
             selection
                 .indices()
                 .iter()

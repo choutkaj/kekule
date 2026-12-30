@@ -1,17 +1,16 @@
 //! Configurable atom features using the versioned NAGL normalization/resonance profile.
 use crate::config::Feature;
-use crate::error::{atom_list, capitalized, counted};
 use crate::model::Prepared;
 use crate::{Error, ErrorKind, Result};
 
 use kekule::{
-    diagnostics::{LimitExceeded, Resource},
+    diagnostics::{EditError, LimitExceeded, Resource},
     molecule::{Atom, BondOrder, Element},
     perception::{Perceived, Perception},
     query::QueryGraph,
     smarts,
     substructure::{PreparedTarget, TaggedQuery, TupleMode},
-    topology::{AtomIndex, Topology, TopologyEditError, TopologyEditor},
+    topology::{AtomIndex, Topology, TopologyEditor},
 };
 use serde::Deserialize;
 use std::{
@@ -22,9 +21,9 @@ use std::{
 /// `operation` exceeded `limit`, such as `Resonance enumeration exceeded its
 /// resonance structure limit: 4,097 structures of 4,096.`
 fn limit(operation: &str, limit: LimitExceeded) -> Error {
-    Error::limit(
+    Error::new(
+        ErrorKind::Limit(limit),
         format!("{operation} exceeded its {}.", limit.describe()),
-        limit,
     )
 }
 
@@ -183,16 +182,15 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
                 let atom = touched.remove(&id).expect("charged atoms are touched");
                 touched.insert(id, atom.with_formal_charge(charge));
             }
-            let apply =
-                |editor: &mut TopologyEditor| -> std::result::Result<(), TopologyEditError> {
-                    for (id, order) in orders {
-                        editor.set_bond_order(id, order)?;
-                    }
-                    for (id, atom) in touched {
-                        editor.replace_atom(id, atom)?;
-                    }
-                    Ok(())
-                };
+            let apply = |editor: &mut TopologyEditor| -> std::result::Result<(), EditError> {
+                for (id, order) in orders {
+                    editor.set_bond_order(id, order)?;
+                }
+                for (id, atom) in touched {
+                    editor.replace_atom(id, atom)?;
+                }
+                Ok(())
+            };
             apply(&mut editor)
                 .map_err(|e| Error::chemistry(format!("Cannot apply {pattern}."), e))?;
             if !changed {
@@ -377,7 +375,7 @@ pub(crate) fn average_charges(input: &Prepared) -> Result<Vec<f32>> {
             ErrorKind::UnsupportedMolecule,
             format!(
                 "The bonds of {} are not single, double or triple bonds.",
-                atom_list(&delocalized)
+                atom_phrase(&delocalized, false)
             ),
         )
         .with_atoms(delocalized));
@@ -566,12 +564,12 @@ fn check_categories(prepared: &Prepared, specifications: &[Feature]) -> Result<(
             match symbols.as_slice() {
                 [symbol] => format!(
                     "The NAGL model has no element feature for {symbol} of {}.",
-                    atom_list(&atoms)
+                    atom_phrase(&atoms, false)
                 ),
                 [rest @ .., last] => format!(
                     "The NAGL model has no element features for {} and {last} of {}.",
                     rest.join(", "),
-                    atom_list(&atoms)
+                    atom_phrase(&atoms, false)
                 ),
                 [] => unreachable!("unsupported atoms have elements"),
             },
@@ -594,19 +592,19 @@ fn check_categories(prepared: &Prepared, specifications: &[Feature]) -> Result<(
             .collect();
         let atoms = prepared.named(local.iter().copied());
         if let Some(&first) = local.first() {
+            let n = degree(first);
+            let plural = if n == 1 { "" } else { "s" };
             return Err(Error::new(
                 ErrorKind::UnsupportedMolecule,
                 match atoms.as_slice() {
                     [_] => format!(
-                        "{} has {}. The NAGL model has no feature for that.",
-                        capitalized(&atom_list(&atoms)),
-                        counted(degree(first), "bonded neighbor", "bonded neighbors")
+                        "{} has {n} bonded neighbor{plural}. The NAGL model has no feature for that.",
+                        atom_phrase(&atoms, true),
                     ),
                     _ => format!(
                         "{} have numbers of bonded neighbors the NAGL model has no feature for. \
-                         The first has {}.",
-                        capitalized(&atom_list(&atoms)),
-                        counted(degree(first), "neighbor", "neighbors")
+                         The first has {n} neighbor{plural}.",
+                        atom_phrase(&atoms, true),
                     ),
                 },
             )
@@ -693,9 +691,10 @@ pub(super) fn features(
                             Error::new(
                                 ErrorKind::UnsupportedMolecule,
                                 format!(
-                                    "{} has {}. The NAGL model has no feature for that.",
-                                    capitalized(&prepared.atoms[id.index()].to_string()),
-                                    counted(degree, "bonded neighbor", "bonded neighbors")
+                                    "{} has {degree} bonded neighbor{}. The NAGL model has no \
+                                     feature for that.",
+                                    atom_phrase(&[prepared.atoms[id.index()]], true),
+                                    if degree == 1 { "" } else { "s" }
                                 ),
                             )
                         })?;
@@ -731,6 +730,22 @@ pub(crate) fn adjacency(molecule: &Topology) -> Result<Vec<Vec<usize>>> {
                 .collect())
         })
         .collect()
+}
+
+/// Names atoms in a message, such as `atoms 3, 5 and 7`, or `Atoms 3, 5
+/// and 7` to start a sentence.
+fn atom_phrase(atoms: &[AtomIndex], sentence_start: bool) -> String {
+    let ids: Vec<_> = atoms.iter().map(|atom| atom.index().to_string()).collect();
+    let phrase = match ids.as_slice() {
+        [] => "no atoms".to_owned(),
+        [only] => format!("atom {only}"),
+        [rest @ .., last] => format!("atoms {} and {last}", rest.join(", ")),
+    };
+    if sentence_start {
+        phrase[..1].to_uppercase() + &phrase[1..]
+    } else {
+        phrase
+    }
 }
 
 #[cfg(test)]

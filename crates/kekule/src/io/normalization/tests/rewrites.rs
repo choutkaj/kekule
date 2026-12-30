@@ -1,7 +1,6 @@
 use crate::algorithms::AromaticityOptions;
-use crate::io::{
-    canonicalize_molecule_for_publication, BondMark, BondMarkKind, MarkError, MarkIssue,
-};
+use crate::diagnostics::ChemistryErrorKind;
+use crate::io::{canonicalize_molecule_for_publication, BondMark, BondMarkKind, MarkIssue};
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Perception};
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
@@ -221,8 +220,8 @@ fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
         .expect_err("same-direction marks on both left carriers are ambiguous");
 
     assert!(matches!(
-        error,
-        MarkError { issues }
+        error.kind(),
+        ChemistryErrorKind::StereoMarks(issues)
             if issues.contains(&MarkIssue::AmbiguousDirectionalBondMarks {
                 double_bond,
                 endpoint: left,

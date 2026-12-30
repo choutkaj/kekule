@@ -1,10 +1,8 @@
 //! The shared preparation of private copies for atom typing and charging.
 
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::molecule::BondOrder;
-use kekule::perception::{
-    prepare, Perceived, Perception, PerceptionErrorKind, PerceptionStep, PreparationError,
-    PreparationPolicy,
-};
+use kekule::perception::{prepare, Perceived, Perception, PreparationPolicy};
 use kekule::smiles;
 use kekule::topology::RepeatedSeparation;
 use kekule::topology::Topology;
@@ -13,7 +11,7 @@ use kekule::topology::Topology;
 fn prepare_molecule(
     topology: &Topology,
     policy: PreparationPolicy,
-) -> Result<(Topology, Perception), PreparationError> {
+) -> Result<(Topology, Perception), ChemistryError> {
     assert_eq!(topology.molecule_count(), 1);
     prepare(topology.molecule(0).unwrap(), policy)
 }
@@ -100,12 +98,11 @@ fn without_separation_strict_perception_rejects_pentavalent_nitrogen() {
         ..PreparationPolicy::default()
     };
     let error = prepare_molecule(&molecule("[H]C([H])([H])N(=O)=O"), policy).unwrap_err();
-    let PreparationError::Perception(cause) = &error else {
+    // The perception failure is the error itself; the message names the step.
+    let ChemistryErrorKind::InvalidValence(violations) = error.kind() else {
         panic!("{error:?}");
     };
-    assert_eq!(cause.step(), PerceptionStep::Valence);
-    assert_eq!(cause.kind(), PerceptionErrorKind::InvalidValence);
-    assert_eq!(cause.violations().len(), 1);
+    assert_eq!(violations.len(), 1);
     assert_eq!(
         error.to_string(),
         "Cannot perceive valence. Atom 4 has valence 5, more than the allowed 3."
@@ -133,8 +130,8 @@ fn separating_like_rdkit_must_keep_the_total_charge() {
     };
     let error = prepare_molecule(&molecule("O=N#N"), policy).unwrap_err();
     assert_eq!(
-        error,
-        PreparationError::ChargeChanged {
+        error.kind(),
+        &ChemistryErrorKind::ChargeChanged {
             before: 0,
             after: -1
         }
@@ -150,8 +147,10 @@ fn separating_like_rdkit_must_keep_the_total_charge() {
 #[test]
 fn implicit_hydrogens_are_rejected_naming_every_atom() {
     let error = prepare_molecule(&molecule("CO"), PreparationPolicy::default()).unwrap_err();
-    assert_eq!(error.atoms().len(), 2);
-    assert!(matches!(error, PreparationError::ImplicitHydrogens(_)));
+    assert!(matches!(
+        error.kind(),
+        ChemistryErrorKind::ImplicitHydrogens(atoms) if atoms.len() == 2
+    ));
     assert_eq!(
         error.to_string(),
         "Atoms 0 and 1 have implicit hydrogens. Add them as explicit atoms."
@@ -167,7 +166,7 @@ fn radicals_are_rejected_only_when_the_policy_says_so() {
         ..PreparationPolicy::default()
     };
     let error = prepare_molecule(&methyl, policy).unwrap_err();
-    assert!(matches!(error, PreparationError::Radicals(_)));
+    assert!(matches!(error.kind(), ChemistryErrorKind::Radicals(_)));
     assert_eq!(error.to_string(), "Atom 1 is a radical.");
     // A bare metal ion is no radical.
     assert!(prepare_molecule(&molecule("[Cu+2]"), policy).is_ok());
@@ -175,7 +174,7 @@ fn radicals_are_rejected_only_when_the_policy_says_so() {
 
 #[test]
 fn errors_stay_small() {
-    assert!(std::mem::size_of::<PreparationError>() <= 120);
+    assert!(std::mem::size_of::<ChemistryError>() <= 120);
 }
 
 /// The policy OpenFF NAGL reads molecules with, which RDKit sanitized.
@@ -235,7 +234,10 @@ fn a_nitrogen_counts_its_bonds_and_hydrogens_as_rdkit_does() {
     // The fixed hydrogen makes nitrogen 0 five-valent, so the molecule is
     // perceived and that hydrogen is named.
     let error = prepare_molecule(&molecule("[NH](=O)=O"), like_nagl()).unwrap_err();
-    assert_eq!(error.atoms(), [kekule::topology::AtomIndex::new(0)]);
+    assert_eq!(
+        error.kind(),
+        &ChemistryErrorKind::ImplicitHydrogens([kekule::topology::AtomIndex::new(0)].into())
+    );
     assert_eq!(
         error.to_string(),
         "Atom 0 has implicit hydrogens. Add them as explicit atoms."

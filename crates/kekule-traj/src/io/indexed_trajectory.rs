@@ -240,10 +240,8 @@ impl IndexedTrajectory {
             let slot = unique.binary_search(index).expect("every index was read");
             read[slot].clone()
         });
-        Ok(StructureSet::from_geometries(
-            self.shared_topology(),
-            geometries,
-        )?)
+        StructureSet::from_geometries(self.shared_topology(), geometries)
+            .map_err(TrajectoryIoError::invalid_set_geometry)
     }
 
     /// Indexes the frames appended to the file since the trajectory was

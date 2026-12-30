@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use kekule::alignment::{
-    fit, fit_pruned, AlignmentError, AlignmentOptions, AtomCorrespondence, PruningOptions,
-    Weighting,
+    fit, fit_pruned, AlignmentOptions, AtomCorrespondence, PruningOptions, Weighting,
 };
+use kekule::diagnostics::{AnalysisError, AnalysisErrorKind};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Positions, Structure};
@@ -72,7 +72,7 @@ fn pruned(
     moving: &[Point3],
     reference: &[Point3],
     options: PruningOptions<'_>,
-) -> Result<kekule::alignment::PrunedAlignment, AlignmentError> {
+) -> Result<kekule::alignment::PrunedAlignment, AnalysisError> {
     let topology = chain(moving.len());
     let pairs =
         AtomCorrespondence::from_same_layout(Arc::clone(&topology), Arc::clone(&topology)).unwrap();
@@ -216,7 +216,7 @@ fn kept_pairs_are_fitted_with_their_weights() {
         },
     )
     .unwrap_err();
-    assert!(matches!(error, AlignmentError::WeightCountMismatch(_)));
+    assert!(matches!(error.kind(), AnalysisErrorKind::LengthMismatch(_)));
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn the_cutoff_is_a_positive_length() {
             ..PruningOptions::default()
         };
         let error = pruned(&points, &moved(&points), options).unwrap_err();
-        assert_eq!(error, AlignmentError::InvalidPruningCutoff);
+        assert_eq!(error.kind(), &AnalysisErrorKind::InvalidOption);
         assert_eq!(
             error.to_string(),
             "The pruning cutoff is not a positive length."

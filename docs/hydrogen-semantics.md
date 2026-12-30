@@ -65,7 +65,7 @@ each unit a new bond or a higher order adds. A deleted explicit hydrogen of a
 fixed atom stays as an implicit one. A gain takes a declared radical electron
 first, then a hydrogen, then fills open valence; past the largest allowed
 valence it is owed: later losses pay it back first, and publication fails with
-`TopologyEditError::HydrogenDeficit` while any is owed, rather than silently
+`EditErrorKind::HydrogenDeficit` while any is owed, rather than silently
 dropping valence. A loss fills the atom only up to the smallest valence its
 element and charge allow at or above what remains with its hydrogens and
 radical electrons: deleting a hydrogen of an atom declared a radical leaves

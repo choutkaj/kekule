@@ -23,5 +23,5 @@ pub use entities::{
     EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity, PolymerEntityInstance,
     SequencePosition, SequenceSource,
 };
-pub use sourced::{SourcedStructure, SourcedStructureError, SourcedStructureSet};
+pub use sourced::{SourcedStructure, SourcedStructureSet};
 pub use structure::StructureProvenance;

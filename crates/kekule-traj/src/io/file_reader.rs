@@ -370,10 +370,14 @@ impl IndexedFileTrajectoryReader {
     /// verifies it, moving the decoded arrays into the geometry.
     pub(crate) fn read_geometry(&mut self, index: usize) -> Result<Geometry, TrajectoryIoError> {
         let decoded = self.inner.source_mut().read_decoded(index)?;
-        let mut geometry = decoded.into_geometry(self.topology())?;
+        let mut geometry = decoded
+            .into_geometry(self.topology())
+            .map_err(TrajectoryIoError::invalid_geometry)?;
         let offsets = self.inner.source().offsets();
         let time = offsets.times().map(|times| Time::from_ps(times[index]));
-        geometry.set_time(time)?;
+        geometry
+            .set_time(time)
+            .map_err(TrajectoryIoError::invalid_geometry)?;
         geometry.set_step(offsets.steps().map(|steps| steps[index]));
         Ok(geometry)
     }
@@ -685,7 +689,8 @@ pub fn read_structure_set(
     let mut set = StructureSet::new(reader.shared_topology());
     let mut frame = Geometry::default();
     while reader.read_next(&mut frame)? {
-        set.push(std::mem::take(&mut frame))?;
+        set.push(std::mem::take(&mut frame))
+            .map_err(TrajectoryIoError::invalid_set_geometry)?;
     }
     Ok(set)
 }

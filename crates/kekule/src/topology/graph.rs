@@ -9,10 +9,11 @@
 //! ([`Graph::compact`]). A removed bond leaves the adjacency at once, so a
 //! removed atom is isolated, and no stereo element the editor keeps names a
 //! removed atom or bond.
+use crate::diagnostics::EditError;
 use crate::fixed_u32_id::FixedId;
 use std::fmt;
 
-use super::{AtomIndex, BondIndex, TopologyEditError};
+use super::{AtomIndex, BondIndex};
 use crate::molecule::{Atom, Bond, StereoElement, StereoElementId, StereoGroup, StereoGroupId};
 
 /// Authoritative represented chemistry: atoms, bonds, adjacency, and
@@ -246,30 +247,31 @@ impl Graph {
     }
 
     /// [`Self::atom`] for code that reports a missing atom.
-    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, TopologyEditError> {
-        self.atom(id).ok_or(TopologyEditError::InvalidAtom(id))
+    pub(crate) fn require_atom(&self, id: AtomIndex) -> Result<&Atom, EditError> {
+        self.atom(id).ok_or_else(|| EditError::missing_atom(id))
     }
 
     /// [`Self::bond`] for code that reports a missing bond.
-    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, TopologyEditError> {
-        self.bond(id).ok_or(TopologyEditError::InvalidBond(id))
+    pub(crate) fn require_bond(&self, id: BondIndex) -> Result<&Bond, EditError> {
+        self.bond(id).ok_or_else(|| EditError::missing_bond(id))
     }
 
     /// [`Self::neighbors`] for code that reports a missing atom.
     pub(crate) fn require_neighbors(
         &self,
         id: AtomIndex,
-    ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, TopologyEditError> {
-        self.neighbors(id).ok_or(TopologyEditError::InvalidAtom(id))
+    ) -> Result<impl ExactSizeIterator<Item = AtomIndex> + '_, EditError> {
+        self.neighbors(id)
+            .ok_or_else(|| EditError::missing_atom(id))
     }
 
     /// [`Self::incident_bonds`] for code that reports a missing atom.
     pub(crate) fn require_incident_bonds(
         &self,
         id: AtomIndex,
-    ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, TopologyEditError> {
+    ) -> Result<impl ExactSizeIterator<Item = (BondIndex, &Bond)> + '_, EditError> {
         self.incident_bonds(id)
-            .ok_or(TopologyEditError::InvalidAtom(id))
+            .ok_or_else(|| EditError::missing_atom(id))
     }
 
     /// [`Self::bond_between`] for code that reports a missing atom.
@@ -277,7 +279,7 @@ impl Graph {
         &self,
         a: AtomIndex,
         b: AtomIndex,
-    ) -> Result<Option<BondIndex>, TopologyEditError> {
+    ) -> Result<Option<BondIndex>, EditError> {
         self.require_atom(a)?;
         self.require_atom(b)?;
         Ok(self.bond_between(a, b))
@@ -287,9 +289,9 @@ impl Graph {
     pub(crate) fn require_stereo_element(
         &self,
         id: StereoElementId,
-    ) -> Result<&StereoElement, TopologyEditError> {
+    ) -> Result<&StereoElement, EditError> {
         self.stereo_element(id)
-            .ok_or(TopologyEditError::InvalidStereoElement(id))
+            .ok_or_else(|| EditError::missing_stereo_element(id))
     }
 }
 

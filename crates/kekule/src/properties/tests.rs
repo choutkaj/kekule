@@ -1,4 +1,5 @@
 use super::*;
+use crate::diagnostics::{EditError, EditErrorKind};
 use crate::topology::AtomIndex;
 
 type Table = PropertyTable<AtomIndex>;
@@ -65,8 +66,8 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
     let mut table = Table::new(2);
     let length_error = table.insert(key("bad_len"), PropertyColumn::Bool(vec![Some(true)]));
     assert!(matches!(
-        length_error,
-        Err(PropertyError::LengthMismatch { .. })
+        length_error.as_ref().map_err(EditError::kind),
+        Err(EditErrorKind::LengthMismatch(_))
     ));
     assert!(!table.has_data());
 
@@ -98,25 +99,31 @@ fn table_updates_are_transactional_unit_aware_and_normalize_all_missing() {
 
     let before = table.clone();
     assert!(matches!(
-        table.insert(
-            key("distance"),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Kelvin,
-                values: vec![Some(1.0), Some(2.0)],
-            },
-        ),
-        Err(PropertyError::IncompatibleUnits { .. })
+        table
+            .insert(
+                key("distance"),
+                PropertyColumn::Real {
+                    unit: PropertyUnit::Kelvin,
+                    values: vec![Some(1.0), Some(2.0)],
+                },
+            )
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::IncompatibleUnits { .. })
     ));
     assert_eq!(table, before);
     assert!(matches!(
-        table.insert(
-            key("finite"),
-            PropertyColumn::Real {
-                unit: PropertyUnit::Dimensionless,
-                values: vec![Some(f64::INFINITY), None],
-            },
-        ),
-        Err(PropertyError::NonFiniteValue { index: Some(0) })
+        table
+            .insert(
+                key("finite"),
+                PropertyColumn::Real {
+                    unit: PropertyUnit::Dimensionless,
+                    values: vec![Some(f64::INFINITY), None],
+                },
+            )
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::NonFinite { index: Some(0) })
     ));
 
     table.set_cell(key("distance"), 0, None).unwrap();
@@ -185,7 +192,7 @@ fn failed_row_copies_leave_the_destination_unchanged() {
     assert_eq!(table, before);
     assert_eq!(
         table.copy_rows_from(&source, &[2]),
-        Err(PropertyError::RemovedRow { index: 2 })
+        Err(EditError::removed_row(2))
     );
     assert_eq!(table, before);
     assert!(table.copy_rows_from(&source, &[3]).is_err());
@@ -285,8 +292,8 @@ fn checked_projection_preserves_columns_and_missing_cells() {
         None
     );
     assert!(matches!(
-        table.select_indices(&[3]),
-        Err(PropertyError::InvalidIndex { .. })
+        table.select_indices(&[3]).as_ref().map_err(EditError::kind),
+        Err(EditErrorKind::IndexOutOfRange(_))
     ));
 }
 
@@ -329,8 +336,11 @@ fn optional_projection_is_column_wise_and_preserves_real_units() {
         ]))
     );
     assert!(matches!(
-        table.select_optional_indices(&[Some(3)]),
-        Err(PropertyError::InvalidIndex { .. })
+        table
+            .select_optional_indices(&[Some(3)])
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::IndexOutOfRange(_))
     ));
 }
 

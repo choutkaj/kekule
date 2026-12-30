@@ -1,5 +1,6 @@
 use kekule::{
-    charges::{ChargeError, ChargeOrigin, PartialCharges},
+    charges::{ChargeOrigin, PartialCharges},
+    diagnostics::ChemistryError,
     topology::{AtomIndex, Topology},
     units::{Angle, Length, MolarEnergy},
 };
@@ -388,11 +389,12 @@ impl ParameterizedTopology {
     ///
     /// # Errors
     ///
-    /// [`ChargeError::Sum`] only if summing a molecule's library charges in
+    /// A [`ChargeSum`](kekule::diagnostics::ChemistryErrorKind::ChargeSum)
+    /// [`ChemistryError`] only if summing a molecule's library charges in
     /// topology order rounds them just past the tolerance, which
     /// parameterization's own 1e-6 e check of its unique molecule allowed;
     /// parameterization already checks every other rule.
-    pub fn to_partial_charges(&self) -> Result<PartialCharges, ChargeError> {
+    pub fn to_partial_charges(&self) -> Result<PartialCharges, ChemistryError> {
         PartialCharges::from_molecules(
             Arc::clone(&self.topology),
             self.charges.clone(),

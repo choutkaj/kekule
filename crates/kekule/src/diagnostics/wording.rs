@@ -1,4 +1,5 @@
-//! The wording that the write failures of several formats share.
+//! The wording that messages share: counts with thousands separators and
+//! the wording of write failures of several formats.
 use std::fmt;
 
 use super::GeometryField;
@@ -48,3 +49,24 @@ impl fmt::Display for Signed {
         }
     }
 }
+
+/// A count written with thousands separators, such as `69,248,000`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Count(pub(crate) usize);
+
+impl fmt::Display for Count {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let digits = self.0.to_string();
+        let lead = digits.len() % 3;
+        for (index, digit) in digits.char_indices() {
+            if index != 0 && index % 3 == lead {
+                formatter.write_str(",")?;
+            }
+            write!(formatter, "{digit}")?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

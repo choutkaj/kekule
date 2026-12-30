@@ -12,7 +12,7 @@ use kekule_potentials::{
     Potential, TermKey, Workspace,
 };
 
-use crate::error::{non_negative, MmParameter, MmSystemError};
+use crate::error::{non_negative, MmParameter, MmSystemError, MmSystemErrorKind};
 use crate::kernels::{self, Failure, Gradients, NeighborList, Nonbonded, PairScales, Singular};
 use crate::{CosineAngleForm, Dielectric, MmSystem};
 
@@ -254,11 +254,13 @@ impl MmPotential {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::TopologyMismatch`] if `atoms` does not share the
+    /// [`MmSystemErrorKind::TopologyMismatch`] if `atoms` does not share the
     /// system's topology layout.
     pub fn with_fixed_atoms(mut self, atoms: &AtomSelection) -> Result<Self, MmSystemError> {
         if !self.system.topology().shares_layout(atoms.topology()) {
-            return Err(MmSystemError::TopologyMismatch(TopologyMismatch::Selection));
+            return Err(MmSystemError::of(MmSystemErrorKind::TopologyMismatch(
+                TopologyMismatch::Selection,
+            )));
         }
         let mut fixed = Vec::new();
         if !atoms.is_empty() {
@@ -277,7 +279,7 @@ impl MmPotential {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a skin that is negative or
+    /// [`MmSystemErrorKind::InvalidParameter`] for a skin that is negative or
     /// not finite.
     pub fn with_list_skin(mut self, skin: Length) -> Result<Self, MmSystemError> {
         let skin = non_negative(MmParameter::ListSkin, skin.as_nm())?;
@@ -302,9 +304,9 @@ impl MmPotential {
     ///
     /// # Errors
     ///
-    /// As [`Potential::evaluate`]: [`EvaluationError::TopologyMismatch`],
-    /// [`EvaluationError::UnsupportedPeriodicCell`],
-    /// [`EvaluationError::InvalidGeometry`], or a nonfinite energy or gradient.
+    /// As [`Potential::evaluate`]: [`EvaluationErrorKind::TopologyMismatch`](kekule_potentials::EvaluationErrorKind::TopologyMismatch),
+    /// [`EvaluationErrorKind::UnsupportedPeriodicCell`](kekule_potentials::EvaluationErrorKind::UnsupportedPeriodicCell),
+    /// [`EvaluationErrorKind::InvalidGeometry`](kekule_potentials::EvaluationErrorKind::InvalidGeometry), or a nonfinite energy or gradient.
     pub fn evaluate_components(
         &self,
         structure: StructureView<'_>,
@@ -338,18 +340,20 @@ impl MmPotential {
         run: Run<'_>,
     ) -> Result<[f64; kernels::COMPONENTS], EvaluationError> {
         let x = structure.positions().values();
-        let located = |error: Singular| EvaluationError::InvalidGeometry {
-            term: error.interaction,
-            atoms: error
-                .atoms
-                .iter()
-                .map(|&i| {
-                    AtomIndex::new(
-                        u32::try_from(i).expect("atom positions fit the atom index width"),
-                    )
-                })
-                .collect(),
-            kind: error.kind,
+        let located = |error: Singular| {
+            EvaluationError::invalid_geometry(
+                error.interaction,
+                error
+                    .atoms
+                    .iter()
+                    .map(|&i| {
+                        AtomIndex::new(
+                            u32::try_from(i).expect("atom positions fit the atom index width"),
+                        )
+                    })
+                    .collect(),
+                error.kind,
+            )
         };
         let mut energies = [0.0; kernels::COMPONENTS];
         energies[kernels::BONDS] = kernels::bonds(&self.bonds, x, gradients).map_err(located)?;
@@ -377,7 +381,7 @@ impl MmPotential {
         let nonbonded = self.nonbonded.evaluate(x, gradients, list, run);
         let (vdw, electrostatics) = nonbonded.map_err(|failure| match failure {
             Failure::Singular(error) => located(error),
-            Failure::Cancelled(cancelled) => EvaluationError::Cancelled(cancelled),
+            Failure::Cancelled(cancelled) => EvaluationError::from(cancelled),
         })?;
         energies[kernels::VAN_DER_WAALS] = vdw;
         energies[kernels::ELECTROSTATICS] = electrostatics;

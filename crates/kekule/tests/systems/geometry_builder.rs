@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
+use kekule::diagnostics::EditErrorKind;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{OwnerProperties, PropertyKey, PropertyUnit, PropertyValue};
 use kekule::smiles;
-use kekule::structure::{Geometry, GeometryBuilder, Positions, StructureError};
+use kekule::structure::{Geometry, GeometryBuilder, Positions};
 use kekule::units::{LengthUnit, Time};
 
 fn water() -> Arc<kekule::topology::Topology> {
@@ -108,25 +109,31 @@ fn a_failed_fill_leaves_the_geometry_unchanged() {
     let error = GeometryBuilder::new(short)
         .fill(&topology, &mut frame)
         .unwrap_err();
-    assert!(matches!(error, StructureError::Positions(_)), "{error:?}");
+    assert!(crate::support::is_dense_array_failure(&error), "{error:?}");
     let velocities = [Vector3::new(0.0, 0.0, 0.0); 2];
     let error = GeometryBuilder::new(&POINTS[..])
         .with_velocities(&velocities[..])
         .fill(&topology, &mut frame)
         .unwrap_err();
-    assert!(matches!(error, StructureError::Positions(_)), "{error:?}");
+    assert!(crate::support::is_dense_array_failure(&error), "{error:?}");
     // Finite in metres, but not once converted to nm.
     let huge = [Point3::new(f64::MAX, 0.0, 0.0), POINTS[1], POINTS[2]];
     let error = GeometryBuilder::new(&huge[..])
         .with_length_unit(LengthUnit::Meter)
         .fill(&topology, &mut frame)
         .unwrap_err();
-    assert!(matches!(error, StructureError::Positions(_)), "{error:?}");
+    assert!(crate::support::is_dense_array_failure(&error), "{error:?}");
     let error = GeometryBuilder::new(&POINTS[..])
         .with_time(Time::from_ps(f64::NAN))
         .fill(&topology, &mut frame)
         .unwrap_err();
-    assert!(matches!(error, StructureError::NonFiniteTime), "{error:?}");
+    assert_eq!(
+        crate::support::edit_failure(&error),
+        (
+            EditErrorKind::NonFinite { index: None },
+            "The time is not finite.".to_owned()
+        )
+    );
     assert_eq!(frame, before);
 }
 

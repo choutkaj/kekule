@@ -326,7 +326,11 @@ impl CxFeatures {
                     offset,
                     format!(
                         "CXSMILES atom index {atom} is out of range. The SMILES has {}.",
-                        crate::diagnostics::counted(atom_count, "atom", "atoms")
+                        format_args!(
+                            "{} {}",
+                            crate::diagnostics::Count(atom_count),
+                            if atom_count == 1 { "atom" } else { "atoms" }
+                        )
                     ),
                 ));
             }

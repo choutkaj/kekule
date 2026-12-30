@@ -1,94 +1,15 @@
 //! The interaction records a search returns, with their kinds, roles, ends, and
-//! angles, and the interaction error type.
+//! angles.
 
-use std::fmt;
 use std::sync::Arc;
 
-use crate::diagnostics::TopologyMismatch;
 use crate::math::{Point3, Vector3};
-use crate::structure::ObservationError;
-use crate::topology::{AtomIndex, SelectionError, Topology};
+use crate::topology::{AtomIndex, Topology};
 use crate::units::{Angle, Length};
 
+use super::HydrogenBondCriteria;
 #[cfg(doc)]
 use super::{find_interactions_within, CationPiCriteria, PiStackingCriteria};
-use super::{HydrogenBondCriteria, InteractionCriterion};
-
-/// Invalid interaction inputs or a failed occupancy observation.
-#[derive(Debug, Clone, PartialEq)]
-pub enum InteractionError {
-    /// A structure ([`TopologyMismatch::Structure`]) or selection
-    /// ([`TopologyMismatch::Selection`]) does not share its features'
-    /// topology layout.
-    TopologyMismatch(TopologyMismatch),
-    /// An atom selection is invalid. It displays as the selection error.
-    Selection(SelectionError),
-    /// A criterion is not a finite, nonnegative length, or an angle between
-    /// 0 and 180°.
-    InvalidCriterion(InteractionCriterion),
-    /// An aromatic ring's atoms have no plane.
-    DegenerateRing,
-    /// An occupancy observation failed: an invalid weight
-    /// ([`ObservationError::InvalidWeight`]), a total weight that overflows
-    /// ([`ObservationError::WeightOverflow`],
-    /// [`ObservationError::MergeWeightOverflow`]), or no observations
-    /// ([`ObservationError::NoObservations`]). It displays as the
-    /// observation error.
-    Observation(ObservationError),
-    /// Observed interactions come from other topology layouts, another kind
-    /// of search, or other hydrogen-bond criteria than earlier ones.
-    ObservationMismatch {
-        /// The caller's index of the observation.
-        index: usize,
-    },
-    /// Two accumulators observed other topology layouts, another kind of
-    /// search, or other hydrogen-bond criteria, and cannot be merged.
-    MergeMismatch,
-}
-
-impl fmt::Display for InteractionError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::Selection(error) => write!(f, "{error}"),
-            Self::InvalidCriterion(criterion) if criterion.is_angle() => {
-                write!(f, "The {criterion} is not between 0 and 180°.")
-            }
-            Self::InvalidCriterion(criterion) => {
-                write!(f, "The {criterion} is not a finite, nonnegative length.")
-            }
-            Self::DegenerateRing => f.write_str("An aromatic ring has no plane."),
-            Self::Observation(error) => fmt::Display::fmt(error, f),
-            Self::ObservationMismatch { index } => write!(
-                f,
-                "Observation {index} comes from a different search from the earlier ones."
-            ),
-            Self::MergeMismatch => f.write_str("The accumulators observed different searches."),
-        }
-    }
-}
-
-impl std::error::Error for InteractionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Selection(error) => error.source(),
-            Self::Observation(error) => error.source(),
-            _ => None,
-        }
-    }
-}
-
-impl From<SelectionError> for InteractionError {
-    fn from(error: SelectionError) -> Self {
-        Self::Selection(error)
-    }
-}
-
-impl From<ObservationError> for InteractionError {
-    fn from(error: ObservationError) -> Self {
-        Self::Observation(error)
-    }
-}
 
 /// The type of an interaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

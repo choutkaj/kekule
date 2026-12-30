@@ -1,9 +1,9 @@
 //! Annotations of a geometry.
+use crate::diagnostics::EditError;
 use std::collections::BTreeMap;
 
 use crate::properties::{
-    OwnerProperties, PropertyError, PropertyKey, PropertyTable, PropertyTableMut, PropertyUnit,
-    PropertyValue,
+    OwnerProperties, PropertyKey, PropertyTable, PropertyTableMut, PropertyUnit, PropertyValue,
 };
 use crate::topology::AtomIndex;
 
@@ -113,20 +113,20 @@ impl OwnerPropertiesMut<'_> {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::NonFiniteValue`] for a NaN or infinite real, and
-    /// [`PropertyError::SetTypeMismatch`] for a value of another type or
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or infinite real, and
+    /// [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch) for a value of another type or
     /// unit than the key has in the other geometries of the set; nothing
     /// is stored.
     pub fn insert(
         &mut self,
         key: PropertyKey,
         value: PropertyValue,
-    ) -> Result<Option<PropertyValue>, PropertyError> {
+    ) -> Result<Option<PropertyValue>, EditError> {
         let Some(kinds) = self.kinds.as_deref_mut() else {
             return self.owner.insert(key, value);
         };
         if !kinds.allows(&key, &value, self.owner.get(&key).is_some()) {
-            return Err(PropertyError::SetTypeMismatch { key });
+            return Err(EditError::set_property_type_mismatch(key));
         }
         let previous = self.owner.insert(key.clone(), value)?;
         if previous.is_some() {
@@ -196,7 +196,7 @@ impl GeometryProperties {
 
     /// One atom row per entry of `atoms`: the source row it names, or
     /// missing. Scalars are kept.
-    pub(crate) fn remap(&self, atoms: &[Option<usize>]) -> Result<Self, PropertyError> {
+    pub(crate) fn remap(&self, atoms: &[Option<usize>]) -> Result<Self, EditError> {
         Ok(Self {
             owner: self.owner.clone(),
             atoms: self.atoms.select_optional_indices(atoms)?,

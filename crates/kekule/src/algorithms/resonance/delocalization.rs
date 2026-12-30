@@ -4,13 +4,13 @@
 //! bonds its paths reach, so neutral regions of a large molecule cost one scan
 //! of the formal charges.
 use super::super::rings::compute_ring_membership;
-use crate::failure::{Cancellation, LimitExceeded, Resource};
+use crate::diagnostics::ChemistryError;
+use crate::diagnostics::{Cancellation, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
 use crate::molecule::Perceived;
 use crate::molecule::{
-    AromaticityPerception, BondOrder, PerceptionError, PerceptionStep, ResonanceGroup,
-    RingMembership,
+    AromaticityPerception, BondOrder, PerceptionStep, ResonanceGroup, RingMembership,
 };
 use crate::topology::{AtomIndex, BondIndex};
 use std::borrow::Cow;
@@ -96,14 +96,11 @@ struct Search<'a> {
 pub(super) fn delocalized_groups<'a>(
     mol: Perceived<'a>,
     cancellation: Option<&'a Cancellation>,
-) -> Result<Vec<ResonanceGroup>, PerceptionError> {
+) -> Result<Vec<ResonanceGroup>, ChemistryError> {
     let aromaticity = mol
         .perception()
         .aromaticity()
-        .ok_or(PerceptionError::missing(
-            PerceptionStep::Resonance,
-            PerceptionStep::Aromaticity,
-        ))?;
+        .ok_or(PerceptionStep::Resonance.missing(PerceptionStep::Aromaticity))?;
     let charged: Vec<_> = mol
         .atoms()
         .filter(|(_, atom)| atom.formal_charge != 0)
@@ -147,19 +144,16 @@ impl Search<'_> {
             .is_some_and(|allowed| allowed.iter().any(|&v| usize::from(v) == valence))
     }
 
-    fn atom(&mut self, index: usize) -> Result<AtomState, PerceptionError> {
+    fn atom(&mut self, index: usize) -> Result<AtomState, ChemistryError> {
         if let Some(state) = self.atoms[index] {
             return Ok(state);
         }
         let id = AtomIndex::from_index(index);
         let atom = self.mol.atom(id).expect("adjacency reaches live atoms");
-        let hydrogens =
-            self.mol
-                .implicit_hydrogens(id)
-                .ok_or(PerceptionError::unknown_hydrogens(
-                    PerceptionStep::Resonance,
-                    id,
-                ))?;
+        let hydrogens = self
+            .mol
+            .implicit_hydrogens(id)
+            .ok_or(PerceptionStep::Resonance.unknown_hydrogens(id))?;
         let state = AtomState {
             number: atom.element.atomic_number(),
             charge: atom.formal_charge,
@@ -191,7 +185,7 @@ impl Search<'_> {
     /// or selenium and a terminal chalcogen as X=Y, so both drawings of a
     /// phosphate or sulfonate delocalize alike. Terminal partners are taken in
     /// bond ID order.
-    fn normalize_ylides(&mut self, center: usize) -> Result<(), PerceptionError> {
+    fn normalize_ylides(&mut self, center: usize) -> Result<(), ChemistryError> {
         let state = self.atom(center)?;
         if !matches!(state.number, P | AS | S | SE) || state.charge <= 0 || state.radical {
             return Ok(());
@@ -242,7 +236,7 @@ impl Search<'_> {
         }
     }
 
-    fn mobile_charge(&mut self, index: usize) -> Result<Option<Charge>, PerceptionError> {
+    fn mobile_charge(&mut self, index: usize) -> Result<Option<Charge>, ChemistryError> {
         let atom = self.atom(index)?;
         if atom.radical {
             return Ok(None);
@@ -294,15 +288,12 @@ impl Search<'_> {
         }
     }
 
-    fn charge_work(&mut self) -> Result<(), PerceptionError> {
+    fn charge_work(&mut self) -> Result<(), ChemistryError> {
         self.left = self.left.checked_sub(1).ok_or_else(|| {
-            PerceptionError::limit(
-                PerceptionStep::Resonance,
-                LimitExceeded::first_beyond(Resource::Work, self.limit),
-            )
+            PerceptionStep::Resonance.limit(LimitExceeded::first_beyond(Resource::Work, self.limit))
         })?;
         Cancellation::poll_every(self.cancellation, self.left)
-            .map_err(|_| PerceptionError::cancelled(PerceptionStep::Resonance))
+            .map_err(|_| PerceptionStep::Resonance.cancelled())
     }
 
     /// Marks every bond of every simple alternating path that moves the
@@ -313,7 +304,7 @@ impl Search<'_> {
         charge: Charge,
         visited: &mut [bool],
         delocalized: &mut [bool],
-    ) -> Result<(), PerceptionError> {
+    ) -> Result<(), ChemistryError> {
         let mol = self.mol;
         visited[carrier] = true;
         let mut frames = vec![(carrier, charge.first(), 0_usize)];

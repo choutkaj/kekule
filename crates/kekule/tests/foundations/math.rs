@@ -1,9 +1,9 @@
 use std::f64::consts::{FRAC_PI_2, PI};
 
+use kekule::diagnostics::{GeometryError, GeometryErrorKind};
 use kekule::math::{
     angle, centroid, dihedral, fit_plane, principal_axes, weighted_centroid, CellParameters,
-    Lattice, Matrix3, PeriodicCell, PeriodicCellError, Point3, RigidTransform, RigidTransformError,
-    Vector3,
+    Lattice, Matrix3, PeriodicCell, Point3, RigidTransform, Vector3,
 };
 use kekule::units::{Angle, Length};
 
@@ -30,10 +30,11 @@ fn a_cell_has_an_origin_its_center_and_equality_include() {
     assert_eq!(placed.center(), Point3::new(1.5, 1.0, -0.5));
     assert_ne!(placed, cell);
     assert_eq!(placed.vectors(), cell.vectors());
-    assert!(matches!(
+    assert_geometry_error(
         cell.with_origin(Point3::new(f64::NAN, 0.0, 0.0)),
-        Err(PeriodicCellError::NonFiniteOrigin)
-    ));
+        GeometryErrorKind::NonFinite,
+        "The cell origin is not finite.",
+    );
     let lattice = Lattice::new(placed).unwrap();
     let fractional = lattice
         .fractional_point(Point3::new(1.5, 1.0, -0.5))
@@ -182,9 +183,10 @@ fn an_overflowing_translation_is_refused() {
         let translation = Vector3::new(x, y, 0.0);
         RigidTransform::new(Matrix3::identity(), translation).unwrap()
     };
-    assert_eq!(
+    assert_geometry_error(
         far(f64::MAX, 0.0).compose(far(f64::MAX, 0.0)),
-        Err(RigidTransformError::NonFinite)
+        GeometryErrorKind::NonFinite,
+        "The rotation or translation is not finite.",
     );
     let half = std::f64::consts::FRAC_1_SQRT_2;
     let turned = RigidTransform::new(
@@ -196,7 +198,11 @@ fn an_overflowing_translation_is_refused() {
         Vector3::new(f64::MAX, -f64::MAX, 0.0),
     )
     .unwrap();
-    assert_eq!(turned.inverse(), Err(RigidTransformError::NonFinite));
+    assert_geometry_error(
+        turned.inverse(),
+        GeometryErrorKind::NonFinite,
+        "The rotation or translation is not finite.",
+    );
 }
 
 fn radians(value: Option<Angle>) -> f64 {
@@ -364,17 +370,18 @@ fn periodic_cells_validate_axes_and_volume() {
             Vector3::new(0.0, 0.0, 3.0)
         ]
     );
-    assert_eq!(
+    assert_geometry_error(
         PeriodicCell::new(
             ([
                 Vector3::new(1.0, 0.0, 0.0),
                 Vector3::new(2.0, 0.0, 0.0),
-                Vector3::new(0.0, 0.0, 1.0)
+                Vector3::new(0.0, 0.0, 1.0),
             ])
             .map(|vector| vector * Length::from_angstrom(1.0).as_nm()),
-            [true; 3]
+            [true; 3],
         ),
-        Err(PeriodicCellError::DegenerateVectors)
+        GeometryErrorKind::DegenerateCell,
+        "The cell vectors span no finite, nonzero volume.",
     );
 }
 
@@ -401,9 +408,10 @@ fn cell_parameters_round_trip_through_the_standard_orientation() {
     let box_ =
         PeriodicCell::from_parameters(parameters([20.0, 30.0, 40.0, 90.0, 90.0, 90.0])).unwrap();
     let partial = PeriodicCell::new(box_.vectors(), [true, true, false]).unwrap();
-    assert_eq!(
+    assert_geometry_error(
         partial.to_parameters(),
-        Err(PeriodicCellError::PartiallyPeriodic)
+        GeometryErrorKind::PartiallyPeriodic,
+        "The cell is not periodic along all three axes.",
     );
     let rotated = PeriodicCell::new(
         ([
@@ -415,9 +423,10 @@ fn cell_parameters_round_trip_through_the_standard_orientation() {
         [true; 3],
     )
     .unwrap();
-    assert_eq!(
+    assert_geometry_error(
         rotated.to_parameters(),
-        Err(PeriodicCellError::NonstandardOrientation)
+        GeometryErrorKind::NonstandardOrientation,
+        "Cell vector a is not along x, or b is not in the xy plane.",
     );
     for invalid in [
         [-20.0, 30.0, 40.0, 90.0, 90.0, 90.0],
@@ -427,9 +436,15 @@ fn cell_parameters_round_trip_through_the_standard_orientation() {
         [20.0, 30.0, 40.0, 90.0, 180.0, 90.0],
         [20.0, 30.0, 40.0, 90.0, 90.0, 270.0],
     ] {
+        let error = PeriodicCell::from_parameters(parameters(invalid)).unwrap_err();
         assert_eq!(
-            PeriodicCell::from_parameters(parameters(invalid)),
-            Err(PeriodicCellError::InvalidParameters),
+            error.kind(),
+            &GeometryErrorKind::InvalidCellParameters,
+            "{invalid:?}"
+        );
+        assert_eq!(
+            error.to_string(),
+            "A cell length is not positive, or a cell angle is not between 0 and 180 degrees.",
             "{invalid:?}"
         );
     }
@@ -442,9 +457,10 @@ fn rigid_transform_rejects_scaling() {
         Vector3::new(0.0, 1.0, 0.0),
         Vector3::new(0.0, 0.0, 1.0),
     );
-    assert_eq!(
+    assert_geometry_error(
         RigidTransform::new(scaled, Vector3::zero()),
-        Err(RigidTransformError::NonRigidRotation)
+        GeometryErrorKind::NonRigidRotation,
+        "The rotation matrix is not orthonormal with determinant +1.",
     );
 }
 
@@ -461,4 +477,16 @@ fn a_lattice_is_periodic_along_the_axes_its_cell_names() {
         assert_eq!(lattice.periodic_axes(), axes);
         assert_eq!(lattice.periodic_axes(), cell.periodic_axes());
     }
+}
+
+/// Asserts that `result` failed with `kind` and the message `text`.
+#[track_caller]
+fn assert_geometry_error<T: std::fmt::Debug>(
+    result: Result<T, GeometryError>,
+    kind: GeometryErrorKind,
+    text: &str,
+) {
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), &kind);
+    assert_eq!(error.to_string(), text);
 }

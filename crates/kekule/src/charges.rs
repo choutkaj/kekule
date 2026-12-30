@@ -5,7 +5,8 @@
 //! charged it. Every charge is finite, in elementary charges, and each
 //! molecule's charges sum to its formal charge within
 //! [`CHARGE_SUM_TOLERANCE`]. Charges are never rescaled to meet this; a
-//! model that misses it fails with [`ChargeError::Sum`].
+//! model that misses it fails with a [`ChemistryError`](crate::diagnostics::ChemistryError) of kind
+//! [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum).
 //!
 //! A [`ChargeModel`] charges one [`Molecule`](crate::topology::Molecule);
 //! [`assign`] runs it once per unique molecule of a topology and checks the
@@ -44,7 +45,7 @@ mod model;
 mod partial;
 
 pub use eeq_graph::EeqGraph;
-pub use error::{ChargeError, ChargeModelError};
+pub(crate) use error::unparameterized_message;
 pub use formal::FormalCharges;
 pub use gasteiger::{gasteiger_charges, Gasteiger, GasteigerCharges, GasteigerOptions};
 pub use model::{ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};

@@ -3,6 +3,7 @@
 
 use std::num::NonZeroU32;
 
+use kekule::diagnostics::{EditError, EditErrorKind};
 use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityOptions};
 use kekule::perception::valence::perceive_valence;
@@ -13,7 +14,7 @@ use kekule::stereo::{
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
     StereoViolation, TetrahedralOrientation, TetrahedralStereo,
 };
-use kekule::topology::{AtomIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
+use kekule::topology::{AtomIndex, EditMap, Topology, TopologyEditor};
 
 fn carbon() -> Atom {
     Atom::new(Element::C)
@@ -27,8 +28,15 @@ fn element_atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).expect("test element should be available"))
 }
 
-fn invalid_stereo(violation: StereoViolation) -> TopologyEditError {
-    TopologyEditError::InvalidStereo(Box::new(violation))
+/// Asserts that `result` was rejected for exactly `violation`, with its text.
+#[track_caller]
+fn assert_invalid_stereo<T: std::fmt::Debug>(
+    result: Result<T, EditError>,
+    violation: StereoViolation,
+) {
+    let error = result.unwrap_err();
+    assert_eq!(error.to_string(), violation.to_string());
+    assert_eq!(error.kind(), &EditErrorKind::InvalidStereo(vec![violation]));
 }
 
 fn assert_perceived(perception: &Perception) {
@@ -296,22 +304,28 @@ fn stereo_replacement_and_group_creation_preserve_graph_references() {
     };
     stereo.center = AtomIndex::new(999);
 
-    assert!(matches!(
-        mol.replace_stereo_element(element, invalid),
-        Err(TopologyEditError::InvalidAtom(id)) if id == AtomIndex::new(999)
-    ));
+    let error = mol.replace_stereo_element(element, invalid).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        &EditErrorKind::MissingAtom(AtomIndex::new(999))
+    );
+    assert_eq!(error.to_string(), "Atom 999 does not exist.");
     assert_eq!(mol.stereo_element(element).expect("element"), &before);
 
     assert!(matches!(
-        mol.add_stereo_group(StereoGroup::new(StereoGroupKind::Absolute, Vec::new())),
-        Err(TopologyEditError::InvalidStereo(_))
+        mol.add_stereo_group(StereoGroup::new(StereoGroupKind::Absolute, Vec::new()))
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     assert!(matches!(
         mol.add_stereo_group(StereoGroup::new(
             StereoGroupKind::Absolute,
             vec![element, element]
-        )),
-        Err(TopologyEditError::InvalidStereo(_))
+        ))
+        .as_ref()
+        .map_err(EditError::kind),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     assert!(mol.stereo_groups().next().is_none());
     assert_eq!(mol.stereo_element(element).expect("element").group(), None);
@@ -610,13 +624,11 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
     let before = mol.clone();
     // The draft holds element 0, so the rejected element would have been 1.
     let next_before = StereoElementId::new(1);
-    assert_eq!(
+    assert_invalid_stereo(
         mol.add_stereo_element(pre_grouped),
-        Err(invalid_stereo(
-            StereoViolation::GroupMembershipOutsideGroupEdit {
-                element: next_before,
-            }
-        ))
+        StereoViolation::GroupMembershipOutsideGroupEdit {
+            element: next_before,
+        },
     );
     // The rejection reserved no element slot and changed nothing.
     assert_eq!(mol, before);
@@ -701,8 +713,11 @@ fn bond_stereo_focus_rejects_duplicate_or_conflicting_axis_assertions() {
     let mut editor = molecule.into_editor();
     let element = editor.stereo_elements().next().unwrap().1.clone();
     assert!(matches!(
-        editor.add_stereo_element(element.clone()),
-        Err(TopologyEditError::InvalidStereo(_))
+        editor
+            .add_stereo_element(element.clone())
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     let StereoElementKind::DoubleBond(stereo) = element.kind else {
         unreachable!()
@@ -713,8 +728,11 @@ fn bond_stereo_focus_rejects_duplicate_or_conflicting_axis_assertions() {
         Some(AxisOrientation::Clockwise),
     )));
     assert!(matches!(
-        editor.add_stereo_element(axis),
-        Err(TopologyEditError::InvalidStereo(_))
+        editor
+            .add_stereo_element(axis)
+            .as_ref()
+            .map_err(EditError::kind),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     assert_eq!(editor.stereo_elements().count(), 1);
 }

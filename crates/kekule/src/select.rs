@@ -41,6 +41,5 @@
 
 pub use crate::selection_language::{
     parse, HostRequest, HostRole, HostTerm, HostTermError, HostTermKind, HostValue,
-    ReferencePoints, SelectEvaluateError, SelectEvaluateOptions, SelectParseOptions, SelectionExpr,
-    SelectionResolver,
+    ReferencePoints, SelectEvaluateOptions, SelectParseOptions, SelectionExpr, SelectionResolver,
 };

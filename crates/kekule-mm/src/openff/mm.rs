@@ -3,14 +3,14 @@
 use std::fmt;
 
 use crate::{
-    DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond, MmParameter, MmSystem,
-    MmSystemError, PeriodicTorsion, ScaledPair, SigmaMixing,
+    DistanceConstraint, ForceFieldError, ForceFieldErrorKind, FourierTerm, HarmonicAngle,
+    HarmonicBond, MmParameter, MmSystem, MmSystemError, MmSystemErrorKind, PeriodicTorsion,
+    ScaledPair, SigmaMixing,
 };
 use kekule::units::MolarEnergy;
 
 use crate::openff::{
-    ElectrostaticsMethod, OpenffError, OpenffErrorKind, ParameterAssignment, ParameterizedTopology,
-    TorsionParameter, VdwMethod,
+    ElectrostaticsMethod, ParameterAssignment, ParameterizedTopology, TorsionParameter, VdwMethod,
 };
 
 impl ParameterizedTopology {
@@ -33,7 +33,7 @@ impl ParameterizedTopology {
     ///
     /// # Errors
     ///
-    /// An [`OpenffError`] of kind [`OpenffErrorKind::Conversion`]:
+    /// An [`ForceFieldError`] of kind [`ForceFieldErrorKind::Conversion`]:
     ///
     /// - unless the nonperiodic methods are `no-cutoff` vdW and Coulomb;
     /// - for a torsion term whose `idivf` is zero;
@@ -91,8 +91,8 @@ impl ParameterizedTopology {
     /// assert_eq!(potential.component_keys().len(), 6);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
-    pub fn to_mm_system(&self) -> Result<MmSystem, OpenffError> {
-        self.lower().map_err(OpenffError::from)
+    pub fn to_mm_system(&self) -> Result<MmSystem, ForceFieldError> {
+        self.lower().map_err(ForceFieldError::from)
     }
 
     fn lower(&self) -> Result<MmSystem, ConversionFault> {
@@ -173,10 +173,12 @@ fn torsions(
         for t in term.parameter().terms() {
             let idivf = t.idivf();
             if !idivf.is_finite() {
-                return Err(ConversionFault::System(MmSystemError::InvalidParameter {
-                    parameter: MmParameter::TorsionIdivf,
-                    value: idivf,
-                }));
+                return Err(ConversionFault::System(MmSystemError::of(
+                    MmSystemErrorKind::InvalidParameter {
+                        parameter: MmParameter::TorsionIdivf,
+                        value: idivf,
+                    },
+                )));
             }
             if idivf == 0.0 {
                 return Err(ConversionFault::ZeroTorsionDivisor);
@@ -193,8 +195,8 @@ fn torsions(
 }
 
 /// Why a parameterization cannot be lowered to a molecular-mechanics system;
-/// [`ParameterizedTopology::to_mm_system`] reports it as an [`OpenffError`]
-/// of kind [`OpenffErrorKind::Conversion`].
+/// [`ParameterizedTopology::to_mm_system`] reports it as an [`ForceFieldError`]
+/// of kind [`ForceFieldErrorKind::Conversion`].
 #[derive(Debug)]
 enum ConversionFault {
     /// The nonperiodic vdW method has no molecular-mechanics form; only
@@ -230,14 +232,14 @@ impl fmt::Display for ConversionFault {
     }
 }
 
-impl From<ConversionFault> for OpenffError {
+impl From<ConversionFault> for ForceFieldError {
     fn from(fault: ConversionFault) -> Self {
         let detail = fault.to_string();
         match fault {
             ConversionFault::System(error) => {
-                Self::caused(OpenffErrorKind::Conversion, detail, error)
+                Self::caused(ForceFieldErrorKind::Conversion, detail, error)
             }
-            _ => Self::new(OpenffErrorKind::Conversion, detail),
+            _ => Self::new(ForceFieldErrorKind::Conversion, detail),
         }
     }
 }

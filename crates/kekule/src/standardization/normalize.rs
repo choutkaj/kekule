@@ -9,8 +9,8 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
-use super::error::StandardizationError;
 use super::mixture::{Edit, Edited, Mixture, Part, StandardizationChange};
+use crate::diagnostics::ChemistryError;
 use crate::molecule::BondOrder;
 use crate::query::QueryGraph;
 use crate::smarts;
@@ -240,7 +240,7 @@ impl NormalizationRule {
 
     /// The part after the rule is applied to one match, or `None` when it
     /// matches nowhere.
-    fn apply(self, part: &Part) -> Result<Option<(Edited, Vec<AtomIndex>)>, StandardizationError> {
+    fn apply(self, part: &Part) -> Result<Option<(Edited, Vec<AtomIndex>)>, ChemistryError> {
         let product = self.product();
         let matches = part.matches(self.query(), false)?;
         let mut products = Vec::with_capacity(matches.len());
@@ -275,7 +275,7 @@ impl NormalizationRule {
 }
 
 /// Applies the first rule that matches until none does.
-pub(super) fn normalize(mixture: &mut Mixture) -> Result<(), StandardizationError> {
+pub(super) fn normalize(mixture: &mut Mixture) -> Result<(), ChemistryError> {
     for index in 0..mixture.parts.len() {
         let mut seen = HashSet::new();
         'rounds: for _ in 0..MAX_ROUNDS {

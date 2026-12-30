@@ -1,10 +1,10 @@
 //! Searches for atoms within a cutoff of points and of each other, through a
 //! grid of cells as wide as the cutoff.
 
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{GeometryError, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, Point3, PointGrid};
-use crate::structure::{CoordinateError, StructureView};
+use crate::structure::StructureView;
 use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
@@ -56,24 +56,27 @@ impl NeighborSearch {
     ///
     /// # Errors
     ///
-    /// [`CoordinateError::TopologyMismatch`] when `atoms` belongs to another
-    /// topology layout, and [`CoordinateError::InvalidCutoff`] when `cutoff`
+    /// A [`GeometryError`] of kind [`TopologyMismatch`] when `atoms` belongs
+    /// to another topology layout, and of kind [`InvalidCutoff`] when `cutoff`
     /// is negative or not finite.
+    ///
+    /// [`TopologyMismatch`]: crate::diagnostics::GeometryErrorKind::TopologyMismatch
+    /// [`InvalidCutoff`]: crate::diagnostics::GeometryErrorKind::InvalidCutoff
     pub fn new(
         view: StructureView<'_>,
         atoms: Option<&AtomSelection>,
         cutoff: Length,
-    ) -> Result<Self, CoordinateError> {
+    ) -> Result<Self, GeometryError> {
         let cutoff = cutoff.as_nm();
         if !cutoff.is_finite() || cutoff < 0.0 {
-            return Err(CoordinateError::InvalidCutoff);
+            return Err(GeometryError::invalid_distance_cutoff());
         }
         let positions = view.positions().values();
         let atoms = match atoms {
             Some(selection) => {
                 selection
                     .ensure_compatible(view.topology())
-                    .map_err(|_| CoordinateError::TopologyMismatch(TopologyMismatch::Selection))?;
+                    .map_err(|_| GeometryError::topology_mismatch(TopologyMismatch::Selection))?;
                 selection
                     .indices()
                     .iter()

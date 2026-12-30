@@ -18,9 +18,9 @@
 //!   keeps the atoms of a selection. [`crate::build`] places the atoms an
 //!   edit adds.
 //! - [`StructureSet`]: many geometries of one shared topology in a stable
-//!   order, with set properties; its operations fail with a
-//!   [`StructureSetError`]. A trajectory, a scan, and the conformers of a
-//!   search are structure sets. Times, steps, and per-geometry scalars are
+//!   order, with set properties; its operations fail with an
+//!   [`EditError`](crate::diagnostics::EditError). A trajectory, a scan, and
+//!   the conformers of a search are structure sets. Times, steps, and per-geometry scalars are
 //!   each geometry's own, and [`StructureSet::column`] reads one scalar
 //!   across the set. A [`GeometryBuilder`] validates a
 //!   decoded frame and refills a geometry in place. Trajectory codecs,
@@ -29,8 +29,8 @@
 //!   ([`crate::alignment::RmsfAccumulator`]), contact occupancy
 //!   ([`crate::interactions::ContactOccupancyAccumulator`]), and clustering
 //!   ([`crate::clustering`]) take one optional natural-log weight per
-//!   geometry; accumulators fail with [`ObservationError`], and weights that
-//!   do not fit the set with [`LogWeightError`].
+//!   geometry; accumulators, and weights that do not fit the set, fail with
+//!   a [`GeometryError`](crate::diagnostics::GeometryError).
 //! - Borrowed access: [`StructureView`] is the common input of
 //!   coordinate-dependent kernels. Structures, the geometries of a set, and
 //!   trajectory frames all borrow as one without copying
@@ -46,10 +46,11 @@
 //!   [`Structure::transform_atoms`].
 //!
 //! Owners address atoms by [`AtomIndex`](crate::topology::AtomIndex) and
-//! check every array's length. [`StructureError`] and [`DenseArrayError`]
-//! report invalid geometry state, [`StructureSetError`] failed set
-//! operations, and [`CoordinateError`] failed measurements and geometry
-//! edits.
+//! check every array's length. An
+//! [`EditError`](crate::diagnostics::EditError) reports invalid geometry
+//! state and failed set operations, and a
+//! [`GeometryError`](crate::diagnostics::GeometryError) failed measurements
+//! and geometry edits.
 //!
 //! ```
 //! use kekule::{math::Point3, smiles};
@@ -115,7 +116,6 @@
 //! No relaxation is performed.
 
 mod append;
-mod coordinate_error;
 mod dynamics;
 mod error;
 mod geometry;
@@ -133,16 +133,14 @@ mod structure_set;
 pub mod validation;
 mod view;
 
-pub use coordinate_error::CoordinateError;
 pub use dynamics::{Forces, Velocities};
-pub use error::StructureError;
 pub(crate) use geometry::GeometryData;
 pub use geometry::{Geometry, GeometryMut};
 pub use geometry_builder::GeometryBuilder;
 pub use geometry_edit::{AngleEdit, DihedralEdit, DistanceEdit};
-pub use observation::{LogWeightError, MergeMismatch, ObservationError};
+pub use observation::MergeMismatch;
 pub use owned::Structure;
-pub use positions::{DenseArrayError, Positions};
+pub use positions::Positions;
 pub use properties::{GeometryProperties, GeometryPropertiesMut, OwnerPropertiesMut};
-pub use structure_set::{GeometryIter, StructureSet, StructureSetError};
+pub use structure_set::{GeometryIter, StructureSet};
 pub use view::{AsStructureView, StructureView};

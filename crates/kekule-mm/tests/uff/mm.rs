@@ -11,8 +11,8 @@ use kekule::topology::Topology;
 use kekule_mm::uff::UffParameters;
 use kekule_mm::MmPotential;
 use kekule_potentials::{
-    minimize, ComponentKey, EvaluationError, MinimizationStatus, MinimizeOptions, Potential,
-    SingularGeometry, TermKey, Workspace,
+    minimize, ComponentKey, EvaluationError, EvaluationErrorKind, MinimizationStatus,
+    MinimizeOptions, Potential, SingularGeometry, TermKey, Workspace,
 };
 
 /// Acetaldehyde with explicit hydrogens: H0 C1 H2 H3 C4 H5 O6. It has every
@@ -284,8 +284,10 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     assert!(Arc::ptr_eq(&potential.shared_topology(), &topology));
     let other = self::structure(&self::topology(1));
     assert_eq!(
-        potential.energy(other.as_structure_view()),
-        Err(EvaluationError::TopologyMismatch(
+        potential
+            .energy(other.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
         ))
     );
@@ -293,8 +295,10 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
     let mut periodic = structure.clone();
     periodic.geometry_mut().set_cell(Some(cell));
     assert_eq!(
-        potential.evaluate(periodic.as_structure_view()),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        potential
+            .evaluate(periodic.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
 }
 
@@ -307,11 +311,11 @@ fn singular_coordinates_name_the_qualified_atoms() {
     // Place one molecule's oxygen onto the other molecule's methyl carbon.
     let carbon = structure.position(ids[1]).unwrap();
     structure.set_position(ids[13], carbon).unwrap();
-    let expected = Err(EvaluationError::InvalidGeometry {
-        term: TermKey::NONBONDED_PAIR,
-        atoms: vec![ids[1], ids[13]],
-        kind: SingularGeometry::CoincidentAtoms,
-    });
+    let expected = Err(EvaluationError::invalid_geometry(
+        TermKey::NONBONDED_PAIR,
+        vec![ids[1], ids[13]],
+        SingularGeometry::CoincidentAtoms,
+    ));
     assert_eq!(potential.energy(structure.as_structure_view()), expected);
     assert_eq!(
         potential
@@ -341,8 +345,8 @@ fn singular_coordinates_name_the_qualified_atoms() {
     );
     assert!(
         matches!(
-            &error,
-            EvaluationError::InvalidGeometry {
+            error.kind(),
+            EvaluationErrorKind::InvalidGeometry {
                 term,
                 kind: SingularGeometry::DegenerateOutOfPlane,
                 ..
@@ -423,12 +427,16 @@ fn evaluate_into_reuses_a_workspace_and_matches_evaluate() {
         PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap(),
     ));
     assert_eq!(
-        potential.evaluate_into(periodic.as_structure_view(), &mut workspace),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        potential
+            .evaluate_into(periodic.as_structure_view(), &mut workspace)
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
     assert_eq!(
-        potential.evaluate_into(other.as_structure_view(), &mut workspace),
-        Err(EvaluationError::TopologyMismatch(
+        potential
+            .evaluate_into(other.as_structure_view(), &mut workspace)
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::TopologyMismatch(
             TopologyMismatch::Structure
         ))
     );

@@ -1,5 +1,6 @@
 use super::storage::{validate_graph, GraphValidationError};
 use super::*;
+use crate::diagnostics::EditError;
 use crate::molecule::{
     BondOrder, StereoCarrier, StereoElementId, StereoElementKind, StereoGroupId, StereoViolation,
 };
@@ -35,7 +36,7 @@ fn graph_validation_checks_property_domains() {
 
 #[test]
 fn stereo_publication_issues_have_diagnostic_display_messages() {
-    let error = TopologyEditError::invalid_stereo(StereoViolation::DuplicateStereoGroupMember {
+    let error = EditError::invalid_stereo(StereoViolation::DuplicateStereoGroupMember {
         group: StereoGroupId::new(2),
         element: StereoElementId::new(7),
     });
@@ -60,11 +61,11 @@ fn publication_rejects_a_stereo_focus_changed_by_internal_graph_code() {
     let error = editor.finish().unwrap_err();
     assert_eq!(
         error.error(),
-        &TopologyEditError::InvalidStereo(Box::new(StereoViolation::InvalidDoubleBondOrder {
+        &EditError::invalid_stereo(StereoViolation::InvalidDoubleBondOrder {
             element,
             bond,
             order: BondOrder::Single,
-        }))
+        })
     );
     let mut repaired = error.into_draft();
     repaired.remove_stereo_element(element).unwrap();
@@ -86,13 +87,11 @@ fn publication_rejects_nonadjacent_stereo_carriers_from_internal_graph_code() {
     let failure = editor.finish().unwrap_err();
     assert_eq!(
         failure.error(),
-        &TopologyEditError::InvalidStereo(Box::new(
-            StereoViolation::TetrahedralCarrierNotAdjacent {
-                element,
-                center,
-                carrier: StereoCarrier::Atom(center),
-            }
-        ))
+        &EditError::invalid_stereo(StereoViolation::TetrahedralCarrierNotAdjacent {
+            element,
+            center,
+            carrier: StereoCarrier::Atom(center),
+        })
     );
     let mut repaired = failure.into_draft();
     repaired.remove_stereo_element(element).unwrap();

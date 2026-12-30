@@ -6,9 +6,9 @@ use crate::algorithms::{
     allene_orientation_at, axis_orientation_in, coordinates_contradict, detect_stereo_candidates,
     double_bond_orientation_at, mapped_stereo_elements, perceived_for_stereo, plan_stereo_cleanup,
     stereogenic_axes, tetrahedral_orientation_at, AtomPositionSource, StereoCandidate,
-    StereoDetectionOptions, StereoError, StereoSearchOptions,
+    StereoDetectionOptions, StereoSearchOptions,
 };
-use crate::failure::{Countable, LengthMismatch};
+use crate::diagnostics::{ChemistryError, Countable, LengthMismatch};
 use crate::math::Point3;
 use crate::molecule::*;
 use crate::structure::Positions;
@@ -68,9 +68,9 @@ pub struct CoordinateStereoMaterializationReport {
 ///
 /// # Errors
 ///
-/// - [`StereoError::PositionCountMismatch`] when `positions` does
+/// - [`ChemistryErrorKind::LengthMismatch`](crate::diagnostics::ChemistryErrorKind::LengthMismatch) when `positions` does
 ///   not hold one position per atom.
-/// - [`StereoError::InvalidStereo`] when represented stereo fails
+/// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when represented stereo fails
 ///   stereo validation.
 /// - The errors of [`detect_stereo_candidates`] when perceiving a temporary
 ///   copy or detecting candidates fails.
@@ -78,15 +78,16 @@ pub fn infer_coordinate_stereo(
     mol: &Topology,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<CoordinateStereoResult, StereoError> {
+) -> Result<CoordinateStereoResult, ChemistryError> {
     if positions.len() != mol.atom_count() {
-        return Err(StereoError::PositionCountMismatch(LengthMismatch::new(
+        return Err(ChemistryError::length_mismatch(LengthMismatch::new(
             Countable::Position,
             mol.atom_count(),
             positions.len(),
         )));
     }
-    crate::molecule::validate_represented_stereo(mol.graph())?;
+    crate::molecule::validate_represented_stereo(mol.graph())
+        .map_err(crate::algorithms::stereo_error::invalid_stereo)?;
     let perception = perceived_for_stereo(mol)?;
     let mol = Perceived::unchecked(mol, &perception);
     let candidates = detect_stereo_candidates(
@@ -165,19 +166,21 @@ fn without_dependent_configurations(
 /// # Errors
 ///
 /// The errors of [`infer_coordinate_stereo`];
-/// [`StereoError::CouldNotCreateElement`] when an inferred element cannot be
-/// added; [`StereoError::InvalidStereo`] when the result fails stereo
-/// validation; and [`StereoError::CouldNotFinish`] when the topology with
+/// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when an inferred element cannot be
+/// added; [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when the result fails stereo
+/// validation; and [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when the topology with
 /// it cannot be finished.
 pub fn materialize_coordinate_stereo(
     molecule: &Topology,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<(Topology, EditMap, CoordinateStereoMaterializationReport), StereoError> {
+) -> Result<(Topology, EditMap, CoordinateStereoMaterializationReport), ChemistryError> {
     let inferred = infer_coordinate_stereo(molecule, positions, options)?;
     let mut editor = molecule.edit();
     let created_elements = add_inferred(&mut editor, inferred.elements)?;
-    editor.validate_stereo()?;
+    editor
+        .validate_stereo()
+        .map_err(crate::algorithms::stereo_error::invalid_stereo)?;
     let (published, map, ids) = publish_stereo_edit(editor)?;
     Ok((
         published,
@@ -193,13 +196,13 @@ pub fn materialize_coordinate_stereo(
 fn add_inferred(
     editor: &mut TopologyEditor,
     elements: Vec<StereoElement>,
-) -> Result<Vec<StereoElementId>, StereoError> {
+) -> Result<Vec<StereoElementId>, ChemistryError> {
     elements
         .into_iter()
         .map(|element| {
             editor
                 .add_stereo_element(element)
-                .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))
+                .map_err(crate::algorithms::stereo_error::could_not_create_element)
         })
         .collect()
 }
@@ -217,7 +220,7 @@ pub(super) fn publish_stereo_edit(
         EditMap,
         impl Fn(StereoElementId) -> Option<StereoElementId>,
     ),
-    StereoError,
+    ChemistryError,
 > {
     let before = editor
         .stereo_elements()
@@ -225,7 +228,7 @@ pub(super) fn publish_stereo_edit(
         .collect::<Vec<_>>();
     let (published, map) = editor
         .publish()
-        .map_err(|error| StereoError::CouldNotFinish(Box::new(error)))?;
+        .map_err(crate::algorithms::stereo_error::could_not_finish)?;
     let ids = mapped_stereo_elements(
         before.iter().map(|(id, element)| (*id, element)),
         &map,

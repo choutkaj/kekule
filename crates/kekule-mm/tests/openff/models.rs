@@ -263,7 +263,7 @@ fn both_models_reproduce_complete_openff_parameterization() {
                     .parameterize(molecule.clone(), &model)
                     .unwrap_err()
                     .kind()
-                    == kekule_mm::openff::OpenffErrorKind::ModelMismatch
+                    == &kekule_mm::ForceFieldErrorKind::ModelMismatch
             );
         }
     }
@@ -295,7 +295,7 @@ fn model_binding_rejects_another_model() {
             .parameterize(molecule.clone(), &model)
             .unwrap_err()
             .kind()
-            == kekule_mm::openff::OpenffErrorKind::ModelMismatch
+            == &kekule_mm::ForceFieldErrorKind::ModelMismatch
     );
     assert_eq!(
         ff.parameterize(molecule.clone(), &model).unwrap().charges(),

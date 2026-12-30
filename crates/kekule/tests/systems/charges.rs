@@ -6,10 +6,12 @@ use std::fmt;
 use std::sync::Arc;
 
 use kekule::charges::{
-    self, ChargeDetail, ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, FormalCharges,
-    Gasteiger, GasteigerOptions, MoleculeCharges, PartialCharges, CHARGE_SUM_TOLERANCE,
+    self, ChargeDetail, ChargeModel, ChargeModelName, ChargeOrigin, FormalCharges, Gasteiger,
+    GasteigerOptions, MoleculeCharges, PartialCharges, CHARGE_SUM_TOLERANCE,
 };
-use kekule::diagnostics::{Countable, LengthMismatch};
+use kekule::diagnostics::{
+    ChemistryError, ChemistryErrorKind, Countable, EditErrorKind, LengthMismatch,
+};
 use kekule::smiles;
 use kekule::topology::{AtomIndex, Molecule, Topology};
 
@@ -34,7 +36,7 @@ impl ChargeModel for Fixed {
         TEST
     }
 
-    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
         let charges = molecule
             .atoms()
             .iter()
@@ -74,8 +76,9 @@ fn charges_need_one_finite_value_per_atom() {
         PartialCharges::from_values(Arc::clone(&topology), vec![0.0; 7], ChargeOrigin::new(TEST))
             .unwrap_err();
     assert!(matches!(
-        error,
-        ChargeError::Count(mismatch) if mismatch == LengthMismatch::new(Countable::PartialCharge, 8, 7)
+        error.kind(),
+        ChemistryErrorKind::LengthMismatch(mismatch)
+            if *mismatch == LengthMismatch::new(Countable::PartialCharge, 8, 7)
     ));
     assert_eq!(
         error.to_string(),
@@ -83,21 +86,25 @@ fn charges_need_one_finite_value_per_atom() {
     );
     // A model that misses an atom of a molecule fails on that molecule.
     let error = charges::assign(&Fixed::new(vec![0.0; 7]), Arc::clone(&topology)).unwrap_err();
-    assert!(matches!(
-        &error,
-        ChargeError::Model { molecule: Some(1), source }
-            if source.downcast_ref::<LengthMismatch>()
-                == Some(&LengthMismatch::new(Countable::PartialCharge, 5, 4))
-    ));
     assert_eq!(
-        kekule::diagnostics::ErrorChain::new(&error).to_string(),
+        error.kind(),
+        &ChemistryErrorKind::ChargeModel { molecule: Some(1) }
+    );
+    assert_eq!(
+        error.source().unwrap().downcast_ref::<LengthMismatch>(),
+        Some(&LengthMismatch::new(Countable::PartialCharge, 5, 4))
+    );
+    assert_eq!(
+        crate::support::error_chain(&error),
         "Cannot assign charges to molecule 1. There are 4 partial charges instead of 5."
     );
 
     let mut values = vec![0.0; 8];
     values[4] = f64::NAN;
     let error = charges::assign(&Fixed::new(values), Arc::clone(&topology)).unwrap_err();
-    assert!(matches!(error, ChargeError::NonFinite(index) if index.index() == 4));
+    assert!(
+        matches!(error.kind(), ChemistryErrorKind::NonFiniteCharge(index) if index.index() == 4)
+    );
     assert_eq!(error.to_string(), "The charge of atom 4 is not finite.");
 
     let values = vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
@@ -118,11 +125,11 @@ fn each_molecule_sums_to_its_formal_charge_and_is_never_rescaled() {
     // Charges whose total is right but whose molecules are not.
     let shifted = vec![0.5, -0.8, 0.4, 0.3, -0.3, 0.3, 0.3, 0.3];
     let error = charges::assign(&Fixed::new(shifted), topology).unwrap_err();
-    let ChargeError::Sum {
+    let ChemistryErrorKind::ChargeSum {
         molecule,
         sum,
         formal,
-    } = &error
+    } = error.kind()
     else {
         panic!("{error}");
     };
@@ -149,7 +156,10 @@ fn from_values_gives_every_molecule_one_origin() {
     let error =
         PartialCharges::from_values(water_and_ammonium(), vec![0.0; 8], ChargeOrigin::new(TEST))
             .unwrap_err();
-    assert!(matches!(error, ChargeError::Sum { molecule: 1, .. }));
+    assert!(matches!(
+        error.kind(),
+        ChemistryErrorKind::ChargeSum { molecule: 1, .. }
+    ));
 }
 
 #[test]
@@ -219,15 +229,18 @@ impl ChargeModel for Diverges {
         TEST
     }
 
-    fn charge(&self, _molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
-        Err(ChargeError::model(Refused))
+    fn charge(&self, _molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
+        Err(ChemistryError::charge_model(Refused))
     }
 }
 
 #[test]
 fn a_model_failure_is_named_by_its_molecule_and_keeps_its_source() {
-    let unnamed = ChargeError::model(Refused);
-    assert!(matches!(unnamed, ChargeError::Model { molecule: None, .. }));
+    let unnamed = ChemistryError::charge_model(Refused);
+    assert_eq!(
+        unnamed.kind(),
+        &ChemistryErrorKind::ChargeModel { molecule: None }
+    );
     assert_eq!(unnamed.to_string(), "Cannot assign the charges.");
     assert!(unnamed
         .source()
@@ -237,13 +250,10 @@ fn a_model_failure_is_named_by_its_molecule_and_keeps_its_source() {
 
     // `assign` adds the molecule the model failed on.
     let error = charges::assign(&Diverges, water_and_ammonium()).unwrap_err();
-    assert!(matches!(
-        error,
-        ChargeError::Model {
-            molecule: Some(0),
-            ..
-        }
-    ));
+    assert_eq!(
+        error.kind(),
+        &ChemistryErrorKind::ChargeModel { molecule: Some(0) }
+    );
     assert_eq!(error.to_string(), "Cannot assign charges to molecule 0.");
     assert!(error.source().unwrap().downcast_ref::<Refused>().is_some());
 }
@@ -275,7 +285,7 @@ impl ChargeModel for PerMolecule {
         TEST
     }
 
-    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
         self.calls.set(self.calls.get() + 1);
         let topology = molecule.topology();
         let atoms = molecule
@@ -284,7 +294,7 @@ impl ChargeModel for PerMolecule {
             .map(|&atom| topology.atom(atom).unwrap())
             .collect::<Vec<_>>();
         if atoms.iter().any(|atom| atom.element().symbol() == "O") {
-            return Err(ChargeError::model(Refused));
+            return Err(ChemistryError::charge_model(Refused));
         }
         // Each atom's charge is its formal charge plus its position in the
         // molecule / 1000, corrected so the molecule is neutral.
@@ -353,16 +363,13 @@ fn a_molecule_the_model_refuses_is_named() {
     };
     let topology = smiles::to_topology("[H]C([H])([H])[H].[H]O[H]").unwrap();
     let error = charges::assign(&model, topology).unwrap_err();
-    assert!(matches!(
-        &error,
-        ChargeError::Model {
-            molecule: Some(1),
-            ..
-        }
-    ));
+    assert_eq!(
+        error.kind(),
+        &ChemistryErrorKind::ChargeModel { molecule: Some(1) }
+    );
     assert!(error.source().unwrap().downcast_ref::<Refused>().is_some());
     assert_eq!(
-        kekule::diagnostics::ErrorChain::new(&error).to_string(),
+        crate::support::error_chain(&error),
         "Cannot assign charges to molecule 1. The test model refuses oxygen."
     );
 }
@@ -375,7 +382,7 @@ impl ChargeModel for Short {
         TEST
     }
 
-    fn charge(&self, _molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+    fn charge(&self, _molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
         Ok(MoleculeCharges::new(vec![0.0; 3], ChargeOrigin::new(TEST)))
     }
 }
@@ -385,7 +392,7 @@ fn molecule_charges_need_one_per_molecule_atom() {
     let topology = smiles::to_topology("[H]C([H])([H])[H]").unwrap();
     let error = charges::assign(&Short, topology).unwrap_err();
     assert_eq!(
-        kekule::diagnostics::ErrorChain::new(&error).to_string(),
+        crate::support::error_chain(&error),
         "Cannot assign charges to molecule 0. There are 3 partial charges instead of 5."
     );
 }
@@ -430,7 +437,7 @@ fn model_names_are_namespaced() {
         "",
     ] {
         let error = ChargeModelName::new(invalid).unwrap_err();
-        assert_eq!(error.text(), invalid);
+        assert_eq!(error.kind(), &EditErrorKind::InvalidNamespacedName);
         assert_eq!(
             error.to_string(),
             format!("\"{invalid}\" is not a namespaced name.")

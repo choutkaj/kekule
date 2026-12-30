@@ -1,12 +1,36 @@
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{
+    EditError, EditErrorKind, GeometryError, GeometryErrorKind, TopologyMismatch,
+};
 use std::sync::Arc;
 
 use kekule::alignment::RmsfAccumulator;
 use kekule::interactions::{ContactOccupancyAccumulator, GroupContactOccupancyAccumulator};
 use kekule::math::{PeriodicCell, Point3, Vector3};
-use kekule::structure::{Geometry, LogWeightError, ObservationError, Positions, StructureSet};
-use kekule::topology::{AtomIndex, AtomSelection, SelectionError, Topology};
+use kekule::structure::{Geometry, Positions, StructureSet};
+use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Length;
+
+use crate::errors::geometry_kind;
+
+/// The selection error behind the invalid selection `result` failed with.
+#[track_caller]
+fn selection_cause<T: std::fmt::Debug>(result: Result<T, GeometryError>) -> EditError {
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), &GeometryErrorKind::InvalidSelection);
+    assert_eq!(error.to_string(), "The selection is invalid.");
+    std::error::Error::source(&error)
+        .and_then(|source| source.downcast_ref::<EditError>())
+        .expect("an invalid selection has its selection error as source")
+        .clone()
+}
+
+/// Asserts that `result` failed because its selection names no atom or pair.
+#[track_caller]
+fn assert_empty_selection<T: std::fmt::Debug>(result: Result<T, GeometryError>) {
+    let error = result.unwrap_err();
+    assert_eq!(error.kind(), &GeometryErrorKind::EmptySelection);
+    assert_eq!(error.to_string(), "The selection names no atom or pair.");
+}
 
 fn linear_carbon_topology() -> Arc<Topology> {
     Arc::new(kekule::smiles::to_topology("CCC").unwrap())
@@ -141,22 +165,25 @@ fn weighted_statistics_observe_the_sample_probabilities() {
     }
 
     assert!(matches!(
-        StructureSet::new(top.clone()).rmsf(&AtomSelection::all(top.clone()), None),
-        Err(ObservationError::NoObservations)
+        geometry_kind(StructureSet::new(top.clone()).rmsf(&AtomSelection::all(top.clone()), None)),
+        GeometryErrorKind::NoObservations
     ));
     assert!(matches!(
-        StructureSet::new(top.clone()).contact_occupancy(pairs, Length::from_nm(1.0), None),
-        Err(ObservationError::NoObservations)
+        geometry_kind(StructureSet::new(top.clone()).contact_occupancy(
+            pairs,
+            Length::from_nm(1.0),
+            None
+        )),
+        GeometryErrorKind::NoObservations
     ));
-    assert!(matches!(
-        ensemble.rmsf(
+    assert_eq!(
+        selection_cause(ensemble.rmsf(
             &AtomSelection::all(linear_carbon_topology()),
             Some(&weights)
-        ),
-        Err(ObservationError::Selection(
-            SelectionError::TopologyMismatch(TopologyMismatch::Selection)
         ))
-    ));
+        .kind(),
+        &EditErrorKind::TopologyMismatch(TopologyMismatch::Selection)
+    );
 }
 
 #[test]
@@ -296,33 +323,29 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
     rmsf.observe(10, &good.get(0).unwrap(), 1.0).unwrap();
     contacts.observe(10, &good.get(0).unwrap(), 1.0).unwrap();
     assert_eq!(
-        rmsf.observe(11, &unrelated.get(0).unwrap(), 1.0),
-        Err(ObservationError::TopologyMismatch(
-            TopologyMismatch::Observation(11)
-        ))
+        geometry_kind(rmsf.observe(11, &unrelated.get(0).unwrap(), 1.0)),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Observation(11))
     );
     assert_eq!(
-        contacts.observe(11, &unrelated.get(0).unwrap(), 1.0),
-        Err(ObservationError::TopologyMismatch(
-            TopologyMismatch::Observation(11)
-        ))
+        geometry_kind(contacts.observe(11, &unrelated.get(0).unwrap(), 1.0)),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Observation(11))
     );
     assert!(matches!(
-        rmsf.observe(11, &bad.get(0).unwrap(), 1.0),
-        Err(ObservationError::NumericalFailure { index: 11, .. })
+        geometry_kind(rmsf.observe(11, &bad.get(0).unwrap(), 1.0)),
+        GeometryErrorKind::StatisticOverflow { index: 11, .. }
     ));
     assert!(matches!(
-        contacts.observe(11, &bad.get(0).unwrap(), 1.0),
-        Err(ObservationError::NumericalFailure { index: 11, .. })
+        geometry_kind(contacts.observe(11, &bad.get(0).unwrap(), 1.0)),
+        GeometryErrorKind::StatisticOverflow { index: 11, .. }
     ));
     for weight in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            rmsf.observe(11, &good.get(0).unwrap(), weight),
-            Err(ObservationError::InvalidWeight { index: 11 })
+            geometry_kind(rmsf.observe(11, &good.get(0).unwrap(), weight)),
+            GeometryErrorKind::InvalidWeight { index: 11 }
         );
         assert_eq!(
-            contacts.observe(11, &good.get(0).unwrap(), weight),
-            Err(ObservationError::InvalidWeight { index: 11 })
+            geometry_kind(contacts.observe(11, &good.get(0).unwrap(), weight)),
+            GeometryErrorKind::InvalidWeight { index: 11 }
         );
     }
     let mut heavy_rmsf = RmsfAccumulator::new(&AtomSelection::all(Arc::clone(&top))).unwrap();
@@ -335,12 +358,12 @@ fn failed_observations_are_atomic_and_retryable_for_both_accumulators() {
         .observe(0, &good.get(0).unwrap(), f64::MAX)
         .unwrap();
     assert_eq!(
-        heavy_rmsf.observe(1, &good.get(0).unwrap(), f64::MAX),
-        Err(ObservationError::WeightOverflow { index: 1 })
+        geometry_kind(heavy_rmsf.observe(1, &good.get(0).unwrap(), f64::MAX)),
+        GeometryErrorKind::WeightOverflow { index: 1 }
     );
     assert_eq!(
-        heavy_contacts.observe(1, &good.get(0).unwrap(), f64::MAX),
-        Err(ObservationError::WeightOverflow { index: 1 })
+        geometry_kind(heavy_contacts.observe(1, &good.get(0).unwrap(), f64::MAX)),
+        GeometryErrorKind::WeightOverflow { index: 1 }
     );
     assert_eq!(heavy_rmsf.observation_count(), 1);
     assert_eq!(heavy_contacts.total_weight(), f64::MAX);
@@ -365,51 +388,62 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
     let all = AtomSelection::all(Arc::clone(&top));
     let empty = AtomSelection::from_atoms(Arc::clone(&top), []).unwrap();
     let cutoff = Length::from_nm(1.0);
+    assert_empty_selection(RmsfAccumulator::new(&empty));
     assert!(matches!(
-        RmsfAccumulator::new(&empty),
-        Err(ObservationError::EmptySelection)
+        geometry_kind(RmsfAccumulator::new(&all).unwrap().finish()),
+        GeometryErrorKind::NoObservations
+    ));
+    assert_empty_selection(ContactOccupancyAccumulator::new(&top, [], cutoff));
+    assert!(matches!(
+        geometry_kind(
+            ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], cutoff)
+                .unwrap()
+                .finish()
+        ),
+        GeometryErrorKind::NoObservations
     ));
     assert!(matches!(
-        RmsfAccumulator::new(&all).unwrap().finish(),
-        Err(ObservationError::NoObservations)
+        geometry_kind(ContactOccupancyAccumulator::new(
+            &top,
+            [(ids[0], ids[0])],
+            cutoff
+        )),
+        GeometryErrorKind::SelfPair { pair: 0 }
     ));
     assert!(matches!(
-        ContactOccupancyAccumulator::new(&top, [], cutoff),
-        Err(ObservationError::EmptySelection)
-    ));
-    assert!(matches!(
-        ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], cutoff)
-            .unwrap()
-            .finish(),
-        Err(ObservationError::NoObservations)
-    ));
-    assert!(matches!(
-        ContactOccupancyAccumulator::new(&top, [(ids[0], ids[0])], cutoff),
-        Err(ObservationError::SelfPair { pair: 0 })
-    ));
-    assert!(matches!(
-        ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1]), (ids[1], ids[0])], cutoff),
-        Err(ObservationError::DuplicatePair { pair: 1 })
+        geometry_kind(ContactOccupancyAccumulator::new(
+            &top,
+            [(ids[0], ids[1]), (ids[1], ids[0])],
+            cutoff
+        )),
+        GeometryErrorKind::DuplicatePair { pair: 1 }
     ));
     let invalid = AtomIndex::new(99);
-    assert!(matches!(
-        ContactOccupancyAccumulator::new(&top, [(ids[0], invalid)], cutoff),
-        Err(ObservationError::Selection(SelectionError::InvalidAtom(_)))
+    let cause = selection_cause(ContactOccupancyAccumulator::new(
+        &top,
+        [(ids[0], invalid)],
+        cutoff,
     ));
+    assert!(matches!(cause.kind(), EditErrorKind::MissingAtom(_)));
+    assert_eq!(cause.to_string(), "Atom 99 is not in the topology.");
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            ContactOccupancyAccumulator::new(&top, [(ids[0], ids[1])], Length::from_nm(value)),
-            Err(ObservationError::InvalidCutoff)
+            geometry_kind(ContactOccupancyAccumulator::new(
+                &top,
+                [(ids[0], ids[1])],
+                Length::from_nm(value)
+            )),
+            GeometryErrorKind::InvalidCutoff
         ));
     }
     let none = StructureSet::new(top.clone());
     assert!(matches!(
-        none.rmsf(&all, None),
-        Err(ObservationError::NoObservations)
+        geometry_kind(none.rmsf(&all, None)),
+        GeometryErrorKind::NoObservations
     ));
     assert!(matches!(
-        none.contact_occupancy([(ids[0], ids[1])], cutoff, None),
-        Err(ObservationError::NoObservations)
+        geometry_kind(none.contact_occupancy([(ids[0], ids[1])], cutoff, None)),
+        GeometryErrorKind::NoObservations
     ));
     let one = trajectory(&top, &[[0.0, 0.0, 1.0]]);
     assert_eq!(one.rmsf(&all, None).unwrap().values(), &[0.0, 0.0, 0.0]);
@@ -420,12 +454,10 @@ fn statistics_reject_empty_or_ambiguous_inputs_and_handle_single_observations() 
         &[1.0]
     );
     let foreign = AtomSelection::all(linear_carbon_topology());
-    assert!(matches!(
-        one.rmsf(&foreign, None),
-        Err(ObservationError::Selection(
-            SelectionError::TopologyMismatch(TopologyMismatch::Selection)
-        ))
-    ));
+    assert_eq!(
+        selection_cause(one.rmsf(&foreign, None)).kind(),
+        &EditErrorKind::TopologyMismatch(TopologyMismatch::Selection)
+    );
 }
 
 #[test]
@@ -647,52 +679,58 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     let new = |groups: Vec<AtomSelection>, pairs: Vec<(usize, usize)>| {
         GroupContactOccupancyAccumulator::new(&top, groups, pairs, cutoff)
     };
+    assert_empty_selection(new(groups(), vec![]));
     assert!(matches!(
-        new(groups(), vec![]),
-        Err(ObservationError::EmptySelection)
+        geometry_kind(new(vec![group(&top, [0]), group(&top, [])], vec![(0, 1)])),
+        GeometryErrorKind::EmptyGroup { group: 1 }
     ));
     assert!(matches!(
-        new(vec![group(&top, [0]), group(&top, [])], vec![(0, 1)]),
-        Err(ObservationError::EmptyGroup { group: 1 })
+        geometry_kind(new(groups(), vec![(0, 1), (0, 3)])),
+        GeometryErrorKind::UnknownGroup { pair: 1 }
     ));
     assert!(matches!(
-        new(groups(), vec![(0, 1), (0, 3)]),
-        Err(ObservationError::UnknownGroup { pair: 1 })
+        geometry_kind(new(groups(), vec![(2, 2)])),
+        GeometryErrorKind::SelfPair { pair: 0 }
     ));
     assert!(matches!(
-        new(groups(), vec![(2, 2)]),
-        Err(ObservationError::SelfPair { pair: 0 })
+        geometry_kind(new(groups(), vec![(0, 1), (1, 0)])),
+        GeometryErrorKind::DuplicatePair { pair: 1 }
     ));
     assert!(matches!(
-        new(groups(), vec![(0, 1), (1, 0)]),
-        Err(ObservationError::DuplicatePair { pair: 1 })
+        geometry_kind(new(groups(), vec![(0, 2), (1, 2)])),
+        GeometryErrorKind::OverlappingGroups { pair: 1 }
     ));
-    assert!(matches!(
-        new(groups(), vec![(0, 2), (1, 2)]),
-        Err(ObservationError::OverlappingGroups { pair: 1 })
-    ));
-    assert!(matches!(
-        new(
+    assert_eq!(
+        selection_cause(new(
             vec![AtomSelection::all(linear_carbon_topology())],
             vec![(0, 0)]
-        ),
-        Err(ObservationError::Selection(
-            SelectionError::TopologyMismatch(TopologyMismatch::Selection)
         ))
-    ));
+        .kind(),
+        &EditErrorKind::TopologyMismatch(TopologyMismatch::Selection)
+    );
     for value in [-1.0, f64::NAN, f64::INFINITY] {
         assert!(matches!(
-            GroupContactOccupancyAccumulator::new(&top, groups(), [(0, 1)], Length::from_nm(value)),
-            Err(ObservationError::InvalidCutoff)
+            geometry_kind(GroupContactOccupancyAccumulator::new(
+                &top,
+                groups(),
+                [(0, 1)],
+                Length::from_nm(value)
+            )),
+            GeometryErrorKind::InvalidCutoff
         ));
     }
     assert!(matches!(
-        new(groups(), vec![(0, 1)]).unwrap().finish(),
-        Err(ObservationError::NoObservations)
+        geometry_kind(new(groups(), vec![(0, 1)]).unwrap().finish()),
+        GeometryErrorKind::NoObservations
     ));
     assert!(matches!(
-        StructureSet::new(top.clone()).group_contact_occupancy(groups(), [(0, 1)], cutoff, None),
-        Err(ObservationError::NoObservations)
+        geometry_kind(StructureSet::new(top.clone()).group_contact_occupancy(
+            groups(),
+            [(0, 1)],
+            cutoff,
+            None
+        )),
+        GeometryErrorKind::NoObservations
     ));
 
     // Distances between the groups overflow in the bad structure, as the
@@ -703,27 +741,25 @@ fn group_contacts_reject_invalid_inputs_and_fail_atomically() {
     let unrelated = trajectory(&linear_carbon_topology(), &[[0.0, 0.5, 0.0]]);
     contacts.observe(0, &good.get(0).unwrap(), 1.0).unwrap();
     assert_eq!(
-        contacts.observe(1, &unrelated.get(0).unwrap(), 1.0),
-        Err(ObservationError::TopologyMismatch(
-            TopologyMismatch::Observation(1)
-        ))
+        geometry_kind(contacts.observe(1, &unrelated.get(0).unwrap(), 1.0)),
+        GeometryErrorKind::TopologyMismatch(TopologyMismatch::Observation(1))
     );
     assert_eq!(
-        contacts.observe(1, &bad.get(0).unwrap(), 1.0),
-        Err(ObservationError::NumericalFailure {
+        geometry_kind(contacts.observe(1, &bad.get(0).unwrap(), 1.0)),
+        GeometryErrorKind::StatisticOverflow {
             index: 1,
             atom: AtomIndex::new(0)
-        })
+        }
     );
     let ids = top.atom_ids().collect::<Vec<_>>();
     assert!(matches!(
-        bad.contact_occupancy([(ids[0], ids[1])], cutoff, None),
-        Err(ObservationError::NumericalFailure { index: 0, .. })
+        geometry_kind(bad.contact_occupancy([(ids[0], ids[1])], cutoff, None)),
+        GeometryErrorKind::StatisticOverflow { index: 0, .. }
     ));
     for weight in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(
-            contacts.observe(1, &good.get(0).unwrap(), weight),
-            Err(ObservationError::InvalidWeight { index: 1 })
+            geometry_kind(contacts.observe(1, &good.get(0).unwrap(), weight)),
+            GeometryErrorKind::InvalidWeight { index: 1 }
         );
     }
     assert_eq!(contacts.observation_count(), 1);
@@ -750,19 +786,18 @@ fn set_reductions_leave_out_geometries_without_a_log_weight() {
     close(rmsf.values()[0], 1.6);
 
     assert_eq!(
-        t.rmsf(&all, Some(&[Some(0.0), None])).unwrap_err(),
-        ObservationError::LogWeights(LogWeightError::CountMismatch {
+        geometry_kind(t.rmsf(&all, Some(&[Some(0.0), None]))),
+        GeometryErrorKind::LogWeightCount {
             geometries: 3,
             log_weights: 2
-        })
+        }
     );
     assert_eq!(
-        t.rmsf(&all, Some(&[Some(0.0), Some(f64::NAN), None]))
-            .unwrap_err(),
-        ObservationError::LogWeights(LogWeightError::NonFinite { geometry: 1 })
+        geometry_kind(t.rmsf(&all, Some(&[Some(0.0), Some(f64::NAN), None]))),
+        GeometryErrorKind::NonFiniteLogWeight { geometry: 1 }
     );
     assert_eq!(
-        t.rmsf(&all, Some(&[None, None, None])).unwrap_err(),
-        ObservationError::NoObservations
+        geometry_kind(t.rmsf(&all, Some(&[None, None, None]))),
+        GeometryErrorKind::NoObservations
     );
 }

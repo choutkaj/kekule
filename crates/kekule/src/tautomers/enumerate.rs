@@ -5,7 +5,7 @@
 //! RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::error::TautomerError;
+use super::error;
 use super::frame::{Frame, State};
 use super::identity::{canonical_key, stale_stereo, Key, Label};
 use super::options::TautomerOptions;
@@ -13,6 +13,7 @@ use super::pattern::BondView;
 use super::set::TautomerCompletion;
 use super::transforms::{compiled, CompiledTransform, TautomerTransform};
 use crate::algorithms::RemoveHydrogensReport;
+use crate::diagnostics::ChemistryError;
 use crate::molecule::{BondOrder, Element, StereoElementId};
 use crate::parallel::Run;
 use crate::topology::AtomIndex;
@@ -51,7 +52,7 @@ impl Member {
         frame: &Frame,
         cleared: &BTreeSet<StereoElementId>,
         mobile: &[bool],
-    ) -> Result<(), TautomerError> {
+    ) -> Result<(), ChemistryError> {
         self.key = canonical_key(frame, &self.state, cleared, &[])?;
         if mobile.contains(&false) {
             self.marked = Some(canonical_key(frame, &self.state, cleared, mobile)?.text);
@@ -80,8 +81,8 @@ impl Closure {
         molecule: &Topology,
         options: &TautomerOptions,
         run: Run<'_>,
-    ) -> Result<Self, TautomerError> {
-        run.check()?;
+    ) -> Result<Self, ChemistryError> {
+        run.check().map_err(error::cancelled)?;
         let (frame, state, removal) = Frame::new(molecule)?;
         let mobile = mobile_atoms(molecule, options, &frame, &removal)?;
         let labels = Label::all_of(frame.molecule());
@@ -105,7 +106,7 @@ impl Closure {
         // What the transforms reach comes first; undoing them starts after.
         let (mut forward, mut backward) = (0, 0);
         let completion = 'closure: loop {
-            run.check()?;
+            run.check().map_err(error::cancelled)?;
             let reversed = forward == search.members.len();
             let from = if !reversed {
                 forward += 1;
@@ -228,7 +229,7 @@ struct Search<'a> {
 impl Search<'_> {
     /// Adds a state unless it or one written the same is known. Returns its
     /// place among the states.
-    fn add(&mut self, state: State, origin: Option<Origin>) -> Result<usize, TautomerError> {
+    fn add(&mut self, state: State, origin: Option<Origin>) -> Result<usize, ChemistryError> {
         if let Some(&place) = self.states.get(&state) {
             return Ok(place);
         }
@@ -257,7 +258,7 @@ fn clear_stale_stereo(
     members: &[Member],
     labels: &[Label],
     cleared: &mut BTreeSet<StereoElementId>,
-) -> Result<(), TautomerError> {
+) -> Result<(), ChemistryError> {
     // What the input states without meaning is not the transforms' doing.
     let exempt = if labels.is_empty() {
         BTreeSet::new()
@@ -304,7 +305,7 @@ impl CompiledTransform {
         frame: &Frame,
         state: &State,
         path: &[usize],
-    ) -> Result<Option<State>, TautomerError> {
+    ) -> Result<Option<State>, ChemistryError> {
         let mut changed = state.clone();
         // A hydrogen the frame keeps as an atom, such as deuterium, stays.
         if !changed.move_hydrogen(path[0], path[path.len() - 1]) {
@@ -333,7 +334,7 @@ impl CompiledTransform {
         frame: &Frame,
         state: &State,
         wanted: impl Fn(&[usize]) -> bool,
-    ) -> Result<Vec<(Vec<usize>, State)>, TautomerError> {
+    ) -> Result<Vec<(Vec<usize>, State)>, ChemistryError> {
         let product = (self.orders.iter().enumerate())
             .map(|(index, &order)| self.product_order(index, order))
             .collect::<Vec<_>>();
@@ -406,11 +407,11 @@ fn mobile_atoms(
     options: &TautomerOptions,
     frame: &Frame,
     removal: &RemoveHydrogensReport,
-) -> Result<Vec<bool>, TautomerError> {
+) -> Result<Vec<bool>, ChemistryError> {
     // A removed hydrogen stands for the atom it was bonded to.
-    let resolve = |atom: AtomIndex| -> Result<usize, TautomerError> {
+    let resolve = |atom: AtomIndex| -> Result<usize, ChemistryError> {
         if molecule.atom(atom).is_none() {
-            return Err(TautomerError::InvalidAtom(atom));
+            return Err(error::invalid_atom(atom));
         }
         let heavy = removal
             .removed

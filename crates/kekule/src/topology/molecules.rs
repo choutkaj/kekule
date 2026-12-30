@@ -383,8 +383,8 @@ impl UniqueMolecules {
         &self,
         topology: &Topology,
         per_class: &[impl AsRef<[T]>],
-    ) -> Result<Vec<T>, crate::failure::LengthMismatch> {
-        use crate::failure::{Countable, LengthMismatch};
+    ) -> Result<Vec<T>, crate::diagnostics::LengthMismatch> {
+        use crate::diagnostics::{Countable, LengthMismatch};
         if per_class.len() != self.classes.len() {
             return Err(LengthMismatch::new(
                 Countable::Molecule,

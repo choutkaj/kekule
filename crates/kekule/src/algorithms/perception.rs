@@ -2,8 +2,9 @@ use crate::algorithms::{
     perceive_aromaticity_in_place, perceive_conjugation, perceive_resonance_cancellable,
     perceive_rings_cancellable, perceive_valence, RingPerceptionOptions, ValenceOptions,
 };
+use crate::diagnostics::ChemistryError;
+use crate::molecule::PerceptionStep;
 use crate::molecule::{AromaticityModel, Perception, RingBasisModel, RingSet, ValenceModel};
-use crate::molecule::{PerceptionError, PerceptionStep};
 use crate::parallel::{Progress, Run};
 use crate::topology::Topology;
 
@@ -37,7 +38,7 @@ pub struct PerceptionOptions {
 
 /// The default discrete perception of canonical chemistry, as
 /// [`Perception::of`] computes it for one molecule.
-pub(crate) fn perceive_molecule(molecule: &Topology) -> Result<Perception, PerceptionError> {
+pub(crate) fn perceive_molecule(molecule: &Topology) -> Result<Perception, ChemistryError> {
     perceive_molecule_with(molecule, &PerceptionOptions::default(), Run::default())
 }
 
@@ -63,7 +64,7 @@ pub(crate) fn perceive_molecule_with(
     molecule: &Topology,
     options: &PerceptionOptions,
     run: Run<'_>,
-) -> Result<Perception, PerceptionError> {
+) -> Result<Perception, ChemistryError> {
     let mut perception = Perception::empty(molecule);
     perceive_molecule_into(molecule, &mut perception, options, run)?;
     run.report(Progress::of(STAGES, STAGES));
@@ -75,11 +76,11 @@ fn perceive_molecule_into(
     perception: &mut Perception,
     options: &PerceptionOptions,
     run: Run<'_>,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     let cancellation = run.cancellation();
     let stage = |done: usize, next: PerceptionStep| {
         run.report(Progress::of(done, STAGES));
-        run.check().map_err(|_| PerceptionError::cancelled(next))
+        run.check().map_err(|_| next.cancelled())
     };
     stage(0, PerceptionStep::Valence)?;
     let valence = ValenceOptions {

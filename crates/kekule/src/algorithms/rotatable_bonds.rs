@@ -1,9 +1,10 @@
+use crate::diagnostics::ChemistryError;
 use crate::molecule::Perceived;
 use crate::molecule::Perception;
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::molecule::PerceptionStep;
 use crate::molecule::{Bond, BondOrder, Element, ImplicitHydrogens};
-use crate::molecule::{PerceptionError, PerceptionStep};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -151,15 +152,15 @@ impl RotatableBondSet {
 ///
 /// # Errors
 ///
-/// [`PerceptionErrorKind::TopologyMismatch`](crate::perception::PerceptionErrorKind::TopologyMismatch)
+/// [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch)
 /// when the options' perception was computed for another topology layout,
 /// and, when resonance exclusions apply without a complete perception, the
-/// [`PerceptionError`] of strict valence validation or of the default
+/// [`ChemistryError`](crate::diagnostics::ChemistryError) of strict valence validation or of the default
 /// perception profile.
 pub fn rotatable_bonds(
     topology: &Topology,
     options: RotatableBondOptions<'_>,
-) -> Result<RotatableBondSet, PerceptionError> {
+) -> Result<RotatableBondSet, ChemistryError> {
     if let Some(perception) = options.perception {
         perception.check_fits(topology, PerceptionStep::Valence)?;
     }

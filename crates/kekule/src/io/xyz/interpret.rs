@@ -8,12 +8,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
 use crate::bond_orders::{
-    assign_sites, BondOrderAssignment, BondOrderError, BondOrderIssue, BondOrderOptions, SiteAtom,
-    SiteBond,
+    assign_sites, BondOrderAssignment, BondOrderIssue, BondOrderOptions, SiteAtom, SiteBond,
 };
 use crate::diagnostics::{
-    counted, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue, LimitExceeded,
-    Resource, Severity, SourceLocation, UnsupportedContent,
+    ChemistryErrorKind, Count, DiagnosticKind, Format, FormatError, FormatErrorDetail, Issue,
+    LimitExceeded, Resource, Severity, SourceLocation, UnsupportedContent,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
@@ -301,10 +300,14 @@ impl fmt::Display for XyzFinding {
             Self::BondOrdersAmbiguous { alternatives } => write!(
                 formatter,
                 "{} nearly as plausible as the perceived bond orders.",
-                counted(
-                    *alternatives,
-                    "other assignment is",
-                    "other assignments are"
+                format_args!(
+                    "{} {}",
+                    Count(*alternatives),
+                    if *alternatives == 1 {
+                        "other assignment is"
+                    } else {
+                        "other assignments are"
+                    }
                 )
             ),
             Self::FallbackCovalentRadius { atom, element } => write!(
@@ -343,7 +346,15 @@ impl fmt::Display for XyzFinding {
                 "Atom {} ({element}) has {}, more than its largest valence of {maximum}. Its \
                  distances do not give its connectivity.",
                 AtomNumber(*atom),
-                counted(*bonds, "single bond", "single bonds")
+                format_args!(
+                    "{} {}",
+                    Count(*bonds),
+                    if *bonds == 1 {
+                        "single bond"
+                    } else {
+                        "single bonds"
+                    }
+                )
             ),
             Self::ExtraColumnsOmitted { atoms, location } => match atoms.as_slice() {
                 [atom] => write!(
@@ -354,7 +365,11 @@ impl fmt::Display for XyzFinding {
                 atoms => write!(
                     formatter,
                     "The columns after the coordinates of {} from {location} are not read.",
-                    counted(atoms.len(), "atom", "atoms")
+                    format_args!(
+                        "{} {}",
+                        Count(atoms.len()),
+                        if atoms.len() == 1 { "atom" } else { "atoms" }
+                    )
                 ),
             },
         }
@@ -969,17 +984,17 @@ fn perceive_bond_orders(
             fixed: false,
         })
         .collect::<Vec<_>>();
-    let assignment = assign_sites(&atoms, &sites, options).map_err(|error| match error {
-        BondOrderError::SearchLimit(limit) => interpret_error(
+    let assignment = assign_sites(&atoms, &sites, options).map_err(|error| match error.kind() {
+        ChemistryErrorKind::Limit(limit) => interpret_error(
             DiagnosticKind::Limit,
             "Bond order perception exceeds its search limit. Raise the limit.",
         )
-        .exceeding(limit),
-        other => interpret_error(
+        .exceeding(*limit),
+        _ => interpret_error(
             DiagnosticKind::InvalidValue,
             "Cannot perceive bond orders from the coordinates.",
         )
-        .with_source(other),
+        .with_source(error),
     })?;
     for (index, bond) in bonds.iter_mut().enumerate() {
         if let Some(order) = assignment.order(index) {

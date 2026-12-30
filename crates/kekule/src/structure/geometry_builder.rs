@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use crate::diagnostics::{Countable, LengthMismatch};
+use crate::diagnostics::{Countable, EditError, LengthMismatch};
 use crate::math::{PeriodicCell, Point3, Vector3};
 use crate::properties::OwnerProperties;
 use crate::topology::Topology;
@@ -11,10 +11,7 @@ use crate::units::{LengthUnit, Time};
 
 use super::geometry::GeometryData;
 use super::scalars::AtomScalars;
-use super::{
-    DenseArrayError, Forces, Geometry, GeometryProperties, GeometryPropertiesMut, Positions,
-    StructureError, Velocities,
-};
+use super::{Forces, Geometry, GeometryProperties, GeometryPropertiesMut, Positions, Velocities};
 
 /// The complete state of one geometry: positions, and optionally a cell,
 /// velocities, forces, a time, an MD step, and the geometry's own
@@ -133,7 +130,7 @@ impl<'a> GeometryBuilder<'a> {
     /// # Errors
     ///
     /// The errors of [`Self::fill`], checked in the same order.
-    pub fn build(self, topology: &Topology) -> Result<Geometry, StructureError> {
+    pub fn build(self, topology: &Topology) -> Result<Geometry, EditError> {
         let atoms = topology.atom_count();
         count(atoms, self.positions.len())?;
         let positions = Positions::from_scaled(self.positions.into_owned(), self.position_scale)?;
@@ -141,18 +138,18 @@ impl<'a> GeometryBuilder<'a> {
             .velocities
             .map(|values| {
                 count(atoms, values.len())?;
-                Ok::<_, StructureError>(Velocities::new(values.into_owned())?)
+                Velocities::new(values.into_owned())
             })
             .transpose()?;
         let forces = self
             .forces
             .map(|values| {
                 count(atoms, values.len())?;
-                Ok::<_, StructureError>(Forces::new(values.into_owned())?)
+                Forces::new(values.into_owned())
             })
             .transpose()?;
         if self.time.is_some_and(|time| !time.is_finite()) {
-            return Err(StructureError::NonFiniteTime);
+            return Err(EditError::non_finite_time());
         }
         let mut properties = GeometryProperties::new(atoms);
         if let Some(owner) = self.owner {
@@ -172,31 +169,27 @@ impl<'a> GeometryBuilder<'a> {
     ///
     /// # Errors
     ///
-    /// [`StructureError::Positions`] when positions, velocities, or forces
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) or [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) when positions, velocities, or forces
     /// have another count than the topology's atoms or a value that is not
-    /// finite in nm, and [`StructureError::NonFiniteTime`] for a time that
+    /// finite in nm, and [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a time that
     /// is not finite.
-    pub fn fill(
-        &self,
-        topology: &Topology,
-        destination: &mut Geometry,
-    ) -> Result<(), StructureError> {
+    pub fn fill(&self, topology: &Topology, destination: &mut Geometry) -> Result<(), EditError> {
         let atoms = topology.atom_count();
         count(atoms, self.positions.len())?;
         let scale = self.position_scale;
         if let Some(index) = self.positions.iter().position(|point| {
             !Point3::new(point.x * scale, point.y * scale, point.z * scale).is_finite()
         }) {
-            return Err(DenseArrayError::NonFinite { index }.into());
+            return Err(EditError::non_finite_row(index));
         }
         for vectors in [&self.velocities, &self.forces].into_iter().flatten() {
             count(atoms, vectors.len())?;
             if let Some(index) = vectors.iter().position(|vector| !vector.is_finite()) {
-                return Err(DenseArrayError::NonFinite { index }.into());
+                return Err(EditError::non_finite_row(index));
             }
         }
         if self.time.is_some_and(|time| !time.is_finite()) {
-            return Err(StructureError::NonFiniteTime);
+            return Err(EditError::non_finite_time());
         }
 
         // Every check passed; publication cannot fail from here on.
@@ -234,12 +227,14 @@ impl<'a> GeometryBuilder<'a> {
 }
 
 /// Fails unless an array of `actual` rows has one per atom of `atoms`.
-fn count(atoms: usize, actual: usize) -> Result<(), StructureError> {
+fn count(atoms: usize, actual: usize) -> Result<(), EditError> {
     if actual == atoms {
         Ok(())
     } else {
-        Err(StructureError::Positions(Box::new(
-            DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, atoms, actual)),
+        Err(EditError::length_mismatch(LengthMismatch::new(
+            Countable::Row,
+            atoms,
+            actual,
         )))
     }
 }

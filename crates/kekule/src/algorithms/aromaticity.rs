@@ -1,4 +1,5 @@
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::ChemistryError;
+use crate::diagnostics::{LimitExceeded, Resource};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
@@ -84,18 +85,15 @@ impl AromaticityWork {
         }
     }
 
-    fn charge(&mut self, amount: usize) -> Result<(), PerceptionError> {
-        self.remaining = self
-            .remaining
-            .checked_sub(amount)
-            .ok_or(PerceptionError::limit(
-                PerceptionStep::Aromaticity,
-                LimitExceeded::new(
+    fn charge(&mut self, amount: usize) -> Result<(), ChemistryError> {
+        self.remaining =
+            self.remaining
+                .checked_sub(amount)
+                .ok_or(PerceptionStep::Aromaticity.limit(LimitExceeded::new(
                     Resource::Work,
                     self.limit,
                     (self.limit - self.remaining).saturating_add(amount),
-                ),
-            ))?;
+                )))?;
         Ok(())
     }
 }
@@ -124,20 +122,20 @@ enum AromaticElectronDonorType {
 ///
 /// # Errors
 ///
-/// A [`PerceptionError`]:
-/// - [`PerceptionErrorKind::TopologyMismatch`] when `perception` was
+/// A [`ChemistryError`](crate::diagnostics::ChemistryError):
+/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when `perception` was
 ///   computed for another topology layout;
 /// - of step [`Rings`](PerceptionStep::Rings) when perceiving missing rings
 ///   fails;
-/// - [`PerceptionErrorKind::IncompatibleRingBasis`] when the MDL model meets
+/// - [`ChemistryErrorKind::IncompatibleRingBasis`](crate::diagnostics::ChemistryErrorKind::IncompatibleRingBasis) when the MDL model meets
 ///   an installed ring basis that is not SSSR-like;
-/// - [`PerceptionErrorKind::LimitExceeded`] when the assignment exceeds
+/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the assignment exceeds
 ///   [`AromaticityOptions::max_total_work`].
 pub fn perceive_aromaticity(
     mol: &Topology,
     perception: &mut Perception,
     options: AromaticityOptions,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     perception.check_fits(mol, PerceptionStep::Aromaticity)?;
     let previous = perception.clone();
     if let Err(error) = perceive_localized_aromaticity(mol, perception, options.model, options) {
@@ -154,7 +152,7 @@ pub fn perceive_aromaticity(
 pub(crate) fn perceive_aromatic_perimeters_in_place(
     mol: &Topology,
     perception: &mut Perception,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     let options = AromaticityOptions::for_molecule(mol);
     let mut work = AromaticityWork::new(options.max_total_work);
     let ring_set = perception
@@ -176,7 +174,7 @@ pub(crate) fn perceive_aromaticity_in_place(
     mol: &Topology,
     perception: &mut Perception,
     model: AromaticityModel,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     let options = AromaticityOptions::for_molecule(mol);
     perceive_localized_aromaticity(mol, perception, model, options)
 }
@@ -186,7 +184,7 @@ fn perceive_localized_aromaticity(
     perception: &mut Perception,
     model: AromaticityModel,
     options: AromaticityOptions,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     let mut work = AromaticityWork::new(options.max_total_work);
     work.charge(mol.graph.atom_count())?;
     work.charge(mol.graph.bond_count())?;
@@ -203,10 +201,7 @@ fn perceive_localized_aromaticity(
             .and_then(RingPerception::basis)
             .is_some_and(RingBasisState::is_sssr_like)
     {
-        return Err(PerceptionError::new(
-            PerceptionStep::Aromaticity,
-            PerceptionErrorKind::IncompatibleRingBasis,
-        ));
+        return Err(crate::molecule::perception::error::incompatible_ring_basis());
     }
     // Charge the complete stored ring family before cloning it, including
     // expert-installed families that bypass ring enumeration limits.
@@ -242,7 +237,7 @@ fn assign_localized_aromaticity(
     model: AromaticityModel,
     whole: bool,
     work: &mut AromaticityWork,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     // Donors read valence and rings, which beginning aromaticity keeps.
     let mol = Perceived::unchecked(topology, perception);
     let mut donors = vec![AromaticElectronDonorType::None; mol.graph.atom_count()];
@@ -385,7 +380,7 @@ fn rdkit_fused_ring_neighbors(
     rings: &[Ring],
     candidates: &[usize],
     work: &mut AromaticityWork,
-) -> Result<Vec<Vec<usize>>, PerceptionError> {
+) -> Result<Vec<Vec<usize>>, ChemistryError> {
     // Only rings sharing a bond can fuse. Avoid comparing every pair in a
     // molecule containing many independent ring systems.
     let mut rings_by_bond = BTreeMap::<BondIndex, Vec<usize>>::new();
@@ -454,7 +449,7 @@ fn apply_rdkit_huckel_to_fused_component(
     donors: &[AromaticElectronDonorType],
     (model, whole): (AromaticityModel, bool),
     work: &mut AromaticityWork,
-) -> Result<(), PerceptionError> {
+) -> Result<(), ChemistryError> {
     let min_ring_size = if model.is_mdl() { 6 } else { 0 };
     let component_bonds = component
         .iter()
@@ -547,8 +542,8 @@ fn visit_connected_ring_subsets(
     indexes: &[usize],
     subset_size: usize,
     work: &mut AromaticityWork,
-    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, PerceptionError>,
-) -> Result<ControlFlow<()>, PerceptionError> {
+    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, ChemistryError>,
+) -> Result<ControlFlow<()>, ChemistryError> {
     let mut excluded = BTreeSet::new();
     let mut current = Vec::with_capacity(subset_size);
     for &root in indexes {
@@ -584,8 +579,8 @@ fn extend_connected_ring_subset(
     current: &mut Vec<usize>,
     excluded: &mut BTreeSet<usize>,
     work: &mut AromaticityWork,
-    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, PerceptionError>,
-) -> Result<ControlFlow<()>, PerceptionError> {
+    visit: &mut impl FnMut(&[usize], &mut AromaticityWork) -> Result<ControlFlow<()>, ChemistryError>,
+) -> Result<ControlFlow<()>, ChemistryError> {
     work.charge(1)?;
     if current.len() == subset_size {
         return visit(current, work);

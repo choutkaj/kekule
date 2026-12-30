@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use super::{QueryMatch, TopologyQueryMatch};
-use crate::failure::TopologyMismatch;
-use crate::topology::{AtomSelection, SelectionError, Topology};
+use crate::diagnostics::{EditError, TopologyMismatch};
+use crate::topology::{AtomSelection, Topology};
 
 impl AtomSelection {
     /// Unions the atoms of matches found in one molecule of `topology`,
@@ -13,19 +13,20 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidMolecule`] when `molecule` is not in
-    /// `topology`, or [`SelectionError::InvalidAtom`] when a matched atom
-    /// is not in that molecule.
+    /// [`EditErrorKind::MissingMolecule`](crate::diagnostics::EditErrorKind::MissingMolecule)
+    /// when `molecule` is not in `topology`, or
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom)
+    /// when a matched atom is not in that molecule.
     pub fn from_query_matches(
         topology: impl Into<Arc<Topology>>,
         molecule: usize,
         matches: &[QueryMatch],
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let atoms = {
             let held = topology
                 .molecule(molecule)
-                .ok_or(SelectionError::InvalidMolecule(molecule))?;
+                .ok_or_else(|| EditError::molecule_not_in_topology(molecule))?;
             let local = held.atoms();
             matches
                 .iter()
@@ -34,7 +35,7 @@ impl AtomSelection {
                     local
                         .get(atom.index())
                         .copied()
-                        .ok_or(SelectionError::InvalidAtom(atom))
+                        .ok_or_else(|| EditError::atom_not_in_topology(atom))
                 })
                 .collect::<Result<Vec<_>, _>>()?
         };
@@ -48,18 +49,17 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::TopologyMismatch`] when a match was made against a
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch)
+    /// when a match was made against a
     /// topology that does not share this layout.
     pub fn from_topology_query_matches(
         topology: impl Into<Arc<Topology>>,
         matches: &[TopologyQueryMatch],
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = &topology.into();
         for matched in matches {
             if !topology.shares_layout(matched.topology()) {
-                return Err(SelectionError::TopologyMismatch(
-                    TopologyMismatch::Selection,
-                ));
+                return Err(EditError::topology_mismatch(TopologyMismatch::Selection));
             }
         }
         Self::from_atoms(

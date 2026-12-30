@@ -3,8 +3,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
-use super::{AlignmentError, AtomCorrespondence, CorrespondenceSide};
+use super::{AtomCorrespondence, CorrespondenceSide};
+use crate::diagnostics::AnalysisError;
 use crate::topology::{AtomIndex, AtomSelection, ResidueView, Topology};
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// Which hierarchy identifiers label an atom when pairing by labels.
 ///
@@ -181,7 +185,7 @@ impl AtomCorrespondence {
     ///
     /// # Errors
     ///
-    /// [`AlignmentError::AmbiguousLabels`] when a label names more than one
+    /// [`AnalysisErrorKind::AmbiguousLabels`] when a label names more than one
     /// selected atom on a side, such as alternate locations kept as separate
     /// atoms. It lists every such label of the first offending side, moving
     /// then reference, whether or not the other side names it.
@@ -225,7 +229,7 @@ impl AtomCorrespondence {
         moving: &AtomSelection,
         reference: &AtomSelection,
         scheme: LabelScheme,
-    ) -> Result<LabelCorrespondence, AlignmentError> {
+    ) -> Result<LabelCorrespondence, AnalysisError> {
         let moving_side = Side::new(moving, scheme, CorrespondenceSide::Moving)?;
         let reference_side = Side::new(reference, scheme, CorrespondenceSide::Reference)?;
         let mut reference_paired = vec![false; reference.len()];
@@ -382,7 +386,7 @@ impl<'a> Side<'a> {
         selection: &'a AtomSelection,
         scheme: LabelScheme,
         side: CorrespondenceSide,
-    ) -> Result<Self, AlignmentError> {
+    ) -> Result<Self, AnalysisError> {
         let topology = selection.topology();
         let keys: Vec<_> = selection
             .indices()
@@ -412,7 +416,7 @@ impl<'a> Side<'a> {
                 atoms: std::iter::once(first).chain(others).map(atom).collect(),
             })
             .collect();
-        Err(AlignmentError::AmbiguousLabels { side, labels })
+        Err(super::ambiguous_labels(side, labels))
     }
 }
 

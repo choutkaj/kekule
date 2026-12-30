@@ -1,10 +1,11 @@
+use kekule::diagnostics::ChemistryErrorKind;
 use kekule::diagnostics::Resource;
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::perception::aromaticity::{
     localize_aromatic_bonds, perceive_aromaticity, AromaticityModel, AromaticityOptions,
 };
 use kekule::perception::rings::RingPerceptionOptions;
-use kekule::perception::{Perception, PerceptionErrorKind, PerceptionStep};
+use kekule::perception::Perception;
 use kekule::smiles;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::topology::{Topology, TopologyEditor};
@@ -145,10 +146,15 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
             };
             match perceive_aromaticity(&actual, &mut perception, options) {
                 Err(error) => {
-                    assert_eq!(error.step(), PerceptionStep::Aromaticity);
+                    assert!(
+                        error
+                            .to_string()
+                            .starts_with("Aromaticity perception exceeded"),
+                        "{error}"
+                    );
                     assert!(matches!(
                         error.kind(),
-                        PerceptionErrorKind::LimitExceeded(limit)
+                        ChemistryErrorKind::Limit(limit)
                             if limit.resource() == Resource::Work
                                 && limit.limit() == max_total_work
                                 && limit.observed() > max_total_work
@@ -207,9 +213,10 @@ fn installed_rings_skip_enumeration_limits_but_not_aromaticity_limits() {
                 max_total_work: 0,
                 ..options
             },
-        ).map_err(|error| (error.step(), error.kind())),
-        Err((PerceptionStep::Aromaticity, PerceptionErrorKind::LimitExceeded(limit)))
-            if limit.resource() == Resource::Work && limit.limit() == 0
+        ).map_err(|error| (error.to_string(), error.kind().clone())),
+        Err((message, ChemistryErrorKind::Limit(limit)))
+            if message.starts_with("Aromaticity perception exceeded")
+                && limit.resource() == Resource::Work && limit.limit() == 0
     ));
     assert_eq!(perception, before);
 }

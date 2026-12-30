@@ -1,4 +1,5 @@
 //! The residue and chain hierarchy of a topology, and the atom-name column.
+use crate::diagnostics::{EditError, EditErrorKind};
 use std::fmt;
 use std::sync::Arc;
 
@@ -268,38 +269,22 @@ impl fmt::Display for HierarchyIdKind {
     }
 }
 
-/// Why a hierarchy lookup by name or label failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HierarchyError {
-    /// The lookup found no match.
-    NotFound {
-        /// The kind of node looked up.
-        kind: HierarchyIdKind,
-        /// The name or label looked up.
-        query: String,
-    },
-    /// The lookup found more than one match.
-    Ambiguous {
-        /// The kind of node looked up.
-        kind: HierarchyIdKind,
-        /// The name or label looked up.
-        query: String,
-        /// The number of matches.
-        matches: usize,
-    },
-}
+impl EditError {
+    /// A hierarchy lookup of a `kind` node by the name or label `query` found
+    /// no match.
+    pub(crate) fn hierarchy_not_found(kind: HierarchyIdKind, query: &str) -> Self {
+        Self::new(
+            EditErrorKind::NotFound(kind),
+            format!("No {kind} matches {query}."),
+        )
+    }
 
-impl fmt::Display for HierarchyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotFound { kind, query } => write!(f, "No {kind} matches {query}."),
-            Self::Ambiguous {
-                kind,
-                query,
-                matches,
-            } => write!(f, "{matches} {kind}s match {query}."),
-        }
+    /// A hierarchy lookup of a `kind` node by the name or label `query` found
+    /// `matches` matches.
+    pub(crate) fn hierarchy_ambiguous(kind: HierarchyIdKind, query: &str, matches: usize) -> Self {
+        Self::new(
+            EditErrorKind::Ambiguous { kind, matches },
+            format!("{matches} {kind}s match {query}."),
+        )
     }
 }
-
-impl std::error::Error for HierarchyError {}

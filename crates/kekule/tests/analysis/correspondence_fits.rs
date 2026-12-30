@@ -1,15 +1,15 @@
 //! Superposition through explicit atom correspondences between independent
 //! layouts.
 
-use kekule::alignment::{
-    AlignmentError, AlignmentOptions, AtomCorrespondence, PeriodicPolicy, Weighting,
-};
-use kekule::diagnostics::TopologyMismatch;
+use kekule::alignment::{AlignmentOptions, AtomCorrespondence, PeriodicPolicy, Weighting};
+use kekule::diagnostics::{AnalysisErrorKind, TopologyMismatch};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::AtomSelection;
 use kekule::topology::TopologyEditor;
+
+use crate::errors::analysis_kind;
 
 fn structure(points: &[Point3]) -> Structure {
     let mut editor = TopologyEditor::new();
@@ -73,15 +73,13 @@ fn independent_layouts_align_without_changing_identity_or_coordinates() {
     assert!(!correspondence.is_empty());
     let selection = AtomSelection::all(moving.shared_topology());
     assert_eq!(
-        kekule::alignment::fit(
+        analysis_kind(kekule::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &selection,
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
-            TopologyMismatch::Reference
-        ))
+        )),
+        AnalysisErrorKind::TopologyMismatch(TopologyMismatch::Reference)
     );
     let fit = kekule::alignment::fit(
         moving.as_structure_view(),
@@ -172,8 +170,11 @@ fn explicit_pairs_preserve_order_and_fit_reordered_partial_structures_in_mixed_u
     )
     .unwrap();
     assert!(matches!(
-        AtomCorrespondence::from_same_layout(moving.shared_topology(), reference.shared_topology()),
-        Err(AlignmentError::LayoutMismatch)
+        analysis_kind(AtomCorrespondence::from_same_layout(
+            moving.shared_topology(),
+            reference.shared_topology()
+        )),
+        AnalysisErrorKind::LayoutMismatch
     ));
     let order = [(3, 3), (0, 1), (2, 0), (1, 4)];
     let correspondence = pairs(&moving, &reference, &order);
@@ -203,34 +204,34 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
     let reference = structure(&[Point3::new(0., 0., 0.); 4]);
     let correspondence = pairs(&moving, &reference, &[(0, 0), (1, 1), (2, 2), (3, 3)]);
     assert!(matches!(
-        kekule::alignment::fit(
+        analysis_kind(kekule::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &correspondence,
             Default::default()
-        ),
-        Err(AlignmentError::DegenerateGeometry { .. })
+        )),
+        AnalysisErrorKind::DegenerateGeometry { .. }
     ));
     let short = pairs(&moving, &reference, &[(0, 0), (1, 1)]);
     assert!(matches!(
-        kekule::alignment::fit(
+        analysis_kind(kekule::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &short,
             Default::default()
-        ),
-        Err(AlignmentError::InsufficientSelectedAtoms { selected: 2, .. })
+        )),
+        AnalysisErrorKind::InsufficientSelectedAtoms { selected: 2, .. }
     ));
     let empty = pairs(&moving, &reference, &[]);
     assert!(empty.is_empty());
     assert!(matches!(
-        kekule::alignment::fit(
+        analysis_kind(kekule::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &empty,
             Default::default()
-        ),
-        Err(AlignmentError::InsufficientSelectedAtoms { selected: 0, .. })
+        )),
+        AnalysisErrorKind::InsufficientSelectedAtoms { selected: 0, .. }
     ));
     moving.geometry_mut().set_cell(Some(
         kekule::math::PeriodicCell::new(
@@ -244,7 +245,7 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
         .unwrap(),
     ));
     assert!(matches!(
-        kekule::alignment::fit(
+        analysis_kind(kekule::alignment::fit(
             moving.as_structure_view(),
             reference.as_structure_view(),
             &correspondence,
@@ -252,7 +253,7 @@ fn correspondence_retains_alignment_geometry_and_periodic_rejections() {
                 periodic_policy: PeriodicPolicy::RejectPeriodic,
                 ..AlignmentOptions::default()
             }
-        ),
-        Err(AlignmentError::PeriodicCoordinates { moving: true, .. })
+        )),
+        AnalysisErrorKind::PeriodicCoordinates { moving: true, .. }
     ));
 }

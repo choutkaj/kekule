@@ -2,15 +2,13 @@
 //! timed frames.
 
 use kekule::diagnostics::Countable;
-use kekule::diagnostics::IndexOutOfRange;
+use kekule::diagnostics::{EditErrorKind, IndexOutOfRange};
 use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::structure::{
-    Forces, Geometry, Positions, StructureSet, StructureSetError, StructureView, Velocities,
-};
+use kekule::structure::{Forces, Geometry, Positions, StructureSet, StructureView, Velocities};
 use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::Time;
@@ -109,8 +107,8 @@ fn frame_selection_retains_exact_state_order_duplicates_and_empty_topology_bindi
     ));
     assert_eq!(empty.properties(), original.properties());
     assert_eq!(
-        original.select([0, 4]).unwrap_err(),
-        StructureSetError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 4, 4))
+        original.select([0, 4]).unwrap_err().kind(),
+        &EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 4, 4))
     );
     assert_eq!(format!("{original:?}"), before);
     let atoms = AtomSelection::all(original.shared_topology());
@@ -142,8 +140,8 @@ fn owned_frames_are_complete_and_independent_and_replacement_is_transactional() 
     let before = format!("{original:?}");
     let invalid = Geometry::new(Positions::zeros(2));
     assert_eq!(
-        original.replace(4, invalid.clone()).unwrap_err(),
-        StructureSetError::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 4, 4))
+        original.replace(4, invalid.clone()).unwrap_err().kind(),
+        &EditErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Geometry, 4, 4))
     );
     assert!(original.replace(1, invalid).is_err());
     assert_eq!(format!("{original:?}"), before);

@@ -2,8 +2,8 @@
 use std::fmt;
 
 use crate::diagnostics::{
-    bond_order_name, unrepresentable_state, AtomField, Capitalized, CellReason, Count,
-    DiagnosticKind, GeometryField, LengthMismatch, Signed,
+    bond_order_name, unrepresentable_state, AtomField, CellReason, Count, DiagnosticKind,
+    GeometryField, LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
 use crate::topology::{AtomIndex, BondIndex};
@@ -218,8 +218,8 @@ impl fmt::Display for PdbWriteErrorKind {
             ),
             Self::DuplicateAtomName { atom, name } => write!(
                 f,
-                "{} repeats atom name {name:?} in its residue.",
-                Capitalized(atom)
+                "Atom {} repeats atom name {name:?} in its residue.",
+                atom.index()
             ),
             Self::InvalidInsertionCode { atom, code } => write!(
                 f,
@@ -234,8 +234,8 @@ impl fmt::Display for PdbWriteErrorKind {
             },
             Self::NonContiguousResidue { atom } => write!(
                 f,
-                "{} resumes its residue after atoms of another residue. Order the atoms by residue first.",
-                Capitalized(atom)
+                "Atom {} resumes its residue after atoms of another residue. Order the atoms by residue first.",
+                atom.index()
             ),
             Self::TooManyAtoms { serials } => write!(
                 f,
@@ -257,8 +257,8 @@ impl fmt::Display for PdbWriteErrorKind {
             ),
             Self::FormalChargeOutOfRange { atom, charge } => write!(
                 f,
-                "{} has formal charge {charge}, outside PDB's range of -9 to 9.",
-                Capitalized(atom)
+                "Atom {} has formal charge {charge}, outside PDB's range of -9 to 9.",
+                atom.index()
             ),
             Self::UnsupportedAtomField { atom, field } => write!(
                 f,
@@ -277,8 +277,8 @@ impl fmt::Display for PdbWriteErrorKind {
             Self::UnrepresentableCell { reason } => reason.fmt(f),
             Self::ChargeNotReadBack { atom, charge, read } => write!(
                 f,
-                "{} has charge {}. A PDB reader gives it {}.",
-                Capitalized(atom),
+                "Atom {} has charge {}. A PDB reader gives it {}.",
+                atom.index(),
                 Signed(*charge),
                 Signed(*read)
             ),
@@ -292,8 +292,8 @@ impl fmt::Display for PdbWriteErrorKind {
                 ),
                 None => write!(
                     f,
-                    "{} and {} are not bonded, but the component dictionary bonds them.",
-                    Capitalized(atoms[0]),
+                    "Atom {} and {} are not bonded, but the component dictionary bonds them.",
+                    atoms[0].index(),
                     atoms[1]
                 ),
             },
@@ -301,8 +301,8 @@ impl fmt::Display for PdbWriteErrorKind {
                 atoms: [left, right],
             } => write!(
                 f,
-                "{} and {right} are not bonded, but a reader bonds them from their distance.",
-                Capitalized(left)
+                "Atom {} and {right} are not bonded, but a reader bonds them from their distance.",
+                left.index()
             ),
             Self::UnrepresentableGeometry { geometry, field } => {
                 f.write_str(&unrepresentable_state("PDB", *field, Some(*geometry)))

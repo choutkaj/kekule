@@ -10,8 +10,8 @@ use kekule::smiles;
 use kekule::structure::{Positions, Structure, Velocities};
 use kekule::units::Time;
 use kekule::xyz::frame::{
-    looks_like_xyz, read_frame, read_tail, AtomLine, AtomLineFault, FrameError, FrameLine,
-    FrameLines, FrameSink, LineRole, XyzFault,
+    looks_like_xyz, read_frame, read_tail, AtomLine, AtomLineFault, FrameLine, FrameLines,
+    FrameSink, LineRole, XyzFault,
 };
 use kekule::xyz::{self, XyzFrameWriter, XyzWriteOptions};
 
@@ -30,10 +30,14 @@ impl<'a> Lines<'a> {
     }
 }
 
-impl FrameLines for Lines<'_> {
-    type Error = FrameError;
+/// A fault as a sink receives it: the fault and the line of the frame it
+/// names.
+type Rejected = (XyzFault, Option<FrameLine>);
 
-    fn next_line(&mut self, role: LineRole) -> Result<Option<&str>, FrameError> {
+impl FrameLines for Lines<'_> {
+    type Error = Rejected;
+
+    fn next_line(&mut self, role: LineRole) -> Result<Option<&str>, Rejected> {
         self.roles.push(role);
         Ok(self.lines.next())
     }
@@ -59,28 +63,23 @@ struct Frame {
 }
 
 impl FrameSink for Frame {
-    type Error = FrameError;
+    type Error = Rejected;
 
-    fn reject(&mut self, error: FrameError) -> FrameError {
-        error
+    fn reject(&mut self, fault: XyzFault, line: Option<FrameLine>) -> Rejected {
+        (fault, line)
     }
 
-    fn count(&mut self, count: usize) -> Result<(), FrameError> {
+    fn count(&mut self, count: usize) -> Result<(), Rejected> {
         self.count = count;
         Ok(())
     }
 
-    fn comment(&mut self, comment: &str) -> Result<(), FrameError> {
+    fn comment(&mut self, comment: &str) -> Result<(), Rejected> {
         comment.clone_into(&mut self.comment);
         Ok(())
     }
 
-    fn atom(
-        &mut self,
-        line: FrameLine,
-        atom: usize,
-        parsed: AtomLine<'_>,
-    ) -> Result<(), FrameError> {
+    fn atom(&mut self, line: FrameLine, atom: usize, parsed: AtomLine<'_>) -> Result<(), Rejected> {
         self.atoms.push((
             line,
             atom,
@@ -93,7 +92,7 @@ impl FrameSink for Frame {
     }
 }
 
-fn first_frame(text: &str) -> Result<Frame, FrameError> {
+fn first_frame(text: &str) -> Result<Frame, Rejected> {
     let mut frame = Frame::default();
     assert!(read_frame(&mut Lines::of(text), &mut frame)?);
     Ok(frame)
@@ -146,41 +145,39 @@ fn frames_are_read_line_by_line_into_a_sink() {
 #[test]
 fn each_fault_of_a_frame_is_rejected_once() {
     let cases = [
-        ("x\n", FrameError::CountLine),
-        ("0\n\n", FrameError::ZeroAtoms),
-        ("1\n", FrameError::NoComment),
+        ("x\n", (XyzFault::CountLine, None)),
+        ("0\n\n", (XyzFault::ZeroAtoms, None)),
+        ("1\n", (XyzFault::NoComment, None)),
         (
             "3\n\nH 0 0 0\n",
-            FrameError::EndsBeforeAtom {
-                declared: 3,
-                read: 1,
-            },
+            (
+                XyzFault::EndsBeforeAtom {
+                    declared: 3,
+                    read: 1,
+                },
+                None,
+            ),
         ),
+        // Atom lines start at line 2 of their frame: line 3 is atom 1.
         (
             "2\n\nH 0 0 0\nH 0 0\n",
-            FrameError::AtomLine {
-                line: 3,
-                atom: 1,
-                error: AtomLineFault::MissingField,
-            },
+            (XyzFault::AtomLine(AtomLineFault::MissingField), Some(3)),
         ),
         (
             "1\n\nH 0 y 0\n",
-            FrameError::AtomLine {
-                line: 2,
-                atom: 0,
-                error: AtomLineFault::NotNumber("y".to_owned()),
-            },
+            (
+                XyzFault::AtomLine(AtomLineFault::NotNumber("y".to_owned())),
+                Some(2),
+            ),
         ),
         (
             "1\n\nH 0 0 1e999\n",
-            FrameError::AtomLine {
-                line: 2,
-                atom: 0,
-                error: AtomLineFault::NotFinite("1e999".to_owned()),
-            },
+            (
+                XyzFault::AtomLine(AtomLineFault::NotFinite("1e999".to_owned())),
+                Some(2),
+            ),
         ),
-        ("\n\n1\n", FrameError::ContentAfterBlank { line: 2 }),
+        ("\n\n1\n", (XyzFault::ContentAfterBlank, Some(2))),
     ];
     for (text, expected) in cases {
         let mut frame = Frame::default();
@@ -192,7 +189,7 @@ fn each_fault_of_a_frame_is_rejected_once() {
     let mut lines = Lines::of("\n \nH\n");
     lines.lines.next();
     let error = read_tail(&mut lines, &mut Frame::default(), 1).unwrap_err();
-    assert_eq!(error, FrameError::ContentAfterBlank { line: 2 });
+    assert_eq!(error, (XyzFault::ContentAfterBlank, Some(2)));
 }
 
 #[test]
@@ -217,39 +214,34 @@ fn faults_read_as_the_xyz_reader_words_them() {
 }
 
 #[test]
-fn a_frame_error_names_its_fault_and_whether_the_input_was_cut() {
-    let atom_line = FrameError::AtomLine {
-        line: 3,
-        atom: 1,
-        error: AtomLineFault::MissingField,
-    };
-    // The atom line is counted from 1 within the frame.
+fn a_frame_fault_names_its_line_and_whether_the_input_was_cut() {
+    let atom_line = XyzFault::AtomLine(AtomLineFault::MissingField);
+    assert!(!atom_line.is_truncated());
+    // The atom line at line 3 of the frame is counted from 1 among the atom
+    // lines.
     assert_eq!(
-        atom_line.fault().to_string(),
+        atom_line.in_frame(Some(3)).to_string(),
         "Atom line 2 lacks an element or one of three coordinates."
     );
-    assert!(!atom_line.is_truncated());
-    let ends = FrameError::EndsBeforeAtom {
+    let ends = XyzFault::EndsBeforeAtom {
         declared: 2,
         read: 0,
     };
+    assert!(ends.is_truncated());
     assert_eq!(
-        ends.fault().to_string(),
+        ends.in_frame(None).to_string(),
         "The frame declares 2 atoms but ends after 0."
     );
-    assert!(ends.is_truncated());
-    assert!(FrameError::NoComment.is_truncated());
-    for error in [
-        FrameError::CountLine,
-        FrameError::ZeroAtoms,
-        FrameError::ContentAfterBlank { line: 4 },
+    assert!(XyzFault::NoComment.is_truncated());
+    for fault in [
+        XyzFault::CountLine,
+        XyzFault::ZeroAtoms,
+        XyzFault::ContentAfterBlank,
     ] {
-        assert!(!error.is_truncated(), "{error:?}");
+        assert!(!fault.is_truncated(), "{fault:?}");
     }
     assert_eq!(
-        FrameError::ContentAfterBlank { line: 4 }
-            .fault()
-            .to_string(),
+        XyzFault::ContentAfterBlank.in_frame(Some(4)).to_string(),
         "Content follows a blank line after the last frame."
     );
 }
@@ -491,11 +483,11 @@ fn line_numbers_past_the_last_countable_one_are_refused() {
     // A blank line at the last countable line number may be read; the line
     // after it has no number.
     let mut lines = Lines::of("\n\n");
-    let error = read_tail(&mut lines, &mut Frame::default(), usize::MAX).unwrap_err();
-    assert_eq!(error, FrameError::TooManyLines);
-    assert!(!error.is_truncated());
+    let (fault, line) = read_tail(&mut lines, &mut Frame::default(), usize::MAX).unwrap_err();
+    assert_eq!((&fault, line), (&XyzFault::TooManyLines, None));
+    assert!(!fault.is_truncated());
     assert_eq!(
-        error.fault().to_string(),
+        fault.in_frame(line).to_string(),
         "The frame has more lines than can be counted."
     );
     let mut lines = Lines::of("\n");
@@ -503,7 +495,7 @@ fn line_numbers_past_the_last_countable_one_are_refused() {
     // Content there is still content after a blank line.
     let mut lines = Lines::of("H\n");
     let error = read_tail(&mut lines, &mut Frame::default(), usize::MAX).unwrap_err();
-    assert_eq!(error, FrameError::ContentAfterBlank { line: usize::MAX });
+    assert_eq!(error, (XyzFault::ContentAfterBlank, Some(usize::MAX)));
 }
 
 #[test]

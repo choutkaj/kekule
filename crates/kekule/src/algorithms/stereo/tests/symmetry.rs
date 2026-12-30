@@ -151,10 +151,21 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
             ..Default::default()
         },
     ] {
-        assert!(matches!(
-            stereo_api::cleanup::cleanup_stereo(&molecule, options),
-            Err(stereo_api::StereoError::LimitExceeded(_))
-        ));
+        let error = stereo_api::cleanup::cleanup_stereo(&molecule, options)
+            .expect_err("a search past its limit fails");
+        assert!(
+            matches!(
+                error.kind(),
+                crate::diagnostics::ChemistryErrorKind::Limit(_)
+            ),
+            "{error}"
+        );
+        assert!(
+            error
+                .to_string()
+                .starts_with("The stereo search exceeded its "),
+            "{error}"
+        );
         assert_eq!(&molecule, &before);
     }
     let (cleaned, _, report) =

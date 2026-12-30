@@ -1,9 +1,13 @@
 //! Named fragments with ideal 3D coordinates and an attachment atom.
-use super::PlacementError;
+use crate::build::placement::fragment_atom_without_hydrogen;
+use crate::diagnostics::AnalysisError;
 use crate::math::Point3;
 use crate::molecule::BondOrder;
 use crate::topology::{AtomIndex, BondIndex, Topology};
 use std::collections::BTreeSet;
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// What a [`Fragment`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -121,9 +125,9 @@ impl Fragment {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::FragmentAtomWithoutHydrogen`] when `atom` is not an atom
+    /// [`AnalysisErrorKind::FragmentAtomWithoutHydrogen`] when `atom` is not an atom
     /// of the fragment with a hydrogen.
-    pub fn with_attachment(&self, atom: AtomIndex) -> Result<Self, PlacementError> {
+    pub fn with_attachment(&self, atom: AtomIndex) -> Result<Self, AnalysisError> {
         let leaving = self
             .topology
             .neighbors(atom)
@@ -135,10 +139,7 @@ impl Fragment {
                     .is_some_and(|value| value.element.atomic_number() == 1)
             })
             .min()
-            .ok_or(PlacementError::FragmentAtomWithoutHydrogen {
-                fragment: self.name,
-                atom,
-            })?;
+            .ok_or_else(|| fragment_atom_without_hydrogen(self.name, atom))?;
         Ok(Self {
             attachment: atom,
             leaving,

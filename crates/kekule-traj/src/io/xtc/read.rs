@@ -873,7 +873,8 @@ impl<R: Read + Seek> XtcReader<R> {
         if let Some(cell) = info.cell {
             data = data.with_cell(cell);
         }
-        data.fill(self.topology(), destination).map_err(Into::into)
+        data.fill(self.topology(), destination)
+            .map_err(TrajectoryIoError::invalid_geometry)
     }
 
     pub(super) fn position(

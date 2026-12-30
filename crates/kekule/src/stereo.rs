@@ -22,13 +22,13 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-pub use crate::algorithms::{StereoError, StereoSearchOptions};
+pub use crate::algorithms::StereoSearchOptions;
 pub use crate::molecule::ids::{StereoElementId, StereoGroupId};
 pub use crate::molecule::stereo::{
     AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, StereoGroup, StereoGroupKind, StereoValidationError, StereoViolation,
-    TetrahedralOrientation, TetrahedralStereo,
+    StereoElementKind, StereoGroup, StereoGroupKind, StereoViolation, TetrahedralOrientation,
+    TetrahedralStereo,
 };
 
 /// CIP descriptor assignment and its installed perception state.

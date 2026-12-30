@@ -68,8 +68,8 @@ impl UffParameters {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a parameter that is not
-    /// finite.
+    /// [`MmSystemErrorKind::InvalidParameter`](crate::MmSystemErrorKind::InvalidParameter)
+    /// for a parameter that is not finite.
     ///
     /// # Example
     ///

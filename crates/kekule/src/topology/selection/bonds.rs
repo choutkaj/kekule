@@ -1,13 +1,11 @@
-use crate::failure::TopologyMismatch;
+use crate::diagnostics::{EditError, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
 use std::sync::Arc;
 
 use crate::molecule::Bond;
 use crate::topology::{BondIndex, Topology};
 
-use super::{
-    combine_indices, insert_index, remove_index, toggle_index, AtomSelection, SelectionError,
-};
+use super::{combine_indices, insert_index, remove_index, toggle_index, AtomSelection};
 
 /// Endpoint rule for converting an atom selection into a bond selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,11 +87,11 @@ impl BondSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidBond`] when a bond is not in `topology`.
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond) when a bond is not in `topology`.
     pub fn from_bonds(
         topology: impl Into<Arc<Topology>>,
         bonds: impl IntoIterator<Item = BondIndex>,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let count = topology.bond_count();
         let mut indices = bonds
@@ -102,7 +100,7 @@ impl BondSelection {
                 if bond.index() < count {
                     Ok(bond)
                 } else {
-                    Err(SelectionError::InvalidBond(bond))
+                    Err(EditError::bond_not_in_topology(bond))
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -115,12 +113,12 @@ impl BondSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidMolecule`] when a molecule is not in
+    /// [`EditErrorKind::MissingMolecule`](crate::diagnostics::EditErrorKind::MissingMolecule) when a molecule is not in
     /// `topology`.
     pub fn for_molecules(
         topology: impl Into<Arc<Topology>>,
         molecules: impl IntoIterator<Item = usize>,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         Ok(
             AtomSelection::for_molecules(topology, molecules)?
                 .to_bonds(BondSelectionMode::Internal),
@@ -178,31 +176,31 @@ impl BondSelection {
         self.indices.binary_search(&bond).is_ok()
     }
 
-    fn check(&self, bond: BondIndex) -> Result<BondIndex, SelectionError> {
+    fn check(&self, bond: BondIndex) -> Result<BondIndex, EditError> {
         if bond.index() < self.topology.bond_count() {
             Ok(bond)
         } else {
-            Err(SelectionError::InvalidBond(bond))
+            Err(EditError::bond_not_in_topology(bond))
         }
     }
 
     /// Selects a bond; returns whether membership changed. Bonds outside the
     /// topology fail and leave the selection unchanged.
-    pub fn insert(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
+    pub fn insert(&mut self, bond: BondIndex) -> Result<bool, EditError> {
         let bond = self.check(bond)?;
         Ok(insert_index(&mut self.indices, bond))
     }
 
     /// Deselects a bond; returns whether membership changed. Bonds outside the
     /// topology fail and leave the selection unchanged.
-    pub fn remove(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
+    pub fn remove(&mut self, bond: BondIndex) -> Result<bool, EditError> {
         let bond = self.check(bond)?;
         Ok(remove_index(&mut self.indices, bond))
     }
 
     /// Toggles a bond and returns its new selected state. Bonds outside the
     /// topology fail and leave the selection unchanged.
-    pub fn toggle(&mut self, bond: BondIndex) -> Result<bool, SelectionError> {
+    pub fn toggle(&mut self, bond: BondIndex) -> Result<bool, EditError> {
         let bond = self.check(bond)?;
         Ok(toggle_index(&mut self.indices, bond))
     }
@@ -213,34 +211,34 @@ impl BondSelection {
     }
 
     /// Combines selections from the exact same topology snapshot.
-    pub fn union(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn union(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, true, true)
     }
 
     /// Keeps bonds present in both selections.
-    pub fn intersection(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn intersection(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, false, true, false)
     }
 
     /// Keeps selected bonds absent from `other`.
-    pub fn difference(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, false)
     }
 
     /// Keeps bonds present in exactly one selection, for group toggling.
-    pub fn symmetric_difference(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn symmetric_difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, true)
     }
 
     /// Tests whether every selected bond is selected in `other`.
     /// Snapshot compatibility is checked even for empty selections.
-    pub fn is_subset(&self, other: &Self) -> Result<bool, SelectionError> {
+    pub fn is_subset(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| other.contains(*index)))
     }
 
     /// Tests whether the selections share no bonds, after checking snapshots.
-    pub fn is_disjoint(&self, other: &Self) -> Result<bool, SelectionError> {
+    pub fn is_disjoint(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| !other.contains(*index)))
     }
@@ -258,7 +256,7 @@ impl BondSelection {
         left_only: bool,
         both: bool,
         right_only: bool,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(Self {
             topology: Arc::clone(&self.topology),
@@ -303,12 +301,10 @@ impl BondSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::TopologyMismatch`] when the layouts differ.
-    pub fn ensure_compatible(&self, topology: &Topology) -> Result<(), SelectionError> {
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) when the layouts differ.
+    pub fn ensure_compatible(&self, topology: &Topology) -> Result<(), EditError> {
         if !self.topology.shares_layout(topology) {
-            return Err(SelectionError::TopologyMismatch(
-                TopologyMismatch::Selection,
-            ));
+            return Err(EditError::topology_mismatch(TopologyMismatch::Selection));
         }
         Ok(())
     }

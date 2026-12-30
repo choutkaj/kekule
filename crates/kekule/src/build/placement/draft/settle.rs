@@ -3,18 +3,25 @@
 //! neighbors, and ideal bond lengths.
 use super::stereo::{configuration, contradicts, neighbor_plane, reflect};
 use super::{bond_length, draft_error, DomainChange, Placement};
+use crate::build::placement::valences::about_atom;
 use crate::build::placement::{
     builder_charges, builder_hydrogen_count, clearance, clearest_sites, fit_shape, free_sites,
-    models_lone_pairs, perpendicular, smallest_angle, unit, AtomShape, NameAllocator,
-    PlacementError, Rotation, SettledAtom, SettledAtomsReport, SettledBond, SettledBondsReport,
-    SiteQuery,
+    models_lone_pairs, perpendicular, smallest_angle, unit, AtomShape, NameAllocator, Rotation,
+    SettledAtom, SettledAtomsReport, SettledBond, SettledBondsReport, SiteQuery,
 };
+use crate::build::placement::{
+    degenerate_neighbors, invalid_valence, no_free_position, stereo_placement, unsupported_geometry,
+};
+use crate::diagnostics::AnalysisError;
 use crate::math::{Point3, Vector3};
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
 use crate::molecule::{BondOrder, Element};
 use crate::topology::editor::placement::StoredCenter;
 use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// The tetrahedral angle in degrees, `acos(-1/3)`.
 const TETRAHEDRAL: f64 = 109.471_220_634_490_7;
@@ -146,25 +153,25 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] for an invalid
-    /// handle, [`PlacementError::BuilderValence`] for a charge or valence
-    /// outside the builder's states, [`PlacementError::InvalidValence`] for
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
+    /// handle, [`AnalysisErrorKind::ExcessBuilderValence`] for a charge or valence
+    /// outside the builder's states, [`AnalysisErrorKind::InvalidValence`] for
     /// an atom outside them over its valence,
-    /// [`PlacementError::UnsupportedGeometry`] for more than six domains,
-    /// [`PlacementError::DegenerateGeometry`] when a neighbor coincides with
-    /// the atom, [`PlacementError::NoFreePosition`] when its shape has fewer
+    /// [`AnalysisErrorKind::UnsupportedGeometry`] for more than six domains,
+    /// [`AnalysisErrorKind::DegenerateNeighbors`] when a neighbor coincides with
+    /// the atom, [`AnalysisErrorKind::NoFreePosition`] when its shape has fewer
     /// free sites than hydrogens or, with no ring holding its angles, a
     /// hydrogen would come nearer a neighbor than that,
-    /// [`PlacementError::StereoHydrogen`] when its stereo names an
+    /// [`AnalysisErrorKind::StereoHydrogen`] when its stereo names an
     /// implicit hydrogen that does not become exactly one new atom,
-    /// [`PlacementError::StereoPlacement`] when its hydrogens cannot realize
-    /// its stored configuration, and [`PlacementError::UnknownBondLength`].
+    /// [`AnalysisErrorKind::StereoPlacement`] when its hydrogens cannot realize
+    /// its stored configuration, and [`AnalysisErrorKind::UnknownBondLength`].
     /// Stereo that the settled counts leave without a stereo focus is pruned
     /// and listed in [`TopologyEditor::pruned_stereo`](crate::topology::TopologyEditor::pruned_stereo).
     pub fn settle_atoms(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
-    ) -> Result<SettledAtomsReport, PlacementError> {
+    ) -> Result<SettledAtomsReport, AnalysisError> {
         self.settle_atoms_holding(atoms, false)
     }
 
@@ -185,12 +192,12 @@ impl Placement<'_> {
     /// # Errors
     ///
     /// As [`Self::settle_atoms`], except that
-    /// [`PlacementError::NoFreePosition`] comes only when the shape has
+    /// [`AnalysisErrorKind::NoFreePosition`] comes only when the shape has
     /// fewer free sites than hydrogens.
     pub fn settle_atoms_in_place(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
-    ) -> Result<SettledAtomsReport, PlacementError> {
+    ) -> Result<SettledAtomsReport, AnalysisError> {
         self.settle_atoms_holding(atoms, true)
     }
 
@@ -199,14 +206,16 @@ impl Placement<'_> {
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
         hold: bool,
-    ) -> Result<SettledAtomsReport, PlacementError> {
+    ) -> Result<SettledAtomsReport, AnalysisError> {
         let mut seen = BTreeSet::new();
         let mut plans = Vec::new();
         for atom in atoms {
             if !seen.insert(atom) {
                 continue;
             }
-            self.topology.require_atom(atom)?;
+            self.topology
+                .require_atom(atom)
+                .map_err(AnalysisError::edit)?;
             if self.is_hydrogen_of_neighbor(atom)? {
                 continue;
             }
@@ -233,20 +242,26 @@ impl Placement<'_> {
         }
 
         let total = hydrogens.iter().map(|plan| plan.new.len()).sum();
-        self.topology.check_room(total, total)?;
+        self.topology
+            .check_room(total, total)
+            .map_err(AnalysisError::edit)?;
         let mut names = NameAllocator::new(self.components);
         let mut report = Vec::with_capacity(plans.len());
         for ((plan, hydrogen_plan), settlement) in plans.iter().zip(&hydrogens).zip(angles) {
             let atom = plan.atom;
-            let declared = self.topology.materializable_hydrogens(atom)?.0 > 0
+            let declared = self
+                .topology
+                .materializable_hydrogens(atom)
+                .map_err(AnalysisError::edit)?
+                .0
+                > 0
                 || self.topology.owes_hydrogens(atom);
             let mut added = Vec::new();
             if declared || !hydrogen_plan.removed.is_empty() || !hydrogen_plan.new.is_empty() {
-                added = self.topology.settle_hydrogens(
-                    atom,
-                    &hydrogen_plan.removed,
-                    hydrogen_plan.new.len(),
-                )?;
+                added = self
+                    .topology
+                    .settle_hydrogens(atom, &hydrogen_plan.removed, hydrogen_plan.new.len())
+                    .map_err(AnalysisError::edit)?;
                 for (hydrogen, point) in added.iter().zip(&hydrogen_plan.new) {
                     self.place_row(*hydrogen, *point);
                     self.join_residue_of(atom, *hydrogen, &mut names)?;
@@ -293,13 +308,13 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] for an invalid
-    /// handle, [`PlacementError::UnknownBondLength`], and
-    /// [`PlacementError::DegenerateGeometry`] when the bond's atoms coincide.
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
+    /// handle, [`AnalysisErrorKind::UnknownBondLength`], and
+    /// [`AnalysisErrorKind::DegenerateNeighbors`] when the bond's atoms coincide.
     pub fn settle_bonds(
         &mut self,
         bonds: impl IntoIterator<Item = BondIndex>,
-    ) -> Result<SettledBondsReport, PlacementError> {
+    ) -> Result<SettledBondsReport, AnalysisError> {
         let mut seen = BTreeSet::new();
         let mut moves = Moves::new();
         let mut report = Vec::new();
@@ -307,11 +322,14 @@ impl Placement<'_> {
             if !seen.insert(bond) {
                 continue;
             }
-            let value = self.topology.require_bond(bond)?;
+            let value = self
+                .topology
+                .require_bond(bond)
+                .map_err(AnalysisError::edit)?;
             let (a, b) = (value.a(), value.b());
             let ideal = bond_length(self.element(a), self.element(b), value.order)?;
             let along = at(self, &moves, b) - at(self, &moves, a);
-            let direction = unit(along).ok_or(PlacementError::DegenerateGeometry { atom: a })?;
+            let direction = unit(along).ok_or_else(|| degenerate_neighbors(a))?;
             let shift = ideal - along.norm();
             let mut settled = SettledBond {
                 bond,
@@ -338,8 +356,12 @@ impl Placement<'_> {
     }
 
     /// Whether `atom` is a hydrogen of its one neighbor.
-    fn is_hydrogen_of_neighbor(&self, atom: AtomIndex) -> Result<bool, PlacementError> {
-        let neighbors = self.topology.require_neighbors(atom)?.collect::<Vec<_>>();
+    fn is_hydrogen_of_neighbor(&self, atom: AtomIndex) -> Result<bool, AnalysisError> {
+        let neighbors = self
+            .topology
+            .require_neighbors(atom)
+            .map_err(AnalysisError::edit)?
+            .collect::<Vec<_>>();
         match neighbors.as_slice() {
             [neighbor] => self.is_replaceable_hydrogen(*neighbor, atom),
             _ => Ok(false),
@@ -348,18 +370,26 @@ impl Placement<'_> {
 
     /// Perceives how `atom` settles: its hydrogens and other neighbors, its
     /// builder hydrogen count, and its shape with that count.
-    fn atom_plan(&self, atom: AtomIndex) -> Result<AtomPlan, PlacementError> {
-        let value = self.topology.require_atom(atom)?.clone();
+    fn atom_plan(&self, atom: AtomIndex) -> Result<AtomPlan, AnalysisError> {
+        let value = self
+            .topology
+            .require_atom(atom)
+            .map_err(AnalysisError::edit)?
+            .clone();
         let mut others = Vec::new();
         let mut hydrogens = Vec::new();
         let mut valence = 0;
         for bond in self
             .topology
-            .require_incident_bonds(atom)?
+            .require_incident_bonds(atom)
+            .map_err(AnalysisError::edit)?
             .map(|(bond, _)| bond)
             .collect::<Vec<_>>()
         {
-            let bond = self.topology.require_bond(bond)?;
+            let bond = self
+                .topology
+                .require_bond(bond)
+                .map_err(AnalysisError::edit)?;
             let other = if bond.a() == atom { bond.b() } else { bond.a() };
             if self.is_replaceable_hydrogen(atom, other)? {
                 hydrogens.push(other);
@@ -373,11 +403,11 @@ impl Placement<'_> {
             .map_or(0, |radical| usize::from(radical.electron_count()));
         let target = if builder_charges(value.element).is_some() {
             builder_hydrogen_count(value.element, value.formal_charge, valence + radical)
-                .map_err(|error| PlacementError::BuilderValence { atom, error })?
+                .map_err(|error| about_atom(error, atom))?
         } else {
             usize::from(
                 rdkit_hydrogens_at_valence(&value, valence, !others.is_empty())
-                    .ok_or(PlacementError::InvalidValence { atom })?,
+                    .ok_or_else(|| invalid_valence(atom))?,
             )
         };
         let (domains, lone_pairs) = self.domains_with(
@@ -394,7 +424,7 @@ impl Placement<'_> {
             0 => None,
             _ => Some(
                 AtomShape::from_domains(domains)
-                    .ok_or(PlacementError::UnsupportedGeometry { atom, domains })?,
+                    .ok_or_else(|| unsupported_geometry(atom, domains))?,
             ),
         };
         let length = match target {
@@ -440,7 +470,7 @@ impl Placement<'_> {
         shape: AtomShape,
         hold: bool,
         moves: &mut Moves,
-    ) -> Result<AngleSettlement, PlacementError> {
+    ) -> Result<AngleSettlement, AnalysisError> {
         let atom = plan.atom;
         let center = at(self, moves, atom);
         let (sides, largest) = self.neighbor_sides(atom, &plan.others)?;
@@ -483,7 +513,7 @@ impl Placement<'_> {
                 .collect::<Vec<_>>();
             let in_ring = !ring.is_empty() && {
                 let fit = fit_shape(shape, plan.lone_pairs, &ring, ring.len())
-                    .map_err(|_| PlacementError::DegenerateGeometry { atom })?;
+                    .map_err(|_| degenerate_neighbors(atom))?;
                 (0..ring.len()).any(|position| {
                     angle_between(ring[position], fit.sites[fit.taken[position]]) > ANGLE_TOLERANCE
                 })
@@ -498,7 +528,7 @@ impl Placement<'_> {
             });
         }
         let fit = fit_shape(shape, plan.lone_pairs, &directions, held)
-            .map_err(|_| PlacementError::DegenerateGeometry { atom })?;
+            .map_err(|_| degenerate_neighbors(atom))?;
         let site = |position: usize| fit.sites[fit.taken[position]];
         let mut settlement = AngleSettlement {
             in_ring: (0..held).any(|position| {
@@ -600,7 +630,7 @@ impl Placement<'_> {
         plan: &AtomPlan,
         hold: bool,
         moves: &mut Moves,
-    ) -> Result<AngleSettlement, PlacementError> {
+    ) -> Result<AngleSettlement, AnalysisError> {
         let &[first, second] = plan.others.as_slice() else {
             return Ok(AngleSettlement::default());
         };
@@ -663,7 +693,7 @@ impl Placement<'_> {
         moves: &Moves,
         centers: &BTreeSet<AtomIndex>,
         placed: &BTreeMap<AtomIndex, Vec<Point3>>,
-    ) -> Result<HydrogenPlan, PlacementError> {
+    ) -> Result<HydrogenPlan, AnalysisError> {
         let atom = plan.atom;
         let Some(shape) = plan.shape.filter(|_| plan.target > 0) else {
             return Ok(HydrogenPlan {
@@ -690,9 +720,9 @@ impl Placement<'_> {
                     .iter()
                     .map(|index| unit(neighbors[*index] - center))
                     .collect::<Option<Vec<_>>>()
-                    .ok_or(PlacementError::DegenerateGeometry { atom })?;
+                    .ok_or_else(|| degenerate_neighbors(atom))?;
                 let fit = fit_shape(shape, plan.lone_pairs, &directions, fit.held)
-                    .map_err(|_| PlacementError::DegenerateGeometry { atom })?;
+                    .map_err(|_| degenerate_neighbors(atom))?;
                 lone_pairs.clone_from(&fit.lone_pairs);
                 fit.free()
             }
@@ -725,13 +755,13 @@ impl Placement<'_> {
                         shape,
                         lone_pairs: if alike { 0 } else { plan.lone_pairs },
                     })
-                    .map_err(|_| PlacementError::DegenerateGeometry { atom })?,
+                    .map_err(|_| degenerate_neighbors(atom))?,
                 );
                 sites
             }
         };
         if sites.len() < plan.target {
-            return Err(PlacementError::NoFreePosition { atom });
+            return Err(no_free_position(atom));
         }
         if !alike {
             sites.truncate(plan.target);
@@ -746,7 +776,7 @@ impl Placement<'_> {
             .iter()
             .map(|neighbor| unit(*neighbor - center))
             .collect::<Option<Vec<_>>>()
-            .ok_or(PlacementError::DegenerateGeometry { atom })?;
+            .ok_or_else(|| degenerate_neighbors(atom))?;
         let toward = |points: &[Point3]| {
             points
                 .iter()
@@ -783,7 +813,7 @@ impl Placement<'_> {
                 }
             }
             if !settlement.in_ring && !hold && best.0 < least {
-                return Err(PlacementError::NoFreePosition { atom });
+                return Err(no_free_position(atom));
             }
         }
         let used = match best {
@@ -797,15 +827,15 @@ impl Placement<'_> {
         // configuration requires.
         if let Some(stored) = &plan.center {
             if self.settled_contradicts(stored, center, moves, &result) {
-                let normal = neighbor_plane(center, &neighbors)
-                    .ok_or(PlacementError::StereoPlacement { atom })?;
+                let normal =
+                    neighbor_plane(center, &neighbors).ok_or_else(|| stereo_placement(atom))?;
                 let mirrored = used
                     .iter()
                     .map(|site| reflect(*site, normal))
                     .collect::<Vec<_>>();
                 result = self.assign_hydrogens(plan, center, &mirrored, moves);
                 if self.settled_contradicts(stored, center, moves, &result) {
-                    return Err(PlacementError::StereoPlacement { atom });
+                    return Err(stereo_placement(atom));
                 }
             }
         }
@@ -899,12 +929,13 @@ impl Placement<'_> {
         moves: &Moves,
         centers: &BTreeSet<AtomIndex>,
         placed: &BTreeMap<AtomIndex, Vec<Point3>>,
-    ) -> Result<Option<Point3>, PlacementError> {
+    ) -> Result<Option<Point3>, AnalysisError> {
         let mut best: Option<(usize, AtomIndex)> = None;
         let mut hydrogen = None;
         for candidate in self
             .topology
-            .require_neighbors(neighbor)?
+            .require_neighbors(neighbor)
+            .map_err(AnalysisError::edit)?
             .collect::<Vec<_>>()
         {
             if candidate == atom {
@@ -916,7 +947,8 @@ impl Placement<'_> {
             }
             let rank = self
                 .topology
-                .require_neighbors(candidate)?
+                .require_neighbors(candidate)
+                .map_err(AnalysisError::edit)?
                 .filter(|other| self.element(*other) != Element::H)
                 .count();
             if best.is_none_or(|(score, _)| rank > score) {
@@ -942,7 +974,7 @@ impl Placement<'_> {
         &self,
         center: AtomIndex,
         others: &[AtomIndex],
-    ) -> Result<(Vec<Side>, usize), PlacementError> {
+    ) -> Result<(Vec<Side>, usize), AnalysisError> {
         let mut sides = others
             .iter()
             .enumerate()
@@ -984,7 +1016,11 @@ impl Placement<'_> {
                 else {
                     continue;
                 };
-                for next in self.topology.require_neighbors(current)? {
+                for next in self
+                    .topology
+                    .require_neighbors(current)
+                    .map_err(AnalysisError::edit)?
+                {
                     if next == center {
                         continue;
                     }
@@ -1036,7 +1072,7 @@ impl Placement<'_> {
     fn smaller_side(
         &self,
         pairs: [(AtomIndex, AtomIndex); 2],
-    ) -> Result<Option<(usize, Vec<AtomIndex>)>, PlacementError> {
+    ) -> Result<Option<(usize, Vec<AtomIndex>)>, AnalysisError> {
         struct Walk {
             near: AtomIndex,
             far: AtomIndex,
@@ -1061,7 +1097,11 @@ impl Placement<'_> {
                 let Some(current) = walk.queue.pop_front() else {
                     return Ok(Some((index, std::mem::take(&mut walk.atoms))));
                 };
-                for next in self.topology.require_neighbors(current)? {
+                for next in self
+                    .topology
+                    .require_neighbors(current)
+                    .map_err(AnalysisError::edit)?
+                {
                     if current == walk.far && next == walk.near {
                         continue;
                     }

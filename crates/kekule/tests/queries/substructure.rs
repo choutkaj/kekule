@@ -1,4 +1,6 @@
-use kekule::diagnostics::{DiagnosticKind, LimitExceeded, Resource, SourceLocation};
+use kekule::diagnostics::{
+    ChemistryErrorKind, DiagnosticKind, LimitExceeded, Resource, SourceLocation,
+};
 use kekule::{
     molecule::{Atom, BondOrder, Element},
     perception::aromaticity::{self, AromaticityModel, AromaticityOptions},
@@ -175,13 +177,15 @@ fn tags_are_outputs_and_do_not_match_target_map_values() {
         .unwrap();
     assert_eq!(result, vec![vec![AtomIndex::new(1), AtomIndex::new(0)]]);
     for (source, error) in [
-        ("[C:0]", TaggedMatchError::ZeroTag),
-        ("[C:1][C:1]", TaggedMatchError::DuplicateTag(1)),
-        ("CC", TaggedMatchError::MissingTags),
+        ("[C:0]", ChemistryErrorKind::ZeroTag),
+        ("[C:1][C:1]", ChemistryErrorKind::DuplicateTag(1)),
+        ("CC", ChemistryErrorKind::MissingTags),
     ] {
         assert_eq!(
-            TaggedQuery::new(&smarts::parse_str(source, Default::default()).unwrap()).unwrap_err(),
-            error
+            TaggedQuery::new(&smarts::parse_str(source, Default::default()).unwrap())
+                .unwrap_err()
+                .kind(),
+            &error
         );
     }
     let q = smarts::parse_str("[$([C:9]):1]", Default::default()).unwrap();
@@ -246,8 +250,8 @@ fn complete_enumeration_never_silently_truncates() {
     );
     assert_eq!(prefix, 1000);
     assert!(matches!(
-        target(&m).all(&q, capped),
-        Err(SubstructureMatchError::LimitExceeded { limit, .. }) if limit.resource() == Resource::Matches
+        target(&m).all(&q, capped).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::SubstructureLimit { limit, .. }) if limit.resource() == Resource::Matches
     ));
     let mut visits = 0;
     assert_eq!(
@@ -283,20 +287,23 @@ fn recursive_limits_errors_and_prerequisites_survive_negation() {
     let empty = Perception::empty(&unperceived);
     assert!(matches!(
         PreparedTarget::new(Perceived::new(&unperceived, &empty).unwrap())
-            .first(&q, Default::default()),
-        Err(SubstructureMatchError::MissingPerception(
+            .first(&q, Default::default())
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::MissingTargetPerception(
             QueryPerception::Valence
         ))
     ));
     assert!(matches!(
-        target(&molecule("CCCC")).all(
-            &q,
-            SubstructureMatchOptions {
-                max_search_states: 1,
-                ..options()
-            }
-        ),
-        Err(SubstructureMatchError::LimitExceeded { .. })
+        target(&molecule("CCCC"))
+            .all(
+                &q,
+                SubstructureMatchOptions {
+                    max_search_states: 1,
+                    ..options()
+                }
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::SubstructureLimit { .. })
     ));
     for (source, opts) in [
         (
@@ -445,11 +452,13 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
         .is_some_and(|basis| basis.used_depth_first_fallback()));
     let before = perception.clone();
     assert!(matches!(
-        PreparedTarget::new(Perceived::new(&topology, &perception).unwrap()).first(
-            &smarts::parse_str("[R1]", Default::default()).unwrap(),
-            Default::default()
-        ),
-        Err(SubstructureMatchError::IncompatiblePerception(
+        PreparedTarget::new(Perceived::new(&topology, &perception).unwrap())
+            .first(
+                &smarts::parse_str("[R1]", Default::default()).unwrap(),
+                Default::default()
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::IncompatiblePerception(
             QueryPerception::RingBasis
         ))
     ));
@@ -499,8 +508,8 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
                 max_matches: 199,
                 ..small_budget
             }
-        ),
-        Err(SubstructureMatchError::LimitExceeded { limit, .. }) if limit.resource() == Resource::Matches
+        ).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::SubstructureLimit { limit, .. }) if limit.resource() == Resource::Matches
     ));
 }
 

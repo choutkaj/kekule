@@ -1,7 +1,9 @@
 //! Superposition of the geometries of a [`StructureSet`], and RMSD over
 //! listed geometries of a set through one loop.
 
-use crate::diagnostics::{Cancellation, Countable, IndexOutOfRange, TopologyMismatch};
+use crate::diagnostics::{
+    AnalysisError, AnalysisErrorKind, Cancellation, Countable, IndexOutOfRange, TopologyMismatch,
+};
 use crate::math::RigidTransform;
 use crate::parallel::{Progress, Run};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
@@ -10,7 +12,7 @@ use crate::topology::{AtomSelection, Topology};
 use super::scope::sealed::{self, Token};
 use super::scope::Superpose;
 use super::{
-    best_kabsch, best_measure, check_fit_count, check_measurement_count, AlignmentError,
+    alignment_cancelled, best_kabsch, best_measure, check_fit_count, check_measurement_count,
     AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy,
     RigidAlignment, Weighting,
 };
@@ -86,7 +88,7 @@ fn fit_items<'a>(
     reference: AlignmentReference<'a>,
     atoms: FitAtoms<'a>,
     options: AlignmentOptions<'_>,
-) -> Result<SuperpositionReport, AlignmentError> {
+) -> Result<SuperpositionReport, AnalysisError> {
     let reference_index = match reference {
         AlignmentReference::Index(index) => Some(index),
         AlignmentReference::View(_) => None,
@@ -134,7 +136,7 @@ impl<'a, 'w> Measured<'a, 'w> {
     pub(crate) fn kernel<S>(
         self,
         sets: impl IntoIterator<Item = S>,
-    ) -> Result<Kernel<'w, S>, AlignmentError> {
+    ) -> Result<Kernel<'w, S>, AnalysisError> {
         let mut sets = sets.into_iter();
         let mut next = || sets.next().expect("a set of pairs per pairing");
         Ok(match self {
@@ -214,7 +216,7 @@ impl<S: AsRef<[Pairs]>> Kernel<'_, S> {
         &self,
         moving: impl Into<Coordinates<'m>>,
         reference: impl Into<Coordinates<'r>>,
-    ) -> Result<f64, AlignmentError> {
+    ) -> Result<f64, AnalysisError> {
         let (moving, reference) = (moving.into(), reference.into());
         match &self.kind {
             KernelKind::Direct { sets, weights } => best_measure(
@@ -274,7 +276,7 @@ impl<'r, 'w> Measurement<'r, 'w> {
         first: Option<StructureView<'_>>,
         reference: StructureView<'r>,
         measured: Measured<'_, 'w>,
-    ) -> Result<Self, AlignmentError> {
+    ) -> Result<Self, AnalysisError> {
         let sets = measured
             .pairings()
             .into_iter()
@@ -287,7 +289,7 @@ impl<'r, 'w> Measurement<'r, 'w> {
     }
 
     /// The RMSD of `moving` to the reference.
-    fn measure(&self, moving: StructureView<'_>) -> Result<f64, AlignmentError> {
+    fn measure(&self, moving: StructureView<'_>) -> Result<f64, AnalysisError> {
         self.kernel.measure(moving, self.reference)
     }
 }
@@ -301,14 +303,14 @@ pub(super) fn geometry_values(
     reference: AlignmentReference<'_>,
     measured: Measured<'_, '_>,
     run: Run<'_>,
-) -> Result<Vec<f64>, AlignmentError> {
-    run.check().map_err(AlignmentError::Cancelled)?;
+) -> Result<Vec<f64>, AnalysisError> {
+    run.check().map_err(alignment_cancelled)?;
     let out_of_range = |index| IndexOutOfRange::new(Countable::Structure, index, set.len());
     let reference = match reference {
         AlignmentReference::View(view) => view,
         AlignmentReference::Index(index) => set
             .get(index)
-            .ok_or_else(|| AlignmentError::ReferenceOutOfRange(out_of_range(index)))?,
+            .ok_or_else(|| AnalysisError::index_out_of_range(out_of_range(index)))?,
     };
     let topology = set.topology();
     // Collected to count progress; polling lets an endless list be cancelled.
@@ -318,7 +320,7 @@ pub(super) fn geometry_values(
         .enumerate()
         .map(|(step, index)| Cancellation::poll_every(cancellation, step).map(|()| index))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(AlignmentError::Cancelled)?;
+        .map_err(alignment_cancelled)?;
     if geometries.is_empty() {
         Measurement::new(topology, None, reference, measured)?;
         run.report(Progress::of(0, 0));
@@ -328,10 +330,10 @@ pub(super) fn geometry_values(
     let mut values = Vec::with_capacity(geometries.len());
     for (done, &index) in geometries.iter().enumerate() {
         run.report(Progress::of(done, geometries.len()));
-        run.check().map_err(AlignmentError::Cancelled)?;
+        run.check().map_err(alignment_cancelled)?;
         let moving = set
             .get(index)
-            .ok_or_else(|| AlignmentError::GeometryOutOfRange(out_of_range(index)))?;
+            .ok_or_else(|| AnalysisError::index_out_of_range(out_of_range(index)))?;
         let measurement = match &measurement {
             Some(measurement) => measurement,
             None => measurement.insert(Measurement::new(
@@ -353,18 +355,15 @@ pub(super) fn geometry_values(
 fn reference_view<'a>(
     items: &[StructureView<'a>],
     reference: AlignmentReference<'a>,
-) -> Result<StructureView<'a>, AlignmentError> {
+) -> Result<StructureView<'a>, AnalysisError> {
     match reference {
-        AlignmentReference::Index(index) => {
-            items
-                .get(index)
-                .copied()
-                .ok_or(AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
-                    Countable::Structure,
-                    index,
-                    items.len(),
-                )))
-        }
+        AlignmentReference::Index(index) => items.get(index).copied().ok_or_else(|| {
+            AnalysisError::index_out_of_range(IndexOutOfRange::new(
+                Countable::Structure,
+                index,
+                items.len(),
+            ))
+        }),
         AlignmentReference::View(view) => Ok(view),
     }
 }
@@ -376,7 +375,7 @@ fn item_pair_sets(
     first: Option<StructureView<'_>>,
     reference: StructureView<'_>,
     atoms: FitAtoms<'_>,
-) -> Result<Vec<Pairs>, AlignmentError> {
+) -> Result<Vec<Pairs>, AnalysisError> {
     match first {
         Some(item) => atoms.pair_sets(item, reference),
         None => match atoms {
@@ -404,14 +403,14 @@ fn check_empty_selection(
     topology: &Topology,
     selection: &AtomSelection,
     reference: StructureView<'_>,
-) -> Result<(), AlignmentError> {
+) -> Result<(), AnalysisError> {
     if !topology.shares_layout(reference.topology()) {
-        return Err(AlignmentError::TopologyMismatch(
+        return Err(AnalysisError::topology_mismatch(
             TopologyMismatch::Reference,
         ));
     }
     if !selection.topology().shares_layout(topology) {
-        return Err(AlignmentError::TopologyMismatch(
+        return Err(AnalysisError::topology_mismatch(
             TopologyMismatch::Selection,
         ));
     }
@@ -426,11 +425,22 @@ fn transforms(report: &SuperpositionReport) -> Vec<RigidTransform> {
         .collect()
 }
 
-fn item_error(index: usize, source: AlignmentError) -> AlignmentError {
-    AlignmentError::Item {
-        index,
-        source: Box::new(source),
-    }
+/// The error of collection item `index`, which failed with `source`.
+pub(crate) fn item_error(index: usize, source: AnalysisError) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::Item { index },
+        format!("Cannot align structure {index}."),
+    )
+    .with_source(source)
+}
+
+/// The error of a fitted transform that cannot be applied.
+fn transform_error(source: impl std::error::Error + Send + Sync + 'static) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::Transform,
+        "Cannot apply the fitted transform.",
+    )
+    .with_source(source)
 }
 
 impl sealed::Sealed for StructureSet {}
@@ -445,13 +455,13 @@ impl<'a> Superpose<'a> for StructureSet {
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
         _: Token,
-    ) -> Result<SuperpositionReport, AlignmentError> {
+    ) -> Result<SuperpositionReport, AnalysisError> {
         let report = {
             let items = self.iter().collect::<Vec<_>>();
             fit_items(self.topology(), &items, reference, atoms, options)?
         };
         self.transform_geometries(&transforms(&report))
-            .map_err(AlignmentError::Transform)?;
+            .map_err(transform_error)?;
         Ok(report)
     }
 }
@@ -471,11 +481,11 @@ impl<'a> Superpose<'a> for Structure {
         atoms: FitAtoms<'a>,
         options: AlignmentOptions<'_>,
         _: Token,
-    ) -> Result<RigidAlignment, AlignmentError> {
+    ) -> Result<RigidAlignment, AnalysisError> {
         let alignment = super::fit(self.as_structure_view(), reference, atoms, options)?;
         self.geometry_mut()
             .apply_rigid_transform(&alignment.transform)
-            .map_err(AlignmentError::Transform)?;
+            .map_err(transform_error)?;
         Ok(alignment)
     }
 }

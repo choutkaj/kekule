@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::structure::{Positions, StructureSet};
-use kekule_traj::periodic::{self, UnwrapError};
+use kekule_traj::periodic::{self, UnwrapError, UnwrapErrorKind};
 
 use crate::support::{linear_carbon_topology, time_ordered, Frame};
 
@@ -117,8 +117,8 @@ fn unwrapping_failures_are_transactional_and_include_frame_context() {
     );
     let before = format!("{missing:?}");
     assert!(matches!(
-        periodic::unwrap_trajectory(&mut missing),
-        Err(UnwrapError::MissingCell { frame: 1 })
+        periodic::unwrap_trajectory(&mut missing).map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::MissingCell { frame: 1 })
     ));
     assert_eq!(format!("{missing:?}"), before);
 
@@ -131,8 +131,8 @@ fn unwrapping_failures_are_transactional_and_include_frame_context() {
     );
     let before = format!("{ambiguous:?}");
     assert!(matches!(
-        periodic::unwrap_trajectory(&mut ambiguous),
-        Err(UnwrapError::AmbiguousDisplacement {
+        periodic::unwrap_trajectory(&mut ambiguous).map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::AmbiguousDisplacement {
             frame: 1,
             axis: 0,
             ..
@@ -150,8 +150,8 @@ fn unwrapping_failures_are_transactional_and_include_frame_context() {
         ],
     );
     assert!(matches!(
-        unwrapped(&changed),
-        Err(UnwrapError::PeriodicAxesChanged { frame: 1 })
+        unwrapped(&changed).map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::PeriodicAxesChanged { frame: 1 })
     ));
 }
 

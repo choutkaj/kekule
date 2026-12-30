@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
-use super::{ChargeError, ChargeModel, ChargeOrigin};
-use crate::diagnostics::{Countable, LengthMismatch};
+use super::error::{model_failure, non_finite, sum_mismatch};
+use super::{ChargeModel, ChargeOrigin};
+use crate::diagnostics::{ChemistryError, Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
 use crate::topology::{AtomIndex, Molecule, Topology};
 use crate::units::Charge;
@@ -39,15 +40,15 @@ impl PartialCharges {
     ///
     /// # Errors
     ///
-    /// - [`ChargeError::Count`] unless there is one charge per atom.
-    /// - [`ChargeError::NonFinite`] for the first charge that is not finite.
-    /// - [`ChargeError::Sum`] for the first molecule whose charges miss its
+    /// - [`LengthMismatch`](crate::diagnostics::ChemistryErrorKind::LengthMismatch) unless there is one charge per atom.
+    /// - [`NonFiniteCharge`](crate::diagnostics::ChemistryErrorKind::NonFiniteCharge) for the first charge that is not finite.
+    /// - [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum) for the first molecule whose charges miss its
     ///   formal charge.
     pub fn from_values(
         topology: impl Into<Arc<Topology>>,
         charges: Vec<f64>,
         origin: ChargeOrigin,
-    ) -> Result<Self, ChargeError> {
+    ) -> Result<Self, ChemistryError> {
         let topology = topology.into();
         let origins = vec![origin; topology.molecule_count()];
         Self::from_molecules(topology, charges, origins)
@@ -73,31 +74,31 @@ impl PartialCharges {
     ///
     /// # Errors
     ///
-    /// - [`ChargeError::Count`] unless there is one charge per atom and one
+    /// - [`LengthMismatch`](crate::diagnostics::ChemistryErrorKind::LengthMismatch) unless there is one charge per atom and one
     ///   origin per molecule.
-    /// - [`ChargeError::NonFinite`] for the first charge that is not finite.
-    /// - [`ChargeError::Sum`] for the first molecule whose charges miss its
+    /// - [`NonFiniteCharge`](crate::diagnostics::ChemistryErrorKind::NonFiniteCharge) for the first charge that is not finite.
+    /// - [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum) for the first molecule whose charges miss its
     ///   formal charge.
     pub fn from_molecules(
         topology: impl Into<Arc<Topology>>,
         charges: Vec<f64>,
         origins: Vec<ChargeOrigin>,
-    ) -> Result<Self, ChargeError> {
+    ) -> Result<Self, ChemistryError> {
         let topology = topology.into();
         let atoms = topology.atom_count();
         if charges.len() != atoms {
-            return Err(ChargeError::Count(LengthMismatch::new(
+            return Err(ChemistryError::length_mismatch(LengthMismatch::new(
                 Countable::PartialCharge,
                 atoms,
                 charges.len(),
             )));
         }
         if let Some(index) = charges.iter().position(|q| !q.is_finite()) {
-            return Err(ChargeError::NonFinite(AtomIndex::from_index(index)));
+            return Err(non_finite(AtomIndex::from_index(index)));
         }
         let molecules = topology.molecule_count();
         if origins.len() != molecules {
-            return Err(ChargeError::Count(LengthMismatch::new(
+            return Err(ChemistryError::length_mismatch(LengthMismatch::new(
                 Countable::ChargeOrigin,
                 molecules,
                 origins.len(),
@@ -112,11 +113,7 @@ impl PartialCharges {
             let formal = molecule.formal_charge();
             let deviation = (sum - formal as f64).abs();
             if deviation.is_nan() || deviation > CHARGE_SUM_TOLERANCE.as_e() {
-                return Err(ChargeError::Sum {
-                    molecule: molecule.index(),
-                    sum: Charge::from_e(sum),
-                    formal,
-                });
+                return Err(sum_mismatch(molecule.index(), Charge::from_e(sum), formal));
             }
         }
         Ok(Self {
@@ -179,43 +176,36 @@ impl PartialCharges {
 ///
 /// # Errors
 ///
-/// - [`ChargeError::Model`] naming the molecule when the model fails on it,
+/// - [`ChargeModel`](crate::diagnostics::ChemistryErrorKind::ChargeModel) naming the molecule when the model fails on it,
 ///   or with a [`LengthMismatch`] as the source when it does not return one
 ///   charge per atom.
-/// - [`ChargeError::NonFinite`] naming the topology atom of a non-finite
-///   charge, and [`ChargeError::Sum`] when the charges do not sum to the
+/// - [`NonFiniteCharge`](crate::diagnostics::ChemistryErrorKind::NonFiniteCharge) naming the topology atom of a non-finite
+///   charge, and [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum) when the charges do not sum to the
 ///   formal charge.
 pub fn assign_molecule(
     model: &dyn ChargeModel,
     molecule: Molecule<'_>,
-) -> Result<super::MoleculeCharges, ChargeError> {
+) -> Result<super::MoleculeCharges, ChemistryError> {
     let index = molecule.index();
     let charged = model
         .charge(molecule)
-        .map_err(|error| error.in_molecule(index))?;
+        .map_err(|error| error.of_molecule(index))?;
     if charged.charges.len() != molecule.atom_count() {
         let mismatch = LengthMismatch::new(
             Countable::PartialCharge,
             molecule.atom_count(),
             charged.charges.len(),
         );
-        return Err(ChargeError::Model {
-            molecule: Some(index),
-            source: Arc::new(mismatch),
-        });
+        return Err(model_failure(index, mismatch));
     }
     if let Some(local) = charged.charges.iter().position(|q| !q.is_finite()) {
-        return Err(ChargeError::NonFinite(molecule.atoms()[local]));
+        return Err(non_finite(molecule.atoms()[local]));
     }
     let sum: f64 = charged.charges.iter().sum();
     let formal = molecule.formal_charge();
     let deviation = (sum - formal as f64).abs();
     if deviation.is_nan() || deviation > CHARGE_SUM_TOLERANCE.as_e() {
-        return Err(ChargeError::Sum {
-            molecule: index,
-            sum: Charge::from_e(sum),
-            formal,
-        });
+        return Err(sum_mismatch(index, Charge::from_e(sum), formal));
     }
     Ok(charged)
 }
@@ -238,15 +228,15 @@ pub fn assign_molecule(
 ///
 /// # Errors
 ///
-/// - [`ChargeError::Model`] naming the representative molecule when the
+/// - [`ChargeModel`](crate::diagnostics::ChemistryErrorKind::ChargeModel) naming the representative molecule when the
 ///   model fails on it, or with a [`LengthMismatch`] as the source when it
 ///   does not return one charge per atom of the molecule.
-/// - [`ChargeError::NonFinite`] and [`ChargeError::Sum`] as
+/// - [`NonFiniteCharge`](crate::diagnostics::ChemistryErrorKind::NonFiniteCharge) and [`ChargeSum`](crate::diagnostics::ChemistryErrorKind::ChargeSum) as
 ///   [`assign_molecule`] returns them for a representative.
 pub fn assign(
     model: &dyn ChargeModel,
     topology: impl Into<Arc<Topology>>,
-) -> Result<PartialCharges, ChargeError> {
+) -> Result<PartialCharges, ChemistryError> {
     let topology = topology.into();
     let unique = topology.unique_molecules();
     let mut values = Vec::with_capacity(unique.len());

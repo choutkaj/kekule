@@ -180,7 +180,7 @@ macro_rules! graph_reads {
             pub(crate) fn require_atom(
                 &self,
                 id: $crate::topology::AtomIndex,
-            ) -> Result<&$crate::molecule::Atom, $crate::topology::TopologyEditError> {
+            ) -> Result<&$crate::molecule::Atom, $crate::diagnostics::EditError> {
                 self.graph.require_atom(id)
             }
 
@@ -188,7 +188,7 @@ macro_rules! graph_reads {
             pub(crate) fn require_bond(
                 &self,
                 id: $crate::topology::BondIndex,
-            ) -> Result<&$crate::molecule::Bond, $crate::topology::TopologyEditError> {
+            ) -> Result<&$crate::molecule::Bond, $crate::diagnostics::EditError> {
                 self.graph.require_bond(id)
             }
 
@@ -198,7 +198,7 @@ macro_rules! graph_reads {
                 id: $crate::topology::AtomIndex,
             ) -> Result<
                 impl ExactSizeIterator<Item = $crate::topology::AtomIndex> + '_,
-                $crate::topology::TopologyEditError,
+                $crate::diagnostics::EditError,
             > {
                 self.graph.require_neighbors(id)
             }
@@ -210,7 +210,7 @@ macro_rules! graph_reads {
             ) -> Result<
                 impl ExactSizeIterator<Item = ($crate::topology::BondIndex, &$crate::molecule::Bond)>
                     + '_,
-                $crate::topology::TopologyEditError,
+                $crate::diagnostics::EditError,
             > {
                 self.graph.require_incident_bonds(id)
             }
@@ -220,7 +220,7 @@ macro_rules! graph_reads {
                 &self,
                 a: $crate::topology::AtomIndex,
                 b: $crate::topology::AtomIndex,
-            ) -> Result<Option<$crate::topology::BondIndex>, $crate::topology::TopologyEditError> {
+            ) -> Result<Option<$crate::topology::BondIndex>, $crate::diagnostics::EditError> {
                 self.graph.require_bond_between(a, b)
             }
 
@@ -228,7 +228,7 @@ macro_rules! graph_reads {
             pub(crate) fn require_stereo_element(
                 &self,
                 id: $crate::molecule::StereoElementId,
-            ) -> Result<&$crate::molecule::StereoElement, $crate::topology::TopologyEditError> {
+            ) -> Result<&$crate::molecule::StereoElement, $crate::diagnostics::EditError> {
                 self.graph.require_stereo_element(id)
             }
         }

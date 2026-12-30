@@ -1,7 +1,9 @@
 //! Secondary-structure assignment: the entry points, the reusable plan, its
 //! options and limits, and the per-residue result, report, and error types.
 
-use crate::diagnostics::{Cancelled, LimitExceeded, TopologyMismatch};
+use crate::diagnostics::{
+    AnalysisError, AnalysisErrorKind, Cancelled, LimitExceeded, TopologyMismatch,
+};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -26,21 +28,21 @@ use crate::units::{Angle, MolarEnergy};
 ///
 /// # Errors
 ///
-/// - [`DsspError::NoAnalyzableProteinResidues`] when no residue has a complete
+/// - [`AnalysisErrorKind::NoAnalyzableProteinResidues`] when no residue has a complete
 ///   `N`/`CA`/`C`/`O` backbone.
-/// - [`DsspError::AmbiguousBackboneAtom`] when a residue repeats a backbone
+/// - [`AnalysisErrorKind::AmbiguousBackboneAtom`] when a residue repeats a backbone
 ///   atom name.
-/// - [`DsspError::CoordinateOutOfRange`], [`DsspError::DegenerateBackboneGeometry`]
-///   or [`DsspError::NonFiniteGeometry`] for backbone geometry DSSP cannot
+/// - [`AnalysisErrorKind::CoordinateOutOfRange`], [`AnalysisErrorKind::DegenerateBackboneGeometry`]
+///   or [`AnalysisErrorKind::NonFiniteGeometry`] for backbone geometry DSSP cannot
 ///   evaluate.
-/// - [`DsspError::LimitExceeded`] when the work exceeds a bound of
+/// - [`AnalysisErrorKind::Limit`] when the work exceeds a bound of
 ///   [`DsspOptions::limits`].
-/// - [`DsspError::InvalidPolyprolineStretch`] when
+/// - [`AnalysisErrorKind::InvalidOption`] when
 ///   [`DsspOptions::min_polyproline_stretch`] is neither 2 nor 3.
 pub fn assign(
     structure: &(impl AsStructureView + ?Sized),
     options: DsspOptions,
-) -> Result<DsspResult, DsspError> {
+) -> Result<DsspResult, AnalysisError> {
     assign_with(structure, options, Run::default())
 }
 
@@ -85,19 +87,19 @@ pub fn assign(
 ///
 /// # Errors
 ///
-/// As [`assign`], and [`DsspError::Cancelled`] once `run`'s cancellation is
+/// As [`assign`], and [`AnalysisErrorKind::Cancelled`] once `run`'s cancellation is
 /// requested.
 pub fn assign_with(
     structure: &(impl AsStructureView + ?Sized),
     options: DsspOptions,
     run: Run<'_>,
-) -> Result<DsspResult, DsspError> {
+) -> Result<DsspResult, AnalysisError> {
     options.check()?;
     let structure = structure.as_structure_view();
-    run.check().map_err(DsspError::Cancelled)?;
+    run.check().map_err(dssp_cancelled)?;
     let prepared =
         super::kernel::Prepared::new(structure.topology(), run.executor(), run.cancellation())
-            .map_err(DsspError::Cancelled)?;
+            .map_err(dssp_cancelled)?;
     super::kernel::assign(&prepared, structure, options, run)
 }
 
@@ -214,14 +216,14 @@ impl DsspPlan {
     ///
     /// # Errors
     ///
-    /// [`DsspError::InvalidPolyprolineStretch`] when the plan's
+    /// [`AnalysisErrorKind::InvalidOption`] when the plan's
     /// [`DsspOptions::min_polyproline_stretch`] is neither 2 nor 3,
-    /// [`DsspError::TopologyMismatch`] when `structure`'s topology does not
+    /// [`AnalysisErrorKind::TopologyMismatch`] when `structure`'s topology does not
     /// share the plan's layout, otherwise the errors of [`assign`].
     pub fn assign(
         &self,
         structure: &(impl AsStructureView + ?Sized),
-    ) -> Result<DsspResult, DsspError> {
+    ) -> Result<DsspResult, AnalysisError> {
         self.assign_with(structure, Run::default())
     }
 
@@ -229,19 +231,21 @@ impl DsspPlan {
     ///
     /// # Errors
     ///
-    /// As [`Self::assign`], and [`DsspError::Cancelled`] once `run`'s
+    /// As [`Self::assign`], and [`AnalysisErrorKind::Cancelled`] once `run`'s
     /// cancellation is requested.
     pub fn assign_with(
         &self,
         structure: &(impl AsStructureView + ?Sized),
         run: Run<'_>,
-    ) -> Result<DsspResult, DsspError> {
+    ) -> Result<DsspResult, AnalysisError> {
         self.options.check()?;
         let structure = structure.as_structure_view();
         if !structure.topology().shares_layout(&self.topology) {
-            return Err(DsspError::TopologyMismatch(TopologyMismatch::Structure));
+            return Err(AnalysisError::topology_mismatch(
+                TopologyMismatch::Structure,
+            ));
         }
-        run.check().map_err(DsspError::Cancelled)?;
+        run.check().map_err(dssp_cancelled)?;
         super::kernel::assign(&self.prepared, structure, self.options, run)
     }
 }
@@ -301,9 +305,9 @@ impl DsspSecondaryStructure {
 
 /// Parses a one-character DSSP 4 code; `'-'` is accepted as an alias of
 /// [`DsspSecondaryStructure::Loop`]. Any other character fails with
-/// [`DsspError::InvalidCode`].
+/// [`AnalysisErrorKind::InvalidCode`].
 impl TryFrom<char> for DsspSecondaryStructure {
-    type Error = DsspError;
+    type Error = AnalysisError;
 
     fn try_from(value: char) -> Result<Self, Self::Error> {
         match value {
@@ -316,7 +320,13 @@ impl TryFrom<char> for DsspSecondaryStructure {
             'P' => Ok(Self::PolyprolineIIHelix),
             'T' => Ok(Self::Turn),
             'S' => Ok(Self::Bend),
-            code => Err(DsspError::InvalidCode { code }),
+            code => Err(AnalysisError::new(
+                AnalysisErrorKind::InvalidCode { code },
+                format!(
+                    "The character \"{}\" is not a DSSP secondary-structure code.",
+                    code.escape_debug()
+                ),
+            )),
         }
     }
 }
@@ -578,17 +588,21 @@ pub struct DsspOptions {
     /// The fewest consecutive qualifying residues of a polyproline-II helix:
     /// 2 or 3, as DSSP 4 accepts, and 3 by default.
     pub min_polyproline_stretch: usize,
-    /// Work bounds; exceeding one fails with [`DsspError::LimitExceeded`].
+    /// Work bounds; exceeding one fails with [`AnalysisErrorKind::Limit`].
     pub limits: DsspLimits,
 }
 
 impl DsspOptions {
     /// Checks the options an assignment runs with.
-    fn check(self) -> Result<(), DsspError> {
+    fn check(self) -> Result<(), AnalysisError> {
         if !matches!(self.min_polyproline_stretch, 2 | 3) {
-            return Err(DsspError::InvalidPolyprolineStretch {
-                value: self.min_polyproline_stretch,
-            });
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::InvalidOption,
+                format!(
+                    "The polyproline-II stretch is {}. Use 2 or 3.",
+                    self.min_polyproline_stretch
+                ),
+            ));
         }
         Ok(())
     }
@@ -603,102 +617,18 @@ impl Default for DsspOptions {
     }
 }
 
-/// Why DSSP assignment failed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DsspError {
-    /// A character is not a DSSP secondary-structure code.
-    InvalidCode {
-        /// The rejected character.
-        code: char,
-    },
-    /// [`DsspOptions::min_polyproline_stretch`] is neither 2 nor 3.
-    InvalidPolyprolineStretch {
-        /// The configured value.
-        value: usize,
-    },
-    /// A residue has more than one atom with this backbone name.
-    AmbiguousBackboneAtom {
-        /// The residue.
-        residue: ResidueIndex,
-        /// The repeated backbone atom.
-        atom: BackboneRole,
-    },
-    /// The residue's preceding carbonyl bond is degenerate, so its amide
-    /// hydrogen cannot be placed.
-    DegenerateBackboneGeometry {
-        /// The residue.
-        residue: ResidueIndex,
-    },
-    /// A hydrogen-bond energy involving this donor residue is not finite.
-    NonFiniteGeometry {
-        /// The donor residue.
-        residue: ResidueIndex,
-    },
-    /// A backbone coordinate of the residue is outside DSSP's numeric range.
-    CoordinateOutOfRange {
-        /// The residue.
-        residue: ResidueIndex,
-    },
-    /// No residue has a complete N/CA/C/O backbone.
-    NoAnalyzableProteinResidues,
-    /// The structure exceeds a bound of [`DsspLimits`].
-    LimitExceeded(LimitExceeded),
-    /// The structure does not share the layout of the topology a
-    /// [`DsspPlan`] was prepared for ([`TopologyMismatch::Structure`]).
-    TopologyMismatch(TopologyMismatch),
-    /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
-    /// [`assign_with`] or [`DsspPlan::assign_with`].
-    Cancelled(Cancelled),
+/// The error of a DSSP run that `cancelled` stopped.
+pub(super) fn dssp_cancelled(cancelled: Cancelled) -> AnalysisError {
+    AnalysisError::new(AnalysisErrorKind::Cancelled, "DSSP assignment stopped.")
+        .with_source(cancelled)
 }
 
-impl fmt::Display for DsspError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidCode { code } => write!(
-                f,
-                "The character \"{}\" is not a DSSP secondary-structure code.",
-                code.escape_debug()
-            ),
-            Self::InvalidPolyprolineStretch { value } => write!(
-                f,
-                "The polyproline-II stretch is {value}. Use 2 or 3."
-            ),
-            Self::AmbiguousBackboneAtom { residue, atom } => write!(
-                f,
-                "{} has more than one {atom} atom.",
-                crate::diagnostics::Capitalized(residue)
-            ),
-            Self::DegenerateBackboneGeometry { residue } => write!(
-                f,
-                "The preceding carbonyl bond of {residue} is degenerate. Its amide hydrogen cannot be placed."
-            ),
-            Self::NonFiniteGeometry { residue } => write!(
-                f,
-                "A hydrogen-bond energy of donor {residue} is not finite."
-            ),
-            Self::CoordinateOutOfRange { residue } => write!(
-                f,
-                "A backbone coordinate of {residue} is outside the DSSP range."
-            ),
-            Self::NoAnalyzableProteinResidues => {
-                f.write_str("No residue has a complete N, CA, C and O backbone.")
-            }
-            Self::LimitExceeded(limit) => {
-                write!(f, "DSSP exceeded its {}.", limit.describe())
-            }
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::Cancelled(_) => f.write_str("DSSP assignment stopped."),
-        }
-    }
-}
-
-impl std::error::Error for DsspError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Cancelled(cancelled) => Some(cancelled),
-            _ => None,
-        }
-    }
+/// The error of a DSSP run that exceeded `limit`.
+pub(super) fn dssp_limit(limit: LimitExceeded) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::Limit(limit),
+        format!("DSSP exceeded its {}.", limit.describe()),
+    )
 }
 
 /// The DSSP result for one coordinate snapshot.

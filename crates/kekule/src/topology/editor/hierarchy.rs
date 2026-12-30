@@ -2,8 +2,8 @@
 //! atom's residue and name, addressed by draft index.
 use std::sync::Arc;
 
-use super::{AtomIndex, ChainIndex, EditMap, ResidueIndex, TopologyEditError, TopologyEditor};
-use crate::failure::Countable;
+use super::{AtomIndex, ChainIndex, EditMap, ResidueIndex, TopologyEditor};
+use crate::diagnostics::{Countable, EditError};
 use crate::fixed_u32_id::{checked_id, FixedId};
 use crate::topology::graph::Marks;
 use crate::topology::hierarchy::{AtomNames, ChainLabels, Hierarchy, ResidueLabels, ResidueRecord};
@@ -234,25 +234,22 @@ impl DraftHierarchy {
         )
     }
 
-    fn require_chain(&self, chain: ChainIndex) -> Result<&ChainLabels, TopologyEditError> {
+    fn require_chain(&self, chain: ChainIndex) -> Result<&ChainLabels, EditError> {
         self.chains
             .get(chain.index())
-            .ok_or(TopologyEditError::InvalidChain(chain))
+            .ok_or_else(|| EditError::missing_chain(chain))
     }
 
-    fn require_residue(&self, residue: ResidueIndex) -> Result<&ResidueRecord, TopologyEditError> {
+    fn require_residue(&self, residue: ResidueIndex) -> Result<&ResidueRecord, EditError> {
         self.residues
             .get(residue.index())
-            .ok_or(TopologyEditError::InvalidResidue(residue))
+            .ok_or_else(|| EditError::missing_residue(residue))
     }
 
-    fn residue_mut(
-        &mut self,
-        residue: ResidueIndex,
-    ) -> Result<&mut ResidueRecord, TopologyEditError> {
+    fn residue_mut(&mut self, residue: ResidueIndex) -> Result<&mut ResidueRecord, EditError> {
         self.residues
             .get_mut(residue.index())
-            .ok_or(TopologyEditError::InvalidResidue(residue))
+            .ok_or_else(|| EditError::missing_residue(residue))
     }
 }
 
@@ -364,14 +361,14 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::CapacityExceeded`] when no chain index is left.
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when no chain index is left.
     pub fn add_chain(
         &mut self,
         label: impl Into<String>,
         author: Option<String>,
-    ) -> Result<ChainIndex, TopologyEditError> {
+    ) -> Result<ChainIndex, EditError> {
         let chain = checked_id::<ChainIndex>(self.hierarchy.chains.len(), Countable::Chain)
-            .map_err(TopologyEditError::CapacityExceeded)?;
+            .map_err(EditError::capacity)?;
         self.hierarchy.chains.push(ChainLabels {
             label_id: Arc::from(label.into()),
             author_id: author.map(Arc::from),
@@ -390,8 +387,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidChain`] when `chain` is deleted or does
-    /// not exist, and [`TopologyEditError::CapacityExceeded`] when no
+    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when `chain` is deleted or does
+    /// not exist, and [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when no
     /// residue index is left.
     pub fn add_residue(
         &mut self,
@@ -400,7 +397,7 @@ impl TopologyEditor {
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<ResidueIndex, TopologyEditError> {
+    ) -> Result<ResidueIndex, EditError> {
         let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
         self.insert_residue(chain, None, labels)
     }
@@ -410,7 +407,7 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidResidue`] when `next` is deleted or does
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `next` is deleted or does
     /// not exist.
     pub fn add_residue_before(
         &mut self,
@@ -419,7 +416,7 @@ impl TopologyEditor {
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<ResidueIndex, TopologyEditError> {
+    ) -> Result<ResidueIndex, EditError> {
         let chain = self.hierarchy.require_residue(next)?.chain;
         let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
         self.insert_residue(chain, Some((next, 0)), labels)
@@ -454,7 +451,7 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidResidue`] when `previous` is deleted or
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `previous` is deleted or
     /// does not exist.
     pub fn add_residue_after(
         &mut self,
@@ -463,7 +460,7 @@ impl TopologyEditor {
         label_seq: Option<i32>,
         author_seq: Option<String>,
         insertion: Option<String>,
-    ) -> Result<ResidueIndex, TopologyEditError> {
+    ) -> Result<ResidueIndex, EditError> {
         let chain = self.hierarchy.require_residue(previous)?.chain;
         let labels = ResidueLabels::new(name.into(), label_seq, author_seq, insertion);
         self.insert_residue(chain, Some((previous, 1)), labels)
@@ -476,10 +473,10 @@ impl TopologyEditor {
         chain: ChainIndex,
         anchor: Option<(ResidueIndex, usize)>,
         labels: ResidueLabels,
-    ) -> Result<ResidueIndex, TopologyEditError> {
+    ) -> Result<ResidueIndex, EditError> {
         self.hierarchy.require_chain(chain)?;
         let residue = checked_id::<ResidueIndex>(self.hierarchy.residues.len(), Countable::Residue)
-            .map_err(TopologyEditError::CapacityExceeded)?;
+            .map_err(EditError::capacity)?;
         self.hierarchy
             .residues
             .push(ResidueRecord { chain, labels });
@@ -505,13 +502,13 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidAtom`] or
-    /// [`TopologyEditError::InvalidResidue`] for a deleted or missing index.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) or
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) for a deleted or missing index.
     pub fn set_atom_residue(
         &mut self,
         atom: AtomIndex,
         residue: Option<ResidueIndex>,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         self.require_atom(atom)?;
         if let Some(residue) = residue {
             self.hierarchy.require_residue(residue)?;
@@ -528,13 +525,13 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or does not
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is deleted or does not
     /// exist.
     pub fn set_label_atom_name(
         &mut self,
         atom: AtomIndex,
         name: Option<&str>,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         self.require_atom(atom)?;
         if self.hierarchy.atom_names[atom.index()].label.as_deref() != name {
             self.hierarchy.atom_names[atom.index()].label = name.map(Arc::from);
@@ -548,13 +545,13 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or does not
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is deleted or does not
     /// exist.
     pub fn set_author_atom_name(
         &mut self,
         atom: AtomIndex,
         name: Option<&str>,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         self.require_atom(atom)?;
         if self.hierarchy.atom_names[atom.index()].author.as_deref() != name {
             self.hierarchy.atom_names[atom.index()].author = name.map(Arc::from);
@@ -567,14 +564,14 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidChain`] when `chain` is deleted or does
+    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when `chain` is deleted or does
     /// not exist.
     pub fn set_chain_identifiers(
         &mut self,
         chain: ChainIndex,
         label: impl Into<String>,
         author: Option<String>,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         self.hierarchy.require_chain(chain)?;
         *self
             .hierarchy
@@ -592,14 +589,14 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidResidue`] when `residue` is deleted or
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `residue` is deleted or
     /// does not exist.
     pub fn set_residue_component_ids(
         &mut self,
         residue: ResidueIndex,
         label: Option<String>,
         author: Option<String>,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         let record = self.hierarchy.residue_mut(residue)?;
         record.labels = record.labels.with_component_ids(label, author);
         self.hierarchy_changed();
@@ -611,13 +608,13 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidResidue`] when `residue` is deleted or
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `residue` is deleted or
     /// does not exist.
     pub fn set_residue_name(
         &mut self,
         residue: ResidueIndex,
         name: impl Into<String>,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         let record = self.hierarchy.residue_mut(residue)?;
         record.labels = record.labels.renamed(name.into());
         self.hierarchy_changed();
@@ -628,9 +625,9 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidResidue`] when `residue` is deleted or
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when `residue` is deleted or
     /// does not exist.
-    pub fn delete_residue(&mut self, residue: ResidueIndex) -> Result<(), TopologyEditError> {
+    pub fn delete_residue(&mut self, residue: ResidueIndex) -> Result<(), EditError> {
         self.hierarchy.require_residue(residue)?;
         self.hierarchy.residues.remove(residue.index());
         for held in &mut self.hierarchy.atom_residues {
@@ -647,9 +644,9 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidChain`] when `chain` is deleted or does
+    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when `chain` is deleted or does
     /// not exist.
-    pub fn delete_chain(&mut self, chain: ChainIndex) -> Result<(), TopologyEditError> {
+    pub fn delete_chain(&mut self, chain: ChainIndex) -> Result<(), EditError> {
         self.hierarchy.require_chain(chain)?;
         for residue in self.hierarchy.chain_residues[chain.index()].clone() {
             if self.hierarchy.residues.get(residue.index()).is_some() {

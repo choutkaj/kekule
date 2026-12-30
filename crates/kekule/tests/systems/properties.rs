@@ -1,9 +1,9 @@
 use kekule::diagnostics::Countable;
-use kekule::diagnostics::LengthMismatch;
+use kekule::diagnostics::{EditErrorKind, LengthMismatch};
 use std::sync::Arc;
 
-use kekule::properties::{PropertyColumn, PropertyError, PropertyKey, PropertyValue};
-use kekule::structure::{Geometry, Positions, Structure, StructureError, StructureSet};
+use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
+use kekule::structure::{Geometry, Positions, Structure, StructureSet};
 use kekule::topology::AtomIndex;
 use kekule::topology::{AtomSelection, Topology, TopologyEditor};
 
@@ -41,8 +41,11 @@ fn owner_sized_tables_reject_wrong_columns_and_extend_with_added_atoms() {
         editor
             .properties_mut()
             .atoms_mut()
-            .insert(key(), PropertyColumn::Int(vec![Some(22), Some(33)])),
-        Err(PropertyError::LengthMismatch(payload)) if payload == LengthMismatch::new(Countable::Value, 1, 2)
+            .insert(key(), PropertyColumn::Int(vec![Some(22), Some(33)]))
+            .unwrap_err()
+            .kind(),
+        EditErrorKind::LengthMismatch(payload)
+            if *payload == LengthMismatch::new(Countable::Value, 1, 2)
     ));
     editor.append(&molecule("C")).unwrap();
     let (topology, _) = editor.finish().unwrap();
@@ -98,14 +101,10 @@ fn structures_reject_mismatched_property_rows_transactionally() {
     let mut structure = Structure::new(Arc::clone(&methane), Positions::zeros(1)).unwrap();
     let original = structure.properties().clone();
     assert_eq!(
-        structure.geometry_mut().set_properties(bound.clone()),
-        Err(StructureError::Positions(Box::new(
-            kekule::structure::DenseArrayError::CountMismatch(LengthMismatch::new(
-                Countable::Row,
-                1,
-                2
-            ))
-        )))
+        crate::support::edit_result(structure.geometry_mut().set_properties(bound.clone())),
+        Err(crate::support::dense_array_failure(
+            EditErrorKind::LengthMismatch(LengthMismatch::new(Countable::Row, 1, 2))
+        ))
     );
     assert_eq!(structure.properties(), &original);
 

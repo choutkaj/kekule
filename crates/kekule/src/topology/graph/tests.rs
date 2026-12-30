@@ -1,7 +1,7 @@
+use crate::diagnostics::EditError;
 use crate::molecule::BondOrder;
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{carbon, charged_atom, oxygen, sorted_atom_ids, sorted_bond_ids};
-use crate::topology::TopologyEditError;
 use crate::topology::{AtomIndex, BondIndex};
 
 #[test]
@@ -87,7 +87,7 @@ fn invalid_atom_ids_are_rejected() {
     assert_eq!(
         mol.add_bond(atom, AtomIndex::new(99), BondOrder::Single)
             .expect_err("deleted endpoint should fail"),
-        TopologyEditError::InvalidAtom(atom)
+        EditError::missing_atom(atom)
     );
 }
 
@@ -106,7 +106,7 @@ fn invalid_bond_ids_are_rejected() {
     assert_eq!(
         mol.delete_bond(bond)
             .expect_err("deleting bond twice should fail"),
-        TopologyEditError::InvalidBond(bond)
+        EditError::missing_bond(bond)
     );
 }
 
@@ -118,7 +118,7 @@ fn self_bonds_are_rejected() {
     let err = mol
         .add_bond(atom, atom, BondOrder::Single)
         .expect_err("self-bond should fail");
-    assert_eq!(err, TopologyEditError::SelfBond(atom));
+    assert_eq!(err, EditError::self_bond(atom));
 }
 
 #[test]
@@ -132,12 +132,12 @@ fn duplicate_bond_is_rejected() {
     let err = mol
         .add_bond(a, b, BondOrder::Double)
         .expect_err("duplicate should fail");
-    assert_eq!(err, TopologyEditError::DuplicateBond { a, b });
+    assert_eq!(err, EditError::duplicate_bond(a, b));
 
     let reverse_err = mol
         .add_bond(b, a, BondOrder::Double)
         .expect_err("reverse duplicate should fail");
-    assert_eq!(reverse_err, TopologyEditError::DuplicateBond { a: b, b: a });
+    assert_eq!(reverse_err, EditError::duplicate_bond(b, a));
 }
 
 #[test]

@@ -1,13 +1,13 @@
 //! Structure validation: problems made on purpose are reported with their
 //! atoms and values, and crystal structures stay quiet.
 
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::formats::{ModelSelection, StructureInterpretOptions};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
 use kekule::smiles;
 use kekule::structure::validation::{
-    validate, ValidationError, ValidationIssue, ValidationIssueKind, ValidationOption,
-    ValidationOptions,
+    validate, ValidationIssue, ValidationIssueKind, ValidationOption, ValidationOptions,
 };
 use kekule::structure::{Positions, Structure};
 use kekule::topology::TopologyEditor;
@@ -447,8 +447,9 @@ fn options_and_selections_are_checked() {
         rejected(ValidationOptions {
             clash_fraction: -0.1,
             ..ValidationOptions::default()
-        }),
-        ValidationError::InvalidOption(ValidationOption::ClashFraction)
+        })
+        .kind(),
+        &AnalysisErrorKind::InvalidValidationOption(ValidationOption::ClashFraction)
     );
     assert_eq!(
         rejected(ValidationOptions {
@@ -706,8 +707,8 @@ fn the_hydrogen_bond_allowance_is_checked() {
         )
     };
     assert_eq!(
-        checked(-0.1).unwrap_err(),
-        ValidationError::InvalidOption(ValidationOption::HydrogenBondAllowance)
+        checked(-0.1).unwrap_err().kind(),
+        &AnalysisErrorKind::InvalidValidationOption(ValidationOption::HydrogenBondAllowance)
     );
     assert_eq!(
         checked(f64::NAN).unwrap_err().to_string(),

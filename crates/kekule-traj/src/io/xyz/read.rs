@@ -2,8 +2,7 @@ use super::*;
 use crate::trajectory::reason::Reason;
 use kekule::topology::AtomIndex;
 use kekule::xyz::frame::{
-    read_frame, read_tail, AtomLine, FrameError, FrameLine, FrameLines, FrameSink, LineRole,
-    XyzFault,
+    read_frame, read_tail, AtomLine, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
 
 /// Sequential XYZ reader over a caller-supplied buffered stream.
@@ -226,7 +225,7 @@ impl<R: BufRead> XyzReader<R> {
         GeometryBuilder::new(self.positions.as_slice())
             .with_length_unit(self.options.length_unit)
             .fill(self.topology(), destination)
-            .map_err(Into::into)
+            .map_err(TrajectoryIoError::invalid_geometry)
     }
 }
 
@@ -357,13 +356,13 @@ impl StreamFrame<'_> {
 impl FrameSink for StreamFrame<'_> {
     type Error = TrajectoryIoError;
 
-    fn reject(&mut self, error: FrameError) -> TrajectoryIoError {
-        let kind = if error.is_truncated() {
+    fn reject(&mut self, fault: XyzFault, line: Option<FrameLine>) -> TrajectoryIoError {
+        let kind = if fault.is_truncated() {
             TrajectoryIoErrorKind::TruncatedRecord
         } else {
             TrajectoryIoErrorKind::InvalidFrame
         };
-        self.error(kind, Reason::owned(error.fault().to_string()))
+        self.error(kind, Reason::owned(fault.in_frame(line).to_string()))
     }
 
     fn count(&mut self, count: usize) -> Result<(), TrajectoryIoError> {

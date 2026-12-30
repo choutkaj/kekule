@@ -1,20 +1,15 @@
 use std::sync::Arc;
 
-use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch};
+use crate::diagnostics::{Countable, EditError, IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use crate::math::RigidTransform;
 use crate::properties::{OwnerProperties, PropertyColumn, PropertyKey, PropertyValue};
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
 use super::geometry_validation::check_atom_count;
 use super::properties::ScalarKinds;
-use super::{
-    DenseArrayError, Geometry, GeometryData, GeometryMut, Positions, Structure, StructureError,
-    StructureView,
-};
+use super::{Geometry, GeometryData, GeometryMut, Positions, Structure, StructureView};
 
 mod error;
-
-pub use error::StructureSetError;
 
 /// Geometries of one shared topology in a stable order: a trajectory, a
 /// scan, the conformers of a search.
@@ -82,7 +77,7 @@ impl StructureSet {
     pub fn from_geometries(
         topology: impl Into<Arc<Topology>>,
         geometries: impl IntoIterator<Item = Geometry>,
-    ) -> Result<Self, StructureSetError> {
+    ) -> Result<Self, EditError> {
         let mut set = Self::new(topology);
         for geometry in geometries {
             set.push(geometry)?;
@@ -101,22 +96,20 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// [`StructureSetError::EmptySource`] without structures, and
-    /// [`StructureSetError::TopologyMismatch`] for a structure of another
+    /// [`EditErrorKind::EmptySource`](crate::diagnostics::EditErrorKind::EmptySource) without structures, and
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) for a structure of another
     /// layout.
     pub fn from_structures(
         structures: impl IntoIterator<Item = Structure>,
-    ) -> Result<Self, StructureSetError> {
+    ) -> Result<Self, EditError> {
         let mut structures = structures.into_iter();
-        let first = structures.next().ok_or(StructureSetError::EmptySource)?;
+        let first = structures.next().ok_or_else(EditError::empty_source)?;
         let mut set = Self::new(first.shared_topology());
         set.push(Geometry::from_structure(first))?;
         for structure in structures {
             let topology = structure.topology();
             if !topology.shares_layout(&set.topology) && *topology != *set.topology {
-                return Err(StructureSetError::TopologyMismatch(
-                    TopologyMismatch::Structure,
-                ));
+                return Err(EditError::topology_mismatch(TopologyMismatch::Structure));
             }
             set.push(Geometry::from_structure(structure))?;
         }
@@ -261,10 +254,10 @@ impl StructureSet {
     ///
     /// # Errors
     ///
-    /// [`StructureSetError::Geometry`] for a geometry without one position
-    /// per atom of the topology, and [`StructureSetError::PropertyTypeMismatch`] for an
+    /// [`EditErrorKind::InvalidGeometry`](crate::diagnostics::EditErrorKind::InvalidGeometry) for a geometry without one position
+    /// per atom of the topology, and [`EditErrorKind::SetPropertyTypeMismatch`](crate::diagnostics::EditErrorKind::SetPropertyTypeMismatch) for an
     /// own property of another type or unit than in the other geometries.
-    pub fn push(&mut self, geometry: Geometry) -> Result<usize, StructureSetError> {
+    pub fn push(&mut self, geometry: Geometry) -> Result<usize, EditError> {
         self.check_atom_count(&geometry)?;
         self.check_kinds(&geometry, None, self.geometries.len())?;
         self.kinds.add(geometry.properties().owner());
@@ -274,11 +267,7 @@ impl StructureSet {
 
     /// Validates and replaces one geometry, returning the previous one. The
     /// index is checked first; failure leaves the set unchanged.
-    pub fn replace(
-        &mut self,
-        index: usize,
-        geometry: Geometry,
-    ) -> Result<Geometry, StructureSetError> {
+    pub fn replace(&mut self, index: usize, geometry: Geometry) -> Result<Geometry, EditError> {
         self.check_index(index)?;
         self.check_atom_count(&geometry)?;
         let previous = self.geometries[index].properties().owner();
@@ -289,7 +278,7 @@ impl StructureSet {
     }
 
     /// Removes and returns one geometry, shifting later geometries down.
-    pub fn remove(&mut self, index: usize) -> Result<Geometry, StructureSetError> {
+    pub fn remove(&mut self, index: usize) -> Result<Geometry, EditError> {
         self.check_index(index)?;
         let removed = self.geometries.remove(index);
         self.kinds.remove(removed.properties().owner());
@@ -301,22 +290,21 @@ impl StructureSet {
     pub fn replace_positions(
         &mut self,
         positions: impl IntoIterator<Item = Positions>,
-    ) -> Result<(), StructureSetError> {
+    ) -> Result<(), EditError> {
         let count = self.geometries.len();
         let positions = positions.into_iter().collect::<Vec<_>>();
         if positions.len() != count {
-            return Err(StructureSetError::GeometryCountMismatch(
-                LengthMismatch::new(Countable::Geometry, count, positions.len()),
-            ));
+            return Err(EditError::length_mismatch(LengthMismatch::new(
+                Countable::Geometry,
+                count,
+                positions.len(),
+            )));
         }
         let atoms = self.topology.atom_count();
         if let Some(values) = positions.iter().find(|values| values.len() != atoms) {
-            return Err(
-                StructureError::Positions(Box::new(DenseArrayError::CountMismatch(
-                    LengthMismatch::new(Countable::Row, atoms, values.len()),
-                )))
-                .into(),
-            );
+            return Err(EditError::invalid_geometry(EditError::length_mismatch(
+                LengthMismatch::new(Countable::Row, atoms, values.len()),
+            )));
         }
         for (geometry, positions) in self.geometries.iter_mut().zip(positions) {
             GeometryData::replace_positions(geometry.data_mut(), positions);
@@ -328,17 +316,14 @@ impl StructureSet {
     /// geometry's state. Ranges and strides can be written as
     /// `(start..end).step_by(stride)`; duplicates and reordering are
     /// allowed. Set properties are kept.
-    pub fn select(
-        &self,
-        indices: impl IntoIterator<Item = usize>,
-    ) -> Result<Self, StructureSetError> {
+    pub fn select(&self, indices: impl IntoIterator<Item = usize>) -> Result<Self, EditError> {
         let geometries = indices
             .into_iter()
             .map(|index| {
                 self.check_index(index)?;
                 Ok(self.geometries[index].clone())
             })
-            .collect::<Result<Vec<_>, StructureSetError>>()?;
+            .collect::<Result<Vec<_>, EditError>>()?;
         let mut kinds = ScalarKinds::default();
         for geometry in &geometries {
             kinds.add(geometry.properties().owner());
@@ -355,13 +340,14 @@ impl StructureSet {
     /// it, keeping each geometry's own fields: its time, step, and own
     /// properties, and the rows of the kept atoms. Set properties are
     /// dropped.
-    pub fn subset(&self, selection: &AtomSelection) -> Result<Self, StructureSetError> {
-        let (topology, map) = self.topology.subset(selection)?;
+    pub fn subset(&self, selection: &AtomSelection) -> Result<Self, EditError> {
+        let (topology, map) = self.topology.subset(selection).map_err(EditError::subset)?;
         let geometries = self
             .geometries
             .iter()
             .map(|geometry| geometry.remap(&map, &topology, &[]))
-            .collect::<Result<Vec<_>, StructureError>>()?;
+            .collect::<Result<Vec<_>, EditError>>()
+            .map_err(EditError::invalid_geometry)?;
         Ok(Self {
             topology: Arc::new(topology),
             geometries,
@@ -390,7 +376,7 @@ impl StructureSet {
     pub(crate) fn transform_geometries(
         &mut self,
         transforms: &[RigidTransform],
-    ) -> Result<(), StructureError> {
+    ) -> Result<(), EditError> {
         debug_assert_eq!(transforms.len(), self.len());
         let geometries = self
             .geometries
@@ -401,14 +387,14 @@ impl StructureSet {
                     geometry.data().transformed(*transform)?,
                 ))
             })
-            .collect::<Result<Vec<_>, StructureError>>()?;
+            .collect::<Result<Vec<_>, EditError>>()?;
         self.geometries = geometries;
         Ok(())
     }
 
-    fn check_index(&self, index: usize) -> Result<(), StructureSetError> {
+    fn check_index(&self, index: usize) -> Result<(), EditError> {
         if index >= self.len() {
-            return Err(StructureSetError::IndexOutOfRange(IndexOutOfRange::new(
+            return Err(EditError::index_out_of_range(IndexOutOfRange::new(
                 Countable::Geometry,
                 index,
                 self.len(),
@@ -417,8 +403,8 @@ impl StructureSet {
         Ok(())
     }
 
-    fn check_atom_count(&self, geometry: &Geometry) -> Result<(), StructureSetError> {
-        Ok(check_atom_count(geometry.atom_count(), &self.topology)?)
+    fn check_atom_count(&self, geometry: &Geometry) -> Result<(), EditError> {
+        check_atom_count(geometry.atom_count(), &self.topology).map_err(EditError::invalid_geometry)
     }
 
     /// Checks that the own properties of `geometry`, entering at `index` in
@@ -428,15 +414,15 @@ impl StructureSet {
         geometry: &Geometry,
         replacing: Option<&OwnerProperties>,
         index: usize,
-    ) -> Result<(), StructureSetError> {
+    ) -> Result<(), EditError> {
         match self
             .kinds
             .mismatch(geometry.properties().owner(), replacing)
         {
-            Some(key) => Err(StructureSetError::PropertyTypeMismatch {
-                key: key.clone(),
-                geometry: index,
-            }),
+            Some(key) => Err(EditError::geometry_property_type_mismatch(
+                key.clone(),
+                index,
+            )),
             None => Ok(()),
         }
     }

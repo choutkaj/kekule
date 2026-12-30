@@ -4,11 +4,16 @@
 //! left as found.
 use super::Placement;
 use crate::algorithms::tetrahedral_orientation_from_points;
-use crate::build::placement::{unit, PlacementError};
+use crate::build::placement::stereo_placement;
+use crate::build::placement::unit;
+use crate::diagnostics::AnalysisError;
 use crate::math::{Point3, Vector3};
 use crate::molecule::{StereoCarrier, TetrahedralOrientation};
 use crate::topology::editor::placement::StoredCenter;
 use crate::topology::AtomIndex;
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// Directions within this of a plane, as the sine of their angle to it,
 /// lie in it.
@@ -23,8 +28,12 @@ impl Placement<'_> {
         &self,
         atom: AtomIndex,
         point: impl Fn(AtomIndex) -> Point3,
-    ) -> Result<Option<StoredCenter>, PlacementError> {
-        let Some(stored) = self.topology.stored_center(atom)? else {
+    ) -> Result<Option<StoredCenter>, AnalysisError> {
+        let Some(stored) = self
+            .topology
+            .stored_center(atom)
+            .map_err(AnalysisError::edit)?
+        else {
             return Ok(None);
         };
         let found = configuration(&stored, point(atom), point, None);
@@ -43,13 +52,13 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::StereoPlacement`] when no direction realizes it.
+    /// [`AnalysisErrorKind::StereoPlacement`] when no direction realizes it.
     pub(super) fn realizing_directions(
         &self,
         atom: AtomIndex,
         directions: Vec<Vector3>,
         taken: StereoCarrier,
-    ) -> Result<Vec<Vector3>, PlacementError> {
+    ) -> Result<Vec<Vector3>, AnalysisError> {
         let point = |other: AtomIndex| self.point(other);
         let Some(stored) = self
             .center_to_realize(atom, point)?
@@ -74,7 +83,8 @@ impl Placement<'_> {
         }
         let neighbors = self
             .topology
-            .require_neighbors(atom)?
+            .require_neighbors(atom)
+            .map_err(AnalysisError::edit)?
             .map(point)
             .collect::<Vec<_>>();
         let mirrored = neighbor_plane(center, &neighbors)
@@ -87,7 +97,7 @@ impl Placement<'_> {
             })
             .unwrap_or_default();
         if mirrored.is_empty() {
-            return Err(PlacementError::StereoPlacement { atom });
+            return Err(stereo_placement(atom));
         }
         Ok(mirrored)
     }

@@ -4,7 +4,7 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 
-use crate::failure::{Cancellation, Cancelled};
+use crate::diagnostics::{Cancellation, Cancelled};
 
 use super::{Executor, ScopedThreads};
 

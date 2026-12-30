@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::{compute_ring_membership, ordered_atom_pair};
-use crate::diagnostics::{Capitalized, FormatError, LimitExceeded, Resource};
+use crate::diagnostics::{FormatError, LimitExceeded, Resource};
 use crate::io::write_policy::SMILES_WRITE;
 use crate::molecule::*;
 use crate::topology::{Molecule, Topology};
@@ -217,8 +217,8 @@ fn validate_isomeric_smiles_stereo(mol: Perceived<'_>) -> Result<(), FormatError
                 }
                 let implicit = mol.implicit_hydrogens(stereo.center).ok_or_else(|| {
                     SMILES_WRITE.missing_perception(format!(
-                        "{} has no hydrogen perception. Perceive the molecule first.",
-                        Capitalized(stereo.center)
+                        "Atom {} has no hydrogen perception. Perceive the molecule first.",
+                        stereo.center.index()
                     ))
                 })?;
                 if implicit != hydrogen_count {
@@ -302,8 +302,8 @@ fn validate_isomeric_double_bond_endpoint(
             {
                 return Err(SMILES_WRITE.unsupported(
                     format!(
-                        "SMILES cannot state the double-bond stereo of {focus_bond}. {} has no explicit single-bond substituent.",
-                        Capitalized(endpoint)
+                        "SMILES cannot state the double-bond stereo of {focus_bond}. Atom {} has no explicit single-bond substituent.",
+                        endpoint.index()
                     ),
                 ));
             }
@@ -449,8 +449,8 @@ impl SmilesStereoWriteContext {
                         .is_some()
                     {
                         return Err(SMILES_WRITE.unsupported(format!(
-                            "{} has more than one tetrahedral stereo element.",
-                            Capitalized(stereo.center)
+                            "Atom {} has more than one tetrahedral stereo element.",
+                            stereo.center.index()
                         )));
                     }
                 }
@@ -1607,8 +1607,8 @@ fn smiles_atom_with_style_and_chirality(
     };
     if atom.hydrogens.is_inferred() && perceived_hydrogens.is_none() && written.starts_with('[') {
         return Err(SMILES_WRITE.missing_perception(format!(
-            "{} has no hydrogen perception. Perceive the molecule first.",
-            Capitalized(atom_id)
+            "Atom {} has no hydrogen perception. Perceive the molecule first.",
+            atom_id.index()
         )));
     }
     if written.starts_with('[') {

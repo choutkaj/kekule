@@ -3,7 +3,7 @@
 //! component templates, polymer and branch linkage, and, for residues nothing
 //! else covers, covalent radii.
 use crate::cif::{structure_error, MmcifBlock, MmcifCategory};
-use crate::diagnostics::{Cancellation, DiagnosticKind, FormatError};
+use crate::diagnostics::{Cancellation, ChemistryErrorKind, DiagnosticKind, FormatError};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::within_bonding_distance;
@@ -12,8 +12,7 @@ use crate::algorithms::{
     MetalBondReading,
 };
 use crate::bond_orders::{
-    assign_sites, hydrogen_declaration, kept_valence, BondOrderError, BondOrderOptions, SiteAtom,
-    SiteBond,
+    assign_sites, hydrogen_declaration, kept_valence, BondOrderOptions, SiteAtom, SiteBond,
 };
 use crate::ccd::{
     Component, ComponentBond as TemplateBond, ComponentLinking, DictionaryCharges, LoadedTemplates,
@@ -962,8 +961,8 @@ impl<'r> Resolver<'r, '_> {
             }
         }
         let assignment = assign_sites(&atoms, &bonds, &BondOrderOptions::default()).map_err(
-            |error| match error {
-                BondOrderError::SearchLimit(limit) => structure_error(
+            |error| match error.kind() {
+                ChemistryErrorKind::Limit(limit) => structure_error(
                     DiagnosticKind::Limit,
                     residue.sites.first().map(|site| site.line),
                     format!(
@@ -971,8 +970,8 @@ impl<'r> Resolver<'r, '_> {
                         residue.key.component_id
                     ),
                 )
-                .exceeding(limit),
-                other => graph_error(other),
+                .exceeding(*limit),
+                _ => graph_error(error),
             },
         )?;
         let mut valence = vec![0_usize; atoms.len()];

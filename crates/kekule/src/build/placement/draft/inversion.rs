@@ -1,11 +1,18 @@
 //! Inverting a stereocenter or a double bond by moving its smaller side.
+use crate::build::placement::{
+    degenerate_neighbors, no_movable_branches, not_double_bond, ring_bond,
+};
 use std::collections::BTreeSet;
 
 use super::Placement;
-use crate::build::placement::{unit, PlacementError};
+use crate::build::placement::unit;
+use crate::diagnostics::AnalysisError;
 use crate::math::{Point3, Vector3};
 use crate::molecule::BondOrder;
 use crate::topology::{AtomIndex, BondIndex};
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 /// Bond directions whose bisector is shorter than this, as a fraction of a
 /// unit direction, lie on one line.
@@ -25,17 +32,22 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::Edit`] for an invalid handle,
-    /// [`PlacementError::NoMovableBranches`] when fewer than two branches
+    /// [`AnalysisErrorKind::Edit`] for an invalid handle,
+    /// [`AnalysisErrorKind::NoMovableBranches`] when fewer than two branches
     /// leave the center outside a ring, and
-    /// [`PlacementError::DegenerateGeometry`] when the two branches' bonds
+    /// [`AnalysisErrorKind::DegenerateNeighbors`] when the two branches' bonds
     /// lie on one line. The draft is unchanged on error.
     pub fn invert_stereocenter(
         &mut self,
         atom: AtomIndex,
-    ) -> Result<Vec<AtomIndex>, PlacementError> {
+    ) -> Result<Vec<AtomIndex>, AnalysisError> {
         let mut branches = Vec::new();
-        for neighbor in self.topology.require_neighbors(atom)?.collect::<Vec<_>>() {
+        for neighbor in self
+            .topology
+            .require_neighbors(atom)
+            .map_err(AnalysisError::edit)?
+            .collect::<Vec<_>>()
+        {
             if let Some(branch) = self.side(neighbor, atom) {
                 branches.push((neighbor, branch));
             }
@@ -43,7 +55,7 @@ impl Placement<'_> {
         // A stable sort keeps neighbor order among branches alike.
         branches.sort_by_key(|(_, branch)| branch.len());
         let [(first, a), (second, b), ..] = &branches[..] else {
-            return Err(PlacementError::NoMovableBranches { atom });
+            return Err(no_movable_branches(atom));
         };
         let center = self.point(atom);
         let direction = |other: AtomIndex| unit(self.point(other) - center);
@@ -51,9 +63,11 @@ impl Placement<'_> {
             (Some(a), Some(b)) if (a + b).norm() >= COLLINEAR => unit(a + b),
             _ => None,
         }
-        .ok_or(PlacementError::DegenerateGeometry { atom })?;
+        .ok_or_else(|| degenerate_neighbors(atom))?;
         let moved = a.union(b).copied().collect::<Vec<_>>();
-        self.topology.invert_stored_stereo(Ok(atom))?;
+        self.topology
+            .invert_stored_stereo(Ok(atom))
+            .map_err(AnalysisError::edit)?;
         self.half_turn(&moved, center, axis);
         Ok(moved)
     }
@@ -71,22 +85,22 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// [`PlacementError::Edit`] for an invalid handle,
-    /// [`PlacementError::NotDoubleBond`] for a bond of another order,
-    /// [`PlacementError::RingBond`] for a bond in a ring, whose sides cannot
-    /// move alone, and [`PlacementError::DegenerateGeometry`] when its
+    /// [`AnalysisErrorKind::Edit`] for an invalid handle,
+    /// [`AnalysisErrorKind::NotDoubleBond`] for a bond of another order,
+    /// [`AnalysisErrorKind::RingBond`] for a bond in a ring, whose sides cannot
+    /// move alone, and [`AnalysisErrorKind::DegenerateNeighbors`] when its
     /// endpoints coincide. The draft is unchanged on error.
-    pub fn flip_double_bond(&mut self, bond: BondIndex) -> Result<Vec<AtomIndex>, PlacementError> {
-        let edit = self.topology.require_bond(bond)?;
+    pub fn flip_double_bond(&mut self, bond: BondIndex) -> Result<Vec<AtomIndex>, AnalysisError> {
+        let edit = self
+            .topology
+            .require_bond(bond)
+            .map_err(AnalysisError::edit)?;
         if edit.order != BondOrder::Double {
-            return Err(PlacementError::NotDoubleBond {
-                bond,
-                order: edit.order,
-            });
+            return Err(not_double_bond(bond, edit.order));
         }
         let (a, b) = edit.endpoints();
         let (Some(first), Some(second)) = (self.side(a, b), self.side(b, a)) else {
-            return Err(PlacementError::RingBond { bond });
+            return Err(ring_bond(bond));
         };
         let (end, other, mut moved) = if first.len() < second.len() {
             (a, b, first)
@@ -95,10 +109,11 @@ impl Placement<'_> {
         };
         moved.remove(&end);
         let origin = self.point(end);
-        let axis = unit(origin - self.point(other))
-            .ok_or(PlacementError::DegenerateGeometry { atom: end })?;
+        let axis = unit(origin - self.point(other)).ok_or_else(|| degenerate_neighbors(end))?;
         let moved = moved.into_iter().collect::<Vec<_>>();
-        self.topology.invert_stored_stereo(Err(bond))?;
+        self.topology
+            .invert_stored_stereo(Err(bond))
+            .map_err(AnalysisError::edit)?;
         self.half_turn(&moved, origin, axis);
         Ok(moved)
     }

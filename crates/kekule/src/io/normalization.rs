@@ -2,14 +2,15 @@
 //! that readers apply to their drafts before finishing them.
 use std::collections::BTreeSet;
 
+use crate::diagnostics::{ChemistryError, EditError};
 use crate::molecule::{StereoElement, StereoElementId, StereoElementKind};
-use crate::perception::aromaticity::{localize_aromatic_bonds, AromaticLocalizationError};
+use crate::perception::aromaticity::localize_aromatic_bonds;
 use crate::stereo::cleanup::plan_stereo_cleanup;
 use crate::stereo::marks::{
-    keeps_source_stereo, stereo_from_marks, AtomPositionSource, BondMark, MarkError, MarkIssue,
-    MarkWarning, MarkedStereo,
+    could_not_create_stereo_element, keeps_source_stereo, stereo_from_marks, AtomPositionSource,
+    BondMark, MarkWarning, MarkedStereo,
 };
-use crate::topology::{BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
+use crate::topology::{BondIndex, EditMap, Topology, TopologyEditor};
 
 /// What publication did beyond canonicalizing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,7 +27,7 @@ pub(crate) fn canonicalize_molecule_for_publication(
     molecule: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
     source_stereo: &[BondMark],
-) -> Result<NormalizationReport, MarkError> {
+) -> Result<NormalizationReport, ChemistryError> {
     molecule.normalize_oxohalogens();
     normalize_source_stereo(molecule, geometry, source_stereo)
 }
@@ -37,16 +38,14 @@ pub(crate) fn normalize_source_stereo(
     editor: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
     marks: &[BondMark],
-) -> Result<NormalizationReport, MarkError> {
+) -> Result<NormalizationReport, ChemistryError> {
     let working = working_topology(editor);
     let MarkedStereo { elements, warnings } = stereo_from_marks(working, geometry, marks)?;
     let mut created_stereo_elements = Vec::with_capacity(elements.len());
     for element in elements {
         let id = editor
             .add_stereo_element(element)
-            .map_err(|error| MarkError {
-                issues: vec![MarkIssue::CouldNotCreateStereoElement(error)],
-            })?;
+            .map_err(could_not_create_stereo_element)?;
         created_stereo_elements.push(id);
     }
     // Each element was checked against the valid stereo before it.
@@ -69,9 +68,7 @@ pub(crate) fn working_topology(editor: &mut TopologyEditor) -> &Topology {
 
 /// Finishes a reader's draft. A reader drops the draft on failure, so it
 /// prunes ineligible stereo in place first, which spares `finish` a copy.
-pub(crate) fn finish_draft(
-    mut editor: TopologyEditor,
-) -> Result<(Topology, EditMap), TopologyEditError> {
+pub(crate) fn finish_draft(mut editor: TopologyEditor) -> Result<(Topology, EditMap), EditError> {
     editor.prune_ineligible_stereo();
     editor.finish().map_err(|error| error.into_parts().0)
 }
@@ -81,7 +78,7 @@ pub(crate) fn finish_draft(
 pub(crate) fn localize_source_aromatic_bonds(
     editor: &mut TopologyEditor,
     aromatic_bonds: &BTreeSet<BondIndex>,
-) -> Result<(), AromaticLocalizationError> {
+) -> Result<(), ChemistryError> {
     if aromatic_bonds.is_empty() {
         return Ok(());
     }

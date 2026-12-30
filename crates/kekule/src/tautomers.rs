@@ -57,7 +57,6 @@ mod score;
 mod set;
 mod transforms;
 
-pub use error::TautomerError;
 pub use options::TautomerOptions;
 pub use set::{
     canonical_tautomer, enumerate_tautomers, enumerate_tautomers_with, CanonicalTautomer,

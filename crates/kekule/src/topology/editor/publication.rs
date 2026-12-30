@@ -1,11 +1,12 @@
 //! Publication of a draft as a [`Topology`], and the canonical oxohalogen
 //! representation it requires.
+use crate::diagnostics::EditError;
 use crate::draft::{Draft, DraftError};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{Atom, BondOrder};
 
 use super::super::graph::Graph;
-use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
+use super::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 
 impl TopologyEditor {
     /// Validates the draft and publishes it with dense indices, after
@@ -38,10 +39,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::HydrogenDeficit`] while an atom owes hydrogens,
-    /// [`TopologyEditError::InvalidStereo`] for inconsistent stereo, and
-    /// [`TopologyEditError::UnnormalizedOxohalogen`].
-    pub fn finish(self) -> Result<(Topology, EditMap), DraftError<Self, TopologyEditError>> {
+    /// [`EditErrorKind::HydrogenDeficit`](crate::diagnostics::EditErrorKind::HydrogenDeficit) while an atom owes hydrogens,
+    /// [`EditErrorKind::InvalidStereo`](crate::diagnostics::EditErrorKind::InvalidStereo) for inconsistent stereo, and
+    /// [`EditErrorKind::UnnormalizedOxohalogen`](crate::diagnostics::EditErrorKind::UnnormalizedOxohalogen).
+    pub fn finish(self) -> Result<(Topology, EditMap), DraftError<Self, EditError>> {
         self.attempt()
     }
 
@@ -52,13 +53,13 @@ impl TopologyEditor {
     /// # Errors
     ///
     /// As [`Self::finish`].
-    pub fn validate(&self) -> Result<(), TopologyEditError> {
+    pub fn validate(&self) -> Result<(), EditError> {
         self.check()
     }
 
     /// [`Self::finish`] for internal callers, which drop the draft on
     /// failure.
-    pub(crate) fn publish(mut self) -> Result<(Topology, EditMap), TopologyEditError> {
+    pub(crate) fn publish(mut self) -> Result<(Topology, EditMap), EditError> {
         self.prune_ineligible_stereo();
         self.check()?;
         Ok(self.publish_validated())
@@ -73,8 +74,9 @@ impl TopologyEditor {
     /// silently.
     ///
     /// ```
+    /// use kekule::diagnostics::{EditError, EditErrorKind};
     /// use kekule::molecule::{Atom, BondOrder, Element};
-    /// use kekule::topology::{TopologyEditError, TopologyEditor};
+    /// use kekule::topology::TopologyEditor;
     /// let mut editor = TopologyEditor::new();
     /// let chlorine = editor.add_atom(Atom::new(Element::from_symbol("Cl").unwrap()))?;
     /// for order in [BondOrder::Single, BondOrder::Double, BondOrder::Double, BondOrder::Double] {
@@ -82,8 +84,8 @@ impl TopologyEditor {
     ///     editor.add_bond(chlorine, oxygen, order)?;
     /// }
     /// assert!(matches!(
-    ///     editor.validate(),
-    ///     Err(TopologyEditError::UnnormalizedOxohalogen { .. })
+    ///     editor.validate().as_ref().map_err(EditError::kind),
+    ///     Err(EditErrorKind::UnnormalizedOxohalogen { .. })
     /// ));
     /// assert_eq!(editor.normalize_oxohalogens(), [chlorine]);
     /// let (perchlorate, _) = editor.finish()?;
@@ -135,13 +137,13 @@ impl TopologyEditor {
 // instead of publishing a copy.
 impl Draft for TopologyEditor {
     type Published = (Topology, EditMap);
-    type Error = TopologyEditError;
+    type Error = EditError;
 
-    fn into_published(self) -> Result<(Topology, EditMap), TopologyEditError> {
+    fn into_published(self) -> Result<(Topology, EditMap), EditError> {
         self.publish()
     }
 
-    fn check(&self) -> Result<(), TopologyEditError> {
+    fn check(&self) -> Result<(), EditError> {
         if self.stereo_check_changes() {
             let mut pruned = self.clone();
             pruned.prune_ineligible_stereo();
@@ -150,15 +152,15 @@ impl Draft for TopologyEditor {
         self.debug_assert_storage();
         self.check_hydrogen_deficits()?;
         if let Some(issue) = self.stereo_violations().into_iter().next() {
-            return Err(TopologyEditError::invalid_stereo(issue));
+            return Err(EditError::invalid_stereo(issue));
         }
         if let Some(atom) = unnormalized_oxohalogens(&self.graph).first() {
-            return Err(TopologyEditError::UnnormalizedOxohalogen { atom: *atom });
+            return Err(EditError::unnormalized_oxohalogen(*atom));
         }
         Ok(())
     }
 
-    fn attempt(self) -> Result<(Topology, EditMap), DraftError<Self, TopologyEditError>> {
+    fn attempt(self) -> Result<(Topology, EditMap), DraftError<Self, EditError>> {
         // Pruning changes the draft, so a failed attempt prunes a copy and
         // returns the draft as it was, its pending recheck included.
         if self.has_pending_stereo_recheck() {

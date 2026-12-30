@@ -1,7 +1,7 @@
 //! What the validator of represented stereo reports.
 use std::fmt;
 
-use crate::failure::Capitalized;
+use crate::diagnostics::{EditError, EditErrorKind};
 use crate::molecule::{BondOrder, StereoElementId, StereoGroupId};
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -278,14 +278,12 @@ impl fmt::Display for StereoViolation {
         match self {
             Self::DuplicateStereoFocus { element, previous } => write!(
                 f,
-                "{} and {previous} describe the same focus.",
-                Capitalized(element)
-            ),
+                "Stereo element {} and {previous} describe the same focus.", element.index()),
             Self::MissingStereoAtom { element, atom } => {
-                write!(f, "{} names a missing {atom}.", Capitalized(element))
+                write!(f, "Stereo element {} names a missing {atom}.", element.index())
             }
             Self::MissingStereoBond { element, bond } => {
-                write!(f, "{} names a missing {bond}.", Capitalized(element))
+                write!(f, "Stereo element {} names a missing {bond}.", element.index())
             }
             Self::InvalidTetrahedralCarrierCount {
                 element,
@@ -293,36 +291,28 @@ impl fmt::Display for StereoViolation {
                 carrier_count,
             } => write!(
                 f,
-                "{} at {center} has {carrier_count} carriers. A tetrahedral center needs four.",
-                Capitalized(element)
-            ),
+                "Stereo element {} at {center} has {carrier_count} carriers. A tetrahedral center needs four.", element.index()),
             Self::DuplicateTetrahedralCarrier {
                 element,
                 center,
                 carrier,
             } => write!(
                 f,
-                "{} at {center} lists {carrier} twice.",
-                Capitalized(element)
-            ),
+                "Stereo element {} at {center} lists {carrier} twice.", element.index()),
             Self::UnrepresentedTetrahedralNeighbor {
                 element,
                 center,
                 neighbor,
             } => write!(
                 f,
-                "{} at {center} omits its bonded neighbor {neighbor}.",
-                Capitalized(element)
-            ),
+                "Stereo element {} at {center} omits its bonded neighbor {neighbor}.", element.index()),
             Self::TetrahedralCarrierNotAdjacent {
                 element,
                 center,
                 carrier,
             } => write!(
                 f,
-                "{} lists {carrier} as a carrier. It is not bonded to {center}.",
-                Capitalized(element)
-            ),
+                "Stereo element {} lists {carrier} as a carrier. It is not bonded to {center}.", element.index()),
             Self::InvalidDoubleBondOrder {
                 element,
                 bond,
@@ -346,18 +336,14 @@ impl fmt::Display for StereoViolation {
                 carrier,
             } => write!(
                 f,
-                "{} lists {carrier} as a carrier of {endpoint}. It is part of the double bond or cumulene.",
-                Capitalized(element)
-            ),
+                "Stereo element {} lists {carrier} as a carrier of {endpoint}. It is part of the double bond or cumulene.", element.index()),
             Self::DoubleBondCarrierNotAdjacent {
                 element,
                 endpoint,
                 carrier,
             } => write!(
                 f,
-                "{} lists {carrier} as a carrier. It is not bonded to {endpoint}.",
-                Capitalized(element)
-            ),
+                "Stereo element {} lists {carrier} as a carrier. It is not bonded to {endpoint}.", element.index()),
             Self::ImplicitHydrogenCarrierMismatch {
                 element,
                 atom,
@@ -372,9 +358,7 @@ impl fmt::Display for StereoViolation {
                 carrier,
             } => write!(
                 f,
-                "{} cannot use {carrier} as a carrier of {endpoint}. Double-bond carriers are atoms or implicit hydrogens.",
-                Capitalized(element)
-            ),
+                "Stereo element {} cannot use {carrier} as a carrier of {endpoint}. Double-bond carriers are atoms or implicit hydrogens.", element.index()),
             Self::DoubleBondEndpointOvercoordinated {
                 element,
                 endpoint,
@@ -398,18 +382,14 @@ impl fmt::Display for StereoViolation {
                 carrier,
             } => write!(
                 f,
-                "{} cannot use {carrier} as a carrier of {end}. Allene carriers are atoms or implicit hydrogens.",
-                Capitalized(element)
-            ),
+                "Stereo element {} cannot use {carrier} as a carrier of {end}. Allene carriers are atoms or implicit hydrogens.", element.index()),
             Self::AlleneCarrierNotAdjacent {
                 element,
                 end,
                 carrier,
             } => write!(
                 f,
-                "{} lists {carrier} as a carrier. It is not a substituent of {end}.",
-                Capitalized(element)
-            ),
+                "Stereo element {} lists {carrier} as a carrier. It is not a substituent of {end}.", element.index()),
             Self::AlleneEndOvercoordinated {
                 element,
                 end,
@@ -424,27 +404,21 @@ impl fmt::Display for StereoViolation {
                 carrier,
             } => write!(
                 f,
-                "{} lists {carrier} as a carrier. It is an endpoint of the axis {axis}.",
-                Capitalized(element)
-            ),
+                "Stereo element {} lists {carrier} as a carrier. It is an endpoint of the axis {axis}.", element.index()),
             Self::AxisCarrierNotAdjacent {
                 element,
                 axis,
                 carrier,
             } => write!(
                 f,
-                "{} lists {carrier} as a carrier. It is not bonded to exactly one endpoint of the axis {axis}.",
-                Capitalized(element)
-            ),
+                "Stereo element {} lists {carrier} as a carrier. It is not bonded to exactly one endpoint of the axis {axis}.", element.index()),
             Self::UnsupportedAxisCarrier {
                 element,
                 axis,
                 carrier,
             } => write!(
                 f,
-                "{} cannot use {carrier} as a carrier of the axis {axis}. Axis carriers are atoms.",
-                Capitalized(element)
-            ),
+                "Stereo element {} cannot use {carrier} as a carrier of the axis {axis}. Axis carriers are atoms.", element.index()),
             Self::AxisCarrierEndpointMismatch { element, axis } => write!(
                 f,
                 "The carriers of {element} are not one at each endpoint of the axis {axis}."
@@ -462,56 +436,36 @@ impl fmt::Display for StereoViolation {
                 "The stereo group of {element} changed outside a stereo group edit."
             ),
             Self::MissingStereoGroup { element, group } => {
-                write!(f, "{} names a missing {group}.", Capitalized(element))
+                write!(f, "Stereo element {} names a missing {group}.", element.index())
             }
             Self::EmptyStereoGroup { group } => {
-                write!(f, "{} has no members.", Capitalized(group))
+                write!(f, "Stereo group {} has no members.", group.index())
             }
             Self::DuplicateStereoGroupMember { group, element } => {
-                write!(f, "{} lists {element} twice.", Capitalized(group))
+                write!(f, "Stereo group {} lists {element} twice.", group.index())
             }
             Self::MissingStereoGroupMember { group, element } => {
-                write!(f, "{} lists a missing {element}.", Capitalized(group))
+                write!(f, "Stereo group {} lists a missing {element}.", group.index())
             }
             Self::InconsistentStereoGroupMembership { group, element } => write!(
                 f,
-                "{} and {element} disagree about membership.",
-                Capitalized(group)
-            ),
+                "Stereo group {} and {element} disagree about membership.", group.index()),
             Self::StereoElementAlreadyGrouped { element, group } => write!(
                 f,
-                "{} already belongs to {group}.",
-                Capitalized(element)
-            ),
+                "Stereo element {} already belongs to {group}.", element.index()),
         }
     }
 }
 
-/// The molecule's represented stereo elements and groups are inconsistent.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StereoValidationError {
-    pub(crate) violations: Vec<StereoViolation>,
-}
-
-impl StereoValidationError {
-    pub(crate) const fn new(violations: Vec<StereoViolation>) -> Self {
-        Self { violations }
-    }
-
-    /// Every violation found.
-    pub fn violations(&self) -> &[StereoViolation] {
-        &self.violations
+impl EditError {
+    /// The molecule's represented stereo elements and groups are
+    /// inconsistent in every way `violations` lists. The message writes the
+    /// first violation; the kind holds them all.
+    pub(crate) fn stereo_validation(violations: Vec<StereoViolation>) -> Self {
+        let message = match violations.first() {
+            None => "The represented stereo is invalid.".to_owned(),
+            Some(issue) => issue.to_string(),
+        };
+        Self::new(EditErrorKind::InvalidStereo(violations), message)
     }
 }
-
-/// Writes the first violation; [`Self::violations`] holds them all.
-impl fmt::Display for StereoValidationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.violations.first() {
-            None => formatter.write_str("The represented stereo is invalid."),
-            Some(issue) => write!(formatter, "{issue}"),
-        }
-    }
-}
-
-impl std::error::Error for StereoValidationError {}

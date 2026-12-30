@@ -13,19 +13,21 @@ use std::sync::{Arc, OnceLock};
 use kekule::alignment::RmsfResult;
 use kekule::alignment::{
     self, aligned_rmsd, fitted_rmsd, fitted_rmsd_with, rmsd, superpose, AlignedRmsdOptions,
-    AlignmentError, AlignmentGeometry, AlignmentOptions, Geometries, Pair, Weighting,
+    AlignmentGeometry, AlignmentOptions, Geometries, Pair, Weighting,
 };
-use kekule::clustering::{AllPairs, Clustering, ClusteringError, Cut, DistanceMatrix, Linkage};
-use kekule::diagnostics::Cancellation;
+use kekule::clustering::{AllPairs, Clustering, Cut, DistanceMatrix, Linkage};
+use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, Cancellation, GeometryErrorKind};
 use kekule::interactions::{ContactOccupancyResult, GroupContactOccupancyResult};
 use kekule::math::{Matrix3, Point3, RigidTransform, Vector3};
 use kekule::parallel::{Progress, Run, ScopedThreads};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit, PropertyValue};
-use kekule::structure::{
-    Geometry, LogWeightError, ObservationError, Positions, Structure, StructureSet, Velocities,
-};
+use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, Time};
+
+use crate::errors::{
+    analysis_kind, fit_failure, geometry_kind, item_cause, item_failure, pair_rmsd_failure,
+};
 
 const ATOMS: usize = 6;
 
@@ -657,27 +659,27 @@ fn structure_set_alignments_match_each_geometry_fitted_alone() {
         // A reference out of range changes nothing.
         let mut set = fixture.clone();
         let case = AlignmentCase::new(&set.shared_topology());
-        let out_of_range = AlignmentError::ReferenceOutOfRange(IndexOutOfRange::new(
+        let out_of_range = AnalysisErrorKind::IndexOutOfRange(IndexOutOfRange::new(
             Countable::Structure,
             9,
             fixture.len(),
         ));
         assert_eq!(
-            rmsd(Geometries::new(&set, 9), &case.fit, case.options()),
-            Err(out_of_range.clone())
+            analysis_kind(rmsd(Geometries::new(&set, 9), &case.fit, case.options())),
+            out_of_range.clone()
         );
         assert_eq!(
-            aligned_rmsd(
+            analysis_kind(aligned_rmsd(
                 Geometries::new(&set, 9),
                 &case.fit,
                 &case.measured,
                 case.aligned()
-            ),
-            Err(out_of_range.clone())
+            )),
+            out_of_range.clone()
         );
         assert_eq!(
-            superpose(&mut set, 9, &case.fit, case.options()),
-            Err(out_of_range)
+            analysis_kind(superpose(&mut set, 9, &case.fit, case.options())),
+            out_of_range
         );
         assert_eq!(geometries(&set), geometries(&fixture));
     }
@@ -704,13 +706,10 @@ fn structure_set_alignment_covers_every_geometry_and_keeps_the_times() {
         .unwrap();
     let before = geometries(&broken);
     assert_eq!(
-        superpose(&mut broken, 6, &atoms, Default::default()),
-        Err(AlignmentError::Item {
-            index: 0,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Reference,
-            }),
-        })
+        item_failure(superpose(&mut broken, 6, &atoms, Default::default()), 0).kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Reference,
+        }
     );
     assert_eq!(geometries(&broken), before);
 }
@@ -743,12 +742,11 @@ fn set_statistics_weigh_every_geometry_or_their_samples() {
     equal.check(&set, &probabilities(&(0..8).collect::<Vec<_>>(), &[1.0; 8]));
     // Weights of another set are refused.
     assert_eq!(
-        set.rmsf(&all(set.shared_topology()), Some(&[Some(0.0); 3]))
-            .unwrap_err(),
-        ObservationError::LogWeights(LogWeightError::CountMismatch {
+        geometry_kind(set.rmsf(&all(set.shared_topology()), Some(&[Some(0.0); 3]))),
+        GeometryErrorKind::LogWeightCount {
             geometries: 8,
             log_weights: 3
-        })
+        }
     );
 
     // So does a trajectory, whatever its order and velocities.
@@ -760,12 +758,12 @@ fn set_statistics_weigh_every_geometry_or_their_samples() {
 
     let empty = StructureSet::new(self::topology());
     assert_eq!(
-        empty.rmsf(&all(empty.shared_topology()), None).unwrap_err(),
-        ObservationError::NoObservations
+        geometry_kind(empty.rmsf(&all(empty.shared_topology()), None)),
+        GeometryErrorKind::NoObservations
     );
     assert!(matches!(
-        set.rmsf(&all(another_topology()), None),
-        Err(ObservationError::Selection(_))
+        geometry_kind(set.rmsf(&all(another_topology()), None)),
+        GeometryErrorKind::InvalidSelection
     ));
 }
 
@@ -921,7 +919,7 @@ impl Clustered<'_> {
         }
     }
 
-    fn by_radius(&self, radius: f64, atoms: &AtomSelection) -> Result<Grouped, ClusteringError> {
+    fn by_radius(&self, radius: f64, atoms: &AtomSelection) -> Result<Grouped, AnalysisError> {
         self.set
             .cluster_by_radius(
                 Length::from_nm(radius),
@@ -952,7 +950,7 @@ impl Clustered<'_> {
         &self,
         matrix: &DistanceMatrix,
         clusters: usize,
-    ) -> Result<Grouped, ClusteringError> {
+    ) -> Result<Grouped, AnalysisError> {
         self.set
             .cluster_k_medoids(matrix, self.weights, clusters)
             .map(|clustering| self.grouped(&clustering))
@@ -1198,11 +1196,11 @@ fn structure_set_clusterings_follow_their_definitions() {
     )
     .unwrap();
     assert_eq!(
-        set.cluster_k_medoids(&matrix, Some(&weights), 0),
-        Err(ClusteringError::InvalidClusterCount {
+        analysis_kind(set.cluster_k_medoids(&matrix, Some(&weights), 0)),
+        AnalysisErrorKind::InvalidClusterCount {
             requested: 0,
             members: 8
-        })
+        }
     );
     let smaller = set.select(0..3).unwrap();
     let mismatch = smaller.cluster_hierarchical(
@@ -1212,11 +1210,11 @@ fn structure_set_clusterings_follow_their_definitions() {
         Cut::Count(1),
     );
     assert_eq!(
-        mismatch,
-        Err(ClusteringError::MatrixMismatch {
+        analysis_kind(mismatch.clone()),
+        AnalysisErrorKind::MatrixMismatch {
             expected: 3,
             actual: 8
-        })
+        }
     );
     assert_eq!(
         mismatch.unwrap_err().to_string(),
@@ -1334,18 +1332,19 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     // A failing sample is named by its geometry index.
     let broken = broken(&[4, 5]);
     assert_eq!(
-        fitted_rmsd(
-            AllPairs::new(&broken).indices(samples(&weights)),
-            &atoms,
-            Default::default()
-        ),
-        Err(ClusteringError::PairRmsd {
-            first: 2,
-            second: 5,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Reference,
-            }),
-        })
+        pair_rmsd_failure(
+            fitted_rmsd(
+                AllPairs::new(&broken).indices(samples(&weights)),
+                &atoms,
+                Default::default()
+            ),
+            2,
+            5
+        )
+        .kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Reference,
+        }
     );
     assert_eq!(
         fitted_rmsd(
@@ -1360,18 +1359,19 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     // The heaviest sample, geometry 5, leads; geometry 3, visited next, fails
     // to fit onto it.
     assert_eq!(
-        broken.cluster_by_radius(
-            Length::from_nm(0.05),
-            &atoms,
-            Some(&weights),
-            Default::default()
-        ),
-        Err(ClusteringError::Alignment(Box::new(AlignmentError::Item {
-            index: 3,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Reference,
-            }),
-        })))
+        item_cause(
+            &fit_failure(broken.cluster_by_radius(
+                Length::from_nm(0.05),
+                &atoms,
+                Some(&weights),
+                Default::default()
+            )),
+            3
+        )
+        .kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Reference,
+        }
     );
 }
 
@@ -1419,17 +1419,23 @@ fn weighted_clustering_runs_on_threads_report_progress_and_cancel() {
     let cancellation = Cancellation::new(|| true);
     let cancelled = Run::default().with_cancellation(&cancellation);
     assert!(matches!(
-        fitted_rmsd_with(
+        analysis_kind(fitted_rmsd_with(
             AllPairs::new(&set).indices(members.clone()),
             &atoms,
             Default::default(),
             cancelled
-        ),
-        Err(ClusteringError::Cancelled(_))
+        )),
+        AnalysisErrorKind::Cancelled
     ));
     assert!(matches!(
-        set.cluster_by_radius_with(radius, &atoms, weights, Default::default(), cancelled),
-        Err(ClusteringError::Cancelled(_))
+        analysis_kind(set.cluster_by_radius_with(
+            radius,
+            &atoms,
+            weights,
+            Default::default(),
+            cancelled
+        )),
+        AnalysisErrorKind::Cancelled
     ));
 }
 

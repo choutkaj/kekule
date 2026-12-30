@@ -1,18 +1,16 @@
 use crate::openff::{
-    error::{article, atom_list, capitalized, counted},
     offxml::{parameter_name, ForceField, Rule, Sourced},
     parameters::*,
-    ChargeAssignment, LibraryCharges, OpenffError, OpenffErrorKind, Result, NAGL,
+    ChargeAssignment, LibraryCharges, Result, NAGL,
 };
+use crate::{ForceFieldError, ForceFieldErrorKind};
 use kekule::perception::{Perceived, Perception};
 use kekule::{
     charges::{ChargeModel, PartialCharges},
+    diagnostics::{ChemistryError, ChemistryErrorKind},
     perception::aromaticity::{self, AromaticityModel, AromaticityOptions},
-    perception::{prepare, PreparationError, PreparationPolicy},
-    substructure::{
-        PreparedTarget, SubstructureMatchError, SubstructureMatchOptions, TaggedMatchError,
-        TaggedQuery, TupleMode,
-    },
+    perception::{prepare, PreparationPolicy},
+    substructure::{PreparedTarget, SubstructureMatchOptions, TaggedQuery, TupleMode},
     topology::{AtomIndex, Molecule, RepeatedSeparation, Topology},
 };
 
@@ -70,12 +68,16 @@ fn prepared(molecule: Molecule<'_>) -> Result<(Topology, Perception)> {
         radicals_rejected: true,
         ..PreparationPolicy::default()
     };
-    prepare(molecule, policy).map_err(|error| match error {
-        PreparationError::ImplicitHydrogens(_) | PreparationError::Radicals(_) => {
-            let atoms = error.atoms().to_vec();
-            OpenffError::new(OpenffErrorKind::UnsupportedMolecule, &error).with_atoms(atoms)
-        }
-        _ => OpenffError::chemistry("Cannot prepare the molecule.", error),
+    prepare(molecule, policy).map_err(|error| {
+        let atoms = match error.kind() {
+            ChemistryErrorKind::ImplicitHydrogens(atoms) | ChemistryErrorKind::Radicals(atoms) => {
+                atoms.to_vec()
+            }
+            _ => return ForceFieldError::chemistry("Cannot prepare the molecule.", error),
+        };
+        // The failure displays transparently; these kinds have no cause, so
+        // neither has the wrapper.
+        ForceFieldError::new(ForceFieldErrorKind::UnsupportedMolecule, &error).with_atoms(atoms)
     })
 }
 
@@ -83,23 +85,19 @@ fn prepared(molecule: Molecule<'_>) -> Result<(Topology, Perception)> {
 /// `parameter "b1"`: invalid tags are a force-field defect, an exceeded
 /// search bound a resource limit, and anything else an underlying matching
 /// failure.
-pub(crate) fn matching(pattern: &str, error: TaggedMatchError) -> OpenffError {
-    let (kind, limit) = match error {
-        TaggedMatchError::Match(SubstructureMatchError::LimitExceeded { limit, .. }) => {
-            (OpenffErrorKind::ResourceLimit, Some(limit))
-        }
-        TaggedMatchError::Match(_) => (OpenffErrorKind::Chemistry, None),
-        _ => (OpenffErrorKind::ForceField, None),
+pub(crate) fn matching(pattern: &str, error: ChemistryError) -> ForceFieldError {
+    let kind = match error.kind() {
+        ChemistryErrorKind::SubstructureLimit { limit, .. } => ForceFieldErrorKind::Limit(*limit),
+        ChemistryErrorKind::MissingTags
+        | ChemistryErrorKind::ZeroTag
+        | ChemistryErrorKind::DuplicateTag(_) => ForceFieldErrorKind::ForceField,
+        _ => ForceFieldErrorKind::Chemistry,
     };
-    let error = OpenffError::caused(
+    ForceFieldError::caused(
         kind,
         format!("Cannot match the SMIRKS pattern of {pattern}."),
         error,
-    );
-    match limit {
-        Some(limit) => error.with_limit(limit),
-        None => error,
-    }
+    )
 }
 
 /// Search bounds for one SMIRKS rule on a molecule of `atoms` atoms.
@@ -139,8 +137,8 @@ fn assignments<const N: usize, P: Sourced>(
             .map_err(|e| matching(&name, e))?
         {
             let mut atoms: [AtomIndex; N] = tuple.try_into().map_err(|_| {
-                OpenffError::new(
-                    OpenffErrorKind::ForceField,
+                ForceFieldError::new(
+                    ForceFieldErrorKind::ForceField,
                     format!("The SMIRKS pattern of {name} does not tag {N} atoms."),
                 )
             })?;
@@ -186,7 +184,7 @@ impl ForceField {
             },
         )
         .map_err(|e| {
-            OpenffError::chemistry("Cannot perceive the aromaticity of the molecule.", e)
+            ForceFieldError::chemistry("Cannot perceive the aromaticity of the molecule.", e)
         })?;
         let perceived =
             Perceived::new(&molecule, &perception).expect("the perception is of this copy");
@@ -257,12 +255,12 @@ impl ForceField {
         for atoms in assigned.impropers.keys() {
             for i in [0, 2, 3] {
                 if m.bond_between(atoms[1], atoms[i]).is_none() {
-                    return Err(OpenffError::new(
-                        OpenffErrorKind::ForceField,
+                    return Err(ForceFieldError::new(
+                        ForceFieldErrorKind::ForceField,
                         format!(
                             "{} match an improper torsion parameter but are not bonded \
                              around a central atom.",
-                            capitalized(&atom_list(&named(atoms)))
+                            atom_phrase(&named(atoms), true)
                         ),
                     )
                     .with_atoms(named(atoms)));
@@ -271,12 +269,12 @@ impl ForceField {
         }
         for (pair, &rule) in &assigned.constraints {
             if !bonds.contains(pair) && self.constraints[rule].parameter.1.is_none() {
-                return Err(OpenffError::new(
-                    OpenffErrorKind::ForceField,
+                return Err(ForceFieldError::new(
+                    ForceFieldErrorKind::ForceField,
                     format!(
                         "Constraint {} has no distance for the unbonded {}.",
                         parameter_name(self.constraints[rule].parameter.identity()),
-                        atom_list(&named(pair))
+                        atom_phrase(&named(pair), false)
                     ),
                 )
                 .with_atoms(named(pair)));
@@ -308,12 +306,12 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// - [`OpenffErrorKind::UnsupportedMolecule`] if the molecule has implicit
+    /// - [`ForceFieldErrorKind::UnsupportedMolecule`] if the molecule has implicit
     ///   hydrogens or radicals.
-    /// - [`OpenffErrorKind::ForceField`] if a rule matches invalid connectivity or a
+    /// - [`ForceFieldErrorKind::ForceField`] if a rule matches invalid connectivity or a
     ///   nonbonded constraint has no explicit distance.
-    /// - [`OpenffErrorKind::ResourceLimit`] if a bounded match search exceeds its
-    ///   limit, and [`OpenffErrorKind::Chemistry`] if perception or matching fails.
+    /// - [`ForceFieldErrorKind::Limit`] if a bounded match search exceeds its
+    ///   limit, and [`ForceFieldErrorKind::Chemistry`] if perception or matching fails.
     pub fn label_molecule(&self, molecule: Molecule<'_>) -> Result<MoleculeLabels> {
         let a = self.assign(molecule)?;
         // The molecule's atoms ascend, so naming them keeps every key's order.
@@ -407,17 +405,16 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// - [`OpenffErrorKind::ModelMismatch`] if the model's NAGL charges are
+    /// - [`ForceFieldErrorKind::ModelMismatch`] if the model's NAGL charges are
     ///   not those of the model the NAGLCharges handler declares.
-    /// - [`OpenffErrorKind::Charges`] if charges cannot be assigned: the model
-    ///   fails, with its [`ChargeError`](kekule::charges::ChargeError) as the
-    ///   source, supplied charges are for another topology, or
+    /// - [`ForceFieldErrorKind::Charges`] if charges cannot be assigned: the model
+    ///   fails, with its [`ChemistryError`] as the source, supplied charges are for another topology, or
     ///   [`ChargeMethod::LibraryOnly`] lacks complete library coverage.
-    /// - [`OpenffErrorKind::Unparameterized`] if a bond, angle, proper torsion or
+    /// - [`ForceFieldErrorKind::Unparameterized`] if a bond, angle, proper torsion or
     ///   atom matches no rule; [`Self::parameterize_partially`] leaves out
     ///   such bonds, angles and torsions instead.
     /// - Any error of [`Self::label_molecule`] for one molecule, which
-    ///   [`OpenffError::molecule`] names, as it names the molecule the model
+    ///   [`ForceFieldError::molecule`] names, as it names the molecule the model
     ///   fails to charge.
     pub fn parameterize<'a>(
         &self,
@@ -456,7 +453,7 @@ impl ForceField {
     ///
     /// # Errors
     ///
-    /// As [`Self::parameterize`], with [`OpenffErrorKind::Unparameterized`] only
+    /// As [`Self::parameterize`], with [`ForceFieldErrorKind::Unparameterized`] only
     /// for atoms without a vdW parameter.
     pub fn parameterize_partially<'a>(
         &self,
@@ -474,8 +471,8 @@ impl ForceField {
     ) -> Result<(ParameterizedTopology, UnassignedInteractions<AtomIndex>)> {
         if let ChargeMethod::Supplied(supplied) = charges {
             if !supplied.topology().shares_layout(&topology) {
-                return Err(OpenffError::new(
-                    OpenffErrorKind::Charges,
+                return Err(ForceFieldError::new(
+                    ForceFieldErrorKind::Charges,
                     "The supplied charges are for another topology.",
                 ));
             }
@@ -501,12 +498,18 @@ impl ForceField {
                     .as_ref()
                     .filter(|c| c.charges.len() != assigned.molecule.atom_count())
                 {
-                    return Err(OpenffError::new(
-                        OpenffErrorKind::Charges,
+                    let (charges, atoms) = (charges.charges.len(), assigned.molecule.atom_count());
+                    let charge_count = format!(
+                        "{charges} {}",
+                        if charges == 1 { "charge" } else { "charges" }
+                    );
+                    let atom_count =
+                        format!("{atoms} {}", if atoms == 1 { "atom" } else { "atoms" });
+                    return Err(ForceFieldError::new(
+                        ForceFieldErrorKind::Charges,
                         format!(
                             "The charge assignment has {} for {}.",
-                            counted(charges.charges.len(), "charge", "charges"),
-                            counted(assigned.molecule.atom_count(), "atom", "atoms")
+                            charge_count, atom_count
                         ),
                     ));
                 }
@@ -685,14 +688,14 @@ impl ForceField {
             return Ok(Some(charges));
         }
         let Some(model) = model else {
-            return Err(OpenffError::new(
-                OpenffErrorKind::Charges,
+            return Err(ForceFieldError::new(
+                ForceFieldErrorKind::Charges,
                 "The library charges do not cover every atom of the molecule.",
             ));
         };
         let charges = kekule::charges::assign_molecule(model, molecule).map_err(|e| {
-            OpenffError::caused(
-                OpenffErrorKind::Charges,
+            ForceFieldError::caused(
+                ForceFieldErrorKind::Charges,
                 format!(
                     "The charge model {} cannot charge the molecule.",
                     model.name()
@@ -703,8 +706,8 @@ impl ForceField {
         let (charges, origin) = charges.into_parts();
         if let Some(declared) = &self.charge_model {
             if origin.model() == &NAGL && origin.model_id() != Some(declared.model_id()) {
-                return Err(OpenffError::new(
-                    OpenffErrorKind::ModelMismatch,
+                return Err(ForceFieldError::new(
+                    ForceFieldErrorKind::ModelMismatch,
                     format!(
                         "The force field requires NAGL model {:?}. The charges are from {:?}.",
                         declared.model_id(),
@@ -738,8 +741,8 @@ impl ForceField {
         if charges.len() == molecule.atom_count() {
             let values = molecule.atom_ids().map(|a| charges[&a]).collect::<Vec<_>>();
             if (values.iter().sum::<f64>() - molecule.formal_charge() as f64).abs() > 1e-6 {
-                return Err(OpenffError::new(
-                    OpenffErrorKind::Charges,
+                return Err(ForceFieldError::new(
+                    ForceFieldErrorKind::Charges,
                     format!(
                         "The library charges sum to {:.6} e, not to the formal charge {} e.",
                         values.iter().sum::<f64>(),
@@ -779,11 +782,18 @@ fn missing<const N: usize>(
         .filter(|atoms| !expected.contains(*atoms))
         .collect();
     if let Some(first) = invalid.first() {
-        let error = OpenffError::new(
-            OpenffErrorKind::ForceField,
+        let article = |noun: &str| {
+            if noun.starts_with(['a', 'e', 'i', 'o', 'u']) {
+                "an"
+            } else {
+                "a"
+            }
+        };
+        let error = ForceFieldError::new(
+            ForceFieldErrorKind::ForceField,
             format!(
                 "{} match {} {parameter} parameter but do not form {} {noun}.",
-                capitalized(&atom_list(&first.map(|atom| name(&atom)))),
+                atom_phrase(&first.map(|atom| name(&atom)), true),
                 article(parameter),
                 article(noun)
             ),
@@ -824,16 +834,32 @@ fn require<const N: usize>(
         [] => return Ok(()),
         [only] => format!(
             "The {noun} of {} has no {parameter} parameter.",
-            atom_list(&named(only))
+            atom_phrase(&named(only), false)
         ),
         [first, ..] => format!(
             "{} {noun}s have no {parameter} parameter. The first involves {}.",
             missing.len(),
-            atom_list(&named(first))
+            atom_phrase(&named(first), false)
         ),
     };
-    let error = OpenffError::new(OpenffErrorKind::Unparameterized, detail);
+    let error = ForceFieldError::new(ForceFieldErrorKind::Unparameterized, detail);
     Err(error.with_atoms(missing.iter().flat_map(named)))
+}
+
+/// Names atoms in a message, such as `atoms 3, 5 and 7`, or `Atoms 3, 5
+/// and 7` to start a sentence.
+fn atom_phrase(atoms: &[AtomIndex], sentence_start: bool) -> String {
+    let ids: Vec<_> = atoms.iter().map(|atom| atom.index().to_string()).collect();
+    let phrase = match ids.as_slice() {
+        [] => "no atoms".to_owned(),
+        [only] => format!("atom {only}"),
+        [rest @ .., last] => format!("atoms {} and {last}", rest.join(", ")),
+    };
+    if sentence_start {
+        phrase[..1].to_uppercase() + &phrase[1..]
+    } else {
+        phrase
+    }
 }
 
 #[cfg(test)]

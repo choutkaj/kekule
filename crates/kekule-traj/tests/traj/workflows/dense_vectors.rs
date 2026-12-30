@@ -1,6 +1,7 @@
+use kekule::diagnostics::EditErrorKind;
 use kekule::math::Point3;
 use kekule::math::Vector3;
-use kekule::structure::{DenseArrayError, Forces, Geometry, Positions, Velocities};
+use kekule::structure::{Forces, Geometry, Positions, Velocities};
 
 #[test]
 fn vector_arrays_construct_from_dense_values_without_topology_imports() {
@@ -51,12 +52,14 @@ fn owned_vector_construction_keeps_allocations_and_validates_values() {
     let values = forces.into_values();
     assert_eq!(values.as_ptr(), pointer);
     assert!(matches!(
-        Velocities::new(vec![Vector3::new(f64::NAN, 0.0, 0.0)]),
-        Err(DenseArrayError::NonFinite { index: 0 })
+        Velocities::new(vec![Vector3::new(f64::NAN, 0.0, 0.0)])
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::NonFinite { index: Some(0) })
     ));
     assert!(matches!(
-        Forces::new(vec![Vector3::new(f64::INFINITY, 0.0, 0.0)]),
-        Err(DenseArrayError::NonFinite { index: 0 })
+        Forces::new(vec![Vector3::new(f64::INFINITY, 0.0, 0.0)])
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::NonFinite { index: Some(0) })
     ));
 }
 

@@ -1,6 +1,7 @@
 //! The formal-charge model.
 
-use super::{ChargeError, ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
+use super::{ChargeModel, ChargeModelName, ChargeOrigin, MoleculeCharges};
+use crate::diagnostics::ChemistryError;
 use crate::topology::Molecule;
 
 /// The charge model `kekule.formal`: every atom's partial charge is its
@@ -29,7 +30,7 @@ impl ChargeModel for FormalCharges {
         Self::NAME
     }
 
-    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChargeError> {
+    fn charge(&self, molecule: Molecule<'_>) -> Result<MoleculeCharges, ChemistryError> {
         let topology = molecule.topology();
         let charges = molecule
             .atoms()

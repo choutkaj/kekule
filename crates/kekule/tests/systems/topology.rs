@@ -3,10 +3,10 @@
 
 use std::error::Error;
 
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{EditErrorKind, TopologyMismatch};
 use kekule::molecule::{Atom, Element};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditError, TopologyEditor};
+use kekule::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 
 fn atom(symbol: &str) -> Atom {
     Atom::new(Element::from_symbol(symbol).unwrap())
@@ -76,8 +76,8 @@ fn topology_subset_errors_expose_wrapped_causes() {
     let other = AtomSelection::all(oxygen());
     let error = topology.subset(&other).unwrap_err();
     assert_eq!(
-        error,
-        TopologyEditError::TopologyMismatch(TopologyMismatch::Selection)
+        error.kind(),
+        &EditErrorKind::TopologyMismatch(TopologyMismatch::Selection)
     );
     assert_eq!(error.to_string(), TopologyMismatch::Selection.to_string());
     assert!(error.source().is_none());

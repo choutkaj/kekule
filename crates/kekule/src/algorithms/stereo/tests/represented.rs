@@ -1,5 +1,6 @@
 //! Validation, candidate detection and installation of represented stereo.
 
+use crate::diagnostics::EditError;
 use crate::molecule::{
     AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo,
     ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
@@ -9,7 +10,6 @@ use crate::test_fixtures::{
     carbon, element_atom, insert_unchecked_stereo, oxygen, perceive, read_smiles,
 };
 use crate::topology::AtomIndex;
-use crate::topology::TopologyEditError;
 use crate::{
     stereo as stereo_api,
     stereo::{cleanup::StereoCandidate, StereoViolation},
@@ -53,7 +53,7 @@ fn stereo_validation_reports_invalid_local_elements_without_mutating() {
     assert!(mol.stereo_elements().next().is_some());
     // The one validator reports each element's first issue.
     assert_eq!(
-        error.violations,
+        violations(&error),
         [StereoViolation::DuplicateTetrahedralCarrier {
             element,
             center,
@@ -144,7 +144,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
     let error = crate::molecule::validate_represented_stereo(double_bond.graph())
         .expect_err("unavailable double-bond carriers should be reported");
     assert_eq!(
-        error.violations,
+        violations(&error),
         vec![StereoViolation::UnsupportedDoubleBondCarrier {
             element: double_element,
             endpoint: right,
@@ -173,7 +173,7 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
     let error = crate::molecule::validate_represented_stereo(axis.graph())
         .expect_err("implicit axis carriers should be unsupported");
     assert_eq!(
-        error.violations,
+        violations(&error),
         vec![StereoViolation::UnsupportedAxisCarrier {
             element: axis_element,
             axis: axis_bond,
@@ -352,7 +352,7 @@ fn stereo_validation_accepts_structural_axis_elements() {
     let error = mol.validate_stereo().expect_err("axis should be invalid");
 
     assert_eq!(
-        error.violations,
+        violations(&error),
         vec![StereoViolation::AxisCarrierNotAdjacent {
             element: invalid_axis,
             axis,
@@ -401,9 +401,7 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
         implicit_hydrogens: 0,
     };
     assert_eq!(
-        crate::molecule::validate_represented_stereo(editor.graph())
-            .unwrap_err()
-            .violations,
+        violations(&crate::molecule::validate_represented_stereo(editor.graph()).unwrap_err()),
         [mismatch]
     );
     editor.validate().expect("the check prunes the element");
@@ -416,7 +414,7 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
     // the ID it would receive after the removed slot.
     assert_eq!(
         editor.add_stereo_element(element.clone()),
-        Err(TopologyEditError::invalid_stereo(
+        Err(EditError::invalid_stereo(
             StereoViolation::ImplicitHydrogenCarrierMismatch {
                 element: StereoElementId::new(1),
                 atom: center,
@@ -435,4 +433,12 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
         .add_stereo_element(element)
         .expect("one implicit hydrogen carrier matches the inferred hydrogen");
     editor.validate().expect("consistent inferred count");
+}
+
+/// The stereo violations an edit error reports, or none.
+fn violations(error: &EditError) -> &[StereoViolation] {
+    match error.kind() {
+        crate::diagnostics::EditErrorKind::InvalidStereo(violations) => violations,
+        _ => &[],
+    }
 }

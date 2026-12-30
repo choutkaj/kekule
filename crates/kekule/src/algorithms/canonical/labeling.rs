@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use super::refinement::refine;
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::molecule::StereoGroupKind;
 
 /// Maximum pending atom labels of canonical labeling.

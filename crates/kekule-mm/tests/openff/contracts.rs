@@ -30,7 +30,7 @@ fn rosemary_compiles_and_last_rule_wins() {
         .unwrap_err();
     assert_eq!(
         error.kind(),
-        kekule_mm::openff::OpenffErrorKind::UnsupportedMolecule
+        &kekule_mm::ForceFieldErrorKind::UnsupportedMolecule
     );
     assert!(error.to_string().contains("implicit hydrogens"));
 }
@@ -153,7 +153,7 @@ fn unassigned_chemistry_fails() {
         .unwrap_err();
     assert_eq!(
         error.kind(),
-        kekule_mm::openff::OpenffErrorKind::Unparameterized
+        &kekule_mm::ForceFieldErrorKind::Unparameterized
     );
 }
 

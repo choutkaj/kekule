@@ -19,15 +19,12 @@ pub(crate) fn canonical_kekule_ranks(
     max_work: usize,
 ) -> Result<Vec<usize>, LimitExceeded> {
     ranks(mol, &mut super::search::Work::new(max_work)).map_err(|error| match error.kind() {
-        PerceptionErrorKind::LimitExceeded(limit) => limit,
+        ChemistryErrorKind::Limit(limit) => *limit,
         _ => unreachable!("ranking fails only at its work limit"),
     })
 }
 
-fn ranks(
-    mol: Perceived<'_>,
-    work: &mut super::search::Work,
-) -> Result<Vec<usize>, PerceptionError> {
+fn ranks(mol: Perceived<'_>, work: &mut super::search::Work) -> Result<Vec<usize>, ChemistryError> {
     let atoms: Vec<_> = mol.atom_ids().collect();
     let n = mol.graph.atom_count();
     let mut rank = vec![0; n];
@@ -209,7 +206,7 @@ fn activate(
 pub(super) fn orders(
     mol: Perceived<'_>,
     work: &mut super::search::Work,
-) -> Result<BTreeMap<BondIndex, BondOrder>, PerceptionError> {
+) -> Result<BTreeMap<BondIndex, BondOrder>, ChemistryError> {
     let aromatic: BTreeSet<_> = mol
         .bonds()
         .filter_map(|(id, _)| {
@@ -273,10 +270,7 @@ pub(super) fn orders(
         },
     )?;
     let Some(doubles) = doubles else {
-        return Err(PerceptionError::new(
-            PerceptionStep::ResonanceStructures,
-            PerceptionErrorKind::InvalidElectronCount,
-        ));
+        return Err(PerceptionStep::ResonanceStructures.invalid_electron_count());
     };
     for b in doubles {
         result.insert(BondIndex::new(b as u32), BondOrder::Double);

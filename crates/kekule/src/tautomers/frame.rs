@@ -12,17 +12,17 @@
 //! Landrum and other RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
 use crate::molecule::Perceived;
 use crate::molecule::Perception;
-use crate::molecule::PerceptionError;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
-use super::error::TautomerError;
+use super::error;
 use crate::algorithms::{
     breadth_first_sequence, canonical_kekule_ranks, first_matching,
     perceive_aromatic_perimeters_in_place, perceive_rings, perceive_valence,
     remove_hydrogens_keeping, MatchOrder, RemoveHydrogensReport, RingPerceptionOptions,
     RingPerceptionScope, SearchStep, ValenceOptions,
 };
+use crate::diagnostics::ChemistryError;
 use crate::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
     rdkit_valence_violation,
@@ -87,7 +87,7 @@ impl Frame {
     /// atoms.
     pub(super) fn new(
         molecule: &Topology,
-    ) -> Result<(Self, State, RemoveHydrogensReport), TautomerError> {
+    ) -> Result<(Self, State, RemoveHydrogensReport), ChemistryError> {
         let mut heavy = molecule.clone();
         let permissive = ValenceOptions {
             validation: ValenceValidation::Permissive,
@@ -102,11 +102,11 @@ impl Frame {
             {
                 perceive_valence(heavy, &mut counts, permissive).map_err(perception)?;
             }
-            Ok::<_, TautomerError>(counts)
+            Ok::<_, ChemistryError>(counts)
         };
         let before = counts(&heavy)?;
         let removal = remove_hydrogens_keeping(&mut heavy, &before, &BTreeSet::new())
-            .map_err(|error| TautomerError::Hydrogens(Box::new(error)))?;
+            .map_err(error::hydrogens)?;
         let after = counts(&heavy)?;
         let hydrogens = heavy
             .atom_ids()
@@ -139,7 +139,7 @@ impl Frame {
         Ok((frame, state, removal))
     }
 
-    fn of_heavy(molecule: Topology, perception: Perception) -> Result<Self, TautomerError> {
+    fn of_heavy(molecule: Topology, perception: Perception) -> Result<Self, ChemistryError> {
         let rings = perception.rings().expect("rings are perceived");
         let membership = rings.membership();
         let bond_in_ring = membership.bond_flags.clone();
@@ -344,7 +344,7 @@ impl State {
         mut self,
         frame: &Frame,
         path: &[usize],
-    ) -> Result<Option<Self>, TautomerError> {
+    ) -> Result<Option<Self>, ChemistryError> {
         let in_ring = path.iter().any(|&atom| frame.site(atom).ring_bonds > 0);
         if in_ring && self.aromatic_bonds.contains(&true) {
             let free = self.free_bonds();
@@ -373,7 +373,7 @@ impl State {
         path: &[usize],
         fixed: &[(usize, BondOrder)],
         undo: impl FnOnce(&mut Self),
-    ) -> Result<Option<Self>, TautomerError> {
+    ) -> Result<Option<Self>, ChemistryError> {
         let mut state = self.clone();
         let mut free = state.free_bonds();
         if fixed.iter().any(|&(bond, _)| free[bond]) {
@@ -520,7 +520,7 @@ impl State {
 
     /// Perceives aromatic membership from the localized orders and gives
     /// aromatic bonds the orders of the canonical Kekulé form.
-    fn canonicalize(&mut self, frame: &Frame) -> Result<(), TautomerError> {
+    fn canonicalize(&mut self, frame: &Frame) -> Result<(), ChemistryError> {
         self.aromatic_atoms.fill(false);
         self.aromatic_bonds.fill(false);
         if let Some(known) = frame.canonicalized.borrow().get(self) {
@@ -536,7 +536,7 @@ impl State {
 
     /// Perceives aromatic membership from the localized orders. None is
     /// marked yet.
-    fn perceive(&mut self, frame: &Frame) -> Result<(), TautomerError> {
+    fn perceive(&mut self, frame: &Frame) -> Result<(), ChemistryError> {
         if frame.rings.is_empty() {
             return Ok(());
         }
@@ -556,7 +556,7 @@ impl State {
     /// Replaces the orders of the aromatic bonds by those of the canonical
     /// Kekulé form, so that two routes to one tautomer give one state and
     /// atom numbering does not choose which transforms match.
-    fn localize(&mut self, frame: &Frame) -> Result<(), TautomerError> {
+    fn localize(&mut self, frame: &Frame) -> Result<(), ChemistryError> {
         let free = self.free_bonds();
         if !free.contains(&true) {
             return Ok(());
@@ -579,12 +579,12 @@ impl State {
     }
 }
 
-fn kekule_ranks(molecule: Perceived<'_>) -> Result<Vec<usize>, TautomerError> {
-    canonical_kekule_ranks(molecule, MAX_RANKING_WORK).map_err(TautomerError::LimitExceeded)
+fn kekule_ranks(molecule: Perceived<'_>) -> Result<Vec<usize>, ChemistryError> {
+    canonical_kekule_ranks(molecule, MAX_RANKING_WORK).map_err(error::limit)
 }
 
-fn perception(error: PerceptionError) -> TautomerError {
-    TautomerError::Perception(Box::new(error))
+fn perception(error: ChemistryError) -> ChemistryError {
+    error::perception(error)
 }
 
 /// Installs the aromatic membership of `state` on a projection.

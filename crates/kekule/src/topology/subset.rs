@@ -3,7 +3,7 @@
 //! [`Topology::in_hierarchy_order`].
 use std::collections::BTreeMap;
 
-use crate::failure::TopologyMismatch;
+use crate::diagnostics::{EditError, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{
     ImplicitHydrogens, StereoCarrier, StereoElement, StereoElementKind, StereoGroup,
@@ -13,7 +13,7 @@ use super::editor::fixed_counts::{bond_valence, settle};
 use super::hierarchy::{Hierarchy, ResidueRecord};
 use super::{
     AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Molecule, ResidueIndex, Topology,
-    TopologyEditError, TopologyEditor,
+    TopologyEditor,
 };
 
 impl Topology {
@@ -46,17 +46,12 @@ impl Topology {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::TopologyMismatch`] when `selection` belongs to
-    /// another layout, and [`TopologyEditError::HydrogenCountOverflow`] when
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) when `selection` belongs to
+    /// another layout, and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when
     /// capping would pass 255 hydrogens.
-    pub fn subset(
-        &self,
-        selection: &AtomSelection,
-    ) -> Result<(Topology, EditMap), TopologyEditError> {
+    pub fn subset(&self, selection: &AtomSelection) -> Result<(Topology, EditMap), EditError> {
         if !self.shares_layout(selection.topology()) {
-            return Err(TopologyEditError::TopologyMismatch(
-                TopologyMismatch::Selection,
-            ));
+            return Err(EditError::topology_mismatch(TopologyMismatch::Selection));
         }
         self.induced(selection.indices())
     }
@@ -106,10 +101,7 @@ impl Topology {
     }
 
     /// [`Self::subset`] of the unique `atoms`, in their order.
-    pub(crate) fn induced(
-        &self,
-        atoms: &[AtomIndex],
-    ) -> Result<(Topology, EditMap), TopologyEditError> {
+    pub(crate) fn induced(&self, atoms: &[AtomIndex]) -> Result<(Topology, EditMap), EditError> {
         let mut atom_map = vec![None; self.atom_count()];
         for (new, &old) in atoms.iter().enumerate() {
             atom_map[old.index()] = Some(AtomIndex::from_index(new));
@@ -131,7 +123,7 @@ impl Topology {
             if before != after {
                 cuts = true;
                 let settled = settle(&value, 0, 0, before, after)
-                    .map_err(|count| TopologyEditError::HydrogenCountOverflow { atom, count })?;
+                    .map_err(|count| EditError::hydrogen_count_overflow(atom, count))?;
                 if let Some(settled) = settled {
                     value.hydrogens = ImplicitHydrogens::Fixed(settled.count);
                     value.radical = settled.radical;
@@ -273,9 +265,10 @@ impl Topology {
         );
         let atom_rows = atoms.iter().map(|atom| atom.index()).collect::<Vec<_>>();
         let bond_rows = bonds.iter().map(|bond| bond.index()).collect::<Vec<_>>();
-        let mut properties =
-            self.properties
-                .select(&atom_rows, &bond_rows, &chain_rows, &residue_rows)?;
+        let mut properties = self
+            .properties
+            .select(&atom_rows, &bond_rows, &chain_rows, &residue_rows)
+            .map_err(EditError::property)?;
         properties.owner_mut().clear();
         topology.properties = properties;
         let mut map = EditMap::new(atom_map, bond_map, self.atom_count(), topology.atom_count());

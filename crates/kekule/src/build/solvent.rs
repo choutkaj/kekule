@@ -4,16 +4,12 @@ mod packing;
 pub use boxes::{add_periodic_box, BoxShape, BoxSizing};
 
 use crate::diagnostics::{
-    CapacityExceeded, Countable, LengthMismatch, LimitExceeded, Resource, TopologyMismatch,
+    AnalysisError, AnalysisErrorKind, CapacityExceeded, Countable, GeometryError, LengthMismatch,
+    LimitExceeded, Resource, TopologyMismatch,
 };
-use crate::structure::{DenseArrayError, Structure, StructureError};
-use crate::{
-    math::{PeriodicCellError, Point3},
-    properties::PropertyKey,
-    topology::{AtomIndex, Topology},
-    units::Length,
-};
-use std::{fmt, sync::Arc};
+use crate::structure::Structure;
+use crate::{math::Point3, properties::PropertyKey, topology::Topology, units::Length};
+use std::sync::Arc;
 
 /// Monovalent cations supported by the solvent builder.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -100,23 +96,23 @@ impl SoluteRadii {
     ///
     /// # Errors
     ///
-    /// Returns [`SystemBuildError::RadiusCountMismatch`] when the count differs from the
-    /// atom count, and [`SystemBuildError::InvalidRadius`] for a negative or
+    /// Returns [`AnalysisErrorKind::LengthMismatch`] when the count differs from the
+    /// atom count, and [`AnalysisErrorKind::InvalidSoluteRadius`] for a negative or
     /// non-finite radius.
-    pub fn new(
-        topology: impl Into<Arc<Topology>>,
-        radii: Vec<f64>,
-    ) -> Result<Self, SystemBuildError> {
+    pub fn new(topology: impl Into<Arc<Topology>>, radii: Vec<f64>) -> Result<Self, AnalysisError> {
         let topology = topology.into();
         if radii.len() != topology.atom_count() {
-            return Err(SystemBuildError::RadiusCountMismatch(LengthMismatch::new(
+            return Err(AnalysisError::length_mismatch(LengthMismatch::new(
                 Countable::SoluteRadius,
                 topology.atom_count(),
                 radii.len(),
             )));
         }
         if radii.iter().any(|r| !r.is_finite() || *r < 0.0) {
-            return Err(SystemBuildError::InvalidRadius);
+            return Err(AnalysisError::new(
+                AnalysisErrorKind::InvalidSoluteRadius,
+                "A solute radius is negative or not finite.",
+            ));
         }
         Ok(Self { topology, radii })
     }
@@ -205,115 +201,29 @@ pub struct SolventReport {
     pub cleared_geometry_properties: Vec<PropertyKey>,
 }
 
-/// Solvation options or the structure prevent adding a periodic box or
-/// filling the cell with solvent.
-#[derive(Debug)]
-pub enum SystemBuildError {
-    /// The structure has no periodic cell.
-    MissingCell,
-    /// The cell, of the structure or supplied for its box, is not periodic
-    /// along all three axes.
-    NotFullyPeriodic,
-    /// The box padding is not finite and positive.
-    InvalidPadding,
-    /// The supplied solute radii belong to a different topology layout
-    /// ([`TopologyMismatch::SoluteRadii`]).
-    TopologyMismatch(TopologyMismatch),
-    /// The number of radii differs from the topology's atom count.
-    RadiusCountMismatch(LengthMismatch),
-    /// A radius is negative or not finite.
-    InvalidRadius,
-    /// No reference van der Waals radius is known for this atom's element.
-    MissingElementRadius(AtomIndex),
-    /// The ionic strength is negative or not finite.
-    InvalidIonicStrength,
-    /// The ion separation is not finite and positive.
-    InvalidIonSeparation,
-    /// Tiling would examine more candidate waters than
-    /// [`SolventOptions::max_candidates`] allows.
-    LimitExceeded(LimitExceeded),
-    /// There are more ions or water molecules than can be held.
-    CapacityExceeded(CapacityExceeded),
-    /// The cell is too small for a water, or every water site clashes.
-    NoSolventSpace,
-    /// Too few water sites satisfy the ion separation for the requested ions.
-    InsufficientIonSites {
-        /// The number of ions to place.
-        requested: usize,
-        /// The number of eligible sites found.
-        placed: usize,
-    },
-    /// The box vectors form no valid cell, or a calculation on the cell
-    /// failed.
-    Cell(Box<PeriodicCellError>),
-    /// Position data was rejected.
-    Position(Box<DenseArrayError>),
-    /// Building the solvated structure, its molecules, chains, or residues
-    /// failed; see the source.
-    Build(Box<StructureError>),
+/// The error of a solvated structure that could not be built, with the edit
+/// failure as its source.
+fn build_failure(source: impl std::error::Error + Send + Sync + 'static) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::SolvatedStructure,
+        "Cannot build the solvated structure.",
+    )
+    .with_source(source)
 }
-impl fmt::Display for SystemBuildError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingCell => f.write_str("The structure has no periodic cell."),
-            Self::NotFullyPeriodic => {
-                f.write_str("The cell is not periodic along all three axes.")
-            }
-            Self::InvalidPadding => f.write_str("The padding is not finite and positive."),
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::RadiusCountMismatch(mismatch) => mismatch.fmt(f),
-            Self::InvalidRadius => f.write_str("A solute radius is negative or not finite."),
-            Self::MissingElementRadius(atom) => write!(
-                f,
-                "No van der Waals radius is known for the element of {atom}. Supply explicit radii."
-            ),
-            Self::InvalidIonicStrength => {
-                f.write_str("The ionic strength is negative or not finite.")
-            }
-            Self::InvalidIonSeparation => {
-                f.write_str("The ion separation is not finite and positive.")
-            }
-            Self::LimitExceeded(limit) => {
-                write!(f, "Solvent tiling exceeded its {}.", limit.describe())
-            }
-            Self::CapacityExceeded(error) => error.fmt(f),
-            Self::NoSolventSpace => {
-                f.write_str("No water fits in the cell without clashing with the solute.")
-            }
-            Self::InsufficientIonSites { requested, placed } => write!(
-                f,
-                "Cannot place {requested} ions: only {placed} water sites satisfy the ion separation."
-            ),
-            Self::Cell(error) => error.fmt(f),
-            Self::Position(error) => error.fmt(f),
-            Self::Build(_) => f.write_str("Cannot build the solvated structure."),
-        }
-    }
+
+/// The error of more ions or waters than can be held.
+fn capacity(item: Countable) -> AnalysisError {
+    AnalysisError::capacity(CapacityExceeded::new(item))
 }
-impl std::error::Error for SystemBuildError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Cell(e) => e.source(),
-            Self::Position(e) => e.source(),
-            Self::Build(e) => Some(e.as_ref()),
-            _ => None,
-        }
-    }
-}
-impl From<PeriodicCellError> for SystemBuildError {
-    fn from(error: PeriodicCellError) -> Self {
-        Self::Cell(Box::new(error))
-    }
-}
-impl From<DenseArrayError> for SystemBuildError {
-    fn from(error: DenseArrayError) -> Self {
-        Self::Position(Box::new(error))
-    }
-}
-impl From<StructureError> for SystemBuildError {
-    fn from(error: StructureError) -> Self {
-        Self::Build(Box::new(error))
-    }
+
+/// The error of `requested` ions with only `placed` separated water sites.
+fn insufficient_ion_sites(requested: usize, placed: usize) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::InsufficientIonSites { requested, placed },
+        format!(
+            "Cannot place {requested} ions: only {placed} water sites satisfy the ion separation."
+        ),
+    )
 }
 
 /// Fills the existing cell, where its origin places it, with TIP3P water and
@@ -343,14 +253,14 @@ impl From<StructureError> for SystemBuildError {
 /// # Errors
 ///
 /// The structure is unchanged on error:
-/// [`SystemBuildError::MissingCell`] or [`SystemBuildError::NotFullyPeriodic`]
-/// for the cell, [`SystemBuildError::InvalidIonicStrength`],
-/// [`SystemBuildError::InvalidIonSeparation`], or
-/// [`SystemBuildError::TopologyMismatch`] for the options,
-/// [`SystemBuildError::MissingElementRadius`] for a solute element without a
-/// reference radius, [`SystemBuildError::NoSolventSpace`] when no water fits,
-/// [`SystemBuildError::InsufficientIonSites`] for too few separated sites,
-/// and [`SystemBuildError::LimitExceeded`] beyond
+/// [`AnalysisErrorKind::MissingCell`] or [`AnalysisErrorKind::NotFullyPeriodic`]
+/// for the cell, [`AnalysisErrorKind::InvalidOption`],
+/// [`AnalysisErrorKind::InvalidOption`], or
+/// [`AnalysisErrorKind::TopologyMismatch`] for the options,
+/// [`AnalysisErrorKind::MissingElementRadius`] for a solute element without a
+/// reference radius, [`AnalysisErrorKind::NoSolventSpace`] when no water fits,
+/// [`AnalysisErrorKind::InsufficientIonSites`] for too few separated sites,
+/// and [`AnalysisErrorKind::Limit`] beyond
 /// [`SolventOptions::max_candidates`]. The remaining variants report
 /// numerical, capacity, or publication failures.
 ///
@@ -370,12 +280,12 @@ impl From<StructureError> for SystemBuildError {
 pub fn solvate(
     structure: &mut Structure,
     options: &SolventOptions,
-) -> Result<SolventReport, SystemBuildError> {
+) -> Result<SolventReport, AnalysisError> {
     packing::solvate(structure, options)
 }
 
 /// The bounding-box midpoint, as `min / 2 + max / 2` so it cannot overflow.
-fn center(points: &[Point3]) -> Result<Point3, PeriodicCellError> {
+fn center(points: &[Point3]) -> Result<Point3, GeometryError> {
     let mut low = points[0];
     let mut high = points[0];
     for p in &points[1..] {
@@ -388,7 +298,7 @@ fn center(points: &[Point3]) -> Result<Point3, PeriodicCellError> {
         low.z * 0.5 + high.z * 0.5,
     );
     if !result.is_finite() {
-        return Err(PeriodicCellError::NumericalFailure);
+        return Err(GeometryError::cell_numerical_failure());
     }
     Ok(result)
 }

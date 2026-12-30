@@ -431,7 +431,11 @@ fn parse_v2000_bond(
                     format!(
                         "Bond {} refers to atom {serial}, but the atom block has {}.",
                         bond_index + 1,
-                        crate::diagnostics::counted(atom_count, "atom", "atoms")
+                        format_args!(
+                            "{} {}",
+                            crate::diagnostics::Count(atom_count),
+                            if atom_count == 1 { "atom" } else { "atoms" }
+                        )
                     ),
                 )
             })
@@ -661,7 +665,11 @@ where
                     DiagnosticKind::InvalidReference,
                     format!(
                         "The property record refers to atom {serial}, but the atom block has {}.",
-                        crate::diagnostics::counted(atom_count, "atom", "atoms")
+                        format_args!(
+                            "{} {}",
+                            crate::diagnostics::Count(atom_count),
+                            if atom_count == 1 { "atom" } else { "atoms" }
+                        )
                     ),
                 )
             })?;

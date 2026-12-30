@@ -11,10 +11,12 @@ use kekule::topology::{AtomIndex, Topology};
 use kekule::units::{Angle, Length, MolarEnergy};
 use kekule_mm::{
     CosineAngle, CosineAngleForm, DistanceConstraint, FourierTerm, HarmonicAngle, HarmonicBond,
-    Inversion, MmParameter, MmPotential, MmSystem, MmSystemError, PeriodicTorsion, ScaledPair,
+    Inversion, MmParameter, MmPotential, MmSystem, MmSystemErrorKind, PeriodicTorsion, ScaledPair,
     SigmaMixing, VdwCutoff,
 };
-use kekule_potentials::{ComponentKey, Energy, EvaluationError, Potential, Sum, Workspace};
+use kekule_potentials::{
+    ComponentKey, Energy, EvaluationError, EvaluationErrorKind, Potential, Sum, Workspace,
+};
 
 fn at(i: u32) -> AtomIndex {
     AtomIndex::new(i)
@@ -63,8 +65,8 @@ fn terms_keep_their_values_and_reject_bad_values() {
 
     let error = FourierTerm::new(kj(f64::NAN), 3, Angle::from_radians(0.0)).unwrap_err();
     assert!(matches!(
-        error,
-        MmSystemError::InvalidParameter {
+        error.kind(),
+        MmSystemErrorKind::InvalidParameter {
             parameter: MmParameter::TorsionK,
             ..
         }
@@ -83,7 +85,7 @@ fn terms_keep_their_values_and_reject_bad_values() {
         },
     )
     .unwrap_err();
-    assert_eq!(error, MmSystemError::InvalidAnglePeriodicity(5));
+    assert_eq!(error.kind(), &MmSystemErrorKind::InvalidAnglePeriodicity(5));
     assert_eq!(
         error.to_string(),
         "An angle periodicity of 5 is not 1, 2, 3 or 4."
@@ -128,8 +130,8 @@ fn build_rejects_inconsistent_parts() {
 
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_bonds(vec![bond(0, 4)]));
     assert_eq!(
-        error,
-        MmSystemError::InvalidAtom(IndexOutOfRange::new(Countable::Atom, 4, 4))
+        error.kind(),
+        &MmSystemErrorKind::IndexOutOfRange(IndexOutOfRange::new(Countable::Atom, 4, 4))
     );
     assert_eq!(
         error.to_string(),
@@ -137,13 +139,13 @@ fn build_rejects_inconsistent_parts() {
     );
 
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_bonds(vec![bond(1, 1)]));
-    assert_eq!(error, MmSystemError::RepeatedAtom(at(1)));
+    assert_eq!(error.kind(), &MmSystemErrorKind::RepeatedAtom(at(1)));
     assert_eq!(error.to_string(), "A term names atom 1 more than once.");
 
     let error = build(MmSystem::builder(Arc::clone(&topology)).with_charges(vec![0.0; 3]));
     assert_eq!(
-        error,
-        MmSystemError::ParameterCountMismatch(LengthMismatch::new(Countable::PartialCharge, 4, 3))
+        error.kind(),
+        &MmSystemErrorKind::LengthMismatch(LengthMismatch::new(Countable::PartialCharge, 4, 3))
     );
     assert_eq!(
         error.to_string(),
@@ -182,7 +184,7 @@ fn build_rejects_inconsistent_parts() {
 
     let error =
         build(MmSystem::builder(Arc::clone(&topology)).with_exclusions(vec![[at(2), at(2)]]));
-    assert_eq!(error, MmSystemError::SelfPair(at(2)));
+    assert_eq!(error.kind(), &MmSystemErrorKind::SelfPair(at(2)));
     assert_eq!(error.to_string(), "A nonbonded pair names atom 2 twice.");
 
     // A pair may appear once, in one list, in either atom order.
@@ -191,7 +193,10 @@ fn build_rejects_inconsistent_parts() {
             .with_exclusions(vec![[at(3), at(0)]])
             .with_scaled_pairs(vec![ScaledPair::new([at(0), at(3)], 0.5, 0.5).unwrap()]),
     );
-    assert_eq!(error, MmSystemError::DuplicatePair([at(0), at(3)]));
+    assert_eq!(
+        error.kind(),
+        &MmSystemErrorKind::DuplicatePair([at(0), at(3)])
+    );
     assert_eq!(
         error.to_string(),
         "The nonbonded pair of atom 0 and atom 3 is listed more than once."
@@ -231,7 +236,7 @@ fn charges_are_replaced_only_on_a_system_with_electrostatics() {
     let neutral = MmSystem::builder(Arc::clone(&topology)).build().unwrap();
     assert!(neutral.charges().is_none());
     let error = neutral.with_charges(vec![0.0; 4]).unwrap_err();
-    assert_eq!(error, MmSystemError::NoElectrostatics);
+    assert_eq!(error.kind(), &MmSystemErrorKind::NoElectrostatics);
     assert_eq!(
         error.to_string(),
         "Cannot replace the charges. The system has no electrostatics."
@@ -291,7 +296,7 @@ fn electrostatics_are_added_only_to_a_system_without_them() {
 
     // Charges once added are replaced, not added again.
     let error = added.with_electrostatics(vec![0.0; 4]).unwrap_err();
-    assert_eq!(error, MmSystemError::ElectrostaticsPresent);
+    assert_eq!(error.kind(), &MmSystemErrorKind::ElectrostaticsPresent);
     assert_eq!(
         error.to_string(),
         "Cannot add electrostatics. The system already has charges."
@@ -301,12 +306,16 @@ fn electrostatics_are_added_only_to_a_system_without_them() {
         system
             .clone()
             .with_electrostatics(vec![0.0; 3])
-            .unwrap_err(),
-        MmSystemError::ParameterCountMismatch(LengthMismatch::new(Countable::PartialCharge, 4, 3))
+            .unwrap_err()
+            .kind(),
+        &MmSystemErrorKind::LengthMismatch(LengthMismatch::new(Countable::PartialCharge, 4, 3))
     );
     assert!(matches!(
-        system.clone().with_electrostatics(vec![f64::NAN; 4]),
-        Err(MmSystemError::InvalidParameter {
+        system
+            .clone()
+            .with_electrostatics(vec![f64::NAN; 4])
+            .map_err(|error| error.kind().clone()),
+        Err(MmSystemErrorKind::InvalidParameter {
             parameter: MmParameter::Charge,
             ..
         })
@@ -500,8 +509,10 @@ fn components_follow_the_charges() {
         PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap(),
     ));
     assert_eq!(
-        neutral.evaluate(periodic.as_structure_view()),
-        Err(EvaluationError::UnsupportedPeriodicCell)
+        neutral
+            .evaluate(periodic.as_structure_view())
+            .map_err(|error| error.kind().clone()),
+        Err(EvaluationErrorKind::UnsupportedPeriodicCell)
     );
 }
 

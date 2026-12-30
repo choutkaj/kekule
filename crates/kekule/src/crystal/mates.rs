@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::diagnostics::{Cancellation, LimitExceeded, Resource};
+use crate::diagnostics::{Cancellation, GeometryError, LimitExceeded, Resource};
 use crate::math::{bounding_box, Point3, PointGrid};
 use crate::parallel::{map_ranges, Run};
 use crate::structure::{Positions, Structure};
@@ -11,7 +11,7 @@ use crate::topology::{AtomIndex, Topology};
 use crate::units::Length;
 
 use super::lattice::Placement;
-use super::{Crystal, CrystalError, SymmetryCopy};
+use super::{Crystal, SymmetryCopy};
 
 /// The most copies of a structure a search considers: operations times the
 /// cell translations that can reach it.
@@ -135,14 +135,14 @@ pub struct SpecialPosition {
 ///
 /// # Errors
 ///
-/// [`CrystalError::Distance`] when `distance` is not positive and finite,
-/// and [`CrystalError::CopyLimit`] when more than a million copies
-/// can reach the structure.
+/// A [`GeometryError`] of kind [`InvalidCutoff`](Kind::InvalidCutoff) when
+/// `distance` is not positive and finite, and of kind [`Limit`](Kind::Limit)
+/// when more than a million copies can reach the structure.
 pub fn symmetry_mates(
     structure: &Structure,
     crystal: &Crystal,
     distance: Length,
-) -> Result<SymmetryMates, CrystalError> {
+) -> Result<SymmetryMates, GeometryError> {
     symmetry_mates_with(structure, crystal, distance, Run::default())
 }
 
@@ -151,17 +151,17 @@ pub fn symmetry_mates(
 ///
 /// # Errors
 ///
-/// As [`symmetry_mates`], and [`CrystalError::Cancelled`] once the run's
-/// cancellation is requested.
+/// As [`symmetry_mates`], and a [`GeometryError`] of kind
+/// [`Cancelled`](Kind::Cancelled) once the run's cancellation is requested.
 pub fn symmetry_mates_with(
     structure: &Structure,
     crystal: &Crystal,
     distance: Length,
     run: Run<'_>,
-) -> Result<SymmetryMates, CrystalError> {
+) -> Result<SymmetryMates, GeometryError> {
     let cutoff = distance.as_nm();
     if !cutoff.is_finite() || cutoff <= 0.0 {
-        return Err(CrystalError::Distance);
+        return Err(GeometryError::invalid_mate_distance());
     }
     let points = structure.positions().values();
     let found = search(points, crystal, cutoff, run, MIN_ATOMS_PER_THREAD)?;
@@ -235,7 +235,7 @@ pub(super) fn search(
     cutoff: f64,
     run: Run<'_>,
     min_atoms_per_thread: usize,
-) -> Result<Vec<FoundCopy>, CrystalError> {
+) -> Result<Vec<FoundCopy>, GeometryError> {
     if points.is_empty() {
         return Ok(Vec::new());
     }
@@ -302,7 +302,7 @@ pub(super) fn search(
     let mut reaching = Vec::new();
     for (step, &copy) in candidates.iter().enumerate() {
         if step % 4096 == 0 {
-            Cancellation::poll(cancellation).map_err(CrystalError::Cancelled)?;
+            Cancellation::poll(cancellation).map_err(GeometryError::mates_cancelled)?;
         }
         let cells = copy.translation().map(f64::from);
         let placement = placements[copy.operation()].shifted(lattice.cartesian(cells));
@@ -352,7 +352,7 @@ pub(super) fn search(
     });
     let mut found = Vec::new();
     for chunk in chunks {
-        found.extend(chunk.map_err(CrystalError::Cancelled)?);
+        found.extend(chunk.map_err(GeometryError::mates_cancelled)?);
     }
     Ok(found)
 }
@@ -380,7 +380,7 @@ fn candidates(
     low: [f64; 3],
     high: [f64; 3],
     reach: [f64; 3],
-) -> Result<Vec<SymmetryCopy>, CrystalError> {
+) -> Result<Vec<SymmetryCopy>, GeometryError> {
     let mut candidates = Vec::new();
     let itself = crystal.space_group().identity_copy();
     for (index, operation) in crystal.space_group().operations().iter().enumerate() {
@@ -415,7 +415,7 @@ fn candidates(
         if total > MAX_COPIES as f64 {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let observed = total.min(usize::MAX as f64) as usize;
-            return Err(CrystalError::CopyLimit(LimitExceeded::new(
+            return Err(GeometryError::copy_limit(LimitExceeded::new(
                 Resource::LatticeImages,
                 MAX_COPIES,
                 observed,
@@ -438,3 +438,6 @@ fn candidates(
     }
     Ok(candidates)
 }
+
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind as Kind;

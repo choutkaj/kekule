@@ -1,3 +1,4 @@
+use crate::diagnostics::{EditError, EditErrorKind};
 use crate::units::Length;
 use std::fmt;
 
@@ -439,45 +440,41 @@ impl Element {
 }
 
 impl std::str::FromStr for Element {
-    type Err = ElementError;
+    type Err = EditError;
 
     /// Parses an IUPAC symbol; see [`Element::from_symbol`].
     fn from_str(symbol: &str) -> Result<Self, Self::Err> {
-        Self::from_symbol(symbol).ok_or_else(|| ElementError::UnknownSymbol(symbol.to_owned()))
+        Self::from_symbol(symbol).ok_or_else(|| EditError::unknown_element_symbol(symbol))
     }
 }
 
 impl TryFrom<u8> for Element {
-    type Error = ElementError;
+    type Error = EditError;
 
     /// Converts an atomic number; see [`Element::from_atomic_number`].
     fn try_from(atomic_number: u8) -> Result<Self, Self::Error> {
         Self::from_atomic_number(atomic_number)
-            .ok_or(ElementError::InvalidAtomicNumber(atomic_number))
+            .ok_or_else(|| EditError::invalid_atomic_number(atomic_number))
     }
 }
 
-/// A symbol or atomic number names no element.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ElementError {
+impl EditError {
     /// The text is not an IUPAC element symbol.
-    UnknownSymbol(String),
-    /// The atomic number is outside 1 to 118.
-    InvalidAtomicNumber(u8),
-}
+    pub(crate) fn unknown_element_symbol(symbol: &str) -> Self {
+        Self::new(
+            EditErrorKind::UnknownElementSymbol,
+            format!("The symbol {symbol:?} is not an element."),
+        )
+    }
 
-impl fmt::Display for ElementError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnknownSymbol(symbol) => write!(f, "The symbol {symbol:?} is not an element."),
-            Self::InvalidAtomicNumber(number) => {
-                write!(f, "Atomic number {number} is outside 1 to 118.")
-            }
-        }
+    /// The atomic number is outside 1 to 118.
+    pub(crate) fn invalid_atomic_number(number: u8) -> Self {
+        Self::new(
+            EditErrorKind::InvalidAtomicNumber(number),
+            format!("Atomic number {number} is outside 1 to 118."),
+        )
     }
 }
-
-impl std::error::Error for ElementError {}
 
 impl fmt::Display for Element {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -26,7 +26,7 @@ fn lookup_preparation_names_the_input_atoms_of_an_isotope_free_copy() {
     // implicit hydrogens.
     let input = kekule::smiles::to_topology("[H]O[H].[2H]OC").unwrap();
     let error = lookup_molecule(input.molecule(1).unwrap()).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::UnsupportedMolecule);
+    assert_eq!(*error.kind(), ErrorKind::UnsupportedMolecule);
     assert_eq!(error.atoms(), [AtomIndex::new(5)]);
     assert_eq!(
         error.to_string(),

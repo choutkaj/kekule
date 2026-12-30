@@ -1,12 +1,14 @@
 //! Symmetry-equivalent atom permutations of a selection.
 
-use kekule::diagnostics::{LimitExceeded, Resource};
+use kekule::diagnostics::{AnalysisErrorKind, LimitExceeded, Resource};
 use std::sync::Arc;
 
 use kekule::alignment::*;
 use kekule::smiles;
 use kekule::topology::AtomSelection;
 use kekule::topology::Topology;
+
+use crate::errors::assert_analysis_error;
 
 fn topology(smiles: &str) -> Arc<Topology> {
     Arc::new(smiles::to_topology(smiles).unwrap())
@@ -118,17 +120,21 @@ fn searches_beyond_their_limits_fail_instead_of_truncating() {
         max_permutations: 23,
         ..SymmetryLimits::default()
     };
-    assert_eq!(
-        SymmetricSelection::with_limits(&selection, limits).unwrap_err(),
-        AlignmentError::SymmetryLimitExceeded(LimitExceeded::new(Resource::Permutations, 23, 24))
+    let limit = LimitExceeded::new(Resource::Permutations, 23, 24);
+    assert_analysis_error(
+        SymmetricSelection::with_limits(&selection, limits),
+        AnalysisErrorKind::Limit(limit),
+        &format!("The symmetry search exceeded its {}.", limit.describe()),
     );
     let limits = SymmetryLimits {
         max_search_steps: 10,
         ..SymmetryLimits::default()
     };
-    assert_eq!(
-        SymmetricSelection::with_limits(&selection, limits).unwrap_err(),
-        AlignmentError::SymmetryLimitExceeded(LimitExceeded::new(Resource::SearchStates, 10, 11))
+    let limit = LimitExceeded::new(Resource::SearchStates, 10, 11);
+    assert_analysis_error(
+        SymmetricSelection::with_limits(&selection, limits),
+        AnalysisErrorKind::Limit(limit),
+        &format!("The symmetry search exceeded its {}.", limit.describe()),
     );
     let exact = SymmetryLimits {
         max_permutations: 24,

@@ -4,13 +4,15 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::diagnostics::{DiagnosticKind, Format, FormatError, SourceLocation};
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{
+    ChemistryError, ChemistryErrorKind, DiagnosticKind, Format, FormatError, SourceLocation,
+};
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::molecule::{BondOrder, Element};
 
 use crate::query::{
-    AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryAtomId,
-    QueryExpressionError, QueryGraph, QueryGraphBuilder, QueryGraphError,
+    AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryAtomId, QueryGraph,
+    QueryGraphBuilder,
 };
 
 mod bond;
@@ -443,14 +445,14 @@ impl<'a> Parser<'a> {
         self.stereo.install(&mut self.builder)?;
         self.builder.build().map_err(|error| {
             let span = 0..self.input.len();
-            match error {
-                QueryGraphError::LimitExceeded(exceeded) => limit_error(
+            match error.kind() {
+                ChemistryErrorKind::Limit(exceeded) => limit_error(
                     span,
                     exceeded.resource(),
                     exceeded.observed(),
                     exceeded.limit(),
                 ),
-                error => smarts_error(DiagnosticKind::Syntax, span, "").with_source(error),
+                _ => smarts_error(DiagnosticKind::Syntax, span, "").with_source(error),
             }
         })
     }
@@ -826,14 +828,14 @@ fn default_bond_expression() -> Result<BondExpression, FormatError> {
     .map_err(|error| expression_error(0..0, error))
 }
 
-fn non_aromatic_bond_expression(order: BondOrder) -> Result<BondExpression, QueryExpressionError> {
+fn non_aromatic_bond_expression(order: BondOrder) -> Result<BondExpression, ChemistryError> {
     BondExpression::all([
         BondExpression::predicate(BondPredicate::Order(order)),
         BondExpression::predicate(BondPredicate::Aromatic(false)),
     ])
 }
 
-fn aromatic_bond_expression() -> Result<BondExpression, QueryExpressionError> {
+fn aromatic_bond_expression() -> Result<BondExpression, ChemistryError> {
     // SMARTS aromatic bond type is distinct from a localized single/double
     // order. Higher orders retain their type even when aromaticity flags them.
     BondExpression::all([
@@ -857,14 +859,15 @@ fn atom_element_expression(
     .map_err(|error| expression_error(span, error))
 }
 
-fn expression_error(span: Range<usize>, error: QueryExpressionError) -> FormatError {
-    match error {
-        QueryExpressionError::LimitExceeded(exceeded) => limit_error(
+fn expression_error(span: Range<usize>, error: ChemistryError) -> FormatError {
+    match error.kind() {
+        ChemistryErrorKind::Limit(exceeded) => limit_error(
             span,
             exceeded.resource(),
             exceeded.observed(),
             exceeded.limit(),
         ),
+        _ => smarts_error(DiagnosticKind::Syntax, span, "").with_source(error),
     }
 }
 

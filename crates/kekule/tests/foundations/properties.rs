@@ -1,8 +1,7 @@
 //! Owner properties of the public property API.
 
-use kekule::properties::{
-    OwnerProperties, PropertyError, PropertyKey, PropertyUnit, PropertyValue,
-};
+use kekule::diagnostics::EditErrorKind;
+use kekule::properties::{OwnerProperties, PropertyKey, PropertyUnit, PropertyValue};
 
 fn key(value: &str) -> PropertyKey {
     PropertyKey::new(value).unwrap()
@@ -37,14 +36,15 @@ fn scalar_values_cover_the_complete_domain_and_reject_non_finite_reals() {
             .collect::<Vec<_>>(),
         ["bool", "int", "real", "string"]
     );
-    assert!(matches!(
-        properties.insert(
+    let error = properties
+        .insert(
             key("nan"),
             PropertyValue::Real {
                 value: f64::NAN,
                 unit: PropertyUnit::Dimensionless,
             },
-        ),
-        Err(PropertyError::NonFiniteValue { index: None })
-    ));
+        )
+        .unwrap_err();
+    assert_eq!(error.kind(), &EditErrorKind::NonFinite { index: None });
+    assert_eq!(error.to_string(), "The property value is not finite.");
 }

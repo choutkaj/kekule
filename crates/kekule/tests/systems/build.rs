@@ -1,12 +1,12 @@
 use crate::support::{chain_record, residue_record};
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{AnalysisErrorKind, GeometryErrorKind, TopologyMismatch};
 use kekule::units::Length;
 use kekule::{
     build::{
         self, BoxShape, BoxSizing, NegativeIon, PositiveIon, SoluteChargeBasis, SoluteRadii,
-        SolventOptions, SystemBuildError,
+        SolventOptions,
     },
-    math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3},
+    math::{Lattice, PeriodicCell, Point3, Vector3},
     molecule::{Element, VanDerWaalsRadiusSource},
     properties::{PropertyKey, PropertyValue},
     structure::{Positions, Structure},
@@ -124,8 +124,10 @@ fn invalid_box_inputs_are_atomic() {
     let cell =
         PeriodicCell::orthorhombic(Vector3::new(2.0, 2.0, 2.0), [true, false, true]).unwrap();
     assert!(matches!(
-        build::add_periodic_box(&mut m, &BoxSizing::Cell(cell)),
-        Err(SystemBuildError::NotFullyPeriodic)
+        build::add_periodic_box(&mut m, &BoxSizing::Cell(cell))
+            .unwrap_err()
+            .kind(),
+        AnalysisErrorKind::NotFullyPeriodic
     ));
     assert_eq!(m, before);
 }
@@ -270,9 +272,10 @@ fn overrides_validate_topology_charge_and_ion_species() {
                 ..SolventOptions::default()
             }
         ),
-        Err(SystemBuildError::TopologyMismatch(
-            TopologyMismatch::SoluteRadii
-        ))
+        Err(error) if matches!(
+            error.kind(),
+            AnalysisErrorKind::TopologyMismatch(TopologyMismatch::SoluteRadii)
+        )
     ));
     assert_eq!(m, before);
     assert!(SoluteRadii::new(m.shared_topology(), vec![]).is_err());
@@ -309,8 +312,8 @@ fn errors_leave_every_part_of_structure_unchanged() {
     let mut no_cell = structure("C");
     let before = no_cell.clone();
     assert!(matches!(
-        build::solvate(&mut no_cell, &options()),
-        Err(SystemBuildError::MissingCell)
+        build::solvate(&mut no_cell, &options()).unwrap_err().kind(),
+        AnalysisErrorKind::MissingCell
     ));
     assert_eq!(no_cell, before);
     let mut m = boxed("C");
@@ -355,8 +358,8 @@ fn errors_leave_every_part_of_structure_unchanged() {
     ));
     let before = m.clone();
     assert!(matches!(
-        build::solvate(&mut m, &options()),
-        Err(SystemBuildError::NotFullyPeriodic)
+        build::solvate(&mut m, &options()).unwrap_err().kind(),
+        AnalysisErrorKind::NotFullyPeriodic
     ));
     assert_eq!(m, before);
     m.geometry_mut().set_cell(Some(
@@ -364,8 +367,8 @@ fn errors_leave_every_part_of_structure_unchanged() {
     ));
     let before = m.clone();
     assert!(matches!(
-        build::solvate(&mut m, &options()),
-        Err(SystemBuildError::NoSolventSpace)
+        build::solvate(&mut m, &options()).unwrap_err().kind(),
+        AnalysisErrorKind::NoSolventSpace
     ));
     assert_eq!(m, before);
 }
@@ -513,10 +516,14 @@ fn core_periodic_kernel_checks_limits_and_shortest_skew_translation() {
     .unwrap();
     let geometry = Lattice::new(cell).unwrap();
     assert!((geometry.shortest_translation().unwrap().norm() - 0.1_f64.hypot(0.3)).abs() < 1e-12);
-    assert!(matches!(
-        geometry.minimum_image(Vector3::new(f64::NAN, 0.0, 0.0)),
-        Err(PeriodicCellError::NumericalFailure)
-    ));
+    let error = geometry
+        .minimum_image(Vector3::new(f64::NAN, 0.0, 0.0))
+        .unwrap_err();
+    assert_eq!(error.kind(), &GeometryErrorKind::NumericalFailure);
+    assert_eq!(
+        error.to_string(),
+        "The periodic calculation exceeds the numerical precision or range."
+    );
     let bad = PeriodicCell::new(
         [
             Vector3::new(1.0, 0.0, 0.0),
@@ -527,8 +534,8 @@ fn core_periodic_kernel_checks_limits_and_shortest_skew_translation() {
     )
     .unwrap();
     assert!(matches!(
-        Lattice::new(bad).unwrap().shortest_translation(),
-        Err(PeriodicCellError::LimitExceeded(limit))
+        Lattice::new(bad).unwrap().shortest_translation().unwrap_err().kind(),
+        GeometryErrorKind::Limit(limit)
             if limit.resource() == kekule::diagnostics::Resource::LatticeImages
                 && limit.limit() == kekule::math::MAX_LATTICE_IMAGES
                 && limit.observed() > limit.limit()
@@ -540,8 +547,8 @@ fn absent_elemental_radius_requires_an_explicit_override() {
     let mut m = boxed("[Lv]");
     let before = m.clone();
     assert!(matches!(
-        build::solvate(&mut m, &options()),
-        Err(SystemBuildError::MissingElementRadius(_))
+        build::solvate(&mut m, &options()).unwrap_err().kind(),
+        AnalysisErrorKind::MissingElementRadius { .. }
     ));
     assert_eq!(m, before);
     let radii = SoluteRadii::new(m.shared_topology(), vec![0.2]).unwrap();
@@ -562,9 +569,10 @@ fn absent_elemental_radius_requires_an_explicit_override() {
                 ..options()
             }
         ),
-        Err(SystemBuildError::TopologyMismatch(
-            TopologyMismatch::SoluteRadii
-        ))
+        Err(error) if matches!(
+            error.kind(),
+            AnalysisErrorKind::TopologyMismatch(TopologyMismatch::SoluteRadii)
+        )
     ));
     assert_eq!(m, after);
 }
@@ -600,10 +608,15 @@ fn translation_that_loses_water_geometry_is_rejected_atomically() {
     m.set_atom_positions([(id, Point3::new(1e20, 0.0, 0.0))])
         .unwrap();
     let before = m.clone();
+    let error = build::solvate(&mut m, &options()).unwrap_err();
     assert!(matches!(
-        build::solvate(&mut m, &options()),
-        Err(SystemBuildError::Cell(error)) if *error == PeriodicCellError::NumericalFailure
+        error.kind(),
+        AnalysisErrorKind::Geometry(cell) if cell.kind() == &GeometryErrorKind::NumericalFailure
     ));
+    assert_eq!(
+        error.to_string(),
+        "The periodic calculation exceeds the numerical precision or range."
+    );
     assert_eq!(m, before);
 }
 

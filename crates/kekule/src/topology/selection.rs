@@ -1,7 +1,6 @@
-use crate::failure::TopologyMismatch;
+use crate::diagnostics::{EditError, EditErrorKind, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
 use std::collections::BTreeSet;
-use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -116,31 +115,31 @@ impl AtomSelection {
         self.indices.binary_search(&atom).is_ok()
     }
 
-    fn check(&self, atom: AtomIndex) -> Result<AtomIndex, SelectionError> {
+    fn check(&self, atom: AtomIndex) -> Result<AtomIndex, EditError> {
         if atom.index() < self.topology.atom_count() {
             Ok(atom)
         } else {
-            Err(SelectionError::InvalidAtom(atom))
+            Err(EditError::atom_not_in_topology(atom))
         }
     }
 
     /// Selects an atom; returns whether membership changed. Atoms outside the
     /// topology fail and leave the selection unchanged.
-    pub fn insert(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
+    pub fn insert(&mut self, atom: AtomIndex) -> Result<bool, EditError> {
         let atom = self.check(atom)?;
         Ok(insert_index(&mut self.indices, atom))
     }
 
     /// Deselects an atom; returns whether membership changed. Atoms outside
     /// the topology fail and leave the selection unchanged.
-    pub fn remove(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
+    pub fn remove(&mut self, atom: AtomIndex) -> Result<bool, EditError> {
         let atom = self.check(atom)?;
         Ok(remove_index(&mut self.indices, atom))
     }
 
     /// Toggles an atom and returns its new selected state. Atoms outside the
     /// topology fail and leave the selection unchanged.
-    pub fn toggle(&mut self, atom: AtomIndex) -> Result<bool, SelectionError> {
+    pub fn toggle(&mut self, atom: AtomIndex) -> Result<bool, EditError> {
         let atom = self.check(atom)?;
         Ok(toggle_index(&mut self.indices, atom))
     }
@@ -195,35 +194,35 @@ impl AtomSelection {
 
     /// Keeps atoms present in exactly one selection. Useful for toggling a
     /// picked group; even empty operands must share one layout.
-    pub fn symmetric_difference(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn symmetric_difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, true)
     }
 
     /// Tests whether every selected atom is selected in `other`.
     /// Snapshot compatibility is checked even for empty selections.
-    pub fn is_subset(&self, other: &Self) -> Result<bool, SelectionError> {
+    pub fn is_subset(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| other.contains(*index)))
     }
 
     /// Tests whether the selections share no atoms, after checking snapshots.
-    pub fn is_disjoint(&self, other: &Self) -> Result<bool, SelectionError> {
+    pub fn is_disjoint(&self, other: &Self) -> Result<bool, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(self.indices.iter().all(|index| !other.contains(*index)))
     }
 
     /// Combines two selections from the exact same topology snapshot.
-    pub fn union(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn union(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, true, true)
     }
 
     /// Keeps atoms present in both selections, in topology order.
-    pub fn intersection(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn intersection(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, false, true, false)
     }
 
     /// Keeps atoms in this selection that are absent from `other`.
-    pub fn difference(&self, other: &Self) -> Result<Self, SelectionError> {
+    pub fn difference(&self, other: &Self) -> Result<Self, EditError> {
         self.combine(other, true, false, false)
     }
 
@@ -233,7 +232,7 @@ impl AtomSelection {
         left_only: bool,
         both: bool,
         right_only: bool,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         self.ensure_compatible(&other.topology)?;
         Ok(Self {
             topology: Arc::clone(&self.topology),
@@ -367,11 +366,11 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidAtom`] when an atom is not in `topology`.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when an atom is not in `topology`.
     pub fn from_atoms(
         topology: impl Into<Arc<Topology>>,
         atoms: impl IntoIterator<Item = AtomIndex>,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let count = topology.atom_count();
         let mut indices = atoms
@@ -380,7 +379,7 @@ impl AtomSelection {
                 if atom.index() < count {
                     Ok(atom)
                 } else {
-                    Err(SelectionError::InvalidAtom(atom))
+                    Err(EditError::atom_not_in_topology(atom))
                 }
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -398,14 +397,14 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::UnsortedAtom`] at the first atom that is not
+    /// [`EditErrorKind::UnsortedAtom`](crate::diagnostics::EditErrorKind::UnsortedAtom) at the first atom that is not
     /// greater than the one before it, and otherwise
-    /// [`SelectionError::InvalidAtom`] at the first atom that is not in the
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) at the first atom that is not in the
     /// topology.
     pub fn from_sorted_indices(
         topology: impl Into<Arc<Topology>>,
         indices: Vec<AtomIndex>,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         // A branch-free pass vectorizes; the failing index is found only on error.
         let increasing = indices
@@ -416,12 +415,12 @@ impl AtomSelection {
                 .windows(2)
                 .find(|pair| pair[0] >= pair[1])
                 .expect("an index is out of order");
-            return Err(SelectionError::UnsortedAtom(pair[1]));
+            return Err(EditError::unsorted_atom(pair[1]));
         }
         let count = topology.atom_count();
         if indices.last().is_some_and(|last| last.index() >= count) {
             let first = indices.partition_point(|index| index.index() < count);
-            return Err(SelectionError::InvalidAtom(indices[first]));
+            return Err(EditError::atom_not_in_topology(indices[first]));
         }
         Ok(Self { topology, indices })
     }
@@ -435,21 +434,15 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::AtomMaskLength`] when the mask has a different
-    /// number of words, or [`SelectionError::InvalidAtom`] at the first
+    /// [`EditErrorKind::AtomMaskLength`](crate::diagnostics::EditErrorKind::AtomMaskLength) when the mask has a different
+    /// number of words, or [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) at the first
     /// set bit past the last atom.
-    pub fn from_mask(
-        topology: impl Into<Arc<Topology>>,
-        mask: &[u64],
-    ) -> Result<Self, SelectionError> {
+    pub fn from_mask(topology: impl Into<Arc<Topology>>, mask: &[u64]) -> Result<Self, EditError> {
         let topology = topology.into();
         let count = topology.atom_count();
         let expected = count.div_ceil(64);
         if mask.len() != expected {
-            return Err(SelectionError::AtomMaskLength {
-                expected,
-                actual: mask.len(),
-            });
+            return Err(EditError::atom_mask_length(expected, mask.len()));
         }
         let tail = count % 64;
         if let Some(&last) = mask.last().filter(|_| tail != 0) {
@@ -457,7 +450,7 @@ impl AtomSelection {
             if padding != 0 {
                 let index = count + padding.trailing_zeros() as usize;
                 let index = u32::try_from(index).unwrap_or(u32::MAX);
-                return Err(SelectionError::InvalidAtom(AtomIndex::new(index)));
+                return Err(EditError::atom_not_in_topology(AtomIndex::new(index)));
             }
         }
         let selected = mask.iter().map(|word| word.count_ones() as usize).sum();
@@ -516,18 +509,18 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidMolecule`] when a molecule is not in
+    /// [`EditErrorKind::MissingMolecule`](crate::diagnostics::EditErrorKind::MissingMolecule) when a molecule is not in
     /// `topology`.
     pub fn for_molecules(
         topology: impl Into<Arc<Topology>>,
         molecules: impl IntoIterator<Item = usize>,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let mut selected = vec![false; topology.molecule_count()];
         for molecule in molecules {
             *selected
                 .get_mut(molecule)
-                .ok_or(SelectionError::InvalidMolecule(molecule))? = true;
+                .ok_or_else(|| EditError::molecule_not_in_topology(molecule))? = true;
         }
         let indices = topology
             .atom_ids()
@@ -569,17 +562,17 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidResidue`] when a residue is not in `topology`.
+    /// [`EditErrorKind::MissingResidue`](crate::diagnostics::EditErrorKind::MissingResidue) when a residue is not in `topology`.
     pub fn for_residues(
         topology: impl Into<Arc<Topology>>,
         residues: impl IntoIterator<Item = ResidueIndex>,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let mut atoms = Vec::new();
         for residue in residues {
             let view = topology
                 .residue(residue)
-                .ok_or(SelectionError::InvalidResidue(residue))?;
+                .ok_or_else(|| EditError::residue_not_in_topology(residue))?;
             atoms.extend_from_slice(view.atoms());
         }
         Self::from_atoms(topology, atoms)
@@ -604,17 +597,17 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::InvalidChain`] when a chain is not in `topology`.
+    /// [`EditErrorKind::MissingChain`](crate::diagnostics::EditErrorKind::MissingChain) when a chain is not in `topology`.
     pub fn for_chains(
         topology: impl Into<Arc<Topology>>,
         chains: impl IntoIterator<Item = ChainIndex>,
-    ) -> Result<Self, SelectionError> {
+    ) -> Result<Self, EditError> {
         let topology = topology.into();
         let mut atoms = Vec::new();
         for chain in chains {
             let view = topology
                 .chain(chain)
-                .ok_or(SelectionError::InvalidChain(chain))?;
+                .ok_or_else(|| EditError::chain_not_in_topology(chain))?;
             for residue in view.residues() {
                 atoms.extend_from_slice(residue.atoms());
             }
@@ -639,12 +632,10 @@ impl AtomSelection {
     ///
     /// # Errors
     ///
-    /// [`SelectionError::TopologyMismatch`] when the layouts differ.
-    pub fn ensure_compatible(&self, topology: &Topology) -> Result<(), SelectionError> {
+    /// [`EditErrorKind::TopologyMismatch`](crate::diagnostics::EditErrorKind::TopologyMismatch) when the layouts differ.
+    pub fn ensure_compatible(&self, topology: &Topology) -> Result<(), EditError> {
         if !self.topology.shares_layout(topology) {
-            return Err(SelectionError::TopologyMismatch(
-                TopologyMismatch::Selection,
-            ));
+            return Err(EditError::topology_mismatch(TopologyMismatch::Selection));
         }
         Ok(())
     }
@@ -666,67 +657,68 @@ impl AtomSelection {
 }
 
 /// An atom or bond selection references something outside its topology.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SelectionError {
-    /// The selection belongs to a different topology layout
-    /// ([`TopologyMismatch::Selection`]).
-    TopologyMismatch(TopologyMismatch),
+impl EditError {
     /// A molecule is not in the topology.
-    InvalidMolecule(usize),
+    pub(crate) fn molecule_not_in_topology(index: usize) -> Self {
+        Self::new(
+            EditErrorKind::MissingMolecule(index),
+            format!("Molecule {index} is not in the topology."),
+        )
+    }
+
     /// An atom is not in the topology.
-    InvalidAtom(AtomIndex),
+    pub(crate) fn atom_not_in_topology(atom: AtomIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingAtom(atom),
+            format!("Atom {} is not in the topology.", atom.index()),
+        )
+    }
+
     /// A bond is not in the topology.
-    InvalidBond(BondIndex),
+    pub(crate) fn bond_not_in_topology(bond: BondIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingBond(bond),
+            format!("Bond {} is not in the topology.", bond.index()),
+        )
+    }
+
     /// A chain is not in the topology's hierarchy.
-    InvalidChain(ChainIndex),
+    pub(crate) fn chain_not_in_topology(chain: ChainIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingChain(chain),
+            format!("Chain {} is not in the topology.", chain.index()),
+        )
+    }
+
     /// A residue is not in the topology's hierarchy.
-    InvalidResidue(ResidueIndex),
+    pub(crate) fn residue_not_in_topology(residue: ResidueIndex) -> Self {
+        Self::new(
+            EditErrorKind::MissingResidue(residue),
+            format!("Residue {} is not in the topology.", residue.index()),
+        )
+    }
+
     /// An atom is not greater than the one before it, in input that must be
     /// strictly increasing.
-    UnsortedAtom(AtomIndex),
-    /// An atom mask does not have one bit per atom, rounded up to whole words.
-    AtomMaskLength {
-        /// The number of words the topology's atoms need.
-        expected: usize,
-        /// The number of words supplied.
-        actual: usize,
-    },
-}
+    pub(crate) fn unsorted_atom(atom: AtomIndex) -> Self {
+        Self::new(
+            EditErrorKind::UnsortedAtom(atom),
+            format!(
+                "Atom {} is out of order or repeated in the selection.",
+                atom.index()
+            ),
+        )
+    }
 
-impl fmt::Display for SelectionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use crate::failure::Capitalized;
-        match self {
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(formatter),
-            Self::InvalidMolecule(index) => {
-                write!(formatter, "Molecule {index} is not in the topology.")
-            }
-            Self::InvalidAtom(atom) => not_in_topology(formatter, atom),
-            Self::InvalidBond(bond) => not_in_topology(formatter, bond),
-            Self::InvalidChain(chain) => not_in_topology(formatter, chain),
-            Self::InvalidResidue(residue) => not_in_topology(formatter, residue),
-            Self::UnsortedAtom(atom) => write!(
-                formatter,
-                "{} is out of order or repeated in the selection.",
-                Capitalized(atom)
-            ),
-            Self::AtomMaskLength { expected, actual } => write!(
-                formatter,
-                "The atom mask has {actual} words, but the topology needs {expected}."
-            ),
-        }
+    /// An atom mask does not have one bit per atom, rounded up to whole
+    /// words.
+    pub(crate) fn atom_mask_length(expected: usize, actual: usize) -> Self {
+        Self::new(
+            EditErrorKind::AtomMaskLength { expected, actual },
+            format!("The atom mask has {actual} words, but the topology needs {expected}."),
+        )
     }
 }
-
-fn not_in_topology(formatter: &mut fmt::Formatter<'_>, id: &dyn fmt::Display) -> fmt::Result {
-    write!(
-        formatter,
-        "{} is not in the topology.",
-        crate::failure::Capitalized(id)
-    )
-}
-
-impl std::error::Error for SelectionError {}
 
 fn insert_index<T: Ord>(indices: &mut Vec<T>, index: T) -> bool {
     match indices.binary_search(&index) {

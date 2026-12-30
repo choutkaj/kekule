@@ -6,9 +6,9 @@ use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::algorithms::{perceive_molecule_with, PerceptionOptions};
-use crate::failure::Cancellation;
+use crate::diagnostics::{Cancellation, ChemistryError};
 use crate::molecule::perception::PerceptionPart;
-use crate::molecule::{Perception, PerceptionError, StereoElementId, StereoFocus};
+use crate::molecule::{Perception, StereoElementId, StereoFocus};
 use crate::parallel::{map_weighted_ranges, FirstFailure, Progress, Run, Stop};
 
 use super::{AtomIndex, BondIndex, Molecule, Topology, UniqueMolecules};
@@ -39,10 +39,9 @@ impl Perception {
     ///
     /// # Errors
     ///
-    /// A [`PerceptionError`] naming the step, and the first failing molecule
-    /// by its index ([`PerceptionError::molecule`]) when the topology has
-    /// several.
-    pub fn of(topology: &Topology) -> Result<Self, PerceptionError> {
+    /// A [`ChemistryError`] naming the step, and the first failing molecule
+    /// by its index when the topology has several.
+    pub fn of(topology: &Topology) -> Result<Self, ChemistryError> {
         Self::of_with(topology, &PerceptionOptions::default(), Run::default())
     }
 
@@ -56,14 +55,14 @@ impl Perception {
     ///
     /// # Errors
     ///
-    /// As [`Self::of`], and a [`PerceptionError`] of kind
-    /// [`Cancelled`](crate::perception::PerceptionErrorKind::Cancelled) once
+    /// As [`Self::of`], and a [`ChemistryError`] of kind
+    /// [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled) once
     /// `run`'s cancellation is requested.
     pub fn of_with(
         topology: &Topology,
         options: &PerceptionOptions,
         run: Run<'_>,
-    ) -> Result<Self, PerceptionError> {
+    ) -> Result<Self, ChemistryError> {
         if topology.molecule_count() <= 1 {
             return perceive_molecule_with(topology, options, run);
         }
@@ -77,7 +76,7 @@ impl Topology {
         &self,
         options: &PerceptionOptions,
         run: Run<'_>,
-    ) -> Result<Perception, PerceptionError> {
+    ) -> Result<Perception, ChemistryError> {
         let unique = self.unique_molecules();
         let total = unique.len();
         run.report(Progress::of(0, total));
@@ -121,7 +120,7 @@ impl Topology {
 
 /// Why a unique molecule's perception stopped.
 enum Failure {
-    Error(PerceptionError),
+    Error(ChemistryError),
     /// A panic, resumed on the calling thread.
     Panic(Box<dyn Any + Send>),
 }
@@ -134,7 +133,7 @@ impl Topology {
         unique: &UniqueMolecules,
         options: &PerceptionOptions,
         run: Run<'_>,
-    ) -> Result<Vec<(Topology, Perception)>, PerceptionError> {
+    ) -> Result<Vec<(Topology, Perception)>, ChemistryError> {
         let classes = unique.classes();
         let total = classes.len();
         // Counting and reporting under one lock keeps calls one at a time and

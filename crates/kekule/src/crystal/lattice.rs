@@ -5,7 +5,9 @@ use std::str::FromStr;
 
 use crate::math::{Lattice, Matrix3, PeriodicCell, Point3, Vector3};
 
-use super::{CrystalError, SpaceGroup, SymmetryOperation};
+use crate::diagnostics::GeometryError;
+
+use super::{SpaceGroup, SymmetryOperation};
 
 /// How far, per entry, the Cartesian matrix of an operation may be from
 /// orthonormal. Cells are stated to three decimals of an ångström and two of
@@ -53,15 +55,17 @@ impl Crystal {
     ///
     /// # Errors
     ///
-    /// [`CrystalError::Cell`] when the cell does not repeat along all three
-    /// vectors or is too flat for fractional coordinates, and
-    /// [`CrystalError::CellContradictsSpaceGroup`] when an operation does
-    /// not keep the cell's lengths and angles.
-    pub fn new(cell: PeriodicCell, space_group: SpaceGroup) -> Result<Self, CrystalError> {
+    /// A [`GeometryError`] of kind [`InvalidCell`](Kind::InvalidCell) when
+    /// the cell does not repeat along all three vectors or is too flat for
+    /// fractional coordinates, and of kind
+    /// [`CellContradictsSpaceGroup`](Kind::CellContradictsSpaceGroup) when an
+    /// operation does not keep the cell's lengths and angles.
+    pub fn new(cell: PeriodicCell, space_group: SpaceGroup) -> Result<Self, GeometryError> {
         if cell.periodic_axes() != [true; 3] {
-            return Err(CrystalError::Cell(None));
+            return Err(GeometryError::invalid_cell(None));
         }
-        let lattice = Lattice::new(cell).map_err(|error| CrystalError::Cell(Some(error)))?;
+        let lattice =
+            Lattice::new(cell).map_err(|error| GeometryError::invalid_cell(Some(error)))?;
         for (index, operation) in space_group.operations().iter().enumerate() {
             let matrix = cartesian_matrix(&lattice, operation);
             let gram = matrix.transpose().multiply(matrix).columns();
@@ -72,9 +76,7 @@ impl Crystal {
                     && (column.z - unit.z).abs() <= CELL_SYMMETRY_TOLERANCE
             });
             if !rigid {
-                return Err(CrystalError::CellContradictsSpaceGroup {
-                    operation: index + 1,
-                });
+                return Err(GeometryError::cell_contradicts_space_group(index + 1));
             }
         }
         Ok(Self { cell, space_group })
@@ -94,21 +96,19 @@ impl Crystal {
     ///
     /// # Errors
     ///
-    /// [`CrystalError::UnknownOperation`] when the space group has no such
-    /// operation.
-    pub fn image(&self, copy: SymmetryCopy, point: Point3) -> Result<Point3, CrystalError> {
+    /// A [`GeometryError`] of kind
+    /// [`UnknownOperation`](Kind::UnknownOperation) when the space group has
+    /// no such operation.
+    pub fn image(&self, copy: SymmetryCopy, point: Point3) -> Result<Point3, GeometryError> {
         Ok(self.placement(copy)?.place(point))
     }
 
     /// The Cartesian map of `copy`, in nm.
-    pub(crate) fn placement(&self, copy: SymmetryCopy) -> Result<Placement, CrystalError> {
+    pub(crate) fn placement(&self, copy: SymmetryCopy) -> Result<Placement, GeometryError> {
         let operations = self.space_group.operations();
-        let operation = operations
-            .get(copy.operation)
-            .ok_or(CrystalError::UnknownOperation {
-                operation: copy.operation + 1,
-                operations: operations.len(),
-            })?;
+        let operation = operations.get(copy.operation).ok_or_else(|| {
+            GeometryError::unknown_operation(copy.operation + 1, operations.len())
+        })?;
         let lattice = self.lattice();
         Ok(Placement::new(
             &lattice,
@@ -240,17 +240,16 @@ impl fmt::Display for SymmetryCopy {
 }
 
 impl FromStr for SymmetryCopy {
-    type Err = CrystalError;
+    type Err = GeometryError;
 
     /// Reads `n_klm`, `n_(k,l,m)` and the PDB's `nklm`.
     ///
     /// # Errors
     ///
-    /// [`CrystalError::InvalidCopy`] for any other text.
+    /// A [`GeometryError`] of kind [`InvalidCopy`](Kind::InvalidCopy) for any
+    /// other text.
     fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let invalid = || CrystalError::InvalidCopy {
-            text: text.chars().take(64).collect(),
-        };
+        let invalid = || GeometryError::invalid_copy(&text.chars().take(64).collect::<String>());
         let trimmed = text.trim();
         if !trimmed.is_ascii() {
             return Err(invalid());
@@ -286,3 +285,6 @@ impl FromStr for SymmetryCopy {
         })
     }
 }
+
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind as Kind;

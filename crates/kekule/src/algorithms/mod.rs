@@ -43,17 +43,18 @@ pub use hybridization::{atom_hybridizations, AtomHybridizations, Hybridization};
 pub(crate) use hydrogens::remove_hydrogens_keeping;
 pub use hydrogens::{
     AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
-    HydrogenCountAdjustment, HydrogenTransformError, RemoveHydrogensReport, RemovedHydrogen,
-    RetainedHydrogen, RetainedHydrogenReason,
+    HydrogenCountAdjustment, RemoveHydrogensReport, RemovedHydrogen, RetainedHydrogen,
+    RetainedHydrogenReason,
 };
+pub use kekulization::localize_aromatic_bonds;
 pub(crate) use kekulization::{
     breadth_first_sequence, first_matching, search_matchings, MatchOrder, SearchStep,
 };
-pub use kekulization::{localize_aromatic_bonds, AromaticLocalizationError};
 pub use open_valence::{open_valences, OpenValence};
 pub use perception::PerceptionOptions;
 pub(crate) use perception::{complete_ring_set, perceive_molecule, perceive_molecule_with};
-pub use preparation::{prepare, PreparationError, PreparationPolicy};
+pub(crate) use preparation::{atom_list, implicit_hydrogens_message, radicals_message};
+pub use preparation::{prepare, PreparationPolicy};
 pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{
     enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,
@@ -62,6 +63,7 @@ pub use resonance::{
 pub(crate) use rings::{compute_ring_membership, ordered_atom_pair, perceive_rings_cancellable};
 pub use rings::{perceive_rings, RingPerceptionOptions, RingPerceptionScope};
 pub use rotatable_bonds::{rotatable_bonds, RotatableBondOptions, RotatableBondSet};
+pub(crate) use stereo::error as stereo_error;
 pub(crate) use stereo::{
     allene_orientation_at, atom_axis_carriers, atom_hydrogen_count,
     atom_is_atropisomeric_sp2_endpoint, axis_orientation_in, coordinates_are_planar,
@@ -73,7 +75,7 @@ pub(crate) use stereo::{
 };
 pub use stereo::{
     cleanup_stereo, detect_stereo_candidates, plan_stereo_cleanup, AtomPositionSource,
-    StereoCandidate, StereoCleanupReport, StereoDetectionOptions, StereoError, StereoSearchOptions,
+    StereoCandidate, StereoCleanupReport, StereoDetectionOptions, StereoSearchOptions,
 };
 pub(crate) use valence::{
     implied_charges, incomplete_metal_valence, is_metal, is_metal_donor, metal_bond_reading,

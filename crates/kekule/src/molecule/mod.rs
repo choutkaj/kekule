@@ -9,7 +9,7 @@
 //! views. [`Element`] provides
 //! element identity and reference data, including van der Waals radii
 //! selected by [`VanDerWaalsRadiusSource`]; unknown symbols and atomic
-//! numbers are reported as [`ElementError`].
+//! numbers are reported as [`EditError`](crate::diagnostics::EditError).
 //!
 //! ```
 //! use kekule::molecule::{BondOrder, Element};
@@ -41,7 +41,7 @@ pub(crate) use crate::topology::validate_represented_stereo;
 pub(crate) use crate::topology::{AtomIndex, BondIndex};
 pub use atom_bond::{Atom, AtomRadical, Bond, BondOrder, ImplicitHydrogens};
 pub(crate) use delocalization::{ConjugationPerception, ResonanceGroup, ResonancePerception};
-pub use element::{Element, ElementError};
+pub use element::Element;
 pub use element_reference::VanDerWaalsRadiusSource;
 pub(crate) use error::UnknownHydrogenCount;
 pub(crate) use ids::{StereoElementId, StereoGroupId};
@@ -49,17 +49,15 @@ pub(crate) use perception::{
     AromaticityModel, AromaticityPerception, Ring, RingBasisModel, RingBasisState, RingMembership,
     RingPerception, RingSet, ValenceModel, ValenceValidation,
 };
-pub(crate) use perception::{
-    CipPerception, Perceived, Perception, PerceptionError, PerceptionErrorKind, PerceptionStep,
-};
+pub(crate) use perception::{CipPerception, Perceived, Perception, PerceptionStep};
 pub(crate) use stereo::{
     has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,
 };
 pub(crate) use stereo::{
     AlleneStereo, AxisOrientation, AxisStereo, CumulatedChain, CumulatedChainCenter,
     DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoDescriptor, StereoElement,
-    StereoElementKind, StereoFocus, StereoGroup, StereoGroupKind, StereoValidationError,
-    StereoViolation, TetrahedralOrientation, TetrahedralStereo,
+    StereoElementKind, StereoFocus, StereoGroup, StereoGroupKind, StereoViolation,
+    TetrahedralOrientation, TetrahedralStereo,
 };
 
 #[cfg(test)]

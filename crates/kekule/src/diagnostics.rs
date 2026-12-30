@@ -16,7 +16,6 @@
 //! a [`LimitExceeded`] naming the counted [`Resource`]. An operation that
 //! accepts a [`Cancellation`] stops when its check turns true and reports
 //! [`Cancelled`], in a [`FormatError`] of kind [`DiagnosticKind::Cancelled`].
-//! [`ErrorChain`] writes an error and its sources as sentences.
 //!
 //! # Example
 //!
@@ -29,26 +28,39 @@
 //! assert_eq!(error.kind(), DiagnosticKind::Syntax);
 //! ```
 
+mod analysis;
+mod cancellation;
+mod chemistry;
+mod edit;
+mod error_data;
 mod format;
+mod geometry;
 mod input;
 mod issue;
+mod limits;
+mod payloads;
 mod wording;
 mod write_report;
 
+pub use self::analysis::{AnalysisError, AnalysisErrorKind};
+pub use self::cancellation::{Cancellation, Cancelled};
+pub use self::chemistry::{ChemistryError, ChemistryErrorKind};
+pub use self::edit::{EditError, EditErrorKind};
 pub use self::format::{
     AtomField, CellReason, DiagnosticKind, Format, FormatError, FormatErrorDetail, FormatStage,
     GeometryField, SourceLocation, UnsupportedContent,
 };
+pub use self::geometry::{GeometryError, GeometryErrorKind};
 pub use self::issue::{Issue, Severity};
-pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
-pub use crate::failure::{
-    Cancellation, Cancelled, CapacityExceeded, Countable, ErrorChain, IndexOutOfRange,
-    LengthMismatch, LimitExceeded, Resource, TopologyMismatch, UnknownName,
+pub use self::limits::{LimitExceeded, Resource};
+pub use self::payloads::{
+    CapacityExceeded, Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch, UnknownName,
 };
+pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub use crate::io::write_policy::{Carries, StatePolicies};
 pub use crate::molecule::error::UnknownHydrogenCount;
 
+pub(crate) use self::error_data::{error_type, ErrorData};
 pub(crate) use self::input::{normalize_line_endings, read_bounded, read_line};
-pub(crate) use self::wording::{bond_order_name, unrepresentable_state, Signed};
+pub(crate) use self::wording::{bond_order_name, unrepresentable_state, Count, Signed};
 pub(crate) use self::write_report::Omissions;
-pub(crate) use crate::failure::{counted, listed, Capitalized, Count};

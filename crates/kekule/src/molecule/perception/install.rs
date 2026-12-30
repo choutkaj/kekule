@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    AromaticityPerception, CipPerception, Perception, PerceptionError, PerceptionErrorKind,
-    PerceptionStep, RingBasisState, RingMembership, RingPerception, ValencePerception,
+    AromaticityPerception, CipPerception, Perception, PerceptionStep, RingBasisState,
+    RingMembership, RingPerception, ValencePerception,
 };
-use crate::failure::TopologyMismatch;
+use crate::diagnostics::{ChemistryError, TopologyMismatch};
 use crate::molecule::{StereoDescriptor, StereoElementId};
 use crate::topology::{implicit_hydrogen_count, AtomIndex, BondIndex, Topology};
 
@@ -47,14 +47,11 @@ impl Perception {
         &self,
         topology: &Topology,
         step: PerceptionStep,
-    ) -> Result<(), PerceptionError> {
+    ) -> Result<(), ChemistryError> {
         if self.fits(topology) {
             Ok(())
         } else {
-            Err(PerceptionError::new(
-                step,
-                PerceptionErrorKind::TopologyMismatch(TopologyMismatch::Perception),
-            ))
+            Err(step.topology_mismatch(TopologyMismatch::Perception))
         }
     }
 

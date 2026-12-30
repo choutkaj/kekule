@@ -2,7 +2,9 @@
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
 #[cfg(doc)]
 use crate::diagnostics::TopologyMismatch;
-use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError};
+use crate::diagnostics::{
+    CellReason, DiagnosticKind, Format, FormatError, GeometryError, GeometryErrorKind,
+};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
 use crate::io::macromolecular::{StructureInterpretation, StructureSetInterpretation};
@@ -10,7 +12,7 @@ use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
     Carries, StatePolicies,
 };
-use crate::math::{PeriodicCell, PeriodicCellError};
+use crate::math::PeriodicCell;
 use crate::molecule::{Perceived, Perception};
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
@@ -588,7 +590,7 @@ fn write_model_block_to(
 }
 
 /// The lengths in angstroms and angles in degrees of `cell`.
-pub(in crate::io) fn cell_values(cell: PeriodicCell) -> Result<[f64; 6], PeriodicCellError> {
+pub(in crate::io) fn cell_values(cell: PeriodicCell) -> Result<[f64; 6], GeometryError> {
     let parameters = cell.to_parameters()?;
     let [a, b, c] = parameters.lengths;
     let [alpha, beta, gamma] = parameters.angles;
@@ -612,7 +614,9 @@ fn block_cell<'a>(
     } else {
         match first.map(|cell| cell_values(*cell)).transpose() {
             Ok(parameters) => return Ok(parameters),
-            Err(PeriodicCellError::PartiallyPeriodic) => Err(CellReason::PartiallyPeriodic),
+            Err(error) if matches!(error.kind(), GeometryErrorKind::PartiallyPeriodic) => {
+                Err(CellReason::PartiallyPeriodic)
+            }
             Err(_) => Err(CellReason::NonstandardOrientation),
         }
     };

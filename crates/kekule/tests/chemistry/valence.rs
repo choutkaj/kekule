@@ -1,4 +1,5 @@
 //! Valence perception failures and their violations.
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::valence::{
     self as valence_api, ValenceOptions, ValenceValidation, ValenceViolation,
@@ -8,6 +9,15 @@ use kekule::stereo::{StereoElement, StereoElementId, StereoGroup, StereoGroupId}
 use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, BondIndex};
+
+/// The valence violations an error carries; empty for an error of another
+/// kind.
+fn violations(error: &ChemistryError) -> &[ValenceViolation] {
+    match error.kind() {
+        ChemistryErrorKind::InvalidValence(violations) => violations,
+        _ => &[],
+    }
+}
 
 fn isolated_valence_state(
     symbol: &str,
@@ -117,7 +127,7 @@ fn disabling_inferred_hydrogens_skips_radical_occupancy_checks() {
             );
         } else {
             assert_eq!(
-                result.unwrap_err().violations(),
+                violations(&result.unwrap_err()),
                 [ValenceViolation::ValenceOccupancyExceeded {
                     atom,
                     explicit_valence: 4,
@@ -149,7 +159,7 @@ fn strict_valence_rejects_excess_occupancy_even_without_bonds_or_declared_hydrog
         let error = valence_api::perceive_valence(&molecule, &mut perception, Default::default())
             .expect_err("RDKit rejects the occupancy even when represented valence is zero");
         assert_eq!(
-            error.violations(),
+            violations(&error),
             [ValenceViolation::ValenceOccupancyExceeded {
                 atom,
                 explicit_valence: 0,
@@ -182,7 +192,7 @@ fn isolated_hydrogen_charge_validation_is_specific_to_hydrogen_inference() {
         let error = valence_api::perceive_valence(&molecule, &mut perception, Default::default())
             .unwrap_err();
         assert_eq!(
-            error.violations(),
+            violations(&error),
             [ValenceViolation::InvalidFormalCharge {
                 atom,
                 formal_charge: charge

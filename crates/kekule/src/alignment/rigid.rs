@@ -2,19 +2,16 @@
 //! kernel, and their options and errors.
 
 use crate::diagnostics::{
-    Cancelled, Countable, IndexOutOfRange, LengthMismatch, LimitExceeded, TopologyMismatch,
+    AnalysisError, AnalysisErrorKind, Cancelled, Count, Countable, LengthMismatch, TopologyMismatch,
 };
 use std::fmt;
 
-use crate::math::{Matrix3, Point3, RigidTransform, RigidTransformError, Vector3};
-use crate::structure::{StructureError, StructureView};
+use crate::math::{Matrix3, Point3, RigidTransform, Vector3};
+use crate::structure::StructureView;
 use crate::topology::{AtomIndex, AtomSelection};
 use crate::units::Length;
 
-use super::{
-    AmbiguousLabel, AtomCorrespondence, CorrespondenceSide, LabelCorrespondence,
-    SequenceCorrespondence, SymmetricSelection,
-};
+use super::{AtomCorrespondence, LabelCorrespondence, SequenceCorrespondence, SymmetricSelection};
 
 /// Moving/reference topology atom index pairs.
 pub(crate) type Pairs = Vec<(AtomIndex, AtomIndex)>;
@@ -96,7 +93,7 @@ impl FitAtoms<'_> {
         self,
         moving: StructureView<'_>,
         reference: StructureView<'_>,
-    ) -> Result<Vec<Pairs>, AlignmentError> {
+    ) -> Result<Vec<Pairs>, AnalysisError> {
         match self {
             Self::Selection(selection) => {
                 check_selection(selection, moving, reference)?;
@@ -122,15 +119,15 @@ fn check_selection(
     selection: &AtomSelection,
     moving: StructureView<'_>,
     reference: StructureView<'_>,
-) -> Result<(), AlignmentError> {
+) -> Result<(), AnalysisError> {
     if !moving.topology().shares_layout(reference.topology()) {
-        return Err(AlignmentError::TopologyMismatch(
+        return Err(AnalysisError::topology_mismatch(
             TopologyMismatch::Reference,
         ));
     }
     selection
         .ensure_compatible(moving.topology_arc())
-        .map_err(|_| AlignmentError::TopologyMismatch(TopologyMismatch::Selection))
+        .map_err(|_| AnalysisError::topology_mismatch(TopologyMismatch::Selection))
 }
 
 /// Fits `moving` onto `reference` with the Kabsch algorithm.
@@ -144,24 +141,24 @@ fn check_selection(
 ///
 /// # Errors
 ///
-/// - [`AlignmentError::TopologyMismatch`] when a selection's views, the
+/// - [`AnalysisErrorKind::TopologyMismatch`] when a selection's views, the
 ///   selection itself or a correspondence do not share one topology layout.
-/// - [`AlignmentError::WeightCountMismatch`],
-///   [`AlignmentError::NonFiniteWeight`], or
-///   [`AlignmentError::NonPositiveWeight`] for invalid explicit weights.
-/// - [`AlignmentError::PeriodicCoordinates`] when either view has a cell under
+/// - [`AnalysisErrorKind::LengthMismatch`],
+///   [`AnalysisErrorKind::NonFiniteWeight`], or
+///   [`AnalysisErrorKind::NonPositiveWeight`] for invalid explicit weights.
+/// - [`AnalysisErrorKind::PeriodicCoordinates`] when either view has a cell under
 ///   [`PeriodicPolicy::RejectPeriodic`].
-/// - [`AlignmentError::InsufficientSelectedAtoms`] for fewer than three fit
-///   pairs, and [`AlignmentError::DegenerateGeometry`] when the paired
+/// - [`AnalysisErrorKind::InsufficientSelectedAtoms`] for fewer than three fit
+///   pairs, and [`AnalysisErrorKind::DegenerateGeometry`] when the paired
 ///   coordinates do not span two dimensions.
-/// - [`AlignmentError::NumericalFailure`] or
-///   [`AlignmentError::InvalidRigidTransform`] when the solution is not finite.
+/// - [`AnalysisErrorKind::NumericalFailure`] or
+///   [`AnalysisErrorKind::InvalidRigidTransform`] when the solution is not finite.
 pub fn fit<'a>(
     moving: StructureView<'_>,
     reference: StructureView<'_>,
     atoms: impl Into<FitAtoms<'a>>,
     options: AlignmentOptions<'_>,
-) -> Result<RigidAlignment, AlignmentError> {
+) -> Result<RigidAlignment, AnalysisError> {
     let atoms = atoms.into();
     let sets = atoms.pair_sets(moving, reference)?;
     let weights = NormalizedWeights::new(options.weighting, atoms.pair_count())?;
@@ -196,7 +193,7 @@ pub(crate) fn best_kabsch<'m, 'r>(
     sets: &[Pairs],
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
-) -> Result<RigidAlignment, AlignmentError> {
+) -> Result<RigidAlignment, AnalysisError> {
     best_coordinates_kabsch(moving.into(), reference.into(), sets, weights, policy)
         .map(|(_, alignment)| alignment)
 }
@@ -212,7 +209,7 @@ pub(super) fn best_coordinates_kabsch(
     sets: &[Pairs],
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
-) -> Result<(usize, RigidAlignment), AlignmentError> {
+) -> Result<(usize, RigidAlignment), AnalysisError> {
     let mut best: Option<(usize, RigidAlignment)> = None;
     for (index, pairs) in sets.iter().enumerate() {
         let alignment = kabsch_pairs(moving, reference, pairs, weights, policy)?;
@@ -223,7 +220,7 @@ pub(super) fn best_coordinates_kabsch(
             best = Some((index, alignment));
         }
     }
-    best.ok_or(AlignmentError::EmptySelection)
+    best.ok_or_else(empty_selection)
 }
 
 /// The smallest measured RMSD over candidate pair sets.
@@ -234,7 +231,7 @@ pub(crate) fn best_measure<'m, 'r>(
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
     transform: Option<RigidTransform>,
-) -> Result<f64, AlignmentError> {
+) -> Result<f64, AnalysisError> {
     let (moving, reference) = (moving.into(), reference.into());
     let mut best = f64::INFINITY;
     for pairs in sets {
@@ -243,7 +240,7 @@ pub(crate) fn best_measure<'m, 'r>(
         )?);
     }
     if sets.is_empty() {
-        return Err(AlignmentError::EmptySelection);
+        return Err(empty_selection());
     }
     Ok(best)
 }
@@ -252,33 +249,37 @@ fn check_periodic(
     moving: Coordinates<'_>,
     reference: Coordinates<'_>,
     policy: PeriodicPolicy,
-) -> Result<(), AlignmentError> {
+) -> Result<(), AnalysisError> {
     let moving_periodic = moving.periodic;
     let reference_periodic = reference.periodic;
     if policy == PeriodicPolicy::RejectPeriodic && (moving_periodic || reference_periodic) {
-        return Err(AlignmentError::PeriodicCoordinates {
-            moving: moving_periodic,
-            reference: reference_periodic,
-        });
+        return Err(periodic_coordinates(moving_periodic, reference_periodic));
     }
     Ok(())
 }
 
 /// RMSD requires at least one pair.
-pub(crate) fn check_measurement_count(pairs: usize) -> Result<(), AlignmentError> {
+pub(crate) fn check_measurement_count(pairs: usize) -> Result<(), AnalysisError> {
     if pairs == 0 {
-        return Err(AlignmentError::EmptySelection);
+        return Err(empty_selection());
     }
     Ok(())
 }
 
 /// A determined rigid fit requires at least [`MIN_FIT_ATOMS`] pairs.
-pub(crate) fn check_fit_count(pairs: usize) -> Result<(), AlignmentError> {
+pub(crate) fn check_fit_count(pairs: usize) -> Result<(), AnalysisError> {
     if pairs < MIN_FIT_ATOMS {
-        return Err(AlignmentError::InsufficientSelectedAtoms {
-            selected: pairs,
-            minimum: MIN_FIT_ATOMS,
-        });
+        let noun = if pairs == 1 { "atom" } else { "atoms" };
+        return Err(AnalysisError::new(
+            AnalysisErrorKind::InsufficientSelectedAtoms {
+                selected: pairs,
+                minimum: MIN_FIT_ATOMS,
+            },
+            format!(
+                "The selection has {} {noun}. Rigid alignment needs at least {MIN_FIT_ATOMS}.",
+                Count(pairs)
+            ),
+        ));
     }
     Ok(())
 }
@@ -292,7 +293,7 @@ pub(super) fn measure_pairs(
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
     transform: Option<RigidTransform>,
-) -> Result<f64, AlignmentError> {
+) -> Result<f64, AnalysisError> {
     check_measurement_count(pairs.len())?;
     check_periodic(moving, reference, policy)?;
     let moving_positions = moving.points;
@@ -311,7 +312,7 @@ pub(super) fn measure_pairs(
     }
     let mean_squared_residual = squared_residual.value() / weight_sum.value();
     if !mean_squared_residual.is_finite() || mean_squared_residual < 0.0 {
-        return Err(AlignmentError::NumericalFailure);
+        return Err(numerical_failure());
     }
     Ok(mean_squared_residual.sqrt())
 }
@@ -322,7 +323,7 @@ pub(super) fn kabsch_pairs(
     pairs: &[(AtomIndex, AtomIndex)],
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
-) -> Result<RigidAlignment, AlignmentError> {
+) -> Result<RigidAlignment, AnalysisError> {
     let selected_atom_count = pairs.len();
     check_fit_count(selected_atom_count)?;
     check_periodic(moving, reference, policy)?;
@@ -346,8 +347,13 @@ pub(super) fn kabsch_pairs(
     let rotation = proper_rotation(moments.cross_covariance)?;
     let translation =
         moments.reference_centroid - rotation.transform_vector(moments.moving_centroid);
-    let transform = RigidTransform::new(rotation, translation)
-        .map_err(AlignmentError::InvalidRigidTransform)?;
+    let transform = RigidTransform::new(rotation, translation).map_err(|error| {
+        AnalysisError::new(
+            AnalysisErrorKind::InvalidRigidTransform,
+            "The fitted rigid transform is invalid.",
+        )
+        .with_source(error)
+    })?;
 
     let mut weighted_squared_residual = CompensatedSum::default();
     for (pair_index, (moving_index, reference_index)) in pairs.iter().enumerate() {
@@ -360,7 +366,7 @@ pub(super) fn kabsch_pairs(
     }
     let mean_squared_residual = weighted_squared_residual.value() / moments.weight_sum;
     if !mean_squared_residual.is_finite() || mean_squared_residual < 0.0 {
-        return Err(AlignmentError::NumericalFailure);
+        return Err(numerical_failure());
     }
 
     Ok(RigidAlignment {
@@ -422,229 +428,6 @@ pub enum AlignmentGeometry {
     CrossCovariance,
 }
 
-/// A structured rigid-alignment failure.
-#[derive(Debug, Clone, PartialEq)]
-pub enum AlignmentError {
-    /// The reference does not share the moving structure's topology layout
-    /// ([`TopologyMismatch::Reference`]), the atom selection does not share
-    /// it ([`TopologyMismatch::Selection`]), or a structure does not share
-    /// the layout of its side of an explicit correspondence
-    /// ([`TopologyMismatch::Moving`] or [`TopologyMismatch::Reference`]).
-    TopologyMismatch(TopologyMismatch),
-    /// Dense-order pairing ([`AtomCorrespondence::from_same_layout`]) was
-    /// requested for topologies with different layouts.
-    LayoutMismatch,
-    /// A pair names an atom absent from that side's topology.
-    InvalidAtom {
-        /// The side whose atom is absent.
-        side: CorrespondenceSide,
-        /// The position of the pair in the input.
-        pair_index: usize,
-        /// The absent atom.
-        atom: AtomIndex,
-    },
-    /// A pair repeats an atom already paired on the same side.
-    DuplicateAtom {
-        /// The side with the repeated atom.
-        side: CorrespondenceSide,
-        /// The position of the repeating pair in the input.
-        pair_index: usize,
-        /// The repeated atom.
-        atom: AtomIndex,
-    },
-    /// Hierarchy labels name more than one selected atom on a side
-    /// ([`AtomCorrespondence::from_labels`]).
-    AmbiguousLabels {
-        /// The side whose selection repeats the labels.
-        side: CorrespondenceSide,
-        /// Every repeated label of that side, in the dense order of its first
-        /// atom.
-        labels: Vec<AmbiguousLabel>,
-    },
-    /// No monomer of a polymer chain has a selected atom on a side, so its
-    /// sequence cannot be aligned ([`AtomCorrespondence::from_sequence`]).
-    /// The selection may hold only ligands, waters, or ions.
-    NoPolymerChain {
-        /// The side without a polymer chain.
-        side: CorrespondenceSide,
-    },
-    /// A pruning cutoff is not a positive, finite length
-    /// ([`PruningOptions::cutoff`](super::PruningOptions::cutoff)).
-    InvalidPruningCutoff,
-    /// The selection admits more permutations ([`Resource::Permutations`]) or
-    /// the symmetry search examined more candidate mappings
-    /// ([`Resource::SearchStates`]) than [`SymmetryLimits`](super::SymmetryLimits) allows.
-    ///
-    /// [`Resource::Permutations`]: crate::diagnostics::Resource::Permutations
-    /// [`Resource::SearchStates`]: crate::diagnostics::Resource::SearchStates
-    SymmetryLimitExceeded(LimitExceeded),
-    /// Perceiving the inferred hydrogen counts a symmetry search needs failed.
-    Perception(crate::perception::PerceptionError),
-    /// An atom's hydrogen count is unknown even after perception, so the
-    /// symmetry search cannot compare it.
-    UnknownHydrogenCount {
-        /// The atom with the unknown count.
-        atom: AtomIndex,
-    },
-    /// Fewer than three atoms were selected.
-    InsufficientSelectedAtoms {
-        /// Actual selected atom count.
-        selected: usize,
-        /// Required minimum selected atom count.
-        minimum: usize,
-    },
-    /// Selected geometry does not span two dimensions at the documented
-    /// scale-relative tolerance.
-    DegenerateGeometry {
-        /// The rank-deficient geometry.
-        geometry: AlignmentGeometry,
-    },
-    /// The explicit weight count does not match selection length.
-    WeightCountMismatch(LengthMismatch),
-    /// One explicit weight is NaN or infinite.
-    NonFiniteWeight {
-        /// Zero-based position in selection order.
-        selection_index: usize,
-    },
-    /// One explicit weight is zero or negative.
-    NonPositiveWeight {
-        /// Zero-based position in selection order.
-        selection_index: usize,
-    },
-    /// Periodic coordinates were rejected by policy.
-    PeriodicCoordinates {
-        /// Whether the moving structure has a cell.
-        moving: bool,
-        /// Whether the reference structure has a cell.
-        reference: bool,
-    },
-    /// Fixed-size numerical accumulation or decomposition did not produce a
-    /// finite, converged solution.
-    NumericalFailure,
-    /// The fitted result is not a valid rigid transform.
-    InvalidRigidTransform(RigidTransformError),
-    /// RMSD requires at least one atom pair.
-    EmptySelection,
-    /// A collection reference index does not exist.
-    ReferenceOutOfRange(IndexOutOfRange),
-    /// One collection item failed.
-    Item {
-        /// The index of the failed item.
-        index: usize,
-        /// The item's failure.
-        source: Box<AlignmentError>,
-    },
-    /// A fitted transform could not be applied to one item's state.
-    Transform(StructureError),
-    /// A listed geometry index does not exist.
-    GeometryOutOfRange(IndexOutOfRange),
-    /// The measurement was cancelled.
-    Cancelled(Cancelled),
-}
-
-impl fmt::Display for AlignmentError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(formatter),
-            Self::LayoutMismatch => formatter.write_str(
-                "The moving and reference topologies have different layouts. Give explicit atom pairs.",
-            ),
-            Self::InvalidAtom {
-                side,
-                pair_index,
-                atom,
-            } => write!(
-                formatter,
-                "Atom pair {pair_index} names {atom}. The {side} topology has no such atom.",
-            ),
-            Self::DuplicateAtom {
-                side,
-                pair_index,
-                atom,
-            } => write!(formatter, "Atom pair {pair_index} repeats the {side} {atom}."),
-            Self::AmbiguousLabels { side, labels } => {
-                match labels.len() {
-                    1 => write!(formatter, "A {side} label names more than one selected atom:")?,
-                    count => write!(
-                        formatter,
-                        "{count} {side} labels name more than one selected atom:"
-                    )?,
-                }
-                for (position, label) in labels.iter().take(3).enumerate() {
-                    let separator = if position == 0 { " " } else { "; " };
-                    write!(formatter, "{separator}{label}")?;
-                }
-                if labels.len() > 3 {
-                    write!(formatter, "; and {} more", labels.len() - 3)?;
-                }
-                formatter.write_str(".")
-            }
-            Self::NoPolymerChain { side } => {
-                write!(formatter, "The {side} selection has no polymer chain.")
-            }
-            Self::InvalidPruningCutoff => {
-                formatter.write_str("The pruning cutoff is not a positive length.")
-            }
-            Self::SymmetryLimitExceeded(limit) => write!(
-                formatter,
-                "The symmetry search exceeded its {}.",
-                limit.describe()
-            ),
-            Self::Perception(_) => formatter.write_str("Cannot perceive hydrogen counts."),
-            Self::UnknownHydrogenCount { atom } => {
-                write!(formatter, "The hydrogen count of {atom} is unknown.")
-            }
-            Self::InsufficientSelectedAtoms { selected, minimum } => write!(
-                formatter,
-                "The selection has {}. Rigid alignment needs at least {minimum}.",
-                crate::diagnostics::counted(*selected, "atom", "atoms")
-            ),
-            Self::DegenerateGeometry { geometry } => write!(
-                formatter,
-                "The {geometry} geometry does not span two dimensions."
-            ),
-            Self::WeightCountMismatch(error) => error.fmt(formatter),
-            Self::NonFiniteWeight { selection_index } => write!(
-                formatter,
-                "The alignment weight at selection index {selection_index} is not finite."
-            ),
-            Self::NonPositiveWeight { selection_index } => write!(
-                formatter,
-                "The alignment weight at selection index {selection_index} is not positive."
-            ),
-            Self::PeriodicCoordinates { moving, reference } => {
-                let structures = match (moving, reference) {
-                    (true, true) => "Both structures have",
-                    (true, false) => "The moving structure has",
-                    (false, true) => "The reference structure has",
-                    (false, false) => {
-                        return formatter
-                            .write_str("Alignment does not support periodic coordinates.")
-                    }
-                };
-                write!(
-                    formatter,
-                    "{structures} a periodic cell. Alignment does not support periodic coordinates."
-                )
-            }
-            Self::NumericalFailure => {
-                formatter.write_str("The rigid alignment did not reach a finite solution.")
-            }
-            Self::InvalidRigidTransform(_) => {
-                formatter.write_str("The fitted rigid transform is invalid.")
-            }
-            Self::EmptySelection => {
-                formatter.write_str("The selection is empty. RMSD needs at least one atom pair.")
-            }
-            Self::ReferenceOutOfRange(error) => error.fmt(formatter),
-            Self::Item { index, .. } => write!(formatter, "Cannot align structure {index}."),
-            Self::Transform(_) => formatter.write_str("Cannot apply the fitted transform."),
-            Self::GeometryOutOfRange(error) => error.fmt(formatter),
-            Self::Cancelled(error) => fmt::Display::fmt(error, formatter),
-        }
-    }
-}
-
 impl fmt::Display for AlignmentGeometry {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -655,16 +438,55 @@ impl fmt::Display for AlignmentGeometry {
     }
 }
 
-impl std::error::Error for AlignmentError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Perception(error) => Some(error),
-            Self::InvalidRigidTransform(error) => Some(error),
-            Self::Item { source, .. } => Some(source.as_ref()),
-            Self::Transform(error) => Some(error),
-            _ => None,
+/// The error of an alignment whose numerical solution is not finite.
+pub(crate) fn numerical_failure() -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::NumericalFailure,
+        "The rigid alignment did not reach a finite solution.",
+    )
+}
+
+/// The error of an RMSD over no atom pairs.
+pub(crate) fn empty_selection() -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::EmptySelection,
+        "The selection is empty. RMSD needs at least one atom pair.",
+    )
+}
+
+/// The error of a cancelled alignment or measurement, which reads as the
+/// cancellation itself.
+pub(crate) fn alignment_cancelled(cancelled: Cancelled) -> AnalysisError {
+    AnalysisError::new(AnalysisErrorKind::Cancelled, cancelled.to_string())
+}
+
+/// The error of paired coordinates of `geometry` that span fewer than two
+/// dimensions.
+fn degenerate_geometry(geometry: AlignmentGeometry) -> AnalysisError {
+    AnalysisError::new(
+        AnalysisErrorKind::DegenerateGeometry { geometry },
+        format!("The {geometry} geometry does not span two dimensions."),
+    )
+}
+
+/// The error of periodic coordinates under [`PeriodicPolicy::RejectPeriodic`].
+fn periodic_coordinates(moving: bool, reference: bool) -> AnalysisError {
+    let message = match (moving, reference) {
+        (true, true) => {
+            "Both structures have a periodic cell. Alignment does not support periodic coordinates."
         }
-    }
+        (true, false) => {
+            "The moving structure has a periodic cell. Alignment does not support periodic coordinates."
+        }
+        (false, true) => {
+            "The reference structure has a periodic cell. Alignment does not support periodic coordinates."
+        }
+        (false, false) => "Alignment does not support periodic coordinates.",
+    };
+    AnalysisError::new(
+        AnalysisErrorKind::PeriodicCoordinates { moving, reference },
+        message,
+    )
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -677,12 +499,12 @@ impl<'a> NormalizedWeights<'a> {
     pub(crate) fn new(
         weighting: Weighting<'a>,
         selected_atom_count: usize,
-    ) -> Result<Self, AlignmentError> {
+    ) -> Result<Self, AnalysisError> {
         match weighting {
             Weighting::Uniform => Ok(Self::Uniform),
             Weighting::Explicit(values) => {
                 if values.len() != selected_atom_count {
-                    return Err(AlignmentError::WeightCountMismatch(LengthMismatch::new(
+                    return Err(AnalysisError::length_mismatch(LengthMismatch::new(
                         Countable::Weight,
                         selected_atom_count,
                         values.len(),
@@ -691,10 +513,16 @@ impl<'a> NormalizedWeights<'a> {
                 let mut maximum = 0.0_f64;
                 for (selection_index, weight) in values.iter().copied().enumerate() {
                     if !weight.is_finite() {
-                        return Err(AlignmentError::NonFiniteWeight { selection_index });
+                        return Err(AnalysisError::new(
+                            AnalysisErrorKind::NonFiniteWeight { selection_index },
+                            format!("The alignment weight at selection index {selection_index} is not finite."),
+                        ));
                     }
                     if weight <= 0.0 {
-                        return Err(AlignmentError::NonPositiveWeight { selection_index });
+                        return Err(AnalysisError::new(
+                            AnalysisErrorKind::NonPositiveWeight { selection_index },
+                            format!("The alignment weight at selection index {selection_index} is not positive."),
+                        ));
                     }
                     maximum = maximum.max(weight);
                 }
@@ -802,7 +630,7 @@ impl AlignmentMoments {
             .add_outer(moving_delta, reference_delta, scatter_scale);
     }
 
-    fn finish(self) -> Result<FinishedMoments, AlignmentError> {
+    fn finish(self) -> Result<FinishedMoments, AnalysisError> {
         let result = FinishedMoments {
             weight_sum: self.weight_sum.value(),
             moving_centroid: self.moving_centroid.value(),
@@ -819,7 +647,7 @@ impl AlignmentMoments {
             || !matrix_is_finite(result.reference_scatter)
             || !matrix_is_finite(result.cross_covariance)
         {
-            return Err(AlignmentError::NumericalFailure);
+            return Err(numerical_failure());
         }
         Ok(result)
     }
@@ -838,9 +666,9 @@ struct FinishedMoments {
 type Matrix = [[f64; 3]; 3];
 type DominantSingularBases = ([Vector3; 2], [Vector3; 2], [f64; 3]);
 
-fn ensure_rank_two(scatter: Matrix, geometry: AlignmentGeometry) -> Result<(), AlignmentError> {
+fn ensure_rank_two(scatter: Matrix, geometry: AlignmentGeometry) -> Result<(), AnalysisError> {
     if !matrix_is_finite(scatter) {
-        return Err(AlignmentError::NumericalFailure);
+        return Err(numerical_failure());
     }
     // The scatter matrix is symmetric, so its rows are its columns.
     let eigenvalues = Matrix3::from_columns(
@@ -849,24 +677,22 @@ fn ensure_rank_two(scatter: Matrix, geometry: AlignmentGeometry) -> Result<(), A
         matrix_column(scatter, 2),
     )
     .symmetric_eigen()
-    .ok_or(AlignmentError::NumericalFailure)?
+    .ok_or_else(numerical_failure)?
     .values();
     let largest = eigenvalues[0];
     let second = eigenvalues[1];
     if largest <= 0.0 || second <= largest * RANK_RELATIVE_TOLERANCE {
-        return Err(AlignmentError::DegenerateGeometry { geometry });
+        return Err(degenerate_geometry(geometry));
     }
     Ok(())
 }
 
-fn proper_rotation(cross_covariance: Matrix) -> Result<Matrix3, AlignmentError> {
+fn proper_rotation(cross_covariance: Matrix) -> Result<Matrix3, AnalysisError> {
     let (left, right, singular_values) = dominant_singular_bases(cross_covariance)?;
     if singular_values[0] <= 0.0
         || singular_values[1] <= singular_values[0] * RANK_RELATIVE_TOLERANCE
     {
-        return Err(AlignmentError::DegenerateGeometry {
-            geometry: AlignmentGeometry::CrossCovariance,
-        });
+        return Err(degenerate_geometry(AlignmentGeometry::CrossCovariance));
     }
 
     let (left_first, left_second) = orthonormal_pair(left[0], left[1])?;
@@ -882,9 +708,9 @@ fn proper_rotation(cross_covariance: Matrix) -> Result<Matrix3, AlignmentError> 
 /// condition number through normal equations.
 fn dominant_singular_bases(
     cross_covariance: Matrix,
-) -> Result<DominantSingularBases, AlignmentError> {
+) -> Result<DominantSingularBases, AnalysisError> {
     if !matrix_is_finite(cross_covariance) {
-        return Err(AlignmentError::NumericalFailure);
+        return Err(numerical_failure());
     }
     let mut work = cross_covariance;
     let mut right_vectors = identity_matrix();
@@ -897,7 +723,7 @@ fn dominant_singular_bases(
             let beta = fused_dot(second, second);
             let coupling = fused_dot(first, second);
             if !alpha.is_finite() || !beta.is_finite() || !coupling.is_finite() {
-                return Err(AlignmentError::NumericalFailure);
+                return Err(numerical_failure());
             }
             let comparison_scale = alpha.sqrt() * beta.sqrt();
             if coupling.abs() <= JACOBI_RELATIVE_TOLERANCE * comparison_scale {
@@ -921,7 +747,7 @@ fn dominant_singular_bases(
         }
     }
     if !one_sided_svd_converged(work) {
-        return Err(AlignmentError::NumericalFailure);
+        return Err(numerical_failure());
     }
 
     let mut order = [0_usize, 1, 2];
@@ -931,12 +757,10 @@ fn dominant_singular_bases(
     });
     let singular_values = order.map(|column| norm_squared(matrix_column(work, column)).sqrt());
     if !singular_values.into_iter().all(f64::is_finite) {
-        return Err(AlignmentError::NumericalFailure);
+        return Err(numerical_failure());
     }
     if singular_values[0] == 0.0 || singular_values[1] == 0.0 {
-        return Err(AlignmentError::DegenerateGeometry {
-            geometry: AlignmentGeometry::CrossCovariance,
-        });
+        return Err(degenerate_geometry(AlignmentGeometry::CrossCovariance));
     }
     let left = [
         matrix_column(work, order[0]) * (1.0 / singular_values[0]),
@@ -970,10 +794,10 @@ fn rotate_matrix_columns(matrix: &mut Matrix, p: usize, q: usize, cosine: f64, s
     }
 }
 
-fn orthonormal_pair(first: Vector3, second: Vector3) -> Result<(Vector3, Vector3), AlignmentError> {
-    let first = normalize(first).ok_or(AlignmentError::NumericalFailure)?;
+fn orthonormal_pair(first: Vector3, second: Vector3) -> Result<(Vector3, Vector3), AnalysisError> {
+    let first = normalize(first).ok_or_else(numerical_failure)?;
     let second = second - first * fused_dot(first, second);
-    let second = normalize(second).ok_or(AlignmentError::NumericalFailure)?;
+    let second = normalize(second).ok_or_else(numerical_failure)?;
     Ok((first, second))
 }
 

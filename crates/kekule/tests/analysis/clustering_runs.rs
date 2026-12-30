@@ -6,15 +6,16 @@ use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use kekule::alignment::{self, fitted_rmsd, fitted_rmsd_with, AlignmentError, AlignmentGeometry};
-use kekule::clustering::{AllPairs, Clustering, ClusteringError};
-use kekule::diagnostics::Cancellation;
+use kekule::alignment::{self, fitted_rmsd, fitted_rmsd_with, AlignmentGeometry};
+use kekule::clustering::{AllPairs, Clustering};
+use kekule::diagnostics::{AnalysisError, AnalysisErrorKind, Cancellation};
 use kekule::math::Point3;
 use kekule::parallel::{Executor, Progress, Run, ScopedThreads};
 use kekule::structure::{Geometry, Positions, StructureSet};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::units::Length;
 
+use crate::errors::{fit_failure, pair_rmsd_failure};
 use crate::support::{Interleaved, Reversed};
 
 /// Enough atoms that one fit makes a checkpoint and four a work item, so
@@ -381,17 +382,13 @@ fn failed_fits_report_the_serial_error_on_every_executor() {
     let atoms = AtomSelection::all(set.shared_topology());
     let matrix = fitted_rmsd(weighted(&set, &weights), &atoms, Default::default());
     assert_eq!(
-        matrix,
-        Err(ClusteringError::PairRmsd {
-            first: 0,
-            second: 4,
-            source: Box::new(AlignmentError::DegenerateGeometry {
-                geometry: AlignmentGeometry::Reference,
-            }),
-        })
+        pair_rmsd_failure(matrix.clone(), 0, 4).kind(),
+        &AnalysisErrorKind::DegenerateGeometry {
+            geometry: AlignmentGeometry::Reference,
+        }
     );
     let clustering = set.cluster_by_radius(radius(), &atoms, Some(&weights), Default::default());
-    assert!(matches!(clustering, Err(ClusteringError::Alignment(_))));
+    fit_failure(clustering.clone());
     for executor in executors() {
         let run = Run::default().with_executor(executor.as_ref());
         assert_eq!(
@@ -405,8 +402,12 @@ fn failed_fits_report_the_serial_error_on_every_executor() {
     }
 }
 
-fn cancelled<T>(result: Result<T, ClusteringError>) -> bool {
-    matches!(result, Err(ClusteringError::Cancelled(_)))
+fn cancelled<T>(result: Result<T, AnalysisError>) -> bool {
+    matches!(
+        result,
+        Err(error) if *error.kind() == AnalysisErrorKind::Cancelled
+            && error.to_string() == "Clustering stopped."
+    )
 }
 
 #[test]

@@ -18,8 +18,10 @@
 //! frames. [`make_structure_whole`], [`image_structure`], and
 //! [`image_structure_onto`] apply the same operations to one [`Structure`],
 //! and [`MoleculeImager`] to one [`Geometry`] at a time, such as a streamed
-//! frame. All of them share one plan and fail with [`PeriodicError`]. Unwrapping through time,
-//! which needs frame order, belongs to trajectories (the `kekule-traj` crate).
+//! frame. All of them share one plan and fail with a
+//! [`GeometryError`](crate::diagnostics::GeometryError). Unwrapping through
+//! time, which needs frame order, belongs to trajectories (the `kekule-traj`
+//! crate).
 //!
 //! # Examples
 //!
@@ -54,7 +56,7 @@ mod plan;
 
 pub use imaging::{
     image_molecules, image_onto, image_structure, image_structure_onto, make_molecules_whole,
-    make_structure_whole, MoleculeImager, PeriodicError,
+    make_structure_whole, MoleculeImager,
 };
 
 #[cfg(doc)]

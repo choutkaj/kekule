@@ -4,8 +4,9 @@
 use kekule::smiles;
 use kekule::topology::{AtomIndex, Topology};
 use kekule_mm::openff::{
-    ChargeMethod, ElectrostaticsMethod, ForceField, LibraryCharges, OpenffErrorKind, VdwMethod,
+    ChargeMethod, ElectrostaticsMethod, ForceField, LibraryCharges, VdwMethod,
 };
+use kekule_mm::ForceFieldErrorKind;
 use std::sync::Arc;
 
 // Deliberately simple numerical parameters isolate assignment contracts.
@@ -126,7 +127,7 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
     let complete = ff.parameterize(topology.clone(), ChargeMethod::LibraryOnly);
     assert_eq!(
         complete.unwrap_err().kind(),
-        OpenffErrorKind::Unparameterized
+        &ForceFieldErrorKind::Unparameterized
     );
     let (p, unassigned) = ff
         .parameterize_partially(topology, ChargeMethod::LibraryOnly)
@@ -164,9 +165,13 @@ fn partial_parameterization_leaves_out_and_lists_what_has_no_rule() {
         .unwrap()
         .parameterize_partially(p.shared_topology(), ChargeMethod::LibraryOnly)
         .unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::Unparameterized);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Unparameterized);
     // The fluorine of the first alcohol, after the three atoms of water.
-    assert_eq!(error.detail(), "The atom of atom 6 has no vdW parameter.");
+    assert_eq!(error.molecule(), Some(1));
+    assert_eq!(
+        error.to_string(),
+        "Cannot parameterize molecule 1. The atom of atom 6 has no vdW parameter."
+    );
 }
 
 #[test]
@@ -180,20 +185,14 @@ fn failed_composition_is_atomic_for_settings_and_model_conflicts() {
     )
     .unwrap();
     let error = ff.append(&incompatible).unwrap_err();
-    assert_eq!(
-        error.kind(),
-        kekule_mm::openff::OpenffErrorKind::Composition
-    );
+    assert_eq!(error.kind(), &kekule_mm::ForceFieldErrorKind::Composition);
     assert!(error.to_string().contains("nonbonded settings"));
     let rosemary = include_str!("../../data/rosemary.offxml");
     let incompatible =
         ForceField::from_offxml(&rosemary.replace("openff-gnn-am1bcc-1.0.0.pt", "different.pt"))
             .unwrap();
     let error = ff.append(&incompatible).unwrap_err();
-    assert_eq!(
-        error.kind(),
-        kekule_mm::openff::OpenffErrorKind::Composition
-    );
+    assert_eq!(error.kind(), &kekule_mm::ForceFieldErrorKind::Composition);
     assert!(error.to_string().contains("NAGL models"));
     assert_eq!(
         ff.label_molecule(molecule("O").molecule(0).unwrap())
@@ -253,7 +252,7 @@ fn incomplete_or_nonconserving_charges_and_implicit_nonbonded_distances_fail() {
     let error = ff
         .parameterize(organic, kekule_mm::openff::ChargeMethod::LibraryOnly)
         .unwrap_err();
-    assert_eq!(error.kind(), kekule_mm::openff::OpenffErrorKind::Charges);
+    assert_eq!(*error.kind(), kekule_mm::ForceFieldErrorKind::Charges);
     // System failures name the molecule that failed.
     assert_eq!(error.molecule(), Some(0));
     assert_eq!(
@@ -360,7 +359,7 @@ impl kekule::charges::ChargeModel for Zeros {
     fn charge(
         &self,
         molecule: kekule::topology::Molecule<'_>,
-    ) -> Result<kekule::charges::MoleculeCharges, kekule::charges::ChargeError> {
+    ) -> Result<kekule::charges::MoleculeCharges, kekule::diagnostics::ChemistryError> {
         use kekule::charges::{ChargeOrigin, MoleculeCharges};
         self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(MoleculeCharges::new(
@@ -452,7 +451,7 @@ fn supplied_charges_replace_library_charges_for_every_atom() {
     let error = ff
         .parameterize(other, ChargeMethod::Supplied(&charges))
         .unwrap_err();
-    assert_eq!(error.kind(), OpenffErrorKind::Charges);
+    assert_eq!(*error.kind(), ForceFieldErrorKind::Charges);
     assert_eq!(
         error.to_string(),
         "The supplied charges are for another topology."

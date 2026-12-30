@@ -7,11 +7,12 @@
 mod decode;
 
 pub use crate::algorithms::AtomPositionSource;
+pub(crate) use decode::could_not_create_stereo_element;
 pub(crate) use decode::{
     allene_end_substituents, has_specified_double_bond_stereo, keeps_source_stereo,
     molfile_double_bond_geometry_marks, source_tetrahedral_carriers,
 };
 pub use decode::{
-    stereo_from_marks, BondMark, BondMarkKind, MarkError, MarkIssue, MarkWarning, MarkedStereo,
+    stereo_from_marks, BondMark, BondMarkKind, MarkIssue, MarkWarning, MarkedStereo,
     UnrepresentableStereoReason,
 };

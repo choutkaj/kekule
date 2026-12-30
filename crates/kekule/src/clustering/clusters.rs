@@ -3,7 +3,7 @@
 use crate::diagnostics::{Countable, IndexOutOfRange};
 use crate::structure::observation::{check_log_weights, log_sum_exp};
 
-use super::ClusteringError;
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 
 /// An optional cluster per geometry of a structure set, and one
 /// representative geometry per cluster.
@@ -44,38 +44,48 @@ impl Clustering {
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::ClusterOutOfRange`] for a geometry in a cluster
-    /// without a representative, [`ClusteringError::IndexOutOfRange`] for a
+    /// [`AnalysisErrorKind::ClusterOutOfRange`] for a geometry in a cluster
+    /// without a representative, [`AnalysisErrorKind::IndexOutOfRange`] for a
     /// representative outside the geometries, and
-    /// [`ClusteringError::RepresentativeNotMember`] for a representative of
+    /// [`AnalysisErrorKind::RepresentativeNotMember`] for a representative of
     /// another cluster or of none.
     pub fn new(
         cluster_of: Vec<Option<usize>>,
         representatives: Vec<usize>,
-    ) -> Result<Self, ClusteringError> {
+    ) -> Result<Self, AnalysisError> {
         let clusters = representatives.len();
         for (geometry, cluster) in cluster_of.iter().enumerate() {
             if let Some(cluster) = *cluster {
                 if cluster >= clusters {
-                    return Err(ClusteringError::ClusterOutOfRange {
-                        geometry,
-                        cluster,
-                        clusters,
-                    });
+                    return Err(AnalysisError::new(
+                        AnalysisErrorKind::ClusterOutOfRange {
+                            geometry,
+                            cluster,
+                            clusters,
+                        },
+                        format!(
+                            "Geometry {geometry} is in cluster {cluster}, which has no representative."
+                        ),
+                    ));
                 }
             }
         }
         for (cluster, &geometry) in representatives.iter().enumerate() {
             match cluster_of.get(geometry) {
                 None => {
-                    return Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
+                    return Err(AnalysisError::index_out_of_range(IndexOutOfRange::new(
                         Countable::Geometry,
                         geometry,
                         cluster_of.len(),
                     )))
                 }
                 Some(assigned) if *assigned != Some(cluster) => {
-                    return Err(ClusteringError::RepresentativeNotMember { cluster, geometry })
+                    return Err(AnalysisError::new(
+                        AnalysisErrorKind::RepresentativeNotMember { cluster, geometry },
+                        format!(
+                            "Geometry {geometry} represents cluster {cluster} but is not in it."
+                        ),
+                    ))
                 }
                 Some(_) => {}
             }
@@ -158,13 +168,13 @@ impl Clustering {
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::LogWeights`] when `log_weights` do not fit the
+    /// [`AnalysisErrorKind::Geometry`] when `log_weights` do not fit the
     /// clustering's geometries.
     pub fn log_populations(
         &self,
         log_weights: &[Option<f64>],
-    ) -> Result<Vec<Option<f64>>, ClusteringError> {
-        check_log_weights(self.len(), log_weights)?;
+    ) -> Result<Vec<Option<f64>>, AnalysisError> {
+        check_log_weights(self.len(), log_weights).map_err(AnalysisError::geometry)?;
         let clustered = || {
             self.cluster_of
                 .iter()
@@ -197,13 +207,13 @@ impl Clustering {
     ///
     /// # Errors
     ///
-    /// [`ClusteringError::IndexOutOfRange`] for the first cluster that does
+    /// [`AnalysisErrorKind::IndexOutOfRange`] for the first cluster that does
     /// not exist.
-    pub fn geometries_of(&self, clusters: &[usize]) -> Result<Vec<usize>, ClusteringError> {
+    pub fn geometries_of(&self, clusters: &[usize]) -> Result<Vec<usize>, AnalysisError> {
         let mut geometries = Vec::new();
         for &cluster in clusters {
             if cluster >= self.cluster_count() {
-                return Err(ClusteringError::IndexOutOfRange(IndexOutOfRange::new(
+                return Err(AnalysisError::index_out_of_range(IndexOutOfRange::new(
                     Countable::Cluster,
                     cluster,
                     self.cluster_count(),

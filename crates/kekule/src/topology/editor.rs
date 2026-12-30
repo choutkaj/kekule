@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::Deref;
 
-use crate::failure::Countable;
+use crate::diagnostics::{Countable, EditError};
 use crate::fixed_u32_id::checked_id;
 use crate::molecule::valence_model;
 use crate::molecule::{
@@ -39,7 +39,6 @@ mod storage;
 mod working;
 
 pub use edit_map::EditMap;
-pub use error::TopologyEditError;
 use fixed_counts::ValenceChanges;
 pub(crate) use hierarchy::DraftHierarchy;
 pub use pnictogens::RepeatedSeparation;
@@ -67,7 +66,7 @@ pub use stereo::PrunedStereo;
 /// Fixed implicit-hydrogen counts follow the bond valence edits take from
 /// or give to an atom: a deleted bond leaves hydrogens in its place and a
 /// new bond takes the place of one. Publication fails while an atom owes a
-/// hydrogen it does not have ([`TopologyEditError::HydrogenDeficit`]).
+/// hydrogen it does not have ([`EditErrorKind::HydrogenDeficit`](crate::diagnostics::EditErrorKind::HydrogenDeficit)).
 ///
 /// ```
 /// use kekule::molecule::{Atom, BondOrder, Element};
@@ -320,21 +319,18 @@ impl TopologyEditor {
         })
     }
 
-    pub(crate) fn require_atom_mut(
-        &mut self,
-        atom: AtomIndex,
-    ) -> Result<AtomMut<'_>, TopologyEditError> {
+    pub(crate) fn require_atom_mut(&mut self, atom: AtomIndex) -> Result<AtomMut<'_>, EditError> {
         self.atom_mut(atom)
-            .ok_or(TopologyEditError::InvalidAtom(atom))
+            .ok_or_else(|| EditError::missing_atom(atom))
     }
 
     /// Adds an unbonded atom in no residue and returns its draft index.
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::CapacityExceeded`] when the draft already holds
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when the draft already holds
     /// the maximum number of atom slots.
-    pub fn add_atom(&mut self, atom: Atom) -> Result<AtomIndex, TopologyEditError> {
+    pub fn add_atom(&mut self, atom: Atom) -> Result<AtomIndex, EditError> {
         self.add_atom_at_slot(atom, self.atom_rows())
     }
 
@@ -343,28 +339,23 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::CapacityExceeded`] when they do not.
-    pub(crate) fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), TopologyEditError> {
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when they do not.
+    pub(crate) fn check_room(&self, atoms: usize, bonds: usize) -> Result<(), EditError> {
         if let Some(last) = atoms.checked_sub(1) {
             checked_id::<AtomIndex>(self.atom_rows() + last, Countable::Atom)
-                .map_err(TopologyEditError::CapacityExceeded)?;
+                .map_err(EditError::capacity)?;
         }
         if let Some(last) = bonds.checked_sub(1) {
             checked_id::<BondIndex>(self.bond_rows() + last, Countable::Bond)
-                .map_err(TopologyEditError::CapacityExceeded)?;
+                .map_err(EditError::capacity)?;
         }
         Ok(())
     }
 
     /// [`Self::add_atom`] into slot `slot`, which must be the next one; tests
     /// pass a larger slot to reach the capacity bound without allocating it.
-    fn add_atom_at_slot(
-        &mut self,
-        atom: Atom,
-        slot: usize,
-    ) -> Result<AtomIndex, TopologyEditError> {
-        checked_id::<AtomIndex>(slot, Countable::Atom)
-            .map_err(TopologyEditError::CapacityExceeded)?;
+    fn add_atom_at_slot(&mut self, atom: Atom, slot: usize) -> Result<AtomIndex, EditError> {
+        checked_id::<AtomIndex>(slot, Countable::Atom).map_err(EditError::capacity)?;
         debug_assert_eq!(slot, self.atom_rows());
         let id = self.graph.push_atom(atom);
         self.properties
@@ -397,10 +388,10 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidAtom`] when `atom` is deleted or foreign,
-    /// and [`TopologyEditError::HydrogenCountOverflow`] when a neighbor's
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `atom` is deleted or foreign,
+    /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow) when a neighbor's
     /// count would pass 255; nothing changes then.
-    pub fn delete_atom(&mut self, atom: AtomIndex) -> Result<Atom, TopologyEditError> {
+    pub fn delete_atom(&mut self, atom: AtomIndex) -> Result<Atom, EditError> {
         let mut deleted = self.delete_atoms([atom])?;
         Ok(deleted.pop().expect("one deleted atom").1)
     }
@@ -417,7 +408,7 @@ impl TopologyEditor {
     pub fn delete_atoms(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
-    ) -> Result<Vec<(AtomIndex, Atom)>, TopologyEditError> {
+    ) -> Result<Vec<(AtomIndex, Atom)>, EditError> {
         let atoms = atoms.into_iter().collect::<BTreeSet<_>>();
         let mut changes = ValenceChanges::default();
         for &atom in &atoms {
@@ -438,7 +429,7 @@ impl TopologyEditor {
     }
 
     /// [`Self::delete_atom`] without settling the neighbors' hydrogen counts.
-    pub(crate) fn remove_atom(&mut self, atom: AtomIndex) -> Result<Atom, TopologyEditError> {
+    pub(crate) fn remove_atom(&mut self, atom: AtomIndex) -> Result<Atom, EditError> {
         self.require_atom(atom)?;
         self.take_stereo_baseline();
         self.hand_places_to_implicit_hydrogens(atom);
@@ -448,7 +439,7 @@ impl TopologyEditor {
         }
         let removed = self
             .remove_atom_row(atom)
-            .ok_or(TopologyEditError::InvalidAtom(atom))?;
+            .ok_or_else(|| EditError::missing_atom(atom))?;
         self.properties.atoms_mut().remove_row(atom.index());
         self.hierarchy.remove_atom(atom);
         self.hydrogen_deficits.remove(&atom);
@@ -464,12 +455,12 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidAtom`] when a retained atom is deleted or
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when a retained atom is deleted or
     /// foreign; nothing is deleted then.
     pub fn retain_atoms(
         &mut self,
         atoms: impl IntoIterator<Item = AtomIndex>,
-    ) -> Result<Vec<(AtomIndex, Atom)>, TopologyEditError> {
+    ) -> Result<Vec<(AtomIndex, Atom)>, EditError> {
         let retained = atoms.into_iter().collect::<BTreeSet<_>>();
         for &atom in &retained {
             self.require_atom(atom)?;
@@ -495,16 +486,16 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidAtom`], [`TopologyEditError::SelfBond`],
-    /// [`TopologyEditError::DuplicateBond`],
-    /// [`TopologyEditError::CapacityExceeded`], or
-    /// [`TopologyEditError::HydrogenCountOverflow`]; nothing changes then.
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom), [`EditErrorKind::SelfBond`](crate::diagnostics::EditErrorKind::SelfBond),
+    /// [`EditErrorKind::DuplicateBond`](crate::diagnostics::EditErrorKind::DuplicateBond),
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity), or
+    /// [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow); nothing changes then.
     pub fn add_bond(
         &mut self,
         a: AtomIndex,
         b: AtomIndex,
         order: BondOrder,
-    ) -> Result<BondIndex, TopologyEditError> {
+    ) -> Result<BondIndex, EditError> {
         self.check_new_bond(a, b)?;
         let mut changes = ValenceChanges::default();
         changes.bond([a, b], None, Some(order));
@@ -524,21 +515,20 @@ impl TopologyEditor {
         a: AtomIndex,
         b: AtomIndex,
         order: BondOrder,
-    ) -> Result<BondIndex, TopologyEditError> {
+    ) -> Result<BondIndex, EditError> {
         self.add_bond_replacing(a, b, order, true)
     }
 
-    fn check_new_bond(&self, a: AtomIndex, b: AtomIndex) -> Result<(), TopologyEditError> {
+    fn check_new_bond(&self, a: AtomIndex, b: AtomIndex) -> Result<(), EditError> {
         self.require_atom(a)?;
         self.require_atom(b)?;
         if a == b {
-            return Err(TopologyEditError::SelfBond(a));
+            return Err(EditError::self_bond(a));
         }
         if self.bond_between(a, b).is_some() {
-            return Err(TopologyEditError::DuplicateBond { a, b });
+            return Err(EditError::duplicate_bond(a, b));
         }
-        checked_id::<BondIndex>(self.bond_rows(), Countable::Bond)
-            .map_err(TopologyEditError::CapacityExceeded)?;
+        checked_id::<BondIndex>(self.bond_rows(), Countable::Bond).map_err(EditError::capacity)?;
         Ok(())
     }
 
@@ -552,7 +542,7 @@ impl TopologyEditor {
         b: AtomIndex,
         order: BondOrder,
         hydrogens: bool,
-    ) -> Result<BondIndex, TopologyEditError> {
+    ) -> Result<BondIndex, EditError> {
         self.check_new_bond(a, b)?;
         let mut replacements = Vec::new();
         for (atom, other) in [(a, b), (b, a)] {
@@ -585,7 +575,7 @@ impl TopologyEditor {
         parent: AtomIndex,
         atom: AtomIndex,
         replaced: Option<AtomIndex>,
-    ) -> Result<BondIndex, TopologyEditError> {
+    ) -> Result<BondIndex, EditError> {
         self.require_atom(parent)?;
         self.require_atom(atom)?;
         let replacements = match replaced {
@@ -678,7 +668,7 @@ impl TopologyEditor {
         a: AtomIndex,
         b: AtomIndex,
         order: BondOrder,
-    ) -> Result<BondIndex, TopologyEditError> {
+    ) -> Result<BondIndex, EditError> {
         self.check_new_bond(a, b)?;
         let id = self.graph.push_bond(Bond::new(a, b, order));
         self.properties
@@ -695,9 +685,9 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidBond`] when `bond` is deleted or foreign,
-    /// and [`TopologyEditError::HydrogenCountOverflow`]; nothing changes then.
-    pub fn delete_bond(&mut self, bond: BondIndex) -> Result<Bond, TopologyEditError> {
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond) when `bond` is deleted or foreign,
+    /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow); nothing changes then.
+    pub fn delete_bond(&mut self, bond: BondIndex) -> Result<Bond, EditError> {
         let mut deleted = self.delete_bonds([bond])?;
         Ok(deleted.pop().expect("one deleted bond").1)
     }
@@ -711,7 +701,7 @@ impl TopologyEditor {
     pub fn delete_bonds(
         &mut self,
         bonds: impl IntoIterator<Item = BondIndex>,
-    ) -> Result<Vec<(BondIndex, Bond)>, TopologyEditError> {
+    ) -> Result<Vec<(BondIndex, Bond)>, EditError> {
         let bonds = bonds.into_iter().collect::<BTreeSet<_>>();
         let mut changes = ValenceChanges::default();
         for &id in &bonds {
@@ -728,12 +718,12 @@ impl TopologyEditor {
     }
 
     /// [`Self::delete_bond`] without settling hydrogen counts.
-    pub(crate) fn remove_bond(&mut self, bond: BondIndex) -> Result<Bond, TopologyEditError> {
+    pub(crate) fn remove_bond(&mut self, bond: BondIndex) -> Result<Bond, EditError> {
         self.require_bond(bond)?;
         self.take_stereo_baseline();
         let removed = self
             .remove_bond_row(bond)
-            .ok_or(TopologyEditError::InvalidBond(bond))?;
+            .ok_or_else(|| EditError::missing_bond(bond))?;
         // A deleted bond may connect a focus to a carrier even when it is not
         // itself a stereo focus. Ring opening can leave both atoms alive and
         // connected through another path, so live IDs alone are insufficient.
@@ -750,8 +740,8 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidAtom`] when `id` is deleted or foreign.
-    pub fn replace_atom(&mut self, id: AtomIndex, atom: Atom) -> Result<Atom, TopologyEditError> {
+    /// [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom) when `id` is deleted or foreign.
+    pub fn replace_atom(&mut self, id: AtomIndex, atom: Atom) -> Result<Atom, EditError> {
         if self.require_atom(id)? == &atom {
             return Ok(atom);
         }
@@ -769,27 +759,23 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidBond`], [`TopologyEditError::InvalidAtom`],
-    /// [`TopologyEditError::SelfBond`], [`TopologyEditError::DuplicateBond`],
-    /// or [`TopologyEditError::HydrogenCountOverflow`], leaving the draft
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond), [`EditErrorKind::MissingAtom`](crate::diagnostics::EditErrorKind::MissingAtom),
+    /// [`EditErrorKind::SelfBond`](crate::diagnostics::EditErrorKind::SelfBond), [`EditErrorKind::DuplicateBond`](crate::diagnostics::EditErrorKind::DuplicateBond),
+    /// or [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow), leaving the draft
     /// unchanged.
-    pub fn replace_bond(
-        &mut self,
-        id: BondIndex,
-        replacement: Bond,
-    ) -> Result<Bond, TopologyEditError> {
+    pub fn replace_bond(&mut self, id: BondIndex, replacement: Bond) -> Result<Bond, EditError> {
         let previous = self.require_bond(id)?.clone();
         let (a, b) = replacement.endpoints();
         self.require_atom(a)?;
         self.require_atom(b)?;
         if a == b {
-            return Err(TopologyEditError::SelfBond(a));
+            return Err(EditError::self_bond(a));
         }
         if self
             .require_bond_between(a, b)?
             .is_some_and(|other| other != id)
         {
-            return Err(TopologyEditError::DuplicateBond { a, b });
+            return Err(EditError::duplicate_bond(a, b));
         }
         if previous == replacement {
             return Ok(previous);
@@ -834,13 +820,9 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::InvalidBond`] when `id` is deleted or foreign,
-    /// and [`TopologyEditError::HydrogenCountOverflow`]; nothing changes then.
-    pub fn set_bond_order(
-        &mut self,
-        id: BondIndex,
-        order: BondOrder,
-    ) -> Result<(), TopologyEditError> {
+    /// [`EditErrorKind::MissingBond`](crate::diagnostics::EditErrorKind::MissingBond) when `id` is deleted or foreign,
+    /// and [`EditErrorKind::HydrogenCountOverflow`](crate::diagnostics::EditErrorKind::HydrogenCountOverflow); nothing changes then.
+    pub fn set_bond_order(&mut self, id: BondIndex, order: BondOrder) -> Result<(), EditError> {
         let bond = self.require_bond(id)?.clone();
         if bond.order == order {
             return Ok(());
@@ -857,7 +839,7 @@ impl TopologyEditor {
         &mut self,
         id: BondIndex,
         order: BondOrder,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         let bond = self.require_bond(id)?;
         if bond.order == order {
             return Ok(());
@@ -881,7 +863,7 @@ impl TopologyEditor {
         id: BondIndex,
         a: AtomIndex,
         b: AtomIndex,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         let order = self.require_bond(id)?.order;
         self.replace_bond(id, Bond::new(a, b, order))?;
         Ok(())
@@ -911,11 +893,11 @@ impl TopologyEditor {
     ///
     /// # Errors
     ///
-    /// [`TopologyEditError::CapacityExceeded`] when the draft cannot hold
-    /// the copy, and [`TopologyEditError::AppendProperty`] when a property
+    /// [`EditErrorKind::Capacity`](crate::diagnostics::EditErrorKind::Capacity) when the draft cannot hold
+    /// the copy, and [`EditErrorKind::AppendProperty`](crate::diagnostics::EditErrorKind::AppendProperty) when a property
     /// column of `source` has another type than the draft's column of that
     /// key; nothing changes then.
-    pub fn append(&mut self, source: &Topology) -> Result<EditMap, TopologyEditError> {
+    pub fn append(&mut self, source: &Topology) -> Result<EditMap, EditError> {
         // Every failure is found before the draft changes, so the append
         // costs the copy alone, not a copy of the draft.
         self.check_room(source.atom_count(), source.bond_count())?;
@@ -932,31 +914,28 @@ impl TopologyEditor {
     }
 
     /// Fails as copying `properties`' rows into the draft's columns would.
-    fn check_append_properties(
-        &self,
-        properties: &TopologyProperties,
-    ) -> Result<(), TopologyEditError> {
+    fn check_append_properties(&self, properties: &TopologyProperties) -> Result<(), EditError> {
         use crate::properties::PropertyDomain;
         let own = &self.properties;
         own.atoms()
             .check_rows_of(properties.atoms())
-            .map_err(TopologyEditError::append_property(PropertyDomain::Atoms))?;
+            .map_err(EditError::append_property(PropertyDomain::Atoms))?;
         own.bonds()
             .check_rows_of(properties.bonds())
-            .map_err(TopologyEditError::append_property(PropertyDomain::Bonds))?;
+            .map_err(EditError::append_property(PropertyDomain::Bonds))?;
         own.chains()
             .check_rows_of(properties.chains())
-            .map_err(TopologyEditError::append_property(PropertyDomain::Chains))?;
+            .map_err(EditError::append_property(PropertyDomain::Chains))?;
         own.residues()
             .check_rows_of(properties.residues())
-            .map_err(TopologyEditError::append_property(PropertyDomain::Residues))
+            .map_err(EditError::append_property(PropertyDomain::Residues))
     }
 
     fn append_graph(
         &mut self,
         source: &Graph,
         properties: &TopologyProperties,
-    ) -> Result<EditMap, TopologyEditError> {
+    ) -> Result<EditMap, EditError> {
         self.check_room(source.atom_count(), source.bond_count())?;
         let mut atoms = vec![None; source.atom_count()];
         let mut bonds = vec![None; source.bond_count()];
@@ -981,13 +960,17 @@ impl TopologyEditor {
             .enumerate()
             .filter_map(|(source, draft)| draft.map(|draft| (source, draft.index())))
             .unzip();
-        let selected = properties.atoms().select_indices(&live).map_err(
-            TopologyEditError::append_property(crate::properties::PropertyDomain::Atoms),
-        )?;
+        let selected =
+            properties
+                .atoms()
+                .select_indices(&live)
+                .map_err(EditError::append_property(
+                    crate::properties::PropertyDomain::Atoms,
+                ))?;
         self.properties
             .atoms_mut()
             .copy_rows_from(&selected, &rows)
-            .map_err(TopologyEditError::append_property(
+            .map_err(EditError::append_property(
                 crate::properties::PropertyDomain::Atoms,
             ))?;
         let (live, rows): (Vec<_>, Vec<_>) = bonds
@@ -995,13 +978,17 @@ impl TopologyEditor {
             .enumerate()
             .filter_map(|(source, draft)| draft.map(|draft| (source, draft.index())))
             .unzip();
-        let selected = properties.bonds().select_indices(&live).map_err(
-            TopologyEditError::append_property(crate::properties::PropertyDomain::Bonds),
-        )?;
+        let selected =
+            properties
+                .bonds()
+                .select_indices(&live)
+                .map_err(EditError::append_property(
+                    crate::properties::PropertyDomain::Bonds,
+                ))?;
         self.properties
             .bonds_mut()
             .copy_rows_from(&selected, &rows)
-            .map_err(TopologyEditError::append_property(
+            .map_err(EditError::append_property(
                 crate::properties::PropertyDomain::Bonds,
             ))?;
         let mut elements = BTreeMap::new();
@@ -1033,7 +1020,7 @@ impl TopologyEditor {
         &mut self,
         source: &Topology,
         map: &EditMap,
-    ) -> Result<(), TopologyEditError> {
+    ) -> Result<(), EditError> {
         use crate::properties::PropertyDomain;
         self.properties
             .chains_mut()
@@ -1051,7 +1038,7 @@ impl TopologyEditor {
         self.properties
             .chains_mut()
             .copy_rows_from(source.properties.chains(), &chains)
-            .map_err(TopologyEditError::append_property(PropertyDomain::Chains))?;
+            .map_err(EditError::append_property(PropertyDomain::Chains))?;
         let residues = (0..source.residue_count())
             .map(|residue| {
                 map.residue(ResidueIndex::from_index(residue))
@@ -1062,7 +1049,7 @@ impl TopologyEditor {
         self.properties
             .residues_mut()
             .copy_rows_from(source.properties.residues(), &residues)
-            .map_err(TopologyEditError::append_property(PropertyDomain::Residues))?;
+            .map_err(EditError::append_property(PropertyDomain::Residues))?;
         Ok(())
     }
 }

@@ -42,7 +42,7 @@ mod points;
 mod transform;
 mod vectors;
 
-pub use cell::{CellParameters, PeriodicCell, PeriodicCellError};
+pub use cell::{CellParameters, PeriodicCell};
 pub(crate) use disjoint_sets::DisjointSets;
 pub use eigen::SymmetricEigen;
 pub(crate) use grid::{bounding_box, Cell, CellHasher, PointGrid};
@@ -50,5 +50,5 @@ pub use periodic::{Lattice, MAX_LATTICE_IMAGES};
 pub use points::{
     angle, centroid, dihedral, fit_plane, principal_axes, weighted_centroid, Plane, PrincipalAxes,
 };
-pub use transform::{RigidTransform, RigidTransformError};
+pub use transform::RigidTransform;
 pub use vectors::{Matrix3, Point3, Vector3};

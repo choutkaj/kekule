@@ -60,7 +60,7 @@ mod bond_dihedrals;
 mod measurements;
 mod neighbors;
 
-pub use bond_dihedrals::{bond_dihedral, bond_dihedrals, BondDihedral, BondDihedralError};
+pub use bond_dihedrals::{bond_dihedral, bond_dihedrals, BondDihedral};
 pub use measurements::{angle, dihedral, distance, within, ConnectivityCheck};
 pub(super) use measurements::{angle_points, dihedral_points, norm, normalized};
 pub use neighbors::NeighborSearch;

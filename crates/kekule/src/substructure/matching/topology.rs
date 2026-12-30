@@ -35,14 +35,11 @@ impl TopologyQueryMatch {
     ///
     /// # Errors
     ///
-    /// [`TaggedMatchError::MappingSize`] when the match does not have the
+    /// [`MappingSize`](crate::diagnostics::ChemistryErrorKind::MappingSize) when the match does not have the
     /// query's atom count.
-    pub fn tagged_atoms(
-        &self,
-        query: &TaggedQuery<'_>,
-    ) -> Result<Vec<AtomIndex>, TaggedMatchError> {
+    pub fn tagged_atoms(&self, query: &TaggedQuery<'_>) -> Result<Vec<AtomIndex>, ChemistryError> {
         if self.atoms.len() != query.query().atom_count() {
-            return Err(TaggedMatchError::MappingSize);
+            return Err(super::prepared::mapping_size());
         }
         Ok(query
             .tags()
@@ -102,20 +99,20 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// # Errors
     ///
-    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
     /// zero or above its ceiling,
-    /// [`SubstructureMatchError::MissingPerception`] or
-    /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
+    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
+    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
     /// target perception that is not installed or whose ring basis is the
     /// depth-first fallback, and
-    /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
+    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`.
     pub fn first(
         &self,
         query: &QueryGraph,
         options: SubstructureMatchOptions,
-    ) -> Result<Option<TopologyQueryMatch>, SubstructureMatchError> {
+    ) -> Result<Option<TopologyQueryMatch>, ChemistryError> {
         let mut first = None;
         self.visit(query, options, |matched| {
             first = Some(matched.clone());
@@ -131,13 +128,13 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// # Errors
     ///
-    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
     /// zero or above its ceiling,
-    /// [`SubstructureMatchError::MissingPerception`] or
-    /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
+    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
+    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
     /// target perception that is not installed or whose ring basis is the
     /// depth-first fallback, and
-    /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
+    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including
     /// [`SubstructureMatchOptions::max_matches`].
@@ -146,7 +143,7 @@ impl<'a> PreparedTopologyTarget<'a> {
         query: &QueryGraph,
         options: SubstructureMatchOptions,
         mut visitor: impl FnMut(&TopologyQueryMatch) -> ControlFlow<()>,
-    ) -> Result<MatchCompletion, SubstructureMatchError> {
+    ) -> Result<MatchCompletion, ChemistryError> {
         options.check()?;
         if query.is_component_local() {
             return self.visit_per_molecule(query, options, &mut visitor);
@@ -167,7 +164,7 @@ impl<'a> PreparedTopologyTarget<'a> {
         query: &QueryGraph,
         options: SubstructureMatchOptions,
         visitor: &mut impl FnMut(&TopologyQueryMatch) -> ControlFlow<()>,
-    ) -> Result<MatchCompletion, SubstructureMatchError> {
+    ) -> Result<MatchCompletion, ChemistryError> {
         let mut count = 0usize;
         let mut work =
             SubstructureMatchWork::started(query.atom_count(), self.topology.atom_count());
@@ -206,14 +203,14 @@ impl<'a> PreparedTopologyTarget<'a> {
             )?;
             if count > options.max_matches {
                 work.matches = count;
-                return Err(SubstructureMatchError::LimitExceeded {
-                    limit: crate::failure::LimitExceeded::new(
-                        crate::failure::Resource::Matches,
+                return Err(search_limit(
+                    crate::diagnostics::LimitExceeded::new(
+                        crate::diagnostics::Resource::Matches,
                         options.max_matches,
                         count,
                     ),
                     work,
-                });
+                ));
             }
             if completion == MatchCompletion::Stopped {
                 return Ok(completion);
@@ -226,13 +223,13 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// # Errors
     ///
-    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// [`InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of `options` is
     /// zero or above its ceiling,
-    /// [`SubstructureMatchError::MissingPerception`] or
-    /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
+    /// [`MissingTargetPerception`](crate::diagnostics::ChemistryErrorKind::MissingTargetPerception) or
+    /// [`IncompatiblePerception`](crate::diagnostics::ChemistryErrorKind::IncompatiblePerception) when the query needs
     /// target perception that is not installed or whose ring basis is the
     /// depth-first fallback, and
-    /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
+    /// [`SubstructureLimit`](crate::diagnostics::ChemistryErrorKind::SubstructureLimit) when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including
     /// [`SubstructureMatchOptions::max_matches`].
@@ -240,7 +237,7 @@ impl<'a> PreparedTopologyTarget<'a> {
         &self,
         query: &QueryGraph,
         options: SubstructureMatchOptions,
-    ) -> Result<Vec<TopologyQueryMatch>, SubstructureMatchError> {
+    ) -> Result<Vec<TopologyQueryMatch>, ChemistryError> {
         let mut matches = Vec::new();
         self.visit(query, options, |m| {
             matches.push(m.clone());

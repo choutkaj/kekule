@@ -756,10 +756,7 @@ impl<R: Read> Decoder<'_, R> {
             author_names: author_names.entries().collect(),
             properties,
         })
-        .map_err(|violation| {
-            self.rejected(violation.kind(), "The stored topology is not valid.")
-                .with_source(violation)
-        })
+        .map_err(|error| error.at_byte(self.offset))
     }
 
     /// The atom columns.
@@ -1124,7 +1121,11 @@ impl<R: Read> Decoder<'_, R> {
                 DiagnosticKind::Inconsistent,
                 format!(
                     "A property table has {}, not {rows}.",
-                    crate::diagnostics::counted(stored_rows, "row", "rows")
+                    format_args!(
+                        "{} {}",
+                        crate::diagnostics::Count(stored_rows),
+                        if stored_rows == 1 { "row" } else { "rows" }
+                    )
                 ),
             ));
         }

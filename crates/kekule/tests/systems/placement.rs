@@ -3,10 +3,10 @@
 use crate::settling::Draft;
 use kekule::build::placement::{
     atom_domains, ideal_bond_length, AtomShape, AttachmentSite, FragmentKind, Placement,
-    PlacementError,
 };
 use kekule::build::{fragment, fragments};
 use kekule::components::ComponentLibrary;
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::hydrogens::{AddHydrogensOptions, AddHydrogensScope, RetainedHydrogenReason};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
@@ -570,8 +570,9 @@ fn atoms_over_their_valence_are_named() {
     assert_eq!(
         editor
             .placement()
-            .add_hydrogens(atoms.clone(), AddHydrogensOptions::default()),
-        Err(PlacementError::InvalidValence { atom: atoms[0] })
+            .add_hydrogens(atoms.clone(), AddHydrogensOptions::default())
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::InvalidValence { atom: atoms[0] })
     );
     assert_eq!(editor.topology().atom_count(), before);
 }
@@ -628,32 +629,41 @@ fn attaching_replaces_hydrogens_and_keeps_stereo() {
     let mut editor = Draft::of(&structure);
     let ids = editor.topology().atom_ids().collect::<Vec<_>>();
     assert!(matches!(
-        editor.placement().attach_atom(
-            ids[1],
-            Atom::new(element("C")),
-            BondOrder::Single,
-            AttachmentSite::Hydrogen(ids[0])
-        ),
-        Err(PlacementError::NotReplaceableHydrogen { .. })
+        editor
+            .placement()
+            .attach_atom(
+                ids[1],
+                Atom::new(element("C")),
+                BondOrder::Single,
+                AttachmentSite::Hydrogen(ids[0])
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::NotReplaceableHydrogen { .. })
     ));
     // A saturated carbon has no free position.
     assert!(matches!(
-        editor.placement().attach_atom(
-            ids[1],
-            Atom::new(element("C")),
-            BondOrder::Single,
-            AttachmentSite::Toward(Vector3::new(1.0, 0.0, 0.0))
-        ),
-        Err(PlacementError::NoFreePosition { .. })
+        editor
+            .placement()
+            .attach_atom(
+                ids[1],
+                Atom::new(element("C")),
+                BondOrder::Single,
+                AttachmentSite::Toward(Vector3::new(1.0, 0.0, 0.0))
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::NoFreePosition { .. })
     ));
     assert_eq!(
-        editor.placement().attach_atom(
-            ids[0],
-            Atom::new(element("C")),
-            BondOrder::Single,
-            AttachmentSite::Toward(Vector3::zero())
-        ),
-        Err(PlacementError::InvalidDirection)
+        editor
+            .placement()
+            .attach_atom(
+                ids[0],
+                Atom::new(element("C")),
+                BondOrder::Single,
+                AttachmentSite::Toward(Vector3::zero())
+            )
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::InvalidDirection)
     );
 }
 
@@ -1076,12 +1086,14 @@ fn fragments_attach_toward_directions_and_through_other_atoms() {
     let ortho_pyridine = pyridine.with_attachment(ortho).unwrap();
     assert_eq!(ortho_pyridine.attachment_atom(), ortho);
     assert!(matches!(
-        pyridine.with_attachment(nitrogen),
-        Err(PlacementError::FragmentAtomWithoutHydrogen { .. })
+        pyridine
+            .with_attachment(nitrogen)
+            .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::FragmentAtomWithoutHydrogen { .. })
     ));
     assert!(matches!(
-        fragment("adamantane"),
-        Err(PlacementError::UnknownFragment { .. })
+        fragment("adamantane").map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::UnknownFragment)
     ));
 }
 
@@ -1528,12 +1540,16 @@ fn topology_atoms_have_the_domains_of_draft_atoms() {
             let domains = atom_domains(structure.topology(), index).unwrap();
             match editor.placement().atom_domains(index) {
                 Ok(draft) => assert_eq!(domains, draft, "{atom:?}"),
-                Err(PlacementError::UnsupportedGeometry { domains: count, .. }) => {
+                Err(error) => {
+                    let AnalysisErrorKind::UnsupportedGeometry { domains: count, .. } =
+                        *error.kind()
+                    else {
+                        panic!("{atom:?}: {error}");
+                    };
                     assert_eq!(domains.shape, None);
                     assert_eq!(domains.domain_count, count);
                     unsupported += 1;
                 }
-                Err(error) => panic!("{atom:?}: {error}"),
             }
         }
     }

@@ -1,61 +1,42 @@
-use std::fmt;
+//! The failures of standardization, as [`ChemistryError`]s.
 
-use crate::molecule::PerceptionError;
-use crate::substructure::SubstructureMatchError;
-use crate::topology::TopologyEditError;
+use std::error::Error;
 
-/// The molecules of a record could not be standardized.
-#[derive(Debug, Clone)]
-pub enum StandardizationError {
-    /// A molecule could not be perceived; see the source.
-    Perception {
-        /// Its index among the molecules given.
-        molecule: usize,
-        /// Why.
-        source: Box<PerceptionError>,
-    },
-    /// Matching a rule against a molecule failed; see the source.
-    Match {
-        /// Its index among the molecules given.
-        molecule: usize,
-        /// Why.
-        source: Box<SubstructureMatchError>,
-    },
-    /// A changed molecule could not be published; see the source.
-    Publication {
-        /// Its index among the molecules given.
-        molecule: usize,
-        /// Why.
-        source: Box<TopologyEditError>,
-    },
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind};
+
+/// Molecule `molecule` of the record could not be perceived; `error` says
+/// why.
+pub(super) fn perception(
+    molecule: usize,
+    error: impl Error + Send + Sync + 'static,
+) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Perception,
+        format!("Cannot perceive molecule {molecule}."),
+    )
+    .with_source(error)
 }
 
-impl fmt::Display for StandardizationError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Perception { molecule, .. } => {
-                write!(formatter, "Cannot perceive molecule {molecule}.")
-            }
-            Self::Match { molecule, .. } => write!(
-                formatter,
-                "Cannot match the standardization rules against molecule {molecule}."
-            ),
-            Self::Publication { molecule, .. } => {
-                write!(
-                    formatter,
-                    "Cannot build the standard form of molecule {molecule}."
-                )
-            }
-        }
-    }
+/// Matching a rule against molecule `molecule` failed; `error` says why.
+pub(super) fn matching(
+    molecule: usize,
+    error: impl Error + Send + Sync + 'static,
+) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Match,
+        format!("Cannot match the standardization rules against molecule {molecule}."),
+    )
+    .with_source(error)
 }
 
-impl std::error::Error for StandardizationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Perception { source, .. } => Some(source.as_ref()),
-            Self::Match { source, .. } => Some(source.as_ref()),
-            Self::Publication { source, .. } => Some(source.as_ref()),
-        }
-    }
+/// A changed molecule `molecule` could not be published; `error` says why.
+pub(super) fn publication(
+    molecule: usize,
+    error: impl Error + Send + Sync + 'static,
+) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Edit,
+        format!("Cannot build the standard form of molecule {molecule}."),
+    )
+    .with_source(error)
 }

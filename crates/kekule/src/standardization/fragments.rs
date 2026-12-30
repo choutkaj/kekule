@@ -9,8 +9,8 @@
 //! form with separated charges, which normalization writes.
 use std::sync::OnceLock;
 
-use super::error::StandardizationError;
 use super::mixture::{Mixture, Part, StandardizationChange};
+use crate::diagnostics::ChemistryError;
 use crate::molecule::Element;
 use crate::query::QueryGraph;
 use crate::smarts;
@@ -131,7 +131,7 @@ impl Part {
 
 /// Removes the known salts and solvents, one kind after another, and stops
 /// before the kind that would remove everything left.
-pub(super) fn remove_salts_and_solvents(mixture: &mut Mixture) -> Result<(), StandardizationError> {
+pub(super) fn remove_salts_and_solvents(mixture: &mut Mixture) -> Result<(), ChemistryError> {
     static QUERIES: OnceLock<Vec<QueryGraph>> = OnceLock::new();
     let queries = QUERIES.get_or_init(|| {
         (KNOWN.iter())
@@ -151,7 +151,7 @@ pub(super) fn remove_salts_and_solvents(mixture: &mut Mixture) -> Result<(), Sta
                     && part.molecule.bond_count() - hydrogens == query.bond_count();
                 Ok(same_size && !part.matches(query, true)?.is_empty())
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, ChemistryError>>()?;
         if known.iter().all(|known| *known) {
             break;
         }

@@ -1,14 +1,14 @@
-//! The one error of the perception area.
+//! The failures of the perception area, as [`ChemistryError`]s.
 
-use std::fmt;
-
-use crate::failure::{Cancelled, IndexOutOfRange, LimitExceeded, TopologyMismatch};
+use crate::diagnostics::{
+    Cancelled, ChemistryError, ChemistryErrorKind, IndexOutOfRange, LimitExceeded, TopologyMismatch,
+};
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::UnknownHydrogenCount;
-use crate::topology::TopologyEditError;
 use crate::topology::{AtomIndex, BondIndex};
 
-/// The perception step that failed.
+/// A perception step: the step a perception failure names, and the step it
+/// needs, in [`ChemistryErrorKind::MissingPerception`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionStep {
     /// Valence and inferred hydrogens.
@@ -27,6 +27,20 @@ pub enum PerceptionStep {
     /// them as a molecule.
     ResonanceStructures,
 }
+
+/// Every step, for finding the step a message names.
+const STEPS: [PerceptionStep; 7] = [
+    PerceptionStep::Valence,
+    PerceptionStep::Rings,
+    PerceptionStep::Aromaticity,
+    PerceptionStep::Conjugation,
+    PerceptionStep::Resonance,
+    PerceptionStep::Hybridization,
+    PerceptionStep::ResonanceStructures,
+];
+
+/// The lead of the message of an MDL aromaticity failure.
+const MDL_LEAD: &str = "Cannot perceive MDL aromaticity";
 
 impl PerceptionStep {
     /// The verb and object of the step's leading sentence.
@@ -67,395 +81,235 @@ impl PerceptionStep {
             Self::ResonanceStructures => "resonance structures",
         }
     }
-}
 
-/// What went wrong in a [`PerceptionError`].
-///
-/// A kind that names one atom, bond or limit carries it. A kind whose data
-/// is a list reads it from the error: [`PerceptionError::violations`] and
-/// [`PerceptionError::uncovered_bonds`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PerceptionErrorKind {
-    /// The step needs another step's section, which is not installed.
-    /// [`Perception::of`](crate::perception::Perception::of) installs
-    /// every section.
-    Missing(PerceptionStep),
-    /// An atom's implicit hydrogen count is inferred and not perceived.
-    /// Valence perception infers it.
-    UnknownHydrogenCount(UnknownHydrogenCount),
-    /// Strict valence validation found atoms whose valence state is invalid,
-    /// one [`ValenceViolation`] per atom in
-    /// [`PerceptionError::violations`].
-    InvalidValence,
-    /// A resource bound of the step was exceeded. No partial result is
+    /// This step needs the section of `prerequisite`, which is not
     /// installed.
-    LimitExceeded(LimitExceeded),
-    /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
-    /// the step. Only a cancellable form, such as
-    /// [`Perception::of_with`](crate::perception::Perception::of_with),
-    /// reports it. The error keeps `Cancelled` as its source.
-    Cancelled(Cancelled),
-    /// The candidate ring basis did not cover every cyclic bond;
-    /// [`PerceptionError::uncovered_bonds`] lists those it missed.
-    IncompleteRingCoverage,
-    /// MDL aromaticity needs an identified SSSR-like ring set, not fallback
-    /// cycles.
-    IncompatibleRingBasis,
-    /// A dative bond joins two metals or two non-metals, so hybridization
-    /// cannot tell its acceptor. Draw a dative bond only to a metal; a donor
-    /// bond between non-metals, such as an amine-borane's, is drawn charge
-    /// separated, as `[NH3+][BH3-]`.
-    UndirectedDativeBond {
-        /// The dative bond.
-        bond: BondIndex,
-        /// Its endpoints, in the bond's order.
-        atoms: [AtomIndex; 2],
-    },
-    /// A resonance group contains a bond that enumeration does not support.
-    UnsupportedBond(BondIndex),
-    /// Enumeration reached an impossible electron count, or a contributor's
-    /// implicit hydrogen count does not fit a fixed count.
-    InvalidElectronCount,
-    /// [`ResonanceOptions::max_structures`](crate::perception::resonance::ResonanceOptions::max_structures)
-    /// is one; RDKit-compatible enumeration needs zero or at least two.
-    InvalidStructureLimit,
-    /// No resonance contributor has this index.
-    ContributorOutOfRange(IndexOutOfRange),
-    /// Publishing a resonance contributor's molecule failed. The source is
-    /// the [`TopologyEditError`].
-    ContributorPublication,
-    /// The perception the step reads or completes was computed for a
-    /// topology of another layout.
-    TopologyMismatch(TopologyMismatch),
-}
-
-/// A perception step failed: valence, rings, aromaticity, conjugation,
-/// resonance, hybridization, or resonance enumeration.
-///
-/// [`Self::step`] names the step and [`Self::kind`] what went wrong. A
-/// failure of perception over a topology, such as
-/// [`Perception::of`](crate::perception::Perception::of), also names
-/// the molecule, [`Self::molecule`]. Every failed operation
-/// leaves the installed perception as it was.
-#[derive(Debug, Clone, PartialEq)]
-pub struct PerceptionError {
-    step: PerceptionStep,
-    kind: PerceptionErrorKind,
-    /// The index of the failed molecule in its topology.
-    molecule: Option<u32>,
-    detail: Detail,
-}
-
-/// The data of a kind that a `Copy` kind cannot carry.
-#[derive(Debug, Clone, PartialEq)]
-enum Detail {
-    None,
-    Violations(Box<[ValenceViolation]>),
-    Bonds(Box<[BondIndex]>),
-    Publication(Box<TopologyEditError>),
-}
-
-impl PerceptionError {
-    pub(crate) const fn new(step: PerceptionStep, kind: PerceptionErrorKind) -> Self {
-        Self {
-            step,
-            kind,
-            molecule: None,
-            detail: Detail::None,
-        }
-    }
-
-    /// `step` needs the section of `prerequisite`, which is not installed.
-    pub(crate) const fn missing(step: PerceptionStep, prerequisite: PerceptionStep) -> Self {
-        Self::new(step, PerceptionErrorKind::Missing(prerequisite))
-    }
-
-    /// `step` read the unknown implicit hydrogen count of `atom`.
-    pub(crate) const fn unknown_hydrogens(step: PerceptionStep, atom: AtomIndex) -> Self {
-        Self::new(
-            step,
-            PerceptionErrorKind::UnknownHydrogenCount(UnknownHydrogenCount::new(atom)),
+    pub(crate) fn missing(self, prerequisite: Self) -> ChemistryError {
+        let noun = prerequisite.noun();
+        ChemistryError::new(
+            ChemistryErrorKind::MissingPerception(prerequisite),
+            format!("{} without {noun}. Perceive {noun} first.", self.lead()),
         )
     }
 
-    /// `step` exceeded `limit`.
-    pub(crate) const fn limit(step: PerceptionStep, limit: LimitExceeded) -> Self {
-        Self::new(step, PerceptionErrorKind::LimitExceeded(limit))
+    /// This step read the unknown implicit hydrogen count of `atom`.
+    pub(crate) fn unknown_hydrogens(self, atom: AtomIndex) -> ChemistryError {
+        ChemistryError::new(
+            ChemistryErrorKind::UnknownHydrogenCount(UnknownHydrogenCount::new(atom)),
+            format!(
+                "{} because the {}",
+                self.lead(),
+                unknown_hydrogens_text(atom)
+            ),
+        )
     }
 
-    /// The run's cancellation stopped `step`.
-    pub(crate) const fn cancelled(step: PerceptionStep) -> Self {
-        Self::new(step, PerceptionErrorKind::Cancelled(Cancelled))
+    /// This step exceeded `limit`.
+    pub(crate) fn limit(self, limit: LimitExceeded) -> ChemistryError {
+        ChemistryError::new(
+            ChemistryErrorKind::Limit(limit),
+            format!("{} exceeded its {}.", self.operation(), limit.describe()),
+        )
     }
 
-    /// Strict valence validation found `violations`, one per atom.
-    pub(crate) fn invalid_valence(violations: Vec<ValenceViolation>) -> Self {
-        Self {
-            detail: Detail::Violations(violations.into_boxed_slice()),
-            ..Self::new(PerceptionStep::Valence, PerceptionErrorKind::InvalidValence)
+    /// The run's cancellation stopped this step.
+    pub(crate) fn cancelled(self) -> ChemistryError {
+        ChemistryError::new(
+            ChemistryErrorKind::Cancelled,
+            format!("{} stopped.", self.operation()),
+        )
+        .with_source(Cancelled)
+    }
+
+    /// The perception this step reads or completes was computed for a
+    /// topology of another layout.
+    pub(crate) fn topology_mismatch(self, mismatch: TopologyMismatch) -> ChemistryError {
+        ChemistryError::new(
+            ChemistryErrorKind::TopologyMismatch(mismatch),
+            format!("{}. {mismatch}", self.lead()),
+        )
+    }
+
+    /// The dative `bond` between `atoms` does not join exactly one metal.
+    pub(crate) fn undirected_dative_bond(
+        self,
+        bond: BondIndex,
+        atoms: [AtomIndex; 2],
+    ) -> ChemistryError {
+        ChemistryError::new(
+            ChemistryErrorKind::UndirectedDativeBond { bond, atoms },
+            format!("{}{}", self.lead(), undirected_dative_text(bond, atoms)),
+        )
+    }
+
+    /// This step does not support `bond`.
+    pub(crate) fn unsupported_bond(self, bond: BondIndex) -> ChemistryError {
+        ChemistryError::new(
+            ChemistryErrorKind::UnsupportedBond(bond),
+            format!("{}{}", self.operation(), unsupported_bond_text(bond)),
+        )
+    }
+
+    /// This step reached an impossible electron count.
+    pub(crate) fn invalid_electron_count(self) -> ChemistryError {
+        ChemistryError::new(
+            ChemistryErrorKind::InvalidElectronCount,
+            format!("{} reached an impossible electron count.", self.operation()),
+        )
+    }
+
+    /// This step's leading clause, then `because` and `message` with its
+    /// first letter in lower case, so the first sentence says what failed.
+    fn because(self, message: &str) -> String {
+        let mut chars = message.chars();
+        match chars.next() {
+            Some(first) => format!(
+                "{} because {}{}",
+                self.lead(),
+                first.to_lowercase(),
+                chars.as_str()
+            ),
+            None => format!("{} because ", self.lead()),
         }
     }
+}
 
-    /// The candidate ring basis missed the cyclic `bonds`.
-    pub(crate) fn incomplete_ring_coverage(bonds: Vec<BondIndex>) -> Self {
-        Self {
-            detail: Detail::Bonds(bonds.into_boxed_slice()),
-            ..Self::new(
-                PerceptionStep::Rings,
-                PerceptionErrorKind::IncompleteRingCoverage,
-            )
-        }
+/// Strict valence validation found `violations`, one per atom.
+pub(crate) fn invalid_valence(violations: Vec<ValenceViolation>) -> ChemistryError {
+    let text = invalid_valence_text(&violations);
+    ChemistryError::new(
+        ChemistryErrorKind::InvalidValence(violations.into_boxed_slice()),
+        format!("{}{text}", PerceptionStep::Valence.lead()),
+    )
+}
+
+/// The candidate ring basis missed the cyclic `bonds`.
+pub(crate) fn incomplete_ring_coverage(bonds: Vec<BondIndex>) -> ChemistryError {
+    let text = ring_coverage_text(&bonds);
+    ChemistryError::new(
+        ChemistryErrorKind::IncompleteRingCoverage(bonds.into_boxed_slice()),
+        format!("{}{text}", PerceptionStep::Rings.operation()),
+    )
+}
+
+/// MDL aromaticity found installed rings that are not an SSSR ring set.
+pub(crate) fn incompatible_ring_basis() -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::IncompatibleRingBasis,
+        format!("{MDL_LEAD}. The installed rings are not an SSSR ring set."),
+    )
+}
+
+/// The resonance structure limit is 1.
+pub(crate) fn invalid_structure_limit() -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::InvalidOption,
+        PerceptionStep::ResonanceStructures
+            .because("The resonance structure limit is 1. Use 0 or at least 2."),
+    )
+}
+
+/// No resonance contributor has the index of `error`.
+pub(crate) fn contributor_out_of_range(error: IndexOutOfRange) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::IndexOutOfRange(error),
+        PerceptionStep::ResonanceStructures.because(&error.to_string()),
+    )
+}
+
+/// Publishing a resonance contributor failed with `error`.
+pub(crate) fn contributor_publication(
+    error: impl std::error::Error + Send + Sync + 'static,
+) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Edit,
+        PerceptionStep::ResonanceStructures
+            .because("The resonance contributor cannot be published."),
+    )
+    .with_source(error)
+}
+
+/// The end of a message that names the unknown hydrogen count of `atom`.
+pub(crate) fn unknown_hydrogens_text(atom: AtomIndex) -> String {
+    format!(
+        "hydrogen count of {atom} is unknown. Perceive valence first, with permissive validation \
+         if strict validation fails."
+    )
+}
+
+/// The end of a message, after the step, that names invalid `violations`.
+pub(crate) fn invalid_valence_text(violations: &[ValenceViolation]) -> String {
+    match violations {
+        [] => ". The valence state is invalid.".to_owned(),
+        [issue] => format!(". {issue}"),
+        [issue, ..] => format!(
+            " because {} atoms have an invalid valence state. {issue}",
+            violations.len()
+        ),
     }
+}
 
-    /// Publishing a resonance contributor failed with `error`.
-    pub(crate) fn contributor_publication(error: TopologyEditError) -> Self {
-        Self {
-            detail: Detail::Publication(Box::new(error)),
-            ..Self::new(
-                PerceptionStep::ResonanceStructures,
-                PerceptionErrorKind::ContributorPublication,
-            )
-        }
+/// The end of a message, after the step, that names the uncovered `bonds`.
+pub(crate) fn ring_coverage_text(bonds: &[BondIndex]) -> String {
+    match bonds {
+        [] => " missed cyclic bonds.".to_owned(),
+        [bond] => format!(" missed cyclic {bond}."),
+        [first, ..] => format!(
+            " missed {} cyclic bonds. The first is {first}.",
+            bonds.len()
+        ),
     }
+}
 
-    /// The same failure, in the molecule of index `molecule` of a topology
-    /// whose atoms and bonds `atoms` and `bonds` are, by this failure's
-    /// indices.
+/// The end of a message, after the step, that names an undirected dative
+/// bond.
+pub(crate) fn undirected_dative_text(bond: BondIndex, [a, b]: [AtomIndex; 2]) -> String {
+    format!(". The dative {bond} between {a} and {b} does not join exactly one metal.")
+}
+
+/// The end of a message, after the step, that names an unsupported bond.
+pub(crate) fn unsupported_bond_text(bond: BondIndex) -> String {
+    format!(" does not support {bond}.")
+}
+
+impl ChemistryError {
+    /// The same perception failure, in the molecule of index `molecule` of
+    /// a topology whose atoms and bonds `atoms` and `bonds` are, by this
+    /// failure's indices: the message names the molecule after the step.
     pub(crate) fn in_molecule(
         self,
         molecule: usize,
         atoms: &[AtomIndex],
         bonds: &[BondIndex],
     ) -> Self {
-        let mut error = self.mapped(atoms, bonds);
-        error.molecule = u32::try_from(molecule).ok();
-        error
-    }
-
-    /// The same failure with its atoms and bonds renamed: this failure's
-    /// atom `k` is `atoms[k]` and its bond `k` is `bonds[k]`. A caller that
-    /// perceives a copy, such as one from
-    /// [`Molecule::to_topology`](crate::topology::Molecule::to_topology),
-    /// renames its failures to the source's atoms with it.
-    ///
-    /// # Panics
-    ///
-    /// When the failure names an atom or bond beyond `atoms` or `bonds`.
-    pub fn mapped(mut self, atoms: &[AtomIndex], bonds: &[BondIndex]) -> Self {
-        self.detail = match self.detail {
-            Detail::Violations(violations) => Detail::Violations(
-                violations
-                    .into_vec()
-                    .into_iter()
-                    .map(|violation| {
-                        let atom = atoms[violation.atom().index()];
-                        violation.with_atom(atom)
-                    })
-                    .collect(),
-            ),
-            Detail::Bonds(found) => {
-                Detail::Bonds(found.iter().map(|bond| bonds[bond.index()]).collect())
-            }
-            other => other,
+        let error = self.mapped(atoms, bonds);
+        let Ok(molecule) = u32::try_from(molecule) else {
+            return error;
         };
-        self.kind = match self.kind {
-            PerceptionErrorKind::UnknownHydrogenCount(unknown) => {
-                PerceptionErrorKind::UnknownHydrogenCount(UnknownHydrogenCount::new(
-                    atoms[unknown.atom().index()],
-                ))
-            }
-            PerceptionErrorKind::UndirectedDativeBond {
-                bond,
-                atoms: [a, b],
-            } => PerceptionErrorKind::UndirectedDativeBond {
-                bond: bonds[bond.index()],
-                atoms: [atoms[a.index()], atoms[b.index()]],
-            },
-            PerceptionErrorKind::UnsupportedBond(bond) => {
-                PerceptionErrorKind::UnsupportedBond(bonds[bond.index()])
-            }
-            other => other,
+        let Some(end) = step_end(error.message()) else {
+            debug_assert!(false, "a perception message starts with its step");
+            return error;
         };
-        self
-    }
-
-    /// The molecule whose perception failed, by its index in the topology,
-    /// when perception ran over a topology of several molecules; `None`
-    /// otherwise.
-    pub fn molecule(&self) -> Option<usize> {
-        self.molecule.map(|molecule| molecule as usize)
-    }
-
-    /// The step that failed.
-    pub const fn step(&self) -> PerceptionStep {
-        self.step
-    }
-
-    /// What went wrong.
-    pub const fn kind(&self) -> PerceptionErrorKind {
-        self.kind
-    }
-
-    /// Whether the run's cancellation stopped the step.
-    pub const fn is_cancelled(&self) -> bool {
-        matches!(self.kind, PerceptionErrorKind::Cancelled(_))
-    }
-
-    /// The atoms whose valence state is invalid, one violation each, for
-    /// [`PerceptionErrorKind::InvalidValence`]; empty for any other kind.
-    pub fn violations(&self) -> &[ValenceViolation] {
-        match &self.detail {
-            Detail::Violations(violations) => violations,
-            _ => &[],
-        }
-    }
-
-    /// The cyclic bonds that no perceived ring covers, for
-    /// [`PerceptionErrorKind::IncompleteRingCoverage`]; empty for any other
-    /// kind.
-    pub fn uncovered_bonds(&self) -> &[BondIndex] {
-        match &self.detail {
-            Detail::Bonds(bonds) => bonds,
-            _ => &[],
-        }
-    }
-
-    /// Writes the leading sentence's subject, with the molecule if any.
-    fn write_operation(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.step.operation())?;
-        self.write_molecule(formatter)
-    }
-
-    /// Writes the step's leading clause, with the molecule if any.
-    fn write_lead(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.step.lead())?;
-        self.write_molecule(formatter)
-    }
-
-    fn write_molecule(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.molecule {
-            Some(raw) => write!(formatter, " in molecule {raw}"),
-            None => Ok(()),
-        }
-    }
-
-    /// Writes a message that names no step after the step's leading clause,
-    /// so the first sentence says what failed with or without a molecule.
-    fn write_own(
-        &self,
-        formatter: &mut fmt::Formatter<'_>,
-        message: fmt::Arguments<'_>,
-    ) -> fmt::Result {
-        self.write_lead(formatter)?;
-        formatter.write_str(" because ")?;
-        let message = message.to_string();
-        let mut chars = message.chars();
-        match chars.next() {
-            Some(first) => write!(formatter, "{}{}", first.to_lowercase(), chars.as_str()),
-            None => Ok(()),
-        }
+        let (step, rest) = error.message().split_at(end);
+        let message = format!("{step} in molecule {molecule}{rest}");
+        let kind = error.kind().clone();
+        error.rewritten(kind, message)
     }
 }
 
-impl fmt::Display for PerceptionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use PerceptionErrorKind as Kind;
-        match self.kind {
-            Kind::Missing(prerequisite) => {
-                self.write_lead(formatter)?;
-                let noun = prerequisite.noun();
-                write!(formatter, " without {noun}. Perceive {noun} first.")
-            }
-            Kind::UnknownHydrogenCount(unknown) => {
-                self.write_lead(formatter)?;
-                write!(
-                    formatter,
-                    " because the hydrogen count of {} is unknown. Perceive valence first, with permissive validation if strict validation fails.",
-                    unknown.atom()
-                )
-            }
-            Kind::InvalidValence => {
-                self.write_lead(formatter)?;
-                match self.violations() {
-                    [] => formatter.write_str(". The valence state is invalid."),
-                    [issue] => write!(formatter, ". {issue}"),
-                    [issue, ..] => write!(
-                        formatter,
-                        " because {} atoms have an invalid valence state. {issue}",
-                        self.violations().len()
-                    ),
-                }
-            }
-            Kind::LimitExceeded(limit) => {
-                self.write_operation(formatter)?;
-                write!(formatter, " exceeded its {}.", limit.describe())
-            }
-            Kind::Cancelled(_) => {
-                self.write_operation(formatter)?;
-                formatter.write_str(" stopped.")
-            }
-            Kind::IncompleteRingCoverage => {
-                self.write_operation(formatter)?;
-                match self.uncovered_bonds() {
-                    [] => formatter.write_str(" missed cyclic bonds."),
-                    [bond] => write!(formatter, " missed cyclic {bond}."),
-                    [first, ..] => write!(
-                        formatter,
-                        " missed {} cyclic bonds. The first is {first}.",
-                        self.uncovered_bonds().len()
-                    ),
-                }
-            }
-            Kind::IncompatibleRingBasis => {
-                formatter.write_str("Cannot perceive MDL aromaticity")?;
-                self.write_molecule(formatter)?;
-                formatter.write_str(". The installed rings are not an SSSR ring set.")
-            }
-            Kind::UndirectedDativeBond {
-                bond,
-                atoms: [a, b],
-            } => {
-                self.write_lead(formatter)?;
-                write!(
-                    formatter,
-                    ". The dative {bond} between {a} and {b} does not join exactly one metal."
-                )
-            }
-            Kind::UnsupportedBond(bond) => {
-                self.write_operation(formatter)?;
-                write!(formatter, " does not support {bond}.")
-            }
-            Kind::InvalidElectronCount => {
-                self.write_operation(formatter)?;
-                formatter.write_str(" reached an impossible electron count.")
-            }
-            Kind::InvalidStructureLimit => self.write_own(
-                formatter,
-                format_args!("The resonance structure limit is 1. Use 0 or at least 2."),
-            ),
-            Kind::ContributorOutOfRange(error) => {
-                self.write_own(formatter, format_args!("{error}"))
-            }
-            Kind::ContributorPublication => self.write_own(
-                formatter,
-                format_args!("The resonance contributor cannot be published."),
-            ),
-            Kind::TopologyMismatch(mismatch) => {
-                self.write_lead(formatter)?;
-                write!(formatter, ". {mismatch}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for PerceptionError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match (&self.kind, &self.detail) {
-            (PerceptionErrorKind::Cancelled(cancelled), _) => Some(cancelled),
-            (_, Detail::Publication(error)) => Some(error.as_ref()),
-            _ => None,
-        }
-    }
+/// The length of the step a perception message starts with.
+fn step_end(message: &str) -> Option<usize> {
+    STEPS
+        .iter()
+        .flat_map(|step| [step.lead(), step.operation()])
+        .chain([MDL_LEAD])
+        .filter(|lead| {
+            message
+                .strip_prefix(lead)
+                .is_some_and(|rest| rest.starts_with([' ', '.']))
+        })
+        .map(str::len)
+        .max()
 }
 
 #[cfg(test)]

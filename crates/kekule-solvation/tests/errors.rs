@@ -3,9 +3,8 @@
 use std::error::Error;
 
 use kekule::charges::{assign, FormalCharges};
-use kekule::diagnostics::ErrorChain;
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
 use kekule::molecule::Element;
-use kekule::perception::PreparationError;
 use kekule::topology::AtomIndex;
 use kekule_solvation::{AlpbParameters, GbsaPotential, SolvationError, SolvationErrorKind};
 
@@ -45,15 +44,15 @@ fn preparation_messages_name_what_failed() {
         error.kind(),
         &SolvationErrorKind::Preparation { molecule: 1 }
     );
-    let cause = error.preparation_error().unwrap();
+    let cause: &ChemistryError = error.preparation_error().unwrap();
     assert_eq!(
-        cause,
-        &PreparationError::ImplicitHydrogens([AtomIndex::new(1), AtomIndex::new(2)].into())
+        cause.kind(),
+        &ChemistryErrorKind::ImplicitHydrogens([AtomIndex::new(1), AtomIndex::new(2)].into())
     );
     assert_eq!(error.to_string(), "Cannot prepare molecule 1.");
     assert_eq!(error.source().unwrap().to_string(), cause.to_string());
     assert_eq!(
-        ErrorChain::new(&error).to_string(),
+        error_chain(&error),
         "Cannot prepare molecule 1. Atoms 1 and 2 have implicit hydrogens. Add them as \
          explicit atoms."
     );
@@ -108,7 +107,7 @@ fn gbsa_messages_name_the_atom() {
     // C0 of molecule 0 has implicit hydrogens.
     let error = gbsa_failure("C");
     assert_eq!(
-        ErrorChain::new(&error).to_string(),
+        error_chain(&error),
         "Cannot prepare molecule 0. Atom 0 has implicit hydrogens. Add them as explicit atoms."
     );
     let error = SolvationError::from(SolvationErrorKind::MissingRadius {
@@ -119,4 +118,35 @@ fn gbsa_messages_name_the_atom() {
         error.to_string(),
         "The GBSA model has no radius for atom 4, which has the element \"Pm\"."
     );
+}
+
+/// `error` and every error of its `source()` chain as consecutive sentences,
+/// as an application writes them: empty texts and a cause whose text repeats
+/// the previous one are skipped, and each sentence starts upper case and ends
+/// with a full stop.
+fn error_chain(error: &(dyn Error + 'static)) -> String {
+    let mut chain = String::new();
+    let mut previous: Option<String> = None;
+    let mut next = Some(error);
+    while let Some(error) = next {
+        next = error.source();
+        let text = error.to_string();
+        let text = text.trim();
+        if text.is_empty() || previous.as_deref() == Some(text) {
+            continue;
+        }
+        if previous.is_some() {
+            chain.push(' ');
+        }
+        let mut characters = text.chars();
+        if let Some(first) = characters.next() {
+            chain.extend(first.to_uppercase());
+            chain.push_str(characters.as_str());
+        }
+        if !text.ends_with(['.', '!', '?']) {
+            chain.push('.');
+        }
+        previous = Some(text.to_owned());
+    }
+    chain
 }

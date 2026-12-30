@@ -5,6 +5,13 @@ use crate::structure::{Positions, Structure};
 use crate::topology::{AtomSelection, Topology, TopologyEditor};
 use std::sync::Arc;
 
+use crate::diagnostics::AnalysisErrorKind;
+
+/// The kind of a failed result, for comparison.
+fn kind(error: AnalysisError) -> AnalysisErrorKind {
+    error.kind().clone()
+}
+
 fn topology(atom_count: usize) -> Arc<Topology> {
     let mut graph = TopologyEditor::new();
     let mut previous = None;
@@ -471,8 +478,9 @@ fn rank_two_point_sets_with_rank_one_cross_covariance_are_rejected() {
             reference.as_structure_view(),
             &all(&topology),
             Default::default()
-        ),
-        Err(AlignmentError::DegenerateGeometry {
+        )
+        .map_err(kind),
+        Err(AnalysisErrorKind::DegenerateGeometry {
             geometry: AlignmentGeometry::CrossCovariance,
         })
     );
@@ -491,8 +499,9 @@ fn fewer_than_three_selected_atoms_are_structured_failures() {
                 reference.as_structure_view(),
                 &selection,
                 Default::default()
-            ),
-            Err(AlignmentError::InsufficientSelectedAtoms {
+            )
+            .map_err(kind),
+            Err(AnalysisErrorKind::InsufficientSelectedAtoms {
                 selected: count,
                 minimum: 3,
             })
@@ -522,8 +531,9 @@ fn coincident_and_collinear_geometry_are_rejected() {
             reference.as_structure_view(),
             &all(&topology),
             Default::default()
-        ),
-        Err(AlignmentError::DegenerateGeometry {
+        )
+        .map_err(kind),
+        Err(AnalysisErrorKind::DegenerateGeometry {
             geometry: AlignmentGeometry::Moving,
         })
     );
@@ -534,8 +544,9 @@ fn coincident_and_collinear_geometry_are_rejected() {
             reference.as_structure_view(),
             &all(&topology),
             Default::default()
-        ),
-        Err(AlignmentError::DegenerateGeometry {
+        )
+        .map_err(kind),
+        Err(AnalysisErrorKind::DegenerateGeometry {
             geometry: AlignmentGeometry::Reference,
         })
     );
@@ -570,8 +581,9 @@ fn near_collinear_rank_test_is_scale_relative_and_thresholded() {
                 reference.as_structure_view(),
                 &all(&topology),
                 Default::default()
-            ),
-            Err(AlignmentError::DegenerateGeometry {
+            )
+            .map_err(kind),
+            Err(AnalysisErrorKind::DegenerateGeometry {
                 geometry: AlignmentGeometry::Moving
             })
         ));
@@ -595,8 +607,9 @@ fn exact_shared_topology_is_required_for_views_and_selection() {
             reference_b.as_structure_view(),
             &all(&topology_a),
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
+        )
+        .map_err(kind),
+        Err(AnalysisErrorKind::TopologyMismatch(
             TopologyMismatch::Reference
         ))
     );
@@ -606,8 +619,9 @@ fn exact_shared_topology_is_required_for_views_and_selection() {
             reference_a.as_structure_view(),
             &all(&topology_b),
             Default::default()
-        ),
-        Err(AlignmentError::TopologyMismatch(
+        )
+        .map_err(kind),
+        Err(AnalysisErrorKind::TopologyMismatch(
             TopologyMismatch::Selection
         ))
     );
@@ -630,8 +644,8 @@ fn invalid_explicit_weights_are_structured_failures() {
         )
     };
     assert_eq!(
-        fit(&[1.0]),
-        Err(AlignmentError::WeightCountMismatch(LengthMismatch::new(
+        fit(&[1.0]).map_err(kind),
+        Err(AnalysisErrorKind::LengthMismatch(LengthMismatch::new(
             Countable::Weight,
             points.len(),
             1
@@ -640,23 +654,23 @@ fn invalid_explicit_weights_are_structured_failures() {
     for (weight, expected) in [
         (
             0.0,
-            AlignmentError::NonPositiveWeight { selection_index: 2 },
+            AnalysisErrorKind::NonPositiveWeight { selection_index: 2 },
         ),
         (
             -1.0,
-            AlignmentError::NonPositiveWeight { selection_index: 2 },
+            AnalysisErrorKind::NonPositiveWeight { selection_index: 2 },
         ),
         (
             f64::NAN,
-            AlignmentError::NonFiniteWeight { selection_index: 2 },
+            AnalysisErrorKind::NonFiniteWeight { selection_index: 2 },
         ),
         (
             f64::INFINITY,
-            AlignmentError::NonFiniteWeight { selection_index: 2 },
+            AnalysisErrorKind::NonFiniteWeight { selection_index: 2 },
         ),
     ] {
         let weights = [1.0, 1.0, weight, 1.0, 1.0];
-        assert_eq!(fit(&weights), Err(expected));
+        assert_eq!(fit(&weights).map_err(kind), Err(expected));
     }
 }
 
@@ -681,8 +695,9 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
                 periodic_policy: PeriodicPolicy::RejectPeriodic,
                 ..Default::default()
             }
-        ),
-        Err(AlignmentError::PeriodicCoordinates {
+        )
+        .map_err(kind),
+        Err(AnalysisErrorKind::PeriodicCoordinates {
             moving: true,
             reference: true,
         })

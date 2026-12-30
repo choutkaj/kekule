@@ -1,5 +1,5 @@
 use super::*;
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Resource};
 
 /// Expand molecular paths or existing auxiliary occurrences under the same
 /// bounds. An unfinished constitutional tie cannot advance to later rules.

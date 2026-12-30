@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use super::data;
 use super::formula::add_count;
-use super::{average_mass, molecular_formula, monoisotopic_mass, MolecularDescriptorError};
+use super::{average_mass, molecular_formula, monoisotopic_mass};
+use crate::diagnostics::ChemistryErrorKind;
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception,
 };
@@ -105,19 +106,29 @@ fn radicals_need_no_mass_correction_beyond_charge() {
 #[test]
 fn unavailable_weights_and_isotopes_are_structured_errors() {
     let technetium = crate::test_fixtures::read_smiles("[Tc]").expect("technetium parses");
+    let error = average_mass(Perceived::unchecked(
+        &technetium,
+        &Perception::empty(&technetium),
+    ))
+    .expect_err("technetium has no standard atomic weight");
     assert!(matches!(
-        average_mass(Perceived::unchecked(&technetium, &Perception::empty(&technetium))),
-        Err(MolecularDescriptorError::MissingStandardAtomicWeight {
+        error.kind(),
+        ChemistryErrorKind::MissingStandardAtomicWeight {
             element: actual_element,
             ..
-        }) if actual_element == element("Tc")
+        } if *actual_element == element("Tc")
     ));
+    let error = monoisotopic_mass(Perceived::unchecked(
+        &technetium,
+        &Perception::empty(&technetium),
+    ))
+    .expect_err("technetium has no natural isotope");
     assert!(matches!(
-        monoisotopic_mass(Perceived::unchecked(&technetium, &Perception::empty(&technetium))),
-        Err(MolecularDescriptorError::MissingNaturalIsotope {
+        error.kind(),
+        ChemistryErrorKind::MissingNaturalIsotope {
             element: actual_element,
             ..
-        }) if actual_element == element("Tc")
+        } if *actual_element == element("Tc")
     ));
 
     let technetium_99 =
@@ -142,12 +153,14 @@ fn unavailable_weights_and_isotopes_are_structured_errors() {
         .add_atom(impossible)
         .expect("atom identifier capacity");
     let graph = graph.into_unchecked();
+    let error = monoisotopic_mass(Perceived::unchecked(&graph, &Perception::empty(&graph)))
+        .expect_err("carbon 999 has no AME mass");
     assert!(matches!(
-        monoisotopic_mass(Perceived::unchecked(&graph, &Perception::empty(&graph))),
-        Err(MolecularDescriptorError::UnknownIsotope {
+        error.kind(),
+        ChemistryErrorKind::UnknownIsotope {
             mass_number: 999,
             ..
-        })
+        }
     ));
 }
 
@@ -183,11 +196,13 @@ fn empty_molecule_has_empty_formula_and_zero_masses() {
 #[test]
 fn formula_count_overflow_is_checked() {
     let mut counts = BTreeMap::from([((element("H"), None), u64::MAX)]);
+    let error = add_count(&mut counts, element("H"), None, 1).expect_err("the count overflows");
     assert_eq!(
-        add_count(&mut counts, element("H"), None, 1),
-        Err(MolecularDescriptorError::CountOverflow {
+        error.kind(),
+        &ChemistryErrorKind::CountOverflow {
             element: element("H"),
             mass_number: None,
-        })
+        }
     );
+    assert_eq!(error.to_string(), "The formula count of H is too large.");
 }

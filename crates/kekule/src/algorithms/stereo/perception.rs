@@ -1,5 +1,5 @@
 use super::*;
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Resource};
 
 /// Bounds for exact graph-symmetry searches used by stereo perception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,19 +13,19 @@ pub struct StereoSearchOptions {
 }
 
 impl StereoSearchOptions {
-    /// Fails with [`StereoError::InvalidLimit`] for a zero bound.
-    pub(crate) fn check(&self) -> Result<(), StereoError> {
+    /// Fails with [`ChemistryErrorKind::InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) for a zero bound.
+    pub(crate) fn check(&self) -> Result<(), ChemistryError> {
         if self.max_atoms == 0 {
-            return Err(StereoError::InvalidLimit {
-                resource: Resource::Atoms,
-                limit: self.max_atoms,
-            });
+            return Err(crate::algorithms::stereo_error::invalid_limit(
+                Resource::Atoms,
+                self.max_atoms,
+            ));
         }
         if self.max_search_states == 0 {
-            return Err(StereoError::InvalidLimit {
-                resource: Resource::SearchStates,
-                limit: self.max_search_states,
-            });
+            return Err(crate::algorithms::stereo_error::invalid_limit(
+                Resource::SearchStates,
+                self.max_search_states,
+            ));
         }
         Ok(())
     }
@@ -62,8 +62,8 @@ pub struct StereoDetectionOptions<'a> {
 }
 
 /// The default profile's perception of `mol`, which stereo perception reads.
-pub(crate) fn prepared(mol: &Topology) -> Result<Perception, StereoError> {
-    Perception::of(mol).map_err(StereoError::Perception)
+pub(crate) fn prepared(mol: &Topology) -> Result<Perception, ChemistryError> {
+    Perception::of(mol).map_err(crate::algorithms::stereo_error::perception)
 }
 
 /// Finds tetrahedral and double-bond candidates using exact symmetry checks
@@ -125,35 +125,35 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, StereoError> {
 ///
 /// # Errors
 ///
-/// - [`StereoError::InvalidLimit`] when a bound of
+/// - [`ChemistryErrorKind::InvalidOption`](crate::diagnostics::ChemistryErrorKind::InvalidOption) when a bound of
 ///   [`StereoDetectionOptions::search`] is zero.
-/// - [`StereoError::TopologyMismatch`] when the options' perception was
+/// - [`ChemistryErrorKind::TopologyMismatch`](crate::diagnostics::ChemistryErrorKind::TopologyMismatch) when the options' perception was
 ///   computed for another topology layout.
-/// - [`StereoError::LimitExceeded`] when the molecule has more than
+/// - [`ChemistryErrorKind::Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the molecule has more than
 ///   [`StereoSearchOptions::max_atoms`] atoms or the symmetry search exceeds
 ///   [`StereoSearchOptions::max_search_states`].
-/// - [`StereoError::InvalidStereo`] when represented stereo fails
+/// - [`ChemistryErrorKind::InvalidStereo`](crate::diagnostics::ChemistryErrorKind::InvalidStereo) when represented stereo fails
 ///   stereo validation.
-/// - [`StereoError::Perception`] when perceiving the molecule fails.
+/// - [`ChemistryErrorKind::Perception`](crate::diagnostics::ChemistryErrorKind::Perception) when perceiving the molecule fails.
 pub fn detect_stereo_candidates(
     mol: &Topology,
     options: StereoDetectionOptions<'_>,
-) -> Result<Vec<StereoCandidate>, StereoError> {
+) -> Result<Vec<StereoCandidate>, ChemistryError> {
     options.search.check()?;
     let supplied = options
         .perception
-        .map(|perception| Perceived::new(mol, perception).map_err(StereoError::TopologyMismatch))
+        .map(|perception| {
+            Perceived::new(mol, perception).map_err(ChemistryError::topology_mismatch)
+        })
         .transpose()?;
     let options = options.search;
     if mol.atom_count() > options.max_atoms {
-        return Err(StereoError::LimitExceeded(LimitExceeded::new(
-            Resource::Atoms,
-            options.max_atoms,
-            mol.atom_count(),
-        )));
+        return Err(crate::algorithms::stereo_error::limit_exceeded(
+            LimitExceeded::new(Resource::Atoms, options.max_atoms, mol.atom_count()),
+        ));
     }
     crate::molecule::validate_represented_stereo(mol.graph())
-        .map_err(StereoError::InvalidStereo)?;
+        .map_err(crate::algorithms::stereo_error::invalid_stereo)?;
     let complete = supplied.filter(|supplied| {
         let perception = supplied.perception();
         perception.valence().is_some()
@@ -199,12 +199,12 @@ pub struct StereoCleanupReport {
 /// # Errors
 ///
 /// The errors of [`detect_stereo_candidates`] for `molecule`, and
-/// [`StereoError::CouldNotFinish`] when the topology without the removed
+/// [`ChemistryErrorKind::Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when the topology without the removed
 /// assertions cannot be finished.
 pub fn cleanup_stereo(
     molecule: &Topology,
     options: StereoSearchOptions,
-) -> Result<(Topology, EditMap, StereoCleanupReport), StereoError> {
+) -> Result<(Topology, EditMap, StereoCleanupReport), ChemistryError> {
     options.check()?;
     let report = plan_stereo_cleanup(molecule, options)?;
     let mut editor = molecule.edit();
@@ -215,7 +215,7 @@ pub fn cleanup_stereo(
     }
     let (published, map) = editor
         .publish()
-        .map_err(|error| StereoError::CouldNotFinish(Box::new(error)))?;
+        .map_err(crate::algorithms::stereo_error::could_not_finish)?;
     Ok((published, map, report))
 }
 
@@ -242,7 +242,7 @@ pub fn cleanup_stereo(
 pub fn plan_stereo_cleanup(
     molecule: &Topology,
     options: StereoSearchOptions,
-) -> Result<StereoCleanupReport, StereoError> {
+) -> Result<StereoCleanupReport, ChemistryError> {
     options.check()?;
     let atom = |atom| atom;
     let snapshot_bond = |bond| bond;

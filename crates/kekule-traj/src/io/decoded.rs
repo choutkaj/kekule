@@ -1,8 +1,9 @@
 //! A codec's decoded frame state as a [`Geometry`].
 
+use kekule::diagnostics::EditError;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::OwnerProperties;
-use kekule::structure::{Geometry, GeometryBuilder, StructureError};
+use kekule::structure::{Geometry, GeometryBuilder};
 use kekule::topology::Topology;
 use kekule::units::LengthUnit;
 
@@ -22,7 +23,7 @@ pub(crate) struct DecodedGeometry {
 impl DecodedGeometry {
     /// The decoded frame of `topology`'s atoms as a geometry, moving the
     /// decoded arrays into it and converting positions to nm in place.
-    pub(crate) fn into_geometry(self, topology: &Topology) -> Result<Geometry, StructureError> {
+    pub(crate) fn into_geometry(self, topology: &Topology) -> Result<Geometry, EditError> {
         let mut builder = GeometryBuilder::new(self.positions).with_length_unit(self.length_unit);
         if let Some(cell) = self.cell {
             builder = builder.with_cell(cell);

@@ -666,7 +666,8 @@ impl<R: Read + Seek> DcdReader<R> {
         {
             data = data.with_time(time * unit);
         }
-        data.fill(self.topology(), destination).map_err(Into::into)
+        data.fill(self.topology(), destination)
+            .map_err(TrajectoryIoError::invalid_geometry)
     }
 
     pub(super) fn position(

@@ -6,7 +6,7 @@ use std::fmt;
 
 /// An XYZ fault, worded once for every reader. The document parser places
 /// it by its error's location, a trajectory reader by the atom line within
-/// the frame, which [`Self::at`] adds.
+/// the frame, which [`Self::at`] or [`Self::in_frame`] adds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum XyzFault {
     /// The atom-count line does not hold one whole number.
@@ -40,6 +40,25 @@ impl XyzFault {
     /// carries no other place; `None` words it for a located message.
     pub fn at(self, line: Option<usize>) -> XyzFaultAt {
         XyzFaultAt { fault: self, line }
+    }
+
+    /// The fault at `line` of its frame, as [`FrameSink::reject`] receives
+    /// it, worded by a reader that keeps no position of its own: an atom
+    /// line is named by its number within the frame, counted from 1.
+    pub fn in_frame(self, line: Option<FrameLine>) -> XyzFaultAt {
+        let atom_line = match self {
+            Self::AtomLine(_) | Self::ExtraColumns | Self::UnknownElement(_) => {
+                line.map(|line| line.saturating_sub(1))
+            }
+            _ => None,
+        };
+        self.at(atom_line)
+    }
+
+    /// Whether the input ends inside the frame, rather than holding lines
+    /// that are not one.
+    pub fn is_truncated(&self) -> bool {
+        matches!(self, Self::NoComment | Self::EndsBeforeAtom { .. })
     }
 }
 
@@ -77,7 +96,11 @@ impl fmt::Display for XyzFaultAt {
             XyzFault::EndsBeforeAtom { declared, read } => write!(
                 formatter,
                 "The frame declares {} but ends after {read}.",
-                crate::diagnostics::counted(*declared, "atom", "atoms")
+                format_args!(
+                    "{} {}",
+                    crate::diagnostics::Count(*declared),
+                    if *declared == 1 { "atom" } else { "atoms" }
+                )
             ),
             XyzFault::AtomLine(AtomLineFault::MissingField) => {
                 line(formatter)?;
@@ -151,42 +174,6 @@ pub trait FrameLines {
 /// count on from it.
 pub type FrameLine = usize;
 
-/// Why lines are not an XYZ frame. A reader that keeps no position of its
-/// own words it with [`Self::fault`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FrameError {
-    /// The atom-count line does not hold one whole number.
-    CountLine,
-    /// The atom-count line holds zero.
-    ZeroAtoms,
-    /// The input ends before the comment line.
-    NoComment,
-    /// The input ends after `read` of the `declared` atom lines.
-    EndsBeforeAtom {
-        /// The atom count the frame declares.
-        declared: usize,
-        /// The atom lines it holds.
-        read: usize,
-    },
-    /// Atom line `atom`, counted from 0, at `line`, is no atom line.
-    AtomLine {
-        /// Where the line lies in its frame.
-        line: FrameLine,
-        /// The atom, counted from 0.
-        atom: usize,
-        /// Why it is no atom line.
-        error: AtomLineFault,
-    },
-    /// A line at `line` after a blank line where a frame would start is not
-    /// blank.
-    ContentAfterBlank {
-        /// Where the line lies, counted on from the blank line.
-        line: FrameLine,
-    },
-    /// The frame has more lines than a [`FrameLine`] can number.
-    TooManyLines,
-}
-
 /// Why a line is no atom line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AtomLineFault {
@@ -196,32 +183,6 @@ pub enum AtomLineFault {
     NotNumber(String),
     /// The coordinate is a number that is not finite.
     NotFinite(String),
-}
-
-impl FrameError {
-    /// Whether the input ends inside the frame, rather than holding lines
-    /// that are not one.
-    pub fn is_truncated(&self) -> bool {
-        matches!(self, Self::NoComment | Self::EndsBeforeAtom { .. })
-    }
-
-    /// The fault as the XYZ readers word it, naming an atom line by its
-    /// number within the frame, counted from 1.
-    pub fn fault(&self) -> XyzFaultAt {
-        match self {
-            Self::CountLine => XyzFault::CountLine.at(None),
-            Self::ZeroAtoms => XyzFault::ZeroAtoms.at(None),
-            Self::NoComment => XyzFault::NoComment.at(None),
-            &Self::EndsBeforeAtom { declared, read } => {
-                XyzFault::EndsBeforeAtom { declared, read }.at(None)
-            }
-            Self::AtomLine { atom, error, .. } => {
-                XyzFault::AtomLine(error.clone()).at(Some(atom + 1))
-            }
-            Self::ContentAfterBlank { .. } => XyzFault::ContentAfterBlank.at(None),
-            Self::TooManyLines => XyzFault::TooManyLines.at(None),
-        }
-    }
 }
 
 /// What a reader keeps of a frame, and how it fails.
@@ -234,8 +195,10 @@ pub trait FrameSink {
     /// The error of the reader.
     type Error;
 
-    /// The reader's error for lines that are not a frame.
-    fn reject(&mut self, error: FrameError) -> Self::Error;
+    /// The reader's error for lines that are not a frame: `fault` at `line`
+    /// of the frame, the atom line or the line after a blank line it
+    /// names, or `None` for a fault of the frame as a whole.
+    fn reject(&mut self, fault: XyzFault, line: Option<FrameLine>) -> Self::Error;
 
     /// The frame declares `count` atoms, a positive number. It is unchecked
     /// file input that may be far larger than the lines that follow, so a
@@ -275,28 +238,29 @@ where
         return Ok(false);
     }
     let count = count.trim().parse::<usize>();
-    let count = count.map_err(|_| sink.reject(FrameError::CountLine))?;
+    let count = count.map_err(|_| sink.reject(XyzFault::CountLine, None))?;
     if count == 0 {
-        return Err(sink.reject(FrameError::ZeroAtoms));
+        return Err(sink.reject(XyzFault::ZeroAtoms, None));
     }
     sink.count(count)?;
     let Some(comment) = lines.next_line(LineRole::Comment)? else {
-        return Err(sink.reject(FrameError::NoComment));
+        return Err(sink.reject(XyzFault::NoComment, None));
     };
     sink.comment(comment)?;
     for atom in 0..count {
         let Some(line) = atom.checked_add(2) else {
-            return Err(sink.reject(FrameError::TooManyLines));
+            return Err(sink.reject(XyzFault::TooManyLines, None));
         };
         let Some(text) = lines.next_line(LineRole::Atom)? else {
-            return Err(sink.reject(FrameError::EndsBeforeAtom {
+            let fault = XyzFault::EndsBeforeAtom {
                 declared: count,
                 read: atom,
-            }));
+            };
+            return Err(sink.reject(fault, None));
         };
         match parse_atom_line(text) {
             Ok(parsed) => sink.atom(line, atom, parsed)?,
-            Err(error) => return Err(sink.reject(FrameError::AtomLine { line, atom, error })),
+            Err(error) => return Err(sink.reject(XyzFault::AtomLine(error), Some(line))),
         }
     }
     Ok(true)
@@ -308,8 +272,8 @@ where
 /// # Errors
 ///
 /// The error of `lines`, or the one [`FrameSink::reject`] makes of
-/// [`FrameError::ContentAfterBlank`], or of [`FrameError::TooManyLines`]
-/// for a line after the last one a [`FrameLine`] can number.
+/// [`XyzFault::ContentAfterBlank`], or of [`XyzFault::TooManyLines`] for a
+/// line after the last one a [`FrameLine`] can number.
 pub fn read_tail<L, S>(lines: &mut L, sink: &mut S, line: FrameLine) -> Result<(), L::Error>
 where
     L: FrameLines,
@@ -318,10 +282,10 @@ where
     let mut line = Some(line);
     while let Some(text) = lines.next_line(LineRole::Tail)? {
         let Some(at) = line else {
-            return Err(sink.reject(FrameError::TooManyLines));
+            return Err(sink.reject(XyzFault::TooManyLines, None));
         };
         if !text.trim().is_empty() {
-            return Err(sink.reject(FrameError::ContentAfterBlank { line: at }));
+            return Err(sink.reject(XyzFault::ContentAfterBlank, Some(at)));
         }
         line = at.checked_add(1);
     }

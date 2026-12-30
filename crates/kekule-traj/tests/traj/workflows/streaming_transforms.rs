@@ -1,16 +1,14 @@
-use kekule::diagnostics::TopologyMismatch;
+use kekule::diagnostics::{AnalysisErrorKind, GeometryErrorKind, TopologyMismatch};
 use std::sync::Arc;
 
-use kekule::alignment::{
-    fit, superpose, AlignmentError, AlignmentOptions, AtomCorrespondence, Weighting,
-};
+use kekule::alignment::{fit, superpose, AlignmentOptions, AtomCorrespondence, Weighting};
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
-use kekule::structure::periodic::{self, MoleculeImager, PeriodicError};
+use kekule::structure::periodic::{self, MoleculeImager};
 use kekule::structure::{Forces, Geometry, Positions, Structure, StructureSet, Velocities};
 use kekule::topology::AtomSelection;
 use kekule::units::Time;
-use kekule_traj::periodic::{unwrap_trajectory, TrajectoryUnwrapper, UnwrapError};
+use kekule_traj::periodic::{unwrap_trajectory, TrajectoryUnwrapper, UnwrapErrorKind};
 
 use crate::support::{self, linear_carbon_topology, time_ordered, Frame, FrameExt};
 
@@ -158,8 +156,10 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     let before = format!("{buffer:?}");
     for index in [10, 9, 12] {
         assert_eq!(
-            unwrapper.unwrap(index, &mut buffer),
-            Err(UnwrapError::NonSequentialFrame {
+            unwrapper
+                .unwrap(index, &mut buffer)
+                .map_err(|error| error.kind().clone()),
+            Err(UnwrapErrorKind::NonSequentialFrame {
                 previous: 10,
                 frame: index
             })
@@ -171,8 +171,10 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     buffer.set_cell(None);
     let missing = format!("{buffer:?}");
     assert_eq!(
-        unwrapper.unwrap(11, &mut buffer),
-        Err(UnwrapError::MissingCell { frame: 11 })
+        unwrapper
+            .unwrap(11, &mut buffer)
+            .map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::MissingCell { frame: 11 })
     );
     assert_eq!(format!("{buffer:?}"), missing);
     assert_eq!(unwrapper.last_frame_index(), Some(10));
@@ -187,13 +189,21 @@ fn unwrapper_rejects_skips_reordering_and_failures_without_advancing_and_support
     // A frame of another atom count is refused.
     let mut foreign = Geometry::new(Positions::zeros(4));
     assert_eq!(
-        unwrapper.unwrap(101, &mut foreign),
-        Err(UnwrapError::TopologyMismatch(TopologyMismatch::Frame(101)))
+        unwrapper
+            .unwrap(101, &mut foreign)
+            .map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::TopologyMismatch(TopologyMismatch::Frame(
+            101
+        )))
     );
     assert_eq!(unwrapper.last_frame_index(), Some(100));
     assert_eq!(
-        MoleculeImager::new(topology).make_whole(8, &mut foreign),
-        Err(PeriodicError::TopologyMismatch(TopologyMismatch::Frame(8)))
+        MoleculeImager::new(topology)
+            .make_whole(8, &mut foreign)
+            .map_err(|error| error.kind().clone()),
+        Err(GeometryErrorKind::TopologyMismatch(
+            TopologyMismatch::Frame(8)
+        ))
     );
 }
 
@@ -207,8 +217,8 @@ fn unwrapping_checks_that_time_increases_transactionally() {
     }
     let before = format!("{set:?}");
     assert_eq!(
-        unwrap_trajectory(&mut set),
-        Err(UnwrapError::NonMonotonicTime { frame: 2 })
+        unwrap_trajectory(&mut set).map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::NonMonotonicTime { frame: 2 })
     );
     assert_eq!(format!("{set:?}"), before);
 }
@@ -226,8 +236,10 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
     buffer.set_positions(&points).unwrap();
     let before = buffer.clone();
     assert!(matches!(
-        unwrapper.unwrap(1, &mut buffer),
-        Err(UnwrapError::AmbiguousDisplacement {
+        unwrapper
+            .unwrap(1, &mut buffer)
+            .map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::AmbiguousDisplacement {
             frame: 1,
             axis: 0,
             ..
@@ -241,8 +253,10 @@ fn ambiguous_crossings_and_changed_axes_do_not_advance_streaming_state() {
     ));
     let before = buffer.clone();
     assert_eq!(
-        unwrapper.unwrap(1, &mut buffer),
-        Err(UnwrapError::PeriodicAxesChanged { frame: 1 })
+        unwrapper
+            .unwrap(1, &mut buffer)
+            .map_err(|error| error.kind().clone()),
+        Err(UnwrapErrorKind::PeriodicAxesChanged { frame: 1 })
     );
     assert_eq!(buffer, before);
     assert_eq!(unwrapper.last_frame_index(), Some(0));
@@ -303,8 +317,9 @@ fn superposition_streams_the_same_transforms_and_metadata_and_refuses_degenerate
             reference,
             &selection,
             Default::default()
-        ),
-        Err(AlignmentError::DegenerateGeometry { .. })
+        )
+        .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::DegenerateGeometry { .. })
     ));
 }
 
@@ -383,7 +398,8 @@ fn correspondence_streaming_matches_loaded_superposition_and_refuses_degenerate_
             reference.as_structure_view(),
             &correspondence,
             options
-        ),
-        Err(AlignmentError::DegenerateGeometry { .. })
+        )
+        .map_err(|error| error.kind().clone()),
+        Err(AnalysisErrorKind::DegenerateGeometry { .. })
     ));
 }

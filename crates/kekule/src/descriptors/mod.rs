@@ -17,17 +17,16 @@
 //! # Example
 //!
 //! ```
-//! use kekule::descriptors::{molecular_formula, MolecularDescriptorError};
+//! use kekule::descriptors::molecular_formula;
+//! use kekule::diagnostics::ChemistryErrorKind;
 //!
 //! use kekule::perception::{Perceived, Perception};
 //!
 //! let ethanol = kekule::smiles::to_topology("CCO")?;
 //! // SMILES leaves ethanol's hydrogens to inference.
 //! let unperceived = Perception::empty(&ethanol);
-//! assert!(matches!(
-//!     molecular_formula(Perceived::new(&ethanol, &unperceived)?),
-//!     Err(MolecularDescriptorError::UnknownHydrogenCount(_))
-//! ));
+//! let error = molecular_formula(Perceived::new(&ethanol, &unperceived)?).unwrap_err();
+//! assert!(matches!(error.kind(), ChemistryErrorKind::UnknownHydrogenCount(_)));
 //!
 //! let perception = Perception::of(&ethanol)?;
 //! assert_eq!(molecular_formula(Perceived::new(&ethanol, &perception)?)?.to_string(), "C2H6O");
@@ -44,7 +43,6 @@ pub use crate::algorithms::{
     RotatableBondSet,
 };
 pub(crate) use data::most_abundant_isotope;
-pub use error::MolecularDescriptorError;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};
 pub use mass::{atomic_mass, average_mass, monoisotopic_mass};

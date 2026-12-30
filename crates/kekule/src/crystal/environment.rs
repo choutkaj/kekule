@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use crate::diagnostics::TopologyMismatch;
+use crate::diagnostics::{GeometryError, TopologyMismatch};
 use crate::fixed_u32_id::FixedId;
 use crate::structure::{Geometry, Structure};
-use crate::topology::{AtomIndex, AtomSelection, Topology, TopologyEditError, TopologyEditor};
+use crate::topology::{AtomIndex, AtomSelection, Topology, TopologyEditor};
 
-use super::{CrystalError, SymmetryCopy, SymmetryMates};
+use super::{SymmetryCopy, SymmetryMates};
 
 /// How much of a copy [`SymmetryMates::to_structure`] builds around its
 /// mates.
@@ -105,25 +105,30 @@ impl SymmetryMates {
     ///
     /// # Errors
     ///
-    /// [`CrystalError::TopologyMismatch`] when `structure` neither shares
-    /// the layout of the mates' structure nor equals its topology,
-    /// [`CrystalError::ImproperCopy`] when a copy with a mate is a mirror
-    /// image, and the errors of taking the residues and publishing the
-    /// copies.
+    /// A [`GeometryError`] of kind
+    /// [`TopologyMismatch`](Kind::TopologyMismatch) when `structure` neither
+    /// shares the layout of the mates' structure nor equals its topology, of
+    /// kind [`ImproperCopy`](Kind::ImproperCopy) when a copy with a mate is a
+    /// mirror image, and of kind [`MateStructure`](Kind::MateStructure), with
+    /// the cause as its source, when the residues cannot be taken or the
+    /// copies cannot be published.
     pub fn to_structure(
         &self,
         structure: &Structure,
         scope: MateScope,
-    ) -> Result<CrystalEnvironment, CrystalError> {
+    ) -> Result<CrystalEnvironment, GeometryError> {
         let topology = structure.shared_topology();
         if !topology.shares_layout(self.shared_topology()) && *topology != **self.shared_topology()
         {
-            return Err(CrystalError::TopologyMismatch(TopologyMismatch::Structure));
+            return Err(GeometryError::topology_mismatch(
+                TopologyMismatch::Structure,
+            ));
         }
-        let edit = |error: TopologyEditError| CrystalError::Edit(Box::new(error.into()));
         let owners = owners(&topology, scope);
         let mut editor = TopologyEditor::new();
-        editor.append(&topology).map_err(edit)?;
+        editor
+            .append(&topology)
+            .map_err(GeometryError::mate_structure)?;
         let mut sources = topology.atom_ids().collect::<Vec<_>>();
         let mut atom_copies = vec![None; topology.atom_count()];
         let mut parts = Vec::with_capacity(self.copies().len());
@@ -137,9 +142,7 @@ impl SymmetryMates {
             let mates = &self.atoms()[first..first + count];
             first += count;
             if !operations[copy.operation()].is_proper() {
-                return Err(CrystalError::ImproperCopy {
-                    operation: copy.operation() + 1,
-                });
+                return Err(GeometryError::improper_copy(copy.operation() + 1));
             }
             // Every atom that shares a residue or molecule with a mate.
             let mut wanted = vec![false; owners.len()];
@@ -153,13 +156,15 @@ impl SymmetryMates {
                     .filter(|atom| wanted[owners[atom.index()]])
                     .collect(),
             )
-            .map_err(CrystalError::Selection)?;
+            .map_err(GeometryError::mate_structure)?;
             let part = structure
                 .subset(&selection)
-                .map_err(|error| CrystalError::Structure(Box::new(error)))?;
+                .map_err(GeometryError::mate_structure)?;
             let placement = self.crystal().placement(copy)?;
             let name = copy.to_string();
-            let map = editor.append(part.topology()).map_err(edit)?;
+            let map = editor
+                .append(part.topology())
+                .map_err(GeometryError::mate_structure)?;
             for chain in part.topology().chains() {
                 let renamed = map.chain(chain.index()).expect("an appended chain");
                 editor
@@ -168,7 +173,7 @@ impl SymmetryMates {
                         format!("{}-{name}", chain.label_id()),
                         chain.author_id().map(|author| format!("{author}-{name}")),
                     )
-                    .map_err(edit)?;
+                    .map_err(GeometryError::mate_structure)?;
             }
             let moved = part
                 .positions()
@@ -182,7 +187,7 @@ impl SymmetryMates {
         }
         // Appending onto an empty draft numbers atoms densely and deletes
         // none, so the published atoms are the appended ones in order.
-        let (built, appended) = editor.publish().map_err(edit)?;
+        let (built, appended) = editor.publish().map_err(GeometryError::mate_structure)?;
         debug_assert!(appended
             .atoms()
             .iter()
@@ -192,9 +197,9 @@ impl SymmetryMates {
             std::iter::once((&**structure, structure.positions().values().to_vec()))
                 .chain(parts.iter().map(|(part, moved)| (&**part, moved.clone()))),
         )
-        .map_err(|error| CrystalError::Structure(Box::new(error)))?;
-        let built = Structure::from_parts(built, geometry)
-            .map_err(|error| CrystalError::Structure(Box::new(error)))?;
+        .map_err(GeometryError::mate_structure)?;
+        let built =
+            Structure::from_parts(built, geometry).map_err(GeometryError::mate_structure)?;
         Ok(CrystalEnvironment {
             structure: built,
             copies: self.copies().to_vec(),
@@ -235,3 +240,6 @@ fn owners(topology: &Topology, scope: MateScope) -> Vec<usize> {
     }
     owners
 }
+
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind as Kind;

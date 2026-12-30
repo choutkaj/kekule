@@ -5,7 +5,7 @@
 use super::eligibility::{interchangeable_chalcogen, AtomIdentity};
 use super::*;
 use crate::algorithms::{dense_ranks, refine_infallibly};
-use crate::failure::{LimitExceeded, Resource};
+use crate::diagnostics::{LimitExceeded, Resource};
 use crate::math::DisjointSets;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,18 +21,16 @@ struct AnalysisGraph {
 }
 
 impl AnalysisGraph {
-    fn new(mol: Perceived<'_>, options: StereoSearchOptions) -> Result<Self, StereoError> {
+    fn new(mol: Perceived<'_>, options: StereoSearchOptions) -> Result<Self, ChemistryError> {
         let size = mol.atom_count()
             + mol
                 .atom_ids()
                 .map(|id| usize::from(atom_hydrogen_count(mol, id)))
                 .sum::<usize>();
         if size > options.max_atoms {
-            return Err(StereoError::LimitExceeded(LimitExceeded::new(
-                Resource::Atoms,
-                options.max_atoms,
-                size,
-            )));
+            return Err(crate::algorithms::stereo_error::limit_exceeded(
+                LimitExceeded::new(Resource::Atoms, options.max_atoms, size),
+            ));
         }
         // Terminal chalcogens that proton transfer and resonance interchange
         // (a phosphate's `=O`, `-OH`, `-O⁻`, `-O-Mg`) are one kind of vertex
@@ -408,7 +406,7 @@ pub(super) fn filter(
     mol: Perceived<'_>,
     candidates: Vec<StereoCandidate>,
     options: StereoSearchOptions,
-) -> Result<Vec<StereoCandidate>, StereoError> {
+) -> Result<Vec<StereoCandidate>, ChemistryError> {
     let graph = AnalysisGraph::new(mol, options)?;
     let mut sites: Vec<_> = candidates
         .iter()
@@ -756,7 +754,7 @@ impl<'a> Search<'a> {
         })
     }
 
-    fn reverses(mut self, work: &mut usize, limit: usize) -> Result<bool, StereoError> {
+    fn reverses(mut self, work: &mut usize, limit: usize) -> Result<bool, ChemistryError> {
         if !self.stereo_matches() {
             return Ok(false);
         }
@@ -779,11 +777,9 @@ impl<'a> Search<'a> {
                 }
                 *work += 1;
                 if *work > limit {
-                    return Err(StereoError::LimitExceeded(LimitExceeded::new(
-                        Resource::SearchStates,
-                        limit,
-                        *work,
-                    )));
+                    return Err(crate::algorithms::stereo_error::limit_exceeded(
+                        LimitExceeded::new(Resource::SearchStates, limit, *work),
+                    ));
                 }
                 if !self.feasible(atom, target) {
                     continue;

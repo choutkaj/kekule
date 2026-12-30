@@ -10,7 +10,7 @@
 //! members are in no cluster. Errors name geometry indices. Clustering
 //! never changes the set; each member is lent or read once and only its
 //! fitted atoms are kept. Log weights that do not fit the set fail with
-//! [`ClusteringError::LogWeights`].
+//! [`AnalysisErrorKind::Geometry`].
 //!
 //! A clustering's populations are the exact sums of its members' weights
 //! ([`Clustering::log_populations`]), whatever the method.
@@ -90,8 +90,10 @@ mod medoids;
 mod run;
 
 pub use clusters::Clustering;
-pub use driver::ClusteringError;
 pub use hierarchical::{AllPairs, Cut, Dendrogram, DendrogramMerge, DistanceMatrix, Linkage};
 
 #[cfg(doc)]
 use crate::structure::StructureSet;
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;

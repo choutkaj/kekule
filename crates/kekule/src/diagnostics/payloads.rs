@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::{counted, Capitalized};
+use super::Count;
 
 /// A kind of numbered item that a shared error payload counts or indexes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -136,8 +136,12 @@ struct There {
 impl fmt::Display for There {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let verb = if self.count == 1 { "is" } else { "are" };
-        let items = counted(self.count, self.item.singular(), self.item.plural());
-        write!(formatter, "{verb} {items}")
+        let noun = if self.count == 1 {
+            self.item.singular()
+        } else {
+            self.item.plural()
+        };
+        write!(formatter, "{verb} {} {noun}", Count(self.count))
     }
 }
 
@@ -184,8 +188,9 @@ impl fmt::Display for IndexOutOfRange {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "{} {} does not exist. There {}.",
-            Capitalized(self.item),
+            "{}{} {} does not exist. There {}.",
+            self.item.singular()[..1].to_ascii_uppercase(),
+            &self.item.singular()[1..],
             self.index,
             self.item.there(self.len)
         )

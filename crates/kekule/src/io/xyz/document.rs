@@ -15,7 +15,7 @@ use crate::molecule::Element;
 
 use super::atom_line::AtomLine;
 use super::frame::{
-    read_frame, AtomLineFault, FrameError, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
+    read_frame, AtomLineFault, FrameLine, FrameLines, FrameSink, LineRole, XyzFault,
 };
 use super::interpret::{interpret_xyz, interpret_xyz_structure_set};
 use super::{
@@ -493,41 +493,16 @@ struct DocumentFrame<'a> {
 impl FrameSink for DocumentFrame<'_> {
     type Error = FormatError;
 
-    fn reject(&mut self, error: FrameError) -> FormatError {
-        let at = |line: usize| self.first_line + line;
-        let (kind, line, fault) = match error {
-            FrameError::CountLine => (DiagnosticKind::Syntax, self.first_line, XyzFault::CountLine),
-            FrameError::ZeroAtoms => (
-                DiagnosticKind::InvalidValue,
-                self.first_line,
-                XyzFault::ZeroAtoms,
-            ),
-            FrameError::NoComment => (DiagnosticKind::Syntax, self.first_line, XyzFault::NoComment),
-            FrameError::EndsBeforeAtom { declared, read } => (
-                DiagnosticKind::Syntax,
-                self.first_line,
-                XyzFault::EndsBeforeAtom { declared, read },
-            ),
-            FrameError::AtomLine { line, error, .. } => {
-                let kind = match error {
-                    AtomLineFault::MissingField => DiagnosticKind::Syntax,
-                    AtomLineFault::NotNumber(_) | AtomLineFault::NotFinite(_) => {
-                        DiagnosticKind::InvalidValue
-                    }
-                };
-                (kind, at(line), error.into())
+    fn reject(&mut self, fault: XyzFault, line: Option<FrameLine>) -> FormatError {
+        let kind = match &fault {
+            XyzFault::ZeroAtoms
+            | XyzFault::AtomLine(AtomLineFault::NotNumber(_) | AtomLineFault::NotFinite(_)) => {
+                DiagnosticKind::InvalidValue
             }
-            FrameError::ContentAfterBlank { line } => (
-                DiagnosticKind::Syntax,
-                at(line),
-                XyzFault::ContentAfterBlank,
-            ),
-            FrameError::TooManyLines => (
-                DiagnosticKind::Limit,
-                self.first_line,
-                XyzFault::TooManyLines,
-            ),
+            XyzFault::TooManyLines => DiagnosticKind::Limit,
+            _ => DiagnosticKind::Syntax,
         };
+        let line = line.map_or(self.first_line, |line| self.first_line + line);
         xyz_parse_error(kind, line, fault.to_string())
     }
 

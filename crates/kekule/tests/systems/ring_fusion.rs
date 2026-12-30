@@ -1,7 +1,8 @@
 //! Fusing ring fragments onto bonds of placement drafts.
 use crate::settling::Draft;
-use kekule::build::placement::{ideal_bond_length, AttachmentSite, FragmentKind, PlacementError};
+use kekule::build::placement::{ideal_bond_length, AttachmentSite, FragmentKind};
 use kekule::build::{fragment, fragments};
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{BondOrder, ImplicitHydrogens};
 use kekule::perception::{Perceived, Perception};
@@ -626,7 +627,7 @@ fn fusion_refusals_change_nothing() {
 
     let benzene = placed("benzene");
     let error = refused(&benzene, heavy_bond(&benzene), "methyl");
-    assert!(matches!(error, PlacementError::NotRingFragment { .. }));
+    assert_eq!(error.kind(), &AnalysisErrorKind::NotRingFragment);
     assert_eq!(
         error.to_string(),
         "Fragment \"methyl\" is a group, not a ring."
@@ -640,8 +641,8 @@ fn fusion_refusals_change_nothing() {
         .0;
     let error = refused(&benzene, to_hydrogen, "benzene");
     assert_eq!(
-        error,
-        PlacementError::FusionAtHydrogen { bond: to_hydrogen }
+        error.kind(),
+        &AnalysisErrorKind::FusionAtHydrogen { bond: to_hydrogen }
     );
     assert_eq!(
         error.to_string(),
@@ -678,7 +679,10 @@ fn fusion_refusals_change_nothing() {
         })
         .unwrap();
     let error = refused(&naphthalene, shared, "benzene");
-    assert_eq!(error, PlacementError::SharedFusionBond { bond: shared });
+    assert_eq!(
+        error.kind(),
+        &AnalysisErrorKind::SharedFusionBond { bond: shared }
+    );
     assert_eq!(
         error.to_string(),
         format!("Cannot fuse a ring onto {shared}. It is already shared by two rings.")
@@ -688,7 +692,10 @@ fn fusion_refusals_change_nothing() {
     let trans = butene(false);
     let double = double_bond(&trans);
     let error = refused(&trans, double, "benzene");
-    assert_eq!(error, PlacementError::TransFusionBond { bond: double });
+    assert_eq!(
+        error.kind(),
+        &AnalysisErrorKind::TransFusionBond { bond: double }
+    );
     assert_eq!(
         error.to_string(),
         format!("Cannot fuse a ring onto {double}. Its stereo puts the ring bonds trans.")
@@ -715,8 +722,8 @@ fn fusion_refusals_change_nothing() {
         .unwrap();
     let error = refused(&toluene, ring_bond, "benzene");
     assert_eq!(
-        error,
-        PlacementError::FusionAtomWithoutHydrogen {
+        error.kind(),
+        &AnalysisErrorKind::FusionAtomWithoutHydrogen {
             bond: ring_bond,
             atom: ipso
         }

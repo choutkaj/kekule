@@ -1,9 +1,18 @@
 use kekule::descriptors::molecular_formula;
-use kekule::hydrogens::HydrogenTransformError;
+use kekule::diagnostics::ChemistryErrorKind;
 use kekule::molecule::{BondOrder, ImplicitHydrogens};
-use kekule::perception::{Perceived, Perception};
+use kekule::perception::{Perceived, Perception, PerceptionStep};
 use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::{smiles, stereo};
+
+/// The kind and message of a hydrogen transform that lacks valence
+/// perception.
+fn missing_valence() -> (ChemistryErrorKind, String) {
+    (
+        ChemistryErrorKind::MissingPerception(PerceptionStep::Valence),
+        "Hydrogen counts are not perceived. Perceive valence first.".to_owned(),
+    )
+}
 
 fn parse(source: &str) -> Topology {
     smiles::to_topology(source).unwrap()
@@ -174,8 +183,10 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
         .unwrap();
     let unperceived = Perception::empty(&inferred);
     assert_eq!(
-        inferred.add_hydrogens(&unperceived, Default::default()),
-        Err(HydrogenTransformError::MissingValencePerception)
+        inferred
+            .add_hydrogens(&unperceived, Default::default())
+            .map_err(|error| (error.kind().clone(), error.to_string())),
+        Err(missing_valence())
     );
     assert_eq!(
         smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric())
@@ -362,8 +373,10 @@ fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     let mut unknown = unperceived("[H]C");
     let before = unknown.clone();
     assert_eq!(
-        unknown.remove_hydrogens(&Perception::empty(&unknown)),
-        Err(HydrogenTransformError::MissingValencePerception)
+        unknown
+            .remove_hydrogens(&Perception::empty(&unknown))
+            .map_err(|error| (error.kind().clone(), error.to_string())),
+        Err(missing_valence())
     );
     assert_eq!(unknown, before);
     let mut unchanged = unperceived("[H][H]");

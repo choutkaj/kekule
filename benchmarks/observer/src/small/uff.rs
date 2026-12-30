@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use kekule::diagnostics::ErrorChain;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::AtomIndex;
 use kekule_mm::MmPotential;
@@ -14,7 +13,7 @@ use kekule_potentials::ComponentKey;
 use serde_json::json;
 
 use crate::input::{self, Component};
-use crate::{Facts, Failure};
+use crate::{error_chain, Facts, Failure};
 
 const KCAL: f64 = 4.184;
 const ANGSTROMS_PER_NM: f64 = 10.0;
@@ -49,7 +48,7 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
     .map_err(|e| Failure::new("topology", e))?;
 
     let parameters = kekule_mm::uff::parameterize(structure.as_structure_view())
-        .map_err(|e| Failure::new("uff", ErrorChain::new(&e)))?;
+        .map_err(|e| Failure::new("uff", error_chain(&e)))?;
     for (atom, kind) in topology.atom_ids().zip(parameters.atom_types()) {
         facts.push(json!([
             "atom",
@@ -78,11 +77,11 @@ pub(super) fn facts(components: &[Component], facts: &mut Facts) -> Result<(), F
 
     let system = parameters
         .to_mm_system()
-        .map_err(|e| Failure::new("uff", ErrorChain::new(&e)))?;
+        .map_err(|e| Failure::new("uff", error_chain(&e)))?;
     let potential = MmPotential::new(system);
     let evaluation =
         kekule_potentials::Potential::evaluate(&potential, structure.as_structure_view())
-            .map_err(|e| Failure::new("uff", ErrorChain::new(&e)))?;
+            .map_err(|e| Failure::new("uff", error_chain(&e)))?;
     let energy = evaluation.energy();
     // Summed by component: a total dominated by a huge van der Waals energy
     // would leave no precision for the bonded energy in a difference.

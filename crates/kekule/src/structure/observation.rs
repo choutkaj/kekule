@@ -1,8 +1,9 @@
 //! Weighted observation of structures, shared by the accumulators of RMSF
 //! ([`crate::alignment::RmsfAccumulator`]) and of contact and hydrogen-bond
-//! occupancy ([`crate::interactions`]): their errors, [`ObservationError`]
-//! and [`MergeMismatch`], and the per-geometry natural-log weights a
-//! structure set's reductions take, with [`LogWeightError`].
+//! occupancy ([`crate::interactions`]): what differs between accumulators
+//! that cannot merge, [`MergeMismatch`], and the per-geometry natural-log
+//! weights a structure set's reductions take. Their failures are
+//! [`GeometryError`]s.
 //!
 //! A reduction of a structure set takes `Option<&[Option<f64>]>`: one
 //! optional natural-log weight per geometry. A geometry without one is left
@@ -11,80 +12,9 @@
 
 use std::fmt;
 
-use crate::diagnostics::TopologyMismatch;
-use crate::topology::{AtomIndex, SelectionError};
+use crate::diagnostics::GeometryError;
 
 use super::{StructureSet, StructureView};
-
-/// Invalid inputs of a weighted accumulator, or a failed observation.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ObservationError {
-    /// The atom selection is invalid; see the source.
-    Selection(SelectionError),
-    /// The selection names no atom or pair.
-    EmptySelection,
-    /// The statistic was finished before any observation.
-    NoObservations,
-    /// The contact cutoff is not finite and nonnegative.
-    InvalidCutoff,
-    /// A contact pair names the same atom twice.
-    SelfPair {
-        /// The index of the pair in the input.
-        pair: usize,
-    },
-    /// A contact pair repeats an earlier unordered pair.
-    DuplicatePair {
-        /// The index of the repeated pair in the input.
-        pair: usize,
-    },
-    /// A contact group has no atom.
-    EmptyGroup {
-        /// The index of the group in the input.
-        group: usize,
-    },
-    /// A pair names a group past the last.
-    UnknownGroup {
-        /// The index of the pair in the input.
-        pair: usize,
-    },
-    /// A pair names two groups that share an atom.
-    OverlappingGroups {
-        /// The index of the pair in the input.
-        pair: usize,
-    },
-    /// An observed structure does not share the accumulator's topology
-    /// layout ([`TopologyMismatch::Observation`] with the caller's index of
-    /// the observation).
-    TopologyMismatch(TopologyMismatch),
-    /// An observation weight is not finite and positive.
-    InvalidWeight {
-        /// The caller's index of the observation.
-        index: usize,
-    },
-    /// The total observed weight left the finite numerical range.
-    WeightOverflow {
-        /// The caller's index of the observation.
-        index: usize,
-    },
-    /// An accumulated value left the finite numerical range.
-    NumericalFailure {
-        /// The caller's index of the observation.
-        index: usize,
-        /// The atom whose value overflowed.
-        atom: AtomIndex,
-    },
-    /// Two accumulators measure different things and cannot be merged.
-    MergeMismatch(MergeMismatch),
-    /// The merged total weight would leave the finite numerical range.
-    MergeWeightOverflow,
-    /// A merged value would leave the finite numerical range.
-    MergeNumericalFailure {
-        /// The atom whose value overflowed.
-        atom: AtomIndex,
-    },
-    /// The log weights do not fit the set; see the cause.
-    LogWeights(LogWeightError),
-}
 
 /// What differs between two accumulators that cannot be merged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,144 +44,42 @@ impl fmt::Display for MergeMismatch {
     }
 }
 
-impl fmt::Display for ObservationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Selection(_) => f.write_str("The selection is invalid."),
-            Self::EmptySelection => f.write_str("The selection names no atom or pair."),
-            Self::NoObservations => f.write_str("The statistic has no observations."),
-            Self::InvalidCutoff => f.write_str("The contact cutoff is negative or not finite."),
-            Self::SelfPair { pair } => write!(f, "Contact pair {pair} names the same atom twice."),
-            Self::DuplicatePair { pair } => {
-                write!(f, "Contact pair {pair} repeats an earlier pair.")
-            }
-            Self::EmptyGroup { group } => write!(f, "Contact group {group} has no atom."),
-            Self::UnknownGroup { pair } => {
-                write!(f, "Contact pair {pair} names a group past the last.")
-            }
-            Self::OverlappingGroups { pair } => {
-                write!(
-                    f,
-                    "Contact pair {pair} names two groups that share an atom."
-                )
-            }
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::InvalidWeight { index } => write!(
-                f,
-                "The weight of observation {index} is not positive or not finite."
-            ),
-            Self::WeightOverflow { index } => {
-                write!(f, "The total weight overflows at observation {index}.")
-            }
-            Self::NumericalFailure { index, atom } => write!(
-                f,
-                "The statistic of {atom} overflows at observation {index}."
-            ),
-            Self::MergeMismatch(mismatch) => {
-                write!(f, "Cannot merge accumulators with different {mismatch}.")
-            }
-            Self::MergeWeightOverflow => f.write_str("The merged total weight overflows."),
-            Self::MergeNumericalFailure { atom } => {
-                write!(f, "The merged statistic of {atom} overflows.")
-            }
-            Self::LogWeights(error) => fmt::Display::fmt(error, f),
-        }
-    }
-}
-
-impl std::error::Error for ObservationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Selection(error) => Some(error),
-            Self::LogWeights(error) => Some(error),
-            _ => None,
-        }
-    }
-}
-
-impl From<LogWeightError> for ObservationError {
-    fn from(error: LogWeightError) -> Self {
-        Self::LogWeights(error)
-    }
-}
-
 /// The total weight after observing `weight`, which must be finite and
 /// positive, with a total that stays finite.
-pub(crate) fn next_total(index: usize, total: f64, weight: f64) -> Result<f64, ObservationError> {
+pub(crate) fn next_total(index: usize, total: f64, weight: f64) -> Result<f64, GeometryError> {
     if !weight.is_finite() || weight <= 0.0 {
-        return Err(ObservationError::InvalidWeight { index });
+        return Err(GeometryError::invalid_weight(index));
     }
     let next = total + weight;
     if !next.is_finite() {
-        return Err(ObservationError::WeightOverflow { index });
+        return Err(GeometryError::weight_overflow(index));
     }
     Ok(next)
 }
 
 /// The total weight after merging a total of `other`, which must stay finite.
-pub(crate) fn merged_total(total: f64, other: f64) -> Result<f64, ObservationError> {
+pub(crate) fn merged_total(total: f64, other: f64) -> Result<f64, GeometryError> {
     let next = total + other;
     if !next.is_finite() {
-        return Err(ObservationError::MergeWeightOverflow);
+        return Err(GeometryError::merge_weight_overflow());
     }
     Ok(next)
 }
-
-/// Per-geometry log weights that do not fit a structure set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogWeightError {
-    /// There is not one entry per geometry.
-    CountMismatch {
-        /// The number of geometries.
-        geometries: usize,
-        /// The number of log weights.
-        log_weights: usize,
-    },
-    /// A log weight is not finite.
-    NonFinite {
-        /// The geometry's index.
-        geometry: usize,
-    },
-}
-
-impl fmt::Display for LogWeightError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::CountMismatch {
-                geometries,
-                log_weights,
-            } => write!(
-                f,
-                "There are {}, but the structure set has {}.",
-                crate::diagnostics::counted(*log_weights, "log weight", "log weights"),
-                crate::diagnostics::counted(*geometries, "geometry", "geometries")
-            ),
-            Self::NonFinite { geometry } => {
-                write!(f, "The log weight of geometry {geometry} is not finite.")
-            }
-        }
-    }
-}
-
-impl std::error::Error for LogWeightError {}
 
 /// Checks `log_weights` against a set of `len` geometries: one entry per
 /// geometry, each finite or absent.
 pub(crate) fn check_log_weights(
     len: usize,
     log_weights: &[Option<f64>],
-) -> Result<(), LogWeightError> {
+) -> Result<(), GeometryError> {
     if log_weights.len() != len {
-        return Err(LogWeightError::CountMismatch {
-            geometries: len,
-            log_weights: log_weights.len(),
-        });
+        return Err(GeometryError::log_weight_count(len, log_weights.len()));
     }
     match log_weights
         .iter()
         .position(|log_weight| log_weight.is_some_and(|value| !value.is_finite()))
     {
-        Some(geometry) => Err(LogWeightError::NonFinite { geometry }),
+        Some(geometry) => Err(GeometryError::non_finite_log_weight(geometry)),
         None => Ok(()),
     }
 }
@@ -278,7 +106,7 @@ pub(crate) fn log_sum_exp(values: impl Iterator<Item = f64> + Clone) -> f64 {
 pub(crate) fn observations(
     len: usize,
     log_weights: Option<&[Option<f64>]>,
-) -> Result<Vec<(usize, f64)>, LogWeightError> {
+) -> Result<Vec<(usize, f64)>, GeometryError> {
     let Some(log_weights) = log_weights else {
         return Ok((0..len).map(|geometry| (geometry, 1.0)).collect());
     };
@@ -316,3 +144,6 @@ pub(crate) fn observe_each<E>(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

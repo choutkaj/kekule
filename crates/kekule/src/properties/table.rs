@@ -1,9 +1,7 @@
 //! Property tables and the guard that writes them.
 
-use super::{
-    PropertyColumn, PropertyError, PropertyKey, PropertyRow, PropertyValue, PropertyValueRef,
-};
-use crate::failure::{Countable, IndexOutOfRange, LengthMismatch};
+use super::{PropertyColumn, PropertyKey, PropertyRow, PropertyValue, PropertyValueRef};
+use crate::diagnostics::{Countable, EditError, IndexOutOfRange, LengthMismatch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::marker::PhantomData;
@@ -101,9 +99,9 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidIndex`] when `row` is outside the table, and
-    /// [`PropertyError::RemovedRow`] when it is a deleted entity's.
-    pub fn row_has_data(&self, row: R) -> Result<bool, PropertyError> {
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table, and
+    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when it is a deleted entity's.
+    pub fn row_has_data(&self, row: R) -> Result<bool, EditError> {
         let index = row.row();
         self.check_live(index)?;
         Ok(self
@@ -117,7 +115,7 @@ impl<R: PropertyRow> PropertyTable<R> {
     /// # Errors
     ///
     /// As [`Self::value_ref`].
-    pub fn value(&self, key: &PropertyKey, row: R) -> Result<Option<PropertyValue>, PropertyError> {
+    pub fn value(&self, key: &PropertyKey, row: R) -> Result<Option<PropertyValue>, EditError> {
         self.cell(key, row.row())
             .map(|value| value.map(PropertyValueRef::to_value))
     }
@@ -128,14 +126,14 @@ impl<R: PropertyRow> PropertyTable<R> {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidIndex`] when `row` is outside the table, even
-    /// when the key is absent, and [`PropertyError::RemovedRow`] when it is a
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table, even
+    /// when the key is absent, and [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when it is a
     /// deleted entity's.
     pub fn value_ref(
         &self,
         key: &PropertyKey,
         row: R,
-    ) -> Result<Option<PropertyValueRef<'_>>, PropertyError> {
+    ) -> Result<Option<PropertyValueRef<'_>>, EditError> {
         self.cell(key, row.row())
     }
 }
@@ -156,7 +154,7 @@ impl<R> PropertyTable<R> {
         &self,
         key: &PropertyKey,
         index: usize,
-    ) -> Result<Option<PropertyValueRef<'_>>, PropertyError> {
+    ) -> Result<Option<PropertyValueRef<'_>>, EditError> {
         self.check_live(index)?;
         self.columns
             .get(key)
@@ -174,9 +172,9 @@ impl<R> PropertyTable<R> {
         &mut self,
         key: PropertyKey,
         mut column: PropertyColumn,
-    ) -> Result<Option<PropertyColumn>, PropertyError> {
+    ) -> Result<Option<PropertyColumn>, EditError> {
         if column.len() != self.len {
-            return Err(PropertyError::LengthMismatch(LengthMismatch::new(
+            return Err(EditError::length_mismatch(LengthMismatch::new(
                 Countable::Value,
                 self.len,
                 column.len(),
@@ -188,7 +186,7 @@ impl<R> PropertyTable<R> {
             .iter()
             .find(|&&index| column.is_populated_at(index))
         {
-            return Err(PropertyError::RemovedRow { index });
+            return Err(EditError::removed_row(index));
         }
         if column.is_all_missing() {
             self.populated.remove(&key);
@@ -204,7 +202,7 @@ impl<R> PropertyTable<R> {
                 {
                     column
                 }
-                _ => return Err(PropertyError::TypeMismatch { key }),
+                _ => return Err(EditError::property_type_mismatch(key)),
             };
         }
         self.populated.insert(key.clone(), column.populated_len());
@@ -229,11 +227,11 @@ impl<R> PropertyTable<R> {
         key: PropertyKey,
         index: usize,
         value: Option<PropertyValue>,
-    ) -> Result<(), PropertyError> {
+    ) -> Result<(), EditError> {
         self.validate_index(index)?;
         if self.removed.contains(&index) {
             return match value {
-                Some(_) => Err(PropertyError::RemovedRow { index }),
+                Some(_) => Err(EditError::removed_row(index)),
                 None => Ok(()),
             };
         }
@@ -296,7 +294,7 @@ impl<R> PropertyTable<R> {
         &mut self,
         key: PropertyKey,
         values: impl IntoIterator<Item = (usize, Option<PropertyValue>)>,
-    ) -> Result<(), PropertyError> {
+    ) -> Result<(), EditError> {
         let mut staged = Self {
             len: self.len,
             columns: BTreeMap::new(),
@@ -320,7 +318,7 @@ impl<R> PropertyTable<R> {
     }
 
     /// The rows `indices` names, in that order.
-    pub(crate) fn select_indices(&self, indices: &[usize]) -> Result<Self, PropertyError> {
+    pub(crate) fn select_indices(&self, indices: &[usize]) -> Result<Self, EditError> {
         for index in indices {
             self.validate_index(*index)?;
         }
@@ -331,7 +329,7 @@ impl<R> PropertyTable<R> {
     pub(crate) fn select_optional_indices(
         &self,
         indices: &[Option<usize>],
-    ) -> Result<Self, PropertyError> {
+    ) -> Result<Self, EditError> {
         for index in indices.iter().flatten() {
             self.validate_index(*index)?;
         }
@@ -392,9 +390,9 @@ impl<R> PropertyTable<R> {
         &mut self,
         source: &Self,
         rows: &[usize],
-    ) -> Result<(), PropertyError> {
+    ) -> Result<(), EditError> {
         if rows.len() != source.len() {
-            return Err(PropertyError::LengthMismatch(LengthMismatch::new(
+            return Err(EditError::length_mismatch(LengthMismatch::new(
                 Countable::Value,
                 source.len(),
                 rows.len(),
@@ -405,7 +403,7 @@ impl<R> PropertyTable<R> {
             self.validate_index(row)?;
             let filled = source.columns.values().any(|c| c.is_populated_at(index));
             if filled && self.removed.contains(&row) {
-                return Err(PropertyError::RemovedRow { index: row });
+                return Err(EditError::removed_row(row));
             }
         }
         for (key, column) in source.iter() {
@@ -421,7 +419,7 @@ impl<R> PropertyTable<R> {
     /// Fails when a value of `source` does not fit this table's column of
     /// the same key, with the check that storing a value runs.
     /// [`Self::copy_rows_from`] runs it before it writes.
-    pub(crate) fn check_rows_of(&self, source: &Self) -> Result<(), PropertyError> {
+    pub(crate) fn check_rows_of(&self, source: &Self) -> Result<(), EditError> {
         for (key, column) in &source.columns {
             let Some(own) = self.columns.get(key) else {
                 continue;
@@ -459,9 +457,9 @@ impl<R> PropertyTable<R> {
         });
     }
 
-    fn validate_index(&self, index: usize) -> Result<(), PropertyError> {
+    fn validate_index(&self, index: usize) -> Result<(), EditError> {
         if index >= self.len {
-            return Err(PropertyError::InvalidIndex(IndexOutOfRange::new(
+            return Err(EditError::index_out_of_range(IndexOutOfRange::new(
                 Countable::Row,
                 index,
                 self.len,
@@ -470,10 +468,10 @@ impl<R> PropertyTable<R> {
         Ok(())
     }
 
-    fn check_live(&self, index: usize) -> Result<(), PropertyError> {
+    fn check_live(&self, index: usize) -> Result<(), EditError> {
         self.validate_index(index)?;
         if self.removed.contains(&index) {
-            return Err(PropertyError::RemovedRow { index });
+            return Err(EditError::removed_row(index));
         }
         Ok(())
     }
@@ -519,18 +517,18 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::LengthMismatch`] when the column length differs from
-    /// the number of rows, [`PropertyError::NonFiniteValue`] for a NaN or
-    /// infinite real value, [`PropertyError::TypeMismatch`] when an existing
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the column length differs from
+    /// the number of rows, [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or
+    /// infinite real value, [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when an existing
     /// column under `key` has another type,
-    /// [`PropertyError::IncompatibleUnits`] when real values do not convert
-    /// to the existing column's unit, and [`PropertyError::RemovedRow`] when
+    /// [`EditErrorKind::IncompatibleUnits`](crate::diagnostics::EditErrorKind::IncompatibleUnits) when real values do not convert
+    /// to the existing column's unit, and [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) when
     /// a value lands in a deleted entity's row.
     pub fn insert(
         &mut self,
         key: PropertyKey,
         column: PropertyColumn,
-    ) -> Result<Option<PropertyColumn>, PropertyError> {
+    ) -> Result<Option<PropertyColumn>, EditError> {
         self.table.insert(key, column)
     }
 
@@ -552,19 +550,19 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
     ///
     /// # Errors
     ///
-    /// [`PropertyError::InvalidIndex`] when `row` is outside the table,
-    /// [`PropertyError::RemovedRow`] for a value in a deleted entity's row,
-    /// [`PropertyError::NonFiniteValue`] for a NaN or infinite real value,
-    /// before or after conversion, [`PropertyError::TypeMismatch`] when the
+    /// [`EditErrorKind::IndexOutOfRange`](crate::diagnostics::EditErrorKind::IndexOutOfRange) when `row` is outside the table,
+    /// [`EditErrorKind::RemovedRow`](crate::diagnostics::EditErrorKind::RemovedRow) for a value in a deleted entity's row,
+    /// [`EditErrorKind::NonFinite`](crate::diagnostics::EditErrorKind::NonFinite) for a NaN or infinite real value,
+    /// before or after conversion, [`EditErrorKind::PropertyTypeMismatch`](crate::diagnostics::EditErrorKind::PropertyTypeMismatch) when the
     /// existing column has another type, and
-    /// [`PropertyError::IncompatibleUnits`] when the value's unit is of
+    /// [`EditErrorKind::IncompatibleUnits`](crate::diagnostics::EditErrorKind::IncompatibleUnits) when the value's unit is of
     /// another kind than the column's.
     pub fn set_value(
         &mut self,
         key: PropertyKey,
         row: R,
         value: Option<PropertyValue>,
-    ) -> Result<(), PropertyError> {
+    ) -> Result<(), EditError> {
         self.table.set_cell(key, row.row(), value)
     }
 
@@ -579,7 +577,7 @@ impl<'a, R: PropertyRow> PropertyTableMut<'a, R> {
         &mut self,
         key: PropertyKey,
         values: impl IntoIterator<Item = (R, Option<PropertyValue>)>,
-    ) -> Result<(), PropertyError> {
+    ) -> Result<(), EditError> {
         self.table.set_cells(
             key,
             values.into_iter().map(|(row, value)| (row.row(), value)),
@@ -594,7 +592,7 @@ fn value_for_column<'a>(
     key: &PropertyKey,
     index: usize,
     value: PropertyValueRef<'a>,
-) -> Result<PropertyValueRef<'a>, PropertyError> {
+) -> Result<PropertyValueRef<'a>, EditError> {
     match (column, value) {
         (PropertyColumn::Bool(_), PropertyValueRef::Bool(_))
         | (PropertyColumn::Int(_), PropertyValueRef::Int(_))
@@ -606,19 +604,16 @@ fn value_for_column<'a>(
                 unit: source_unit,
             },
         ) => {
-            let factor = source_unit.conversion_factor_to(*unit).ok_or(
-                PropertyError::IncompatibleUnits {
-                    column: *unit,
-                    value: source_unit,
-                },
-            )?;
+            let factor = source_unit
+                .conversion_factor_to(*unit)
+                .ok_or_else(|| EditError::incompatible_units(*unit, source_unit))?;
             let value = value * factor;
             if !value.is_finite() {
-                return Err(PropertyError::NonFiniteValue { index: Some(index) });
+                return Err(EditError::non_finite_property(Some(index)));
             }
             Ok(PropertyValueRef::Real { value, unit: *unit })
         }
-        _ => Err(PropertyError::TypeMismatch { key: key.clone() }),
+        _ => Err(EditError::property_type_mismatch(key.clone())),
     }
 }
 

@@ -865,6 +865,41 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Each crate has few error types, one per kind of failure a
+  caller handles differently. Each has a `kind()` that a caller matches on,
+  a `Display` text that is its message, and a typed `source()`; texts are
+  unchanged, except that the native reader's failure for a corrupt stored
+  topology states the fault in its own message rather than in a source.
+  In `kekule::diagnostics`, `EditError` replaces
+  `TopologyEditError`, `HierarchyError`, `SelectionError`,
+  `PropertyError`, `NamespacedNameError`, `StructureError`,
+  `StructureSetError`, `DenseArrayError`, `StereoValidationError`,
+  `ElementError`, `SourcedStructureError` and the staged-coordinate error;
+  `GeometryError` replaces `CoordinateError`, `PeriodicError`,
+  `PeriodicCellError`, `RigidTransformError`, `BondDihedralError`,
+  `ObservationError`, `LogWeightError` and `CrystalError`;
+  `ChemistryError` replaces `PerceptionError`,
+  `AromaticLocalizationError`, `HydrogenTransformError`,
+  `PreparationError`, `StereoError`, `BondOrderError`, `ChargeError`,
+  `ChargeModelError`, `MolecularDescriptorError`, `StandardizationError`,
+  `TautomerError`, `QueryExpressionError`, `QueryGraphError`,
+  `SubstructureMatchError`, `TaggedMatchError` and `MarkError`;
+  `AnalysisError` replaces `AlignmentError`, `ClusteringError`,
+  `DsspError`, `InteractionError`, `ValidationError`,
+  `SelectEvaluateError`, `PlacementError`, `BuilderValenceError`,
+  `SystemBuildError` and `AssemblyError`; and `FormatError` takes in the
+  native restore failures, while `xyz::frame::FrameError` folds into
+  `XyzFault` (`FrameSink::reject` takes the fault and its line). Shared
+  facts stay typed payloads (`IndexOutOfRange`, `LengthMismatch`,
+  `TopologyMismatch`, `LimitExceeded`, `Cancelled`). In the companion
+  crates, `kekule_potentials::PotentialError` replaces `KeyError` and
+  `SumError`, `kekule_mm::ForceFieldError` replaces `OpenffError` and
+  `UffError`, and `EvaluationError`, `MinimizationError`, `MmSystemError`,
+  `SolvationError`, `NaglError`, `UnwrapError` and `TrajectoryIoError`
+  take the same shape. Conversions between error types are the ones that
+  existed before, and a wrapper that shows its cause's text keeps that
+  cause's `source()`. `diagnostics::ErrorChain` is removed: an application
+  writes the `source()` chain itself.
 - **Breaking:** Options and reports are plain data, and no type is
   `#[non_exhaustive]`. Every options struct of every workspace crate has
   public fields, and its `Default` is the documented behaviour: the `with_*`

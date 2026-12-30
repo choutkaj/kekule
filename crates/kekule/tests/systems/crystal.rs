@@ -1,12 +1,14 @@
 //! Space groups, symmetry operations, and the symmetry mates of a structure.
 
+use std::error::Error;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use kekule::crystal::{
-    symmetry_mates, symmetry_mates_with, Crystal, CrystalError, MateScope, SpaceGroup,
-    SymmetryCopy, SymmetryMates, SymmetryOperation,
+    symmetry_mates, symmetry_mates_with, Crystal, MateScope, SpaceGroup, SymmetryCopy,
+    SymmetryMates, SymmetryOperation,
 };
+use kekule::diagnostics::GeometryErrorKind;
 use kekule::formats::StructureInterpretOptions;
 use kekule::interactions::{
     find_interactions_within, InteractionCriteria, InteractionFeatures, InteractionKind,
@@ -84,12 +86,7 @@ fn operations_read_and_write_the_international_tables_notation() {
         "x,y,z+",
     ] {
         let error = text.parse::<SymmetryOperation>().unwrap_err();
-        assert_eq!(
-            error,
-            CrystalError::InvalidOperation {
-                text: text.to_owned()
-            }
-        );
+        assert_eq!(error.kind(), &GeometryErrorKind::InvalidOperation);
         assert_eq!(
             error.to_string(),
             format!("{text:?} is not a symmetry operation.")
@@ -175,12 +172,7 @@ fn the_names_of_the_archive_read_their_settings() {
         );
     }
     let error = SpaceGroup::from_name("P 5").unwrap_err();
-    assert_eq!(
-        error,
-        CrystalError::UnknownSpaceGroup {
-            name: "P 5".to_owned()
-        }
-    );
+    assert_eq!(error.kind(), &GeometryErrorKind::UnknownSpaceGroup);
     assert_eq!(
         error.to_string(),
         "No space group setting is named \"P 5\"."
@@ -260,7 +252,10 @@ fn operations_that_are_a_group_are_a_space_group() {
     ] {
         let count = operations.len();
         let error = SpaceGroup::from_operations(operations.into_iter().map(operation)).unwrap_err();
-        assert_eq!(error, CrystalError::NotAGroup { operations: count });
+        assert_eq!(
+            error.kind(),
+            &GeometryErrorKind::NotAGroup { operations: count }
+        );
     }
 }
 
@@ -319,12 +314,10 @@ fn copies_read_the_notations_of_both_formats() {
         "", "555", "0_555", "2_55", "2_5555", "x_555", "2_5a5", "2-555",
     ] {
         let error = text.parse::<SymmetryCopy>().unwrap_err();
+        assert_eq!(error.kind(), &GeometryErrorKind::InvalidCopy, "{text:?}");
         assert_eq!(
-            error,
-            CrystalError::InvalidCopy {
-                text: text.to_owned()
-            },
-            "{text:?}"
+            error.to_string(),
+            format!("{text:?} is not a symmetry copy such as \"2_655\"."),
         );
     }
 }
@@ -355,8 +348,8 @@ fn an_image_is_the_operation_then_the_cells() {
         )
         .unwrap_err();
     assert_eq!(
-        error,
-        CrystalError::UnknownOperation {
+        error.kind(),
+        &GeometryErrorKind::UnknownOperation {
             operation: 5,
             operations: 4
         }
@@ -383,8 +376,8 @@ fn a_crystal_needs_a_cell_its_group_keeps() {
     // A fourfold axis, the third operation of P 41, needs a = b.
     let error = Crystal::new(cell([10.0, 12.0, 30.0], [90.0; 3]), group("P 41")).unwrap_err();
     assert_eq!(
-        error,
-        CrystalError::CellContradictsSpaceGroup { operation: 3 }
+        error.kind(),
+        &GeometryErrorKind::CellContradictsSpaceGroup { operation: 3 }
     );
     assert_eq!(
         error.to_string(),
@@ -403,10 +396,10 @@ fn a_crystal_needs_a_cell_its_group_keeps() {
         [true, true, false],
     )
     .unwrap();
-    assert!(matches!(
-        Crystal::new(slab, group("P 1")),
-        Err(CrystalError::Cell(None))
-    ));
+    let error = Crystal::new(slab, group("P 1")).unwrap_err();
+    assert_eq!(error.kind(), &GeometryErrorKind::InvalidCell);
+    assert!(error.source().is_none());
+    assert_eq!(error.to_string(), "The cell is not that of a crystal.");
 }
 
 /// Two waters and a sodium ion in an oblique cell.
@@ -614,7 +607,7 @@ fn a_search_needs_a_positive_distance() {
     for distance in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         let error =
             symmetry_mates(&structure, &crystal, Length::from_angstrom(distance)).unwrap_err();
-        assert_eq!(error, CrystalError::Distance);
+        assert_eq!(error.kind(), &GeometryErrorKind::InvalidCutoff);
         assert_eq!(error.to_string(), "The distance is not a positive length.");
     }
 }
@@ -814,8 +807,11 @@ fn an_environment_takes_whole_molecules_and_refuses_mirror_images() {
     // Another structure cannot take these mates.
     let other = small_model();
     assert!(matches!(
-        mates.to_structure(&other, MateScope::Residues),
-        Err(CrystalError::TopologyMismatch(_))
+        mates
+            .to_structure(&other, MateScope::Residues)
+            .unwrap_err()
+            .kind(),
+        GeometryErrorKind::TopologyMismatch(_)
     ));
     // The inversion of P -1 would turn every stereocentre of a copy.
     let centred = Crystal::new(
@@ -828,7 +824,10 @@ fn an_environment_takes_whole_molecules_and_refuses_mirror_images() {
     let error = mates
         .to_structure(&structure, MateScope::Residues)
         .unwrap_err();
-    assert_eq!(error, CrystalError::ImproperCopy { operation: 2 });
+    assert_eq!(
+        error.kind(),
+        &GeometryErrorKind::ImproperCopy { operation: 2 }
+    );
     // The positions and identities of such mates are there all the same.
     assert!(mates.mates().all(|mate| mate.copy.operation() == 1));
 }

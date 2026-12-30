@@ -1,29 +1,26 @@
 //! Bounded substructure searches, with the bounds and failure mapping of
 //! `kekule-mm`'s OpenFF SMIRKS assignment.
 use crate::{Error, ErrorKind};
-use kekule::substructure::{SubstructureMatchError, SubstructureMatchOptions, TaggedMatchError};
+use kekule::diagnostics::{ChemistryError, ChemistryErrorKind};
+use kekule::substructure::SubstructureMatchOptions;
 
 /// A failure to match the tagged pattern that `pattern` names, such as
 /// `the normalization rule "..."`: an exceeded search bound is a resource
 /// limit, any other matching failure an underlying chemistry failure, and
 /// invalid tags a defect of the model's rules.
-pub(crate) fn matching(pattern: &str, error: TaggedMatchError) -> Error {
-    let (kind, limit) = match error {
-        TaggedMatchError::Match(SubstructureMatchError::LimitExceeded { limit, .. }) => {
-            (ErrorKind::ResourceLimit, Some(limit))
-        }
-        TaggedMatchError::Match(_) => (ErrorKind::Chemistry, None),
-        _ => (ErrorKind::Model, None),
+pub(crate) fn matching(pattern: &str, error: ChemistryError) -> Error {
+    let kind = match error.kind() {
+        ChemistryErrorKind::SubstructureLimit { limit, .. } => ErrorKind::Limit(*limit),
+        ChemistryErrorKind::MissingTags
+        | ChemistryErrorKind::ZeroTag
+        | ChemistryErrorKind::DuplicateTag(_) => ErrorKind::Model,
+        _ => ErrorKind::Chemistry,
     };
-    let error = Error::caused(
+    Error::caused(
         kind,
         format!("Cannot match the SMIRKS pattern of {pattern}."),
         error,
-    );
-    match limit {
-        Some(limit) => error.with_limit(limit),
-        None => error,
-    }
+    )
 }
 
 /// Search bounds for one pattern on a molecule of `atoms` atoms.

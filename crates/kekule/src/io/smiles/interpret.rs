@@ -6,12 +6,12 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::Range;
 
 use crate::diagnostics::{
-    DiagnosticKind, Format, FormatError, Issue, SourceLocation, UnsupportedContent,
+    ChemistryError, DiagnosticKind, Format, FormatError, Issue, SourceLocation, UnsupportedContent,
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
     canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo, BondMark,
-    BondMarkKind, MarkError, MarkWarning,
+    BondMarkKind, MarkWarning,
 };
 use crate::io::{finish_draft, localize_source_aromatic_bonds, working_topology};
 use crate::molecule::{
@@ -473,7 +473,7 @@ fn omitted_stereo_issues(
 }
 
 fn canonicalization_error_offset(
-    error: &MarkError,
+    error: &ChemistryError,
     atom_mappings: &[SmilesAtomMapping],
     bond_mappings: &[SmilesBondMapping],
     fallback: usize,

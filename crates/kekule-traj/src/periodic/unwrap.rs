@@ -5,15 +5,21 @@ use std::sync::Arc;
 
 use kekule::diagnostics::TopologyMismatch;
 use kekule::math::{Lattice, PeriodicCell, Point3};
-use kekule::structure::{
-    DenseArrayError, Geometry, Positions, StructureSet, StructureSetError, StructureView,
-};
+use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Time;
 
-/// Failure to unwrap a trajectory or publish its coordinates.
-#[derive(Debug, Clone, PartialEq)]
-pub enum UnwrapError {
+crate::error_data::error_type!(
+    /// Failure to unwrap a trajectory or publish its coordinates.
+    /// [`kind`](Self::kind) classifies it; `Display` is the message;
+    /// `source()` is the typed cause.
+    UnwrapError,
+    UnwrapErrorKind
+);
+
+/// What kind of unwrapping failure an [`UnwrapError`] reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnwrapErrorKind {
     /// A frame has no periodic cell.
     MissingCell {
         /// The frame index.
@@ -54,54 +60,86 @@ pub enum UnwrapError {
         /// The frame index.
         frame: usize,
     },
-    /// A frame's positions are invalid; see the source.
+    /// A frame's positions are invalid; the position failure is the source.
     Position {
         /// The frame index.
         frame: usize,
-        /// The position failure.
-        source: Box<DenseArrayError>,
     },
-    /// Valid positions could not be published into the destination.
-    Publication(StructureSetError),
+    /// Valid positions could not be published into the destination; the
+    /// publication failure is the source.
+    Publication,
 }
 
-impl fmt::Display for UnwrapError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::MissingCell { frame } => write!(f, "Frame {frame} has no periodic cell."),
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::NonSequentialFrame { previous, frame } => write!(
-                f,
-                "Frame {frame} does not follow frame {previous}."
+impl UnwrapError {
+    fn missing_cell(frame: usize) -> Self {
+        Self::new(
+            UnwrapErrorKind::MissingCell { frame },
+            format!("Frame {frame} has no periodic cell."),
+        )
+    }
+
+    fn topology_mismatch(frame: usize) -> Self {
+        let mismatch = TopologyMismatch::Frame(frame);
+        Self::new(
+            UnwrapErrorKind::TopologyMismatch(mismatch),
+            mismatch.to_string(),
+        )
+    }
+
+    fn non_sequential_frame(previous: usize, frame: usize) -> Self {
+        Self::new(
+            UnwrapErrorKind::NonSequentialFrame { previous, frame },
+            format!("Frame {frame} does not follow frame {previous}."),
+        )
+    }
+
+    fn non_monotonic_time(frame: usize) -> Self {
+        Self::new(
+            UnwrapErrorKind::NonMonotonicTime { frame },
+            format!("Time decreases at frame {frame}."),
+        )
+    }
+
+    fn periodic_axes_changed(frame: usize) -> Self {
+        Self::new(
+            UnwrapErrorKind::PeriodicAxesChanged { frame },
+            format!("The periodic axes change at frame {frame}."),
+        )
+    }
+
+    fn ambiguous_displacement(frame: usize, atom: AtomIndex, axis: usize) -> Self {
+        let axis_name = ["a", "b", "c"].get(axis).copied().unwrap_or("?");
+        Self::new(
+            UnwrapErrorKind::AmbiguousDisplacement { frame, atom, axis },
+            format!(
+                "The displacement of {atom} along cell axis {axis_name} in frame {frame} is half a cell. Its image is ambiguous."
             ),
-            Self::NonMonotonicTime { frame } => {
-                write!(f, "Time decreases at frame {frame}.")
-            }
-            Self::PeriodicAxesChanged { frame } => {
-                write!(f, "The periodic axes change at frame {frame}.")
-            }
-            Self::AmbiguousDisplacement { frame, atom, axis } => write!(
-                f,
-                "The displacement of {atom} along cell axis {} in frame {frame} is half a cell. Its image is ambiguous.",
-                ["a", "b", "c"].get(*axis).copied().unwrap_or("?")
-            ),
-            Self::NumericalFailure { frame } => write!(
-                f,
+        )
+    }
+
+    fn numerical_failure(frame: usize) -> Self {
+        Self::new(
+            UnwrapErrorKind::NumericalFailure { frame },
+            format!(
                 "A periodic coordinate in frame {frame} exceeds the precision or range of double-precision numbers."
             ),
-            Self::Position { frame, .. } => write!(f, "Frame {frame} has invalid positions."),
-            Self::Publication(_) => f.write_str("Cannot publish the periodic coordinates."),
-        }
+        )
     }
-}
 
-impl std::error::Error for UnwrapError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Position { source, .. } => Some(source.as_ref()),
-            Self::Publication(source) => Some(source),
-            _ => None,
-        }
+    fn position(frame: usize, source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::new(
+            UnwrapErrorKind::Position { frame },
+            format!("Frame {frame} has invalid positions."),
+        )
+        .with_source(source)
+    }
+
+    fn publication(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::new(
+            UnwrapErrorKind::Publication,
+            "Cannot publish the periodic coordinates.",
+        )
+        .with_source(source)
     }
 }
 
@@ -126,12 +164,12 @@ impl std::error::Error for UnwrapError {
 ///
 /// # Errors
 ///
-/// Returns [`UnwrapError::MissingCell`] for a frame without a cell,
-/// [`UnwrapError::PeriodicAxesChanged`] when the periodic axes change,
-/// [`UnwrapError::NonMonotonicTime`] when an available time decreases,
-/// [`UnwrapError::AmbiguousDisplacement`] for an exact half-cell move,
-/// [`UnwrapError::NumericalFailure`] for out-of-range coordinates, and
-/// [`UnwrapError::Position`] or [`UnwrapError::Publication`] when the
+/// Returns [`UnwrapErrorKind::MissingCell`] for a frame without a cell,
+/// [`UnwrapErrorKind::PeriodicAxesChanged`] when the periodic axes change,
+/// [`UnwrapErrorKind::NonMonotonicTime`] when an available time decreases,
+/// [`UnwrapErrorKind::AmbiguousDisplacement`] for an exact half-cell move,
+/// [`UnwrapErrorKind::NumericalFailure`] for out-of-range coordinates, and
+/// [`UnwrapErrorKind::Position`] or [`UnwrapErrorKind::Publication`] when the
 /// result cannot be stored. On error the set is unchanged.
 pub fn unwrap_trajectory(trajectory: &mut StructureSet) -> Result<(), UnwrapError> {
     let mut unwrapper = TrajectoryUnwrapper::new(trajectory.shared_topology());
@@ -142,7 +180,7 @@ pub fn unwrap_trajectory(trajectory: &mut StructureSet) -> Result<(), UnwrapErro
         .collect::<Result<Vec<_>, _>>()?;
     trajectory
         .replace_positions(positions)
-        .map_err(UnwrapError::Publication)
+        .map_err(UnwrapError::publication)
 }
 
 /// Sequential fractional-coordinate unwrapping with memory proportional to atom count.
@@ -212,8 +250,8 @@ impl TrajectoryUnwrapper {
     ///
     /// # Errors
     ///
-    /// Returns [`UnwrapError::TopologyMismatch`] when the frame is not
-    /// bound to the unwrapper's layout, [`UnwrapError::NonSequentialFrame`]
+    /// Returns [`UnwrapErrorKind::TopologyMismatch`] when the frame is not
+    /// bound to the unwrapper's layout, [`UnwrapErrorKind::NonSequentialFrame`]
     /// when `frame_index` does not follow [`Self::last_frame_index`], and
     /// otherwise the per-frame errors of [`unwrap_trajectory`].
     pub fn unwrap(&mut self, frame_index: usize, frame: &mut Geometry) -> Result<(), UnwrapError> {
@@ -244,16 +282,14 @@ impl TrajectoryUnwrapper {
         source: StructureView<'_>,
     ) -> Result<UnwrapStep, UnwrapError> {
         if !self.topology().shares_layout(source.topology()) {
-            return Err(UnwrapError::TopologyMismatch(TopologyMismatch::Frame(
-                frame_index,
-            )));
+            return Err(UnwrapError::topology_mismatch(frame_index));
         }
         if let Some(previous) = &self.previous {
             if previous.index.checked_add(1) != Some(frame_index) {
-                return Err(UnwrapError::NonSequentialFrame {
-                    previous: previous.index,
-                    frame: frame_index,
-                });
+                return Err(UnwrapError::non_sequential_frame(
+                    previous.index,
+                    frame_index,
+                ));
             }
         }
         let lattice = frame_lattice(source.cell().copied(), frame_index)?;
@@ -261,11 +297,11 @@ impl TrajectoryUnwrapper {
         let mut last_time = time;
         if let Some(previous) = &self.previous {
             if previous.periodic != lattice.periodic_axes() {
-                return Err(UnwrapError::PeriodicAxesChanged { frame: frame_index });
+                return Err(UnwrapError::periodic_axes_changed(frame_index));
             }
             if let (Some(before), Some(now)) = (previous.last_time, time) {
                 if now < before {
-                    return Err(UnwrapError::NonMonotonicTime { frame: frame_index });
+                    return Err(UnwrapError::non_monotonic_time(frame_index));
                 }
             }
             last_time = time.or(previous.last_time);
@@ -275,7 +311,7 @@ impl TrajectoryUnwrapper {
         for (atom, point) in source.positions().values().iter().copied().enumerate() {
             let mut current = lattice
                 .fractional_point(point)
-                .map_err(|_| UnwrapError::NumericalFailure { frame: frame_index })?;
+                .map_err(|_| UnwrapError::numerical_failure(frame_index))?;
             let mut images = [0.0; 3];
             if let Some(previous) = &self.previous {
                 for axis in 0..3 {
@@ -283,11 +319,11 @@ impl TrajectoryUnwrapper {
                         let delta = current[axis] - previous.fractional[atom][axis];
                         let image = checked_image(delta, frame_index)?;
                         if ((delta - image).abs() - 0.5).abs() <= 32.0 * f64::EPSILON {
-                            return Err(UnwrapError::AmbiguousDisplacement {
-                                frame: frame_index,
-                                atom: AtomIndex::new(atom as u32),
+                            return Err(UnwrapError::ambiguous_displacement(
+                                frame_index,
+                                AtomIndex::new(atom as u32),
                                 axis,
-                            });
+                            ));
                         }
                         images[axis] = image;
                         current[axis] -= image;
@@ -314,20 +350,17 @@ impl TrajectoryUnwrapper {
 /// fractional coordinates search images, so every lattice failure is
 /// numerical.
 fn frame_lattice(cell: Option<PeriodicCell>, frame: usize) -> Result<Lattice, UnwrapError> {
-    let cell = cell.ok_or(UnwrapError::MissingCell { frame })?;
-    Lattice::new(cell).map_err(|_| UnwrapError::NumericalFailure { frame })
+    let cell = cell.ok_or_else(|| UnwrapError::missing_cell(frame))?;
+    Lattice::new(cell).map_err(|_| UnwrapError::numerical_failure(frame))
 }
 
 fn positions(points: Vec<Point3>, frame: usize) -> Result<Positions, UnwrapError> {
-    Positions::from_nm(points).map_err(|source| UnwrapError::Position {
-        frame,
-        source: Box::new(source),
-    })
+    Positions::from_nm(points).map_err(|source| UnwrapError::position(frame, source))
 }
 
 fn checked_image(value: f64, frame: usize) -> Result<f64, UnwrapError> {
     if !value.is_finite() || value.abs() >= 2.0_f64.powi(52) {
-        return Err(UnwrapError::NumericalFailure { frame });
+        return Err(UnwrapError::numerical_failure(frame));
     }
     Ok(value.round())
 }
@@ -339,12 +372,11 @@ fn bound_frame<'a>(
     frame: &'a Geometry,
     frame_index: usize,
 ) -> Result<StructureView<'a>, UnwrapError> {
-    StructureView::new(topology, frame)
-        .map_err(|_| UnwrapError::TopologyMismatch(TopologyMismatch::Frame(frame_index)))
+    StructureView::new(topology, frame).map_err(|_| UnwrapError::topology_mismatch(frame_index))
 }
 
 fn publish_frame(frame: &mut Geometry, positions: &Positions) -> Result<(), UnwrapError> {
     frame
         .set_positions(positions.values())
-        .map_err(|error| UnwrapError::Publication(StructureSetError::Geometry(error)))
+        .map_err(UnwrapError::publication)
 }

@@ -47,7 +47,8 @@
 //!   typing never builds (`H_b`, `O_3_z`, `P_3+q`) are never taken. Angle
 //!   forms still follow the atom's hybridization, so `C[Zn]C` stays linear.
 //!   [`UffParameters::approximated_atoms`] lists these atoms if they have
-//!   bonds. [`UffError::UntypedAtoms`] remains for elements without a row:
+//!   bonds. [`ForceFieldErrorKind::Unparameterized`](crate::ForceFieldErrorKind::Unparameterized)
+//!   remains for elements without a row:
 //!   atomic number 0 and beyond lawrencium.
 //! - Some centers take their angles from their coordination geometry, because
 //!   the natural angle of their type is of another coordination. RDKit uses
@@ -107,7 +108,6 @@
 
 mod atom_types;
 mod coordination;
-mod error;
 mod mm;
 mod parameterize;
 mod parameters;
@@ -115,6 +115,6 @@ mod terms;
 mod typing;
 
 pub use atom_types::UffAtomType;
-pub use error::{UffError, UnsupportedBond, UntypedAtom};
 pub use parameterize::parameterize;
 pub use parameters::{UffAngle, UffBond, UffInversion, UffParameters, UffTorsion};
+pub use typing::UnsupportedBond;

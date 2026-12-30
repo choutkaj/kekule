@@ -1,7 +1,8 @@
 //! Hill-ordered molecular formulas.
 use crate::molecule::Perceived;
 
-use super::MolecularDescriptorError;
+use super::error::count_overflow;
+use crate::diagnostics::ChemistryError;
 use crate::molecule::{Element, UnknownHydrogenCount};
 use crate::topology::AtomIndex;
 use std::cmp::Ordering;
@@ -103,12 +104,10 @@ impl fmt::Display for MolecularFormula {
 ///
 /// # Errors
 ///
-/// [`MolecularDescriptorError::UnknownHydrogenCount`] for an inferred count
+/// [`UnknownHydrogenCount`](crate::diagnostics::ChemistryErrorKind::UnknownHydrogenCount) for an inferred count
 /// whose valence the perception lacks, and
-/// [`MolecularDescriptorError::CountOverflow`] when a count exceeds `u64`.
-pub fn molecular_formula(
-    molecule: Perceived<'_>,
-) -> Result<MolecularFormula, MolecularDescriptorError> {
+/// [`CountOverflow`](crate::diagnostics::ChemistryErrorKind::CountOverflow) when a count exceeds `u64`.
+pub fn molecular_formula(molecule: Perceived<'_>) -> Result<MolecularFormula, ChemistryError> {
     let mut counts = BTreeMap::new();
     visit_constituents(molecule, |_, element, isotope, count| {
         add_count(&mut counts, element, isotope, count)
@@ -136,14 +135,11 @@ pub(super) fn add_count(
     element: Element,
     isotope: Option<u16>,
     count: u64,
-) -> Result<(), MolecularDescriptorError> {
+) -> Result<(), ChemistryError> {
     let entry = counts.entry((element, isotope)).or_default();
     *entry = entry
         .checked_add(count)
-        .ok_or(MolecularDescriptorError::CountOverflow {
-            element,
-            mass_number: isotope,
-        })?;
+        .ok_or_else(|| count_overflow(element, isotope))?;
     Ok(())
 }
 
@@ -172,8 +168,8 @@ pub(super) fn hill_element_key(element: Element, contains_carbon: bool) -> (u8, 
 
 pub(super) fn visit_constituents(
     molecule: Perceived<'_>,
-    mut visit: impl FnMut(AtomIndex, Element, Option<u16>, u64) -> Result<(), MolecularDescriptorError>,
-) -> Result<(), MolecularDescriptorError> {
+    mut visit: impl FnMut(AtomIndex, Element, Option<u16>, u64) -> Result<(), ChemistryError>,
+) -> Result<(), ChemistryError> {
     let graph = molecule;
     let hydrogen = Element::from_atomic_number(1).expect("hydrogen is a supported element");
     for (atom_id, atom) in graph.atoms() {
@@ -183,9 +179,9 @@ pub(super) fn visit_constituents(
             atom.isotope.map(std::num::NonZero::get),
             1,
         )?;
-        let implicit = graph.implicit_hydrogens(atom_id).ok_or(
-            MolecularDescriptorError::UnknownHydrogenCount(UnknownHydrogenCount::new(atom_id)),
-        )?;
+        let implicit = graph.implicit_hydrogens(atom_id).ok_or_else(|| {
+            ChemistryError::unknown_hydrogen_count(UnknownHydrogenCount::new(atom_id))
+        })?;
         if implicit != 0 {
             // At most two u8 contributions, widened by the public count API.
             visit(atom_id, hydrogen, None, implicit as u64)?;

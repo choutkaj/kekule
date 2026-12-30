@@ -2,11 +2,15 @@
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-use crate::build::placement::{default_fusion_bond, Fragment, FragmentKind, PlacementError};
+use crate::build::placement::{default_fusion_bond, unknown_fragment, Fragment, FragmentKind};
+use crate::diagnostics::AnalysisError;
 use crate::molecule::{Atom, BondOrder, Element};
 use crate::structure::Positions;
 use crate::topology::AtomIndex;
 use crate::topology::TopologyEditor;
+
+#[cfg(doc)]
+use crate::diagnostics::AnalysisErrorKind;
 
 mod library;
 
@@ -54,14 +58,12 @@ pub fn fragments() -> &'static [Fragment] {
 ///
 /// # Errors
 ///
-/// [`PlacementError::UnknownFragment`] when no fragment has that name.
-pub fn fragment(name: &str) -> Result<&'static Fragment, PlacementError> {
+/// [`AnalysisErrorKind::UnknownFragment`] when no fragment has that name.
+pub fn fragment(name: &str) -> Result<&'static Fragment, AnalysisError> {
     fragments()
         .iter()
         .find(|fragment| fragment.name.eq_ignore_ascii_case(name))
-        .ok_or_else(|| PlacementError::UnknownFragment {
-            name: name.to_owned(),
-        })
+        .ok_or_else(|| unknown_fragment(name))
 }
 
 fn load() -> Vec<Fragment> {

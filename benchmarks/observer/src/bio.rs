@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kekule::alignment::{aligned_rmsd, Geometries};
+use kekule::diagnostics::AnalysisErrorKind;
 use kekule::dssp::{self, DsspHydrogenBond, DsspOptions};
 use kekule::formats::{self, ModelSelection, StructureInterpretOptions};
 use kekule::mmcif::{self, MmcifDocument, MmcifEntry, MmcifValue};
@@ -268,7 +269,9 @@ fn secondary_structure(document: &MmcifDocument) -> Result<Facts, Failure> {
     let interpretation = first_model(document)?;
     let result = match dssp::assign(interpretation.structure(), DsspOptions::default()) {
         Ok(result) => result,
-        Err(dssp::DsspError::NoAnalyzableProteinResidues) => return Ok(Facts::new()),
+        Err(error) if matches!(error.kind(), AnalysisErrorKind::NoAnalyzableProteinResidues) => {
+            return Ok(Facts::new())
+        }
         Err(error) => return Err(Failure::new("dssp", error)),
     };
     let residues = result

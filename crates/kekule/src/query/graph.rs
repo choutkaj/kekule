@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::failure::{Capitalized, Countable, LimitExceeded, Resource};
+use crate::diagnostics::{ChemistryError, ChemistryErrorKind, Countable, LimitExceeded, Resource};
 use crate::fixed_u32_id::checked_id;
 
 /// Why a query stereo constraint or group is invalid.
@@ -188,12 +188,13 @@ impl QueryGraph {
             .filter_map(|id| self.atoms[id.index()].tag.map(|tag| (tag, id)))
     }
 
-    pub(crate) fn validate_complexity(&self) -> Result<(), QueryGraphError> {
+    pub(crate) fn validate_complexity(&self) -> Result<(), ChemistryError> {
         let mut pending = vec![(self, 0usize)];
         let mut atoms = 0usize;
         let mut nodes = 0usize;
         while let Some((query, depth)) = pending.pop() {
-            LimitExceeded::check(Resource::RecursionDepth, MAX_QUERY_RECURSION_DEPTH, depth)?;
+            LimitExceeded::check(Resource::RecursionDepth, MAX_QUERY_RECURSION_DEPTH, depth)
+                .map_err(query_limit)?;
             atoms = atoms.saturating_add(query.atom_count());
             for atom in &query.atoms {
                 nodes = nodes.saturating_add(atom.expression.node_count());
@@ -206,12 +207,14 @@ impl QueryGraph {
             for bond in &query.bonds {
                 nodes = nodes.saturating_add(bond.expression.node_count());
             }
-            LimitExceeded::check(Resource::Atoms, MAX_QUERY_TOTAL_ATOMS, atoms)?;
+            LimitExceeded::check(Resource::Atoms, MAX_QUERY_TOTAL_ATOMS, atoms)
+                .map_err(query_limit)?;
             LimitExceeded::check(
                 Resource::ExpressionNodes,
                 MAX_QUERY_TOTAL_EXPRESSION_NODES,
                 nodes,
-            )?;
+            )
+            .map_err(query_limit)?;
         }
         Ok(())
     }
@@ -359,10 +362,10 @@ impl QueryGraphBuilder {
     ///
     /// # Errors
     ///
-    /// [`QueryGraphError::LimitExceeded`] when no query atom ID is left.
-    pub fn add_atom(&mut self, expression: AtomExpression) -> Result<QueryAtomId, QueryGraphError> {
+    /// [`Limit`](ChemistryErrorKind::Limit) when no query atom ID is left.
+    pub fn add_atom(&mut self, expression: AtomExpression) -> Result<QueryAtomId, ChemistryError> {
         let id = checked_id::<QueryAtomId>(self.atoms.len(), Countable::Atom).map_err(|_| {
-            QueryGraphError::LimitExceeded(LimitExceeded::first_beyond(
+            query_limit(LimitExceeded::first_beyond(
                 Resource::Atoms,
                 u32::MAX as usize,
             ))
@@ -381,7 +384,7 @@ impl QueryGraphBuilder {
         &mut self,
         atom: QueryAtomId,
         tag: Option<u32>,
-    ) -> Result<(), QueryGraphError> {
+    ) -> Result<(), ChemistryError> {
         self.validate_atom(atom)?;
         self.atoms[atom.index()].tag = tag;
         Ok(())
@@ -392,10 +395,10 @@ impl QueryGraphBuilder {
         &mut self,
         atom: QueryAtomId,
         mut frame: QueryStereoConstraint,
-    ) -> Result<(), QueryGraphError> {
+    ) -> Result<(), ChemistryError> {
         self.validate_atom(atom)?;
         if !matches!(&frame, QueryStereoConstraint::Tetrahedral { center, .. } if *center == atom) {
-            return Err(QueryGraphError::InvalidStereo(
+            return Err(invalid_query_stereo(
                 QueryStereoViolation::FrameFocusMismatch,
             ));
         }
@@ -409,29 +412,29 @@ impl QueryGraphBuilder {
     ///
     /// # Errors
     ///
-    /// - [`QueryGraphError::InvalidAtomId`] when an endpoint names no atom.
-    /// - [`QueryGraphError::SelfBond`] when `a == b`.
-    /// - [`QueryGraphError::DuplicateBond`] when the atoms are already bonded.
-    /// - [`QueryGraphError::LimitExceeded`] when no query bond ID is left.
+    /// - [`MissingQueryAtom`](ChemistryErrorKind::MissingQueryAtom) when an endpoint names no atom.
+    /// - [`QuerySelfBond`](ChemistryErrorKind::QuerySelfBond) when `a == b`.
+    /// - [`DuplicateQueryBond`](ChemistryErrorKind::DuplicateQueryBond) when the atoms are already bonded.
+    /// - [`Limit`](ChemistryErrorKind::Limit) when no query bond ID is left.
     pub fn add_bond(
         &mut self,
         a: QueryAtomId,
         b: QueryAtomId,
         expression: BondExpression,
-    ) -> Result<QueryBondId, QueryGraphError> {
+    ) -> Result<QueryBondId, ChemistryError> {
         self.validate_atom(a)?;
         self.validate_atom(b)?;
         if a == b {
-            return Err(QueryGraphError::SelfBond(a));
+            return Err(self_bond(a));
         }
         if self.adjacency[a.index()]
             .iter()
             .any(|bond_id| self.bonds[bond_id.index()].connects(a, b))
         {
-            return Err(QueryGraphError::DuplicateBond { a, b });
+            return Err(duplicate_bond(a, b));
         }
         let id = checked_id::<QueryBondId>(self.bonds.len(), Countable::Bond).map_err(|_| {
-            QueryGraphError::LimitExceeded(LimitExceeded::first_beyond(
+            query_limit(LimitExceeded::first_beyond(
                 Resource::Bonds,
                 u32::MAX as usize,
             ))
@@ -447,16 +450,14 @@ impl QueryGraphBuilder {
     pub fn add_stereo_constraint(
         &mut self,
         mut constraint: QueryStereoConstraint,
-    ) -> Result<(), QueryGraphError> {
+    ) -> Result<(), ChemistryError> {
         constraint.validate(self.atoms.len(), &self.bonds, &self.adjacency)?;
         if self
             .stereo
             .iter()
             .any(|existing| existing.focus() == constraint.focus())
         {
-            return Err(QueryGraphError::InvalidStereo(
-                QueryStereoViolation::DuplicateFocus,
-            ));
+            return Err(invalid_query_stereo(QueryStereoViolation::DuplicateFocus));
         }
         constraint.canonicalize();
         self.stereo.push(constraint);
@@ -471,16 +472,16 @@ impl QueryGraphBuilder {
     ///
     /// # Errors
     ///
-    /// - [`QueryGraphError::EmptyGraph`] when no atom was added.
-    /// - [`QueryGraphError::InvalidStereo`] when a constraint or frame no
+    /// - [`EmptyQuery`](ChemistryErrorKind::EmptyQuery) when no atom was added.
+    /// - [`InvalidQueryStereo`](ChemistryErrorKind::InvalidQueryStereo) when a constraint or frame no
     ///   longer covers its center's neighbors, or an atom with a tetrahedral
     ///   predicate has no carrier frame.
-    /// - [`QueryGraphError::LimitExceeded`] when the query, counting recursive
+    /// - [`Limit`](ChemistryErrorKind::Limit) when the query, counting recursive
     ///   subqueries, exceeds a recursion depth of 32, 4,096
     ///   atoms, or 65,536 expression nodes.
-    pub fn build(self) -> Result<QueryGraph, QueryGraphError> {
+    pub fn build(self) -> Result<QueryGraph, ChemistryError> {
         if self.atoms.is_empty() {
-            return Err(QueryGraphError::EmptyGraph);
+            return Err(empty_query());
         }
         for constraint in &self.stereo {
             constraint.validate(self.atoms.len(), &self.bonds, &self.adjacency)?;
@@ -494,7 +495,7 @@ impl QueryGraphBuilder {
                 .contains_predicate(|p| matches!(p, AtomPredicate::Tetrahedral(_)))
                 && atom.stereo_frame.is_none()
             {
-                return Err(QueryGraphError::InvalidStereo(
+                return Err(invalid_query_stereo(
                     QueryStereoViolation::MissingCarrierFrame,
                 ));
             }
@@ -511,15 +512,13 @@ impl QueryGraphBuilder {
     }
 
     /// Adds one enhanced stereo relationship. No member may occur in two groups.
-    pub fn add_stereo_group(&mut self, mut group: QueryStereoGroup) -> Result<(), QueryGraphError> {
+    pub fn add_stereo_group(&mut self, mut group: QueryStereoGroup) -> Result<(), ChemistryError> {
         if group.members.is_empty() {
-            return Err(QueryGraphError::InvalidStereo(
-                QueryStereoViolation::EmptyGroup,
-            ));
+            return Err(invalid_query_stereo(QueryStereoViolation::EmptyGroup));
         }
         group.members.sort_unstable();
         if group.members.windows(2).any(|p| p[0] == p[1]) {
-            return Err(QueryGraphError::InvalidStereo(
+            return Err(invalid_query_stereo(
                 QueryStereoViolation::DuplicateGroupMember,
             ));
         }
@@ -530,7 +529,7 @@ impl QueryGraphBuilder {
                 .iter()
                 .any(|g| g.members.contains(&member))
             {
-                return Err(QueryGraphError::InvalidStereo(
+                return Err(invalid_query_stereo(
                     QueryStereoViolation::MemberAlreadyGrouped,
                 ));
             }
@@ -541,7 +540,7 @@ impl QueryGraphBuilder {
                     .contains_predicate(|p| matches!(p, AtomPredicate::Tetrahedral(_)));
             let has_constraint = self.stereo.iter().any(|s| matches!(s, QueryStereoConstraint::Tetrahedral { center, .. } if *center == member));
             if !has_frame && !has_constraint {
-                return Err(QueryGraphError::InvalidStereo(
+                return Err(invalid_query_stereo(
                     QueryStereoViolation::GroupMemberWithoutFrame,
                 ));
             }
@@ -550,62 +549,64 @@ impl QueryGraphBuilder {
         Ok(())
     }
 
-    fn validate_atom(&self, id: QueryAtomId) -> Result<(), QueryGraphError> {
+    fn validate_atom(&self, id: QueryAtomId) -> Result<(), ChemistryError> {
         if id.index() < self.atoms.len() {
             Ok(())
         } else {
-            Err(QueryGraphError::InvalidAtomId(id))
+            Err(missing_query_atom(id))
         }
     }
 }
 
-/// A query graph edit or build was rejected.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum QueryGraphError {
-    /// The graph has no atoms.
-    EmptyGraph,
-    /// An atom reference is not in the graph.
-    InvalidAtomId(QueryAtomId),
-    /// A bond reference is not in the graph.
-    InvalidBondId(QueryBondId),
-    /// A stereo constraint or group is invalid.
-    InvalidStereo(QueryStereoViolation),
-    /// A bond would connect an atom to itself.
-    SelfBond(QueryAtomId),
-    /// The two atoms are already bonded.
-    DuplicateBond {
-        /// The first atom.
-        a: QueryAtomId,
-        /// The second atom.
-        b: QueryAtomId,
-    },
-    /// The query exceeds a built-in bound: a recursion depth of 32, 4,096
-    /// atoms, 65,536 expression nodes, or the identifier range.
-    LimitExceeded(LimitExceeded),
+/// The query exceeded `limit`.
+pub(crate) fn query_limit(limit: LimitExceeded) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::Limit(limit),
+        format!("The query exceeded its {}.", limit.describe()),
+    )
 }
 
-impl From<LimitExceeded> for QueryGraphError {
-    fn from(limit: LimitExceeded) -> Self {
-        Self::LimitExceeded(limit)
-    }
+/// The query has no atoms.
+fn empty_query() -> ChemistryError {
+    ChemistryError::new(ChemistryErrorKind::EmptyQuery, "The query has no atoms.")
 }
 
-impl fmt::Display for QueryGraphError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::EmptyGraph => f.write_str("The query has no atoms."),
-            Self::InvalidAtomId(id) => write!(f, "{} does not exist.", Capitalized(id)),
-            Self::InvalidBondId(id) => write!(f, "{} does not exist.", Capitalized(id)),
-            Self::InvalidStereo(issue) => write!(f, "{issue}"),
-            Self::SelfBond(id) => write!(f, "Cannot bond {id} to itself."),
-            Self::DuplicateBond { a, b } => {
-                write!(f, "{} and {b} are already bonded.", Capitalized(a))
-            }
-            Self::LimitExceeded(limit) => {
-                write!(f, "The query exceeded its {}.", limit.describe())
-            }
-        }
-    }
+/// `id` names no atom of the query.
+pub(crate) fn missing_query_atom(id: QueryAtomId) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::MissingQueryAtom(id),
+        format!("Query atom {} does not exist.", id.index()),
+    )
 }
 
-impl std::error::Error for QueryGraphError {}
+/// `id` names no bond of the query.
+pub(crate) fn missing_query_bond(id: QueryBondId) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::MissingQueryBond(id),
+        format!("Query bond {} does not exist.", id.index()),
+    )
+}
+
+/// A stereo constraint or group is invalid.
+pub(crate) fn invalid_query_stereo(violation: QueryStereoViolation) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::InvalidQueryStereo(violation),
+        violation.to_string(),
+    )
+}
+
+/// A bond would join `id` to itself.
+fn self_bond(id: QueryAtomId) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::QuerySelfBond(id),
+        format!("Cannot bond {id} to itself."),
+    )
+}
+
+/// The query atoms `a` and `b` are already bonded.
+fn duplicate_bond(a: QueryAtomId, b: QueryAtomId) -> ChemistryError {
+    ChemistryError::new(
+        ChemistryErrorKind::DuplicateQueryBond { a, b },
+        format!("Query atom {} and {b} are already bonded.", a.index()),
+    )
+}

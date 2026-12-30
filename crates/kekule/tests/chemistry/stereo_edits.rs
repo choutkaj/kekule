@@ -1,4 +1,5 @@
-use kekule::topology::{AtomIndex, BondIndex, PrunedStereo, Topology, TopologyEditError};
+use kekule::diagnostics::EditErrorKind;
+use kekule::topology::{AtomIndex, BondIndex, PrunedStereo, Topology};
 
 use kekule::{
     molecule::{Atom, Bond, BondOrder, Element},
@@ -306,12 +307,16 @@ fn checked_stereo_boundaries_reject_nonadjacent_carriers_transactionally() {
         let mut editor = source.edit();
         let before = format!("{editor:?}");
         assert!(matches!(
-            editor.add_stereo_element(invalid.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .add_stereo_element(invalid.clone())
+                .map_err(|error| error.kind().clone()),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert!(matches!(
-            editor.replace_stereo_element(id, invalid),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .replace_stereo_element(id, invalid)
+                .map_err(|error| error.kind().clone()),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert_eq!(format!("{editor:?}"), before);
         assert_eq!(editor.finish().unwrap().0, source);
@@ -335,12 +340,16 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
         let element = StereoElement::new(StereoElementKind::Tetrahedral(stereo));
         let mut editor = source.edit();
         assert!(matches!(
-            editor.add_stereo_element(element.clone()),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .add_stereo_element(element.clone())
+                .map_err(|error| error.kind().clone()),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert!(matches!(
-            editor.replace_stereo_element(id, element),
-            Err(TopologyEditError::InvalidStereo(_))
+            editor
+                .replace_stereo_element(id, element)
+                .map_err(|error| error.kind().clone()),
+            Err(EditErrorKind::InvalidStereo(_))
         ));
         assert_eq!(editor.finish().unwrap().0, source);
     }
@@ -350,8 +359,10 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
     group.members.push(id);
     let mut editor = source.edit();
     assert!(matches!(
-        editor.add_stereo_group(group),
-        Err(TopologyEditError::InvalidStereo(_))
+        editor
+            .add_stereo_group(group)
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::InvalidStereo(_))
     ));
     assert_eq!(editor.finish().unwrap().0, source);
 }
@@ -568,8 +579,8 @@ fn publication_prunes_stereo_that_chemistry_edits_leave_without_a_focus() {
         let before = editor.clone();
         let error = editor.finish().unwrap_err();
         assert!(matches!(
-            error.error(),
-            TopologyEditError::UnnormalizedOxohalogen { .. }
+            error.error().kind(),
+            EditErrorKind::UnnormalizedOxohalogen { .. }
         ));
         assert_eq!(format!("{:#?}", error.draft()), format!("{before:#?}"));
         assert_eq!(error.draft(), &before);
@@ -702,14 +713,16 @@ fn implicit_hydrogen_carriers_must_match_inferred_counts() {
         ),
     ));
     assert_eq!(
-        editor.add_stereo_element(element),
-        Err(TopologyEditError::InvalidStereo(Box::new(
+        editor
+            .add_stereo_element(element)
+            .map_err(|error| error.kind().clone()),
+        Err(EditErrorKind::InvalidStereo(vec![
             kekule::stereo::StereoViolation::ImplicitHydrogenCarrierMismatch {
                 element: StereoElementId::new(0),
                 atom: center,
                 implicit_hydrogens: 0,
             }
-        )))
+        ]))
     );
 }
 

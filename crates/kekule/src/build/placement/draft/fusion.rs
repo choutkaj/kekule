@@ -5,9 +5,14 @@ use super::{
     CLEAR_CONTACT,
 };
 use crate::build::placement::{
-    fusion_dropped, fusion_orders, single_heavy_neighbor, unit, Fragment, FusedFragment, FusionEnd,
-    FusionOrders, NameAllocator, PlacementError, Rotation,
+    degenerate_neighbors, fusion_at_hydrogen, fusion_atom_without_hydrogen, fusion_bond_order,
+    not_ring_fragment, shared_fusion_bond, stereo_placement, trans_fusion_bond,
 };
+use crate::build::placement::{
+    fusion_dropped, fusion_orders, single_heavy_neighbor, unit, Fragment, FusedFragment, FusionEnd,
+    FusionOrders, NameAllocator, Rotation,
+};
+use crate::diagnostics::{AnalysisError, AnalysisErrorKind};
 use crate::math::{Point3, Vector3};
 use crate::molecule::{BondOrder, StereoCarrier};
 use crate::topology::editor::placement::{FusionEndPlan, FusionPlan};
@@ -121,44 +126,42 @@ impl Placement<'_> {
     ///
     /// # Errors
     ///
-    /// Nothing changes on error: [`PlacementError::Edit`] for an invalid
-    /// handle, [`PlacementError::NotRingFragment`] for a group,
-    /// [`PlacementError::FusionAtHydrogen`],
-    /// [`PlacementError::FusionBondOrder`] for a bond neither single nor
-    /// double, [`PlacementError::SharedFusionBond`] for a bond already in two
+    /// Nothing changes on error: [`AnalysisErrorKind::Edit`] for an invalid
+    /// handle, [`AnalysisErrorKind::NotRingFragment`] for a group,
+    /// [`AnalysisErrorKind::FusionAtHydrogen`],
+    /// [`AnalysisErrorKind::FusionBondOrder`] for a bond neither single nor
+    /// double, [`AnalysisErrorKind::SharedFusionBond`] for a bond already in two
     /// rings of up to eight atoms,
-    /// [`PlacementError::FusionAtomWithoutHydrogen`],
-    /// [`PlacementError::TransFusionBond`],
-    /// [`PlacementError::StereoPlacement`] when no turn realizes a bond
+    /// [`AnalysisErrorKind::FusionAtomWithoutHydrogen`],
+    /// [`AnalysisErrorKind::TransFusionBond`],
+    /// [`AnalysisErrorKind::StereoPlacement`] when no turn realizes a bond
     /// atom's stored configuration, and
-    /// [`PlacementError::DegenerateGeometry`] when the bond's atoms coincide,
+    /// [`AnalysisErrorKind::DegenerateNeighbors`] when the bond's atoms coincide,
     /// with the geometry errors of [`Self::free_directions`].
     pub fn fuse_fragment(
         &mut self,
         bond: BondIndex,
         fragment: &Fragment,
-    ) -> Result<FusedFragment, PlacementError> {
-        let target = self.topology.require_bond(bond)?;
+    ) -> Result<FusedFragment, AnalysisError> {
+        let target = self
+            .topology
+            .require_bond(bond)
+            .map_err(AnalysisError::edit)?;
         let fusion = fragment
             .fusion_bond()
-            .ok_or(PlacementError::NotRingFragment {
-                fragment: fragment.name(),
-            })?;
+            .ok_or_else(|| not_ring_fragment(fragment.name()))?;
         let ends = [target.a(), target.b()];
         if ends
             .iter()
             .any(|&atom| self.element(atom).atomic_number() == 1)
         {
-            return Err(PlacementError::FusionAtHydrogen { bond });
+            return Err(fusion_at_hydrogen(bond));
         }
         if !matches!(target.order, BondOrder::Single | BondOrder::Double) {
-            return Err(PlacementError::FusionBondOrder {
-                bond,
-                order: target.order,
-            });
+            return Err(fusion_bond_order(bond, target.order));
         }
         if shared_by_two_rings(self.topology, ends)? {
-            return Err(PlacementError::SharedFusionBond { bond });
+            return Err(shared_fusion_bond(bond));
         }
 
         // The hydrogens each bond atom can give up.
@@ -169,24 +172,40 @@ impl Placement<'_> {
             multiple_elsewhere: false,
         }; 2];
         for (end, &atom) in ends.iter().enumerate() {
-            for neighbor in self.topology.require_neighbors(atom)?.collect::<Vec<_>>() {
+            for neighbor in self
+                .topology
+                .require_neighbors(atom)
+                .map_err(AnalysisError::edit)?
+                .collect::<Vec<_>>()
+            {
                 if neighbor != ends[1 - end] && self.is_replaceable_hydrogen(atom, neighbor)? {
                     explicit[end].push(neighbor);
                 }
             }
-            implicit[end] = self.topology.materializable_hydrogens(atom)?.0;
+            implicit[end] = self
+                .topology
+                .materializable_hydrogens(atom)
+                .map_err(AnalysisError::edit)?
+                .0;
             let hydrogens = explicit[end].len() + implicit[end];
             if hydrogens == 0 {
-                return Err(PlacementError::FusionAtomWithoutHydrogen { bond, atom });
+                return Err(fusion_atom_without_hydrogen(bond, atom));
             }
             let mut multiple_elsewhere = false;
             for other in self
                 .topology
-                .require_incident_bonds(atom)?
+                .require_incident_bonds(atom)
+                .map_err(AnalysisError::edit)?
                 .map(|(bond, _)| bond)
             {
-                multiple_elsewhere |=
-                    other != bond && self.topology.require_bond(other)?.order.valence() > 1;
+                multiple_elsewhere |= other != bond
+                    && self
+                        .topology
+                        .require_bond(other)
+                        .map_err(AnalysisError::edit)?
+                        .order
+                        .valence()
+                        > 1;
             }
             states[end] = FusionEnd {
                 hydrogens,
@@ -258,9 +277,13 @@ impl Placement<'_> {
         orientations.retain(|orientation| orientation.orders.rank == best_rank);
         // A double bond that stays double must have the ring on one side.
         if orientations[0].orders.shared == BondOrder::Double
-            && self.topology.hydrogen_places_opposite(bond)? == Some(true)
+            && self
+                .topology
+                .hydrogen_places_opposite(bond)
+                .map_err(AnalysisError::edit)?
+                == Some(true)
         {
-            return Err(PlacementError::TransFusionBond { bond });
+            return Err(trans_fusion_bond(bond));
         }
         // The residue the new atoms join, read before anything changes.
         let residue = self
@@ -275,8 +298,7 @@ impl Placement<'_> {
             self.center_to_realize(ends[0], |atom| self.point(atom))?,
             self.center_to_realize(ends[1], |atom| self.point(atom))?,
         ];
-        let axis = unit(points[1] - points[0])
-            .ok_or(PlacementError::DegenerateGeometry { atom: ends[0] })?;
+        let axis = unit(points[1] - points[0]).ok_or_else(|| degenerate_neighbors(ends[0]))?;
         let middle = points[0] + (points[1] - points[0]) * 0.5;
         let mut sites: [Vec<Site>; 2] = [Vec::new(), Vec::new()];
         for end in 0..2 {
@@ -290,7 +312,11 @@ impl Placement<'_> {
                 // A center drawn flat offers the side its stereo requires.
                 let taken = StereoCarrier::ImplicitHydrogen;
                 let free = match self.realizing_directions(ends[end], free.clone(), taken) {
-                    Err(PlacementError::StereoPlacement { .. }) => free,
+                    Err(error)
+                        if matches!(error.kind(), AnalysisErrorKind::StereoPlacement { .. }) =>
+                    {
+                        free
+                    }
                     found => found?,
                 };
                 sites[end].extend(free.into_iter().map(|direction| (direction, None)));
@@ -305,7 +331,11 @@ impl Placement<'_> {
         // bond reaches sits beside by bond angle alone.
         let mut beside: [Vec<(AtomIndex, Point3)>; 2] = [Vec::new(), Vec::new()];
         for end in 0..2 {
-            for neighbor in self.topology.require_neighbors(ends[end])? {
+            for neighbor in self
+                .topology
+                .require_neighbors(ends[end])
+                .map_err(AnalysisError::edit)?
+            {
                 if neighbor != ends[1 - end] {
                     beside[end].push((neighbor, self.point(neighbor)));
                 }
@@ -449,9 +479,7 @@ impl Placement<'_> {
                     );
                 }
                 if all.is_empty() {
-                    return Err(PlacementError::StereoPlacement {
-                        atom: contradicted.unwrap_or(ends[0]),
-                    });
+                    return Err(stereo_placement(contradicted.unwrap_or(ends[0])));
                 }
                 let index = choose(&all).unwrap_or_else(|| clearest(&all));
                 all.swap_remove(index)
@@ -488,7 +516,10 @@ impl Placement<'_> {
                 })
                 .collect(),
         };
-        let fused = self.topology.fuse_ring(&plan)?;
+        let fused = self
+            .topology
+            .fuse_ring(&plan)
+            .map_err(AnalysisError::edit)?;
         for (atom, new) in kept.iter().zip(&fused) {
             self.place_row(
                 *new,
@@ -621,15 +652,19 @@ fn mirror_plane(
 fn shared_by_two_rings(
     topology: &TopologyEditor,
     ends: [AtomIndex; 2],
-) -> Result<bool, PlacementError> {
+) -> Result<bool, AnalysisError> {
     fn walk(
         topology: &TopologyEditor,
         path: &mut Vec<AtomIndex>,
         goal: AtomIndex,
         interiors: &mut Vec<Vec<AtomIndex>>,
-    ) -> Result<(), PlacementError> {
+    ) -> Result<(), AnalysisError> {
         let last = *path.last().expect("paths start at an atom");
-        for neighbor in topology.require_neighbors(last)?.collect::<Vec<_>>() {
+        for neighbor in topology
+            .require_neighbors(last)
+            .map_err(AnalysisError::edit)?
+            .collect::<Vec<_>>()
+        {
             if neighbor == goal {
                 if path.len() > 1 {
                     interiors.push(path[1..].to_vec());

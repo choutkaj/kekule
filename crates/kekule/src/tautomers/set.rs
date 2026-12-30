@@ -3,18 +3,19 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::enumerate::{Closure, Member};
-use super::error::TautomerError;
+use super::error;
 use super::frame::State;
 use super::options::TautomerOptions;
 use super::score::score;
 use super::transforms::TautomerTransform;
 use crate::algorithms::mapped_stereo_elements;
 use crate::bond_orders::hydrogen_declaration;
+use crate::diagnostics::ChemistryError;
+use crate::diagnostics::EditError;
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{BondOrder, ImplicitHydrogens, StereoElement};
 use crate::parallel::Run;
 use crate::topology::Topology;
-use crate::topology::TopologyEditError;
 use crate::topology::{AtomIndex, BondIndex};
 
 /// Whether an enumeration found every tautomer.
@@ -133,17 +134,20 @@ impl TautomerSet {
 ///
 /// # Errors
 ///
-/// - [`TautomerError::InvalidAtom`] when `options` fixes or frees an atom the
+/// A [`ChemistryError`] of kind:
+/// - [`MissingAtom`](crate::diagnostics::ChemistryErrorKind::MissingAtom) when `options` fixes or frees an atom the
 ///   molecule does not have.
-/// - [`TautomerError::Hydrogens`], [`TautomerError::Perception`] or
-///   [`TautomerError::LimitExceeded`] when the molecule cannot be perceived.
-/// - [`TautomerError::Identity`] when canonical SMILES cannot be written for
+/// - [`Hydrogens`](crate::diagnostics::ChemistryErrorKind::Hydrogens),
+///   [`Perception`](crate::diagnostics::ChemistryErrorKind::Perception) or
+///   [`Limit`](crate::diagnostics::ChemistryErrorKind::Limit) when the
+///   molecule cannot be perceived.
+/// - [`Identity`](crate::diagnostics::ChemistryErrorKind::Identity) when canonical SMILES cannot be written for
 ///   a tautomer.
-/// - [`TautomerError::Publication`] when a tautomer cannot be published.
+/// - [`Edit`](crate::diagnostics::ChemistryErrorKind::Edit) when a tautomer cannot be published.
 pub fn enumerate_tautomers(
     molecule: &Topology,
     options: &TautomerOptions,
-) -> Result<TautomerSet, TautomerError> {
+) -> Result<TautomerSet, ChemistryError> {
     enumerate_tautomers_with(molecule, options, Run::default())
 }
 
@@ -153,17 +157,18 @@ pub fn enumerate_tautomers(
 ///
 /// # Errors
 ///
-/// As [`enumerate_tautomers`], and [`TautomerError::Cancelled`].
+/// As [`enumerate_tautomers`], and
+/// [`Cancelled`](crate::diagnostics::ChemistryErrorKind::Cancelled).
 pub fn enumerate_tautomers_with(
     molecule: &Topology,
     options: &TautomerOptions,
     run: Run<'_>,
-) -> Result<TautomerSet, TautomerError> {
+) -> Result<TautomerSet, ChemistryError> {
     let closure = Closure::find(molecule, options, run)?;
     let publisher = Publisher::new(molecule, &closure);
     let mut tautomers = Vec::with_capacity(closure.tautomers.len());
     for &index in &closure.tautomers {
-        run.check()?;
+        run.check().map_err(error::cancelled)?;
         tautomers.push(publisher.publish(index)?);
     }
     Ok(TautomerSet {
@@ -187,7 +192,7 @@ pub fn enumerate_tautomers_with(
 pub fn canonical_tautomer(
     molecule: &Topology,
     options: &TautomerOptions,
-) -> Result<CanonicalTautomer, TautomerError> {
+) -> Result<CanonicalTautomer, ChemistryError> {
     let closure = Closure::find(molecule, options, Run::default())?;
     let publisher = Publisher::new(molecule, &closure);
     Ok(CanonicalTautomer {
@@ -285,13 +290,11 @@ impl<'a> Publisher<'a> {
         .map(|(input, _)| input)
     }
 
-    fn publish(&self, index: usize) -> Result<Tautomer, TautomerError> {
+    fn publish(&self, index: usize) -> Result<Tautomer, ChemistryError> {
         let members = &self.closure.members;
         let member = &members[index];
         let moved = self.moved_hydrogens(&member.state);
-        let (molecule, atom_map) = self
-            .build(index, &moved)
-            .map_err(TautomerError::Publication)?;
+        let (molecule, atom_map) = self.build(index, &moved).map_err(error::publication)?;
         Ok(Tautomer {
             topology: molecule,
             atom_map,
@@ -346,7 +349,7 @@ impl<'a> Publisher<'a> {
         &self,
         index: usize,
         moved: &[MovedHydrogen],
-    ) -> Result<(Topology, Vec<Option<AtomIndex>>), TopologyEditError> {
+    ) -> Result<(Topology, Vec<Option<AtomIndex>>), EditError> {
         let input = &self.closure.members[0].state;
         let state = &self.closure.members[index].state;
         let mut editor = self.input.edit();

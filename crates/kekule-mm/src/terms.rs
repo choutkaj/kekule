@@ -3,7 +3,7 @@
 use kekule::topology::AtomIndex;
 use kekule::units::{Angle, Length, MolarEnergy};
 
-use crate::error::{finite, positive, MmParameter, MmSystemError};
+use crate::error::{finite, positive, MmParameter, MmSystemError, MmSystemErrorKind};
 
 /// A harmonic bond stretch, `k / 2 * (r - length)^2`.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,7 +19,7 @@ impl HarmonicBond {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
+    /// [`MmSystemErrorKind::InvalidParameter`] for a value that is not finite.
     pub fn new(atoms: [AtomIndex; 2], k: f64, length: Length) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
@@ -62,7 +62,7 @@ impl HarmonicAngle {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
+    /// [`MmSystemErrorKind::InvalidParameter`] for a value that is not finite.
     pub fn new(atoms: [AtomIndex; 3], k: f64, angle: Angle) -> Result<Self, MmSystemError> {
         Ok(Self {
             atoms,
@@ -131,8 +131,8 @@ impl CosineAngle {
     ///
     /// # Errors
     ///
-    /// - [`MmSystemError::InvalidParameter`] for a value that is not finite.
-    /// - [`MmSystemError::InvalidAnglePeriodicity`] unless a periodic form's
+    /// - [`MmSystemErrorKind::InvalidParameter`] for a value that is not finite.
+    /// - [`MmSystemErrorKind::InvalidAnglePeriodicity`] unless a periodic form's
     ///   `n` is 1, 2, 3 or 4.
     pub fn new(
         atoms: [AtomIndex; 3],
@@ -149,7 +149,9 @@ impl CosineAngle {
             }
             CosineAngleForm::Periodic { n, theta0 } => {
                 if !(1..=4).contains(&n) {
-                    return Err(MmSystemError::InvalidAnglePeriodicity(n));
+                    return Err(MmSystemError::of(
+                        MmSystemErrorKind::InvalidAnglePeriodicity(n),
+                    ));
                 }
                 finite(MmParameter::Angle, theta0.as_radians())?;
                 CosineAngleForm::Periodic { n, theta0 }
@@ -195,7 +197,7 @@ impl FourierTerm {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
+    /// [`MmSystemErrorKind::InvalidParameter`] for a value that is not finite.
     pub fn new(k: MolarEnergy, periodicity: u32, phase: Angle) -> Result<Self, MmSystemError> {
         Ok(Self {
             k: finite(MmParameter::TorsionK, k.as_kj_per_mol())?,
@@ -272,7 +274,7 @@ impl Inversion {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] for a value that is not finite.
+    /// [`MmSystemErrorKind::InvalidParameter`] for a value that is not finite.
     pub fn new(
         atoms: [AtomIndex; 4],
         k: MolarEnergy,
@@ -322,7 +324,7 @@ impl DistanceConstraint {
     ///
     /// # Errors
     ///
-    /// [`MmSystemError::InvalidParameter`] unless `distance` is finite and
+    /// [`MmSystemErrorKind::InvalidParameter`] unless `distance` is finite and
     /// positive.
     pub fn new(atoms: [AtomIndex; 2], distance: Length) -> Result<Self, MmSystemError> {
         Ok(Self {

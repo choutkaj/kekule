@@ -1,11 +1,80 @@
 //! [`SolvationError`]: failures to read parameters or to prepare a potential.
 
-use std::fmt;
+use std::error::Error;
 use std::sync::Arc;
 
+use kekule::diagnostics::ChemistryError;
 use kekule::molecule::Element;
-use kekule::perception::PreparationError;
 use kekule::topology::AtomIndex;
+
+/// The contents of an error, behind one pointer so every error stays small.
+#[derive(Debug, Clone)]
+pub(crate) struct ErrorData<K> {
+    pub(crate) kind: K,
+    pub(crate) message: String,
+    pub(crate) source: Option<Arc<dyn Error + Send + Sync>>,
+}
+
+/// Declares an error type `$name` with kind `$kind`: `kind()`, `Display` as
+/// the message, `source()` as the stored cause, and equality of kind and
+/// message.
+macro_rules! error_type {
+    ($(#[$meta:meta])* $name:ident, $kind:ty) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone)]
+        pub struct $name(Box<$crate::error::ErrorData<$kind>>);
+
+        #[allow(dead_code)]
+        impl $name {
+            /// An error of `kind` whose `Display` text is `message`.
+            pub(crate) fn new(kind: $kind, message: impl Into<String>) -> Self {
+                Self(Box::new($crate::error::ErrorData {
+                    kind,
+                    message: message.into(),
+                    source: None,
+                }))
+            }
+
+            /// Keeps `source` as the cause that `source()` returns.
+            #[must_use]
+            pub(crate) fn with_source(
+                mut self,
+                source: impl std::error::Error + Send + Sync + 'static,
+            ) -> Self {
+                self.0.source = Some(std::sync::Arc::new(source));
+                self
+            }
+
+            /// What failed, for a caller to act on.
+            pub fn kind(&self) -> &$kind {
+                &self.0.kind
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str(&self.0.message)
+            }
+        }
+
+        impl std::error::Error for $name {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                self.0
+                    .source
+                    .as_deref()
+                    .map(|source| source as &(dyn std::error::Error + 'static))
+            }
+        }
+
+        /// Errors are equal when their kinds and messages are; causes are not
+        /// compared.
+        impl PartialEq for $name {
+            fn eq(&self, other: &Self) -> bool {
+                self.0.kind == other.0.kind && self.0.message == other.0.message
+            }
+        }
+    };
+}
 
 /// What went wrong, with its typed payload.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,7 +139,7 @@ pub enum SolvationErrorKind {
     /// A molecule cannot be prepared: it cannot be perceived, or
     /// atoms have implicit hydrogens, which the models need as atoms with
     /// coordinates. [`SolvationError::preparation_error`] returns why, which is
-    /// also the source.
+    /// the source.
     Preparation {
         /// The molecule that failed, by its index in the topology: the first
         /// of its unique molecule.
@@ -95,124 +164,86 @@ pub enum SolvationErrorKind {
     },
 }
 
-/// Reading ALPB parameters, or preparing an
-/// [`AlpbPotential`](crate::AlpbPotential) or
-/// [`GbsaPotential`](crate::GbsaPotential), failed.
-///
-/// [`Self::kind`] says what went wrong and carries its typed payload; the
-/// cause, if any, is the [source](std::error::Error::source).
-#[derive(Debug, Clone)]
-pub struct SolvationError {
-    kind: SolvationErrorKind,
-    source: Option<Source>,
-}
-
-#[derive(Debug, Clone)]
-enum Source {
-    Reader(Arc<dyn std::error::Error + Send + Sync>),
-    Preparation(Box<PreparationError>),
-}
+error_type!(
+    /// Reading ALPB parameters, or preparing an
+    /// [`AlpbPotential`](crate::AlpbPotential) or
+    /// [`GbsaPotential`](crate::GbsaPotential), failed.
+    ///
+    /// [`Self::kind`] says what went wrong and carries its typed payload, the
+    /// `Display` text is the message, and the cause, if any, is the
+    /// [source](std::error::Error::source).
+    SolvationError,
+    SolvationErrorKind
+);
 
 impl SolvationError {
     /// Parameter text the reader rejects at `line` and `column`.
     pub(crate) fn invalid_parameters(
         line: usize,
         column: usize,
-        source: impl std::error::Error + Send + Sync + 'static,
+        source: impl Error + Send + Sync + 'static,
     ) -> Self {
-        Self {
-            kind: SolvationErrorKind::InvalidParameters { line, column },
-            source: Some(Source::Reader(Arc::new(source))),
-        }
+        Self::from(SolvationErrorKind::InvalidParameters { line, column }).with_source(source)
     }
 
     /// A molecule that cannot be prepared, keeping why as the source.
-    pub(crate) fn preparation(molecule: usize, error: PreparationError) -> Self {
-        Self {
-            kind: SolvationErrorKind::Preparation { molecule },
-            source: Some(Source::Preparation(Box::new(error))),
-        }
-    }
-
-    /// What went wrong.
-    pub fn kind(&self) -> &SolvationErrorKind {
-        &self.kind
+    pub(crate) fn preparation(molecule: usize, error: ChemistryError) -> Self {
+        Self::from(SolvationErrorKind::Preparation { molecule }).with_source(error)
     }
 
     /// Why the molecule of a [`SolvationErrorKind::Preparation`] failure
     /// cannot be prepared.
-    pub fn preparation_error(&self) -> Option<&PreparationError> {
-        match &self.source {
-            Some(Source::Preparation(error)) => Some(error),
+    pub fn preparation_error(&self) -> Option<&ChemistryError> {
+        match self.kind() {
+            SolvationErrorKind::Preparation { .. } => self
+                .0
+                .source
+                .as_deref()
+                .and_then(|source| source.downcast_ref()),
             _ => None,
         }
     }
 }
 
+/// The error of `kind`, with the message that states it and no source.
 impl From<SolvationErrorKind> for SolvationError {
     fn from(kind: SolvationErrorKind) -> Self {
-        Self { kind, source: None }
+        let message = message(&kind);
+        Self::new(kind, message)
     }
 }
 
-impl fmt::Display for SolvationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        use SolvationErrorKind as Kind;
-        match &self.kind {
-            Kind::InvalidParameters { line, column } => write!(
-                f,
-                "Cannot read the ALPB parameters at line {line}, column {column}."
-            ),
-            Kind::UnsupportedFormat { found } => write!(
-                f,
-                "The file has the format \"{found}\", not \"alpb-ff/parameters\"."
-            ),
-            Kind::UnsupportedVersion { found, supported } => write!(
-                f,
-                "The ALPB parameters have version {found}. Only version {supported} is supported."
-            ),
-            Kind::EmptyText { key } => {
-                write!(f, "\"{key}\" is empty in the ALPB parameters.")
-            }
-            Kind::InvalidAtomType { key } => write!(f, "\"{key}\" is not an ALPB atom type."),
-            Kind::OutOfRange {
-                key,
-                value,
-                minimum,
-                maximum,
-            } => write!(
-                f,
-                "\"{key}\" is {value}. It must be between {minimum} and {maximum}."
-            ),
-            Kind::ChargeModel {
-                molecule,
-                charges,
-                parameters,
-            } => write!(
-                f,
-                "The charges of molecule {molecule} come from \"{charges}\", but the ALPB parameters are \
-                 for \"{parameters}\"."
-            ),
-            Kind::Preparation { molecule } => write!(f, "Cannot prepare molecule {molecule}."),
-            Kind::MissingParameter { atom, atom_type } => write!(
-                f,
-                "The ALPB parameters have no values for {atom}, which has the type \"{atom_type}\"."
-            ),
-            Kind::MissingRadius { atom, element } => write!(
-                f,
-                "The GBSA model has no radius for {atom}, which has the element \"{}\".",
-                element.symbol()
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SolvationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match &self.source {
-            Some(Source::Reader(error)) => Some(error.as_ref()),
-            Some(Source::Preparation(error)) => Some(error.as_ref()),
-            None => None,
-        }
+/// The sentence that states `kind`.
+fn message(kind: &SolvationErrorKind) -> String {
+    use SolvationErrorKind as Kind;
+    match kind {
+        Kind::InvalidParameters { line, column } => format!("Cannot read the ALPB parameters at line {line}, column {column}."
+        ),
+        Kind::UnsupportedFormat { found } => format!("The file has the format \"{found}\", not \"alpb-ff/parameters\"."
+        ),
+        Kind::UnsupportedVersion { found, supported } => format!("The ALPB parameters have version {found}. Only version {supported} is supported."
+        ),
+        Kind::EmptyText { key } => format!("\"{key}\" is empty in the ALPB parameters."),
+        Kind::InvalidAtomType { key } => format!("\"{key}\" is not an ALPB atom type."),
+        Kind::OutOfRange {
+            key,
+            value,
+            minimum,
+            maximum,
+        } => format!("\"{key}\" is {value}. It must be between {minimum} and {maximum}."
+        ),
+        Kind::ChargeModel {
+            molecule,
+            charges,
+            parameters,
+        } => format!("The charges of molecule {molecule} come from \"{charges}\", but the ALPB parameters are \
+             for \"{parameters}\"."
+        ),
+        Kind::Preparation { molecule } => format!("Cannot prepare molecule {molecule}."),
+        Kind::MissingParameter { atom, atom_type } => format!("The ALPB parameters have no values for {atom}, which has the type \"{atom_type}\"."
+        ),
+        Kind::MissingRadius { atom, element } => format!("The GBSA model has no radius for {atom}, which has the element \"{}\".",
+            element.symbol()
+        ),
     }
 }

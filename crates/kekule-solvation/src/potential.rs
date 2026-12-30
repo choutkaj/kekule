@@ -3,10 +3,11 @@
 use std::sync::Arc;
 
 use kekule::charges::PartialCharges;
+use kekule::diagnostics::ChemistryError;
 use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
-use kekule::perception::{prepare, Perceived, PreparationError, PreparationPolicy};
+use kekule::perception::{prepare, Perceived, PreparationPolicy};
 use kekule::structure::StructureView;
 use kekule::topology::{AtomIndex, Molecule, Topology};
 use kekule::units::MolarEnergy;
@@ -206,15 +207,15 @@ impl AlpbPotential {
 
 /// The failure for two atoms, by index, at the same place.
 pub(crate) fn coincident(atoms: [usize; 2]) -> EvaluationError {
-    EvaluationError::InvalidGeometry {
-        term: TermKey::SOLVATION,
-        atoms: atoms
+    EvaluationError::invalid_geometry(
+        TermKey::SOLVATION,
+        atoms
             .map(|i| {
                 AtomIndex::new(u32::try_from(i).expect("atom positions fit the atom index width"))
             })
             .to_vec(),
-        kind: SingularGeometry::CoincidentAtoms,
-    }
+        SingularGeometry::CoincidentAtoms,
+    )
 }
 
 fn energy_from(energies: [f64; TERMS]) -> Result<Energy, EvaluationError> {
@@ -279,7 +280,7 @@ fn check_charge_model(
 
 /// The type of every atom of a molecule, in its atom order.
 fn atom_types(molecule: Molecule<'_>) -> Result<Vec<Arc<str>>, SolvationError> {
-    let preparation = |error| SolvationError::preparation(molecule.index(), error);
+    let preparation = |error: ChemistryError| SolvationError::preparation(molecule.index(), error);
     let (prepared, mut perception) =
         prepare(molecule, PreparationPolicy::default()).map_err(preparation)?;
     let options = AromaticityOptions::for_molecule(&prepared);
@@ -293,11 +294,7 @@ fn atom_types(molecule: Molecule<'_>) -> Result<Vec<Arc<str>>, SolvationError> {
             ..options
         },
     )
-    .map_err(|error| {
-        preparation(PreparationError::Perception(
-            error.mapped(molecule.atoms(), molecule.bonds()),
-        ))
-    })?;
+    .map_err(|error| preparation(error.mapped(molecule.atoms(), molecule.bonds())))?;
     let prepared = Perceived::new(&prepared, &perception).expect("the perception is of this copy");
     Ok(typing::atom_types(prepared))
 }

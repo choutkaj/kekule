@@ -7,9 +7,11 @@ use kekule::diagnostics::TopologyMismatch;
 use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::topology::AtomIndex;
+use kekule::units::MolarEnergy;
 use kekule_potentials::{
-    minimize, ComponentKey, EnergyComponent, EvaluationError, KeyError, MinimizationStatus,
-    MinimizeOptions, Potential, SingularGeometry, Sum, SumError, TermKey, Workspace, MAX_KEY_LEN,
+    minimize, ComponentKey, Energy, EnergyComponent, EvaluationError, EvaluationErrorKind,
+    MinimizationStatus, MinimizeOptions, Potential, PotentialError, PotentialErrorKind,
+    SingularGeometry, Sum, TermKey, Workspace, MAX_KEY_LEN,
 };
 
 use crate::support::{
@@ -123,37 +125,42 @@ fn prefixing_keys_decomposed_parts_by_label() {
 fn builds_reject_inconsistent_parts() {
     let structure = start();
     let topology = structure.shared_topology();
+    let kind = |error: PotentialError| error.kind().clone();
+    let empty = Sum::builder(Arc::clone(&topology)).build().unwrap_err();
+    assert_eq!(kind(empty), PotentialErrorKind::Empty);
     assert_eq!(
-        Sum::builder(Arc::clone(&topology)).build().unwrap_err(),
-        SumError::Empty
+        kind(
+            Sum::builder(Arc::clone(&topology))
+                .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
+                .with_part(key("test.bowl"), Quadratic::new(&structure, 2.0))
+                .build()
+                .unwrap_err()
+        ),
+        PotentialErrorKind::DuplicateLabel(key("test.bowl"))
     );
     assert_eq!(
-        Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
-            .with_part(key("test.bowl"), Quadratic::new(&structure, 2.0))
-            .build()
-            .unwrap_err(),
-        SumError::DuplicateLabel(key("test.bowl"))
-    );
-    assert_eq!(
-        Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.left"), Split::new(&structure))
-            .with_part(key("test.right"), Split::new(&structure))
-            .build()
-            .unwrap_err(),
-        SumError::DuplicateComponent {
+        kind(
+            Sum::builder(Arc::clone(&topology))
+                .with_part(key("test.left"), Split::new(&structure))
+                .with_part(key("test.right"), Split::new(&structure))
+                .build()
+                .unwrap_err()
+        ),
+        PotentialErrorKind::DuplicateComponent {
             key: key("test.a"),
             part: key("test.right"),
         }
     );
     // An undecomposed part's label is its component key.
     assert_eq!(
-        Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.split"), Split::new(&structure))
-            .with_part(key("test.b"), Quadratic::new(&structure, 1.0))
-            .build()
-            .unwrap_err(),
-        SumError::DuplicateComponent {
+        kind(
+            Sum::builder(Arc::clone(&topology))
+                .with_part(key("test.split"), Split::new(&structure))
+                .with_part(key("test.b"), Quadratic::new(&structure, 1.0))
+                .build()
+                .unwrap_err()
+        ),
+        PotentialErrorKind::DuplicateComponent {
             key: key("test.b"),
             part: key("test.b"),
         }
@@ -162,11 +169,13 @@ fn builds_reject_inconsistent_parts() {
     let mut repeating = Split::new(&structure);
     repeating.keys = vec![key("test.a"), key("test.a")];
     assert_eq!(
-        Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.split"), repeating)
-            .build()
-            .unwrap_err(),
-        SumError::DuplicateComponent {
+        kind(
+            Sum::builder(Arc::clone(&topology))
+                .with_part(key("test.split"), repeating)
+                .build()
+                .unwrap_err()
+        ),
+        PotentialErrorKind::DuplicateComponent {
             key: key("test.a"),
             part: key("test.split"),
         }
@@ -177,12 +186,14 @@ fn builds_reject_inconsistent_parts() {
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     assert_eq!(
-        Sum::builder(Arc::clone(&topology))
-            .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
-            .with_part(key("test.other"), Quadratic::new(&other, 1.0))
-            .build()
-            .unwrap_err(),
-        SumError::TopologyMismatch {
+        kind(
+            Sum::builder(Arc::clone(&topology))
+                .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
+                .with_part(key("test.other"), Quadratic::new(&other, 1.0))
+                .build()
+                .unwrap_err()
+        ),
+        PotentialErrorKind::PartTopologyMismatch {
             part: key("test.other")
         }
     );
@@ -196,11 +207,8 @@ fn builds_reject_inconsistent_parts() {
     let prefixed = format!("{}.test.a", long.as_str());
     let cause = ComponentKey::new(prefixed.clone()).unwrap_err();
     assert_eq!(
-        error,
-        SumError::Key {
-            part: long.clone(),
-            error: cause.clone(),
-        }
+        error.kind(),
+        &PotentialErrorKind::PrefixedKey { part: long.clone() }
     );
     assert_eq!(
         error.to_string(),
@@ -208,30 +216,61 @@ fn builds_reject_inconsistent_parts() {
     );
     let source = std::error::Error::source(&error).unwrap();
     assert_eq!(source.to_string(), cause.to_string());
-    assert!(source.downcast_ref::<KeyError>().is_some());
-    assert_eq!(cause.text(), prefixed);
+    let source = source.downcast_ref::<PotentialError>().unwrap();
+    assert_eq!(source, &cause);
+    assert_eq!(
+        cause.kind(),
+        &PotentialErrorKind::InvalidKey {
+            text: prefixed.into()
+        }
+    );
 }
 
 #[test]
 fn build_errors_are_sentences() {
-    assert_eq!(SumError::Empty.to_string(), "The sum has no parts.");
+    let structure = start();
+    let topology = structure.shared_topology();
     assert_eq!(
-        SumError::DuplicateLabel(key("test.bowl")).to_string(),
+        Sum::builder(Arc::clone(&topology))
+            .build()
+            .unwrap_err()
+            .to_string(),
+        "The sum has no parts."
+    );
+    assert_eq!(
+        Sum::builder(Arc::clone(&topology))
+            .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
+            .with_part(key("test.bowl"), Quadratic::new(&structure, 2.0))
+            .build()
+            .unwrap_err()
+            .to_string(),
         "Two parts of the sum are labeled \"test.bowl\"."
     );
-    assert_eq!(
-        SumError::TopologyMismatch {
-            part: ComponentKey::SOLVATION
-        }
-        .to_string(),
-        "The solvation part has a different topology layout."
+    let other = structure_of(
+        kekule::smiles::to_topology("CCO").unwrap(),
+        &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
     assert_eq!(
-        SumError::DuplicateComponent {
-            key: ComponentKey::VAN_DER_WAALS,
-            part: key("alpb.model"),
-        }
-        .to_string(),
+        Sum::builder(Arc::clone(&topology))
+            .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
+            .with_part(ComponentKey::SOLVATION, Quadratic::new(&other, 1.0))
+            .build()
+            .unwrap_err()
+            .to_string(),
+        "The solvation part has a different topology layout."
+    );
+    let van_der_waals = || {
+        let mut part = Split::new(&structure);
+        part.keys = vec![ComponentKey::VAN_DER_WAALS];
+        part
+    };
+    assert_eq!(
+        Sum::builder(Arc::clone(&topology))
+            .with_part(key("test.vdw"), van_der_waals())
+            .with_part(key("alpb.model"), van_der_waals())
+            .build()
+            .unwrap_err()
+            .to_string(),
         "The \"alpb.model\" part repeats the van der Waals component."
     );
 }
@@ -245,17 +284,19 @@ fn undeclared_components_fail_at_evaluation() {
     let mut hiding = Split::new(&structure);
     hiding.keys.clear();
     hiding.reported = Some(vec![key("test.a"), key("test.b")]);
-    let expected = |label: &'static str| EvaluationError::UndeclaredComponents { part: key(label) };
+    let expected =
+        |label: &'static str| EvaluationErrorKind::UndeclaredComponents { part: key(label) };
+    let kind = |error: EvaluationError| error.kind().clone();
     for (label, potential) in [("test.liar", liar), ("test.hiding", hiding)] {
         let sum = Sum::builder(structure.shared_topology())
             .with_part(key("test.bowl"), Quadratic::new(&structure, 1.0))
             .with_part(key(label), potential)
             .build()
             .unwrap();
-        assert_eq!(sum.energy(view), Err(expected(label)));
-        assert_eq!(sum.evaluate(view), Err(expected(label)));
+        assert_eq!(sum.energy(view).map_err(kind), Err(expected(label)));
+        assert_eq!(sum.evaluate(view).map_err(kind), Err(expected(label)));
         assert_eq!(
-            sum.evaluate_into(view, &mut Workspace::new()),
+            sum.evaluate_into(view, &mut Workspace::new()).map_err(kind),
             Err(expected(label))
         );
     }
@@ -359,11 +400,11 @@ fn the_first_failing_part_fails_the_sum() {
     let structure = start();
     let view = structure.as_structure_view();
     let atom = AtomIndex::new(0);
-    let singular = EvaluationError::InvalidGeometry {
-        term: TermKey::new("test.wall").unwrap(),
-        atoms: vec![atom],
-        kind: SingularGeometry::CoincidentAtoms,
-    };
+    let singular = EvaluationError::invalid_geometry(
+        TermKey::new("test.wall").unwrap(),
+        vec![atom],
+        SingularGeometry::CoincidentAtoms,
+    );
     let failing = |error: &EvaluationError| Failing {
         topology: structure.shared_topology(),
         error: error.clone(),
@@ -373,7 +414,7 @@ fn the_first_failing_part_fails_the_sum() {
         .with_part(key("test.first"), failing(&singular))
         .with_part(
             key("test.second"),
-            failing(&EvaluationError::NonFiniteEnergy),
+            failing(&Energy::new(MolarEnergy::from_kj_per_mol(f64::NAN)).unwrap_err()),
         )
         .build()
         .unwrap();
@@ -388,12 +429,17 @@ fn the_first_failing_part_fails_the_sum() {
         kekule::smiles::to_topology("CCO").unwrap(),
         &[[0.0; 3], [0.1, 0.0, 0.0], [0.2, 0.0, 0.0]],
     );
-    let mismatch = Err(EvaluationError::TopologyMismatch(
+    let mismatch = Err(EvaluationErrorKind::TopologyMismatch(
         TopologyMismatch::Structure,
     ));
-    assert_eq!(sum.energy(other.as_structure_view()), mismatch.clone());
+    let kind = |error: EvaluationError| error.kind().clone();
     assert_eq!(
-        sum.evaluate_into(other.as_structure_view(), &mut Workspace::new()),
+        sum.energy(other.as_structure_view()).map_err(kind),
+        mismatch.clone()
+    );
+    assert_eq!(
+        sum.evaluate_into(other.as_structure_view(), &mut Workspace::new())
+            .map_err(kind),
         mismatch
     );
 }

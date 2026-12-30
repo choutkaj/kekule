@@ -1,10 +1,11 @@
+use crate::diagnostics::EditError;
 use std::sync::Arc;
 
 use crate::math::Point3;
 use crate::topology::{AtomIndex, Topology};
 
 use super::geometry_validation::check_atom_count;
-use super::{Geometry, Structure, StructureError};
+use super::{Geometry, Structure};
 
 pub(crate) mod sealed {
     /// Restricts [`super::AsStructureView`] to Kekule's structure owners and views.
@@ -70,12 +71,9 @@ impl<'a> StructureView<'a> {
     ///
     /// # Errors
     ///
-    /// [`StructureError::Positions`] when the geometry has another atom
+    /// [`EditErrorKind::LengthMismatch`](crate::diagnostics::EditErrorKind::LengthMismatch) when the geometry has another atom
     /// count than `topology`.
-    pub fn new(
-        topology: &'a Arc<Topology>,
-        geometry: &'a Geometry,
-    ) -> Result<Self, StructureError> {
+    pub fn new(topology: &'a Arc<Topology>, geometry: &'a Geometry) -> Result<Self, EditError> {
         check_atom_count(geometry.atom_count(), topology)?;
         Ok(Self { topology, geometry })
     }

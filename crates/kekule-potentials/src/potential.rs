@@ -18,6 +18,7 @@ use kekule::structure::StructureView;
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::MolarEnergy;
 
+use crate::error::error_type;
 use crate::key::{ComponentKey, TermKey};
 use crate::workspace::{check_gradient, Workspace};
 
@@ -132,7 +133,7 @@ pub trait Potential: Send + Sync {
     ///
     /// # Errors
     ///
-    /// [`EvaluationError::InvalidGeometry`] for singular coordinates, and
+    /// [`EvaluationErrorKind::InvalidGeometry`] for singular coordinates, and
     /// any other [`EvaluationError`] of the backend.
     fn compute(
         &self,
@@ -206,11 +207,11 @@ pub trait Potential: Send + Sync {
     /// # Errors
     ///
     /// - As [`check_structure`].
-    /// - [`EvaluationError::Cancelled`] once the run's cancellation is
+    /// - [`EvaluationErrorKind::Cancelled`] once the run's cancellation is
     ///   requested.
     /// - Any error of [`Self::compute`].
-    /// - [`EvaluationError::GradientCountMismatch`] or
-    ///   [`EvaluationError::NonFiniteGradient`] if the potential wrote no
+    /// - [`EvaluationErrorKind::LengthMismatch`] or
+    ///   [`EvaluationErrorKind::NonFiniteGradient`] if the potential wrote no
     ///   finite gradient of one vector per atom.
     fn evaluate_into_with(
         &self,
@@ -235,20 +236,23 @@ pub trait Potential: Send + Sync {
 ///
 /// # Errors
 ///
-/// [`EvaluationError::TopologyMismatch`] for a view of another layout,
+/// [`EvaluationErrorKind::TopologyMismatch`] for a view of another layout,
 /// including one of an independently equal topology, and
-/// [`EvaluationError::UnsupportedPeriodicCell`] for a view with a cell.
+/// [`EvaluationErrorKind::UnsupportedPeriodicCell`] for a view with a cell.
 pub fn check_structure(
     topology: &Topology,
     structure: StructureView<'_>,
 ) -> Result<(), EvaluationError> {
     if !topology.shares_layout(structure.topology()) {
-        return Err(EvaluationError::TopologyMismatch(
+        return Err(EvaluationError::topology_mismatch(
             TopologyMismatch::Structure,
         ));
     }
     if structure.cell().is_some() {
-        return Err(EvaluationError::UnsupportedPeriodicCell);
+        return Err(EvaluationError::new(
+            EvaluationErrorKind::UnsupportedPeriodicCell,
+            "The potential does not support periodic cells.",
+        ));
     }
     Ok(())
 }
@@ -319,10 +323,10 @@ impl Energy {
     ///
     /// # Errors
     ///
-    /// [`EvaluationError::NonFiniteEnergy`] if `total` is not finite.
+    /// [`EvaluationErrorKind::NonFiniteEnergy`] if `total` is not finite.
     pub fn new(total: MolarEnergy) -> Result<Self, EvaluationError> {
         if !total.is_finite() {
-            return Err(EvaluationError::NonFiniteEnergy);
+            return Err(EvaluationError::non_finite_energy());
         }
         Ok(Self {
             total,
@@ -334,8 +338,8 @@ impl Energy {
     ///
     /// # Errors
     ///
-    /// [`EvaluationError::NonFiniteEnergy`] if a component or the total is not
-    /// finite, and [`EvaluationError::DuplicateComponent`] if a key repeats.
+    /// [`EvaluationErrorKind::NonFiniteEnergy`] if a component or the total is not
+    /// finite, and [`EvaluationErrorKind::DuplicateComponent`] if a key repeats.
     pub fn from_components(
         components: impl IntoIterator<Item = EnergyComponent>,
     ) -> Result<Self, EvaluationError> {
@@ -344,16 +348,20 @@ impl Energy {
         let mut checked: Vec<EnergyComponent> = Vec::with_capacity(components.size_hint().0);
         for EnergyComponent { key, energy } in components {
             if !energy.is_finite() {
-                return Err(EvaluationError::NonFiniteEnergy);
+                return Err(EvaluationError::non_finite_energy());
             }
             if checked.iter().any(|c| c.key == key) {
-                return Err(EvaluationError::DuplicateComponent(key));
+                let message = format!("The energy decomposition repeats the {key} component.");
+                return Err(EvaluationError::new(
+                    EvaluationErrorKind::DuplicateComponent(key),
+                    message,
+                ));
             }
             total += energy.as_kj_per_mol();
             checked.push(EnergyComponent { key, energy });
         }
         if !total.is_finite() {
-            return Err(EvaluationError::NonFiniteEnergy);
+            return Err(EvaluationError::non_finite_energy());
         }
         Ok(Self {
             total: MolarEnergy::from_kj_per_mol(total),
@@ -495,9 +503,17 @@ impl fmt::Display for SingularGeometry {
     }
 }
 
-/// A failed energy or gradient evaluation.
-#[derive(Debug, Clone)]
-pub enum EvaluationError {
+error_type!(
+    /// A failed energy or gradient evaluation.
+    /// [`kind`](EvaluationError::kind) classifies what a caller can act on,
+    /// the `Display` text is the message, and `source()` is the typed cause.
+    EvaluationError,
+    EvaluationErrorKind
+);
+
+/// What failed in an evaluation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EvaluationErrorKind {
     /// The evaluated view ([`TopologyMismatch::Structure`]) does not share the
     /// potential's topology layout.
     TopologyMismatch(TopologyMismatch),
@@ -526,115 +542,76 @@ pub enum EvaluationError {
     /// The potential produced a number of
     /// [`Countable::Gradient`](kekule::diagnostics::Countable::Gradient)s other than
     /// the structure's atom count.
-    GradientCountMismatch(LengthMismatch),
+    LengthMismatch(LengthMismatch),
     /// The potential produced a non-finite gradient.
     NonFiniteGradient {
         /// The atom whose gradient is not finite.
         atom: AtomIndex,
     },
     /// The cancellation of the run given to
-    /// [`Potential::evaluate_into_with`] stopped the evaluation.
-    Cancelled(Cancelled),
+    /// [`Potential::evaluate_into_with`] stopped the evaluation; the source
+    /// is the [`Cancelled`] value.
+    Cancelled,
     /// A backend reported a non-geometric failure; see the source.
-    Backend(Arc<dyn std::error::Error + Send + Sync>),
+    Backend,
 }
 
-impl PartialEq for EvaluationError {
-    /// Backend failures compare equal when their messages are equal.
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::UnsupportedPeriodicCell, Self::UnsupportedPeriodicCell)
-            | (Self::Cancelled(_), Self::Cancelled(_))
-            | (Self::NonFiniteEnergy, Self::NonFiniteEnergy) => true,
-            (Self::TopologyMismatch(subject), Self::TopologyMismatch(other)) => subject == other,
-            (
-                Self::InvalidGeometry { term, atoms, kind },
-                Self::InvalidGeometry {
-                    term: other_term,
-                    atoms: other_atoms,
-                    kind: other_kind,
-                },
-            ) => term == other_term && atoms == other_atoms && kind == other_kind,
-            (Self::DuplicateComponent(key), Self::DuplicateComponent(other)) => key == other,
-            (Self::UndeclaredComponents { part }, Self::UndeclaredComponents { part: other }) => {
-                part == other
-            }
-            (Self::GradientCountMismatch(mismatch), Self::GradientCountMismatch(other)) => {
-                mismatch == other
-            }
-            (Self::NonFiniteGradient { atom }, Self::NonFiniteGradient { atom: other }) => {
-                atom == other
-            }
-            (Self::Backend(error), Self::Backend(other)) => {
-                Arc::ptr_eq(error, other) || error.to_string() == other.to_string()
-            }
-            _ => false,
-        }
-    }
-}
+impl Eq for EvaluationError {}
 
 impl EvaluationError {
-    /// A backend failure caused by `error`.
+    /// A backend failure caused by `error`, which becomes the source.
     pub fn backend(error: impl std::error::Error + Send + Sync + 'static) -> Self {
-        Self::Backend(Arc::new(error))
+        Self::new(
+            EvaluationErrorKind::Backend,
+            "The potential backend failed.",
+        )
+        .with_source(error)
+    }
+
+    /// The `term` of `atoms` is undefined at the evaluated coordinates, for
+    /// the reason `kind`.
+    pub fn invalid_geometry(term: TermKey, atoms: Vec<AtomIndex>, kind: SingularGeometry) -> Self {
+        let mut message = format!("The {term} of ");
+        for (index, atom) in atoms.iter().enumerate() {
+            if index + 1 == atoms.len() && index != 0 {
+                message.push_str(" and ");
+            } else if index != 0 {
+                message.push_str(", ");
+            }
+            message.push_str(&atom.to_string());
+        }
+        message.push_str(&format!(" has {kind}."));
+        Self::new(
+            EvaluationErrorKind::InvalidGeometry { term, atoms, kind },
+            message,
+        )
     }
 
     /// Whether the failure is caused only by the evaluated coordinates.
-    pub const fn is_invalid_geometry(&self) -> bool {
-        matches!(self, Self::InvalidGeometry { .. })
+    pub fn is_invalid_geometry(&self) -> bool {
+        matches!(self.kind(), EvaluationErrorKind::InvalidGeometry { .. })
     }
-}
 
-impl fmt::Display for EvaluationError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
-            Self::UnsupportedPeriodicCell => {
-                f.write_str("The potential does not support periodic cells.")
-            }
-            Self::InvalidGeometry { term, atoms, kind } => {
-                write!(f, "The {term} of ")?;
-                for (index, atom) in atoms.iter().enumerate() {
-                    if index + 1 == atoms.len() && index != 0 {
-                        f.write_str(" and ")?;
-                    } else if index != 0 {
-                        f.write_str(", ")?;
-                    }
-                    write!(f, "{atom}")?;
-                }
-                write!(f, " has {kind}.")
-            }
-            Self::NonFiniteEnergy => f.write_str("The potential energy is not finite."),
-            Self::DuplicateComponent(key) => {
-                write!(f, "The energy decomposition repeats the {key} component.")
-            }
-            Self::UndeclaredComponents { part } => write!(
-                f,
-                "The {part} part returned energy components other than the ones it declares."
-            ),
-            Self::GradientCountMismatch(mismatch) => mismatch.fmt(f),
-            Self::NonFiniteGradient { atom } => {
-                write!(f, "The gradient on {atom} is not finite.")
-            }
-            Self::Cancelled(_) => f.write_str("The evaluation stopped."),
-            Self::Backend(_) => f.write_str("The potential backend failed."),
-        }
+    /// The potential produced a non-finite energy.
+    pub(crate) fn non_finite_energy() -> Self {
+        Self::new(
+            EvaluationErrorKind::NonFiniteEnergy,
+            "The potential energy is not finite.",
+        )
     }
-}
 
-impl std::error::Error for EvaluationError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Cancelled(cancelled) => Some(cancelled),
-            Self::Backend(error) => Some(error.as_ref()),
-            _ => None,
-        }
+    /// The evaluated view does not share the potential's topology layout.
+    pub(crate) fn topology_mismatch(mismatch: TopologyMismatch) -> Self {
+        Self::new(
+            EvaluationErrorKind::TopologyMismatch(mismatch),
+            mismatch.to_string(),
+        )
     }
 }
 
 impl From<Cancelled> for EvaluationError {
     fn from(cancelled: Cancelled) -> Self {
-        Self::Cancelled(cancelled)
+        Self::new(EvaluationErrorKind::Cancelled, "The evaluation stopped.").with_source(cancelled)
     }
 }
 
@@ -654,10 +631,10 @@ impl ComponentEvaluation {
     ///
     /// # Errors
     ///
-    /// - [`EvaluationError::NonFiniteEnergy`] if `energy` is not finite.
-    /// - [`EvaluationError::GradientCountMismatch`] if `gradient` does not
+    /// - [`EvaluationErrorKind::NonFiniteEnergy`] if `energy` is not finite.
+    /// - [`EvaluationErrorKind::LengthMismatch`] if `gradient` does not
     ///   have one vector per atom of `structure`.
-    /// - [`EvaluationError::NonFiniteGradient`] naming the first atom whose
+    /// - [`EvaluationErrorKind::NonFiniteGradient`] naming the first atom whose
     ///   gradient is not finite.
     pub fn new(
         structure: StructureView<'_>,
@@ -666,7 +643,7 @@ impl ComponentEvaluation {
         gradient: Vec<Vector3>,
     ) -> Result<Self, EvaluationError> {
         if !energy.is_finite() {
-            return Err(EvaluationError::NonFiniteEnergy);
+            return Err(EvaluationError::non_finite_energy());
         }
         check_gradient(structure, &gradient)?;
         Ok(Self {
@@ -692,6 +669,3 @@ impl ComponentEvaluation {
         &self.gradient
     }
 }
-
-#[cfg(test)]
-mod tests;

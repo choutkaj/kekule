@@ -3,11 +3,12 @@
 
 use std::sync::Arc;
 
-use kekule::diagnostics::{Countable, LengthMismatch};
+use crate::support::{dense_array_failure, edit_result};
+use kekule::diagnostics::{Countable, EditErrorKind, LengthMismatch};
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::structure::{DenseArrayError, Positions, Structure, StructureError, StructureSet};
+use kekule::structure::{Positions, Structure, StructureSet};
 use kekule::topology::TopologyEditor;
 use kekule::topology::{AtomIndex, AtomSelection};
 
@@ -46,9 +47,9 @@ fn geometry_editor_preserves_dimensions_and_validated_values() {
             .is_err());
         assert_eq!(member.properties(), &properties);
         assert_eq!(
-            member.set_positions(&[Point3::origin(); 3]),
-            Err(StructureError::Positions(Box::new(
-                DenseArrayError::CountMismatch(LengthMismatch::new(Countable::Row, 2, 3))
+            edit_result(member.set_positions(&[Point3::origin(); 3])),
+            Err(dense_array_failure(EditErrorKind::LengthMismatch(
+                LengthMismatch::new(Countable::Row, 2, 3)
             )))
         );
         assert_eq!(member.positions().len(), 2);

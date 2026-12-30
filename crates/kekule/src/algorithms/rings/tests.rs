@@ -1,5 +1,6 @@
 use super::*;
-use crate::failure::{Cancellation, LimitExceeded, Resource};
+use crate::diagnostics::ChemistryErrorKind;
+use crate::diagnostics::{Cancellation, LimitExceeded, Resource};
 use crate::topology::TopologyEditor;
 
 // Independent small-graph oracle: enumerate edge subsets, then recognize a
@@ -210,10 +211,7 @@ fn ring_limits_bound_compact_storage_after_deletions() {
     ] {
         assert_eq!(
             perceive_rings(&molecule, &mut perception, options),
-            Err(PerceptionError::limit(
-                PerceptionStep::Rings,
-                LimitExceeded::new(resource, limit, observed)
-            ))
+            Err(PerceptionStep::Rings.limit(LimitExceeded::new(resource, limit, observed)))
         );
         assert_eq!(perception, previous);
     }
@@ -634,8 +632,8 @@ fn pruning_and_symmetrization_charge_comparison_work() {
     };
     let mut tracker = RingWorkTracker::new(options, 0, 0, None).unwrap();
     assert!(matches!(
-        remove_extra_rings(rings.clone(), 60, &mut tracker).map_err(|error| error.kind()),
-        Err(PerceptionErrorKind::LimitExceeded(limit)) if limit.resource() == Resource::Work
+        remove_extra_rings(rings.clone(), 60, &mut tracker).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::Limit(limit)) if limit.resource() == Resource::Work
     ));
     let mut tracker = RingWorkTracker::new(options, 0, 0, None).unwrap();
     let extra = Ring {
@@ -643,8 +641,8 @@ fn pruning_and_symmetrization_charge_comparison_work() {
         bonds: vec![BondIndex::new(0), BondIndex::new(3), BondIndex::new(6)],
     };
     assert!(matches!(
-        symmetrize_ring_set(rings, vec![extra], 60, &mut tracker).map_err(|error| error.kind()),
-        Err(PerceptionErrorKind::LimitExceeded(limit)) if limit.resource() == Resource::Work
+        symmetrize_ring_set(rings, vec![extra], 60, &mut tracker).map_err(|error| error.kind().clone()),
+        Err(ChemistryErrorKind::Limit(limit)) if limit.resource() == Resource::Work
     ));
 }
 
@@ -676,7 +674,7 @@ fn work_polls_cancellation_once_per_stride() {
     // One charge spanning a stride boundary polls once.
     assert_eq!(
         tracker.add_work(RingWorkTracker::WORK_PER_POLL),
-        Err(PerceptionError::cancelled(PerceptionStep::Rings))
+        Err(PerceptionStep::Rings.cancelled())
     );
     assert_eq!(polls.load(Ordering::Relaxed), 2);
 }
@@ -702,10 +700,7 @@ fn search_and_recovery_charge_setup_before_visiting_paths() {
     let mut tracker = tracker_with_budget(1);
     assert_eq!(
         smallest_rings_bfs(AtomIndex::new(0), &active, &BTreeSet::new(), &mut tracker),
-        Err(PerceptionError::limit(
-            PerceptionStep::Rings,
-            LimitExceeded::new(Resource::Work, 1, 2)
-        ))
+        Err(PerceptionStep::Rings.limit(LimitExceeded::new(Resource::Work, 1, 2)))
     );
     assert_eq!(tracker.path_expansions, 1);
 
@@ -731,10 +726,7 @@ fn search_and_recovery_charge_setup_before_visiting_paths() {
             &mut invariants,
             &mut tracker,
         ),
-        Err(PerceptionError::limit(
-            PerceptionStep::Rings,
-            LimitExceeded::new(Resource::Work, 1, 2)
-        ))
+        Err(PerceptionStep::Rings.limit(LimitExceeded::new(Resource::Work, 1, 2)))
     );
     assert_eq!(tracker.path_expansions, 0);
     assert!(candidates.is_empty());
@@ -772,10 +764,7 @@ fn search_and_recovery_charge_setup_before_visiting_paths() {
             &mut discovered,
             &mut tracker,
         ),
-        Err(PerceptionError::limit(
-            PerceptionStep::Rings,
-            LimitExceeded::new(Resource::Work, 2, 3)
-        ))
+        Err(PerceptionStep::Rings.limit(LimitExceeded::new(Resource::Work, 2, 3)))
     );
     assert_eq!(tracker.path_expansions, 0);
 }

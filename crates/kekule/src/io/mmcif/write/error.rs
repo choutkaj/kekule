@@ -3,8 +3,8 @@ use crate::provenance::EntityKind;
 use std::fmt;
 
 use crate::diagnostics::{
-    bond_order_name, unrepresentable_state, AtomField, Capitalized, CellReason, DiagnosticKind,
-    GeometryField, LengthMismatch, Signed,
+    bond_order_name, unrepresentable_state, AtomField, CellReason, DiagnosticKind, GeometryField,
+    LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
 use crate::topology::{AtomIndex, BondIndex, MoleculeClass};
@@ -306,7 +306,7 @@ impl fmt::Display for MmcifWriteErrorKind {
                 "The entity classifications name molecule {molecule}. The structure has no such molecule."
             ),
             Self::MissingResidue(atom) => {
-                write!(f, "{} is in no residue.", Capitalized(atom))
+                write!(f, "Atom {} is in no residue.", atom.index())
             }
             Self::InconsistentSourceAtom { atom, field } => write!(
                 f,
@@ -314,8 +314,8 @@ impl fmt::Display for MmcifWriteErrorKind {
             ),
             Self::DuplicateAtomIdentity(atom) => write!(
                 f,
-                "{} repeats the identity of another atom of its residue.",
-                Capitalized(atom)
+                "Atom {} repeats the identity of another atom of its residue.",
+                atom.index()
             ),
             Self::UnknownAtomProvenance(atom) => write!(
                 f,
@@ -328,8 +328,8 @@ impl fmt::Display for MmcifWriteErrorKind {
             ),
             Self::FormalChargeOutOfRange { atom, charge } => write!(
                 f,
-                "{} has formal charge {charge}, outside mmCIF's range of -8 to 8.",
-                Capitalized(atom)
+                "Atom {} has formal charge {charge}, outside mmCIF's range of -8 to 8.",
+                atom.index()
             ),
             Self::UnsupportedStereo(molecule) => write!(
                 f,
@@ -342,8 +342,8 @@ impl fmt::Display for MmcifWriteErrorKind {
             ),
             Self::ChargeNotReadBack { atom, charge, read } => write!(
                 f,
-                "{} has charge {}. An mmCIF reader gives it {}.",
-                Capitalized(atom),
+                "Atom {} has charge {}. An mmCIF reader gives it {}.",
+                atom.index(),
                 Signed(*charge),
                 Signed(*read)
             ),
@@ -351,20 +351,20 @@ impl fmt::Display for MmcifWriteErrorKind {
                 atoms: [left, right],
             } => write!(
                 f,
-                "{} and {right} are not bonded, but the component dictionary bonds them.",
-                Capitalized(left)
+                "Atom {} and {right} are not bonded, but the component dictionary bonds them.",
+                left.index()
             ),
             Self::InferredBond {
                 atoms: [left, right],
             } => write!(
                 f,
-                "{} and {right} are not bonded, but a reader bonds them from their distance.",
-                Capitalized(left)
+                "Atom {} and {right} are not bonded, but a reader bonds them from their distance.",
+                left.index()
             ),
             Self::AmbiguousConnectionSelector(atom) => write!(
                 f,
-                "{} has no unique _struct_conn selector.",
-                Capitalized(atom)
+                "Atom {} has no unique _struct_conn selector.",
+                atom.index()
             ),
             Self::UnsupportedTextValue { item } => {
                 write!(f, "A value of {item} does not fit one mmCIF token.")

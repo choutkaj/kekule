@@ -2,13 +2,13 @@
 //! measured on external molecules by `tools/tautomer-reference`.
 use std::collections::BTreeSet;
 
-use kekule::diagnostics::Cancellation;
+use kekule::diagnostics::{Cancellation, ChemistryErrorKind};
 use kekule::parallel::Run;
 use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::tautomers::{
     canonical_tautomer, enumerate_tautomers, enumerate_tautomers_with, TautomerCompletion,
-    TautomerError, TautomerOptions, TautomerSet, TautomerTransform,
+    TautomerOptions, TautomerSet, TautomerTransform,
 };
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
@@ -351,7 +351,7 @@ fn an_atom_the_molecule_lacks_is_reported() {
         ..TautomerOptions::default()
     };
     let error = enumerate_tautomers(&parse("CC"), &options).unwrap_err();
-    assert!(matches!(error, TautomerError::InvalidAtom(id) if id == atom(9)));
+    assert!(matches!(error.kind(), ChemistryErrorKind::MissingAtom(id) if *id == atom(9)));
     assert_eq!(
         error.to_string(),
         "Cannot restrict tautomers to or from atom 9. The molecule does not have it."
@@ -379,7 +379,7 @@ fn limits_and_cancellation_stop_the_enumeration() {
     let cancellation = Cancellation::new(|| true);
     let run = Run::default().with_cancellation(&cancellation);
     let error = enumerate_tautomers_with(&input, &TautomerOptions::default(), run).unwrap_err();
-    assert!(matches!(error, TautomerError::Cancelled(_)));
+    assert!(matches!(error.kind(), ChemistryErrorKind::Cancelled));
 }
 
 #[test]

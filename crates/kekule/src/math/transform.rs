@@ -1,8 +1,7 @@
 //! Validated rigid transforms.
 
-use std::fmt;
-
 use super::{Matrix3, Point3, Vector3};
+use crate::diagnostics::GeometryError;
 
 /// A validated rotation and translation: a point is rotated about the
 /// origin, then translated.
@@ -55,12 +54,13 @@ impl RigidTransform {
     ///
     /// # Errors
     ///
-    /// [`RigidTransformError::NonFinite`] when a component is not finite, and
-    /// [`RigidTransformError::NonRigidRotation`] when `rotation` is not a
+    /// A [`GeometryError`] of kind [`NonFinite`](Kind::NonFinite) when a
+    /// component is not finite, and of kind
+    /// [`NonRigidRotation`](Kind::NonRigidRotation) when `rotation` is not a
     /// proper rotation.
-    pub fn new(rotation: Matrix3, translation: Vector3) -> Result<Self, RigidTransformError> {
+    pub fn new(rotation: Matrix3, translation: Vector3) -> Result<Self, GeometryError> {
         if !rotation.is_finite() || !translation.is_finite() {
-            return Err(RigidTransformError::NonFinite);
+            return Err(GeometryError::non_finite_transform());
         }
         let gram = rotation.transpose().multiply(rotation);
         let [a, b, c] = gram.columns();
@@ -76,7 +76,7 @@ impl RigidTransform {
             && (c.z - 1.0).abs() <= tolerance
             && (rotation.determinant() - 1.0).abs() <= tolerance;
         if !orthonormal {
-            return Err(RigidTransformError::NonRigidRotation);
+            return Err(GeometryError::non_rigid_rotation());
         }
         Ok(Self {
             rotation,
@@ -92,8 +92,9 @@ impl RigidTransform {
     ///
     /// # Errors
     ///
-    /// [`RigidTransformError::NonFinite`] when the translation overflows.
-    pub fn compose(self, first: Self) -> Result<Self, RigidTransformError> {
+    /// A [`GeometryError`] of kind [`NonFinite`](Kind::NonFinite) when the
+    /// translation overflows.
+    pub fn compose(self, first: Self) -> Result<Self, GeometryError> {
         Self::new(
             self.rotation.multiply(first.rotation).nearest_rotation(),
             self.rotation.transform_vector(first.translation) + self.translation,
@@ -105,8 +106,9 @@ impl RigidTransform {
     ///
     /// # Errors
     ///
-    /// [`RigidTransformError::NonFinite`] when the translation overflows.
-    pub fn inverse(self) -> Result<Self, RigidTransformError> {
+    /// A [`GeometryError`] of kind [`NonFinite`](Kind::NonFinite) when the
+    /// translation overflows.
+    pub fn inverse(self) -> Result<Self, GeometryError> {
         let rotation = self.rotation.nearest_rotation().transpose();
         Self::new(
             rotation,
@@ -148,24 +150,5 @@ impl Default for RigidTransform {
     }
 }
 
-/// A rotation and translation do not form a proper rigid transform.
-#[derive(Debug, Clone, PartialEq)]
-pub enum RigidTransformError {
-    /// A rotation or translation component is not finite.
-    NonFinite,
-    /// The rotation matrix is not orthonormal with determinant +1.
-    NonRigidRotation,
-}
-
-impl fmt::Display for RigidTransformError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NonFinite => formatter.write_str("The rotation or translation is not finite."),
-            Self::NonRigidRotation => {
-                formatter.write_str("The rotation matrix is not orthonormal with determinant +1.")
-            }
-        }
-    }
-}
-
-impl std::error::Error for RigidTransformError {}
+#[cfg(doc)]
+use crate::diagnostics::GeometryErrorKind as Kind;
