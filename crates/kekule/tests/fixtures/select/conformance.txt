@@ -45,8 +45,8 @@
 1AKE	occupancy >= 1 and resid 1	0-7,1656-1663
 1AKE	bfactor <= 10	870,1291,1320
 1AKE	index >= 3800 or index <= 2	0-2,3800-3803
-1AKE	instance 0 2	0-1655,3312-3368
-1AKE	definition 1	3312-3425
+1AKE	molecule 0 2	0-1655,3312-3368
+1AKE	unique_molecule 1	3312-3425
 1AKE	molclass protein small_molecule	0-3425
 1AKE	bymolecule (index 0)	0-1655
 1AKE	same molecule as resname AP5	3312-3425

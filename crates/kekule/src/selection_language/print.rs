@@ -149,8 +149,8 @@ pub(crate) fn field_name(formatter: &mut fmt::Formatter<'_>, field: &Field) -> f
         Field::Chain => "chain",
         Field::LabelChain => "label_chain",
         Field::MolClass => "molclass",
-        Field::Molecule => "instance",
-        Field::UniqueMolecule => "definition",
+        Field::Molecule => "molecule",
+        Field::UniqueMolecule => "unique_molecule",
     })
 }
 

@@ -96,8 +96,8 @@ of a MOL/SDF synthetic hierarchy, matches on its label identifier. The
 | `chain` | Author chain ID, else label chain ID | `chain A B` |
 | `label_chain` | Label chain ID | `label_chain C` |
 | `molclass` | Molecule class | `molclass small_molecule` |
-| `instance` | Molecule position: molecules are the connected components, ordered by their first atom | `instance 0 3` |
-| `definition` | Unique-molecule class: molecules with equal atoms, bonds, and stereo in atom order, numbered in the order of their first molecules | `definition 1` |
+| `molecule` | Molecule position: molecules are the connected components, ordered by their first atom | `molecule 0 3` |
+| `unique_molecule` | Unique-molecule class: molecules with equal atoms, bonds, and stereo in atom order, numbered in the order of their first molecules | `unique_molecule 1` |
 | `aromatic` | Aromatic atoms (perception required) | `aromatic` |
 | `ring` | Ring atoms (perception required) | `ring and element N` |
 | `smarts` | Atoms of any match of a SMARTS query (perception required) | `smarts "[OX2H]"` |
