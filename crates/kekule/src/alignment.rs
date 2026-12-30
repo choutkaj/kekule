@@ -96,6 +96,7 @@ mod scope;
 mod symmetry;
 
 pub use collection::{AlignedRmsdOptions, AlignmentReference, SuperpositionReport};
+pub(crate) use collection::{Kernel, Measured};
 pub use correspondence::{
     AmbiguousLabel, AtomCorrespondence, AtomLabel, CorrespondenceSide, LabelCorrespondence,
     LabelScheme, SequenceCorrespondence,

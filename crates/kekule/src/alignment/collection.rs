@@ -11,8 +11,8 @@ use super::scope::sealed::{self, Token};
 use super::scope::Superpose;
 use super::{
     best_kabsch, best_measure, check_fit_count, check_measurement_count, AlignmentError,
-    AlignmentOptions, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy, RigidAlignment,
-    Weighting,
+    AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights, Pairs, PeriodicPolicy,
+    RigidAlignment, Weighting,
 };
 
 /// The reference of a collection-wide fit or RMSD.
@@ -149,34 +149,157 @@ fn fit_items<'a>(
 /// of a fit over one pairing, or RMSD over one pairing after a fit over
 /// another.
 #[derive(Clone, Copy)]
-pub(super) enum Measured<'a, 'w> {
+pub(crate) enum Measured<'a, 'w> {
     Direct(FitAtoms<'a>, AlignmentOptions<'w>),
     Fitted(FitAtoms<'a>, AlignmentOptions<'w>),
     Aligned(FitAtoms<'a>, FitAtoms<'a>, AlignedRmsdOptions<'w>),
 }
 
-/// An RMSD to one reference, validated once and measured for many items.
-enum Measurement<'r, 'w> {
+impl<'a, 'w> Measured<'a, 'w> {
+    /// The pairings [`Self::kernel`] takes pair sets for, in order: the one
+    /// pairing, or the fit's and then the measurement's.
+    pub(crate) fn pairings(self) -> Vec<FitAtoms<'a>> {
+        match self {
+            Self::Direct(atoms, _) | Self::Fitted(atoms, _) => vec![atoms],
+            Self::Aligned(fit, measurement, _) => vec![fit, measurement],
+        }
+    }
+
+    /// Checks the pair counts and weights and takes `sets`, one per pairing
+    /// of [`Self::pairings`] in its order.
+    pub(crate) fn kernel<S>(
+        self,
+        sets: impl IntoIterator<Item = S>,
+    ) -> Result<Kernel<'w, S>, AlignmentError> {
+        let mut sets = sets.into_iter();
+        let mut next = || sets.next().expect("a set of pairs per pairing");
+        Ok(match self {
+            Self::Direct(atoms, options) => {
+                let sets = next();
+                check_measurement_count(atoms.pair_count())?;
+                Kernel {
+                    kind: KernelKind::Direct {
+                        sets,
+                        weights: NormalizedWeights::new(options.weighting, atoms.pair_count())?,
+                    },
+                    policy: options.periodic_policy,
+                }
+            }
+            Self::Fitted(atoms, options) => {
+                let sets = next();
+                check_fit_count(atoms.pair_count())?;
+                Kernel {
+                    kind: KernelKind::Fitted {
+                        sets,
+                        weights: NormalizedWeights::new(options.weighting, atoms.pair_count())?,
+                    },
+                    policy: options.periodic_policy,
+                }
+            }
+            Self::Aligned(fit, measurement, options) => {
+                let (fit_sets, measurement_sets) = (next(), next());
+                check_fit_count(fit.pair_count())?;
+                check_measurement_count(measurement.pair_count())?;
+                Kernel {
+                    kind: KernelKind::Aligned {
+                        fit_sets,
+                        fit_weights: NormalizedWeights::new(
+                            options.fit.weighting,
+                            fit.pair_count(),
+                        )?,
+                        measurement_sets,
+                        measurement_weights: NormalizedWeights::new(
+                            options.measurement_weighting,
+                            measurement.pair_count(),
+                        )?,
+                    },
+                    policy: options.fit.periodic_policy,
+                }
+            }
+        })
+    }
+}
+
+/// A [`Measured`] RMSD with its pair sets and weights checked, measured for
+/// many pairs of coordinates.
+pub(crate) struct Kernel<'w, S> {
+    kind: KernelKind<'w, S>,
+    policy: PeriodicPolicy,
+}
+
+enum KernelKind<'w, S> {
     Direct {
-        reference: StructureView<'r>,
-        sets: Vec<Pairs>,
+        sets: S,
         weights: NormalizedWeights<'w>,
-        policy: PeriodicPolicy,
     },
     Fitted {
-        reference: StructureView<'r>,
-        sets: Vec<Pairs>,
+        sets: S,
         weights: NormalizedWeights<'w>,
-        policy: PeriodicPolicy,
     },
     Aligned {
-        reference: StructureView<'r>,
-        fit_sets: Vec<Pairs>,
+        fit_sets: S,
         fit_weights: NormalizedWeights<'w>,
-        measurement_sets: Vec<Pairs>,
+        measurement_sets: S,
         measurement_weights: NormalizedWeights<'w>,
-        policy: PeriodicPolicy,
     },
+}
+
+impl<S: AsRef<[Pairs]>> Kernel<'_, S> {
+    /// The RMSD of `moving` to `reference`.
+    pub(crate) fn measure<'m, 'r>(
+        &self,
+        moving: impl Into<Coordinates<'m>>,
+        reference: impl Into<Coordinates<'r>>,
+    ) -> Result<f64, AlignmentError> {
+        let (moving, reference) = (moving.into(), reference.into());
+        match &self.kind {
+            KernelKind::Direct { sets, weights } => best_measure(
+                moving,
+                reference,
+                sets.as_ref(),
+                *weights,
+                self.policy,
+                None,
+            ),
+            KernelKind::Fitted { sets, weights } => {
+                Ok(
+                    best_kabsch(moving, reference, sets.as_ref(), *weights, self.policy)?
+                        .rmsd()
+                        .as_nm(),
+                )
+            }
+            // The best fit fixes the transform; the measurement then takes
+            // its own best permutation under that transform.
+            KernelKind::Aligned {
+                fit_sets,
+                fit_weights,
+                measurement_sets,
+                measurement_weights,
+            } => {
+                let fit = best_kabsch(
+                    moving,
+                    reference,
+                    fit_sets.as_ref(),
+                    *fit_weights,
+                    self.policy,
+                )?;
+                best_measure(
+                    moving,
+                    reference,
+                    measurement_sets.as_ref(),
+                    *measurement_weights,
+                    self.policy,
+                    Some(fit.transform()),
+                )
+            }
+        }
+    }
+}
+
+/// An RMSD to one reference, validated once and measured for many items.
+struct Measurement<'r, 'w> {
+    reference: StructureView<'r>,
+    kernel: Kernel<'w, Vec<Pairs>>,
 }
 
 impl<'r, 'w> Measurement<'r, 'w> {
@@ -188,85 +311,20 @@ impl<'r, 'w> Measurement<'r, 'w> {
         reference: StructureView<'r>,
         measured: Measured<'_, 'w>,
     ) -> Result<Self, AlignmentError> {
-        match measured {
-            Measured::Direct(atoms, options) => {
-                let sets = item_pair_sets(topology, first, reference, atoms)?;
-                check_measurement_count(atoms.pair_count())?;
-                Ok(Self::Direct {
-                    reference,
-                    sets,
-                    weights: NormalizedWeights::new(options.weighting, atoms.pair_count())?,
-                    policy: options.periodic_policy,
-                })
-            }
-            Measured::Fitted(atoms, options) => {
-                let sets = item_pair_sets(topology, first, reference, atoms)?;
-                check_fit_count(atoms.pair_count())?;
-                Ok(Self::Fitted {
-                    reference,
-                    sets,
-                    weights: NormalizedWeights::new(options.weighting, atoms.pair_count())?,
-                    policy: options.periodic_policy,
-                })
-            }
-            Measured::Aligned(fit, measurement, options) => {
-                let fit_sets = item_pair_sets(topology, first, reference, fit)?;
-                let measurement_sets = item_pair_sets(topology, first, reference, measurement)?;
-                check_fit_count(fit.pair_count())?;
-                check_measurement_count(measurement.pair_count())?;
-                Ok(Self::Aligned {
-                    reference,
-                    fit_sets,
-                    fit_weights: NormalizedWeights::new(options.fit.weighting, fit.pair_count())?,
-                    measurement_sets,
-                    measurement_weights: NormalizedWeights::new(
-                        options.measurement_weighting,
-                        measurement.pair_count(),
-                    )?,
-                    policy: options.fit.periodic_policy,
-                })
-            }
-        }
+        let sets = measured
+            .pairings()
+            .into_iter()
+            .map(|atoms| item_pair_sets(topology, first, reference, atoms))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Self {
+            reference,
+            kernel: measured.kernel(sets)?,
+        })
     }
 
     /// The RMSD of `moving` to the reference.
     fn measure(&self, moving: StructureView<'_>) -> Result<f64, AlignmentError> {
-        match self {
-            Self::Direct {
-                reference,
-                sets,
-                weights,
-                policy,
-            } => best_measure(moving, *reference, sets, *weights, *policy, None),
-            Self::Fitted {
-                reference,
-                sets,
-                weights,
-                policy,
-            } => Ok(best_kabsch(moving, *reference, sets, *weights, *policy)?
-                .rmsd()
-                .as_nm()),
-            // The best fit fixes the transform; the measurement then takes
-            // its own best permutation under that transform.
-            Self::Aligned {
-                reference,
-                fit_sets,
-                fit_weights,
-                measurement_sets,
-                measurement_weights,
-                policy,
-            } => {
-                let alignment = best_kabsch(moving, *reference, fit_sets, *fit_weights, *policy)?;
-                best_measure(
-                    moving,
-                    *reference,
-                    measurement_sets,
-                    *measurement_weights,
-                    *policy,
-                    Some(alignment.transform()),
-                )
-            }
-        }
+        self.kernel.measure(moving, self.reference)
     }
 }
 
