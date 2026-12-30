@@ -163,9 +163,10 @@ pub trait FrameLines {
 /// count on from it.
 pub type FrameLine = usize;
 
-/// Why lines are not an XYZ frame. The grammar fixes the ways a frame
-/// fails, so the enum is exhaustive and a reader maps each one.
+/// Why lines are not an XYZ frame. A reader that keeps no position of its
+/// own words it with [`Self::fault`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FrameError {
     /// The atom-count line does not hold one whole number.
     CountLine,
@@ -197,9 +198,9 @@ pub enum FrameError {
     },
 }
 
-/// Why a line is no atom line, owning the value it names. The atom-line
-/// grammar fixes these, so the enum is exhaustive.
+/// Why a line is no atom line, owning the value it names.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AtomLineFault {
     /// The line lacks an element or one of three coordinates.
     MissingField,
@@ -207,6 +208,29 @@ pub enum AtomLineFault {
     NotNumber(String),
     /// The coordinate is a number that is not finite.
     NotFinite(String),
+}
+
+impl FrameError {
+    /// Whether the input ends inside the frame, rather than holding lines
+    /// that are not one.
+    pub fn is_truncated(&self) -> bool {
+        matches!(self, Self::NoComment | Self::EndsBeforeAtom { .. })
+    }
+
+    /// The fault as the XYZ readers word it, naming an atom line by its
+    /// number within the frame, counted from 1.
+    pub fn fault(&self) -> XyzFaultAt {
+        match self {
+            Self::CountLine => XyzFault::CountLine.at(None),
+            Self::ZeroAtoms => XyzFault::ZeroAtoms.at(None),
+            Self::NoComment => XyzFault::NoComment.at(None),
+            &Self::EndsBeforeAtom { declared, read } => {
+                XyzFault::EndsBeforeAtom { declared, read }.at(None)
+            }
+            Self::AtomLine { atom, error, .. } => XyzFault::from(error.clone()).at(Some(atom + 1)),
+            Self::ContentAfterBlank { .. } => XyzFault::ContentAfterBlank.at(None),
+        }
+    }
 }
 
 impl From<AtomLineError<'_>> for AtomLineFault {

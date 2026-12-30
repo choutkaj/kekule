@@ -358,23 +358,12 @@ impl FrameSink for StreamFrame<'_> {
     type Error = TrajectoryIoError;
 
     fn reject(&mut self, error: FrameError) -> TrajectoryIoError {
-        use TrajectoryIoErrorKind::{InvalidFrame, TruncatedRecord};
-        let (kind, fault) = match error {
-            FrameError::CountLine => (InvalidFrame, XyzFault::CountLine.at(None)),
-            FrameError::ZeroAtoms => (InvalidFrame, XyzFault::ZeroAtoms.at(None)),
-            FrameError::NoComment => (TruncatedRecord, XyzFault::NoComment.at(None)),
-            FrameError::EndsBeforeAtom { declared, read } => (
-                TruncatedRecord,
-                XyzFault::EndsBeforeAtom { declared, read }.at(None),
-            ),
-            FrameError::AtomLine { atom, error, .. } => {
-                (InvalidFrame, XyzFault::from(error).at(Some(atom + 1)))
-            }
-            FrameError::ContentAfterBlank { .. } => {
-                (InvalidFrame, XyzFault::ContentAfterBlank.at(None))
-            }
+        let kind = if error.is_truncated() {
+            TrajectoryIoErrorKind::TruncatedRecord
+        } else {
+            TrajectoryIoErrorKind::InvalidFrame
         };
-        self.error(kind, Reason::owned(fault.to_string()))
+        self.error(kind, Reason::owned(error.fault().to_string()))
     }
 
     fn count(&mut self, count: usize) -> Result<(), TrajectoryIoError> {

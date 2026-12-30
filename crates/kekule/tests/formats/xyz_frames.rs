@@ -217,6 +217,44 @@ fn faults_read_as_the_xyz_reader_words_them() {
 }
 
 #[test]
+fn a_frame_error_names_its_fault_and_whether_the_input_was_cut() {
+    let atom_line = FrameError::AtomLine {
+        line: 3,
+        atom: 1,
+        error: AtomLineFault::MissingField,
+    };
+    // The atom line is counted from 1 within the frame.
+    assert_eq!(
+        atom_line.fault().to_string(),
+        "Atom line 2 lacks an element or one of three coordinates."
+    );
+    assert!(!atom_line.is_truncated());
+    let ends = FrameError::EndsBeforeAtom {
+        declared: 2,
+        read: 0,
+    };
+    assert_eq!(
+        ends.fault().to_string(),
+        "The frame declares 2 atoms but ends after 0."
+    );
+    assert!(ends.is_truncated());
+    assert!(FrameError::NoComment.is_truncated());
+    for error in [
+        FrameError::CountLine,
+        FrameError::ZeroAtoms,
+        FrameError::ContentAfterBlank { line: 4 },
+    ] {
+        assert!(!error.is_truncated(), "{error:?}");
+    }
+    assert_eq!(
+        FrameError::ContentAfterBlank { line: 4 }
+            .fault()
+            .to_string(),
+        "Content follows a blank line after the last frame."
+    );
+}
+
+#[test]
 fn xyz_detection_needs_a_count_a_comment_and_a_known_element() {
     assert!(looks_like_xyz(b"2\r\ncomment\r\nO 0 0 0\r\n"));
     assert!(looks_like_xyz(b"1\n\n8 0 0 0"));

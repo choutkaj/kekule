@@ -570,7 +570,7 @@ impl<R: Read + Seek> TrrReader<R> {
         let mut data = GeometryBuilder::new(positions)
             .with_time(Time::from_ps(decoded.header.time))
             .with_step(decoded.header.step)
-            .with_owner_properties(properties);
+            .with_owner_properties(properties.clone());
         if let Some(cell) = decoded.cell {
             data = data.with_cell(cell);
         }

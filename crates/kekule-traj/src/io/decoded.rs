@@ -20,20 +20,20 @@ pub(crate) struct DecodedGeometry {
 }
 
 impl DecodedGeometry {
-    /// The decoded frame of `topology`'s atoms as a geometry, with positions
-    /// converted to nm.
+    /// The decoded frame of `topology`'s atoms as a geometry, moving the
+    /// decoded arrays into it and converting positions to nm in place.
     pub(crate) fn into_geometry(self, topology: &Topology) -> Result<Geometry, StructureError> {
-        let mut builder = GeometryBuilder::new(&self.positions).with_length_unit(self.length_unit);
+        let mut builder = GeometryBuilder::new(self.positions).with_length_unit(self.length_unit);
         if let Some(cell) = self.cell {
             builder = builder.with_cell(cell);
         }
-        if let Some(velocities) = &self.velocities {
+        if let Some(velocities) = self.velocities {
             builder = builder.with_velocities(velocities);
         }
-        if let Some(forces) = &self.forces {
+        if let Some(forces) = self.forces {
             builder = builder.with_forces(forces);
         }
-        if let Some(owner) = &self.owner {
+        if let Some(owner) = self.owner {
             builder = builder.with_owner_properties(owner);
         }
         builder.build(topology)
