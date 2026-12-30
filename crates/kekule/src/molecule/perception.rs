@@ -120,25 +120,13 @@ pub struct RingMembership {
 }
 
 impl RingMembership {
-    /// Constructs detached ring membership with one flag per atom and bond ID.
-    ///
-    /// Lengths and references are checked when the containing [`Perception`]
-    /// is installed on a molecule.
-    pub fn from_flags(atom_flags: Vec<bool>, bond_flags: Vec<bool>) -> Self {
+    /// Ring membership with one flag per atom and bond ID.
+    #[cfg(test)]
+    pub(crate) fn from_flags(atom_flags: Vec<bool>, bond_flags: Vec<bool>) -> Self {
         Self {
             atom_flags,
             bond_flags,
         }
-    }
-
-    /// Returns one ring-membership flag per atom, indexed by [`AtomIndex::index`].
-    pub fn atom_flags(&self) -> &[bool] {
-        &self.atom_flags
-    }
-
-    /// Returns one ring-membership flag per bond, indexed by [`BondIndex::index`].
-    pub fn bond_flags(&self) -> &[bool] {
-        &self.bond_flags
     }
 
     /// Whether an atom is in a ring; `false` for an ID beyond the flags.

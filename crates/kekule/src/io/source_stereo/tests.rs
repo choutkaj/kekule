@@ -1744,63 +1744,6 @@ fn v3000_repeated_group_ids_preserve_one_relation() {
 }
 
 #[test]
-fn v3000_rejects_relative_groups_across_components_and_preserves_absolute_members() {
-    let document =
-        molfile::parse_str(&wedged_tetrahedron("C", 0, false), Default::default()).unwrap();
-    let interpreted = document.interpret(Default::default()).unwrap();
-    let source = molfile::write(interpreted.structure(), molfile::MolfileWriteOptions::default()
-.with_version(molfile::MolfileWriteVersion::V3000)).unwrap().0
-        .replace("COUNTS 4 3", "COUNTS 8 6")
-        .replace("M  V30 END ATOM", "M  V30 5 C 5 0 0 0\nM  V30 6 F 6 0 0 0\nM  V30 7 Cl 4 0 0 0\nM  V30 8 Br 5 1 0 0\nM  V30 END ATOM")
-        .replace("M  V30 END BOND", "M  V30 4 1 5 6 CFG=1\nM  V30 5 1 5 7\nM  V30 6 1 5 8\nM  V30 END BOND");
-    for group in ["MDLV30/STERAC1", "MDLV30/STEREL1", "MDLV30/STEABS"] {
-        let source = source.replace("M  V30 END CTAB", &format!("M  V30 BEGIN COLLECTION\nM  V30 {group} ATOMS=(2 1 5)\nM  V30 END COLLECTION\nM  V30 END CTAB"));
-        let document = molfile::parse_str(&source, Default::default()).unwrap();
-        if group == "MDLV30/STEABS" {
-            let interpreted = document.interpret(Default::default()).unwrap();
-            let topology = interpreted.topology();
-            assert_eq!(topology.molecule_count(), 2);
-            assert!(topology.molecules().all(|molecule| {
-                topology
-                    .stereo_groups()
-                    .filter(|(_, group)| {
-                        group
-                            .members
-                            .iter()
-                            .all(|member| molecule.stereo_ids().contains(member))
-                    })
-                    .count()
-                    == 1
-            }));
-            let output = molfile::write(
-                interpreted.structure(),
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
-            )
-            .unwrap()
-            .0;
-            assert_eq!(output.matches("MDLV30/STEABS").count(), 1);
-            assert!(output.contains("ATOMS=(2 1 5)"));
-            assert_eq!(
-                molfile::parse_str(&output, Default::default())
-                    .unwrap()
-                    .interpret(Default::default())
-                    .unwrap()
-                    .topology()
-                    .molecule_count(),
-                2
-            );
-        } else {
-            assert!(document
-                .interpret(Default::default())
-                .unwrap_err()
-                .message()
-                .contains("spans disconnected molecules"));
-        }
-    }
-}
-
-#[test]
 fn molfile_wedge_assembles_tetrahedral_p_with_a_double_bond() {
     let input = r#"tetrahedral phosphorus
   kekule

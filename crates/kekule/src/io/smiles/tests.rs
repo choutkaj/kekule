@@ -545,67 +545,6 @@ fn cxsmiles_enhanced_groups_preserve_members_and_legacy_relative_configuration()
 }
 
 #[test]
-fn cxsmiles_stereo_references_use_source_indices_and_respect_component_ownership() {
-    let source = "F(.O)[C@H:17](Cl)Br |o1:2|";
-    let interpreted = smiles_api::parse_str(source, Default::default())
-        .unwrap()
-        .interpret(Default::default())
-        .unwrap();
-    let molecule = interpreted.topology();
-    assert_eq!(molecule.stereo_groups().count(), 1);
-    let group = molecule.stereo_groups().next().unwrap().1;
-    let StereoElementKind::Tetrahedral(stereo) =
-        &molecule.stereo_element(group.members[0]).unwrap().kind
-    else {
-        panic!("tetrahedral member")
-    };
-    assert_eq!(stereo.center, AtomIndex::new(2));
-    assert_eq!(
-        molecule.atom(stereo.center).unwrap().atom_map,
-        NonZeroU32::new(17)
-    );
-    // The group belongs to the first molecule, not the water.
-    assert!(molecule.molecule(0).unwrap().contains(stereo.center));
-
-    let base = "F[C@H](Cl)Br.F[C@H](Cl)I";
-    let document = smiles_api::parse_str(&format!("{base} |a:1,5|"), Default::default()).unwrap();
-    let absolute = document.interpret(Default::default()).unwrap();
-    let topology = absolute.topology();
-    assert_eq!(topology.stereo_groups().count(), 2);
-    // Each absolute group holds the stereo of one molecule.
-    for (_, group) in topology.stereo_groups() {
-        let molecules = group
-            .members
-            .iter()
-            .map(|&member| {
-                let StereoElementKind::Tetrahedral(stereo) =
-                    &topology.stereo_element(member).unwrap().kind
-                else {
-                    panic!("tetrahedral member")
-                };
-                topology.molecule_of(stereo.center).unwrap().atoms()[0]
-            })
-            .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(molecules.len(), 1);
-    }
-    for field in ["&1:1,5", "o1:1,5", "r"] {
-        let document =
-            smiles_api::parse_str(&format!("{base} |{field}|"), Default::default()).unwrap();
-        assert!(document
-            .interpret(Default::default())
-            .unwrap_err()
-            .message()
-            .contains("spanning several molecules"));
-    }
-    assert!(
-        smiles_api::parse_str(&format!("{base} |&1:1,o1:5|"), Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .is_ok()
-    );
-}
-
-#[test]
 fn cxsmiles_rejects_ambiguous_invalid_and_unsupported_chemical_fields() {
     use DiagnosticKind::*;
     use FailureStage::{Interpret, Parse};

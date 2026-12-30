@@ -54,7 +54,10 @@ impl Topology {
     /// [`Cancelled`](crate::perception::PerceptionErrorKind::Cancelled) once
     /// `run`'s cancellation is requested.
     pub fn perceive_with(&mut self, run: Run<'_>) -> Result<(), PerceptionError> {
-        self.perception = self.default_perception(run)?;
+        if self.molecule_count() <= 1 {
+            return perceive_molecule_with(self, run);
+        }
+        self.perception = self.merged_perception(run)?;
         Ok(())
     }
 
@@ -85,12 +88,8 @@ impl Topology {
         self.perception.warnings()
     }
 
-    fn default_perception(&self, run: Run<'_>) -> Result<Perception, PerceptionError> {
-        if self.molecule_count() <= 1 {
-            let mut copy = self.clone();
-            perceive_molecule_with(&mut copy, run)?;
-            return Ok(copy.perception);
-        }
+    /// The perception of each unique molecule, copied to its members.
+    fn merged_perception(&self, run: Run<'_>) -> Result<Perception, PerceptionError> {
         let unique = self.unique_molecules();
         let total = unique.len();
         run.report(Progress::of(0, total));
@@ -253,4 +252,19 @@ fn member_stereo(
             by_focus.get(&focus).copied()
         })
         .collect()
+}
+
+/// Perceives a shared topology: in place when nothing else holds it,
+/// otherwise into a new snapshot of the same layout.
+pub(crate) fn perceive_shared(
+    topology: &mut Arc<Topology>,
+    run: Run<'_>,
+) -> Result<(), PerceptionError> {
+    match Arc::get_mut(topology) {
+        Some(topology) => topology.perceive_with(run),
+        None => {
+            *topology = Arc::new(topology.perceived_with(run)?);
+            Ok(())
+        }
+    }
 }

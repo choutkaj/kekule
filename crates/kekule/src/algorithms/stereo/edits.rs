@@ -10,6 +10,10 @@ use super::{
     axis_candidate, cumulene_candidate, double_bond_endpoint_carriers,
     double_bond_geometry_is_supported, stereogenic_axis_candidates,
 };
+use std::collections::BTreeMap;
+
+use crate::fixed_u32_id::FixedId;
+
 use crate::molecule::*;
 use crate::topology::Topology;
 
@@ -36,32 +40,57 @@ pub(crate) enum Standing {
 }
 
 /// The standing of each element of `elements` in `mol`, a dense copy of a
-/// draft, in the same order.
+/// draft, in the same order, each molecule judged on its own.
 ///
-/// An element is [`Standing::Unrepresentable`] when its implicit-hydrogen
-/// carriers do not match their atoms' implicit hydrogens, else
-/// [`Standing::OutsideValence`] when a focus atom is outside its allowed
-/// valences, else [`Standing::Undecided`] when the valence of `mol` cannot be
-/// perceived. Otherwise it is
-/// [`Standing::Degenerate`] when the local candidate rules no longer admit it
-/// with its own carriers: a tetrahedral element needs its center's local
-/// carriers ([`tetrahedral_carriers`]: ligand directions, at most one
-/// implicit hydrogen, a lone pair where the center's element and
-/// environment make one stereogenic) to be exactly its carriers, no two of
-/// them the same terminal ligand, or, at a center outside the tetrahedral
-/// model with a bond neither single nor double, implicit hydrogens that
-/// match its carriers; a double-bond element needs its bond to be a
-/// candidate before symmetry analysis (supported geometry, not aromatic, one
-/// or two carriers at each endpoint, no repeated terminal ligand) and each
-/// endpoint's carrier among that endpoint's carriers; an axis needs its bond
-/// to be an axis candidate ([`axis_candidate`]: single, both ends trigonal
-/// with two atom substituents) holding its carriers, no end bearing two
-/// identical terminal ligands. It is degenerate too when the full symmetry
-/// analysis ([`super::detect_stereo_candidates`], and for an axis the same
-/// analysis with the axis as a candidate) finds its focus degenerate.
-/// Centers outside the tetrahedral model and elements whose analysis exceeds
-/// its default bounds are [`Standing::Stereogenic`].
+/// In order: [`Standing::Unrepresentable`] when its implicit-hydrogen
+/// carriers do not match their atoms, [`Standing::OutsideValence`] when a
+/// focus atom is outside its allowed valences, [`Standing::Undecided`] when
+/// its molecule's valence cannot be perceived, and [`Standing::Degenerate`]
+/// when perception's local candidate rules no longer admit it with its own
+/// carriers or the full symmetry analysis finds its focus degenerate.
+/// Centers outside the tetrahedral model and elements whose analysis
+/// exceeds its default bounds are [`Standing::Stereogenic`].
 pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
+    if mol.molecule_count() <= 1 {
+        return molecule_standing(mol, elements);
+    }
+    let mut standing = vec![Standing::Undecided; elements.len()];
+    let mut by_molecule = BTreeMap::<usize, Vec<usize>>::new();
+    for (position, &id) in elements.iter().enumerate() {
+        let Some(element) = mol.stereo_element(id) else {
+            continue;
+        };
+        let atom = match element.kind.focus() {
+            StereoFocus::Atom(atom) => atom,
+            StereoFocus::Bond(bond) => mol.bond(bond).expect("a live focus bond").a(),
+        };
+        let molecule = mol.molecule_of(atom).expect("a live focus atom").index();
+        by_molecule.entry(molecule).or_default().push(position);
+    }
+    for (molecule, positions) in by_molecule {
+        let molecule = mol.molecule(molecule).expect("a molecule of the topology");
+        let local = positions
+            .iter()
+            .map(|&position| {
+                let k = molecule
+                    .stereo_ids()
+                    .binary_search(&elements[position])
+                    .expect("the molecule's element");
+                StereoElementId::from_index(k)
+            })
+            .collect::<Vec<_>>();
+        for (&position, value) in positions
+            .iter()
+            .zip(molecule_standing(&molecule.chemistry(), &local))
+        {
+            standing[position] = value;
+        }
+    }
+    standing
+}
+
+/// [`stereo_standing`] within one molecule.
+fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
     let mut standing = elements
         .iter()
         .map(|&id| match mol.stereo_element(id) {

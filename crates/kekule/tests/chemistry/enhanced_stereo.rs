@@ -409,7 +409,12 @@ fn unencodable_group_semantics_fail_explicitly() {
             .map(|(text, _)| text)
             .is_err());
     }
-    assert!(smiles::to_topology("F[C@H](Cl)Br.F[C@H](Cl)Br |o1:1,5|").is_err());
+    // A group may span molecules, so this one reads as one OR group.
+    let spanning = molecule("F[C@H](Cl)Br.F[C@H](Cl)Br |o1:1,5|");
+    let groups = spanning.stereo_groups().collect::<Vec<_>>();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].1.kind, StereoGroupKind::Or);
+    assert_eq!(groups[0].1.members.len(), 2);
 }
 
 #[test]

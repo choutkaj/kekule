@@ -460,7 +460,10 @@ fn implicit_hydrogen_carriers_must_match_hydrogen_counts() {
         [mismatch]
     );
     editor.validate().expect("the check prunes the element");
-    assert_eq!(editor.take_pruned_stereo_elements(), [id]);
+    assert_eq!(
+        editor.take_pruned_stereo(),
+        [crate::topology::PrunedStereo::Tetrahedral { center }]
+    );
 
     // Explicit edits apply the same check; the draft names the element by
     // the ID it would receive after the removed slot.

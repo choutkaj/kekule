@@ -169,13 +169,10 @@ impl Structure {
         StructureView::from_matching(&self.topology, &self.geometry)
     }
 
-    /// Installs default perception through a new topology snapshot.
-    ///
-    /// Delegates to [`Topology::perceived`], perceiving each unique molecule
-    /// once.
-    /// Structure state is kept without copying. Failure leaves the structure
-    /// unchanged. The new snapshot shares the original layout, so selections,
-    /// buffers, and prepared potentials bound before perception remain usable.
+    /// Installs default perception ([`Topology::perceive`]) on the topology,
+    /// in place when the structure alone holds it and otherwise on a new
+    /// snapshot of the same layout, so selections, buffers, and prepared
+    /// potentials stay usable. Failure leaves the structure unchanged.
     ///
     /// ```
     /// use kekule::{smiles, structure::{Structure, Positions}};
@@ -187,12 +184,10 @@ impl Structure {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived()?);
-        Ok(())
+        self.perceive_with(Run::default())
     }
 
-    /// [`Self::perceive`] under a [`Run`], through
-    /// [`Topology::perceived_with`].
+    /// [`Self::perceive`] under a [`Run`], as [`Topology::perceive_with`].
     ///
     /// ```
     /// use kekule::{diagnostics::Cancellation, parallel::Run};
@@ -212,13 +207,12 @@ impl Structure {
     ///
     /// # Errors
     ///
-    /// As [`Topology::perceived_with`].
+    /// As [`Topology::perceive_with`].
     pub fn perceive_with(
         &mut self,
         run: Run<'_>,
     ) -> Result<(), crate::perception::PerceptionError> {
-        self.topology = Arc::new(self.topology.perceived_with(run)?);
-        Ok(())
+        crate::topology::perceive_shared(&mut self.topology, run)
     }
 
     /// Length-preserving mutable access to the topology's static annotations.

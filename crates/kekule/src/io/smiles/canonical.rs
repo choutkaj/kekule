@@ -86,7 +86,7 @@ fn write_canonical_emission_with_limits(
     let molecule = without_unknown_stereo(molecule);
     let molecule = molecule.as_ref();
     validate_smiles_writeable(molecule, StereoWriteMode::Encode)?;
-    let normalized = canonical_hydrogen_graph(molecule)?;
+    let (normalized, input_atoms) = canonical_hydrogen_graph(molecule)?;
     // Aromatic spelling and ranking read installed aromaticity. Without it,
     // each Kekule form of one cyclic molecule would have its own canonical
     // string. A connected graph has a ring exactly when it has as many bonds
@@ -108,10 +108,14 @@ fn write_canonical_emission_with_limits(
         .atom_ids()
         .min_by_key(|atom| order.rank(*atom))
         .expect("canonical projection preserves a nonempty molecule");
-    write_canonical_smiles_component(mol, root, &order, atom_style, &stereo)
+    let mut emission = write_canonical_smiles_component(mol, root, &order, atom_style, &stereo)?;
+    emission.rename_atoms(|atom| input_atoms[atom.index()]);
+    Ok(emission)
 }
 
-fn canonical_hydrogen_graph(mol: &Topology) -> Result<Topology, FormatError> {
+/// `mol` with its graph hydrogens collapsed, and the atom of `mol` each of
+/// its atoms was.
+fn canonical_hydrogen_graph(mol: &Topology) -> Result<(Topology, Vec<AtomIndex>), FormatError> {
     let mut normalized = mol.clone();
     // Metadata does not affect a molecular identifier. Use the common hydrogen
     // transform so carrier remapping and count reconstruction have one owner.
@@ -131,7 +135,13 @@ fn canonical_hydrogen_graph(mol: &Topology) -> Result<Topology, FormatError> {
         |atom| ids.atom(atom),
         |bond| ids.bond(bond),
     );
-    Ok(normalized)
+    let mut input_atoms = vec![AtomIndex::new(0); normalized.atom_count()];
+    for atom in mol.atom_ids() {
+        if let Some(kept) = ids.atom(atom) {
+            input_atoms[kept.index()] = atom;
+        }
+    }
+    Ok((normalized, input_atoms))
 }
 
 /// Graph hydrogens that carry a double bond's configuration at an endpoint

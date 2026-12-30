@@ -744,3 +744,68 @@ M  END
     assert_eq!(interpretation.topology().stereo_elements().count(), 0);
     assert_eq!(interpretation.report().issues(), []);
 }
+
+#[test]
+fn v3000_stereo_groups_may_span_molecules() {
+    let one = v2000(
+        &[
+            ("C", 0.0, 0.0),
+            ("F", 1.0, 0.0),
+            ("Cl", -1.0, 0.0),
+            ("Br", 0.0, 1.0),
+        ],
+        &[(1, 2, 1, 1), (1, 3, 1, 0), (1, 4, 1, 0)],
+        false,
+    );
+    let interpreted = molfile::parse_str(&one, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap();
+    let v3000 =
+        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000);
+    let source = molfile::write(interpreted.structure(), v3000)
+        .unwrap()
+        .0
+        .replace("COUNTS 4 3", "COUNTS 8 6")
+        .replace(
+            "M  V30 END ATOM",
+            "M  V30 5 C 5 0 0 0\nM  V30 6 F 6 0 0 0\nM  V30 7 Cl 4 0 0 0\nM  V30 8 Br 5 1 0 0\nM  V30 END ATOM",
+        )
+        .replace(
+            "M  V30 END BOND",
+            "M  V30 4 1 5 6 CFG=1\nM  V30 5 1 5 7\nM  V30 6 1 5 8\nM  V30 END BOND",
+        );
+    for (group, kind) in [
+        ("MDLV30/STERAC1", stereo::StereoGroupKind::And),
+        ("MDLV30/STEREL1", stereo::StereoGroupKind::Or),
+        ("MDLV30/STEABS", stereo::StereoGroupKind::Absolute),
+    ] {
+        let source = source.replace(
+            "M  V30 END CTAB",
+            &format!("M  V30 BEGIN COLLECTION\nM  V30 {group} ATOMS=(2 1 5)\nM  V30 END COLLECTION\nM  V30 END CTAB"),
+        );
+        let interpreted = molfile::parse_str(&source, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap();
+        let topology = interpreted.topology();
+        assert_eq!(topology.molecule_count(), 2, "{group}");
+        // One group holds the centers of both molecules.
+        let groups = topology.stereo_groups().collect::<Vec<_>>();
+        assert_eq!(groups.len(), 1, "{group}");
+        assert_eq!(groups[0].1.kind, kind, "{group}");
+        assert_eq!(groups[0].1.members.len(), 2, "{group}");
+        let output = molfile::write(interpreted.structure(), v3000).unwrap().0;
+        assert_eq!(output.matches(group).count(), 1, "{group}");
+        assert!(
+            output.contains(&format!("{group} ATOMS=(2 1 5)")),
+            "{group}"
+        );
+        let again = molfile::parse_str(&output, Default::default())
+            .unwrap()
+            .interpret(Default::default())
+            .unwrap();
+        assert_eq!(again.topology().molecule_count(), 2, "{group}");
+        assert_eq!(again.topology().stereo_groups().count(), 1, "{group}");
+    }
+}

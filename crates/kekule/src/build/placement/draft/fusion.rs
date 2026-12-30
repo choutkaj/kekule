@@ -97,8 +97,9 @@ impl Placement<'_> {
     /// nearer than a free site, takes the bond's place in represented stereo
     /// and is deleted; otherwise an implicit hydrogen is taken. Further
     /// hydrogens come from the implicit count first, then from the explicit
-    /// hydrogens nearest the new bond. Fixed counts follow as
-    /// [`TopologyEditor::add_bond`] makes them follow. The new atoms keep the
+    /// hydrogens nearest the new bond. The bond atoms' fixed counts follow
+    /// as [`TopologyEditor::add_bond`] makes them follow, even at atoms this
+    /// draft added. The new atoms keep the
     /// fragment's hydrogens; [`Self::add_hydrogens`] completes nothing here.
     ///
     /// Geometry: the fragment keeps its ideal coordinates, with the midpoint

@@ -880,3 +880,145 @@ fn enhanced_groups_lose_the_centers_that_are_no_stereocenters() {
     assert_eq!(topology.stereo_elements().count(), 1);
     assert_eq!(topology.stereo_groups().count(), 1);
 }
+
+#[test]
+fn cxsmiles_stereo_groups_name_source_atoms_and_may_span_molecules() {
+    let source = "F(.O)[C@H:17](Cl)Br |o1:2|";
+    let topology = molecule(source);
+    let groups = topology.stereo_groups().collect::<Vec<_>>();
+    assert_eq!(groups.len(), 1);
+    let StereoElementKind::Tetrahedral(stereo) = &topology
+        .stereo_element(groups[0].1.members[0])
+        .unwrap()
+        .kind
+    else {
+        panic!("tetrahedral member")
+    };
+    assert_eq!(stereo.center.index(), 2);
+    assert_eq!(
+        topology.atom(stereo.center).unwrap().atom_map(),
+        NonZeroU32::new(17)
+    );
+    // Atom 2 follows the water in source order, yet is the fluorine's.
+    assert!(topology.molecule(0).unwrap().contains(stereo.center));
+
+    let base = "F[C@H](Cl)Br.F[C@H](Cl)I";
+    for (field, kind) in [
+        ("a:1,5", stereo::StereoGroupKind::Absolute),
+        ("&1:1,5", stereo::StereoGroupKind::And),
+        ("o1:1,5", stereo::StereoGroupKind::Or),
+        ("r", stereo::StereoGroupKind::Relative),
+    ] {
+        let topology = molecule(&format!("{base} |{field}|"));
+        assert_eq!(topology.molecule_count(), 2, "{field}");
+        // One group holds the centers of both molecules.
+        let groups = topology.stereo_groups().collect::<Vec<_>>();
+        assert_eq!(groups.len(), 1, "{field}");
+        assert_eq!(groups[0].1.kind, kind, "{field}");
+        assert_eq!(groups[0].1.members.len(), 2, "{field}");
+        // The writer states it as one group, and it reads back as one.
+        let (written, _) =
+            smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+        assert_eq!(written, format!("{base} |{field}|"));
+        let again = molecule(&written);
+        let groups = again.stereo_groups().collect::<Vec<_>>();
+        assert_eq!(groups.len(), 1, "{field}");
+        assert_eq!(groups[0].1.members.len(), 2, "{field}");
+    }
+    // Groups confined to one molecule each stay apart.
+    let topology = molecule(&format!("{base} |&1:1,o1:5|"));
+    assert_eq!(topology.stereo_groups().count(), 2);
+    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    assert_eq!(written, format!("{base} |o1:5,&1:1|"));
+}
+
+#[test]
+fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
+    // The AND group spans both molecules; marking center 1 unknown leaves
+    // it center 8 alone, and the copies written then renumber their groups.
+    let mut topology = molecule("F[C@H](Cl)C[C@H](Cl)Br.F[C@H](Cl)I |&1:1,8,o1:4|");
+    let mut edit = topology.edit();
+    let (id, mut element) = topology
+        .stereo_elements()
+        .find(|(_, element)| {
+            matches!(&element.kind, StereoElementKind::Tetrahedral(s) if s.center.index() == 1)
+        })
+        .map(|(id, element)| (id, element.clone()))
+        .unwrap();
+    let StereoElementKind::Tetrahedral(stereo) = &mut element.kind else {
+        unreachable!()
+    };
+    stereo.orientation = None;
+    edit.replace_stereo_element(id, element).unwrap();
+    topology = edit.finish().unwrap().0;
+    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    assert_eq!(written, "F[CH](Cl)C[C@H](Cl)Br.F[C@H](Cl)I |o1:4,&1:8|");
+    topology.perceive().unwrap();
+    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).unwrap();
+    let again = molecule(&written);
+    let kinds = again
+        .stereo_groups()
+        .map(|(_, group)| (group.kind, group.members.len()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds.len(),
+        2,
+        "{written} keeps the OR and the AND group apart"
+    );
+    // The OR center shares a molecule with chlorine and bromine, the AND
+    // center with iodine.
+    for (_, group) in again.stereo_groups() {
+        let StereoElementKind::Tetrahedral(stereo) =
+            &again.stereo_element(group.members[0]).unwrap().kind
+        else {
+            panic!("tetrahedral member")
+        };
+        let has_iodine = again
+            .molecule_of(stereo.center)
+            .unwrap()
+            .atoms()
+            .iter()
+            .any(|&atom| again.atom(atom).unwrap().element().atomic_number() == 53);
+        assert_eq!(
+            has_iodine,
+            group.kind == stereo::StereoGroupKind::And,
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn canonical_smiles_refuses_inverted_groups_across_molecules() {
+    let message = "Cannot write the SMILES output. Canonical SMILES cannot state an AND, OR, or relative stereo group that spans molecules.";
+    let canonical = |text: &str| {
+        let mut topology = molecule(text);
+        topology.perceive().unwrap();
+        smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)
+    };
+    // Three equal molecules, two of them in one AND group: whichever two
+    // they are, canonical SMILES cannot say so independently of input order.
+    for field in ["&1:1,9,&2:5", "&1:1,5,&2:9", "&1:5,9,&2:1", "o1:1,5"] {
+        let error =
+            canonical(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|")).unwrap_err();
+        assert_eq!(error.to_string(), message, "{field}");
+    }
+    // Each component inverts its own share of a group to normalize it, so
+    // a group across molecules would lose their relative configuration:
+    // these diastereomers would read the same.
+    for field in ["r", "&1:1,5", "o1:1,5"] {
+        for second in ["F[C@H](Cl)I", "F[C@@H](Cl)I"] {
+            let error = canonical(&format!("F[C@H](Cl)Br.{second} |{field}|")).unwrap_err();
+            assert_eq!(error.to_string(), message, "{field} {second}");
+        }
+    }
+    // An absolute group is never inverted and names no number, so it keeps
+    // the configurations and cannot show input order.
+    assert_ne!(
+        canonical("F[C@H](Cl)Br.F[C@H](Cl)I |a:1,5|").unwrap(),
+        canonical("F[C@H](Cl)Br.F[C@@H](Cl)I |a:1,5|").unwrap()
+    );
+    let written = ["a:1,5", "a:5,9"].map(|field| {
+        canonical(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|")).unwrap()
+    });
+    assert_eq!(written[0], written[1]);
+}

@@ -328,13 +328,7 @@ impl RingPerceptionOptions {
 
     /// The bounds the default perception profile uses for a graph with
     /// `atoms` atom and `bonds` bond storage slots.
-    ///
-    /// These are the [`Default`] bounds, raised so that every size and work
-    /// bound grows linearly with the graph: no molecule is too large to
-    /// perceive, and the bounds stop only searches that grow faster than the
-    /// molecule. The maximum cycle size is a chemistry bound and is kept.
-    /// Explicitly supplied options are always absolute.
-    pub fn for_graph(atoms: usize, bonds: usize) -> Self {
+    pub(crate) fn for_graph(atoms: usize, bonds: usize) -> Self {
         let size = atoms.saturating_add(bonds);
         let default = Self::default();
         Self {
@@ -351,8 +345,14 @@ impl RingPerceptionOptions {
         }
     }
 
-    /// The bounds the default perception profile uses for `molecule`:
-    /// [`Self::for_graph`] over its atom and bond storage slots.
+    /// The bounds the default perception profile uses for `molecule`.
+    ///
+    /// These are the [`Default`] bounds, raised so that every size and work
+    /// bound grows linearly with its atom and bond storage slots: no
+    /// molecule is too large to perceive, and the bounds stop only searches
+    /// that grow faster than the molecule. The maximum cycle size is a
+    /// chemistry bound and is kept. Explicitly supplied options are always
+    /// absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
         Self::for_graph(
             molecule.graph.atom_slot_count(),

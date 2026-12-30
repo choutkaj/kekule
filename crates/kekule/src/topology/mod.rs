@@ -45,6 +45,7 @@ mod ids;
 mod lookup;
 mod molecules;
 mod perception;
+pub(crate) use perception::perceive_shared;
 pub mod polymer;
 mod properties;
 pub(crate) mod reads;
