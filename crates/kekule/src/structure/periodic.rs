@@ -48,6 +48,7 @@
 //! ```
 
 mod imaging;
+mod plan;
 
 pub use imaging::{
     image_molecules, image_onto, make_molecules_whole, MoleculeImager, PeriodicError,

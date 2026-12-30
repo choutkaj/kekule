@@ -8,9 +8,11 @@ use crate::math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::topology::{AtomSelection, BondIndex, Topology};
 
 use crate::structure::{
-    AsStructureView, CoordinateError, DenseArrayError, Geometry, MoleculePlan, Positions,
-    StructureSet, StructureSetError, StructureView,
+    AsStructureView, DenseArrayError, Geometry, Positions, StructureSet, StructureSetError,
+    StructureView,
 };
+
+use super::plan::MoleculePlan;
 
 /// Failure to reconstruct or publish periodic coordinates.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,8 +102,7 @@ impl std::error::Error for PeriodicError {
 /// are placed using shortest Cartesian bond images. All bonds, including ring
 /// closures, must agree with the reconstruction. Molecules are neither centered
 /// nor joined to other molecules. This does not establish continuity across time.
-/// [`Structure::make_molecules_whole`](crate::structure::Structure::make_molecules_whole)
-/// does the same to one structure.
+/// [`MoleculeImager::make_whole`] does the same to one geometry.
 ///
 /// # Errors
 ///
@@ -328,20 +329,9 @@ fn frame_lattice(cell: Option<PeriodicCell>, frame: usize) -> Result<Lattice, Pe
 
 /// A lattice failure of frame `frame`. Canonical lengths cannot fail on
 /// units, so every other failure is numerical.
-fn cell_error(error: PeriodicCellError, frame: usize) -> PeriodicError {
+pub(super) fn cell_error(error: PeriodicCellError, frame: usize) -> PeriodicError {
     match error {
         PeriodicCellError::LimitExceeded(limit) => PeriodicError::LimitExceeded { frame, limit },
-        _ => PeriodicError::NumericalFailure { frame },
-    }
-}
-
-/// A failure to make the molecules of frame `frame` whole.
-fn whole_error(error: CoordinateError, frame: usize) -> PeriodicError {
-    match error {
-        CoordinateError::InconsistentBondImages(bond) => {
-            PeriodicError::InconsistentBondImages { frame, bond }
-        }
-        CoordinateError::LimitExceeded(limit) => PeriodicError::LimitExceeded { frame, limit },
         _ => PeriodicError::NumericalFailure { frame },
     }
 }
@@ -518,9 +508,7 @@ impl MoleculeImager {
         }
         let lattice = frame_lattice(source.cell().copied(), frame_index)?;
         let mut points = source.positions().values().to_vec();
-        self.plan
-            .make_whole(&mut points, &lattice)
-            .map_err(|error| whole_error(error, frame_index))?;
+        self.plan.make_whole(&mut points, &lattice, frame_index)?;
         if let Some(anchors) = anchors {
             self.plan
                 .image(&mut points, &lattice, frame_index, anchors)?;

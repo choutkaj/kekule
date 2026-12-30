@@ -3,6 +3,7 @@
 
 mod imaging;
 mod reference;
+mod whole;
 
 use std::sync::Arc;
 

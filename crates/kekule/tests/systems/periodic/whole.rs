@@ -1,11 +1,12 @@
-//! `Structure::make_molecules_whole`, against the same operation on sets.
+//! Making the molecules of one structure whole through
+//! `MoleculeImager::make_whole`, against the same operation on sets.
 
 use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::smiles;
-use kekule::structure::periodic;
-use kekule::structure::{CoordinateError, Geometry, Positions, Structure, StructureSet};
+use kekule::structure::periodic::{self, MoleculeImager, PeriodicError};
+use kekule::structure::{Geometry, Positions, Structure, StructureSet};
 
 fn structure(smiles: &str, points: &[[f64; 3]], cell: Option<PeriodicCell>) -> Structure {
     let points = points.iter().map(|&[x, y, z]| Point3::new(x, y, z));
@@ -22,6 +23,14 @@ fn cube() -> PeriodicCell {
 
 fn points(structure: &Structure) -> &[Point3] {
     structure.positions().values()
+}
+
+/// Makes the molecules of `structure` whole as one geometry, keeping its
+/// topology.
+fn made_whole(structure: &Structure) -> Result<Structure, PeriodicError> {
+    let (topology, mut geometry) = structure.clone().into_parts();
+    MoleculeImager::new(Arc::clone(&topology)).make_whole(0, &mut geometry)?;
+    Ok(Structure::from_parts(topology, geometry).unwrap())
 }
 
 fn whole_as_set(structure: &Structure) -> Vec<Point3> {
@@ -51,8 +60,7 @@ fn molecules_are_rejoined_and_everything_else_is_kept() {
         .geometry_mut()
         .set_velocities(Some(velocities))
         .unwrap();
-    let mut whole = broken.clone();
-    whole.make_molecules_whole().unwrap();
+    let whole = made_whole(&broken).unwrap();
 
     let expected = [
         [0.95, 0.5, 0.05],
@@ -71,10 +79,9 @@ fn molecules_are_rejoined_and_everything_else_is_kept() {
     assert_eq!(whole.cell(), broken.cell());
     assert_eq!(whole.velocities(), broken.velocities());
 
-    // Whole molecules stay as they are, and shared.
-    let again = whole.clone();
-    whole.make_molecules_whole().unwrap();
-    assert!(std::ptr::eq(points(&whole), points(&again)));
+    // Whole molecules stay as they are.
+    let again = made_whole(&whole).unwrap();
+    assert_eq!(points(&again), points(&whole));
 }
 
 #[test]
@@ -89,23 +96,22 @@ fn skewed_and_partly_periodic_cells_take_the_shortest_bond_image() {
         ([true, false, true], [-0.069, 0.098]),
     ] {
         let cell = PeriodicCell::new(vectors, axes).unwrap();
-        let mut whole = structure("CC", &[[0.0; 3], [0.931, 0.098, 0.0]], Some(cell));
-        let as_set = whole_as_set(&whole);
-        whole.make_molecules_whole().unwrap();
+        let broken = structure("CC", &[[0.0; 3], [0.931, 0.098, 0.0]], Some(cell));
+        let whole = made_whole(&broken).unwrap();
         assert!((points(&whole)[1] - Point3::new(x, y, 0.0)).norm() < 1e-14);
-        assert_eq!(points(&whole), as_set);
+        assert_eq!(points(&whole), whole_as_set(&broken));
     }
 }
 
 #[test]
 fn a_failure_names_its_cause_and_changes_nothing() {
-    let mut without_cell = structure("CC", &[[0.9, 0.0, 0.0], [0.1, 0.0, 0.0]], None);
-    let error = without_cell.make_molecules_whole().unwrap_err();
-    assert_eq!(error, CoordinateError::MissingCell);
-    assert_eq!(error.to_string(), "The structure has no periodic cell.");
+    let without_cell = structure("CC", &[[0.9, 0.0, 0.0], [0.1, 0.0, 0.0]], None);
+    let error = made_whole(&without_cell).unwrap_err();
+    assert_eq!(error, PeriodicError::MissingCell { frame: 0 });
+    assert_eq!(error.to_string(), "Frame 0 has no periodic cell.");
 
     // A ring that winds once around the cell has no finite whole.
-    let mut winding = structure(
+    let winding = structure(
         "C1CC1.CC",
         &[
             [0.1, 0.0, 0.0],
@@ -116,13 +122,15 @@ fn a_failure_names_its_cause_and_changes_nothing() {
         ],
         Some(cube()),
     );
-    let before = winding.clone();
-    let error = winding.make_molecules_whole().unwrap_err();
+    let (topology, mut geometry) = winding.clone().into_parts();
+    let error = MoleculeImager::new(Arc::clone(&topology))
+        .make_whole(0, &mut geometry)
+        .unwrap_err();
     assert!(
-        matches!(error, CoordinateError::InconsistentBondImages(bond)
+        matches!(error, PeriodicError::InconsistentBondImages { frame: 0, bond }
         if winding.topology().bond(bond).is_some())
     );
-    assert_eq!(points(&winding), points(&before));
+    assert_eq!(geometry.positions().values(), points(&winding));
 
     // A nearly flat cell needs an unbounded image search.
     let vectors = [
@@ -131,10 +139,10 @@ fn a_failure_names_its_cause_and_changes_nothing() {
         Vector3::new(0.0, 0.0, 1.0e9),
     ];
     let cell = PeriodicCell::new(vectors, [true; 3]).unwrap();
-    let mut flat = structure("CC", &[[0.0; 3], [0.3, 0.4e-9, 0.0]], Some(cell));
-    let error = flat.make_molecules_whole().unwrap_err();
+    let flat = structure("CC", &[[0.0; 3], [0.3, 0.4e-9, 0.0]], Some(cell));
+    let error = made_whole(&flat).unwrap_err();
     assert!(
-        matches!(error, CoordinateError::LimitExceeded(_)),
+        matches!(error, PeriodicError::LimitExceeded { frame: 0, .. }),
         "{error}"
     );
 }

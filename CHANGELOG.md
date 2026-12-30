@@ -823,10 +823,6 @@ through the workspace.
   first, as `Matrix3::multiply` does. A composed rotation is orthonormal to
   machine precision, so chains of any length stay rigid; both fail with
   `RigidTransformError::NonFinite` when the translation overflows.
-- `Structure::make_molecules_whole` rejoins molecules split across the
-  periodic boundary in one structure, with the kernel and results of
-  `structure::periodic::make_molecules_whole`. `CoordinateError` gains
-  `MissingCell`, `InconsistentBondImages`, and `LimitExceeded`.
 - `AssemblyStructure::correspondence` gives the source atom and the copy of
   every atom of an assembly (`assembly::AssemblyCorrespondence`), and
   each `AssemblyCopy` its generator and `AssemblyOperation`.
