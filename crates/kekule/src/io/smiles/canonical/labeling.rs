@@ -6,9 +6,9 @@ use super::*;
 use crate::algorithms::{canonical_labels, dense_ranks, LabelStereo, LabelingGraph};
 
 /// Maximum search states of complete canonical SMILES labeling.
-pub(crate) const MAX_CANONICAL_SEARCH_STATES: usize = 100_000;
+const MAX_CANONICAL_SEARCH_STATES: usize = 100_000;
 /// Maximum atom, edge and twin visits of canonical SMILES refinement.
-pub(crate) const MAX_CANONICAL_REFINEMENT_WORK: usize = 50_000_000;
+const MAX_CANONICAL_REFINEMENT_WORK: usize = 50_000_000;
 
 pub(super) struct CanonicalOrder {
     // Writer priorities are ordered initial classes, not chemical symmetries.
@@ -62,7 +62,7 @@ impl CanonicalOrder {
             .map(|atom| {
                 let mut neighbors = smiles_incident_bonds_for_style(molecule, *atom, style)?
                     .into_iter()
-                    .map(|(_, order, other)| (dense[other.index()], bond_order_code(order)))
+                    .map(|(_, order, other)| (dense[other.index()], order.code()))
                     .collect::<Vec<_>>();
                 neighbors.sort_unstable();
                 Ok(neighbors)

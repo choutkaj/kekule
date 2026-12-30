@@ -1,3 +1,6 @@
+//! Canonical SMILES of one connected molecule: hydrogen and aromaticity
+//! projection, canonical labeling, and traversal in label order.
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::{HydrogenTransformError, RemoveHydrogensReport};
@@ -8,10 +11,10 @@ use crate::molecule::*;
 use crate::topology::Topology;
 
 use super::write::{
-    smiles_atom, smiles_atom_requires_brackets, smiles_incident_bonds_for_style,
-    validate_smiles_bracket_radical, validate_smiles_writeable, without_unknown_stereo,
-    write_smiles_component, CanonicalAtomStyle, SmilesBondOrder, SmilesStereoWriteContext,
-    SmilesWritePlan, StereoWriteMode,
+    continuation_key, plan_smiles_component, smiles_atom, smiles_atom_is_organic_subset,
+    smiles_incident_bonds_for_style, validate_smiles_bracket_radical, validate_smiles_writeable,
+    without_unknown_stereo, write_smiles_component, CanonicalAtomStyle, SmilesBondOrder,
+    SmilesStereoWriteContext, StereoWriteMode,
 };
 
 mod labeling;
@@ -20,9 +23,9 @@ use labeling::CanonicalOrder;
 
 /// Maximum admission score `2*n*(n+2*m)` of canonical SMILES output, for `n`
 /// live atoms and `m` live bonds.
-pub(crate) const MAX_CANONICAL_INPUT_COMPLEXITY: usize = 50_000_000;
+const MAX_CANONICAL_INPUT_COMPLEXITY: usize = 50_000_000;
 /// Maximum combined atom and bond storage slots of canonical SMILES output.
-pub(crate) const MAX_CANONICAL_GRAPH_SLOTS: usize = 2_000_000;
+const MAX_CANONICAL_GRAPH_SLOTS: usize = 2_000_000;
 
 #[cfg(test)]
 fn write_canonical_smiles_with_limits(
@@ -101,7 +104,7 @@ fn write_canonical_emission_with_limits(
     let projected = canonical_projection_graph(&normalized, atom_style)?;
     let mol = &projected;
     let order = CanonicalOrder::new(mol, atom_style)?;
-    let stereo = SmilesStereoWriteContext::new(mol, |atom| canonical_label(&order, atom))?;
+    let stereo = SmilesStereoWriteContext::new(mol, |atom| order.rank(atom).1)?;
     // The molecule is nonempty and connected; topology writing owns component
     // ordering. Like RDKit, start this traversal at the least-ranked atom.
     let root = mol
@@ -309,7 +312,9 @@ fn write_canonical_smiles_component(
     stereo: &SmilesStereoWriteContext,
 ) -> Result<Emission, FormatError> {
     let rings = crate::algorithms::compute_ring_membership(mol.graph());
-    let plan = plan_canonical_smiles_component(mol, root, ranking, atom_style, &rings)?;
+    let plan = plan_smiles_component(mol, root, atom_style, |neighbors| {
+        sort_canonical_smiles_neighbors(neighbors, ranking, &rings);
+    })?;
     write_smiles_component(
         mol,
         root,
@@ -324,55 +329,15 @@ fn write_canonical_smiles_component(
     )
 }
 
-fn plan_canonical_smiles_component(
-    mol: &Topology,
-    root: AtomIndex,
-    ranking: &CanonicalOrder,
-    atom_style: CanonicalAtomStyle,
-    rings: &RingMembership,
-) -> Result<SmilesWritePlan, FormatError> {
-    super::write::plan_smiles_component(mol, root, atom_style, |neighbors| {
-        sort_canonical_smiles_neighbors(neighbors, ranking, rings);
-    })
-}
-
 fn sort_canonical_smiles_neighbors(
     neighbors: &mut [(BondIndex, SmilesBondOrder, AtomIndex)],
     ranking: &CanonicalOrder,
     rings: &RingMembership,
 ) {
-    // Both tree planning and emission must use this order: acyclic branches
-    // precede ring continuations, whose higher bond orders precede lower ones.
-    // The last child is emitted as the main continuation.
-    neighbors.sort_by_key(|(bond, order, atom)| {
-        (
-            rings.bond_in_ring(*bond),
-            if rings.bond_in_ring(*bond) {
-                reverse_bond_order_code(*order)
-            } else {
-                0
-            },
-            ranking.rank(*atom),
-        )
+    // Tree planning and emission must use this one order.
+    neighbors.sort_by_key(|&(bond, order, atom)| {
+        (continuation_key(rings, bond, order), ranking.rank(atom))
     });
-}
-
-fn canonical_label(ranking: &CanonicalOrder, atom: AtomIndex) -> usize {
-    ranking.rank(atom).1
-}
-
-fn bond_order_code(order: SmilesBondOrder) -> u8 {
-    match order {
-        SmilesBondOrder::Single => 1,
-        SmilesBondOrder::Double => 2,
-        SmilesBondOrder::Triple => 3,
-        SmilesBondOrder::Quadruple => 4,
-        SmilesBondOrder::Aromatic => 5,
-    }
-}
-
-fn reverse_bond_order_code(order: SmilesBondOrder) -> u8 {
-    u8::MAX - bond_order_code(order)
 }
 
 fn canonical_smiles_atom(
@@ -383,7 +348,13 @@ fn canonical_smiles_atom(
 ) -> Result<String, FormatError> {
     let (atom, aromatic, inferred_hydrogens) =
         canonical_smiles_atom_representation(mol, atom_id, atom, atom_style)?;
-    Ok(smiles_atom(&atom, aromatic, inferred_hydrogens))
+    Ok(smiles_atom(
+        &atom,
+        aromatic,
+        inferred_hydrogens,
+        None,
+        false,
+    ))
 }
 
 fn canonical_smiles_atom_representation(
@@ -410,8 +381,8 @@ fn canonical_smiles_atom_representation(
         aromatic,
         inferred_hydrogens,
         matches!(atom_style, CanonicalAtomStyle::StoredKekule),
-    )?;
-    if smiles_atom_requires_brackets(&payload) {
+    );
+    if !smiles_atom_is_organic_subset(&payload) {
         if atom.hydrogens.is_inferred() && perceived_hydrogens.is_none() {
             return Err(SMILES_WRITE.missing_perception(format!(
                 "{} has no hydrogen perception. Perceive the molecule first.",
@@ -437,7 +408,7 @@ fn canonical_smiles_atom_normalized(
     aromatic: bool,
     inferred_hydrogens: u8,
     stored_kekule: bool,
-) -> Result<(Atom, u8), FormatError> {
+) -> (Atom, u8) {
     if canonical_smiles_should_bracket_metal_bound_hydrogens(
         mol,
         atom_id,
@@ -451,7 +422,7 @@ fn canonical_smiles_atom_normalized(
                 .represented_count()
                 .saturating_add(inferred_hydrogens),
         );
-        return Ok((normalized, 0));
+        return (normalized, 0);
     }
     if canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
         mol,
@@ -461,7 +432,7 @@ fn canonical_smiles_atom_normalized(
     ) {
         let mut normalized = atom.clone();
         normalized.hydrogens = ImplicitHydrogens::Fixed(atom.hydrogens.represented_count());
-        return Ok((normalized, 0));
+        return (normalized, 0);
     }
     if canonical_smiles_can_use_organic_form(
         mol,
@@ -470,15 +441,15 @@ fn canonical_smiles_atom_normalized(
         aromatic,
         inferred_hydrogens,
         stored_kekule,
-    )? {
+    ) {
         let mut normalized = atom.clone();
         normalized.hydrogens = ImplicitHydrogens::Inferred;
-        return Ok((
+        return (
             normalized,
             atom.hydrogens
                 .represented_count()
                 .saturating_add(inferred_hydrogens),
-        ));
+        );
     }
     let mut normalized = atom.clone();
     if inferred_hydrogens > 0 {
@@ -488,7 +459,7 @@ fn canonical_smiles_atom_normalized(
                 .saturating_add(inferred_hydrogens),
         );
     }
-    Ok((normalized, 0))
+    (normalized, 0)
 }
 
 fn canonical_smiles_should_bracket_metal_bound_hydrogens(
@@ -538,6 +509,8 @@ fn canonical_smiles_atom_for_sort(
         .expect("canonical atom sort should be encodable")
 }
 
+/// Whether the organic-subset spelling of `atom` reads back with the same
+/// hydrogen count.
 pub(super) fn canonical_smiles_can_use_organic_form(
     mol: &Topology,
     atom_id: AtomIndex,
@@ -545,45 +518,36 @@ pub(super) fn canonical_smiles_can_use_organic_form(
     aromatic: bool,
     inferred_hydrogens: u8,
     stored_kekule: bool,
-) -> Result<bool, FormatError> {
+) -> bool {
     if atom.formal_charge != 0
         || atom.radical.is_some()
         || atom.atom_map.is_some()
         || (aromatic && atom.hydrogens.represented_count() > 0)
     {
-        return Ok(false);
+        return false;
     }
     if !matches!(
         atom.element.symbol(),
         "B" | "C" | "N" | "O" | "P" | "S" | "F" | "Cl" | "Br" | "I"
     ) {
-        return Ok(false);
+        return false;
     }
     if (!atom.hydrogens.is_inferred() || inferred_hydrogens == 0)
         && atom_has_metal_neighbor(mol, atom_id)
     {
-        return Ok(false);
-    }
-    let bond_valence = smiles_bond_valence_sum(mol, atom_id, stored_kekule);
-    if aromatic {
-        let Some(target) = canonical_organic_valence_target(atom, true) else {
-            return Ok(false);
-        };
-        let total_hydrogens = atom
-            .hydrogens
-            .represented_count()
-            .saturating_add(inferred_hydrogens);
-        return Ok(bond_valence.saturating_add(total_hydrogens) == target);
+        return false;
     }
     let total_hydrogens = atom
         .hydrogens
         .represented_count()
         .saturating_add(inferred_hydrogens);
-    let occupied_valence = bond_valence.saturating_add(total_hydrogens);
-    Ok(
-        allowed_valences(atom).is_some_and(|allowed| allowed.contains(&occupied_valence))
-            && (total_hydrogens == 0 || rdkit_default_valence(atom) == Some(occupied_valence)),
-    )
+    let occupied_valence =
+        smiles_bond_valence_sum(mol, atom_id, stored_kekule).saturating_add(total_hydrogens);
+    if aromatic {
+        return aromatic_organic_valence(atom) == Some(occupied_valence);
+    }
+    allowed_valences(atom).is_some_and(|allowed| allowed.contains(&occupied_valence))
+        && (total_hydrogens == 0 || rdkit_default_valence(atom) == Some(occupied_valence))
 }
 
 fn atom_has_metal_neighbor(mol: &Topology, atom_id: AtomIndex) -> bool {
@@ -682,15 +646,12 @@ fn is_smiles_metal_like(symbol: &str) -> bool {
     )
 }
 
-fn canonical_organic_valence_target(atom: &Atom, aromatic: bool) -> Option<u8> {
-    match (atom.element.symbol(), aromatic) {
-        ("B", false) => Some(3),
-        ("C", false) => Some(4),
-        ("N", false) | ("P", false) => Some(3),
-        ("O", false) | ("S", false) => Some(2),
-        ("F" | "Cl" | "Br" | "I", false) => Some(1),
-        ("B" | "C", true) => Some(3),
-        ("N" | "O" | "S" | "P", true) => Some(2),
+/// The valence a reader gives an aromatic organic-subset atom, counting
+/// each aromatic bond once.
+fn aromatic_organic_valence(atom: &Atom) -> Option<u8> {
+    match atom.element.symbol() {
+        "B" | "C" => Some(3),
+        "N" | "O" | "S" | "P" => Some(2),
         _ => None,
     }
 }

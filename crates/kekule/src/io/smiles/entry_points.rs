@@ -1,81 +1,73 @@
-//! The public SMILES entry points that `crate::smiles` re-exports: record
-//! parsing, the parse-and-interpret shortcuts, and record writing with its
-//! options and sources.
+//! The public SMILES entry points: record parsing and streaming, the
+//! parse-and-interpret shortcut, and record writing.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::canonical::write_canonical_emission;
+use super::cx::group_center;
 use super::emit::Emission;
-use super::parse::{parse_smiles_document, parse_smiles_reader};
+use super::parse::parse_smiles_record;
 use super::write::{
     molecule_for_writing, write_source_order_emission, CanonicalAtomStyle, StereoWriteMode,
 };
 use super::{SmilesDocument, SmilesInterpretOptions, SmilesParseOptions, SmilesRecords};
-use crate::diagnostics::{DiagnosticKind, Format, FormatError, WriteReport};
+use crate::diagnostics::{
+    read_bounded, DiagnosticKind, Format, FormatError, FormatErrorDetail, SourceLocation,
+    WriteReport,
+};
 use crate::io::write_policy::SMILES_WRITE;
-use crate::molecule::{StereoElementId, StereoElementKind};
+use crate::molecule::StereoElementId;
 use crate::topology::{AtomIndex, Molecule, Topology};
 
 /// SMILES output policy of [`write()`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SmilesWriteMode {
-    /// Ordinary non-canonical SMILES without stereo. Declared and inferred
-    /// hydrogen counts may be combined in a bracket atom; the original
-    /// inference policy is not serialized.
+    /// Non-canonical SMILES without stereo. A bracket atom may combine
+    /// declared and inferred hydrogens; whether they were inferred is not
+    /// written.
     #[default]
     Ordinary,
-    /// Non-canonical SMILES preserving represented stereo.
+    /// Non-canonical SMILES with the represented stereo.
     ///
-    /// SMILES has no notation for an explicitly unknown configuration, so
-    /// this and canonical mode write such centers, bonds and axes
-    /// unmarked, as RDKit does; they read back as unspecified.
+    /// SMILES cannot mark an explicitly unknown configuration, so this mode
+    /// and canonical mode leave such centers, bonds and axes unmarked, as
+    /// RDKit does; they read back as unspecified.
     ///
-    /// Tetrahedral absolute, AND, OR and relative groups are emitted as
-    /// CXSMILES (`a`, `&`, `o`, `r`). Unsupported member geometries,
-    /// quantitative racemic groups and multiple independent relative groups
-    /// return an error rather than losing relationships. The global `r`
-    /// flag shields other specified centers with explicit absolute
-    /// membership. Directional encoding is bounded by 4,096 carrier
-    /// combinations and 50,000,000 graph visits; exceeding either returns a
-    /// resource-limit error.
+    /// Absolute, AND, OR and relative groups of tetrahedral and allene
+    /// stereo are written as CXSMILES `a`, `&`, `o` and `r`. Other member
+    /// geometries, racemic groups and more than one relative group fail
+    /// rather than lose relationships. Under `r`, other specified centers
+    /// are listed as absolute so the flag cannot weaken them. Bond directions
+    /// are bounded by 4,096 carrier combinations and 50,000,000 graph
+    /// visits; exceeding either fails with [`DiagnosticKind::Limit`].
     Isomeric,
     /// Deterministic canonical isomeric SMILES.
     ///
-    /// Atom priorities, stereo refinement, branch traversal, ring closures
-    /// and AND/OR representative selection follow RDKit-style conventions;
-    /// byte-for-byte RDKit compatibility is not guaranteed, and canonical
-    /// spelling can change when these ordering rules are improved. Output is
-    /// invariant under atom numbering and preserves supported stereo,
-    /// isotopes, formal charges, and atom maps. Neutral unmapped
-    /// nonisotopic terminal hydrogen vertices may collapse into hydrogen
-    /// counts. Supplied local stereo assertions are retained even when CIP
-    /// perception finds no stereogenic unit. Group numbering and member
-    /// order are canonical, and inverting every member of a non-absolute
-    /// group produces the same output.
+    /// Atom priorities, stereo refinement, branch order, ring closures and
+    /// the representative of an AND or OR group follow RDKit's conventions
+    /// without byte-for-byte compatibility, and the spelling may change when
+    /// these rules improve. Output does not depend on atom numbering and
+    /// keeps the supported stereo, isotopes, formal charges and atom maps.
+    /// Neutral, unmapped, nonisotopic terminal hydrogen atoms may become
+    /// hydrogen counts. Stated stereo is kept even where CIP perception finds
+    /// no stereogenic unit. Groups are numbered and listed canonically, and
+    /// inverting every member of a non-absolute group gives the same output.
     ///
-    /// Canonical output of a molecule with a ring requires installed
-    /// aromaticity perception, such as [`Topology::perceive`] installs, and
-    /// fails with
-    /// [`DiagnosticKind::MissingPerception`]
-    /// without it.
-    /// Perceived
-    /// aromatic atoms and bonds are written aromatic, so every Kekule form
-    /// of a molecule gives one string under the installed aromaticity
-    /// model. The exception is a molecule with a stereo center or E/Z
-    /// endpoint on an aromatic atom: SMILES cannot mark that configuration
-    /// on aromatic syntax, so the whole molecule is written in its stored
-    /// Kekule form.
+    /// A molecule with a ring needs installed aromaticity perception, such
+    /// as [`Topology::perceive`] installs, and fails with
+    /// [`DiagnosticKind::MissingPerception`] without it. Perceived aromatic
+    /// atoms and bonds are written aromatic, so every Kekule form gives one
+    /// string under the installed model; a molecule with a stereo center or
+    /// E/Z endpoint on an aromatic atom is written in its stored Kekule
+    /// form, since SMILES cannot mark that configuration on aromatic atoms.
     ///
-    /// Complete canonical labeling is bounded by 100,000 search states,
-    /// 50,000,000 atom/edge/twin visits, and 2,000,000 pending atom labels.
-    /// Serialization additionally bounds the input to 2,000,000 combined
-    /// atom/bond slots and a complexity score `2*n*(n+2*m)` of at most
-    /// 50,000,000 for `n` live atoms and `m` live bonds. Exceeding a bound
-    /// returns
-    /// [`DiagnosticKind::Limit`]
-    /// without a partial result.
+    /// Labeling is bounded by 100,000 search states, 50,000,000
+    /// atom/edge/twin visits and 2,000,000 pending atom labels; the input by
+    /// 2,000,000 atom and bond slots and a score `2*n*(n+2*m)` of at most
+    /// 50,000,000 for `n` atoms and `m` bonds. Exceeding a bound fails with
+    /// [`DiagnosticKind::Limit`].
     Canonical,
 }
 
@@ -98,9 +90,7 @@ impl SmilesWriteOptions {
         self.mode = mode;
         self
     }
-}
 
-impl SmilesWriteOptions {
     /// Options for [`SmilesWriteMode::Ordinary`] output.
     pub const fn ordinary() -> Self {
         Self {
@@ -134,7 +124,7 @@ impl SmilesWriteOptions {
 /// [`DiagnosticKind::InvalidValue`] or [`DiagnosticKind::Unsupported`]
 /// when the record is malformed or uses syntax Kekule does not read.
 pub fn parse_str(input: &str, options: SmilesParseOptions) -> Result<SmilesDocument, FormatError> {
-    parse_smiles_document(input, options)
+    parse_smiles_record(input, 1, options)
 }
 
 /// Reads and parses one record from `reader`, as [`parse_str`] parses the
@@ -148,7 +138,9 @@ pub fn parse_reader(
     reader: impl std::io::Read,
     options: SmilesParseOptions,
 ) -> Result<SmilesDocument, FormatError> {
-    parse_smiles_reader(reader, options)
+    let input = read_bounded(reader, options.max_input_bytes(), Format::Smiles)
+        .map_err(|error| error.at(SourceLocation::at_column(1, 1)))?;
+    parse_str(&input, options)
 }
 
 /// Streams the records of a multi-record SMILES input such as a `.smi`
@@ -161,12 +153,10 @@ pub fn records<R: std::io::Read>(reader: R, options: SmilesParseOptions) -> Smil
     SmilesRecords::new(reader, options)
 }
 
-/// Parses and interprets one SMILES record as one topology.
-///
-/// This is the concise form of [`parse_str`] followed by
-/// [`SmilesDocument::interpret`], both with default options. Atoms keep their
-/// source order, each dot-separated component is one molecule of the
-/// topology, and no hierarchy or perception is fabricated.
+/// Parses and interprets one SMILES record as one topology: [`parse_str`]
+/// and [`SmilesDocument::interpret`] with default options. Atoms keep their
+/// source order, each connected component is one molecule, and no
+/// hierarchy or perception is added.
 ///
 /// ```
 /// let topology = kekule::smiles::to_topology("CCO.[Na+].[Cl-]")?;
@@ -260,22 +250,15 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
     }
 }
 
-/// Writes one SMILES record, with the [`WriteReport`] that every writer
-/// returns.
-///
-/// SMILES writing fails rather than leave content out, so the report is
-/// always empty.
+/// Writes one SMILES record and its [`WriteReport`], which is always empty:
+/// SMILES writing fails rather than leave content out.
 ///
 /// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
-/// Canonical output of a molecule with a ring requires installed
-/// aromaticity perception.
-/// Every mode preserves isotope labels and total hydrogen counts. An atom
-/// that permits inferred hydrogens and requires bracket syntax must have
-/// hydrogen perception installed; otherwise writing returns an error. Call
-/// [`Topology::perceive`] explicitly before exporting such atoms. Radical
-/// electrons are encoded by bracket valence, with redundant CX annotations
-/// for one, two or three electrons (`^1`, `^2`, `^5`); explicit spin
-/// multiplicities remain unsupported.
+/// Every mode keeps isotopes and total hydrogen counts. A bracket atom whose
+/// hydrogens are inferred needs installed hydrogen perception
+/// ([`Topology::perceive`]). Radical electrons are stated by bracket valence,
+/// with redundant CX `^1`, `^2` or `^5` for one, two or three electrons;
+/// explicit spin multiplicities are not supported.
 ///
 /// A topology writes each molecule as one component, joined with `.`;
 /// canonical mode sorts the components, other modes keep molecule order.
@@ -315,7 +298,7 @@ pub fn write<'a>(
                 DiagnosticKind::Unsupported,
                 "The record name is empty, has surrounding spaces or spans lines.",
             )
-            .with_detail(crate::diagnostics::FormatErrorDetail::Title));
+            .with_detail(FormatErrorDetail::Title));
         }
     }
     let mut record = match source.content {
@@ -411,10 +394,6 @@ fn write_molecules<'a>(
 fn stereo_centers(topology: &Topology) -> BTreeMap<AtomIndex, StereoElementId> {
     topology
         .stereo_elements()
-        .filter_map(|(id, element)| match &element.kind {
-            StereoElementKind::Tetrahedral(stereo) => Some((stereo.center, id)),
-            StereoElementKind::Allene(stereo) => Some((stereo.center, id)),
-            _ => None,
-        })
+        .filter_map(|(id, element)| Some((group_center(&element.kind)?, id)))
         .collect()
 }

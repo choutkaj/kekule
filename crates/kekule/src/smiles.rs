@@ -1,14 +1,11 @@
 //! SMILES parsing, interpretation, and topology writing.
 //!
-//! [`smiles::parse_str`](crate::smiles::parse_str) preserves source syntax in a
-//! [`smiles::SmilesDocument`](crate::smiles::SmilesDocument), while
-//! [`SmilesDocument::interpret`](crate::smiles::SmilesDocument::interpret)
-//! publishes one canonical topology per record.
-//! [`smiles::to_topology`](crate::smiles::to_topology) is the concise
-//! parse-and-interpret path. Dot-separated components are molecules of the
-//! one topology, atoms keep their source order, and perception is never run
-//! implicitly. [`smiles::write`](crate::smiles::write) writes a topology or
-//! one of its molecules as ordinary, isomeric, or canonical SMILES.
+//! [`parse_str`] reads one record into a [`SmilesDocument`], and
+//! [`SmilesDocument::interpret`] builds one topology from it;
+//! [`to_topology`] does both. Connected components are molecules of the one
+//! topology, atoms keep their source order, and no perception runs.
+//! [`write()`] writes a topology or one of its molecules as ordinary,
+//! isomeric, or canonical SMILES.
 //!
 //! ```
 //! use kekule::smiles::{self, SmilesWriteOptions};

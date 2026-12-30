@@ -3,18 +3,27 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use crate::diagnostics::{DiagnosticKind, UnsupportedContent};
+use crate::diagnostics::{DiagnosticKind, FormatError, UnsupportedContent};
 use crate::molecule::{AtomRadical, StereoElementKind, StereoGroup, StereoGroupKind};
-use crate::topology::AtomIndex;
-use crate::topology::TopologyEditor;
+use crate::topology::{AtomIndex, TopologyEditor};
 
-use super::interpret::interpret_error;
+use super::interpret::interpret_error as error;
 use super::parse::{parse_error, SmilesDocument};
-use crate::diagnostics::FormatError;
+
+/// The atom that names a stereo element in a CXSMILES stereo group: the
+/// center of a tetrahedral or allene element; other elements cannot be
+/// members.
+pub(super) fn group_center(kind: &StereoElementKind) -> Option<AtomIndex> {
+    match kind {
+        StereoElementKind::Tetrahedral(stereo) => Some(stereo.center),
+        StereoElementKind::Allene(stereo) => Some(stereo.center),
+        StereoElementKind::DoubleBond(_) | StereoElementKind::Axis(_) => None,
+    }
+}
 
 /// Kind and number of a CXSMILES enhanced stereo group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum SmilesCxStereoGroupKind {
+pub(super) enum SmilesCxStereoGroupKind {
     /// `a:`.
     Absolute,
     /// `on:`.
@@ -26,7 +35,7 @@ pub(crate) enum SmilesCxStereoGroupKind {
 /// What one CXSMILES field states. Atom indices are zero-based positions in
 /// the base SMILES, as written.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) enum SmilesCxFieldKind {
+pub(super) enum SmilesCxFieldKind {
     /// `^n:` radical declaration, decoded from its code into an unpaired
     /// electron count and, when the code states one, a spin multiplicity.
     Radical {
@@ -53,7 +62,7 @@ pub(crate) enum SmilesCxFieldKind {
 
 /// One field of a CXSMILES extension and its byte span in the record.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct SmilesCxField {
+pub(super) struct SmilesCxField {
     pub(super) kind: SmilesCxFieldKind,
     pub(super) span: Range<usize>,
 }
@@ -148,22 +157,27 @@ impl CxReader<'_> {
             self.cursor += 1;
             return Ok(SmilesCxFieldKind::RelativeConfiguration);
         }
-        let kind = match (tag.as_bytes()[0], has_atoms) {
-            (b'a', true) if tag == "a" => None,
-            (b'o' | b'&' | b'^', true) => Some(self.tag_number(&tag[1..])?),
-            _ => {
-                self.skip_unsupported();
-                let text = self.text[start..self.cursor].trim_end();
-                self.cursor = start + text.len();
-                return Ok(SmilesCxFieldKind::Unsupported(text.to_owned()));
-            }
+        let first = tag.as_bytes()[0];
+        if !has_atoms || !(tag == "a" || matches!(first, b'o' | b'&' | b'^')) {
+            self.skip_unsupported();
+            let text = self.text[start..self.cursor].trim_end();
+            self.cursor = start + text.len();
+            return Ok(SmilesCxFieldKind::Unsupported(text.to_owned()));
+        }
+        let number = if tag == "a" {
+            0
+        } else {
+            self.tag_number(&tag[1..])?
         };
         let code_offset = self.position() + 1;
         self.cursor += tag_len + 1;
         let atoms = self.atoms()?;
-        Ok(match (tag.as_bytes()[0], kind) {
-            (b'^', Some(code)) => {
-                let (electrons, multiplicity) = match code {
+        let kind = match first {
+            b'o' => SmilesCxStereoGroupKind::Or(number),
+            b'&' => SmilesCxStereoGroupKind::And(number),
+            b'a' => SmilesCxStereoGroupKind::Absolute,
+            _ => {
+                let (electrons, multiplicity) = match number {
                     1 => (1, None),
                     2 => (2, None),
                     3 => (2, Some(1)),
@@ -175,29 +189,18 @@ impl CxReader<'_> {
                         return Err(parse_error(
                             DiagnosticKind::InvalidValue,
                             code_offset,
-                            format!("The CXSMILES radical code {code} is not 1 to 7."),
+                            format!("The CXSMILES radical code {number} is not 1 to 7."),
                         ))
                     }
                 };
-                SmilesCxFieldKind::Radical {
+                return Ok(SmilesCxFieldKind::Radical {
                     electrons,
                     multiplicity,
                     atoms,
-                }
+                });
             }
-            (b'o', Some(number)) => SmilesCxFieldKind::StereoGroup {
-                kind: SmilesCxStereoGroupKind::Or(number),
-                atoms,
-            },
-            (b'&', Some(number)) => SmilesCxFieldKind::StereoGroup {
-                kind: SmilesCxStereoGroupKind::And(number),
-                atoms,
-            },
-            _ => SmilesCxFieldKind::StereoGroup {
-                kind: SmilesCxStereoGroupKind::Absolute,
-                atoms,
-            },
-        })
+        };
+        Ok(SmilesCxFieldKind::StereoGroup { kind, atoms })
     }
 
     /// The number after a group or radical tag character.
@@ -368,7 +371,7 @@ impl CxFeatures {
                 SmilesCxFieldKind::RelativeConfiguration => {
                     if relative.replace(offset).is_some() {
                         return Err(inconsistent(
-                            "CXSMILES has the relative configuration flag twice.".to_owned(),
+                            "CXSMILES has the relative configuration flag twice.".into(),
                         ));
                     }
                 }
@@ -408,13 +411,11 @@ impl CxFeatures {
     }
 }
 
-fn error(kind: DiagnosticKind, offset: usize, message: String) -> FormatError {
-    interpret_error(kind, offset, message)
-}
-
+/// Adds `groups`, whose members are source atom indices, to the stereo
+/// elements at those atoms; `atoms` maps source atoms to the topology.
 pub(super) fn install_stereo_groups(
     editor: &mut TopologyEditor,
-    source_to_atom: &BTreeMap<usize, AtomIndex>,
+    atoms: &[AtomIndex],
     groups: &[CxStereoGroup],
 ) -> Result<(), FormatError> {
     if groups.is_empty() {
@@ -422,19 +423,15 @@ pub(super) fn install_stereo_groups(
     }
     let centers = editor
         .stereo_elements()
-        .filter_map(|(id, element)| match &element.kind {
-            StereoElementKind::Tetrahedral(stereo) => Some((stereo.center, id)),
-            StereoElementKind::Allene(stereo) => Some((stereo.center, id)),
-            _ => None,
-        })
+        .filter_map(|(id, element)| Some((group_center(&element.kind)?, id)))
         .collect::<BTreeMap<_, _>>();
     for group in groups {
         let members = group
             .atoms
             .iter()
-            .map(|source| {
+            .map(|&source| {
                 centers
-                    .get(&source_to_atom[source])
+                    .get(&atoms[source])
                     .copied()
                     .ok_or_else(|| {
                         error(
@@ -456,7 +453,7 @@ pub(super) fn install_stereo_groups(
                 error(
                     DiagnosticKind::Chemistry,
                     group.offset,
-                    "Cannot add a CXSMILES stereo group.".to_owned(),
+                    "Cannot add a CXSMILES stereo group.",
                 )
                 .with_source(cause)
             })?;
