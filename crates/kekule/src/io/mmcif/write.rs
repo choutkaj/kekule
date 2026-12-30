@@ -463,14 +463,14 @@ impl<'a> MmcifBlockSource<'a> {
     /// Overrides the entity kinds of the molecules `classifications` lists,
     /// by their position in
     /// [`Topology::molecules`](crate::topology::Topology::molecules); every
-    /// other molecule keeps the kind its derived
-    /// [`MoleculeClass`](crate::topology::MoleculeClass) gives.
+    /// other molecule keeps the kind its
+    /// [`MoleculeClass`](crate::topology::MoleculeClass) gives. It replaces
+    /// any provenance the source carried, so the block states no source
+    /// entities.
     ///
-    /// Each asym has one entity kind, so the molecules of one residue, and
-    /// the residues of a chain the source names as one asym, must get the
-    /// same kind. Writing fails with
+    /// Writing fails with
     /// [`MmcifWriteErrorKind::ConflictingAsymEntityClassifications`] when
-    /// they do not, and with
+    /// molecules written as one asym get different kinds, and with
     /// [`MmcifWriteErrorKind::UnknownClassifiedMolecule`] for a position past
     /// the last molecule.
     #[must_use]

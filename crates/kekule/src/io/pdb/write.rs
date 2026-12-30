@@ -10,7 +10,8 @@
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set, none
 //!   for a single structure;
 //! - `ATOM` and `HETATM`, each residue's atoms together in atom order and
-//!   the residues in the order of their first atom, with a `TER` after the
+//!   each chain's residues in chain order, unplaced ones after a sequence,
+//!   with a `TER` after the
 //!   last polymer residue of each chain holding amino acids or nucleotides;
 //! - `CONECT` for the bonds a reader cannot derive from the Chemical
 //!   Component Dictionary;
@@ -48,7 +49,8 @@ use crate::io::residue_bonds::inference::{
 use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
 use crate::io::residue_bonds::{
     is_acid_hydroxyl, link_sides, overfull_atoms, reader_protonation, reads_as_metal_donor,
-    standard_link, true_ends, writer_templates, Protonation, ResidueEvidence, StandardLink,
+    standard_link, true_ends, water_atom_name, writer_templates, Protonation, ResidueEvidence,
+    StandardLink,
 };
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, record_structure_set_properties,
@@ -639,9 +641,12 @@ fn read_records(
 }
 
 /// The order of the atom records, by dense index: each residue's atoms
-/// together in atom order, and the residues in the order of their first
-/// atom. A reader groups consecutive records into residues, so a residue
-/// whose atoms other atoms interleave stays one.
+/// together in atom order, and each chain's residues in chain order in the
+/// places its residues' first atoms give, so a residue an edit inserts reads
+/// back where it was inserted. In a chain with sequence places, residues
+/// without one follow the placed residues, as readers take a residue before
+/// `TER` into the sequence. A reader groups consecutive records into
+/// residues, so a residue whose atoms other atoms interleave stays one.
 fn record_order(residues: &[AtomResidue]) -> Vec<usize> {
     let mut groups = Vec::<Vec<usize>>::new();
     let mut group_of = BTreeMap::<&ResidueKey, usize>::new();
@@ -652,7 +657,30 @@ fn record_order(residues: &[AtomResidue]) -> Vec<usize> {
         });
         groups[group].push(index);
     }
-    groups.concat()
+    // Residue indices follow each chain's order.
+    let mut places = BTreeMap::<ChainIndex, Vec<usize>>::new();
+    for (place, group) in groups.iter().enumerate() {
+        let residue = &residues[group[0]];
+        if let (ResidueKey::Hierarchy(_), Some(chain)) = (&residue.key, residue.chain) {
+            places.entry(chain).or_default().push(place);
+        }
+    }
+    let mut ordered = groups.clone();
+    for places in places.values() {
+        let residue = |place: usize| &residues[groups[place][0]];
+        let placed = places.iter().any(|&place| residue(place).place.is_some());
+        let mut chain = places.clone();
+        chain.sort_by_key(|&place| {
+            (
+                placed && residue(place).place.is_none(),
+                &residue(place).key,
+            )
+        });
+        for (&place, &group) in places.iter().zip(&chain) {
+            ordered[place] = groups[group].clone();
+        }
+    }
+    ordered.concat()
 }
 
 /// The per-structure columns of one atom record.
@@ -1007,8 +1035,9 @@ impl<'o> Plan<'o> {
 
     /// The source identity of one atom: its residue, or a synthetic `MOL`
     /// or `HOH` residue, numbered in molecule order, for a molecule outside
-    /// the hierarchy. Missing atom names are the element symbol in upper
-    /// case and the 1-based molecule-local atom number.
+    /// the hierarchy. Missing atom names are those of the `HOH` template in
+    /// a water, else the element symbol in upper case and the 1-based
+    /// molecule-local atom number.
     fn identity(
         topology: &Topology,
         atom_id: AtomIndex,
@@ -1048,7 +1077,11 @@ impl<'o> Plan<'o> {
                     },
                     place: None,
                 },
-                name: generated_name(),
+                name: if water {
+                    water_atom_name(molecule, atom_id)
+                } else {
+                    generated_name()
+                },
                 residue_name: if water { "HOH" } else { "MOL" }.to_owned(),
                 chain_id: String::new(),
                 sequence: Some(number.to_string()),

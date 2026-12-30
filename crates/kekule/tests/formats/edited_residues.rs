@@ -308,14 +308,58 @@ fn two_caps_at_a_one_residue_gap_write_and_read_back_in_both_formats() {
     .unwrap();
     let read = read_pdb(&text);
     assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
-    // The entry lists atoms in topology order, the caps' added atoms last.
+    // The caps have no place in the sequence, so they follow its `TER`, in
+    // chain order.
     let authors = names(read.structure()).into_iter();
     assert_eq!(
         authors
             .filter_map(|(.., author)| author)
             .collect::<Vec<_>>(),
-        ["719", "752", "753", "751", "720"]
+        ["719", "752", "753", "720", "751"]
     );
+}
+
+#[test]
+fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_through_pdb() {
+    let source = gap();
+    let mut draft = Draft::of(source.structure());
+    let left = residue(source.topology(), "719");
+    let filled = draft
+        .editor
+        .add_residue_after(left, "UNK", Some(2), Some("720".to_owned()), None)
+        .unwrap();
+    let anchor = atom(&draft.editor, left, "C");
+    fill_cap(&mut draft, filled, anchor, &[("N", [-46.0, 2.6, 11.4])]);
+    let (edited, correspondence) = draft.finish(source.structure());
+    let provenance =
+        source
+            .provenance()
+            .follow_edit(source.topology(), edited.topology(), &correspondence);
+    let authors = |structure: &Structure| {
+        names(structure)
+            .into_iter()
+            .map(|(name, _, author)| (name, author.unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let in_chain_order = [
+        ("ALA", "719"),
+        ("UNK", "720"),
+        ("UNK", "752"),
+        ("UNK", "753"),
+    ]
+    .map(|(name, author)| (name.to_owned(), author.to_owned()));
+    assert_eq!(authors(&edited), in_chain_order);
+
+    let (text, _) = pdb::write(
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&provenance)),
+        PdbWriteOptions::default(),
+    )
+    .unwrap();
+    let read = read_pdb(&text);
+    // The sequence leaves no residue out, so the entry states no places.
+    assert_eq!(authors(read.structure()), in_chain_order, "{text}");
+    let bonds = edited.topology().bonds().len();
+    assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
 }
 
 #[test]

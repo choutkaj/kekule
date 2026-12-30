@@ -12,7 +12,9 @@ use crate::ccd::{structure_element_symbol, TemplateSources};
 use crate::diagnostics::AtomField;
 use crate::diagnostics::{Capitalized, Format, FormatError};
 use crate::diagnostics::{UnrepresentablePolicy, WriteOmission};
-use crate::io::residue_bonds::{link_sides, reads_as_metal_donor, writer_templates};
+use crate::io::residue_bonds::{
+    link_sides, reads_as_metal_donor, water_atom_name, writer_templates,
+};
 use crate::math::Point3;
 use crate::molecule::{Atom, BondOrder, ImplicitHydrogens};
 use crate::structure::StructureView;
@@ -564,24 +566,6 @@ fn collect_small_rows(
         });
     }
     Ok(())
-}
-
-/// The Chemical Component Dictionary names of water atoms: `O`, `H1`, `H2`.
-fn water_atom_name(molecule: Molecule<'_>, atom: AtomIndex) -> String {
-    let topology = molecule.topology();
-    let hydrogen = molecule
-        .atoms()
-        .iter()
-        .filter(|&&candidate| {
-            topology
-                .atom(candidate)
-                .is_some_and(|candidate| candidate.element.atomic_number() == 1)
-        })
-        .position(|&id| id == atom);
-    match hydrogen {
-        Some(index) => format!("H{}", index + 1),
-        None => "O".to_owned(),
-    }
 }
 
 /// The atom's `type_symbol`: its element alone for an isotope the format

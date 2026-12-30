@@ -14,7 +14,7 @@ use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 use kekule::provenance::{AtomProvenance, StructureProvenance};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{AtomIndex, Topology, TopologyEditor};
+use kekule::topology::{AtomIndex, MoleculeClass, Topology, TopologyEditor};
 use kekule::units::{Length, Time};
 use kekule::{mmcif, smiles};
 
@@ -1283,4 +1283,33 @@ fn writing_grows_linearly_with_a_molecule_s_atoms() {
         ratio < 10.0,
         "{small:?} for 1,000 atoms, {large:?} for 4,000"
     );
+}
+
+#[test]
+fn waters_built_from_smiles_take_the_names_of_the_water_template() {
+    let topology = smiles::to_topology("[H]O[H].[H]O[H]").unwrap();
+    let points = [
+        Point3::new(0.96, 0.0, 0.0),
+        Point3::new(0.0, 0.0, 0.0),
+        Point3::new(-0.24, 0.93, 0.0),
+        Point3::new(5.96, 0.0, 0.0),
+        Point3::new(5.0, 0.0, 0.0),
+        Point3::new(4.76, 0.93, 0.0),
+    ];
+    let structure = Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap();
+    let options = PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit);
+    let (text, _) = pdb::write(&structure, options).unwrap();
+    let names = text
+        .lines()
+        .filter(|line| line.starts_with("HETATM"))
+        .map(|line| (line[12..16].trim(), &line[17..20]))
+        .collect::<Vec<_>>();
+    let water = [("H1", "HOH"), ("O", "HOH"), ("H2", "HOH")];
+    assert_eq!(names, [water, water].concat());
+
+    let read = interpret(&text);
+    let topology = read.topology();
+    assert_eq!(topology.bonds().len(), 4, "{text}");
+    let classes = topology.molecules().map(|molecule| molecule.class());
+    assert_eq!(classes.collect::<Vec<_>>(), [MoleculeClass::Water; 2]);
 }

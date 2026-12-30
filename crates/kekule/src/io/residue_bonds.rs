@@ -16,8 +16,7 @@ use crate::ccd::{
 use crate::diagnostics::{Format, FormatError};
 use crate::math::Point3;
 use crate::molecule::{BondOrder, Element, Graph, ImplicitHydrogens, SlotLiveness};
-use crate::topology::AtomIndex;
-use crate::topology::Topology;
+use crate::topology::{AtomIndex, Molecule, Topology};
 
 mod disulfides;
 pub(in crate::io) mod inference;
@@ -28,6 +27,25 @@ use inference::template_bond;
 pub(in crate::io) use protonation::{
     overfull_atoms, AtomEvidence, Protonation, ResidueEvidence, Stated,
 };
+
+/// The names of a water's atoms in the `HOH` template readers apply: `O`,
+/// `H1`, `H2`.
+pub(in crate::io) fn water_atom_name(molecule: Molecule<'_>, atom: AtomIndex) -> String {
+    let topology = molecule.topology();
+    let hydrogen = molecule
+        .atoms()
+        .iter()
+        .filter(|&&candidate| {
+            topology
+                .atom(candidate)
+                .is_some_and(|candidate| candidate.element.atomic_number() == 1)
+        })
+        .position(|&id| id == atom);
+    match hydrogen {
+        Some(index) => format!("H{}", index + 1),
+        None => "O".to_owned(),
+    }
+}
 
 /// The linkage between two residues adjacent in a polymer chain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
