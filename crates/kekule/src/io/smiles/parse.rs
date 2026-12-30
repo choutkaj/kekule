@@ -1165,9 +1165,7 @@ pub struct SmilesRecords<R> {
 }
 
 impl<R: Read> SmilesRecords<R> {
-    /// Streams the nonblank lines of `reader` as records, each bounded by
-    /// `options`.
-    pub fn new(reader: R, options: SmilesParseOptions) -> Self {
+    pub(crate) fn new(reader: R, options: SmilesParseOptions) -> Self {
         Self {
             reader: BufReader::new(reader),
             options,

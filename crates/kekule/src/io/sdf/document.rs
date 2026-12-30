@@ -398,9 +398,7 @@ pub struct SdfRecords<R> {
 }
 
 impl<R: Read> SdfRecords<R> {
-    /// Streams the records of `reader` under the record limits of `options`;
-    /// [`SdfParseOptions::max_input_bytes`] does not apply.
-    pub fn new(reader: R, options: SdfParseOptions) -> Self {
+    pub(crate) fn new(reader: R, options: SdfParseOptions) -> Self {
         Self {
             reader: BufReader::new(reader),
             options,
