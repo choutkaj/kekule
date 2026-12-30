@@ -14,7 +14,7 @@ use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
     AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, StereoElementId,
-    StereoElementKind, ValenceModel, ValenceValidation,
+    StereoElementKind, ValenceValidation,
 };
 use crate::topology::Topology;
 use crate::topology::TopologyEditor;
@@ -144,28 +144,21 @@ pub(super) fn canonical_key(
         atom.hydrogens =
             hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
     }
-    let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
+    let permissive = ValenceOptions {
+        validation: ValenceValidation::Permissive,
+        ..ValenceOptions::default()
+    };
     let perceive_hydrogens = |projected: &Topology| {
         let mut perception = Perception::empty(projected);
-        perceive_valence(
-            projected,
-            &mut perception,
-            ValenceModel::RdkitLike,
-            permissive,
-        )
-        .map_err(|error| TautomerError::Perception(Box::new(error)))?;
+        perceive_valence(projected, &mut perception, permissive)
+            .map_err(|error| TautomerError::Perception(Box::new(error)))?;
         Ok::<_, TautomerError>(perception)
     };
     // The projection keeps the frame's ring basis. Valence comes first:
     // installing it drops aromaticity.
     let mut perception = frame.perception().clone();
-    perceive_valence(
-        &projected,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        permissive,
-    )
-    .map_err(|error| TautomerError::Perception(Box::new(error)))?;
+    perceive_valence(&projected, &mut perception, permissive)
+        .map_err(|error| TautomerError::Perception(Box::new(error)))?;
     // The default model, so that the text is what `smiles::write` gives for
     // the published tautomer.
     perceive_aromaticity_in_place(&projected, &mut perception, AromaticityModel::RdkitLike)
@@ -238,7 +231,7 @@ fn restore_aromaticity(
     perception: &mut Perception,
     ends: &[(AtomIndex, AtomIndex)],
 ) {
-    perception.begin_aromaticity(AromaticityModel::RdkitLike);
+    perception.begin_aromaticity();
     for &(a, b) in ends {
         let bond = molecule.bond_between(a, b).expect("a kept bond");
         perception.set_atom_aromatic(a, true);

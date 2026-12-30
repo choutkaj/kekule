@@ -4,7 +4,7 @@ use crate::molecule::PerceptionError;
 use std::fmt;
 
 use crate::algorithms::CipAssignmentFailure;
-use crate::failure::{LengthMismatch, LimitExceeded, Resource};
+use crate::failure::{LengthMismatch, LimitExceeded, Resource, TopologyMismatch};
 use crate::molecule::{StereoValidationError, UnknownHydrogenCount};
 use crate::topology::TopologyEditError;
 
@@ -48,6 +48,8 @@ pub enum StereoError {
     CipAssignment(Vec<CipAssignmentFailure>),
     /// The positions given do not hold one position per atom.
     PositionCountMismatch(LengthMismatch),
+    /// The perception given was computed for a topology of another layout.
+    TopologyMismatch(TopologyMismatch),
     /// Adding a stereo element perceived from coordinates failed; see the
     /// source.
     CouldNotCreateElement(Box<TopologyEditError>),
@@ -85,6 +87,7 @@ impl fmt::Display for StereoError {
                 Some(failure) => failure.fmt(f),
             },
             Self::PositionCountMismatch(error) => error.fmt(f),
+            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
             Self::CouldNotCreateElement(_) => {
                 f.write_str("Cannot add a stereo element perceived from coordinates.")
             }

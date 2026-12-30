@@ -757,7 +757,10 @@ impl<'a> Evaluator<'a> {
                 &empty
             }
         };
-        let target = crate::substructure::PreparedTopologyTarget::new(self.topology, perception);
+        // The perception was filtered to fit the topology, and an empty one
+        // is the topology's own.
+        let target = crate::substructure::PreparedTopologyTarget::new(self.topology, perception)
+            .expect("the perception fits the topology");
         self.run
             .check()
             .map_err(|source| self.cancelled(node, source))?;

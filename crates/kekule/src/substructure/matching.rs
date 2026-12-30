@@ -286,8 +286,8 @@ pub enum SubstructureMatchError {
     },
     /// The query needs this perception, which the target has not installed.
     MissingPerception(QueryPerception),
-    /// The target's installed perception uses a model the query cannot use,
-    /// such as a ring basis other than the SSSR-like one.
+    /// The target's perception cannot answer the query: its ring basis is
+    /// the depth-first fallback, not the SSSR-like one.
     IncompatiblePerception(QueryPerception),
     /// A configured bound was exceeded; `work` is the work done before it.
     LimitExceeded {

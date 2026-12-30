@@ -4,8 +4,8 @@
 use std::num::NonZeroU32;
 
 use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
-use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel};
-use kekule::perception::valence::{perceive_valence, ValenceModel};
+use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityOptions};
+use kekule::perception::valence::perceive_valence;
 use kekule::perception::Perception;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::stereo::{
@@ -784,12 +784,7 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
     let mut perception = Perception::of(&methane).expect("test topology perceives");
     assert_perceived(&perception);
 
-    let report = perceive_valence(
-        &methane,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    );
+    let report = perceive_valence(&methane, &mut perception, Default::default());
 
     assert!(report.is_ok());
     assert!(perception.valence().is_some());
@@ -811,13 +806,8 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
     let mut perception = Perception::of(&benzene).expect("benzene perceives");
     assert_perceived(&perception);
 
-    perceive_aromaticity(
-        &benzene,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("benzene should be supported");
+    perceive_aromaticity(&benzene, &mut perception, AromaticityOptions::default())
+        .expect("benzene should be supported");
 
     assert!(perception.valence().is_some());
     assert!(perception.rings().is_some());

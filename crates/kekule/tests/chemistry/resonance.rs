@@ -1,7 +1,10 @@
 use kekule::{
     molecule::*,
     perception::{
-        self, aromaticity::AromaticityModel, conjugation::*, resonance::*, valence::ValenceModel,
+        self,
+        aromaticity::{AromaticityModel, AromaticityOptions},
+        conjugation::*,
+        resonance::*,
         Perceived, Perception, PerceptionErrorKind, PerceptionStep,
     },
     smiles,
@@ -73,9 +76,8 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
     let (m, mut p) = molecule("CC(=O)NCC(=O)[O-]");
     let original = m.clone();
     let installed = p.resonance().unwrap().clone();
-    assert_eq!(installed.model(), ResonanceModel::ChargeMoves);
     assert_eq!(installed.groups().len(), 1);
-    perceive_resonance(&m, &mut p, ResonanceModel::ChargeMoves).unwrap();
+    perceive_resonance(&m, &mut p).unwrap();
     assert_eq!(p.resonance(), Some(&installed));
     assert_eq!(m, original);
     let before = p.clone();
@@ -94,18 +96,20 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
     perception::aromaticity::perceive_aromaticity(
         &m,
         &mut p,
-        AromaticityModel::Mdl,
-        Default::default(),
+        AromaticityOptions {
+            model: AromaticityModel::Mdl,
+            ..AromaticityOptions::default()
+        },
     )
     .unwrap();
     assert!(p.conjugation().is_none());
     assert!(p.resonance().is_none());
-    perceive_conjugation(&m, &mut p, ConjugationModel::RdkitLike).unwrap();
+    perceive_conjugation(&m, &mut p).unwrap();
     assert!(p.conjugation().is_some());
     assert!(p.resonance().is_none());
-    perceive_resonance(&m, &mut p, ResonanceModel::ChargeMoves).unwrap();
+    perceive_resonance(&m, &mut p).unwrap();
     assert_eq!(p.resonance(), Some(&installed));
-    perceive_conjugation(&m, &mut p, ConjugationModel::RdkitLike).unwrap();
+    perceive_conjugation(&m, &mut p).unwrap();
     assert_eq!(p.resonance(), Some(&installed));
 }
 
@@ -115,16 +119,14 @@ fn missing_prerequisites_do_not_install_empty_state() {
     let mut p = Perception::empty(&m);
     let before = p.clone();
     assert_eq!(
-        perceive_conjugation(&m, &mut p, ConjugationModel::RdkitLike)
-            .map_err(|error| (error.step(), error.kind())),
+        perceive_conjugation(&m, &mut p).map_err(|error| (error.step(), error.kind())),
         Err((
             PerceptionStep::Conjugation,
             PerceptionErrorKind::Missing(PerceptionStep::Aromaticity)
         ))
     );
     assert_eq!(
-        perceive_resonance(&m, &mut p, ResonanceModel::ChargeMoves)
-            .map_err(|error| (error.step(), error.kind())),
+        perceive_resonance(&m, &mut p).map_err(|error| (error.step(), error.kind())),
         Err((
             PerceptionStep::Resonance,
             PerceptionErrorKind::Missing(PerceptionStep::Aromaticity)
@@ -270,16 +272,23 @@ fn canonical_aromatic_seed_retains_aryne_triple_bonds() {
 fn explicit_preparation_preserves_chemistry_aromaticity_cip_and_output() {
     for model in [AromaticityModel::RdkitLike, AromaticityModel::Mdl] {
         let (m, mut p) = molecule("N[C@@H](C)c1ccccc1");
-        perception::aromaticity::perceive_aromaticity(&m, &mut p, model, Default::default())
-            .unwrap();
+        perception::aromaticity::perceive_aromaticity(
+            &m,
+            &mut p,
+            AromaticityOptions {
+                model,
+                ..AromaticityOptions::default()
+            },
+        )
+        .unwrap();
         kekule::stereo::cip::assign_cip_descriptors(&m, &mut p, Default::default()).unwrap();
         let chemistry = m.clone();
         let before = p.clone();
         let text = smiles::write(view(&m, &p), smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap();
-        perceive_conjugation(&m, &mut p, ConjugationModel::RdkitLike).unwrap();
-        perceive_resonance(&m, &mut p, ResonanceModel::ChargeMoves).unwrap();
+        perceive_conjugation(&m, &mut p).unwrap();
+        perceive_resonance(&m, &mut p).unwrap();
         enumerate_resonance(view(&m, &p), Default::default()).unwrap();
         assert_eq!(m, chemistry);
         assert_eq!(p.aromaticity(), before.aromaticity());
@@ -291,7 +300,7 @@ fn explicit_preparation_preserves_chemistry_aromaticity_cip_and_output() {
             text
         );
         let state = p.clone();
-        perceive_resonance(&m, &mut p, ResonanceModel::ChargeMoves).unwrap();
+        perceive_resonance(&m, &mut p).unwrap();
         assert_eq!(p, state);
     }
 }
@@ -313,8 +322,7 @@ fn present_empty_sections_and_prerequisite_invalidation() {
     assert!(!resonance.bond_is_delocalized(bond));
     assert!(!resonance.bond_is_delocalized(BondIndex::new(999)));
     assert_eq!(resonance.atom_group(a), None);
-    perception::valence::perceive_valence(&m, &mut p, ValenceModel::RdkitLike, Default::default())
-        .unwrap();
+    perception::valence::perceive_valence(&m, &mut p, Default::default()).unwrap();
     assert!(p.conjugation().is_none());
     assert!(p.resonance().is_none());
 }
@@ -456,18 +464,12 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     ));
     let m = smiles::to_topology("CC").unwrap();
     let mut p = Perception::empty(&m);
-    perception::aromaticity::perceive_aromaticity(
-        &m,
-        &mut p,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
+    perception::aromaticity::perceive_aromaticity(&m, &mut p, AromaticityOptions::default())
+        .unwrap();
     assert!(p.valence().is_none());
     let before = p.clone();
     assert!(matches!(
-        perceive_conjugation(&m, &mut p, ConjugationModel::RdkitLike)
-            .map_err(|error| (error.step(), error.kind())),
+        perceive_conjugation(&m, &mut p).map_err(|error| (error.step(), error.kind())),
         Err((
             PerceptionStep::Conjugation,
             PerceptionErrorKind::UnknownHydrogenCount(_)
@@ -475,22 +477,16 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     ));
     assert_eq!(p, before);
     // Neutral molecules need no hydrogen counts; a charge's path does.
-    perceive_resonance(&m, &mut p, ResonanceModel::ChargeMoves).unwrap();
+    perceive_resonance(&m, &mut p).unwrap();
     assert!(p.resonance().unwrap().groups().is_empty());
     let m = smiles::to_topology("CC(=O)[O-]").unwrap();
     let mut p = Perception::empty(&m);
-    perception::aromaticity::perceive_aromaticity(
-        &m,
-        &mut p,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
+    perception::aromaticity::perceive_aromaticity(&m, &mut p, AromaticityOptions::default())
+        .unwrap();
     assert!(p.valence().is_none());
     let before = p.clone();
     assert!(matches!(
-        perceive_resonance(&m, &mut p, ResonanceModel::ChargeMoves)
-            .map_err(|error| (error.step(), error.kind())),
+        perceive_resonance(&m, &mut p).map_err(|error| (error.step(), error.kind())),
         Err((
             PerceptionStep::Resonance,
             PerceptionErrorKind::UnknownHydrogenCount(_)

@@ -266,8 +266,9 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// # Errors
 ///
-/// [`StereoError::CipAssignment`] listing every failure; nothing is
-/// installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
+/// [`StereoError::TopologyMismatch`] when `perception` was computed for
+/// another topology layout, and [`StereoError::CipAssignment`] listing every
+/// failure; nothing is installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
 /// validation failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for
 /// every atom with an unknown implicit hydrogen count, else
 /// [`CipAssignmentFailure::LimitExceeded`] and
@@ -316,8 +317,9 @@ pub fn assign_cip_descriptors(
 ///
 /// # Errors
 ///
-/// [`StereoError::CipAssignment`] for a molecule no element of which can be
-/// ranked soundly; nothing is installed. Its failures are
+/// [`StereoError::TopologyMismatch`] when `perception` was computed for
+/// another topology layout, and [`StereoError::CipAssignment`] for a
+/// molecule no element of which can be ranked soundly; nothing is installed. Its failures are
 /// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation
 /// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
 /// with an unknown implicit hydrogen count.

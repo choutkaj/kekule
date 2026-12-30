@@ -1,8 +1,9 @@
+use crate::algorithms::AromaticityOptions;
 use crate::failure::{LimitExceeded, Resource};
 use crate::math::Point3;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception,
-    RingBasisModel, StereoGroup, StereoGroupKind,
+    Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception, StereoGroup,
+    StereoGroupKind,
 };
 use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
@@ -141,8 +142,6 @@ fn ring_basis_reperception_preserves_valence_and_clears_downstream_sections() {
         Some(&ring_set)
     );
     let basis = perception.rings().and_then(|rings| rings.basis()).unwrap();
-    assert_eq!(basis.model(), RingBasisModel::FiguerasSssrLike);
-    // The requested model is recorded separately from the search outcome.
     assert!(!basis.used_depth_first_fallback());
     assert!(perception.aromaticity().is_none());
     assert!(perception.cip().is_none());
@@ -175,8 +174,7 @@ fn implicit_hydrogen_update_preserves_rings_and_rebuilds_downstream_sections() {
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("aromaticity should rebuild from retained valence and rings");
     assert!(perception.aromaticity().is_some());
@@ -347,13 +345,8 @@ fn aromaticity_marks_benzene_like_ring() {
     );
 
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("benzene should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("benzene should be supported");
 
     assert!(perception.aromaticity().is_some());
     assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
@@ -476,13 +469,7 @@ fn default_perceive_installs_only_valence_rings_and_aromaticity() {
     assert!(perception.valence().is_some());
     assert!(perception.rings().is_some());
     assert!(perception.aromaticity().is_some());
-    assert_eq!(
-        perception
-            .rings()
-            .and_then(|rings| rings.basis())
-            .map(|basis| basis.model()),
-        Some(RingBasisModel::FiguerasSssrLike)
-    );
+    assert!(perception.rings().and_then(|rings| rings.basis()).is_some());
     assert!(perception.cip().is_none());
 }
 
@@ -604,8 +591,7 @@ fn aromaticity_evaluates_larger_simple_rings_like_rdkit() {
     aromaticity_api::perceive_aromaticity(
         &ten_member,
         &mut ten_member_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("10 pi-electron annulene-like ring should be supported");
 
@@ -637,8 +623,7 @@ fn aromaticity_evaluates_larger_simple_rings_like_rdkit() {
     aromaticity_api::perceive_aromaticity(
         &twelve_member,
         &mut twelve_member_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("12 pi-electron annulene-like ring should be supported");
 
@@ -658,8 +643,7 @@ fn aromaticity_leaves_cyclohexane_and_cyclobutadiene_non_aromatic() {
     aromaticity_api::perceive_aromaticity(
         &cyclohexane,
         &mut cyclohexane_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("cyclohexane should be supported");
     assert!(atoms
@@ -682,8 +666,7 @@ fn aromaticity_leaves_cyclohexane_and_cyclobutadiene_non_aromatic() {
     aromaticity_api::perceive_aromaticity(
         &cyclobutadiene,
         &mut cyclobutadiene_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("cyclobutadiene should be supported");
     assert!(atoms
@@ -711,8 +694,7 @@ fn aromaticity_supports_heteroaromatic_ring() {
     aromaticity_api::perceive_aromaticity(
         &furan_like,
         &mut furan_like_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("furan-like ring should be supported");
 
@@ -748,8 +730,7 @@ fn aromaticity_supports_explicit_nitrogen_lone_pair_donor_ring() {
     aromaticity_api::perceive_aromaticity(
         &pyrrole_like,
         &mut pyrrole_like_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("pyrrole-like ring should be supported");
 
@@ -778,8 +759,7 @@ fn aromaticity_supports_phosphorus_lone_pair_donor_ring() {
     aromaticity_api::perceive_aromaticity(
         &phosphole_like,
         &mut phosphole_like_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("phosphole-like ring should be supported");
 
@@ -814,13 +794,8 @@ fn aromaticity_rejects_ring_atom_above_rdkit_default_valence() {
     });
 
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("hypervalent phosphorus ring should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("hypervalent phosphorus ring should be supported");
 
     assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
@@ -851,8 +826,7 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
     aromaticity_api::perceive_aromaticity(
         &neutral_carbon_radical,
         &mut neutral_carbon_radical_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("neutral carbon radical ring should be supported");
 
@@ -881,8 +855,7 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
     aromaticity_api::perceive_aromaticity(
         &oxygen_radical,
         &mut oxygen_radical_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("heteroatom radical ring should be supported");
 
@@ -911,8 +884,7 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
     aromaticity_api::perceive_aromaticity(
         &charged_carbon_radical,
         &mut charged_carbon_radical_perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("charged carbon radical ring should be supported");
 
@@ -957,13 +929,8 @@ fn aromaticity_rejects_tetracoordinate_ring_atom_candidate() {
     });
 
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("tetracoordinate ring atom should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("tetracoordinate ring atom should be supported");
 
     assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
@@ -989,13 +956,8 @@ fn aromaticity_rejects_protonated_saturated_ring_nitrogen_donor() {
     let mut perception = Perception::empty(&mol);
     perception.set_inferred_hydrogens(atoms[0], 0);
 
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("protonated saturated ring nitrogen should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("protonated saturated ring nitrogen should be supported");
 
     assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
@@ -1015,13 +977,8 @@ fn aromaticity_accepts_cyclopropenyl_cation_two_electron_ring() {
     let mut perception = Perception::empty(&mol);
     perception.set_inferred_hydrogens(atoms[0], 0);
 
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("cyclopropenyl cation should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("cyclopropenyl cation should be supported");
 
     assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| aromatic_bond(&perception, *bond)));
@@ -1047,13 +1004,8 @@ fn aromaticity_requires_every_atom_to_be_candidate_before_huckel_count() {
     let mut perception = Perception::empty(&mol);
     perception.set_inferred_hydrogens(atoms[0], 0);
 
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("over-valent candidate rejection should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("over-valent candidate rejection should be supported");
 
     assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
@@ -1099,13 +1051,8 @@ fn aromaticity_marks_azulene_whole_including_its_fusion_bond() {
 
     let mol = mol.into_unchecked();
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("azulene-like fused system should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("azulene-like fused system should be supported");
 
     assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
     assert!(perimeter_bonds
@@ -1161,13 +1108,8 @@ fn aromaticity_keeps_aromatic_heteroring_bond_shared_with_saturated_ring() {
 
     let mol = mol.into_unchecked();
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("fused heteroaromatic ring should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("fused heteroaromatic ring should be supported");
 
     for bond_id in aromatic_bonds {
         assert!(
@@ -1217,13 +1159,8 @@ fn aromaticity_preserves_anionic_carbon_donor_with_explicit_hydrogen_bond() {
     });
 
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("cyclopentadienyl anion should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("cyclopentadienyl anion should be supported");
 
     assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
     assert!(!aromatic_atom(&perception, hydrogen));
@@ -1243,13 +1180,8 @@ fn aromaticity_rejects_neutral_saturated_carbon_in_conjugated_ring() {
     );
 
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("cyclopentadiene should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("cyclopentadiene should be supported");
 
     assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
@@ -1266,13 +1198,8 @@ fn aromaticity_uses_ring_membership_not_acyclic_double_bonds() {
 
     let mol = mol.into_unchecked();
     let mut perception = Perception::empty(&mol);
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("acyclic molecule should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("acyclic molecule should be supported");
 
     assert!(!aromatic_atom(&perception, a));
     assert!(!aromatic_bond(&perception, BondIndex::new(0)));
@@ -1283,7 +1210,7 @@ fn aromaticity_clears_existing_flags_before_assignment() {
     let (mol, atoms, bonds) =
         ring_molecule(&["C", "C", "C", "C", "C", "C"], &[BondOrder::Single; 6]);
     let mut perception = Perception::empty(&mol);
-    perception.begin_aromaticity(AromaticityModel::RdkitLike);
+    perception.begin_aromaticity();
     for atom in &atoms {
         perception.set_atom_aromatic(*atom, true);
     }
@@ -1291,13 +1218,8 @@ fn aromaticity_clears_existing_flags_before_assignment() {
         perception.set_bond_aromatic(*bond, true);
     }
 
-    aromaticity_api::perceive_aromaticity(
-        &mol,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("cyclohexane should be supported");
+    aromaticity_api::perceive_aromaticity(&mol, &mut perception, AromaticityOptions::default())
+        .expect("cyclohexane should be supported");
 
     assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
     assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));

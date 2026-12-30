@@ -11,7 +11,7 @@ use super::{
 use crate::molecule::ConjugationPerception;
 use crate::molecule::Perceived;
 use crate::molecule::Perception;
-use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
+use crate::perception::hybridization::{atom_hybridizations, Hybridization};
 use crate::topology::{AtomIndex, Molecule, Topology};
 use crate::units::Charge;
 
@@ -168,7 +168,7 @@ impl GasteigerCharges {
 /// # Rules
 ///
 /// 1. Each atom reads one row of the parameter table, chosen by its element
-///    and its RDKit-like hybridization ([`HybridizationModel::RdkitLike`]):
+///    and its RDKit-like hybridization ([`atom_hybridizations`]):
 ///    sp3, sp2 or sp; otherwise the hydrogen row for a hydrogen; otherwise,
 ///    for a sulfur, `so2` with exactly two oxygen neighbours, `so` with one,
 ///    and `sp3` with none or more; otherwise no row.
@@ -208,7 +208,7 @@ impl GasteigerCharges {
 ///   hydrogen whose hybridization is not that of one bond, such as a
 ///   bridging hydrogen, has no row here either.
 /// - The molecule is read as drawn, without RDKit's sanitization, and the
-///   caveats of [`HybridizationModel::RdkitLike`] carry over, including the
+///   caveats of [`atom_hybridizations`] carry over, including the
 ///   failure of a dative bond without exactly one metal endpoint.
 /// - Conjugation comes from Kekule's installed perception, so its
 ///   differences from RDKit's carry over into rule 4 and the hybridizations.
@@ -244,8 +244,7 @@ pub fn gasteiger_charges(
     molecule: Perceived<'_>,
     options: GasteigerOptions,
 ) -> Result<GasteigerCharges, ChargeModelError> {
-    let hybridizations = atom_hybridizations(molecule, HybridizationModel::RdkitLike)
-        .map_err(ChargeModelError::from)?;
+    let hybridizations = atom_hybridizations(molecule).map_err(ChargeModelError::from)?;
     let conjugation = molecule
         .perception()
         .conjugation()

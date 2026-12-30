@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use super::{AtomIndex, BondIndex, StereoDescriptor, StereoElementId};
+use crate::topology::LayoutId;
 mod error;
 mod install;
 mod merge;
@@ -11,9 +12,9 @@ pub(crate) use merge::PerceptionPart;
 
 use super::{ConjugationPerception, ResonancePerception};
 
-/// The valence model used to produce installed valence state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
+/// The valence model of
+/// [`PerceptionOptions::valence`](crate::perception::PerceptionOptions::valence).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ValenceModel {
     /// RDKit-like allowed valences and hydrogen inference on localized chemistry.
     ///
@@ -23,16 +24,17 @@ pub enum ValenceModel {
     /// Mg, Al, K, Ca, Ga, Rb, Sr, In, Sn, Cs, Ba, Tl, Pb, Bi, Po, Fr, Ra)
     /// infer no hydrogens: a lone sodium is Na, not NaH. Nor does a hydrogen
     /// atom joined only by zero-order or dative bonds, as a hydride on iron.
+    #[default]
     RdkitLike,
 }
 
-/// The aromaticity model used to produce installed aromaticity state.
+/// The aromaticity model of
+/// [`PerceptionOptions::aromaticity`](crate::perception::PerceptionOptions::aromaticity).
 ///
 /// Both models count electrons as RDKit 2026.03.3 does, over single rings and
 /// connected fused subsets of up to six rings (components above 300 rings
 /// only up to pairs).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AromaticityModel {
     /// RDKit's default aromaticity model, with fused systems aromatic whole:
     /// a ring subset that passes Hückel's rule makes every bond of its rings
@@ -41,6 +43,7 @@ pub enum AromaticityModel {
     /// whose rings are aromatic only together, such as azulene's, is aromatic
     /// here and not in RDKit. Aromatic atoms agree, except an atom in three or
     /// more rings of such a subset, which RDKit can leave out.
+    #[default]
     RdkitLike,
     /// MDL model exactly as RDKit implements it (the OpenFF OEAroModel_MDL
     /// profile), perimeters only, so that force-field typing matches the
@@ -60,12 +63,12 @@ pub enum ValenceValidation {
     Permissive,
 }
 
-/// The requested algorithm for selecting an installed ring set.
+/// The ring-set selection of
+/// [`PerceptionOptions::rings`](crate::perception::PerceptionOptions::rings).
 ///
 /// Whether the selection fell back to depth-first cycles is recorded
-/// separately, by [`RingBasisState::used_depth_first_fallback`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
+/// in the result, by [`RingBasisState::used_depth_first_fallback`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RingBasisModel {
     /// RDKit-like Figueras selection and symmetrization. When the candidate
     /// search is incomplete, a deterministic depth-first cycle fallback
@@ -73,38 +76,11 @@ pub enum RingBasisModel {
     ///
     /// This follows the selected-ring model rather than promising a minimum
     /// cycle basis or that the selected rings span the complete cycle space.
+    #[default]
     FiguerasSssrLike,
 }
 
-impl ValenceModel {
-    /// The revision of this model's output that this Kekule perceives. It
-    /// rises whenever the output changes for any input.
-    pub const fn revision(self) -> u16 {
-        match self {
-            Self::RdkitLike => 1,
-        }
-    }
-}
-
-impl RingBasisModel {
-    /// The revision of this model's output that this Kekule perceives. It
-    /// rises whenever the output changes for any input.
-    pub const fn revision(self) -> u16 {
-        match self {
-            Self::FiguerasSssrLike => 1,
-        }
-    }
-}
-
 impl AromaticityModel {
-    /// The revision of this model's output that this Kekule perceives. It
-    /// rises whenever the output changes for any input.
-    pub const fn revision(self) -> u16 {
-        match self {
-            Self::RdkitLike | Self::Mdl => 1,
-        }
-    }
-
     /// Whether the model applies the MDL candidate and electron-count rules.
     pub(crate) const fn is_mdl(self) -> bool {
         match self {
@@ -220,24 +196,17 @@ impl RingSet {
     }
 }
 
-/// One installed ring basis and its provenance: the requested selection model
-/// and whether the depth-first fallback replaced an incomplete candidate
-/// search.
+/// One installed ring basis and whether the depth-first fallback replaced an
+/// incomplete candidate search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RingBasisState {
-    pub(crate) model: RingBasisModel,
-    pub(crate) revision: u16,
     pub(crate) depth_first_fallback: bool,
     pub(crate) rings: RingSet,
 }
 
-/// Installed valence: the inferred implicit-hydrogen counts and the model and
-/// validation policy that produced them.
+/// Installed valence: the inferred implicit-hydrogen counts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValencePerception {
-    pub(crate) model: ValenceModel,
-    pub(crate) revision: u16,
-    pub(crate) validation: ValenceValidation,
     pub(crate) inferred_hydrogens: BTreeMap<AtomIndex, u8>,
 }
 
@@ -248,11 +217,9 @@ pub struct RingPerception {
     pub(crate) basis: Option<RingBasisState>,
 }
 
-/// Installed aromatic atoms and bonds and the model that perceived them.
+/// Installed aromatic atoms and bonds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AromaticityPerception {
-    pub(crate) model: AromaticityModel,
-    pub(crate) revision: u16,
     pub(crate) atoms: BTreeSet<AtomIndex>,
     pub(crate) bonds: BTreeSet<BondIndex>,
 }
@@ -264,27 +231,21 @@ pub struct AromaticityPerception {
 /// [`assign_rankable_cip_descriptors`](crate::stereo::cip::assign_rankable_cip_descriptors)
 /// reports the elements it could not rank, and they are absent here as
 /// nonstereogenic ones are.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CipPerception {
-    pub(crate) revision: u16,
     pub(crate) cip_descriptors: BTreeMap<StereoElementId, StereoDescriptor>,
-}
-
-impl Default for CipPerception {
-    fn default() -> Self {
-        Self {
-            revision: Self::REVISION,
-            cip_descriptors: BTreeMap::new(),
-        }
-    }
 }
 
 /// Reconstructible chemistry derived from a molecule's represented graph.
 ///
 /// A perception is computed from a topology ([`Self::of`]) and kept beside
-/// it; it describes the topology as it was then. Each perception step
-/// installs one section, and each section owns its
-/// queries and records the model or policy that produced it:
+/// it. It records the layout of that topology
+/// ([`Topology::shares_layout`](crate::topology::Topology::shares_layout))
+/// and is read only with a topology of that layout ([`Self::fits`]); it
+/// records no model, because whoever holds it chose the
+/// [`PerceptionOptions`](crate::perception::PerceptionOptions) it was
+/// computed under. Each perception step installs one section, and each
+/// section owns its queries:
 /// [`Self::valence`], [`Self::rings`], [`Self::aromaticity`],
 /// [`Self::conjugation`], [`Self::resonance`], and the CIP state
 /// [`Self::cip`]. An absent section has not been perceived.
@@ -298,9 +259,14 @@ impl Default for CipPerception {
 /// assert_eq!(perception.rings().and_then(|rings| rings.ring_set()).map(|set| set.len()), Some(1));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+///
+/// Equality compares the sections and the atom and bond counts, not the
+/// layout, as topology equality compares content.
+#[derive(Debug, Clone)]
 pub struct Perception {
-    /// The atom and bond counts of the topology this perception describes.
+    /// The layout of the topology this perception describes.
+    pub(crate) layout: LayoutId,
+    /// That topology's atom and bond counts, checked in debug builds.
     pub(crate) atom_count: usize,
     pub(crate) bond_count: usize,
     pub(crate) valence: Option<ValencePerception>,
@@ -311,26 +277,22 @@ pub struct Perception {
     pub(crate) cip: Option<CipPerception>,
 }
 
+impl PartialEq for Perception {
+    fn eq(&self, other: &Self) -> bool {
+        self.atom_count == other.atom_count
+            && self.bond_count == other.bond_count
+            && self.valence == other.valence
+            && self.rings == other.rings
+            && self.aromaticity == other.aromaticity
+            && self.conjugation == other.conjugation
+            && self.resonance == other.resonance
+            && self.cip == other.cip
+    }
+}
+
+impl Eq for Perception {}
+
 impl ValencePerception {
-    /// The valence model that inferred these counts.
-    pub const fn model(&self) -> ValenceModel {
-        self.model
-    }
-
-    /// The revision of the model that inferred these counts. Perception
-    /// installs [`ValenceModel::revision`]; a native file keeps the revision
-    /// it stores.
-    pub const fn revision(&self) -> u16 {
-        self.revision
-    }
-
-    /// The validation policy the counts were inferred under: strict
-    /// perception rejected invalid valence states, permissive perception
-    /// gave them zero additional hydrogens.
-    pub const fn validation(&self) -> ValenceValidation {
-        self.validation
-    }
-
     /// The model's inferred count for one atom. It is the implicit count of
     /// an atom whose count is inferred and zero for a fixed count; chemical
     /// callers use
@@ -370,37 +332,21 @@ impl RingPerception {
 }
 
 impl RingBasisState {
-    /// A ring basis selected by `model` from a complete candidate search.
-    pub const fn new(model: RingBasisModel, rings: RingSet) -> Self {
+    /// A ring basis selected from a complete candidate search.
+    pub(crate) const fn new(rings: RingSet) -> Self {
         Self {
-            model,
-            revision: model.revision(),
             depth_first_fallback: false,
             rings,
         }
     }
 
-    /// A ring basis requested from `model` whose incomplete candidate search
-    /// fell back to deterministic depth-first cycles.
-    pub const fn with_depth_first_fallback(model: RingBasisModel, rings: RingSet) -> Self {
+    /// A ring basis whose incomplete candidate search fell back to
+    /// deterministic depth-first cycles.
+    pub(crate) const fn with_depth_first_fallback(rings: RingSet) -> Self {
         Self {
-            model,
-            revision: model.revision(),
             depth_first_fallback: true,
             rings,
         }
-    }
-
-    /// The requested basis-selection model.
-    pub const fn model(&self) -> RingBasisModel {
-        self.model
-    }
-
-    /// The revision of the model that selected the rings. Perception
-    /// installs [`RingBasisModel::revision`]; a native file keeps the
-    /// revision it stores.
-    pub const fn revision(&self) -> u16 {
-        self.revision
     }
 
     /// Whether the candidate search was incomplete and the depth-first
@@ -418,25 +364,11 @@ impl RingBasisState {
     /// Whether the selected rings follow the SSSR-like selection that MDL
     /// aromaticity and SMARTS ring counts require.
     pub(crate) const fn is_sssr_like(&self) -> bool {
-        match self.model {
-            RingBasisModel::FiguerasSssrLike => !self.depth_first_fallback,
-        }
+        !self.depth_first_fallback
     }
 }
 
 impl AromaticityPerception {
-    /// Returns the model that perceived this semantic aromaticity membership.
-    pub const fn model(&self) -> AromaticityModel {
-        self.model
-    }
-
-    /// The revision of the model that perceived this membership. Perception
-    /// installs [`AromaticityModel::revision`]; a native file keeps the
-    /// revision it stores.
-    pub const fn revision(&self) -> u16 {
-        self.revision
-    }
-
     /// Whether one atom is aromatic.
     pub fn atom_is_aromatic(&self, atom: AtomIndex) -> bool {
         self.atoms.contains(&atom)
@@ -459,16 +391,6 @@ impl AromaticityPerception {
 }
 
 impl CipPerception {
-    /// The revision of Kekule's CIP rules that this Kekule assigns. It rises
-    /// whenever the assigned descriptors change for any input.
-    pub const REVISION: u16 = 2;
-
-    /// The revision of the CIP rules that assigned these descriptors;
-    /// perception installs [`Self::REVISION`].
-    pub const fn revision(&self) -> u16 {
-        self.revision
-    }
-
     /// Iterates every installed CIP descriptor assignment.
     pub fn cip_descriptors(
         &self,

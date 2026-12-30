@@ -1739,7 +1739,7 @@ fn isomeric_smiles_writes_tetrahedral_elements_from_stereo_model() {
 #[test]
 fn isomeric_smiles_materializes_required_tetrahedral_hydrogen_without_mutating_source() {
     let mut molecule = read_smiles("FC(Cl)Br").expect("tetrahedral graph should parse");
-    let mut perception = perceive(&molecule).expect("tetrahedral graph should perceive");
+    let perception = perceive(&molecule).expect("tetrahedral graph should perceive");
     let center = AtomIndex::new(1);
     assert_eq!(
         molecule.atom(center).expect("center").hydrogens,
@@ -1767,6 +1767,7 @@ fn isomeric_smiles_materializes_required_tetrahedral_hydrogen_without_mutating_s
             )))
             .expect("canonical tetrahedral element");
     });
+    let mut perception = perceive(&molecule).expect("tetrahedral graph should perceive");
 
     let before = assigned_descriptors(&molecule, &mut perception);
     for written in [

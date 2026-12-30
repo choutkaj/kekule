@@ -27,9 +27,7 @@ use crate::molecule::valence_model::{
     allowed_valences_with_charge, bond_order_valence, is_rdkit_early_element,
     rdkit_valence_violation,
 };
-use crate::molecule::{
-    AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, ValenceModel, ValenceValidation,
-};
+use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens, ValenceValidation};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -91,7 +89,10 @@ impl Frame {
         molecule: &Topology,
     ) -> Result<(Self, State, RemoveHydrogensReport), TautomerError> {
         let mut heavy = molecule.clone();
-        let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
+        let permissive = ValenceOptions {
+            validation: ValenceValidation::Permissive,
+            ..ValenceOptions::default()
+        };
         // Valence is perceived only when a count is inferred.
         let counts = |heavy: &Topology| {
             let mut counts = Perception::empty(heavy);
@@ -99,8 +100,7 @@ impl Frame {
                 .atom_ids()
                 .any(|atom| counts.implicit_hydrogens(heavy, atom).is_none())
             {
-                perceive_valence(heavy, &mut counts, ValenceModel::RdkitLike, permissive)
-                    .map_err(perception)?;
+                perceive_valence(heavy, &mut counts, permissive).map_err(perception)?;
             }
             Ok::<_, TautomerError>(counts)
         };
@@ -587,7 +587,7 @@ fn perception(error: PerceptionError) -> TautomerError {
 
 /// Installs the aromatic membership of `state` on a projection.
 fn install_aromaticity(state: &State, projected: &mut Perception) {
-    projected.begin_aromaticity(AromaticityModel::RdkitLike);
+    projected.begin_aromaticity();
     for (atom, aromatic) in state.aromatic_atoms.iter().enumerate() {
         if *aromatic {
             projected.set_atom_aromatic(AtomIndex::new(atom as u32), true);

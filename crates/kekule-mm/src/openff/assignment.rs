@@ -7,7 +7,7 @@ use crate::openff::{
 use kekule::perception::{Perceived, Perception};
 use kekule::{
     charges::{ChargeModel, PartialCharges},
-    perception::aromaticity::{self, AromaticityModel},
+    perception::aromaticity::{self, AromaticityModel, AromaticityOptions},
     perception::{prepare, PreparationError, PreparationPolicy},
     substructure::{
         PreparedTarget, SubstructureMatchError, SubstructureMatchOptions, TaggedMatchError,
@@ -180,8 +180,10 @@ impl ForceField {
         aromaticity::perceive_aromaticity(
             &molecule,
             &mut perception,
-            AromaticityModel::Mdl,
-            Default::default(),
+            AromaticityOptions {
+                model: AromaticityModel::Mdl,
+                ..AromaticityOptions::default()
+            },
         )
         .map_err(|e| {
             OpenffError::chemistry("Cannot perceive the aromaticity of the molecule.", e)

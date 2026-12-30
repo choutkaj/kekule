@@ -144,15 +144,15 @@ fn perceived(molecule: &Topology) -> Vec<(String, i8, usize)> {
 /// [`perceived`] after permissive valence perception, for atoms whose bonds
 /// to metals exceed their valence.
 fn permissive(molecule: &Topology) -> Vec<(String, i8, usize)> {
-    use kekule::perception::valence::{
-        perceive_valence, ValenceModel, ValenceOptions, ValenceValidation,
-    };
+    use kekule::perception::valence::{perceive_valence, ValenceOptions, ValenceValidation};
     let mut perception = Perception::empty(molecule);
     perceive_valence(
         molecule,
         &mut perception,
-        ValenceModel::RdkitLike,
-        ValenceOptions::default().with_validation(ValenceValidation::Permissive),
+        ValenceOptions {
+            validation: ValenceValidation::Permissive,
+            ..ValenceOptions::default()
+        },
     )
     .unwrap();
     counts(molecule, &perception)

@@ -25,9 +25,11 @@ fuzz_target!(|data: &[u8]| {
             // Bound repeated canonical searches independently of parser limits.
             // Larger records still exercise the parsing/plain-writing path above.
             if molecule.atom_count() <= 32 && molecule.bonds().len() <= 48 {
-                let (mut perceived, _) = molecule.to_topology();
-                if perceived.perceive().is_ok() {
-                    contract::check_molecule(&perceived);
+                let (copy, _) = molecule.to_topology();
+                if let Ok(perception) = kekule::perception::Perception::of(&copy) {
+                    let perceived = kekule::perception::Perceived::new(&copy, &perception)
+                        .expect("its own perception");
+                    contract::check_molecule(perceived);
                 }
             }
         }

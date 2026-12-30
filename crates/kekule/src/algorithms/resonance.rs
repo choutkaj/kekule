@@ -6,7 +6,7 @@
 use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
 use crate::molecule::{
     BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep,
-    ResonanceGroup, ResonanceModel, ResonancePerception,
+    ResonanceGroup, ResonancePerception,
 };
 use crate::molecule::{Perceived, Perception};
 use crate::topology::Topology;
@@ -136,7 +136,7 @@ impl Default for ResonanceOptions {
 /// Installs resonance delocalization: which bonds resonance delocalizes, in
 /// connected groups.
 ///
-/// [`ResonanceModel::ChargeMoves`] moves each mobile formal charge of ±1 along
+/// Perception moves each mobile formal charge of ±1 along
 /// simple paths of alternately raised and lowered bond orders to an atom that
 /// can carry the same kind of charge, and marks every bond of such a path.
 /// Aromatic bonds are left to aromaticity, so groups never contain them.
@@ -150,6 +150,8 @@ impl Default for ResonanceOptions {
 /// # Errors
 ///
 /// A [`PerceptionError`] of step [`Resonance`](PerceptionStep::Resonance):
+/// - [`PerceptionErrorKind::TopologyMismatch`] when `perception` was
+///   computed for another topology layout.
 /// - [`PerceptionErrorKind::Missing`] when aromaticity is not installed.
 /// - [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom the
 ///   search reads whose implicit hydrogen count is unknown.
@@ -158,36 +160,32 @@ impl Default for ResonanceOptions {
 ///
 /// ```
 /// use kekule::{perception::resonance::perceive_resonance, smiles};
-/// use kekule::perception::{resonance::ResonanceModel, Perception};
+/// use kekule::perception::Perception;
 /// let acetate = smiles::to_topology("CC(=O)[O-]")?;
 /// let mut perception = Perception::of(&acetate)?;
 /// let resonance = perception.resonance().expect("default perception");
-/// assert_eq!(resonance.model(), ResonanceModel::ChargeMoves);
 /// assert_eq!(resonance.groups().len(), 1);
 /// assert_eq!(resonance.bonds().len(), 2);
-/// perceive_resonance(&acetate, &mut perception, ResonanceModel::ChargeMoves)?;
+/// perceive_resonance(&acetate, &mut perception)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn perceive_resonance(
     mol: &Topology,
     perception: &mut Perception,
-    model: ResonanceModel,
 ) -> Result<(), PerceptionError> {
-    perceive_resonance_cancellable(mol, perception, model, None)
+    perception.check_fits(mol, PerceptionStep::Resonance)?;
+    perceive_resonance_cancellable(mol, perception, None)
 }
 
 /// [`perceive_resonance`], polling `cancellation` as the path search works.
 pub(crate) fn perceive_resonance_cancellable(
     mol: &Topology,
     perception: &mut Perception,
-    model: ResonanceModel,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
     let view = Perceived::unchecked(mol, perception);
-    let groups = match model {
-        ResonanceModel::ChargeMoves => delocalization::delocalized_groups(view, cancellation)?,
-    };
-    perception.resonance = Some(ResonancePerception::new(model, groups));
+    let groups = delocalization::delocalized_groups(view, cancellation)?;
+    perception.resonance = Some(ResonancePerception::new(groups));
     Ok(())
 }
 

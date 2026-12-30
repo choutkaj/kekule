@@ -6,9 +6,7 @@
 //! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
 //! its acceptor, as preparation requires.
 use kekule::molecule::BondOrder;
-use kekule::perception::hybridization::{
-    atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
-};
+use kekule::perception::hybridization::{atom_hybridizations, AtomHybridizations, Hybridization};
 use kekule::perception::{prepare, PreparationPolicy};
 use kekule::perception::{Perceived, Perception};
 use kekule::topology::{AtomIndex, Molecule, Topology};
@@ -169,7 +167,7 @@ impl AtomChemistry {
     pub(crate) fn new(prepared: &Prepared) -> Self {
         let molecule = prepared.perceived();
         // Preparation rejects dative bonds without exactly one metal.
-        let hybridization = atom_hybridizations(molecule, HybridizationModel::RdkitLike).expect(
+        let hybridization = atom_hybridizations(molecule).expect(
             "prepared molecules are perceived, with explicit hydrogens and dative bonds to metals",
         );
         let labels = molecule

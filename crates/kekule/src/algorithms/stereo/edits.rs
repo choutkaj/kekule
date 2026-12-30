@@ -167,9 +167,7 @@ fn molecule_standing(topology: &Topology, elements: &[StereoElementId]) -> Vec<S
         held = editor.snapshot().0;
         &held
     };
-    let Ok(candidates) =
-        super::detect_stereo_candidates(analyzed_mol, StereoSearchOptions::default())
-    else {
+    let Ok(candidates) = super::detect_stereo_candidates(analyzed_mol, Default::default()) else {
         return standing;
     };
     // The analysis holds a stored axis's frame fixed, so each axis is

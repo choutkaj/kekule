@@ -10,7 +10,7 @@ use kekule::topology::{
 };
 use kekule::{
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
-    perception::Perception,
+    perception::{Perception, PerceptionOptions},
 };
 use kekule::{perception, smiles, stereo};
 
@@ -210,6 +210,7 @@ fn publications_create_new_layouts_and_selections_bind_to_one() {
     // by layout.
     let query = kekule::smarts::parse_str("c", Default::default()).unwrap();
     let matches = PreparedTopologyTarget::new(&source, &perception)
+        .unwrap()
         .all(&query, SubstructureMatchOptions::default())
         .unwrap();
     assert_eq!(matches.len(), 6);
@@ -265,8 +266,12 @@ fn cancellable_perception_stops_once_cancellation_is_requested() {
 
     // A check that never turns true changes nothing.
     let (never, polls) = requested_after(usize::MAX);
-    let perceived =
-        Perception::of_with(structure.topology(), Run::new().with_cancellation(&never)).unwrap();
+    let perceived = Perception::of_with(
+        structure.topology(),
+        &PerceptionOptions::default(),
+        Run::new().with_cancellation(&never),
+    )
+    .unwrap();
     assert_eq!(perceived, expected);
     let polls = polls.load(Ordering::Relaxed);
     assert!(
@@ -279,6 +284,7 @@ fn cancellable_perception_stops_once_cancellation_is_requested() {
         let (cancellation, _) = requested_after(after);
         let error = Perception::of_with(
             structure.topology(),
+            &PerceptionOptions::default(),
             Run::new().with_cancellation(&cancellation),
         )
         .unwrap_err();
@@ -287,14 +293,19 @@ fn cancellable_perception_stops_once_cancellation_is_requested() {
         let (cancellation, _) = requested_after(after);
         let error = Perception::of_with(
             ensemble.topology(),
+            &PerceptionOptions::default(),
             Run::new().with_cancellation(&cancellation),
         )
         .unwrap_err();
         assert!(error.is_cancelled());
     }
     let (never, _) = requested_after(usize::MAX);
-    let perceived =
-        Perception::of_with(ensemble.topology(), Run::new().with_cancellation(&never)).unwrap();
+    let perceived = Perception::of_with(
+        ensemble.topology(),
+        &PerceptionOptions::default(),
+        Run::new().with_cancellation(&never),
+    )
+    .unwrap();
     assert_default_perception(ensemble.topology(), &perceived);
 }
 
@@ -409,6 +420,7 @@ fn perception_on_several_threads_equals_one_thread() {
         let record = counts.recorder();
         let parallel = Perception::of_with(
             &topology,
+            &PerceptionOptions::default(),
             Run::new().with_executor(&executor).with_progress(&record),
         )
         .unwrap();
@@ -424,8 +436,12 @@ fn perception_on_several_threads_equals_one_thread() {
     assert_eq!(serial.molecule(), Some(5));
     for threads in 1..=6 {
         let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
-        let error =
-            Perception::of_with(&topology, Run::new().with_executor(&executor)).unwrap_err();
+        let error = Perception::of_with(
+            &topology,
+            &PerceptionOptions::default(),
+            Run::new().with_executor(&executor),
+        )
+        .unwrap_err();
         assert_eq!(error, serial, "{threads} threads");
     }
 }
@@ -443,6 +459,7 @@ fn perception_fails_with_the_first_failing_molecule_in_any_order() {
         let executor = OneAtATime { reverse };
         let error = Perception::of_with(
             &topology,
+            &PerceptionOptions::default(),
             Run::new().with_executor(&executor).with_progress(&record),
         )
         .unwrap_err();
@@ -479,6 +496,7 @@ fn a_panic_after_the_first_failing_molecule_is_not_the_outcome() {
     let executor = OneAtATime { reverse: true };
     let error = Perception::of_with(
         &topology,
+        &PerceptionOptions::default(),
         Run::new()
             .with_executor(&executor)
             .with_cancellation(&check),
@@ -492,6 +510,7 @@ fn a_panic_after_the_first_failing_molecule_is_not_the_outcome() {
     let panic = catch_unwind(AssertUnwindSafe(|| {
         Perception::of_with(
             &topology,
+            &PerceptionOptions::default(),
             Run::new()
                 .with_executor(&executor)
                 .with_cancellation(&check),
@@ -518,6 +537,7 @@ fn perception_on_several_threads_stops_once_cancellation_is_requested() {
     let (never, polls) = requested_after(usize::MAX);
     let perceived = Perception::of_with(
         structure.topology(),
+        &PerceptionOptions::default(),
         Run::new().with_executor(&threads).with_cancellation(&never),
     )
     .unwrap();
@@ -534,6 +554,7 @@ fn perception_on_several_threads_stops_once_cancellation_is_requested() {
         let record = counts.recorder();
         let error = Perception::of_with(
             structure.topology(),
+            &PerceptionOptions::default(),
             Run::new()
                 .with_executor(&threads)
                 .with_cancellation(&cancellation)
@@ -543,5 +564,150 @@ fn perception_on_several_threads_stops_once_cancellation_is_requested() {
         assert!(error.is_cancelled(), "poll {after}: {error}");
         let counts = counts.checked();
         assert!(counts.last() < Some(&unique), "poll {after}: {counts:?}");
+    }
+}
+
+#[test]
+fn a_perception_rejects_a_same_size_topology_of_another_layout() {
+    use kekule::hydrogens::HydrogenTransformError;
+    use kekule::perception::{Perceived, PerceptionErrorKind, PerceptionStep};
+    use kekule::stereo::StereoError;
+    use kekule::substructure::PreparedTopologyTarget;
+
+    let smiles = "C[C@H](N)C(=O)O";
+    let topology = smiles::to_topology(smiles).unwrap();
+    let perception = Perception::of(&topology).unwrap();
+    // A clone keeps the layout, so the perception still fits it.
+    let clone = topology.clone();
+    assert!(perception.fits(&clone));
+    assert!(Perceived::new(&clone, &perception).is_ok());
+
+    // The same SMILES read again has the same atoms, bonds and content, but
+    // another layout.
+    let foreign = smiles::to_topology(smiles).unwrap();
+    assert_eq!(foreign, topology);
+    assert_eq!(foreign.atom_count(), topology.atom_count());
+    assert_eq!(foreign.bond_count(), topology.bond_count());
+    assert!(!perception.fits(&foreign));
+    assert_eq!(
+        Perceived::new(&foreign, &perception).unwrap_err(),
+        TopologyMismatch::Perception
+    );
+
+    let mut stale = perception.clone();
+    let error = perception::conjugation::perceive_conjugation(&foreign, &mut stale).unwrap_err();
+    assert_eq!(error.step(), PerceptionStep::Conjugation);
+    assert_eq!(
+        error.kind(),
+        PerceptionErrorKind::TopologyMismatch(TopologyMismatch::Perception)
+    );
+    assert_eq!(
+        error.to_string(),
+        "Cannot perceive conjugation. The perception describes a different topology."
+    );
+    assert_eq!(stale, perception);
+
+    let mut edited = foreign.clone();
+    assert!(matches!(
+        edited.add_hydrogens(&perception, Default::default()),
+        Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception
+        ))
+    ));
+    assert!(matches!(
+        edited.remove_hydrogens(&perception),
+        Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception
+        ))
+    ));
+    assert_eq!(edited, foreign);
+
+    assert!(matches!(
+        stereo::cip::assign_cip_descriptors(&foreign, &mut stale, Default::default()),
+        Err(StereoError::TopologyMismatch(TopologyMismatch::Perception))
+    ));
+
+    assert!(matches!(
+        stereo::cleanup::detect_stereo_candidates(
+            &foreign,
+            stereo::cleanup::StereoDetectionOptions {
+                perception: Some(&perception),
+                ..Default::default()
+            }
+        ),
+        Err(StereoError::TopologyMismatch(TopologyMismatch::Perception))
+    ));
+    let rotatable =
+        kekule::descriptors::RotatableBondOptions::default().with_perception(&perception);
+    assert_eq!(
+        kekule::descriptors::rotatable_bonds(&foreign, rotatable)
+            .unwrap_err()
+            .kind(),
+        PerceptionErrorKind::TopologyMismatch(TopologyMismatch::Perception)
+    );
+
+    let foreign = Arc::new(foreign);
+    assert_eq!(
+        PreparedTopologyTarget::new(&foreign, &perception).unwrap_err(),
+        TopologyMismatch::Perception
+    );
+    assert_eq!(
+        kekule::interactions::InteractionFeatures::with_perception(foreign, &perception)
+            .unwrap_err(),
+        TopologyMismatch::Perception
+    );
+}
+
+#[test]
+fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
+    use kekule::descriptors::{rotatable_bonds, RotatableBondOptions};
+    use kekule::interactions::InteractionFeatures;
+    use kekule::stereo::cleanup::{detect_stereo_candidates, StereoDetectionOptions};
+
+    // Stereocenters, a stereogenic double bond, an amide, an ester, aromatic
+    // rings, a charged group and a halogen.
+    for smiles in [
+        "C[C@H](N)C(=O)O",
+        "CC(=O)Nc1ccc(O)cc1",
+        "C/C=C/C(=O)OC[C@@H](Cl)c1ccncc1",
+        "OC(=O)[C@@H]1CCCN1C(=O)c1ccc(Br)cc1.[Na+]",
+    ] {
+        let topology = Arc::new(smiles::to_topology(smiles).unwrap());
+        let perception = Perception::of(&topology).unwrap();
+
+        let given = StereoDetectionOptions {
+            perception: Some(&perception),
+            ..StereoDetectionOptions::default()
+        };
+        assert_eq!(
+            detect_stereo_candidates(&topology, given).unwrap(),
+            detect_stereo_candidates(&topology, Default::default()).unwrap(),
+            "{smiles}"
+        );
+
+        for options in [RotatableBondOptions::STRICT, RotatableBondOptions::GENERAL] {
+            assert_eq!(
+                rotatable_bonds(&topology, options.with_perception(&perception)).unwrap(),
+                rotatable_bonds(&topology, options).unwrap(),
+                "{smiles}"
+            );
+        }
+
+        let given =
+            InteractionFeatures::with_perception(Arc::clone(&topology), &perception).unwrap();
+        let own = InteractionFeatures::new(Arc::clone(&topology));
+        let all = |features: &InteractionFeatures| {
+            format!(
+                "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+                features.donors().collect::<Vec<_>>(),
+                features.acceptors(),
+                features.charged_groups().collect::<Vec<_>>(),
+                features.aromatic_rings().collect::<Vec<_>>(),
+                features.halogen_donors().collect::<Vec<_>>(),
+                features.hydrophobic_atoms(),
+                features.unperceived_molecules(),
+            )
+        };
+        assert_eq!(all(&given), all(&own), "{smiles}");
     }
 }

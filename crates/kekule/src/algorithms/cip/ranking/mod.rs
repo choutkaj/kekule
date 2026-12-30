@@ -35,7 +35,8 @@ pub(super) fn assign_cip_descriptors(
     perception: &mut Perception,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
-    let report = rank_elements(Perceived::unchecked(mol, perception), options)?;
+    let view = Perceived::new(mol, perception).map_err(StereoError::TopologyMismatch)?;
+    let report = rank_elements(view, options)?;
     if !report.unranked.is_empty() {
         return Err(StereoError::CipAssignment(report.unranked));
     }
@@ -48,7 +49,7 @@ pub(super) fn assign_rankable_cip_descriptors(
     perception: &mut Perception,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
-    let view = Perceived::unchecked(mol, perception);
+    let view = Perceived::new(mol, perception).map_err(StereoError::TopologyMismatch)?;
     let mut report = rank_elements(view, options)?;
     withdraw_dependent_results(view, options, &mut report);
     install(perception, &report);

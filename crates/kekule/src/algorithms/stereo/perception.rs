@@ -68,19 +68,32 @@ impl Default for StereoSearchOptions {
     }
 }
 
+/// Options of [`detect_stereo_candidates`]: the symmetry search bounds and
+/// the perception it reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StereoDetectionOptions<'a> {
+    /// Bounds of the symmetry search.
+    pub search: StereoSearchOptions,
+    /// The perception of the molecule, which a caller that already
+    /// perceived it passes to skip perceiving it again. It is read as given,
+    /// so its models decide aromaticity and ring membership. One without
+    /// valence, aromaticity or a complete ring set is not read: the molecule
+    /// is perceived as without one.
+    pub perception: Option<&'a Perception>,
+}
+
 /// The default profile's perception of `mol`, which stereo perception reads.
 pub(crate) fn prepared(mol: &Topology) -> Result<Perception, StereoError> {
     Perception::of(mol).map_err(StereoError::Perception)
 }
 
 /// Finds tetrahedral and double-bond candidates using exact symmetry checks
-/// bounded by `options`. This operation never modifies represented chemistry
-/// or installs perception on the source molecule.
+/// bounded by `options`. This operation never modifies represented chemistry.
 ///
-/// Installed valence, rings and aromaticity are reused when they are the
-/// default profile's at this Kekule's revisions; otherwise the default profile
-/// is computed on a temporary copy. Graph hydrogens and known
-/// non-graph hydrogens are equivalent in the analysis. Atom maps are ignored.
+/// Valence, rings and aromaticity are read from
+/// [`StereoDetectionOptions::perception`], or perceived with
+/// [`Perception::of`] for the analysis and then dropped. Graph hydrogens and
+/// known non-graph hydrogens are equivalent in the analysis. Atom maps are ignored.
 ///
 /// Neutral, closed-shell three-coordinate nitrogen requires three single-bond,
 /// non-aromatic ligand directions and either a bridgehead of a small cage
@@ -133,17 +146,23 @@ pub(crate) fn prepared(mol: &Topology) -> Result<Perception, StereoError> {
 ///
 /// # Errors
 ///
+/// - [`StereoError::TopologyMismatch`] when the options' perception was
+///   computed for another topology layout.
 /// - [`StereoError::LimitExceeded`] when the molecule has more than
 ///   [`StereoSearchOptions::max_atoms`] atoms or the symmetry search exceeds
 ///   [`StereoSearchOptions::max_search_states`].
 /// - [`StereoError::InvalidStereo`] when represented stereo fails
 ///   stereo validation.
-/// - [`StereoError::Perception`] when perceiving the temporary copy
-///   fails.
+/// - [`StereoError::Perception`] when perceiving the molecule fails.
 pub fn detect_stereo_candidates(
     mol: &Topology,
-    options: StereoSearchOptions,
+    options: StereoDetectionOptions<'_>,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
+    let supplied = options
+        .perception
+        .map(|perception| Perceived::new(mol, perception).map_err(StereoError::TopologyMismatch))
+        .transpose()?;
+    let options = options.search;
     if mol.atom_count() > options.max_atoms {
         return Err(StereoError::LimitExceeded(LimitExceeded::new(
             Resource::Atoms,
@@ -153,8 +172,20 @@ pub fn detect_stereo_candidates(
     }
     crate::molecule::validate_represented_stereo(mol.graph())
         .map_err(StereoError::InvalidStereo)?;
-    let perception = prepared(mol)?;
-    let mol = Perceived::unchecked(mol, &perception);
+    let complete = supplied.filter(|supplied| {
+        let perception = supplied.perception();
+        perception.valence().is_some()
+            && perception.aromaticity().is_some()
+            && crate::algorithms::complete_ring_set(perception).is_some()
+    });
+    let computed;
+    let mol = match complete {
+        Some(supplied) => supplied,
+        None => {
+            computed = prepared(mol)?;
+            Perceived::unchecked(mol, &computed)
+        }
+    };
     let mut candidates = tetrahedral_candidates(mol);
     candidates.extend(double_bond_candidates(mol));
     candidates.extend(cumulene_candidates(mol));
@@ -229,7 +260,13 @@ pub(crate) fn stereo_cleanup_plan(
         map.bond(bond)
             .expect("a live draft bond is in the snapshot")
     };
-    let candidates = detect_stereo_candidates(&snapshot, options)?;
+    let candidates = detect_stereo_candidates(
+        &snapshot,
+        StereoDetectionOptions {
+            search: options,
+            perception: None,
+        },
+    )?;
     let perception = prepared(&snapshot)?;
     let perceived = Perceived::unchecked(&snapshot, &perception);
     let mut unclassified_elements = Vec::new();

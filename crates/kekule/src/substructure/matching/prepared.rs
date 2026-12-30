@@ -41,7 +41,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`.
@@ -67,7 +68,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including
@@ -95,7 +97,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including

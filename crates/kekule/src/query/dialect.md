@@ -102,11 +102,12 @@ assignment. SMIRNOFF uses MDL aromaticity and explicit hydrogen vertices:
 
 ```rust
 use kekule::{smarts, smiles, substructure::*};
-use kekule::perception::{aromaticity::{self, AromaticityModel}, Perceived, Perception};
+use kekule::perception::{aromaticity::{self, AromaticityModel, AromaticityOptions}, Perceived, Perception};
 let mut molecule = smiles::to_topology("CO")?;
 molecule.add_hydrogens(&Perception::of(&molecule)?, Default::default())?;
 let mut perception = Perception::of(&molecule)?;
-aromaticity::perceive_aromaticity(&molecule, &mut perception, AromaticityModel::Mdl, Default::default())?;
+let mdl = AromaticityOptions { model: AromaticityModel::Mdl, ..AromaticityOptions::default() };
+aromaticity::perceive_aromaticity(&molecule, &mut perception, mdl)?;
 let target = PreparedTarget::new(Perceived::new(&molecule, &perception)?);
 let query = smarts::parse_str("[#6:1]-[#8:2]", Default::default())?;
 let tagged = TaggedQuery::new(&query)?;

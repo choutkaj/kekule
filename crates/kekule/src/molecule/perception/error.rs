@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::failure::{Cancelled, IndexOutOfRange, LimitExceeded};
+use crate::failure::{Cancelled, IndexOutOfRange, LimitExceeded, TopologyMismatch};
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::UnknownHydrogenCount;
 use crate::topology::TopologyEditError;
@@ -126,6 +126,9 @@ pub enum PerceptionErrorKind {
     /// Publishing a resonance contributor's molecule failed. The source is
     /// the [`TopologyEditError`].
     ContributorPublication,
+    /// The perception the step reads or completes was computed for a
+    /// topology of another layout.
+    TopologyMismatch(TopologyMismatch),
 }
 
 /// A perception step failed: valence, rings, aromaticity, conjugation,
@@ -439,6 +442,10 @@ impl fmt::Display for PerceptionError {
                 formatter,
                 format_args!("The resonance contributor cannot be published."),
             ),
+            Kind::TopologyMismatch(mismatch) => {
+                self.write_lead(formatter)?;
+                write!(formatter, ". {mismatch}")
+            }
         }
     }
 }

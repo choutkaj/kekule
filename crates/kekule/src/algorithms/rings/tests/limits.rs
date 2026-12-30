@@ -1,5 +1,5 @@
 use crate::failure::{LimitExceeded, Resource};
-use crate::molecule::{AromaticityModel, BondOrder, Perception, ValenceModel};
+use crate::molecule::{BondOrder, Perception};
 use crate::perception::{
     aromaticity as aromaticity_api, aromaticity::AromaticityOptions, rings as rings_api,
     rings::RingPerceptionOptions, valence as valence_api,
@@ -310,9 +310,10 @@ fn focused_ring_resource_errors_are_transactional() {
     let error = aromaticity_api::perceive_aromaticity(
         &aromatic,
         &mut aromatic_perception,
-        AromaticityModel::RdkitLike,
-        AromaticityOptions::default()
-            .with_ring_options(RingPerceptionOptions::default().with_max_atoms(0)),
+        AromaticityOptions {
+            ring_options: RingPerceptionOptions::default().with_max_atoms(0),
+            ..AromaticityOptions::default()
+        },
     )
     .expect_err("aromaticity should propagate ring limit");
     assert!(error.step() == PerceptionStep::Rings);
@@ -322,13 +323,8 @@ fn focused_ring_resource_errors_are_transactional() {
 fn standalone_aromaticity_reuses_an_installed_ring_set() {
     let molecule = read_smiles("C1=CC=CC=C1").expect("benzene should parse");
     let mut perception = Perception::empty(&molecule);
-    valence_api::perceive_valence(
-        &molecule,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("valence perception");
+    valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+        .expect("valence perception");
     let ring_options = RingPerceptionOptions::for_molecule(&molecule);
     rings_api::perceive_rings(&molecule, &mut perception, ring_options)
         .expect("ring perception should succeed");
@@ -341,9 +337,10 @@ fn standalone_aromaticity_reuses_an_installed_ring_set() {
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityModel::RdkitLike,
-        AromaticityOptions::default()
-            .with_ring_options(RingPerceptionOptions::default().with_max_atoms(0)),
+        AromaticityOptions {
+            ring_options: RingPerceptionOptions::default().with_max_atoms(0),
+            ..AromaticityOptions::default()
+        },
     )
     .expect("installed rings should bypass the impossible ring limit");
 
@@ -358,13 +355,8 @@ fn standalone_aromaticity_reuses_an_installed_ring_set() {
 fn standalone_aromaticity_computes_a_missing_ring_set() {
     let baseline = read_smiles("C1=CC=CC=C1").expect("benzene should parse");
     let mut baseline_perception = Perception::empty(&baseline);
-    valence_api::perceive_valence(
-        &baseline,
-        &mut baseline_perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("valence perception");
+    valence_api::perceive_valence(&baseline, &mut baseline_perception, Default::default())
+        .expect("valence perception");
 
     for membership_only in [false, true] {
         let molecule = baseline.clone();
@@ -389,8 +381,7 @@ fn standalone_aromaticity_computes_a_missing_ring_set() {
         aromaticity_api::perceive_aromaticity(
             &molecule,
             &mut molecule_perception,
-            AromaticityModel::RdkitLike,
-            Default::default(),
+            AromaticityOptions::default(),
         )
         .expect("aromaticity should compute a missing ring basis");
 

@@ -1,9 +1,10 @@
+use crate::algorithms::AromaticityOptions;
 use crate::io::{
     canonicalize_molecule_for_publication, SourceStereoBondMark, SourceStereoBondMarkKind,
     SourceStereoNormalizationError, SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
-use crate::molecule::{AromaticityModel, BondOrder, Perception, ValenceModel};
+use crate::molecule::{BondOrder, Perception};
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
@@ -260,27 +261,16 @@ fn aromatic_smiles_is_localized_during_interpretation_then_perceived() {
     );
 
     let mut perception = Perception::empty(&molecule);
-    valence_api::perceive_valence(
-        &molecule,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("localized valence should be perceived");
+    valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+        .expect("localized valence should be perceived");
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("localized aromaticity should be perceived");
 
-    assert_eq!(
-        perception
-            .aromaticity()
-            .map(|aromaticity| aromaticity.model()),
-        Some(AromaticityModel::RdkitLike)
-    );
+    assert!(perception.aromaticity().is_some());
     assert!(molecule.atom_ids().all(|atom| perception
         .aromaticity()
         .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
@@ -358,20 +348,14 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
     assert!(molecule.stereo_elements().next().is_some());
     assert_eq!(positions.len(), molecule.atom_count());
     let mut perception = Perception::empty(&molecule);
-    valence_api::perceive_valence(
-        &molecule,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("valence perception");
+    valence_api::perceive_valence(&molecule, &mut perception, Default::default())
+        .expect("valence perception");
 
     let represented_before = molecule.clone();
     aromaticity_api::perceive_aromaticity(
         &molecule,
         &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
+        AromaticityOptions::default(),
     )
     .expect("aromaticity perception");
     let represented_after = molecule.clone();
@@ -398,8 +382,7 @@ fn normalization_does_not_invent_large_oxohalogen_charges() {
         assert!(valence_api::perceive_valence(
             &molecule,
             &mut Perception::empty(&molecule),
-            ValenceModel::RdkitLike,
-            Default::default()
+            Default::default(),
         )
         .is_err());
     }

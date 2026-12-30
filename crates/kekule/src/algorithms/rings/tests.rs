@@ -848,8 +848,8 @@ fn default_profile_bounds_grow_linearly_with_the_graph() {
     assert_eq!(large.max_path_expansions, 4_100_000 * 64);
     assert_eq!(large.max_cycle_size, default.max_cycle_size);
     let aromaticity = crate::algorithms::AromaticityOptions::for_graph(2_000_000, 2_100_000);
-    assert_eq!(aromaticity.ring_options(), large);
-    assert_eq!(aromaticity.max_total_work(), 4_100_000_000);
+    assert_eq!(aromaticity.ring_options, large);
+    assert_eq!(aromaticity.max_total_work, 4_100_000_000);
 }
 
 #[test]

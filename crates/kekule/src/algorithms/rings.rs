@@ -380,8 +380,10 @@ impl RingPerceptionOptions {
 ///
 /// # Errors
 ///
-/// Only basis perception fails, with a [`PerceptionError`] of step
-/// [`Rings`](PerceptionStep::Rings): [`PerceptionErrorKind::LimitExceeded`]
+/// A [`PerceptionError`] of step [`Rings`](PerceptionStep::Rings):
+/// [`PerceptionErrorKind::TopologyMismatch`] when `perception` was computed
+/// for another topology layout. Otherwise only basis perception fails:
+/// [`PerceptionErrorKind::LimitExceeded`]
 /// when a bound of `options` is exceeded, and
 /// [`PerceptionErrorKind::IncompleteRingCoverage`] when even the fallback
 /// basis leaves a cyclic bond uncovered.
@@ -390,6 +392,7 @@ pub fn perceive_rings(
     perception: &mut Perception,
     options: RingPerceptionOptions,
 ) -> Result<(), PerceptionError> {
+    perception.check_fits(mol, PerceptionStep::Rings)?;
     perceive_rings_cancellable(mol, perception, options, None)
 }
 
@@ -430,9 +433,9 @@ pub(crate) fn perceive_rings_cancellable(
     perception.install_ring_basis(
         membership,
         if tracker.used_fallback {
-            RingBasisState::with_depth_first_fallback(RingBasisModel::FiguerasSssrLike, rings)
+            RingBasisState::with_depth_first_fallback(rings)
         } else {
-            RingBasisState::new(RingBasisModel::FiguerasSssrLike, rings)
+            RingBasisState::new(rings)
         },
     );
     Ok(())

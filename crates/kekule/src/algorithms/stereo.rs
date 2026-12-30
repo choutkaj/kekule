@@ -25,7 +25,8 @@ pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub(crate) use perception::stereo_cleanup_plan;
 pub use perception::{
-    cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchOptions,
+    cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoDetectionOptions,
+    StereoSearchOptions,
 };
 
 /// A stereogenic site found by [`detect_stereo_candidates`], with the
@@ -388,9 +389,8 @@ pub(crate) fn stereogenic_axis_candidates(
 /// Whether a nitrogen's lone pair is a tetrahedral stereo carrier under the
 /// shared eligibility model (a three-membered ring or a bridgehead), so source
 /// annotations decode the same nitrogen centers that coordinate inference
-/// finds. Without the default profile's installed perception it is read from
-/// a detached perceived copy; a graph outside the valence model has no such
-/// nitrogen.
+/// finds. It is read from a perceived copy of the graph; a graph outside the
+/// valence model has no such nitrogen.
 pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     mol: &Graph<L>,
     center: AtomIndex,

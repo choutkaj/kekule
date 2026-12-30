@@ -298,13 +298,19 @@ fn atom_types(molecule: Molecule<'_>) -> Result<Vec<Arc<str>>, SolvationError> {
     let options = AromaticityOptions::for_molecule(&prepared);
     // The copy's atoms and bonds follow the molecule's; failures name the
     // topology's.
-    perceive_aromaticity(&prepared, &mut perception, AromaticityModel::Mdl, options).map_err(
-        |error| {
-            preparation(PreparationError::Perception(
-                error.mapped(molecule.atoms(), molecule.bonds()),
-            ))
+    perceive_aromaticity(
+        &prepared,
+        &mut perception,
+        AromaticityOptions {
+            model: AromaticityModel::Mdl,
+            ..options
         },
-    )?;
+    )
+    .map_err(|error| {
+        preparation(PreparationError::Perception(
+            error.mapped(molecule.atoms(), molecule.bonds()),
+        ))
+    })?;
     let prepared = Perceived::new(&prepared, &perception).expect("the perception is of this copy");
     Ok(typing::atom_types(prepared))
 }

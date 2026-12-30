@@ -16,6 +16,7 @@ use crate::io::residue_bonds::{
     link_sides, reads_as_metal_donor, water_atom_name, writer_templates,
 };
 use crate::math::Point3;
+use crate::molecule::Perception;
 use crate::molecule::{Atom, BondOrder, ImplicitHydrogens};
 use crate::structure::StructureView;
 use crate::topology::{AtomIndex, Molecule, ResidueIndex, Topology};
@@ -51,8 +52,8 @@ pub(super) struct ConnectionRow {
     pub(super) left: AtomIndex,
     pub(super) right: AtomIndex,
     pub(super) order: BondOrder,
-    /// Perceived aromaticity, `None` before perception and for
-    /// coordination between residues.
+    /// Perceived aromaticity, `None` when the source supplies no perception
+    /// and for coordination between residues.
     pub(super) aromatic: Option<bool>,
     /// How the reader derives the bond, or `None` when the block states it.
     pub(super) implied: Option<Implied>,
@@ -110,6 +111,7 @@ struct OmittedChemistry {
 pub(super) fn prepare_model(
     structure: StructureView<'_>,
     plan: EntityPlan,
+    perception: Option<&Perception>,
     options: &MmcifWriteOptions,
 ) -> Result<PreparedModel, FormatError> {
     let EntityPlan {
@@ -172,8 +174,7 @@ pub(super) fn prepare_model(
             left: bond.a(),
             right: bond.b(),
             order: bond.order,
-            // The writer holds no perception.
-            aromatic: None,
+            aromatic: perception.and_then(|perception| perception.bond_is_aromatic(id)),
             implied: None,
         });
     }

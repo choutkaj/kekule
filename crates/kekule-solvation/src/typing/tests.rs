@@ -30,7 +30,15 @@ fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
 fn types(molecule: &mut Topology) -> Vec<String> {
     let mut perception = kekule::perception::Perception::of(molecule).unwrap();
     let options = AromaticityOptions::for_molecule(molecule);
-    perceive_aromaticity(molecule, &mut perception, AromaticityModel::Mdl, options).unwrap();
+    perceive_aromaticity(
+        molecule,
+        &mut perception,
+        AromaticityOptions {
+            model: AromaticityModel::Mdl,
+            ..options
+        },
+    )
+    .unwrap();
     let perceived = kekule::perception::Perceived::new(molecule, &perception).unwrap();
     atom_types(perceived)
         .iter()

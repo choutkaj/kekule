@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use kekule::descriptors::molecular_formula;
-use kekule::perception::aromaticity::{self, AromaticityModel};
+use kekule::perception::aromaticity::{self, AromaticityModel, AromaticityOptions};
 use kekule::perception::resonance;
 use kekule::perception::rings::{self, RingPerceptionOptions};
 use kekule::perception::{Perceived, Perception};
@@ -416,8 +416,10 @@ fn aromaticity_facts(
             aromaticity::perceive_aromaticity(
                 &component.topology,
                 &mut component.perception,
-                model,
-                Default::default(),
+                AromaticityOptions {
+                    model,
+                    ..AromaticityOptions::default()
+                },
             )
             .map_err(|e| Failure::new("aromaticity", e))?;
         }
@@ -697,7 +699,8 @@ fn smarts(components: &[Component], options: &Value, facts: &mut Facts) -> Resul
         .map(|atom| combined.source(components, atom))
         .collect::<Vec<_>>();
     let topology = Arc::new(combined.topology);
-    let target = PreparedTopologyTarget::new(&topology, &combined.perception);
+    let target = PreparedTopologyTarget::new(&topology, &combined.perception)
+        .expect("the perception is the topology's");
     let match_options = SubstructureMatchOptions::default()
         .with_max_matches(MAX_MATCHES)
         .expect("MAX_MATCHES is positive")

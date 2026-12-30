@@ -115,13 +115,7 @@ fn standalone_aromaticity_uses_the_same_charged_hydrogen_rules_as_default_percep
         == Some(true)));
 
     let mut perception = Perception::empty(&standalone);
-    perceive_aromaticity(
-        &standalone,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
+    perceive_aromaticity(&standalone, &mut perception, AromaticityOptions::default()).unwrap();
 
     assert_eq!(perception.aromaticity(), complete.aromaticity());
     assert!(perception.valence().is_none());
@@ -143,13 +137,11 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
         for max_total_work in (0..1_000).step_by(7) {
             let actual = original.clone();
             let mut perception = original_perception.clone();
-            let options = AromaticityOptions::default().with_max_total_work(max_total_work);
-            match perceive_aromaticity(
-                &actual,
-                &mut perception,
-                AromaticityModel::RdkitLike,
-                options,
-            ) {
+            let options = AromaticityOptions {
+                max_total_work,
+                ..AromaticityOptions::default()
+            };
+            match perceive_aromaticity(&actual, &mut perception, options) {
                 Err(error) => {
                     assert_eq!(error.step(), PerceptionStep::Aromaticity);
                     assert!(matches!(
@@ -196,27 +188,24 @@ fn aromaticity_work_failures_restore_both_missing_and_installed_perception() {
 fn installed_rings_skip_enumeration_limits_but_not_aromaticity_limits() {
     let actual = molecule("c1ccccc1");
     let mut perception = Perception::of(&actual).unwrap();
-    let options = AromaticityOptions::default()
-        .with_ring_options(RingPerceptionOptions::default().with_max_atoms(0));
-    perceive_aromaticity(
-        &actual,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        options,
-    )
-    .unwrap();
+    let options = AromaticityOptions {
+        ring_options: RingPerceptionOptions::default().with_max_atoms(0),
+        ..AromaticityOptions::default()
+    };
+    perceive_aromaticity(&actual, &mut perception, options).unwrap();
     let before = perception.clone();
     assert!(matches!(
-            perceive_aromaticity(
-                &actual,
-                &mut perception,
-                AromaticityModel::RdkitLike,
-                options
-    .with_max_total_work(0)
-            ).map_err(|error| (error.step(), error.kind())),
-            Err((PerceptionStep::Aromaticity, PerceptionErrorKind::LimitExceeded(limit)))
-                if limit.resource() == Resource::Work && limit.limit() == 0
-        ));
+        perceive_aromaticity(
+            &actual,
+            &mut perception,
+            AromaticityOptions {
+                max_total_work: 0,
+                ..options
+            },
+        ).map_err(|error| (error.step(), error.kind())),
+        Err((PerceptionStep::Aromaticity, PerceptionErrorKind::LimitExceeded(limit)))
+            if limit.resource() == Resource::Work && limit.limit() == 0
+    ));
     assert_eq!(perception, before);
 }
 
@@ -379,8 +368,10 @@ fn fused_aromatic_systems_are_aromatic_whole() {
     perceive_aromaticity(
         &azulene,
         &mut perception,
-        AromaticityModel::Mdl,
-        Default::default(),
+        AromaticityOptions {
+            model: AromaticityModel::Mdl,
+            ..AromaticityOptions::default()
+        },
     )
     .unwrap();
     let (atoms, bonds) = aromatic_masks(&azulene, &perception);

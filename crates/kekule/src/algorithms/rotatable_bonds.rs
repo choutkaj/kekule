@@ -2,8 +2,8 @@ use crate::molecule::Perceived;
 use crate::molecule::Perception;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::molecule::PerceptionError;
 use crate::molecule::{Bond, BondOrder, Element, ImplicitHydrogens};
+use crate::molecule::{PerceptionError, PerceptionStep};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -18,16 +18,18 @@ const SULFUR: u8 = 16;
 const CHLORINE: u8 = 17;
 const BROMINE: u8 = 35;
 
-/// Options controlling which represented single bonds are returned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RotatableBondOptions {
+/// Options controlling which represented single bonds are returned, and the
+/// perception resonance exclusions read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RotatableBondOptions<'a> {
     include_terminal_bonds: bool,
     include_resonance_restricted_bonds: bool,
     include_symmetric_bonds: bool,
     include_ring_bonds: bool,
+    perception: Option<&'a Perception>,
 }
 
-impl RotatableBondOptions {
+impl<'a> RotatableBondOptions<'a> {
     /// Includes bonds whose endpoint has no other covalently connected
     /// non-hydrogen neighbor.
     pub const fn include_terminal_bonds(&self) -> bool {
@@ -80,9 +82,35 @@ impl RotatableBondOptions {
         self.include_ring_bonds = include_ring_bonds;
         self
     }
+
+    /// The perception resonance exclusions read, if any.
+    pub const fn perception(&self) -> Option<&'a Perception> {
+        self.perception
+    }
+
+    /// Sets [`Self::perception`], which a caller that already perceived the
+    /// topology passes to skip perceiving it again. It is read as given, so
+    /// its models and valence validation decide the exclusions. One without
+    /// valence, aromaticity or a complete ring set is not read: the topology
+    /// is perceived as without one.
+    #[must_use]
+    pub const fn with_perception(mut self, perception: &'a Perception) -> Self {
+        self.perception = Some(perception);
+        self
+    }
+
+    const fn without_perception(self) -> RotatableBondOptions<'static> {
+        RotatableBondOptions {
+            include_terminal_bonds: self.include_terminal_bonds,
+            include_resonance_restricted_bonds: self.include_resonance_restricted_bonds,
+            include_symmetric_bonds: self.include_symmetric_bonds,
+            include_ring_bonds: self.include_ring_bonds,
+            perception: None,
+        }
+    }
 }
 
-impl RotatableBondOptions {
+impl RotatableBondOptions<'_> {
     /// RDKit's strict rotatable-bond descriptor version 3.2.0, adapted to
     /// ignore graph hydrogens when evaluating terminal and symmetric groups.
     /// Resonance exclusions use the default RDKit-like aromaticity perception.
@@ -91,6 +119,7 @@ impl RotatableBondOptions {
         include_resonance_restricted_bonds: false,
         include_symmetric_bonds: false,
         include_ring_bonds: false,
+        perception: None,
     };
 
     /// A permissive selection of all supported represented single-bond axes.
@@ -103,10 +132,11 @@ impl RotatableBondOptions {
         include_resonance_restricted_bonds: true,
         include_symmetric_bonds: true,
         include_ring_bonds: true,
+        perception: None,
     };
 }
 
-impl Default for RotatableBondOptions {
+impl Default for RotatableBondOptions<'_> {
     fn default() -> Self {
         Self::STRICT
     }
@@ -119,13 +149,14 @@ impl Default for RotatableBondOptions {
 /// chemistry or topology mutation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RotatableBondSet {
-    options: RotatableBondOptions,
+    options: RotatableBondOptions<'static>,
     bonds: Vec<BondIndex>,
 }
 
 impl RotatableBondSet {
-    /// Returns the options used to produce this snapshot.
-    pub const fn options(&self) -> RotatableBondOptions {
+    /// Returns the options used to produce this snapshot, without their
+    /// perception.
+    pub const fn options(&self) -> RotatableBondOptions<'static> {
         self.options
     }
 
@@ -153,26 +184,60 @@ impl RotatableBondSet {
 /// Detects rotatable bonds, the configurable represented single-bond axes of
 /// canonical chemistry, without mutating the molecule or installing perception.
 ///
-/// Resonance exclusions compute the default perception profile, with strict
-/// valence validation. Disabling them requires only graph ring membership
-/// and runs no chemical perception.
+/// Resonance exclusions read [`RotatableBondOptions::perception`], or compute
+/// the default perception profile, with strict valence validation.
+/// Disabling them requires only graph ring membership and runs no chemical
+/// perception.
+///
+/// ```
+/// use kekule::descriptors::{rotatable_bonds, RotatableBondOptions};
+/// use kekule::perception::Perception;
+///
+/// // Ethyl acetate: the ester C-O bond is resonance restricted.
+/// let topology = kekule::smiles::to_topology("CC(=O)OCC")?;
+/// let perception = Perception::of(&topology)?;
+/// let options = RotatableBondOptions::default().with_perception(&perception);
+/// assert_eq!(
+///     rotatable_bonds(&topology, options)?,
+///     rotatable_bonds(&topology, RotatableBondOptions::default())?,
+/// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 ///
-/// When resonance exclusions apply, the [`PerceptionError`] of strict valence
-/// validation or of the default perception profile on the temporary copy.
+/// [`PerceptionErrorKind::TopologyMismatch`](crate::perception::PerceptionErrorKind::TopologyMismatch)
+/// when the options' perception was computed for another topology layout,
+/// and, when resonance exclusions apply without a complete perception, the
+/// [`PerceptionError`] of strict valence validation or of the default
+/// perception profile.
 pub fn rotatable_bonds(
     topology: &Topology,
-    options: RotatableBondOptions,
+    options: RotatableBondOptions<'_>,
 ) -> Result<RotatableBondSet, PerceptionError> {
+    if let Some(perception) = options.perception {
+        perception.check_fits(topology, PerceptionStep::Valence)?;
+    }
     // Resonance exclusions read the default profile; without them only ring
     // membership is needed.
-    let perception = if options.include_resonance_restricted_bonds {
-        Perception::empty(topology)
-    } else {
-        Perception::of(topology)?
+    let complete = options.perception.filter(|perception| {
+        perception.valence().is_some()
+            && perception.aromaticity().is_some()
+            && super::complete_ring_set(perception).is_some()
+    });
+    let computed;
+    let perception = match complete {
+        _ if options.include_resonance_restricted_bonds => {
+            computed = Perception::empty(topology);
+            &computed
+        }
+        Some(perception) => perception,
+        None => {
+            computed = Perception::of(topology)?;
+            &computed
+        }
     };
-    let molecule = Perceived::unchecked(topology, &perception);
+    let molecule = Perceived::unchecked(topology, perception);
     let computed_membership;
     let ring_membership = match molecule
         .perception()
@@ -194,7 +259,10 @@ pub fn rotatable_bonds(
         })
         .collect();
 
-    Ok(RotatableBondSet { options, bonds })
+    Ok(RotatableBondSet {
+        options: options.without_perception(),
+        bonds,
+    })
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -212,7 +280,7 @@ fn rotatable_bond(
     bond: &Bond,
     ring_membership: &crate::molecule::RingMembership,
     profiles: &BTreeMap<AtomIndex, AtomProfile>,
-    options: RotatableBondOptions,
+    options: RotatableBondOptions<'_>,
 ) -> bool {
     if bond.order != BondOrder::Single
         || (!options.include_ring_bonds && ring_membership.bond_in_ring(bond_id))
@@ -233,7 +301,7 @@ fn rotatable_bond(
 fn endpoint_is_eligible(
     atom: AtomIndex,
     profiles: &BTreeMap<AtomIndex, AtomProfile>,
-    options: RotatableBondOptions,
+    options: RotatableBondOptions<'_>,
 ) -> bool {
     profiles.get(&atom).is_some_and(|profile| {
         !profile.is_hydrogen
@@ -256,7 +324,7 @@ fn endpoint_is_resonance_restricted(
 fn atom_profiles(
     molecule: Perceived<'_>,
     ring_membership: &crate::molecule::RingMembership,
-    options: RotatableBondOptions,
+    options: RotatableBondOptions<'_>,
 ) -> BTreeMap<AtomIndex, AtomProfile> {
     let mut profiles = molecule
         .atom_ids()

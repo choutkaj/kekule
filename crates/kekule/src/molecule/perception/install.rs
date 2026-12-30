@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    AromaticityModel, AromaticityPerception, CipPerception, Perception, RingBasisState,
-    RingMembership, RingPerception, ValenceModel, ValencePerception, ValenceValidation,
+    AromaticityPerception, CipPerception, Perception, PerceptionError, PerceptionErrorKind,
+    PerceptionStep, RingBasisState, RingMembership, RingPerception, ValencePerception,
 };
 use crate::failure::TopologyMismatch;
 use crate::molecule::{StereoDescriptor, StereoElementId};
@@ -15,16 +15,47 @@ impl Perception {
     /// perception steps one at a time.
     pub fn empty(topology: &Topology) -> Self {
         Self {
+            layout: topology.layout,
             atom_count: topology.atom_count(),
             bond_count: topology.bond_count(),
-            ..Self::default()
+            valence: None,
+            rings: None,
+            aromaticity: None,
+            conjugation: None,
+            resonance: None,
+            cip: None,
         }
     }
 
-    /// Whether this perception was computed for a topology of `topology`'s
-    /// atom and bond counts.
+    /// Whether this perception was computed for `topology`'s layout: for
+    /// `topology`, a clone of it, or a snapshot of it that only property
+    /// edits changed ([`Topology::shares_layout`]). A topology of equal
+    /// content built separately has another layout and does not fit.
     pub fn fits(&self, topology: &Topology) -> bool {
-        self.atom_count == topology.atom_count() && self.bond_count == topology.bond_count()
+        let fits = self.layout == topology.layout;
+        debug_assert!(
+            !fits
+                || (self.atom_count == topology.atom_count()
+                    && self.bond_count == topology.bond_count()),
+            "a layout has one atom and bond count"
+        );
+        fits
+    }
+
+    /// Fails `step` unless this perception [`fits`](Self::fits) `topology`.
+    pub(crate) fn check_fits(
+        &self,
+        topology: &Topology,
+        step: PerceptionStep,
+    ) -> Result<(), PerceptionError> {
+        if self.fits(topology) {
+            Ok(())
+        } else {
+            Err(PerceptionError::new(
+                step,
+                PerceptionErrorKind::TopologyMismatch(TopologyMismatch::Perception),
+            ))
+        }
     }
 
     /// Counts implicit hydrogens of `topology`'s `atom`. Fixed counts need
@@ -58,6 +89,20 @@ impl Perception {
         self.cip = None;
     }
 
+    /// This perception for `copy`, a copy of its topology with the same atoms
+    /// and bonds whose stereo alone changed. Every section but CIP, which
+    /// reads stereo, still holds.
+    pub(crate) fn rebound_to(&self, copy: &Topology) -> Self {
+        debug_assert!(
+            self.atom_count == copy.atom_count() && self.bond_count == copy.bond_count(),
+            "a rebound perception keeps its atoms and bonds"
+        );
+        let mut rebound = self.clone();
+        rebound.layout = copy.layout;
+        rebound.invalidate_cip();
+        rebound
+    }
+
     fn invalidate_aromaticity(&mut self) {
         self.aromaticity = None;
         self.conjugation = None;
@@ -65,30 +110,16 @@ impl Perception {
         self.invalidate_cip();
     }
 
-    pub(crate) fn install_valence(
-        &mut self,
-        model: ValenceModel,
-        validation: ValenceValidation,
-        inferred_hydrogens: BTreeMap<AtomIndex, u8>,
-    ) {
-        self.valence = Some(ValencePerception {
-            model,
-            revision: model.revision(),
-            validation,
-            inferred_hydrogens,
-        });
+    pub(crate) fn install_valence(&mut self, inferred_hydrogens: BTreeMap<AtomIndex, u8>) {
+        self.valence = Some(ValencePerception { inferred_hydrogens });
         self.invalidate_aromaticity();
     }
 
-    /// Overrides one inferred count of a private projection copy, keeping the
-    /// installed provenance. A copy without valence takes the permissive
-    /// RDKit-like provenance under which projected counts are written.
+    /// Overrides one inferred count of a private projection copy, installing
+    /// valence when the copy has none.
     pub(crate) fn set_inferred_hydrogens(&mut self, atom: AtomIndex, count: u8) {
         self.valence
             .get_or_insert_with(|| ValencePerception {
-                model: ValenceModel::RdkitLike,
-                revision: ValenceModel::RdkitLike.revision(),
-                validation: ValenceValidation::Permissive,
                 inferred_hydrogens: BTreeMap::new(),
             })
             .inferred_hydrogens
@@ -112,12 +143,10 @@ impl Perception {
         self.invalidate_aromaticity();
     }
 
-    pub(crate) fn begin_aromaticity(&mut self, model: AromaticityModel) {
+    pub(crate) fn begin_aromaticity(&mut self) {
         self.conjugation = None;
         self.resonance = None;
         self.aromaticity = Some(AromaticityPerception {
-            model,
-            revision: model.revision(),
             atoms: BTreeSet::new(),
             bonds: BTreeSet::new(),
         });
@@ -179,7 +208,7 @@ impl Perception {
                 .inferred_hydrogens()
                 .filter_map(|(old, count)| Some((atom(old)?, count)))
                 .collect();
-            projected.install_valence(valence.model(), valence.validation(), inferred);
+            projected.install_valence(inferred);
         }
         projected.project_aromaticity(self, target, atom, bond);
         projected
@@ -197,7 +226,7 @@ impl Perception {
         let Some(aromaticity) = original.aromaticity() else {
             return;
         };
-        self.begin_aromaticity(aromaticity.model());
+        self.begin_aromaticity();
         for kept in aromaticity.atoms().filter_map(&atom) {
             if target.atom(kept).is_some() {
                 self.set_atom_aromatic(kept, true);
@@ -238,7 +267,8 @@ impl<'a> Perceived<'a> {
     /// # Errors
     ///
     /// [`TopologyMismatch::Perception`] when `perception` was computed for
-    /// a topology of other atom or bond counts.
+    /// a topology of another layout ([`Perception::fits`]), even one of equal
+    /// content.
     pub fn new(
         topology: &'a Topology,
         perception: &'a Perception,
@@ -253,9 +283,15 @@ impl<'a> Perceived<'a> {
         }
     }
 
-    /// [`Self::new`] for callers that computed `perception` from `topology`.
+    /// [`Self::new`] for callers that computed `perception` from `topology`,
+    /// or from a copy of it with the same atoms and bonds whose stereo or
+    /// hierarchy alone differs, such as one without its unknown stereo.
     pub(crate) fn unchecked(topology: &'a Topology, perception: &'a Perception) -> Self {
-        debug_assert!(perception.fits(topology));
+        debug_assert!(
+            perception.atom_count == topology.atom_count()
+                && perception.bond_count == topology.bond_count(),
+            "the perception describes the topology's atoms and bonds"
+        );
         Self {
             topology,
             perception,

@@ -16,8 +16,8 @@ use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
-    AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementId,
-    StereoElementKind, StereoFocus, ValenceModel, ValenceValidation,
+    Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementId, StereoElementKind,
+    StereoFocus, ValenceValidation,
 };
 use crate::query::QueryGraph;
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
@@ -557,22 +557,15 @@ fn focus(molecule: &Topology, element: &StereoElement) -> Vec<AtomIndex> {
 fn perceive(molecule: &Topology, source: usize) -> Result<Perception, StandardizationError> {
     let steps = || {
         let mut perception = Perception::empty(molecule);
-        let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-        perceive_valence(
-            molecule,
-            &mut perception,
-            ValenceModel::RdkitLike,
-            permissive,
-        )?;
+        let permissive = ValenceOptions {
+            validation: ValenceValidation::Permissive,
+            ..ValenceOptions::default()
+        };
+        perceive_valence(molecule, &mut perception, permissive)?;
         let rings = RingPerceptionOptions::for_molecule(molecule);
         perceive_rings(molecule, &mut perception, rings)?;
         let aromaticity = AromaticityOptions::for_molecule(molecule);
-        perceive_aromaticity(
-            molecule,
-            &mut perception,
-            AromaticityModel::RdkitLike,
-            aromaticity,
-        )?;
+        perceive_aromaticity(molecule, &mut perception, aromaticity)?;
         Ok(perception)
     };
     steps().map_err(|error| StandardizationError::Perception {

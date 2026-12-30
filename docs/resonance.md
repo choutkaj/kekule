@@ -12,13 +12,13 @@ A bond is delocalized when aromaticity or resonance delocalizes it:
 
 ## Conjugation
 
-`perception::conjugation::perceive_conjugation` requires installed aromaticity and known hydrogen counts. `ConjugationModel::RdkitLike` reuses the low-level valence and electron helpers; it does not modify aromatic donor classification or ring evaluation. Conjugation is broader than delocalization: a neutral diene, enone or amide is conjugated, yet its bonds keep their orders.
+`perception::conjugation::perceive_conjugation(&molecule, &mut perception)` requires installed aromaticity and known hydrogen counts. Its RDKit-like rules reuse the low-level valence and electron helpers; it does not modify aromatic donor classification or ring evaluation. Conjugation is broader than delocalization: a neutral diene, enone or amide is conjugated, yet its bonds keep their orders.
 
 ## Resonance delocalization
 
-`perception::resonance::perceive_resonance(&mut molecule, ResonanceModel::ChargeMoves)` requires installed aromaticity. `ResonancePerception` records the model and answers per bond whether resonance delocalizes it (`bond_is_delocalized`) and which group holds it (`bond_group`, `atom_group`). A group is a connected set of delocalized bonds with their atoms; groups are ordered by their smallest bond ID.
+`perception::resonance::perceive_resonance(&molecule, &mut perception)` requires installed aromaticity. `ResonancePerception` answers per bond whether resonance delocalizes it (`bond_is_delocalized`) and which group holds it (`bond_group`, `atom_group`). A group is a connected set of delocalized bonds with their atoms; groups are ordered by their smallest bond ID.
 
-`ResonanceModel::ChargeMoves` moves formal charges:
+Resonance perception moves formal charges:
 
 - A mobile charge is an atom with formal charge ±1 and no radical. An anion is C, N, O, S or Se at −1 that can form one more bond as a neutral atom, such as carboxylate oxygen. An onium is N, O, P, S or Se at +1 with a complete octet, which can give up one bond as a neutral atom, such as iminium nitrogen. A vacant cation is C at +1.
 - A move alternately raises and lowers bond orders along a simple path. An anion or a vacant cation first raises; an onium first lowers. Raising takes a single bond to double, or a double bond outside rings to triple. Lowering takes a double or triple bond to one order less. Aromatic, zero-order, dative and quadruple bonds never change.
@@ -48,13 +48,11 @@ Charges drive delocalization, so the result follows the represented protonation 
 
 ### Cost
 
-Only charged atoms start a search, and the search reads only the atoms and bonds its paths reach. A neutral molecule costs one scan of its formal charges. The path search is bounded by work that grows with the graph; exhaustion returns a `PerceptionError` of kind `LimitExceeded` and leaves all state intact. Cancellable owner perception polls its cancellation during the search.
+Only charged atoms start a search, and the search reads only the atoms and bonds its paths reach. A neutral molecule costs one scan of its formal charges. The path search is bounded by work that grows with the graph; exhaustion returns a `PerceptionError` of kind `LimitExceeded` and leaves all state intact. `Perception::of_with` polls its run's cancellation during the search.
 
-## Installed state
+## Perception sections
 
-Detached construction uses `Perception::builder().with_resonance(model, groups)`. Installation requires aromaticity and checks that each group is non-empty, connected, made of live non-aromatic bonds not shared with another group, and that its atoms are exactly the bonds' endpoints. It does not rerun chemistry.
-
-Valence, ring or aromaticity replacement invalidates conjugation and resonance. Resonance does not depend on conjugation, so replacing conjugation keeps it. Standalone conjugation, resonance perception and enumeration preserve installed CIP. Default owner workflows perceive each reusable definition transactionally; coordinates and trajectory frames remain separate.
+Resonance is a section of a `Perception`, computed by the steps above or by `Perception::of`; no public constructor installs one. Perceiving valence, rings or aromaticity again clears the sections that read it, conjugation and resonance among them. Resonance does not depend on conjugation, so perceiving conjugation again keeps it. Standalone conjugation, resonance perception and enumeration keep the perception's CIP section. `Perception::of` perceives each unique molecule once and fails as a whole; coordinates and trajectory frames are not involved.
 
 ## Contributor enumeration
 

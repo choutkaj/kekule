@@ -1,4 +1,4 @@
-use crate::failure::{Capitalized, LimitExceeded, Resource};
+use crate::failure::{Capitalized, LimitExceeded, Resource, TopologyMismatch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -291,9 +291,11 @@ impl RemoveHydrogensReport {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum HydrogenTransformError {
-    /// Inferred hydrogen counts are needed but valence perception is not
-    /// current.
+    /// Inferred hydrogen counts are needed but the perception has no
+    /// valence.
     MissingValencePerception,
+    /// The perception was computed for a topology of another layout.
+    TopologyMismatch(TopologyMismatch),
     /// The transform would add more hydrogens than
     /// [`AddHydrogensOptions::max_added_hydrogens`] allows.
     LimitExceeded(LimitExceeded),
@@ -328,6 +330,7 @@ impl fmt::Display for HydrogenTransformError {
             Self::MissingValencePerception => {
                 f.write_str("Hydrogen counts are not perceived. Perceive valence first.")
             }
+            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
             Self::LimitExceeded(limit) => {
                 write!(f, "Adding hydrogens exceeded its {}.", limit.describe())
             }
@@ -369,8 +372,14 @@ impl Topology {
     /// Convert resolved implicit hydrogens into explicit graph atoms under the
     /// count and growth policy of `options`. Each added hydrogen joins its
     /// parent's residue. Fixed counts require no perception; inferred counts
-    /// are read from `perception`'s valence. Success leaves `perception`
-    /// stale but preserves composition.
+    /// are read from `perception`'s valence. Success preserves composition
+    /// and mints a new layout, so `perception` no longer fits.
+    ///
+    /// # Errors
+    ///
+    /// [`HydrogenTransformError::TopologyMismatch`] when `perception` was
+    /// computed for another topology layout, and the other
+    /// [`HydrogenTransformError`] cases.
     pub fn add_hydrogens(
         &mut self,
         perception: &Perception,
@@ -385,6 +394,12 @@ impl Topology {
     /// unchanged. The result has dense indices, so atoms after a removed
     /// hydrogen are renumbered; [`RemoveHydrogensReport::edit_map`] translates
     /// the input indices.
+    ///
+    /// # Errors
+    ///
+    /// [`HydrogenTransformError::TopologyMismatch`] when `perception` was
+    /// computed for another topology layout, and the other
+    /// [`HydrogenTransformError`] cases.
     pub fn remove_hydrogens(
         &mut self,
         perception: &Perception,
@@ -399,7 +414,9 @@ fn add_hydrogens_to_molecule(
     options: AddHydrogensOptions,
 ) -> Result<AddHydrogensReport, HydrogenTransformError> {
     if !perception.fits(molecule) {
-        return Err(HydrogenTransformError::MissingValencePerception);
+        return Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception,
+        ));
     }
     let plan = molecule
         .atoms()
@@ -472,7 +489,9 @@ pub(crate) fn remove_hydrogens_keeping(
     keep: &BTreeSet<AtomIndex>,
 ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
     if !perception.fits(molecule) {
-        return Err(HydrogenTransformError::MissingValencePerception);
+        return Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception,
+        ));
     }
     let mut report = RemoveHydrogensReport {
         removed: Vec::new(),

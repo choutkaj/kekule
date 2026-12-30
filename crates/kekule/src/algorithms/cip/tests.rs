@@ -1,7 +1,7 @@
 use crate::molecule::{
     AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, Perception,
     StereoCarrier, StereoDescriptor, StereoElement, StereoElementId, StereoElementKind,
-    TetrahedralOrientation, TetrahedralStereo, UnknownHydrogenCount, ValenceModel,
+    TetrahedralOrientation, TetrahedralStereo, UnknownHydrogenCount,
 };
 use crate::perception::valence as valence_api;
 use crate::test_fixtures::{
@@ -37,13 +37,8 @@ fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentRepor
 /// Perceives inferred hydrogen counts, which CIP ranking requires to be known.
 fn perceive_hydrogens(mol: &Topology) -> Perception {
     let mut perception = Perception::empty(mol);
-    valence_api::perceive_valence(
-        mol,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("valence perceives");
+    valence_api::perceive_valence(mol, &mut perception, Default::default())
+        .expect("valence perceives");
     perception
 }
 
@@ -783,7 +778,6 @@ fn cip_labels_asserted_ring_bonds_independently_of_candidate_perception() {
             (DoubleBondOrientation::Opposite, StereoDescriptor::E),
         ] {
             let mut molecule = read_smiles(smiles).expect("ring molecule parses");
-            let mut perception = perceive(&molecule).expect("ring molecule perceives");
             let (bond, left, right) = molecule
                 .bonds()
                 .find_map(|(id, bond)| {
@@ -814,6 +808,7 @@ fn cip_labels_asserted_ring_bonds_independently_of_candidate_perception() {
                     )))
                     .expect("explicit bond assertion")
             });
+            let mut perception = perceive(&molecule).expect("ring molecule perceives");
             let report = assign_cip(&molecule, &mut perception);
             assert_eq!(
                 report.assigned,
@@ -1999,12 +1994,12 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
     let options = CipAssignmentOptions::default().with_max_nodes(1);
 
     let mut first_only = read_smiles(FIXTURE).expect("fixture parses");
-    let mut first_only_perception = perceive(&first_only).expect("fixture perceives");
     crate::test_fixtures::edit(&mut first_only, |editor| {
         editor
             .remove_stereo_element(StereoElementId::new(1))
             .expect("second stereo element exists");
     });
+    let mut first_only_perception = perceive(&first_only).expect("fixture perceives");
     let report =
         stereo_api::cip::assign_cip_descriptors(&first_only, &mut first_only_perception, options)
             .expect("the first center is assignable within the resource limit");

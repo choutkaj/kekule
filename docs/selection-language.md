@@ -125,9 +125,9 @@ the key is in both or in neither. Atoms without a value never match.
 
 Terms marked *structure* and `within` need coordinates and fail with
 `SelectEvaluateError::RequiresStructure` when evaluated against a topology
-alone. Chemistry terms read installed perception and fail with
-`SelectEvaluateError::MissingPerception` when it is absent; evaluation never
-perceives.
+alone. Chemistry terms read the perception the evaluation options supply and
+fail with `SelectEvaluateError::MissingPerception` when there is none or it
+was computed for a topology of another layout; evaluation never perceives.
 
 ## Operators
 

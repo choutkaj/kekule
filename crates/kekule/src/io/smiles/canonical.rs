@@ -1,6 +1,7 @@
 //! Canonical SMILES of one connected molecule: hydrogen and aromaticity
 //! projection, canonical labeling, and traversal in label order.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::{HydrogenTransformError, RemoveHydrogensReport};
@@ -86,10 +87,13 @@ fn write_canonical_emission_with_limits(
             ),
         ));
     }
-    let perception = molecule.perception();
-    let molecule = without_unknown_stereo(&molecule);
-    // Dropping stereo keeps atoms and bonds, and so the perception.
-    let molecule = Perceived::unchecked(molecule.as_ref(), perception);
+    let unmarked = without_unknown_stereo(&molecule);
+    // Dropping stereo keeps atoms and bonds, and so every section but CIP.
+    let perception = match &unmarked {
+        Cow::Borrowed(_) => Cow::Borrowed(molecule.perception()),
+        Cow::Owned(copy) => Cow::Owned(molecule.perception().rebound_to(copy)),
+    };
+    let molecule = Perceived::unchecked(unmarked.as_ref(), perception.as_ref());
     validate_smiles_writeable(molecule, StereoWriteMode::Encode)?;
     let (normalized, normalized_perception, input_atoms) = canonical_hydrogen_graph(molecule)?;
     let normalized = Perceived::unchecked(&normalized, &normalized_perception);
@@ -192,9 +196,8 @@ fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
 fn hydrogen_normalization_error(error: HydrogenTransformError) -> FormatError {
     let message = "Cannot normalize the hydrogens of the molecule.";
     let classified = match &error {
-        HydrogenTransformError::MissingValencePerception => {
-            SMILES_WRITE.missing_perception(message)
-        }
+        HydrogenTransformError::MissingValencePerception
+        | HydrogenTransformError::TopologyMismatch(_) => SMILES_WRITE.missing_perception(message),
         HydrogenTransformError::LimitExceeded(limit) => FormatError::write(
             crate::diagnostics::Format::Smiles,
             crate::diagnostics::DiagnosticKind::Limit,
@@ -262,7 +265,7 @@ fn restore_projection_valence(
             inferred.insert(parent, count);
         }
     }
-    normalized.install_valence(valence.model(), valence.validation(), inferred);
+    normalized.install_valence(inferred);
 }
 
 fn canonical_atom_style(mol: Perceived<'_>) -> CanonicalAtomStyle {

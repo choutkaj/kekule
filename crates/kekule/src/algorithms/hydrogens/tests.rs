@@ -3,7 +3,7 @@ use crate::hydrogens::{
 };
 use crate::molecule::{
     BondOrder, DoubleBondOrientation, DoubleBondStereo, ImplicitHydrogens, Perceived, Perception,
-    StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, ValenceModel,
+    StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind,
 };
 use crate::perception::{valence as valence_api, valence::ValenceOptions};
 use crate::properties::{PropertyKey, PropertyValue};
@@ -520,12 +520,7 @@ fn remove_hydrogens_reports_lossy_hydrogens_as_retained() {
 
     let mut molecule = graph.into_unchecked();
     let mut perception = Perception::empty(&molecule);
-    let _ = valence_api::perceive_valence(
-        &molecule,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    );
+    let _ = valence_api::perceive_valence(&molecule, &mut perception, Default::default());
     let report = molecule
         .remove_hydrogens(&perception)
         .expect("conservative removal");
@@ -562,8 +557,10 @@ fn remove_hydrogens_is_transactional_when_encoded_count_overflows() {
     valence_api::perceive_valence(
         &molecule,
         &mut perception,
-        ValenceModel::RdkitLike,
-        ValenceOptions::default().with_validation(crate::molecule::ValenceValidation::Permissive),
+        ValenceOptions {
+            validation: crate::molecule::ValenceValidation::Permissive,
+            ..ValenceOptions::default()
+        },
     )
     .expect("permissive valence perception");
     let original = molecule.clone();
@@ -611,13 +608,6 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
         .add_bond(right, bromine, BondOrder::Single)
         .expect("bromine bond");
     let mut graph = graph.into_unchecked();
-    let mut perception = Perception::empty(&graph);
-    let _ = valence_api::perceive_valence(
-        &graph,
-        &mut perception,
-        ValenceModel::RdkitLike,
-        Default::default(),
-    );
     crate::test_fixtures::edit(&mut graph, |editor| {
         editor
             .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
@@ -632,6 +622,8 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
             )))
             .expect("double-bond stereo")
     });
+    let mut perception = Perception::empty(&graph);
+    let _ = valence_api::perceive_valence(&graph, &mut perception, Default::default());
     let mut molecule = graph;
 
     let report = molecule

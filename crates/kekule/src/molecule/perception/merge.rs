@@ -8,7 +8,7 @@ use super::{
 };
 use crate::molecule::delocalization::{ConjugationPerception, ResonanceGroup, ResonancePerception};
 use crate::molecule::StereoElementId;
-use crate::topology::{AtomIndex, BondIndex};
+use crate::topology::{AtomIndex, BondIndex, Topology};
 
 /// The perception of one part and where its atoms, bonds, and stereo
 /// elements are in the whole.
@@ -30,20 +30,15 @@ impl PerceptionPart<'_> {
 }
 
 impl Perception {
-    /// The perception of a whole of `atoms` atoms and `bonds` bonds that
-    /// `parts` cover, in their order. A section is installed only when every
-    /// part has it; the first part's model and revision stand for all.
-    pub(crate) fn merge(atoms: usize, bonds: usize, parts: &[PerceptionPart<'_>]) -> Self {
+    /// The perception of `whole`, which `parts` cover, in their order. A
+    /// section is installed only when every part has it.
+    pub(crate) fn merge(whole: &Topology, parts: &[PerceptionPart<'_>]) -> Self {
         let all = |has: &dyn Fn(&Perception) -> bool| {
             !parts.is_empty() && parts.iter().all(|part| has(part.perception))
         };
-        let mut merged = Perception {
-            atom_count: atoms,
-            bond_count: bonds,
-            ..Perception::default()
-        };
+        let (atoms, bonds) = (whole.atom_count(), whole.bond_count());
+        let mut merged = Perception::empty(whole);
         if all(&|p| p.valence.is_some()) {
-            let first = parts[0].perception.valence.as_ref().expect("checked");
             let mut inferred = BTreeMap::new();
             for part in parts {
                 let valence = part.perception.valence.as_ref().expect("checked");
@@ -55,9 +50,6 @@ impl Perception {
                 );
             }
             merged.valence = Some(ValencePerception {
-                model: first.model,
-                revision: first.revision,
-                validation: first.validation,
                 inferred_hydrogens: inferred,
             });
         }
@@ -75,12 +67,6 @@ impl Perception {
             }
             let basis =
                 all(&|p| p.rings.as_ref().is_some_and(|rings| rings.basis.is_some())).then(|| {
-                    let first = parts[0]
-                        .perception
-                        .rings
-                        .as_ref()
-                        .and_then(|r| r.basis.as_ref());
-                    let first = first.expect("checked");
                     let mut rings = Vec::new();
                     let mut fallback = false;
                     for part in parts {
@@ -105,8 +91,6 @@ impl Perception {
                         }
                     }
                     RingBasisState {
-                        model: first.model,
-                        revision: first.revision,
                         depth_first_fallback: fallback,
                         rings: RingSet { rings },
                     }
@@ -120,7 +104,6 @@ impl Perception {
             });
         }
         if all(&|p| p.aromaticity.is_some()) {
-            let first = parts[0].perception.aromaticity.as_ref().expect("checked");
             let mut atoms = BTreeSet::new();
             let mut bonds = BTreeSet::new();
             for part in parts {
@@ -128,15 +111,10 @@ impl Perception {
                 atoms.extend(aromaticity.atoms.iter().map(|&atom| part.atom(atom)));
                 bonds.extend(aromaticity.bonds.iter().map(|&bond| part.bond(bond)));
             }
-            merged.aromaticity = Some(AromaticityPerception {
-                model: first.model,
-                revision: first.revision,
-                atoms,
-                bonds,
-            });
+            merged.aromaticity = Some(AromaticityPerception { atoms, bonds });
         }
+
         if all(&|p| p.conjugation.is_some()) {
-            let first = parts[0].perception.conjugation.as_ref().expect("checked");
             let mut atoms = BTreeSet::new();
             let mut bonds = BTreeSet::new();
             for part in parts {
@@ -144,15 +122,9 @@ impl Perception {
                 atoms.extend(conjugation.atoms.iter().map(|&atom| part.atom(atom)));
                 bonds.extend(conjugation.bonds.iter().map(|&bond| part.bond(bond)));
             }
-            merged.conjugation = Some(ConjugationPerception {
-                model: first.model,
-                revision: first.revision,
-                atoms,
-                bonds,
-            });
+            merged.conjugation = Some(ConjugationPerception { atoms, bonds });
         }
         if all(&|p| p.resonance.is_some()) {
-            let first = parts[0].perception.resonance.as_ref().expect("checked");
             let mut groups = Vec::new();
             for part in parts {
                 let resonance = part.perception.resonance.as_ref().expect("checked");
@@ -172,12 +144,9 @@ impl Perception {
                     groups.push(ResonanceGroup { atoms, bonds });
                 }
             }
-            let mut resonance = ResonancePerception::new(first.model, groups);
-            resonance.revision = first.revision;
-            merged.resonance = Some(resonance);
+            merged.resonance = Some(ResonancePerception::new(groups));
         }
         if all(&|p| p.cip.is_some()) {
-            let first = parts[0].perception.cip.as_ref().expect("checked");
             let mut descriptors = BTreeMap::new();
             for part in parts {
                 let cip = part.perception.cip.as_ref().expect("checked");
@@ -186,7 +155,6 @@ impl Perception {
                 }));
             }
             merged.cip = Some(CipPerception {
-                revision: first.revision,
                 cip_descriptors: descriptors,
             });
         }

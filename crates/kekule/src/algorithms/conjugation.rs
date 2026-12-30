@@ -19,14 +19,16 @@ use std::collections::BTreeSet;
 /// # Errors
 ///
 /// A [`PerceptionError`] of step [`Conjugation`](PerceptionStep::Conjugation):
-/// [`PerceptionErrorKind::Missing`] when aromaticity is not installed, and
+/// [`PerceptionErrorKind::TopologyMismatch`] when `perception` was computed
+/// for another topology layout, [`PerceptionErrorKind::Missing`] when
+/// aromaticity is not installed, and
 /// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn perceive_conjugation(
     topology: &Topology,
     perception: &mut Perception,
-    model: ConjugationModel,
 ) -> Result<(), PerceptionError> {
+    perception.check_fits(topology, PerceptionStep::Conjugation)?;
     let mol = Perceived::unchecked(topology, perception);
     let aromaticity = mol
         .perception()
@@ -90,11 +92,6 @@ pub fn perceive_conjugation(
             [b.a(), b.b()]
         })
         .collect();
-    perception.conjugation = Some(ConjugationPerception {
-        model,
-        revision: model.revision(),
-        atoms,
-        bonds,
-    });
+    perception.conjugation = Some(ConjugationPerception { atoms, bonds });
     Ok(())
 }

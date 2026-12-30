@@ -321,8 +321,8 @@ impl<'a> SelectEvaluateOptions<'a> {
         self.perception
     }
 
-    /// Sets [`Self::perception`]. A perception of another topology counts
-    /// as none.
+    /// Sets [`Self::perception`]. A perception of another topology layout
+    /// ([`Perception::fits`]) counts as none.
     #[must_use]
     pub fn with_perception(mut self, perception: &'a Perception) -> Self {
         self.perception = Some(perception);

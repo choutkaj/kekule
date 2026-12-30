@@ -5,7 +5,7 @@ use crate::molecule::PerceptionError;
 use std::fmt;
 
 use crate::algorithms::{perceive_valence, ValenceOptions};
-use crate::molecule::{ValenceModel, ValenceValidation};
+use crate::molecule::ValenceValidation;
 use crate::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology, TopologyEditError};
 
 /// How [`prepare`] readies a molecule for atom typing or charging.
@@ -132,10 +132,12 @@ pub fn prepare(
     let (copy, _) = molecule.to_topology();
     let copy = separated(copy, policy.pnictogens)?;
     let perceived = if policy.permissive_valence {
-        let options = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
+        let options = ValenceOptions {
+            validation: ValenceValidation::Permissive,
+            ..ValenceOptions::default()
+        };
         let mut perception = Perception::empty(&copy);
-        perceive_valence(&copy, &mut perception, ValenceModel::RdkitLike, options)
-            .map(|()| perception)
+        perceive_valence(&copy, &mut perception, options).map(|()| perception)
     } else {
         Perception::of(&copy)
     };

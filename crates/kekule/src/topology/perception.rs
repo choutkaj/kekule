@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use crate::algorithms::perceive_molecule_with;
+use crate::algorithms::{perceive_molecule_with, PerceptionOptions};
 use crate::failure::Cancellation;
 use crate::molecule::perception::PerceptionPart;
 use crate::molecule::{Perception, PerceptionError, StereoElementId, StereoFocus};
@@ -14,15 +14,18 @@ use crate::parallel::{map_weighted_ranges, FirstFailure, Progress, Run, Stop};
 use super::{AtomIndex, BondIndex, Molecule, Topology, UniqueMolecules};
 
 impl Perception {
-    /// The default perception profile of `topology`: RDKit-like valence and
-    /// implicit hydrogens, the default deterministic ring set, RDKit-like
+    /// The default perception profile of `topology`
+    /// ([`PerceptionOptions::default`]): RDKit-like valence and implicit
+    /// hydrogens, the default deterministic ring set, RDKit-like
     /// aromaticity and conjugation, and charge-move resonance
     /// delocalization.
     ///
     /// Perception runs once per unique molecule
     /// ([`Topology::unique_molecules`]) and is copied to the others. It reads
-    /// the topology and never changes it; the result describes the topology
-    /// as it is now, and a later edit leaves it stale.
+    /// the topology and never changes it. The result records the topology's
+    /// layout and fits only topologies of that layout ([`Self::fits`]); an
+    /// edit mints a new layout, so the perception of the edited topology is
+    /// computed again.
     ///
     /// ```
     /// use kekule::perception::Perception;
@@ -40,10 +43,11 @@ impl Perception {
     /// by its index ([`PerceptionError::molecule`]) when the topology has
     /// several.
     pub fn of(topology: &Topology) -> Result<Self, PerceptionError> {
-        Self::of_with(topology, Run::default())
+        Self::of_with(topology, &PerceptionOptions::default(), Run::default())
     }
 
-    /// [`Self::of`] under a [`Run`]. Unique molecules are independent, so
+    /// The perception of `topology` under `options`, on a [`Run`]. Unique
+    /// molecules are independent, so
     /// the run's executor perceives them in parallel, in work items of about
     /// equal atom counts. The result, the error, and a panic are those of
     /// perceiving them in order on the calling thread. Its cancellation is
@@ -55,21 +59,29 @@ impl Perception {
     /// As [`Self::of`], and a [`PerceptionError`] of kind
     /// [`Cancelled`](crate::perception::PerceptionErrorKind::Cancelled) once
     /// `run`'s cancellation is requested.
-    pub fn of_with(topology: &Topology, run: Run<'_>) -> Result<Self, PerceptionError> {
+    pub fn of_with(
+        topology: &Topology,
+        options: &PerceptionOptions,
+        run: Run<'_>,
+    ) -> Result<Self, PerceptionError> {
         if topology.molecule_count() <= 1 {
-            return perceive_molecule_with(topology, run);
+            return perceive_molecule_with(topology, options, run);
         }
-        topology.merged_perception(run)
+        topology.merged_perception(options, run)
     }
 }
 
 impl Topology {
     /// The perception of each unique molecule, copied to its members.
-    fn merged_perception(&self, run: Run<'_>) -> Result<Perception, PerceptionError> {
+    fn merged_perception(
+        &self,
+        options: &PerceptionOptions,
+        run: Run<'_>,
+    ) -> Result<Perception, PerceptionError> {
         let unique = self.unique_molecules();
         let total = unique.len();
         run.report(Progress::of(0, total));
-        let perceived = self.perceive_classes(&unique, run)?;
+        let perceived = self.perceive_classes(&unique, options, run)?;
         run.report(Progress::of(total, total));
         // Each molecule's class and membership, found in one pass over the
         // classes, so expansion stays linear in the number of molecules.
@@ -103,11 +115,7 @@ impl Topology {
                 stereo,
             })
             .collect::<Vec<_>>();
-        Ok(Perception::merge(
-            self.atom_count(),
-            self.bond_count(),
-            &parts,
-        ))
+        Ok(Perception::merge(self, &parts))
     }
 }
 
@@ -124,6 +132,7 @@ impl Topology {
     fn perceive_classes(
         &self,
         unique: &UniqueMolecules,
+        options: &PerceptionOptions,
         run: Run<'_>,
     ) -> Result<Vec<(Topology, Perception)>, PerceptionError> {
         let classes = unique.classes();
@@ -155,8 +164,8 @@ impl Topology {
                 };
                 let perceived = panic::catch_unwind(AssertUnwindSafe(|| {
                     let (copy, _) = representative.to_topology();
-                    perceive_molecule_with(&copy, Run::new().with_cancellation(&cancellation))
-                        .map(|perception| (copy, perception))
+                    let run = Run::new().with_cancellation(&cancellation);
+                    perceive_molecule_with(&copy, options, run).map(|perception| (copy, perception))
                 }));
                 let failed = match perceived {
                     Ok(Ok(copy)) => {

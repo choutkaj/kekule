@@ -17,48 +17,29 @@ const MAX_FUSED_AROMATIC_COMBINATION_RINGS: usize = 6;
 const MAX_FUSED_AROMATIC_RING_SIZE: usize = 24;
 const LARGE_FUSED_RING_SYSTEM_SEARCH_LIMIT: usize = 300;
 
-/// Independent bounds for ring perception and aromaticity assignment.
+/// The aromaticity model and independent bounds for ring perception and
+/// aromaticity assignment.
 ///
-/// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Perception::of`](crate::perception::Perception::of) installs, uses [`Self::for_molecule`], whose bounds
-/// grow with the molecule.
+/// [`Default`] gives the RDKit-like model and fixed bounds. The default
+/// perception profile, which
+/// [`Perception::of`](crate::perception::Perception::of) installs, uses
+/// [`Self::for_molecule`], whose bounds grow with the molecule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AromaticityOptions {
-    ring_options: RingPerceptionOptions,
-    max_total_work: usize,
-}
-
-impl AromaticityOptions {
+    /// The aromaticity model.
+    pub model: AromaticityModel,
     /// Used only when no ring set is installed. Aromaticity always needs a
     /// ring basis, so the [`scope`](RingPerceptionOptions::scope) is ignored.
-    pub const fn ring_options(&self) -> RingPerceptionOptions {
-        self.ring_options
-    }
-
-    /// Sets [`Self::ring_options`].
-    #[must_use]
-    pub const fn with_ring_options(mut self, ring_options: RingPerceptionOptions) -> Self {
-        self.ring_options = ring_options;
-        self
-    }
-
+    pub ring_options: RingPerceptionOptions,
     /// Bounds graph slots, ring entries, fusion comparisons, and subset search
     /// visits and workspace copies. Applies even to an installed ring set.
-    pub const fn max_total_work(&self) -> usize {
-        self.max_total_work
-    }
-
-    /// Sets [`Self::max_total_work`].
-    #[must_use]
-    pub const fn with_max_total_work(mut self, max_total_work: usize) -> Self {
-        self.max_total_work = max_total_work;
-        self
-    }
+    pub max_total_work: usize,
 }
 
 impl Default for AromaticityOptions {
     fn default() -> Self {
         Self {
+            model: AromaticityModel::default(),
             ring_options: RingPerceptionOptions::default(),
             max_total_work: Self::DEFAULT_MAX_TOTAL_WORK,
         }
@@ -75,13 +56,14 @@ impl AromaticityOptions {
         let size = atoms.saturating_add(bonds);
         let default = Self::default();
         Self {
+            model: default.model,
             ring_options: RingPerceptionOptions::for_graph(atoms, bonds),
             max_total_work: default.max_total_work.max(size.saturating_mul(1_000)),
         }
     }
 
-    /// The bounds the default perception profile uses for `molecule`: the
-    /// [`Default`] bounds, raised to grow linearly with its atom and bond
+    /// The RDKit-like model and the bounds the default perception profile
+    /// uses for `molecule`: the [`Default`] bounds, raised to grow linearly with its atom and bond
     /// storage slots, as [`RingPerceptionOptions::for_molecule`] does for
     /// rings. Explicitly supplied options are always absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
@@ -131,9 +113,9 @@ enum AromaticElectronDonorType {
 
 /// Perceives aromatic atom and bond membership without changing localized bonds.
 ///
-/// Reuses installed implicit hydrogen counts and an installed ring basis at
-/// its model's current revision; those limits do not revalidate the basis.
-/// Missing rings, and a basis of another revision, are perceived with
+/// Perceives under [`AromaticityOptions::model`]. Reuses installed implicit
+/// hydrogen counts and an installed ring basis; those limits do not
+/// revalidate the basis. Missing rings are perceived with
 /// [`AromaticityOptions::ring_options`]. Missing hydrogen
 /// counts use the default valence calculation without installing valence
 /// state. [`AromaticityOptions::max_total_work`] bounds the aromaticity
@@ -146,6 +128,8 @@ enum AromaticElectronDonorType {
 /// # Errors
 ///
 /// A [`PerceptionError`]:
+/// - [`PerceptionErrorKind::TopologyMismatch`] when `perception` was
+///   computed for another topology layout;
 /// - of step [`Rings`](PerceptionStep::Rings) when perceiving missing rings
 ///   fails;
 /// - [`PerceptionErrorKind::IncompatibleRingBasis`] when the MDL model meets
@@ -155,12 +139,11 @@ enum AromaticElectronDonorType {
 pub fn perceive_aromaticity(
     mol: &Topology,
     perception: &mut Perception,
-    model: AromaticityModel,
     options: AromaticityOptions,
 ) -> Result<(), PerceptionError> {
+    perception.check_fits(mol, PerceptionStep::Aromaticity)?;
     let previous = perception.clone();
-    if let Err(error) = perceive_aromaticity_with_options_in_place(mol, perception, model, options)
-    {
+    if let Err(error) = perceive_localized_aromaticity(mol, perception, options.model, options) {
         *perception = previous;
         return Err(error);
     }
@@ -198,15 +181,6 @@ pub(crate) fn perceive_aromaticity_in_place(
     model: AromaticityModel,
 ) -> Result<(), PerceptionError> {
     let options = AromaticityOptions::for_molecule(mol);
-    perceive_aromaticity_with_options_in_place(mol, perception, model, options)
-}
-
-fn perceive_aromaticity_with_options_in_place(
-    mol: &Topology,
-    perception: &mut Perception,
-    model: AromaticityModel,
-    options: AromaticityOptions,
-) -> Result<(), PerceptionError> {
     perceive_localized_aromaticity(mol, perception, model, options)
 }
 
@@ -219,11 +193,7 @@ fn perceive_localized_aromaticity(
     let mut work = AromaticityWork::new(options.max_total_work);
     work.charge(mol.graph.atom_slot_count())?;
     work.charge(mol.graph.bond_slot_count())?;
-    if !perception
-        .rings()
-        .and_then(RingPerception::basis)
-        .is_some_and(|basis| basis.revision() == basis.model().revision())
-    {
+    if perception.rings().and_then(RingPerception::basis).is_none() {
         let ring_options = options.ring_options.with_scope(RingPerceptionScope::Basis);
         perceive_rings(mol, perception, ring_options)?;
     }
@@ -294,7 +264,7 @@ fn assign_localized_aromaticity(
                             })));
     }
 
-    perception.begin_aromaticity(model);
+    perception.begin_aromaticity();
     let candidates = ring_set
         .rings()
         .iter()

@@ -994,9 +994,12 @@ fn stereo_symmetry_does_not_enumerate_unconstrained_hydrogen_permutations() {
         let source = format!("{tail}[N+]12CC[N+](CC1)(CC2){tail}");
         let found = detect_stereo_candidates(
             &read(&source),
-            kekule::stereo::StereoSearchOptions::default()
-                .with_max_search_states(20_000)
-                .unwrap(),
+            kekule::stereo::cleanup::StereoDetectionOptions {
+                search: kekule::stereo::StereoSearchOptions::default()
+                    .with_max_search_states(20_000)
+                    .unwrap(),
+                perception: None,
+            },
         )
         .unwrap();
         assert_eq!(found.len(), 0, "{source}");

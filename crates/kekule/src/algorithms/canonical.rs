@@ -230,10 +230,10 @@ fn should_refine_ring_topology(mol: Perceived<'_>, atoms: &[AtomIndex], ranks: &
         return false;
     }
 
-    // A supplied ring set is reused only when ring perception would select
-    // it again, so the ranking never depends on stored provenance.
+    // A supplied ring set is reused unless the depth-first fallback chose
+    // it, so the ranking never depends on the caller's search bounds.
     let mut computed = None;
-    let ring_set = if let Some(ring_set) = super::perception::default_ring_set(mol.perception()) {
+    let ring_set = if let Some(ring_set) = super::complete_ring_set(mol.perception()) {
         ring_set
     } else {
         let staged = computed.insert(Perception::empty(&mol));

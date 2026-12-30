@@ -1,7 +1,7 @@
 use kekule::diagnostics::{DiagnosticKind, LimitExceeded, Resource, SourceLocation};
 use kekule::{
     molecule::{Atom, BondOrder, Element},
-    perception::aromaticity::{self, AromaticityModel},
+    perception::aromaticity::{self, AromaticityModel, AromaticityOptions},
     perception::{Perceived, Perception},
     smarts::{self, SmartsParseOptions},
     smiles,
@@ -325,7 +325,7 @@ fn recursive_limits_errors_and_prerequisites_survive_negation() {
 #[test]
 fn topology_disconnected_queries_keep_molecules_and_snapshot() {
     let (topology, perception) = combined(&["CC", "C"]);
-    let prepared = PreparedTopologyTarget::new(&topology, &perception);
+    let prepared = PreparedTopologyTarget::new(&topology, &perception).unwrap();
     let q = smarts::parse_str("[#6:1].[#6:2]", Default::default()).unwrap();
     let matches = prepared.all(&q, options()).unwrap();
     assert_eq!(matches.len(), 6);
@@ -372,16 +372,15 @@ fn mdl_aromaticity_is_explicit_and_does_not_rewrite_chemistry() {
         aromaticity::perceive_aromaticity(
             &m,
             &mut perception,
-            AromaticityModel::Mdl,
-            Default::default(),
+            AromaticityOptions {
+                model: AromaticityModel::Mdl,
+                ..AromaticityOptions::default()
+            },
         )
         .unwrap();
         assert_eq!(m, before);
         let m = (m, perception);
-        assert_eq!(
-            m.1.aromaticity().map(|aromaticity| aromaticity.model()),
-            Some(AromaticityModel::Mdl)
-        );
+        assert!(m.1.aromaticity().is_some());
         assert_eq!(
             target(&m)
                 .all(
@@ -433,8 +432,10 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
     assert!(aromaticity::perceive_aromaticity(
         &topology,
         &mut perception,
-        AromaticityModel::Mdl,
-        Default::default()
+        AromaticityOptions {
+            model: AromaticityModel::Mdl,
+            ..AromaticityOptions::default()
+        },
     )
     .is_err());
     assert_eq!(perception, before);
@@ -461,13 +462,14 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
         .unwrap();
     assert_eq!(
         PreparedTopologyTarget::new(&topology, &perception)
+            .unwrap()
             .all(&query, small_budget)
             .unwrap()
             .len(),
         200
     );
     assert!(matches!(
-            PreparedTopologyTarget::new(&topology, &perception).all(
+            PreparedTopologyTarget::new(&topology, &perception).unwrap().all(
                 &query,
                 small_budget
     .with_max_matches(199)
@@ -483,6 +485,7 @@ fn recursive_disconnected_environment_can_span_topology_molecules() {
     let query = smarts::parse_str("[$(C.C)]", Default::default()).unwrap();
     assert_eq!(
         PreparedTopologyTarget::new(&topology, &perception)
+            .unwrap()
             .all(&query, options())
             .unwrap()
             .len(),

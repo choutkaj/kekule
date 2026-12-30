@@ -72,7 +72,7 @@ in the same input. Wildcard/query atoms are a separate syntax/model boundary.
 Assignment limits are explicit. The default expansion depth is 64 and the node
 bound is 100,000 per ligand or auxiliary graph. Depth and node exhaustion are
 errors, never ties or evidence of nonstereogenicity. Failed assignment leaves the
-previous installed perception intact. Callers requiring different bounds must
+caller's perception unchanged. Callers requiring different bounds must
 select them explicitly and handle failure.
 
 These contracts are enforced by focused regressions and format round trips; the

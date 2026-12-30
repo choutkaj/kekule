@@ -299,6 +299,7 @@ fn topology_matching_does_not_correlate_equal_molecules() {
     assert_eq!(topology.unique_molecules().len(), 1);
     let query = smarts::parse_str("F[C@H](Cl)Br.F[C@@H](Cl)Br", Default::default()).unwrap();
     let matches = PreparedTopologyTarget::new(&topology, &perception)
+        .unwrap()
         .all(
             &query,
             SubstructureMatchOptions::default().with_use_enhanced_stereo(true),

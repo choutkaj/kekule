@@ -54,5 +54,6 @@ pub mod coordinates;
 pub mod cleanup {
     pub use crate::algorithms::{
         cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport,
+        StereoDetectionOptions,
     };
 }

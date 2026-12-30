@@ -3,25 +3,17 @@ use crate::molecule::*;
 use crate::topology::Topology;
 use std::collections::BTreeMap;
 
-/// Options of [`perceive_valence`]: how invalid valence states are treated.
+/// Options of [`perceive_valence`]: the valence model and how invalid
+/// valence states are treated.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ValenceOptions {
-    validation: ValenceValidation,
+    /// The valence model.
+    pub model: ValenceModel,
+    /// How invalid valence states are treated; strict by default.
+    pub validation: ValenceValidation,
 }
 
 impl ValenceOptions {
-    /// How invalid valence states are treated; strict by default.
-    pub const fn validation(&self) -> ValenceValidation {
-        self.validation
-    }
-
-    /// Sets [`Self::validation`].
-    #[must_use]
-    pub const fn with_validation(mut self, validation: ValenceValidation) -> Self {
-        self.validation = validation;
-        self
-    }
-
     const fn strict(&self) -> bool {
         match self.validation {
             ValenceValidation::Strict => true,
@@ -31,7 +23,7 @@ impl ValenceOptions {
 }
 
 /// Installs inferred-hydrogen assignments from localized bonds and represented
-/// atom state using the selected model's valence rules.
+/// atom state using the valence rules of [`ValenceOptions::model`].
 ///
 /// The default options apply strict validation. With
 /// [`ValenceValidation::Permissive`], RDKit's permissive property-cache rules
@@ -42,20 +34,23 @@ impl ValenceOptions {
 ///
 /// # Errors
 ///
-/// Only strict validation fails: a [`PerceptionError`] of kind
+/// A [`PerceptionError`] of kind
+/// [`TopologyMismatch`](crate::perception::PerceptionErrorKind::TopologyMismatch)
+/// when `perception` was computed for another topology layout. Otherwise
+/// only strict validation fails: a [`PerceptionError`] of kind
 /// [`InvalidValence`](crate::perception::PerceptionErrorKind::InvalidValence),
 /// whose [`violations`](PerceptionError::violations) hold one [`ValenceViolation`]
 /// per atom whose valence or hydrogen state is invalid.
 pub fn perceive_valence(
     mol: &Topology,
     perception: &mut Perception,
-    model: ValenceModel,
     options: ValenceOptions,
 ) -> Result<(), PerceptionError> {
-    let assignments = match model {
+    perception.check_fits(mol, PerceptionStep::Valence)?;
+    let assignments = match options.model {
         ValenceModel::RdkitLike => rdkit_valence_assignments(mol, options)?,
     };
-    perception.install_valence(model, options.validation(), assignments);
+    perception.install_valence(assignments);
     Ok(())
 }
 

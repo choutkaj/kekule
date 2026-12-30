@@ -388,6 +388,7 @@ fn topology_query_match_conversion_checks_provenance_before_selecting() {
     let perception = Perception::of(&top).unwrap();
     let query = smarts::parse_str("[#6]=[#8]", Default::default()).unwrap();
     let matches = PreparedTopologyTarget::new(&top, &perception)
+        .unwrap()
         .all(&query, SubstructureMatchOptions::default())
         .unwrap();
     assert_eq!(

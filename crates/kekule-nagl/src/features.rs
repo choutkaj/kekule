@@ -7,7 +7,7 @@ use crate::{Error, ErrorKind, Result};
 use kekule::{
     diagnostics::{LimitExceeded, Resource},
     molecule::{Atom, BondOrder, Element},
-    perception::{rings::RingBasisModel, Perceived, Perception},
+    perception::{Perceived, Perception},
     query::QueryGraph,
     smarts,
     substructure::{PreparedTarget, TaggedQuery, TupleMode},
@@ -622,9 +622,7 @@ pub(super) fn features(
 ) -> Result<ndarray::Array2<f32>> {
     let molecule = &prepared.topology;
     let basis = prepared.perception.rings().and_then(|rings| rings.basis());
-    if !basis.is_some_and(|basis| {
-        basis.model() == RingBasisModel::FiguerasSssrLike && !basis.used_depth_first_fallback()
-    }) {
+    if !basis.is_some_and(|basis| !basis.used_depth_first_fallback()) {
         return Err(invariant(
             "Ring perception did not select the SSSR ring basis the NAGL model needs.",
         ));

@@ -1,10 +1,13 @@
 //! Derived valence, rings, aromaticity, conjugation, resonance, and
 //! hybridization.
 //!
-//! [`Perception::of`](crate::perception::Perception::of) installs the
-//! default profile once per unique molecule; the submodules run single
-//! steps. A [`Perception`] holds one optional section per step, each with
-//! the model that produced it. Hybridization is no section:
+//! A [`Perception`] is a value beside the topology it was computed for: it
+//! records that topology's layout and is read only with a topology of that
+//! layout. [`Perception::of`](crate::perception::Perception::of) computes
+//! the default profile once per unique molecule, and
+//! [`Perception::of_with`] the profile of explicit [`PerceptionOptions`];
+//! the submodules run single steps. A [`Perception`] holds one optional
+//! section per step. Hybridization is no section:
 //! [`hybridization::atom_hybridizations`] reads perceived sections and
 //! returns its own result.
 //!
@@ -26,21 +29,19 @@
 //! explicit, that atom typing and charge models read, under one
 //! [`PreparationPolicy`].
 
-/// Resonance delocalization perception, installed by default perception,
+/// Resonance delocalization perception, a section of default perception,
 /// and explicit RDKit-like contributor enumeration.
 pub mod resonance {
     pub use crate::algorithms::{
         enumerate_resonance, perceive_resonance, ResonanceContributor, ResonanceFlags,
         ResonanceOptions, ResonanceStructures,
     };
-    pub use crate::molecule::delocalization::{
-        ResonanceGroup, ResonanceModel, ResonancePerception,
-    };
+    pub use crate::molecule::delocalization::{ResonanceGroup, ResonancePerception};
 }
 /// Bond conjugation, including aromatic bonds, without contributor enumeration.
 pub mod conjugation {
     pub use crate::algorithms::perceive_conjugation;
-    pub use crate::molecule::delocalization::{ConjugationModel, ConjugationPerception};
+    pub use crate::molecule::delocalization::ConjugationPerception;
 }
 /// RDKit-like atom hybridization, read from installed conjugation and
 /// implicit hydrogens.
@@ -48,11 +49,9 @@ pub mod conjugation {
 /// Hybridization is computed on request and never installed, so a chemical
 /// edit leaves an earlier result stale rather than invalidating it.
 pub mod hybridization {
-    pub use crate::algorithms::{
-        atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
-    };
+    pub use crate::algorithms::{atom_hybridizations, AtomHybridizations, Hybridization};
 }
-pub use crate::algorithms::{prepare, PreparationError, PreparationPolicy};
+pub use crate::algorithms::{prepare, PerceptionOptions, PreparationError, PreparationPolicy};
 pub use crate::molecule::perception::{
     Perceived, Perception, PerceptionError, PerceptionErrorKind, PerceptionStep, PerceptionWarning,
 };

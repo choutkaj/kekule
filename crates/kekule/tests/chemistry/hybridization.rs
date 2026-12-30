@@ -11,9 +11,9 @@ use kekule::topology::Topology;
 use std::error::Error;
 
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
-use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel};
-use kekule::perception::conjugation::{perceive_conjugation, ConjugationModel};
-use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
+use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityOptions};
+use kekule::perception::conjugation::perceive_conjugation;
+use kekule::perception::hybridization::{atom_hybridizations, Hybridization};
 use kekule::perception::{Perceived, Perception, PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::AtomIndex;
@@ -27,12 +27,8 @@ fn perceived(text: &str) -> (Topology, Perception) {
 }
 
 fn of(molecule: &Topology, perception: &Perception) -> Vec<Hybridization> {
-    let hybridizations = atom_hybridizations(
-        Perceived::new(molecule, perception).unwrap(),
-        HybridizationModel::RdkitLike,
-    )
-    .unwrap();
-    assert_eq!(hybridizations.model(), HybridizationModel::RdkitLike);
+    let hybridizations =
+        atom_hybridizations(Perceived::new(molecule, perception).unwrap()).unwrap();
     assert_eq!(hybridizations.len(), molecule.atom_count());
     assert!(!hybridizations.is_empty());
     assert_eq!(hybridizations.iter().len(), molecule.atom_count());
@@ -79,14 +75,8 @@ fn with_bonds(
 /// are all fixed, without valence perception.
 fn without_valence(molecule: &Topology) -> Perception {
     let mut perception = Perception::empty(molecule);
-    perceive_aromaticity(
-        molecule,
-        &mut perception,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
-    perceive_conjugation(molecule, &mut perception, ConjugationModel::RdkitLike).unwrap();
+    perceive_aromaticity(molecule, &mut perception, AromaticityOptions::default()).unwrap();
+    perceive_conjugation(molecule, &mut perception).unwrap();
     assert!(perception.valence().is_none());
     perception
 }
@@ -258,7 +248,6 @@ fn a_dative_bond_without_exactly_one_metal_fails() {
             with_bonds(text, BondOrder::Dative, |a, b| a.is_metal() == b.is_metal());
         let error = atom_hybridizations(
             Perceived::new(&molecule, &perception).unwrap(),
-            HybridizationModel::RdkitLike,
         )
         .unwrap_err();
         let PerceptionErrorKind::UndirectedDativeBond { bond, atoms } = error.kind() else {
@@ -301,11 +290,7 @@ fn radicals_are_read_as_represented() {
 fn hybridization_needs_conjugation_and_hydrogen_counts() {
     let molecule = smiles::to_topology("CC").unwrap();
     let empty = Perception::empty(&molecule);
-    let error = atom_hybridizations(
-        Perceived::new(&molecule, &empty).unwrap(),
-        HybridizationModel::RdkitLike,
-    )
-    .unwrap_err();
+    let error = atom_hybridizations(Perceived::new(&molecule, &empty).unwrap()).unwrap_err();
     assert_eq!(error.step(), PerceptionStep::Hybridization);
     assert_eq!(
         error.kind(),

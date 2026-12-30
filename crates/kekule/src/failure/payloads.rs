@@ -334,7 +334,7 @@ pub enum TopologyMismatch {
     Observation(usize),
     /// Solute radii.
     SoluteRadii,
-    /// A perception, computed for a topology of other atom or bond counts.
+    /// A perception, computed for a topology of another layout.
     Perception,
 }
 
