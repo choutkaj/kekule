@@ -1,6 +1,7 @@
 //! XYZ writing: one frame per structure or per geometry of a structure set.
 
 use std::io::Write;
+use std::sync::Arc;
 
 use crate::diagnostics::{
     unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
@@ -35,9 +36,9 @@ const GEOMETRY_CARRIES: Carries = Carries {
     ..Carries::POSITIONS
 };
 
-/// The topology content an XYZ file of `topology` leaves out; see
-/// [`XyzWriter::report`](crate::traj::io::xyz::XyzWriter::report).
-pub(crate) fn topology_omissions(topology: &Topology) -> WriteReport {
+/// The topology content an XYZ file of `topology` leaves out, as
+/// [`write()`](crate::xyz::write) reports it.
+fn topology_omissions(topology: &Topology) -> WriteReport {
     let (mut hydrogens, mut charges, mut isotopes, mut radicals, mut maps, mut sites) =
         (0, 0, 0, 0, 0, 0);
     let mut first_charged = None;
@@ -78,8 +79,8 @@ pub(crate) fn topology_omissions(topology: &Topology) -> WriteReport {
     .collect()
 }
 
-/// Options of [`write()`](crate::xyz::write) and of the trajectory codec
-/// [`XyzWriter`](crate::traj::io::xyz::XyzWriter).
+/// Options of [`write()`](crate::xyz::write) and of the XYZ trajectory
+/// writer of the `kekule-traj` crate.
 ///
 /// The default fails on every cell, frame state, and structure set state XYZ
 /// cannot carry.
@@ -298,7 +299,7 @@ pub(crate) fn finite_in_unit(positions: &Positions, factor: f64) -> bool {
 /// Writes one frame of `positions`, multiplied by `factor`, with the atom
 /// count, the comment of `options`, and one element and three coordinates per
 /// atom of `topology`.
-pub(crate) fn write_frame(
+fn write_scaled_frame(
     writer: &mut impl Write,
     topology: &Topology,
     positions: &Positions,
@@ -368,10 +369,15 @@ pub(crate) fn write_xyz_to<'a>(
     let factor = options.output_factor();
     let (views, mut omissions) = match source.0 {
         Content::Structure(view) => {
-            let omitted =
-                check_geometry_state(Format::Xyz, view, options.state_policies(STRUCTURE_CARRIES))?;
-            check_finite(view, factor, None)?;
-            (vec![view], omitted)
+            let frames = XyzFrameWriter::new(view.shared_topology(), options)?;
+            let omitted = frames.write_frame(writer, view)?;
+            return Ok(frames
+                .topology_omissions()
+                .omissions()
+                .iter()
+                .chain(omitted.omissions())
+                .copied()
+                .collect());
         }
         Content::StructureSet(set) => {
             if set.is_empty() {
@@ -430,7 +436,7 @@ pub(crate) fn write_xyz_to<'a>(
         },
     ]);
     for view in &views {
-        write_frame(writer, topology, view.positions(), factor, &options)
+        write_scaled_frame(writer, topology, view.positions(), factor, &options)
             .map_err(|error| FormatError::sink(Format::Xyz, error))?;
     }
     Ok(topology_omissions(topology)
@@ -458,4 +464,116 @@ fn check_finite(
         Some(record) => error.in_record(record),
         None => error,
     })
+}
+
+/// Writes XYZ frames of one topology one at a time, each checked as
+/// [`write()`](crate::xyz::write) checks a structure, for a writer that
+/// streams frames. The topology content XYZ leaves out is decided once, for
+/// the stream ([`Self::topology_omissions`]); each frame reports the frame
+/// state the options leave out.
+///
+/// ```
+/// use kekule::diagnostics::{UnrepresentablePolicy, WriteOmission};
+/// use kekule::math::{PeriodicCell, Point3, Vector3};
+/// use kekule::smiles;
+/// use kekule::structure::{Positions, Structure};
+/// use kekule::xyz::{XyzFrameWriter, XyzWriteOptions};
+///
+/// let positions = Positions::from_nm([Point3::new(0.1, 0.0, 0.0)])?;
+/// let mut structure = Structure::new(smiles::to_topology("[He]")?, positions)?;
+/// let frames = XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default())?;
+/// let mut text = Vec::new();
+/// for _ in 0..2 {
+///     assert!(frames.write_frame(&mut text, structure.as_structure_view())?.is_empty());
+/// }
+/// assert_eq!(String::from_utf8(text)?.lines().count(), 6);
+///
+/// // A cell fails under the default options, and omitting it is reported.
+/// let cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3])?;
+/// structure.geometry_mut().set_cell(Some(cell));
+/// assert!(frames.write_frame(&mut Vec::new(), structure.as_structure_view()).is_err());
+/// let omit = XyzWriteOptions::default().with_cell(UnrepresentablePolicy::Omit);
+/// let frames = XyzFrameWriter::new(structure.shared_topology(), omit)?;
+/// let report = frames.write_frame(&mut Vec::new(), structure.as_structure_view())?;
+/// assert_eq!(report.omissions(), [WriteOmission::Cell { structures: 1 }]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct XyzFrameWriter {
+    topology: Arc<Topology>,
+    options: XyzWriteOptions,
+    topology_omissions: WriteReport,
+}
+
+impl XyzFrameWriter {
+    /// A writer of frames of `topology` under `options`.
+    ///
+    /// # Errors
+    ///
+    /// [`DiagnosticKind::Unsupported`] for a topology without atoms.
+    pub fn new(
+        topology: impl Into<Arc<Topology>>,
+        options: XyzWriteOptions,
+    ) -> Result<Self, FormatError> {
+        let topology = topology.into();
+        if topology.atom_count() == 0 {
+            return Err(fail(
+                DiagnosticKind::Unsupported,
+                "The topology has no atoms.",
+            ));
+        }
+        let topology_omissions = topology_omissions(&topology);
+        Ok(Self {
+            topology,
+            options,
+            topology_omissions,
+        })
+    }
+
+    /// The topology content every frame leaves out, as
+    /// [`write()`](crate::xyz::write) reports it: once for the stream.
+    pub fn topology_omissions(&self) -> &WriteReport {
+        &self.topology_omissions
+    }
+
+    /// Checks `view` and writes it as one frame: the frame state the
+    /// options leave out, or fails before anything is written.
+    ///
+    /// # Errors
+    ///
+    /// [`DiagnosticKind::Inconsistent`] when `view` has another topology
+    /// than the writer, the errors of [`write()`](crate::xyz::write) for
+    /// state the options refuse and for a coordinate that is not finite in
+    /// the output unit, and [`DiagnosticKind::Io`] when `writer` fails.
+    pub fn write_frame(
+        &self,
+        writer: &mut impl Write,
+        view: StructureView<'_>,
+    ) -> Result<WriteReport, FormatError> {
+        if !view.topology().shares_layout(&self.topology) {
+            return Err(fail(
+                DiagnosticKind::Inconsistent,
+                "The structure has another topology than the frames before it.",
+            ));
+        }
+        let options = &self.options;
+        let factor = options.output_factor();
+        let mut omitted =
+            check_geometry_state(Format::Xyz, view, options.state_policies(STRUCTURE_CARRIES))?;
+        check_finite(view, factor, None)?;
+        let has = |values: Option<&[Option<f64>]>| {
+            values.is_some_and(|values| values.iter().any(Option::is_some))
+        };
+        omitted.extend([
+            WriteOmission::Occupancies {
+                structures: usize::from(has(view.occupancies())),
+            },
+            WriteOmission::BFactors {
+                structures: usize::from(has(view.b_factors())),
+            },
+        ]);
+        write_scaled_frame(writer, &self.topology, view.positions(), factor, options)
+            .map_err(|error| FormatError::sink(Format::Xyz, error))?;
+        Ok(omitted.into_iter().collect())
+    }
 }

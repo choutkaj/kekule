@@ -15,6 +15,7 @@ mod edit_chemistry;
 mod edit_scale;
 mod editors;
 mod fragment_edits;
+mod geometry_builder;
 mod geometry_edits;
 mod hierarchy;
 mod inversion;

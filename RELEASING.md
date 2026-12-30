@@ -1,6 +1,6 @@
 # Releasing
 
-The workspace publishes eight crates to crates.io. Seven share the workspace
+The workspace publishes seven crates to crates.io. Six share the workspace
 version; `kekule-openff-ash` carries its own version and is released only when
 its model data changes. Publishing is done by a maintainer from a clean
 checkout of `main`; nothing in CI publishes.
@@ -23,11 +23,11 @@ next release; then only check the sites below.
 
 | Site | What changes |
 | --- | --- |
-| `Cargo.toml` `[workspace.package] version` | The shared version of `kekule`, `kekule-potentials`, `kekule-mm`, `kekule-nagl`, `kekule-solvation` and the unpublished benchmark observer |
-| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-mm` and `kekule-nagl`, kept equal to the workspace version |
+| `Cargo.toml` `[workspace.package] version` | The shared version of `kekule`, `kekule-potentials`, `kekule-traj`, `kekule-mm`, `kekule-nagl`, `kekule-solvation` and the unpublished benchmark observer |
+| `Cargo.toml` `[workspace.dependencies]` | The `version` requirement of `kekule`, `kekule-potentials`, `kekule-traj`, `kekule-mm` and `kekule-nagl`, kept equal to the workspace version |
 | `crates/kekule-openff-ash/Cargo.toml` `version` | Only when the Ash model data changes |
 | `Cargo.toml` `[workspace.dependencies] kekule-openff-ash` | Only when a new Ash version is released |
-| `Cargo.lock` and `fuzz/Cargo.lock` | Regenerated: `cargo update -w` and `cargo update --manifest-path fuzz/Cargo.toml -p kekule` |
+| `Cargo.lock` and `fuzz/Cargo.lock` | Regenerated: `cargo update -w` and `cargo update --manifest-path fuzz/Cargo.toml -p kekule -p kekule-traj` |
 | `crates/kekule/tests/fixtures/native/<newest generation>/RELEASED` | An empty file, when the newest native fixture generation has none: the release freezes it ([docs/native-format.md](docs/native-format.md), Freezing) |
 
 Members inherit their requirements with `kekule.workspace = true` and so on, so
@@ -103,15 +103,17 @@ requirement, is visible on crates.io:
    still names `kekule_openff::NaglModel::ash()`; the loader is now
    `kekule_nagl::NaglModel::ash()`, which its next data release documents.
 2. `kekule-potentials`, which depends only on `kekule`.
-3. `kekule-nagl`, which depends on `kekule` and `kekule-openff-ash`.
-4. `kekule-mm`, which depends on `kekule` and `kekule-potentials`, and
+3. `kekule-traj`, which depends only on `kekule`.
+4. `kekule-nagl`, which depends on `kekule` and `kekule-openff-ash`.
+5. `kekule-mm`, which depends on `kekule` and `kekule-potentials`, and
    dev-depends on `kekule-nagl`.
-5. `kekule-solvation`, which depends on `kekule-potentials`, and dev-depends
+6. `kekule-solvation`, which depends on `kekule-potentials`, and dev-depends
    on `kekule-mm` and `kekule-nagl`.
 
 ```bash
 cargo publish -p kekule --locked
 cargo publish -p kekule-potentials --locked
+cargo publish -p kekule-traj --locked
 cargo publish -p kekule-nagl --locked
 cargo publish -p kekule-mm --locked
 cargo publish -p kekule-solvation --locked

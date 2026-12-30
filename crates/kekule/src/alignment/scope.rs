@@ -187,7 +187,7 @@ impl<'a> RmsdScope<'a> for Pair<'_> {
 /// `reference` is one of the set's geometry indices or any borrowed view.
 /// Every geometry is measured, on the calling thread, unless
 /// [`Self::indices`] lists some. For a trajectory too large for memory, load
-/// chunks of an [`IndexedTrajectory`](crate::traj::IndexedTrajectory) in
+/// chunks of an indexed trajectory of the `kekule-traj` crate in
 /// turn. The list is read lazily and polls a [`Run`]'s cancellation, so an
 /// endless list stops when cancelled.
 ///

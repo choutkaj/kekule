@@ -447,3 +447,18 @@ fn rigid_transform_rejects_scaling() {
         Err(RigidTransformError::NonRigidRotation)
     );
 }
+
+#[test]
+fn a_lattice_is_periodic_along_the_axes_its_cell_names() {
+    for axes in [[true; 3], [true, true, false], [false, true, false]] {
+        let vectors = [
+            Vector3::new(2.0, 0.0, 0.0),
+            Vector3::new(0.0, 3.0, 0.0),
+            Vector3::new(0.0, 0.0, 4.0),
+        ];
+        let cell = PeriodicCell::new(vectors, axes).unwrap();
+        let lattice = Lattice::new(cell).unwrap();
+        assert_eq!(lattice.periodic_axes(), axes);
+        assert_eq!(lattice.periodic_axes(), cell.periodic_axes());
+    }
+}

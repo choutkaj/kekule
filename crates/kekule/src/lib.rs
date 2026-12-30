@@ -20,8 +20,8 @@
 //! - [`structure::StructureSet`] stores [`structure::Geometry`]s of one shared
 //!   topology, each with positions and optional cell, velocities, forces,
 //!   time, and step, and its own properties, such as the energy of an
-//!   optimization step or the coordinate of a scan point. File codecs,
-//!   streaming, and indexed trajectories live in [`traj`].
+//!   optimization step or the coordinate of a scan point. Trajectory codecs,
+//!   streaming, and indexed trajectories live in the `kekule-traj` crate.
 //! - A [`clustering::Clustering`] groups the geometries of a set into
 //!   clusters, a value beside the set, indexed by geometry.
 //!
@@ -39,7 +39,6 @@
 //! | Systems and structures | [`topology`] ([`polymer`](topology::polymer)), [`structure`] ([`measure`](structure::measure), [`validation`](structure::validation)), [`build`] ([`placement`](build::placement)), [`charges`], [`bond_orders`], [`crystal`], [`assembly`], [`provenance`] |
 //! | Analysis | [`alignment`], [`clustering`], [`dssp`], [`interactions`] |
 //! | Formats | [`formats`], [`smiles`], [`molfile`], [`sdf`], [`mmcif`], [`pdb`], [`xyz`], [`components`], [`native`] |
-//! | Trajectories | [`traj`] ([`io`](traj::io), [`periodic`](traj::periodic)) |
 //!
 //! Names in parentheses are submodules of the module before them:
 //! `stereo` (`cip`) is `kekule::stereo::cip`.
@@ -153,7 +152,6 @@ pub mod structure;
 pub mod substructure;
 pub mod tautomers;
 pub mod topology;
-pub mod traj;
 pub mod units;
 pub mod xyz;
 

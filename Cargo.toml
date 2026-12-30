@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/kekule",
     "crates/kekule-potentials",
+    "crates/kekule-traj",
     "crates/kekule-mm",
     "crates/kekule-nagl",
     "crates/kekule-openff-ash",
@@ -29,6 +30,7 @@ categories = ["science", "data-structures", "parser-implementations"]
 kekule = { version = "0.5.0", path = "crates/kekule" }
 kekule-openff-ash = { version = "0.3", path = "crates/kekule-openff-ash" }
 kekule-potentials = { version = "0.5.0", path = "crates/kekule-potentials" }
+kekule-traj = { version = "0.5.0", path = "crates/kekule-traj" }
 kekule-mm = { version = "0.5.0", path = "crates/kekule-mm" }
 kekule-nagl = { version = "0.5.0", path = "crates/kekule-nagl", default-features = false }
 flate2 = "1"

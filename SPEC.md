@@ -37,7 +37,7 @@ owner, the vocabulary, or a rule below.
 
 | Crate | Owns | Depends on |
 | --- | --- | --- |
-| `kekule` | Units, math, properties, `Topology` and its molecules, perception, stereo, hydrogens, queries, the selection language, sequences, crystal symmetry, geometries, structures and structure sets, building, charges, coordinate analyses (alignment, clustering, DSSP, interactions, validation), and file formats (`io`: SMILES, Molfile and SDF, CIF and mmCIF, PDB, chemical component dictionary files, XYZ, the native format; structure provenance and assemblies) | — |
+| `kekule` | Units, math, properties, `Topology` and its molecules, perception, stereo, hydrogens, queries, the selection language, sequences, crystal symmetry, geometries, structures and structure sets, building, charges, coordinate analyses (alignment, clustering, DSSP, interactions, validation), and file formats (each a public module over the private `io`: SMILES, Molfile and SDF, CIF and mmCIF, PDB, chemical component dictionary files, XYZ, the native format; structure provenance and assemblies) | — |
 | `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule` |
 | `kekule-mm` | Molecular-mechanics systems and the force fields that lower to them (OpenFF, UFF) | `kekule`, `kekule-potentials` |
@@ -50,9 +50,9 @@ residues through core internals, and a separate crate would turn hundreds of
 them into public API. Trajectories are a separate crate because their codecs
 need only a geometry and a frame grammar. `kekule-traj` uses only the public
 API of `kekule`: a geometry builder with in-place refill for streaming, the XYZ
-frame grammar in `io`, and the unit and lattice facts it reads. A codec that
-needs a private item shows a gap in that API, and the fix is a public, checked
-operation in `kekule`.
+frame grammar (`xyz::frame`) and writer, and the unit and lattice facts it
+reads. A codec that needs a private item shows a gap in that API, and the fix
+is a public, checked operation in `kekule`.
 
 No crate has optional features, except `kekule-nagl`'s `ash`, which bundles
 the Ash model. Reference toolkits (RDKit, gemmi, Biotite, DSSP) are benchmark
@@ -367,7 +367,9 @@ every executor and thread count.
 
 ## Formats
 
-Formats live in `kekule::io`; SMARTS is a query language, not a format (`smarts`).
+Formats are implemented in the private `kekule::io` and published one public
+module per format (`kekule::smiles`, `kekule::xyz`, and so on); SMARTS is a
+query language, not a format (`smarts`).
 
 Reading has three stages: parse text into a format document (typed syntax with
 source locations), interpret the document with explicit options and optional

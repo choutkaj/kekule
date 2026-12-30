@@ -58,7 +58,7 @@ jobs:
       - run: RUSTDOCFLAGS="-D warnings" cargo doc -p kekule-nagl --no-default-features --no-deps --locked
       - name: Check packaged license copies
         run: |
-          for package in kekule kekule-potentials kekule-mm kekule-nagl kekule-openff-ash kekule-solvation; do
+          for package in kekule kekule-potentials kekule-mm kekule-nagl kekule-openff-ash kekule-solvation kekule-traj; do
             cmp LICENSE-APACHE "crates/$package/LICENSE-APACHE"
             cmp LICENSE-MIT "crates/$package/LICENSE-MIT"
           done

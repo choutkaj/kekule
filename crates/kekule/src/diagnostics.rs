@@ -50,6 +50,7 @@ pub use crate::failure::{
     Cancellation, Cancelled, CapacityExceeded, Countable, ErrorChain, IndexOutOfRange,
     LengthMismatch, LimitExceeded, Resource, TopologyMismatch, UnknownName,
 };
+pub use crate::io::write_policy::{Carries, StatePolicies};
 pub use crate::molecule::error::UnknownHydrogenCount;
 
 pub(crate) use self::input::{normalize_line_endings, read_bounded};

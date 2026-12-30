@@ -11,7 +11,6 @@ use kekule::perception::hybridization::Hybridization;
 use kekule::stereo::StereoDescriptor;
 use kekule::topology::polymer::BackboneRole;
 use kekule::topology::{MoleculeClass, ResidueClass};
-use kekule::traj::TrajectoryFormat;
 
 /// Checks that `all` has the names `expected` in order, that `Display` writes
 /// them, and that they, and no other spelling, read back.
@@ -131,12 +130,6 @@ fn names_are_stable_and_read_back() {
             "N", "CA", "C", "O", "OXT", "P", "OP1", "OP2", "OP3", "O5'", "C5'", "C4'", "C3'", "O3'",
         ],
     );
-    check(
-        &TrajectoryFormat::ALL,
-        TrajectoryFormat::name,
-        "trajectory format",
-        &["XYZ", "DCD", "XTC", "TRR"],
-    );
 }
 
 #[test]
@@ -149,4 +142,16 @@ fn class_names_are_the_words_of_the_selection_language() {
         let expression = format!("resclass {class}");
         kekule::select::parse(&expression, Default::default()).unwrap();
     }
+}
+
+#[test]
+fn a_crate_names_its_own_enums_with_the_same_error() {
+    let error = UnknownName::new("trajectory format", "PDBx");
+    assert_eq!(error.name(), "PDBx");
+    assert_eq!(error.to_string(), "There is no trajectory format \"PDBx\".");
+    // It is the error kekule's own enums fail to parse with.
+    assert_eq!(
+        "triplet".parse::<BondOrder>().unwrap_err(),
+        UnknownName::new("bond order", "triplet")
+    );
 }

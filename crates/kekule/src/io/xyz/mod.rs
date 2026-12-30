@@ -14,4 +14,4 @@ pub use interpret::{
     XyzInterpretationReport, XyzStructureSetInterpretOptions, XyzStructureSetInterpretation,
     DEFAULT_XYZ_MAX_ATOM_CONTACTS,
 };
-pub use write::{XyzSource, XyzWriteOptions};
+pub use write::{XyzFrameWriter, XyzSource, XyzWriteOptions};

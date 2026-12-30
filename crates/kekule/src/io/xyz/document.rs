@@ -557,6 +557,11 @@ impl FrameSink for DocumentFrame<'_> {
                 at(line),
                 XyzFault::ContentAfterBlank,
             ),
+            FrameError::TooManyLines => (
+                DiagnosticKind::Limit,
+                self.first_line,
+                XyzFault::TooManyLines,
+            ),
         };
         xyz_parse_error(kind, line, fault.to_string())
     }

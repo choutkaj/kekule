@@ -49,11 +49,12 @@ impl WriteErrors {
     }
 }
 
-/// The geometry state a format carries beyond positions; every writer has
-/// one constant for its format. Per-atom and set properties are never
-/// carried.
+/// The geometry state a format carries beyond positions, for
+/// [`StatePolicies`]. Per-atom and set properties are never carried.
+///
+/// Start from [`Self::POSITIONS`] and add what the format carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Carries {
+pub struct Carries {
     pub(crate) cell: bool,
     pub(crate) time: bool,
     pub(crate) step: bool,
@@ -67,7 +68,7 @@ pub(crate) struct Carries {
 
 impl Carries {
     /// A format of positions alone.
-    pub(crate) const POSITIONS: Self = Self {
+    pub const POSITIONS: Self = Self {
         cell: false,
         time: false,
         step: false,
@@ -76,13 +77,86 @@ impl Carries {
         sites: false,
         properties: false,
     };
+
+    /// Whether the format carries a periodic cell.
+    #[must_use]
+    pub const fn with_cell(mut self, carried: bool) -> Self {
+        self.cell = carried;
+        self
+    }
+
+    /// Whether the format carries a time.
+    #[must_use]
+    pub const fn with_time(mut self, carried: bool) -> Self {
+        self.time = carried;
+        self
+    }
+
+    /// Whether the format carries an MD step.
+    #[must_use]
+    pub const fn with_step(mut self, carried: bool) -> Self {
+        self.step = carried;
+        self
+    }
+
+    /// Whether the format carries velocities.
+    #[must_use]
+    pub const fn with_velocities(mut self, carried: bool) -> Self {
+        self.velocities = carried;
+        self
+    }
+
+    /// Whether the format carries forces.
+    #[must_use]
+    pub const fn with_forces(mut self, carried: bool) -> Self {
+        self.forces = carried;
+        self
+    }
+
+    /// Whether the format carries occupancies and B factors.
+    #[must_use]
+    pub const fn with_sites(mut self, carried: bool) -> Self {
+        self.sites = carried;
+        self
+    }
+
+    /// Whether the format carries a geometry's own properties.
+    #[must_use]
+    pub const fn with_properties(mut self, carried: bool) -> Self {
+        self.properties = carried;
+        self
+    }
 }
 
-/// What a writer does with the state its format cannot carry: the format's
-/// [`Carries`] and the caller's policies, named as the writers' options name
-/// them.
+/// What a writer does with the geometry state its format cannot carry: the
+/// format's [`Carries`] and the caller's policies, named as the writers'
+/// options name them. [`Self::check`] applies them to one structure,
+/// geometry, or frame before it is written.
+///
+/// ```
+/// use kekule::diagnostics::{Carries, GeometryField, StatePolicies, UnrepresentablePolicy};
+/// use kekule::math::Point3;
+/// use kekule::smiles;
+/// use kekule::structure::{Positions, Structure};
+/// use kekule::units::Time;
+///
+/// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0)])?;
+/// let mut structure = Structure::new(smiles::to_topology("O")?, positions)?;
+/// structure.geometry_mut().set_time(Some(Time::from_ps(1.0)))?;
+///
+/// // A format of positions alone fails on the time, or omits it.
+/// let policies = StatePolicies::new(Carries::POSITIONS);
+/// let view = structure.as_structure_view();
+/// assert_eq!(policies.check(view), Err(GeometryField::Time));
+/// let omitting = policies.with_geometry_metadata(UnrepresentablePolicy::Omit);
+/// assert_eq!(omitting.check(view).unwrap().len(), 1);
+/// // A format that carries times loses nothing.
+/// let carried = StatePolicies::new(Carries::POSITIONS.with_time(true));
+/// assert!(carried.check(view).unwrap().is_empty());
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct StatePolicies {
+pub struct StatePolicies {
     pub(crate) carries: Carries,
     /// Times, MD steps, velocities, forces, occupancies, and B factors.
     pub(crate) geometry_metadata: UnrepresentablePolicy,
@@ -92,6 +166,40 @@ pub(crate) struct StatePolicies {
 }
 
 impl StatePolicies {
+    /// The policies of a format that carries `carries`, failing on every
+    /// state it cannot carry.
+    #[must_use]
+    pub const fn new(carries: Carries) -> Self {
+        Self {
+            carries,
+            geometry_metadata: UnrepresentablePolicy::Fail,
+            properties: UnrepresentablePolicy::Fail,
+            cell: UnrepresentablePolicy::Fail,
+        }
+    }
+
+    /// The policy for times, MD steps, velocities, forces, occupancies, and
+    /// B factors.
+    #[must_use]
+    pub const fn with_geometry_metadata(mut self, policy: UnrepresentablePolicy) -> Self {
+        self.geometry_metadata = policy;
+        self
+    }
+
+    /// The policy for per-atom, own, and set properties.
+    #[must_use]
+    pub const fn with_properties(mut self, policy: UnrepresentablePolicy) -> Self {
+        self.properties = policy;
+        self
+    }
+
+    /// The policy for a periodic cell.
+    #[must_use]
+    pub const fn with_cell(mut self, policy: UnrepresentablePolicy) -> Self {
+        self.cell = policy;
+        self
+    }
+
     /// The policy that decides about `field`.
     const fn of(self, field: GeometryField) -> UnrepresentablePolicy {
         match field {
@@ -147,14 +255,19 @@ impl StatePolicies {
         fields
     }
 
-    /// Checks the state `view` has that the format cannot carry, in the order
-    /// of [`Self::lost`]: the first such field under
-    /// [`UnrepresentablePolicy::Fail`] is the error, and otherwise the
-    /// omissions are for the report once `view` is written.
-    pub(crate) fn check(
-        self,
-        view: StructureView<'_>,
-    ) -> Result<Vec<WriteOmission>, GeometryField> {
+    /// Checks the state `view` has that the format cannot carry, in this
+    /// order: its cell, or the origin of a cell it carries; its time and MD
+    /// step; its velocities and forces; its occupancies and B factors; and
+    /// its per-atom and own properties. The first such field under
+    /// [`UnrepresentablePolicy::Fail`] is the error. Otherwise the result is
+    /// the omissions for the writer's report once `view` is written; a cell
+    /// origin is always reported, never refused, since formats state cells
+    /// from the coordinate origin.
+    ///
+    /// # Errors
+    ///
+    /// The first field the format cannot carry whose policy fails.
+    pub fn check(self, view: StructureView<'_>) -> Result<Vec<WriteOmission>, GeometryField> {
         let lost = self.lost(view);
         if let Some(&field) = lost
             .iter()
