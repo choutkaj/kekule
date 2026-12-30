@@ -95,10 +95,10 @@ structure.
 | `Geometry` | Positions, optional cell, occupancies, B factors, velocities, forces, time and step, geometry properties | A topology |
 | `Structure` | One shared `Arc<Topology>` and one `Geometry` of it | A second chemical model |
 | `StructureSet` | One shared `Arc<Topology>`, geometries in a stable order, set properties | Orders, weights, clusterings, file storage |
-| `PartialCharges` | One charge per atom of one topology, with the model that gave each | Force-field parameters |
 
-Everything else (perception sections, analysis results, reports, provenance,
-force-field parameters) is a value that refers to one of these owners.
+Everything else (perception sections, partial charges, analysis results,
+reports, provenance, force-field parameters) is a value that refers to one of
+these owners.
 
 ## Topology
 
@@ -226,13 +226,25 @@ the one preparation that charge models and force fields type from: a perceived
 copy of a molecule with every hydrogen explicit, under a stated
 `PreparationPolicy`.
 
-A `ChargeModel` charges one `Molecule`; `charges::assign` charges a whole
-topology once per unique molecule. `PartialCharges` holds one charge per atom
-and the model that gave each.
-
 Bond orders, charges, and hydrogen counts that a source does not state are
 not invented. `bond_orders` infers them from coordinates as an explicit
 operation, and format readers use it only when an option asks.
+
+## Charges
+
+Partial charges are the result of a charge model applied to a topology. They
+are neither represented chemistry nor force-field parameters. A `ChargeModel`
+charges one `Molecule`, and models of other crates (NAGL) plug in through it.
+`charges::assign` charges a whole topology once per unique molecule and
+copies each result to the members.
+
+`PartialCharges` is the checked result: one finite charge per atom in atom
+order, one `ChargeOrigin` per molecule naming the model that gave it, and
+each molecule's charges summing to its formal charge within
+`CHARGE_SUM_TOLERANCE`. Charges are never rescaled. It keeps the topology
+snapshot it charged and holds no geometry or force-field parameters. It is
+the one charge type between crates: OpenFF and the solvation potentials take
+it as input.
 
 ## Editing
 
