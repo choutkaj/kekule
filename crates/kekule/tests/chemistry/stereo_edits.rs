@@ -785,14 +785,15 @@ fn symmetry_cleanup_removes_a_center_an_edit_made_symmetric() {
     assert_eq!(asserted.len(), 1, "graph edits keep the center");
     assert_eq!(editor.take_pruned_stereo(), asserted);
 
-    let mut editor = restated_after_deletion("CCC[C@H](O)CC", 0).edit();
-    let asserted = editor.stereo_element_ids().collect::<Vec<_>>();
+    let restated = restated_after_deletion("CCC[C@H](O)CC", 0);
+    let asserted = restated.stereo_element_ids().collect::<Vec<_>>();
     assert_eq!(asserted.len(), 1);
-    let report = kekule::stereo::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+    let (cleaned, _, report) =
+        kekule::stereo::cleanup::cleanup_stereo(&restated, Default::default()).unwrap();
 
     assert_eq!(report.removed_elements(), asserted);
     assert_eq!(report.unclassified_elements(), []);
-    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
+    assert_eq!(cleaned.stereo_elements().count(), 0);
 }
 
 #[test]
@@ -814,13 +815,10 @@ fn symmetry_cleanup_keeps_a_group_without_its_redundant_member() {
             })
             .map(|(_, element)| element.kind.clone())
             .unwrap();
-        let mut editor = source.edit();
-
-        let report =
-            kekule::stereo::cleanup::cleanup_stereo(&mut editor, Default::default()).unwrap();
+        let (cleaned, _, report) =
+            kekule::stereo::cleanup::cleanup_stereo(&source, Default::default()).unwrap();
 
         assert_eq!(report.removed_elements().len(), 1, "{tag}");
-        let (cleaned, _) = editor.finish().unwrap();
         let elements = cleaned.stereo_elements().collect::<Vec<_>>();
         let [(id, element)] = elements[..] else {
             panic!("{tag}: expected one element, got {elements:?}");

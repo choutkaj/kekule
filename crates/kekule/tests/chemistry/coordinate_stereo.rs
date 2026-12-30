@@ -15,7 +15,6 @@ use kekule::stereo::{
 use kekule::structure::Positions;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
-use kekule::topology::TopologyEditor;
 
 use crate::support::{self, positions, read_smiles};
 
@@ -102,7 +101,7 @@ fn asserted(
     stored: &[StereoElementKind],
     grouped: usize,
     group: StereoGroupKind,
-) -> (TopologyEditor, Vec<StereoElementId>) {
+) -> (Topology, Vec<StereoElementId>) {
     let mut editor = read_smiles(BARE).unwrap().edit();
     let ids = stored
         .iter()
@@ -117,11 +116,11 @@ fn asserted(
             .add_stereo_group(StereoGroup::new(group, ids[..grouped].to_vec()))
             .unwrap();
     }
-    (editor, ids)
+    (editor.finish().unwrap().0, ids)
 }
 
-fn kinds_of(editor: &TopologyEditor) -> Vec<StereoElementKind> {
-    let mut kinds = editor
+fn kinds_of(molecule: &Topology) -> Vec<StereoElementKind> {
+    let mut kinds = molecule
         .stereo_elements()
         .map(|(_, element)| element.kind.clone())
         .collect::<Vec<_>>();
@@ -129,14 +128,14 @@ fn kinds_of(editor: &TopologyEditor) -> Vec<StereoElementKind> {
     kinds
 }
 
-fn groups_of(editor: &TopologyEditor) -> Vec<(StereoGroupKind, Vec<usize>)> {
-    editor
+fn groups_of(molecule: &Topology) -> Vec<(StereoGroupKind, Vec<usize>)> {
+    molecule
         .stereo_groups()
         .map(|(_, group)| {
             let mut centers = group
                 .members
                 .iter()
-                .map(|&member| center(&editor.stereo_element(member).unwrap().kind))
+                .map(|&member| center(&molecule.stereo_element(member).unwrap().kind))
                 .collect::<Vec<_>>();
             centers.sort_unstable();
             (group.kind, centers)
@@ -156,16 +155,17 @@ fn a_relative_group_whose_members_the_coordinates_all_contradict_inverts_togethe
         StereoGroupKind::Racemic,
     ] {
         let stored = truth.iter().map(flipped).collect::<Vec<_>>();
-        let (mut editor, ids) = asserted(&stored, 2, group);
+        let (molecule, ids) = asserted(&stored, 2, group);
 
-        let statement = state_coordinate_stereo(&mut editor, &positions, Default::default())
-            .unwrap_or_else(|error| panic!("{group:?}: {error}"));
+        let (stated, _, statement) =
+            state_coordinate_stereo(&molecule, &positions, Default::default())
+                .unwrap_or_else(|error| panic!("{group:?}: {error}"));
 
         assert_eq!(statement.inverted_elements(), &ids[..], "{group:?}");
         assert_eq!(statement.created_elements(), [], "{group:?}");
         assert_eq!(statement.contradicted_groups(), [], "{group:?}");
-        assert_eq!(kinds_of(&editor), truth, "{group:?}");
-        assert_eq!(groups_of(&editor), [(group, vec![1, 3])], "{group:?}");
+        assert_eq!(kinds_of(&stated), truth, "{group:?}");
+        assert_eq!(groups_of(&stated), [(group, vec![1, 3])], "{group:?}");
     }
 }
 
@@ -177,22 +177,23 @@ fn a_relative_group_the_coordinates_show_as_another_diastereomer_is_reported_and
     // Center 1 contradicts the coordinates, center 3 agrees; center 6 is
     // unasserted.
     let stored = [flipped(&truth[0]), truth[1].clone()];
-    let (mut editor, ids) = asserted(&stored, 2, StereoGroupKind::And);
-    let group = editor.stereo_groups().next().unwrap().0;
+    let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::And);
+    let group = molecule.stereo_groups().next().unwrap().0;
 
-    let statement = state_coordinate_stereo(&mut editor, &positions, Default::default()).unwrap();
+    let (stated, _, statement) =
+        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements(), []);
     assert_eq!(statement.contradicted_groups(), [group]);
     let [created] = statement.created_elements() else {
         panic!("expected one created element, got {statement:?}");
     };
-    let created = editor.stereo_element(*created).unwrap();
+    let created = stated.stereo_element(*created).unwrap();
     assert_eq!(created.kind, truth[2]);
     assert_eq!(created.group(), None, "a created element is absolute");
-    assert_eq!(editor.stereo_element(ids[0]).unwrap().kind, stored[0]);
-    assert_eq!(editor.stereo_element(ids[1]).unwrap().kind, stored[1]);
-    assert_eq!(groups_of(&editor), [(StereoGroupKind::And, vec![1, 3])]);
+    assert_eq!(stated.stereo_element(ids[0]).unwrap().kind, stored[0]);
+    assert_eq!(stated.stereo_element(ids[1]).unwrap().kind, stored[1]);
+    assert_eq!(groups_of(&stated), [(StereoGroupKind::And, vec![1, 3])]);
 }
 
 #[test]
@@ -203,16 +204,17 @@ fn absolute_and_ungrouped_elements_follow_the_coordinates_one_by_one() {
     // In an absolute group, center 1 contradicts and center 3 agrees; the
     // ungrouped center 6 contradicts.
     let stored = [flipped(&truth[0]), truth[1].clone(), flipped(&truth[2])];
-    let (mut editor, ids) = asserted(&stored, 2, StereoGroupKind::Absolute);
+    let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::Absolute);
 
-    let statement = state_coordinate_stereo(&mut editor, &positions, Default::default()).unwrap();
+    let (stated, _, statement) =
+        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements(), [ids[0], ids[2]]);
     assert_eq!(statement.contradicted_groups(), []);
     assert_eq!(statement.created_elements(), []);
-    assert_eq!(kinds_of(&editor), truth);
+    assert_eq!(kinds_of(&stated), truth);
     assert_eq!(
-        groups_of(&editor),
+        groups_of(&stated),
         [(StereoGroupKind::Absolute, vec![1, 3])]
     );
 }
@@ -224,18 +226,19 @@ fn unknown_configurations_stay_unknown_and_do_not_decide_a_group() {
     let truth = coordinate_kinds(&bare, &positions);
     // The group's only configured member contradicts the coordinates.
     let stored = [flipped(&truth[0]), unknown(&truth[1]), unknown(&truth[2])];
-    let (mut editor, ids) = asserted(&stored, 2, StereoGroupKind::Or);
+    let (molecule, ids) = asserted(&stored, 2, StereoGroupKind::Or);
 
-    let statement = state_coordinate_stereo(&mut editor, &positions, Default::default()).unwrap();
+    let (stated, _, statement) =
+        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements(), [ids[0]]);
     assert_eq!(statement.contradicted_groups(), []);
     assert_eq!(statement.created_elements(), []);
     assert_eq!(
-        kinds_of(&editor),
+        kinds_of(&stated),
         [truth[0].clone(), stored[1].clone(), stored[2].clone()]
     );
-    assert_eq!(groups_of(&editor), [(StereoGroupKind::Or, vec![1, 3])]);
+    assert_eq!(groups_of(&stated), [(StereoGroupKind::Or, vec![1, 3])]);
 }
 
 #[test]
@@ -244,8 +247,8 @@ fn flat_coordinates_leave_stored_stereo_as_it_is() {
     let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     let stored = truth.iter().map(flipped).collect::<Vec<_>>();
-    let (mut editor, _) = asserted(&stored, 2, StereoGroupKind::And);
-    let before = editor.clone();
+    let (molecule, _) = asserted(&stored, 2, StereoGroupKind::And);
+    let before = molecule.clone();
     let flat = support::positions(
         positions
             .values()
@@ -254,13 +257,14 @@ fn flat_coordinates_leave_stored_stereo_as_it_is() {
             .collect(),
     );
 
-    let statement = state_coordinate_stereo(&mut editor, &flat, Default::default()).unwrap();
+    let (stated, _, statement) =
+        state_coordinate_stereo(&molecule, &flat, Default::default()).unwrap();
 
     assert_eq!(statement.inverted_elements(), []);
     assert_eq!(statement.created_elements(), []);
     assert_eq!(statement.contradicted_groups(), []);
-    assert_eq!(kinds_of(&editor), kinds_of(&before));
-    assert_eq!(groups_of(&editor), groups_of(&before));
+    assert_eq!(kinds_of(&stated), kinds_of(&before));
+    assert_eq!(groups_of(&stated), groups_of(&before));
 }
 
 #[test]
@@ -269,11 +273,11 @@ fn stating_is_transactional_on_mismatched_positions() {
     let positions = scattered(&bare);
     let truth = coordinate_kinds(&bare, &positions);
     let stored = truth.iter().map(flipped).collect::<Vec<_>>();
-    let (mut editor, _) = asserted(&stored, 2, StereoGroupKind::And);
-    let before = editor.clone();
+    let (molecule, _) = asserted(&stored, 2, StereoGroupKind::And);
+    let before = molecule.clone();
 
     let error = state_coordinate_stereo(
-        &mut editor,
+        &molecule,
         &scattered_family(bare.atom_count() - 1, 0),
         Default::default(),
     )
@@ -283,7 +287,7 @@ fn stating_is_transactional_on_mismatched_positions() {
         !matches!(error, StereoError::CouldNotCreateElement(_)),
         "{error:?}"
     );
-    assert_eq!(editor, before);
+    assert_eq!(molecule, before);
 }
 
 #[test]
@@ -356,9 +360,9 @@ fn coordinate_stereo_skips_overcoordinated_double_bond_endpoints() {
         Point3::new(1.0, 0.0, 0.0),
         Point3::new(1.0, -1.0, 0.0),
     ]);
-    let mut editor = molecule.edit();
-    materialize_coordinate_stereo(&mut editor, &placed, Default::default()).unwrap();
-    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
+    let (materialized, _, _) =
+        materialize_coordinate_stereo(&molecule, &placed, Default::default()).unwrap();
+    assert_eq!(materialized.stereo_elements().count(), 0);
 }
 
 #[test]

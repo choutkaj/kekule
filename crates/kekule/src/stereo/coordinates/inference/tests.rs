@@ -50,9 +50,8 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
         other => panic!("expected tetrahedral stereo, found {other:?}"),
     }
 
-    let mut mol = mol.into_editor();
-    let report = stereo_api::coordinates::materialize_coordinate_stereo(
-        &mut mol,
+    let (mol, _, report) = stereo_api::coordinates::materialize_coordinate_stereo(
+        &mol,
         &positions,
         Default::default(),
     )
@@ -62,57 +61,6 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
         .stereo_element(report.created_elements[0])
         .expect("created stereo element");
     assert_eq!(element, proposed);
-}
-
-#[test]
-fn coordinate_stereo_resolves_tombstoned_atom_ids_to_dense_positions() {
-    let mut molecule = crate::topology::TopologyEditor::new();
-    let tombstone = molecule
-        .add_atom(carbon())
-        .expect("atom identifier capacity");
-    let center = molecule
-        .add_atom(carbon())
-        .expect("atom identifier capacity");
-    let carriers = ["F", "Cl", "Br", "I"]
-        .into_iter()
-        .map(element_atom)
-        .map(|atom| molecule.add_atom(atom).expect("atom identifier capacity"))
-        .collect::<Vec<_>>();
-    for carrier in &carriers {
-        molecule
-            .add_bond(center, *carrier, BondOrder::Single)
-            .expect("tetrahedral carrier bond");
-    }
-    molecule.delete_atom(tombstone).expect("isolated tombstone");
-    assert_eq!(center, AtomIndex::new(1));
-    assert_eq!(molecule.atom_count(), 5);
-
-    let positions = test_positions(vec![
-        Point3::new(0.0, 0.0, 0.0),
-        Point3::new(1.0, 1.0, 1.0),
-        Point3::new(1.0, -1.0, -1.0),
-        Point3::new(-1.0, 1.0, -1.0),
-        Point3::new(-1.0, -1.0, 1.0),
-    ]);
-    let report = stereo_api::coordinates::materialize_coordinate_stereo(
-        &mut molecule,
-        &positions,
-        Default::default(),
-    )
-    .expect("dense positions should resolve through non-contiguous atom IDs");
-
-    assert_eq!(report.created_elements.len(), 1);
-    assert!(matches!(
-        &molecule.stereo_element(report.created_elements[0]).unwrap().kind,
-        StereoElementKind::Tetrahedral(stereo)
-            if stereo.center == center
-                && stereo.carriers.to_vec()
-                    == carriers
-                        .iter()
-                        .copied()
-                        .map(StereoCarrier::Atom)
-                        .collect::<Vec<_>>()
-    ));
 }
 
 #[test]
@@ -160,8 +108,8 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_double_bond_stereo(
         other => panic!("expected double-bond stereo, found {other:?}"),
     }
 
-    let report = stereo_api::coordinates::materialize_coordinate_stereo(
-        &mut mol,
+    let (mol, _, report) = stereo_api::coordinates::materialize_coordinate_stereo(
+        &mol.snapshot().0,
         &positions,
         Default::default(),
     )
@@ -253,8 +201,8 @@ fn coordinate_stereo_does_not_duplicate_existing_represented_stereo() {
     )
     .expect("represented stereo should make coordinate inference a no-op");
     assert!(inferred.elements.is_empty());
-    let report = stereo_api::coordinates::materialize_coordinate_stereo(
-        &mut mol,
+    let (mol, _, report) = stereo_api::coordinates::materialize_coordinate_stereo(
+        &mol.snapshot().0,
         &positions,
         Default::default(),
     )
@@ -279,11 +227,12 @@ fn coordinate_stereo_materialization_is_transactional_on_invalid_representation(
             orientation: Some(TetrahedralOrientation::Clockwise),
         })),
     );
+    let mol = mol.into_unchecked();
     let before = mol.clone();
 
     let positions = crate::structure::Positions::zeros(mol.atom_count());
     let error = stereo_api::coordinates::materialize_coordinate_stereo(
-        &mut mol,
+        &mol,
         &positions,
         Default::default(),
     )
@@ -394,27 +343,25 @@ fn coordinate_stereo_reports_asserted_configurations_the_coordinates_contradict(
     let axis_options =
         stereo_api::coordinates::CoordinateStereoOptions::default().with_infer_axes(true);
 
-    for (label, mut molecule, positions, options) in [
+    for (label, molecule, positions, options) in [
         (
             "tetrahedral",
-            tetrahedral,
+            tetrahedral.snapshot().0,
             tetrahedral_positions,
             stereo_api::coordinates::CoordinateStereoOptions::default(),
         ),
         (
             "double bond",
-            double_bond,
+            double_bond.snapshot().0,
             double_bond_positions,
             stereo_api::coordinates::CoordinateStereoOptions::default(),
         ),
-        ("axis", axis.into_editor(), axis_positions, axis_options),
+        ("axis", axis, axis_positions, axis_options),
     ] {
-        let report = stereo_api::coordinates::materialize_coordinate_stereo(
-            &mut molecule,
-            &positions,
-            options,
-        )
-        .unwrap();
+        let (molecule, _, report) =
+            stereo_api::coordinates::materialize_coordinate_stereo(&molecule, &positions, options)
+                .unwrap();
+        let mut molecule = molecule.into_editor();
         assert_eq!(report.disagreements, [], "{label}");
         let [id] = report.created_elements[..] else {
             panic!("{label}: expected one materialized element, got {report:?}");

@@ -54,9 +54,7 @@ fn exercise(molecule: &Topology) {
         let _ = kekule::smiles::write(perceived, SmilesWriteOptions::isomeric());
         let _ = kekule::smiles::write(perceived, SmilesWriteOptions::canonical());
     }
-    let mut editor = molecule.clone().into_editor();
-    let _ = cleanup::cleanup_stereo(&mut editor, StereoSearchOptions::default());
-    let _ = editor.finish();
+    let _ = cleanup::cleanup_stereo(molecule, StereoSearchOptions::default());
 }
 
 /// Sends a restored topology through perception and an editor round trip.

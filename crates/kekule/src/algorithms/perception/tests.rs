@@ -140,15 +140,13 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
     assert_eq!(inferred.elements.len(), 1);
     assert_eq!(molecule.stereo_elements().count(), 0);
 
-    let mut editor = molecule.edit();
-    let materialized = stereo_api::coordinates::materialize_coordinate_stereo(
-        &mut editor,
+    let (molecule, _, materialized) = stereo_api::coordinates::materialize_coordinate_stereo(
+        &molecule,
         &positions,
         Default::default(),
     )
     .expect("explicit coordinate materialization should succeed");
     assert_eq!(materialized.created_elements.len(), 1);
-    let molecule = editor.finish().expect("materialized molecule publishes").0;
     assert_eq!(molecule.stereo_elements().count(), 1);
 }
 

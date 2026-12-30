@@ -3,15 +3,17 @@
 //! together, and the foci the molecule leaves unasserted take the
 //! configurations the coordinates give.
 use super::{
-    infer_coordinate_stereo, materialize_coordinate_stereo, CoordinateStereoOptions, DraftIndices,
+    add_inferred, infer_coordinate_stereo, publish_stereo_edit, CoordinateStereoOptions,
     MoleculePositions, StereoError,
 };
 use crate::algorithms::coordinates_contradict;
 use crate::molecule::*;
 use crate::structure::Positions;
-use crate::topology::TopologyEditor;
+use crate::topology::{EditMap, Topology};
 
-/// What [`state_coordinate_stereo`] changed, by draft ID.
+/// What [`state_coordinate_stereo`] changed: inverted elements and
+/// contradicted groups by their IDs in the source molecule, created elements
+/// by their IDs in the new topology.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoordinateStereoStatement {
     pub(crate) inverted_elements: Vec<StereoElementId>,
@@ -31,6 +33,9 @@ impl CoordinateStereoStatement {
     /// The elements added, ungrouped and so absolute, for the centers,
     /// double bonds, cumulenes and (when enabled) axes the molecule left
     /// unasserted and the coordinates define, in creation order.
+    ///
+    /// [`materialize_coordinate_stereo`](super::materialize_coordinate_stereo)
+    /// documents which of them the new topology keeps.
     pub fn created_elements(&self) -> &[StereoElementId] {
         &self.created_elements
     }
@@ -44,7 +49,8 @@ impl CoordinateStereoStatement {
     }
 }
 
-/// Restates the represented stereo of `editor` as the coordinates show it,
+/// Restates the represented stereo of `molecule` as the coordinates show it,
+/// in a new topology returned with its [`EditMap`] from `molecule`,
 /// keeping every assertion and enhanced stereo group:
 ///
 /// - A specified element the coordinates contradict is inverted when it is
@@ -56,27 +62,27 @@ impl CoordinateStereoStatement {
 ///   and agree with others, the coordinates show another relationship; the
 ///   group stays as stored and is listed in
 ///   [`CoordinateStereoStatement::contradicted_groups`].
-/// - Then, as [`materialize_coordinate_stereo`] does, each focus the
+/// - Then, as
+///   [`materialize_coordinate_stereo`](super::materialize_coordinate_stereo)
+///   does, each focus the
 ///   molecule leaves unasserted and the coordinates define gets an
 ///   ungrouped, absolute element.
 ///
 /// Unknown configurations, and configurations the coordinates leave
 /// undefined (flat or degenerate geometry), stay as stored.
 ///
-/// `positions` must be dense and follow the edited molecule's atom iteration
-/// order. The operation is transactional: on failure the editor is
-/// unchanged.
+/// `positions` must be dense and follow `molecule`'s atom iteration order.
 ///
 /// # Errors
 ///
 /// The errors of [`infer_coordinate_stereo`] and
-/// [`materialize_coordinate_stereo`].
+/// [`materialize_coordinate_stereo`](super::materialize_coordinate_stereo).
 pub fn state_coordinate_stereo(
-    editor: &mut TopologyEditor,
+    molecule: &Topology,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<CoordinateStereoStatement, StereoError> {
-    let (snapshot, draft) = DraftIndices::of(editor);
+) -> Result<(Topology, EditMap, CoordinateStereoStatement), StereoError> {
+    let snapshot = molecule;
     // Validates the molecule and the positions.
     let inferred = infer_coordinate_stereo(&snapshot, positions, options)?;
     let source = MoleculePositions::new(&snapshot, positions);
@@ -118,18 +124,14 @@ pub fn state_coordinate_stereo(
                     .stereo_element(*member)
                     .is_some_and(|element| inverted_kind(&element.kind).is_some())
             })),
-            _ => contradicted_groups.push(draft.group(group_id)),
+            _ => contradicted_groups.push(group_id),
         }
     }
     inverted.sort_unstable();
     inverted.dedup();
 
-    let mut staged = editor.clone();
-    let inverted_elements = inverted
-        .into_iter()
-        .map(|id| draft.element(id))
-        .collect::<Vec<_>>();
-    for &id in &inverted_elements {
+    let mut staged = molecule.edit();
+    for &id in &inverted {
         let mut element = staged
             .stereo_element(id)
             .expect("a live stereo element")
@@ -139,13 +141,22 @@ pub fn state_coordinate_stereo(
             .replace_stereo_element(id, element)
             .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))?;
     }
-    let report = materialize_coordinate_stereo(&mut staged, positions, options)?;
-    *editor = staged;
-    Ok(CoordinateStereoStatement {
-        inverted_elements,
-        created_elements: report.created_elements,
-        contradicted_groups,
-    })
+    // The inverted configurations decide which configurations the others
+    // fix, so the new foci are inferred for the restated molecule.
+    let (restated, _) = staged.snapshot();
+    let inferred = infer_coordinate_stereo(&restated, positions, options)?;
+    let created_elements = add_inferred(&mut staged, inferred.elements)?;
+    staged.validate_stereo()?;
+    let (published, map, ids) = publish_stereo_edit(staged)?;
+    Ok((
+        published,
+        map,
+        CoordinateStereoStatement {
+            inverted_elements: inverted,
+            created_elements: created_elements.into_iter().filter_map(ids).collect(),
+            contradicted_groups,
+        },
+    ))
 }
 
 /// `kind` with the opposite configuration; `None` when it has none.

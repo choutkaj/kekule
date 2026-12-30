@@ -674,13 +674,10 @@ fn a_molecule_is_inferred_without_change_and_assigned_in_place() {
         1
     );
 
-    let mut editor = molecule.edit();
-    let assigned = assign_bond_orders(&mut editor, positions, &options).unwrap();
+    let (assigned_molecule, _, assigned) =
+        assign_bond_orders(&molecule, positions, &options).unwrap();
     assert_eq!(assigned, inferred);
-    assert_eq!(
-        canonical(&editor.finish().unwrap().0),
-        canonical_smiles("CC(C)=O")
-    );
+    assert_eq!(canonical(&assigned_molecule), canonical_smiles("CC(C)=O"));
 }
 
 #[test]
@@ -690,21 +687,20 @@ fn molecule_assignment_fails_without_changing_the_draft() {
     let molecule = structure.topology().clone();
     let positions = structure.positions();
     let options = BondOrderOptions::default();
-    let mut editor = molecule.edit();
-    let before = editor.clone();
+    let before = molecule.clone();
 
     let short = support::positions(vec![Point3::new(0.0, 0.0, 0.0)]);
-    let error = assign_bond_orders(&mut editor, &short, &options).unwrap_err();
+    let error = assign_bond_orders(&molecule, &short, &options).unwrap_err();
     assert!(matches!(error, BondOrderError::PositionCountMismatch(_)));
 
     let error =
-        assign_bond_orders(&mut editor, positions, &options.with_max_search_states(4)).unwrap_err();
+        assign_bond_orders(&molecule, positions, &options.with_max_search_states(4)).unwrap_err();
     assert!(matches!(error, BondOrderError::SearchLimit(_)), "{error:?}");
     assert_eq!(
         error.to_string(),
         "Bond order assignment exceeds its search limit. Raise the limit."
     );
-    assert_eq!(editor, before);
+    assert_eq!(molecule, before);
 
     // The same limit fails interpretation.
     let error = xyz::parse_str(&case("coronene").with_hydrogens(), Default::default())
@@ -734,11 +730,11 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
     let (structure, _) = interpret(&frame(&atoms), Default::default());
 
     let positions = structure.positions();
-    let mut editor = structure.topology().edit();
-    let ids = editor.atom_ids().collect::<Vec<_>>();
+    let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     let options = BondOrderOptions::default();
-    let assignment =
-        assign_listed_bond_orders(&mut editor, positions, &ids[first..], &options).unwrap();
+    let (assigned, _, assignment) =
+        assign_listed_bond_orders(structure.topology(), positions, &ids[first..], &options)
+            .unwrap();
     assert_eq!(assignment.atoms().len(), 3);
     assert_eq!(
         assignment
@@ -750,34 +746,35 @@ fn a_structure_draft_is_assigned_for_the_listed_atoms_alone() {
     );
     // The acetone keeps its single bonds.
     assert_eq!(
-        editor
+        assigned
             .bonds()
             .filter(|(_, bond)| bond.order() != BondOrder::Single)
             .count(),
         1
     );
 
-    let mut all = structure.topology().edit();
-    let ids = all.atom_ids().collect::<Vec<_>>();
-    assign_listed_bond_orders(&mut all, positions, &ids, &options).unwrap();
-    let (topology, map) = all.finish().unwrap();
+    let (topology, map, _) =
+        assign_listed_bond_orders(structure.topology(), positions, &ids, &options).unwrap();
     assert_eq!(
         molecules(&structure.edited(topology, &map, &[]).unwrap()),
         canonical_set(&["CC#N", "CC(C)=O"])
     );
 
-    // An atom listed twice is refused, and the draft is unchanged.
-    let mut editor = structure.topology().edit();
-    let ids = editor.atom_ids().collect::<Vec<_>>();
-    let error =
-        assign_listed_bond_orders(&mut editor, positions, &[ids[0], ids[1], ids[0]], &options)
-            .unwrap_err();
+    // An atom listed twice is refused, and the topology is unchanged.
+    let error = assign_listed_bond_orders(
+        structure.topology(),
+        positions,
+        &[ids[0], ids[1], ids[0]],
+        &options,
+    )
+    .unwrap_err();
     assert_eq!(error, BondOrderError::InvalidAtom { index: 2 });
     assert_eq!(
         error.to_string(),
         "Listed atom 3 is not in the topology, or is listed twice."
     );
-    assert!(editor
+    assert!(structure
+        .topology()
         .bonds()
         .all(|(_, bond)| bond.order() == BondOrder::Single));
 }
@@ -789,7 +786,7 @@ fn bonds_to_atoms_out_of_scope_keep_their_order_and_count_as_valence() {
     // stay single and the carbonyl is found.
     let amide = case("n_methylacetamide");
     let (structure, _) = interpret(&amide.without_hydrogens(), Default::default());
-    let mut editor = structure.topology().edit();
+    let editor = structure.topology();
     let listed = editor
         .atoms()
         .filter(|(id, atom)| {
@@ -801,8 +798,8 @@ fn bonds_to_atoms_out_of_scope_keep_their_order_and_count_as_valence() {
         .map(|(id, _)| id)
         .collect::<Vec<_>>();
     assert_eq!(listed.len(), 2);
-    let assignment = assign_listed_bond_orders(
-        &mut editor,
+    let (_, _, assignment) = assign_listed_bond_orders(
+        editor,
         structure.positions(),
         &listed,
         &BondOrderOptions::default(),
@@ -1182,14 +1179,14 @@ fn read_residue(excerpt: &str, sequence_id: &str, options: BondOrderOptions) -> 
             }
         }
     }
-    let mut editor = topology.edit();
+    let editor = &topology;
     let name = |atom| {
         let found = atoms.iter().find(|(id, _)| *id == atom);
         found.map_or_else(|| "?".to_owned(), |(_, name)| name.clone())
     };
     let ids = atoms.iter().map(|(id, _)| *id).collect::<Vec<_>>();
-    let assignment =
-        assign_listed_bond_orders(&mut editor, structure.positions(), &ids, &options).unwrap();
+    let (_, _, assignment) =
+        assign_listed_bond_orders(editor, structure.positions(), &ids, &options).unwrap();
     assert_eq!(assignment.unresolved_atoms().count(), 0);
     let mut charged = Vec::new();
     let mut implicit = Vec::new();

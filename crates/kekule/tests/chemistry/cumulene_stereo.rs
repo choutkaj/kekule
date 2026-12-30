@@ -268,11 +268,12 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         (Point3::new(2.0, -1.1, 0.0), None),
         (Point3::new(2.0, -1.1, 1.0e-4), None),
     ] {
-        let mut editor = read_smiles("CC=C=CC").unwrap().edit();
-        let statement =
-            state_coordinate_stereo(&mut editor, &pentadiene_positions(c5), Default::default())
-                .unwrap();
-        let (stated, _) = editor.finish().unwrap();
+        let (stated, _, statement) = state_coordinate_stereo(
+            &read_smiles("CC=C=CC").unwrap(),
+            &pentadiene_positions(c5),
+            Default::default(),
+        )
+        .unwrap();
         match expected {
             Some(expected) => {
                 assert_eq!(statement.created_elements().len(), 1, "{c5:?}");
@@ -282,18 +283,14 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         }
     }
     // A stored configuration the coordinates contradict is inverted.
-    let mut editor = read_smiles("CC=[C@]=CC").unwrap().edit();
-    let statement = state_coordinate_stereo(
-        &mut editor,
+    let (stated, _, statement) = state_coordinate_stereo(
+        &read_smiles("CC=[C@]=CC").unwrap(),
         &pentadiene_positions(Point3::new(2.0, 0.0, 1.1)),
         Default::default(),
     )
     .unwrap();
     assert_eq!(statement.inverted_elements().len(), 1);
-    assert_eq!(
-        canonical(&editor.finish().unwrap().0),
-        canonical(&molecule("CC=[C@@]=CC"))
-    );
+    assert_eq!(canonical(&stated), canonical(&molecule("CC=[C@@]=CC")));
 }
 
 #[test]
@@ -309,9 +306,12 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         ])
     };
     for (c6_y, expected) in [(1.1, Some(r"C/C=C=C=C\C")), (-1.1, Some("C/C=C=C=C/C"))] {
-        let mut editor = read_smiles("CC=C=C=CC").unwrap().edit();
-        state_coordinate_stereo(&mut editor, &positions(c6_y), Default::default()).unwrap();
-        let (stated, _) = editor.finish().unwrap();
+        let (stated, _, _) = state_coordinate_stereo(
+            &read_smiles("CC=C=C=CC").unwrap(),
+            &positions(c6_y),
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(
             canonical(&stated),
             canonical(&molecule(expected.unwrap())),
@@ -319,13 +319,14 @@ fn coordinates_read_odd_cumulenes_and_skip_near_linear_ends() {
         );
     }
     // A carrier along the axis gives nothing.
-    let mut editor = read_smiles("CC=C=C=CC").unwrap().edit();
+    let molecule = read_smiles("CC=C=C=CC").unwrap();
     let mut points = (0..6)
         .map(|index| Point3::new(1.3 * index as f64, 0.0, 0.0))
         .collect::<Vec<_>>();
     points[5] = Point3::new(7.8, 1.0e-4, 0.0);
-    state_coordinate_stereo(&mut editor, &test_positions(points), Default::default()).unwrap();
-    assert_eq!(editor.finish().unwrap().0.stereo_elements().count(), 0);
+    let (stated, _, _) =
+        state_coordinate_stereo(&molecule, &test_positions(points), Default::default()).unwrap();
+    assert_eq!(stated.stereo_elements().count(), 0);
 }
 
 #[test]
@@ -387,9 +388,8 @@ fn edits_that_break_the_chain_or_equalize_an_end_prune_the_stereo() {
 fn a_structure_takes_allene_stereo_stated_from_its_coordinates() {
     let positions = pentadiene_positions(Point3::new(2.0, 0.0, 1.1));
     let structure = Structure::new(read_smiles("CC=C=CC").unwrap(), positions.clone()).unwrap();
-    let mut editor = structure.topology().edit();
-    state_coordinate_stereo(&mut editor, &positions, Default::default()).unwrap();
-    let (stated, map) = editor.finish().unwrap();
+    let (stated, map, _) =
+        state_coordinate_stereo(structure.topology(), &positions, Default::default()).unwrap();
     let edited = structure.edited(stated, &map, &[]).unwrap();
     assert_eq!(edited.positions(), structure.positions());
     let molecule = edited.topology();

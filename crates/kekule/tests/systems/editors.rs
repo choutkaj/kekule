@@ -1452,9 +1452,8 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
         .collect::<Vec<_>>();
     let positions = Positions::from_angstrom(points.clone()).unwrap();
     // The molecule alone, restated.
-    let mut lone = molecule.edit();
-    let statement = state_coordinate_stereo(&mut lone, &positions, Default::default()).unwrap();
-    let (stated, _) = lone.finish().unwrap();
+    let (stated, _, statement) =
+        state_coordinate_stereo(&molecule, &positions, Default::default()).unwrap();
     let groups = groups_of(&stated);
     let [(kind, members)] = &groups[..] else {
         panic!("expected the AND group, got {groups:?}");
@@ -1476,11 +1475,18 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
         Positions::from_angstrom([points.clone(), points].concat()).unwrap(),
     )
     .unwrap();
-    let mut editor = original.topology().edit();
-    state_coordinate_stereo(&mut editor, original.positions(), Default::default()).unwrap();
+    let (once, first, _) = state_coordinate_stereo(
+        original.topology(),
+        original.positions(),
+        Default::default(),
+    )
+    .unwrap();
     // Restating again changes nothing.
-    state_coordinate_stereo(&mut editor, original.positions(), Default::default()).unwrap();
-    let (result, map) = edited(&original, editor, &[]);
+    let (twice, second, _) =
+        state_coordinate_stereo(&once, original.positions(), Default::default()).unwrap();
+    assert!(first.is_identity());
+    assert!(second.is_identity());
+    let (result, map) = edited(&original, twice.into_editor(), &[]);
     for molecule in result.topology().molecules() {
         assert_eq!(molecule.to_topology().0, stated);
     }

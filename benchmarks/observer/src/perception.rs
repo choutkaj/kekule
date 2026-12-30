@@ -431,11 +431,12 @@ fn assign(
     }
     let positions = Positions::from_angstrom(points).map_err(|error| format!("build: {error}"))?;
     let options = BondOrderOptions::default().with_total_charge(total_charge);
+    let (molecule, _) = editor.finish().map_err(|error| format!("build: {error}"))?;
     let started = Instant::now();
-    let assigned = assign_bond_orders(&mut editor, &positions, &options);
+    let assigned = assign_bond_orders(&molecule, &positions, &options);
     let seconds = (started.elapsed().as_secs_f64() * 1.0e6).round() / 1.0e6;
-    let assignment = match assigned {
-        Ok(assignment) => assignment,
+    let (assigned, assignment) = match assigned {
+        Ok((assigned, _, assignment)) => (assigned, assignment),
         Err(BondOrderError::SearchLimit(_)) => {
             return Ok(json!({"limit": true, "seconds": seconds}));
         }
@@ -478,7 +479,7 @@ fn assign(
             continue;
         }
         let order = bond_ids[index]
-            .and_then(|id| editor.bond(id))
+            .and_then(|id| assigned.bond(id))
             .map_or(0, |bond| bond.order().valence());
         orders.push(order);
     }

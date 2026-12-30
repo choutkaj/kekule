@@ -257,16 +257,14 @@ fn cip_skips_axis_with_equivalent_endpoint_ligands_as_nonstereogenic() {
 #[test]
 fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
     let (molecule, positions, _axis) = coordinate_axis_graph(true);
-    let mut mol = molecule.edit();
-    let materialization_report = stereo_api::coordinates::materialize_coordinate_stereo(
-        &mut mol,
+    let (mol, _, materialization_report) = stereo_api::coordinates::materialize_coordinate_stereo(
+        &molecule,
         &positions,
         CoordinateStereoOptions::default().with_infer_axes(true),
     )
     .expect("coordinate axis materialization");
     assert_eq!(materialization_report.created_elements.len(), 1);
 
-    let mol = mol.finish().expect("materialized molecule publishes").0;
     let mut perception = perceive_hydrogens(&mol);
 
     let report = assign_cip(&mol, &mut perception);

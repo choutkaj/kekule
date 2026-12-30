@@ -12,7 +12,7 @@ use crate::failure::{Countable, LengthMismatch};
 use crate::math::Point3;
 use crate::molecule::*;
 use crate::structure::Positions;
-use crate::topology::{Topology, TopologyEditor};
+use crate::topology::{EditMap, Topology, TopologyEditor};
 
 mod stated;
 pub use stated::{state_coordinate_stereo, CoordinateStereoStatement};
@@ -69,13 +69,15 @@ pub struct CoordinateStereoMaterializationReport {
 }
 
 impl CoordinateStereoMaterializationReport {
-    /// The stereo elements added to the editor, in creation order.
+    /// The stereo elements added, by their IDs in the new topology, in
+    /// creation order.
     pub fn created_elements(&self) -> &[StereoElementId] {
         &self.created_elements
     }
 
-    /// Existing elements the coordinates contradict; materialization leaves
-    /// them unchanged. See [`CoordinateStereoResult::disagreements`].
+    /// Existing elements the coordinates contradict, by their IDs in the
+    /// source molecule; materialization leaves them unchanged. See
+    /// [`CoordinateStereoResult::disagreements`].
     pub fn disagreements(&self) -> &[StereoElementId] {
         &self.disagreements
     }
@@ -177,113 +179,93 @@ fn without_dependent_configurations(
         .collect()
 }
 
-/// Materializes inferred coordinate stereo as represented chemistry.
+/// Materializes inferred coordinate stereo as represented chemistry: a new
+/// topology with the stereo, its [`EditMap`] from `molecule`, and what was
+/// added.
 ///
 /// Adds elements only for unasserted foci; asserted stereo, including
 /// configurations the coordinates contradict, is left unchanged and the
-/// contradictions are reported. See [`infer_coordinate_stereo`].
+/// contradictions are reported. See [`infer_coordinate_stereo`]. The new
+/// topology is finished as [`TopologyEditor::finish`] finishes any edit, so
+/// it keeps no added element that publication prunes as ineligible.
 ///
 /// `options` selects whether axes are inferred, as for
 /// [`infer_coordinate_stereo`].
 ///
-/// `positions` must be dense and follow the edited molecule's atom iteration
-/// order. The operation is transactional: on failure the editor is unchanged.
+/// `positions` must be dense and follow `molecule`'s atom iteration order.
 ///
 /// # Errors
 ///
 /// The errors of [`infer_coordinate_stereo`];
-/// [`StereoError::CouldNotCreateElement`] when the editor rejects an
-/// inferred element; and [`StereoError::InvalidStereo`] when the
-/// result fails stereo validation.
+/// [`StereoError::CouldNotCreateElement`] when an inferred element cannot be
+/// added; [`StereoError::InvalidStereo`] when the result fails stereo
+/// validation; and [`StereoError::CouldNotFinish`] when the topology with
+/// it cannot be finished.
 pub fn materialize_coordinate_stereo(
-    editor: &mut TopologyEditor,
+    molecule: &Topology,
     positions: &Positions,
     options: CoordinateStereoOptions,
-) -> Result<CoordinateStereoMaterializationReport, StereoError> {
-    let (snapshot, draft) = DraftIndices::of(editor);
-    let inferred = infer_coordinate_stereo(&snapshot, positions, options)?;
-    let mut staged = editor.clone();
-    let mut created_elements = Vec::with_capacity(inferred.elements.len());
-    for mut element in inferred.elements {
-        element.map_references(
-            |atom| draft.atoms[atom.index()],
-            |bond| draft.bonds[bond.index()],
-        );
-        let id = staged
-            .add_stereo_element(element)
-            .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))?;
-        created_elements.push(id);
-    }
-    staged.validate_stereo()?;
-    *editor = staged;
-    Ok(CoordinateStereoMaterializationReport {
-        created_elements,
-        disagreements: inferred
-            .disagreements
-            .into_iter()
-            .map(|id| draft.element(id))
-            .collect(),
-    })
+) -> Result<(Topology, EditMap, CoordinateStereoMaterializationReport), StereoError> {
+    let inferred = infer_coordinate_stereo(molecule, positions, options)?;
+    let mut editor = molecule.edit();
+    let created_elements = add_inferred(&mut editor, inferred.elements)?;
+    editor.validate_stereo()?;
+    let (published, map, ids) = publish_stereo_edit(editor)?;
+    Ok((
+        published,
+        map,
+        CoordinateStereoMaterializationReport {
+            created_elements: created_elements.into_iter().filter_map(&ids).collect(),
+            disagreements: inferred.disagreements,
+        },
+    ))
 }
 
-/// The draft indices of the atoms, bonds, stereo elements, and stereo groups
-/// of an editor's dense snapshot.
-pub(super) struct DraftIndices {
-    atoms: Vec<AtomIndex>,
-    bonds: Vec<BondIndex>,
-    elements: BTreeMap<StereoElementId, StereoElementId>,
-    groups: BTreeMap<StereoGroupId, StereoGroupId>,
+/// Adds inferred stereo elements to `editor`, returning their IDs.
+fn add_inferred(
+    editor: &mut TopologyEditor,
+    elements: Vec<StereoElement>,
+) -> Result<Vec<StereoElementId>, StereoError> {
+    elements
+        .into_iter()
+        .map(|element| {
+            editor
+                .add_stereo_element(element)
+                .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))
+        })
+        .collect()
 }
 
-impl DraftIndices {
-    /// The dense snapshot of `editor` and the draft indices of its parts.
-    pub(super) fn of(editor: &TopologyEditor) -> (Topology, Self) {
-        let (snapshot, map) = editor.snapshot();
-        let bonds = (map.bonds().iter().enumerate())
-            .filter(|(_, new)| new.is_some())
-            .map(|(old, _)| BondIndex::new(old as u32))
-            .collect();
-        let pairs = mapped_stereo_elements(editor.stereo_elements(), &map, &snapshot);
-        let groups = pairs
-            .iter()
-            .filter_map(|&(draft, dense)| {
-                let draft = editor.stereo_element(draft)?.group?;
-                let dense = snapshot.stereo_element(dense)?.group?;
-                Some((dense, draft))
-            })
-            .collect();
-        let elements = pairs
-            .into_iter()
-            .map(|(draft, dense)| (dense, draft))
-            .collect();
-        let indices = Self {
-            atoms: map
-                .inverse_atoms()
-                .into_iter()
-                .map(|atom| atom.expect("every published atom has a draft atom"))
-                .collect(),
-            bonds,
-            elements,
-            groups,
-        };
-        (snapshot, indices)
-    }
-
-    /// The draft element of a snapshot element.
-    pub(super) fn element(&self, dense: StereoElementId) -> StereoElementId {
-        *self
-            .elements
-            .get(&dense)
-            .expect("a snapshot element comes from a draft element")
-    }
-
-    /// The draft group of a snapshot group.
-    pub(super) fn group(&self, dense: StereoGroupId) -> StereoGroupId {
-        *self
-            .groups
-            .get(&dense)
-            .expect("a snapshot group comes from a draft group")
-    }
+/// Finishes an editor whose edit changed only stereo, with the published ID
+/// of each of its stereo elements that publication keeps.
+///
+/// Publication keeps atoms and bonds and keeps the order of the stereo
+/// elements it keeps, so it can renumber only past an element it prunes.
+pub(super) fn publish_stereo_edit(
+    editor: TopologyEditor,
+) -> Result<
+    (
+        Topology,
+        EditMap,
+        impl Fn(StereoElementId) -> Option<StereoElementId>,
+    ),
+    StereoError,
+> {
+    let before = editor
+        .stereo_elements()
+        .map(|(id, element)| (id, element.clone()))
+        .collect::<Vec<_>>();
+    let (published, map) = editor
+        .publish()
+        .map_err(|error| StereoError::CouldNotFinish(Box::new(error)))?;
+    let ids = mapped_stereo_elements(
+        before.iter().map(|(id, element)| (*id, element)),
+        &map,
+        &published,
+    )
+    .into_iter()
+    .collect::<BTreeMap<_, _>>();
+    Ok((published, map, move |id| ids.get(&id).copied()))
 }
 
 struct MoleculePositions<'a> {
