@@ -5,17 +5,12 @@
 //! insertion code, which a `TER` record also ends; a number that recurs after
 //! other residues or a `TER` record names a new residue, as when numbering
 //! wraps around or a segment restarts it. Without entity records, a chain's
-//! polymer is read from its `TER` records, and its residues' order gives
-//! polymer adjacency. A residue of `HETATM` records in a run a `TER` record
-//! ends is polymer when its template is a polymer one or it has a linking
-//! atom (`N`, `C`, `P`, `O3'`, or `O3*`). Without `TER`, it is polymer when
-//! its template is a polymer one or one of its linking atoms lies within
-//! bonding distance of one of a neighbour's, as for a capping group or a
-//! 5'-terminal nucleotide triphosphate, so a ligand listed between two
-//! residues does not separate them. Such residues bonded to the first or last
-//! `ATOM` residue extend the polymer. The polymer residues of a chain whose
-//! `SEQRES` sequence places them take their places in it as label sequence
-//! numbers. Only such a sequence says which residues a polymer lacks.
+//! polymer is read from its `TER` records and linking atoms
+//! ([`ChainRuns::close_molecule`]), and its residues' order gives polymer
+//! adjacency. The polymer residues of a chain whose `SEQRES` sequence places
+//! them take their places in it as label sequence numbers
+//! ([`align_sequences`]). Only such a sequence says which residues a polymer
+//! lacks.
 use crate::algorithms::within_bonding_distance;
 use crate::cif::structure_error;
 use crate::provenance::EntityKind;
@@ -33,16 +28,15 @@ use super::connections::{
     AuthorConnectionSelector, ConnectionPartnerSelector, DeclaredBond, DeclaredOrder, PartnerSpec,
 };
 use super::connectivity::{load_templates, ConnectivityCatalog};
-use super::crystal::{asymmetric_unit_operations, document_crystal, stated_copy, CopyNames};
+use super::crystal::{document_crystal, stated_copy, CopyNames};
 use super::sequences::sequence_entities;
 use super::structure_set::interpret_models;
 use super::types::{
-    CellOmissionReason, ConnectionResolutionReason, ConnectivityOptions, Finding,
-    StructureInterpretOptions, StructureInterpretation, StructureSetInterpretOptions,
-    StructureSetInterpretation,
+    ConnectivityOptions, Finding, StructureInterpretOptions, StructureInterpretation,
+    StructureSetInterpretOptions, StructureSetInterpretation,
 };
 use super::{
-    interpret_source, stated_cell, AltLocResidue, SourceContent, SourceResidueId,
+    interpret_source, source_cell, AltLocResidue, SourceContent, SourceResidueId,
     UnknownElementPolicy,
 };
 use crate::ccd::{parse_structure_element_symbol, ComponentLinking, TemplateSources};
@@ -139,33 +133,21 @@ fn pdb_source(
     // The crystal's issues follow the cell's, which its operations decide.
     let mut crystal_issues = Vec::new();
     let crystal = document_crystal(document, &mut crystal_issues);
-    let mut space_group = None;
-    let cell = match document.cryst1() {
-        None => None,
+    let (cell, space_group) = match document.cryst1() {
+        None => (None, None),
         Some(record) => {
             let [a, b, c] = record.lengths();
             let [alpha, beta, gamma] = record.angles();
             let space_groups = record.space_group().into_iter().collect::<Vec<_>>();
-            match stated_cell([a, b, c, alpha, beta, gamma], &space_groups) {
-                Ok(Ok(cell)) => match asymmetric_unit_operations(crystal.crystal.as_ref()) {
-                    None => Some(cell),
-                    Some(_) => None,
-                },
-                Ok(Err(reason)) => {
-                    if let CellOmissionReason::SpaceGroup(name) = reason {
-                        space_group = Some(name);
-                    }
-                    None
-                }
-                Err(error) => {
-                    return Err(structure_error(
-                        DiagnosticKind::InvalidValue,
-                        Some(record.location().line()),
-                        "The CRYST1 record is not a valid periodic cell.",
-                    )
-                    .with_source(error))
-                }
-            }
+            let parameters = [a, b, c, alpha, beta, gamma];
+            source_cell(parameters, &space_groups, crystal.crystal.as_ref()).map_err(|error| {
+                structure_error(
+                    DiagnosticKind::InvalidValue,
+                    Some(record.location().line()),
+                    "The CRYST1 record is not a valid periodic cell.",
+                )
+                .with_source(error)
+            })?
         }
     };
     poll(cancellation)?;
@@ -700,8 +682,11 @@ impl ChainRuns {
     /// polymer; otherwise its polymer spans its `ATOM` records and the
     /// residues bonded to their ends. Water and ions are never polymer, nor
     /// a single residue, nor a residue of `HETATM` records without a polymer
-    /// template and, in a run a `TER` record ends, without linking atoms, or
-    /// otherwise without a link to a neighbour.
+    /// template and, in a run a `TER` record ends, without linking atoms
+    /// ([`linking_role`]), or otherwise without a linking atom within bonding
+    /// distance of a neighbour's, as a capping group or a 5'-terminal
+    /// nucleotide triphosphate has. A ligand between two residues does not
+    /// separate them.
     fn close_molecule(
         &mut self,
         asym_id: &str,
@@ -1219,7 +1204,7 @@ fn connection_records(
                 return Err(structure_error(
                     DiagnosticKind::InvalidValue,
                     Some(line),
-                    format!("CONECT record bonds atom {serial} to itself"),
+                    format!("A CONECT record bonds atom {serial} to itself."),
                 ));
             }
             let model = record.model().filter(|_| per_model);
@@ -1306,17 +1291,8 @@ impl ConectGroups {
 }
 
 fn partner(partner: &PdbPartner, atom_name: Option<&str>, copies: &CopyNames) -> PartnerSpec {
-    let copy = match stated_copy(partner.symmetry(), copies) {
-        None => None,
-        Some(Ok(copy)) => Some(copy),
-        Some(Err(())) => {
-            return Err(ConnectionResolutionReason::UnsupportedSymmetry {
-                symmetry: partner.symmetry().unwrap_or_default().to_owned(),
-            });
-        }
-    };
     Ok(ConnectionPartnerSelector {
-        copy,
+        copy: stated_copy(partner.symmetry(), copies)?,
         author: AuthorConnectionSelector {
             asym_id: partner.chain_id().map(String::from),
             component_id: Some(partner.residue_name().to_owned()),

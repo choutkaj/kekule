@@ -10,7 +10,7 @@ use super::super::atom_site::AtomRow;
 use super::super::{Finding, StructureInterpretationReport};
 use super::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
-    AltLocSelectionReason, ResidueAlternativeReason, SourceResidueId,
+    AltLocSelectionReason, KeptAlternative, SourceResidueId,
 };
 use crate::io::residue_bonds::{share_hydrogen_site, HydrogenSite};
 
@@ -429,19 +429,19 @@ pub(in crate::io::macromolecular) fn select_alt_locations(
     }
     for group in grouped {
         poll(cancellation)?;
-        if let Some(reason) = left_out.get(&group[0]) {
+        if let Some(kept) = left_out.get(&group[0]) {
             let residue = &residues[group[0]];
             report.findings.push(Finding::ResidueAlternativeOmitted {
                 residue: residue.id.clone(),
                 component_id: residue.rows[0].comp_id.clone(),
                 alternative: residue.labels.first().cloned().unwrap_or_default(),
-                reason: reason.clone(),
+                kept: kept.clone(),
             });
-            let ResidueAlternativeReason::PlaceTaken {
+            let KeptAlternative {
                 residue: kept,
                 component_id: kept_component_id,
                 alternative: kept_label,
-            } = reason.clone();
+            } = kept.clone();
             report.alternate_locations.push(AltLocDecision {
                 residue: residue.id.clone(),
                 component_id: residue.rows[0].comp_id.clone(),
@@ -634,7 +634,7 @@ fn residue_alternatives_left_out(
     whole: &[bool],
     kept: &[&AtomRow],
     selection: &AltLocSelection,
-) -> BTreeMap<usize, ResidueAlternativeReason> {
+) -> BTreeMap<usize, KeptAlternative> {
     let label = |index: usize| residues[index].labels.first().expect("a labelled residue");
     let near = |a: &AtomRow, b: &AtomRow| {
         a.model_id == b.model_id
@@ -691,12 +691,10 @@ fn residue_alternatives_left_out(
                             pairs.insert((index.min(other_index), index.max(other_index)));
                         }
                         None => {
-                            left_out.entry(index).or_insert_with(|| {
-                                ResidueAlternativeReason::PlaceTaken {
-                                    residue: SourceResidueId::of(other),
-                                    component_id: other.comp_id.clone(),
-                                    alternative: other.alt_id.clone().unwrap_or_default(),
-                                }
+                            left_out.entry(index).or_insert_with(|| KeptAlternative {
+                                residue: SourceResidueId::of(other),
+                                component_id: other.comp_id.clone(),
+                                alternative: other.alt_id.clone().unwrap_or_default(),
                             });
                         }
                     }
@@ -758,7 +756,7 @@ fn residue_alternatives_left_out(
                 .unwrap_or(keeper);
             left_out.insert(
                 index,
-                ResidueAlternativeReason::PlaceTaken {
+                KeptAlternative {
                     residue: residues[partner].id.clone(),
                     component_id: residues[partner].rows[0].comp_id.clone(),
                     alternative: chosen.clone(),

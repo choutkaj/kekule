@@ -13,7 +13,7 @@ use crate::provenance::{
 use crate::sequence::{CodeOrigin, CodeSources, ResidueCode, StatedComponent};
 use crate::topology::Topology;
 
-use super::atom_site::{optional, optional_i32, required, row_error, AtomRow, Field, FieldKey};
+use super::atom_site::{optional, optional_i32, required, required_i32, row_error, AtomRow, Field};
 use crate::cif::{MmcifBlock, MmcifCategory};
 
 /// The polymer entities a block states, with every instance's positions but
@@ -390,18 +390,6 @@ fn position_of(monomers: &[EntityMonomer], number: i32) -> Option<usize> {
     monomers
         .binary_search_by_key(&number, |monomer| monomer.number)
         .ok()
-}
-
-fn required_i32(table: &MmcifCategory<'_>, row: usize, field: Field) -> Result<i32, FormatError> {
-    let text = required(table, row, field)?;
-    text.parse().map_err(|_| {
-        row_error(
-            table,
-            row,
-            DiagnosticKind::InvalidValue,
-            format!("The {} value {text:?} is not a whole number.", field.tag()),
-        )
-    })
 }
 
 /// One polymer entity for each chain of a PDB entry whose `SEQRES`

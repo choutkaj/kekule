@@ -171,13 +171,11 @@ fn assemble(
             .to_owned();
         let atom_identity = provenance_identity(&provenance);
         if atom_identity != shared_atom_identity {
-            return Err(
-                if atom_identity.sorted_atoms() != shared_atom_identity.sorted_atoms() {
-                    inconsistent_atom_set(model_id)
-                } else {
-                    inconsistent_dense_atom_order(model_id)
-                },
-            );
+            return Err(if sorted(&atom_identity) != sorted(&shared_atom_identity) {
+                inconsistent_atom_set(model_id)
+            } else {
+                inconsistent_dense_atom_order(model_id)
+            });
         }
         // Equality compares atoms, bonds, stereo, and hierarchy in order.
         if *shared_topology != *structure.topology() {
@@ -214,36 +212,28 @@ struct ProvenanceAtomIdentity {
     occurrence: Option<usize>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct ProvenanceIdentity {
-    atoms: Vec<ProvenanceAtomIdentity>,
+fn sorted(atoms: &[ProvenanceAtomIdentity]) -> Vec<ProvenanceAtomIdentity> {
+    let mut atoms = atoms.to_vec();
+    atoms.sort_unstable();
+    atoms
 }
 
-impl ProvenanceIdentity {
-    fn sorted_atoms(&self) -> Vec<ProvenanceAtomIdentity> {
-        let mut atoms = self.atoms.clone();
-        atoms.sort_unstable();
-        atoms
-    }
-}
-
-fn provenance_identity(provenance: &StructureProvenance) -> ProvenanceIdentity {
-    ProvenanceIdentity {
-        atoms: provenance
-            .atoms
-            .iter()
-            .flatten()
-            .map(|atom| ProvenanceAtomIdentity {
-                atom_name: atom.atom_name.clone(),
-                component_id: atom.component_id.clone(),
-                asym_id: atom.asym_id.clone(),
-                auth_asym_id: atom.auth_asym_id.clone(),
-                entity_id: atom.entity_id.clone(),
-                label_sequence_id: atom.label_sequence_id,
-                author_sequence_id: atom.author_sequence_id.clone(),
-                insertion_code: atom.insertion_code.clone(),
-                occurrence: atom.occurrence,
-            })
-            .collect(),
-    }
+/// The identity of each atom of `provenance`, in atom order.
+fn provenance_identity(provenance: &StructureProvenance) -> Vec<ProvenanceAtomIdentity> {
+    provenance
+        .atoms
+        .iter()
+        .flatten()
+        .map(|atom| ProvenanceAtomIdentity {
+            atom_name: atom.atom_name.clone(),
+            component_id: atom.component_id.clone(),
+            asym_id: atom.asym_id.clone(),
+            auth_asym_id: atom.auth_asym_id.clone(),
+            entity_id: atom.entity_id.clone(),
+            label_sequence_id: atom.label_sequence_id,
+            author_sequence_id: atom.author_sequence_id.clone(),
+            insertion_code: atom.insertion_code.clone(),
+            occurrence: atom.occurrence,
+        })
+        .collect()
 }

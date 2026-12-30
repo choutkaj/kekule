@@ -4,7 +4,7 @@
 //!
 //! An assembly the source states incompletely, whose operators are not
 //! rotations, or that would take the source's operator uses past 100,000 is
-//! left out of the report with an issue. [`crate::assembly`] builds the
+//! left out with an issue. [`crate::assembly`] builds the
 //! structures they make.
 use std::collections::BTreeMap;
 

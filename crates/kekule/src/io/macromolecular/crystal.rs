@@ -46,7 +46,6 @@ const HEXAGONAL_ANGLE_TOLERANCE: f64 = 0.5;
 
 /// What reading a source's crystal symmetry found.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub(crate) enum CrystalFinding {
     /// No setting has the space-group name the source states, and it lists
     /// no operations, so the structure's provenance has no crystal.
@@ -206,18 +205,10 @@ pub(super) struct StatedSymmetry {
 impl StatedSymmetry {
     /// What an mmCIF block states.
     pub(super) fn of_block(block: &MmcifBlock) -> Result<Self, FormatError> {
-        let mut stated = Self::default();
-        for tag in [
-            "_symmetry.space_group_name_H-M",
-            "_space_group.name_H-M_alt",
-        ] {
-            let category = tag.split_once('.').expect("qualified tag").0;
-            if let Some(table) = block.category(category)? {
-                if let Some(name) = optional(&table, 0, tag) {
-                    stated.names.push(name.to_owned());
-                }
-            }
-        }
+        let mut stated = Self {
+            names: block_space_groups(block)?,
+            ..Self::default()
+        };
         for (category, operation, id) in [
             (
                 "_space_group_symop",
@@ -619,33 +610,61 @@ fn placed_cell(
 }
 
 /// The copy a connection record states for a partner, of the crystal whose
-/// copies `names` name; `None` for the model itself, stated or not, and
-/// `Some(Err)` for text that is no copy or names an operation the source
-/// does not list.
+/// copies `names` name; `None` for the model itself, stated or not. Text
+/// that is no copy or names an operation the source does not list is an
+/// unsupported symmetry.
 pub(super) fn stated_copy(
     symmetry: Option<&str>,
     names: &CopyNames,
-) -> Option<Result<SymmetryCopy, ()>> {
-    let symmetry = symmetry?.trim();
-    if symmetry.is_empty() {
-        return None;
-    }
-    match symmetry
+) -> Result<Option<SymmetryCopy>, ConnectionResolutionReason> {
+    let Some(stated) = symmetry.map(str::trim).filter(|stated| !stated.is_empty()) else {
+        return Ok(None);
+    };
+    match stated
         .parse::<SymmetryCopy>()
         .ok()
-        .map(|copy| names.copy(copy))
+        .and_then(|copy| names.copy(copy))
     {
-        Some(Some(copy)) if copy == names.model() => None,
-        Some(Some(copy)) => Some(Ok(copy)),
-        Some(None) | None => Some(Err(())),
+        Some(copy) if copy == names.model() => Ok(None),
+        Some(copy) => Ok(Some(copy)),
+        None => Err(ConnectionResolutionReason::UnsupportedSymmetry {
+            symmetry: symmetry.unwrap_or_default().to_owned(),
+        }),
     }
 }
 
-/// The number of operations of `crystal` when coordinates under it are an
-/// asymmetric unit, which is no periodic cell: every space group but P 1.
-pub(super) fn asymmetric_unit_operations(crystal: Option<&Crystal>) -> Option<usize> {
-    let operations = crystal?.space_group().operations().len();
-    (operations > 1).then_some(operations)
+/// The `_cell` tags of the lengths a, b, c and the angles alpha, beta, gamma.
+pub(super) const CELL_TAGS: [&str; 6] = [
+    "_cell.length_a",
+    "_cell.length_b",
+    "_cell.length_c",
+    "_cell.angle_alpha",
+    "_cell.angle_beta",
+    "_cell.angle_gamma",
+];
+
+/// A `_cell` length or angle, which a standard uncertainty in parentheses
+/// may follow, as in `54.21(3)`; `None` when it is no finite number.
+pub(super) fn cell_number(text: &str) -> Option<f64> {
+    let number = text.split_once('(').map_or(text, |(number, _)| number);
+    number.parse::<f64>().ok().filter(|value| value.is_finite())
+}
+
+/// The space-group names an mmCIF block states, in the order of preference.
+pub(super) fn block_space_groups(block: &MmcifBlock) -> Result<Vec<String>, FormatError> {
+    let mut names = Vec::new();
+    for tag in [
+        "_symmetry.space_group_name_H-M",
+        "_space_group.name_H-M_alt",
+    ] {
+        let category = tag.split_once('.').expect("qualified tag").0;
+        if let Some(table) = block.category(category)? {
+            if let Some(name) = optional(&table, 0, tag) {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    Ok(names)
 }
 
 /// The crystal an mmCIF block states; `issues` takes what reading it found.
@@ -656,20 +675,7 @@ pub(super) fn block_crystal(
     let Some(table) = block.category("_cell")? else {
         return Ok(SourceCrystal::default());
     };
-    let parameters = [
-        "_cell.length_a",
-        "_cell.length_b",
-        "_cell.length_c",
-        "_cell.angle_alpha",
-        "_cell.angle_beta",
-        "_cell.angle_gamma",
-    ]
-    .map(|tag| {
-        let text = optional(&table, 0, tag)?;
-        // A standard uncertainty may follow in parentheses, as in `54.21(3)`.
-        let number = text.split_once('(').map_or(text, |(number, _)| number);
-        number.parse::<f64>().ok().filter(|value| value.is_finite())
-    });
+    let parameters = CELL_TAGS.map(|tag| optional(&table, 0, tag).and_then(cell_number));
     Ok(stated_crystal(
         parameters,
         &StatedSymmetry::of_block(block)?,

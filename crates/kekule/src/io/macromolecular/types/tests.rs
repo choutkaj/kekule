@@ -94,7 +94,7 @@ fn every_issue() -> Vec<Finding> {
             residue: residue(1291),
             component_id: "SO4".into(),
             alternative: "B".into(),
-            reason: ResidueAlternativeReason::PlaceTaken {
+            kept: KeptAlternative {
                 residue: residue(300),
                 component_id: "BZB".into(),
                 alternative: "A".into(),
@@ -716,7 +716,7 @@ fn issues_read_as_sentences() {
                 residue: residue(1291),
                 component_id: "SO4".into(),
                 alternative: "B".into(),
-                reason: ResidueAlternativeReason::PlaceTaken {
+                kept: KeptAlternative {
                     residue: residue(300),
                     component_id: "BZB".into(),
                     alternative: "A".into(),
