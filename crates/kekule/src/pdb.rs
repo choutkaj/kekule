@@ -26,11 +26,12 @@
 //!
 //! Interpretation keeps coordinate records in source order as atom order,
 //! and [`write()`](crate::pdb::write) emits records in atom order, so an
-//! entry reads back to the same atoms in the same order. Readers group
-//! consecutive records into residues, so a residue whose atoms are not
-//! consecutive fails to write; an edit that appends atoms leaves them so
-//! until [`Topology::in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order)
-//! orders them.
+//! entry reads back to the same atoms in the same order, and residues in the
+//! order of their first atoms. Readers group consecutive records into
+//! residues, so a residue whose atoms are not consecutive fails to write, as
+//! an edit that appends atoms to a residue leaves it;
+//! [`Topology::in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order)
+//! puts the atoms in chain order.
 //!
 //! ```
 //! use kekule::pdb;

@@ -62,7 +62,9 @@ pub fn parse_reader(
 /// gives every bond with its order, though bonds may come back in another
 /// order within a molecule, and residues in the order of their first atoms,
 /// so a residue whose atoms an edit appends reads back after its chain's other
-/// residues. Each partner is selected by label and author
+/// residues;
+/// [`Topology::in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order)
+/// puts the atoms in chain order first. Each partner is selected by label and author
 /// sequence numbers, so that waters of one asym are told apart.
 ///
 /// Metal coordination between residues is no bond of the structure: the

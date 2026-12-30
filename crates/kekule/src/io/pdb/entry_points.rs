@@ -37,7 +37,10 @@ pub fn parse_reader(
 /// chose to omit.
 ///
 /// Records follow atom order, which interpretation keeps, so
-/// interpreting the output gives the same atoms in the same order.
+/// interpreting the output gives the same atoms in the same order, and
+/// residues in the order of their first atoms;
+/// [`Topology::in_hierarchy_order`](crate::topology::Topology::in_hierarchy_order)
+/// puts the atoms in chain order first.
 /// Identity comes from the hierarchy:
 /// - author chain, residue, and atom identifiers, falling back to label
 ///   identifiers;
