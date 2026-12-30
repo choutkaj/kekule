@@ -1,3 +1,5 @@
+//! Publication of interpreted chemistry: canonical represented chemistry and
+//! source stereo marks decoded into stereo elements.
 use std::fmt;
 
 use crate::algorithms::canonicalize_represented_chemistry;
@@ -9,37 +11,35 @@ use super::source_stereo::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 
-/// Failure to publish Kekule's canonical represented chemistry.
-#[non_exhaustive]
+/// A failure to publish interpreted chemistry.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum NormalizationError {
-    /// Source-declared stereo could not be represented canonically.
+    /// The source stereo cannot be represented.
     SourceStereo(SourceStereoNormalizationError),
 }
 
-/// Successful sidecar output from representation normalization.
+/// What publication did beyond canonicalizing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct NormalizationReport {
-    /// Canonical stereo elements created from source bond marks.
+    /// The stereo elements created from source bond marks.
     pub created_stereo_elements: Vec<StereoElementId>,
-    /// Nonfatal source-representation diagnostics.
     pub warnings: Vec<NormalizationWarning>,
 }
 
-/// Nonfatal source-representation diagnostic emitted during normalization.
+/// A source stereo mark that publication dropped or could not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NormalizationWarning {
-    /// Wedge marks have missing/degenerate geometry or conflicting orientations.
-    /// No configuration is invented; even a single mark can be ambiguous.
+    /// The wedges at `center` lack coordinates, have degenerate geometry, or
+    /// conflict, so no configuration is read; one mark alone can be
+    /// ambiguous.
     AmbiguousTetrahedralWedgeMarks {
         center: AtomIndex,
         mark_count: usize,
     },
-    /// Axis wedge marks assert incompatible configurations. Connectivity and
-    /// unrelated stereo are retained, but no axis configuration is invented.
+    /// The wedges on `axis` conflict, so no axis configuration is read.
     ConflictingAtropisomericWedgeMarks { axis: BondIndex, mark_count: usize },
-    /// Wedge marks at the ends of the allene centered at `center` have
-    /// degenerate geometry or conflict. No configuration is invented.
+    /// The wedges at the ends of the allene centered at `center` have
+    /// degenerate geometry or conflict, so no configuration is read.
     AmbiguousAlleneWedgeMarks {
         center: AtomIndex,
         mark_count: usize,
@@ -91,7 +91,7 @@ impl fmt::Display for UnrepresentableStereoReason {
     }
 }
 
-/// One concrete source-stereo normalization issue.
+/// A source stereo mark that makes publication fail.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SourceStereoNormalizationIssue {
     MissingSourceBondMark {
@@ -114,7 +114,7 @@ pub(crate) enum SourceStereoNormalizationIssue {
     CouldNotCreateStereoElement(TopologyEditError),
 }
 
-/// Collected failure to canonicalize source-declared stereochemistry.
+/// The source stereo marks that make publication fail.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SourceStereoNormalizationError {
     pub issues: Vec<SourceStereoNormalizationIssue>,
@@ -255,25 +255,21 @@ impl SourceStereoNormalizationError {
     }
 }
 
-/// Canonicalize an interpreter-owned staging graph before publication.
-///
-/// Callers must discard the staging graph on failure. Successful
-/// canonicalization clears all derived perception state so interpretation
-/// publishes represented chemistry only.
+/// Canonicalizes a reader's staged graph and decodes `source_stereo` into
+/// stereo elements, clearing all perception so that interpretation publishes
+/// represented chemistry only. Callers discard the graph on failure.
 pub(crate) fn canonicalize_molecule_for_publication(
     molecule: &mut TopologyEditor,
     geometry: Option<&dyn crate::algorithms::AtomPositionSource>,
     source_stereo: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, NormalizationError> {
     canonicalize_represented_chemistry(molecule);
-    // Source-stereo normalization must not observe arbitrary installed
-    // perception. Representation rewrites above already invalidate it
-    // conceptually, so clear it before decoding any source marks.
+    // Decoding marks must not see perception the rewrites have invalidated.
     molecule.clear_perception();
     let report = normalize_source_stereo(molecule, geometry, source_stereo)
         .map_err(NormalizationError::SourceStereo)?;
-    // Adding represented stereo invalidates only stereo-derived state. The
-    // publication contract clears the complete perception state.
+    // New stereo elements invalidate stereo perception; publication clears
+    // all of it.
     molecule.clear_perception();
     Ok(report)
 }

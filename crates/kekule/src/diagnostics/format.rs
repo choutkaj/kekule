@@ -427,7 +427,7 @@ trait FormatDetail: Any + fmt::Debug + Send + Sync {}
 impl<T: Any + fmt::Debug + Send + Sync> FormatDetail for T {}
 
 impl FormatError {
-    pub(crate) fn new(
+    fn new(
         format: Format,
         stage: FormatStage,
         kind: DiagnosticKind,

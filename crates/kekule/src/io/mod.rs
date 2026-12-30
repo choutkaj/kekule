@@ -1,11 +1,8 @@
-//! Format parsing, interpretation, and writing. Items are published through
-//! the format modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`,
-//! `pdb`, `xyz`, `components`, `formats`); this module only
-//! organizes them.
-//!
-//! Each format has one directory holding its parser, document types,
-//! interpretation, writer, and entry points. Plumbing shared by several
-//! formats stays at this level.
+//! Format parsing, interpretation, and writing, published through the format
+//! modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`, `pdb`,
+//! `xyz`, `components`, `native`, `formats`). Each format has one directory
+//! for its parser, document, interpretation, writer, and entry points; what
+//! several formats share stays at this level.
 
 mod component_interpretation;
 mod detect;

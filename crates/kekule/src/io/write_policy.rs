@@ -1,4 +1,6 @@
-//! Failures of the molecule-encoding writers (SMILES and Molfile CTABs).
+//! What writers share: the write failures of the molecule-encoding writers
+//! (SMILES and Molfile CTABs), and the checks of geometry state a format
+//! cannot carry.
 use crate::diagnostics::{
     DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField, LimitExceeded,
     Omissions, UnrepresentablePolicy, WriteOmission,
@@ -214,13 +216,19 @@ impl StatePolicies {
         }
     }
 
-    /// The state of the structure, geometry, or frame `view` that the format
-    /// cannot carry, whatever the policies decide about it, in checking
-    /// order: its cell, or the origin of a cell it carries; its time and MD
-    /// step; its velocities and forces; its occupancies and B factors; and
-    /// its per-atom and own properties.
+    /// The state of `view` that the format cannot carry, whatever the
+    /// policies decide about it, in the order of [`Self::check`].
     fn lost(self, view: StructureView<'_>) -> Vec<GeometryField> {
         let carries = self.carries;
+        let carried = |field| match field {
+            GeometryField::Time => carries.time,
+            GeometryField::Step => carries.step,
+            GeometryField::Velocities => carries.velocities,
+            GeometryField::Forces => carries.forces,
+            GeometryField::Occupancies | GeometryField::BFactors => carries.sites,
+            GeometryField::Properties => carries.properties,
+            _ => false,
+        };
         let mut fields = Vec::new();
         match view.cell() {
             Some(_) if !carries.cell => fields.push(GeometryField::Cell),
@@ -229,28 +237,11 @@ impl StatePolicies {
             }
             _ => {}
         }
-        for (lost, field) in [
-            (view.time().is_some() && !carries.time, GeometryField::Time),
-            (view.step().is_some() && !carries.step, GeometryField::Step),
-            (
-                view.velocities().is_some() && !carries.velocities,
-                GeometryField::Velocities,
-            ),
-            (
-                view.forces().is_some() && !carries.forces,
-                GeometryField::Forces,
-            ),
-        ] {
-            if lost {
-                fields.push(field);
-            }
-        }
-        if !carries.sites {
-            fields.extend(site_fields(view));
-        }
         fields.extend(
-            property_fields(view)
-                .filter(|&field| field != GeometryField::Properties || !carries.properties),
+            frame_fields(view)
+                .chain(site_fields(view))
+                .chain(property_fields(view))
+                .filter(|&field| !carried(field)),
         );
         fields
     }
@@ -259,10 +250,10 @@ impl StatePolicies {
     /// order: its cell, or the origin of a cell it carries; its time and MD
     /// step; its velocities and forces; its occupancies and B factors; and
     /// its per-atom and own properties. The first such field under
-    /// [`UnrepresentablePolicy::Fail`] is the error. Otherwise the result is
-    /// the omissions for the writer's report once `view` is written; a cell
-    /// origin is always reported, never refused, since formats state cells
-    /// from the coordinate origin.
+    /// [`UnrepresentablePolicy::Fail`] is the error; otherwise the result is
+    /// the omissions to report once `view` is written. A cell origin is
+    /// always reported, never refused, since formats state cells from the
+    /// coordinate origin.
     ///
     /// # Errors
     ///

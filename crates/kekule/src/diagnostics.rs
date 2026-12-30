@@ -1,27 +1,22 @@
-//! Shared diagnostics of format parsing, interpretation and writing.
+//! Shared diagnostics of format parsing, interpretation and writing, and the
+//! payloads errors of several areas share.
 //!
 //! Every format reports failures as one [`FormatError`]: its [`FormatStage`],
-//! a structured [`DiagnosticKind`] that callers can match on, and a
-//! [`SourceLocation`] in the original input. Messages are human-readable
-//! detail, not an API contract. Writers share [`UnrepresentablePolicy`] for
-//! state a format cannot represent, and structure writers return a
-//! [`WriteReport`] of what that policy left out; readers share
-//! [`UnsupportedContent`] for valid content Kekule does not support.
+//! a [`DiagnosticKind`] that callers match on, and a [`SourceLocation`] in
+//! the original input. Readers share [`UnsupportedContent`] for valid content
+//! Kekule does not support, and report what they left out, guessed or decided
+//! as [`Issue`]s of a [`Severity`]. Writers share [`UnrepresentablePolicy`]
+//! for state a format cannot represent, check geometry state with
+//! [`StatePolicies`] and the format's [`Carries`], and return a
+//! [`WriteReport`] of what they left out.
 //!
-//! Interpretation reports list what a reader left out, guessed or decided as
-//! [`Issue`]s, each with a [`Severity`].
-//!
-//! Bounded operations report an exhausted resource limit as a
-//! [`LimitExceeded`] naming the counted [`Resource`].
-//!
-//! Facts that errors of several areas report are shared payloads, each with
-//! one message: an [`IndexOutOfRange`], a [`LengthMismatch`] or a
-//! [`CapacityExceeded`] of a [`Countable`] item, a [`TopologyMismatch`],
-//! an [`UnknownHydrogenCount`], and an [`UnknownName`].
-//!
-//! Long-running operations that accept a [`Cancellation`] stop when its check
-//! turns true and report [`Cancelled`]; in a [`FormatError`] the kind is
-//! [`DiagnosticKind::Cancelled`].
+//! Shared payloads each have one message: an [`IndexOutOfRange`], a
+//! [`LengthMismatch`] or a [`CapacityExceeded`] of a [`Countable`] item, a
+//! [`TopologyMismatch`], an [`UnknownHydrogenCount`], an [`UnknownName`], and
+//! a [`LimitExceeded`] naming the counted [`Resource`]. An operation that
+//! accepts a [`Cancellation`] stops when its check turns true and reports
+//! [`Cancelled`], in a [`FormatError`] of kind [`DiagnosticKind::Cancelled`].
+//! [`ErrorChain`] writes an error and its sources as sentences.
 //!
 //! # Example
 //!
