@@ -562,7 +562,7 @@ fn validate_directional_projection(
         })
         .collect::<Vec<_>>();
     let mut decoded = mol.edit();
-    decoded.graph_mut().clear_stereo();
+    decoded.clear_stereo();
     normalize_source_stereo(&mut decoded, None, &marks).map_err(|error| {
         SMILES_WRITE
             .unsupported("Bond directions cannot state the double-bond stereo.")

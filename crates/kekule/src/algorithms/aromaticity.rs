@@ -67,10 +67,7 @@ impl AromaticityOptions {
     /// storage slots, as [`RingPerceptionOptions::for_molecule`] does for
     /// rings. Explicitly supplied options are always absolute.
     pub fn for_molecule(molecule: &Topology) -> Self {
-        Self::for_graph(
-            molecule.graph.atom_slot_count(),
-            molecule.graph.bond_slot_count(),
-        )
+        Self::for_graph(molecule.graph.atom_count(), molecule.graph.bond_count())
     }
 }
 
@@ -191,8 +188,8 @@ fn perceive_localized_aromaticity(
     options: AromaticityOptions,
 ) -> Result<(), PerceptionError> {
     let mut work = AromaticityWork::new(options.max_total_work);
-    work.charge(mol.graph.atom_slot_count())?;
-    work.charge(mol.graph.bond_slot_count())?;
+    work.charge(mol.graph.atom_count())?;
+    work.charge(mol.graph.bond_count())?;
     if perception.rings().and_then(RingPerception::basis).is_none() {
         let ring_options = options.ring_options.with_scope(RingPerceptionScope::Basis);
         perceive_rings(mol, perception, ring_options)?;
@@ -245,8 +242,8 @@ fn assign_localized_aromaticity(
 ) -> Result<(), PerceptionError> {
     // Donors read valence and rings, which beginning aromaticity keeps.
     let mol = Perceived::unchecked(topology, perception);
-    let mut donors = vec![AromaticElectronDonorType::None; mol.graph.atom_slot_count()];
-    let mut atom_candidates = vec![false; mol.graph.atom_slot_count()];
+    let mut donors = vec![AromaticElectronDonorType::None; mol.graph.atom_count()];
+    let mut atom_candidates = vec![false; mol.graph.atom_count()];
     for (atom_id, atom) in mol.atoms() {
         let donor = rdkit_localized_atom_donor_type(mol, atom_id, atom);
         donors[atom_id.index()] = donor;

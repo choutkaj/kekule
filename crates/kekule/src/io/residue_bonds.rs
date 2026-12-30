@@ -15,7 +15,7 @@ use crate::ccd::{
 };
 use crate::diagnostics::{Format, FormatError};
 use crate::math::Point3;
-use crate::molecule::{BondOrder, Element, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::molecule::{BondOrder, Element, Graph, ImplicitHydrogens};
 use crate::topology::{AtomIndex, Molecule, Topology};
 
 mod disulfides;
@@ -398,10 +398,7 @@ pub(in crate::io) fn is_hydrogen(element: Element) -> bool {
 /// metals are donor bonds ([`is_metal_donor`]), as they do in residues they read
 /// without a template, whatever hydrogen count `graph` gives it. Writers call
 /// it too.
-pub(in crate::io) fn reads_as_metal_donor<L: SlotLiveness>(
-    graph: &Graph<L>,
-    atom_id: AtomIndex,
-) -> bool {
+pub(in crate::io) fn reads_as_metal_donor(graph: &Graph, atom_id: AtomIndex) -> bool {
     graph.atom(atom_id).is_some_and(|atom| {
         let mut read = atom.clone();
         read.hydrogens = ImplicitHydrogens::default();
@@ -413,10 +410,7 @@ pub(in crate::io) fn reads_as_metal_donor<L: SlotLiveness>(
 /// strong acid, as a template's would be: its one non-metal heavy neighbour,
 /// bonded by a single bond, is a carbon with a double bond to another
 /// chalcogen, or a phosphorus, arsenic, sulfur, or selenium atom.
-pub(in crate::io) fn is_acid_hydroxyl<L: SlotLiveness>(
-    graph: &Graph<L>,
-    atom_id: AtomIndex,
-) -> bool {
+pub(in crate::io) fn is_acid_hydroxyl(graph: &Graph, atom_id: AtomIndex) -> bool {
     let Some(atom) = graph.atom(atom_id) else {
         return false;
     };

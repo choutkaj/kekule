@@ -4,7 +4,7 @@
 use super::lengths;
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use crate::topology::graph::{Graph, SlotLiveness};
+use crate::topology::graph::Graph;
 use crate::topology::{AtomIndex, Topology};
 use crate::units::Length;
 
@@ -164,10 +164,7 @@ pub fn atom_domains(topology: &Topology, atom: AtomIndex) -> Option<AtomDomains>
 
 /// The implicit hydrogens of graph atom `atom`: its fixed count, or those
 /// the valence model infers from its bonds, as a draft counts them.
-pub(crate) fn implicit_hydrogen_count<L: SlotLiveness>(
-    graph: &Graph<L>,
-    atom: AtomIndex,
-) -> Option<usize> {
+pub(crate) fn implicit_hydrogen_count(graph: &Graph, atom: AtomIndex) -> Option<usize> {
     let value = graph.atom(atom)?;
     Some(match value.hydrogens {
         ImplicitHydrogens::Fixed(count) => usize::from(count),

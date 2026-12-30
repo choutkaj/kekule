@@ -30,7 +30,7 @@ fn canonical_export_bounds_compact_graph_storage_before_scratch_allocation() {
     }
     let (molecule, _) = editor.finish().unwrap();
     // Deleted draft slots do not survive publication into scratch sizing.
-    assert_eq!(molecule.graph().atom_slot_count(), 1);
+    assert_eq!(molecule.graph().atom_count(), 1);
     let perception = Perception::of(&molecule).unwrap();
     assert_eq!(
         write_canonical_smiles_with_limits(

@@ -41,7 +41,7 @@ impl AnalysisGraph {
             let element = mol.atom(atom).expect("live atom").element;
             element.symbol() == "H" || element.is_metal()
         };
-        let mut interchangeable = vec![None; mol.graph.atom_slot_count()];
+        let mut interchangeable = vec![None; mol.graph.atom_count()];
         for id in mol.atom_ids() {
             let mut heavy = mol
                 .neighbors(id)
@@ -51,7 +51,7 @@ impl AnalysisGraph {
                 interchangeable[id.index()] = interchangeable_chalcogen(mol, center, id);
             }
         }
-        let mut atoms = vec![UNMAPPED; mol.graph.atom_slot_count()];
+        let mut atoms = vec![UNMAPPED; mol.graph.atom_count()];
         let mut signatures = Vec::with_capacity(size);
         for (id, atom) in mol.atoms() {
             atoms[id.index()] = signatures.len();

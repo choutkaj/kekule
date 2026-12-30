@@ -11,7 +11,7 @@ use crate::algorithms::{
 use crate::failure::{Countable, LengthMismatch, LimitExceeded, Resource};
 use crate::math::Point3;
 use crate::molecule::valence_model::rdkit_hydrogens_at_valence;
-use crate::molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens, SlotLiveness};
+use crate::molecule::{Atom, BondOrder, Element, Graph, ImplicitHydrogens};
 use crate::structure::Positions;
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditError, TopologyEditor};
 use crate::units::{Angle, Length, ANGSTROM_PER_NM};
@@ -882,10 +882,7 @@ struct GraphSites {
     bond_ids: Vec<BondIndex>,
 }
 
-fn graph_sites<L: SlotLiveness>(
-    graph: &Graph<L>,
-    positions: &Positions,
-) -> Result<GraphSites, BondOrderError> {
+fn graph_sites(graph: &Graph, positions: &Positions) -> Result<GraphSites, BondOrderError> {
     if positions.len() != graph.atom_count() {
         return Err(BondOrderError::PositionCountMismatch(LengthMismatch::new(
             Countable::Position,

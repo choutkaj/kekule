@@ -78,9 +78,10 @@ pub(super) fn stale_stereo(
             .expect("a cleared element is live");
     }
     let (molecule, map) = editor.publish().map_err(TautomerError::Publication)?;
-    let (own, dense): (Vec<_>, Vec<_>) = mapped_stereo_elements(projected.graph(), &map, &molecule)
-        .into_iter()
-        .unzip();
+    let (own, dense): (Vec<_>, Vec<_>) =
+        mapped_stereo_elements(projected.graph().stereo_elements(), &map, &molecule)
+            .into_iter()
+            .unzip();
     // The published copy is unperceived.
     let unperceived = Perception::empty(&molecule);
     Ok(own
@@ -131,7 +132,7 @@ pub(super) fn canonical_key(
     for index in 0..frame.atom_count() {
         let id = AtomIndex::new(index as u32);
         let valence = explicit_valence(projected.graph(), id);
-        let atom = projected.graph.projected_atom_mut(id).expect("live atom");
+        let atom = projected.graph.atom_mut(id).expect("live atom");
         if let Some(radical) = atom.radical {
             atom.radical = AtomRadical::new(radical.electron_count(), None);
         }
@@ -208,7 +209,7 @@ pub(super) fn canonical_key(
             // Ordinary hydrogen atoms would be written as counts again.
             for index in heavy..projected.atom_count() {
                 let id = AtomIndex::new(index as u32);
-                let atom = projected.graph.projected_atom_mut(id).expect("live atom");
+                let atom = projected.graph.atom_mut(id).expect("live atom");
                 atom.isotope = NonZeroU16::new(999);
             }
             let text = write(&projected, &perception)?;

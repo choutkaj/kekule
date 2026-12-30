@@ -355,7 +355,7 @@ impl<'a> Publisher<'a> {
 
     fn cleared_ids(&self) -> impl Iterator<Item = crate::molecule::StereoElementId> + '_ {
         mapped_stereo_elements(
-            self.input.graph(),
+            self.input.graph().stereo_elements(),
             self.closure.removal.edit_map(),
             self.closure.frame.molecule(),
         )
@@ -467,13 +467,13 @@ impl<'a> Publisher<'a> {
                 let implicit = state.hydrogens[atom]
                     - u8::try_from(graph_hydrogens).expect("a hydrogen count fits");
                 let charge = state.charges[atom];
-                let valence = explicit_valence(editor.graph(), id);
+                let valence = explicit_valence(editor.stored_graph(), id);
                 let changed = input.hydrogens[atom] != state.hydrogens[atom]
                     || input.charges[atom] != charge
                     || explicit_valence(self.input.graph(), id) != valence;
                 if changed {
                     // A count the input declares no longer applies.
-                    let current = editor.graph().atom(id).expect("an input atom").clone();
+                    let current = editor.atom(id).expect("an input atom").clone();
                     let current = current.with_hydrogens(ImplicitHydrogens::Inferred);
                     let declared = hydrogen_declaration(&current, charge, valence, implicit);
                     let mut atom = editor.atom_mut(id).expect("an input atom");

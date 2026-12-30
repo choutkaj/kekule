@@ -624,8 +624,8 @@ fn prepare(
     }
     let mut distances = Vec::new();
     for &root in &group.atoms {
-        work.charge(mol.graph.atom_slot_count() + mol.graph.bond_slot_count())?;
-        let mut d = vec![-1; mol.graph.atom_slot_count()];
+        work.charge(mol.graph.atom_count() + mol.graph.bond_count())?;
+        let mut d = vec![-1; mol.graph.atom_count()];
         d[root.index()] = 0;
         let mut todo = VecDeque::from([root]);
         while let Some(a) = todo.pop_front() {
@@ -659,7 +659,7 @@ pub(super) fn enumerate(
     if options.max_structures == 0 {
         return Ok(Vec::new());
     }
-    work.charge(mol.graph.atom_slot_count() + mol.graph.bond_slot_count())?;
+    work.charge(mol.graph.atom_count() + mol.graph.bond_count())?;
     // The reference counts charge over all conjugated atoms when initializing
     // each group's allowed-charge counter (not over just the current group).
     let charge = groups

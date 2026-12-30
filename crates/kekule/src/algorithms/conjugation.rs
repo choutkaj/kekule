@@ -38,7 +38,7 @@ pub fn perceive_conjugation(
             PerceptionStep::Aromaticity,
         ))?;
     let mut bonds: BTreeSet<_> = aromaticity.bonds().collect();
-    let mut profiles = vec![(false, 0); mol.graph.atom_slot_count()];
+    let mut profiles = vec![(false, 0); mol.graph.atom_count()];
     for (id, atom) in mol.atoms() {
         let h = mol
             .implicit_hydrogens(id)

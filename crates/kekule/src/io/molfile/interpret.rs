@@ -22,8 +22,8 @@ use crate::math::Point3;
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::{
     Atom, AtomRadical, BondOrder, Element, Graph, ImplicitHydrogens, PerceptionError,
-    PerceptionErrorKind, SlotLiveness, StereoElement, StereoElementId, StereoElementKind,
-    StereoGroup, StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
+    PerceptionErrorKind, StereoElement, StereoElementId, StereoElementKind, StereoGroup,
+    StereoGroupKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::structure::{Positions, Structure};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
@@ -1005,7 +1005,7 @@ pub(crate) fn interpret_molfile_document(
         )?);
     // Coordinates specify the configurations of a conformation, so only a
     // drawing's wedges and parities depend on the chiral flag.
-    let drawing = molfile_coordinates_are_flat(&molfile_points(editor.graph(), &geometry)?);
+    let drawing = molfile_coordinates_are_flat(&molfile_points(editor.atom_ids(), &geometry)?);
     let (inferred, unsupported_valence) =
         match molfile_coordinate_stereo(&editor.snapshot_keeping_ids(), &geometry)? {
             Ok(inferred) => (inferred, None),
@@ -1358,8 +1358,8 @@ fn install_molfile_stereo_groups(
     Ok(())
 }
 
-pub(super) fn molfile_stereo_group_members_at_atom<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(super) fn molfile_stereo_group_members_at_atom(
+    molecule: &Graph,
     atom: AtomIndex,
 ) -> Vec<StereoElementId> {
     molecule
@@ -1392,7 +1392,7 @@ pub(super) fn materialize_molfile_stereo_hydrogens(
         if !atom.hydrogens.is_inferred()
             || molecule.incident_bonds(center).map(Iterator::count) != Some(3)
             || crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
-                molecule.graph(),
+                molecule.stored_graph(),
                 center,
                 atom,
             ) != 1
@@ -1414,12 +1414,11 @@ pub(super) fn molfile_coordinates_are_flat(points: &[Point3]) -> bool {
         .is_none_or(|first| points.iter().all(|point| point.z == first.z))
 }
 
-fn molfile_points<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn molfile_points(
+    atoms: impl Iterator<Item = AtomIndex>,
     geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Vec<Point3>, FormatError> {
-    molecule
-        .atom_ids()
+    atoms
         .map(|atom| {
             geometry.position_value(atom).ok_or_else(|| {
                 interpret_error(
@@ -1447,7 +1446,7 @@ pub(super) fn molfile_coordinate_double_bonds(
     molecule: &Topology,
     geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Option<BTreeSet<BondIndex>>, FormatError> {
-    let flat = molfile_coordinates_are_flat(&molfile_points(molecule.graph(), geometry)?);
+    let flat = molfile_coordinates_are_flat(&molfile_points(molecule.atom_ids(), geometry)?);
     match crate::algorithms::locally_eligible_double_bonds(molecule) {
         Ok(bonds) => Ok(Some(bonds)),
         Err(crate::algorithms::StereoError::Perception(error))
@@ -1473,7 +1472,7 @@ pub(super) fn molfile_coordinate_stereo(
     molecule: &Topology,
     geometry: &dyn crate::algorithms::AtomPositionSource,
 ) -> Result<Result<Vec<StereoElement>, PerceptionError>, FormatError> {
-    let points = molfile_points(molecule.graph(), geometry)?;
+    let points = molfile_points(molecule.atom_ids(), geometry)?;
     if molfile_coordinates_are_flat(&points) {
         return Ok(Ok(Vec::new()));
     }

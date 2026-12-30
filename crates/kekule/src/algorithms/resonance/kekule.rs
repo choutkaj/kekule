@@ -29,7 +29,7 @@ fn ranks(
     work: &mut super::search::Work,
 ) -> Result<Vec<usize>, PerceptionError> {
     let atoms: Vec<_> = mol.atom_ids().collect();
-    let n = mol.graph.atom_slot_count();
+    let n = mol.graph.atom_count();
     let mut rank = vec![0; n];
     let mut order = atoms.clone();
     let mut active = vec![atoms[0]];
@@ -229,7 +229,7 @@ pub(super) fn orders(
             .saturating_mul(mol.atom_count() + mol.bond_count()),
     )?;
     let rank = ranks(mol, work)?;
-    let slots = mol.graph.atom_slot_count();
+    let slots = mol.graph.atom_count();
     let mut all = BTreeSet::new();
     let mut demand = vec![false; slots];
     for &id in &aromatic {

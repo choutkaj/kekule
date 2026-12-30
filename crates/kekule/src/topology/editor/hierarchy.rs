@@ -287,7 +287,7 @@ impl TopologyEditor {
             .iter()
             .enumerate()
             .filter(|&(atom, &held)| {
-                held == Some(residue) && self.graph.atom(AtomIndex::from_index(atom)).is_some()
+                held == Some(residue) && self.atom(AtomIndex::from_index(atom)).is_some()
             })
             .map(|(atom, _)| AtomIndex::from_index(atom))
             .collect()
@@ -476,7 +476,7 @@ impl TopologyEditor {
         atom: AtomIndex,
         residue: Option<ResidueIndex>,
     ) -> Result<(), TopologyEditError> {
-        self.graph.require_atom(atom)?;
+        self.require_atom(atom)?;
         if let Some(residue) = residue {
             self.hierarchy.require_residue(residue)?;
         }
@@ -499,7 +499,7 @@ impl TopologyEditor {
         atom: AtomIndex,
         name: Option<&str>,
     ) -> Result<(), TopologyEditError> {
-        self.graph.require_atom(atom)?;
+        self.require_atom(atom)?;
         if self.hierarchy.atom_names[atom.index()].label.as_deref() != name {
             self.hierarchy.atom_names[atom.index()].label = name.map(Arc::from);
             self.hierarchy_changed();
@@ -519,7 +519,7 @@ impl TopologyEditor {
         atom: AtomIndex,
         name: Option<&str>,
     ) -> Result<(), TopologyEditError> {
-        self.graph.require_atom(atom)?;
+        self.require_atom(atom)?;
         if self.hierarchy.atom_names[atom.index()].author.as_deref() != name {
             self.hierarchy.atom_names[atom.index()].author = name.map(Arc::from);
             self.hierarchy_changed();

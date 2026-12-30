@@ -46,7 +46,8 @@ pub(crate) fn normalize_source_stereo(
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
-    crate::molecule::validate_represented_stereo(molecule.graph())
+    molecule
+        .validate_stereo()
         .map_err(source_validation_error)?;
     validate_source_stereo_marks(molecule.graph(), source_marks)?;
 
@@ -124,7 +125,8 @@ pub(crate) fn normalize_source_stereo(
             }
         }
     }
-    crate::molecule::validate_represented_stereo(molecule.graph())
+    molecule
+        .validate_stereo()
         .map_err(source_validation_error)?;
 
     Ok(NormalizationReport {
@@ -182,7 +184,7 @@ pub(crate) fn remove_unkept_source_stereo(
 
 /// Whether the molecule has a specified double-bond configuration, the only
 /// stereo [`keeps_source_stereo`] can decline.
-pub(crate) fn has_specified_double_bond_stereo<L: SlotLiveness>(molecule: &Graph<L>) -> bool {
+pub(crate) fn has_specified_double_bond_stereo(molecule: &Graph) -> bool {
     molecule.stereo_elements().any(|(_, element)| {
         matches!(&element.kind, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
     })
@@ -236,8 +238,8 @@ pub(crate) fn remove_nonstereogenic_source_stereo(
     removed
 }
 
-pub(crate) fn molfile_double_bond_geometry_marks<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(crate) fn molfile_double_bond_geometry_marks(
+    molecule: &Graph,
     existing: &[SourceStereoBondMark],
 ) -> Vec<SourceStereoBondMark> {
     let already_marked = existing
@@ -262,8 +264,8 @@ pub(crate) fn molfile_double_bond_geometry_marks<L: SlotLiveness>(
         .collect()
 }
 
-fn validate_source_stereo_marks<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn validate_source_stereo_marks(
+    molecule: &Graph,
     source_marks: &[SourceStereoBondMark],
 ) -> Result<(), SourceStereoNormalizationError> {
     let issues = source_marks
@@ -300,8 +302,8 @@ fn source_validation_error(error: StereoValidationError) -> SourceStereoNormaliz
 /// wedge on a stated multiple bond, and the order of a source-aromatic bond
 /// is an arbitrary choice of localization, so a wedge on one means the same
 /// whichever order it got.
-fn assemble_tetrahedral_wedges<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn assemble_tetrahedral_wedges(
+    molecule: &Graph,
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
     warnings: &mut Vec<NormalizationWarning>,
@@ -381,8 +383,8 @@ struct TetrahedralWedgeMark<'a> {
     mark: &'a SourceStereoBondMark,
 }
 
-fn tetrahedral_carriers_from_wedge<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn tetrahedral_carriers_from_wedge(
+    molecule: &Graph,
     center: AtomIndex,
     marked_carrier: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
@@ -396,8 +398,8 @@ fn tetrahedral_carriers_from_wedge<L: SlotLiveness>(
     Some(carriers)
 }
 
-pub(crate) fn source_tetrahedral_carriers<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(crate) fn source_tetrahedral_carriers(
+    molecule: &Graph,
     center: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
     let atom = molecule.atom(center)?;
@@ -648,8 +650,8 @@ fn four_coordinate_drawing_orientation(
 
 /// The single bonds from an allene's or cumulene's end to its substituents,
 /// with the substituents, for an end given with its chain neighbor.
-pub(crate) fn allene_end_substituents<L: SlotLiveness>(
-    molecule: &Graph<L>,
+pub(crate) fn allene_end_substituents(
+    molecule: &Graph,
     (end, inner): (AtomIndex, AtomIndex),
 ) -> Vec<(BondIndex, AtomIndex)> {
     molecule
@@ -668,8 +670,8 @@ pub(crate) fn allene_end_substituents<L: SlotLiveness>(
 /// while the far end's substituents stay in the plane; in a conformation the
 /// coordinates decide. Redundant marks must agree, else a warning names the
 /// allene and none is read. A wavy mark makes the configuration unknown.
-fn assemble_allene_wedges<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn assemble_allene_wedges(
+    molecule: &Graph,
     geometry: Option<&dyn AtomPositionSource>,
     source_marks: &[SourceStereoBondMark],
     warnings: &mut Vec<NormalizationWarning>,
@@ -752,8 +754,8 @@ fn assemble_allene_wedges<L: SlotLiveness>(
 /// The handedness one wedge or hash from `end` to `marked` gives an allene.
 /// A flat drawing, all its atoms at one z, is lifted out of the plane at the
 /// marked end; other coordinates are read as they are.
-fn allene_wedge_orientation<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn allene_wedge_orientation(
+    molecule: &Graph,
     geometry: Option<&dyn AtomPositionSource>,
     stereo: &AlleneStereo,
     end: AtomIndex,
@@ -818,17 +820,15 @@ impl AtomPositionSource for LiftedPositions<'_> {
 }
 
 /// The middle bonds of the odd cumulenes, with their ends.
-fn odd_cumulenes<L: SlotLiveness>(
-    molecule: &Graph<L>,
-) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
+fn odd_cumulenes(molecule: &Graph) -> Vec<(BondIndex, [(AtomIndex, AtomIndex); 2])> {
     molecule
         .bonds()
         .filter_map(|(bond, _)| Some((bond, molecule.odd_cumulene_ends(bond)?)))
         .collect()
 }
 
-fn assemble_atropisomeric_axes<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn assemble_atropisomeric_axes(
+    molecule: &Graph,
     geometry: Option<&dyn AtomPositionSource>,
     ring_membership: &RingMembership,
     source_marks: &[SourceStereoBondMark],
@@ -877,8 +877,8 @@ fn assemble_atropisomeric_axes<L: SlotLiveness>(
         .collect()
 }
 
-fn atropisomeric_axis_candidates<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn atropisomeric_axis_candidates(
+    molecule: &Graph,
     geometry: Option<&dyn AtomPositionSource>,
     ring_membership: &RingMembership,
     mark: &SourceStereoBondMark,
@@ -917,8 +917,8 @@ fn atropisomeric_axis_candidates<L: SlotLiveness>(
         .collect()
 }
 
-fn atropisomeric_axis_candidate<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn atropisomeric_axis_candidate(
+    molecule: &Graph,
     geometry: Option<&dyn AtomPositionSource>,
     mark: &SourceStereoBondMark,
     axis: (BondIndex, &Bond),
@@ -1072,8 +1072,8 @@ fn axis_reference_z_offset(
     Some(marked_z * side_factor * endpoint_factor)
 }
 
-fn assemble_directional_double_bonds<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn assemble_directional_double_bonds(
+    molecule: &Graph,
     source_marks: &[SourceStereoBondMark],
     issues: &mut Vec<SourceStereoNormalizationIssue>,
     used_marks: &mut Vec<BondIndex>,
@@ -1128,8 +1128,8 @@ fn assemble_directional_double_bonds<L: SlotLiveness>(
 /// The configuration of `bond` that the directional marks at its two ends
 /// give, each end with the bond of the chain it belongs to. Marks where
 /// `bond` already has stereo are used up; ambiguous marks are issues.
-fn pair_directional_marks<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn pair_directional_marks(
+    molecule: &Graph,
     source_marks: &[SourceStereoBondMark],
     bond: BondIndex,
     [(left, left_focus), (right, right_focus)]: [(AtomIndex, BondIndex); 2],
@@ -1168,8 +1168,8 @@ fn pair_directional_marks<L: SlotLiveness>(
     )))
 }
 
-fn assemble_unknown_double_bonds<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn assemble_unknown_double_bonds(
+    molecule: &Graph,
     source_marks: &[SourceStereoBondMark],
     used_marks: &mut Vec<BondIndex>,
 ) -> Vec<StereoElement> {
@@ -1271,8 +1271,8 @@ fn assemble_unknown_double_bonds<L: SlotLiveness>(
     assembled
 }
 
-fn assemble_molfile_double_bonds<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn assemble_molfile_double_bonds(
+    molecule: &Graph,
     geometry: Option<&dyn AtomPositionSource>,
     marks: &[SourceStereoBondMark],
     used_marks: &mut Vec<BondIndex>,
@@ -1388,8 +1388,8 @@ fn assemble_molfile_double_bonds<L: SlotLiveness>(
     elements
 }
 
-fn source_double_bond_endpoint_carriers<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn source_double_bond_endpoint_carriers(
+    molecule: &Graph,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -1418,8 +1418,8 @@ fn source_double_bond_endpoint_carriers<L: SlotLiveness>(
     carriers
 }
 
-fn select_directional_mark<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn select_directional_mark(
+    molecule: &Graph,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -1454,8 +1454,8 @@ fn select_directional_mark<L: SlotLiveness>(
     }
 }
 
-fn redundant_endpoint_directional_marks<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn redundant_endpoint_directional_marks(
+    molecule: &Graph,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -1484,8 +1484,8 @@ fn redundant_endpoint_directional_marks<L: SlotLiveness>(
 /// ignores them, and a wedge that marks stereo kekule cannot represent;
 /// other unassembled marks are errors. `several_axes` names the wedges next
 /// to more than one candidate axis.
-fn report_unassembled_source_marks<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn report_unassembled_source_marks(
+    molecule: &Graph,
     source_marks: &[SourceStereoBondMark],
     used_marks: &[BondIndex],
     several_axes: &BTreeSet<BondIndex>,
@@ -1532,8 +1532,8 @@ fn report_unassembled_source_marks<L: SlotLiveness>(
 
 /// Why the stereo an unassembled wedge marks cannot be represented, or
 /// `None` when its atom cannot be stereogenic.
-fn unrepresentable_wedge_stereo<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn unrepresentable_wedge_stereo(
+    molecule: &Graph,
     mark: &SourceStereoBondMark,
     several_axes: &BTreeSet<BondIndex>,
 ) -> Option<UnrepresentableStereoReason> {
@@ -1558,8 +1558,8 @@ struct EndpointMark {
     direction: SourceStereoBondMarkKind,
 }
 
-fn directional_marks_for_endpoint<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn directional_marks_for_endpoint(
+    molecule: &Graph,
     source_marks: &[SourceStereoBondMark],
     endpoint: AtomIndex,
     focus_bond: BondIndex,

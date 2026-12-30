@@ -17,8 +17,8 @@ use crate::io::{
 };
 use crate::molecule::{
     AlleneStereo, Atom, AtomRadical, AxisOrientation, BondOrder, Element, Graph, ImplicitHydrogens,
-    SlotLiveness, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
-    TetrahedralOrientation, TetrahedralStereo,
+    StereoCarrier, StereoElement, StereoElementId, StereoElementKind, TetrahedralOrientation,
+    TetrahedralStereo,
 };
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 
@@ -762,10 +762,7 @@ fn add_smiles_chirality_elements(
 }
 
 /// The atom at the other end of a double, triple or quadruple bond of `atom`.
-fn multiple_bond_partner<L: SlotLiveness>(
-    molecule: &Graph<L>,
-    atom: AtomIndex,
-) -> Option<AtomIndex> {
+fn multiple_bond_partner(molecule: &Graph, atom: AtomIndex) -> Option<AtomIndex> {
     molecule
         .incident_bonds(atom)?
         .find(|(_, bond)| {
@@ -860,8 +857,8 @@ fn add_smiles_allene_element(
     Ok(true)
 }
 
-fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
-    mol: &Graph<L>,
+fn resolve_smiles_tetrahedral_carriers(
+    mol: &Graph,
     center: AtomIndex,
     atoms: &[AtomIndex],
     carriers: &[SmilesStereoCarrier],
@@ -891,10 +888,7 @@ fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
     carriers
 }
 
-fn smiles_tetrahedral_center_can_have_lone_pair<L: SlotLiveness>(
-    mol: &Graph<L>,
-    center: AtomIndex,
-) -> bool {
+fn smiles_tetrahedral_center_can_have_lone_pair(mol: &Graph, center: AtomIndex) -> bool {
     mol.atom(center)
         .map(|atom| {
             matches!(

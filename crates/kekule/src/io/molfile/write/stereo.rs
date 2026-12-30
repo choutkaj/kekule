@@ -10,9 +10,7 @@ use crate::io::{
     normalize_source_stereo, SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 use crate::math::Point3;
-use crate::molecule::{
-    has_double_bond_stereo, BondOrder, Graph, SlotLiveness, StereoElement, StereoElementKind,
-};
+use crate::molecule::{has_double_bond_stereo, BondOrder, Graph, StereoElement, StereoElementKind};
 use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 
 /// A Molfile bond mark and the atom the bond is written from.
@@ -42,7 +40,7 @@ pub(super) fn project_molfile_stereo_bond_marks(
     let decode_with = |staged: &mut TopologyEditor,
                        geometry: Option<&dyn AtomPositionSource>,
                        marks: &[SourceStereoBondMark]| {
-        staged.graph_mut().clear_stereo();
+        staged.clear_stereo();
         normalize_source_stereo(staged, geometry, marks)
     };
     let decode = |staged: &mut TopologyEditor, marks: &[SourceStereoBondMark]| {
@@ -274,8 +272,8 @@ fn wedge_kinds(specified: bool) -> &'static [SourceStereoBondMarkKind] {
 }
 
 /// The marks that could state `element`, each on a bond.
-fn molfile_projection_candidates<L: SlotLiveness>(
-    molecule: &Graph<L>,
+fn molfile_projection_candidates(
+    molecule: &Graph,
     element: &StereoElement,
 ) -> Result<Vec<(BondIndex, MolfileStereoBondProjection)>, FormatError> {
     match &element.kind {

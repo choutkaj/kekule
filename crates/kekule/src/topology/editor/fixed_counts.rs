@@ -183,7 +183,6 @@ impl TopologyEditor {
     /// The bond valence of `atom` in the draft.
     pub(super) fn bond_valence(&self, atom: AtomIndex) -> Result<usize, TopologyEditError> {
         Ok(self
-            .graph
             .require_incident_bonds(atom)?
             .map(|(_, bond)| bond_valence(bond.order))
             .sum())
@@ -218,7 +217,7 @@ impl TopologyEditor {
         }
         let source_atoms = self.source.map_or(0, |source| source.atoms);
         for (&atom, &change) in &changes.0 {
-            let value = self.graph.require_atom(atom)?;
+            let value = self.require_atom(atom)?;
             if atom.index() >= source_atoms && !added.contains(&atom) {
                 // Atoms the edit adds keep the counts they were declared with.
                 continue;
@@ -283,7 +282,7 @@ impl TopologyEditor {
         let Ok(valence) = self.bond_valence(atom) else {
             return;
         };
-        let Some(value) = self.graph.atom(atom) else {
+        let Some(value) = self.atom(atom) else {
             return;
         };
         let ImplicitHydrogens::Fixed(count) = value.hydrogens else {
@@ -315,7 +314,7 @@ impl TopologyEditor {
         let Some(&owed) = self.hydrogen_deficits.get(&atom) else {
             return;
         };
-        let (Some(value), Ok(valence)) = (self.graph.atom(atom), self.bond_valence(atom)) else {
+        let (Some(value), Ok(valence)) = (self.atom(atom), self.bond_valence(atom)) else {
             self.hydrogen_deficits.remove(&atom);
             return;
         };

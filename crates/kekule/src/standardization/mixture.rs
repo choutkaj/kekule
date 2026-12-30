@@ -456,11 +456,11 @@ impl Part {
                     *implicit -= 1;
                 } else if change < 0 {
                     let hydrogen = |atom: AtomIndex| {
-                        let atom = editor.graph().atom(atom).expect("live atom");
+                        let atom = editor.atom(atom).expect("live atom");
                         (atom.element() == Element::H).then(|| atom.isotope().is_none())
                     };
                     // An isotope goes only when no ordinary hydrogen is left.
-                    let (_, last) = (editor.graph().incident_bonds(atom).into_iter().flatten())
+                    let (_, last) = (editor.incident_bonds(atom).into_iter().flatten())
                         .map(|(_, bond)| bond.other_atom(atom))
                         .filter_map(|other| hydrogen(other).map(|plain| (plain, other)))
                         .max()
@@ -477,14 +477,10 @@ impl Part {
             }
         }
         for atom in touched {
-            let charge = editor
-                .graph()
-                .atom(atom)
-                .expect("live atom")
-                .formal_charge();
-            let valence = explicit_valence(editor.graph(), atom);
+            let charge = editor.atom(atom).expect("live atom").formal_charge();
+            let valence = explicit_valence(editor.stored_graph(), atom);
             // A count the input declares no longer applies.
-            let current = editor.graph().atom(atom).expect("live atom").clone();
+            let current = editor.atom(atom).expect("live atom").clone();
             let current = current.with_hydrogens(ImplicitHydrogens::Inferred);
             let declared = hydrogen_declaration(&current, charge, valence, hydrogens[atom.index()]);
             (editor.atom_mut(atom).expect("live atom")).set_hydrogens(declared);

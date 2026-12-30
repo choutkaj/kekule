@@ -55,8 +55,8 @@ fn write_canonical_emission_with_limits(
     // the dense scratch arrays used by ranking and labeling.
     let slots = molecule
         .graph
-        .atom_slot_count()
-        .checked_add(molecule.graph.bond_slot_count());
+        .atom_count()
+        .checked_add(molecule.graph.bond_count());
     if slots.is_none_or(|slots| slots > max_graph_slots) {
         return Err(SMILES_WRITE.resource_limit(
             "The molecule",
@@ -227,7 +227,7 @@ fn canonical_projection_graph(
             canonical_smiles_atom_representation(mol, atom_id, atom, atom_style)?;
         *projected
             .graph
-            .projected_atom_mut(atom_id)
+            .atom_mut(atom_id)
             .expect("projected atom is live") = payload;
         perception.set_inferred_hydrogens(atom_id, inferred_hydrogens);
     }

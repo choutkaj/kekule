@@ -340,7 +340,7 @@ pub(super) fn assemble_topology(
     // Each group's draft atoms as atoms of the joined draft.
     let mut placed = groups
         .iter()
-        .map(|finished| vec![None; finished.editor.atom_slot_count()])
+        .map(|finished| vec![None; finished.editor.atom_rows()])
         .collect::<Vec<Vec<Option<AtomIndex>>>>();
     let mut positions = Vec::with_capacity(order.len());
     let mut occupancies = Vec::with_capacity(order.len());
@@ -371,7 +371,7 @@ pub(super) fn assemble_topology(
                 )
             })
         };
-        let mut bond_ids = vec![None; finished.editor.bond_slot_count()];
+        let mut bond_ids = vec![None; finished.editor.bond_rows()];
         for (step, ((id, bond), evidence)) in
             finished.editor.bonds().zip(&finished.bonds).enumerate()
         {

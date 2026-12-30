@@ -214,7 +214,7 @@ pub fn materialize_coordinate_stereo(
             .map_err(|error| StereoError::CouldNotCreateElement(Box::new(error)))?;
         created_elements.push(id);
     }
-    crate::molecule::validate_represented_stereo(staged.graph())?;
+    staged.validate_stereo()?;
     *editor = staged;
     Ok(CoordinateStereoMaterializationReport {
         created_elements,
@@ -243,7 +243,7 @@ impl DraftIndices {
             .filter(|(_, new)| new.is_some())
             .map(|(old, _)| BondIndex::new(old as u32))
             .collect();
-        let pairs = mapped_stereo_elements(editor.graph(), &map, &snapshot);
+        let pairs = mapped_stereo_elements(editor.stereo_elements(), &map, &snapshot);
         let groups = pairs
             .iter()
             .filter_map(|&(draft, dense)| {
