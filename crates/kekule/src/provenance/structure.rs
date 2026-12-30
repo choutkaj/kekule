@@ -6,7 +6,7 @@ use crate::crystal::Crystal;
 use crate::fixed_u32_id::FixedId;
 use crate::topology::{AtomIndex, Molecule, ResidueIndex, Topology};
 
-use super::{AtomProvenance, CoordinationProvenance, EntityKind, PolymerEntity, SymmetryLink};
+use super::{AtomProvenance, EntityKind, PolymerEntity, SymmetryLink};
 
 /// What the source of one structure states beyond the structure itself: the
 /// block and coordinate model it was read from, each atom's source identity,
@@ -28,7 +28,7 @@ pub struct StructureProvenance {
     pub(crate) space_group: Option<String>,
     pub(crate) crystal: Option<Crystal>,
     pub(crate) atoms: Vec<Option<AtomProvenance>>,
-    pub(crate) coordination: Vec<CoordinationProvenance>,
+    pub(crate) coordination: Vec<[AtomIndex; 2]>,
     pub(crate) symmetry_links: Vec<SymmetryLink>,
     pub(crate) polymer_entities: Vec<PolymerEntity>,
     pub(crate) assemblies: Vec<Assembly>,
@@ -155,9 +155,19 @@ impl StructureProvenance {
         ids
     }
 
-    /// Metal coordination the source states between residues, in record
-    /// order; see [`CoordinationProvenance`].
-    pub fn coordination(&self) -> &[CoordinationProvenance] {
+    /// The partners of each metal coordination record the source states
+    /// between residues, such as an mmCIF `metalc` row or a PDB `LINK` from a
+    /// metal to a non-metal, in record order and each pair as its record
+    /// names it.
+    ///
+    /// By default readers keep these records here rather than as bonds, so a
+    /// metal ion, its ligands, and the protein that coordinates it stay
+    /// separate molecules, and the mmCIF and PDB writers state them again.
+    /// [`CoordinationReading::DativeBonds`](crate::formats::CoordinationReading::DativeBonds)
+    /// reads them as dative bonds instead, which leaves none here.
+    /// Coordination within one residue, such as heme's Fe-N bonds, is always a
+    /// dative bond.
+    pub fn coordination(&self) -> &[[AtomIndex; 2]] {
         &self.coordination
     }
 
@@ -176,7 +186,8 @@ impl StructureProvenance {
         let partners = self
             .coordination
             .iter()
-            .flat_map(|record| record.atoms)
+            .flatten()
+            .copied()
             .collect::<HashSet<_>>();
         let source_atoms = || {
             self.atoms
@@ -213,7 +224,7 @@ impl StructureProvenance {
         let mut records = Vec::new();
         let mut unmatched = 0;
         for record in &self.coordination {
-            match record.atoms.map(bound) {
+            match record.map(bound) {
                 [Some(a), Some(b)] => records.push([a, b]),
                 _ => unmatched += 1,
             }

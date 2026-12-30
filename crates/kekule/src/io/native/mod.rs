@@ -117,7 +117,11 @@ impl<'a> NativeSource<'a> {
     /// A structure with its source's provenance.
     ///
     /// The provenance is stored as it is. Its IDs name atoms, chains, and
-    /// residues of the structure.
+    /// residues of the structure, and writing fails with
+    /// [`DiagnosticKind::Inconsistent`] when it names one the structure
+    /// lacks, or a symmetry operation its crystal lacks, as
+    /// [`SourcedStructure::from_parts`](crate::provenance::SourcedStructure::from_parts)
+    /// does.
     pub const fn sourced_structure(
         structure: &'a Structure,
         provenance: &'a StructureProvenance,
@@ -131,7 +135,8 @@ impl<'a> NativeSource<'a> {
     /// [`SourcedStructureSet::provenance`] gives them.
     ///
     /// Writing fails with [`DiagnosticKind::Inconsistent`] unless there is
-    /// one provenance per geometry.
+    /// one provenance per geometry and each fits the set as
+    /// [`Self::sourced_structure`] requires.
     pub const fn sourced_structure_set(
         set: &'a StructureSet,
         provenance: &'a [StructureProvenance],

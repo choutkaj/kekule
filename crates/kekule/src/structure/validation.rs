@@ -22,7 +22,9 @@
 //!   them, have no valence or charge issues.
 //! - **Bond length**: a bond longer or shorter than its ideal length
 //!   ([`ideal_bond_length`]) by more than
-//!   [`ValidationOptions::bond_tolerance`] of it.
+//!   [`ValidationOptions::bond_tolerance`] of it. Dative bonds, metal
+//!   coordination whose length depends on the metal's environment, have no
+//!   ideal length.
 //! - **Clash**: two atoms, neither bonded nor bonded to a common atom, closer
 //!   than [`ValidationOptions::clash_fraction`] of the sum of their van der
 //!   Waals radii (Bondi's as Mantina completes them, else Bondi's, else

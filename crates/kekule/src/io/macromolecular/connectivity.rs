@@ -218,6 +218,7 @@ pub(super) struct ConnectivityCatalog {
     templates: LoadedTemplates,
     infer_bonds_from_distance: bool,
     perceive_bond_orders: bool,
+    coordination: raw::CoordinationReading,
 }
 
 impl ConnectivityCatalog {
@@ -227,6 +228,7 @@ impl ConnectivityCatalog {
             templates,
             infer_bonds_from_distance: options.infer_bonds_from_distance(),
             perceive_bond_orders: options.perceive_bond_orders(),
+            coordination: options.coordination(),
             ..Self::default()
         }
     }
@@ -389,6 +391,11 @@ impl ConnectivityCatalog {
     /// Whether bonds no evidence states are inferred from distances.
     pub(super) const fn infers_bonds_from_distance(&self) -> bool {
         self.infer_bonds_from_distance
+    }
+
+    /// How coordination between residues is read.
+    pub(super) const fn coordination(&self) -> raw::CoordinationReading {
+        self.coordination
     }
 }
 
@@ -2057,7 +2064,8 @@ impl<'r> Resolver<'r, '_> {
     }
 
     /// Whether a bond joins `atom` of `residue` to an atom of another residue
-    /// than `partner`.
+    /// than `partner`. Metal coordination, a dative bond, leaves the atom
+    /// free to link.
     fn bonded_elsewhere(
         &self,
         atom: AtomIndex,
@@ -2066,8 +2074,10 @@ impl<'r> Resolver<'r, '_> {
     ) -> Result<bool, FormatError> {
         Ok(self
             .graph
-            .require_neighbors(atom)
+            .require_incident_bonds(atom)
             .map_err(interpret_error)?
+            .filter(|(_, bond)| bond.order() != BondOrder::Dative)
+            .map(|(_, bond)| bond.other_atom(atom))
             .any(|neighbor| neighbor != partner && residue.site(neighbor).is_none()))
     }
 

@@ -243,16 +243,16 @@ fn atom_named(result: &StructureInterpretation, name: &str) -> AtomIndex {
         .unwrap()
 }
 
-/// Coordination records by their partners' atom names and connection type.
-fn coordination(result: &StructureInterpretation) -> Vec<(&str, &str, &str)> {
+/// Coordination records by their partners' atom names.
+fn coordination(result: &StructureInterpretation) -> Vec<(&str, &str)> {
     let name = |atom| result.provenance().atom(atom).unwrap().atom_name();
     result
         .provenance()
         .coordination()
         .iter()
         .map(|record| {
-            let [a, b] = record.atoms().map(name);
-            (a, b, record.connection_type())
+            let [a, b] = record.map(name);
+            (a, b)
         })
         .collect()
 }
@@ -676,7 +676,7 @@ fn link_and_ssbond_records_bond_their_partners() {
             ]
             .concat(),
             None,
-            Some(("SG", "ZN", "LINK")),
+            Some(("SG", "ZN")),
             2,
             vec![],
         ),
@@ -693,7 +693,7 @@ fn link_and_ssbond_records_bond_their_partners() {
             ]
             .concat(),
             None,
-            Some(("SG", "ZN", "CONECT")),
+            Some(("SG", "ZN")),
             2,
             vec![],
         ),
@@ -794,7 +794,7 @@ fn dative_bonds_between_residues_write_as_coordination() {
     );
     let reread = interpret(&text);
     assert_eq!(reread.topology().molecule_count(), 2);
-    assert_eq!(coordination(&reread), [("SG", "ZN", "CONECT")]);
+    assert_eq!(coordination(&reread), [("SG", "ZN")]);
 }
 
 #[test]
@@ -1285,7 +1285,7 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
         .collect::<Vec<_>>();
     // The zinc's coordination is recorded, not bonded.
     assert!(source_bonds.iter().all(|(a, b, _)| a != "ZN" && b != "ZN"));
-    assert_eq!(coordination(&interpreted), [("O", "ZN", "LINK")]);
+    assert_eq!(coordination(&interpreted), [("O", "ZN")]);
 
     // Residues by component, label asym, author asym, entity, and kind.
     let residues = |result: &StructureInterpretation| {
@@ -1339,7 +1339,7 @@ fn author_chains_holding_ligands_and_water_write_as_separate_mmcif_asyms() {
             kekule::mmcif::write([&interpreted], kekule::mmcif::MmcifWriteOptions::default())
                 .map(|(text, _)| text),
             ["K1", "K2", "K3", "K4"],
-            vec![("O", "ZN", "metalc")],
+            vec![("O", "ZN")],
         ),
         (
             kekule::mmcif::write(

@@ -32,9 +32,10 @@ pub use detect::{detect_structure_format, StructureFormat};
 pub use macromolecular::{
     AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue, AltLocSelection,
     AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions,
-    EntityMetadataPolicy, ModelSelection, SourceResidueId, SourceResiduePosition,
-    StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
-    StructureSetInterpretOptions, StructureSetInterpretation, UnknownElementPolicy,
+    CoordinationReading, EntityMetadataPolicy, ModelSelection, SourceResidueId,
+    SourceResiduePosition, StructureInterpretOptions, StructureInterpretation,
+    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
+    UnknownElementPolicy,
 };
 pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{

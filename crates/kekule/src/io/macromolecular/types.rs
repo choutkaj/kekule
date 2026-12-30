@@ -74,6 +74,9 @@ pub enum ModelSelection {
 /// carbon are left to valence.
 ///
 /// Hydrogen bonds, salt bridges, and links to symmetry mates are never bonds.
+/// Metal coordination a record states between residues is a record of the
+/// provenance by default, and dative bonds under
+/// [`CoordinationReading::DativeBonds`]; see [`Self::coordination`].
 /// Formats without residues (XYZ, Molfile, SDF, SMILES) have no
 /// inter-residue coordination, so their dative bonds are bonds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +85,7 @@ pub struct ConnectivityOptions {
     dictionary: Option<Arc<ComponentDictionary>>,
     infer_bonds_from_distance: bool,
     perceive_bond_orders: bool,
+    coordination: CoordinationReading,
 }
 
 impl ConnectivityOptions {
@@ -152,6 +156,41 @@ impl ConnectivityOptions {
         self.perceive_bond_orders = perceive_bond_orders;
         self
     }
+
+    /// How metal coordination that a record states between atoms of
+    /// different residues is read: an mmCIF `metalc` row, or a PDB `LINK` or
+    /// `CONECT` between a metal and a non-metal.
+    /// [`CoordinationReading::Record`] by default.
+    pub const fn coordination(&self) -> CoordinationReading {
+        self.coordination
+    }
+
+    /// Sets [`Self::coordination`].
+    #[must_use]
+    pub fn with_coordination(mut self, coordination: CoordinationReading) -> Self {
+        self.coordination = coordination;
+        self
+    }
+}
+
+/// How macromolecular readers take metal coordination that a record states
+/// between atoms of different residues
+/// ([`ConnectivityOptions::coordination`]). Coordination within one residue,
+/// such as heme's Fe-N bonds, is a dative bond either way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum CoordinationReading {
+    /// A record of the provenance
+    /// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)),
+    /// not a bond: a metal ion, the waters it holds, and the protein that
+    /// coordinates it stay separate molecules. The mmCIF and PDB writers
+    /// state the records again from the provenance.
+    #[default]
+    Record,
+    /// A dative bond, so a metal and the residues that coordinate it are one
+    /// molecule, and the provenance keeps no record of it. The writers state
+    /// dative bonds between residues as `metalc` rows and `CONECT` records.
+    DativeBonds,
 }
 
 impl Default for ConnectivityOptions {
@@ -161,6 +200,7 @@ impl Default for ConnectivityOptions {
             dictionary: None,
             infer_bonds_from_distance: true,
             perceive_bond_orders: false,
+            coordination: CoordinationReading::Record,
         }
     }
 }
@@ -446,6 +486,17 @@ pub(crate) enum Finding {
         candidates: usize,
         /// Why the partner is ambiguous.
         reason: ConnectionResolutionReason,
+    },
+    /// A metal coordination record read as a dative bond
+    /// ([`CoordinationReading::DativeBonds`]) that is not read, because
+    /// another record bonds the same atoms covalently.
+    CoordinationSuperseded {
+        /// The source connection ID, if the record has one.
+        connection_id: Option<String>,
+        /// The source connection type or record name.
+        connection_type: String,
+        /// The 1-based source line of the record, if known.
+        source_line: Option<usize>,
     },
     /// A coordinate model other than the selected one was not interpreted.
     CoordinateModelIgnored {
@@ -1139,6 +1190,19 @@ impl fmt::Display for Finding {
                     kind: connection_type,
                     line: *source_line,
                 }
+            ),
+            Self::CoordinationSuperseded {
+                connection_id,
+                connection_type,
+                source_line,
+            } => write!(
+                formatter,
+                "{} is not read as a dative bond. Another record bonds the same atoms covalently.",
+                Capitalized(Connection {
+                    id: connection_id.as_deref(),
+                    kind: connection_type,
+                    line: *source_line,
+                })
             ),
             Self::ConnectionAmbiguous {
                 connection_id,
@@ -2011,8 +2075,11 @@ pub enum BondEvidence {
     /// A connection record: an mmCIF `_struct_conn` row, whose type
     /// `connection_type` names, or a PDB `LINK`, `SSBOND`, or `CONECT` record,
     /// named by its record type. Metal coordination within one residue
-    /// yields a dative bond; between residues it is no bond but a
-    /// [`CoordinationProvenance`](crate::provenance::CoordinationProvenance).
+    /// yields a dative bond; between residues it is a record of the
+    /// provenance
+    /// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination))
+    /// unless it is read as dative bonds
+    /// ([`ConnectivityOptions::coordination`]).
     Connection {
         /// The source connection ID, if the record has one.
         connection_id: Option<String>,

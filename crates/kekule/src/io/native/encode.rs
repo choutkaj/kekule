@@ -61,6 +61,33 @@ pub(crate) fn write_native_to<'a>(
             ));
         }
     }
+    // Readers reject provenance that names what its structure lacks, so it
+    // is not written.
+    let sourced = match source.content {
+        NativeContent::SourcedStructure(structure, provenance) => {
+            Some((structure.topology(), std::slice::from_ref(provenance)))
+        }
+        NativeContent::SourcedStructureSet(set, provenance) => Some((set.topology(), provenance)),
+        _ => None,
+    };
+    if let Some((topology, records)) = sourced {
+        for provenance in records {
+            provenance.check(topology).map_err(|error| {
+                FormatError::write(
+                    Format::Native,
+                    DiagnosticKind::Inconsistent,
+                    "The provenance does not fit the structure.",
+                )
+                .with_source(error)
+            })?;
+        }
+    }
+    encode(writer, source)
+}
+
+/// Encodes `source` as it is, provenance that does not fit its structure
+/// included; [`write_native_to`] checks it first.
+pub(super) fn encode(writer: &mut impl Write, source: NativeSource<'_>) -> Result {
     let mut encoder = Encoder {
         sink: writer,
         buffer: Vec::with_capacity(BUFFER_BYTES),

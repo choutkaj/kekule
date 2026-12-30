@@ -391,17 +391,18 @@ intended, and a recurring finding is reported once.
 Macromolecular formats do not state complete bonds. One resolver shared by
 mmCIF and PDB derives them from ranked evidence: explicit bond records,
 component templates, polymer links within bonding distance, and distance
-inference, each reported. Metal coordination a source states is a `Dative`
-bond like any other bond. Alternate locations are selected as whole
-alternatives and recorded in the report. Residues take the protonation their
-hydrogens, links, and charges support, otherwise their pH 7 state, as
-[protonation](docs/protonation.md) describes.
+inference, each reported. Stated metal coordination is kept as connection
+records by default; an explicit option turns it into `Dative` bonds.
+Alternate locations are selected as whole alternatives and recorded in the
+report. Residues take the protonation their hydrogens, links, and charges
+support, otherwise their pH 7 state, as [protonation](docs/protonation.md)
+describes.
 
 `StructureProvenance` holds what a source states that the owners do not:
-source identifiers, polymer entities and their sequences, assemblies, the
-crystal, and symmetry links. It follows edits through an `EditMap`, and
-writers state it again. The interpretation report describes one reading and is
-never stored.
+source identifiers, metal coordination records, polymer entities and their
+sequences, assemblies, the crystal, and symmetry links. It follows edits
+through an `EditMap`, and writers state it again. The interpretation report
+describes one reading and is never stored.
 
 Writers are `write(source, options)` returning text and a `WriteReport`, and
 `write_to(sink, source, options)`. They write atoms in topology order, state

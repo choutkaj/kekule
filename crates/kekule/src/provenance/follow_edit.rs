@@ -1,6 +1,6 @@
 //! Provenance re-keyed to structures edited from their source.
 use super::entities::follow_polymer_entities;
-use super::{AtomProvenance, CoordinationProvenance, StructureProvenance, SymmetryLink};
+use super::{AtomProvenance, StructureProvenance, SymmetryLink};
 use crate::fixed_u32_id::FixedId;
 use crate::topology::{AtomIndex, ChainIndex, EditMap, Topology};
 
@@ -101,15 +101,7 @@ impl StructureProvenance {
         let coordination = self
             .coordination
             .iter()
-            .filter_map(|record| {
-                let [a, b] = record.atoms;
-                Some(CoordinationProvenance {
-                    atoms: [published(a)?, published(b)?],
-                    connection_id: record.connection_id.clone(),
-                    connection_type: record.connection_type.clone(),
-                    source_line: record.source_line,
-                })
-            })
+            .filter_map(|&[a, b]| Some([published(a)?, published(b)?]))
             .collect();
         let symmetry_links = self
             .symmetry_links

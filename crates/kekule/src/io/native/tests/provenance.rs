@@ -7,8 +7,8 @@ use crate::diagnostics::{DiagnosticKind, Format};
 use crate::math::{Matrix3, PeriodicCell, Point3, Vector3};
 use crate::native::{self, NativeReadOptions, NativeSource, NativeWriteOptions};
 use crate::provenance::{
-    AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
-    PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, SourcedStructureSet,
+    AtomProvenance, EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity,
+    PolymerEntityInstance, SequencePosition, SequenceSource, SourcedStructureSet,
     StructureProvenance, SymmetryLink,
 };
 use crate::sequence::{CodeOrigin, ResidueCode};
@@ -223,20 +223,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
             },
         ],
         atoms,
-        coordination: vec![
-            CoordinationProvenance {
-                atoms: [atom(0), atom(1)],
-                connection_id: Some("metalc1".into()),
-                connection_type: "metalc".into(),
-                source_line: Some(77),
-            },
-            CoordinationProvenance {
-                atoms: [atom(1), atom(0)],
-                connection_id: None,
-                connection_type: "LINK".into(),
-                source_line: None,
-            },
-        ],
+        coordination: vec![[atom(0), atom(1)], [atom(1), atom(0)]],
         polymer_entities,
         assemblies: vec![
             Assembly {
@@ -504,6 +491,68 @@ fn corrupt_provenance_fails_cleanly() {
         let error = read(&resealed(corrupted)).unwrap_err();
         assert_eq!(error.kind(), DiagnosticKind::InvalidValue, "{error}");
         assert!(error.to_string().contains(message), "{error}");
+    }
+}
+
+#[test]
+fn stored_indices_outside_the_structure_fail() {
+    let (structure, set) = parts();
+    let bad = |change: fn(&mut StructureProvenance)| {
+        let mut provenance = provenance(false);
+        change(&mut provenance);
+        provenance
+    };
+    let cases: [(StructureProvenance, &str); 6] = [
+        (
+            bad(|p| p.coordination[1][0] = atom(2)),
+            "The provenance names atom 2.",
+        ),
+        (
+            bad(|p| p.symmetry_links[0].atoms[1] = atom(2)),
+            "The provenance names atom 2.",
+        ),
+        (
+            bad(|p| p.symmetry_links[1].copies[0] = SymmetryCopy::new(4, [0; 3])),
+            "symmetry operation 4.",
+        ),
+        (bad(|p| p.crystal = None), "symmetry operation 0."),
+        (
+            bad(|p| p.polymer_entities[0].instances[0].chain = Some(ChainIndex::new(2))),
+            "The provenance names chain 2.",
+        ),
+        (
+            bad(|p| {
+                p.polymer_entities[3].instances[0].positions[1].residue =
+                    Some(ResidueIndex::new(2));
+            }),
+            "The provenance names residue 2.",
+        ),
+    ];
+    // The writer refuses such provenance, and the reader rejects the bytes
+    // that encoding it anyway gives.
+    let rejected = |source: NativeSource<'_>, message: &str| {
+        let error = native::write(source, NativeWriteOptions::default()).unwrap_err();
+        assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
+        let chain = crate::diagnostics::ErrorChain::new(&error).to_string();
+        assert!(chain.contains(message), "{chain}");
+
+        let mut bytes = Vec::new();
+        crate::io::native::encode::encode(&mut bytes, source).unwrap();
+        let error = read(&bytes).unwrap_err();
+        assert_eq!(error.kind(), DiagnosticKind::Inconsistent, "{error}");
+        let chain = crate::diagnostics::ErrorChain::new(&error).to_string();
+        assert!(chain.contains(message), "{chain}");
+    };
+    for (provenance, message) in cases {
+        rejected(
+            NativeSource::sourced_structure(&structure, &provenance),
+            message,
+        );
+        let provenances = vec![self::provenance(false), provenance];
+        rejected(
+            NativeSource::sourced_structure_set(&set, &provenances),
+            message,
+        );
     }
 }
 

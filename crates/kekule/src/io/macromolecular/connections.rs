@@ -14,7 +14,7 @@ use super::atom_site::AtomRow;
 use super::connectivity::OrderSource;
 use super::crystal::{resolve_symmetry_link, DeclaredSymmetryLink};
 use super::types::{
-    poll, poll_every, BondEvidence, ConnectionResolutionReason, Finding,
+    poll, poll_every, BondEvidence, ConnectionResolutionReason, CoordinationReading, Finding,
     StructureInterpretationReport,
 };
 use super::SourceResidueId;
@@ -78,22 +78,15 @@ pub(super) struct DeclaredConnection {
     pub(super) unstated_metal_bond: bool,
 }
 
-/// Metal coordination a record states between atoms of different residues:
-/// source connection metadata, never a bond, so it does not join molecules.
-#[derive(Debug, Clone)]
-pub(super) struct DeclaredCoordination {
-    /// The partners' source rows, as [`AtomRow::row_index`], in record order.
-    pub(super) rows: [usize; 2],
-    pub(super) connection_id: Option<String>,
-    pub(super) connection_type: String,
-    pub(super) line: Option<usize>,
-}
-
 /// The resolved records of one coordinate model.
 #[derive(Debug, Default)]
 pub(super) struct ResolvedConnections {
     pub(super) bonds: Vec<DeclaredConnection>,
-    pub(super) coordination: Vec<DeclaredCoordination>,
+    /// The partners of metal coordination records between residues, as
+    /// source rows ([`AtomRow::row_index`]) in record order, when they are
+    /// read as records ([`CoordinationReading::Record`]): connection
+    /// metadata, never bonds, so they do not join molecules.
+    pub(super) coordination: Vec<[usize; 2]>,
     /// Records between atoms of two symmetry copies, which are no bonds.
     pub(super) symmetry_links: Vec<DeclaredSymmetryLink>,
 }
@@ -108,6 +101,7 @@ pub(super) fn resolve_connections(
     all_rows: &[AtomRow],
     selected_model: &str,
     crystal: Option<&Crystal>,
+    coordination: CoordinationReading,
     union: &mut InstanceUnion,
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
@@ -119,6 +113,10 @@ pub(super) fn resolve_connections(
     let names = NameIndex::new(rows);
     let mut resolved = ResolvedConnections::default();
     let mut declared = BTreeSet::new();
+    // Pairs that coordination records name, recorded once each; and, read as
+    // dative bonds, each record's bond with the record.
+    let mut recorded = BTreeSet::new();
+    let mut coordinating = Vec::new();
     for bond in records {
         // Resolving a partner can scan every row of the model.
         poll(cancellation)?;
@@ -181,16 +179,17 @@ pub(super) fn resolve_connections(
             }
         };
         report.applied_connections += 1;
-        // Coordination between residues is recorded, not bonded: covalent
-        // connectedness alone decides molecule boundaries.
-        if is_coordination(order) && !same_residue {
-            resolved.coordination.push(DeclaredCoordination {
-                rows,
-                connection_id: bond.connection_id.clone(),
-                connection_type: bond.connection_type.clone(),
-                line: bond.line,
-            });
+        // Coordination between residues is recorded rather than bonded
+        // unless the caller reads it as dative bonds.
+        let coordinates = is_coordination(order) && !same_residue;
+        if coordinates && coordination == CoordinationReading::Record {
+            if recorded.insert(pair) {
+                resolved.coordination.push(rows);
+            }
             continue;
+        }
+        if coordinates {
+            coordinating.push((resolved.bonds.len(), bond));
         }
         let unstated_metal_bond = same_residue
             && matches!(bond.order, DeclaredOrder::ByElements(_))
@@ -210,6 +209,34 @@ pub(super) fn resolve_connections(
             },
             within_residue: same_residue,
             unstated_metal_bond,
+        });
+    }
+    // A record that bonds a coordinated pair covalently outranks the
+    // coordination.
+    let pair_of = |connection: &DeclaredConnection| {
+        let [a, b] = connection.rows;
+        (a.min(b), a.max(b))
+    };
+    let covalent = (resolved.bonds.iter())
+        .filter(|connection| !is_coordination(connection.order))
+        .map(pair_of)
+        .collect::<BTreeSet<_>>();
+    let mut superseded = BTreeSet::new();
+    for (index, record) in coordinating {
+        if covalent.contains(&pair_of(&resolved.bonds[index])) {
+            superseded.insert(index);
+            report.findings.push(Finding::CoordinationSuperseded {
+                connection_id: record.connection_id.clone(),
+                connection_type: record.connection_type.clone(),
+                source_line: record.line,
+            });
+        }
+    }
+    if !superseded.is_empty() {
+        let mut index = 0;
+        resolved.bonds.retain(|_| {
+            index += 1;
+            !superseded.contains(&(index - 1))
         });
     }
     Ok(resolved)
@@ -697,7 +724,7 @@ impl InstanceUnion {
 pub(super) fn infer_disulfides(
     rows: &[&AtomRow],
     bonds: &mut Vec<DeclaredConnection>,
-    coordination: &[DeclaredCoordination],
+    coordination: &[[usize; 2]],
     union: &mut InstanceUnion,
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
@@ -716,10 +743,7 @@ pub(super) fn infer_disulfides(
         })
         .flat_map(|bond| bond.rows)
         .collect::<BTreeSet<_>>();
-    let coordinated = coordination
-        .iter()
-        .flat_map(|record| record.rows)
-        .collect::<BTreeSet<_>>();
+    let coordinated = coordination.iter().flatten().collect::<BTreeSet<_>>();
     let atoms = rows.iter().filter_map(|&row| {
         Some(DisulfideAtom {
             residue: (row.asym_id.as_str(), row.residue_key.as_str()),

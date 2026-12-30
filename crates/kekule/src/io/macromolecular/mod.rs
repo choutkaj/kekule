@@ -18,7 +18,7 @@ mod structure_set;
 mod types;
 
 use crate::assembly::Assembly;
-use crate::provenance::{CoordinationProvenance, PolymerEntity, StructureProvenance};
+use crate::provenance::{PolymerEntity, StructureProvenance};
 
 use crate::cif::structure_error;
 use crate::crystal::Crystal;
@@ -51,8 +51,8 @@ pub(crate) use mmcif::{
 pub(crate) use pdb::{interpret_pdb, interpret_pdb_structure_set, pdb_alternate_locations};
 pub(in crate::io) use types::{poll, poll_every};
 pub use types::{
-    BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions, EntityMetadataPolicy,
-    ModelSelection, StructureInterpretOptions, StructureInterpretation,
+    BondEvidence, BondProvenance, ConflictingSelector, ConnectivityOptions, CoordinationReading,
+    EntityMetadataPolicy, ModelSelection, StructureInterpretOptions, StructureInterpretation,
     StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
     UnknownElementPolicy,
 };
@@ -442,6 +442,7 @@ fn publish_structure(
         &rows,
         &selected_model,
         provenance.crystal.as_ref(),
+        catalog.coordination(),
         &mut union,
         &mut report,
         cancellation,
@@ -484,7 +485,8 @@ fn publish_structure(
     } else {
         let partners = coordination
             .iter()
-            .flat_map(|record| record.rows)
+            .flatten()
+            .copied()
             .collect::<HashSet<_>>();
         selected
             .iter()
@@ -495,7 +497,7 @@ fn publish_structure(
     let link_sites = crystal::link_site_orders(&symmetry_links, &selected);
     let mut coordinated = HashMap::<usize, usize>::new();
     for record in &coordination {
-        for row in record.rows {
+        for &row in record {
             *coordinated.entry(site_orders[&row]).or_default() += 1;
         }
     }
@@ -529,15 +531,12 @@ fn publish_structure(
             .collect::<HashMap<_, _>>();
         provenance.coordination = coordination
             .into_iter()
-            .map(|record| CoordinationProvenance {
-                atoms: record.rows.map(|row| {
+            .map(|record| {
+                record.map(|row| {
                     *atoms
                         .get(&site_orders[&row])
                         .expect("every selected row is an interpreted atom")
-                }),
-                connection_id: record.connection_id,
-                connection_type: record.connection_type,
-                source_line: record.line,
+                })
             })
             .collect();
     }

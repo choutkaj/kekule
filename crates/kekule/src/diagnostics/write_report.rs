@@ -126,7 +126,9 @@ pub enum WriteOmission {
     },
     /// Dative bonds between residues, of this many bonds, written as metal
     /// coordination (mmCIF `metalc`, PDB `CONECT`), which macromolecular
-    /// readers record in the provenance rather than as bonds.
+    /// readers record in the provenance rather than as bonds unless they read
+    /// coordination as dative bonds
+    /// ([`CoordinationReading::DativeBonds`](crate::formats::CoordinationReading::DativeBonds)).
     CoordinationBonds {
         /// The bonds written so.
         bonds: usize,

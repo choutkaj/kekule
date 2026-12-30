@@ -1282,7 +1282,7 @@ impl<'o> Plan<'o> {
         let stated = provenance
             .iter()
             .flat_map(StructureProvenance::coordination)
-            .map(|record| pair(record.atoms()))
+            .map(|&record| pair(record))
             .collect::<BTreeSet<_>>();
         let mut matched = views
             .iter()

@@ -839,7 +839,7 @@ fn coordination(topology: &Topology, provenance: &StructureProvenance) -> BTreeS
         .coordination()
         .iter()
         .map(|record| {
-            let mut pair = record.atoms().map(partner);
+            let mut pair = record.map(partner);
             pair.sort();
             pair
         })

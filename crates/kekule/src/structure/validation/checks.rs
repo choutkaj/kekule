@@ -274,7 +274,10 @@ impl Scope<'_> {
                 let other = bond.other_atom(atom);
                 let other_index = other.index();
                 // Each bond once: a bond of two targets from its lower atom.
-                if self.targeted[other_index] && other_index < target {
+                // Coordination's length depends on the metal's environment.
+                if (self.targeted[other_index] && other_index < target)
+                    || bond.order == BondOrder::Dative
+                {
                     continue;
                 }
                 let ideal = ideal_bond_length(

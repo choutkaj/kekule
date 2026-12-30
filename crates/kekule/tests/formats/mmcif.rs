@@ -561,7 +561,7 @@ fn coordination_labels(
     provenance
         .coordination()
         .iter()
-        .map(|record| record.atoms().map(|atom| atom_label(provenance, atom)))
+        .map(|record| record.map(|atom| atom_label(provenance, atom)))
         .collect()
 }
 
@@ -590,14 +590,6 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         ],
     ];
     assert_eq!(coordination_labels(provenance), expected);
-    assert_eq!(
-        provenance
-            .coordination()
-            .iter()
-            .map(|record| (record.connection_id(), record.connection_type()))
-            .collect::<Vec<_>>(),
-        [(Some("metalc1"), "metalc"), (Some("metalc2"), "metalc")]
-    );
 
     // The protein, GDP, the ion, and the inhibitor are separate molecules.
     let mut structure = interpreted.structure().clone();
@@ -670,6 +662,217 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     )
     .unwrap();
     assert!(!structure_only.contains("metalc"));
+}
+
+/// Interpretation options that read stated coordination as dative bonds.
+fn dative_coordination() -> formats::StructureInterpretOptions {
+    formats::StructureInterpretOptions::default().with_connectivity(
+        formats::ConnectivityOptions::default()
+            .with_coordination(formats::CoordinationReading::DativeBonds),
+    )
+}
+
+/// The atom-site IDs of each pair of atoms of different residues that a
+/// dative bond joins, each pair sorted, in sorted order.
+fn dative_pairs(result: &formats::StructureInterpretation) -> Vec<[String; 2]> {
+    let topology = result.topology();
+    let id = |atom| {
+        let atom = result.provenance().atom(atom).unwrap();
+        atom.atom_site_id().unwrap().to_owned()
+    };
+    let mut pairs = topology
+        .bonds()
+        .filter(|(_, bond)| bond.order() == kekule::molecule::BondOrder::Dative)
+        .map(|(_, bond)| [bond.a(), bond.b()])
+        .filter(|&[a, b]| {
+            topology.residue_of(a).unwrap().index() != topology.residue_of(b).unwrap().index()
+        })
+        .map(|atoms| {
+            let mut pair = atoms.map(id);
+            pair.sort();
+            pair
+        })
+        .collect::<Vec<_>>();
+    pairs.sort();
+    pairs
+}
+
+/// The bonds the report says are polymer links, by atom-site IDs.
+fn polymer_links(result: &formats::StructureInterpretation) -> Vec<[String; 2]> {
+    let id = |atom| {
+        let atom = result.provenance().atom(atom).unwrap();
+        atom.atom_site_id().unwrap().to_owned()
+    };
+    let mut links = result
+        .report()
+        .bonds()
+        .iter()
+        .filter(|bond| *bond.evidence() == formats::BondEvidence::PolymerLink)
+        .map(|bond| bond.atoms().map(id))
+        .collect::<Vec<_>>();
+    links.sort();
+    links
+}
+
+#[test]
+fn stated_coordination_reads_as_records_or_as_dative_bonds() {
+    use kekule::sequence::{chain_sequences, SequenceOptions};
+    use kekule::topology::MoleculeClass;
+
+    // 1EHZ, yeast tRNA-Phe: `metalc` rows bind Mg2+ and Mn2+ ions to the
+    // RNA, to its O2' and phosphate oxygens among other atoms, and to
+    // waters.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/1EHZ.cif");
+    let document =
+        mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default()).unwrap();
+    let recorded = document.interpret(Default::default()).unwrap();
+    let dative = document.interpret(dative_coordination()).unwrap();
+    let metal_molecules = |result: &formats::StructureInterpretation| {
+        let topology = result.topology();
+        topology
+            .molecules()
+            .filter(|molecule| {
+                molecule.atoms().iter().any(|&atom| {
+                    matches!(topology.atom(atom).unwrap().element().symbol(), "Mg" | "Mn")
+                })
+            })
+            .map(|molecule| (molecule.class(), molecule.atoms().len()))
+            .collect::<Vec<_>>()
+    };
+
+    // By default the records stay records: each metal is an ion of its
+    // own, and no bond joins residues dative.
+    let records = recorded.provenance().coordination();
+    assert_eq!(records.len(), 47);
+    assert!(dative_pairs(&recorded).is_empty());
+    let free = metal_molecules(&recorded);
+    assert_eq!(free.len(), 9);
+    assert!(free
+        .iter()
+        .all(|&molecule| molecule == (MoleculeClass::Ion, 1)));
+
+    // Read as dative bonds, each record is a bond and none stays a record.
+    assert!(dative.provenance().coordination().is_empty());
+    let site_id = |atom| {
+        let atom = recorded.provenance().atom(atom).unwrap();
+        atom.atom_site_id().unwrap().to_owned()
+    };
+    let mut stated = records
+        .iter()
+        .map(|record| {
+            let mut pair = record.map(site_id);
+            pair.sort();
+            pair
+        })
+        .collect::<Vec<_>>();
+    stated.sort();
+    assert_eq!(dative_pairs(&dative), stated);
+    assert!(dative.topology().molecule_count() < recorded.topology().molecule_count());
+    // A metal that holds only waters is still an ion; one the RNA holds is
+    // part of the RNA.
+    let joined = metal_molecules(&dative);
+    assert!(joined
+        .iter()
+        .any(|&(class, atoms)| class == MoleculeClass::Ion && atoms > 1));
+    assert!(joined
+        .iter()
+        .all(|&(class, _)| matches!(class, MoleculeClass::Ion | MoleculeClass::Rna)));
+    // The RNA keeps its backbone links and its sequence.
+    assert_eq!(polymer_links(&dative), polymer_links(&recorded));
+    let sequences = |result: &formats::StructureInterpretation| {
+        chain_sequences(result.topology(), &SequenceOptions::default())
+            .into_iter()
+            .map(|chain| chain.sequence().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sequences(&dative), sequences(&recorded));
+
+    // Written, the dative bonds are `metalc` rows again, and a reader that
+    // takes them as dative bonds gives the same bonds back.
+    let (written, write_report) =
+        mmcif::write([mmcif::MmcifBlockSource::from(&dative)], Default::default()).unwrap();
+    assert_eq!(written.matches(" metalc ").count(), records.len());
+    assert_eq!(
+        write_report.omissions(),
+        [kekule::diagnostics::WriteOmission::CoordinationBonds {
+            bonds: records.len()
+        }]
+    );
+    let reread = mmcif::parse_str(&written, Default::default())
+        .unwrap()
+        .interpret(dative_coordination())
+        .unwrap();
+    assert_eq!(dative_pairs(&reread), dative_pairs(&dative));
+    assert_eq!(
+        reread.topology().bond_count(),
+        dative.topology().bond_count()
+    );
+    assert_eq!(
+        reread.topology().molecule_count(),
+        dative.topology().molecule_count()
+    );
+}
+
+#[test]
+fn repeated_and_covalent_records_of_a_coordinated_pair_read_alike_both_ways() {
+    // 1EHZ with its `metalc1` row (G1 N7 to Mn) stated twice more: again as
+    // `metalc`, and as a `covale` bond.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/1EHZ.cif");
+    let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
+    let row = text
+        .lines()
+        .skip_while(|line| !line.starts_with("metalc1 "))
+        .take(2)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let repeated = row.replacen("metalc1 ", "metalc99", 1);
+    let document = |rows: &[&str]| {
+        let added = std::iter::once(row.as_str()).chain(rows.iter().copied());
+        let edited = text.replacen(&row, &added.collect::<Vec<_>>().join("\n"), 1);
+        assert_ne!(edited, text);
+        mmcif::parse_str(&edited, Default::default()).unwrap()
+    };
+    let source = mmcif::parse_str(&text, Default::default()).unwrap();
+    let recorded = source.interpret(Default::default()).unwrap();
+    let dative = source.interpret(dative_coordination()).unwrap();
+
+    // A repeated record is one coordination either way.
+    let twice = document(&[&repeated]);
+    assert_eq!(
+        twice
+            .interpret(Default::default())
+            .unwrap()
+            .provenance()
+            .coordination(),
+        recorded.provenance().coordination()
+    );
+    assert_eq!(
+        dative_pairs(&twice.interpret(dative_coordination()).unwrap()),
+        dative_pairs(&dative)
+    );
+
+    // Read as dative bonds, a pair that another record bonds covalently keeps
+    // the covalent bond, and the report says the coordination is not read.
+    let covalent = row.replacen("metalc1  metalc", "covale99 covale", 1);
+    let both = document(&[&covalent]);
+    assert!(both.interpret(Default::default()).is_ok());
+    let read = both.interpret(dative_coordination()).unwrap();
+    assert_eq!(dative_pairs(&read).len(), dative_pairs(&dative).len() - 1);
+    assert_eq!(read.topology().bond_count(), dative.topology().bond_count());
+    let messages = read
+        .report()
+        .issues()
+        .iter()
+        .map(|issue| issue.message())
+        .filter(|message| message.contains("not read as a dative bond"))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        messages,
+        [
+            "Connection \"metalc1\" of type \"metalc\" at line 607 is not read as a dative bond. \
+          Another record bonds the same atoms covalently."
+        ]
+    );
 }
 
 #[test]

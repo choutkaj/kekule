@@ -325,7 +325,8 @@ fn charge_mismatches(result: &StructureInterpretation) -> Vec<String> {
         .provenance()
         .coordination()
         .iter()
-        .flat_map(|record| record.atoms())
+        .flatten()
+        .copied()
         .collect::<BTreeSet<_>>();
     let stated = stated_charges(result);
     let mut mismatches = Vec::new();

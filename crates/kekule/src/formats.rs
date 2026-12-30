@@ -40,8 +40,8 @@
 pub use crate::io::{
     detect_structure_format, AltLocDecision, AltLocPolicy, AltLocPreference, AltLocResidue,
     AltLocSelection, AltLocSelectionReason, BondEvidence, BondProvenance, ConflictingSelector,
-    ConnectivityOptions, EntityMetadataPolicy, ModelSelection, SourceResidueId,
-    SourceResiduePosition, StructureFormat, StructureInterpretOptions, StructureInterpretation,
-    StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
-    UnknownElementPolicy,
+    ConnectivityOptions, CoordinationReading, EntityMetadataPolicy, ModelSelection,
+    SourceResidueId, SourceResiduePosition, StructureFormat, StructureInterpretOptions,
+    StructureInterpretation, StructureInterpretationReport, StructureSetInterpretOptions,
+    StructureSetInterpretation, UnknownElementPolicy,
 };

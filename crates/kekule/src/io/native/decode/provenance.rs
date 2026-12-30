@@ -2,9 +2,8 @@
 
 use crate::assembly::{Assembly, AssemblyGenerator, AssemblyOperation};
 use crate::provenance::{
-    AtomProvenance, CoordinationProvenance, EntityKind, EntityMonomer, EntityPolymerType,
-    PolymerEntity, PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance,
-    SymmetryLink,
+    AtomProvenance, EntityKind, EntityMonomer, EntityPolymerType, PolymerEntity,
+    PolymerEntityInstance, SequencePosition, SequenceSource, StructureProvenance, SymmetryLink,
 };
 use std::io::Read;
 
@@ -13,7 +12,7 @@ use crate::crystal::{Crystal, CrystalError, SpaceGroup, SymmetryCopy, SymmetryOp
 use crate::diagnostics::{counted, DiagnosticKind, Resource};
 use crate::math::{Matrix3, PeriodicCell, Vector3};
 use crate::sequence::{CodeOrigin, ResidueCode};
-use crate::topology::{AtomIndex, ChainIndex, ResidueIndex};
+use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
 
 impl<R: Read> Decoder<'_, R> {
     /// `count` unsigned values of the width the input states.
@@ -138,8 +137,10 @@ impl<R: Read> Decoder<'_, R> {
             .collect())
     }
 
-    /// The provenance of a structure of `atoms` atoms.
-    pub(super) fn provenance(&mut self, atoms: usize) -> Result<StructureProvenance> {
+    /// The provenance of a structure of `topology`, every index it stores
+    /// checked against that topology.
+    pub(super) fn provenance(&mut self, topology: &Topology) -> Result<StructureProvenance> {
+        let atoms = topology.atom_count();
         let mut provenance = StructureProvenance {
             block_name: self.str()?,
             selected_model: self.opt_str()?,
@@ -161,6 +162,13 @@ impl<R: Read> Decoder<'_, R> {
             }
             provenance.symmetry_links = self.entries(Self::symmetry_link)?;
         }
+        provenance.check(topology).map_err(|error| {
+            self.error(
+                DiagnosticKind::Inconsistent,
+                "The stored provenance does not fit the structure.",
+            )
+            .with_source(error)
+        })?;
         Ok(provenance)
     }
 
@@ -213,35 +221,16 @@ impl<R: Read> Decoder<'_, R> {
         Ok(entries)
     }
 
-    /// The coordination records, column by column.
-    fn coordination(&mut self) -> Result<Vec<CoordinationProvenance>> {
+    /// The coordination records' partners, column by column.
+    fn coordination(&mut self) -> Result<Vec<[AtomIndex; 2]>> {
         let count = self.items()?;
         let first = self.u32_array(count)?;
         let second = self.u32_array(count)?;
-        let connection_ids = self.strings(count, false)?;
-        let connection_types = self.strings(count, true)?;
-        let has_line = self.bits(count)?;
-        let lines = self.packed(has_line.iter().filter(|&&has| has).count())?;
-        let mut lines = lines.into_iter();
-        let mut records = Vec::with_capacity(count);
-        for (index, ((connection_id, connection_type), has_line)) in connection_ids
+        Ok(first
             .into_iter()
-            .zip(connection_types)
-            .zip(has_line)
-            .enumerate()
-        {
-            let source_line = match has_line {
-                true => Some(self.to_usize(lines.next().unwrap_or_default())?),
-                false => None,
-            };
-            records.push(CoordinationProvenance {
-                atoms: [AtomIndex::new(first[index]), AtomIndex::new(second[index])],
-                connection_id,
-                connection_type: connection_type.unwrap_or_default(),
-                source_line,
-            });
-        }
-        Ok(records)
+            .zip(second)
+            .map(|(a, b)| [AtomIndex::new(a), AtomIndex::new(b)])
+            .collect())
     }
 
     fn assembly(&mut self) -> Result<Assembly> {

@@ -471,13 +471,19 @@ impl ChainLinks {
                 let named = topology
                     .label_atom_name(atom)
                     .or(topology.author_atom_name(atom));
-                let free = topology.neighbors(atom)?.all(|neighbor| {
-                    topology
-                        .atom(neighbor)
-                        .is_some_and(|value| value.element.atomic_number() != 1)
-                        && topology.residue_of(neighbor).map(|other| other.index())
-                            == Some(residue.index())
-                });
+                // Coordination leaves a sulfur free: a metal it may
+                // coordinate is judged by distance below.
+                let free = topology
+                    .incident_bonds(atom)?
+                    .filter(|(_, bond)| bond.order() != BondOrder::Dative)
+                    .all(|(_, bond)| {
+                        let neighbor = bond.other_atom(atom);
+                        topology
+                            .atom(neighbor)
+                            .is_some_and(|value| value.element.atomic_number() != 1)
+                            && topology.residue_of(neighbor).map(|other| other.index())
+                                == Some(residue.index())
+                    });
                 (cysteine && named == Some("SG") && free).then(|| (atom, residue.chain().index()))
             })
             .collect();

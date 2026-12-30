@@ -421,7 +421,9 @@ the properties of the set as a whole.
 ### Provenance
 
 Provenance is stored as it is: its indices name atoms, chains, and residues
-of its structure, and the reader does not resolve them.
+of its structure and operations of its crystal. The reader checks each
+against the decoded structure and crystal and rejects a record that names
+one they lack as `Inconsistent`.
 
 ```text
 PROV        := block_name:str selected_model:opt str
@@ -455,8 +457,6 @@ rows(m)     := source_line:packed(m) source_order:packed(m)
                has_label_sequence:bits(m) label_sequence:i32[present]
                has_occurrence:bits(m) occurrence:packed(present)
 coordination := n:count a:u32[n] b:u32[n]
-               connection_id:strings(n) connection_type:strings(n)   required
-               has_line:bits(n) source_line:packed(present)
 ```
 
 `atoms` holds at most one entry per atom of the structure, in atom order:

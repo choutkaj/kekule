@@ -3,7 +3,7 @@ use std::fmt;
 
 use crate::fixed_u32_id::FixedId;
 use crate::structure::{Structure, StructureSet};
-use crate::topology::{AtomIndex, ChainIndex, ResidueIndex};
+use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
 
 use super::{PolymerEntity, StructureProvenance};
 
@@ -49,33 +49,56 @@ impl SourcedStructure {
     /// # Errors
     ///
     /// [`SourcedStructureError`] when the provenance names an atom, a chain,
-    /// or a residue that the structure's topology does not have: the first
-    /// such atom of its atom records, coordination records, and links to
-    /// symmetry mates, in that order, else the first such chain or residue of
-    /// its polymer entities.
+    /// or a residue that the structure's topology does not have, or a
+    /// symmetry operation its crystal does not have: the first such atom of
+    /// its atom records, coordination records, and links to symmetry mates,
+    /// in that order, else the first such operation of its links, else the
+    /// first such chain or residue of its polymer entities.
     pub fn from_parts(
         structure: Structure,
         provenance: StructureProvenance,
     ) -> Result<Self, SourcedStructureError> {
-        let topology = structure.topology();
-        let recorded = (provenance.atoms.iter().enumerate())
+        provenance.check(structure.topology())?;
+        Ok(Self {
+            structure,
+            provenance,
+        })
+    }
+}
+
+impl StructureProvenance {
+    /// Whether every atom, chain, residue, and symmetry operation this
+    /// provenance names exists in `topology` and in its crystal; see
+    /// [`SourcedStructure::from_parts`].
+    pub(crate) fn check(&self, topology: &Topology) -> Result<(), SourcedStructureError> {
+        let recorded = (self.atoms.iter().enumerate())
             .filter(|(_, atom)| atom.is_some())
             .map(|(index, _)| AtomIndex::from_index(index));
-        let atoms = recorded
-            .chain(
-                provenance
-                    .coordination
-                    .iter()
-                    .flat_map(|record| record.atoms),
-            )
-            .chain(provenance.symmetry_links.iter().flat_map(|link| link.atoms));
-        for atom in atoms {
-            if topology.atom(atom).is_none() {
-                return Err(SourcedStructureError::UnknownAtom(atom));
-            }
+        let coordinated = self.coordination.iter().flatten().copied();
+        let linked = self.symmetry_links.iter().flat_map(|link| link.atoms);
+        if let Some(atom) = recorded
+            .chain(coordinated)
+            .chain(linked)
+            .find(|&atom| topology.atom(atom).is_none())
+        {
+            return Err(SourcedStructureError::UnknownAtom(atom));
         }
-        let instances = (provenance.polymer_entities.iter()).flat_map(PolymerEntity::instances);
-        for instance in instances {
+        let operations = self
+            .crystal
+            .as_ref()
+            .map_or(0, |crystal| crystal.space_group().operations().len());
+        if let Some(operation) = (self.symmetry_links.iter())
+            .flat_map(|link| link.copies)
+            .map(|copy| copy.operation())
+            .find(|&operation| operation >= operations)
+        {
+            return Err(SourcedStructureError::UnknownOperation(operation));
+        }
+        for instance in self
+            .polymer_entities
+            .iter()
+            .flat_map(PolymerEntity::instances)
+        {
             if let Some(chain) = instance.chain().filter(|&id| topology.chain(id).is_none()) {
                 return Err(SourcedStructureError::UnknownChain(chain));
             }
@@ -85,10 +108,7 @@ impl SourcedStructure {
                 }
             }
         }
-        Ok(Self {
-            structure,
-            provenance,
-        })
+        Ok(())
     }
 }
 
@@ -104,6 +124,9 @@ pub enum SourcedStructureError {
     /// The provenance names this atom: one with source identity, a partner
     /// of a coordination record, or a partner of a link to a symmetry mate.
     UnknownAtom(AtomIndex),
+    /// A link to a symmetry mate names this operation, which the
+    /// provenance's crystal does not have.
+    UnknownOperation(usize),
     /// The provenance names this chain as the chain of a polymer entity's
     /// instance.
     UnknownChain(ChainIndex),
@@ -118,6 +141,10 @@ impl fmt::Display for SourcedStructureError {
             Self::UnknownAtom(atom) => write!(
                 formatter,
                 "The provenance names {atom}. The structure has no such atom."
+            ),
+            Self::UnknownOperation(operation) => write!(
+                formatter,
+                "The provenance names symmetry operation {operation}. Its crystal has no such operation."
             ),
             Self::UnknownChain(chain) => write!(
                 formatter,
