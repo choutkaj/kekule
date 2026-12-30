@@ -75,9 +75,10 @@ fn prepared(molecule: Molecule<'_>) -> Result<(Topology, Perception)> {
             }
             _ => return ForceFieldError::chemistry("Cannot prepare the molecule.", error),
         };
-        // The failure displays transparently; these kinds have no cause, so
-        // neither has the wrapper.
-        ForceFieldError::new(ForceFieldErrorKind::UnsupportedMolecule, &error).with_atoms(atoms)
+        // The failure displays transparently, so the wrapper keeps its cause.
+        ForceFieldError::new(ForceFieldErrorKind::UnsupportedMolecule, &error)
+            .with_shared_source(error.shared_source())
+            .with_atoms(atoms)
     })
 }
 

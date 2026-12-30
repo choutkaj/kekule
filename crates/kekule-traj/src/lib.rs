@@ -49,7 +49,6 @@
 //! Ok(rmsf.finish()?)
 //! # }
 //! ```
-mod error_data;
 #[macro_use]
 mod named_enum;
 mod trajectory;

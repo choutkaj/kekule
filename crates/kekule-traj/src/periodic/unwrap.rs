@@ -9,7 +9,7 @@ use kekule::structure::{Geometry, Positions, StructureSet, StructureView};
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::Time;
 
-crate::error_data::error_type!(
+kekule::error_type!(
     /// Failure to unwrap a trajectory or publish its coordinates.
     /// [`kind`](Self::kind) classifies it; `Display` is the message;
     /// `source()` is the typed cause.

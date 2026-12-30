@@ -39,8 +39,8 @@ use kekule::structure::{Positions, Structure, StructureView};
 use kekule::topology::{AtomIndex, AtomSelection, Topology};
 use kekule::units::{Length, MolarEnergy};
 
-use crate::error::error_type;
 use crate::{Energy, Evaluation, EvaluationError, EvaluationErrorKind, Potential, Workspace};
+use kekule::error_type;
 
 const ARMIJO: f64 = 1e-4;
 const CURVATURE: f64 = 0.9;

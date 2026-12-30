@@ -98,6 +98,39 @@ fn unassigned_interactions_name_all_their_atoms() {
     assert!(unassigned.vdw.is_empty() && !unassigned.is_empty());
 }
 
+/// The texts of `error`'s `source()` chain, outermost first.
+fn causes(error: &(dyn std::error::Error + 'static)) -> Vec<String> {
+    std::iter::successors(error.source(), |cause| cause.source())
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn an_unsupported_molecule_keeps_the_preparation_failures_causes() {
+    use kekule::perception::{prepare, PreparationPolicy};
+    use kekule::topology::RepeatedSeparation;
+
+    let ff = ForceField::rosemary().unwrap();
+    for text in ["COC", "[H]C([H])([H])[C]([H])[H]"] {
+        let topology = molecule(text);
+        let error = ff
+            .label_molecule(topology.molecule(0).unwrap())
+            .unwrap_err();
+        assert_eq!(*error.kind(), ForceFieldErrorKind::UnsupportedMolecule);
+        // The failure displays the preparation failure transparently, so its
+        // `source()` chain is that failure's own: no cause, as before.
+        let policy = PreparationPolicy {
+            pnictogen_separation: Some(RepeatedSeparation::LikeRdkit),
+            radicals_rejected: true,
+            ..PreparationPolicy::default()
+        };
+        let preparation = prepare(topology.molecule(0).unwrap(), policy).unwrap_err();
+        assert_eq!(error.to_string(), preparation.to_string());
+        assert_eq!(causes(&error), causes(&preparation), "{text}");
+        assert!(causes(&error).is_empty(), "{text}");
+    }
+}
+
 #[test]
 fn implicit_hydrogens_and_radicals_name_their_atoms() {
     let ff = ForceField::rosemary().unwrap();

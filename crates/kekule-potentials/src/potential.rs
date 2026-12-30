@@ -18,9 +18,9 @@ use kekule::structure::StructureView;
 use kekule::topology::{AtomIndex, Topology};
 use kekule::units::MolarEnergy;
 
-use crate::error::error_type;
 use crate::key::{ComponentKey, TermKey};
 use crate::workspace::{check_gradient, Workspace};
+use kekule::error_type;
 
 /// Energy-and-gradient evaluator bound to one topology layout.
 ///

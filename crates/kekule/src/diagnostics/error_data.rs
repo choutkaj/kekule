@@ -1,20 +1,30 @@
-//! The shape the crate's error types share: a kind a caller matches on, a
-//! message that is the `Display` text, and a typed cause.
+//! The shape the workspace's error types share: a kind a caller matches on,
+//! a message that is the `Display` text, and a typed cause. The companion
+//! crates declare their error types with the same exported macro.
 
 use std::error::Error;
 use std::sync::Arc;
 
 /// The contents of an error, behind one pointer so every error stays small.
+///
+/// Public only for [`error_type!`](crate::error_type) in the companion
+/// crates; not part of the API.
+#[doc(hidden)]
 #[derive(Debug, Clone)]
-pub(crate) struct ErrorData<K> {
-    pub(crate) kind: K,
-    pub(crate) message: String,
-    pub(crate) source: Option<Arc<dyn Error + Send + Sync>>,
+pub struct ErrorData<K> {
+    /// What failed.
+    pub kind: K,
+    /// The `Display` text.
+    pub message: String,
+    /// The cause `source()` returns.
+    pub source: Option<Arc<dyn Error + Send + Sync>>,
 }
 
 /// Declares an error type `$name` with kind `$kind`: `kind()`, `Display` as
 /// the message, `source()` as the stored cause, and equality of kind and
-/// message.
+/// message. Exported for the companion crates; not part of the API.
+#[doc(hidden)]
+#[macro_export]
 macro_rules! error_type {
     ($(#[$meta:meta])* $name:ident, $kind:ty) => {
         $(#[$meta])*
@@ -56,8 +66,10 @@ macro_rules! error_type {
             }
 
             /// The cause, shared, for a wrapper that displays this error
-            /// transparently and must return the same `source()`.
-            pub(crate) fn shared_source(
+            /// transparently and must return the same `source()`, also in
+            /// another crate; not part of the API.
+            #[doc(hidden)]
+            pub fn shared_source(
                 &self,
             ) -> Option<std::sync::Arc<dyn std::error::Error + Send + Sync>> {
                 self.0.source.clone()
@@ -94,4 +106,4 @@ macro_rules! error_type {
     };
 }
 
-pub(crate) use error_type;
+pub(crate) use crate::error_type;

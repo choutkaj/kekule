@@ -60,7 +60,9 @@ pub use self::write_report::{UnrepresentablePolicy, WriteOmission, WriteReport};
 pub use crate::io::write_policy::{Carries, StatePolicies};
 pub use crate::molecule::error::UnknownHydrogenCount;
 
-pub(crate) use self::error_data::{error_type, ErrorData};
+pub(crate) use self::error_data::error_type;
+#[doc(hidden)]
+pub use self::error_data::ErrorData;
 pub(crate) use self::input::{normalize_line_endings, read_bounded, read_line};
 pub(crate) use self::wording::{bond_order_name, unrepresentable_state, Count, Signed};
 pub(crate) use self::write_report::Omissions;

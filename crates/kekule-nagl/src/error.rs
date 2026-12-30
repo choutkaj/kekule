@@ -98,6 +98,18 @@ impl NaglError {
         self
     }
 
+    /// Keeps an already shared cause, such as the `shared_source` of a
+    /// Kekule error this one displays transparently, so the `source()` chain
+    /// is the inner error's own.
+    #[must_use]
+    pub(crate) fn with_shared_source(
+        mut self,
+        source: Option<Arc<dyn StdError + Send + Sync>>,
+    ) -> Self {
+        self.0.source = source;
+        self
+    }
+
     /// A failed Kekule operation; the message says what failed.
     pub(crate) fn chemistry(
         message: impl fmt::Display,
