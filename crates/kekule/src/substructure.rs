@@ -11,10 +11,10 @@
 //! use kekule::substructure::{PreparedTarget, SubstructureMatchOptions};
 //! use kekule::{smarts, smiles};
 //!
-//! let mut toluene = smiles::to_topology("Cc1ccccc1")?;
-//! toluene.perceive()?;
+//! let toluene = smiles::to_topology("Cc1ccccc1")?;
+//! let perception = kekule::perception::Perception::of(&toluene)?;
 //! let aromatic_carbon = smarts::parse_str("c", Default::default())?;
-//! let target = PreparedTarget::new(&toluene);
+//! let target = PreparedTarget::new(kekule::perception::Perceived::new(&toluene, &perception)?);
 //! let matches = target.all(&aromatic_carbon, SubstructureMatchOptions::default())?;
 //! assert_eq!(matches.len(), 6);
 //! let nitrogen = smarts::parse_str("N", Default::default())?;

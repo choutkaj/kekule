@@ -61,8 +61,7 @@
 //!     structure::{Positions, Structure},
 //! };
 //!
-//! let mut ethanol = smiles::to_topology("CCO")?;
-//! ethanol.perceive()?;
+//! let ethanol = smiles::to_topology("CCO")?;
 //!
 //! let positions = Positions::from_angstrom(vec![
 //!         Point3::new(0.0, 0.0, 0.0),

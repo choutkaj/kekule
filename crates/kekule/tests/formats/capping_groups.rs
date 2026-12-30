@@ -13,6 +13,7 @@ use kekule::components::{
     ComponentLibrary,
 };
 use kekule::formats::{ConnectivityOptions, StructureInterpretation};
+use kekule::perception::{Perceived, Perception};
 use kekule::units::Length;
 
 use crate::component_dictionary::{
@@ -36,9 +37,9 @@ fn with_caps() -> ConnectivityOptions {
 /// The charge and the hydrogens, atoms and implicit ones together, of each
 /// heavy atom of the residues named `residue`, in file order.
 fn states(result: StructureInterpretation, residue: &str) -> Vec<(String, i8, usize)> {
-    let mut structure = result.into_structure();
-    structure.perceive().unwrap();
-    let topology = structure.topology();
+    let structure = result.into_structure();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     topology
         .atoms()
         .filter(|&(atom, chemistry)| {
@@ -49,7 +50,7 @@ fn states(result: StructureInterpretation, residue: &str) -> Vec<(String, i8, us
         })
         .map(|(atom, chemistry)| {
             (
-                name_of(topology, atom),
+                name_of(&topology, atom),
                 chemistry.formal_charge(),
                 topology.total_hydrogens(atom).unwrap(),
             )

@@ -29,6 +29,7 @@ use kekule::formats::{
     StructureInterpretOptions,
 };
 use kekule::molecule::BondOrder;
+use kekule::perception::Perception;
 use kekule::provenance::{AtomProvenance, StructureProvenance};
 use kekule::topology::{ResidueIndex, Topology};
 use kekule::{mmcif, pdb};
@@ -189,11 +190,14 @@ fn read(path: &Path, text: &str, connectivity: ConnectivityOptions) -> Result<Re
         let start = Instant::now();
         (document.interpret(options)?, start.elapsed())
     };
-    let (mut structure, provenance, report) = interpretation.into_parts();
-    let perceived = structure.perceive().is_ok();
+    let (structure, provenance, report) = interpretation.into_parts();
+    let perception = Perception::of(structure.topology());
+    let perceived = perception.is_ok();
+    // Without perception, no atom has a number of hydrogens.
+    let perception = perception.unwrap_or_else(|_| Perception::empty(structure.topology()));
     let keys = residue_keys(structure.topology(), &provenance);
     let mut read = Read {
-        residues: chemistry(structure.topology(), &provenance),
+        residues: chemistry(structure.topology(), &perception, &provenance),
         perceived,
         force_field: BTreeSet::new(),
         unmatched: BTreeSet::new(),
@@ -234,6 +238,7 @@ fn residue_keys(
 
 fn chemistry(
     topology: &Topology,
+    perception: &Perception,
     provenance: &StructureProvenance,
 ) -> BTreeMap<Residue, Chemistry> {
     let model = provenance.selected_model().unwrap_or_default();
@@ -271,7 +276,7 @@ fn chemistry(
         chemistry.charges.insert(name.clone(), atom.formal_charge());
         chemistry
             .hydrogens
-            .insert(name, topology.total_hydrogens(id));
+            .insert(name, perception.total_hydrogens(topology, id));
     }
     residues
 }

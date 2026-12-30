@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
+use kekule::perception::Perception;
 use kekule::topology::{AtomIndex, ResidueView, Topology};
 use kekule::{mmcif, pdb};
 
@@ -432,8 +433,7 @@ fn curated_structures_perceive_with_and_without_hydrogens() {
                     continue;
                 }
             };
-            let mut structure = result.structure().clone();
-            if let Err(error) = structure.perceive() {
+            if let Err(error) = Perception::of(result.structure().topology()) {
                 failures.push(format!("{label} {version}: does not perceive: {error}"));
             }
             if version == "as is" {

@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use super::data;
 use super::formula::add_count;
 use super::{average_mass, molecular_formula, monoisotopic_mass, MolecularDescriptorError};
-use crate::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
+use crate::molecule::{
+    Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception,
+};
 
 fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).expect("test element")
@@ -39,7 +41,8 @@ fn hill_order_isotope_order_and_accessors_are_stable() {
         .add_bond(carbon, carbon_12, BondOrder::Single)
         .expect("third connecting bond");
     let graph = graph.into_unchecked();
-    let formula = molecular_formula(&graph).expect("formula");
+    let formula = molecular_formula(Perceived::unchecked(&graph, &Perception::empty(&graph)))
+        .expect("formula");
 
     assert_eq!(formula.to_string(), "C[12C][13C]O");
     assert_eq!(formula.count(element("C")), 3);
@@ -60,8 +63,13 @@ fn hill_order_isotope_order_and_accessors_are_stable() {
 fn formal_charge_applies_electron_mass_correction() {
     let sodium = crate::test_fixtures::read_smiles("[Na+]").expect("sodium parses");
     let chloride = crate::test_fixtures::read_smiles("[Cl-]").expect("chloride parses");
-    let sodium_mass = average_mass(&sodium).expect("sodium mass");
-    let chloride_mass = average_mass(&chloride).expect("chloride mass");
+    let sodium_mass = average_mass(Perceived::unchecked(&sodium, &Perception::empty(&sodium)))
+        .expect("sodium mass");
+    let chloride_mass = average_mass(Perceived::unchecked(
+        &chloride,
+        &Perception::empty(&chloride),
+    ))
+    .expect("chloride mass");
     assert!((sodium_mass - (22.990 - data::ELECTRON_MASS_DA)).abs() < 1.0e-12);
     assert!((chloride_mass - (35.45 + data::ELECTRON_MASS_DA)).abs() < 1.0e-12);
 }
@@ -76,24 +84,36 @@ fn radicals_need_no_mass_correction_beyond_charge() {
     let molecule = graph;
     let molecule = molecule.into_unchecked();
     assert_eq!(
-        molecular_formula(&molecule).expect("formula").to_string(),
+        molecular_formula(Perceived::unchecked(
+            &molecule,
+            &Perception::empty(&molecule)
+        ))
+        .expect("formula")
+        .to_string(),
         "C"
     );
-    assert_eq!(monoisotopic_mass(&molecule).expect("radical mass"), 12.0);
+    assert_eq!(
+        monoisotopic_mass(Perceived::unchecked(
+            &molecule,
+            &Perception::empty(&molecule)
+        ))
+        .expect("radical mass"),
+        12.0
+    );
 }
 
 #[test]
 fn unavailable_weights_and_isotopes_are_structured_errors() {
     let technetium = crate::test_fixtures::read_smiles("[Tc]").expect("technetium parses");
     assert!(matches!(
-        average_mass(&technetium),
+        average_mass(Perceived::unchecked(&technetium, &Perception::empty(&technetium))),
         Err(MolecularDescriptorError::MissingStandardAtomicWeight {
             element: actual_element,
             ..
         }) if actual_element == element("Tc")
     ));
     assert!(matches!(
-        monoisotopic_mass(&technetium),
+        monoisotopic_mass(Perceived::unchecked(&technetium, &Perception::empty(&technetium))),
         Err(MolecularDescriptorError::MissingNaturalIsotope {
             element: actual_element,
             ..
@@ -102,8 +122,16 @@ fn unavailable_weights_and_isotopes_are_structured_errors() {
 
     let technetium_99 =
         crate::test_fixtures::read_smiles("[99Tc]").expect("technetium isotope parses");
-    let average = average_mass(&technetium_99).expect("labeled isotope has an AME mass");
-    let monoisotopic = monoisotopic_mass(&technetium_99).expect("labeled isotope has an AME mass");
+    let average = average_mass(Perceived::unchecked(
+        &technetium_99,
+        &Perception::empty(&technetium_99),
+    ))
+    .expect("labeled isotope has an AME mass");
+    let monoisotopic = monoisotopic_mass(Perceived::unchecked(
+        &technetium_99,
+        &Perception::empty(&technetium_99),
+    ))
+    .expect("labeled isotope has an AME mass");
     assert_eq!(average, monoisotopic);
     assert!((average - 98.906_249_681).abs() < 1.0e-12);
 
@@ -115,7 +143,7 @@ fn unavailable_weights_and_isotopes_are_structured_errors() {
         .expect("atom identifier capacity");
     let graph = graph.into_unchecked();
     assert!(matches!(
-        monoisotopic_mass(&graph),
+        monoisotopic_mass(Perceived::unchecked(&graph, &Perception::empty(&graph))),
         Err(MolecularDescriptorError::UnknownIsotope {
             mass_number: 999,
             ..
@@ -127,11 +155,29 @@ fn unavailable_weights_and_isotopes_are_structured_errors() {
 fn empty_molecule_has_empty_formula_and_zero_masses() {
     let molecule = crate::topology::TopologyEditor::new();
     let molecule = molecule.into_unchecked();
-    let formula = molecular_formula(&molecule).expect("formula");
+    let formula = molecular_formula(Perceived::unchecked(
+        &molecule,
+        &Perception::empty(&molecule),
+    ))
+    .expect("formula");
     assert!(formula.is_empty());
     assert_eq!(formula.to_string(), "");
-    assert_eq!(average_mass(&molecule).expect("mass"), 0.0);
-    assert_eq!(monoisotopic_mass(&molecule).expect("mass"), 0.0);
+    assert_eq!(
+        average_mass(Perceived::unchecked(
+            &molecule,
+            &Perception::empty(&molecule)
+        ))
+        .expect("mass"),
+        0.0
+    );
+    assert_eq!(
+        monoisotopic_mass(Perceived::unchecked(
+            &molecule,
+            &Perception::empty(&molecule)
+        ))
+        .expect("mass"),
+        0.0
+    );
 }
 
 #[test]

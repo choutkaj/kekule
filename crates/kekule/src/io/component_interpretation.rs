@@ -2,6 +2,7 @@
 //! model coordinates, with stereo from those coordinates checked against the
 //! configurations the entry states.
 
+use crate::molecule::Perception;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -496,7 +497,7 @@ fn build_molecule(
     let positions =
         Positions::from_angstrom(points).map_err(|error| failed().with_source(error))?;
     let (snapshot, _) = editor.snapshot();
-    match snapshot.clone().perceive() {
+    match Perception::of(&snapshot) {
         Err(error) if error.kind() == PerceptionErrorKind::InvalidValence => {
             let atom = error
                 .violations()
@@ -509,12 +510,11 @@ fn build_molecule(
             });
         }
         Err(error) => return Err(failed().with_source(error)),
-        Ok(()) => {
+        Ok(_) => {
             materialize_coordinate_stereo(&mut editor, &positions, Default::default())
                 .map_err(|error| failed().with_source(error))?;
         }
     }
-    editor.clear_perception();
     let (molecule, _) = editor
         .publish()
         .map_err(|error| failed().with_source(error))?;
@@ -567,13 +567,10 @@ fn stereo_mismatches(
     molecule: &Topology,
 ) -> Result<Vec<ComponentFinding>, FormatError> {
     let failed = || failed(component, "stereo");
-    let mut ranked = molecule.clone();
-    ranked
-        .perceive()
+    let mut ranked = Perception::of(molecule).map_err(|error| failed().with_source(error))?;
+    assign_cip_descriptors(molecule, &mut ranked, Default::default())
         .map_err(|error| failed().with_source(error))?;
-    assign_cip_descriptors(&mut ranked, Default::default())
-        .map_err(|error| failed().with_source(error))?;
-    let cip = ranked.perception().cip();
+    let cip = ranked.cip();
     // Configurations by dictionary atom index: one index for a center, two
     // in dictionary order for a double bond.
     let mut perceived = BTreeMap::<Vec<usize>, Option<StereoDescriptor>>::new();

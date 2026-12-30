@@ -116,8 +116,8 @@ use kekule_nagl::NaglModel;
 use kekule_mm::openff::{ChargeMethod, ForceField};
 
 let mut molecule = smiles::to_topology("CCO")?;
-molecule.perceive()?;
-molecule.add_hydrogens(Default::default())?;
+let perception = kekule::perception::Perception::of(&molecule)?;
+molecule.add_hydrogens(&perception, Default::default())?;
 let model = NaglModel::ash()?;
 let rosemary = ForceField::rosemary()?;
 let parameters = rosemary.parameterize(molecule, &model)?;

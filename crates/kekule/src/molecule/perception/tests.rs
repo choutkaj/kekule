@@ -19,44 +19,46 @@ use crate::{perception as perception_api, smiles as smiles_api, stereo as stereo
 
 // Defensive algorithm validation must also handle invalid internal staging;
 // public insertion rejects these malformed assertions before allocating a slot.
-fn aromatic_atom(molecule: &Topology, atom: AtomIndex) -> bool {
-    molecule
-        .perception()
+fn aromatic_atom(perception: &Perception, atom: AtomIndex) -> bool {
+    perception
         .aromaticity()
         .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
         == Some(true)
 }
 
-fn aromatic_bond(molecule: &Topology, bond: BondIndex) -> bool {
-    molecule
-        .perception()
+fn aromatic_bond(perception: &Perception, bond: BondIndex) -> bool {
+    perception
         .aromaticity()
         .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
         == Some(true)
 }
 
-fn fully_perceived_aromatic_stereo_fixture() -> Topology {
-    let mut molecule =
-        read_smiles("c1ccccc1[C@H](F)Cl").expect("aromatic stereo fixture should parse");
-    perceive(&mut molecule).expect("default perception should succeed");
-    let report = stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
-        .expect("CIP assignment should succeed");
+fn fully_perceived_aromatic_stereo_fixture() -> (Topology, Perception) {
+    let molecule = read_smiles("c1ccccc1[C@H](F)Cl").expect("aromatic stereo fixture should parse");
+    let mut perception = perceive(&molecule).expect("default perception should succeed");
+    let report =
+        stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
+            .expect("CIP assignment should succeed");
     assert!(!report.assigned.is_empty());
-    assert!(molecule.perception().valence().is_some());
-    assert!(molecule.perception().rings().is_some());
-    assert!(molecule.perception().aromaticity().is_some());
-    assert!(molecule.perception().cip().is_some());
-    molecule
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
+    assert!(perception.cip().is_some());
+    (molecule, perception)
 }
 
 #[test]
 fn ring_membership_empty_and_linear_molecules_have_no_rings() {
     let empty = crate::topology::TopologyEditor::new();
-    let mut empty = empty.into_unchecked();
-    rings_api::perceive_rings(&mut empty, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let empty_membership = empty
-        .perception()
+    let empty = empty.into_unchecked();
+    let mut empty_perception = Perception::empty(&empty);
+    rings_api::perceive_rings(
+        &empty,
+        &mut empty_perception,
+        RingPerceptionOptions::membership_only(),
+    )
+    .expect("membership perception cannot fail");
+    let empty_membership = empty_perception
         .rings()
         .map(|rings| rings.membership())
         .expect("rings installed")
@@ -74,11 +76,15 @@ fn ring_membership_empty_and_linear_molecules_have_no_rings() {
     let bc = chain
         .add_bond(b, c, BondOrder::Single)
         .expect("bond should be valid");
-    let mut chain = chain.into_unchecked();
-    rings_api::perceive_rings(&mut chain, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let chain_membership = chain
-        .perception()
+    let chain = chain.into_unchecked();
+    let mut chain_perception = Perception::empty(&chain);
+    rings_api::perceive_rings(
+        &chain,
+        &mut chain_perception,
+        RingPerceptionOptions::membership_only(),
+    )
+    .expect("membership perception cannot fail");
+    let chain_membership = chain_perception
         .rings()
         .map(|rings| rings.membership())
         .expect("rings installed")
@@ -88,28 +94,26 @@ fn ring_membership_empty_and_linear_molecules_have_no_rings() {
     assert!(!chain_membership.atom_in_ring(b));
     assert!(!chain_membership.bond_in_ring(ab));
     assert!(!chain_membership.bond_in_ring(bc));
-    assert!(chain.perception().rings().is_some());
+    assert!(chain_perception.rings().is_some());
 }
 
 #[test]
 fn ring_membership_reperception_preserves_valence_and_clears_downstream_sections() {
-    let mut molecule = fully_perceived_aromatic_stereo_fixture();
-    let valence = molecule
-        .perception()
-        .valence()
-        .expect("installed valence")
-        .clone();
+    let (molecule, mut perception) = fully_perceived_aromatic_stereo_fixture();
+    let valence = perception.valence().expect("installed valence").clone();
 
-    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let membership = molecule
-        .perception()
+    rings_api::perceive_rings(
+        &molecule,
+        &mut perception,
+        RingPerceptionOptions::membership_only(),
+    )
+    .expect("membership perception cannot fail");
+    let membership = perception
         .rings()
         .map(|rings| rings.membership())
         .expect("rings installed")
         .clone();
 
-    let perception = molecule.perception();
     assert_eq!(perception.valence(), Some(&valence));
     let rings = perception.rings().expect("membership installed");
     assert_eq!(rings.membership(), &membership);
@@ -120,23 +124,17 @@ fn ring_membership_reperception_preserves_valence_and_clears_downstream_sections
 
 #[test]
 fn ring_basis_reperception_preserves_valence_and_clears_downstream_sections() {
-    let mut molecule = fully_perceived_aromatic_stereo_fixture();
-    let valence = molecule
-        .perception()
-        .valence()
-        .expect("installed valence")
-        .clone();
+    let (molecule, mut perception) = fully_perceived_aromatic_stereo_fixture();
+    let valence = perception.valence().expect("installed valence").clone();
 
-    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::default())
+    rings_api::perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default())
         .expect("ring basis perception should succeed");
-    let ring_set = molecule
-        .perception()
+    let ring_set = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
         .clone();
 
-    let perception = molecule.perception();
     assert_eq!(perception.valence(), Some(&valence));
     assert_eq!(
         perception.rings().and_then(|rings| rings.ring_set()),
@@ -152,24 +150,18 @@ fn ring_basis_reperception_preserves_valence_and_clears_downstream_sections() {
 
 #[test]
 fn implicit_hydrogen_update_preserves_rings_and_rebuilds_downstream_sections() {
-    let mut molecule = fully_perceived_aromatic_stereo_fixture();
-    let rings = molecule
-        .perception()
-        .rings()
-        .expect("installed rings")
-        .clone();
+    let (molecule, mut perception) = fully_perceived_aromatic_stereo_fixture();
+    let rings = perception.rings().expect("installed rings").clone();
     let atom = AtomIndex::new(0);
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(atom)),
         Some(1)
     );
 
-    molecule.set_inferred_hydrogens(atom, 0);
+    perception.set_inferred_hydrogens(atom, 0);
 
-    let perception = molecule.perception();
     assert_eq!(
         perception
             .valence()
@@ -181,21 +173,21 @@ fn implicit_hydrogen_update_preserves_rings_and_rebuilds_downstream_sections() {
     assert!(perception.cip().is_none());
 
     aromaticity_api::perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("aromaticity should rebuild from retained valence and rings");
-    assert!(molecule.perception().aromaticity().is_some());
-    assert!(molecule.perception().cip().is_none());
-    stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
+    assert!(perception.aromaticity().is_some());
+    assert!(perception.cip().is_none());
+    stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
         .expect("CIP should rebuild after aromaticity");
-    assert!(molecule.perception().cip().is_some());
-    assert!(molecule
-        .perception()
+    assert!(perception.cip().is_some());
+    assert!(perception
         .cip()
         .is_some_and(|cip| cip.cip_descriptors().len() != 0));
-    assert_eq!(molecule.perception().rings(), Some(&rings));
+    assert_eq!(perception.rings(), Some(&rings));
 }
 
 #[test]
@@ -208,11 +200,15 @@ fn ring_membership_marks_triangle_atoms_and_bonds() {
     let bc = mol.add_bond(b, c, BondOrder::Single).expect("bond");
     let ca = mol.add_bond(c, a, BondOrder::Single).expect("bond");
 
-    let mut mol = mol.into_unchecked();
-    rings_api::perceive_rings(&mut mol, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let membership = mol
-        .perception()
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    rings_api::perceive_rings(
+        &mol,
+        &mut perception,
+        RingPerceptionOptions::membership_only(),
+    )
+    .expect("membership perception cannot fail");
+    let membership = perception
         .rings()
         .map(|rings| rings.membership())
         .expect("rings installed")
@@ -237,11 +233,15 @@ fn ring_membership_excludes_tail_from_ring() {
     let ca = mol.add_bond(c, a, BondOrder::Single).expect("bond");
     let tail_bond = mol.add_bond(c, tail, BondOrder::Single).expect("bond");
 
-    let mut mol = mol.into_unchecked();
-    rings_api::perceive_rings(&mut mol, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let membership = mol
-        .perception()
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    rings_api::perceive_rings(
+        &mol,
+        &mut perception,
+        RingPerceptionOptions::membership_only(),
+    )
+    .expect("membership perception cannot fail");
+    let membership = perception
         .rings()
         .map(|rings| rings.membership())
         .expect("rings installed")
@@ -277,11 +277,15 @@ fn ring_membership_handles_fused_rings_with_an_acyclic_tail() {
         .add_bond(tail_a, tail_b, BondOrder::Single)
         .expect("bond");
 
-    let mut mol = mol.into_unchecked();
-    rings_api::perceive_rings(&mut mol, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let membership = mol
-        .perception()
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    rings_api::perceive_rings(
+        &mol,
+        &mut perception,
+        RingPerceptionOptions::membership_only(),
+    )
+    .expect("membership perception cannot fail");
+    let membership = perception
         .rings()
         .map(|rings| rings.membership())
         .expect("rings installed")
@@ -300,7 +304,7 @@ fn ring_membership_handles_fused_rings_with_an_acyclic_tail() {
 }
 
 #[test]
-fn ring_membership_ignores_deleted_bonds_and_becomes_stale_after_mutation() {
+fn ring_membership_ignores_deleted_bonds() {
     let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
     let b = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -310,11 +314,15 @@ fn ring_membership_ignores_deleted_bonds_and_becomes_stale_after_mutation() {
     let ca = mol.add_bond(c, a, BondOrder::Single).expect("bond");
     mol.delete_bond(ca).expect("bond should delete");
 
-    let mut mol = mol.into_unchecked();
-    rings_api::perceive_rings(&mut mol, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let membership = mol
-        .perception()
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    rings_api::perceive_rings(
+        &mol,
+        &mut perception,
+        RingPerceptionOptions::membership_only(),
+    )
+    .expect("membership perception cannot fail");
+    let membership = perception
         .rings()
         .map(|rings| rings.membership())
         .expect("rings installed")
@@ -322,28 +330,11 @@ fn ring_membership_ignores_deleted_bonds_and_becomes_stale_after_mutation() {
     assert!(!membership.bond_in_ring(ab));
     assert!(!membership.bond_in_ring(bc));
     assert!(!membership.bond_in_ring(ca));
-
-    crate::test_fixtures::edit(&mut mol, |editor| {
-        editor
-            .add_bond_unpruned(c, a, BondOrder::Single)
-            .expect("bond");
-    });
-    assert!(mol.perception().rings().is_none());
-    assert!(mol
-        .perception()
-        .rings()
-        .map(|rings| rings.membership())
-        .is_none());
-    assert!(mol
-        .perception()
-        .rings()
-        .and_then(|rings| rings.ring_set())
-        .is_none());
 }
 
 #[test]
 fn aromaticity_marks_benzene_like_ring() {
-    let (mut mol, atoms, bonds) = ring_molecule(
+    let (mol, atoms, bonds) = ring_molecule(
         &["C", "C", "C", "C", "C", "C"],
         &[
             BondOrder::Double,
@@ -355,16 +346,18 @@ fn aromaticity_marks_benzene_like_ring() {
         ],
     );
 
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("benzene should be supported");
 
-    assert!(mol.perception().aromaticity().is_some());
-    assert!(atoms.iter().all(|atom| aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| aromatic_bond(&mol, *bond)));
+    assert!(perception.aromaticity().is_some());
+    assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| aromatic_bond(&perception, *bond)));
 }
 
 #[test]
@@ -415,87 +408,28 @@ fn discrete_chemical_perception_changes_only_perception_state() {
             .expect("valid absolute stereo group");
     });
 
-    assert_eq!(molecule.perception(), &Perception::default());
     let represented_before = represented_molecule_snapshot(&molecule);
 
-    molecule.perceive().expect("default perception");
+    let perception = Perception::of(&molecule).expect("default perception");
 
     assert_eq!(represented_molecule_snapshot(&molecule), represented_before);
-    assert!(molecule.perception().valence().is_some());
-    assert!(molecule.perception().rings().is_some());
-    assert!(molecule.perception().aromaticity().is_some());
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
     assert_eq!(molecule.stereo_elements().count(), 1);
     assert_eq!(molecule.stereo_groups().count(), 1);
 }
 
 #[test]
-fn molecule_perception_queries_read_the_installed_state_directly() {
-    let mut molecule =
-        read_smiles("F[C@](Cl)(Br)c1cc[nH]c1").expect("stereo aromatic fixture should parse");
-    perceive(&mut molecule).expect("fixture should perceive");
-    stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
-        .expect("CIP assignment");
-
-    let graph = molecule;
-    for atom in graph.atom_ids() {
-        assert_eq!(
-            graph
-                .perception()
-                .valence()
-                .and_then(|valence| valence.inferred_hydrogen_count(atom)),
-            graph
-                .perception()
-                .valence()
-                .and_then(|valence| valence.inferred_hydrogen_count(atom))
-        );
-        assert_eq!(
-            graph
-                .perception()
-                .aromaticity()
-                .map(|aromaticity| aromaticity.atom_is_aromatic(atom)),
-            graph
-                .perception()
-                .aromaticity()
-                .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
-        );
-    }
-    for bond in graph.bond_ids() {
-        assert_eq!(
-            graph
-                .perception()
-                .aromaticity()
-                .map(|aromaticity| aromaticity.bond_is_aromatic(bond)),
-            graph
-                .perception()
-                .aromaticity()
-                .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
-        );
-    }
-    for element in graph.stereo_element_ids() {
-        assert_eq!(
-            graph
-                .perception()
-                .cip()
-                .and_then(|cip| cip.cip_descriptor(element)),
-            graph
-                .perception()
-                .cip()
-                .and_then(|cip| cip.cip_descriptor(element))
-        );
-    }
-}
-
-#[test]
 fn default_perception_accepts_aromatic_source_localized_by_interpretation() {
-    let mut molecule = read_smiles("c1ccccc1").expect("benzene should parse");
+    let molecule = read_smiles("c1ccccc1").expect("benzene should parse");
 
-    molecule
-        .perceive()
-        .expect("localized aromatic source should perceive directly");
+    let perception =
+        Perception::of(&molecule).expect("localized aromatic source should perceive directly");
 
-    assert!(molecule.perception().valence().is_some());
-    assert!(molecule.perception().rings().is_some());
-    assert!(molecule.perception().aromaticity().is_some());
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
 }
 
 #[test]
@@ -519,14 +453,10 @@ fn default_perception_rolls_back_when_ring_perception_fails_after_valence() {
             )
             .expect("large ring bond");
     }
-    let mut molecule = molecule.into_unchecked();
-    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
+    let molecule = molecule.into_unchecked();
     let original = molecule.clone();
 
-    let error = molecule
-        .perceive()
-        .expect_err("default ring cycle-size limit must fail");
+    let error = Perception::of(&molecule).expect_err("default ring cycle-size limit must fail");
 
     assert_eq!(error.step(), perception_api::PerceptionStep::Rings);
     assert!(matches!(
@@ -539,22 +469,21 @@ fn default_perception_rolls_back_when_ring_perception_fails_after_valence() {
 
 #[test]
 fn default_perceive_installs_only_valence_rings_and_aromaticity() {
-    let mut molecule = read_smiles("CCO").expect("ethanol should parse");
+    let molecule = read_smiles("CCO").expect("ethanol should parse");
 
-    molecule.perceive().expect("ethanol should perceive");
+    let perception = Perception::of(&molecule).expect("ethanol should perceive");
 
-    assert!(molecule.perception().valence().is_some());
-    assert!(molecule.perception().rings().is_some());
-    assert!(molecule.perception().aromaticity().is_some());
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .rings()
             .and_then(|rings| rings.basis())
             .map(|basis| basis.model()),
         Some(RingBasisModel::FiguerasSssrLike)
     );
-    assert!(molecule.perception().cip().is_none());
+    assert!(perception.cip().is_none());
 }
 
 #[test]
@@ -564,16 +493,15 @@ fn interpretation_canonicalizes_source_stereo_before_perception() {
     let interpretation = document
         .interpret(Default::default())
         .expect("SMILES interprets");
-    let (mut molecule, report) = interpretation.into_parts();
+    let (molecule, report) = interpretation.into_parts();
 
     assert_eq!(report.created_stereo_elements().len(), 1);
     assert!(molecule
         .bonds()
         .all(|(_, bond)| matches!(bond.order, BondOrder::Single | BondOrder::Double)));
-    assert_eq!(molecule.perception(), &Perception::default());
 
     let represented_before = molecule.clone();
-    molecule.perceive().expect("default perception succeeds");
+    let perception = Perception::of(&molecule).expect("default perception succeeds");
     assert_eq!(
         molecule.atoms().collect::<Vec<_>>(),
         represented_before.atoms().collect::<Vec<_>>()
@@ -586,10 +514,10 @@ fn interpretation_canonicalizes_source_stereo_before_perception() {
         molecule.stereo_elements().collect::<Vec<_>>(),
         represented_before.stereo_elements().collect::<Vec<_>>()
     );
-    assert!(molecule.perception().valence().is_some());
-    assert!(molecule.perception().rings().is_some());
-    assert!(molecule.perception().aromaticity().is_some());
-    assert!(molecule.perception().cip().is_none());
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
+    assert!(perception.cip().is_none());
 }
 
 #[test]
@@ -602,11 +530,9 @@ fn perceive_does_not_infer_or_materialize_coordinate_stereo() {
         Point3::new(-1.0, 1.0, -1.0),
         Point3::new(-1.0, -1.0, 1.0),
     ]);
-    let mut molecule = graph.finish().expect("coordinate fixture publishes").0;
+    let molecule = graph.finish().expect("coordinate fixture publishes").0;
 
-    molecule
-        .perceive()
-        .expect("ordinary workflow should succeed");
+    Perception::of(&molecule).expect("ordinary workflow should succeed");
 
     assert!(molecule.stereo_elements().next().is_none());
     assert_eq!(
@@ -648,12 +574,11 @@ fn perceive_rolls_back_failure_without_rewriting_canonical_representation() {
     molecule
         .canonicalize_fixture()
         .expect("fixture canonicalization should succeed");
-    let mut molecule = molecule.into_unchecked();
+    let molecule = molecule.into_unchecked();
     let before = molecule.clone();
 
-    let error = molecule
-        .perceive()
-        .expect_err("default perception should reject pentavalent carbon");
+    let error =
+        Perception::of(&molecule).expect_err("default perception should reject pentavalent carbon");
 
     assert_eq!(error.step(), perception_api::PerceptionStep::Valence);
     assert_eq!(molecule, before);
@@ -673,10 +598,12 @@ fn aromaticity_evaluates_larger_simple_rings_like_rdkit() {
         BondOrder::Double,
         BondOrder::Single,
     ];
-    let (mut ten_member, ten_atoms, ten_bonds) = ring_molecule(&["C"; 10], &alternating_ten);
+    let (ten_member, ten_atoms, ten_bonds) = ring_molecule(&["C"; 10], &alternating_ten);
 
+    let mut ten_member_perception = Perception::empty(&ten_member);
     aromaticity_api::perceive_aromaticity(
-        &mut ten_member,
+        &ten_member,
+        &mut ten_member_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -684,10 +611,10 @@ fn aromaticity_evaluates_larger_simple_rings_like_rdkit() {
 
     assert!(ten_atoms
         .iter()
-        .all(|atom| aromatic_atom(&ten_member, *atom)));
+        .all(|atom| aromatic_atom(&ten_member_perception, *atom)));
     assert!(ten_bonds
         .iter()
-        .all(|bond| aromatic_bond(&ten_member, *bond)));
+        .all(|bond| aromatic_bond(&ten_member_perception, *bond)));
 
     let alternating_twelve = [
         BondOrder::Double,
@@ -703,11 +630,13 @@ fn aromaticity_evaluates_larger_simple_rings_like_rdkit() {
         BondOrder::Double,
         BondOrder::Single,
     ];
-    let (mut twelve_member, twelve_atoms, twelve_bonds) =
+    let (twelve_member, twelve_atoms, twelve_bonds) =
         ring_molecule(&["C"; 12], &alternating_twelve);
 
+    let mut twelve_member_perception = Perception::empty(&twelve_member);
     aromaticity_api::perceive_aromaticity(
-        &mut twelve_member,
+        &twelve_member,
+        &mut twelve_member_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -715,26 +644,32 @@ fn aromaticity_evaluates_larger_simple_rings_like_rdkit() {
 
     assert!(twelve_atoms
         .iter()
-        .all(|atom| !aromatic_atom(&twelve_member, *atom)));
+        .all(|atom| !aromatic_atom(&twelve_member_perception, *atom)));
     assert!(twelve_bonds
         .iter()
-        .all(|bond| !aromatic_bond(&twelve_member, *bond)));
+        .all(|bond| !aromatic_bond(&twelve_member_perception, *bond)));
 }
 
 #[test]
 fn aromaticity_leaves_cyclohexane_and_cyclobutadiene_non_aromatic() {
-    let (mut cyclohexane, atoms, bonds) =
+    let (cyclohexane, atoms, bonds) =
         ring_molecule(&["C", "C", "C", "C", "C", "C"], &[BondOrder::Single; 6]);
+    let mut cyclohexane_perception = Perception::empty(&cyclohexane);
     aromaticity_api::perceive_aromaticity(
-        &mut cyclohexane,
+        &cyclohexane,
+        &mut cyclohexane_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("cyclohexane should be supported");
-    assert!(atoms.iter().all(|atom| !aromatic_atom(&cyclohexane, *atom)));
-    assert!(bonds.iter().all(|bond| !aromatic_bond(&cyclohexane, *bond)));
+    assert!(atoms
+        .iter()
+        .all(|atom| !aromatic_atom(&cyclohexane_perception, *atom)));
+    assert!(bonds
+        .iter()
+        .all(|bond| !aromatic_bond(&cyclohexane_perception, *bond)));
 
-    let (mut cyclobutadiene, atoms, bonds) = ring_molecule(
+    let (cyclobutadiene, atoms, bonds) = ring_molecule(
         &["C", "C", "C", "C"],
         &[
             BondOrder::Double,
@@ -743,23 +678,25 @@ fn aromaticity_leaves_cyclohexane_and_cyclobutadiene_non_aromatic() {
             BondOrder::Single,
         ],
     );
+    let mut cyclobutadiene_perception = Perception::empty(&cyclobutadiene);
     aromaticity_api::perceive_aromaticity(
-        &mut cyclobutadiene,
+        &cyclobutadiene,
+        &mut cyclobutadiene_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("cyclobutadiene should be supported");
     assert!(atoms
         .iter()
-        .all(|atom| !aromatic_atom(&cyclobutadiene, *atom)));
+        .all(|atom| !aromatic_atom(&cyclobutadiene_perception, *atom)));
     assert!(bonds
         .iter()
-        .all(|bond| !aromatic_bond(&cyclobutadiene, *bond)));
+        .all(|bond| !aromatic_bond(&cyclobutadiene_perception, *bond)));
 }
 
 #[test]
 fn aromaticity_supports_heteroaromatic_ring() {
-    let (mut furan_like, atoms, bonds) = ring_molecule(
+    let (furan_like, atoms, bonds) = ring_molecule(
         &["O", "C", "C", "C", "C"],
         &[
             BondOrder::Single,
@@ -770,15 +707,21 @@ fn aromaticity_supports_heteroaromatic_ring() {
         ],
     );
 
+    let mut furan_like_perception = Perception::empty(&furan_like);
     aromaticity_api::perceive_aromaticity(
-        &mut furan_like,
+        &furan_like,
+        &mut furan_like_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("furan-like ring should be supported");
 
-    assert!(atoms.iter().all(|atom| aromatic_atom(&furan_like, *atom)));
-    assert!(bonds.iter().all(|bond| aromatic_bond(&furan_like, *bond)));
+    assert!(atoms
+        .iter()
+        .all(|atom| aromatic_atom(&furan_like_perception, *atom)));
+    assert!(bonds
+        .iter()
+        .all(|bond| aromatic_bond(&furan_like_perception, *bond)));
 }
 
 #[test]
@@ -799,22 +742,28 @@ fn aromaticity_supports_explicit_nitrogen_lone_pair_donor_ring() {
             .expect("ring nitrogen should exist");
         nitrogen.set_hydrogens(ImplicitHydrogens::Fixed(1));
     });
-    pyrrole_like.set_inferred_hydrogens(atoms[0], 0);
+    let mut pyrrole_like_perception = Perception::empty(&pyrrole_like);
+    pyrrole_like_perception.set_inferred_hydrogens(atoms[0], 0);
 
     aromaticity_api::perceive_aromaticity(
-        &mut pyrrole_like,
+        &pyrrole_like,
+        &mut pyrrole_like_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("pyrrole-like ring should be supported");
 
-    assert!(atoms.iter().all(|atom| aromatic_atom(&pyrrole_like, *atom)));
-    assert!(bonds.iter().all(|bond| aromatic_bond(&pyrrole_like, *bond)));
+    assert!(atoms
+        .iter()
+        .all(|atom| aromatic_atom(&pyrrole_like_perception, *atom)));
+    assert!(bonds
+        .iter()
+        .all(|bond| aromatic_bond(&pyrrole_like_perception, *bond)));
 }
 
 #[test]
 fn aromaticity_supports_phosphorus_lone_pair_donor_ring() {
-    let (mut phosphole_like, atoms, bonds) = ring_molecule(
+    let (phosphole_like, atoms, bonds) = ring_molecule(
         &["P", "C", "C", "C", "C"],
         &[
             BondOrder::Single,
@@ -825,8 +774,10 @@ fn aromaticity_supports_phosphorus_lone_pair_donor_ring() {
         ],
     );
 
+    let mut phosphole_like_perception = Perception::empty(&phosphole_like);
     aromaticity_api::perceive_aromaticity(
-        &mut phosphole_like,
+        &phosphole_like,
+        &mut phosphole_like_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -834,10 +785,10 @@ fn aromaticity_supports_phosphorus_lone_pair_donor_ring() {
 
     assert!(atoms
         .iter()
-        .all(|atom| aromatic_atom(&phosphole_like, *atom)));
+        .all(|atom| aromatic_atom(&phosphole_like_perception, *atom)));
     assert!(bonds
         .iter()
-        .all(|bond| aromatic_bond(&phosphole_like, *bond)));
+        .all(|bond| aromatic_bond(&phosphole_like_perception, *bond)));
 }
 
 #[test]
@@ -862,16 +813,18 @@ fn aromaticity_rejects_ring_atom_above_rdkit_default_valence() {
             .expect("phosphorus substituent bond");
     });
 
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("hypervalent phosphorus ring should be supported");
 
-    assert!(atoms.iter().all(|atom| !aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| !aromatic_bond(&mol, *bond)));
-    assert!(!aromatic_atom(&mol, methyl));
+    assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
+    assert!(!aromatic_atom(&perception, methyl));
 }
 
 #[test]
@@ -894,8 +847,10 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
             .set_radical(AtomRadical::new(1, Some(2)));
     });
 
+    let mut neutral_carbon_radical_perception = Perception::empty(&neutral_carbon_radical);
     aromaticity_api::perceive_aromaticity(
-        &mut neutral_carbon_radical,
+        &neutral_carbon_radical,
+        &mut neutral_carbon_radical_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -903,7 +858,7 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
 
     assert!(atoms
         .iter()
-        .all(|atom| aromatic_atom(&neutral_carbon_radical, *atom)));
+        .all(|atom| aromatic_atom(&neutral_carbon_radical_perception, *atom)));
 
     let (mut oxygen_radical, atoms, _) = ring_molecule(
         &["O", "C", "C", "C", "C"],
@@ -922,8 +877,10 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
             .set_radical(AtomRadical::new(1, Some(2)));
     });
 
+    let mut oxygen_radical_perception = Perception::empty(&oxygen_radical);
     aromaticity_api::perceive_aromaticity(
-        &mut oxygen_radical,
+        &oxygen_radical,
+        &mut oxygen_radical_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -931,7 +888,7 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
 
     assert!(atoms
         .iter()
-        .all(|atom| !aromatic_atom(&oxygen_radical, *atom)));
+        .all(|atom| !aromatic_atom(&oxygen_radical_perception, *atom)));
 
     let (mut charged_carbon_radical, atoms, _) = ring_molecule(
         &["C", "C", "C", "C", "C", "C"],
@@ -950,8 +907,10 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
         atom.set_radical(AtomRadical::new(1, Some(2)));
     });
 
+    let mut charged_carbon_radical_perception = Perception::empty(&charged_carbon_radical);
     aromaticity_api::perceive_aromaticity(
-        &mut charged_carbon_radical,
+        &charged_carbon_radical,
+        &mut charged_carbon_radical_perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -959,7 +918,7 @@ fn aromaticity_applies_rdkit_radical_candidate_rules() {
 
     assert!(atoms
         .iter()
-        .all(|atom| !aromatic_atom(&charged_carbon_radical, *atom)));
+        .all(|atom| !aromatic_atom(&charged_carbon_radical_perception, *atom)));
 }
 
 #[test]
@@ -997,15 +956,17 @@ fn aromaticity_rejects_tetracoordinate_ring_atom_candidate() {
             .expect("second substituent bond");
     });
 
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("tetracoordinate ring atom should be supported");
 
-    assert!(atoms.iter().all(|atom| !aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| !aromatic_bond(&mol, *bond)));
+    assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
 }
 
 #[test]
@@ -1025,17 +986,19 @@ fn aromaticity_rejects_protonated_saturated_ring_nitrogen_donor() {
         nitrogen.set_formal_charge(1);
         nitrogen.set_hydrogens(ImplicitHydrogens::Fixed(1));
     });
-    mol.set_inferred_hydrogens(atoms[0], 0);
+    let mut perception = Perception::empty(&mol);
+    perception.set_inferred_hydrogens(atoms[0], 0);
 
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("protonated saturated ring nitrogen should be supported");
 
-    assert!(atoms.iter().all(|atom| !aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| !aromatic_bond(&mol, *bond)));
+    assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
 }
 
 #[test]
@@ -1049,17 +1012,19 @@ fn aromaticity_accepts_cyclopropenyl_cation_two_electron_ring() {
         cation.set_formal_charge(1);
         cation.set_hydrogens(ImplicitHydrogens::Fixed(1));
     });
-    mol.set_inferred_hydrogens(atoms[0], 0);
+    let mut perception = Perception::empty(&mol);
+    perception.set_inferred_hydrogens(atoms[0], 0);
 
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("cyclopropenyl cation should be supported");
 
-    assert!(atoms.iter().all(|atom| aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| aromatic_bond(&mol, *bond)));
+    assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| aromatic_bond(&perception, *bond)));
 }
 
 #[test]
@@ -1079,17 +1044,19 @@ fn aromaticity_requires_every_atom_to_be_candidate_before_huckel_count() {
         let mut saturated = editor.atom_mut(atoms[0]).expect("ring atom exists");
         saturated.set_hydrogens(ImplicitHydrogens::Fixed(2));
     });
-    mol.set_inferred_hydrogens(atoms[0], 0);
+    let mut perception = Perception::empty(&mol);
+    perception.set_inferred_hydrogens(atoms[0], 0);
 
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("over-valent candidate rejection should be supported");
 
-    assert!(atoms.iter().all(|atom| !aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| !aromatic_bond(&mol, *bond)));
+    assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
 }
 
 #[test]
@@ -1130,21 +1097,23 @@ fn aromaticity_marks_azulene_whole_including_its_fusion_bond() {
             .expect("perimeter bond"),
     );
 
-    let mut mol = mol.into_unchecked();
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("azulene-like fused system should be supported");
 
-    assert!(atoms.iter().all(|atom| aromatic_atom(&mol, *atom)));
+    assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
     assert!(perimeter_bonds
         .iter()
-        .all(|bond| aromatic_bond(&mol, *bond)));
+        .all(|bond| aromatic_bond(&perception, *bond)));
     // The rings are aromatic only together; their fusion bond is aromatic
     // with them (RDKit leaves it out).
-    assert!(aromatic_bond(&mol, shared));
+    assert!(aromatic_bond(&perception, shared));
 }
 
 #[test]
@@ -1190,9 +1159,11 @@ fn aromaticity_keeps_aromatic_heteroring_bond_shared_with_saturated_ring() {
             .expect("saturated ring bond"),
     ];
 
-    let mut mol = mol.into_unchecked();
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -1200,13 +1171,13 @@ fn aromaticity_keeps_aromatic_heteroring_bond_shared_with_saturated_ring() {
 
     for bond_id in aromatic_bonds {
         assert!(
-            aromatic_bond(&mol, bond_id),
+            aromatic_bond(&perception, bond_id),
             "aromatic ring bond {bond_id} should be aromatic"
         );
     }
     for bond_id in saturated_bonds {
         assert!(
-            !aromatic_bond(&mol, bond_id),
+            !aromatic_bond(&perception, bond_id),
             "saturated fused-neighbor bond {bond_id} should stay aliphatic"
         );
     }
@@ -1245,20 +1216,22 @@ fn aromaticity_preserves_anionic_carbon_donor_with_explicit_hydrogen_bond() {
             .expect("explicit hydrogen bond should be valid");
     });
 
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("cyclopentadienyl anion should be supported");
 
-    assert!(atoms.iter().all(|atom| aromatic_atom(&mol, *atom)));
-    assert!(!aromatic_atom(&mol, hydrogen));
+    assert!(atoms.iter().all(|atom| aromatic_atom(&perception, *atom)));
+    assert!(!aromatic_atom(&perception, hydrogen));
 }
 
 #[test]
 fn aromaticity_rejects_neutral_saturated_carbon_in_conjugated_ring() {
-    let (mut mol, atoms, bonds) = ring_molecule(
+    let (mol, atoms, bonds) = ring_molecule(
         &["C", "C", "C", "C", "C"],
         &[
             BondOrder::Single,
@@ -1269,15 +1242,17 @@ fn aromaticity_rejects_neutral_saturated_carbon_in_conjugated_ring() {
         ],
     );
 
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("cyclopentadiene should be supported");
 
-    assert!(atoms.iter().all(|atom| !aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| !aromatic_bond(&mol, *bond)));
+    assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
 }
 
 #[test]
@@ -1289,68 +1264,41 @@ fn aromaticity_uses_ring_membership_not_acyclic_double_bonds() {
     mol.add_bond(a, b, BondOrder::Double).expect("bond");
     mol.add_bond(b, c, BondOrder::Single).expect("bond");
 
-    let mut mol = mol.into_unchecked();
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("acyclic molecule should be supported");
 
-    assert!(!aromatic_atom(&mol, a));
-    assert!(!aromatic_bond(&mol, BondIndex::new(0)));
+    assert!(!aromatic_atom(&perception, a));
+    assert!(!aromatic_bond(&perception, BondIndex::new(0)));
 }
 
 #[test]
 fn aromaticity_clears_existing_flags_before_assignment() {
-    let (mut mol, atoms, bonds) =
+    let (mol, atoms, bonds) =
         ring_molecule(&["C", "C", "C", "C", "C", "C"], &[BondOrder::Single; 6]);
-    mol.begin_aromaticity(AromaticityModel::RdkitLike);
+    let mut perception = Perception::empty(&mol);
+    perception.begin_aromaticity(AromaticityModel::RdkitLike);
     for atom in &atoms {
-        mol.set_atom_aromatic(*atom, true);
+        perception.set_atom_aromatic(*atom, true);
     }
     for bond in &bonds {
-        mol.set_bond_aromatic(*bond, true);
+        perception.set_bond_aromatic(*bond, true);
     }
 
     aromaticity_api::perceive_aromaticity(
-        &mut mol,
+        &mol,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("cyclohexane should be supported");
 
-    assert!(atoms.iter().all(|atom| !aromatic_atom(&mol, *atom)));
-    assert!(bonds.iter().all(|bond| !aromatic_bond(&mol, *bond)));
-}
-
-#[test]
-fn aromaticity_becomes_stale_after_topology_mutation() {
-    let (mut mol, atoms, _) = ring_molecule(
-        &["C", "C", "C", "C", "C", "C"],
-        &[
-            BondOrder::Double,
-            BondOrder::Single,
-            BondOrder::Double,
-            BondOrder::Single,
-            BondOrder::Double,
-            BondOrder::Single,
-        ],
-    );
-    aromaticity_api::perceive_aromaticity(
-        &mut mol,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .expect("benzene should be supported");
-
-    crate::test_fixtures::edit(&mut mol, |editor| {
-        editor.add_atom(oxygen()).expect("atom identifier capacity");
-    });
-    assert!(mol.perception().aromaticity().is_none());
-    assert!(atoms.iter().all(|atom| mol
-        .perception()
-        .aromaticity()
-        .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))
-        .is_none()));
+    assert!(atoms.iter().all(|atom| !aromatic_atom(&perception, *atom)));
+    assert!(bonds.iter().all(|bond| !aromatic_bond(&perception, *bond)));
 }

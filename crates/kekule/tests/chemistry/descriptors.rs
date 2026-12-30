@@ -5,12 +5,7 @@ use kekule::descriptors::{
 };
 use kekule::diagnostics::UnknownHydrogenCount;
 use kekule::molecule::{Atom, BondOrder, Element, ImplicitHydrogens};
-use kekule::perception::aromaticity::{self as aromaticity_api, AromaticityModel};
-use kekule::perception::rings::{self as rings_api, RingPerceptionOptions};
-use kekule::perception::valence::{
-    self as valence_api, ValenceModel, ValenceOptions, ValenceValidation,
-};
-use kekule::perception::PerceptionErrorKind;
+use kekule::perception::{Perceived, Perception, PerceptionErrorKind};
 use kekule::smiles;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
@@ -18,6 +13,11 @@ use kekule::topology::TopologyEditor;
 
 fn element(symbol: &str) -> Element {
     Element::from_symbol(symbol).expect("test element")
+}
+
+/// `molecule` with nothing perceived.
+fn unperceived<'a>(molecule: &'a Topology, empty: &'a Perception) -> Perceived<'a> {
+    Perceived::new(molecule, empty).unwrap()
 }
 
 fn read_smiles(source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
@@ -32,23 +32,24 @@ fn read_smiles(source: &str) -> Result<Topology, Box<dyn std::error::Error>> {
 fn inferred_hydrogens_are_counted_or_the_formula_fails() {
     // An inferred count is never omitted: before perception the formula and
     // masses fail rather than describe methane as "C".
-    let mut molecule = read_smiles("C").expect("methane parses");
+    let molecule = read_smiles("C").expect("methane parses");
+    let empty = Perception::empty(&molecule);
     let unknown = Err(MolecularDescriptorError::UnknownHydrogenCount(
         UnknownHydrogenCount::new(AtomIndex::new(0)),
     ));
-    assert_eq!(molecular_formula(&molecule), unknown);
+    assert_eq!(molecular_formula(unperceived(&molecule, &empty)), unknown);
     assert!(matches!(
-        average_mass(&molecule),
+        average_mass(unperceived(&molecule, &empty)),
         Err(MolecularDescriptorError::UnknownHydrogenCount(_))
     ));
     assert!(matches!(
-        monoisotopic_mass(&molecule),
+        monoisotopic_mass(unperceived(&molecule, &empty)),
         Err(MolecularDescriptorError::UnknownHydrogenCount(_))
     ));
 
-    molecule.perceive().expect("methane perceives");
+    let perception = Perception::of(&molecule).expect("methane perceives");
     assert_eq!(
-        molecular_formula(&molecule)
+        molecular_formula(Perceived::new(&molecule, &perception).unwrap())
             .expect("perceived formula")
             .to_string(),
         "CH4"
@@ -64,17 +65,18 @@ fn fixed_counts_need_no_perception_and_inferred_ones_do() {
     graph
         .add_bond(fixed, inferred, BondOrder::Single)
         .expect("bond");
-    let (mut molecule, _) = graph.finish().expect("ethane");
+    let (molecule, _) = graph.finish().expect("ethane");
 
+    let empty = Perception::empty(&molecule);
     assert_eq!(
-        molecular_formula(&molecule),
+        molecular_formula(unperceived(&molecule, &empty)),
         Err(MolecularDescriptorError::UnknownHydrogenCount(
             UnknownHydrogenCount::new(inferred)
         ))
     );
-    molecule.perceive().expect("ethane perceives");
+    let perception = Perception::of(&molecule).expect("ethane perceives");
     assert_eq!(
-        molecular_formula(&molecule)
+        molecular_formula(Perceived::new(&molecule, &perception).unwrap())
             .expect("complete formula")
             .to_string(),
         "C2H6"
@@ -91,7 +93,9 @@ fn no_carbon_formula_and_charge_are_reported_per_connected_entity() {
     let formulas = salt
         .molecules()
         .map(|component| {
-            molecular_formula(&component.to_topology().0)
+            let component = component.to_topology().0;
+            let empty = Perception::empty(&component);
+            molecular_formula(unperceived(&component, &empty))
                 .expect("component formula")
                 .to_string()
         })
@@ -100,63 +104,54 @@ fn no_carbon_formula_and_charge_are_reported_per_connected_entity() {
 
     let ammonium = read_smiles("[NH4+]").expect("ammonium parses");
     assert_eq!(
-        molecular_formula(&ammonium).expect("formula").to_string(),
+        molecular_formula(unperceived(&ammonium, &Perception::empty(&ammonium)))
+            .expect("formula")
+            .to_string(),
         "H4N+"
     );
 
     let chloride = read_smiles("[Cl-]").expect("chloride parses");
     assert_eq!(
-        molecular_formula(&chloride).expect("formula").to_string(),
+        molecular_formula(unperceived(&chloride, &Perception::empty(&chloride)))
+            .expect("formula")
+            .to_string(),
         "Cl-"
     );
 
     let iron = read_smiles("[Fe+2]").expect("iron ion parses");
     assert_eq!(
-        molecular_formula(&iron).expect("formula").to_string(),
+        molecular_formula(unperceived(&iron, &Perception::empty(&iron)))
+            .expect("formula")
+            .to_string(),
         "Fe+2"
     );
 }
 
 #[test]
 fn average_and_monoisotopic_mass_use_pinned_tables() {
-    let mut water = read_smiles("O").expect("water parses");
-    water.perceive().expect("water perceives");
-    let average = average_mass(&water).expect("average mass");
-    let monoisotopic = monoisotopic_mass(&water).expect("monoisotopic mass");
+    let water = read_smiles("O").expect("water parses");
+    let perception = Perception::of(&water).expect("water perceives");
+    let water = Perceived::new(&water, &perception).unwrap();
+    let average = average_mass(water).expect("average mass");
+    let monoisotopic = monoisotopic_mass(water).expect("monoisotopic mass");
     assert!((average - 18.015).abs() < 1.0e-12);
     assert!((monoisotopic - 18.010_564_683_056).abs() < 1.0e-12);
 
     let carbon_13 = read_smiles("[13C]").expect("isotope parses");
+    let empty = Perception::empty(&carbon_13);
     assert!(
-        (monoisotopic_mass(&carbon_13).expect("isotope mass") - 13.003_354_835_34).abs() < 1.0e-12
+        (monoisotopic_mass(unperceived(&carbon_13, &empty)).expect("isotope mass")
+            - 13.003_354_835_34)
+            .abs()
+            < 1.0e-12
     );
 }
 
 #[test]
-fn strict_detection_reports_valence_failures_even_with_permissive_cached_state() {
-    let mut molecule = read_smiles("C(C)(C)(C)(C)C").unwrap();
+fn strict_detection_reports_valence_failures() {
+    let molecule = read_smiles("C(C)(C)(C)(C)C").unwrap();
     let error = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err();
     assert_eq!(error.kind(), PerceptionErrorKind::InvalidValence);
-    valence_api::perceive_valence(
-        &mut molecule,
-        ValenceModel::RdkitLike,
-        ValenceOptions::default().with_validation(ValenceValidation::Permissive),
-    )
-    .unwrap();
-    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    aromaticity_api::perceive_aromaticity(
-        &mut molecule,
-        AromaticityModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
-    let before = molecule.clone();
-    assert_eq!(
-        descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap_err(),
-        error
-    );
-    assert_eq!(molecule, before);
-    assert_eq!(molecule.perception(), before.perception());
     // When resonance exclusions are disabled no chemical perception is needed.
     assert!(descriptors::rotatable_bonds(&molecule, RotatableBondOptions::GENERAL).is_ok());
 }

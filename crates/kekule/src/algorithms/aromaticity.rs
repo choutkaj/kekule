@@ -20,7 +20,7 @@ const LARGE_FUSED_RING_SYSTEM_SEARCH_LIMIT: usize = 300;
 /// Independent bounds for ring perception and aromaticity assignment.
 ///
 /// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Topology::perceive`] installs, uses [`Self::for_molecule`], whose bounds
+/// [`Perception::of`](crate::perception::Perception::of) installs, uses [`Self::for_molecule`], whose bounds
 /// grow with the molecule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AromaticityOptions {
@@ -153,13 +153,15 @@ enum AromaticElectronDonorType {
 /// - [`PerceptionErrorKind::LimitExceeded`] when the assignment exceeds
 ///   [`AromaticityOptions::max_total_work`].
 pub fn perceive_aromaticity(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     model: AromaticityModel,
     options: AromaticityOptions,
 ) -> Result<(), PerceptionError> {
-    let previous = mol.perception().clone();
-    if let Err(error) = perceive_aromaticity_with_options_in_place(mol, model, options) {
-        mol.replace_perception(previous);
+    let previous = perception.clone();
+    if let Err(error) = perceive_aromaticity_with_options_in_place(mol, perception, model, options)
+    {
+        *perception = previous;
         return Err(error);
     }
     Ok(())
@@ -170,18 +172,19 @@ pub fn perceive_aromaticity(
 /// [`AromaticityModel::RdkitLike`] marks fused systems whole. For private
 /// projections that follow an RDKit algorithm; rings must be installed.
 pub(crate) fn perceive_aromatic_perimeters_in_place(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
 ) -> Result<(), PerceptionError> {
     let options = AromaticityOptions::for_molecule(mol);
     let mut work = AromaticityWork::new(options.max_total_work);
-    let ring_set = mol
-        .perception()
+    let ring_set = perception
         .rings()
         .and_then(RingPerception::ring_set)
         .expect("rings installed")
         .clone();
     assign_localized_aromaticity(
         mol,
+        perception,
         &ring_set,
         AromaticityModel::RdkitLike,
         false,
@@ -190,41 +193,42 @@ pub(crate) fn perceive_aromatic_perimeters_in_place(
 }
 
 pub(crate) fn perceive_aromaticity_in_place(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     model: AromaticityModel,
 ) -> Result<(), PerceptionError> {
     let options = AromaticityOptions::for_molecule(mol);
-    perceive_aromaticity_with_options_in_place(mol, model, options)
+    perceive_aromaticity_with_options_in_place(mol, perception, model, options)
 }
 
 fn perceive_aromaticity_with_options_in_place(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     model: AromaticityModel,
     options: AromaticityOptions,
 ) -> Result<(), PerceptionError> {
-    perceive_localized_aromaticity(mol, model, options)
+    perceive_localized_aromaticity(mol, perception, model, options)
 }
 
 fn perceive_localized_aromaticity(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     model: AromaticityModel,
     options: AromaticityOptions,
 ) -> Result<(), PerceptionError> {
     let mut work = AromaticityWork::new(options.max_total_work);
     work.charge(mol.graph.atom_slot_count())?;
     work.charge(mol.graph.bond_slot_count())?;
-    if !mol
-        .perception()
+    if !perception
         .rings()
         .and_then(RingPerception::basis)
         .is_some_and(|basis| basis.revision() == basis.model().revision())
     {
         let ring_options = options.ring_options.with_scope(RingPerceptionScope::Basis);
-        perceive_rings(mol, ring_options)?;
+        perceive_rings(mol, perception, ring_options)?;
     }
     if model.is_mdl()
-        && !mol
-            .perception()
+        && !perception
             .rings()
             .and_then(RingPerception::basis)
             .is_some_and(RingBasisState::is_sssr_like)
@@ -236,8 +240,7 @@ fn perceive_localized_aromaticity(
     }
     // Charge the complete stored ring family before cloning it, including
     // expert-installed families that bypass ring enumeration limits.
-    for ring in mol
-        .perception()
+    for ring in perception
         .rings()
         .and_then(RingPerception::ring_set)
         .expect("rings installed")
@@ -247,24 +250,31 @@ fn perceive_localized_aromaticity(
         work.charge(ring.atoms.len())?;
         work.charge(ring.bonds.len())?;
     }
-    let ring_set = mol
-        .perception()
+    let ring_set = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
         .clone();
-    assign_localized_aromaticity(mol, &ring_set, model, !model.is_mdl(), &mut work)
+    assign_localized_aromaticity(
+        mol,
+        perception,
+        &ring_set,
+        model,
+        !model.is_mdl(),
+        &mut work,
+    )
 }
 
 fn assign_localized_aromaticity(
-    mol: &mut Topology,
+    topology: &Topology,
+    perception: &mut Perception,
     ring_set: &RingSet,
     model: AromaticityModel,
     whole: bool,
     work: &mut AromaticityWork,
 ) -> Result<(), PerceptionError> {
-    mol.begin_aromaticity(model);
-
+    // Donors read valence and rings, which beginning aromaticity keeps.
+    let mol = Perceived::unchecked(topology, perception);
     let mut donors = vec![AromaticElectronDonorType::None; mol.graph.atom_slot_count()];
     let mut atom_candidates = vec![false; mol.graph.atom_slot_count()];
     for (atom_id, atom) in mol.atoms() {
@@ -284,6 +294,7 @@ fn assign_localized_aromaticity(
                             })));
     }
 
+    perception.begin_aromaticity(model);
     let candidates = ring_set
         .rings()
         .iter()
@@ -299,7 +310,7 @@ fn assign_localized_aromaticity(
     let components = rdkit_fused_ring_components(&neighbors, &candidates);
     for component in components {
         apply_rdkit_huckel_to_fused_component(
-            mol,
+            (topology, &mut *perception),
             ring_set.rings(),
             &neighbors,
             &component,
@@ -312,7 +323,7 @@ fn assign_localized_aromaticity(
 }
 
 fn rdkit_localized_atom_donor_type(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
 ) -> AromaticElectronDonorType {
@@ -340,7 +351,7 @@ fn rdkit_localized_atom_donor_type(
         }
     } else if electrons == 1 {
         if let Some(neighbor) = noncyclic_pi_neighbor {
-            if atom_is_more_electronegative_than(mol, neighbor, atom) {
+            if atom_is_more_electronegative_than(&mol, neighbor, atom) {
                 AromaticElectronDonorType::Vacant
             } else {
                 AromaticElectronDonorType::One
@@ -354,7 +365,7 @@ fn rdkit_localized_atom_donor_type(
         }
     } else {
         if noncyclic_pi_neighbor
-            .is_some_and(|neighbor| atom_is_more_electronegative_than(mol, neighbor, atom))
+            .is_some_and(|neighbor| atom_is_more_electronegative_than(&mol, neighbor, atom))
         {
             electrons -= 1;
         }
@@ -366,7 +377,7 @@ fn rdkit_localized_atom_donor_type(
     }
 }
 
-fn atom_noncyclic_pi_neighbor(mol: &Topology, atom_id: AtomIndex) -> Option<AtomIndex> {
+fn atom_noncyclic_pi_neighbor(mol: Perceived<'_>, atom_id: AtomIndex) -> Option<AtomIndex> {
     let membership = mol
         .perception()
         .rings()
@@ -382,7 +393,7 @@ fn atom_noncyclic_pi_neighbor(mol: &Topology, atom_id: AtomIndex) -> Option<Atom
     })
 }
 
-fn atom_has_cyclic_pi_bond(mol: &Topology, atom_id: AtomIndex) -> bool {
+fn atom_has_cyclic_pi_bond(mol: Perceived<'_>, atom_id: AtomIndex) -> bool {
     let membership = mol
         .perception()
         .rings()
@@ -466,7 +477,7 @@ fn rdkit_fused_ring_components(neighbors: &[Vec<usize>], candidates: &[usize]) -
 }
 
 fn apply_rdkit_huckel_to_fused_component(
-    mol: &mut Topology,
+    (mol, perception): (&Topology, &mut Perception),
     rings: &[Ring],
     neighbors: &[Vec<usize>],
     component: &[usize],
@@ -508,7 +519,7 @@ fn apply_rdkit_huckel_to_fused_component(
                 {
                     return Ok(ControlFlow::Continue(()));
                 }
-                mark_aromatic_subset(mol, rings, subset, whole, &mut done_bonds);
+                mark_aromatic_subset(mol, perception, rings, subset, whole, &mut done_bonds);
                 if done_bonds.len() >= component_bonds.len() {
                     return Ok(ControlFlow::Break(()));
                 }
@@ -527,7 +538,8 @@ fn apply_rdkit_huckel_to_fused_component(
 // aromatic only together are aromatic too. Endpoints of marked single and
 // double bonds become aromatic.
 fn mark_aromatic_subset(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     rings: &[Ring],
     indexes: &[usize],
     whole: bool,
@@ -548,10 +560,10 @@ fn mark_aromatic_subset(
         };
         let order = bond.order;
         let (left, right) = bond.endpoints();
-        mol.set_bond_aromatic(bond_id, true);
+        perception.set_bond_aromatic(bond_id, true);
         if matches!(order, BondOrder::Single | BondOrder::Double) {
-            mol.set_atom_aromatic(left, true);
-            mol.set_atom_aromatic(right, true);
+            perception.set_atom_aromatic(left, true);
+            perception.set_atom_aromatic(right, true);
         }
     }
 }
@@ -647,7 +659,7 @@ fn extend_connected_ring_subset(
 }
 
 fn atom_is_rdkit_aromatic_candidate_for_donor(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
     donor: AromaticElectronDonorType,
@@ -674,8 +686,8 @@ fn atom_is_rdkit_aromatic_candidate_for_donor(
     {
         return false;
     }
-    if atom_explicit_unsaturation(mol, atom_id, atom) > 1
-        && atom_explicit_pi_bond_count(mol, atom_id) > 1
+    if atom_explicit_unsaturation(&mol, atom_id, atom) > 1
+        && atom_explicit_pi_bond_count(&mol, atom_id) > 1
     {
         return false;
     }
@@ -687,7 +699,7 @@ fn atom_passes_rdkit_aromatic_radical_eligibility(atom: &Atom) -> bool {
     radical_electrons == 0 || atom.element.symbol() == "C" && atom.formal_charge == 0
 }
 
-fn atom_aromatic_candidate_degree(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> usize {
+fn atom_aromatic_candidate_degree(mol: Perceived<'_>, atom_id: AtomIndex, atom: &Atom) -> usize {
     let bonded_degree = mol
         .incident_bonds(atom_id)
         .into_iter()
@@ -697,18 +709,22 @@ fn atom_aromatic_candidate_degree(mol: &Topology, atom_id: AtomIndex, atom: &Ato
     bonded_degree.saturating_add(aromaticity_implicit_hydrogen_count(mol, atom_id, atom))
 }
 
-fn aromaticity_implicit_hydrogen_count(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> usize {
+fn aromaticity_implicit_hydrogen_count(
+    mol: Perceived<'_>,
+    atom_id: AtomIndex,
+    atom: &Atom,
+) -> usize {
     mol.implicit_hydrogens(atom_id)
         .unwrap_or_else(|| usize::from(rdkit_inferred_hydrogen_count(mol.graph(), atom_id, atom)))
 }
 
-fn atom_rdkit_aromatic_total_valence(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> usize {
+fn atom_rdkit_aromatic_total_valence(mol: Perceived<'_>, atom_id: AtomIndex, atom: &Atom) -> usize {
     explicit_valence(mol.graph(), atom_id)
         .saturating_add(aromaticity_implicit_hydrogen_count(mol, atom_id, atom))
 }
 
 pub(super) fn count_rdkit_like_atom_pi_electrons(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
 ) -> Option<u8> {
@@ -730,7 +746,7 @@ pub(super) fn count_rdkit_like_atom_pi_electrons(
     if electrons < 0 {
         return None;
     }
-    if electrons > 1 && atom_explicit_unsaturation(mol, atom_id, atom) > 1 {
+    if electrons > 1 && atom_explicit_unsaturation(&mol, atom_id, atom) > 1 {
         electrons = 1;
     }
     u8::try_from(electrons).ok()

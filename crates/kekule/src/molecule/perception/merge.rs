@@ -37,7 +37,11 @@ impl Perception {
         let all = |has: &dyn Fn(&Perception) -> bool| {
             !parts.is_empty() && parts.iter().all(|part| has(part.perception))
         };
-        let mut merged = Perception::default();
+        let mut merged = Perception {
+            atom_count: atoms,
+            bond_count: bonds,
+            ..Perception::default()
+        };
         if all(&|p| p.valence.is_some()) {
             let first = parts[0].perception.valence.as_ref().expect("checked");
             let mut inferred = BTreeMap::new();

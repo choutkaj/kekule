@@ -1,6 +1,5 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
-use std::borrow::Cow;
 
 /// Bounds for exact graph-symmetry searches used by stereo perception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,21 +68,9 @@ impl Default for StereoSearchOptions {
     }
 }
 
-/// `mol` with the default profile's valence, rings and aromaticity: itself
-/// when they are installed at this Kekule's revisions, otherwise a perceived
-/// copy.
-pub(crate) fn prepared(mol: &Topology) -> Result<Cow<'_, Topology>, StereoError> {
-    let perception = mol.perception();
-    if crate::algorithms::has_default_valence(perception)
-        && crate::algorithms::has_default_aromaticity(perception)
-        && crate::algorithms::default_ring_set(perception).is_some()
-    {
-        Ok(Cow::Borrowed(mol))
-    } else {
-        let mut perceived = mol.clone();
-        perceived.perceive().map_err(StereoError::Perception)?;
-        Ok(Cow::Owned(perceived))
-    }
+/// The default profile's perception of `mol`, which stereo perception reads.
+pub(crate) fn prepared(mol: &Topology) -> Result<Perception, StereoError> {
+    Perception::of(mol).map_err(StereoError::Perception)
 }
 
 /// Finds tetrahedral and double-bond candidates using exact symmetry checks
@@ -166,8 +153,8 @@ pub fn detect_stereo_candidates(
     }
     crate::molecule::validate_represented_stereo(mol.graph())
         .map_err(StereoError::InvalidStereo)?;
-    let perceived = prepared(mol)?;
-    let mol = perceived.as_ref();
+    let perception = prepared(mol)?;
+    let mol = Perceived::unchecked(mol, &perception);
     let mut candidates = tetrahedral_candidates(mol);
     candidates.extend(double_bond_candidates(mol));
     candidates.extend(cumulene_candidates(mol));
@@ -243,14 +230,15 @@ pub(crate) fn stereo_cleanup_plan(
             .expect("a live draft bond is in the snapshot")
     };
     let candidates = detect_stereo_candidates(&snapshot, options)?;
-    let perceived = prepared(&snapshot)?;
+    let perception = prepared(&snapshot)?;
+    let perceived = Perceived::unchecked(&snapshot, &perception);
     let mut unclassified_elements = Vec::new();
     let removed_elements: Vec<_> = editor
         .stereo_elements()
         .filter_map(|(id, element)| {
             let eligible = match &element.kind {
                 StereoElementKind::Tetrahedral(stereo)
-                    if unclassified_tetrahedral_geometry(&perceived, atom(stereo.center)) =>
+                    if unclassified_tetrahedral_geometry(perceived, atom(stereo.center)) =>
                 {
                     unclassified_elements.push(id);
                     true

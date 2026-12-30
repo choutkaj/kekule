@@ -9,10 +9,10 @@
 //! ```
 //! use kekule::{smarts, smiles, substructure::PreparedTarget};
 //!
-//! let mut succinic_acid = smiles::to_topology("OC(=O)CCC(=O)O")?;
-//! succinic_acid.perceive()?;
+//! let succinic_acid = smiles::to_topology("OC(=O)CCC(=O)O")?;
+//! let perception = kekule::perception::Perception::of(&succinic_acid)?;
 //! let carboxylic_acid = smarts::parse_str("C(=O)[OX2H1]", Default::default())?;
-//! let target = PreparedTarget::new(&succinic_acid);
+//! let target = PreparedTarget::new(kekule::perception::Perceived::new(&succinic_acid, &perception)?);
 //! let matches = target.all(&carboxylic_acid, Default::default())?;
 //! assert_eq!(matches.len(), 2);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

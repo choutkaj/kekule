@@ -172,7 +172,8 @@ pub(super) fn prepare_model(
             left: bond.a(),
             right: bond.b(),
             order: bond.order,
-            aromatic: topology.bond_is_aromatic(id),
+            // The writer holds no perception.
+            aromatic: None,
             implied: None,
         });
     }

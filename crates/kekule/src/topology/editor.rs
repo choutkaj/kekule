@@ -17,13 +17,13 @@ use crate::fixed_u32_id::checked_id;
 use crate::molecule::valence_model;
 use crate::molecule::{
     AlleneStereo, Atom, AtomRadical, Bond, BondOrder, DoubleBondStereo, Element, ImplicitHydrogens,
-    Perception, StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
+    StereoCarrier, StereoElement, StereoElementId, StereoElementKind,
 };
 use std::num::{NonZeroU16, NonZeroU32};
 
 use super::graph::{DraftGraph, Graph, SlotLiveness};
 use super::properties::{TopologyProperties, TopologyPropertiesMut};
-use super::system::{explicit_hydrogen_count, implicit_hydrogen_count, LayoutId};
+use super::system::{explicit_hydrogen_count, LayoutId};
 use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex, Topology};
 
 mod edit_map;
@@ -86,7 +86,6 @@ pub(crate) use stereo::{stereo_violations, validate_represented_stereo};
 pub struct TopologyEditor {
     pub(super) graph: DraftGraph,
     pub(super) hierarchy: DraftHierarchy,
-    perception: Perception,
     properties: TopologyProperties,
     /// The topology the draft started from, by layout and size.
     source: Option<Source>,
@@ -123,7 +122,6 @@ impl Default for TopologyEditor {
         Self {
             graph: DraftGraph::default(),
             hierarchy: DraftHierarchy::default(),
-            perception: Perception::default(),
             properties: TopologyProperties::default(),
             source: None,
             changed: false,
@@ -177,7 +175,6 @@ impl TopologyEditor {
         Self {
             graph: topology.graph.into_draft(),
             hierarchy: DraftHierarchy::from_hierarchy(topology.hierarchy),
-            perception: topology.perception,
             properties: topology.properties,
             source: Some(source),
             ..Self::default()
@@ -215,57 +212,22 @@ impl TopologyEditor {
         &mut self.properties
     }
 
-    /// The draft's installed perception. Chemical edits clear it.
-    pub fn perception(&self) -> &Perception {
-        &self.perception
-    }
-
     /// See [`Topology::explicit_hydrogens`].
     pub fn explicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
         explicit_hydrogen_count(&self.graph, atom)
     }
 
-    /// See [`Topology::implicit_hydrogens`]. Chemical edits invalidate
-    /// inference.
-    pub fn implicit_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
-        implicit_hydrogen_count(&self.graph, &self.perception, atom)
-    }
-
-    /// See [`Topology::total_hydrogens`].
-    pub fn total_hydrogens(&self, atom: AtomIndex) -> Option<usize> {
-        Some(self.explicit_hydrogens(atom)? + self.implicit_hydrogens(atom)?)
-    }
-
-    /// Removes all installed perception without changing represented
-    /// chemistry.
-    pub fn clear_perception(&mut self) {
-        self.perception = Perception::default();
-    }
-
-    /// Installs `perception` as the draft's, for tests that rewrite storage
-    /// that perception does not depend on.
-    #[cfg(test)]
-    pub(crate) fn install_perception(&mut self, perception: Perception) {
-        self.perception = perception;
-    }
-
-    fn invalidate_cip(&mut self) {
-        self.perception.cip = None;
-    }
-
-    /// Records a chemical edit: perception no longer describes the draft.
+    /// Records a chemical edit.
     fn chemistry_changed(&mut self) {
-        self.clear_perception();
         self.changed = true;
     }
 
-    /// Records a stereo edit: CIP descriptors no longer describe the draft.
+    /// Records a stereo edit.
     fn stereo_changed(&mut self) {
-        self.invalidate_cip();
         self.changed = true;
     }
 
-    /// Records a hierarchy edit, which keeps perception.
+    /// Records a hierarchy edit.
     fn hierarchy_changed(&mut self) {
         self.changed = true;
     }

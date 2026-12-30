@@ -66,11 +66,6 @@ fn has_bond(topology: &Topology, a: usize, b: usize) -> bool {
         .is_some()
 }
 
-fn is_perceived(topology: &Topology) -> bool {
-    let perception = topology.perception();
-    perception.valence().is_some() || perception.rings().is_some()
-}
-
 fn same_molecule(topology: &Topology, a: AtomIndex, b: AtomIndex) -> bool {
     topology.molecule_of(a).unwrap().index() == topology.molecule_of(b).unwrap().index()
 }
@@ -217,14 +212,12 @@ fn a_bond_between_molecules_merges_them_but_keeps_distinct_chains() {
 }
 
 #[test]
-fn editing_one_of_equal_molecules_leaves_the_others_and_drops_perception() {
+fn editing_one_of_equal_molecules_leaves_the_others() {
     let mut editor = TopologyEditor::new();
     for _ in 0..3 {
         editor.append(&topology("O")).unwrap();
     }
-    let (mut source, _) = editor.finish().unwrap();
-    source.perceive().unwrap();
-    assert!(is_perceived(&source));
+    let (source, _) = editor.finish().unwrap();
     let source_atoms = atoms(&source);
     let mut editor = source.edit();
     editor.replace_atom(source_atoms[1], atom("N")).unwrap();
@@ -235,8 +228,6 @@ fn editing_one_of_equal_molecules_leaves_the_others_and_drops_perception() {
     for atom in [source_atoms[0], source_atoms[2]] {
         assert_eq!(result.atom(atom).unwrap().element().symbol(), "O");
     }
-    // A chemistry edit drops perception, of the untouched molecules too.
-    assert!(!is_perceived(&result));
     let changed = source_atoms[1];
     assert_eq!(result.atom(changed).unwrap().element().symbol(), "N");
     assert_ne!(
@@ -248,13 +239,11 @@ fn editing_one_of_equal_molecules_leaves_the_others_and_drops_perception() {
         source.atom(source_atoms[1]).unwrap().element().symbol(),
         "O"
     );
-    assert!(is_perceived(&source));
 }
 
 #[test]
 fn no_op_and_geometry_only_edits_keep_the_source_layout() {
     let mut source = structure("CO");
-    source.perceive().unwrap();
     source
         .geometry_mut()
         .properties_mut()
@@ -266,7 +255,6 @@ fn no_op_and_geometry_only_edits_keep_the_source_layout() {
     assert!(map.is_identity());
     assert_eq!(no_op, source);
     assert!(no_op.topology().shares_layout(&topology));
-    assert_eq!(no_op.topology().perception(), topology.perception());
     let mut editor = topology.edit();
     let id = editor.atom_ids().next().unwrap();
     editor
@@ -275,7 +263,6 @@ fn no_op_and_geometry_only_edits_keep_the_source_layout() {
     let (mut result, _) = edited(&source, editor, &[]);
     result.set_position(id, Point3::new(3.0, 0.0, 0.0)).unwrap();
     assert!(result.topology().shares_layout(&topology));
-    assert_eq!(result.topology().perception(), topology.perception());
     assert_eq!(
         result.properties().owner().get(&key("label")),
         source.properties().owner().get(&key("label"))
@@ -524,11 +511,8 @@ fn append_property_conflicts_roll_back_and_stereo_survives_unrelated_append() {
 }
 
 #[test]
-fn unchanged_publication_keeps_perception_and_columns_round_trip() {
-    let mut source = topology("CCC");
-    source.perceive().unwrap();
-    let (unchanged, _) = source.edit().finish().unwrap();
-    assert_eq!(unchanged.perception(), source.perception());
+fn draft_columns_round_trip() {
+    let source = topology("CCC");
     let mut editor = source.edit();
     let deleted = editor.atom_ids().next().unwrap();
     editor.delete_atom(deleted).unwrap();
@@ -919,8 +903,7 @@ fn an_added_atom_takes_a_new_index_and_missing_geometry_rows() {
 fn extending_a_structure_keeps_its_state_and_gives_new_atoms_missing_rows() {
     let mut draft = topology("NCC").edit();
     draft.delete_atom(AtomIndex::new(0)).unwrap();
-    let (mut carbon, _) = draft.finish().unwrap();
-    carbon.perceive().unwrap();
+    let (carbon, _) = draft.finish().unwrap();
     let mut editor = TopologyEditor::new();
     let first = editor.append(&carbon).unwrap();
     editor.append(&carbon).unwrap();
@@ -1082,15 +1065,10 @@ fn sparse_batches_are_atomic_and_deleted_rows_do_not_poison_new_values() {
 }
 
 #[test]
-fn unchanged_setters_keep_the_layout_and_perception() {
-    let mut carbon = topology("CC");
-    carbon.perceive().unwrap();
+fn unchanged_setters_keep_the_layout() {
+    let carbon = topology("CC");
     let a = carbon.atom_ids().next().unwrap();
     let b = carbon.bond_ids().next().unwrap();
-    let mut editor = carbon.edit();
-    editor.set_bond_order(b, BondOrder::Single).unwrap();
-    let (unchanged, _) = editor.finish().unwrap();
-    assert_eq!(unchanged.perception(), carbon.perception());
     let mut editor = carbon.edit();
     editor
         .replace_atom(a, editor.atom(a).unwrap().clone())
@@ -1108,7 +1086,6 @@ fn unchanged_setters_keep_the_layout_and_perception() {
         .unwrap();
     let (unchanged, _) = editor.finish().unwrap();
     assert!(unchanged.shares_layout(&carbon));
-    assert_eq!(unchanged.perception(), carbon.perception());
 }
 
 #[test]

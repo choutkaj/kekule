@@ -3,6 +3,7 @@
 
 use kekule::diagnostics::{Issue, Severity, SourceLocation};
 use kekule::molecule::{BondOrder, Element};
+use kekule::perception::Perception;
 use kekule::topology::{Topology, TopologyEditor};
 use kekule::{molfile, smiles};
 
@@ -136,9 +137,8 @@ fn metal_valence_incomplete(index: usize, valence: u8) -> Seen {
 
 /// Each atom's symbol, formal charge, and total hydrogens after perception.
 fn perceived(molecule: &Topology) -> Vec<(String, i8, usize)> {
-    let mut molecule = molecule.clone();
-    molecule.perceive().unwrap();
-    counts(&molecule)
+    let perception = Perception::of(molecule).unwrap();
+    counts(molecule, &perception)
 }
 
 /// [`perceived`] after permissive valence perception, for atoms whose bonds
@@ -147,24 +147,25 @@ fn permissive(molecule: &Topology) -> Vec<(String, i8, usize)> {
     use kekule::perception::valence::{
         perceive_valence, ValenceModel, ValenceOptions, ValenceValidation,
     };
-    let mut molecule = molecule.clone();
+    let mut perception = Perception::empty(molecule);
     perceive_valence(
-        &mut molecule,
+        molecule,
+        &mut perception,
         ValenceModel::RdkitLike,
         ValenceOptions::default().with_validation(ValenceValidation::Permissive),
     )
     .unwrap();
-    counts(&molecule)
+    counts(molecule, &perception)
 }
 
-fn counts(molecule: &Topology) -> Vec<(String, i8, usize)> {
+fn counts(molecule: &Topology, perception: &Perception) -> Vec<(String, i8, usize)> {
     molecule
         .atoms()
         .map(|(id, atom)| {
             (
                 atom.element().symbol().to_owned(),
                 atom.formal_charge(),
-                molecule.total_hydrogens(id).unwrap(),
+                perception.total_hydrogens(molecule, id).unwrap(),
             )
         })
         .collect()

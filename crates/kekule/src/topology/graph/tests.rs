@@ -1,10 +1,6 @@
-use crate::molecule::{AromaticityModel, BondOrder, ValenceModel};
-use crate::perception::{rings as rings_api, rings::RingPerceptionOptions, valence as valence_api};
+use crate::molecule::BondOrder;
 use crate::properties::{PropertyKey, PropertyValue};
-use crate::test_fixtures::{
-    assert_draft_stale, carbon, charged_atom, mark_all_fresh, oxygen, ring_molecule,
-    sorted_atom_ids, sorted_bond_ids,
-};
+use crate::test_fixtures::{carbon, charged_atom, oxygen, sorted_atom_ids, sorted_bond_ids};
 use crate::topology::TopologyEditError;
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -309,46 +305,6 @@ fn adding_after_deletion_allocates_new_ids() {
 }
 
 #[test]
-fn every_topology_mutation_invalidates_fresh_perception() {
-    let mut mol = crate::topology::TopologyEditor::new();
-    crate::test_fixtures::on_draft(&mut mol, mark_all_fresh);
-    let a = mol.add_atom(carbon()).expect("atom identifier capacity");
-    assert_draft_stale(&mol);
-
-    crate::test_fixtures::on_draft(&mut mol, mark_all_fresh);
-    let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
-    assert_draft_stale(&mol);
-
-    crate::test_fixtures::on_draft(&mut mol, mark_all_fresh);
-    let bond = mol
-        .add_bond(a, b, BondOrder::Single)
-        .expect("bond should be valid");
-    assert_draft_stale(&mol);
-
-    // Perception installs only on drafts without deleted slots, so each
-    // deletion starts from its own fresh copy.
-    crate::test_fixtures::on_draft(&mut mol, mark_all_fresh);
-    let mut atom_deleted = mol.clone();
-    mol.delete_bond(bond).expect("bond should delete");
-    assert_draft_stale(&mol);
-
-    atom_deleted.delete_atom(a).expect("atom should delete");
-    assert_draft_stale(&atom_deleted);
-}
-
-#[test]
-fn absent_perception_remains_absent_after_topology_mutation() {
-    let mut mol = crate::topology::TopologyEditor::new();
-
-    mol.add_atom(carbon()).expect("atom identifier capacity");
-
-    assert!(mol.perception().valence().is_none());
-    assert!(mol.perception().rings().is_none());
-    assert!(mol.perception().aromaticity().is_none());
-    assert!(mol.perception().cip().is_none());
-}
-
-#[test]
 fn properties_can_be_mutated_without_topology_changes() {
     let mut mol = crate::topology::TopologyEditor::new();
     let a = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -393,52 +349,4 @@ fn properties_can_be_mutated_without_topology_changes() {
         mol.properties().bonds().value(&source, bond).unwrap(),
         Some(PropertyValue::Bool(true))
     );
-}
-
-#[test]
-fn property_and_coordinate_edits_preserve_computed_state() {
-    let (mut mol, atoms, bonds) = ring_molecule(
-        &["C", "C", "C"],
-        &[BondOrder::Single, BondOrder::Single, BondOrder::Single],
-    );
-    rings_api::perceive_rings(&mut mol, RingPerceptionOptions::default())
-        .expect("ring perception should succeed");
-    let _ = valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default());
-    mol.begin_aromaticity(AromaticityModel::RdkitLike);
-    let before = mol.perception().clone();
-
-    mol.properties_mut()
-        .atoms_mut()
-        .set_value(
-            PropertyKey::new("label").unwrap(),
-            atoms[0],
-            Some(PropertyValue::String("a".to_owned())),
-        )
-        .unwrap();
-    mol.properties_mut()
-        .bonds_mut()
-        .set_value(
-            PropertyKey::new("score").unwrap(),
-            bonds[0],
-            Some(PropertyValue::Int(1)),
-        )
-        .unwrap();
-    mol.properties_mut()
-        .owner_mut()
-        .insert(
-            PropertyKey::new("name").unwrap(),
-            PropertyValue::String("triangle".to_owned()),
-        )
-        .unwrap();
-    assert_eq!(mol.perception(), &before);
-    assert!(mol
-        .perception()
-        .rings()
-        .map(|rings| rings.membership())
-        .is_some());
-    assert!(mol
-        .perception()
-        .rings()
-        .and_then(|rings| rings.ring_set())
-        .is_some());
 }

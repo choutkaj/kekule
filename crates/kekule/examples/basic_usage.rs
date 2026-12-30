@@ -2,15 +2,18 @@
 
 use std::error::Error;
 
+use kekule::perception::{Perceived, Perception};
 use kekule::{smiles, stereo};
 
 fn main() -> Result<(), Box<dyn Error>> {
     // Interpret a chiral amino acid canonically, then perceive chemistry.
-    let mut molecule = smiles::to_topology("C[C@@H](C(=O)O)N")?;
-    molecule.perceive()?;
+    let molecule = smiles::to_topology("C[C@@H](C(=O)O)N")?;
+    let mut perception = Perception::of(&molecule)?;
 
     // Assign absolute CIP descriptors to the perceived stereo elements.
-    let stereochemistry = stereo::cip::assign_cip_descriptors(&mut molecule, Default::default())?;
+    let stereochemistry =
+        stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())?;
+    let perceived = Perceived::new(&molecule, &perception)?;
 
     // Inspect basic graph properties and the asserted molecular charge.
     println!("atoms: {}", molecule.atom_count());
@@ -27,11 +30,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Write canonical connectivity and a stereo-preserving SMILES form.
     println!(
         "canonical SMILES: {}",
-        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)?
+        smiles::write(perceived, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)?
     );
     println!(
         "isomeric SMILES: {}",
-        smiles::write(&molecule, smiles::SmilesWriteOptions::isomeric()).map(|(text, _)| text)?
+        smiles::write(perceived, smiles::SmilesWriteOptions::isomeric()).map(|(text, _)| text)?
     );
     Ok(())
 }

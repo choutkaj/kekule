@@ -48,8 +48,7 @@ const GEOMETRY: [[f64; 3]; 7] = [
 ];
 
 fn acetaldehyde() -> Arc<Topology> {
-    let mut molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
-    molecule.perceive().unwrap();
+    let molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
     Arc::new(molecule)
 }
 
@@ -293,22 +292,6 @@ fn potential_binds_its_layout_and_rejects_periodic_cells() {
         Err(EvaluationError::TopologyMismatch(
             TopologyMismatch::Structure
         ))
-    );
-    // Reperception publishes a new snapshot of the same layout, so the
-    // prepared potential evaluates both identically.
-    let mut perceived = structure.clone();
-    perceived.perceive().unwrap();
-    let evaluation = potential.evaluate(perceived.as_structure_view()).unwrap();
-    assert!(Arc::ptr_eq(
-        &evaluation.shared_topology(),
-        &perceived.shared_topology()
-    ));
-    assert_eq!(
-        evaluation.energy().total(),
-        potential
-            .energy(structure.as_structure_view())
-            .unwrap()
-            .total()
     );
 
     let cell = PeriodicCell::orthorhombic(Vector3::new(3.0, 3.0, 3.0), [true; 3]).unwrap();
@@ -623,8 +606,7 @@ fn atom_parameters_follow_an_interleaved_dense_order() {
                 .unwrap();
         }
     }
-    let mut interleaved = editor.finish().unwrap().0;
-    interleaved.perceive().unwrap();
+    let interleaved = editor.finish().unwrap().0;
     let interleaved = Arc::new(interleaved);
     for copy in 0..2 {
         assert_eq!(

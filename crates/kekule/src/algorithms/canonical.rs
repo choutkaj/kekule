@@ -1,3 +1,5 @@
+use crate::molecule::Perceived;
+use crate::molecule::Perception;
 use std::collections::{BTreeMap, VecDeque};
 
 use super::rings::compute_ring_membership;
@@ -52,7 +54,7 @@ impl CanonicalAtomRanking {
 /// equal totals are equivalent regardless of how the counts are stored.
 /// Run valence perception first to include inferred hydrogens. Without it,
 /// only declared hydrogens contribute. Source declarations remain unchanged.
-pub fn canonical_atom_ranking(mol: &Topology) -> CanonicalAtomRanking {
+pub fn canonical_atom_ranking(mol: Perceived<'_>) -> CanonicalAtomRanking {
     let atoms = mol.atom_ids().collect::<Vec<_>>();
     let neighbors = bonded_neighbors(mol, &atoms);
     let mut ranks = ordinary_ranks(mol, &atoms, &neighbors);
@@ -65,7 +67,7 @@ pub fn canonical_atom_ranking(mol: &Topology) -> CanonicalAtomRanking {
     // paths reconverge. These are graph invariants, not atom-order tie breakers,
     // so genuinely symmetry-equivalent atoms retain the same rank.
     if should_refine_ring_topology(mol, &atoms, &ranks) {
-        let ring_topology = ring_topology_signatures(mol, &atoms);
+        let ring_topology = ring_topology_signatures(&mol, &atoms);
         refine_infallibly(&mut ranks, |ranks| {
             (0..atoms.len())
                 .map(|atom| {
@@ -90,7 +92,7 @@ pub fn canonical_atom_ranking(mol: &Topology) -> CanonicalAtomRanking {
 
 /// Each of `atoms`' bonds as its bond code and the neighbor's position in
 /// `atoms`.
-fn bonded_neighbors(mol: &Topology, atoms: &[AtomIndex]) -> Vec<Vec<((u8, bool), usize)>> {
+fn bonded_neighbors(mol: Perceived<'_>, atoms: &[AtomIndex]) -> Vec<Vec<((u8, bool), usize)>> {
     let mut dense = vec![usize::MAX; mol.graph.atom_slot_count()];
     for (index, atom) in atoms.iter().enumerate() {
         dense[atom.index()] = index;
@@ -114,7 +116,7 @@ fn bonded_neighbors(mol: &Topology, atoms: &[AtomIndex]) -> Vec<Vec<((u8, bool),
 /// The ranks of `atoms`, in their order, refined from their own signatures
 /// by their bonded neighbors.
 fn ordinary_ranks(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atoms: &[AtomIndex],
     neighbors: &[Vec<((u8, bool), usize)>],
 ) -> Vec<usize> {
@@ -161,7 +163,12 @@ struct AtomSignature {
     degree: usize,
 }
 
-fn atom_signature(mol: &Topology, atom_id: AtomIndex, atom: &Atom, degree: usize) -> AtomSignature {
+fn atom_signature(
+    mol: Perceived<'_>,
+    atom_id: AtomIndex,
+    atom: &Atom,
+    degree: usize,
+) -> AtomSignature {
     AtomSignature {
         atomic_number: atom.element.atomic_number(),
         isotope: atom.isotope.map_or(0, std::num::NonZero::get),
@@ -175,7 +182,7 @@ fn atom_signature(mol: &Topology, atom_id: AtomIndex, atom: &Atom, degree: usize
     }
 }
 
-fn bond_code(mol: &Topology, bond_id: BondIndex, bond: &Bond) -> (u8, bool) {
+fn bond_code(mol: Perceived<'_>, bond_id: BondIndex, bond: &Bond) -> (u8, bool) {
     if mol
         .perception()
         .aromaticity()
@@ -202,7 +209,7 @@ struct RingTopologySignature {
 }
 
 /// `ranks` holds the rank of each of `atoms`, in their order.
-fn should_refine_ring_topology(mol: &Topology, atoms: &[AtomIndex], ranks: &[usize]) -> bool {
+fn should_refine_ring_topology(mol: Perceived<'_>, atoms: &[AtomIndex], ranks: &[usize]) -> bool {
     let membership = compute_ring_membership(mol.graph());
     let ring_atoms = (0..atoms.len())
         .filter(|&atom| membership.atom_in_ring(atoms[atom]))
@@ -223,25 +230,21 @@ fn should_refine_ring_topology(mol: &Topology, atoms: &[AtomIndex], ranks: &[usi
         return false;
     }
 
-    // An installed ring set is reused only when ring perception would select
+    // A supplied ring set is reused only when ring perception would select
     // it again, so the ranking never depends on stored provenance.
-    let mut computed_ring_set = None;
+    let mut computed = None;
     let ring_set = if let Some(ring_set) = super::perception::default_ring_set(mol.perception()) {
         ring_set
     } else {
-        let mut staged = mol.clone();
-        let options = super::RingPerceptionOptions::for_molecule(&staged);
-        if super::rings::perceive_rings(&mut staged, options).is_err() {
+        let staged = computed.insert(Perception::empty(&mol));
+        let options = super::RingPerceptionOptions::for_molecule(&mol);
+        if super::rings::perceive_rings(&mol, staged, options).is_err() {
             return false;
         }
-        computed_ring_set.insert(
-            staged
-                .perception()
-                .rings()
-                .and_then(|rings| rings.ring_set())
-                .expect("rings installed")
-                .clone(),
-        )
+        staged
+            .rings()
+            .and_then(|rings| rings.ring_set())
+            .expect("rings installed")
     };
     let mut ring_counts = vec![0usize; mol.graph.atom_slot_count()];
     for ring in ring_set.rings() {

@@ -227,13 +227,7 @@ pub(crate) fn canonicalize_molecule_for_publication(
     source_stereo: &[SourceStereoBondMark],
 ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
     canonicalize_represented_chemistry(molecule);
-    // Decoding marks must not see perception the rewrites have invalidated.
-    molecule.clear_perception();
-    let report = normalize_source_stereo(molecule, geometry, source_stereo)?;
-    // New stereo elements invalidate stereo perception; publication clears
-    // all of it.
-    molecule.clear_perception();
-    Ok(report)
+    normalize_source_stereo(molecule, geometry, source_stereo)
 }
 
 #[cfg(test)]

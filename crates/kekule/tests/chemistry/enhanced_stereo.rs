@@ -1,17 +1,25 @@
 use kekule::{
+    diagnostics::FormatError,
+    perception::{Perceived, Perception},
     smiles,
     stereo::{StereoCarrier, StereoElement, StereoElementKind, StereoGroup, StereoGroupKind},
     topology::{AtomIndex, Topology, TopologyEditor},
 };
 
 fn molecule(text: &str) -> Topology {
-    let mut mol = smiles::parse_str(text, Default::default())
+    let mol = smiles::parse_str(text, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
         .into_topology();
-    mol.perceive().unwrap();
+    Perception::of(&mol).unwrap();
     mol
+}
+
+/// `molecule` written as SMILES under its default perception.
+fn write(molecule: &Topology, options: smiles::SmilesWriteOptions) -> Result<String, FormatError> {
+    let perception = Perception::of(molecule).unwrap();
+    smiles::write(Perceived::new(molecule, &perception).unwrap(), options).map(|(text, _)| text)
 }
 
 /// One topology holding `parts` in order.
@@ -24,9 +32,7 @@ fn combined(parts: &[&Topology]) -> Topology {
 }
 
 fn canonical(text: &str) -> String {
-    smiles::write(&molecule(text), smiles::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    write(&molecule(text), smiles::SmilesWriteOptions::canonical()).unwrap()
 }
 
 #[test]
@@ -36,9 +42,7 @@ fn enhanced_groups_round_trip_and_canonicalize_joint_inversion() {
         let inverted = format!("F[C@@H](Cl)[C@H](Br)I |{tag}:3,1|");
         let diastereomer = format!("F[C@H](Cl)[C@H](Br)I |{tag}:1,3|");
         let mol = molecule(&a);
-        let output = smiles::write(&mol, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .unwrap();
+        let output = write(&mol, smiles::SmilesWriteOptions::isomeric()).unwrap();
         let restored = molecule(&output);
         assert_eq!(
             restored.stereo_groups().next().unwrap().1.kind,
@@ -99,9 +103,7 @@ fn relative_flag_does_not_weaken_ungrouped_absolute_centers() {
     group.kind = StereoGroupKind::Relative;
     edit.replace_stereo_group(id, group).unwrap();
     let (mol, _) = edit.finish().unwrap();
-    let text = smiles::write(&mol, smiles::SmilesWriteOptions::isomeric())
-        .map(|(text, _)| text)
-        .unwrap();
+    let text = write(&mol, smiles::SmilesWriteOptions::isomeric()).unwrap();
     let restored = molecule(&text);
     assert_eq!(
         restored
@@ -117,16 +119,16 @@ fn relative_flag_does_not_weaken_ungrouped_absolute_centers() {
             .count(),
         1
     );
-    let text = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap();
+    let text = write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
     assert_eq!(canonical(&text), text);
 }
 
 fn matches(target: &str, query: &str) -> bool {
     use kekule::substructure::{PreparedTarget, SubstructureMatchOptions};
     let query = kekule::smarts::parse_str(query, Default::default()).unwrap();
-    !PreparedTarget::new(&molecule(target))
+    let target = molecule(target);
+    let perception = Perception::of(&target).unwrap();
+    !PreparedTarget::new(Perceived::new(&target, &perception).unwrap())
         .all(
             &query,
             SubstructureMatchOptions::default().with_use_enhanced_stereo(true),
@@ -250,9 +252,7 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
             cleaned.stereo_groups().count(),
             source.stereo_groups().count()
         );
-        let text = smiles::write(&cleaned, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap();
+        let text = write(&cleaned, smiles::SmilesWriteOptions::canonical()).unwrap();
         assert_eq!(canonical(&text), text);
     }
 }
@@ -261,19 +261,15 @@ fn group_aware_symmetry_cleanup_compares_whole_relationships() {
 fn hydrogen_transforms_preserve_membership_and_configuration() {
     for tag in ["a", "o1", "&1"] {
         let mut mol = molecule(&format!("F[C@H](Cl)[C@@H](Br)I |{tag}:1,3|"));
-        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap();
+        let expected = write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
         let groups = mol
             .stereo_groups()
             .map(|(id, g)| (id, g.clone()))
             .collect::<Vec<_>>();
-        mol.add_hydrogens(Default::default()).unwrap();
-        mol.perceive().unwrap();
+        mol.add_hydrogens(&Perception::of(&mol).unwrap(), Default::default())
+            .unwrap();
         assert_eq!(
-            smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap(),
+            write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
             expected
         );
         assert_eq!(
@@ -282,12 +278,10 @@ fn hydrogen_transforms_preserve_membership_and_configuration() {
                 .collect::<Vec<_>>(),
             groups
         );
-        mol.remove_hydrogens().unwrap();
-        mol.perceive().unwrap();
+        mol.remove_hydrogens(&Perception::of(&mol).unwrap())
+            .unwrap();
         assert_eq!(
-            smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap(),
+            write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap(),
             expected
         );
     }
@@ -298,14 +292,13 @@ fn topology_matching_does_not_correlate_equal_molecules() {
     use kekule::{smarts, substructure::*};
     use std::sync::Arc;
     let mol = molecule("F[C@H](Cl)Br |o1:1|");
-    let mut topology = combined(&[&mol, &mol]);
-    topology.perceive().unwrap();
-    let topology = Arc::new(topology);
+    let topology = Arc::new(combined(&[&mol, &mol]));
+    let perception = Perception::of(&topology).unwrap();
     // Each molecule can choose its own orientation even though the two are
     // one unique molecule with equal groups.
     assert_eq!(topology.unique_molecules().len(), 1);
     let query = smarts::parse_str("F[C@H](Cl)Br.F[C@@H](Cl)Br", Default::default()).unwrap();
-    let matches = PreparedTopologyTarget::new(&topology)
+    let matches = PreparedTopologyTarget::new(&topology, &perception)
         .all(
             &query,
             SubstructureMatchOptions::default().with_use_enhanced_stereo(true),
@@ -360,8 +353,8 @@ fn renumber(source: &Topology, shift: usize) -> Topology {
         ))
         .unwrap();
     }
-    let (mut mol, _) = edit.finish().unwrap();
-    mol.perceive().unwrap();
+    let (mol, _) = edit.finish().unwrap();
+    Perception::of(&mol).unwrap();
     mol
 }
 
@@ -374,16 +367,13 @@ fn canonical_groups_are_invariant_to_atom_bond_element_and_group_numbering() {
         "C[C@H](O)[C@@H](O)[C@H](O)[C@@H](O)C |a:1,&9:3,7,o5:5|",
     ] {
         let mol = molecule(text);
-        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap();
+        let expected = write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
         for shift in 0..mol.atom_count() {
             assert_eq!(
-                smiles::write(
+                write(
                     &renumber(&mol, shift),
                     smiles::SmilesWriteOptions::canonical()
                 )
-                .map(|(text, _)| text)
                 .unwrap(),
                 expected,
                 "{text}, shift={shift}"
@@ -402,12 +392,8 @@ fn unencodable_group_semantics_fail_explicitly() {
             edit.replace_stereo_group(id, group).unwrap();
         }
         let (mol, _) = edit.finish().unwrap();
-        assert!(smiles::write(&mol, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .is_err());
-        assert!(smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .is_err());
+        assert!(write(&mol, smiles::SmilesWriteOptions::isomeric()).is_err());
+        assert!(write(&mol, smiles::SmilesWriteOptions::canonical()).is_err());
     }
     // A group may span molecules, so this one reads as one OR group.
     let spanning = molecule("F[C@H](Cl)Br.F[C@H](Cl)Br |o1:1,5|");
@@ -468,10 +454,14 @@ fn enhanced_matching_respects_boolean_and_partial_carrier_queries() {
     assert!(!matches("NC(F)(Cl)Br", "N[C!@](F)(Cl)Br |o1:1|"));
     assert!(!matches(target, "N[C@,C@@](F)(Cl)Br |&1:1|"));
     let query = kekule::smarts::parse_str("N[C@@](F)(Cl)Br", Default::default()).unwrap();
-    assert!(kekule::substructure::PreparedTarget::new(&molecule(target))
-        .first(&query, Default::default())
-        .unwrap()
-        .is_none());
+    let target = molecule(target);
+    let perception = Perception::of(&target).unwrap();
+    assert!(kekule::substructure::PreparedTarget::new(
+        Perceived::new(&target, &perception).unwrap()
+    )
+    .first(&query, Default::default())
+    .unwrap()
+    .is_none());
 }
 
 #[test]
@@ -489,17 +479,14 @@ fn canonical_projection_merges_absolute_sets_and_shields_relative_groups() {
             edit.replace_stereo_group(id, group).unwrap();
         }
         let (mol, _) = edit.finish().unwrap();
-        let expected = smiles::write(&mol, smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap();
+        let expected = write(&mol, smiles::SmilesWriteOptions::canonical()).unwrap();
         assert_eq!(canonical(&expected), expected);
         for shift in 0..mol.atom_count() {
             assert_eq!(
-                smiles::write(
+                write(
                     &renumber(&mol, shift),
                     smiles::SmilesWriteOptions::canonical()
                 )
-                .map(|(text, _)| text)
                 .unwrap(),
                 expected
             );

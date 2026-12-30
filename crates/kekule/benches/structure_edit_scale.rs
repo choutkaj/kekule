@@ -27,6 +27,7 @@ use kekule::build::placement::{self, AttachmentSite, Placement};
 use kekule::math::{Point3, Vector3};
 use kekule::mmcif;
 use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::perception::Perception;
 use kekule::structure::{Geometry, Positions, Structure};
 use kekule::topology::{AtomIndex, TopologyEditor};
 use kekule::units::Length;
@@ -108,10 +109,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             edit(&mut editor, &mut positions, target)?;
             let edited = start.elapsed();
             let start = Instant::now();
-            let (mut published, map) = placement::finish(&structure, editor, &positions)?;
+            let (published, map) = placement::finish(&structure, editor, &positions)?;
             let finished = start.elapsed();
             let start = Instant::now();
-            published.perceive()?;
+            let perception = Perception::of(published.topology())?;
             let perceived = start.elapsed();
             // A host's remap of one per-atom column from old to new atom
             // indices.
@@ -122,7 +123,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 .map(|atom| map.atom(atom))
                 .collect::<Vec<Option<AtomIndex>>>();
             let remapped = start.elapsed();
-            black_box((&published, &remap));
+            black_box((&published, &perception, &remap));
             let cycle = built + edited + finished + perceived;
             for (phase, time) in phases
                 .iter_mut()

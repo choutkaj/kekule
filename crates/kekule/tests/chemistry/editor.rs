@@ -500,11 +500,8 @@ fn append_remaps_double_bond_and_axis_stereo_across_sparse_ids() {
 }
 
 #[test]
-fn property_and_no_op_edits_preserve_perception_but_chemistry_changes_clear_it() {
-    let mut source = molecule("CC");
-    source.perceive().unwrap();
-    let cached = source.perception().clone();
-    assert_ne!(cached, Perception::default());
+fn property_no_op_and_chemistry_edits_keep_properties() {
+    let source = molecule("CC");
     let mut editor = source.into_editor();
     let id = editor.atom_ids().next().unwrap();
     let bond = editor.bond_ids().next().unwrap();
@@ -522,13 +519,11 @@ fn property_and_no_op_edits_preserve_perception_but_chemistry_changes_clear_it()
         .replace_atom(id, editor.atom(id).unwrap().clone())
         .unwrap();
     editor.set_bond_order(bond, BondOrder::Single).unwrap();
-    assert_eq!(editor.perception(), &cached);
     assert_eq!(
         editor.properties().owner().get(&key("label")),
         Some(&PropertyValue::Int(7))
     );
     editor.set_bond_order(bond, BondOrder::Double).unwrap();
-    assert_eq!(editor.perception(), &Perception::default());
     // Owner properties survive a chemistry edit.
     assert_eq!(
         editor.properties().owner().get(&key("label")),
@@ -542,9 +537,8 @@ fn property_and_no_op_edits_preserve_perception_but_chemistry_changes_clear_it()
 
 #[test]
 #[allow(clippy::forget_non_drop)] // Deliberately exercises the guard-forgetting contract.
-fn forgetting_a_mutation_guard_cannot_preserve_stale_perception() {
+fn forgetting_a_mutation_guard_keeps_owner_properties() {
     let mut source = molecule("CC");
-    source.perceive().unwrap();
     source
         .properties_mut()
         .owner_mut()
@@ -555,14 +549,12 @@ fn forgetting_a_mutation_guard_cannot_preserve_stale_perception() {
     let mut guard = editor.atom_mut(id).unwrap();
     guard.set_element(Element::from_symbol("N").unwrap());
     std::mem::forget(guard);
-    assert_eq!(editor.perception(), &Perception::default());
     // Owner properties survive a chemistry edit.
     assert_eq!(
         editor.properties().owner().get(&key("identity")),
         Some(&PropertyValue::Int(7))
     );
     let (published, _) = editor.finish().unwrap();
-    assert_eq!(published.perception(), &Perception::default());
     assert_eq!(
         published.properties().owner().get(&key("identity")),
         Some(&PropertyValue::Int(7))
@@ -678,7 +670,6 @@ fn failed_finish_returns_exact_draft_for_repair() {
 #[test]
 fn publication_compacts_every_id_space_and_carries_annotations() {
     let mut source = molecule("[2H]C[C@@H](F)Cl |&1:2|");
-    source.perceive().unwrap();
     let tag = key("source_atom");
     for id in source.atom_ids().collect::<Vec<_>>() {
         source
@@ -737,8 +728,6 @@ fn publication_compacts_every_id_space_and_carries_annotations() {
     assert_eq!(groups.len(), 1);
     assert_eq!(groups[0].0, StereoGroupId::new(0));
     assert_eq!(groups[0].1.members, vec![element]);
-    // Renumbering atoms invalidates perception like the deletion that caused it.
-    assert_eq!(published.perception(), &Perception::default());
     // An unchanged draft publishes the identity and keeps the layout.
     let (again, identity) = published.edit().finish().unwrap();
     assert_eq!(identity.atoms().len(), published.atom_count());
@@ -989,7 +978,6 @@ fn explicit_normalization_publishes_canonical_hypervalent_representation() {
     assert_eq!(topology.atom(oxo).unwrap().formal_charge(), -1);
     let oxo_bond = topology.bond_between(chlorine, oxo).unwrap();
     assert_eq!(topology.bond(oxo_bond).unwrap().order(), BondOrder::Single);
-    assert_eq!(topology.perception(), &Perception::default());
 }
 
 #[test]
@@ -1104,14 +1092,17 @@ fn editor_publication_leaves_out_of_model_oxohalogens_for_valence_validation() {
     for &bond in &oxo_bonds {
         editor.set_bond_order(bond, BondOrder::Double).unwrap();
     }
-    let (mut edited, _) = editor
+    let (edited, _) = editor
         .finish()
         .expect("publication does not validate valence");
     assert_eq!(edited.atom(chlorine).unwrap().formal_charge(), 0);
     assert!(oxo_bonds
         .iter()
         .all(|&bond| edited.bond(bond).unwrap().order() == BondOrder::Double));
-    assert!(edited.perceive().is_err(), "valence must reject this graph");
+    assert!(
+        Perception::of(&edited).is_err(),
+        "valence must reject this graph"
+    );
     assert_eq!(topology, before);
 }
 

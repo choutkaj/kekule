@@ -7,6 +7,7 @@ use kekule::hydrogens::AddHydrogensOptions;
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::pdb::{self, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
+use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::structure::Structure;
 use kekule::topology::{polymer, AtomIndex, TopologyEditor};
@@ -369,9 +370,11 @@ fn atom_key(structure: &Structure, atom: AtomIndex) -> AtomKey {
     )
 }
 
-/// The chemistry of every atom by its key.
+/// The chemistry of every atom by its key, without perception: inferred
+/// hydrogen counts are unknown.
 fn atom_chemistry(structure: &Structure) -> std::collections::BTreeMap<AtomKey, AtomChemistry> {
     let topology = structure.topology();
+    let perception = Perception::empty(topology);
     topology
         .atoms()
         .map(|(index, atom)| {
@@ -386,7 +389,7 @@ fn atom_chemistry(structure: &Structure) -> std::collections::BTreeMap<AtomKey, 
                 (
                     atom.element().symbol().to_owned(),
                     atom.formal_charge(),
-                    topology.total_hydrogens(index),
+                    perception.total_hydrogens(topology, index),
                     neighbors,
                 ),
             )

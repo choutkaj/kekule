@@ -1,21 +1,20 @@
 //! Derived valence, rings, aromaticity, conjugation, resonance, and
 //! hybridization.
 //!
-//! [`Topology::perceive`](crate::topology::Topology::perceive) installs the
+//! [`Perception::of`](crate::perception::Perception::of) installs the
 //! default profile once per unique molecule; the submodules run single
 //! steps. A [`Perception`] holds one optional section per step, each with
 //! the model that produced it. Hybridization is no section:
-//! [`hybridization::atom_hybridizations`] reads installed sections and
+//! [`hybridization::atom_hybridizations`] reads perceived sections and
 //! returns its own result.
 //!
 //! ```
-//! use kekule::smiles;
+//! use kekule::{perception::Perception, smiles};
 //!
-//! let mut phenol = smiles::to_topology("Oc1ccccc1")?;
-//! assert!(phenol.perception().aromaticity().is_none());
-//! phenol.perceive()?;
+//! let phenol = smiles::to_topology("Oc1ccccc1")?;
+//! assert!(Perception::empty(&phenol).aromaticity().is_none());
 //!
-//! let perception = phenol.perception();
+//! let perception = Perception::of(&phenol)?;
 //! let rings = perception.rings().and_then(|rings| rings.ring_set());
 //! assert_eq!(rings.map(|rings| rings.len()), Some(1));
 //! let aromaticity = perception.aromaticity().expect("perceived");
@@ -55,7 +54,7 @@ pub mod hybridization {
 }
 pub use crate::algorithms::{prepare, PreparationError, PreparationPolicy};
 pub use crate::molecule::perception::{
-    Perception, PerceptionError, PerceptionErrorKind, PerceptionStep, PerceptionWarning,
+    Perceived, Perception, PerceptionError, PerceptionErrorKind, PerceptionStep, PerceptionWarning,
 };
 
 /// Expert valence perception for canonical represented chemistry.

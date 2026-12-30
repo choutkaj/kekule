@@ -4,6 +4,7 @@
 //! Term selection follows `Code/GraphMol/ForceFieldHelpers/UFF/Builder.cpp`
 //! and the parameter formulas `Code/ForceField/UFF` of RDKit
 //! Release_2026_03_3; see THIRD_PARTY.md.
+use kekule::perception::{Perceived, Perception};
 use std::collections::BTreeSet;
 
 use kekule::molecule::BondOrder;
@@ -85,13 +86,19 @@ pub(crate) struct MoleculeTerms {
     /// Bond orders as UFF reads them, by bond index.
     orders: Vec<f64>,
     molecule: Topology,
+    perception: Perception,
 }
 
 impl MoleculeTerms {
+    fn perceived(&self) -> Perceived<'_> {
+        Perceived::new(&self.molecule, &self.perception).expect("the perception is of this copy")
+    }
+
     pub(crate) fn new(prepared: Prepared) -> Result<Self, UffError> {
         let chemistry = AtomChemistry::new(&prepared);
         let Prepared {
             molecule,
+            perception,
             atoms: names,
             index,
             ..
@@ -134,7 +141,7 @@ impl MoleculeTerms {
         let orders = molecule
             .bonds()
             .map(|(id, bond)| {
-                let aromatic = molecule
+                let aromatic = perception
                     .bond_is_aromatic(id)
                     .expect("prepared molecules have perceived aromaticity");
                 if aromatic {
@@ -163,6 +170,7 @@ impl MoleculeTerms {
             excluded: Vec::new(),
             orders,
             molecule,
+            perception,
         };
         terms.add_bonds();
         terms.add_angles(chemistry.hybridization.as_slice());
@@ -217,8 +225,7 @@ impl MoleculeTerms {
 
     fn add_angles(&mut self, hybridization: &[Hybridization]) {
         let rings = self
-            .molecule
-            .perception()
+            .perception
             .rings()
             .and_then(|rings| rings.ring_set())
             .map(|set| set.rings().to_vec())
@@ -234,7 +241,7 @@ impl MoleculeTerms {
                 continue;
             }
             let center = hybridization[j.index()];
-            match geometry(&self.molecule, j, center, self.types[j.index()]) {
+            match geometry(self.perceived(), j, center, self.types[j.index()]) {
                 Some(Geometry::Uniform(theta0)) => {
                     for (n, &i) in neighbors.iter().enumerate() {
                         for &k in &neighbors[n + 1..] {

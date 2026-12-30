@@ -1,4 +1,5 @@
 use super::*;
+use crate::molecule::{Perceived, Perception};
 use crate::topology::{AtomIndex, Topology};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -63,9 +64,10 @@ pub struct PreparedTopologyTarget<'a> {
     classes: Vec<(engine::TargetData<'a>, Vec<Vec<AtomIndex>>)>,
 }
 impl<'a> PreparedTopologyTarget<'a> {
-    /// Prepares every molecule of `topology` for repeated queries. No
-    /// perception is run.
-    pub fn new(topology: &'a Arc<Topology>) -> Self {
+    /// Prepares every molecule of `topology` for repeated queries, reading
+    /// derived chemistry from `perception`. No perception is run.
+    pub fn new(topology: &'a Arc<Topology>, perception: &'a Perception) -> Self {
+        let target = Perceived::unchecked(topology, perception);
         let unique = topology.unique_molecules();
         let classes = unique
             .classes()
@@ -76,12 +78,12 @@ impl<'a> PreparedTopologyTarget<'a> {
                     .iter()
                     .map(|member| member.atoms().to_vec())
                     .collect::<Vec<_>>();
-                (engine::TargetData::of_atoms(topology, &members[0]), members)
+                (engine::TargetData::of_atoms(target, &members[0]), members)
             })
             .collect();
         Self {
             topology,
-            data: engine::TargetData::new(topology),
+            data: engine::TargetData::new(target),
             classes,
         }
     }

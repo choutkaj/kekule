@@ -11,7 +11,7 @@ fn huckel_electron_count_does_not_narrow_large_candidate_systems() {
 fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
     let source = "On2c1-c(ccc2)ccn1";
     let document = crate::smiles::parse_str(source, Default::default()).expect("parses");
-    let (mut molecule, report) = document
+    let (molecule, report) = document
         .interpret(Default::default())
         .expect("interprets")
         .into_parts();
@@ -26,12 +26,19 @@ fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
         molecule.bond(fusion_single).unwrap().order,
         BondOrder::Single
     );
-    let valence = perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default());
+    let mut perception = Perception::empty(&molecule);
+    let valence = perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    );
     assert!(valence.is_ok(), "{valence:#?}");
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).expect("rings");
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).expect("rings");
 
     perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -42,8 +49,7 @@ fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
     // only together, and the fusion bond is aromatic with them.
     assert_eq!(fusion.order, BondOrder::Single);
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .aromaticity()
             .map(|aromaticity| aromaticity.bond_is_aromatic(fusion_single)),
         Some(true)
@@ -53,8 +59,7 @@ fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
             .atoms()
             .filter(|(atom_id, atom)| {
                 atom.element.symbol() != "O"
-                    && molecule
-                        .perception()
+                    && perception
                         .aromaticity()
                         .map(|aromaticity| aromaticity.atom_is_aromatic(*atom_id))
                         == Some(true)
@@ -67,19 +72,25 @@ fn fused_ten_electron_system_marks_its_explicit_single_fusion_bond_aromatic() {
 #[test]
 fn canonical_localized_dye_assigns_nitrogen_hydrogens_before_aromaticity() {
     let input = "N2c1c(Nc3c2c6c(OS(=O)(=O)[O-])c7c(cccc7)c(OS(=O)(=O)[O-])c6cc3Cl)c4c(OS(=O)(=O)[O-])c5c(cccc5)c(OS(=O)(=O)[O-])c4cc1Cl";
-    let mut molecule = crate::test_fixtures::read_smiles(input).expect("dye parses");
-    assert!(molecule.perception().aromaticity().is_none());
-    let valence = perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default());
+    let molecule = crate::test_fixtures::read_smiles(input).expect("dye parses");
+    let mut perception = Perception::empty(&molecule);
+    let valence = perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    );
     assert!(valence.is_ok(), "{valence:#?}");
     let valence_nitrogens = molecule
         .atoms()
         .filter(|(_, atom)| atom.element.symbol() == "N")
-        .map(|(atom_id, _)| molecule.implicit_hydrogens(atom_id))
+        .map(|(atom_id, _)| perception.implicit_hydrogens(&molecule, atom_id))
         .collect::<Vec<_>>();
     assert_eq!(valence_nitrogens, vec![Some(1), Some(1)]);
-    assert!(molecule.perception().aromaticity().is_none());
+    assert!(perception.aromaticity().is_none());
     perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -90,11 +101,10 @@ fn canonical_localized_dye_assigns_nitrogen_hydrogens_before_aromaticity() {
         .filter(|(_, atom)| atom.element.symbol() == "N")
         .map(|(atom_id, _)| {
             (
-                molecule
-                    .perception()
+                perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(atom_id)),
-                molecule.implicit_hydrogens(atom_id),
+                perception.implicit_hydrogens(&molecule, atom_id),
             )
         })
         .collect::<Vec<_>>();
@@ -114,25 +124,37 @@ fn neutral_carbon_radical_can_complete_an_aromatic_sextet() {
             .expect("source-selected radical carbon")
             .set_radical(AtomRadical::new(1, Some(2)));
     });
-    let valence = perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default());
+    let mut perception = Perception::empty(&molecule);
+    let valence = perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    );
     assert!(valence.is_ok(), "{valence:#?}");
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).expect("ring perception");
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default())
+        .expect("ring perception");
     let radical = molecule
         .atoms()
         .find_map(|(id, atom)| atom.radical.is_some().then_some(id))
         .expect("radical carbon");
     let radical_atom = molecule.atom(radical).expect("radical atom");
-    let donor = rdkit_localized_atom_donor_type(&molecule, radical, radical_atom);
+    let donor = rdkit_localized_atom_donor_type(
+        Perceived::new(&molecule, &perception).unwrap(),
+        radical,
+        radical_atom,
+    );
     assert_eq!(donor, AromaticElectronDonorType::One);
     assert!(atom_is_rdkit_aromatic_candidate_for_donor(
-        &molecule,
+        Perceived::new(&molecule, &perception).unwrap(),
         radical,
         radical_atom,
         donor,
     ));
 
     perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -143,8 +165,7 @@ fn neutral_carbon_radical_can_complete_an_aromatic_sextet() {
             .atoms()
             .filter(|(atom_id, atom)| {
                 atom.element.symbol() == "C"
-                    && molecule
-                        .perception()
+                    && perception
                         .aromaticity()
                         .map(|aromaticity| aromaticity.atom_is_aromatic(*atom_id))
                         == Some(true)
@@ -157,12 +178,11 @@ fn neutral_carbon_radical_can_complete_an_aromatic_sextet() {
 #[test]
 fn charge_adjusted_candidate_valence_does_not_change_carbocation_electron_count() {
     for smiles in ["C1=C[C+]=CC(=C1)N", "C1=C[C+]=CC(=C1)C=O"] {
-        let mut molecule = crate::test_fixtures::read_smiles(smiles).expect("carbocation parses");
-        molecule.perceive().expect("carbocation perceives");
+        let molecule = crate::test_fixtures::read_smiles(smiles).expect("carbocation parses");
+        let perception = Perception::of(&molecule).expect("carbocation perceives");
         assert!(
             molecule.atom_ids().all(|atom_id| {
-                molecule
-                    .perception()
+                perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(atom_id))
                     == Some(false)
@@ -187,12 +207,11 @@ fn rdkit_candidate_elements_include_light_main_group_and_heavy_chalcogens() {
         ("[GeH]1=CC=CC=C1", false),
         ("[AsH]1C=CC=C1", false),
     ] {
-        let mut molecule = crate::test_fixtures::read_smiles(source).expect(source);
-        molecule.perceive().expect(source);
+        let molecule = crate::test_fixtures::read_smiles(source).expect(source);
+        let perception = Perception::of(&molecule).expect(source);
         assert!(
             molecule.atom_ids().all(|atom| {
-                molecule
-                    .perception()
+                perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
                     == Some(aromatic)
@@ -201,8 +220,7 @@ fn rdkit_candidate_elements_include_light_main_group_and_heavy_chalcogens() {
         );
         assert!(
             molecule.bond_ids().all(|bond| {
-                molecule
-                    .perception()
+                perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
                     == Some(aromatic)
@@ -227,12 +245,11 @@ fn exocyclic_electron_withdrawal_uses_all_neighbor_elements() {
         ("C1(=C)C=CC=CC=C1", false),
         ("C1(=[SiH2])C=CC=CC=C1", false),
     ] {
-        let mut molecule = crate::test_fixtures::read_smiles(source).expect(source);
-        molecule.perceive().expect(source);
+        let molecule = crate::test_fixtures::read_smiles(source).expect(source);
+        let perception = Perception::of(&molecule).expect(source);
         for atom in molecule.atom_ids() {
             assert_eq!(
-                molecule
-                    .perception()
+                perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(atom)),
                 Some(aromatic && atom.index() != 1),
@@ -242,8 +259,7 @@ fn exocyclic_electron_withdrawal_uses_all_neighbor_elements() {
         for (bond_id, bond) in molecule.bonds() {
             let (left, right) = bond.endpoints();
             assert_eq!(
-                molecule
-                    .perception()
+                perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.bond_is_aromatic(bond_id)),
                 Some(aromatic && left.index() != 1 && right.index() != 1),
@@ -262,29 +278,38 @@ fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
             .unwrap()
             .set_radical(AtomRadical::new(1, Some(2)));
     });
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).expect("rings");
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).expect("rings");
     let atom = molecule.atom(AtomIndex::new(0)).unwrap();
     assert_eq!(
-        count_rdkit_like_atom_pi_electrons(&molecule, AtomIndex::new(0), atom),
+        count_rdkit_like_atom_pi_electrons(
+            Perceived::new(&molecule, &perception).unwrap(),
+            AtomIndex::new(0),
+            atom
+        ),
         Some(0)
     );
     assert_eq!(
-        rdkit_localized_atom_donor_type(&molecule, AtomIndex::new(0), atom),
+        rdkit_localized_atom_donor_type(
+            Perceived::new(&molecule, &perception).unwrap(),
+            AtomIndex::new(0),
+            atom
+        ),
         AromaticElectronDonorType::Vacant
     );
 
     // Matches Kekulize(clearAromaticFlags=True), setting atom zero's
     // radical count to one, then SetAromaticity in RDKit 2026.03.3.
     perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("aromaticity");
     for atom in molecule.atom_ids() {
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(atom)),
             Some(atom.index() != 1)
@@ -293,8 +318,7 @@ fn zero_electron_carbon_with_exocyclic_multiple_bond_is_vacant() {
     for (bond_id, bond) in molecule.bonds() {
         let (left, right) = bond.endpoints();
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.bond_is_aromatic(bond_id)),
             Some(left.index() != 1 && right.index() != 1)
@@ -314,15 +338,14 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
             .unwrap();
         (helium, zero)
     });
-    molecule.perceive().expect("zero bond model");
+    let perception = Perception::of(&molecule).expect("zero bond model");
 
     // RDKit's raw graph degree includes the zero-order bond. The resulting
     // explicit-valence-minus-degree is one, so the two double bonds do not
     // trigger the multiple-unsaturation exclusion and donate two electrons.
     for atom in molecule.atom_ids() {
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(atom)),
             Some(atom != helium)
@@ -330,8 +353,7 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
     }
     for bond in molecule.bond_ids() {
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.bond_is_aromatic(bond)),
             Some(bond != zero)
@@ -341,11 +363,11 @@ fn zero_bond_contributes_to_rdkit_unsaturation_degree() {
 
 #[test]
 fn aromaticity_reperceives_a_ring_basis_of_another_revision() {
-    let mut molecule = crate::test_fixtures::read_smiles("c1ccc2ccccc2c1").expect("parses");
+    let molecule = crate::test_fixtures::read_smiles("c1ccc2ccccc2c1").expect("parses");
+    let mut perception = Perception::empty(&molecule);
     let options = RingPerceptionOptions::for_molecule(&molecule);
-    perceive_rings(&mut molecule, options).expect("rings perceive");
-    molecule
-        .perception
+    perceive_rings(&molecule, &mut perception, options).expect("rings perceive");
+    perception
         .rings
         .as_mut()
         .and_then(|rings| rings.basis.as_mut())
@@ -353,14 +375,14 @@ fn aromaticity_reperceives_a_ring_basis_of_another_revision() {
         .revision = 0;
 
     perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("aromaticity perceives");
 
-    let basis = molecule
-        .perception()
+    let basis = perception
         .rings()
         .and_then(RingPerception::basis)
         .expect("basis installed");
@@ -368,10 +390,7 @@ fn aromaticity_reperceives_a_ring_basis_of_another_revision() {
         basis.revision(),
         RingBasisModel::FiguerasSssrLike.revision()
     );
-    assert_eq!(
-        molecule.perception().aromaticity().map(|a| a.atoms().len()),
-        Some(10)
-    );
+    assert_eq!(perception.aromaticity().map(|a| a.atoms().len()), Some(10));
 }
 
 mod fused;

@@ -170,7 +170,7 @@ pub enum RingPerceptionScope {
 /// bond scans, and ring comparisons during pruning and symmetrization.
 ///
 /// [`Default`] gives fixed bounds. The default perception profile, which
-/// [`Topology::perceive`] installs, uses [`Self::for_molecule`], whose bounds
+/// [`Perception::of`](crate::perception::Perception::of) installs, uses [`Self::for_molecule`], whose bounds
 /// grow with the molecule.
 pub struct RingPerceptionOptions {
     scope: RingPerceptionScope,
@@ -386,21 +386,23 @@ impl RingPerceptionOptions {
 /// [`PerceptionErrorKind::IncompleteRingCoverage`] when even the fallback
 /// basis leaves a cyclic bond uncovered.
 pub fn perceive_rings(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     options: RingPerceptionOptions,
 ) -> Result<(), PerceptionError> {
-    perceive_rings_cancellable(mol, options, None)
+    perceive_rings_cancellable(mol, perception, options, None)
 }
 
 /// [`perceive_rings`], polling `cancellation` as the basis search works.
 pub(crate) fn perceive_rings_cancellable(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     options: RingPerceptionOptions,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
     if options.scope == RingPerceptionScope::Membership {
         let membership = compute_ring_membership(mol.graph());
-        mol.install_ring_membership(membership);
+        perception.install_ring_membership(membership);
         return Ok(());
     }
     let mut tracker = RingWorkTracker::new(
@@ -425,7 +427,7 @@ pub(crate) fn perceive_rings_cancellable(
     }
     let rings = symmetrize_ring_set(rings, extras, mol.bond_slot_count(), &mut tracker)?;
     let rings = RingSet::from_rings(rings);
-    mol.install_ring_basis(
+    perception.install_ring_basis(
         membership,
         if tracker.used_fallback {
             RingBasisState::with_depth_first_fallback(RingBasisModel::FiguerasSssrLike, rings)

@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::algorithms::{canonical_labels, dense_ranks, LabelStereo, LabelingGraph};
+use crate::molecule::Perceived;
 
 /// Maximum search states of complete canonical SMILES labeling.
 const MAX_CANONICAL_SEARCH_STATES: usize = 100_000;
@@ -17,7 +18,10 @@ pub(super) struct CanonicalOrder {
 }
 
 impl CanonicalOrder {
-    pub(super) fn new(molecule: &Topology, style: CanonicalAtomStyle) -> Result<Self, FormatError> {
+    pub(super) fn new(
+        molecule: Perceived<'_>,
+        style: CanonicalAtomStyle,
+    ) -> Result<Self, FormatError> {
         Self::with_limits(
             molecule,
             style,
@@ -27,7 +31,7 @@ impl CanonicalOrder {
     }
 
     fn with_limits(
-        molecule: &Topology,
+        molecule: Perceived<'_>,
         style: CanonicalAtomStyle,
         max_states: usize,
         max_work: usize,
@@ -187,7 +191,10 @@ impl CanonicalOrder {
 /// writer orders classes, while canonical labeling still proves all remaining
 /// ties using the complete adjacency/stereo certificate. This is not a claim of
 /// exact RDKit stereo ranking or tie-breaking compatibility.
-fn writer_atom_priority(molecule: &Topology, id: AtomIndex) -> (u32, usize, u8, u16, usize, u32) {
+fn writer_atom_priority(
+    molecule: Perceived<'_>,
+    id: AtomIndex,
+) -> (u32, usize, u8, u16, usize, u32) {
     let atom = molecule.atom(id).expect("canonical atom is live");
     (
         atom.atom_map.map_or(0, std::num::NonZero::get),

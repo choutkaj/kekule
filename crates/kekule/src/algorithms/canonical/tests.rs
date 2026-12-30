@@ -1,5 +1,5 @@
 use super::*;
-use crate::molecule::Element;
+use crate::molecule::{Element, Perceived, Perception};
 
 #[test]
 fn atom_signature_preserves_large_graph_degree() {
@@ -10,7 +10,9 @@ fn atom_signature_preserves_large_graph_degree() {
     let degree = usize::from(u16::MAX) + 1;
 
     let mol = mol.into_unchecked();
-    let signature = atom_signature(&mol, atom, mol.atom(atom).expect("atom"), degree);
+    let empty = Perception::empty(&mol);
+    let view = Perceived::new(&mol, &empty).unwrap();
+    let signature = atom_signature(view, atom, mol.atom(atom).expect("atom"), degree);
 
     assert_eq!(signature.degree, degree);
 }
@@ -48,7 +50,9 @@ fn ring_topology_refines_regular_graphs_without_breaking_true_ties() {
     }
 
     let mol = mol.into_unchecked();
-    let ordinary = ordinary_ranks(&mol, &atoms, &bonded_neighbors(&mol, &atoms));
+    let empty = Perception::empty(&mol);
+    let view = Perceived::new(&mol, &empty).unwrap();
+    let ordinary = ordinary_ranks(view, &atoms, &bonded_neighbors(view, &atoms));
     assert_eq!(
         ordinary
             .iter()
@@ -58,7 +62,7 @@ fn ring_topology_refines_regular_graphs_without_breaking_true_ties() {
         1
     );
 
-    let ranking = canonical_atom_ranking(&mol);
+    let ranking = canonical_atom_ranking(view);
     assert_eq!(ranking.rank_count(), 2);
     let mut class_sizes = BTreeMap::<u32, usize>::new();
     for (_, rank) in ranking.iter() {

@@ -43,8 +43,7 @@ fn reaches_a_minimum(golden: &Golden, force_field: &ForceField, ash: &NaglModel)
         .with_gradient_tolerance(TOLERANCE)
         .unwrap()
         .with_max_iterations(20_000);
-    let mut molecule = golden.molecule.clone();
-    molecule.perceive().unwrap();
+    let molecule = golden.molecule.clone();
     let topology = Arc::new(molecule);
     let Ok(solute) = force_field.parameterize(Arc::clone(&topology), ash) else {
         return false;

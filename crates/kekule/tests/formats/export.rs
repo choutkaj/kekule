@@ -1,6 +1,7 @@
 use kekule::descriptors::molecular_formula;
 use kekule::molecule::{Atom, Element, ImplicitHydrogens};
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
+use kekule::perception::{Perceived, Perception};
 use kekule::sdf::{self, SdfRecordInterpretation, SdfWriteOptions};
 use kekule::smiles;
 use kekule::structure::{Positions, Structure};
@@ -9,6 +10,12 @@ use std::num::NonZeroU32;
 
 fn molecule(source: &str) -> Topology {
     smiles::to_topology(source).unwrap()
+}
+
+/// The molecular formula of `molecule` under its default perception.
+fn formula(molecule: &Topology) -> impl PartialEq + std::fmt::Debug {
+    let perception = Perception::of(molecule).unwrap();
+    molecular_formula(Perceived::new(molecule, &perception).unwrap()).unwrap()
 }
 
 /// The atoms, bonds, and stereo of a topology, without its hierarchy, which
@@ -33,14 +40,19 @@ fn graph(
 fn isomeric_export_preserves_aromatic_carbon_and_nitrogen_isotopes() {
     for source in ["[13CH]1=CC=CC=C1", "[13cH]1ccccc1", "[15nH]1cccc1"] {
         for perceive_first in [false, true] {
-            let mut original = molecule(source);
-            if perceive_first {
-                original.perceive().unwrap();
+            let original = molecule(source);
+            let perception = Perception::of(&original).unwrap();
+            let written = if perceive_first {
+                smiles::write(
+                    Perceived::new(&original, &perception).unwrap(),
+                    smiles::SmilesWriteOptions::isomeric(),
+                )
+            } else {
+                smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
             }
-            let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
-                .map(|(text, _)| text)
-                .unwrap();
-            let mut restored = molecule(&written);
+            .map(|(text, _)| text)
+            .unwrap();
+            let restored = molecule(&written);
             assert_eq!(
                 original
                     .atoms()
@@ -52,11 +64,9 @@ fn isomeric_export_preserves_aromatic_carbon_and_nitrogen_isotopes() {
                     .collect::<Vec<_>>(),
                 "{source} -> {written}"
             );
-            original.perceive().unwrap();
-            restored.perceive().unwrap();
             assert_eq!(
-                molecular_formula(&original).unwrap(),
-                molecular_formula(&restored).unwrap(),
+                formula(&original),
+                formula(&restored),
                 "{source} -> {written}"
             );
         }
@@ -77,7 +87,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
             .with_formal_charge(charge);
         let mut editor = TopologyEditor::new();
         editor.add_atom(atom).unwrap();
-        let (mut original, _) = editor.finish().unwrap();
+        let (original, _) = editor.finish().unwrap();
         for options in [
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
@@ -99,19 +109,19 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
                 kekule::diagnostics::DiagnosticKind::MissingPerception
             );
         }
-        original.perceive().unwrap();
+        let perception = Perception::of(&original).unwrap();
+        let perceived = Perceived::new(&original, &perception).unwrap();
         for options in [
             smiles::SmilesWriteOptions::ordinary(),
             smiles::SmilesWriteOptions::isomeric(),
         ] {
-            let written = smiles::write(&original, options)
+            let written = smiles::write(perceived, options)
                 .map(|(text, _)| text)
                 .unwrap();
-            let mut restored = molecule(&written);
-            restored.perceive().unwrap();
+            let restored = molecule(&written);
             assert_eq!(
-                molecular_formula(&original).unwrap(),
-                molecular_formula(&restored).unwrap(),
+                formula(&original),
+                formula(&restored),
                 "{symbol} -> {written}"
             );
             assert_eq!(
@@ -130,7 +140,7 @@ fn bracket_metadata_export_preserves_the_perceived_hydrogen_count() {
 
 #[test]
 fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
-    let mut inferred = molecule("[H]C");
+    let inferred = molecule("[H]C");
     let error = smiles::write(&inferred, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap_err();
@@ -148,17 +158,25 @@ fn canonical_hydrogen_collapse_requires_a_known_parent_count() {
             .to_string(),
         "Hydrogen counts are not perceived. Perceive valence first."
     );
-    inferred.perceive().unwrap();
-    for original in [inferred, molecule("[H][CH3]")] {
-        let written = smiles::write(&original, smiles::SmilesWriteOptions::canonical())
+    // The perceived molecule, and one whose counts are fixed.
+    let fixed = molecule("[H][CH3]");
+    let inferred_perception = Perception::of(&inferred).unwrap();
+    let fixed_perception = Perception::empty(&fixed);
+    for (original, perception) in [
+        (&inferred, &inferred_perception),
+        (&fixed, &fixed_perception),
+    ] {
+        let original = Perceived::new(original, perception).unwrap();
+        let written = smiles::write(original, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap();
         assert_eq!(written, "C");
-        let mut restored = molecule(&written);
-        restored.perceive().unwrap();
+        let restored = molecule(&written);
+        let perception = Perception::of(&restored).unwrap();
+        let restored = Perceived::new(&restored, &perception).unwrap();
         assert_eq!(
-            molecular_formula(&original).unwrap(),
-            molecular_formula(&restored).unwrap()
+            molecular_formula(original).unwrap(),
+            molecular_formula(restored).unwrap()
         );
     }
 }
@@ -168,22 +186,24 @@ fn canonical_bracket_hydrogens_are_materialized_after_explicit_perception() {
     let mut editor = TopologyEditor::new();
     let carbon = Atom::new(Element::from_symbol("C").unwrap()).with_atom_map(NonZeroU32::new(7));
     editor.add_atom(carbon).unwrap();
-    let (mut methane, _) = editor.finish().unwrap();
+    let (methane, _) = editor.finish().unwrap();
     assert!(
         smiles::write(&methane, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .is_err()
     );
-    methane.perceive().unwrap();
-    let written = smiles::write(&methane, smiles::SmilesWriteOptions::canonical())
+    let perception = Perception::of(&methane).unwrap();
+    let methane = Perceived::new(&methane, &perception).unwrap();
+    let written = smiles::write(methane, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap();
     assert_eq!(written, "[CH4:7]");
-    let mut restored = molecule(&written);
-    restored.perceive().unwrap();
+    let restored = molecule(&written);
+    let perception = Perception::of(&restored).unwrap();
+    let restored = Perceived::new(&restored, &perception).unwrap();
     assert_eq!(
-        molecular_formula(&methane).unwrap(),
-        molecular_formula(&restored).unwrap()
+        molecular_formula(methane).unwrap(),
+        molecular_formula(restored).unwrap()
     );
 }
 
@@ -314,7 +334,7 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
         for id in ids {
             editor.atom_mut(id).unwrap().set_radical(None);
         }
-        let (mut original, _) = editor.finish().unwrap();
+        let (original, _) = editor.finish().unwrap();
         let written = molfile::write(
             &original,
             molfile::MolfileWriteOptions::default()
@@ -322,18 +342,16 @@ fn v3000_preserves_fixed_zero_hydrogens_without_changing_inferred_or_nonzero_cou
         )
         .unwrap()
         .0;
-        let mut restored = molfile::parse_str(&written, Default::default())
+        let restored = molfile::parse_str(&written, Default::default())
             .unwrap()
             .interpret(Default::default())
             .unwrap()
             .topology()
             .clone();
         assert_eq!(graph(&original), graph(&restored), "{source} -> {written}");
-        original.perceive().unwrap();
-        restored.perceive().unwrap();
         assert_eq!(
-            molecular_formula(&original).unwrap(),
-            molecular_formula(&restored).unwrap(),
+            formula(&original),
+            formula(&restored),
             "{source} -> {written}"
         );
     }
@@ -366,19 +384,18 @@ fn automatic_molfile_and_sdf_promotion_preserve_zero_hydrogens_on_repeated_molec
         .interpret(Default::default())
         .unwrap()
         .into_structure();
-    for mut restored in [molfile_structure, sdf_structure] {
+    for restored in [molfile_structure, sdf_structure] {
         assert_eq!(restored.topology().molecule_count(), 1_000);
         assert!(restored
             .topology()
             .atoms()
             .all(|(_, atom)| atom.hydrogens() == ImplicitHydrogens::Fixed(0)));
-        restored.perceive().unwrap();
         let topology = restored.topology();
+        let perception = Perception::of(topology).unwrap();
         for molecule in topology.molecules() {
             let atom = molecule.atoms()[0];
             assert_eq!(
-                topology
-                    .perception()
+                perception
                     .valence()
                     .and_then(|valence| valence.inferred_hydrogen_count(atom)),
                 Some(0)

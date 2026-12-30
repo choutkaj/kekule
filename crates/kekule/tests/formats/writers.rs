@@ -1,5 +1,6 @@
 use kekule::diagnostics::Countable;
 use kekule::diagnostics::LengthMismatch;
+use kekule::perception::{Perceived, Perception};
 use std::sync::Arc;
 use std::{io, io::Write};
 
@@ -3487,7 +3488,7 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
     // A reader infers no hydrogen on an aromatic p, n, o, or s, so every
     // writer brackets one that carries hydrogen. The Kekule sources leave
     // their hydrogens to inference.
-    let profile = |molecule: &Topology| {
+    let profile = |molecule: Perceived<'_>| {
         let mut atoms = molecule
             .atoms()
             .map(|(id, atom)| {
@@ -3525,22 +3526,24 @@ fn smiles_writers_round_trip_aromatic_heteroatom_hydrogens() {
         "[nH+]1ccccc1",
         "[o+]1ccccc1",
     ] {
-        let mut original = molecule(source);
-        original.perceive().unwrap();
+        let original = molecule(source);
+        let perception = Perception::of(&original).unwrap();
+        let original = Perceived::new(&original, &perception).unwrap();
         for options in [
             SmilesWriteOptions::ordinary(),
             SmilesWriteOptions::isomeric(),
             SmilesWriteOptions::canonical(),
         ] {
-            let written = smiles::write(&original, options)
+            let written = smiles::write(original, options)
                 .map(|(text, _)| text)
                 .unwrap();
-            let mut restored = smiles::to_topology(&written)
+            let restored = smiles::to_topology(&written)
                 .unwrap_or_else(|error| panic!("{source} -> {written}: {error}"));
-            restored.perceive().unwrap();
+            let perception = Perception::of(&restored).unwrap();
+            let restored = Perceived::new(&restored, &perception).unwrap();
             assert_eq!(
-                profile(&restored),
-                profile(&original),
+                profile(restored),
+                profile(original),
                 "{source} -> {written}"
             );
         }

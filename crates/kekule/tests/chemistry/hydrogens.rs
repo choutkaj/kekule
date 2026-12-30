@@ -1,11 +1,16 @@
 use kekule::descriptors::molecular_formula;
 use kekule::hydrogens::HydrogenTransformError;
 use kekule::molecule::{BondOrder, ImplicitHydrogens};
+use kekule::perception::{Perceived, Perception};
 use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::{smiles, stereo};
 
 fn parse(source: &str) -> Topology {
     smiles::to_topology(source).unwrap()
+}
+
+fn view<'a>(molecule: &'a Topology, perception: &'a Perception) -> Perceived<'a> {
+    Perceived::new(molecule, perception).unwrap()
 }
 
 fn carbon(molecule: &Topology) -> AtomIndex {
@@ -25,17 +30,21 @@ fn counts_describe_representation_independently_of_how_implicit_h_were_specified
         ("[H][CH3]", 1, 3),
         ("[2H][CH3]", 1, 3),
     ] {
-        let mut molecule = parse(source);
-        molecule.perceive().unwrap();
+        let molecule = parse(source);
+        let p = Perception::of(&molecule).unwrap();
         let c = carbon(&molecule);
         assert_eq!(
             molecule.explicit_hydrogens(c).unwrap(),
             explicit,
             "{source}"
         );
-        assert_eq!(molecule.implicit_hydrogens(c), Some(implicit), "{source}");
-        assert_eq!(molecule.total_hydrogens(c), Some(4), "{source}");
-        let formula = molecular_formula(&molecule).unwrap();
+        assert_eq!(
+            p.implicit_hydrogens(&molecule, c),
+            Some(implicit),
+            "{source}"
+        );
+        assert_eq!(p.total_hydrogens(&molecule, c), Some(4), "{source}");
+        let formula = molecular_formula(view(&molecule, &p)).unwrap();
         assert_eq!(
             formula.count(kekule::molecule::Element::from_symbol("H").unwrap()),
             4
@@ -52,32 +61,34 @@ fn fixed_counts_are_known_without_perception_and_unknown_is_not_zero() {
         ("[NH4+]", Some(4)),
     ] {
         let molecule = parse(source);
+        let p = Perception::empty(&molecule);
         let atom = molecule.atom_ids().next().unwrap();
-        assert!(molecule.perception().valence().is_none());
-        assert_eq!(molecule.implicit_hydrogens(atom), expected, "{source}");
-        assert_eq!(molecule.total_hydrogens(atom), expected, "{source}");
+        assert_eq!(p.implicit_hydrogens(&molecule, atom), expected, "{source}");
+        assert_eq!(p.total_hydrogens(&molecule, atom), expected, "{source}");
         assert_eq!(molecule.explicit_hydrogens(atom).unwrap(), 0);
     }
     let molecule = parse("C");
+    let p = Perception::empty(&molecule);
     let invalid = AtomIndex::new(999);
     assert!(molecule.explicit_hydrogens(invalid).is_none());
-    assert!(molecule.implicit_hydrogens(invalid).is_none());
-    assert!(molecule.total_hydrogens(invalid).is_none());
+    assert!(p.implicit_hydrogens(&molecule, invalid).is_none());
+    assert!(p.total_hydrogens(&molecule, invalid).is_none());
 }
 
 #[test]
 fn edits_invalidate_inference_and_preserve_fixed_counts() {
     for (source, after_edit, after_perception) in [("CC", None, 2), ("[CH3]C", Some(2), 2)] {
-        let mut molecule = parse(source);
-        molecule.perceive().unwrap();
+        let molecule = parse(source);
         let c = carbon(&molecule);
         let bond = molecule.bond_ids().next().unwrap();
         let mut editor = molecule.into_editor();
         editor.set_bond_order(bond, BondOrder::Double).unwrap();
-        assert_eq!(editor.implicit_hydrogens(c), after_edit);
         assert_eq!(editor.explicit_hydrogens(c).unwrap(), 0);
-        assert_eq!(editor.total_hydrogens(c), after_edit);
-        let (mut molecule, _) = editor.finish().unwrap();
+        let (molecule, _) = editor.finish().unwrap();
+        // Before perception of the edited molecule, only a fixed count is known.
+        let unperceived = Perception::empty(&molecule);
+        assert_eq!(unperceived.implicit_hydrogens(&molecule, c), after_edit);
+        assert_eq!(unperceived.total_hydrogens(&molecule, c), after_edit);
         if source.starts_with('[') {
             // The fixed count stays fixed and settles: the carbon gives up the
             // hydrogen whose valence the double bond takes.
@@ -86,8 +97,8 @@ fn edits_invalidate_inference_and_preserve_fixed_counts() {
                 ImplicitHydrogens::Fixed(2)
             );
         }
-        molecule.perceive().unwrap();
-        assert_eq!(molecule.implicit_hydrogens(c), Some(after_perception));
+        let p = Perception::of(&molecule).unwrap();
+        assert_eq!(p.implicit_hydrogens(&molecule, c), Some(after_perception));
     }
 }
 
@@ -99,58 +110,59 @@ fn topology_counts_follow_each_equal_molecule_and_reject_foreign_atoms() {
     let mut editor = TopologyEditor::new();
     editor.append(&molecule).unwrap();
     editor.append(&molecule).unwrap();
-    let (mut topology, _) = editor.finish().unwrap();
-    topology.perceive().unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    let p = Perception::of(&topology).unwrap();
     assert_eq!(topology.unique_molecules().len(), 1);
     for member in topology.molecules() {
         let atom = member.atoms()[local];
         assert_eq!(topology.explicit_hydrogens(atom), Some(1));
-        assert_eq!(topology.implicit_hydrogens(atom), Some(3));
-        assert_eq!(topology.total_hydrogens(atom), Some(4));
+        assert_eq!(p.implicit_hydrogens(&topology, atom), Some(3));
+        assert_eq!(p.total_hydrogens(&topology, atom), Some(4));
     }
     let invalid = AtomIndex::new(999);
     assert!(topology.atom(invalid).is_none());
-    assert!(topology.total_hydrogens(invalid).is_none());
+    assert!(p.total_hydrogens(&topology, invalid).is_none());
 }
 
 #[test]
 fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
     for source in ["C", "[CH4]", "[H][CH3]", "[2H][CH3]", "[H:7][CH3]"] {
         let mut molecule = parse(source);
-        molecule.perceive().unwrap();
+        let p = Perception::of(&molecule).unwrap();
         let c = carbon(&molecule);
-        let formula = molecular_formula(&molecule).unwrap();
-        let original_implicit = molecule.implicit_hydrogens(c).unwrap();
+        let formula = molecular_formula(view(&molecule, &p)).unwrap();
+        let original_implicit = p.implicit_hydrogens(&molecule, c).unwrap();
         assert_eq!(
             molecule
-                .add_hydrogens(Default::default())
+                .add_hydrogens(&p, Default::default())
                 .unwrap()
                 .added()
                 .len(),
             original_implicit
         );
-        molecule.perceive().unwrap();
+        let p = Perception::of(&molecule).unwrap();
         assert_eq!(molecule.explicit_hydrogens(c).unwrap(), 4);
-        assert_eq!(molecule.implicit_hydrogens(c), Some(0));
-        let report = molecule.remove_hydrogens().unwrap();
+        assert_eq!(p.implicit_hydrogens(&molecule, c), Some(0));
+        let report = molecule.remove_hydrogens(&p).unwrap();
         let retained = usize::from(source.contains("2H") || source.contains(":7"));
         assert_eq!(report.retained().len(), retained);
         assert_eq!(report.adjustments()[0].explicit_hydrogens(), retained);
         assert_eq!(report.adjustments()[0].implicit_hydrogens(), 4 - retained);
         // Removal renumbers atoms that followed a removed hydrogen.
         let c = report.edit_map().atom(c).unwrap();
-        molecule.perceive().unwrap();
-        assert_eq!(molecule.total_hydrogens(c), Some(4));
-        assert_eq!(molecular_formula(&molecule).unwrap(), formula);
+        let p = Perception::of(&molecule).unwrap();
+        assert_eq!(p.total_hydrogens(&molecule, c), Some(4));
+        assert_eq!(molecular_formula(view(&molecule, &p)).unwrap(), formula);
     }
 }
 
 #[test]
 fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomically() {
     let mut fixed = parse("[CH4]");
+    let unperceived = Perception::empty(&fixed);
     assert_eq!(
         fixed
-            .add_hydrogens(Default::default())
+            .add_hydrogens(&unperceived, Default::default())
             .unwrap()
             .added()
             .len(),
@@ -160,8 +172,9 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
     let before = smiles::write(&inferred, smiles::SmilesWriteOptions::isomeric())
         .map(|(text, _)| text)
         .unwrap();
+    let unperceived = Perception::empty(&inferred);
     assert_eq!(
-        inferred.add_hydrogens(Default::default()),
+        inferred.add_hydrogens(&unperceived, Default::default()),
         Err(HydrogenTransformError::MissingValencePerception)
     );
     assert_eq!(
@@ -176,18 +189,18 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
 fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
     for source in ["[C]", "[CH3]", "[NH4+]", "c1cc[nH]c1", "F[C@H](Cl)Br"] {
         let mut molecule = parse(source);
-        molecule.perceive().unwrap();
-        let formula = molecular_formula(&molecule).unwrap();
-        let cip = stereo::cip::assign_cip_descriptors(&mut molecule, Default::default())
+        let mut p = Perception::of(&molecule).unwrap();
+        let formula = molecular_formula(view(&molecule, &p)).unwrap();
+        let cip = stereo::cip::assign_cip_descriptors(&molecule, &mut p, Default::default())
             .unwrap()
             .assigned()
             .to_vec();
-        molecule.add_hydrogens(Default::default()).unwrap();
-        molecule.perceive().unwrap();
-        molecule.remove_hydrogens().unwrap();
-        molecule.perceive().unwrap();
+        molecule.add_hydrogens(&p, Default::default()).unwrap();
+        let p = Perception::of(&molecule).unwrap();
+        molecule.remove_hydrogens(&p).unwrap();
+        let mut p = Perception::of(&molecule).unwrap();
         assert_eq!(
-            stereo::cip::assign_cip_descriptors(&mut molecule, Default::default())
+            stereo::cip::assign_cip_descriptors(&molecule, &mut p, Default::default())
                 .unwrap()
                 .assigned(),
             cip
@@ -196,13 +209,13 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
             smiles::SmilesWriteOptions::isomeric(),
             smiles::SmilesWriteOptions::canonical(),
         ] {
-            let text = smiles::write(&molecule, options)
+            let text = smiles::write(view(&molecule, &p), options)
                 .map(|(text, _)| text)
                 .unwrap();
-            let mut restored = parse(&text);
-            restored.perceive().unwrap();
+            let restored = parse(&text);
+            let restored_perception = Perception::of(&restored).unwrap();
             assert_eq!(
-                molecular_formula(&restored).unwrap(),
+                molecular_formula(view(&restored, &restored_perception)).unwrap(),
                 formula,
                 "{source} -> {text}"
             );
@@ -228,18 +241,22 @@ fn hydrogens_on_zero_order_and_dative_bonds_are_not_counted() {
         editor.add_bond(iron, hydrogen, order).unwrap();
         let expected = usize::from(order == BondOrder::Single);
         assert_eq!(editor.explicit_hydrogens(iron), Some(expected), "{order:?}");
-        let (mut molecule, _) = editor.finish().unwrap();
-        molecule.perceive().unwrap();
+        let (molecule, _) = editor.finish().unwrap();
+        let p = Perception::of(&molecule).unwrap();
         assert_eq!(
             molecule.explicit_hydrogens(iron),
             Some(expected),
             "{order:?}"
         );
-        assert_eq!(molecule.total_hydrogens(iron), Some(expected), "{order:?}");
-        // The hydride takes no hydrogen of its own either way.
-        assert_eq!(molecule.total_hydrogens(hydrogen), Some(0), "{order:?}");
         assert_eq!(
-            molecular_formula(&molecule).unwrap().to_string(),
+            p.total_hydrogens(&molecule, iron),
+            Some(expected),
+            "{order:?}"
+        );
+        // The hydride takes no hydrogen of its own either way.
+        assert_eq!(p.total_hydrogens(&molecule, hydrogen), Some(0), "{order:?}");
+        assert_eq!(
+            molecular_formula(view(&molecule, &p)).unwrap().to_string(),
             "FeH",
             "{order:?}"
         );
@@ -280,12 +297,11 @@ fn valence_infers_no_hydrides_on_main_group_metals() {
                 kekule::molecule::Element::from_symbol(symbol).unwrap(),
             ))
             .unwrap();
-        let (mut molecule, _) = editor.finish().unwrap();
-        molecule
-            .perceive()
+        let (molecule, _) = editor.finish().unwrap();
+        let p = Perception::of(&molecule)
             .unwrap_or_else(|error| panic!("neutral {symbol} perceives: {error}"));
         assert_eq!(
-            molecule.total_hydrogens(atom),
+            p.total_hydrogens(&molecule, atom),
             Some(expected_inferred_hydrogens),
             "neutral {symbol} implicit hydrogens"
         );
@@ -304,10 +320,12 @@ fn unperceived(input: &str) -> Topology {
 #[test]
 fn remove_and_add_hydrogens_round_trip_graph_methane() {
     let mut molecule = unperceived("[H]C([H])([H])[H]");
-    molecule.perceive().unwrap();
+    let p = Perception::of(&molecule).unwrap();
     let carbon = carbon(&molecule);
 
-    let removed = molecule.remove_hydrogens().expect("collapse graph methane");
+    let removed = molecule
+        .remove_hydrogens(&p)
+        .expect("collapse graph methane");
     assert_eq!(removed.removed().len(), 4);
     let carbon = removed.edit_map().atom(carbon).expect("carbon survives");
     assert_eq!(carbon, AtomIndex::new(0));
@@ -316,9 +334,9 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
         ImplicitHydrogens::Inferred
     );
 
-    molecule.perceive().expect("collapsed methane perceives");
+    let p = Perception::of(&molecule).expect("collapsed methane perceives");
     let added = molecule
-        .add_hydrogens(Default::default())
+        .add_hydrogens(&p, Default::default())
         .expect("methane materializes");
     assert_eq!(added.added().len(), 4);
     assert_eq!(added.hydrogens_of(carbon).len(), 4);
@@ -334,8 +352,7 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
 #[test]
 fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     let mut fixed = unperceived("[H][CH2]C");
-    assert!(fixed.perception().valence().is_none());
-    let report = fixed.remove_hydrogens().unwrap();
+    let report = fixed.remove_hydrogens(&Perception::empty(&fixed)).unwrap();
     assert_eq!(report.removed().len(), 1);
     let parent = report
         .edit_map()
@@ -348,12 +365,16 @@ fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     let mut unknown = unperceived("[H]C");
     let before = unknown.clone();
     assert_eq!(
-        unknown.remove_hydrogens(),
+        unknown.remove_hydrogens(&Perception::empty(&unknown)),
         Err(HydrogenTransformError::MissingValencePerception)
     );
     assert_eq!(unknown, before);
     let mut unchanged = unperceived("[H][H]");
     let before = unchanged.clone();
-    assert!(unchanged.remove_hydrogens().unwrap().removed().is_empty());
+    assert!(unchanged
+        .remove_hydrogens(&Perception::empty(&unchanged))
+        .unwrap()
+        .removed()
+        .is_empty());
     assert_eq!(unchanged, before);
 }

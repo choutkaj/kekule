@@ -185,10 +185,8 @@ fn owner_topology_property_edits_keep_layout_without_touching_other_holders() {
 }
 
 #[test]
-fn generic_properties_neither_invalidate_perception_nor_affect_equality() {
+fn generic_properties_do_not_affect_equality() {
     let mut topology = kekule::smiles::to_topology("C").unwrap();
-    topology.perceive().unwrap();
-    let perceived = topology.perception().clone();
     let represented = topology.clone();
 
     let mut properties = topology.properties_mut();
@@ -208,9 +206,6 @@ fn generic_properties_neither_invalidate_perception_nor_affect_equality() {
         )
         .unwrap();
 
-    assert_eq!(topology.perception(), &perceived);
     assert_eq!(topology, represented);
     assert!(topology.shares_layout(&represented));
-    topology.clear_perception();
-    assert_eq!(topology, represented);
 }

@@ -31,38 +31,41 @@ use assignment::{
 };
 
 pub(super) fn assign_cip_descriptors(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
-    let report = rank_elements(mol, options)?;
+    let report = rank_elements(Perceived::unchecked(mol, perception), options)?;
     if !report.unranked.is_empty() {
         return Err(StereoError::CipAssignment(report.unranked));
     }
-    install(mol, &report);
+    install(perception, &report);
     Ok(report)
 }
 
 pub(super) fn assign_rankable_cip_descriptors(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
-    let mut report = rank_elements(mol, options)?;
-    withdraw_dependent_results(mol, options, &mut report);
-    install(mol, &report);
+    let view = Perceived::unchecked(mol, perception);
+    let mut report = rank_elements(view, options)?;
+    withdraw_dependent_results(view, options, &mut report);
+    install(perception, &report);
     Ok(report)
 }
 
-fn install(mol: &mut Topology, report: &CipAssignmentReport) {
-    mol.replace_cip_perception(Some(CipPerception::default()));
+fn install(perception: &mut Perception, report: &CipAssignmentReport) {
+    perception.replace_cip_perception(Some(CipPerception::default()));
     for assignment in &report.assigned {
-        set_stereo_descriptor(mol, assignment.element, assignment.descriptor);
+        set_stereo_descriptor(perception, assignment.element, assignment.descriptor);
     }
 }
 
 /// Moves to `unranked` every result that rests on the missing descriptor of
 /// an unranked element, until none does.
 fn withdraw_dependent_results(
-    mol: &Topology,
+    mol: Perceived<'_>,
     options: CipAssignmentOptions,
     report: &mut CipAssignmentReport,
 ) {
@@ -101,7 +104,7 @@ fn withdraw_dependent_results(
 
 /// Ranks every stereo element, installing nothing.
 fn rank_elements(
-    mol: &Topology,
+    mol: Perceived<'_>,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
     if let Err(error) = validate_represented_stereo(mol.graph()) {
@@ -551,7 +554,7 @@ impl DescriptorContext {
 }
 
 struct LigandBuildContext<'a> {
-    mol: &'a Topology,
+    mol: Perceived<'a>,
     descriptor_context: &'a DescriptorContext,
     options: CipAssignmentOptions,
     mancude_atoms: &'a [Option<MancudeAtom>],
@@ -902,7 +905,7 @@ fn carrier_node(carrier: StereoCarrier, root: AtomIndex) -> LigandNode {
 }
 
 fn build_auxiliary_graph(
-    mol: &Topology,
+    mol: Perceived<'_>,
     root: AtomIndex,
     options: CipAssignmentOptions,
     mancude_atoms: &[Option<MancudeAtom>],
@@ -928,7 +931,7 @@ fn build_auxiliary_graph(
 }
 
 struct AuxiliaryGraphBuildContext<'a> {
-    mol: &'a Topology,
+    mol: Perceived<'a>,
     options: CipAssignmentOptions,
     mancude_atoms: &'a [Option<MancudeAtom>],
     atropisomer_mode: bool,
@@ -1056,9 +1059,9 @@ enum LigandNode {
 impl LigandNode {
     fn priority(&self, context: &LigandBuildContext<'_>) -> NodePriority {
         NodePriority {
-            atomic_number: self.atomic_number(context.mol),
+            atomic_number: self.atomic_number(&context.mol),
             rule1b: self.rule1b_priority(),
-            rule2_mass: self.rule2_mass(context.mol),
+            rule2_mass: self.rule2_mass(&context.mol),
             descriptor: self.descriptor(context),
             rule6_atom: self.rule6_atom(),
         }
@@ -1136,7 +1139,7 @@ impl LigandNode {
 
     fn extend(
         &self,
-        mol: &Topology,
+        mol: Perceived<'_>,
         mancude_atoms: &[Option<MancudeAtom>],
         atropisomer_mode: bool,
         next: &mut Vec<LigandNode>,
@@ -1415,7 +1418,7 @@ fn auxiliary_bond_nodes(
 }
 
 fn precompute_auxiliary_descriptors(
-    mol: &Topology,
+    mol: Perceived<'_>,
     descriptor_context: &mut DescriptorContext,
     graph: &AuxiliaryGraph,
     options: CipAssignmentOptions,
@@ -1423,7 +1426,7 @@ fn precompute_auxiliary_descriptors(
     atropisomer_mode: bool,
 ) {
     let mut occurrences =
-        collect_auxiliary_occurrences_from_molecule(mol, descriptor_context, graph);
+        collect_auxiliary_occurrences_from_molecule(&mol, descriptor_context, graph);
     let mut seen = HashSet::new();
     occurrences.retain(|occurrence| seen.insert(occurrence.key.clone()));
     occurrences.sort_by(|left, right| {
@@ -1465,7 +1468,7 @@ fn precompute_auxiliary_descriptors(
 }
 
 fn auxiliary_descriptor_for_occurrence(
-    mol: &Topology,
+    mol: Perceived<'_>,
     descriptor_context: &DescriptorContext,
     graph: &AuxiliaryGraph,
     occurrence: &AuxOccurrence,
@@ -1534,7 +1537,7 @@ fn auxiliary_bond_descriptor(
                 .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
             let (left, right) = bond.endpoints();
             let (left_reference, right_reference) =
-                axis_reference_carriers(context.mol, element, stereo, left, right)?;
+                axis_reference_carriers(&context.mol, element, stereo, left, right)?;
             (
                 left_reference,
                 right_reference,
@@ -1546,7 +1549,7 @@ fn auxiliary_bond_descriptor(
             return Err(CipAssignmentFailure::UnresolvedPriority { element })
         }
     };
-    let (left_node, right_node) = stereo_chain(context.mol, kind)
+    let (left_node, right_node) = stereo_chain(&context.mol, kind)
         .and_then(|chain| auxiliary_bond_nodes(graph, node, &chain))
         .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
     let rank_endpoint = |root, carriers: Vec<StereoCarrier>| {

@@ -30,8 +30,7 @@ const GEOMETRY: [[f64; 3]; 7] = [
 ];
 
 fn topology(copies: usize) -> Arc<Topology> {
-    let mut molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
-    molecule.perceive().unwrap();
+    let molecule = kekule::smiles::to_topology(ACETALDEHYDE).unwrap();
     Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         copies,
@@ -536,8 +535,7 @@ fn gasteiger_charges_add_coulomb_over_every_pair_but_the_excluded() {
 fn van_der_waals_pairs_end_at_ten_minimum_distances() {
     // Two hydrogen molecules side by side; UFF's H_ minimum distance is
     // 0.2886 nm, so pairs interact up to 2.886 nm.
-    let mut molecule = kekule::smiles::to_topology("[H][H]").unwrap();
-    molecule.perceive().unwrap();
+    let molecule = kekule::smiles::to_topology("[H][H]").unwrap();
     let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         2,
@@ -586,8 +584,10 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
     let mut coordinates = Vec::new();
     for &(text, heavy) in molecules {
         let mut molecule = kekule::smiles::to_topology(text).unwrap();
-        molecule.perceive().unwrap();
-        molecule.add_hydrogens(Default::default()).unwrap();
+        let perception = kekule::perception::Perception::of(&molecule).unwrap();
+        molecule
+            .add_hydrogens(&perception, Default::default())
+            .unwrap();
         let mut points: Vec<[f64; 3]> = heavy.to_vec();
         let mut placed = vec![0; molecule.atom_count()];
         for atom in molecule.atom_ids().skip(heavy.len()) {

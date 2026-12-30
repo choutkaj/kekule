@@ -1,3 +1,5 @@
+use crate::molecule::Perceived;
+use crate::molecule::Perception;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::molecule::PerceptionError;
@@ -151,40 +153,26 @@ impl RotatableBondSet {
 /// Detects rotatable bonds, the configurable represented single-bond axes of
 /// canonical chemistry, without mutating the molecule or installing perception.
 ///
-/// Ring membership is reused or computed on demand. Resonance exclusions reuse
-/// installed RDKit-like valence and aromaticity with the default Figueras ring
-/// basis, all at this Kekule's revisions, or compute the default profile on a
-/// temporary copy. Strict valence
-/// validation applies in either case: installed valence is reused only when
-/// its provenance records strict validation. Incomplete or incompatible
-/// perception is not reused. Valence and resource failures are
-/// returned without changing the source graph or its perception. Disabling
-/// resonance exclusions requires only graph ring membership and does not run
-/// chemical perception.
+/// Resonance exclusions compute the default perception profile, with strict
+/// valence validation. Disabling them requires only graph ring membership
+/// and runs no chemical perception.
 ///
 /// # Errors
 ///
 /// When resonance exclusions apply, the [`PerceptionError`] of strict valence
 /// validation or of the default perception profile on the temporary copy.
 pub fn rotatable_bonds(
-    molecule: &Topology,
+    topology: &Topology,
     options: RotatableBondOptions,
 ) -> Result<RotatableBondSet, PerceptionError> {
-    let mut perceived;
-    let perception = molecule.perception();
-    // Cached state is reused only when it was produced by the models and the
-    // strict validation this descriptor would perceive with itself, so it
-    // cannot hide a failure that an unperceived molecule would report.
-    let compatible = super::has_default_valence(perception)
-        && super::default_ring_set(perception).is_some()
-        && super::has_default_aromaticity(perception);
-    let molecule = if !options.include_resonance_restricted_bonds && !compatible {
-        perceived = molecule.clone();
-        perceived.perceive()?;
-        &perceived
+    // Resonance exclusions read the default profile; without them only ring
+    // membership is needed.
+    let perception = if options.include_resonance_restricted_bonds {
+        Perception::empty(topology)
     } else {
-        molecule
+        Perception::of(topology)?
     };
+    let molecule = Perceived::unchecked(topology, &perception);
     let computed_membership;
     let ring_membership = match molecule
         .perception()
@@ -266,7 +254,7 @@ fn endpoint_is_resonance_restricted(
 }
 
 fn atom_profiles(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     ring_membership: &crate::molecule::RingMembership,
     options: RotatableBondOptions,
 ) -> BTreeMap<AtomIndex, AtomProfile> {
@@ -306,13 +294,13 @@ fn atom_profiles(
         if value.element.atomic_number() != CARBON {
             continue;
         }
-        let trihalomethyl_center = is_trihalomethyl_center(molecule, atom);
+        let trihalomethyl_center = is_trihalomethyl_center(&molecule, atom);
         let tert_butyl_like_center = molecule
             .incident_bonds(atom)
             .expect("live atoms have valid adjacency")
             .filter(|(_, bond)| bond.order == BondOrder::Single)
             .map(|(_, bond)| bond.other_atom(atom))
-            .filter(|neighbor| is_methyl_like(molecule, *neighbor, &profiles))
+            .filter(|neighbor| is_methyl_like(&molecule, *neighbor, &profiles))
             .take(3)
             .count()
             == 3;
@@ -412,7 +400,7 @@ fn is_methyl_like(
 }
 
 fn resonance_restricted_atoms(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     ring_membership: &crate::molecule::RingMembership,
     profiles: &BTreeMap<AtomIndex, AtomProfile>,
     include_ring_bonds: bool,

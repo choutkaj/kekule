@@ -2,6 +2,7 @@ use kekule::diagnostics::{DiagnosticKind, LimitExceeded, Resource, SourceLocatio
 use kekule::{
     molecule::{Atom, BondOrder, Element},
     perception::aromaticity::{self, AromaticityModel},
+    perception::{Perceived, Perception},
     smarts::{self, SmartsParseOptions},
     smiles,
     substructure::*,
@@ -16,7 +17,8 @@ fn connected_query_extensions_scale_with_local_adjacency() {
     // extension. This bounded test used to exhaust its search-state budget.
     let m = smiles::to_topology(&"C".repeat(1500)).unwrap();
     let q = smarts::parse_str("[#6:1]~[#6:2]~[#6:3]", Default::default()).unwrap();
-    let matches = PreparedTarget::new(&m)
+    let perception = Perception::empty(&m);
+    let matches = PreparedTarget::new(Perceived::new(&m, &perception).unwrap())
         .all(
             &q,
             SubstructureMatchOptions::default()
@@ -40,20 +42,28 @@ fn connected_query_extensions_scale_with_local_adjacency() {
     assert_eq!(actual, expected);
 }
 
-fn molecule(source: &str) -> Topology {
-    let mut m = smiles::to_topology(source).unwrap();
-    m.perceive().unwrap();
-    m
+/// The molecule of `source` and its perception.
+fn molecule(source: &str) -> (Topology, Perception) {
+    let m = smiles::to_topology(source).unwrap();
+    let perception = Perception::of(&m).unwrap();
+    (m, perception)
 }
-/// One perceived topology holding `parts` in order.
-fn combined(parts: &[Topology]) -> Arc<Topology> {
+/// A matching target over a molecule and its perception.
+fn target(molecule: &(Topology, Perception)) -> PreparedTarget<'_> {
+    PreparedTarget::new(Perceived::new(&molecule.0, &molecule.1).unwrap())
+}
+/// One topology holding the molecules of `sources` in order, and its
+/// perception.
+fn combined(sources: &[&str]) -> (Arc<Topology>, Perception) {
     let mut editor = TopologyEditor::new();
-    for part in parts {
-        editor.append(part).unwrap();
+    for source in sources {
+        editor
+            .append(&smiles::to_topology(source).unwrap())
+            .unwrap();
     }
-    let (mut topology, _) = editor.finish().unwrap();
-    topology.perceive().unwrap();
-    Arc::new(topology)
+    let (topology, _) = editor.finish().unwrap();
+    let perception = Perception::of(&topology).unwrap();
+    (Arc::new(topology), perception)
 }
 fn options() -> SubstructureMatchOptions {
     SubstructureMatchOptions::default()
@@ -62,7 +72,7 @@ fn options() -> SubstructureMatchOptions {
         .with_uniquify(false)
 }
 fn count(source: &str, pattern: &str) -> usize {
-    PreparedTarget::new(&molecule(source))
+    target(&molecule(source))
         .all(
             &smarts::parse_str(pattern, Default::default()).unwrap(),
             options(),
@@ -131,12 +141,13 @@ fn hydrogen_valence_and_ring_primitives_are_distinct() {
     ] {
         assert_eq!(count(s, q), n, "{s} {q}");
     }
-    let mut m = molecule("C");
-    m.add_hydrogens(Default::default()).unwrap();
-    m.perceive().unwrap();
+    let (mut m, perception) = molecule("C");
+    m.add_hydrogens(&perception, Default::default()).unwrap();
+    let perception = Perception::of(&m).unwrap();
+    let m = (m, perception);
     for (q, n) in [("[h0]", 5), ("[H4]", 1), ("[H:1]", 4), ("[v4]", 1)] {
         assert_eq!(
-            PreparedTarget::new(&m)
+            target(&m)
                 .all(
                     &smarts::parse_str(q, Default::default()).unwrap(),
                     options()
@@ -159,7 +170,7 @@ fn tags_are_outputs_and_do_not_match_target_map_values() {
         vec![3, 20]
     );
     let result = tagged
-        .find_matches(&PreparedTarget::new(&m), options(), TupleMode::Distinct)
+        .find_matches(&target(&m), options(), TupleMode::Distinct)
         .unwrap();
     assert_eq!(result, vec![vec![AtomIndex::new(1), AtomIndex::new(0)]]);
     for (source, error) in [
@@ -179,7 +190,7 @@ fn tags_are_outputs_and_do_not_match_target_map_values() {
 #[test]
 fn tagged_automorphisms_preserve_roles_but_can_deduplicate_context() {
     let m = molecule("CCC");
-    let p = PreparedTarget::new(&m);
+    let p = target(&m);
     let q = smarts::parse_str("[C:1][C:2]", Default::default()).unwrap();
     assert_eq!(
         TaggedQuery::new(&q)
@@ -211,16 +222,13 @@ fn tagged_automorphisms_preserve_roles_but_can_deduplicate_context() {
 fn complete_enumeration_never_silently_truncates() {
     let m = molecule(&"C".repeat(34));
     let q = smarts::parse_str("[#6].[#6]", Default::default()).unwrap();
-    assert_eq!(
-        PreparedTarget::new(&m).all(&q, options()).unwrap().len(),
-        34 * 33
-    );
+    assert_eq!(target(&m).all(&q, options()).unwrap().len(), 34 * 33);
     let capped = options().with_max_matches(1000).unwrap();
     // A match limit is a resource bound, never a silent truncation; callers
     // that want a prefix stop the visitor explicitly.
     let mut prefix = 0;
     assert_eq!(
-        PreparedTarget::new(&m)
+        target(&m)
             .visit(&q, options(), |_| {
                 prefix += 1;
                 if prefix == 1000 {
@@ -234,12 +242,12 @@ fn complete_enumeration_never_silently_truncates() {
     );
     assert_eq!(prefix, 1000);
     assert!(matches!(
-        PreparedTarget::new(&m).all(&q, capped),
+        target(&m).all(&q, capped),
         Err(SubstructureMatchError::LimitExceeded { limit, .. }) if limit.resource() == Resource::Matches
     ));
     let mut visits = 0;
     assert_eq!(
-        PreparedTarget::new(&m)
+        target(&m)
             .visit(&q, capped, |_| {
                 visits += 1;
                 ControlFlow::Break(())
@@ -250,7 +258,7 @@ fn complete_enumeration_never_silently_truncates() {
     assert_eq!(visits, 1);
     let small = molecule("CC");
     assert_eq!(
-        PreparedTarget::new(&small)
+        target(&small)
             .all(&q, options().with_max_matches(2).unwrap())
             .unwrap()
             .len(),
@@ -262,15 +270,16 @@ fn complete_enumeration_never_silently_truncates() {
 fn recursive_limits_errors_and_prerequisites_survive_negation() {
     let q = smarts::parse_str("[!$([H3])]", Default::default()).unwrap();
     let unperceived = smiles::to_topology("CC").unwrap();
+    let empty = Perception::empty(&unperceived);
     assert!(matches!(
-        PreparedTarget::new(&unperceived).first(&q, Default::default()),
+        PreparedTarget::new(Perceived::new(&unperceived, &empty).unwrap())
+            .first(&q, Default::default()),
         Err(SubstructureMatchError::MissingPerception(
             QueryPerception::Valence
         ))
     ));
     assert!(matches!(
-        PreparedTarget::new(&molecule("CCCC"))
-            .all(&q, options().with_max_search_states(1).unwrap()),
+        target(&molecule("CCCC")).all(&q, options().with_max_search_states(1).unwrap()),
         Err(SubstructureMatchError::LimitExceeded { .. })
     ));
     for (source, opts) in [
@@ -315,8 +324,8 @@ fn recursive_limits_errors_and_prerequisites_survive_negation() {
 
 #[test]
 fn topology_disconnected_queries_keep_molecules_and_snapshot() {
-    let topology = combined(&[molecule("CC"), molecule("C")]);
-    let prepared = PreparedTopologyTarget::new(&topology);
+    let (topology, perception) = combined(&["CC", "C"]);
+    let prepared = PreparedTopologyTarget::new(&topology, &perception);
     let q = smarts::parse_str("[#6:1].[#6:2]", Default::default()).unwrap();
     let matches = prepared.all(&q, options()).unwrap();
     assert_eq!(matches.len(), 6);
@@ -358,19 +367,23 @@ fn mdl_aromaticity_is_explicit_and_does_not_rewrite_chemistry() {
         ("O=C1C=CC(=O)C=C1", 0),
         ("C1=CC=C2C=CC=C2C=C1", 10),
     ] {
-        let mut m = molecule(source);
+        let (m, mut perception) = molecule(source);
         let before = m.clone();
-        aromaticity::perceive_aromaticity(&mut m, AromaticityModel::Mdl, Default::default())
-            .unwrap();
+        aromaticity::perceive_aromaticity(
+            &m,
+            &mut perception,
+            AromaticityModel::Mdl,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(m, before);
+        let m = (m, perception);
         assert_eq!(
-            m.perception()
-                .aromaticity()
-                .map(|aromaticity| aromaticity.model()),
+            m.1.aromaticity().map(|aromaticity| aromaticity.model()),
             Some(AromaticityModel::Mdl)
         );
         assert_eq!(
-            PreparedTarget::new(&m)
+            target(&m)
                 .all(
                     &smarts::parse_str("[a]", Default::default()).unwrap(),
                     options()
@@ -401,16 +414,15 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
             editor.add_bond(*left, *right, BondOrder::Single).unwrap();
         }
     }
-    let (mut m, _) = editor.finish().unwrap();
-    m.perceive().unwrap();
-    assert!(m
-        .perception()
+    let (topology, _) = editor.finish().unwrap();
+    let mut perception = Perception::of(&topology).unwrap();
+    assert!(perception
         .rings()
         .and_then(|rings| rings.basis())
         .is_some_and(|basis| basis.used_depth_first_fallback()));
-    let before = m.perception().clone();
+    let before = perception.clone();
     assert!(matches!(
-        PreparedTarget::new(&m).first(
+        PreparedTarget::new(Perceived::new(&topology, &perception).unwrap()).first(
             &smarts::parse_str("[R1]", Default::default()).unwrap(),
             Default::default()
         ),
@@ -418,13 +430,16 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
             QueryPerception::RingBasis
         ))
     ));
-    assert!(
-        aromaticity::perceive_aromaticity(&mut m, AromaticityModel::Mdl, Default::default())
-            .is_err()
-    );
-    assert_eq!(m.perception(), &before);
+    assert!(aromaticity::perceive_aromaticity(
+        &topology,
+        &mut perception,
+        AromaticityModel::Mdl,
+        Default::default()
+    )
+    .is_err());
+    assert_eq!(perception, before);
     assert_eq!(
-        PreparedTarget::new(&m)
+        PreparedTarget::new(Perceived::new(&topology, &perception).unwrap())
             .all(
                 &smarts::parse_str("[R]", Default::default()).unwrap(),
                 options()
@@ -437,7 +452,7 @@ fn incompatible_ring_models_fail_and_mdl_failure_is_transactional() {
 
 #[test]
 fn topology_reuses_connected_matches_and_shares_budgets() {
-    let topology = combined(&vec![molecule("CC"); 100]);
+    let (topology, perception) = combined(&["CC"; 100]);
     let query = smarts::parse_str("[#6:1]-[#6:2]", Default::default()).unwrap();
     let small_budget = options()
         .with_max_candidate_pairs(4)
@@ -445,14 +460,14 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
         .with_max_search_states(20)
         .unwrap();
     assert_eq!(
-        PreparedTopologyTarget::new(&topology)
+        PreparedTopologyTarget::new(&topology, &perception)
             .all(&query, small_budget)
             .unwrap()
             .len(),
         200
     );
     assert!(matches!(
-            PreparedTopologyTarget::new(&topology).all(
+            PreparedTopologyTarget::new(&topology, &perception).all(
                 &query,
                 small_budget
     .with_max_matches(199)
@@ -464,10 +479,10 @@ fn topology_reuses_connected_matches_and_shares_budgets() {
 
 #[test]
 fn recursive_disconnected_environment_can_span_topology_molecules() {
-    let topology = combined(&[molecule("C"), molecule("C")]);
+    let (topology, perception) = combined(&["C", "C"]);
     let query = smarts::parse_str("[$(C.C)]", Default::default()).unwrap();
     assert_eq!(
-        PreparedTopologyTarget::new(&topology)
+        PreparedTopologyTarget::new(&topology, &perception)
             .all(&query, options())
             .unwrap()
             .len(),
@@ -491,8 +506,8 @@ fn prepared_results_follow_identity_after_source_atom_reordering() {
     let q = smarts::parse_str("[#6:1]-[#8:2]", Default::default()).unwrap();
     let tagged = TaggedQuery::new(&q).unwrap();
     for source in ["[CH3:4][CH2:5][OH:6]", "[OH:6][CH2:5][CH3:4]"] {
-        let m = molecule(source);
-        let prepared = PreparedTarget::new(&m);
+        let (m, perception) = molecule(source);
+        let prepared = PreparedTarget::new(Perceived::new(&m, &perception).unwrap());
         let matches = tagged
             .find_matches(&prepared, options(), TupleMode::Distinct)
             .unwrap();

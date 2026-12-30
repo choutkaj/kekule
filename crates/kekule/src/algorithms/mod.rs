@@ -54,10 +54,7 @@ pub(crate) use kekulization::{
     MatchOrder, SearchStep,
 };
 pub use open_valence::{open_valences, OpenValence};
-pub(crate) use perception::{
-    default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
-    perceive_molecule_with,
-};
+pub(crate) use perception::{perceive_molecule, perceive_molecule_with};
 pub use preparation::{prepare, PreparationError, PreparationPolicy};
 pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{

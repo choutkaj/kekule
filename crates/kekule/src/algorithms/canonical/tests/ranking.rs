@@ -1,14 +1,15 @@
 use crate::descriptors;
-use crate::molecule::{AtomRadical, BondOrder, ImplicitHydrogens};
+use crate::molecule::{AtomRadical, BondOrder, ImplicitHydrogens, Perceived, Perception};
 use crate::test_fixtures::{carbon, perceive, read_smiles};
 use crate::topology::AtomIndex;
 
 #[test]
 fn canonical_ranking_groups_symmetric_atoms() {
-    let mut molecule = read_smiles("CC(C)C").expect("isobutane parses");
-    perceive(&mut molecule).expect("isobutane perceives");
+    let molecule = read_smiles("CC(C)C").expect("isobutane parses");
+    let perception = perceive(&molecule).expect("isobutane perceives");
 
-    let ranking = descriptors::canonical_atom_ranking(&molecule);
+    let ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
 
     assert_eq!(ranking.rank_count(), 2);
     assert_eq!(
@@ -37,8 +38,8 @@ fn canonical_ranking_is_stable_across_atom_order_for_path_roles() {
     first
         .add_bond(first_center, first_terminal_b, BondOrder::Single)
         .expect("bond should be valid");
-    let mut first = first.into_unchecked();
-    perceive(&mut first).expect("propane perceives");
+    let first = first.into_unchecked();
+    let first_perception = perceive(&first).expect("propane perceives");
 
     let mut second = crate::topology::TopologyEditor::new();
     let second_center = second.add_atom(carbon()).expect("atom identifier capacity");
@@ -50,11 +51,13 @@ fn canonical_ranking_is_stable_across_atom_order_for_path_roles() {
     second
         .add_bond(second_center, second_terminal_b, BondOrder::Single)
         .expect("bond should be valid");
-    let mut second = second.into_unchecked();
-    perceive(&mut second).expect("propane perceives");
+    let second = second.into_unchecked();
+    let second_perception = perceive(&second).expect("propane perceives");
 
-    let first_ranking = descriptors::canonical_atom_ranking(&first);
-    let second_ranking = descriptors::canonical_atom_ranking(&second);
+    let first_ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&first, &first_perception).unwrap());
+    let second_ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&second, &second_perception).unwrap());
 
     assert_eq!(
         first_ranking.rank_of(first_center),
@@ -72,10 +75,11 @@ fn canonical_ranking_is_stable_across_atom_order_for_path_roles() {
 
 #[test]
 fn canonical_ranking_uses_isotope_hydrogens_and_atom_maps() {
-    let mut molecule = read_smiles("[13CH3:7][CH3]").expect("mapped isotope molecule parses");
-    perceive(&mut molecule).expect("mapped isotope molecule perceives");
+    let molecule = read_smiles("[13CH3:7][CH3]").expect("mapped isotope molecule parses");
+    let perception = perceive(&molecule).expect("mapped isotope molecule perceives");
 
-    let ranking = descriptors::canonical_atom_ranking(&molecule);
+    let ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
 
     assert_ne!(
         ranking.rank_of(AtomIndex::new(0)),
@@ -93,27 +97,28 @@ fn canonical_ranking_uses_current_hydrogen_counts_without_changing_declarations(
     builder
         .add_bond(fixed, inferred, BondOrder::Single)
         .expect("bond");
-    let mut molecule = builder.finish().expect("connected graph").0;
-    let unperceived = descriptors::canonical_atom_ranking(&molecule);
+    let molecule = builder.finish().expect("connected graph").0;
+    let unperceived = descriptors::canonical_atom_ranking(
+        Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap(),
+    );
     assert_ne!(unperceived.rank_of(fixed), unperceived.rank_of(inferred));
-    perceive(&mut molecule).expect("ethane-like graph perceives");
+    let perception = perceive(&molecule).expect("ethane-like graph perceives");
 
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(fixed)),
         Some(0)
     );
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(inferred)),
         Some(3)
     );
     let before = molecule.clone();
-    let ranking = descriptors::canonical_atom_ranking(&molecule);
+    let ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
     assert_eq!(ranking.rank_of(fixed), ranking.rank_of(inferred));
     assert_eq!(molecule, before);
     assert_eq!(
@@ -128,9 +133,12 @@ fn canonical_ranking_preserves_radical_spin_assertions() {
     let mut molecule = read_smiles("[CH]C[CH]").unwrap();
     let left = AtomIndex::new(0);
     let right = AtomIndex::new(2);
+    let empty = Perception::empty(&molecule);
     assert_eq!(
-        descriptors::canonical_atom_ranking(&molecule).rank_of(left),
-        descriptors::canonical_atom_ranking(&molecule).rank_of(right)
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &empty).unwrap())
+            .rank_of(left),
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &empty).unwrap())
+            .rank_of(right)
     );
     crate::test_fixtures::edit(&mut molecule, |editor| {
         editor
@@ -144,7 +152,9 @@ fn canonical_ranking_preserves_radical_spin_assertions() {
             .unwrap()
             .set_radical(AtomRadical::new(2, Some(3)));
     });
-    let ranks = descriptors::canonical_atom_ranking(&molecule);
+    let ranks = descriptors::canonical_atom_ranking(
+        Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap(),
+    );
     assert_ne!(ranks.rank_of(left), ranks.rank_of(right));
     crate::test_fixtures::edit(&mut molecule, |editor| {
         editor
@@ -152,16 +162,19 @@ fn canonical_ranking_preserves_radical_spin_assertions() {
             .unwrap()
             .set_radical(AtomRadical::new(2, None));
     });
-    let ranks = descriptors::canonical_atom_ranking(&molecule);
+    let ranks = descriptors::canonical_atom_ranking(
+        Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap(),
+    );
     assert_ne!(ranks.rank_of(left), ranks.rank_of(right));
 }
 
 #[test]
 fn canonical_ranking_propagates_chemical_equivalence_across_hydrogen_spellings() {
     for source in ["[CH3]CC", "C[CH2]C", "CC[CH3]"] {
-        let mut molecule = read_smiles(source).expect("propane parses");
-        perceive(&mut molecule).expect("propane perceives");
-        let ranking = descriptors::canonical_atom_ranking(&molecule);
+        let molecule = read_smiles(source).expect("propane parses");
+        let perception = perceive(&molecule).expect("propane perceives");
+        let ranking =
+            descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
         assert_eq!(ranking.rank_count(), 2, "{source}");
         assert_eq!(
             ranking.rank_of(AtomIndex::new(0)),
@@ -169,18 +182,20 @@ fn canonical_ranking_propagates_chemical_equivalence_across_hydrogen_spellings()
             "{source}"
         );
     }
-    let mut molecule = read_smiles("[CH2]CC").expect("different hydrogen count parses");
-    perceive(&mut molecule).expect("different hydrogen count perceives");
-    let ranking = descriptors::canonical_atom_ranking(&molecule);
+    let molecule = read_smiles("[CH2]CC").expect("different hydrogen count parses");
+    let perception = perceive(&molecule).expect("different hydrogen count perceives");
+    let ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
     assert_eq!(ranking.rank_count(), 3);
 }
 
 #[test]
 fn canonical_ranking_ignores_kekule_choice_for_perceived_aromatic_bonds() {
-    let mut molecule = read_smiles("c1ccc2ccccc2c1").expect("naphthalene parses");
-    perceive(&mut molecule).expect("naphthalene perceives");
+    let molecule = read_smiles("c1ccc2ccccc2c1").expect("naphthalene parses");
+    let perception = perceive(&molecule).expect("naphthalene perceives");
 
-    let ranking = descriptors::canonical_atom_ranking(&molecule);
+    let ranking =
+        descriptors::canonical_atom_ranking(Perceived::new(&molecule, &perception).unwrap());
 
     assert_eq!(ranking.rank_count(), 3);
 }

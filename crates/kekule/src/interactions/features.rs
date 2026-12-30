@@ -2,13 +2,13 @@
 
 use crate::diagnostics::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::Perceived;
+use crate::molecule::Perception;
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::algorithms::{
-    default_ring_set, has_default_aromaticity, has_default_valence, is_metal, perceive_molecule,
-};
+use crate::algorithms::{is_metal, perceive_molecule};
 use crate::math::{self, Point3, Vector3};
 use crate::molecule::{BondOrder, Element};
 use crate::structure::AsStructureView;
@@ -190,22 +190,16 @@ impl InteractionFeatures {
             hydrophobic: Vec::new(),
             unperceived: Vec::new(),
         };
-        let perception = topology.perception();
-        if has_default_valence(perception)
-            && has_default_aromaticity(perception)
-            && default_ring_set(perception).is_some()
         {
-            // Installed perception is reused only when it is what the
-            // default profile would perceive.
-            features.extend(&Local::classify(&topology, true), |atom| atom);
-        } else {
             for class in topology.unique_molecules().classes() {
-                let (mut copy, _) = topology
+                let (copy, _) = topology
                     .molecule(class.representative())
                     .expect("a class names a molecule")
                     .to_topology();
-                let perceived = perceive_molecule(&mut copy).is_ok();
-                let local = Local::classify(&copy, perceived);
+                let perception = perceive_molecule(&copy);
+                let perceived = perception.is_ok();
+                let perception = perception.unwrap_or_else(|_| Perception::empty(&copy));
+                let local = Local::classify(Perceived::unchecked(&copy, &perception), perceived);
                 for member in class.members() {
                     if !perceived {
                         features.unperceived.push(member.molecule());
@@ -544,7 +538,7 @@ impl Site {
 }
 
 impl Local {
-    fn classify(molecule: &Topology, perceived: bool) -> Self {
+    fn classify(molecule: Perceived<'_>, perceived: bool) -> Self {
         let aromaticity = molecule.perception().aromaticity();
         let sites = molecule
             .atom_ids()

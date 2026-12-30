@@ -2,6 +2,7 @@ use kekule::formats::{
     BondEvidence, ConnectivityOptions, StructureInterpretOptions, StructureInterpretation,
 };
 use kekule::molecule::BondOrder;
+use kekule::perception::{Perceived, Perception};
 use kekule::structure::Structure;
 use kekule::{mmcif, pdb};
 
@@ -123,25 +124,25 @@ fn disulfides(result: &StructureInterpretation) -> Vec<BondEvidence> {
         .collect()
 }
 
-/// The structure perceived, with each charged atom's formal charge.
-fn perceived(result: &StructureInterpretation) -> (Structure, Vec<i8>) {
-    let mut structure = result.structure().clone();
-    structure.perceive().unwrap();
+/// The structure, its perception, and each charged atom's formal charge.
+fn perceived(result: &StructureInterpretation) -> (&Structure, Perception, Vec<i8>) {
+    let structure = result.structure();
+    let perception = Perception::of(structure.topology()).unwrap();
     let charges = structure
         .topology()
         .atoms()
         .map(|(_, atom)| atom.formal_charge())
         .filter(|&charge| charge != 0)
         .collect();
-    (structure, charges)
+    (structure, perception, charges)
 }
 
 /// Asserts one molecule of neutral atoms, none with implicit hydrogens.
 fn assert_neutral_with_explicit_hydrogens(result: &StructureInterpretation) {
-    let (structure, charges) = perceived(result);
+    let (structure, perception, charges) = perceived(result);
     assert_eq!(structure.topology().molecule_count(), 1);
     assert_eq!(charges, Vec::<i8>::new());
-    let topology = structure.topology();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     assert!(topology
         .atom_ids()
         .all(|atom| topology.implicit_hydrogens(atom) == Some(0)));
@@ -238,7 +239,7 @@ fn cyx_residues_read_with_the_amber_template() {
         assert_eq!(inferred(&result), usize::from(records.is_empty()));
         assert_neutral_with_explicit_hydrogens(&result);
         // The template gives the carbonyl its double bond.
-        let (structure, _) = perceived(&result);
+        let (structure, _, _) = perceived(&result);
         let doubles = structure
             .topology()
             .bonds()
@@ -282,7 +283,7 @@ fn cysteines_without_a_disulfide_or_their_hg_stay_neutral() {
     for result in [apart, no_inference] {
         assert_eq!(disulfides(&result), vec![]);
         assert_eq!(inferred(&result), 0);
-        let (structure, charges) = perceived(&result);
+        let (structure, _, charges) = perceived(&result);
         assert_eq!(structure.topology().molecule_count(), 2);
         assert_eq!(charges, Vec::<i8>::new());
         let missing = result

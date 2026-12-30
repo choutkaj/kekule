@@ -134,8 +134,10 @@ mod ash {
         let ash = NaglModel::ash().unwrap();
         let explicit = |text: &str| {
             let mut molecule = molecule(text);
-            molecule.perceive().unwrap();
-            molecule.add_hydrogens(Default::default()).unwrap();
+            let perception = kekule::perception::Perception::of(&molecule).unwrap();
+            molecule
+                .add_hydrogens(&perception, Default::default())
+                .unwrap();
             molecule
         };
         let water = explicit("O");

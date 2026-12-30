@@ -4,6 +4,7 @@ use crate::openff::{
     parameters::*,
     ChargeAssignment, LibraryCharges, OpenffError, OpenffErrorKind, Result, NAGL,
 };
+use kekule::perception::{Perceived, Perception};
 use kekule::{
     charges::{ChargeModel, PartialCharges},
     perception::aromaticity::{self, AromaticityModel},
@@ -64,7 +65,7 @@ impl std::fmt::Debug for ChargeMethod<'_> {
 /// The private copy that parameterization reads, prepared as OpenFF NAGL
 /// reads a molecule that RDKit sanitized. Its atom `k` is the molecule's
 /// atom `k`, and failures name the molecule's topology indices.
-fn prepared(molecule: Molecule<'_>) -> Result<Topology> {
+fn prepared(molecule: Molecule<'_>) -> Result<(Topology, Perception)> {
     let policy = PreparationPolicy::default()
         .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
         .with_radicals_rejected(true);
@@ -161,6 +162,7 @@ fn assignments<const N: usize, P: Sourced>(
 /// indices.
 struct Assigned {
     molecule: Topology,
+    perception: Perception,
     /// The source topology's atom for each copy atom, which failures name.
     atoms: Vec<AtomIndex>,
     bonds: BTreeMap<[AtomIndex; 2], usize>,
@@ -174,12 +176,19 @@ struct Assigned {
 impl ForceField {
     /// The rules of each handler, and the interactions without one.
     fn assign(&self, input: Molecule<'_>) -> Result<Assigned> {
-        let mut molecule = prepared(input)?;
-        aromaticity::perceive_aromaticity(&mut molecule, AromaticityModel::Mdl, Default::default())
-            .map_err(|e| {
-                OpenffError::chemistry("Cannot perceive the aromaticity of the molecule.", e)
-            })?;
-        let target = PreparedTarget::new(&molecule);
+        let (molecule, mut perception) = prepared(input)?;
+        aromaticity::perceive_aromaticity(
+            &molecule,
+            &mut perception,
+            AromaticityModel::Mdl,
+            Default::default(),
+        )
+        .map_err(|e| {
+            OpenffError::chemistry("Cannot perceive the aromaticity of the molecule.", e)
+        })?;
+        let perceived =
+            Perceived::new(&molecule, &perception).expect("the perception is of this copy");
+        let target = PreparedTarget::new(perceived);
         let options = options(molecule.atom_count());
         let mut assigned = Assigned {
             bonds: assignments(&target, &self.bonds, false, options)?,
@@ -190,6 +199,7 @@ impl ForceField {
             vdw: assignments(&target, &self.vdw, false, options)?,
             unassigned: UnassignedInteractions::default(),
             molecule,
+            perception,
             atoms: input.atoms().to_vec(),
         };
         let m = &assigned.molecule;
@@ -667,7 +677,9 @@ impl ForceField {
             ChargeMethod::Model(model) => Some(model),
             ChargeMethod::LibraryOnly => None,
         };
-        if let Some(charges) = self.library_charges(&assigned.molecule)? {
+        let perceived = Perceived::new(&assigned.molecule, &assigned.perception)
+            .expect("the perception is of this copy");
+        if let Some(charges) = self.library_charges(perceived)? {
             return Ok(Some(charges));
         }
         let Some(model) = model else {
@@ -703,7 +715,7 @@ impl ForceField {
     }
     /// Complete library charges of a prepared molecule, or `None` if the
     /// rules leave an atom uncharged.
-    fn library_charges(&self, molecule: &Topology) -> Result<Option<ChargeAssignment>> {
+    fn library_charges(&self, molecule: Perceived<'_>) -> Result<Option<ChargeAssignment>> {
         let target = PreparedTarget::new(molecule);
         let options = options(molecule.atom_count());
         let mut charges = BTreeMap::new();

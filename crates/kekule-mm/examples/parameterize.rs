@@ -22,8 +22,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if molecule.molecule_count() != 1 {
         return Err("supply one connected molecule".into());
     }
-    molecule.perceive()?;
-    molecule.add_hydrogens(Default::default())?;
+    let perception = kekule::perception::Perception::of(&molecule)?;
+    molecule.add_hydrogens(&perception, Default::default())?;
     let atoms = molecule.atom_count();
     let model = match directory {
         Some(directory) => NaglModel::load(directory)?,

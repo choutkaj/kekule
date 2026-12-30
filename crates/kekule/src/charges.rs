@@ -21,8 +21,8 @@
 //! use kekule::charges::{self, Gasteiger};
 //!
 //! let mut ethanol = kekule::smiles::to_topology("CCO")?;
-//! ethanol.perceive()?;
-//! ethanol.add_hydrogens(Default::default())?;
+//! let perception = kekule::perception::Perception::of(&ethanol)?;
+//! ethanol.add_hydrogens(&perception, Default::default())?;
 //!
 //! let charges = charges::assign(&Gasteiger::default(), ethanol)?;
 //! assert_eq!(charges.charges().len(), 9);
@@ -33,7 +33,7 @@
 //! ```
 //!
 //! [`gasteiger_charges`] is the expert form of the Gasteiger model: it reads
-//! a topology's installed perception, accepts implicit hydrogens, and
+//! a perceived topology ([`Perceived`](crate::perception::Perceived)), accepts implicit hydrogens, and
 //! returns their charges beside the atoms', for united-atom callers.
 
 mod eeq_graph;

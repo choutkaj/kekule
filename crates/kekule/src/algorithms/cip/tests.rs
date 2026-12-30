@@ -29,19 +29,26 @@ use crate::{
 };
 use std::num::NonZeroU16;
 
-fn assign_cip(mol: &mut Topology) -> CipAssignmentReport {
-    stereo_api::cip::assign_cip_descriptors(mol, Default::default())
+fn assign_cip(mol: &Topology, perception: &mut Perception) -> CipAssignmentReport {
+    stereo_api::cip::assign_cip_descriptors(mol, perception, Default::default())
         .expect("CIP assignment should succeed")
 }
 
-/// Installs inferred hydrogen counts, which CIP ranking requires to be known.
-fn perceive_hydrogens(mol: &mut Topology) {
-    valence_api::perceive_valence(mol, ValenceModel::RdkitLike, Default::default())
-        .expect("valence perceives");
+/// Perceives inferred hydrogen counts, which CIP ranking requires to be known.
+fn perceive_hydrogens(mol: &Topology) -> Perception {
+    let mut perception = Perception::empty(mol);
+    valence_api::perceive_valence(
+        mol,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("valence perceives");
+    perception
 }
 
-fn installed_cip_descriptors(mol: &Topology) -> Vec<(StereoElementId, StereoDescriptor)> {
-    mol.perception()
+fn installed_cip_descriptors(perception: &Perception) -> Vec<(StereoElementId, StereoDescriptor)> {
+    perception
         .cip()
         .into_iter()
         .flat_map(|cip| cip.cip_descriptors())
@@ -56,8 +63,12 @@ fn assigned_descriptors(report: &CipAssignmentReport) -> Vec<StereoDescriptor> {
         .collect()
 }
 
-fn assert_cip_not_stereogenic(mol: &mut Topology, element: StereoElementId) {
-    let report = assign_cip(mol);
+fn assert_cip_not_stereogenic(
+    mol: &Topology,
+    perception: &mut Perception,
+    element: StereoElementId,
+) {
+    let report = assign_cip(mol, perception);
     assert!(report.assigned.is_empty());
     assert_eq!(
         report.skipped,
@@ -67,9 +78,7 @@ fn assert_cip_not_stereogenic(mol: &mut Topology, element: StereoElementId) {
         }]
     );
     assert_eq!(
-        mol.perception()
-            .cip()
-            .and_then(|cip| cip.cip_descriptor(element)),
+        perception.cip().and_then(|cip| cip.cip_descriptor(element)),
         None
     );
 }
@@ -78,17 +87,16 @@ fn assert_cip_not_stereogenic(mol: &mut Topology, element: StereoElementId) {
 fn successful_cip_with_no_assignments_installs_empty_stereo_section() {
     let mut mol = crate::topology::TopologyEditor::new();
     mol.add_atom(carbon()).expect("single carbon");
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert!(mol.perception().cip().is_none());
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert!(perception.cip().is_none());
 
-    let report = assign_cip(&mut mol);
+    let report = assign_cip(&mol, &mut perception);
 
     assert!(report.assigned.is_empty());
     assert!(report.skipped.is_empty());
-    assert!(mol.perception().cip().is_some());
-    assert!(mol
-        .perception()
+    assert!(perception.cip().is_some());
+    assert!(perception
         .cip()
         .expect("installed stereo section")
         .cip_descriptors()
@@ -98,10 +106,10 @@ fn successful_cip_with_no_assignments_installs_empty_stereo_section() {
 
 #[test]
 fn cip_assigns_tetrahedral_descriptors_from_stored_local_stereo() {
-    let mut s_alanine = read_smiles("C[C@@H](C(=O)O)N").expect("alanine parses");
-    perceive(&mut s_alanine).expect("alanine perceives");
+    let s_alanine = read_smiles("C[C@@H](C(=O)O)N").expect("alanine parses");
+    let mut s_alanine_perception = perceive(&s_alanine).expect("alanine perceives");
 
-    let report = assign_cip(&mut s_alanine);
+    let report = assign_cip(&s_alanine, &mut s_alanine_perception);
 
     assert_eq!(
         report.assigned,
@@ -111,17 +119,16 @@ fn cip_assigns_tetrahedral_descriptors_from_stored_local_stereo() {
         }]
     );
     assert_eq!(
-        s_alanine
-            .perception()
+        s_alanine_perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(StereoElementId::new(0))),
         Some(StereoDescriptor::S)
     );
 
-    let mut r_alanine = read_smiles("C[C@H](C(=O)O)N").expect("alanine parses");
-    perceive(&mut r_alanine).expect("alanine perceives");
+    let r_alanine = read_smiles("C[C@H](C(=O)O)N").expect("alanine parses");
+    let mut r_alanine_perception = perceive(&r_alanine).expect("alanine perceives");
 
-    let report = assign_cip(&mut r_alanine);
+    let report = assign_cip(&r_alanine, &mut r_alanine_perception);
 
     assert_eq!(report.assigned[0].descriptor, StereoDescriptor::R);
 }
@@ -146,10 +153,10 @@ kekule
 M  END
 "
         );
-        let mut molecule = read_molfile(&input).expect("wedge molfile parses");
-        perceive(&mut molecule).expect("wedge molfile perceives");
+        let molecule = read_molfile(&input).expect("wedge molfile parses");
+        let mut perception = perceive(&molecule).expect("wedge molfile perceives");
 
-        let report = assign_cip(&mut molecule);
+        let report = assign_cip(&molecule, &mut perception);
 
         assert_eq!(
             report.assigned,
@@ -163,11 +170,11 @@ M  END
 
 #[test]
 fn cip_matches_rdkit_for_molfile_implicit_h_wedge_geometry() {
-    let mut molecule = read_molfile(implicit_h_wedge_geometry_molblock())
+    let molecule = read_molfile(implicit_h_wedge_geometry_molblock())
         .expect("implicit-H wedge molfile parses");
-    perceive(&mut molecule).expect("implicit-H wedge molfile perceives");
+    let mut perception = perceive(&molecule).expect("implicit-H wedge molfile perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         report.assigned,
@@ -200,9 +207,10 @@ fn cip_assigns_axis_descriptors_from_ranked_anchors() {
             StereoDescriptor::P,
         ),
     ] {
-        let (mut mol, stereo) = axis_stereo_graph(left_reference, right_reference, orientation);
+        let (mol, mut perception, stereo) =
+            axis_stereo_graph(left_reference, right_reference, orientation);
 
-        let report = assign_cip(&mut mol);
+        let report = assign_cip(&mol, &mut perception);
 
         assert_eq!(
             report.assigned,
@@ -212,9 +220,7 @@ fn cip_assigns_axis_descriptors_from_ranked_anchors() {
             }]
         );
         assert_eq!(
-            mol.perception()
-                .cip()
-                .and_then(|cip| cip.cip_descriptor(stereo)),
+            perception.cip().and_then(|cip| cip.cip_descriptor(stereo)),
             Some(expected)
         );
     }
@@ -248,9 +254,9 @@ fn cip_skips_axis_with_equivalent_endpoint_ligands_as_nonstereogenic() {
         })))
         .expect("axis stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert_cip_not_stereogenic(&mut mol, stereo);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert_cip_not_stereogenic(&mol, &mut perception, stereo);
 }
 
 #[test]
@@ -265,10 +271,10 @@ fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
     .expect("coordinate axis materialization");
     assert_eq!(materialization_report.created_elements.len(), 1);
 
-    let mut mol = mol.finish().expect("materialized molecule publishes").0;
-    perceive_hydrogens(&mut mol);
+    let mol = mol.finish().expect("materialized molecule publishes").0;
+    let mut perception = perceive_hydrogens(&mol);
 
-    let report = assign_cip(&mut mol);
+    let report = assign_cip(&mol, &mut perception);
 
     assert_eq!(
         report.assigned,
@@ -278,7 +284,7 @@ fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
         }]
     );
     assert_eq!(
-        mol.perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(StereoElementId::new(0))),
         Some(StereoDescriptor::P)
@@ -291,12 +297,12 @@ fn cip_assigns_pseudo_axis_descriptors_for_pseudoasymmetric_endpoint_ordering() 
         (AxisOrientation::CounterClockwise, StereoDescriptor::LowerM),
         (AxisOrientation::Clockwise, StereoDescriptor::LowerP),
     ] {
-        let (mut mol, axis_element) = pseudoasymmetric_axis_graph(orientation);
+        let (mol, mut perception, axis_element) = pseudoasymmetric_axis_graph(orientation);
 
-        assign_cip(&mut mol);
+        assign_cip(&mol, &mut perception);
 
         assert_eq!(
-            mol.perception()
+            perception
                 .cip()
                 .and_then(|cip| cip.cip_descriptor(axis_element)),
             Some(expected)
@@ -325,14 +331,11 @@ fn cip_axis_with_two_enantiomorphic_endpoint_pairs_is_absolute() {
                 orientation: Some(orientation),
             })))
             .expect("axis assertion");
-        let mut molecule = editor.finish().expect("molecule").0;
-        perceive_hydrogens(&mut molecule);
-        assign_cip(&mut molecule);
+        let molecule = editor.finish().expect("molecule").0;
+        let mut perception = perceive_hydrogens(&molecule);
+        assign_cip(&molecule, &mut perception);
         assert_eq!(
-            molecule
-                .perception()
-                .cip()
-                .and_then(|cip| cip.cip_descriptor(element)),
+            perception.cip().and_then(|cip| cip.cip_descriptor(element)),
             Some(expected)
         );
     }
@@ -341,11 +344,12 @@ fn cip_axis_with_two_enantiomorphic_endpoint_pairs_is_absolute() {
 #[test]
 fn cip_default_depth_resolves_a_remote_constitutional_difference() {
     let smiles = format!("F[C@](Cl)({}O){}", "C".repeat(40), "C".repeat(41));
-    let mut molecule = read_smiles(&smiles).expect("long acyclic ligands");
-    perceive(&mut molecule).expect("perceive");
-    let previous = molecule.perception().clone();
+    let molecule = read_smiles(&smiles).expect("long acyclic ligands");
+    let mut perception = perceive(&molecule).expect("perceive");
+    let previous = perception.clone();
     let error = stereo_api::cip::assign_cip_descriptors(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         CipAssignmentOptions::default().with_max_depth(32),
     )
     .expect_err("the distinguishing atom is beyond depth 32");
@@ -356,11 +360,11 @@ fn cip_default_depth_resolves_a_remote_constitutional_difference() {
                 && limit.resource() == crate::failure::Resource::DigraphDepth
                 && limit.limit() == 32
     ));
-    assert_eq!(molecule.perception(), &previous);
+    assert_eq!(perception, previous);
     // Cl > F > oxygen-terminated carbon chain > hydrocarbon chain. The
     // represented orientation gives R, independently checked with RDKit.
     assert_eq!(
-        assign_cip(&mut molecule).assigned,
+        assign_cip(&molecule, &mut perception).assigned,
         vec![CipAssignment {
             element: StereoElementId::new(0),
             descriptor: StereoDescriptor::R,
@@ -371,21 +375,23 @@ fn cip_default_depth_resolves_a_remote_constitutional_difference() {
 #[test]
 fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
     for smiles in ["F[C@](Cl)(CCCO)CCCC", "CCCC[C@@](Cl)(F)CCCO"] {
-        let mut molecule = read_smiles(smiles).expect("shell regression");
-        perceive(&mut molecule).expect("perceive");
-        let expected = assign_cip(&mut molecule);
+        let molecule = read_smiles(smiles).expect("shell regression");
+        let mut perception = perceive(&molecule).expect("perceive");
+        let expected = assign_cip(&molecule, &mut perception);
         assert_eq!(expected.assigned.len(), 1);
         let actual = stereo_api::cip::assign_cip_descriptors(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             CipAssignmentOptions::default()
                 .with_max_depth(32)
                 .with_max_nodes(10),
         )
         .expect("ten ligand nodes suffice to reach the distinguishing oxygen");
         assert_eq!(actual, expected);
-        let previous = molecule.perception().clone();
+        let previous = perception.clone();
         let error = stereo_api::cip::assign_cip_descriptors(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             CipAssignmentOptions::default()
                 .with_max_depth(32)
                 .with_max_nodes(9),
@@ -398,7 +404,7 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
                     && limit.resource() == crate::failure::Resource::DigraphNodes
                     && limit.limit() == 9
         ));
-        assert_eq!(molecule.perception(), &previous);
+        assert_eq!(perception, previous);
     }
 }
 
@@ -413,12 +419,13 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
         TetrahedralOrientation::CounterClockwise,
     );
     let isotopes = read_smiles("N[C@@H]([13CH2]CCC)CCCCO").expect("depth regression");
-    for mut molecule in [isotopes, butyls] {
-        perceive(&mut molecule).expect("perceive");
-        assign_cip(&mut molecule);
-        let previous = molecule.perception().clone();
+    for molecule in [isotopes, butyls] {
+        let mut perception = perceive(&molecule).expect("perceive");
+        assign_cip(&molecule, &mut perception);
+        let previous = perception.clone();
         let error = stereo_api::cip::assign_cip_descriptors(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             CipAssignmentOptions::default().with_max_depth(0),
         )
         .expect_err("a truncated constitutional tie cannot be resolved");
@@ -429,17 +436,17 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
                     && limit.resource() == crate::failure::Resource::DigraphDepth
                     && limit.limit() == 0
         ));
-        assert_eq!(molecule.perception(), &previous);
+        assert_eq!(perception, previous);
     }
 }
 
 #[test]
 fn cip_matches_rdkit_for_molfile_atropisomeric_axis() {
-    let mut molecule =
+    let molecule =
         read_molfile(rdkit_rp6306_atrop_molblock()).expect("RDKit atropisomer fixture parses");
-    perceive(&mut molecule).expect("atropisomer fixture perceives");
+    let mut perception = perceive(&molecule).expect("atropisomer fixture perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         report.assigned,
@@ -449,8 +456,7 @@ fn cip_matches_rdkit_for_molfile_atropisomeric_axis() {
         }]
     );
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(StereoElementId::new(0))),
         Some(StereoDescriptor::P)
@@ -459,11 +465,11 @@ fn cip_matches_rdkit_for_molfile_atropisomeric_axis() {
 
 #[test]
 fn cip_matches_rdkit_for_alternate_molfile_atropisomeric_wedge() {
-    let mut molecule = read_molfile(rdkit_rp6306_atrop3_molblock())
+    let molecule = read_molfile(rdkit_rp6306_atrop3_molblock())
         .expect("RDKit alternate atropisomer fixture parses");
-    perceive(&mut molecule).expect("atropisomer fixture perceives");
+    let mut perception = perceive(&molecule).expect("atropisomer fixture perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         report.assigned,
@@ -476,30 +482,30 @@ fn cip_matches_rdkit_for_alternate_molfile_atropisomeric_wedge() {
 
 #[test]
 fn cip_axis_ranking_is_stable_across_all_carbon_aromatic_source_kekule_variants() {
-    let mut molecule = read_molfile(rdkit_rp6306_atrop4_molblock())
+    let molecule = read_molfile(rdkit_rp6306_atrop4_molblock())
         .expect("fully declared RDKit atropisomer fixture interprets");
-    perceive(&mut molecule).expect("atropisomer fixture perceives");
+    let mut perception = perceive(&molecule).expect("atropisomer fixture perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(assigned_descriptors(&report), vec![StereoDescriptor::P]);
 
-    let mut molecule = read_molfile(rdkit_bms986142_atrop4_molblock())
+    let molecule = read_molfile(rdkit_bms986142_atrop4_molblock())
         .expect("omitted tetrahedral hydrogen interprets");
-    perceive(&mut molecule).expect("BMS atropisomer perceives");
+    let mut perception = perceive(&molecule).expect("BMS atropisomer perceives");
     assert_eq!(
-        assigned_descriptors(&assign_cip(&mut molecule)),
+        assigned_descriptors(&assign_cip(&molecule, &mut perception)),
         vec![StereoDescriptor::S, StereoDescriptor::P]
     );
 }
 
 #[test]
 fn cip_axis_ranking_preserves_heteromancude_source_kekule_guardrail() {
-    let mut molecule = read_molfile(rdkit_jdq443_atrop1_molblock())
+    let molecule = read_molfile(rdkit_jdq443_atrop1_molblock())
         .expect("RDKit JDQ443 atropisomer fixture parses");
-    perceive(&mut molecule).expect("JDQ443 atropisomer fixture perceives");
+    let mut perception = perceive(&molecule).expect("JDQ443 atropisomer fixture perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         report.assigned,
@@ -526,9 +532,12 @@ fn molfile_interpretation_preserves_atrop_fixtures_with_omitted_hydrogens() {
             [StereoDescriptor::R, StereoDescriptor::M],
         ),
     ] {
-        let mut molecule = read_molfile(fixture).expect("source hydrogen interprets");
-        perceive(&mut molecule).expect("atropisomer perceives");
-        assert_eq!(assigned_descriptors(&assign_cip(&mut molecule)), expected);
+        let molecule = read_molfile(fixture).expect("source hydrogen interprets");
+        let mut perception = perceive(&molecule).expect("atropisomer perceives");
+        assert_eq!(
+            assigned_descriptors(&assign_cip(&molecule, &mut perception)),
+            expected
+        );
     }
 }
 
@@ -541,11 +550,10 @@ fn cip_matches_rdkit_for_ring_internal_molfile_atropisomeric_axis() {
         ),
         (rdkit_macrocycle8_ortho_hash_molblock(), StereoDescriptor::P),
     ] {
-        let mut molecule =
-            read_molfile(fixture).expect("RDKit macrocycle atropisomer fixture parses");
-        perceive(&mut molecule).expect("macrocycle atropisomer fixture perceives");
+        let molecule = read_molfile(fixture).expect("RDKit macrocycle atropisomer fixture parses");
+        let mut perception = perceive(&molecule).expect("macrocycle atropisomer fixture perceives");
 
-        let report = assign_cip(&mut molecule);
+        let report = assign_cip(&molecule, &mut perception);
 
         assert_eq!(report.assigned.len(), 1);
         assert_eq!(report.assigned[0].descriptor, expected);
@@ -554,10 +562,10 @@ fn cip_matches_rdkit_for_ring_internal_molfile_atropisomeric_axis() {
 
 #[test]
 fn cip_matches_rdkit_for_pubchem_start_atom_bracket_h_tetrahedral_centers() {
-    let mut molecule = read_smiles("[C@@H]([C@H](C(=O)O)O)(C(=O)O)O").expect("tartrate parses");
-    perceive(&mut molecule).expect("tartrate perceives");
+    let molecule = read_smiles("[C@@H]([C@H](C(=O)O)O)(C(=O)O)O").expect("tartrate parses");
+    let mut perception = perceive(&molecule).expect("tartrate perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -575,7 +583,7 @@ fn axis_stereo_graph(
     left_reference: AxisReference,
     right_reference: AxisReference,
     orientation: AxisOrientation,
-) -> (Topology, StereoElementId) {
+) -> (Topology, Perception, StereoElementId) {
     let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -615,18 +623,18 @@ fn axis_stereo_graph(
             orientation: Some(orientation),
         })))
         .expect("axis stereo element");
-    let mut mol = mol.finish().expect("connected axis fixture").0;
-    perceive_hydrogens(&mut mol);
-    (mol, stereo)
+    let mol = mol.finish().expect("connected axis fixture").0;
+    let perception = perceive_hydrogens(&mol);
+    (mol, perception, stereo)
 }
 
 #[test]
 fn cip_matches_rdkit_for_smiles_ring_digit_tetrahedral_order() {
-    let mut molecule = read_smiles("CC(C)C[C@@H]1CN2CCC3=CC(=C(C=C3C2CC1=O)OC)O[11CH3]")
+    let molecule = read_smiles("CC(C)C[C@@H]1CN2CCC3=CC(=C(C=C3C2CC1=O)OC)O[11CH3]")
         .expect("ring chiral molecule parses");
-    perceive(&mut molecule).expect("ring chiral molecule perceives");
+    let mut perception = perceive(&molecule).expect("ring chiral molecule perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         report.assigned,
@@ -639,12 +647,11 @@ fn cip_matches_rdkit_for_smiles_ring_digit_tetrahedral_order() {
 
 #[test]
 fn cip_matches_rdkit_for_branch_preserving_sugar_ligand_ranking() {
-    let mut molecule =
-        read_smiles("C1=C2C(=NC=N1)N(C=N2)[C@H]3[C@@H]([C@@H]([C@H](O3)COP(=O)(O)O)O)O")
-            .expect("nucleotide sugar parses");
-    perceive(&mut molecule).expect("nucleotide sugar perceives");
+    let molecule = read_smiles("C1=C2C(=NC=N1)N(C=N2)[C@H]3[C@@H]([C@@H]([C@H](O3)COP(=O)(O)O)O)O")
+        .expect("nucleotide sugar parses");
+    let mut perception = perceive(&molecule).expect("nucleotide sugar perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -659,12 +666,12 @@ fn cip_matches_rdkit_for_branch_preserving_sugar_ligand_ranking() {
 
 #[test]
 fn cip_matches_rdkit_for_fused_ring_paired_breadth_first_ranking() {
-    let mut molecule =
+    let molecule =
         read_smiles("CC(=O)OC[C@]1([C@@H](CC[C@@]2(C1C[C@@H]([C@]34[C@H]2CC[C@@H](C3)C(=C)C4)OC(=O)C5=CC=C(C=C5)OC)C)OC(=O)C6=CC=C(C=C6)OC)C")
             .expect("polycycle parses");
-    perceive(&mut molecule).expect("polycycle perceives");
+    let mut perception = perceive(&molecule).expect("polycycle perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -682,11 +689,11 @@ fn cip_matches_rdkit_for_fused_ring_paired_breadth_first_ranking() {
 
 #[test]
 fn cip_matches_rdkit_for_polyene_directional_double_bonds() {
-    let mut molecule =
+    let molecule =
         read_smiles("CC1=C(C(CCC1)(C)C)/C=C/C(=C/C=C/C(C)C=C)/C").expect("polyene parses");
-    perceive(&mut molecule).expect("polyene perceives");
+    let mut perception = perceive(&molecule).expect("polyene perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -700,18 +707,18 @@ fn cip_matches_rdkit_for_polyene_directional_double_bonds() {
 
 #[test]
 fn cip_skips_small_ring_double_bond_stereo_but_assigns_cyclooctene() {
-    let mut cyclohexene = read_smiles("C1C=CCCC1").expect("cyclohexene parses");
-    perceive(&mut cyclohexene).expect("cyclohexene perceives");
+    let cyclohexene = read_smiles("C1C=CCCC1").expect("cyclohexene parses");
+    let mut cyclohexene_perception = perceive(&cyclohexene).expect("cyclohexene perceives");
     assert!(cyclohexene
         .stereo_elements()
         .all(|(_, element)| !matches!(element.kind, StereoElementKind::DoubleBond(_))));
 
-    let cip_report = assign_cip(&mut cyclohexene);
+    let cip_report = assign_cip(&cyclohexene, &mut cyclohexene_perception);
     assert!(cip_report.assigned.is_empty());
 
-    let mut cyclooctene = read_smiles(r"C1/C=C\CCCCC1").expect("marked cyclooctene parses");
-    perceive(&mut cyclooctene).expect("marked cyclooctene perceives");
-    let cip_report = assign_cip(&mut cyclooctene);
+    let cyclooctene = read_smiles(r"C1/C=C\CCCCC1").expect("marked cyclooctene parses");
+    let mut cyclooctene_perception = perceive(&cyclooctene).expect("marked cyclooctene perceives");
+    let cip_report = assign_cip(&cyclooctene, &mut cyclooctene_perception);
 
     assert_eq!(assigned_descriptors(&cip_report), vec![StereoDescriptor::Z]);
 }
@@ -748,9 +755,9 @@ fn cip_labels_explicitly_asserted_small_ring_double_bond() {
         )))
         .expect("double-bond stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    let report = assign_cip(&mut mol);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    let report = assign_cip(&mol, &mut perception);
     assert_eq!(
         report.assigned,
         vec![CipAssignment {
@@ -776,7 +783,7 @@ fn cip_labels_asserted_ring_bonds_independently_of_candidate_perception() {
             (DoubleBondOrientation::Opposite, StereoDescriptor::E),
         ] {
             let mut molecule = read_smiles(smiles).expect("ring molecule parses");
-            perceive(&mut molecule).expect("ring molecule perceives");
+            let mut perception = perceive(&molecule).expect("ring molecule perceives");
             let (bond, left, right) = molecule
                 .bonds()
                 .find_map(|(id, bond)| {
@@ -807,7 +814,7 @@ fn cip_labels_asserted_ring_bonds_independently_of_candidate_perception() {
                     )))
                     .expect("explicit bond assertion")
             });
-            let report = assign_cip(&mut molecule);
+            let report = assign_cip(&molecule, &mut perception);
             assert_eq!(
                 report.assigned,
                 vec![CipAssignment {
@@ -857,21 +864,21 @@ fn cip_skips_double_bond_with_equivalent_endpoint_ligands_as_nonstereogenic() {
         )))
         .expect("double-bond stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert_cip_not_stereogenic(&mut mol, stereo);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert_cip_not_stereogenic(&mol, &mut perception, stereo);
 }
 
 #[test]
 fn cip_skips_endocyclic_kekule_bond_stereo_after_ring_perception() {
-    let mut molecule =
+    let molecule =
         read_smiles("CC\\1=C(/C/2=C/C3=C(C(=C(N3)/C=C\\4/[C@@](C(=C(N4)/C=C\\5/[C@@](C(=C(N5)/C=C1\\N2)O)(C)CC(=O)O)O)(C)CC(=O)O)C)CCC(=O)O)CCC(=O)O")
             .expect("CID 445170 parses");
-    perceive(&mut molecule).expect("CID 445170 perceives");
+    let mut perception = perceive(&molecule).expect("CID 445170 perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let bond_descriptors = double_bond_descriptor_map(&molecule);
+    let bond_descriptors = double_bond_descriptor_map(&molecule, &perception);
     assert_eq!(
         bond_descriptors,
         vec![
@@ -885,12 +892,12 @@ fn cip_skips_endocyclic_kekule_bond_stereo_after_ring_perception() {
 
 #[test]
 fn cip_matches_rdkit_for_large_fused_ring_with_many_centers() {
-    let mut molecule =
+    let molecule =
         read_smiles("CN1CC[C@@]23[C@H]4[C@H]1CC5=C2C(=C(C=C5)OC)O[C@@H]3[C@]6(C4)C(=O)C7=C8N6CCC9=C8C(=C(C=C9)OC)OC1=C7C=CC(=C1O)OC")
             .expect("fused ring parses");
-    perceive(&mut molecule).expect("fused ring perceives");
+    let mut perception = perceive(&molecule).expect("fused ring perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -906,10 +913,10 @@ fn cip_matches_rdkit_for_large_fused_ring_with_many_centers() {
 
 #[test]
 fn cip_assigns_double_bond_descriptors_from_ranked_carriers() {
-    let mut together = read_smiles("C(=C\\F)\\F").expect("alkene parses");
-    perceive(&mut together).expect("alkene perceives");
+    let together = read_smiles("C(=C\\F)\\F").expect("alkene parses");
+    let mut together_perception = perceive(&together).expect("alkene perceives");
 
-    let report = assign_cip(&mut together);
+    let report = assign_cip(&together, &mut together_perception);
 
     assert_eq!(
         report.assigned,
@@ -919,10 +926,10 @@ fn cip_assigns_double_bond_descriptors_from_ranked_carriers() {
         }]
     );
 
-    let mut opposite = read_smiles("C(=C/F)\\F").expect("alkene parses");
-    perceive(&mut opposite).expect("alkene perceives");
+    let opposite = read_smiles("C(=C/F)\\F").expect("alkene parses");
+    let mut opposite_perception = perceive(&opposite).expect("alkene perceives");
 
-    let report = assign_cip(&mut opposite);
+    let report = assign_cip(&opposite, &mut opposite_perception);
 
     assert_eq!(report.assigned[0].descriptor, StereoDescriptor::E);
 }
@@ -933,12 +940,13 @@ fn cip_assigns_sequence_descriptors_for_pseudoasymmetric_double_bond_endpoints()
         (DoubleBondOrientation::Together, StereoDescriptor::SeqCis),
         (DoubleBondOrientation::Opposite, StereoDescriptor::SeqTrans),
     ] {
-        let (mut mol, double_bond_element) = pseudoasymmetric_double_bond_graph(orientation);
+        let (mol, mut perception, double_bond_element) =
+            pseudoasymmetric_double_bond_graph(orientation);
 
-        assign_cip(&mut mol);
+        assign_cip(&mol, &mut perception);
 
         assert_eq!(
-            mol.perception()
+            perception
                 .cip()
                 .and_then(|cip| cip.cip_descriptor(double_bond_element)),
             Some(expected)
@@ -948,13 +956,13 @@ fn cip_assigns_sequence_descriptors_for_pseudoasymmetric_double_bond_endpoints()
 
 #[test]
 fn cip_uses_rule3_embedded_e_z_descriptors_to_order_ligands() {
-    let mut molecule = read_smiles("Br[C@H](/C=C/F)/C=C\\F").expect("Rule 3 alkene pair parses");
-    perceive(&mut molecule).expect("Rule 3 alkene pair perceives");
+    let molecule = read_smiles("Br[C@H](/C=C/F)/C=C\\F").expect("Rule 3 alkene pair parses");
+    let mut perception = perceive(&molecule).expect("Rule 3 alkene pair perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let atom_descriptors = tetrahedral_descriptor_map(&molecule);
-    let bond_descriptors = double_bond_descriptor_map(&molecule);
+    let atom_descriptors = tetrahedral_descriptor_map(&molecule, &perception);
+    let bond_descriptors = double_bond_descriptor_map(&molecule, &perception);
 
     assert_eq!(atom_descriptors, vec![(1, StereoDescriptor::R)]);
     assert_eq!(
@@ -965,7 +973,7 @@ fn cip_uses_rule3_embedded_e_z_descriptors_to_order_ligands() {
 
 fn pseudoasymmetric_double_bond_graph(
     orientation: DoubleBondOrientation,
-) -> (Topology, StereoElementId) {
+) -> (Topology, Perception, StereoElementId) {
     let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -998,12 +1006,14 @@ fn pseudoasymmetric_double_bond_graph(
         )))
         .expect("double-bond stereo element");
 
-    let mut mol = mol.finish().expect("connected double-bond fixture").0;
-    perceive_hydrogens(&mut mol);
-    (mol, double_bond_element)
+    let mol = mol.finish().expect("connected double-bond fixture").0;
+    let perception = perceive_hydrogens(&mol);
+    (mol, perception, double_bond_element)
 }
 
-fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Topology, StereoElementId) {
+fn pseudoasymmetric_axis_graph(
+    orientation: AxisOrientation,
+) -> (Topology, Perception, StereoElementId) {
     let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -1029,9 +1039,9 @@ fn pseudoasymmetric_axis_graph(orientation: AxisOrientation) -> (Topology, Stere
         })))
         .expect("axis stereo element");
 
-    let mut mol = mol.finish().expect("connected axis fixture").0;
-    perceive_hydrogens(&mut mol);
-    (mol, axis_element)
+    let mol = mol.finish().expect("connected axis fixture").0;
+    let perception = perceive_hydrogens(&mol);
+    (mol, perception, axis_element)
 }
 
 fn add_enantiomorphic_tetrahedral_carriers(
@@ -1174,28 +1184,28 @@ fn cip_assigns_pseudoasymmetric_lowercase_descriptor_from_enantiomorphic_ligands
         )))
         .expect("parent pseudoasymmetric stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    mol.set_inferred_hydrogens(center, 0);
-    mol.set_inferred_hydrogens(child_r, 1);
-    mol.set_inferred_hydrogens(child_s, 1);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    perception.set_inferred_hydrogens(center, 0);
+    perception.set_inferred_hydrogens(child_r, 1);
+    perception.set_inferred_hydrogens(child_s, 1);
 
-    assign_cip(&mut mol);
+    assign_cip(&mol, &mut perception);
 
     assert_eq!(
-        mol.perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(child_r_element)),
         Some(StereoDescriptor::R)
     );
     assert_eq!(
-        mol.perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(child_s_element)),
         Some(StereoDescriptor::S)
     );
     assert_eq!(
-        mol.perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(parent_element)),
         Some(StereoDescriptor::LowerR)
@@ -1204,14 +1214,14 @@ fn cip_assigns_pseudoasymmetric_lowercase_descriptor_from_enantiomorphic_ligands
 
 #[test]
 fn cip_bootstraps_coupled_pseudoasymmetric_tetrahedral_centers() {
-    let mut molecule = read_smiles("CC1=NC(=NN1)[C@@H]2CC[C@H](CC2)NC3CCC3CC(C)C")
+    let molecule = read_smiles("CC1=NC(=NN1)[C@@H]2CC[C@H](CC2)NC3CCC3CC(C)C")
         .expect("para-stereo scaffold parses");
-    perceive(&mut molecule).expect("para-stereo scaffold perceives");
+    let mut perception = perceive(&molecule).expect("para-stereo scaffold perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(report.assigned.len(), 2);
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![(6, StereoDescriptor::LowerR), (9, StereoDescriptor::LowerR)]
@@ -1238,25 +1248,27 @@ fn cip_matches_rdkit_for_para_stereochemistry_with_directional_double_bonds() {
             ],
         ),
     ] {
-        let mut molecule = read_smiles(smiles).expect("RDKit para-stereochemistry scaffold parses");
-        perceive(&mut molecule).expect("RDKit para-stereochemistry scaffold perceives");
+        let molecule = read_smiles(smiles).expect("RDKit para-stereochemistry scaffold parses");
+        let mut perception =
+            perceive(&molecule).expect("RDKit para-stereochemistry scaffold perceives");
 
-        assign_cip(&mut molecule);
+        assign_cip(&molecule, &mut perception);
 
-        assert_eq!(tetrahedral_descriptor_map(&molecule), expected);
+        assert_eq!(tetrahedral_descriptor_map(&molecule, &perception), expected);
     }
 }
 
 #[test]
 fn cip_matches_rdkit_for_auxiliary_stereochemistry_beyond_initial_expansion() {
-    let mut molecule = read_smiles("CC[C@H](C)CCCCC[C@H]1CC[C@@H](C)CC1")
+    let molecule = read_smiles("CC[C@H](C)CCCCC[C@H]1CC[C@@H](C)CC1")
         .expect("RDKit auxiliary para-stereochemistry scaffold parses");
-    perceive(&mut molecule).expect("RDKit auxiliary para-stereochemistry scaffold perceives");
+    let mut perception =
+        perceive(&molecule).expect("RDKit auxiliary para-stereochemistry scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
     assert_eq!(
-        tetrahedral_descriptor_map(&molecule),
+        tetrahedral_descriptor_map(&molecule, &perception),
         vec![
             (2, StereoDescriptor::S),
             (9, StereoDescriptor::LowerS),
@@ -1281,24 +1293,24 @@ fn cip_matches_rdkit_for_cyclohexane_pseudo_symmetry_examples() {
             vec![(3, StereoDescriptor::LowerR), (6, StereoDescriptor::LowerR)],
         ),
     ] {
-        let mut molecule = read_smiles(smiles).expect("RDKit pseudo-symmetry scaffold parses");
-        perceive(&mut molecule).expect("RDKit pseudo-symmetry scaffold perceives");
+        let molecule = read_smiles(smiles).expect("RDKit pseudo-symmetry scaffold parses");
+        let mut perception = perceive(&molecule).expect("RDKit pseudo-symmetry scaffold perceives");
 
-        assign_cip(&mut molecule);
+        assign_cip(&molecule, &mut perception);
 
-        assert_eq!(tetrahedral_descriptor_map(&molecule), expected);
+        assert_eq!(tetrahedral_descriptor_map(&molecule, &perception), expected);
     }
 }
 
 #[test]
 fn cip_preserves_absolute_centers_next_to_pseudoasymmetric_ring_center() {
-    let mut molecule = read_smiles("CCOC=1C=CC(=CC1OCC)C(C)N[C@H]2CC[C@]3(C[C@H]3C#N)CC2")
+    let molecule = read_smiles("CCOC=1C=CC(=CC1OCC)C(C)N[C@H]2CC[C@]3(C[C@H]3C#N)CC2")
         .expect("mixed absolute and pseudoasymmetric scaffold parses");
-    perceive(&mut molecule).expect("mixed scaffold perceives");
+    let mut perception = perceive(&molecule).expect("mixed scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1311,13 +1323,13 @@ fn cip_preserves_absolute_centers_next_to_pseudoasymmetric_ring_center() {
 
 #[test]
 fn cip_bootstraps_coupled_pseudoasymmetric_fused_ring_centers() {
-    let mut molecule = read_smiles("O=S(=O)(N[C@H]1C[C@H](C1)C2=NN=C3CCCCCN23)C4CC54CCC5")
+    let molecule = read_smiles("O=S(=O)(N[C@H]1C[C@H](C1)C2=NN=C3CCCCCN23)C4CC54CCC5")
         .expect("fused para-stereo scaffold parses");
-    perceive(&mut molecule).expect("fused para-stereo scaffold perceives");
+    let mut perception = perceive(&molecule).expect("fused para-stereo scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![(4, StereoDescriptor::LowerS), (6, StereoDescriptor::LowerS)]
@@ -1326,14 +1338,13 @@ fn cip_bootstraps_coupled_pseudoasymmetric_fused_ring_centers() {
 
 #[test]
 fn cip_bootstraps_coupled_pseudoasymmetric_cyclopentane_centers() {
-    let mut molecule =
-        read_smiles("CC=1N=CC(=CN1)C(=O)N[C@@H]2C[C@H](CNC(=O)C=3C=NC(=NC3)C(F)(F)F)C2")
-            .expect("cyclopentane para-stereo scaffold parses");
-    perceive(&mut molecule).expect("cyclopentane para-stereo scaffold perceives");
+    let molecule = read_smiles("CC=1N=CC(=CN1)C(=O)N[C@@H]2C[C@H](CNC(=O)C=3C=NC(=NC3)C(F)(F)F)C2")
+        .expect("cyclopentane para-stereo scaffold parses");
+    let mut perception = perceive(&molecule).expect("cyclopentane para-stereo scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1345,14 +1356,13 @@ fn cip_bootstraps_coupled_pseudoasymmetric_cyclopentane_centers() {
 
 #[test]
 fn cip_marks_middle_center_pseudoasymmetric_in_fused_three_center_system() {
-    let mut molecule =
-        read_smiles("CCC1(CCOCC1)C(=O)N2C[C@H]3[C@H](NC(=O)C4=CN(C)C(=O)C=N4)[C@H]3C2")
-            .expect("three-center fused scaffold parses");
-    perceive(&mut molecule).expect("three-center fused scaffold perceives");
+    let molecule = read_smiles("CCC1(CCOCC1)C(=O)N2C[C@H]3[C@H](NC(=O)C4=CN(C)C(=O)C=N4)[C@H]3C2")
+        .expect("three-center fused scaffold parses");
+    let mut perception = perceive(&molecule).expect("three-center fused scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1365,14 +1375,14 @@ fn cip_marks_middle_center_pseudoasymmetric_in_fused_three_center_system() {
 
 #[test]
 fn cip_bootstraps_enamine_coupled_cyclobutane_pseudoasymmetric_centers() {
-    let mut molecule =
+    let molecule =
         read_smiles("O=C(CCC(=O)N1CCC(=N1)C=2C=CC=CC2)N[C@@H]3C[C@H](C3)C4=CC=CC(=C4)C=5N=NNN5")
             .expect("Enamine coupled pseudoasymmetric scaffold parses");
-    perceive(&mut molecule).expect("Enamine coupled scaffold perceives");
+    let mut perception = perceive(&molecule).expect("Enamine coupled scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1384,14 +1394,13 @@ fn cip_bootstraps_enamine_coupled_cyclobutane_pseudoasymmetric_centers() {
 
 #[test]
 fn cip_matches_rdkit_for_enamine_quaternary_ring_center() {
-    let mut molecule =
-        read_smiles("C[C@]1(O)C[C@H](C1)C(=O)N2CC[C@H](CCNC(=O)C[C@@H]3CCCC[C@H]3O)C2")
-            .expect("Enamine quaternary ring-center scaffold parses");
-    perceive(&mut molecule).expect("Enamine quaternary scaffold perceives");
+    let molecule = read_smiles("C[C@]1(O)C[C@H](C1)C(=O)N2CC[C@H](CCNC(=O)C[C@@H]3CCCC[C@H]3O)C2")
+        .expect("Enamine quaternary ring-center scaffold parses");
+    let mut perception = perceive(&molecule).expect("Enamine quaternary scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1406,13 +1415,14 @@ fn cip_matches_rdkit_for_enamine_quaternary_ring_center() {
 
 #[test]
 fn cip_matches_rdkit_for_enamine_fused_three_center_pseudoasymmetry() {
-    let mut molecule = read_smiles("CC1=CSC=C1C(=O)N2C[C@H]3[C@H](CNC(=O)CN4CCC(C)CC4)[C@H]3C2")
+    let molecule = read_smiles("CC1=CSC=C1C(=O)N2C[C@H]3[C@H](CNC(=O)CN4CCC(C)CC4)[C@H]3C2")
         .expect("Enamine fused three-center scaffold parses");
-    perceive(&mut molecule).expect("Enamine fused three-center scaffold perceives");
+    let mut perception =
+        perceive(&molecule).expect("Enamine fused three-center scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1425,14 +1435,15 @@ fn cip_matches_rdkit_for_enamine_fused_three_center_pseudoasymmetry() {
 
 #[test]
 fn cip_matches_rdkit_for_enamine_fused_ring_dual_pseudoasymmetry() {
-    let mut molecule =
+    let molecule =
         read_smiles("CC(C)(C)C(=O)N[C@H]1C[C@H]2C[C@H](C[C@H]2C1)NC(=O)C=3C=CC=CC3N4C=NC=N4")
             .expect("Enamine fused-ring dual pseudoasymmetric scaffold parses");
-    perceive(&mut molecule).expect("Enamine fused-ring dual pseudoasymmetric scaffold perceives");
+    let mut perception =
+        perceive(&molecule).expect("Enamine fused-ring dual pseudoasymmetric scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1446,13 +1457,14 @@ fn cip_matches_rdkit_for_enamine_fused_ring_dual_pseudoasymmetry() {
 
 #[test]
 fn cip_matches_rdkit_for_enamine_spiro_fused_pseudoasymmetry() {
-    let mut molecule = read_smiles("O=C(NS(=O)(=O)C=1C=NN(C1)C=2C=CC=CC2F)[C@@]34CCC[C@H]4CCC3")
+    let molecule = read_smiles("O=C(NS(=O)(=O)C=1C=NN(C1)C=2C=CC=CC2F)[C@@]34CCC[C@H]4CCC3")
         .expect("Enamine spiro-fused pseudoasymmetric scaffold parses");
-    perceive(&mut molecule).expect("Enamine spiro-fused pseudoasymmetric scaffold perceives");
+    let mut perception =
+        perceive(&molecule).expect("Enamine spiro-fused pseudoasymmetric scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(
         descriptors,
         vec![
@@ -1464,15 +1476,15 @@ fn cip_matches_rdkit_for_enamine_spiro_fused_pseudoasymmetry() {
 
 #[test]
 fn cip_matches_rdkit_for_enamine_absolute_center_in_coupled_bicycle() {
-    let mut molecule = read_smiles("CN1N=CN=C1C=2C=CC(=CC2)C(=O)N3[C@H](C(=O)O)[C@@H]4CC[C@H]3CC4")
+    let molecule = read_smiles("CN1N=CN=C1C=2C=CC(=CC2)C(=O)N3[C@H](C(=O)O)[C@@H]4CC[C@H]3CC4")
         .expect("Enamine coupled bicyclic scaffold parses");
-    perceive(&mut molecule).expect("Enamine coupled bicyclic scaffold perceives");
+    let mut perception = perceive(&molecule).expect("Enamine coupled bicyclic scaffold perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
     // RDKit also labels the bridgeheads 19 R and 22 R. The center fixes
     // them, so they are no stereocenters and interpretation drops their marks.
-    let descriptors = tetrahedral_descriptor_map(&molecule);
+    let descriptors = tetrahedral_descriptor_map(&molecule, &perception);
     assert_eq!(descriptors, vec![(15, StereoDescriptor::S)]);
 }
 
@@ -1513,11 +1525,11 @@ fn cip_applies_recursive_rule1a_before_isotope_priority() {
         )))
         .expect("stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    mol.set_inferred_hydrogens(center, 1);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    perception.set_inferred_hydrogens(center, 1);
 
-    let report = assign_cip(&mut mol);
+    let report = assign_cip(&mol, &mut perception);
 
     assert_eq!(
         report.assigned,
@@ -1530,12 +1542,12 @@ fn cip_applies_recursive_rule1a_before_isotope_priority() {
 
 #[test]
 fn cip_matches_rdkit_for_pubchem_73056_recursive_rule_ordering() {
-    let mut molecule =
+    let molecule =
         read_smiles("CC1=C(C(=O)O[C@@H](C1)[C@@H](C)[C@H]2CC[C@@H]3[C@@]2(CC[C@H]4[C@H]3C[C@@H]5[C@]6([C@@]4(C(=O)C=C[C@@H]6OC(=O)C)C)O5)C)COC(=O)C")
             .expect("CID 73056 parses");
-    perceive(&mut molecule).expect("CID 73056 perceives");
+    let mut perception = perceive(&molecule).expect("CID 73056 perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -1557,11 +1569,11 @@ fn cip_matches_rdkit_for_pubchem_73056_recursive_rule_ordering() {
 
 #[test]
 fn cip_matches_rdkit_for_pubchem_134556_recursive_rule_ordering() {
-    let mut molecule = read_smiles("CC1=CN(C(=O)NC1=O)[C@H]2C[C@@H]([C@H](O2)[14CH2]O)O")
+    let molecule = read_smiles("CC1=CN(C(=O)NC1=O)[C@H]2C[C@@H]([C@H](O2)[14CH2]O)O")
         .expect("CID 134556 parses");
-    perceive(&mut molecule).expect("CID 134556 perceives");
+    let mut perception = perceive(&molecule).expect("CID 134556 perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -1575,12 +1587,11 @@ fn cip_matches_rdkit_for_pubchem_134556_recursive_rule_ordering() {
 
 #[test]
 fn cip_matches_rdkit_for_pubchem_246236_phosphorus_centers() {
-    let mut molecule =
-        read_smiles("C1COCCN1[P@]2(=NP(=N[P@@](=NP(=N2)(Cl)Cl)(N3CCOCC3)Cl)(Cl)Cl)Cl")
-            .expect("CID 246236 parses");
-    perceive(&mut molecule).expect("CID 246236 perceives");
+    let molecule = read_smiles("C1COCCN1[P@]2(=NP(=N[P@@](=NP(=N2)(Cl)Cl)(N3CCOCC3)Cl)(Cl)Cl)Cl")
+        .expect("CID 246236 parses");
+    let mut perception = perceive(&molecule).expect("CID 246236 perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -1590,23 +1601,23 @@ fn cip_matches_rdkit_for_pubchem_246236_phosphorus_centers() {
 
 #[test]
 fn cip_matches_rdkit_for_pubchem_359164_sulfur_lone_pair() {
-    let mut molecule =
+    let molecule =
         read_smiles("C1=CC=C(C=C1)N=NC2=CC3=C(C=C2)S[S@@](=O)N3").expect("CID 359164 parses");
-    perceive(&mut molecule).expect("CID 359164 perceives");
+    let mut perception = perceive(&molecule).expect("CID 359164 perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(assigned_descriptors(&report), vec![StereoDescriptor::R]);
 }
 
 #[test]
 fn cip_matches_rdkit_for_pubchem_444295_with_spectators_interpreted_separately() {
-    let mut molecule =
+    let molecule =
         read_smiles_component("C1=NC(=C2C(=N1)N(C=N2)[C@H]3[C@@H]([C@@H]([C@H](O3)COP(=O)(O)OP(=O)(O)OP(=O)(O)OP(=O)(O)OP(=O)(O)O)O)O)N.[NH2-].[NH2-].[NH2-].[NH2-].[NH2-].[OH3+].[OH3+].O.[Ac].[Ac].[Ac].[Ac].[Ac].[Ac].[Ac].[Ac].[Ac].[Ac]", 0)
             .expect("CID 444295 parses");
-    perceive(&mut molecule).expect("CID 444295 perceives");
+    let mut perception = perceive(&molecule).expect("CID 444295 perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -1621,12 +1632,12 @@ fn cip_matches_rdkit_for_pubchem_444295_with_spectators_interpreted_separately()
 
 #[test]
 fn cip_matches_rdkit_for_pubchem_446291_with_unsupported_spectator_interpreted_separately() {
-    let mut molecule =
+    let molecule =
         read_smiles_component("CCCCCCCCCCCCC(=O)CSCCNC(=O)CCNC(=O)[C@H](C(C)(C)COP(=O)(O)OP(=O)(O)OC[C@@H]1[C@H]([C@H]([C@@H](O1)N2C=NC3=C(N=CN=C32)N)O)OP(=O)(O)O)O.[Cf]", 0)
             .expect("CID 446291 parses");
-    perceive(&mut molecule).expect("CID 446291 perceives");
+    let mut perception = perceive(&molecule).expect("CID 446291 perceives");
 
-    let report = assign_cip(&mut molecule);
+    let report = assign_cip(&molecule, &mut perception);
 
     assert_eq!(
         assigned_descriptors(&report),
@@ -1642,14 +1653,14 @@ fn cip_matches_rdkit_for_pubchem_446291_with_unsupported_spectator_interpreted_s
 
 #[test]
 fn cip_skips_endocyclic_hetero_double_bond_stereo() {
-    let mut molecule =
+    let molecule =
         read_smiles("C/C/1=C/2\\[C@@]([C@@H](/C(=C/C3=N/C(=C(\\C4=N[C@H]([C@@H]([C@@]4(C)CCC(=O)O)CC(=O)O)[C@]5([C@@]([C@@H](C1=N5)CCC(=O)O)(C)CC(=O)O)C)/C)/[C@@H](C3(C)C)CCC(=O)O)/N2)CCC(=O)O)(C)CC(=O)O")
             .expect("CID 446180 parses");
-    perceive(&mut molecule).expect("CID 446180 perceives");
+    let mut perception = perceive(&molecule).expect("CID 446180 perceives");
 
-    assign_cip(&mut molecule);
+    assign_cip(&molecule, &mut perception);
 
-    let bond_descriptors = double_bond_descriptor_map(&molecule);
+    let bond_descriptors = double_bond_descriptor_map(&molecule, &perception);
     assert_eq!(
         bond_descriptors,
         vec![
@@ -1691,9 +1702,9 @@ fn cip_skips_equivalent_ligands_as_nonstereogenic() {
         )))
         .expect("stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert_cip_not_stereogenic(&mut mol, stereo);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert_cip_not_stereogenic(&mol, &mut perception, stereo);
 }
 
 #[test]
@@ -1739,9 +1750,9 @@ fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
         )))
         .expect("stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert_cip_not_stereogenic(&mut mol, stereo);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert_cip_not_stereogenic(&mol, &mut perception, stereo);
 }
 
 #[test]
@@ -1787,9 +1798,9 @@ fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() 
         )))
         .expect("double-bond stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert_cip_not_stereogenic(&mut mol, stereo);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert_cip_not_stereogenic(&mol, &mut perception, stereo);
 }
 
 #[test]
@@ -1828,9 +1839,9 @@ fn cip_skips_large_complete_equivalent_axis_endpoint_as_nonstereogenic() {
         })))
         .expect("axis stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert_cip_not_stereogenic(&mut mol, stereo);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert_cip_not_stereogenic(&mol, &mut perception, stereo);
 }
 
 fn add_carbon_chain(mol: &mut TopologyEditor, start: AtomIndex, length: usize) {
@@ -1884,9 +1895,9 @@ fn cip_skips_equivalent_ring_ligands_as_nonstereogenic() {
         )))
         .expect("stereo element");
 
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    assert_cip_not_stereogenic(&mut mol, stereo);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    assert_cip_not_stereogenic(&mol, &mut perception, stereo);
 }
 
 #[test]
@@ -1899,7 +1910,7 @@ fn cip_requires_known_implicit_hydrogen_counts() {
         ("C[C@@H](O)[CH3]", vec![0, 2]),
         ("[CH3][C@@H]([OH])[CH3]", vec![]),
     ] {
-        let mut molecule = read_smiles_asserting(
+        let molecule = read_smiles_asserting(
             &source.replace("@@", ""),
             1,
             [
@@ -1911,9 +1922,14 @@ fn cip_requires_known_implicit_hydrogen_counts() {
             TetrahedralOrientation::Clockwise,
         );
         let element = StereoElementId::new(0);
+        let mut perception = Perception::empty(&molecule);
         if !unknown.is_empty() {
             assert_eq!(
-                stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()),
+                stereo_api::cip::assign_cip_descriptors(
+                    &molecule,
+                    &mut perception,
+                    Default::default()
+                ),
                 Err(StereoError::CipAssignment(
                     unknown
                         .iter()
@@ -1924,24 +1940,25 @@ fn cip_requires_known_implicit_hydrogen_counts() {
                 )),
                 "{source}"
             );
-            assert!(molecule.perception().cip().is_none(), "{source}");
-            perceive_hydrogens(&mut molecule);
+            assert!(perception.cip().is_none(), "{source}");
+            perception = perceive_hydrogens(&molecule);
         }
-        assert_cip_not_stereogenic(&mut molecule, element);
+        assert_cip_not_stereogenic(&molecule, &mut perception, element);
     }
 }
 
 #[test]
 fn failed_cip_resource_limit_restores_previous_stereo_section() {
-    let mut molecule = read_smiles("C[C@@H](C(=O)O)N").expect("alanine parses");
-    perceive(&mut molecule).expect("alanine perceives");
-    let report = assign_cip(&mut molecule);
+    let molecule = read_smiles("C[C@@H](C(=O)O)N").expect("alanine parses");
+    let mut perception = perceive(&molecule).expect("alanine perceives");
+    let report = assign_cip(&molecule, &mut perception);
     assert_eq!(report.assigned.len(), 1);
-    let before = installed_cip_descriptors(&molecule);
-    let before_state = molecule.perception().cip().cloned();
+    let before = installed_cip_descriptors(&perception);
+    let before_state = perception.cip().cloned();
 
     let error = stereo_api::cip::assign_cip_descriptors(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         CipAssignmentOptions::default().with_max_nodes(1),
     )
     .expect_err("the constrained reassignment should fail");
@@ -1953,11 +1970,10 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
                 && limit.resource() == crate::failure::Resource::DigraphNodes
                 && limit.limit() == 1
     ));
-    assert_eq!(installed_cip_descriptors(&molecule), before);
-    assert_eq!(molecule.perception().cip(), before_state.as_ref());
+    assert_eq!(installed_cip_descriptors(&perception), before);
+    assert_eq!(perception.cip(), before_state.as_ref());
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(StereoElementId::new(0))),
         Some(StereoDescriptor::S)
@@ -1965,15 +1981,16 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
 
     let present_empty = Perception {
         cip: Some(crate::molecule::CipPerception::default()),
-        ..Perception::default()
+        ..Perception::empty(&molecule)
     };
-    molecule.replace_perception(present_empty.clone());
+    let mut perception = present_empty.clone();
     stereo_api::cip::assign_cip_descriptors(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         CipAssignmentOptions::default().with_max_nodes(1),
     )
     .expect_err("the constrained reassignment should still fail");
-    assert_eq!(molecule.perception(), &present_empty);
+    assert_eq!(perception, present_empty);
 }
 
 #[test]
@@ -1982,14 +1999,15 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
     let options = CipAssignmentOptions::default().with_max_nodes(1);
 
     let mut first_only = read_smiles(FIXTURE).expect("fixture parses");
-    perceive(&mut first_only).expect("fixture perceives");
+    let mut first_only_perception = perceive(&first_only).expect("fixture perceives");
     crate::test_fixtures::edit(&mut first_only, |editor| {
         editor
             .remove_stereo_element(StereoElementId::new(1))
             .expect("second stereo element exists");
     });
-    let report = stereo_api::cip::assign_cip_descriptors(&mut first_only, options)
-        .expect("the first center is assignable within the resource limit");
+    let report =
+        stereo_api::cip::assign_cip_descriptors(&first_only, &mut first_only_perception, options)
+            .expect("the first center is assignable within the resource limit");
     assert_eq!(
         report.assigned,
         vec![CipAssignment {
@@ -1998,9 +2016,9 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
         }]
     );
 
-    let mut molecule = read_smiles(FIXTURE).expect("fixture parses");
-    perceive(&mut molecule).expect("fixture perceives");
-    let error = stereo_api::cip::assign_cip_descriptors(&mut molecule, options)
+    let molecule = read_smiles(FIXTURE).expect("fixture parses");
+    let mut perception = perceive(&molecule).expect("fixture perceives");
+    let error = stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, options)
         .expect_err("the later center should exceed the resource limit");
     assert!(matches!(
         error.cip_failures(),
@@ -2009,10 +2027,9 @@ fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
                 && limit.resource() == crate::failure::Resource::DigraphNodes
                 && limit.limit() == 1
     ));
-    assert!(installed_cip_descriptors(&molecule).is_empty());
-    assert!(molecule.perception().cip().is_none());
-    assert!(molecule.stereo_elements().all(|(element_id, _)| molecule
-        .perception()
+    assert!(installed_cip_descriptors(&perception).is_empty());
+    assert!(perception.cip().is_none());
+    assert!(molecule.stereo_elements().all(|(element_id, _)| perception
         .cip()
         .and_then(|cip| cip.cip_descriptor(element_id))
         .is_none()));
@@ -2047,34 +2064,33 @@ fn failed_cip_validation_preserves_previous_stereo_section() {
         unreachable!("test element is tetrahedral");
     };
     stereo.carriers[2] = StereoCarrier::Atom(nonadjacent);
-    let mut mol = mol.into_unchecked();
-    mol.install_cip_descriptor(element, StereoDescriptor::R);
-    let before = installed_cip_descriptors(&mol);
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    perception.install_cip_descriptor(element, StereoDescriptor::R);
+    let before = installed_cip_descriptors(&perception);
 
-    let error = stereo_api::cip::assign_cip_descriptors(&mut mol, Default::default())
+    let error = stereo_api::cip::assign_cip_descriptors(&mol, &mut perception, Default::default())
         .expect_err("invalid stored stereo should reject CIP assignment");
 
     assert!(error
         .cip_failures()
         .iter()
         .all(|issue| matches!(issue, CipAssignmentFailure::InvalidStereo { .. })));
-    assert_eq!(installed_cip_descriptors(&mol), before);
+    assert_eq!(installed_cip_descriptors(&perception), before);
     assert_eq!(
-        mol.perception()
-            .cip()
-            .and_then(|cip| cip.cip_descriptor(element)),
+        perception.cip().and_then(|cip| cip.cip_descriptor(element)),
         Some(StereoDescriptor::R)
     );
 
     let present_empty = Perception {
         cip: Some(crate::molecule::CipPerception::default()),
-        ..Perception::default()
+        ..Perception::empty(&mol)
     };
-    mol.replace_perception(present_empty.clone());
-    stereo_api::cip::assign_cip_descriptors(&mut mol, Default::default())
+    let mut perception = present_empty.clone();
+    stereo_api::cip::assign_cip_descriptors(&mol, &mut perception, Default::default())
         .expect_err("invalid stored stereo should still reject CIP assignment");
-    assert_eq!(mol.perception(), &present_empty);
-    assert!(mol.perception().cip().is_some());
+    assert_eq!(perception, present_empty);
+    assert!(perception.cip().is_some());
 }
 
 #[test]
@@ -2126,12 +2142,12 @@ fn successful_cip_reassignment_replaces_the_complete_descriptor_set() {
     let unknown = mol
         .add_stereo_element(StereoElement::new(unknown_kind))
         .expect("unknown stereo element");
-    let mut mol = mol.into_unchecked();
-    perceive_hydrogens(&mut mol);
-    mol.install_cip_descriptor(specified, StereoDescriptor::S);
-    mol.install_cip_descriptor(unknown, StereoDescriptor::R);
+    let mol = mol.into_unchecked();
+    let mut perception = perceive_hydrogens(&mol);
+    perception.install_cip_descriptor(specified, StereoDescriptor::S);
+    perception.install_cip_descriptor(unknown, StereoDescriptor::R);
 
-    let report = assign_cip(&mut mol);
+    let report = assign_cip(&mol, &mut perception);
 
     assert_eq!(report.assigned.len(), 1);
     assert_eq!(report.assigned[0].element, specified);
@@ -2143,39 +2159,11 @@ fn successful_cip_reassignment_replaces_the_complete_descriptor_set() {
         }]
     );
     assert_eq!(
-        installed_cip_descriptors(&mol),
+        installed_cip_descriptors(&perception),
         vec![(specified, report.assigned[0].descriptor)]
     );
     assert_eq!(
-        mol.perception()
-            .cip()
-            .and_then(|cip| cip.cip_descriptor(unknown)),
-        None
-    );
-}
-
-#[test]
-fn cip_descriptors_are_cleared_by_stereo_invalidating_mutations() {
-    let mut molecule = read_smiles("C[C@@H](C(=O)O)N").expect("alanine parses");
-    perceive(&mut molecule).expect("alanine perceives");
-    assign_cip(&mut molecule);
-    assert_eq!(
-        molecule
-            .perception()
-            .cip()
-            .and_then(|cip| cip.cip_descriptor(StereoElementId::new(0))),
-        Some(StereoDescriptor::S)
-    );
-
-    crate::test_fixtures::edit(&mut molecule, |editor| {
-        editor.add_atom(oxygen()).expect("atom identifier capacity");
-    });
-
-    assert_eq!(
-        molecule
-            .perception()
-            .cip()
-            .and_then(|cip| cip.cip_descriptor(StereoElementId::new(0))),
+        perception.cip().and_then(|cip| cip.cip_descriptor(unknown)),
         None
     );
 }
@@ -2241,10 +2229,14 @@ fn cip_rule6_descriptor_case_is_invariant_to_equivalent_smiles_neighbor_order() 
             vec![(1, R), (3, S), (5, R)],
         ),
     ] {
-        let mut molecule = read_smiles(smiles).expect("validation molecule parses");
-        perceive(&mut molecule).expect("validation molecule perceives");
-        assign_cip(&mut molecule);
-        assert_eq!(tetrahedral_descriptor_map(&molecule), expected, "{smiles}");
+        let molecule = read_smiles(smiles).expect("validation molecule parses");
+        let mut perception = perceive(&molecule).expect("validation molecule perceives");
+        assign_cip(&molecule, &mut perception);
+        assert_eq!(
+            tetrahedral_descriptor_map(&molecule, &perception),
+            expected,
+            "{smiles}"
+        );
     }
 }
 
@@ -2262,10 +2254,14 @@ fn cip_assigns_mutually_dependent_double_bond_auxiliary_descriptors() {
             vec![(1, 2, StereoDescriptor::E), (4, 5, StereoDescriptor::E)],
         ),
     ] {
-        let mut molecule = read_smiles(smiles).expect("VS188 parses");
-        perceive(&mut molecule).expect("VS188 perceives");
-        assign_cip(&mut molecule);
-        assert_eq!(double_bond_descriptor_map(&molecule), expected, "{smiles}");
+        let molecule = read_smiles(smiles).expect("VS188 parses");
+        let mut perception = perceive(&molecule).expect("VS188 perceives");
+        assign_cip(&molecule, &mut perception);
+        assert_eq!(
+            double_bond_descriptor_map(&molecule, &perception),
+            expected,
+            "{smiles}"
+        );
     }
 }
 
@@ -2299,11 +2295,19 @@ fn cip_uses_locally_rooted_alkene_auxiliary_labels_at_tetrahedral_centers() {
             vec![(1, 2, StereoDescriptor::SeqCis)],
         ),
     ] {
-        let mut molecule = read_smiles(smiles).expect("validation molecule parses");
-        perceive(&mut molecule).expect("validation molecule perceives");
-        assign_cip(&mut molecule);
-        assert_eq!(tetrahedral_descriptor_map(&molecule), atoms, "{smiles}");
-        assert_eq!(double_bond_descriptor_map(&molecule), bonds, "{smiles}");
+        let molecule = read_smiles(smiles).expect("validation molecule parses");
+        let mut perception = perceive(&molecule).expect("validation molecule perceives");
+        assign_cip(&molecule, &mut perception);
+        assert_eq!(
+            tetrahedral_descriptor_map(&molecule, &perception),
+            atoms,
+            "{smiles}"
+        );
+        assert_eq!(
+            double_bond_descriptor_map(&molecule, &perception),
+            bonds,
+            "{smiles}"
+        );
     }
 }
 
@@ -2311,11 +2315,11 @@ fn cip_uses_locally_rooted_alkene_auxiliary_labels_at_tetrahedral_centers() {
 fn cip_progressive_expansion_labels_large_pubchem_cage_with_default_limits() {
     // External PubChem100k pack_038.smi:223. Eager complete expansion exhausted
     // 100,000 nodes even though Rule 1a resolves every center near its root.
-    let mut molecule = read_smiles("C[C@H]1[C@H]2CC=C3C2(COC14[C@@H](CC(O4)(C)C)O)C(=O)C[C@H]5[C@H]3CC[C@@H]6[C@@]5(CC7=NC8=C(C[C@]9([C@H](C8)CC[C@@H]1[C@@H]9C[C@H]([C@]2(C1=C[C@H]1[C@@]2([C@@H](C2(O1)[C@@H](C[C@@](O2)(C)CO)O)C)O)C)O)C)N=C7C6)C").expect("PubChem cage parses");
-    perceive(&mut molecule).expect("PubChem cage perceives");
-    assign_cip(&mut molecule);
+    let molecule = read_smiles("C[C@H]1[C@H]2CC=C3C2(COC14[C@@H](CC(O4)(C)C)O)C(=O)C[C@H]5[C@H]3CC[C@@H]6[C@@]5(CC7=NC8=C(C[C@]9([C@H](C8)CC[C@@H]1[C@@H]9C[C@H]([C@]2(C1=C[C@H]1[C@@]2([C@@H](C2(O1)[C@@H](C[C@@](O2)(C)CO)O)C)O)C)O)C)N=C7C6)C").expect("PubChem cage parses");
+    let mut perception = perceive(&molecule).expect("PubChem cage perceives");
+    assign_cip(&molecule, &mut perception);
     assert_eq!(
-        tetrahedral_descriptor_map(&molecule),
+        tetrahedral_descriptor_map(&molecule, &perception),
         vec![
             (1, StereoDescriptor::S),
             (2, StereoDescriptor::R),
@@ -2339,11 +2343,13 @@ fn cip_progressive_expansion_labels_large_pubchem_cage_with_default_limits() {
     );
 }
 
-fn tetrahedral_descriptor_map(mol: &Topology) -> Vec<(u32, StereoDescriptor)> {
+fn tetrahedral_descriptor_map(
+    mol: &Topology,
+    perception: &Perception,
+) -> Vec<(u32, StereoDescriptor)> {
     mol.stereo_elements()
         .filter_map(|(element_id, element)| match &element.kind {
-            StereoElementKind::Tetrahedral(stereo) => mol
-                .perception()
+            StereoElementKind::Tetrahedral(stereo) => perception
                 .cip()
                 .and_then(|cip| cip.cip_descriptor(element_id))
                 .map(|descriptor| (stereo.center.raw(), descriptor)),
@@ -2354,11 +2360,13 @@ fn tetrahedral_descriptor_map(mol: &Topology) -> Vec<(u32, StereoDescriptor)> {
         .collect()
 }
 
-fn double_bond_descriptor_map(mol: &Topology) -> Vec<(u32, u32, StereoDescriptor)> {
+fn double_bond_descriptor_map(
+    mol: &Topology,
+    perception: &Perception,
+) -> Vec<(u32, u32, StereoDescriptor)> {
     mol.stereo_elements()
         .filter_map(|(element_id, element)| match &element.kind {
-            StereoElementKind::DoubleBond(stereo) => mol
-                .perception()
+            StereoElementKind::DoubleBond(stereo) => perception
                 .cip()
                 .and_then(|cip| cip.cip_descriptor(element_id))
                 .map(|descriptor| (stereo.left.raw(), stereo.right.raw(), descriptor)),

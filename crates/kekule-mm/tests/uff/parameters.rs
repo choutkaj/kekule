@@ -38,8 +38,10 @@ fn parameterize_molecule(
     copies: usize,
     points: Option<&[[f64; 3]]>,
 ) -> UffParameters {
-    molecule.perceive().unwrap();
-    molecule.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&molecule).unwrap();
+    molecule
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     let topology = Arc::new(crate::combined_all(std::iter::repeat_n(
         Arc::new(molecule),
         copies,

@@ -17,7 +17,7 @@
 //! topology terms against a topology;
 //! [`select::SelectionExpr::evaluate_structure`](crate::select::SelectionExpr::evaluate_structure) also evaluates spatial and
 //! site terms against a structure, geometry, or trajectory frame. Chemistry
-//! terms read installed perception and never perceive. Applications add
+//! terms read the perception the options supply and never perceive. Applications add
 //! `#...`, `$name`, and keyword terms through a [`select::SelectionResolver`](crate::select::SelectionResolver),
 //! which may answer spatial references with another object's points and add
 //! such points to any `within` reference, as in `within 5 of ligand`.
@@ -26,10 +26,12 @@
 //! use kekule::select::{self, SelectEvaluateOptions, SelectParseOptions};
 //! use kekule::smiles;
 //!
-//! let topology = smiles::to_topology("c1ccccc1O.[OH2]")?.perceived()?;
+//! let topology = smiles::to_topology("c1ccccc1O.[OH2]")?;
+//! let perception = kekule::perception::Perception::of(&topology)?;
 //! let expression = select::parse("aromatic or (element O and not water)", SelectParseOptions::default())?;
 //! assert_eq!(expression.to_string(), "aromatic or element O and not water");
-//! let atoms = expression.evaluate(topology, SelectEvaluateOptions::default())?;
+//! let options = SelectEvaluateOptions::default().with_perception(&perception);
+//! let atoms = expression.evaluate(topology, options)?;
 //! assert_eq!(atoms.len(), 7);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

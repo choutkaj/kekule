@@ -1,6 +1,7 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::Perceived;
 use crate::molecule::{
     DoubleBondOrientation, Element, RingBasisState, RingPerception, StereoElementKind,
 };
@@ -24,7 +25,7 @@ pub(super) struct AtomFacts {
 
 #[derive(Debug)]
 pub(super) struct TargetAtom<'a> {
-    pub molecule: &'a Topology,
+    pub molecule: Perceived<'a>,
     pub local: AtomIndex,
     pub neighbors: Vec<(usize, BondIndex)>,
     facts: Arc<AtomFacts>,
@@ -36,13 +37,13 @@ pub(super) struct TargetData<'a> {
 }
 
 impl<'a> TargetData<'a> {
-    pub(crate) fn new(target: &'a Topology) -> Self {
+    pub(crate) fn new(target: Perceived<'a>) -> Self {
         Self::of_atoms(target, &target.atom_ids().collect::<Vec<_>>())
     }
 
     /// The target of `atoms` of `target`, which must be closed under bonds,
     /// such as the atoms of one molecule.
-    pub(crate) fn of_atoms(target: &'a Topology, selected: &[AtomIndex]) -> Self {
+    pub(crate) fn of_atoms(target: Perceived<'a>, selected: &[AtomIndex]) -> Self {
         let mut atoms = Vec::new();
         let mut facts_cache = BTreeMap::new();
         for molecule in [target] {
@@ -54,7 +55,7 @@ impl<'a> TargetData<'a> {
                 .collect();
             for &local in selected {
                 let facts = facts_cache
-                    .entry((molecule as *const Topology as usize, local))
+                    .entry((molecule.topology() as *const Topology as usize, local))
                     .or_insert_with(|| {
                         // Unperceived targets retain the existing partial-facts
                         // policy: an unresolved inferred count counts as zero.
@@ -192,7 +193,10 @@ impl Context<'_, '_> {
         }
         let mut molecules = BTreeMap::new();
         for a in &self.data.atoms {
-            molecules.insert(a.molecule as *const Topology as usize, a.molecule);
+            molecules.insert(
+                a.molecule.topology() as *const Topology as usize,
+                a.molecule,
+            );
         }
         for atom in query.atom_ids() {
             for p in query
@@ -205,7 +209,7 @@ impl Context<'_, '_> {
                     self.validate(q)?;
                 }
                 for target in molecules.values() {
-                    require_atom_perception(target, p)?;
+                    require_atom_perception(*target, p)?;
                 }
             }
         }
@@ -518,7 +522,7 @@ impl Context<'_, '_> {
                     }
                     let target = self.data.atoms[mapping[bond.a().index()]].molecule;
                     let together = stereo::matches_constraint(
-                        target,
+                        &target,
                         query,
                         locals,
                         &QueryStereoConstraint::DoubleBond {
@@ -529,7 +533,7 @@ impl Context<'_, '_> {
                         },
                     );
                     let opposite = stereo::matches_constraint(
-                        target,
+                        &target,
                         query,
                         locals,
                         &QueryStereoConstraint::DoubleBond {
@@ -613,7 +617,7 @@ impl Context<'_, '_> {
                 }
             };
             let matches = stereo::matches_constraint(
-                self.data.atoms[mapping[focus]].molecule,
+                &self.data.atoms[mapping[focus]].molecule,
                 state.query,
                 &locals,
                 constraint,
@@ -625,10 +629,10 @@ impl Context<'_, '_> {
                     *orientation = orientation.inverted();
                 }
                 let inverse_matches =
-                    stereo::matches_constraint(target.molecule, state.query, &locals, &opposite);
+                    stereo::matches_constraint(&target.molecule, state.query, &locals, &opposite);
                 if (!matches && !inverse_matches)
                     || !relationships.add(
-                        target.molecule,
+                        &target.molecule,
                         target.local,
                         state.query,
                         crate::query::QueryAtomId::from_index(focus),
@@ -663,7 +667,7 @@ impl Context<'_, '_> {
                 return Ok(false);
             }
             let parity = stereo::matches_constraint(
-                target.molecule,
+                &target.molecule,
                 state.query,
                 &locals,
                 atom.stereo_frame().expect("validated frame"),
@@ -683,7 +687,7 @@ impl Context<'_, '_> {
                 if (!matched && !inverted)
                     || ((grouped || matched != inverted)
                         && !relationships.add(
-                            target.molecule,
+                            &target.molecule,
                             target.local,
                             state.query,
                             qa,
@@ -729,7 +733,10 @@ struct Search<'a> {
     visitor: &'a mut dyn FnMut(&[usize]) -> bool,
 }
 
-fn require_atom_perception(m: &Topology, p: &AtomPredicate) -> Result<(), SubstructureMatchError> {
+fn require_atom_perception(
+    m: Perceived<'_>,
+    p: &AtomPredicate,
+) -> Result<(), SubstructureMatchError> {
     let requirement = match p {
         AtomPredicate::TotalHydrogens(_)
         | AtomPredicate::ImplicitHydrogens(_)
@@ -776,7 +783,7 @@ fn require_atom_perception(m: &Topology, p: &AtomPredicate) -> Result<(), Substr
     Ok(())
 }
 
-fn bond_matches(target: &Topology, id: BondIndex, query: &QueryBond) -> bool {
+fn bond_matches(target: Perceived<'_>, id: BondIndex, query: &QueryBond) -> bool {
     query
         .expression()
         .possible_with::<()>(|p| match p {
@@ -785,7 +792,7 @@ fn bond_matches(target: &Topology, id: BondIndex, query: &QueryBond) -> bool {
         })
         .expect("infallible bond predicate")
 }
-fn bond_predicate(target: &Topology, id: BondIndex, p: &BondPredicate) -> bool {
+fn bond_predicate(target: Perceived<'_>, id: BondIndex, p: &BondPredicate) -> bool {
     let bond = target.bond(id).expect("target bond");
     match p {
         BondPredicate::Direction(_) => unreachable!("direction requires a complete mapping"),

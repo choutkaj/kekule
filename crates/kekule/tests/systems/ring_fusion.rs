@@ -4,6 +4,7 @@ use kekule::build::placement::{ideal_bond_length, AttachmentSite, FragmentKind, 
 use kekule::build::{fragment, fragments};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{BondOrder, ImplicitHydrogens};
+use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, BondIndex, PrunedStereo, Topology};
@@ -75,33 +76,37 @@ fn angstroms(structure: &Structure, index: usize) -> Point3 {
 /// hydrogens implicit.
 fn canonical(structure: &Structure) -> String {
     assert_eq!(structure.topology().molecule_count(), 1);
-    let mut molecule = perceived_molecule(structure);
-    molecule.remove_hydrogens().unwrap();
-    molecule.perceive().unwrap();
-    smiles::write(&molecule, SmilesWriteOptions::canonical())
+    let (mut molecule, perception) = perceived_molecule(structure);
+    molecule.remove_hydrogens(&perception).unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    smiles::write(perceived, SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }
 
 fn canonical_of(text: &str) -> String {
-    let mut molecule = smiles::to_topology(text).unwrap();
-    molecule.perceive().unwrap();
-    smiles::write(&molecule, SmilesWriteOptions::canonical())
+    let molecule = smiles::to_topology(text).unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    smiles::write(perceived, SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }
 
-/// The perceived topology of `structure`, whose one molecule it is.
-fn perceived_molecule(structure: &Structure) -> Topology {
+/// The topology of `structure`, whose one molecule it is, and its
+/// perception.
+fn perceived_molecule(structure: &Structure) -> (Topology, Perception) {
     assert_eq!(structure.topology().molecule_count(), 1);
-    structure.topology().perceived().unwrap()
+    let molecule = structure.topology().clone();
+    let perception = Perception::of(&molecule).unwrap();
+    (molecule, perception)
 }
 
 /// The sizes of the perceived rings and the number of aromatic atoms.
 fn rings_and_aromatic_atoms(structure: &Structure) -> (Vec<usize>, usize) {
-    let molecule = perceived_molecule(structure);
-    let mut sizes = molecule
-        .perception()
+    let (molecule, perception) = perceived_molecule(structure);
+    let mut sizes = perception
         .rings()
         .unwrap()
         .ring_set()
@@ -111,7 +116,7 @@ fn rings_and_aromatic_atoms(structure: &Structure) -> (Vec<usize>, usize) {
         .map(|ring| ring.atoms().len())
         .collect::<Vec<_>>();
     sizes.sort_unstable();
-    let aromaticity = molecule.perception().aromaticity().unwrap();
+    let aromaticity = perception.aromaticity().unwrap();
     let aromatic = molecule
         .atom_ids()
         .filter(|atom| aromaticity.atom_is_aromatic(*atom))
@@ -361,7 +366,7 @@ fn cyclopentadiene_fused_on_any_benzene_bond_gives_indene() {
         assert_eq!(canonical(&structure), canonical_of("C1C=Cc2ccccc21"));
         assert_eq!(rings_and_aromatic_atoms(&structure), (vec![5, 6], 6));
         // C9H8: one saturated CH2, six CH, and the two fused carbons bare.
-        let molecule = perceived_molecule(&structure);
+        let (molecule, _) = perceived_molecule(&structure);
         let hydrogens = |atom| {
             molecule
                 .neighbors(atom)
@@ -565,12 +570,12 @@ fn implicit_hydrogens_follow_the_fusion() {
             assert_eq!(canonical(&structure), canonical_of("c1ccc2ccccc2c1"));
         }
         assert_eq!(rings_and_aromatic_atoms(&structure), (vec![6, 6], 10));
-        let molecule = perceived_molecule(&structure);
+        let (molecule, perception) = perceived_molecule(&structure);
         let hydrogens = molecule
             .atoms()
             .map(|(id, atom)| {
                 usize::from(atom.element().atomic_number() == 1)
-                    + molecule.implicit_hydrogens(id).unwrap()
+                    + perception.implicit_hydrogens(&molecule, id).unwrap()
             })
             .sum::<usize>();
         assert_eq!(hydrogens, 8, "fixed: {fixed}, republished: {republished}");
@@ -859,12 +864,12 @@ fn pyrrole_on_cyclohexane_turns_the_bond_double() {
             assert_eq!(canonical(&structure), canonical_of("c1cc2c([nH]1)CCCC2"));
         }
         assert_eq!(rings_and_aromatic_atoms(&structure), (vec![5, 6], 5));
-        let molecule = perceived_molecule(&structure);
+        let (molecule, perception) = perceived_molecule(&structure);
         let hydrogens = molecule
             .atoms()
             .map(|(id, atom)| {
                 usize::from(atom.element().atomic_number() == 1)
-                    + molecule.implicit_hydrogens(id).unwrap()
+                    + perception.implicit_hydrogens(&molecule, id).unwrap()
             })
             .sum::<usize>();
         assert_eq!(hydrogens, 11, "fixed: {fixed}");

@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use kekule::{
     molecule::{Atom, BondOrder, Element},
+    perception::Perception,
     smarts, smiles,
     substructure::{PreparedTopologyTarget, SubstructureMatchOptions},
     topology::{
@@ -383,9 +384,10 @@ fn predicates_and_graph_expansion_respect_membership_and_molecule_boundaries() {
 
 #[test]
 fn topology_query_match_conversion_checks_provenance_before_selecting() {
-    let top = Arc::new(topology().perceived().unwrap());
+    let top = topology();
+    let perception = Perception::of(&top).unwrap();
     let query = smarts::parse_str("[#6]=[#8]", Default::default()).unwrap();
-    let matches = PreparedTopologyTarget::new(&top)
+    let matches = PreparedTopologyTarget::new(&top, &perception)
         .all(&query, SubstructureMatchOptions::default())
         .unwrap();
     assert_eq!(

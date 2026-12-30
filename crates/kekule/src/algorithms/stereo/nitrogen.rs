@@ -4,6 +4,7 @@
 use super::*;
 use crate::algorithms::aromaticity::count_rdkit_like_atom_pi_electrons;
 use crate::molecule::valence_model::{rdkit_default_valence, rdkit_outer_electrons};
+use crate::molecule::Perceived;
 
 pub(super) fn classified(mol: &Topology, center: AtomIndex) -> bool {
     let atom = mol.atom(center).expect("live stereo center");
@@ -21,15 +22,15 @@ pub(super) fn classified(mol: &Topology, center: AtomIndex) -> bool {
             })
 }
 
-pub(super) fn lone_pair_is_stereogenic(mol: &Topology, center: AtomIndex) -> bool {
-    classified(mol, center) && inversion_is_blocked(mol, center)
+pub(super) fn lone_pair_is_stereogenic(mol: Perceived<'_>, center: AtomIndex) -> bool {
+    classified(&mol, center) && inversion_is_blocked(mol, center)
 }
 
 /// A protonated amine (`R3NH+`, any hydrogen isotope) loses its configuration
 /// by deprotonation, inversion and reprotonation, so it keeps one only where
 /// the neutral amine's inversion is blocked.
 pub(super) fn exchanges_hydrogen(
-    mol: &Topology,
+    mol: Perceived<'_>,
     center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
@@ -54,7 +55,7 @@ pub(super) fn exchanges_hydrogen(
 /// three-membered ring, and at a bridgehead whose rings are large enough to
 /// let it flatten, such as a lactam nitrogen of a ring fused into a
 /// macrocycle.
-fn inversion_is_blocked(mol: &Topology, center: AtomIndex) -> bool {
+fn inversion_is_blocked(mol: Perceived<'_>, center: AtomIndex) -> bool {
     if mol
         .incident_bonds(center)
         .expect("live center")
@@ -98,7 +99,7 @@ fn inversion_is_blocked(mol: &Topology, center: AtomIndex) -> bool {
 
 /// Whether `center` and another bridgehead form a small cage, whose rings
 /// keep both pyramidal; see [`symmetry::cage_pair`].
-fn in_small_cage(mol: &Topology, center: AtomIndex) -> bool {
+fn in_small_cage(mol: Perceived<'_>, center: AtomIndex) -> bool {
     let membership = mol
         .perception()
         .rings()
@@ -112,15 +113,15 @@ fn in_small_cage(mol: &Topology, center: AtomIndex) -> bool {
                 .filter(|(id, _)| membership.bond_in_ring(*id))
                 .count()
                 >= 3
-            && symmetry::cage_pair(mol, center, other)
+            && symmetry::cage_pair(&mol, center, other)
     })
 }
 
-fn degree(mol: &Topology, atom: AtomIndex) -> usize {
+fn degree(mol: Perceived<'_>, atom: AtomIndex) -> usize {
     mol.neighbors(atom).expect("live atom").count() + usize::from(atom_hydrogen_count(mol, atom))
 }
 
-fn conjugation_donor(mol: &Topology, id: AtomIndex) -> bool {
+fn conjugation_donor(mol: Perceived<'_>, id: AtomIndex) -> bool {
     let atom = mol.atom(id).expect("live atom");
     let valence = crate::molecule::valence_model::explicit_valence(mol.graph(), id)
         + usize::from(atom_hydrogen_count(mol, id));
@@ -136,7 +137,7 @@ fn conjugation_donor(mol: &Topology, id: AtomIndex) -> bool {
         && count_rdkit_like_atom_pi_electrons(mol, id, atom).is_some_and(|n| n > 0)
 }
 
-fn conjugated_neighbor(mol: &Topology, center: AtomIndex, neighbor: AtomIndex) -> bool {
+fn conjugated_neighbor(mol: Perceived<'_>, center: AtomIndex, neighbor: AtomIndex) -> bool {
     if !(2..=3).contains(&degree(mol, neighbor)) || !conjugation_donor(mol, neighbor) {
         return false;
     }
@@ -155,7 +156,7 @@ fn conjugated_neighbor(mol: &Topology, center: AtomIndex, neighbor: AtomIndex) -
         })
 }
 
-fn bridgehead(mol: &Topology, center: AtomIndex) -> bool {
+fn bridgehead(mol: Perceived<'_>, center: AtomIndex) -> bool {
     let membership = mol
         .perception()
         .rings()

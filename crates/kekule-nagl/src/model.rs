@@ -5,7 +5,7 @@ use crate::{bundle, config, features, network};
 use crate::{identity, Error, ErrorKind, NaglErrorKind, Result};
 use kekule::{
     molecule::Element,
-    perception::{prepare, PreparationError, PreparationPolicy},
+    perception::{prepare, Perceived, Perception, PreparationError, PreparationPolicy},
     query::QueryGraph,
     smarts,
     substructure::PreparedTarget,
@@ -70,10 +70,17 @@ impl ModelIdentity {
 #[derive(Debug, Clone)]
 pub(crate) struct Prepared {
     pub(crate) topology: Topology,
+    pub(crate) perception: Perception,
     pub(crate) atoms: Vec<AtomIndex>,
 }
 
 impl Prepared {
+    /// The copy with its perception.
+    pub(crate) fn perceived(&self) -> Perceived<'_> {
+        Perceived::new(&self.topology, &self.perception)
+            .expect("preparation perceives the copy it returns")
+    }
+
     /// The input atoms that `local` copy atoms stand for.
     pub(crate) fn named(&self, local: impl IntoIterator<Item = AtomIndex>) -> Vec<AtomIndex> {
         local
@@ -91,9 +98,10 @@ fn policy() -> PreparationPolicy {
 
 /// The prepared copy of `molecule`; see [`Prepared`].
 pub(crate) fn prepare_molecule(molecule: Molecule<'_>) -> Result<Prepared> {
-    let topology = prepare(molecule, policy()).map_err(preparation_error)?;
+    let (topology, perception) = prepare(molecule, policy()).map_err(preparation_error)?;
     Ok(Prepared {
         topology,
+        perception,
         atoms: molecule.atoms().to_vec(),
     })
 }
@@ -142,7 +150,7 @@ pub(crate) fn lookup_molecule(input: Molecule<'_>) -> Result<Prepared> {
         .molecule(0)
         .expect("a copy of one molecule is one molecule");
     // The copy's atoms are numbered from 0; failures name the input's.
-    let prepared = prepare(molecule, policy()).map_err(|error| {
+    let (topology, perception) = prepare(molecule, policy()).map_err(|error| {
         let named = |atoms: &[AtomIndex]| -> Box<[AtomIndex]> {
             atoms
                 .iter()
@@ -161,7 +169,8 @@ pub(crate) fn lookup_molecule(input: Molecule<'_>) -> Result<Prepared> {
         })
     })?;
     Ok(Prepared {
-        topology: prepared,
+        topology,
+        perception,
         atoms: input.atoms().to_vec(),
     })
 }
@@ -324,7 +333,7 @@ impl NaglModel {
             let topology = kekule::smiles::to_topology(&entry.mapped_smiles).ok()?;
             let molecule = topology.molecule(0).filter(|_| topology.is_connected())?;
             let prepared = prepare_molecule(molecule).ok()?;
-            Some((prepared.topology, position))
+            Some((prepared.topology, prepared.perception, position))
         });
         let index = identity::LookupIndex::new(graphs)?;
         Ok(Self {
@@ -376,7 +385,7 @@ impl NaglModel {
         }
         Ok(self
             .index
-            .select(&molecule.topology)?
+            .select(molecule.perceived())?
             .map(|position| self.lookup[position].inchi.as_str()))
     }
     #[cfg(test)]
@@ -415,7 +424,7 @@ impl NaglModel {
         if molecule.atom_count() > self.max_lookup_atoms {
             return self.infer_prepared(&prepared);
         }
-        if let Some(position) = self.index.select(molecule)? {
+        if let Some(position) = self.index.select(prepared.perceived())? {
             let entry = &self.lookup[position];
             let components = kekule::smiles::to_topology(&entry.mapped_smiles).map_err(|e| {
                 Error::caused(
@@ -434,7 +443,8 @@ impl NaglModel {
                     entry.mapped_smiles
                 )));
             };
-            let reference = prepare_molecule(component)?.topology;
+            let reference = prepare_molecule(component)?;
+            let reference = reference.perceived();
             let tags = reference
                 .atoms()
                 .filter_map(|(_, a)| a.atom_map().map(std::num::NonZeroU32::get))
@@ -448,7 +458,7 @@ impl NaglModel {
                     entry.charges.len()
                 )));
             }
-            let mapping = identity::mapping(molecule, &reference)?;
+            let mapping = identity::mapping(prepared.perceived(), reference)?;
             let mut values = Vec::new();
             for atom in mapping {
                 let map = reference
@@ -516,7 +526,7 @@ impl NaglModel {
             )
             .with_atoms(atoms));
         }
-        let target = PreparedTarget::new(molecule);
+        let target = PreparedTarget::new(prepared.perceived());
         for pattern in &self.forbidden {
             let Some(first) = target
                 .first(pattern, Default::default())

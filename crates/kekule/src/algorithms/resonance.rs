@@ -8,6 +8,7 @@ use crate::molecule::{
     BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep,
     ResonanceGroup, ResonanceModel, ResonancePerception,
 };
+use crate::molecule::{Perceived, Perception};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};
@@ -157,37 +158,40 @@ impl Default for ResonanceOptions {
 ///
 /// ```
 /// use kekule::{perception::resonance::perceive_resonance, smiles};
-/// use kekule::perception::resonance::ResonanceModel;
-/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
-/// acetate.perceive()?;
-/// let resonance = acetate.perception().resonance().expect("default perception");
+/// use kekule::perception::{resonance::ResonanceModel, Perception};
+/// let acetate = smiles::to_topology("CC(=O)[O-]")?;
+/// let mut perception = Perception::of(&acetate)?;
+/// let resonance = perception.resonance().expect("default perception");
 /// assert_eq!(resonance.model(), ResonanceModel::ChargeMoves);
 /// assert_eq!(resonance.groups().len(), 1);
 /// assert_eq!(resonance.bonds().len(), 2);
-/// perceive_resonance(&mut acetate, ResonanceModel::ChargeMoves)?;
+/// perceive_resonance(&acetate, &mut perception, ResonanceModel::ChargeMoves)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn perceive_resonance(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     model: ResonanceModel,
 ) -> Result<(), PerceptionError> {
-    perceive_resonance_cancellable(mol, model, None)
+    perceive_resonance_cancellable(mol, perception, model, None)
 }
 
 /// [`perceive_resonance`], polling `cancellation` as the path search works.
 pub(crate) fn perceive_resonance_cancellable(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     model: ResonanceModel,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
+    let view = Perceived::unchecked(mol, perception);
     let groups = match model {
-        ResonanceModel::ChargeMoves => delocalization::delocalized_groups(mol, cancellation)?,
+        ResonanceModel::ChargeMoves => delocalization::delocalized_groups(view, cancellation)?,
     };
-    mol.perception.resonance = Some(ResonancePerception::new(model, groups));
+    perception.resonance = Some(ResonancePerception::new(model, groups));
     Ok(())
 }
 
-fn conjugated_groups(mol: &Topology) -> Result<Vec<ResonanceGroup>, PerceptionError> {
+fn conjugated_groups(mol: Perceived<'_>) -> Result<Vec<ResonanceGroup>, PerceptionError> {
     let state = mol
         .perception()
         .conjugation()
@@ -249,7 +253,7 @@ impl ResonanceContributor {
 /// The source's represented chemistry, perception, properties and stereo are untouched.
 #[derive(Debug)]
 pub struct ResonanceStructures<'a> {
-    source: &'a Topology,
+    source: Perceived<'a>,
     groups: Vec<ResonanceGroup>,
     contributors: Vec<ResonanceContributor>,
     options: ResonanceOptions,
@@ -353,16 +357,17 @@ impl ResonanceStructures<'_> {
 ///
 /// ```
 /// use kekule::{smiles, perception::resonance::{enumerate_resonance, ResonanceOptions}};
-/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
-/// acetate.perceive()?;
-/// let forms = enumerate_resonance(&acetate, ResonanceOptions::default())?;
+/// let acetate = smiles::to_topology("CC(=O)[O-]")?;
+/// let perception = kekule::perception::Perception::of(&acetate)?;
+/// let acetate = kekule::perception::Perceived::new(&acetate, &perception)?;
+/// let forms = enumerate_resonance(acetate, ResonanceOptions::default())?;
 /// assert_eq!(forms.contributors().len(), 2);
 /// let localized = forms.to_topology(0)?;
-/// assert!(localized.perception().conjugation().is_none());
+/// assert_eq!(localized.atom_count(), acetate.atom_count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn enumerate_resonance(
-    mol: &Topology,
+    mol: Perceived<'_>,
     mut options: ResonanceOptions,
 ) -> Result<ResonanceStructures<'_>, PerceptionError> {
     options.flags = options.flags.effective();

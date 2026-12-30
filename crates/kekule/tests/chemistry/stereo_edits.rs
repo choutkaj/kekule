@@ -2,6 +2,7 @@ use kekule::topology::{AtomIndex, BondIndex, PrunedStereo, Topology, TopologyEdi
 
 use kekule::{
     molecule::{Atom, Bond, BondOrder, Element},
+    perception::{Perceived, Perception},
     stereo::{
         AxisStereo, StereoCarrier, StereoDescriptor, StereoElement, StereoElementId,
         StereoElementKind, StereoGroup, StereoGroupKind, TetrahedralStereo,
@@ -358,11 +359,13 @@ fn constructed_stereo_values_are_validated_after_their_fields_change() {
 
 /// Canonical isomeric SMILES of `molecule`, perceived.
 fn canonical(molecule: &Topology) -> String {
-    let mut molecule = molecule.clone();
-    molecule.perceive().unwrap();
-    kekule::smiles::write(&molecule, kekule::smiles::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    let perception = Perception::of(molecule).unwrap();
+    kekule::smiles::write(
+        Perceived::new(molecule, &perception).unwrap(),
+        kekule::smiles::SmilesWriteOptions::canonical(),
+    )
+    .map(|(text, _)| text)
+    .unwrap()
 }
 
 /// The stored elements of `molecule` by focus, as `C1` for a center and
@@ -722,12 +725,14 @@ fn hydrogen_transforms_keep_stereo() {
     ] {
         let source = molecule(text);
         let mut explicit = source.clone();
-        explicit.perceive().unwrap();
-        explicit.add_hydrogens(Default::default()).unwrap();
+        explicit
+            .add_hydrogens(&Perception::of(&source).unwrap(), Default::default())
+            .unwrap();
         assert_eq!(canonical(&explicit), canonical(&source), "{text}");
         let mut implicit = explicit.clone();
-        implicit.perceive().unwrap();
-        implicit.remove_hydrogens().unwrap();
+        implicit
+            .remove_hydrogens(&Perception::of(&explicit).unwrap())
+            .unwrap();
         assert_eq!(canonical(&implicit), canonical(&source), "{text}");
     }
 }
@@ -1127,7 +1132,10 @@ fn a_deleted_substituent_hands_its_place_to_the_hydrogen_it_leaves() {
     }
     let mut editor = fixed.edit();
     editor.delete_atom(AtomIndex::new(2)).unwrap();
-    assert_eq!(editor.implicit_hydrogens(AtomIndex::new(1)), Some(1));
+    assert_eq!(
+        editor.atom(AtomIndex::new(1)).unwrap().hydrogens(),
+        Fixed(1)
+    );
     // A fixed count set back to none holds no hydrogen for the place, and a
     // second carrier deleted at the center leaves two hydrogens.
     editor

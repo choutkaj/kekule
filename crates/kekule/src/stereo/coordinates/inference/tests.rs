@@ -6,8 +6,8 @@ use crate::molecule::{
     StereoCarrier, StereoElement, StereoElementKind, TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::test_fixtures::{
-    carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, mark_all_fresh,
-    test_positions, tetrahedral_marked_graph,
+    carbon, coordinate_axis_graph, element_atom, insert_unchecked_stereo, test_positions,
+    tetrahedral_marked_graph,
 };
 use crate::topology::AtomIndex;
 use crate::{
@@ -25,8 +25,7 @@ fn coordinate_stereo_inference_is_read_only_and_materializes_tetrahedral_stereo(
         Point3::new(-1.0, 1.0, -1.0),
         Point3::new(-1.0, -1.0, 1.0),
     ]);
-    let mut mol = mol.into_unchecked();
-    mark_all_fresh(&mut mol);
+    let mol = mol.into_unchecked();
     let before = mol.clone();
 
     let inferred =

@@ -2,6 +2,7 @@
 //! charges: onium centres, charge pairs, and metals.
 use kekule::formats::{SourceResidueId, SourceResiduePosition, StructureInterpretation};
 use kekule::mmcif;
+use kekule::perception::{Perceived, Perception};
 
 /// A minimal block of `HETATM` records whose `rows` are `type name
 /// component asym seq x y z`, after the categories in `extra`.
@@ -116,9 +117,9 @@ fn onium_centres_without_template_charges_take_a_charge_not_a_hydrogen() {
             ("I".to_owned(), 1)
         ]
     );
-    let mut perceived = result.structure().clone();
-    perceived.perceive().unwrap();
-    let topology = perceived.topology();
+    let structure = result.structure();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     for (id, atom) in topology.atoms() {
         if atom.element().atomic_number() != 6 {
             assert_eq!(topology.total_hydrogens(id), Some(0), "{}", atom.element());
@@ -180,9 +181,9 @@ fn onium_oxides_and_boranes_without_template_charges_separate_charges() {
     let separated =
         pairs.map(|(centre, partner)| vec![(centre.to_owned(), 1), (partner.to_owned(), -1)]);
     assert_eq!(charges(&result), separated.concat());
-    let mut perceived = result.structure().clone();
-    perceived.perceive().unwrap();
-    let topology = perceived.topology();
+    let structure = result.structure();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     let hydrogens = topology
         .atoms()
         .filter(|(_, atom)| atom.element().atomic_number() != 6)
@@ -238,9 +239,9 @@ fn metals_without_templates_report_valences_their_element_does_not_allow() {
         "",
     ));
     assert_eq!(charges(&result), []);
-    let mut perceived = result.structure().clone();
-    perceived.perceive().unwrap();
-    let topology = perceived.topology();
+    let structure = result.structure();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     for (id, atom) in topology.atoms() {
         if atom.element().atomic_number() != 6 {
             assert_eq!(topology.total_hydrogens(id), Some(0), "{}", atom.element());

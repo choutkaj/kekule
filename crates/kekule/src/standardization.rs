@@ -14,11 +14,12 @@
 //! let salt = smiles::to_topology("[Na+].O=C([O-])c1ccc(cc1)N(=O)=O")?;
 //! let standard = standardize(&salt, &StandardizationOptions::default())?;
 //!
-//! let mut acid = standard.topology().clone();
+//! let acid = standard.topology();
 //! assert_eq!(acid.molecule_count(), 1);
-//! acid.perceive()?;
+//! let perception = kekule::perception::Perception::of(acid)?;
+//! let acid = kekule::perception::Perceived::new(acid, &perception)?;
 //! assert_eq!(
-//!     smiles::write(&acid, SmilesWriteOptions::canonical())?.0,
+//!     smiles::write(acid, SmilesWriteOptions::canonical())?.0,
 //!     "O=C(O)c1ccc([N+](=O)[O-])cc1",
 //! );
 //! // The acid starts at input atom 1, after the counterion. Its nitro group

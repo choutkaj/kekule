@@ -3,7 +3,7 @@
 use super::edits::{stereo_standing, traded_carrier, Standing};
 use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 use crate::molecule::*;
-use crate::topology::{Topology, TopologyEditor};
+use crate::topology::TopologyEditor;
 
 impl TopologyEditor {
     /// Removes and records the stored stereo that chemistry edits since the
@@ -173,8 +173,8 @@ impl TopologyEditor {
 
 /// Whether each of the stereo elements has no meaning in `mol`: its focus is
 /// degenerate, outside its valences, or lacks a carrier the element names.
-pub(crate) fn stereo_is_stale(mol: &Topology, elements: &[StereoElementId]) -> Vec<bool> {
-    stereo_standing(mol, elements)
+pub(crate) fn stereo_is_stale(mol: Perceived<'_>, elements: &[StereoElementId]) -> Vec<bool> {
+    stereo_standing(&mol, elements)
         .into_iter()
         .map(|standing| {
             matches!(

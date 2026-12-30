@@ -8,7 +8,7 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::{
-    AxisOrientation, BondOrder, DoubleBondOrientation, ImplicitHydrogens, StereoCarrier,
+    AxisOrientation, BondOrder, DoubleBondOrientation, ImplicitHydrogens, Perceived, StereoCarrier,
     StereoDescriptor, StereoElement, StereoElementKind, StereoGroupKind, TetrahedralOrientation,
     TetrahedralStereo,
 };
@@ -615,15 +615,16 @@ fn invalid_source_stereo_reports_an_issue_without_publishing_a_placeholder_eleme
 #[test]
 fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
     let mut molecule = read_smiles("F[C@](Cl)(Br)I").expect("stereo SMILES should parse");
-    perceive(&mut molecule).expect("stored stereo should prepare");
+    let mut perception = perceive(&molecule).expect("stored stereo should prepare");
     let marked_bond = molecule.bond_ids().next().expect("single bond");
     let source_stereo = [SourceStereoBondMark {
         bond: marked_bond,
         from: molecule.bond(marked_bond).expect("marked bond").a(),
         kind: SourceStereoBondMarkKind::DirectionalUp,
     }];
-    let cip = stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
-        .expect("CIP assignment should succeed");
+    let cip =
+        stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
+            .expect("CIP assignment should succeed");
     assert_eq!(cip.assigned.len(), 1);
     crate::molecule::validate_represented_stereo(molecule.graph())
         .expect("stored-state validation should succeed");
@@ -761,7 +762,7 @@ fn interpretation_prefers_exocyclic_molfile_atropisomeric_axis() {
 
 #[test]
 fn interpretation_materializes_omitted_hydrogen_alongside_atrop_stereo() {
-    let (mut molecule, report) = read_molfile_with_report(rdkit_bms986142_atrop5_molblock())
+    let (molecule, report) = read_molfile_with_report(rdkit_bms986142_atrop5_molblock())
         .expect("source valence defines the omitted hydrogen");
     assert_eq!(report.created_stereo_elements().len(), 2);
     assert_eq!(
@@ -769,9 +770,10 @@ fn interpretation_materializes_omitted_hydrogen_alongside_atrop_stereo() {
         ImplicitHydrogens::Fixed(1)
     );
     assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(8))));
-    perceive(&mut molecule).unwrap();
+    let mut perception = perceive(&molecule).unwrap();
     let assigned =
-        stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+        stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
+            .unwrap();
     assert_eq!(
         assigned
             .assigned
@@ -788,7 +790,7 @@ fn interpretation_preserves_one_ring_endpoint_atrop_and_omitted_hydrogen() {
         rdkit_zm374979_atrop1_molblock(),
         rdkit_zm374979_atrop2_molblock(),
     ] {
-        let (mut molecule, report) =
+        let (molecule, report) =
             read_molfile_with_report(fixture).expect("omitted source hydrogen interprets");
         assert_eq!(report.created_stereo_elements().len(), 2);
         assert_eq!(
@@ -796,9 +798,10 @@ fn interpretation_preserves_one_ring_endpoint_atrop_and_omitted_hydrogen() {
             ImplicitHydrogens::Fixed(1)
         );
         assert!(molecule.stereo_elements().any(|(_, element)| matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(33))));
-        perceive(&mut molecule).unwrap();
+        let mut perception = perceive(&molecule).unwrap();
         let assigned =
-            stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+            stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
+                .unwrap();
         assert_eq!(
             assigned
                 .assigned
@@ -872,8 +875,6 @@ fn reverse_bond_endpoint_storage_except(molecule: &Topology, excluded: &[BondInd
         let bond = editor.graph_mut().bond_mut(id).expect("live bond");
         std::mem::swap(&mut bond.a, &mut bond.b);
     }
-    // Endpoint order does not change perception.
-    editor.install_perception(molecule.perception().clone());
     editor.into_unchecked()
 }
 
@@ -938,9 +939,8 @@ fn molfile_unmarked_3d_tetrahedra_use_shared_geometry_without_installing_percept
                     [-sign, -1.0, -1.0],
                 ];
                 let source = coordinate_tetrahedron(v3000, &points[..=explicit_count], 0);
-                let (mut molecule, report) = read_molfile_with_report(&source).unwrap();
+                let (molecule, report) = read_molfile_with_report(&source).unwrap();
                 assert_eq!(report.created_stereo_elements().len(), 1);
-                assert!(molecule.perception().valence().is_none());
                 assert!(report.issues().is_empty());
                 if explicit_count == 3 {
                     assert_eq!(
@@ -948,10 +948,13 @@ fn molfile_unmarked_3d_tetrahedra_use_shared_geometry_without_installing_percept
                         ImplicitHydrogens::Fixed(1)
                     );
                 }
-                perceive(&mut molecule).unwrap();
-                let assigned =
-                    stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
-                        .unwrap();
+                let mut perception = perceive(&molecule).unwrap();
+                let assigned = stereo_api::cip::assign_cip_descriptors(
+                    &molecule,
+                    &mut perception,
+                    Default::default(),
+                )
+                .unwrap();
                 assert_eq!(assigned.assigned.len(), 1);
                 let descriptor = assigned.assigned[0].descriptor;
                 // Independently checked with RDKit 2026.03.3 from these CTAB
@@ -984,10 +987,14 @@ fn molfile_3d_tetrahedral_inference_is_scale_rotation_and_translation_invariant(
                 [scale * (x + 2.0), scale * (y - 3.0), scale * (z + 4.0)]
             });
             let source = coordinate_tetrahedron(true, &points, 0);
-            let (mut molecule, _) = read_molfile_with_report(&source).unwrap();
-            perceive(&mut molecule).unwrap();
-            let assigned =
-                stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+            let (molecule, _) = read_molfile_with_report(&source).unwrap();
+            let mut perception = perceive(&molecule).unwrap();
+            let assigned = stereo_api::cip::assign_cip_descriptors(
+                &molecule,
+                &mut perception,
+                Default::default(),
+            )
+            .unwrap();
             assert_eq!(assigned.assigned.len(), 1);
             assert_eq!(assigned.assigned[0].descriptor, StereoDescriptor::R);
         }
@@ -1157,7 +1164,6 @@ fn molfile_ambiguous_wedge_geometry_never_invents_a_configuration() {
                     assert!(molecule.stereo_elements().next().is_none(), "{source}");
                     assert_eq!(report.issues().len(), 1, "{source}");
                     assert!(report.created_stereo_elements().is_empty());
-                    assert!(molecule.perception().valence().is_none());
                 }
             }
         }
@@ -1230,10 +1236,14 @@ fn crowded_wedge_drawing_respects_carrier_permutations() {
         ];
         for v3000 in [false, true] {
             let source = wedge_drawing(&permuted, 1.0, 1.0, v3000);
-            let mut molecule = read_molfile(&source).unwrap();
-            perceive(&mut molecule).unwrap();
-            let assigned =
-                stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+            let molecule = read_molfile(&source).unwrap();
+            let mut perception = perceive(&molecule).unwrap();
+            let assigned = stereo_api::cip::assign_cip_descriptors(
+                &molecule,
+                &mut perception,
+                Default::default(),
+            )
+            .unwrap();
             assert_eq!(assigned.assigned.len(), 1);
             assert_eq!(assigned.assigned[0].descriptor, expected, "{source}");
         }
@@ -1247,10 +1257,14 @@ fn molfile_wedges_use_drawing_geometry_for_hydrogen_and_lone_pair_carriers() {
     for (symbol, charge_code) in [("C", 0), ("S", 0), ("S", 3), ("P", 0)] {
         for (mirror, expected) in [(false, StereoDescriptor::S), (true, StereoDescriptor::R)] {
             let source = wedged_tetrahedron(symbol, charge_code, mirror);
-            let mut molecule = read_molfile(&source).expect("wedged center interprets");
-            perceive(&mut molecule).expect("valence perceives");
-            let assigned =
-                stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+            let molecule = read_molfile(&source).expect("wedged center interprets");
+            let mut perception = perceive(&molecule).expect("valence perceives");
+            let assigned = stereo_api::cip::assign_cip_descriptors(
+                &molecule,
+                &mut perception,
+                Default::default(),
+            )
+            .unwrap();
             assert_eq!(assigned.assigned.len(), 1, "{symbol} {charge_code}");
             assert_eq!(assigned.assigned[0].descriptor, expected, "{source}");
         }
@@ -1281,10 +1295,11 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
             ));
         }
         source.push_str("  1  2  1  0\n  3  2  1  1\n  3  4  1  0\n  4  5  1  0\n  5  6  1  6\n  5  3  1  0\nM  END\n");
-        let mut molecule = read_molfile(&source).expect("wedged aziridine interprets");
-        perceive(&mut molecule).unwrap();
+        let molecule = read_molfile(&source).expect("wedged aziridine interprets");
+        let mut perception = perceive(&molecule).unwrap();
         let assigned =
-            stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+            stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
+                .unwrap();
         let mut descriptors = assigned
             .assigned
             .iter()
@@ -1409,18 +1424,24 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         let group = interpreted.topology().stereo_groups().next().unwrap().1;
         assert_eq!(group.kind, expected);
         assert_eq!(group.members.len(), 1);
-        let mut molecule = interpreted.topology().clone();
-        molecule.perceive().unwrap();
-        let cx = crate::smiles::write(&molecule, crate::smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap();
-        let mut restored = crate::smiles::to_topology(&cx).unwrap();
-        restored.perceive().unwrap();
+        let molecule = interpreted.topology().clone();
+        let perception = perceive(&molecule).unwrap();
+        let cx = crate::smiles::write(
+            Perceived::new(&molecule, &perception).unwrap(),
+            crate::smiles::SmilesWriteOptions::canonical(),
+        )
+        .map(|(text, _)| text)
+        .unwrap();
+        let restored = crate::smiles::to_topology(&cx).unwrap();
+        let restored_perception = perceive(&restored).unwrap();
         assert_eq!(restored.stereo_groups().next().unwrap().1.kind, expected);
         assert_eq!(
-            crate::smiles::write(&restored, crate::smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap(),
+            crate::smiles::write(
+                Perceived::new(&restored, &restored_perception).unwrap(),
+                crate::smiles::SmilesWriteOptions::canonical()
+            )
+            .map(|(text, _)| text)
+            .unwrap(),
             cx
         );
         assert!(document.unsupported().is_empty());
@@ -1510,8 +1531,7 @@ M  V30 END ATOM\nM  V30 BEGIN BOND\nM  V30 1 2 1 2\nM  V30 2 1 1 3 CFG={cfg}\n\
 M  V30 3 1 1 4\nM  V30 4 2 4 5\nM  V30 5 1 5 6\nM  V30 6 2 6 7\n\
 M  V30 7 1 7 8\nM  V30 8 2 8 9\nM  V30 9 1 9 4\nM  V30 END BOND\nM  V30 END CTAB\nM  END\n"
             );
-            let mut molecule = read_molfile(&source).unwrap();
-            assert!(molecule.perception().valence().is_none());
+            let molecule = read_molfile(&source).unwrap();
             let elements = molecule.stereo_elements().collect::<Vec<_>>();
             assert_eq!(elements.len(), 1);
             assert!(
@@ -1519,9 +1539,13 @@ M  V30 7 1 7 8\nM  V30 8 2 8 9\nM  V30 9 1 9 4\nM  V30 END BOND\nM  V30 END CTAB
                 if stereo.center == AtomIndex::new(0)
                     && stereo.carriers.contains(&StereoCarrier::ImplicitLonePair))
             );
-            perceive(&mut molecule).unwrap();
-            let assigned =
-                stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+            let mut perception = perceive(&molecule).unwrap();
+            let assigned = stereo_api::cip::assign_cip_descriptors(
+                &molecule,
+                &mut perception,
+                Default::default(),
+            )
+            .unwrap();
             assert_eq!(assigned.assigned.len(), 1);
             descriptors.push(assigned.assigned[0].descriptor);
             let interpretation = molfile::parse_str(&source, Default::default())
@@ -1544,11 +1568,14 @@ M  V30 7 1 7 8\nM  V30 8 2 8 9\nM  V30 9 1 9 4\nM  V30 END BOND\nM  V30 END CTAB
                 .unwrap()
                 .0,
             ] {
-                let mut reread = read_molfile(&output).unwrap();
-                perceive(&mut reread).unwrap();
-                let assigned =
-                    stereo_api::cip::assign_cip_descriptors(&mut reread, Default::default())
-                        .unwrap();
+                let reread = read_molfile(&output).unwrap();
+                let mut reread_perception = perceive(&reread).unwrap();
+                let assigned = stereo_api::cip::assign_cip_descriptors(
+                    &reread,
+                    &mut reread_perception,
+                    Default::default(),
+                )
+                .unwrap();
                 assert_eq!(assigned.assigned.len(), 1);
                 assert_eq!(
                     assigned.assigned[0].descriptor,
@@ -1572,10 +1599,11 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
     // Opposite directions at one end specify an axis. Two wedges or two
     // hashes conflict: preserve the structure without guessing a configuration.
     for (left, right, expected) in [(1, 6, StereoDescriptor::M), (6, 1, StereoDescriptor::P)] {
-        let mut molecule = read_molfile(&marked(left, right)).unwrap();
-        perceive(&mut molecule).unwrap();
+        let molecule = read_molfile(&marked(left, right)).unwrap();
+        let mut perception = perceive(&molecule).unwrap();
         let assigned =
-            stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+            stereo_api::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())
+                .unwrap();
         assert_eq!(assigned.assigned.len(), 1);
         assert_eq!(assigned.assigned[0].descriptor, expected);
     }
@@ -1584,7 +1612,6 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         let (molecule, report) = read_molfile_with_report(&source).unwrap();
         assert_eq!(molecule, unmarked);
         assert!(molecule.stereo_elements().next().is_none());
-        assert!(molecule.perception().valence().is_none());
         assert!(report.created_stereo_elements().is_empty());
         let [issue] = report.issues() else {
             panic!("missing conflict diagnostic")
@@ -1634,7 +1661,7 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         assert_conflict_names_axis(issue, molecule, axis, report.bond_mappings());
     }
     for (left, right) in [(4, 0), (4, 1), (4, 6), (1, 4), (6, 4), (4, 4)] {
-        let mut molecule = read_molfile(&marked(left, right)).unwrap();
+        let molecule = read_molfile(&marked(left, right)).unwrap();
         let elements = molecule
             .stereo_elements()
             .map(|(_, element)| element)
@@ -1642,13 +1669,15 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         assert_eq!(elements.len(), 1);
         assert!(matches!(&elements[0].kind, StereoElementKind::Axis(stereo)
             if stereo.axis == BondIndex::new(3) && stereo.orientation.is_none()));
-        perceive(&mut molecule).unwrap();
-        assert!(
-            stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default())
-                .unwrap()
-                .assigned
-                .is_empty()
-        );
+        let mut perception = perceive(&molecule).unwrap();
+        assert!(stereo_api::cip::assign_cip_descriptors(
+            &molecule,
+            &mut perception,
+            Default::default()
+        )
+        .unwrap()
+        .assigned
+        .is_empty());
         assert!(molfile::write(
             &molecule,
             molfile::MolfileWriteOptions::default()

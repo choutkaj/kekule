@@ -8,31 +8,27 @@ use crate::molecule::{
     RingMembership, StereoElementKind, ValenceModel, ValenceValidation,
 };
 use crate::perception::{
-    aromaticity as aromaticity_api, rings as rings_api,
-    rings::RingPerceptionOptions,
-    valence as valence_api,
+    aromaticity as aromaticity_api, valence as valence_api,
     valence::{ValenceOptions, ValenceViolation},
 };
 use crate::test_fixtures::{
-    assert_all_stale, carbon, chain_text, charged_atom, element_atom, mark_all_fresh, oxygen,
-    read_smiles, read_smiles_with_report, CanonicalizeFixture,
+    carbon, chain_text, charged_atom, element_atom, oxygen, read_smiles, read_smiles_with_report,
+    CanonicalizeFixture,
 };
 use crate::topology::{AtomIndex, BondIndex};
 use crate::{perception as perception_api, stereo as stereo_api};
 
 #[test]
 fn interpretation_and_default_perception_are_separate() {
-    let mut small = read_smiles("CCO").expect("smiles should parse");
-    assert!(small.perception().valence().is_none());
+    let small = read_smiles("CCO").expect("smiles should parse");
 
-    small.perceive().expect("ethanol perception");
+    let perception = Perception::of(&small).expect("ethanol perception");
 
-    assert!(small.perception().valence().is_some());
-    assert!(small.perception().rings().is_some());
-    assert!(small.perception().aromaticity().is_some());
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
     assert_eq!(
-        small
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(2))),
         Some(1)
@@ -41,29 +37,26 @@ fn interpretation_and_default_perception_are_separate() {
 
 #[test]
 fn default_perception_installs_one_ring_basis_for_aromaticity() {
-    let mut molecule = read_smiles("c1ccccc1").expect("benzene should parse");
-    molecule.perceive().expect("benzene perception");
+    let molecule = read_smiles("c1ccccc1").expect("benzene should parse");
+    let perception = Perception::of(&molecule).expect("benzene perception");
 
-    let ring_set = molecule
-        .perception()
+    let ring_set = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("installed ring basis");
     assert_eq!(ring_set.len(), 1);
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .rings()
             .and_then(|rings| rings.basis())
             .map(|basis| basis.model()),
         Some(RingBasisModel::FiguerasSssrLike)
     );
-    assert!(molecule.perception().aromaticity().is_some());
+    assert!(perception.aromaticity().is_some());
     assert_eq!(
         molecule
             .atoms()
-            .filter(|(atom, _)| molecule
-                .perception()
+            .filter(|(atom, _)| perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))
                 == Some(true))
@@ -74,17 +67,16 @@ fn default_perception_installs_one_ring_basis_for_aromaticity() {
 
 #[test]
 fn interpretation_owns_source_stereo_before_default_perception() {
-    let (mut molecule, report) =
+    let (molecule, report) =
         read_smiles_with_report("C/C=C\\F").expect("directional smiles should interpret");
 
     assert_eq!(report.created_stereo_elements().len(), 1);
     assert_eq!(molecule.stereo_elements().count(), 1);
 
-    molecule.perceive().expect("directional perception");
+    let perception = Perception::of(&molecule).expect("directional perception");
 
     assert_eq!(molecule.stereo_elements().count(), 1);
-    assert!(molecule.perception().cip().is_none());
-    assert!(molecule.perception().cip().is_none());
+    assert!(perception.cip().is_none());
 }
 
 #[test]
@@ -139,11 +131,9 @@ fn default_perception_does_not_assign_coordinate_only_stereo() {
         Point3::new(1.0, -1.0, 0.0),
     ])
     .unwrap();
-    let mut molecule = mol.finish().expect("valid molecule").0;
+    let molecule = mol.finish().expect("valid molecule").0;
 
-    molecule
-        .perceive()
-        .expect("coordinate-only molecule should perceive discrete chemistry");
+    Perception::of(&molecule).expect("coordinate-only molecule should perceive discrete chemistry");
 
     assert_eq!(molecule.stereo_elements().count(), 0);
 
@@ -247,15 +237,10 @@ fn failed_default_valence_perception_is_transactional() {
         mol.add_bond(carbon, hydrogen, BondOrder::Single)
             .expect("bond");
     }
-    let mut mol = mol.into_unchecked();
-    rings_api::perceive_rings(&mut mol, RingPerceptionOptions::default())
-        .expect("ring perception should succeed");
-    let mut molecule = mol;
+    let molecule = mol.into_unchecked();
     let before = molecule.clone();
 
-    let error = molecule
-        .perceive()
-        .expect_err("pentavalent carbon should fail valence");
+    let error = Perception::of(&molecule).expect_err("pentavalent carbon should fail valence");
 
     assert_eq!(
         error.kind(),
@@ -278,17 +263,18 @@ fn invalid_aromatic_source_is_rejected_before_publication() {
 
 #[test]
 fn direct_aromaticity_perception_accepts_localized_aromatic_input() {
-    let mut molecule = read_smiles("c1ccccc1").expect("aromatic representation localizes");
+    let molecule = read_smiles("c1ccccc1").expect("aromatic representation localizes");
+    let mut perception = Perception::empty(&molecule);
 
     aromaticity_api::perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("localized aromatic representation should be perceived");
 
-    assert!(molecule.bond_ids().all(|bond| molecule
-        .perception()
+    assert!(molecule.bond_ids().all(|bond| perception
         .aromaticity()
         .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
         == Some(true)));
@@ -300,20 +286,17 @@ fn successful_default_perception_is_idempotent() {
     molecule
         .canonicalize_fixture()
         .expect("ethanol normalization");
-    molecule
-        .perceive()
-        .expect("first perception should succeed");
-    let once = molecule.clone();
+    let before = molecule.clone();
+    let once = Perception::of(&molecule).expect("first perception should succeed");
 
-    molecule
-        .perceive()
-        .expect("second perception should succeed");
+    let twice = Perception::of(&molecule).expect("second perception should succeed");
 
-    assert_eq!(molecule, once);
+    assert_eq!(twice, once);
+    assert_eq!(molecule, before);
 }
 
 #[test]
-fn normalization_cleanup_invalidates_preexisting_perception() {
+fn normalization_cleanup_charge_separates_chlorine_oxo_bonds() {
     let mut mol = crate::topology::TopologyEditor::new();
     let chlorine = mol
         .add_atom(Atom::new(Element::from_symbol("Cl").expect("chlorine")))
@@ -324,15 +307,12 @@ fn normalization_cleanup_invalidates_preexisting_perception() {
         .expect("bond");
     mol.add_bond(chlorine, hydroxyl, BondOrder::Single)
         .expect("hydroxyl bond");
-    let mut mol = mol.into_unchecked();
-    mark_all_fresh(&mut mol);
-    let mut molecule = mol;
+    let mut molecule = mol.into_unchecked();
 
     molecule
         .canonicalize_fixture()
         .expect("representation cleanup");
 
-    assert_all_stale(&molecule);
     assert_eq!(molecule.atom(chlorine).expect("chlorine").formal_charge, 1);
     assert_eq!(molecule.atom(oxo).expect("oxygen").formal_charge, -1);
     assert_eq!(
@@ -361,21 +341,27 @@ fn valence_reports_excess_common_valence() {
         mol.add_bond(c, h, BondOrder::Single).expect("bond");
     }
 
-    let mut mol = mol.into_unchecked();
-    let error =
-        valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default())
-            .expect_err("pentavalent carbon should fail strict perception");
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    let error = valence_api::perceive_valence(
+        &mol,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect_err("pentavalent carbon should fail strict perception");
 
     assert_eq!(error.violations().len(), 1);
 
     valence_api::perceive_valence(
-        &mut mol,
+        &mol,
+        &mut perception,
         ValenceModel::RdkitLike,
         ValenceOptions::default().with_validation(crate::molecule::ValenceValidation::Permissive),
     )
     .expect("permissive valence inspection should succeed");
     assert_eq!(
-        mol.perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(c)),
         Some(0)
@@ -399,26 +385,31 @@ fn failed_strict_valence_perception_preserves_complete_previous_perception_state
         .atom_ids()
         .map(|atom| (atom, if atom == carbon { 2 } else { 0 }))
         .collect();
-    let mut mol = mol.into_unchecked();
-    mol.install_valence(ValenceModel::RdkitLike, ValenceValidation::Strict, inferred);
-    mol.install_ring_membership(RingMembership::from_flags(
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    perception.install_valence(ValenceModel::RdkitLike, ValenceValidation::Strict, inferred);
+    perception.install_ring_membership(RingMembership::from_flags(
         vec![false; mol.atom_count()],
         vec![false; mol.bond_count()],
     ));
-    mol.begin_aromaticity(AromaticityModel::RdkitLike);
-    let previous = mol.perception().clone();
+    perception.begin_aromaticity(AromaticityModel::RdkitLike);
+    let previous = perception.clone();
 
-    let error =
-        valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default())
-            .expect_err("pentavalent carbon should fail strict perception");
+    let error = valence_api::perceive_valence(
+        &mol,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect_err("pentavalent carbon should fail strict perception");
 
     assert!(matches!(
         error.violations(),
         [ValenceViolation::ValenceExceeded { atom, .. }] if *atom == carbon
     ));
-    assert_eq!(mol.perception(), &previous);
+    assert_eq!(perception, previous);
     assert_eq!(
-        mol.perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(carbon)),
         Some(2)
@@ -432,27 +423,32 @@ fn valence_charge_adjustment_clamps_to_the_rdkit_periodic_table() {
         .add_atom(charged_atom("C", 7))
         .expect("atom identifier capacity");
 
-    let mut molecule = molecule.into_unchecked();
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .expect("RDKit UpdatePropertyCache clamps the effective atomic number even when strict");
+    let molecule = molecule.into_unchecked();
+    let mut perception = Perception::empty(&molecule);
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("RDKit UpdatePropertyCache clamps the effective atomic number even when strict");
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(carbon)),
         Some(0)
     );
 
     valence_api::perceive_valence(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         ValenceModel::RdkitLike,
         ValenceOptions::default().with_validation(crate::molecule::ValenceValidation::Permissive),
     )
     .expect("permissive inspection should install");
-    assert!(molecule.perception().valence().is_some());
+    assert!(perception.valence().is_some());
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(carbon)),
         Some(0)
@@ -473,10 +469,15 @@ fn valence_counts_high_degree_atoms_without_narrowing_or_panicking() {
             .expect("bond");
     }
 
-    let mut mol = mol.into_unchecked();
-    let error =
-        valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default())
-            .expect_err("high-degree carbon should fail strict perception");
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
+    let error = valence_api::perceive_valence(
+        &mol,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect_err("high-degree carbon should fail strict perception");
 
     assert_eq!(
         error.violations(),
@@ -487,7 +488,7 @@ fn valence_counts_high_degree_atoms_without_narrowing_or_panicking() {
         }]
     );
     assert_eq!(
-        mol.perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(carbon)),
         None
@@ -514,9 +515,11 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
                 .add_bond(accepted_center, hydrogen, BondOrder::Single)
                 .expect("bond");
         }
-        let mut accepted_mol = accepted_mol.into_unchecked();
+        let accepted_mol = accepted_mol.into_unchecked();
+        let mut accepted_mol_perception = Perception::empty(&accepted_mol);
         let accepted_report = valence_api::perceive_valence(
-            &mut accepted_mol,
+            &accepted_mol,
+            &mut accepted_mol_perception,
             ValenceModel::RdkitLike,
             Default::default(),
         );
@@ -537,9 +540,11 @@ fn valence_keeps_rdkit_hypervalent_anion_limits() {
                 .add_bond(rejected_center, hydrogen, BondOrder::Single)
                 .expect("bond");
         }
-        let mut rejected_mol = rejected_mol.into_unchecked();
+        let rejected_mol = rejected_mol.into_unchecked();
+        let mut rejected_mol_perception = Perception::empty(&rejected_mol);
         let rejected_error = valence_api::perceive_valence(
-            &mut rejected_mol,
+            &rejected_mol,
+            &mut rejected_mol_perception,
             ValenceModel::RdkitLike,
             Default::default(),
         )
@@ -568,9 +573,11 @@ fn valence_accepts_rdkit_phosphorus_minus_one_and_hydride_compatibility_cases() 
             .add_bond(phosphorus, fluorine, BondOrder::Single)
             .expect("P-F bond");
     }
-    let mut hexafluorophosphate = hexafluorophosphate.into_unchecked();
+    let hexafluorophosphate = hexafluorophosphate.into_unchecked();
+    let mut hexafluorophosphate_perception = Perception::empty(&hexafluorophosphate);
     assert!(valence_api::perceive_valence(
-        &mut hexafluorophosphate,
+        &hexafluorophosphate,
+        &mut hexafluorophosphate_perception,
         ValenceModel::RdkitLike,
         Default::default()
     )
@@ -594,9 +601,11 @@ fn valence_accepts_rdkit_phosphorus_minus_one_and_hydride_compatibility_cases() 
     bridged_hydride
         .add_bond(hydrogen, boron_b, BondOrder::Single)
         .expect("second hydride bond");
-    let mut bridged_hydride = bridged_hydride.into_unchecked();
+    let bridged_hydride = bridged_hydride.into_unchecked();
+    let mut bridged_hydride_perception = Perception::empty(&bridged_hydride);
     assert!(valence_api::perceive_valence(
-        &mut bridged_hydride,
+        &bridged_hydride,
+        &mut bridged_hydride_perception,
         ValenceModel::RdkitLike,
         Default::default()
     )
@@ -624,13 +633,18 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
             .add_atom(charged_atom(symbol, charge))
             .expect("atom identifier capacity");
 
-        let mut mol = mol.into_unchecked();
-        let report =
-            valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default());
+        let mol = mol.into_unchecked();
+        let mut perception = Perception::empty(&mol);
+        let report = valence_api::perceive_valence(
+            &mol,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            Default::default(),
+        );
 
         assert!(report.is_ok(), "{symbol}{charge:+} should be supported");
         assert_eq!(
-            mol.perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom_id)),
             Some(expected_inferred_hydrogens),
@@ -644,16 +658,21 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
             .add_atom(element_atom(symbol))
             .expect("atom identifier capacity");
 
-        let mut mol = mol.into_unchecked();
-        let report =
-            valence_api::perceive_valence(&mut mol, ValenceModel::RdkitLike, Default::default());
+        let mol = mol.into_unchecked();
+        let mut perception = Perception::empty(&mol);
+        let report = valence_api::perceive_valence(
+            &mol,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            Default::default(),
+        );
 
         assert!(
             report.is_ok(),
             "isolated unsupported spectator {symbol} should be accepted"
         );
         assert_eq!(
-            mol.perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom_id)),
             Some(0),
@@ -679,16 +698,17 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
             .add_bond(carbon, nitrogen, BondOrder::Triple)
             .expect("cyanide bond");
     }
-    let mut mercury_cyanide = mercury_cyanide.into_unchecked();
+    let mercury_cyanide = mercury_cyanide.into_unchecked();
+    let mut mercury_cyanide_perception = Perception::empty(&mercury_cyanide);
     let report = valence_api::perceive_valence(
-        &mut mercury_cyanide,
+        &mercury_cyanide,
+        &mut mercury_cyanide_perception,
         ValenceModel::RdkitLike,
         Default::default(),
     );
     assert!(report.is_ok(), "tetracyanomercurate should be supported");
     assert_eq!(
-        mercury_cyanide
-            .perception()
+        mercury_cyanide_perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(mercury)),
         Some(0)
@@ -707,9 +727,11 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
             .expect("bond");
     }
 
-    let mut covalent_aluminum = covalent_aluminum.into_unchecked();
+    let covalent_aluminum = covalent_aluminum.into_unchecked();
+    let mut covalent_aluminum_perception = Perception::empty(&covalent_aluminum);
     let report = valence_api::perceive_valence(
-        &mut covalent_aluminum,
+        &covalent_aluminum,
+        &mut covalent_aluminum_perception,
         ValenceModel::RdkitLike,
         Default::default(),
     );
@@ -719,8 +741,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
         "neutral trivalent aluminum should be supported"
     );
     assert_eq!(
-        covalent_aluminum
-            .perception()
+        covalent_aluminum_perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(aluminum)),
         Some(0)
@@ -739,9 +760,11 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
             .expect("bond");
     }
 
-    let mut neutral_magnesium = neutral_magnesium.into_unchecked();
+    let neutral_magnesium = neutral_magnesium.into_unchecked();
+    let mut neutral_magnesium_perception = Perception::empty(&neutral_magnesium);
     let report = valence_api::perceive_valence(
-        &mut neutral_magnesium,
+        &neutral_magnesium,
+        &mut neutral_magnesium_perception,
         ValenceModel::RdkitLike,
         Default::default(),
     );
@@ -751,8 +774,7 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
         "neutral divalent magnesium should be supported"
     );
     assert_eq!(
-        neutral_magnesium
-            .perception()
+        neutral_magnesium_perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(magnesium)),
         Some(0)
@@ -760,16 +782,13 @@ fn valence_supports_simple_pubchem_main_group_ions_and_salts() {
 }
 
 #[test]
-fn default_section_checks_reject_other_models_policies_and_revisions() {
-    use super::{default_ring_set, has_default_aromaticity, has_default_valence};
+fn default_ring_set_rejects_other_revisions_and_fallbacks() {
+    use super::default_ring_set;
     use crate::molecule::{RingBasisState, RingPerception};
 
-    let mut perceived = read_smiles("c1ccccc1O").expect("smiles should parse");
-    perceived.perceive().expect("phenol perception");
-    let perception = perceived.perception();
-    assert!(has_default_valence(perception));
-    assert!(has_default_aromaticity(perception));
-    assert!(default_ring_set(perception).is_some());
+    let perceived = read_smiles("c1ccccc1O").expect("smiles should parse");
+    let perception = Perception::of(&perceived).expect("phenol perception");
+    assert!(default_ring_set(&perception).is_some());
 
     // Each sets the revision of one section: valence, rings, aromaticity.
     let sections: [fn(&mut Perception, u16); 3] = [
@@ -788,9 +807,7 @@ fn default_section_checks_reject_other_models_policies_and_revisions() {
         for revision in [0, u16::MAX] {
             let mut stored = perception.clone();
             set_revision(&mut stored, revision);
-            assert_eq!(has_default_valence(&stored), section != 0);
             assert_eq!(default_ring_set(&stored).is_some(), section != 1);
-            assert_eq!(has_default_aromaticity(&stored), section != 2);
         }
     }
 
@@ -806,18 +823,4 @@ fn default_section_checks_reject_other_models_policies_and_revisions() {
         ..Perception::default()
     };
     assert!(default_ring_set(&fallback).is_none());
-
-    let mut permissive = read_smiles("c1ccccc1O").expect("smiles should parse");
-    valence_api::perceive_valence(
-        &mut permissive,
-        ValenceModel::RdkitLike,
-        ValenceOptions::default().with_validation(ValenceValidation::Permissive),
-    )
-    .expect("permissive valence");
-    assert!(!has_default_valence(permissive.perception()));
-
-    let mut mdl = read_smiles("c1ccccc1O").expect("smiles should parse");
-    aromaticity_api::perceive_aromaticity(&mut mdl, AromaticityModel::Mdl, Default::default())
-        .expect("MDL aromaticity");
-    assert!(!has_default_aromaticity(mdl.perception()));
 }

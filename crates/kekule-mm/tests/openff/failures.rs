@@ -121,8 +121,10 @@ fn failures_without_particular_atoms_name_none() {
     let error = ForceField::from_offxml("<SMIRNOFF").unwrap_err();
     assert!(error.atoms().is_empty());
     let mut water = molecule("O");
-    water.perceive().unwrap();
-    water.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&water).unwrap();
+    water
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     let error = ForceField::from_offxml(WATER)
         .unwrap()
         .parameterize(water, ChargeMethod::LibraryOnly)

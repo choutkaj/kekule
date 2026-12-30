@@ -2,9 +2,9 @@
 
 use kekule::math::Point3;
 use kekule::molfile::{self, MolfileWriteOptions, MolfileWriteVersion};
+use kekule::perception::{Perceived, Perception};
 use kekule::sdf;
 use kekule::structure::{Positions, Structure};
-use kekule::topology::Topology;
 use kekule::units::Length;
 
 use crate::corpus::{assert_invariant, components, molecules};
@@ -12,7 +12,7 @@ use crate::support::cip_labels;
 
 /// Element, isotope, charge, radical and total hydrogens of every atom, and
 /// every bond as sorted endpoints with its localized order, in storage order.
-fn chemistry(molecule: &Topology) -> String {
+fn chemistry(molecule: Perceived<'_>) -> String {
     let atoms = molecule
         .atom_ids()
         .map(|id| {
@@ -109,9 +109,9 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
             continue;
         }
         checked += 1;
-        let mut expected = sample.perceived();
-        let expected_chemistry = chemistry(&expected);
-        let expected_labels = cip_labels(&mut expected);
+        let mut expected = sample.perception();
+        let expected_chemistry = chemistry(Perceived::new(&sample.molecule, &expected).unwrap());
+        let expected_labels = cip_labels(&sample.molecule, &mut expected);
         for (format, text) in outputs {
             let reread = if format == "SDF" {
                 sdf::parse_str(&text, Default::default())
@@ -144,17 +144,18 @@ fn molfile_and_sdf_round_trips_preserve_chemistry_and_stereo() {
                 fail(format!("{format}: {} components", molecules.len()));
                 continue;
             }
-            let mut actual = molecules.pop().unwrap();
-            actual.perceive().unwrap();
-            if chemistry(&actual) != expected_chemistry {
+            let actual = molecules.pop().unwrap();
+            let mut perception = Perception::of(&actual).unwrap();
+            let actual_chemistry = chemistry(Perceived::new(&actual, &perception).unwrap());
+            if actual_chemistry != expected_chemistry {
                 fail(format!(
                     "{format}: chemistry changed
   {}
   {expected_chemistry}",
-                    chemistry(&actual)
+                    actual_chemistry
                 ));
             }
-            let labels = cip_labels(&mut actual);
+            let labels = cip_labels(&actual, &mut perception);
             if labels != expected_labels {
                 fail(format!("{format}: CIP {labels:?} != {expected_labels:?}"));
             }

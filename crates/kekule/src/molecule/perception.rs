@@ -3,8 +3,10 @@ use std::fmt;
 
 use super::{AtomIndex, BondIndex, StereoDescriptor, StereoElementId};
 mod error;
+mod install;
 mod merge;
 pub use error::{PerceptionError, PerceptionErrorKind, PerceptionStep};
+pub use install::Perceived;
 pub(crate) use merge::PerceptionPart;
 
 use super::{ConjugationPerception, ResonancePerception};
@@ -279,18 +281,18 @@ impl Default for CipPerception {
 
 /// Reconstructible chemistry derived from a molecule's represented graph.
 ///
-/// Each perception step installs one section, and each section owns its
+/// A perception is computed from a topology ([`Self::of`]) and kept beside
+/// it; it describes the topology as it was then. Each perception step
+/// installs one section, and each section owns its
 /// queries and records the model or policy that produced it:
 /// [`Self::valence`], [`Self::rings`], [`Self::aromaticity`],
 /// [`Self::conjugation`], [`Self::resonance`], and the CIP state
-/// [`Self::cip`]. An absent section has not been perceived, or a chemical
-/// edit invalidated it.
+/// [`Self::cip`]. An absent section has not been perceived.
 ///
 /// ```
-/// use kekule::smiles;
-/// let mut benzene = smiles::to_topology("c1ccccc1")?;
-/// benzene.perceive()?;
-/// let perception = benzene.perception();
+/// use kekule::{perception::Perception, smiles};
+/// let benzene = smiles::to_topology("c1ccccc1")?;
+/// let perception = Perception::of(&benzene)?;
 /// let aromaticity = perception.aromaticity().expect("perceived");
 /// assert_eq!(aromaticity.atoms().len(), 6);
 /// assert_eq!(perception.rings().and_then(|rings| rings.ring_set()).map(|set| set.len()), Some(1));
@@ -298,6 +300,9 @@ impl Default for CipPerception {
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Perception {
+    /// The atom and bond counts of the topology this perception describes.
+    pub(crate) atom_count: usize,
+    pub(crate) bond_count: usize,
     pub(crate) valence: Option<ValencePerception>,
     pub(crate) rings: Option<RingPerception>,
     pub(crate) aromaticity: Option<AromaticityPerception>,
@@ -329,7 +334,7 @@ impl ValencePerception {
     /// The model's inferred count for one atom. It is the implicit count of
     /// an atom whose count is inferred and zero for a fixed count; chemical
     /// callers use
-    /// [`Topology::implicit_hydrogens`](crate::topology::Topology::implicit_hydrogens), which resolves both.
+    /// [`Perception::implicit_hydrogens`](crate::perception::Perception::implicit_hydrogens), which resolves both.
     pub fn inferred_hydrogen_count(&self, atom: AtomIndex) -> Option<u8> {
         self.inferred_hydrogens.get(&atom).copied()
     }

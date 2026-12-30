@@ -7,11 +7,11 @@ use crate::molecule::{AromaticityModel, BondOrder, Perception, ValenceModel};
 use crate::perception::{aromaticity as aromaticity_api, valence as valence_api};
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::test_fixtures::{
-    assert_all_stale, carbon, chain_text, element_atom, mark_all_fresh, oxygen, read_smiles,
-    read_smiles_with_report, CanonicalizeFixture,
+    carbon, chain_text, element_atom, oxygen, read_smiles, read_smiles_with_report,
+    CanonicalizeFixture,
 };
 use crate::topology::TopologyEditor;
-use crate::topology::{AtomIndex, BondIndex, Topology};
+use crate::topology::{AtomIndex, BondIndex};
 
 fn oxo_halide(oxo_count: usize) -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, Vec<BondIndex>) {
     let mut molecule = TopologyEditor::new();
@@ -92,7 +92,7 @@ fn oxohalogen_cleanup_matches_rdkit_for_ester_and_declared_hydrogen_forms() {
         ("[O-]Cl(=O)=O", vec![-1, 2, -1, -1], vec![0, 0, 0, 0]),
         ("OI=O", vec![0, 1, -1], vec![1, 0, 0]),
     ] {
-        let mut molecule = read_smiles(source).expect(source);
+        let molecule = read_smiles(source).expect(source);
         assert_eq!(
             molecule
                 .atoms()
@@ -104,14 +104,12 @@ fn oxohalogen_cleanup_matches_rdkit_for_ester_and_declared_hydrogen_forms() {
         assert!(molecule
             .bonds()
             .all(|(_, bond)| bond.order == BondOrder::Single));
-        assert_eq!(molecule.perception(), &Perception::default());
         let represented = molecule.clone();
-        molecule.perceive().expect(source);
+        let perception = Perception::of(&molecule).expect(source);
         assert_eq!(
             molecule
                 .atom_ids()
-                .map(|atom| molecule
-                    .perception()
+                .map(|atom| perception
                     .valence()
                     .and_then(|valence| valence.inferred_hydrogen_count(atom))
                     .unwrap())
@@ -137,7 +135,7 @@ fn oxohalogen_cleanup_requires_only_oxygen_neighbors_and_odd_modeled_valence() {
         ("CI(=O)=O", 2),
         ("COI(=O)(N)C", 1),
     ] {
-        let mut molecule = read_smiles(source).expect(source);
+        let molecule = read_smiles(source).expect(source);
         assert!(
             molecule.atoms().all(|(_, atom)| atom.formal_charge == 0),
             "{source}"
@@ -150,7 +148,7 @@ fn oxohalogen_cleanup_requires_only_oxygen_neighbors_and_odd_modeled_valence() {
             double_bonds,
             "{source}"
         );
-        molecule.perceive().expect(source);
+        Perception::of(&molecule).expect(source);
     }
 }
 
@@ -186,34 +184,6 @@ fn direct_smiles_tetrahedral_stereo_is_preserved_without_duplication() {
 }
 
 #[test]
-fn publication_canonicalization_clears_preinstalled_perception() {
-    let mut empty_state = read_smiles("C/C=C\\F").expect("directional SMILES should parse");
-    let mut installed_state = empty_state.clone();
-    mark_all_fresh(&mut installed_state);
-    assert_ne!(installed_state.perception(), &Perception::default());
-
-    let empty_report = empty_state
-        .canonicalize_fixture()
-        .expect("empty-state normalization should succeed");
-    let installed_report = installed_state
-        .canonicalize_fixture()
-        .expect("installed-state normalization should succeed");
-
-    assert_eq!(installed_report, empty_report);
-    assert_eq!(
-        installed_state
-            .stereo_elements()
-            .map(|(_, element)| element.clone())
-            .collect::<Vec<_>>(),
-        empty_state
-            .stereo_elements()
-            .map(|(_, element)| element.clone())
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(installed_state.perception(), &Perception::default());
-}
-
-#[test]
 fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
     let mut graph = TopologyEditor::new();
     let left = graph.add_atom(carbon()).expect("left endpoint");
@@ -245,9 +215,7 @@ fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
         kind: SourceStereoBondMarkKind::DirectionalUp,
     })
     .collect::<Vec<_>>();
-    let mut graph = graph.into_unchecked();
-    mark_all_fresh(&mut graph);
-    let mut molecule = graph;
+    let mut molecule = graph.into_unchecked();
     let error = molecule
         .canonicalize_fixture_with_source_stereo(&source_stereo)
         .expect_err("same-direction marks on both left carriers are ambiguous");
@@ -261,15 +229,11 @@ fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
                 mark_count: 2,
             })
     ));
-    // This is interpreter-owned staging: its documented failure contract is
-    // discard-on-error, and arbitrary perception is cleared before decoding.
-    assert_eq!(molecule.perception(), &Perception::default());
 }
 
 #[test]
 fn aromatic_smiles_is_localized_during_interpretation_then_perceived() {
     let mut molecule = read_smiles("c1ccccc1").expect("benzene should parse");
-    assert!(molecule.perception().aromaticity().is_none());
     assert!(molecule
         .bonds()
         .all(|(_, bond)| matches!(bond.order, BondOrder::Single | BondOrder::Double)));
@@ -286,7 +250,6 @@ fn aromatic_smiles_is_localized_during_interpretation_then_perceived() {
         .canonicalize_fixture()
         .expect("benzene should normalize");
 
-    assert_eq!(molecule.perception(), &Perception::default());
     assert_eq!(molecule, localized);
     assert_eq!(
         molecule
@@ -296,29 +259,33 @@ fn aromatic_smiles_is_localized_during_interpretation_then_perceived() {
         3
     );
 
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .expect("localized valence should be perceived");
+    let mut perception = Perception::empty(&molecule);
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("localized valence should be perceived");
     aromaticity_api::perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("localized aromaticity should be perceived");
 
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .aromaticity()
             .map(|aromaticity| aromaticity.model()),
         Some(AromaticityModel::RdkitLike)
     );
-    assert!(molecule.atom_ids().all(|atom| molecule
-        .perception()
+    assert!(molecule.atom_ids().all(|atom| perception
         .aromaticity()
         .map(|aromaticity| aromaticity.atom_is_aromatic(atom))
         == Some(true)));
-    assert!(molecule.bond_ids().all(|bond| molecule
-        .perception()
+    assert!(molecule.bond_ids().all(|bond| perception
         .aromaticity()
         .map(|aromaticity| aromaticity.bond_is_aromatic(bond))
         == Some(true)));
@@ -390,40 +357,27 @@ fn aromaticity_perception_preserves_complete_primary_representation() {
     .expect("valid positions");
     assert!(molecule.stereo_elements().next().is_some());
     assert_eq!(positions.len(), molecule.atom_count());
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .expect("valence perception");
+    let mut perception = Perception::empty(&molecule);
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("valence perception");
 
-    let mut represented_before = molecule.clone();
-    clear_test_derived_state(&mut represented_before);
+    let represented_before = molecule.clone();
     aromaticity_api::perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("aromaticity perception");
-    let mut represented_after = molecule.clone();
-    clear_test_derived_state(&mut represented_after);
+    let represented_after = molecule.clone();
 
     assert_eq!(represented_after, represented_before);
-    assert!(molecule.perception().aromaticity().is_some());
-}
-
-fn clear_test_derived_state(molecule: &mut Topology) {
-    molecule.clear_perception();
-}
-
-#[test]
-fn successful_normalization_clears_installed_perception() {
-    let mut molecule = read_smiles("CCO").expect("ethanol should parse");
-    mark_all_fresh(&mut molecule);
-    assert_ne!(molecule.perception(), &Perception::default());
-
-    molecule
-        .canonicalize_fixture()
-        .expect("normalization should succeed");
-
-    assert_eq!(molecule.perception(), &Perception::default());
-    assert_all_stale(&molecule);
+    assert!(perception.aromaticity().is_some());
 }
 
 #[test]
@@ -440,9 +394,10 @@ fn normalization_does_not_invent_large_oxohalogen_charges() {
         assert!(bonds
             .iter()
             .all(|&bond| molecule.bond(bond).unwrap().order == BondOrder::Double));
-        let mut molecule = molecule.into_unchecked();
+        let molecule = molecule.into_unchecked();
         assert!(valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut Perception::empty(&molecule),
             ValenceModel::RdkitLike,
             Default::default()
         )

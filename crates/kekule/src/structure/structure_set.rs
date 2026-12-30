@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use crate::diagnostics::{Countable, IndexOutOfRange, LengthMismatch, TopologyMismatch};
 use crate::math::RigidTransform;
-use crate::parallel::Run;
 use crate::properties::{OwnerProperties, PropertyColumn, PropertyKey, PropertyValue};
 use crate::topology::{AtomSelection, Topology, TopologyPropertiesMut};
 
@@ -244,26 +243,6 @@ impl StructureSet {
                     .collect(),
             },
         })
-    }
-
-    /// Installs default perception ([`Topology::perceive`]) on the shared
-    /// topology, in place when the set alone holds it and otherwise on a new
-    /// snapshot of the same layout, so selections, buffers, and prepared
-    /// potentials stay usable. Failure leaves the set unchanged.
-    pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
-        self.perceive_with(Run::default())
-    }
-
-    /// [`Self::perceive`] under a [`Run`], as [`Topology::perceive_with`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Topology::perceive_with`].
-    pub fn perceive_with(
-        &mut self,
-        run: Run<'_>,
-    ) -> Result<(), crate::perception::PerceptionError> {
-        crate::topology::perceive_shared(&mut self.topology, run)
     }
 
     /// Length-preserving mutable access to the shared topology's static

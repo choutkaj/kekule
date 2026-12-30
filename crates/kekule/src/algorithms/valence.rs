@@ -47,14 +47,15 @@ impl ValenceOptions {
 /// whose [`violations`](PerceptionError::violations) hold one [`ValenceViolation`]
 /// per atom whose valence or hydrogen state is invalid.
 pub fn perceive_valence(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     model: ValenceModel,
     options: ValenceOptions,
 ) -> Result<(), PerceptionError> {
     let assignments = match model {
         ValenceModel::RdkitLike => rdkit_valence_assignments(mol, options)?,
     };
-    mol.install_valence(model, options.validation(), assignments);
+    perception.install_valence(model, options.validation(), assignments);
     Ok(())
 }
 

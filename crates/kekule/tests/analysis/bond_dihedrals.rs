@@ -5,6 +5,7 @@ use std::sync::Arc;
 use kekule::{
     math::{PeriodicCell, Point3, Vector3},
     molecule::{Atom, BondOrder, Element},
+    perception::Perception,
     smiles,
     stereo::{
         cip::{assign_cip_descriptors, CipAssignmentOptions},
@@ -17,11 +18,15 @@ use kekule::{
     topology::{AtomIndex, BondIndex, TopologyEditor},
 };
 
-fn make_structure(smiles: &str, perceive: bool) -> Structure {
-    let mut molecule = smiles::to_topology(smiles).unwrap();
-    if perceive {
-        molecule.perceive().unwrap();
-    }
+/// The structure of `smiles` with its default perception, or with an empty
+/// one when `perceive` is false.
+fn make_structure(smiles: &str, perceive: bool) -> (Structure, Perception) {
+    let molecule = smiles::to_topology(smiles).unwrap();
+    let perception = if perceive {
+        Perception::of(&molecule).unwrap()
+    } else {
+        Perception::empty(&molecule)
+    };
     let points = molecule
         .atom_ids()
         .enumerate()
@@ -30,7 +35,8 @@ fn make_structure(smiles: &str, perceive: bool) -> Structure {
             Point3::new(t, t * t, t * t * t)
         })
         .collect::<Vec<_>>();
-    Structure::new(molecule, Positions::from_nm(points).unwrap()).unwrap()
+    let structure = Structure::new(molecule, Positions::from_nm(points).unwrap()).unwrap();
+    (structure, perception)
 }
 
 fn bond(structure: &Structure, b: usize, c: usize) -> BondIndex {
@@ -38,9 +44,10 @@ fn bond(structure: &Structure, b: usize, c: usize) -> BondIndex {
     structure.topology().bond_between(ids[b], ids[c]).unwrap()
 }
 
-fn definition(structure: &Structure, b: usize, c: usize) -> BondDihedral {
+fn definition(structure: &Structure, perception: &Perception, b: usize, c: usize) -> BondDihedral {
     BondDihedral::new(
         structure.shared_topology(),
+        perception,
         bond(structure, b, c),
         Default::default(),
     )
@@ -58,10 +65,9 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
         ("CC(c1ccccc1)CC", 1, 8, 2, 9),
         ("[H]C([2H])CC", 1, 3, 2, 4),
     ] {
-        let structure = make_structure(smiles, true);
+        let (structure, perception) = make_structure(smiles, true);
         let topology = structure.shared_topology();
-        let before = topology.perception().clone();
-        let selected = definition(&structure, b, c);
+        let selected = definition(&structure, &perception, b, c);
         let ids = structure.topology().atom_ids().collect::<Vec<_>>();
         assert_eq!(
             selected.atoms(),
@@ -82,15 +88,14 @@ fn references_follow_cip_elements_isotopes_deep_ligands_and_rings() {
                 .unwrap()
             )
         );
-        assert_eq!(topology.perception(), &before);
         assert!(Arc::ptr_eq(&topology, &structure.shared_topology()));
     }
 }
 
 #[test]
 fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
-    let mut structure = make_structure("CC(C)C(C)C", true);
-    let selected = definition(&structure, 1, 3);
+    let (mut structure, perception) = make_structure("CC(C)C(C)C", true);
+    let selected = definition(&structure, &perception, 1, 3);
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(selected.atoms(), Some([ids[0], ids[1], ids[3], ids[4]]));
     // The alternative methyl reference stays off axis, while the chosen one
@@ -116,9 +121,13 @@ fn tied_references_are_smallest_ids_and_do_not_follow_coordinates() {
         selected.measure(structure.as_structure_view()).unwrap(),
         None
     );
-    assert_eq!(definition(&structure, 1, 3).atoms(), selected.atoms());
     assert_eq!(
-        measure::bond_dihedral(structure.as_structure_view(), selected.bond()).unwrap(),
+        definition(&structure, &perception, 1, 3).atoms(),
+        selected.atoms()
+    );
+    assert_eq!(
+        measure::bond_dihedral(structure.as_structure_view(), &perception, selected.bond())
+            .unwrap(),
         None
     );
     structure
@@ -148,12 +157,12 @@ fn id_ties_ignore_bond_insertion_order_and_endpoint_orientation() {
             .add_bond(atoms[a], atoms[b], BondOrder::Single)
             .unwrap();
     }
-    let (mut molecule, _) = editor.finish().unwrap();
-    molecule.perceive().unwrap();
+    let (molecule, _) = editor.finish().unwrap();
+    let perception = Perception::of(&molecule).unwrap();
     let structure = Structure::new(molecule, Positions::zeros(6)).unwrap();
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(
-        definition(&structure, 1, 3).atoms(),
+        definition(&structure, &perception, 1, 3).atoms(),
         Some([ids[0], ids[1], ids[3], ids[4]])
     );
 }
@@ -166,8 +175,8 @@ fn iterator_retains_all_bonds_and_none_is_not_a_rotatability_filter() {
         ("CC", vec![false]),
         ("C1CC1", vec![false; 3]),
     ] {
-        let structure = make_structure(smiles, true);
-        let iter = measure::bond_dihedrals(structure.as_structure_view());
+        let (structure, perception) = make_structure(smiles, true);
+        let iter = measure::bond_dihedrals(structure.as_structure_view(), &perception);
         assert_eq!(iter.len(), structure.topology().bond_count());
         let values = iter.collect::<Vec<_>>();
         assert_eq!(
@@ -183,17 +192,17 @@ fn iterator_retains_all_bonds_and_none_is_not_a_rotatability_filter() {
             "{smiles}"
         );
     }
-    let structure = make_structure("[He]", true);
+    let (structure, perception) = make_structure("[He]", true);
     assert_eq!(
-        measure::bond_dihedrals(structure.as_structure_view()).len(),
+        measure::bond_dihedrals(structure.as_structure_view(), &perception).len(),
         0
     );
 }
 
 #[test]
 fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
-    let mut structure = make_structure("CCCC", true);
-    let selected = definition(&structure, 1, 2);
+    let (mut structure, perception) = make_structure("CCCC", true);
+    let selected = definition(&structure, &perception, 1, 2);
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     structure
         .set_position(ids[0], Point3::new(f64::MAX, 0.0, 0.0))
@@ -214,14 +223,14 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
         selected.measure(structure.as_structure_view()).unwrap(),
         None
     );
-    let foreign = make_structure("CCCC", true);
+    let (foreign, _) = make_structure("CCCC", true);
     assert_eq!(
         selected.measure(foreign.as_structure_view()),
         Err(BondDihedralError::TopologyMismatch(
             TopologyMismatch::Structure
         ))
     );
-    let absent = definition(&structure, 0, 1);
+    let absent = definition(&structure, &perception, 0, 1);
     assert_eq!(absent.atoms(), None);
     assert_eq!(
         absent.measure(foreign.as_structure_view()),
@@ -232,7 +241,7 @@ fn geometry_absence_is_distinct_from_overflow_and_foreign_topologies() {
     {
         let invalid = BondIndex::new(99);
         assert!(
-            matches!(BondDihedral::new(structure.shared_topology(), invalid, Default::default()), Err(BondDihedralError::InvalidBondId(id)) if id == invalid)
+            matches!(BondDihedral::new(structure.shared_topology(), &perception, invalid, Default::default()), Err(BondDihedralError::InvalidBondId(id)) if id == invalid)
         );
     }
 }
@@ -246,24 +255,28 @@ fn losing_reference_ties_do_not_exhaust_ranking_bounds() {
         ("CC(CC)(C)CO", 1, 2),
         ("CCC(C)(C)CO", 2, 1),
     ] {
-        let structure = make_structure(smiles, true);
+        let (structure, perception) = make_structure(smiles, true);
         let ids = structure.topology().atom_ids().collect::<Vec<_>>();
         for options in [
             CipAssignmentOptions::default().with_max_depth(1),
             CipAssignmentOptions::default().with_max_nodes(4),
         ] {
-            let selected =
-                BondDihedral::new(structure.shared_topology(), bond(&structure, b, 5), options)
-                    .unwrap();
+            let selected = BondDihedral::new(
+                structure.shared_topology(),
+                &perception,
+                bond(&structure, b, 5),
+                options,
+            )
+            .unwrap();
             assert_eq!(selected.atoms(), Some([ids[a], ids[b], ids[5], ids[6]]));
         }
     }
     // Losing branches may also extend beyond the default depth limit.
     let chain = "C".repeat(70);
-    let structure = make_structure(&format!("C({chain})({chain})(C(F)F)CO"), true);
+    let (structure, perception) = make_structure(&format!("C({chain})({chain})(C(F)F)CO"), true);
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     assert_eq!(
-        definition(&structure, 0, 144).atoms(),
+        definition(&structure, &perception, 0, 144).atoms(),
         Some([ids[141], ids[0], ids[144], ids[145]])
     );
 }
@@ -273,11 +286,12 @@ fn only_possible_maxima_consume_further_ranking_budget() {
     // The tert-butyl reference loses to both fluorinated references at shell 1.
     // Its next shell would exceed seven nodes, while the tied maxima complete
     // within that budget and must use the smaller atom ID.
-    let structure = make_structure("C(C(C)(C)C)(C(F)C)(C(F)C)CO", true);
+    let (structure, perception) = make_structure("C(C(C)(C)C)(C(F)C)(C(F)C)CO", true);
     let axis = bond(&structure, 0, 11);
     let ids = structure.topology().atom_ids().collect::<Vec<_>>();
     let selected = BondDihedral::new(
         structure.shared_topology(),
+        &perception,
         axis,
         CipAssignmentOptions::default()
             .with_max_depth(2)
@@ -302,7 +316,7 @@ fn only_possible_maxima_consume_further_ranking_budget() {
         ),
     ] {
         assert!(matches!(
-            BondDihedral::new(structure.shared_topology(), axis, options),
+            BondDihedral::new(structure.shared_topology(), &perception, axis, options),
             Err(BondDihedralError::Ranking { error, .. }) if error == expected
         ));
     }
@@ -310,7 +324,7 @@ fn only_possible_maxima_consume_further_ranking_budget() {
 
 #[test]
 fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
-    let structure = make_structure("CC(CO)CC", true);
+    let (structure, perception) = make_structure("CC(CO)CC", true);
     let axis = bond(&structure, 1, 4);
     for (options, expected) in [
         (
@@ -327,13 +341,14 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
         ),
     ] {
         assert!(
-            matches!(BondDihedral::new(structure.shared_topology(), axis, options), Err(BondDihedralError::Ranking { bond, error }) if bond == axis && error == expected)
+            matches!(BondDihedral::new(structure.shared_topology(), &perception, axis, options), Err(BondDihedralError::Ranking { bond, error }) if bond == axis && error == expected)
         );
     }
-    let unperceived = make_structure("CC(CO)CC", false);
+    let (unperceived, unperceived_perception) = make_structure("CC(CO)CC", false);
     assert!(matches!(
         BondDihedral::new(
             unperceived.shared_topology(),
+            &unperceived_perception,
             bond(&unperceived, 1, 4),
             Default::default()
         ),
@@ -343,25 +358,37 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
         })
     ));
     // A proved element ordering needs no complete digraph or deep exploration.
-    let structure = make_structure("FC(Cl)C(Br)I", true);
+    let (structure, perception) = make_structure("FC(Cl)C(Br)I", true);
     let tiny = BondDihedral::new(
         structure.shared_topology(),
+        &perception,
         bond(&structure, 1, 3),
         CipAssignmentOptions::default()
             .with_max_depth(0)
             .with_max_nodes(1),
     )
     .unwrap();
-    assert_eq!(tiny.atoms(), definition(&structure, 1, 3).atoms());
-    let unperceived_elements = make_structure("FC(Cl)C(Br)I", false);
     assert_eq!(
-        definition(&unperceived_elements, 1, 3).atoms(),
+        tiny.atoms(),
+        definition(&structure, &perception, 1, 3).atoms()
+    );
+    let (unperceived_elements, unperceived_elements_perception) =
+        make_structure("FC(Cl)C(Br)I", false);
+    assert_eq!(
+        definition(
+            &unperceived_elements,
+            &unperceived_elements_perception,
+            1,
+            3
+        )
+        .atoms(),
         tiny.atoms()
     );
-    let tied = make_structure("CC(C)C(C)C", true);
+    let (tied, tied_perception) = make_structure("CC(C)C(C)C", true);
     assert!(matches!(
             BondDihedral::new(
                 tied.shared_topology(),
+                &tied_perception,
                 bond(&tied, 1, 3),
                 CipAssignmentOptions::default()
     .with_max_depth(0)
@@ -372,26 +399,33 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
                 ..
             }) if limit.resource() == Resource::DigraphDepth
         ));
-    assert!(measure::bond_dihedrals(unperceived.as_structure_view())
-        .any(|(_, result)| matches!(result, Err(BondDihedralError::Ranking { .. }))));
+    assert!(
+        measure::bond_dihedrals(unperceived.as_structure_view(), &unperceived_perception)
+            .any(|(_, result)| matches!(result, Err(BondDihedralError::Ranking { .. })))
+    );
 }
 
 #[test]
 fn references_stay_in_their_molecule_and_work_on_ensemble_views() {
-    let source = make_structure("CCCC", true);
+    let (source, _) = make_structure("CCCC", true);
     let mut editor = TopologyEditor::new();
     for _ in 0..2 {
         editor.append(source.topology()).unwrap();
     }
-    let (mut topology, _) = editor.finish().unwrap();
-    topology.perceive().unwrap();
+    let (topology, _) = editor.finish().unwrap();
+    let perception = Perception::of(&topology).unwrap();
     let points = [source.positions().values(), source.positions().values()].concat();
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let [first, second] =
         <[_; 2]>::try_from(structure.topology().molecules().collect::<Vec<_>>()).unwrap();
     let axis = second.bonds()[1];
-    let selected =
-        BondDihedral::new(structure.shared_topology(), axis, Default::default()).unwrap();
+    let selected = BondDihedral::new(
+        structure.shared_topology(),
+        &perception,
+        axis,
+        Default::default(),
+    )
+    .unwrap();
     assert_eq!(selected.atoms().unwrap(), [4, 5, 6, 7].map(AtomIndex::new));
     assert_eq!(second.atoms(), [4, 5, 6, 7].map(AtomIndex::new));
     assert_ne!(first.atoms(), second.atoms());
@@ -420,25 +454,26 @@ fn represented_remote_stereo_distinguishes_constitutionally_tied_ligands() {
             7,
         ),
     ] {
-        let left = make_structure(left_smiles, true);
-        let right = make_structure(right_smiles, true);
-        let left_atoms = definition(&left, 3, c).atoms().unwrap();
-        let right_atoms = definition(&right, 3, c).atoms().unwrap();
+        let (left, left_perception) = make_structure(left_smiles, true);
+        let (right, right_perception) = make_structure(right_smiles, true);
+        let left_atoms = definition(&left, &left_perception, 3, c).atoms().unwrap();
+        let right_atoms = definition(&right, &right_perception, 3, c).atoms().unwrap();
         assert!([1, other_reference].contains(&left_atoms[0].raw()));
         assert!([1, other_reference].contains(&right_atoms[0].raw()));
         assert_ne!(left_atoms[0], right_atoms[0]);
         // For this simple enantiomorphic pair Rule 5 prefers R to S. Check the
         // direction as well as sensitivity to stereo, without installing labels
         // on either source structure.
-        for (structure, atoms) in [(&left, left_atoms), (&right, right_atoms)] {
-            let mut labelled = structure.topology().clone();
-            assign_cip_descriptors(&mut labelled, Default::default()).unwrap();
-            let (id, _) = labelled.stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::Tetrahedral(stereo) if stereo.center == atoms[0])).unwrap();
+        for (structure, perception, atoms) in [
+            (&left, &left_perception, left_atoms),
+            (&right, &right_perception, right_atoms),
+        ] {
+            let mut labelled = perception.clone();
+            assign_cip_descriptors(structure.topology(), &mut labelled, Default::default())
+                .unwrap();
+            let (id, _) = structure.topology().stereo_elements().find(|(_, element)| matches!(&element.kind, StereoElementKind::Tetrahedral(stereo) if stereo.center == atoms[0])).unwrap();
             assert_eq!(
-                labelled
-                    .perception()
-                    .cip()
-                    .and_then(|cip| cip.cip_descriptor(id)),
+                labelled.cip().and_then(|cip| cip.cip_descriptor(id)),
                 Some(StereoDescriptor::R)
             );
         }
@@ -448,8 +483,8 @@ fn represented_remote_stereo_distinguishes_constitutionally_tied_ligands() {
 #[test]
 fn embedded_alkene_stereo_uses_sequence_priority_before_atom_ids() {
     for (smiles, expected_reference) in [(r"C/C=C/C(CC)/C=C\C", 6), (r"C/C=C\C(CC)/C=C/C", 2)] {
-        let structure = make_structure(smiles, true);
-        let atoms = definition(&structure, 3, 4).atoms().unwrap();
+        let (structure, perception) = make_structure(smiles, true);
+        let atoms = definition(&structure, &perception, 3, 4).atoms().unwrap();
         assert_eq!(
             atoms[0],
             structure

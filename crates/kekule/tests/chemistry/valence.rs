@@ -93,7 +93,7 @@ fn disabling_inferred_hydrogens_skips_radical_occupancy_checks() {
     // an explicitly assigned radical when noImplicit is true. It rejects the
     // same occupancy when implicit-valence calculation is enabled.
     let radical = AtomRadical::new(1, Some(2));
-    for ((mut molecule, atom), succeeds) in [
+    for ((molecule, atom), succeeds) in [
         (
             isolated_valence_state("C", 0, radical, ImplicitHydrogens::Fixed(4)),
             true,
@@ -104,8 +104,10 @@ fn disabling_inferred_hydrogens_skips_radical_occupancy_checks() {
         ),
     ] {
         let represented = represented_molecule_snapshot(&molecule);
+        let mut perception = Perception::empty(&molecule);
         let result = valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             ValenceModel::RdkitLike,
             Default::default(),
         );
@@ -113,8 +115,7 @@ fn disabling_inferred_hydrogens_skips_radical_occupancy_checks() {
         assert_eq!(represented_molecule_snapshot(&molecule), represented);
         if succeeds {
             assert_eq!(
-                molecule
-                    .perception()
+                perception
                     .valence()
                     .and_then(|valence| valence.inferred_hydrogen_count(atom)),
                 Some(0)
@@ -130,7 +131,7 @@ fn disabling_inferred_hydrogens_skips_radical_occupancy_checks() {
                     max_allowed: 4,
                 }]
             );
-            assert_eq!(molecule.perception(), &Perception::default());
+            assert_eq!(perception, Perception::empty(&molecule));
         }
     }
 }
@@ -148,9 +149,11 @@ fn strict_valence_rejects_excess_occupancy_even_without_bonds_or_declared_hydrog
         ),
         ("P", -8, None, ImplicitHydrogens::Fixed(0), 8, 5),
     ] {
-        let (mut molecule, atom) = isolated_valence_state(symbol, charge, radical, hydrogens);
+        let (molecule, atom) = isolated_valence_state(symbol, charge, radical, hydrogens);
+        let mut perception = Perception::empty(&molecule);
         let error = valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             ValenceModel::RdkitLike,
             Default::default(),
         )
@@ -165,14 +168,15 @@ fn strict_valence_rejects_excess_occupancy_even_without_bonds_or_declared_hydrog
                 max_allowed,
             }]
         );
-        assert_eq!(molecule.perception(), &Perception::default());
+        assert_eq!(perception, Perception::empty(&molecule));
         valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             ValenceModel::RdkitLike,
             ValenceOptions::default().with_validation(ValenceValidation::Permissive),
         )
         .unwrap();
-        let valence = molecule.perception().valence().unwrap();
+        let valence = perception.valence().unwrap();
         assert_eq!(valence.inferred_hydrogen_count(atom), Some(0));
         // Installed valence records the policy it was perceived under.
         assert_eq!(
@@ -185,10 +189,12 @@ fn strict_valence_rejects_excess_occupancy_even_without_bonds_or_declared_hydrog
 #[test]
 fn isolated_hydrogen_charge_validation_is_specific_to_hydrogen_inference() {
     for charge in [-2, 2] {
-        let (mut molecule, atom) =
+        let (molecule, atom) =
             isolated_valence_state("H", charge, None, ImplicitHydrogens::Inferred);
+        let mut perception = Perception::empty(&molecule);
         let error = valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             ValenceModel::RdkitLike,
             Default::default(),
         )
@@ -201,26 +207,30 @@ fn isolated_hydrogen_charge_validation_is_specific_to_hydrogen_inference() {
             }]
         );
         valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             ValenceModel::RdkitLike,
             ValenceOptions::default().with_validation(ValenceValidation::Permissive),
         )
         .unwrap();
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom)),
             Some(0)
         );
 
-        let (mut fixed, atom) =
-            isolated_valence_state("H", charge, None, ImplicitHydrogens::Fixed(0));
-        valence_api::perceive_valence(&mut fixed, ValenceModel::RdkitLike, Default::default())
-            .unwrap();
+        let (fixed, atom) = isolated_valence_state("H", charge, None, ImplicitHydrogens::Fixed(0));
+        let mut perception = Perception::empty(&fixed);
+        valence_api::perceive_valence(
+            &fixed,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(
-            fixed
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom)),
             Some(0)

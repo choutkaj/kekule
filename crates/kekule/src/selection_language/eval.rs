@@ -1,4 +1,5 @@
 //! Evaluation of a parsed selection over dense atom bit sets.
+use crate::molecule::Perception;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -217,6 +218,8 @@ enum Value<'a> {
 pub(crate) struct Evaluator<'a> {
     expression: &'a SelectionExpr,
     topology: &'a Arc<Topology>,
+    /// The supplied perception, if it describes `topology`.
+    perception: Option<&'a Perception>,
     structure: Option<StructureView<'a>>,
     options: &'a SelectEvaluateOptions<'a>,
     run: Run<'a>,
@@ -233,6 +236,9 @@ impl<'a> Evaluator<'a> {
         Self {
             expression,
             topology,
+            perception: options
+                .perception()
+                .filter(|perception| perception.fits(topology)),
             structure,
             options,
             run,
@@ -629,16 +635,20 @@ impl<'a> Evaluator<'a> {
                 }
             }
             Flag::Aromatic | Flag::Ring => {
-                let perception = self.topology.perception();
-                let installed = if flag == Flag::Aromatic {
-                    perception.aromaticity().is_some()
-                } else {
-                    perception.rings().is_some()
-                };
+                let installed = self.perception.is_some_and(|perception| {
+                    if flag == Flag::Aromatic {
+                        perception.aromaticity().is_some()
+                    } else {
+                        perception.rings().is_some()
+                    }
+                });
                 // An empty topology selects nothing, perceived or not.
                 if !installed && len > 0 {
                     return Err(self.missing_perception(node));
                 }
+                let Some(perception) = self.perception else {
+                    return Ok(bits);
+                };
                 for index in 0..len {
                     let atom = AtomIndex::from_index(index);
                     let member = if flag == Flag::Aromatic {
@@ -739,7 +749,15 @@ impl<'a> Evaluator<'a> {
             let (term, span) = self.term(node);
             SelectEvaluateError::InvalidSmarts { term, span, source }
         })?;
-        let target = crate::substructure::PreparedTopologyTarget::new(self.topology);
+        let empty;
+        let perception = match self.perception {
+            Some(perception) => perception,
+            None => {
+                empty = Perception::empty(self.topology);
+                &empty
+            }
+        };
+        let target = crate::substructure::PreparedTopologyTarget::new(self.topology, perception);
         self.run
             .check()
             .map_err(|source| self.cancelled(node, source))?;

@@ -7,11 +7,11 @@ use super::super::rings::compute_ring_membership;
 use crate::failure::{Cancellation, LimitExceeded, Resource};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::{allowed_valences_with_charge, explicit_valence};
+use crate::molecule::Perceived;
 use crate::molecule::{
     AromaticityPerception, BondOrder, PerceptionError, PerceptionStep, ResonanceGroup,
     RingMembership,
 };
-use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 use std::borrow::Cow;
 
@@ -81,7 +81,7 @@ const FIXED: u8 = 0;
 const UNREAD: u8 = u8::MAX;
 
 struct Search<'a> {
-    mol: &'a Topology,
+    mol: Perceived<'a>,
     aromaticity: &'a AromaticityPerception,
     rings: Cow<'a, RingMembership>,
     atoms: Vec<Option<AtomState>>,
@@ -94,7 +94,7 @@ struct Search<'a> {
 /// Groups of resonance-delocalized bonds, as installed by
 /// [`perceive_resonance`](super::perceive_resonance).
 pub(super) fn delocalized_groups<'a>(
-    mol: &'a Topology,
+    mol: Perceived<'a>,
     cancellation: Option<&'a Cancellation>,
 ) -> Result<Vec<ResonanceGroup>, PerceptionError> {
     let aromaticity = mol

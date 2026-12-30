@@ -8,6 +8,7 @@ use kekule::diagnostics::{DiagnosticKind, Severity};
 use kekule::math::Point3;
 use kekule::mmcif;
 use kekule::molecule::BondOrder;
+use kekule::perception::Perception;
 use kekule::stereo::{cip, StereoDescriptor, StereoElementKind};
 use kekule::units::Length;
 
@@ -44,15 +45,15 @@ fn options(coordinates: ComponentCoordinatePreference) -> ComponentInterpretOpti
 fn descriptors(
     interpretation: &ComponentInterpretation,
 ) -> BTreeMap<Vec<String>, StereoDescriptor> {
-    let mut molecule = interpretation.topology().clone();
+    let molecule = interpretation.topology();
     assert_eq!(molecule.molecule_count(), 1, "one molecule");
     let names = molecule
         .atom_ids()
         .map(|atom| (atom, molecule.label_atom_name(atom).unwrap().to_owned()))
         .collect::<BTreeMap<_, _>>();
-    molecule.perceive().unwrap();
-    cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    let ranked = molecule.perception().cip().unwrap();
+    let mut perception = Perception::of(molecule).unwrap();
+    cip::assign_cip_descriptors(molecule, &mut perception, Default::default()).unwrap();
+    let ranked = perception.cip().unwrap();
     molecule
         .stereo_elements()
         .filter_map(|(id, element)| {
@@ -350,16 +351,16 @@ fn the_structure_is_one_residue_with_dictionary_names() {
         );
     }
     // Every hydrogen is listed, so none is implicit.
-    let mut molecule = topology.clone();
+    let molecule = topology;
     let hydrogens = molecule
         .atoms()
         .filter(|(_, atom)| atom.element().atomic_number() == 1)
         .count();
     assert_eq!(hydrogens, 16);
-    molecule.perceive().unwrap();
+    let perception = Perception::of(molecule).unwrap();
     assert!(molecule
         .atom_ids()
-        .all(|atom| molecule.implicit_hydrogens(atom) == Some(0)));
+        .all(|atom| perception.implicit_hydrogens(molecule, atom) == Some(0)));
 }
 
 #[test]
@@ -476,7 +477,7 @@ fn heme_is_one_molecule_with_dative_iron_bonds() {
             changed("O2D"),
         ]
     );
-    molecule.clone().perceive().unwrap();
+    Perception::of(molecule).unwrap();
 }
 
 #[test]

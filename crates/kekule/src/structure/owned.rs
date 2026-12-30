@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use crate::math::{PeriodicCell, Point3};
-use crate::parallel::Run;
 use crate::topology::TopologyPropertiesMut;
 use crate::topology::{AtomIndex, AtomSelection, EditMap, Topology};
 
@@ -167,52 +166,6 @@ impl Structure {
     /// Borrows this structure as the common kernel input without copying.
     pub fn as_structure_view(&self) -> StructureView<'_> {
         StructureView::from_matching(&self.topology, &self.geometry)
-    }
-
-    /// Installs default perception ([`Topology::perceive`]) on the topology,
-    /// in place when the structure alone holds it and otherwise on a new
-    /// snapshot of the same layout, so selections, buffers, and prepared
-    /// potentials stay usable. Failure leaves the structure unchanged.
-    ///
-    /// ```
-    /// use kekule::{smiles, structure::{Structure, Positions}};
-    ///
-    /// let topology = smiles::to_topology("c1ccccc1")?;
-    /// let mut structure = Structure::new(topology, Positions::zeros(6))?;
-    /// structure.perceive()?;
-    /// assert!(structure.topology().perception().rings().is_some());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn perceive(&mut self) -> Result<(), crate::perception::PerceptionError> {
-        self.perceive_with(Run::default())
-    }
-
-    /// [`Self::perceive`] under a [`Run`], as [`Topology::perceive_with`].
-    ///
-    /// ```
-    /// use kekule::{diagnostics::Cancellation, parallel::Run};
-    /// use kekule::{smiles, structure::{Structure, Positions}};
-    ///
-    /// let topology = smiles::to_topology("c1ccccc1")?;
-    /// let mut structure = Structure::new(topology, Positions::zeros(6))?;
-    /// let cancelled = Cancellation::new(|| true);
-    /// let error = structure.perceive_with(Run::new().with_cancellation(&cancelled)).unwrap_err();
-    /// assert!(error.is_cancelled());
-    /// assert!(structure.topology().perception().rings().is_none());
-    /// let never = Cancellation::new(|| false);
-    /// structure.perceive_with(Run::new().with_cancellation(&never))?;
-    /// assert!(structure.topology().perception().rings().is_some());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// As [`Topology::perceive_with`].
-    pub fn perceive_with(
-        &mut self,
-        run: Run<'_>,
-    ) -> Result<(), crate::perception::PerceptionError> {
-        crate::topology::perceive_shared(&mut self.topology, run)
     }
 
     /// Length-preserving mutable access to the topology's static annotations.

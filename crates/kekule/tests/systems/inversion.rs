@@ -2,6 +2,7 @@
 
 use kekule::build::placement::PlacementError;
 use kekule::molecule::BondOrder;
+use kekule::perception::Perception;
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::StereoDescriptor;
 use kekule::structure::Structure;
@@ -36,16 +37,18 @@ fn read(atoms: &[(&str, [f64; 3])], bonds: &[(usize, usize, u8)]) -> Draft {
     Draft::of(&structure)
 }
 
-/// The one molecule of `structure`, perceived.
-fn molecule(structure: &Structure) -> Topology {
+/// The one molecule of `structure` and its perception.
+fn molecule(structure: &Structure) -> (Topology, Perception) {
     assert_eq!(structure.topology().molecule_count(), 1);
-    structure.topology().perceived().unwrap()
+    let molecule = structure.topology().clone();
+    let perception = Perception::of(&molecule).unwrap();
+    (molecule, perception)
 }
 
 /// The CIP descriptor of the one stereo element of `structure`.
 fn descriptor(structure: &Structure) -> StereoDescriptor {
-    let mut molecule = molecule(structure);
-    let report = assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+    let (molecule, mut perception) = molecule(structure);
+    let report = assign_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
     assert_eq!(report.assigned().len(), 1);
     report.assigned()[0].descriptor()
 }
@@ -75,7 +78,7 @@ fn inverting_a_center_swaps_its_two_smallest_branches() {
     let editor = center();
     let before = editor.clone().finish();
     let original = descriptor(&before);
-    assert_eq!(molecule(&before).stereo_elements().count(), 1);
+    assert_eq!(molecule(&before).0.stereo_elements().count(), 1);
 
     let mut inverted = editor.clone();
     let center = atom(&inverted, 0);

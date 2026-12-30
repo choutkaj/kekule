@@ -1,5 +1,5 @@
 //! The represented chemistry model: elements, atoms, radicals, bonds, stored
-//! stereo, and the perception and annotations chemistry edits invalidate.
+//! stereo, perception steps, and the annotations chemistry edits keep.
 
 use std::num::NonZeroU32;
 
@@ -9,7 +9,7 @@ use kekule::perception::valence::{perceive_valence, ValenceModel};
 use kekule::perception::Perception;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::stereo::{
-    cip, AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
+    AxisOrientation, AxisStereo, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
     StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupKind,
     StereoViolation, TetrahedralOrientation, TetrahedralStereo,
 };
@@ -37,13 +37,6 @@ fn assert_perceived(perception: &Perception) {
     assert!(perception.aromaticity().is_some());
 }
 
-fn assert_perception_stale(perception: &Perception) {
-    assert!(perception.valence().is_none());
-    assert!(perception.rings().is_none());
-    assert!(perception.aromaticity().is_none());
-    assert!(perception.cip().is_none());
-}
-
 /// Asserts that publication kept every draft atom at its draft index, so
 /// draft indices still name the published atoms.
 fn assert_keeps_draft_indices(map: &EditMap) {
@@ -52,13 +45,10 @@ fn assert_keeps_draft_indices(map: &EditMap) {
     }
 }
 
-/// Publishes `editor` and perceives the result, so every perception section
-/// is fresh.
-fn perceived(editor: TopologyEditor) -> Topology {
-    let (mut topology, map) = editor.finish().expect("test topology publishes");
+/// Publishes `editor`, checking that it kept every draft index.
+fn published(editor: TopologyEditor) -> Topology {
+    let (topology, map) = editor.finish().expect("test topology publishes");
     assert_keeps_draft_indices(&map);
-    topology.perceive().expect("test topology perceives");
-    assert_perceived(topology.perception());
     topology
 }
 
@@ -263,7 +253,7 @@ fn stereo_elements_and_groups_live_on_molecule() {
     mol.add_bond(center, a, BondOrder::Single).expect("bond");
     mol.add_bond(center, b, BondOrder::Single).expect("bond");
     mol.add_bond(center, c, BondOrder::Single).expect("bond");
-    let mut mol = perceived(mol).into_editor();
+    let mut mol = published(mol).into_editor();
 
     let element = mol
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
@@ -279,7 +269,6 @@ fn stereo_elements_and_groups_live_on_molecule() {
             ),
         )))
         .expect("stereo element should be stored");
-    assert!(mol.perception().cip().is_none());
 
     let stored = mol.stereo_element(element).expect("stored element");
     assert!(stored.is_specified());
@@ -607,13 +596,9 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
     let group = mol
         .add_stereo_group(StereoGroup::new(StereoGroupKind::Absolute, vec![element]))
         .expect("stereo group");
-    let (mut topology, map) = mol.finish().expect("stereo topology publishes");
+    let (topology, map) = mol.finish().expect("stereo topology publishes");
     assert_keeps_draft_indices(&map);
     assert_eq!(topology.stereo_element_ids().collect::<Vec<_>>(), [element]);
-    topology.perceive().expect("perception");
-    cip::assign_cip_descriptors(&mut topology, Default::default()).expect("CIP assignment");
-    let perception = topology.perception().clone();
-    assert!(perception.cip().is_some());
     let mut mol = topology.into_editor();
 
     let mut pre_grouped = mol.stereo_element(element).expect("element").clone();
@@ -635,7 +620,6 @@ fn stereo_element_group_membership_is_transactional_and_relation_owned() {
     );
     // The rejection reserved no element slot and changed nothing.
     assert_eq!(mol, before);
-    assert_eq!(mol.perception(), &perception);
 
     let removed = mol
         .remove_stereo_element(element)
@@ -761,26 +745,7 @@ fn axis_reference_canonicalization_preserves_exclusive_endpoint_adjacency() {
 }
 
 #[test]
-fn mutable_payload_access_invalidates_fresh_perception() {
-    let mut mol = TopologyEditor::new();
-    let a = mol.add_atom(carbon()).expect("atom identifier capacity");
-    let b = mol.add_atom(oxygen()).expect("atom identifier capacity");
-    let bond = mol
-        .add_bond(a, b, BondOrder::Single)
-        .expect("bond should be valid");
-
-    let mut mol = perceived(mol).into_editor();
-    mol.atom_mut(a).expect("atom exists").set_formal_charge(1);
-    assert_perception_stale(mol.perception());
-
-    let mut mol = perceived(mol).into_editor();
-    mol.set_bond_order(bond, BondOrder::Double)
-        .expect("bond exists");
-    assert_perception_stale(mol.perception());
-}
-
-#[test]
-fn atom_map_only_mutation_invalidates_perception_and_keeps_owner_properties() {
+fn atom_map_only_mutation_keeps_owner_properties() {
     let mut molecule = TopologyEditor::new();
     let atom = molecule
         .add_atom(carbon())
@@ -794,7 +759,7 @@ fn atom_map_only_mutation_invalidates_perception_and_keeps_owner_properties() {
             PropertyValue::String("before mutation".to_owned()),
         )
         .unwrap();
-    let mut molecule = perceived(molecule).into_editor();
+    let mut molecule = published(molecule).into_editor();
     let label = PropertyValue::String("before mutation".to_owned());
     assert_eq!(molecule.properties().owner().get(&owner_key), Some(&label));
 
@@ -803,8 +768,7 @@ fn atom_map_only_mutation_invalidates_perception_and_keeps_owner_properties() {
         .unwrap()
         .set_atom_map(NonZeroU32::new(7));
 
-    // A chemistry edit drops perception; annotations follow every edit.
-    assert_perception_stale(molecule.perception());
+    // Annotations follow every edit.
     assert_eq!(molecule.properties().owner().get(&owner_key), Some(&label));
     let (published, _) = molecule.finish().expect("edited topology publishes");
     assert_eq!(published.properties().owner().get(&owner_key), Some(&label));
@@ -816,17 +780,24 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
     methane
         .add_atom(carbon())
         .expect("atom identifier capacity");
-    let mut methane = perceived(methane);
+    let methane = published(methane);
+    let mut perception = Perception::of(&methane).expect("test topology perceives");
+    assert_perceived(&perception);
 
-    let report = perceive_valence(&mut methane, ValenceModel::RdkitLike, Default::default());
+    let report = perceive_valence(
+        &methane,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    );
 
     assert!(report.is_ok());
-    assert!(methane.perception().valence().is_some());
-    assert!(methane.perception().rings().is_some());
-    assert!(methane.perception().aromaticity().is_none());
-    assert!(methane.perception().cip().is_none());
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_none());
+    assert!(perception.cip().is_none());
 
-    let mut benzene = ring_topology(
+    let benzene = ring_topology(
         &["C", "C", "C", "C", "C", "C"],
         &[
             BondOrder::Double,
@@ -837,18 +808,19 @@ fn perception_owned_chemistry_edits_invalidate_dependent_state() {
             BondOrder::Single,
         ],
     );
-    benzene.perceive().expect("benzene perceives");
-    assert_perceived(benzene.perception());
+    let mut perception = Perception::of(&benzene).expect("benzene perceives");
+    assert_perceived(&perception);
 
     perceive_aromaticity(
-        &mut benzene,
+        &benzene,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
     .expect("benzene should be supported");
 
-    assert!(benzene.perception().valence().is_some());
-    assert!(benzene.perception().rings().is_some());
-    assert!(benzene.perception().aromaticity().is_some());
-    assert!(benzene.perception().cip().is_none());
+    assert!(perception.valence().is_some());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_some());
+    assert!(perception.cip().is_none());
 }

@@ -5,6 +5,7 @@
 
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::valence_model::rdkit_outer_electrons;
+use crate::molecule::Perceived;
 use crate::molecule::{
     Bond, BondOrder, ConjugationPerception, PerceptionError, PerceptionErrorKind, PerceptionStep,
 };
@@ -152,7 +153,7 @@ impl AtomHybridizations {
 /// chemical edit leaves an earlier result stale.
 /// It needs installed conjugation, of any model or revision, and a known
 /// implicit hydrogen count at every atom: a fixed count, or an inferred one
-/// that valence perception installed. [`Topology::perceive`] installs both.
+/// from valence perception. [`Perception::of`](crate::perception::Perception::of) perceives both.
 /// Explicit and implicit hydrogens count alike, so a molecule assigns the
 /// same hybridizations to its atoms before and after
 /// [`Topology::add_hydrogens`].
@@ -162,9 +163,10 @@ impl AtomHybridizations {
 ///     atom_hybridizations, Hybridization, HybridizationModel,
 /// };
 ///
-/// let mut acid = kekule::smiles::to_topology("CC(=O)O")?;
-/// acid.perceive()?;
-/// let hybridizations = atom_hybridizations(&acid, HybridizationModel::RdkitLike)?;
+/// let acid = kekule::smiles::to_topology("CC(=O)O")?;
+/// let perception = kekule::perception::Perception::of(&acid)?;
+/// let acid = kekule::perception::Perceived::new(&acid, &perception)?;
+/// let hybridizations = atom_hybridizations(acid, HybridizationModel::RdkitLike)?;
 /// let all: Vec<_> = hybridizations.iter().map(|(_, h)| h).collect();
 /// // The hydroxyl oxygen's lone pair is conjugated with the carbonyl.
 /// assert_eq!(
@@ -184,7 +186,7 @@ impl AtomHybridizations {
 /// [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom whose
 /// implicit hydrogen count is unknown.
 pub fn atom_hybridizations(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     model: HybridizationModel,
 ) -> Result<AtomHybridizations, PerceptionError> {
     let conjugation = molecule
@@ -227,7 +229,7 @@ pub fn atom_hybridizations(
         .atom_ids()
         .map(|atom| match model {
             HybridizationModel::RdkitLike => {
-                rdkit_hybridization(molecule, conjugation, atom, hydrogens[atom.index()])
+                rdkit_hybridization(&molecule, conjugation, atom, hydrogens[atom.index()])
             }
         })
         .collect();

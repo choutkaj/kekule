@@ -1,5 +1,6 @@
 //! XYZ writing: one frame per structure or per geometry of a structure set.
 
+use crate::molecule::{Perceived, Perception};
 use std::io::Write;
 use std::sync::Arc;
 
@@ -39,6 +40,10 @@ const GEOMETRY_CARRIES: Carries = Carries {
 /// The topology content an XYZ file of `topology` leaves out, as
 /// [`write()`](crate::xyz::write) reports it.
 fn topology_omissions(topology: &Topology) -> WriteReport {
+    // The writer holds no perception: an inferred count is unknown, so
+    // possibly omitted.
+    let unperceived = Perception::empty(topology);
+    let topology = Perceived::unchecked(topology, &unperceived);
     let (mut hydrogens, mut charges, mut isotopes, mut radicals, mut maps, mut sites) =
         (0, 0, 0, 0, 0, 0);
     let mut first_charged = None;

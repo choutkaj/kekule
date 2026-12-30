@@ -3,38 +3,15 @@ use crate::algorithms::{
     perceive_rings_cancellable, perceive_valence, RingPerceptionOptions, ValenceOptions,
 };
 use crate::molecule::{AromaticityModel, Perception, RingBasisModel, RingSet};
-use crate::molecule::{ConjugationModel, ResonanceModel, ValenceModel, ValenceValidation};
+use crate::molecule::{ConjugationModel, ResonanceModel, ValenceModel};
 use crate::molecule::{PerceptionError, PerceptionStep};
 use crate::parallel::{Progress, Run};
 use crate::topology::Topology;
 
-/// Install the default discrete perception state on canonical chemistry.
-///
-/// The fixed profile is RDKit-like valence and implicit hydrogens, followed by
-/// the default deterministic ring set, RDKit-like aromaticity and conjugation,
-/// and charge-move resonance delocalization. The complete
-/// operation is transactional and never rewrites represented chemistry.
-pub(crate) fn perceive_molecule(molecule: &mut Topology) -> Result<(), PerceptionError> {
+/// The default discrete perception of canonical chemistry, as
+/// [`Perception::of`] computes it for one molecule.
+pub(crate) fn perceive_molecule(molecule: &Topology) -> Result<Perception, PerceptionError> {
     perceive_molecule_with(molecule, Run::default())
-}
-
-/// Whether installed valence is what the default profile perceives:
-/// RDKit-like and strict, at this Kekule's revision.
-pub(crate) fn has_default_valence(perception: &Perception) -> bool {
-    perception.valence().is_some_and(|valence| {
-        valence.model() == ValenceModel::RdkitLike
-            && valence.validation() == ValenceValidation::Strict
-            && valence.revision() == ValenceModel::RdkitLike.revision()
-    })
-}
-
-/// Whether installed aromaticity is what the default profile perceives:
-/// RDKit-like, at this Kekule's revision.
-pub(crate) fn has_default_aromaticity(perception: &Perception) -> bool {
-    perception.aromaticity().is_some_and(|aromaticity| {
-        aromaticity.model() == AromaticityModel::RdkitLike
-            && aromaticity.revision() == AromaticityModel::RdkitLike.revision()
-    })
 }
 
 /// The installed ring set when ring perception would select it again: a
@@ -59,20 +36,18 @@ const STAGES: usize = 5;
 /// stages and during ring and resonance perception, which dominate on large
 /// molecules, and reporting the stages done.
 pub(crate) fn perceive_molecule_with(
-    molecule: &mut Topology,
+    molecule: &Topology,
     run: Run<'_>,
-) -> Result<(), PerceptionError> {
-    let previous = molecule.perception().clone();
-    if let Err(error) = perceive_molecule_in_place(molecule, run) {
-        molecule.replace_perception(previous);
-        return Err(error);
-    }
+) -> Result<Perception, PerceptionError> {
+    let mut perception = Perception::empty(molecule);
+    perceive_molecule_into(molecule, &mut perception, run)?;
     run.report(Progress::of(STAGES, STAGES));
-    Ok(())
+    Ok(perception)
 }
 
-fn perceive_molecule_in_place(
-    molecule: &mut Topology,
+fn perceive_molecule_into(
+    molecule: &Topology,
+    perception: &mut Perception,
     run: Run<'_>,
 ) -> Result<(), PerceptionError> {
     let cancellation = run.cancellation();
@@ -81,16 +56,26 @@ fn perceive_molecule_in_place(
         run.check().map_err(|_| PerceptionError::cancelled(next))
     };
     stage(0, PerceptionStep::Valence)?;
-    perceive_valence(molecule, ValenceModel::RdkitLike, ValenceOptions::default())?;
+    perceive_valence(
+        molecule,
+        perception,
+        ValenceModel::RdkitLike,
+        ValenceOptions::default(),
+    )?;
     stage(1, PerceptionStep::Rings)?;
     let ring_options = RingPerceptionOptions::for_molecule(molecule);
-    perceive_rings_cancellable(molecule, ring_options, cancellation)?;
+    perceive_rings_cancellable(molecule, perception, ring_options, cancellation)?;
     stage(2, PerceptionStep::Aromaticity)?;
-    perceive_aromaticity_in_place(molecule, AromaticityModel::RdkitLike)?;
+    perceive_aromaticity_in_place(molecule, perception, AromaticityModel::RdkitLike)?;
     stage(3, PerceptionStep::Conjugation)?;
-    perceive_conjugation(molecule, ConjugationModel::RdkitLike)?;
+    perceive_conjugation(molecule, perception, ConjugationModel::RdkitLike)?;
     stage(4, PerceptionStep::Resonance)?;
-    perceive_resonance_cancellable(molecule, ResonanceModel::ChargeMoves, cancellation)
+    perceive_resonance_cancellable(
+        molecule,
+        perception,
+        ResonanceModel::ChargeMoves,
+        cancellation,
+    )
 }
 
 #[cfg(test)]

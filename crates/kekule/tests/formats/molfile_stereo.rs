@@ -5,6 +5,7 @@ use kekule::molecule::ImplicitHydrogens;
 use kekule::molfile::{
     self, MolfileInterpretation, MolfileInterpretationReport, UnrepresentableStereoReason,
 };
+use kekule::perception::Perception;
 use kekule::stereo::{self, StereoCarrier, StereoDescriptor, StereoElementKind};
 use kekule::topology::{AtomIndex, Topology};
 
@@ -476,7 +477,6 @@ fn omitted_tetrahedral_hydrogens_come_from_source_valence() {
             );
             StereoCarrier::ImplicitHydrogen
         };
-        assert!(molecule.perception().valence().is_none());
         assert_eq!(molecule.stereo_elements().count(), 1);
         assert!(molecule.stereo_elements().any(|(_, element)| {
             matches!(
@@ -536,12 +536,15 @@ fn valid_wedge_geometry_is_scale_and_reflection_consistent() {
             for scale in [0.1, 1.0, 10.0] {
                 for mirror in [-1.0, 1.0] {
                     let source = wedge_drawing(&points, scale, mirror, v3000);
-                    let (mut molecule, report) = read_with_report(&source);
+                    let (molecule, report) = read_with_report(&source);
                     assert!(report.issues().is_empty(), "{source}");
-                    molecule.perceive().unwrap();
-                    let assignment =
-                        stereo::cip::assign_cip_descriptors(&mut molecule, Default::default())
-                            .unwrap();
+                    let mut perception = Perception::of(&molecule).unwrap();
+                    let assignment = stereo::cip::assign_cip_descriptors(
+                        &molecule,
+                        &mut perception,
+                        Default::default(),
+                    )
+                    .unwrap();
                     let expected = if mirror > 0.0 {
                         original
                     } else if original == StereoDescriptor::R {

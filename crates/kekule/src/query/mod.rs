@@ -29,8 +29,9 @@
 //! use kekule::query::{AtomExpression, AtomPredicate, BondExpression, BondPredicate, QueryGraph};
 //! use kekule::{smarts, smiles, substructure};
 //!
-//! let mut target = smiles::to_topology("CCO")?;
-//! target.perceive()?;
+//! let target = smiles::to_topology("CCO")?;
+//! let perception = kekule::perception::Perception::of(&target)?;
+//! let target = kekule::perception::Perceived::new(&target, &perception)?;
 //! let parsed = smarts::parse_str("[#6]-[#8]", Default::default())?;
 //!
 //! let mut builder = QueryGraph::builder();
@@ -40,7 +41,7 @@
 //! builder.add_bond(carbon, oxygen, single)?;
 //! let built = builder.build()?;
 //!
-//! let prepared = substructure::PreparedTarget::new(&target);
+//! let prepared = substructure::PreparedTarget::new(target);
 //! for query in [&parsed, &built] {
 //!     let matched = prepared.first(query, Default::default())?.expect("C-O matches");
 //!     assert_eq!(matched.atoms(), [AtomIndex::new(1), AtomIndex::new(2)]);

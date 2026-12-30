@@ -62,7 +62,7 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
 }
 
 /// Asserts that `decoded` holds the represented state of `source` at the
-/// same indices, with none of its perception: the format stores none.
+/// same indices.
 fn assert_same_topology(decoded: &Topology, source: &Topology) {
     assert_eq!(decoded, source);
     assert!(
@@ -79,7 +79,6 @@ fn assert_same_topology(decoded: &Topology, source: &Topology) {
     );
     assert_eq!(hierarchy_record(decoded), hierarchy_record(source));
     assert_eq!(decoded.properties(), source.properties());
-    assert_eq!(decoded.perception(), &Perception::default());
     // Classes are derived, so they come back with the represented state.
     for (left, right) in decoded.molecules().zip(source.molecules()) {
         assert_eq!(left.class(), right.class());
@@ -91,11 +90,12 @@ fn assert_same_topology(decoded: &Topology, source: &Topology) {
     }
 }
 
-/// Asserts that perceiving `decoded` gives the perception `source` holds.
+/// Asserts that perceiving `decoded` gives the perception of `source`.
 fn assert_same_perception(decoded: &Topology, source: &Topology) {
-    let mut perceived = decoded.clone();
-    perceived.perceive().unwrap();
-    assert_eq!(perceived.perception(), source.perception());
+    assert_eq!(
+        Perception::of(decoded).unwrap(),
+        Perception::of(source).unwrap()
+    );
 }
 
 fn bits(points: &[Point3]) -> Vec<[u64; 3]> {
@@ -144,10 +144,8 @@ fn assert_same_structure(decoded: &Structure, source: &Structure) {
     );
 }
 
-fn perceived(input: &str) -> Topology {
-    let mut molecule = smiles::to_topology(input).unwrap();
-    molecule.perceive().unwrap();
-    molecule
+fn parsed(input: &str) -> Topology {
+    smiles::to_topology(input).unwrap()
 }
 
 #[test]
@@ -164,7 +162,7 @@ fn topologies_round_trip_represented_chemistry_and_properties() {
         "[Fe+2]",
     ];
     for input in inputs {
-        let mut molecule = perceived(input);
+        let mut molecule = parsed(input);
         let mut properties = molecule.properties_mut();
         properties
             .owner_mut()
@@ -320,20 +318,20 @@ fn units_take_trailing_fields() {
 
 #[test]
 fn cip_resonance_and_fixed_hydrogens_are_derived_again() {
-    let assign = |molecule: &mut Topology| {
-        kekule::stereo::cip::assign_cip_descriptors(molecule, Default::default()).unwrap();
+    let assign = |molecule: &Topology| {
+        let mut perception = Perception::of(molecule).unwrap();
+        kekule::stereo::cip::assign_cip_descriptors(molecule, &mut perception, Default::default())
+            .unwrap();
+        perception
     };
-    let mut molecule = perceived("N[C@@H](C)C(=O)[O-]");
-    assign(&mut molecule);
-    assert!(molecule.perception().cip().is_some());
-    let resonance = molecule.perception().resonance().unwrap();
+    let molecule = parsed("N[C@@H](C)C(=O)[O-]");
+    let perception = assign(&molecule);
+    assert!(perception.cip().is_some());
+    let resonance = perception.resonance().unwrap();
     assert_eq!(resonance.bonds().len(), 2);
     let decoded = round_trip(&molecule).into_topology().unwrap();
     assert_same_topology(&decoded, &molecule);
-    let mut perceived = decoded.clone();
-    perceived.perceive().unwrap();
-    assign(&mut perceived);
-    assert_eq!(perceived.perception(), molecule.perception());
+    assert_eq!(assign(&decoded), perception);
 }
 
 #[test]
@@ -370,7 +368,7 @@ fn rich_topology() -> Topology {
     let mut editor = TopologyEditor::new();
     let oxygen = AtomIndex::new(0);
     let first = editor.append(&water).unwrap().atom(oxygen).unwrap();
-    let ligand = editor.append(&perceived("OCC(=O)[O-]")).unwrap();
+    let ligand = editor.append(&parsed("OCC(=O)[O-]")).unwrap();
     let second = editor.append(&water).unwrap().atom(oxygen).unwrap();
     let chain = editor.add_chain("B", Some("A".into())).unwrap();
     let solvent = editor.add_chain("C", None).unwrap();
@@ -480,7 +478,6 @@ fn macromolecular_structures_round_trip_bitwise() {
             .interpret(Default::default())
             .unwrap()
             .into_structure();
-        structure.perceive().unwrap();
         structure
             .geometry_mut()
             .properties_mut()
@@ -1295,31 +1292,8 @@ fn structures_keep_velocities_and_forces_only_when_they_have_them() {
 }
 
 #[test]
-fn perception_is_never_stored() {
-    let molecule = perceived("c1ccccc1");
-    assert_ne!(molecule.perception(), &Perception::default());
-    let bytes = native::write(&molecule, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    let decoded = native::read(bytes.as_slice(), NativeReadOptions::default())
-        .unwrap()
-        .into_topology()
-        .unwrap();
-    assert_eq!(decoded, molecule);
-    assert_eq!(decoded.perception(), &Perception::default());
-    // The unperceived topology writes the same bytes.
-    let mut unperceived = molecule.clone();
-    unperceived.clear_perception();
-    let plain = native::write(&unperceived, NativeWriteOptions::default())
-        .unwrap()
-        .0;
-    assert!(plain == bytes);
-    assert_same_perception(&decoded, &molecule);
-}
-
-#[test]
 fn objects_follow_each_other_in_one_stream() {
-    let molecule = perceived("CCO");
+    let molecule = parsed("CCO");
     let topology = water_topology();
     let mut stream = Vec::new();
     native::write_to(&mut stream, &molecule, NativeWriteOptions::default()).unwrap();
@@ -1347,7 +1321,7 @@ fn objects_follow_each_other_in_one_stream() {
 
 #[test]
 fn readers_reject_foreign_magic_and_newer_versions() {
-    let bytes = native::write(&perceived("C"), NativeWriteOptions::default())
+    let bytes = native::write(&parsed("C"), NativeWriteOptions::default())
         .unwrap()
         .0;
     let error = native::read(&b"not a native file"[..], NativeReadOptions::default()).unwrap_err();
@@ -1415,7 +1389,7 @@ fn readers_reject_foreign_magic_and_newer_versions() {
 
 #[test]
 fn every_truncation_and_byte_corruption_fails_cleanly() {
-    let mut molecule = perceived("C[C@H](N)c1ccccc1");
+    let mut molecule = parsed("C[C@H](N)c1ccccc1");
     molecule
         .properties_mut()
         .atoms_mut()
@@ -1502,7 +1476,7 @@ fn stored_indices_are_the_decoded_indices() {
         );
     }
     let map = NonZeroU32::new(7);
-    let molecule = round_trip(&perceived("[CH3:7]C")).into_topology().unwrap();
+    let molecule = round_trip(&parsed("[CH3:7]C")).into_topology().unwrap();
     assert_eq!(molecule.atom(AtomIndex::new(0)).unwrap().atom_map(), map);
 }
 

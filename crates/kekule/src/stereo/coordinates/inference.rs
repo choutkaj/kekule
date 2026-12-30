@@ -118,23 +118,23 @@ pub fn infer_coordinate_stereo(
         )));
     }
     crate::molecule::validate_represented_stereo(mol.graph())?;
-    let perceived = perceived_for_stereo(mol)?;
-    let mol = perceived.as_ref();
-    let candidates = detect_stereo_candidates(mol, StereoSearchOptions::default())?;
+    let perception = perceived_for_stereo(mol)?;
+    let mol = Perceived::unchecked(mol, &perception);
+    let candidates = detect_stereo_candidates(&mol, StereoSearchOptions::default())?;
     let axes = if options.infer_axes {
         stereogenic_axes(mol, StereoSearchOptions::default())?
     } else {
         Vec::new()
     };
-    let source = MoleculePositions::new(mol, positions);
+    let source = MoleculePositions::new(&mol, positions);
     let disagreements = mol
         .stereo_elements()
-        .filter(|(_, element)| coordinates_contradict(mol, &source, &element.kind))
+        .filter(|(_, element)| coordinates_contradict(&mol, &source, &element.kind))
         .map(|(id, _)| id)
         .collect();
-    let elements = infer_coordinate_stereo_elements(mol, &source, &axes, &candidates);
+    let elements = infer_coordinate_stereo_elements(&mol, &source, &axes, &candidates);
     Ok(CoordinateStereoResult {
-        elements: without_dependent_configurations(mol, elements, StereoSearchOptions::default()),
+        elements: without_dependent_configurations(&mol, elements, StereoSearchOptions::default()),
         disagreements,
     })
 }

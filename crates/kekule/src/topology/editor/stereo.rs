@@ -143,7 +143,6 @@ impl TopologyEditor {
         .map_err(TopologyEditError::CapacityExceeded)?;
         let id = self.graph.push_stereo_element(element);
         self.changed = true;
-        self.invalidate_cip();
         Ok(id)
     }
 
@@ -167,7 +166,6 @@ impl TopologyEditor {
         .map_err(TopologyEditError::CapacityExceeded)?;
         let id = self.graph.push_stereo_element(element);
         self.changed = true;
-        self.invalidate_cip();
         Ok(id)
     }
 
@@ -203,7 +201,6 @@ impl TopologyEditor {
             replacement,
         );
         self.changed = true;
-        self.invalidate_cip();
         Ok(previous)
     }
 
@@ -219,7 +216,6 @@ impl TopologyEditor {
             .graph
             .stereo_element_mut(id)
             .expect("live stereo element") = element;
-        self.invalidate_cip();
     }
 
     /// Removes a stereo element, drops it from its group, and returns it with
@@ -237,7 +233,6 @@ impl TopologyEditor {
             .take_stereo_element(id)
             .ok_or(TopologyEditError::InvalidStereoElement(id))?;
         self.changed = true;
-        self.invalidate_cip();
         element.group = None;
         Ok(element)
     }
@@ -283,7 +278,6 @@ impl TopologyEditor {
                 .group = Some(id);
         }
         self.changed = true;
-        self.invalidate_cip();
         Ok(id)
     }
 
@@ -309,7 +303,6 @@ impl TopologyEditor {
             }
         }
         self.changed = true;
-        self.invalidate_cip();
         Ok(group)
     }
 
@@ -357,7 +350,6 @@ impl TopologyEditor {
             .stereo_group_mut(id)
             .expect("validated stereo group") = replacement;
         self.changed = true;
-        self.invalidate_cip();
         Ok(previous)
     }
 
@@ -397,7 +389,6 @@ impl TopologyEditor {
         for (id, element) in replacements {
             *self.graph.stereo_element_mut(id).expect("live element") = element;
         }
-        self.invalidate_cip();
         true
     }
 
@@ -582,7 +573,6 @@ impl TopologyEditor {
                 self.pruned_values.push(element);
             }
         }
-        self.invalidate_cip();
         self.pruned_stereo.extend(removed);
     }
 }

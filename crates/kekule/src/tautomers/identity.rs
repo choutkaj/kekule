@@ -1,4 +1,5 @@
 //! When two tautomers are the same: their canonical SMILES.
+use crate::molecule::{Perceived, Perception};
 use std::collections::BTreeSet;
 use std::num::NonZeroU16;
 
@@ -80,9 +81,14 @@ pub(super) fn stale_stereo(
     let (own, dense): (Vec<_>, Vec<_>) = mapped_stereo_elements(projected.graph(), &map, &molecule)
         .into_iter()
         .unzip();
+    // The published copy is unperceived.
+    let unperceived = Perception::empty(&molecule);
     Ok(own
         .into_iter()
-        .zip(stereo_is_stale(&molecule, &dense))
+        .zip(stereo_is_stale(
+            Perceived::unchecked(&molecule, &unperceived),
+            &dense,
+        ))
         .filter_map(|(id, stale)| stale.then_some(id))
         .collect())
 }
@@ -139,20 +145,34 @@ pub(super) fn canonical_key(
             hydrogen_declaration(atom, state.charges[index], valence, state.hydrogens[index]);
     }
     let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-    let perceive_hydrogens = |projected: &mut Topology| {
-        perceive_valence(projected, ValenceModel::RdkitLike, permissive)
-            .map_err(|error| TautomerError::Perception(Box::new(error)))
+    let perceive_hydrogens = |projected: &Topology| {
+        let mut perception = Perception::empty(projected);
+        perceive_valence(
+            projected,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            permissive,
+        )
+        .map_err(|error| TautomerError::Perception(Box::new(error)))?;
+        Ok::<_, TautomerError>(perception)
     };
-    // Valence comes first: installing it drops aromaticity.
-    perceive_hydrogens(&mut projected)?;
+    // The projection keeps the frame's ring basis. Valence comes first:
+    // installing it drops aromaticity.
+    let mut perception = frame.perception().clone();
+    perceive_valence(
+        &projected,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        permissive,
+    )
+    .map_err(|error| TautomerError::Perception(Box::new(error)))?;
     // The default model, so that the text is what `smiles::write` gives for
     // the published tautomer.
-    perceive_aromaticity_in_place(&mut projected, AromaticityModel::RdkitLike)
+    perceive_aromaticity_in_place(&projected, &mut perception, AromaticityModel::RdkitLike)
         .map_err(|error| TautomerError::Perception(Box::new(error)))?;
     let mut ends = Vec::new();
     if keeps_stereo || marked {
-        let aromatic = projected
-            .perception()
+        let aromatic = perception
             .aromaticity()
             .expect("aromaticity is perceived")
             .clone();
@@ -171,31 +191,34 @@ pub(super) fn canonical_key(
             mark_unwritable_bonds(&mut editor);
         }
         projected = editor.publish().map_err(TautomerError::Publication)?.0;
-        perceive_hydrogens(&mut projected)?;
-        restore_aromaticity(&mut projected, &ends);
+        perception = perceive_hydrogens(&projected)?;
+        restore_aromaticity(&projected, &mut perception, &ends);
     }
-    let write = |molecule: &Topology| {
-        smiles::write(molecule, SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .map_err(|error| TautomerError::Identity(Box::new(error)))
+    let write = |molecule: &Topology, perception: &Perception| {
+        smiles::write(
+            Perceived::unchecked(molecule, perception),
+            SmilesWriteOptions::canonical(),
+        )
+        .map(|(text, _)| text)
+        .map_err(|error| TautomerError::Identity(Box::new(error)))
     };
     let has_directions = (projected.stereo_elements())
         .any(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)));
-    match write(&projected) {
+    match write(&projected, &perception) {
         Err(_) if has_directions => {
             let heavy = projected.atom_count();
             projected
-                .add_hydrogens(AddHydrogensOptions::default())
+                .add_hydrogens(&perception, AddHydrogensOptions::default())
                 .map_err(|error| TautomerError::Hydrogens(Box::new(error)))?;
-            perceive_hydrogens(&mut projected)?;
-            restore_aromaticity(&mut projected, &ends);
+            perception = perceive_hydrogens(&projected)?;
+            restore_aromaticity(&projected, &mut perception, &ends);
             // Ordinary hydrogen atoms would be written as counts again.
             for index in heavy..projected.atom_count() {
                 let id = AtomIndex::new(index as u32);
                 let atom = projected.graph.projected_atom_mut(id).expect("live atom");
                 atom.isotope = NonZeroU16::new(999);
             }
-            let text = write(&projected)?;
+            let text = write(&projected, &perception)?;
             Ok(Key {
                 text,
                 is_smiles: false,
@@ -210,13 +233,17 @@ pub(super) fn canonical_key(
 
 /// Installs the aromatic bonds between `ends` after an edit. Atoms keep their
 /// IDs, but replaced bonds renumber the others.
-fn restore_aromaticity(molecule: &mut Topology, ends: &[(AtomIndex, AtomIndex)]) {
-    molecule.begin_aromaticity(AromaticityModel::RdkitLike);
+fn restore_aromaticity(
+    molecule: &Topology,
+    perception: &mut Perception,
+    ends: &[(AtomIndex, AtomIndex)],
+) {
+    perception.begin_aromaticity(AromaticityModel::RdkitLike);
     for &(a, b) in ends {
         let bond = molecule.bond_between(a, b).expect("a kept bond");
-        molecule.set_atom_aromatic(a, true);
-        molecule.set_atom_aromatic(b, true);
-        molecule.set_bond_aromatic(bond, true);
+        perception.set_atom_aromatic(a, true);
+        perception.set_atom_aromatic(b, true);
+        perception.set_bond_aromatic(bond, true);
     }
 }
 

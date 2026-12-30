@@ -6,7 +6,7 @@ use crate::topology::AtomIndex;
 /// operation that needs every hydrogen cannot run.
 ///
 /// Missing valence perception is not zero hydrogens. Perceive valence, for
-/// example with `Topology::perceive`, before the operation.
+/// example with `Perception::of`, before the operation.
 ///
 /// Writes `The hydrogen count of atom 3 is unknown. Perceive valence first,
 /// with permissive validation if strict validation fails.`

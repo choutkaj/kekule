@@ -6,9 +6,9 @@ use crate::molecule::{
 use crate::properties::{PropertyKey, PropertyValue};
 use crate::sdf::{SdfDataField, SdfParseOptions, SdfRecordInterpretation};
 use crate::test_fixtures::{
-    assert_all_stale, carbon, molfile_failure, read_molfile, read_molfile_with_report,
-    read_sdf_molecules, read_sdf_molecules_with_options, read_sdf_records, read_smiles,
-    test_structure, FailureStage, MolfileInterpretationTestExt, SdfRecordTestExt,
+    carbon, molfile_failure, read_molfile, read_molfile_with_report, read_sdf_molecules,
+    read_sdf_molecules_with_options, read_sdf_records, read_smiles, test_structure, FailureStage,
+    MolfileInterpretationTestExt, SdfRecordTestExt,
 };
 use crate::topology::{AtomIndex, BondIndex};
 use crate::units::Length;
@@ -397,7 +397,6 @@ $$$$
     let molecules = read_sdf_molecules(input).expect("record should parse");
     let mol = &molecules[0];
 
-    assert_all_stale(mol);
     assert_eq!(
         mol.bond(BondIndex::new(0)).expect("bond exists").order,
         BondOrder::Double
@@ -609,7 +608,6 @@ fn v2000_declared_valence_defines_stereo_hydrogen_carriers() {
                 center.hydrogens,
                 ImplicitHydrogens::Fixed(expected_hydrogens)
             );
-            assert!(molecule.perception().valence().is_none());
             assert_eq!(molecule.stereo_elements().count(), 1);
             assert_eq!(
                 molecule

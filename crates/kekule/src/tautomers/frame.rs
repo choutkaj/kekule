@@ -10,6 +10,8 @@
 //! is perceived on the result. The choice of the atoms that need a double
 //! bond follows RDKit 2026.03.3 `Kekulize.cpp`, Copyright (C) 2001-2021 Greg
 //! Landrum and other RDKit contributors; BSD 3-Clause, see LICENSE-RDKit.
+use crate::molecule::Perceived;
+use crate::molecule::Perception;
 use crate::molecule::PerceptionError;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -57,6 +59,8 @@ pub(super) struct Site {
 pub(super) struct Frame {
     /// The molecule without ordinary hydrogen atoms, with rings perceived.
     molecule: Topology,
+    /// The ring basis of `molecule`, which every projection shares.
+    perception: Perception,
     sites: Vec<Site>,
     neighbors: Vec<Vec<(usize, usize)>>,
     rings: Vec<Vec<usize>>,
@@ -87,37 +91,37 @@ impl Frame {
         molecule: &Topology,
     ) -> Result<(Self, State, RemoveHydrogensReport), TautomerError> {
         let mut heavy = molecule.clone();
-        let unresolved = |heavy: &Topology| {
-            heavy
-                .atom_ids()
-                .any(|atom| heavy.implicit_hydrogens(atom).is_none())
-        };
         let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-        let perceive = |heavy: &mut Topology| {
-            perceive_valence(heavy, ValenceModel::RdkitLike, permissive).map_err(perception)
+        // Valence is perceived only when a count is inferred.
+        let counts = |heavy: &Topology| {
+            let mut counts = Perception::empty(heavy);
+            if heavy
+                .atom_ids()
+                .any(|atom| counts.implicit_hydrogens(heavy, atom).is_none())
+            {
+                perceive_valence(heavy, &mut counts, ValenceModel::RdkitLike, permissive)
+                    .map_err(perception)?;
+            }
+            Ok::<_, TautomerError>(counts)
         };
-        if unresolved(&heavy) {
-            perceive(&mut heavy)?;
-        }
-        let removal = remove_hydrogens_keeping(&mut heavy, &BTreeSet::new())
+        let before = counts(&heavy)?;
+        let removal = remove_hydrogens_keeping(&mut heavy, &before, &BTreeSet::new())
             .map_err(|error| TautomerError::Hydrogens(Box::new(error)))?;
-        if unresolved(&heavy) {
-            perceive(&mut heavy)?;
-        }
+        let after = counts(&heavy)?;
         let hydrogens = heavy
             .atom_ids()
             .map(|atom| {
-                let count = heavy.implicit_hydrogens(atom).expect("counts are resolved");
+                let count = (after.implicit_hydrogens(&heavy, atom)).expect("counts are resolved");
                 u8::try_from(count).expect("a hydrogen count fits its declaration")
             })
             .collect::<Vec<_>>();
         // Projections state every hydrogen count, so nothing is inferred.
-        heavy.clear_perception();
         let options =
             RingPerceptionOptions::for_molecule(&heavy).with_scope(RingPerceptionScope::Basis);
-        perceive_rings(&mut heavy, options).map_err(perception)?;
+        let mut rings = Perception::empty(&heavy);
+        perceive_rings(&heavy, &mut rings, options).map_err(perception)?;
 
-        let frame = Self::of_heavy(heavy)?;
+        let frame = Self::of_heavy(heavy, rings)?;
         let mut state = State {
             hydrogens,
             charges: frame
@@ -133,8 +137,8 @@ impl Frame {
         Ok((frame, state, removal))
     }
 
-    fn of_heavy(molecule: Topology) -> Result<Self, TautomerError> {
-        let rings = molecule.perception().rings().expect("rings are perceived");
+    fn of_heavy(molecule: Topology, perception: Perception) -> Result<Self, TautomerError> {
+        let rings = perception.rings().expect("rings are perceived");
         let membership = rings.membership();
         let bond_in_ring = membership.bond_flags.clone();
         let ring_set = rings
@@ -212,6 +216,7 @@ impl Frame {
             skeleton_ranks: Vec::new(),
             canonicalized: RefCell::default(),
             molecule,
+            perception,
         };
         let bare = State {
             hydrogens: vec![0; frame.atom_count()],
@@ -220,12 +225,19 @@ impl Frame {
             aromatic_atoms: Vec::new(),
             aromatic_bonds: Vec::new(),
         };
-        frame.skeleton_ranks = kekule_ranks(&frame.project(&bare))?;
+        let skeleton = frame.project(&bare);
+        frame.skeleton_ranks = kekule_ranks(Perceived::unchecked(&skeleton, &frame.perception))?;
         Ok(frame)
     }
 
     pub(super) fn molecule(&self) -> &Topology {
         &self.molecule
+    }
+
+    /// The ring basis of the frame, which holds for every projection: they
+    /// change no connectivity.
+    pub(super) fn perception(&self) -> &Perception {
+        &self.perception
     }
 
     pub(super) fn atom_count(&self) -> usize {
@@ -526,12 +538,10 @@ impl State {
         if frame.rings.is_empty() {
             return Ok(());
         }
-        let mut projected = frame.project(self);
-        perceive_aromatic_perimeters_in_place(&mut projected).map_err(perception)?;
-        let aromaticity = projected
-            .perception()
-            .aromaticity()
-            .expect("aromaticity is perceived");
+        let projected = frame.project(self);
+        let mut perceived = frame.perception.clone();
+        perceive_aromatic_perimeters_in_place(&projected, &mut perceived).map_err(perception)?;
+        let aromaticity = perceived.aromaticity().expect("aromaticity is perceived");
         for atom in aromaticity.atoms() {
             self.aromatic_atoms[atom.index()] = true;
         }
@@ -557,16 +567,17 @@ impl State {
                 demand[b] = true;
             }
         }
-        let mut projected = frame.project(self);
-        install_aromaticity(self, &mut projected);
-        let ranks = kekule_ranks(&projected)?;
+        let projected = frame.project(self);
+        let mut perceived = frame.perception.clone();
+        install_aromaticity(self, &mut perceived);
+        let ranks = kekule_ranks(Perceived::unchecked(&projected, &perceived))?;
         let localized = self.kekulize(frame, &free, demand, &ranks);
         debug_assert!(localized, "a localized state has a Kekulé form");
         Ok(())
     }
 }
 
-fn kekule_ranks(molecule: &Topology) -> Result<Vec<usize>, TautomerError> {
+fn kekule_ranks(molecule: Perceived<'_>) -> Result<Vec<usize>, TautomerError> {
     canonical_kekule_ranks(molecule, MAX_RANKING_WORK).map_err(TautomerError::LimitExceeded)
 }
 
@@ -575,7 +586,7 @@ fn perception(error: PerceptionError) -> TautomerError {
 }
 
 /// Installs the aromatic membership of `state` on a projection.
-fn install_aromaticity(state: &State, projected: &mut Topology) {
+fn install_aromaticity(state: &State, projected: &mut Perception) {
     projected.begin_aromaticity(AromaticityModel::RdkitLike);
     for (atom, aromatic) in state.aromatic_atoms.iter().enumerate() {
         if *aromatic {

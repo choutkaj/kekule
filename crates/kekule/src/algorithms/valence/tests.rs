@@ -1,6 +1,6 @@
 use crate::molecule::{
-    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception,
-    RingMembership, ValenceModel, ValenceValidation,
+    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived,
+    Perception, RingMembership, ValenceModel, ValenceValidation,
 };
 use crate::perception::{
     aromaticity as aromaticity_api, rings as rings_api, rings::RingPerceptionOptions,
@@ -21,31 +21,32 @@ fn quadruple_bonds_contribute_four_to_both_endpoint_valences() {
     let left = editor.add_atom(carbon.clone()).unwrap();
     let right = editor.add_atom(carbon).unwrap();
     let bond = editor.add_bond(left, right, BondOrder::Quadruple).unwrap();
-    let mut molecule = editor.finish().unwrap().0;
+    let molecule = editor.finish().unwrap().0;
+    let mut perception = Perception::empty(&molecule);
     let represented = represented_molecule_snapshot(&molecule);
 
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .expect("RDKit accepts valence four at each endpoint");
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("RDKit accepts valence four at each endpoint");
 
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(left)),
         Some(0)
     );
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(right)),
         Some(0)
     );
     assert_eq!(
-        molecule
-            .perception()
-            .valence()
-            .map(|valence| valence.validation()),
+        perception.valence().map(|valence| valence.validation()),
         Some(crate::molecule::ValenceValidation::Strict)
     );
     assert_eq!(molecule.bond(bond).unwrap().order, BondOrder::Quadruple);
@@ -96,13 +97,17 @@ fn singlet_and_triplet_two_electron_centers_have_the_same_valence_occupancy() {
         AtomRadical::new(2, Some(3)),
         AtomRadical::new(2, None),
     ] {
-        let (mut molecule, atom) =
-            isolated_valence_state("C", 0, radical, ImplicitHydrogens::Inferred);
-        valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-            .unwrap();
+        let (molecule, atom) = isolated_valence_state("C", 0, radical, ImplicitHydrogens::Inferred);
+        let mut perception = Perception::empty(&molecule);
+        valence_api::perceive_valence(
+            &molecule,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom)),
             Some(2)
@@ -114,12 +119,17 @@ fn singlet_and_triplet_two_electron_centers_have_the_same_valence_occupancy() {
 #[test]
 fn original_unrestricted_and_noble_gas_valences_do_not_gain_radical_limits() {
     for (symbol, radical) in [("Li", None), ("He", AtomRadical::new(1, Some(2)))] {
-        let (mut molecule, atom) = valence_state_with_graph_hydrogens(symbol, 1, radical, 1);
-        valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-            .expect("RDKit preserves the original-element implicit-valence exemption");
+        let (molecule, atom) = valence_state_with_graph_hydrogens(symbol, 1, radical, 1);
+        let mut perception = Perception::empty(&molecule);
+        valence_api::perceive_valence(
+            &molecule,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            Default::default(),
+        )
+        .expect("RDKit preserves the original-element implicit-valence exemption");
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom)),
             Some(0)
@@ -130,13 +140,18 @@ fn original_unrestricted_and_noble_gas_valences_do_not_gain_radical_limits() {
 #[test]
 fn hypervalent_anions_mapping_to_unrestricted_elements_do_not_infer_hydrogen() {
     for symbol in ["S", "Se"] {
-        let (mut molecule, atom) =
+        let (molecule, atom) =
             isolated_valence_state(symbol, -5, None, ImplicitHydrogens::Inferred);
-        valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-            .unwrap();
+        let mut perception = Perception::empty(&molecule);
+        valence_api::perceive_valence(
+            &molecule,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom)),
             Some(0)
@@ -147,13 +162,18 @@ fn hypervalent_anions_mapping_to_unrestricted_elements_do_not_infer_hydrogen() {
 #[test]
 fn extreme_charge_adjustments_are_bounded_without_overflow() {
     for charge in [i8::MIN, i8::MAX] {
-        let (mut molecule, atom) =
+        let (molecule, atom) =
             isolated_valence_state("C", charge, None, ImplicitHydrogens::Inferred);
-        valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-            .unwrap();
+        let mut perception = Perception::empty(&molecule);
+        valence_api::perceive_valence(
+            &molecule,
+            &mut perception,
+            ValenceModel::RdkitLike,
+            Default::default(),
+        )
+        .unwrap();
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom)),
             Some(0)
@@ -163,29 +183,31 @@ fn extreme_charge_adjustments_are_bounded_without_overflow() {
 
 #[test]
 fn hydride_explicit_valence_compatibility_does_not_override_implicit_valence_rules() {
-    for ((mut molecule, atom), succeeds) in [
+    for ((molecule, atom), succeeds) in [
         (
             isolated_valence_state("H", -1, None, ImplicitHydrogens::Fixed(2)),
             true,
         ),
         (valence_state_with_graph_hydrogens("H", -1, None, 2), false),
     ] {
+        let mut perception = Perception::empty(&molecule);
         let result = valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             ValenceModel::RdkitLike,
             Default::default(),
         );
         assert_eq!(result.is_ok(), succeeds);
         valence_api::perceive_valence(
-            &mut molecule,
+            &molecule,
+            &mut perception,
             ValenceModel::RdkitLike,
             ValenceOptions::default()
                 .with_validation(crate::molecule::ValenceValidation::Permissive),
         )
         .unwrap();
         assert_eq!(
-            molecule
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom)),
             Some(0)
@@ -195,7 +217,8 @@ fn hydride_explicit_valence_compatibility_does_not_override_implicit_valence_rul
 
 #[test]
 fn valence_accepts_aromatic_input_localized_during_interpretation() {
-    let mut molecule = read_smiles("c1ccccc1").expect("benzene should interpret");
+    let molecule = read_smiles("c1ccccc1").expect("benzene should interpret");
+    let mut perception = Perception::empty(&molecule);
     assert_eq!(
         molecule
             .bonds()
@@ -211,10 +234,14 @@ fn valence_accepts_aromatic_input_localized_during_interpretation() {
         3
     );
 
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .expect("localized benzene valence should succeed");
-    assert!(molecule.atom_ids().all(|atom| molecule
-        .perception()
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("localized benzene valence should succeed");
+    assert!(molecule.atom_ids().all(|atom| perception
         .valence()
         .and_then(|valence| valence.inferred_hydrogen_count(atom))
         == Some(1)));
@@ -222,39 +249,40 @@ fn valence_accepts_aromatic_input_localized_during_interpretation() {
 
 #[test]
 fn localized_aromatic_valence_replaces_previous_valence_transactionally() {
-    let mut molecule = read_smiles("c1ccccc1").expect("benzene should interpret");
+    let molecule = read_smiles("c1ccccc1").expect("benzene should interpret");
+    let mut perception = Perception::empty(&molecule);
     let atom_ids = molecule.atom_ids().collect::<Vec<_>>();
     let bond_ids = molecule.bond_ids().collect::<Vec<_>>();
-    molecule.install_valence(
+    perception.install_valence(
         ValenceModel::RdkitLike,
         ValenceValidation::Strict,
         atom_ids.iter().copied().map(|atom| (atom, 2)).collect(),
     );
-    molecule.install_ring_membership(RingMembership::from_flags(
+    perception.install_ring_membership(RingMembership::from_flags(
         vec![true; atom_ids.len()],
         vec![true; bond_ids.len()],
     ));
-    molecule.begin_aromaticity(AromaticityModel::RdkitLike);
+    perception.begin_aromaticity(AromaticityModel::RdkitLike);
     for &atom in &atom_ids {
-        molecule.set_atom_aromatic(atom, true);
+        perception.set_atom_aromatic(atom, true);
     }
     for bond in bond_ids {
-        molecule.set_bond_aromatic(bond, true);
+        perception.set_bond_aromatic(bond, true);
     }
     valence_api::perceive_valence(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         ValenceModel::RdkitLike,
         ValenceOptions::default().with_validation(crate::molecule::ValenceValidation::Permissive),
     )
     .expect("localized aromatic valence can be recomputed");
 
-    assert!(molecule.atom_ids().all(|atom| molecule
-        .perception()
+    assert!(molecule.atom_ids().all(|atom| perception
         .valence()
         .and_then(|valence| valence.inferred_hydrogen_count(atom))
         == Some(1)));
-    assert!(molecule.perception().rings().is_some());
-    assert!(molecule.perception().aromaticity().is_none());
+    assert!(perception.rings().is_some());
+    assert!(perception.aromaticity().is_none());
 }
 
 fn assert_aromatic_valence_pipeline(
@@ -279,7 +307,6 @@ fn assert_aromatic_valence_pipeline_for_molecule(
     expected_aromatic_atoms: usize,
 ) {
     let smiles = label;
-    assert!(molecule.perception().aromaticity().is_none(), "{smiles}");
 
     molecule
         .canonicalize_fixture()
@@ -287,19 +314,23 @@ fn assert_aromatic_valence_pipeline_for_molecule(
     assert!(molecule
         .bonds()
         .all(|(_, bond)| matches!(bond.order, BondOrder::Single | BondOrder::Double)));
-    assert_eq!(molecule.perception(), &Perception::default(), "{smiles}");
+    let mut perception = Perception::empty(&molecule);
 
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .unwrap_or_else(|error| panic!("localized valence should succeed: {smiles}: {error}"));
-    assert!(molecule.perception().valence().is_some(), "{smiles}");
-    assert!(molecule.perception().rings().is_none(), "{smiles}");
-    assert!(molecule.perception().aromaticity().is_none(), "{smiles}");
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .unwrap_or_else(|error| panic!("localized valence should succeed: {smiles}: {error}"));
+    assert!(perception.valence().is_some(), "{smiles}");
+    assert!(perception.rings().is_none(), "{smiles}");
+    assert!(perception.aromaticity().is_none(), "{smiles}");
     assert_eq!(
         molecule
             .atom_ids()
             .map(|atom| {
-                molecule
-                    .perception()
+                perception
                     .valence()
                     .and_then(|valence| valence.inferred_hydrogen_count(atom))
                     .expect("complete valence assignment")
@@ -309,10 +340,11 @@ fn assert_aromatic_valence_pipeline_for_molecule(
         "{smiles}"
     );
 
-    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::default())
+    rings_api::perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default())
         .unwrap_or_else(|error| panic!("ring perception should succeed: {smiles}: {error}"));
     aromaticity_api::perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -320,8 +352,7 @@ fn assert_aromatic_valence_pipeline_for_molecule(
     assert_eq!(
         molecule
             .atom_ids()
-            .filter(|atom| molecule
-                .perception()
+            .filter(|atom| perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))
                 == Some(true))
@@ -366,31 +397,37 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
         .canonicalize_fixture()
         .expect("pyrrole should normalize");
     let represented = represented_molecule_snapshot(&molecule);
+    let mut perception = Perception::empty(&molecule);
     let represented_nitrogen = molecule
         .atom(AtomIndex::new(0))
         .expect("pyrrole nitrogen")
         .clone();
 
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .expect("pyrrole valence should succeed without aromaticity");
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("pyrrole valence should succeed without aromaticity");
 
     let nitrogen = molecule.atom(AtomIndex::new(0)).expect("pyrrole nitrogen");
     assert_eq!(nitrogen.hydrogens, ImplicitHydrogens::Fixed(1));
     assert_eq!(nitrogen.hydrogens, represented_nitrogen.hydrogens);
     assert_eq!(
-        molecule
-            .perception()
+        perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(AtomIndex::new(0))),
         Some(0)
     );
-    assert!(molecule.perception().aromaticity().is_none());
+    assert!(perception.aromaticity().is_none());
     assert_eq!(represented_molecule_snapshot(&molecule), represented);
 
-    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::default())
+    rings_api::perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default())
         .expect("pyrrole ring perception");
     aromaticity_api::perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -400,8 +437,7 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
     assert_eq!(
         molecule
             .atom_ids()
-            .filter(|atom| molecule
-                .perception()
+            .filter(|atom| perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))
                 == Some(true))
@@ -413,8 +449,7 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
         .map(|(atom_id, atom)| {
             usize::from(atom.hydrogens.represented_count())
                 + usize::from(
-                    molecule
-                        .perception()
+                    perception
                         .valence()
                         .and_then(|valence| valence.inferred_hydrogen_count(atom_id))
                         .expect("complete valence assignment"),
@@ -423,9 +458,12 @@ fn normalized_pyrrole_retains_represented_hydrogen_before_valence() {
         .sum::<usize>();
     assert_eq!(total_hydrogens, 5);
 
-    let written = smiles_api::write(&molecule, smiles_api::SmilesWriteOptions::default())
-        .map(|(text, _)| text)
-        .expect("perceived pyrrole should write");
+    let written = smiles_api::write(
+        Perceived::new(&molecule, &perception).expect("perception fits"),
+        smiles_api::SmilesWriteOptions::default(),
+    )
+    .map(|(text, _)| text)
+    .expect("perceived pyrrole should write");
     assert!(written.contains("[nH]"), "{written}");
 }
 
@@ -435,27 +473,30 @@ fn valence_ignores_preinstalled_semantic_aromaticity() {
     without_aromaticity
         .canonicalize_fixture()
         .expect("benzene should normalize");
-    let mut with_aromaticity = without_aromaticity.clone();
+    let with_aromaticity = without_aromaticity.clone();
+    let mut without_perception = Perception::empty(&without_aromaticity);
     let aromatic_atoms = with_aromaticity.atom_ids().collect::<Vec<_>>();
     let aromatic_bonds = with_aromaticity.bond_ids().collect::<Vec<_>>();
-    with_aromaticity.replace_perception(Perception {
+    let mut with_perception = Perception {
         aromaticity: Some(crate::molecule::AromaticityPerception {
             model: AromaticityModel::RdkitLike,
             revision: AromaticityModel::RdkitLike.revision(),
             atoms: aromatic_atoms.into_iter().collect(),
             bonds: aromatic_bonds.into_iter().collect(),
         }),
-        ..Perception::default()
-    });
+        ..Perception::empty(&with_aromaticity)
+    };
 
     valence_api::perceive_valence(
-        &mut without_aromaticity,
+        &without_aromaticity,
+        &mut without_perception,
         ValenceModel::RdkitLike,
         Default::default(),
     )
     .expect("valence without aromaticity");
     valence_api::perceive_valence(
-        &mut with_aromaticity,
+        &with_aromaticity,
+        &mut with_perception,
         ValenceModel::RdkitLike,
         Default::default(),
     )
@@ -464,8 +505,7 @@ fn valence_ignores_preinstalled_semantic_aromaticity() {
     let without = without_aromaticity
         .atom_ids()
         .map(|atom| {
-            without_aromaticity
-                .perception()
+            without_perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom))
         })
@@ -473,8 +513,7 @@ fn valence_ignores_preinstalled_semantic_aromaticity() {
     let with = with_aromaticity
         .atom_ids()
         .map(|atom| {
-            with_aromaticity
-                .perception()
+            with_perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(atom))
         })
@@ -489,9 +528,15 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
     molecule
         .canonicalize_fixture()
         .expect("naphthalene should normalize");
+    let mut perception = Perception::empty(&molecule);
 
-    valence_api::perceive_valence(&mut molecule, ValenceModel::RdkitLike, Default::default())
-        .expect("naphthalene valence should run first");
+    valence_api::perceive_valence(
+        &molecule,
+        &mut perception,
+        ValenceModel::RdkitLike,
+        Default::default(),
+    )
+    .expect("naphthalene valence should run first");
 
     let mut peripheral = 0;
     let mut fused = 0;
@@ -501,8 +546,7 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
             .expect("live atom")
             .filter(|(_, bond)| !matches!(bond.order, BondOrder::Zero | BondOrder::Dative))
             .count();
-        let implicit = molecule
-            .perception()
+        let implicit = perception
             .valence()
             .and_then(|valence| valence.inferred_hydrogen_count(atom_id))
             .expect("complete valence assignment");
@@ -520,10 +564,11 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
     }
     assert_eq!((peripheral, fused), (8, 2));
 
-    rings_api::perceive_rings(&mut molecule, RingPerceptionOptions::default())
+    rings_api::perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default())
         .expect("naphthalene rings");
     aromaticity_api::perceive_aromaticity(
-        &mut molecule,
+        &molecule,
+        &mut perception,
         AromaticityModel::RdkitLike,
         Default::default(),
     )
@@ -531,8 +576,7 @@ fn fused_aromatic_valence_comes_from_localized_bond_orders() {
     assert_eq!(
         molecule
             .atom_ids()
-            .filter(|atom| molecule
-                .perception()
+            .filter(|atom| perception
                 .aromaticity()
                 .map(|aromaticity| aromaticity.atom_is_aromatic(*atom))
                 == Some(true))
@@ -556,7 +600,6 @@ fn explicit_valence_counts_localized_bonds_and_no_dative_ones() {
         super::explicit_valence(molecule.graph(), AtomIndex::new(2)),
         1
     );
-    assert!(molecule.perception().valence().is_none());
     let mut editor = TopologyEditor::new();
     let mut nitrogen = Atom::new(Element::from_symbol("N").unwrap());
     nitrogen.hydrogens = ImplicitHydrogens::Fixed(3);

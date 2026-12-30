@@ -2,6 +2,7 @@
 //! with its enhanced stereo groups kept.
 
 use kekule::math::Point3;
+use kekule::perception::Perception;
 use kekule::stereo::cleanup::detect_stereo_candidates;
 use kekule::stereo::coordinates::{
     infer_coordinate_stereo, materialize_coordinate_stereo, state_coordinate_stereo,
@@ -287,10 +288,11 @@ fn stating_is_transactional_on_mismatched_positions() {
 
 #[test]
 fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
-    let mut implicit = read_smiles("C(F)(Cl)Br").unwrap();
-    implicit.perceive().unwrap();
+    let implicit = read_smiles("C(F)(Cl)Br").unwrap();
     let mut explicit = implicit.clone();
-    explicit.add_hydrogens(Default::default()).unwrap();
+    explicit
+        .add_hydrogens(&Perception::of(&implicit).unwrap(), Default::default())
+        .unwrap();
     for scale in [1.0e-100, 1.0, 1.0e100] {
         for sign in [-1.0, 1.0] {
             let points = vec![
@@ -342,8 +344,7 @@ fn coordinate_stereo_infers_three_explicit_ligands_and_preserves_handedness() {
 
 #[test]
 fn coordinate_stereo_skips_overcoordinated_double_bond_endpoints() {
-    let mut molecule = read_smiles("CP(C)(C)=NC").unwrap();
-    molecule.perceive().unwrap();
+    let molecule = read_smiles("CP(C)(C)=NC").unwrap();
     assert!(detect_stereo_candidates(&molecule, Default::default())
         .unwrap()
         .is_empty());
@@ -389,8 +390,7 @@ fn coordinate_stereo_infers_fully_substituted_alkene_at_any_coordinate_scale() {
 #[test]
 fn coordinate_stereo_infers_a_tetrahedral_sulfoxide_lone_pair() {
     for input in ["S(=O)(C)CC", "[Se](=O)(C)CC", "[S+](C)(CC)CCC"] {
-        let mut molecule = read_smiles(input).unwrap();
-        molecule.perceive().unwrap();
+        let molecule = read_smiles(input).unwrap();
         let mut points = vec![
             Point3::origin(),
             Point3::new(1.0, 0.0, 0.0),
@@ -419,8 +419,7 @@ fn coordinate_stereo_infers_a_tetrahedral_sulfoxide_lone_pair() {
 #[test]
 fn coordinate_axis_inference_respects_pyramidal_lone_pair_endpoints() {
     for source in ["S(=O)(C)C1=CC=CC=C1", "[Se](=O)(C)C1=CC=CC=C1"] {
-        let mut molecule = read_smiles(source).unwrap();
-        molecule.perceive().unwrap();
+        let molecule = read_smiles(source).unwrap();
         let points = (0..molecule.atom_count())
             .map(|index| {
                 let t = index as f64;

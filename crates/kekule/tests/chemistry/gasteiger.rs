@@ -9,28 +9,35 @@ use kekule::charges::{
     self, gasteiger_charges, ChargeError, ChargeModel, ChargeModelError, Gasteiger,
     GasteigerOptions,
 };
-use kekule::perception::{PerceptionErrorKind, PerceptionStep};
+use kekule::perception::{Perceived, Perception, PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
 
-fn perceived(text: &str) -> Topology {
-    let mut molecule = smiles::to_topology(text).unwrap();
-    molecule.perceive().unwrap();
-    molecule
+fn perceived(text: &str) -> (Topology, Perception) {
+    let molecule = smiles::to_topology(text).unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    (molecule, perception)
+}
+
+fn view((molecule, perception): &(Topology, Perception)) -> Perceived<'_> {
+    Perceived::new(molecule, perception).unwrap()
 }
 
 /// A perceived molecule whose hydrogens are all atoms, after the heavy atoms.
-fn explicit(text: &str) -> Topology {
-    let mut molecule = perceived(text);
-    molecule.add_hydrogens(Default::default()).unwrap();
-    molecule.perceive().unwrap();
+fn explicit(text: &str) -> (Topology, Perception) {
+    let (mut molecule, perception) = perceived(text);
     molecule
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    (molecule, perception)
 }
 
-fn charges(molecule: &Topology, iterations: u32) -> Vec<f64> {
+fn charges(perceived: &(Topology, Perception), iterations: u32) -> Vec<f64> {
+    let molecule = &perceived.0;
     let options = GasteigerOptions::default().with_iterations(iterations);
-    let charges = gasteiger_charges(molecule, options).unwrap();
+    let charges = gasteiger_charges(view(perceived), options).unwrap();
     assert_eq!(charges.atom_charges().len(), molecule.atom_count());
     assert_eq!(
         charges.implicit_hydrogen_charges().len(),
@@ -66,8 +73,11 @@ fn one_iteration_of_methane_follows_the_table_by_hand() {
 
     // Implicit hydrogens take the same transfers as one total.
     let implicit = perceived("C");
-    let result =
-        gasteiger_charges(&implicit, GasteigerOptions::default().with_iterations(1)).unwrap();
+    let result = gasteiger_charges(
+        view(&implicit),
+        GasteigerOptions::default().with_iterations(1),
+    )
+    .unwrap();
     close(result.atom_charges()[0], -4.0 * transfer);
     close(result.implicit_hydrogen_charges()[0], 4.0 * transfer);
 }
@@ -92,7 +102,7 @@ fn charges_sum_to_the_formal_charge() {
         let sum: f64 = charges(&molecule, 12).iter().sum();
         close(sum, formal);
         let implicit = perceived(text);
-        let result = gasteiger_charges(&implicit, GasteigerOptions::default()).unwrap();
+        let result = gasteiger_charges(view(&implicit), GasteigerOptions::default()).unwrap();
         let sum: f64 = result.atom_charges().iter().sum::<f64>()
             + result.implicit_hydrogen_charges().iter().sum::<f64>();
         close(sum, formal);
@@ -113,15 +123,16 @@ fn symmetric_atoms_take_equal_charges() {
 fn implicit_hydrogens_take_the_charges_of_explicit_ones() {
     for text in ["CCO", "CC(=O)[O-]", "[NH4+]", "CS(C)=O", "c1cc[nH]c1"] {
         let implicit = perceived(text);
-        let result = gasteiger_charges(&implicit, GasteigerOptions::default()).unwrap();
+        let result = gasteiger_charges(view(&implicit), GasteigerOptions::default()).unwrap();
         let molecule = explicit(text);
         let q = charges(&molecule, 12);
-        for (atom, _) in implicit.atoms() {
+        for (atom, _) in implicit.0.atoms() {
             close(q[atom.index()], result.atom_charges()[atom.index()]);
             let hydrogens: f64 = molecule
+                .0
                 .neighbors(atom)
                 .unwrap()
-                .filter(|&neighbour| neighbour.index() >= implicit.atom_count())
+                .filter(|&neighbour| neighbour.index() >= implicit.0.atom_count())
                 .map(|hydrogen| q[hydrogen.index()])
                 .sum();
             close(hydrogens, result.implicit_hydrogen_charges()[atom.index()]);
@@ -143,7 +154,8 @@ fn sulfur_without_an_sp_hybridization_reads_its_oxygen_rows() {
 #[test]
 fn atoms_without_parameters_fail_unless_they_are_alone() {
     // Na0 Cl1: sodium has no row and a bond.
-    let error = gasteiger_charges(&perceived("[Na]Cl"), GasteigerOptions::default()).unwrap_err();
+    let error =
+        gasteiger_charges(view(&perceived("[Na]Cl")), GasteigerOptions::default()).unwrap_err();
     assert_eq!(
         error,
         ChargeModelError::Unparameterized {
@@ -156,8 +168,11 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
         "Atom 0 has no parameters in the charge model \"kekule.gasteiger\"."
     );
     // F0 P1 F2 F3 F4 F5: five-coordinate phosphorus has no row.
-    let error =
-        gasteiger_charges(&perceived("FP(F)(F)(F)F"), GasteigerOptions::default()).unwrap_err();
+    let error = gasteiger_charges(
+        view(&perceived("FP(F)(F)(F)F")),
+        GasteigerOptions::default(),
+    )
+    .unwrap_err();
     assert_eq!(
         error,
         ChargeModelError::Unparameterized {
@@ -177,7 +192,12 @@ fn atoms_without_parameters_fail_unless_they_are_alone() {
 #[test]
 fn unperceived_molecules_fail_on_hybridization() {
     let molecule = smiles::to_topology("CCO").unwrap();
-    let error = gasteiger_charges(&molecule, GasteigerOptions::default()).unwrap_err();
+    let empty = Perception::empty(&molecule);
+    let error = gasteiger_charges(
+        Perceived::new(&molecule, &empty).unwrap(),
+        GasteigerOptions::default(),
+    )
+    .unwrap_err();
     let ChargeModelError::Perception(cause) = &error else {
         panic!("{error:?}");
     };
@@ -198,7 +218,7 @@ fn an_atom_collected_twice_breaks_conservation_and_the_model_refuses_it() {
     let q = charges(&diazete, 0);
     close(q[1], 1.0 / 3.0);
     close(q[3], 1.0 / 3.0);
-    let error = charges::assign(&Gasteiger::default(), diazete).unwrap_err();
+    let error = charges::assign(&Gasteiger::default(), diazete.0).unwrap_err();
     let ChargeError::Sum { formal, sum, .. } = &error else {
         panic!("{error}");
     };

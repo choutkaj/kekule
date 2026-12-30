@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use kekule::diagnostics::Cancellation;
 use kekule::parallel::Run;
+use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::tautomers::{
     canonical_tautomer, enumerate_tautomers, enumerate_tautomers_with, TautomerCompletion,
@@ -18,11 +19,13 @@ fn parse(source: &str) -> Topology {
 }
 
 fn canonical(molecule: &Topology) -> String {
-    let mut molecule = molecule.clone();
-    molecule.perceive().unwrap();
-    smiles::write(&molecule, SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    let perception = Perception::of(molecule).unwrap();
+    smiles::write(
+        Perceived::new(molecule, &perception).unwrap(),
+        SmilesWriteOptions::canonical(),
+    )
+    .map(|(text, _)| text)
+    .unwrap()
 }
 
 fn atom(index: u32) -> AtomIndex {
@@ -177,7 +180,7 @@ fn every_tautomer_gives_the_same_set_and_canonical_tautomer() {
 }
 
 #[test]
-fn the_result_does_not_depend_on_atom_order_or_perception() {
+fn the_result_does_not_depend_on_atom_order() {
     let sources = ["Nc1nc2[nH]cnc2c(=O)[nH]1", "[nH]1cnc2c1nc(N)[nH]c2=O"];
     let [first, second] = sources.map(enumerate);
     assert_eq!(names(&first), names(&second));
@@ -185,9 +188,7 @@ fn the_result_does_not_depend_on_atom_order_or_perception() {
         canonical(first.canonical().topology()),
         canonical(second.canonical().topology())
     );
-    let mut perceived = parse(sources[0]);
-    perceived.perceive().unwrap();
-    let again = enumerate_tautomers(&perceived, &TautomerOptions::default()).unwrap();
+    let again = enumerate_tautomers(&parse(sources[0]), &TautomerOptions::default()).unwrap();
     let order = |set: &TautomerSet| {
         (set.tautomers().iter())
             .map(|tautomer| tautomer.canonical_smiles().unwrap().to_owned())

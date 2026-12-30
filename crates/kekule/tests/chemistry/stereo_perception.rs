@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use kekule::components::ComponentLibrary;
 use kekule::math::Point3;
 use kekule::molecule::BondOrder;
+use kekule::perception::{Perceived, Perception};
 use kekule::stereo::cip::assign_cip_descriptors;
 use kekule::stereo::cleanup::{cleanup_stereo, detect_stereo_candidates, StereoCandidate};
 use kekule::stereo::coordinates::{
@@ -48,10 +49,21 @@ fn unit(a: V) -> V {
 }
 
 fn smiles(text: &str) -> Topology {
-    let mut molecule =
+    let molecule =
         kekule::smiles::to_topology(text).unwrap_or_else(|error| panic!("{text}: {error}"));
-    molecule.perceive().unwrap();
+    Perception::of(&molecule).unwrap();
     molecule
+}
+
+/// Canonical SMILES of `molecule` under its default perception.
+fn canonical_smiles(molecule: &Topology) -> String {
+    let perception = Perception::of(molecule).unwrap();
+    kekule::smiles::write(
+        Perceived::new(molecule, &perception).unwrap(),
+        kekule::smiles::SmilesWriteOptions::canonical(),
+    )
+    .map(|(text, _)| text)
+    .unwrap()
 }
 
 fn positions(points: &[V]) -> Positions {
@@ -76,8 +88,8 @@ fn from_coordinates_with(
 ) -> Topology {
     let mut editor = molecule.edit();
     materialize_coordinate_stereo(&mut editor, &positions(points), options).unwrap();
-    let (mut out, _) = editor.finish().unwrap();
-    out.perceive().unwrap();
+    let (out, _) = editor.finish().unwrap();
+    Perception::of(&out).unwrap();
     out
 }
 
@@ -98,8 +110,9 @@ fn focus(molecule: &Topology, kind: &StereoElementKind) -> String {
 
 /// CIP labels by focus; `-` for an element CIP leaves unlabelled.
 fn labels(molecule: &Topology) -> BTreeMap<String, String> {
-    let mut ranked = molecule.clone();
-    let report = assign_cip_descriptors(&mut ranked, Default::default()).unwrap();
+    let ranked = molecule.clone();
+    let mut perception = Perception::of(&ranked).unwrap();
+    let report = assign_cip_descriptors(&ranked, &mut perception, Default::default()).unwrap();
     ranked
         .stereo_elements()
         .map(|(id, element)| {
@@ -232,8 +245,8 @@ fn first_molecule(structure: &kekule::structure::Structure) -> (Topology, Vec<V>
             [p.x, p.y, p.z]
         })
         .collect();
-    let (mut molecule, _) = first.to_topology();
-    molecule.perceive().unwrap();
+    let (molecule, _) = first.to_topology();
+    Perception::of(&molecule).unwrap();
     (molecule, points)
 }
 
@@ -243,8 +256,8 @@ fn without_stereo(molecule: &Topology) -> Topology {
     for id in ids {
         editor.remove_stereo_element(id).unwrap();
     }
-    let (mut out, _) = editor.finish().unwrap();
-    out.perceive().unwrap();
+    let (out, _) = editor.finish().unwrap();
+    Perception::of(&out).unwrap();
     out
 }
 
@@ -331,8 +344,11 @@ fn hydrogen_storage_does_not_change_heteroatom_stereogenicity() {
         ("CC1C[NH+]1C", "N", 1),
     ] {
         let mut molecule = smiles(source);
-        molecule.add_hydrogens(Default::default()).unwrap();
-        molecule.perceive().unwrap();
+        let perception = Perception::of(&molecule).unwrap();
+        molecule
+            .add_hydrogens(&perception, Default::default())
+            .unwrap();
+        Perception::of(&molecule).unwrap();
         let count = candidates(&molecule)
             .iter()
             .filter(|name| name.starts_with(element) && !name.contains('='))
@@ -728,14 +744,7 @@ fn achiral_cages_read_from_3d_write_the_smiles_of_the_plain_molecule() {
         let molecule = smiles(source);
         let read = from_coordinates(&molecule, &cage_points());
         assert_eq!(read.stereo_elements().count(), 0, "{source}");
-        assert_eq!(
-            kekule::smiles::write(&read, kekule::smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap(),
-            kekule::smiles::write(&molecule, kekule::smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap()
-        );
+        assert_eq!(canonical_smiles(&read), canonical_smiles(&molecule));
     }
 }
 
@@ -767,13 +776,13 @@ fn strained_centers_read_from_3d_with_and_without_hydrogens() {
         assert!(!expected.is_empty(), "{name} {variant} {hydrogens}");
         assert_eq!(labels(&read), expected, "{name} {variant} {hydrogens}");
         let mut heavy = read.clone();
-        heavy.remove_hydrogens().unwrap();
-        heavy.perceive().unwrap();
-        forms.entry((name, variant)).or_default().push(
-            kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical())
-                .map(|(text, _)| text)
-                .unwrap(),
-        );
+        heavy
+            .remove_hydrogens(&Perception::of(&read).unwrap())
+            .unwrap();
+        forms
+            .entry((name, variant))
+            .or_default()
+            .push(canonical_smiles(&heavy));
     }
     assert_eq!(forms.len(), 60);
     for ((name, variant), forms) in forms {
@@ -842,8 +851,10 @@ fn candidate_counts(source: &str) -> [(usize, usize, usize); 2] {
     let mut molecule = read(source);
     [false, true].map(|expanded| {
         if expanded {
-            molecule.perceive().unwrap();
-            molecule.add_hydrogens(Default::default()).unwrap();
+            let perception = Perception::of(&molecule).unwrap();
+            molecule
+                .add_hydrogens(&perception, Default::default())
+                .unwrap();
         }
         let before = molecule.clone();
         let found = detect_stereo_candidates(&molecule, Default::default()).unwrap();
@@ -1058,11 +1069,10 @@ const CAGE_FAMILIES: &str = include_str!("../fixtures/stereo/cage_families.tsv")
 fn cage_stereoisomers_have_one_canonical_smiles_by_every_route() {
     let canonical = |molecule: &Topology| {
         let mut heavy = molecule.clone();
-        heavy.remove_hydrogens().unwrap();
-        heavy.perceive().unwrap();
-        kekule::smiles::write(&heavy, kekule::smiles::SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .unwrap()
+        heavy
+            .remove_hydrogens(&Perception::of(molecule).unwrap())
+            .unwrap();
+        canonical_smiles(&heavy)
     };
     let mut forms: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
     for line in CAGE_FAMILIES.lines() {

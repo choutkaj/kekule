@@ -18,7 +18,7 @@
 //! [`TopologyEditor`] builds and changes topologies, and
 //! [`TopologyEditor::finish`] returns the new topology with the [`EditMap`]
 //! from old indices to new ones. [`Topology::subset`] keeps the atoms of an
-//! [`AtomSelection`] with their induced bonds. [`Topology::perceived`]
+//! [`AtomSelection`] with their induced bonds. [`Perception::of`](crate::perception::Perception::of)
 //! derives chemistry in a new snapshot with the same layout, and
 //! [`Topology::properties_mut`] edits annotations without changing it.
 //!
@@ -45,7 +45,6 @@ mod ids;
 mod lookup;
 mod molecules;
 mod perception;
-pub(crate) use perception::perceive_shared;
 pub mod polymer;
 mod properties;
 pub(crate) mod reads;
