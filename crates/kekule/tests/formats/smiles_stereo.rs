@@ -931,3 +931,83 @@ fn cxsmiles_stereo_groups_name_source_atoms_and_may_span_molecules() {
     let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
     assert_eq!(written, format!("{base} |o1:5,&1:1|"));
 }
+
+#[test]
+fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
+    // The AND group spans both molecules; marking center 1 unknown leaves
+    // it center 8 alone, and the copies written then renumber their groups.
+    let mut topology = molecule("F[C@H](Cl)C[C@H](Cl)Br.F[C@H](Cl)I |&1:1,8,o1:4|");
+    let mut edit = topology.edit();
+    let (id, mut element) = topology
+        .stereo_elements()
+        .find(|(_, element)| {
+            matches!(&element.kind, StereoElementKind::Tetrahedral(s) if s.center.index() == 1)
+        })
+        .map(|(id, element)| (id, element.clone()))
+        .unwrap();
+    let StereoElementKind::Tetrahedral(stereo) = &mut element.kind else {
+        unreachable!()
+    };
+    stereo.orientation = None;
+    edit.replace_stereo_element(id, element).unwrap();
+    topology = edit.finish().unwrap().0;
+    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
+    assert_eq!(written, "F[CH](Cl)C[C@H](Cl)Br.F[C@H](Cl)I |o1:4,&1:8|");
+    topology.perceive().unwrap();
+    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).unwrap();
+    let again = molecule(&written);
+    let kinds = again
+        .stereo_groups()
+        .map(|(_, group)| (group.kind, group.members.len()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds.len(),
+        2,
+        "{written} keeps the OR and the AND group apart"
+    );
+    // The OR center shares a molecule with chlorine and bromine, the AND
+    // center with iodine.
+    for (_, group) in again.stereo_groups() {
+        let StereoElementKind::Tetrahedral(stereo) =
+            &again.stereo_element(group.members[0]).unwrap().kind
+        else {
+            panic!("tetrahedral member")
+        };
+        let has_iodine = again
+            .molecule_of(stereo.center)
+            .unwrap()
+            .atoms()
+            .iter()
+            .any(|&atom| again.atom(atom).unwrap().element().atomic_number() == 53);
+        assert_eq!(
+            has_iodine,
+            group.kind == stereo::StereoGroupKind::And,
+            "{written}"
+        );
+    }
+}
+
+#[test]
+fn canonical_smiles_refuses_numbered_groups_across_molecules() {
+    // Three equal molecules, two of them in one AND group: whichever two
+    // they are, canonical SMILES cannot say so independently of input order.
+    for field in ["&1:1,9,&2:5", "&1:1,5,&2:9", "&1:5,9,&2:1", "o1:1,5"] {
+        let mut topology = molecule(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|"));
+        topology.perceive().unwrap();
+        let error = smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Cannot write the SMILES output. Canonical SMILES cannot state an AND or OR stereo group that spans molecules.",
+            "{field}"
+        );
+    }
+    // An absolute group names no number, so input order cannot show.
+    let written = ["a:1,5", "a:5,9"].map(|field| {
+        let mut topology = molecule(&format!("F[C@H](Cl)Br.F[C@H](Cl)Br.F[C@H](Cl)Br |{field}|"));
+        topology.perceive().unwrap();
+        smiles::write(&topology, smiles::SmilesWriteOptions::canonical())
+            .unwrap()
+            .0
+    });
+    assert_eq!(written[0], written[1]);
+}

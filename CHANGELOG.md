@@ -890,8 +890,10 @@ the main branch migrates by the table under "From the SampleSet API".
 - **Breaking:** A stereo group may span molecules end to end. The CXSMILES
   and Molfile readers keep such a group as one group, where they split an
   absolute group and rejected the others, and the SMILES writer states it
-  as one CX group. A draft's stereo check judges each molecule on its own,
-  so a molecule whose valence cannot be perceived no longer keeps the stale
+  as one CX group. Canonical SMILES rejects such an AND or OR group, which
+  equal molecules would leave numbered in input order. A draft's stereo
+  check judges each molecule on its own, in time proportional to it, so a
+  molecule whose valence cannot be perceived no longer keeps the stale
   stereo of another. Removed, as duplicates or options nobody set:
   `TopologyEditor::take_pruned_stereo_elements` (use `take_pruned_stereo`),
   `PerceptionErrorKind::ContributorEdit`,

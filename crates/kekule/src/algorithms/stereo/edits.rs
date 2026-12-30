@@ -12,6 +12,8 @@ use super::{
 };
 use std::collections::BTreeMap;
 
+use crate::fixed_u32_id::FixedId;
+
 use crate::molecule::*;
 use crate::topology::Topology;
 
@@ -66,28 +68,21 @@ pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> V
         by_molecule.entry(molecule).or_default().push(position);
     }
     for (molecule, positions) in by_molecule {
-        let (copy, map) = mol
-            .molecule(molecule)
-            .expect("a molecule of the topology")
-            .to_topology();
-        let by_focus = copy
-            .stereo_elements()
-            .map(|(id, element)| (element.kind.focus(), id))
-            .collect::<BTreeMap<_, _>>();
+        let molecule = mol.molecule(molecule).expect("a molecule of the topology");
         let local = positions
             .iter()
             .map(|&position| {
-                let element = mol
-                    .stereo_element(elements[position])
-                    .expect("a live element");
-                let focus = match element.kind.focus() {
-                    StereoFocus::Atom(atom) => StereoFocus::Atom(map.atom(atom).expect("kept")),
-                    StereoFocus::Bond(bond) => StereoFocus::Bond(map.bond(bond).expect("kept")),
-                };
-                by_focus[&focus]
+                let k = molecule
+                    .stereo_ids()
+                    .binary_search(&elements[position])
+                    .expect("the molecule's element");
+                StereoElementId::from_index(k)
             })
             .collect::<Vec<_>>();
-        for (&position, value) in positions.iter().zip(molecule_standing(&copy, &local)) {
+        for (&position, value) in positions
+            .iter()
+            .zip(molecule_standing(&molecule.chemistry(), &local))
+        {
             standing[position] = value;
         }
     }

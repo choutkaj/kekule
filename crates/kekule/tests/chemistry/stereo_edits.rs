@@ -1259,3 +1259,43 @@ fn descriptors_have_opposites_and_grouped_names() {
     assert_eq!(mixture(StereoDescriptor::E), ["E*", "E*"]);
     assert_eq!(mixture(StereoDescriptor::SeqCis), ["seqCis*", "seqCis*"]);
 }
+
+#[test]
+fn the_stereo_check_grows_linearly_with_the_molecules() {
+    // A pass over the whole draft for each molecule with stereo makes eight
+    // times the molecules cost about sixty-four times the time; a check in
+    // time proportional to each molecule costs eight. One chemistry edit
+    // makes `finish` check every element, and the best of five runs keeps
+    // scheduling noise out of the ratio.
+    let best = |molecules: usize| {
+        let source = molecule(&vec!["F[C@H](Cl)Br"; molecules].join("."));
+        assert_eq!(source.stereo_elements().count(), molecules);
+        (0..5)
+            .map(|_| {
+                // A new water, bonded in the draft, is a chemistry edit.
+                let mut editor = source.edit();
+                let oxygen = editor
+                    .add_atom(Atom::new(Element::from_symbol("O").unwrap()))
+                    .unwrap();
+                let hydrogen = editor
+                    .add_atom(Atom::new(Element::from_symbol("H").unwrap()))
+                    .unwrap();
+                editor
+                    .add_bond(oxygen, hydrogen, BondOrder::Single)
+                    .unwrap();
+                let start = std::time::Instant::now();
+                let (edited, _) = editor.finish().unwrap();
+                let elapsed = start.elapsed();
+                assert_eq!(edited.stereo_elements().count(), molecules);
+                elapsed
+            })
+            .min()
+            .unwrap()
+    };
+    let (small, large) = (best(500), best(4_000));
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(
+        ratio < 16.0,
+        "{small:?} for 500 molecules, {large:?} for 4,000"
+    );
+}

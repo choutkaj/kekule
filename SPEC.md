@@ -163,7 +163,8 @@ hydrogens it held before it gained any; a later change of its charge, element,
 or radical settles the hydrogens it gained again. So neither the order nor the
 batching of a draft's edits decides the count. This applies to atoms of the source
 topology and to atoms a subset cuts bonds from; atoms the edit adds keep the
-counts they were declared with. Adding and removing explicit hydrogens preserves
+counts they were declared with, except where a ring fused onto them bonds
+them, which settles them as it settles source atoms. Adding and removing explicit hydrogens preserves
 composition and stereo.
 
 ### Represented stereo
@@ -223,8 +224,9 @@ installed section only when model and revision match what they would compute.
 Perception runs once per unique molecule and is copied to the others. It
 never rewrites represented chemistry: it adds no atoms, changes no bond
 orders or charges, and materializes no stereo. An edit that changes chemistry
-drops perception; property edits keep it. Perceiving a topology that a
-structure or set shares replaces it with a new snapshot of the same layout.
+drops perception; property edits keep it. A structure or set perceives its
+topology in place when nothing else holds it, and otherwise replaces it with
+a new snapshot of the same layout.
 
 Task-specific results (hybridization, descriptors, force-field types,
 resonance contributors) are separate result objects. `perception::prepare` is

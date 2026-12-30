@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostics::FormatError;
 use crate::io::write_policy::SMILES_WRITE;
-use crate::molecule::{StereoElementKind, StereoGroupId, StereoGroupKind};
+use crate::molecule::{StereoElementId, StereoElementKind, StereoGroupId, StereoGroupKind};
 use crate::topology::AtomIndex;
 use crate::topology::Topology;
 
@@ -11,6 +11,8 @@ use crate::topology::Topology;
 pub(super) struct Emission {
     pub text: String,
     pub atoms: usize,
+    /// The emitted atom at each output position.
+    order: Vec<AtomIndex>,
     /// Each stereo group's members, keyed by the group, so that joining the
     /// parts of one topology rejoins a group that spans molecules.
     groups: Vec<(StereoGroupId, StereoGroupKind, Vec<usize>)>,
@@ -52,6 +54,7 @@ impl Emission {
         Self {
             text,
             atoms: order.len(),
+            order: order.to_vec(),
             groups,
             ungrouped,
             radicals: order
@@ -76,12 +79,55 @@ impl Emission {
         }
     }
 
-    /// Renames each group by `source`, the group it belongs to in the
-    /// topology the emitted molecule was copied from.
-    pub(crate) fn rename_groups(&mut self, source: impl Fn(StereoGroupId) -> StereoGroupId) {
-        for (id, ..) in &mut self.groups {
-            *id = source(*id);
+    /// Names each emitted atom by `name`, the atom of the molecule it was
+    /// copied from.
+    pub(crate) fn rename_atoms(&mut self, name: impl Fn(AtomIndex) -> AtomIndex) {
+        for atom in &mut self.order {
+            *atom = name(*atom);
         }
+    }
+
+    /// Takes each written center's group from `source`, the topology the
+    /// emitted atoms are named in, so a group keeps its identity however the
+    /// copies written renumbered their groups. `centers` names the stereo
+    /// element at each of `source`'s centers.
+    pub(crate) fn regroup(
+        &mut self,
+        source: &Topology,
+        centers: &BTreeMap<AtomIndex, StereoElementId>,
+    ) {
+        let written = self
+            .groups
+            .drain(..)
+            .flat_map(|(.., members)| members)
+            .chain(self.ungrouped.drain(..))
+            .collect::<BTreeSet<_>>();
+        for position in written {
+            let element = centers[&self.order[position]];
+            let group = source
+                .stereo_element(element)
+                .expect("a center names a live element")
+                .group;
+            let Some(group) = group else {
+                self.ungrouped.push(position);
+                continue;
+            };
+            match self.groups.iter_mut().find(|(id, ..)| *id == group) {
+                Some((.., members)) => members.push(position),
+                None => {
+                    let kind = source.stereo_group(group).expect("a live group").kind;
+                    self.groups.push((group, kind, vec![position]));
+                }
+            }
+        }
+    }
+
+    /// The AND and OR groups this emission writes members of.
+    pub(crate) fn numbered_groups(&self) -> impl Iterator<Item = StereoGroupId> + '_ {
+        self.groups
+            .iter()
+            .filter(|(_, kind, _)| matches!(kind, StereoGroupKind::And | StereoGroupKind::Or))
+            .map(|(id, ..)| *id)
     }
 
     pub(crate) fn join(parts: Vec<Self>) -> Self {
@@ -91,6 +137,7 @@ impl Emission {
                 result.text.push('.');
             }
             result.text.push_str(&part.text);
+            result.order.extend(part.order);
             for (id, kind, members) in part.groups {
                 let members = members.into_iter().map(|member| member + result.atoms);
                 match result.groups.iter_mut().find(|(other, ..)| *other == id) {

@@ -2,6 +2,7 @@
 //! parsing, the parse-and-interpret shortcuts, and record writing with its
 //! options and sources.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::canonical::write_canonical_emission;
@@ -12,7 +13,9 @@ use super::write::{
 };
 use super::{SmilesDocument, SmilesInterpretOptions, SmilesParseOptions, SmilesRecords};
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, WriteReport};
-use crate::topology::{Molecule, Topology};
+use crate::io::write_policy::SMILES_WRITE;
+use crate::molecule::{StereoElementId, StereoElementKind};
+use crate::topology::{AtomIndex, Molecule, Topology};
 
 /// SMILES output policy of [`write()`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -355,9 +358,12 @@ fn write_molecules<'a>(
     molecules: impl Iterator<Item = Molecule<'a>>,
     mode: SmilesWriteMode,
 ) -> Result<String, FormatError> {
+    let mut centers = None;
     let mut parts = molecules
         .map(|molecule| {
-            let (copy, groups) = molecule_for_writing(molecule);
+            let source = molecule.topology();
+            let centers = centers.get_or_insert_with(|| stereo_centers(source));
+            let copy = molecule_for_writing(molecule);
             let copy = copy.as_ref();
             let mut part = match mode {
                 SmilesWriteMode::Canonical => write_canonical_emission(copy),
@@ -372,11 +378,23 @@ fn write_molecules<'a>(
                     CanonicalAtomStyle::Aromatic,
                 ),
             }?;
-            part.rename_groups(|id| groups[&id]);
+            part.rename_atoms(|atom| molecule.atoms()[atom.index()]);
+            part.regroup(source, centers);
             Ok(part)
         })
         .collect::<Result<Vec<_>, FormatError>>()?;
     if mode == SmilesWriteMode::Canonical {
+        // Equal components may sit in either order, and an AND or OR group
+        // across components would then be numbered by input order.
+        let mut owners = BTreeMap::new();
+        if parts.iter().enumerate().any(|(i, part)| {
+            part.numbered_groups()
+                .any(|group| *owners.entry(group).or_insert(i) != i)
+        }) {
+            return Err(SMILES_WRITE.unsupported(
+                "Canonical SMILES cannot state an AND or OR stereo group that spans molecules.",
+            ));
+        }
         let mut keyed = parts
             .into_iter()
             .map(|part| Ok((part.render()?, part)))
@@ -385,4 +403,16 @@ fn write_molecules<'a>(
         parts = keyed.into_iter().map(|(_, part)| part).collect();
     }
     Emission::join(parts).render()
+}
+
+/// The stereo element at each tetrahedral or allene center of `topology`.
+fn stereo_centers(topology: &Topology) -> BTreeMap<AtomIndex, StereoElementId> {
+    topology
+        .stereo_elements()
+        .filter_map(|(id, element)| match &element.kind {
+            StereoElementKind::Tetrahedral(stereo) => Some((stereo.center, id)),
+            StereoElementKind::Allene(stereo) => Some((stereo.center, id)),
+            _ => None,
+        })
+        .collect()
 }

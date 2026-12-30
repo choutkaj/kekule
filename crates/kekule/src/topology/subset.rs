@@ -11,7 +11,7 @@ use crate::molecule::{
 use super::editor::fixed_counts::{bond_valence, settle};
 use super::hierarchy::{Hierarchy, ResidueRecord};
 use super::{
-    AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology,
+    AtomIndex, AtomSelection, BondIndex, ChainIndex, EditMap, Molecule, ResidueIndex, Topology,
     TopologyEditError, TopologyEditor,
 };
 
@@ -129,11 +129,12 @@ impl Topology {
         };
         let mut elements = BTreeMap::new();
         for (id, element) in self.stereo_elements() {
-            let Some(element) =
-                self.remap_stereo(element, &atom_map, &bond_map, |focus, carrier| {
-                    capped_hydrogen(&editor, focus, carrier)
-                })
-            else {
+            let Some(element) = self.remap_stereo(
+                element,
+                |atom| atom_map[atom.index()],
+                |bond| bond_map[bond.index()],
+                |focus, carrier| capped_hydrogen(&editor, focus, carrier),
+            ) else {
                 continue;
             };
             // A copy that cuts no bond keeps the stereo as it stands; only
@@ -243,8 +244,8 @@ impl Topology {
     fn remap_stereo(
         &self,
         element: &StereoElement,
-        atoms: &[Option<AtomIndex>],
-        bonds: &[Option<BondIndex>],
+        atom: impl Fn(AtomIndex) -> Option<AtomIndex>,
+        bond: impl Fn(BondIndex) -> Option<BondIndex>,
         capped_hydrogen: impl Fn(AtomIndex, AtomIndex) -> bool,
     ) -> Option<StereoElement> {
         let chain_bond = match &element.kind {
@@ -259,13 +260,11 @@ impl Topology {
             if chain
                 .bonds()
                 .iter()
-                .any(|bond| bonds[bond.index()].is_none())
+                .any(|&chain_bond| bond(chain_bond).is_none())
             {
                 return None;
             }
         }
-        let atom = |source: AtomIndex| atoms[source.index()];
-        let bond = |source: BondIndex| bonds[source.index()];
         let carrier = |focus: AtomIndex, source| match source {
             StereoCarrier::Atom(source) if capped_hydrogen(focus, source) => {
                 Some(StereoCarrier::ImplicitHydrogen)
@@ -307,5 +306,57 @@ impl Topology {
             }
         }
         Some(StereoElement::new(kind))
+    }
+}
+
+impl Molecule<'_> {
+    /// The atoms, bonds, and stereo of this molecule as a topology of its
+    /// own, in time proportional to the molecule: atom `i` is
+    /// `self.atoms()[i]` and stereo element `k` is `self.stereo_ids()[k]`.
+    /// Unlike [`Self::to_topology`], it carries no hierarchy or properties.
+    pub(crate) fn chemistry(self) -> Topology {
+        let topology = self.topology();
+        let atoms = self.atoms();
+        let bonds = self.bonds();
+        let atom = |source: AtomIndex| self.local_index(source).map(AtomIndex::from_index);
+        let bond = |source: BondIndex| bonds.binary_search(&source).ok().map(BondIndex::from_index);
+        let mut editor = TopologyEditor::unsettled();
+        for &source in atoms {
+            let value = topology.atom(source).expect("a live atom").clone();
+            editor
+                .add_atom(value)
+                .expect("room for the molecule's atoms");
+        }
+        for &source in bonds {
+            let value = topology.bond(source).expect("a live bond");
+            let (a, b) = (atom(value.a()), atom(value.b()));
+            editor
+                .add_bond_unpruned(
+                    a.expect("a molecule atom"),
+                    b.expect("a molecule atom"),
+                    value.order,
+                )
+                .expect("room for the molecule's bonds");
+        }
+        let mut groups = BTreeMap::<_, Vec<_>>::new();
+        for &source in self.stereo_ids() {
+            let element = topology.stereo_element(source).expect("a live element");
+            let copied = topology
+                .remap_stereo(element, atom, bond, |_, _| false)
+                .expect("a whole molecule holds its stereo");
+            let id = editor
+                .copy_stereo_element(copied)
+                .expect("room for the molecule's stereo");
+            if let Some(group) = element.group {
+                groups.entry(group).or_default().push(id);
+            }
+        }
+        for (group, members) in groups {
+            let kind = topology.stereo_group(group).expect("a live group").kind;
+            editor
+                .add_stereo_group(StereoGroup { kind, members })
+                .expect("room for the molecule's groups");
+        }
+        editor.publish_validated().0
     }
 }
