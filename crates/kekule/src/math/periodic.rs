@@ -185,8 +185,9 @@ fn checked_image(value: f64) -> Result<f64, PeriodicCellError> {
 }
 
 impl Lattice {
-    /// Which cell vectors are periodic.
-    pub(crate) fn periodic_axes(&self) -> [bool; 3] {
+    /// Which cell vectors are periodic, as the cell's
+    /// [`PeriodicCell::periodic_axes`] says.
+    pub fn periodic_axes(&self) -> [bool; 3] {
         self.periodic
     }
 

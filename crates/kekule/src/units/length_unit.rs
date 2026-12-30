@@ -41,13 +41,17 @@ impl LengthUnit {
         }
     }
 
-    /// nm in one unit, the factor [`Length`](super::Length) converts with.
-    pub(crate) const fn nm_per_unit(self) -> f64 {
+    /// nm in one unit, the factor [`Length`](super::Length) converts with:
+    /// `0.1` for the ångström.
+    #[must_use]
+    pub const fn nm_per_unit(self) -> f64 {
         self.scale() / NANOMETER
     }
 
-    /// Units in one nm, the factor [`Length`](super::Length) converts with.
-    pub(crate) const fn unit_per_nm(self) -> f64 {
+    /// Units in one nm, the factor [`Length`](super::Length) converts with:
+    /// `10` for the ångström.
+    #[must_use]
+    pub const fn unit_per_nm(self) -> f64 {
         NANOMETER / self.scale()
     }
 

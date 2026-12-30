@@ -62,7 +62,15 @@ name = "kekule-fuzz"
 version = "0.0.0"
 dependencies = [
  "kekule",
+ "kekule-traj",
  "libfuzzer-sys",
+]
+
+[[package]]
+name = "kekule-traj"
+version = "0.5.0"
+dependencies = [
+ "kekule",
 ]
 
 [[package]]

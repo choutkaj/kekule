@@ -22,8 +22,9 @@
 //!   [`StructureSetError`]. A trajectory, a scan, and the conformers of a
 //!   search are structure sets. Times, steps, and per-geometry scalars are
 //!   each geometry's own, and [`StructureSet::column`] reads one scalar
-//!   across the set. File codecs, streaming, and out-of-core access live in
-//!   [`crate::traj`].
+//!   across the set. A [`GeometryBuilder`] validates a
+//!   decoded frame and refills a geometry in place. Trajectory codecs,
+//!   streaming, and out-of-core access live in the `kekule-traj` crate.
 //! - Weighted reductions: a set's RMSF
 //!   ([`crate::alignment::RmsfAccumulator`]), contact occupancy
 //!   ([`crate::interactions::ContactOccupancyAccumulator`]), and clustering
@@ -118,6 +119,7 @@ mod coordinate_error;
 mod dynamics;
 mod error;
 mod geometry;
+mod geometry_builder;
 mod geometry_edit;
 mod geometry_validation;
 pub mod measure;
@@ -136,6 +138,7 @@ pub use dynamics::{Forces, Velocities};
 pub use error::StructureError;
 pub(crate) use geometry::GeometryData;
 pub use geometry::{Geometry, GeometryMut};
+pub use geometry_builder::GeometryBuilder;
 pub use geometry_edit::{AngleEdit, DihedralEdit, DistanceEdit};
 pub use observation::{LogWeightError, MergeMismatch, ObservationError};
 pub use owned::Structure;

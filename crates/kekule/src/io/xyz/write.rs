@@ -35,9 +35,10 @@ const GEOMETRY_CARRIES: Carries = Carries {
     ..Carries::POSITIONS
 };
 
-/// The topology content an XYZ file of `topology` leaves out; see
-/// [`XyzWriter::report`](crate::traj::io::xyz::XyzWriter::report).
-pub(crate) fn topology_omissions(topology: &Topology) -> WriteReport {
+/// The topology content an XYZ file of `topology` leaves out, as
+/// [`write()`](crate::xyz::write) reports it. A writer of XYZ frames starts
+/// its report with it.
+pub fn topology_omissions(topology: &Topology) -> WriteReport {
     let (mut hydrogens, mut charges, mut isotopes, mut radicals, mut maps, mut sites) =
         (0, 0, 0, 0, 0, 0);
     let mut first_charged = None;
@@ -78,8 +79,8 @@ pub(crate) fn topology_omissions(topology: &Topology) -> WriteReport {
     .collect()
 }
 
-/// Options of [`write()`](crate::xyz::write) and of the trajectory codec
-/// [`XyzWriter`](crate::traj::io::xyz::XyzWriter).
+/// Options of [`write()`](crate::xyz::write), of [`write_frame`], and of the
+/// XYZ trajectory writer of the `kekule-traj` crate.
 ///
 /// The default fails on every cell, frame state, and structure set state XYZ
 /// cannot carry.
@@ -295,10 +296,54 @@ pub(crate) fn finite_in_unit(positions: &Positions, factor: f64) -> bool {
         .all(|point| Point3::new(point.x * factor, point.y * factor, point.z * factor).is_finite())
 }
 
+/// Writes `view` as one XYZ frame: the atom count, the comment of
+/// `options`, and one element and three coordinates per atom, in
+/// [`XyzWriteOptions::length_unit`]. Only positions are written; a caller
+/// checks first, with [`StatePolicies`](crate::diagnostics::StatePolicies),
+/// the state of `view` that XYZ cannot carry.
+///
+/// ```
+/// use kekule::math::Point3;
+/// use kekule::smiles;
+/// use kekule::structure::{Positions, Structure};
+/// use kekule::xyz::{self, XyzWriteOptions};
+///
+/// let topology = smiles::to_topology("[He]")?;
+/// let positions = Positions::from_nm([Point3::new(0.1, 0.0, 0.0)])?;
+/// let structure = Structure::new(topology, positions)?;
+/// let mut text = Vec::new();
+/// xyz::write_frame(&mut text, structure.as_structure_view(), &XyzWriteOptions::default())?;
+/// assert_eq!(
+///     String::from_utf8(text)?,
+///     "1\nwritten by kekule\nHe 1.00000000 0.00000000 0.00000000\n"
+/// );
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// An [`InvalidInput`](std::io::ErrorKind::InvalidInput) error, before
+/// anything is written, when a coordinate is not finite in the output unit,
+/// and otherwise the error of `writer`.
+pub fn write_frame(
+    writer: &mut impl Write,
+    view: StructureView<'_>,
+    options: &XyzWriteOptions,
+) -> std::io::Result<()> {
+    let factor = options.output_factor();
+    if !finite_in_unit(view.positions(), factor) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "A coordinate is not finite in the output unit.",
+        ));
+    }
+    write_scaled_frame(writer, view.topology(), view.positions(), factor, options)
+}
+
 /// Writes one frame of `positions`, multiplied by `factor`, with the atom
 /// count, the comment of `options`, and one element and three coordinates per
 /// atom of `topology`.
-pub(crate) fn write_frame(
+fn write_scaled_frame(
     writer: &mut impl Write,
     topology: &Topology,
     positions: &Positions,
@@ -430,7 +475,7 @@ pub(crate) fn write_xyz_to<'a>(
         },
     ]);
     for view in &views {
-        write_frame(writer, topology, view.positions(), factor, &options)
+        write_scaled_frame(writer, topology, view.positions(), factor, &options)
             .map_err(|error| FormatError::sink(Format::Xyz, error))?;
     }
     Ok(topology_omissions(topology)

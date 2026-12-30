@@ -13,13 +13,12 @@ This release rebuilds the structure layer around one word per concept: a
 `Topology`, a `Geometry`, a `Structure` of one geometry, and a `StructureSet`
 of many, with optional log weights and a `Clustering` of its geometries
 beside it.
-`kekule-traj` becomes the
-`kekule::traj` module, and structure sets read lazily from trajectory files,
-including files still being written. It adds a native binary format, a
-selection language, a PDB writer, XYZ interpretation, builder geometry,
-non-covalent interactions, sequences and assemblies, and parallel,
-cancellable analyses. Error messages are sentences, and breaking changes run
-through the workspace.
+`kekule-traj` builds on the public API of `kekule` alone, and structure
+sets read lazily from trajectory files, including files still being
+written. It adds a native binary format, a selection language, a PDB
+writer, XYZ interpretation, builder geometry, non-covalent interactions,
+sequences and assemblies, and parallel, cancellable analyses. Error
+messages are sentences, and breaking changes run through the workspace.
 
 ### Added
 
@@ -286,7 +285,7 @@ through the workspace.
   geometry's time, step, and properties.
 - `StructureSet::column(&key)` reads one geometry property across the set as
   a `PropertyColumn`. A geometry without it has a missing cell.
-- `traj::IndexedTrajectory` (`IndexedFileTrajectoryReader::into_indexed_trajectory`)
+- `kekule_traj::IndexedTrajectory` (`IndexedFileTrajectoryReader::into_indexed_trajectory`)
   reads geometry `i` of an indexed XYZ, DCD, TRR, or XTC file (`read`) and
   loads chosen indices into a `StructureSet` (`load`), from many threads at
   once. It is `Clone` and takes appended frames with `refresh`. `release`
@@ -303,10 +302,10 @@ through the workspace.
   those that run on an executor gain `Cancelled`.
 - `interpret_structure_set` on `pdb::PdbDocument`, mmCIF documents and blocks,
   and `xyz::XyzDocument`; `sdf::structure_set` assembles records into a set;
-  `traj::io::read_structure_set` reads a trajectory file as a set, each
+  `kekule_traj::io::read_structure_set` reads a trajectory file as a set, each
   geometry with its frame's time and step.
 - `pdb::PdbSource`, `mmcif::MmcifBlockSource`, and `sdf::SdfRecordSource` take
-  a `StructureSet` or `StructureView`; `traj::io::write_structure_set(_to)`
+  a `StructureSet` or `StructureView`; `kekule_traj::io::write_structure_set(_to)`
   writes a set one frame per geometry.
 - `xyz::write` and `xyz::write_to` write a structure as one XYZ frame, or a
   structure set (`xyz::XyzSource`) as one frame per geometry.
@@ -414,7 +413,7 @@ through the workspace.
 - Files still being written: `TrajectoryOpenOptions::with_growing`,
   `IndexedFileTrajectoryReader::refresh`, `TrajectoryIoErrorKind::Incomplete`;
   indexes open grown files, and `TrajectoryWriter::flush` leaves complete files.
-- `traj::io::append_trajectory` continues a trajectory after a restart, keeping
+- `kekule_traj::io::append_trajectory` continues a trajectory after a restart, keeping
   the frames `KeepFrames` selects (`TrajectoryAppendReport`), for XTC, TRR,
   DCD, and XYZ.
 - Trajectory writers' `geometry_metadata`, `properties`, and `cell` policies
@@ -854,9 +853,9 @@ through the workspace.
 ### Changed
 
 - **Breaking:** Making molecules whole and imaging them move from
-  `traj::periodic` to `structure::periodic`: `make_molecules_whole`,
+  `kekule_traj::periodic` to `structure::periodic`: `make_molecules_whole`,
   `image_molecules`, `image_onto`, `MoleculeImager`, and `PeriodicError`.
-  `traj::periodic` keeps unwrapping (`unwrap_trajectory`,
+  `kekule_traj::periodic` keeps unwrapping (`unwrap_trajectory`,
   `TrajectoryUnwrapper`), which returns the new `UnwrapError`; the
   unwrapping variants `NonSequentialFrame`, `NonMonotonicTime`,
   `PeriodicAxesChanged`, and `AmbiguousDisplacement` move from
@@ -1055,7 +1054,7 @@ through the workspace.
   `alignment::superpose` fits a `StructureSet` or a `Structure` in place.
   Removed: the two-view forms of `alignment::rmsd` and
   `alignment::aligned_rmsd`, `clustering::pairwise_fitted_rmsd` and
-  `traj::FrameSuperposer`. A pairwise
+  `kekule_traj::FrameSuperposer`. A pairwise
   matrix takes the geometries to pair instead of log weights: list the
   weighted ones to match a clustering. `ClusteringError::PairFit` is
   `ClusteringError::PairRmsd`.
@@ -1074,8 +1073,8 @@ through the workspace.
 - **Breaking:** A `StructureSet` is a shared topology, its geometries, and
   set properties, always in memory. A geometry carries its own time, step,
   and properties. `structure::StructureKind`,
-  `traj::{FrameBuffer, FrameData, MemoryTrajectoryWriter}`, and streaming
-  superposition of a `FrameBuffer` are gone. `traj::IndexedTrajectory`
+  `kekule_traj::{FrameBuffer, FrameData, MemoryTrajectoryWriter}`, and streaming
+  superposition of a `FrameBuffer` are gone. `kekule_traj::IndexedTrajectory`
   reads the geometries of a file on demand (`into_indexed_trajectory`;
   `read`, `load`, `refresh`, `release`, `reopen`, `frame_index`,
   `fingerprint`). A streaming trajectory reader fills a caller's `Geometry`
@@ -1287,15 +1286,20 @@ through the workspace.
   with too few hydrogens fails with `NoFreePosition` past the parent's
   largest valence.
 
-- **Breaking:** The `kekule-traj` crate is now the `kekule::traj` module.
-  Items keep their names under the new path; replace the `kekule-traj`
-  dependency with `kekule`.
-- **Breaking:** `traj` has no `analysis` module.
+- **Breaking:** `kekule-traj` depends only on the public API of `kekule`.
+  For it, `kekule` adds `structure::GeometryBuilder`, the XYZ frame grammar
+  in `xyz::frame`, `xyz::write_frame` and `xyz::topology_omissions`,
+  `diagnostics::{Carries, StatePolicies}`, `LengthUnit::{nm_per_unit,
+  unit_per_nm}`, `Lattice::periodic_axes`, and `UnknownName::new`. Its
+  trajectory codecs, streaming readers and writers, `IndexedTrajectory`,
+  `TrajectoryFileFingerprint`, and unwrapping keep their names at the crate
+  root (`kekule_traj::io`, `kekule_traj::periodic`); `kekule` has no `traj`
+  module.
+- **Breaking:** `kekule-traj` has no `analysis` module.
 - The default XYZ comment and DCD title name `kekule`, not `kekule-traj`.
 - Public modules are thin facades of docs and re-exports over private
   implementation modules; every public path is unchanged.
-- `structure` no longer depends on `traj` or `alignment`: codec frame state
-  and reader failure types live in `traj`.
+- `structure` no longer depends on `alignment`.
 - `measure::within` searches large selections through a spatial grid instead
   of comparing every pair.
 - Selection value lists of integers, names, elements, and residue numbers
@@ -1373,7 +1377,7 @@ through the workspace.
 - **Breaking:** XYZ, DCD, TRR, and XTC writers refuse a frame's occupancies and
   B factors (`GeometryField::Occupancies`, `BFactors`) unless
   `geometry_metadata` omits them.
-- **Breaking:** `traj::TrajectoryField` merges into `diagnostics::GeometryField`,
+- **Breaking:** `kekule_traj::TrajectoryField` merges into `diagnostics::GeometryField`,
   which gains `Cell`; `TrajectoryIoError::field` returns it.
 - **Breaking:** `DcdWriteOptions::with_cell_policy(DcdCellPolicy)` is
   `with_unit_cells(bool)`. Without unit cells, a frame's cell follows the new
@@ -1595,7 +1599,7 @@ through the workspace.
   without a metal stays a `_struct_conn` `metalc` row.
 - PDB interpretation reports atoms whose element came from a template and
   unsigned charges.
-- **Breaking:** `traj::io::ZeroBoxPolicy` (`Reject`, `NoCell`) replaces
+- **Breaking:** `kekule_traj::io::ZeroBoxPolicy` (`Reject`, `NoCell`) replaces
   `xtc::XtcCellPolicy`, and `with_zero_box` replaces `with_cell_policy` on
   `XtcReadOptions` and `XtcWriteOptions`. `TrrReadOptions::with_zero_box`
   reads the box of zeros GROMACS writes without periodic boundaries as a

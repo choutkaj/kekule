@@ -3267,8 +3267,6 @@ fn sdf_and_molfile_refuse_or_report_set_properties() {
 #[test]
 fn writers_refuse_or_report_own_geometry_properties() {
     use kekule::properties::PropertyColumn;
-    use kekule::traj::io::{write_structure_set_to, TrajectoryWriteOptions};
-    use kekule::traj::{TrajectoryFormat, TrajectoryIoErrorKind};
     use kekule::xyz::{self, XyzWriteOptions};
     let omit = UnrepresentablePolicy::Omit;
     // Geometry 0 alone has an own value.
@@ -3377,26 +3375,14 @@ fn writers_refuse_or_report_own_geometry_properties() {
         [bare_report.omissions(), &properties[..]].concat()
     );
 
-    // A trajectory XYZ writer refuses the own values of a geometry, or
-    // omits them from each frame.
+    // The writers name the last geometry when it alone has own values; the
+    // trajectory XYZ writer's tests check it frame by frame.
     let mut last = methane_set(2);
     insert_column(&mut last, "bias", &PropertyColumn::Int(vec![None, Some(2)]));
     let error = pdb::write(&last, PdbWriteOptions::default()).unwrap_err();
     assert!(error.to_string().contains("of geometry 2"), "{error}");
     let error = xyz::write(&last, XyzWriteOptions::default()).unwrap_err();
     assert!(error.to_string().contains("in record 2"), "{error}");
-    let mut sink = std::io::Cursor::new(Vec::new());
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz);
-    let error = write_structure_set_to(&mut sink, &last, options.clone()).unwrap_err();
-    assert_eq!(error.kind(), TrajectoryIoErrorKind::UnsupportedField);
-    assert_eq!(error.field(), Some(GeometryField::Properties));
-    assert_eq!(error.frame(), Some(1));
-    let mut sink = std::io::Cursor::new(Vec::new());
-    let report =
-        write_structure_set_to(&mut sink, &last, options.clone().with_properties(omit)).unwrap();
-    assert!(report.omissions().contains(&properties[0]), "{report:?}");
-    let mut sink = std::io::Cursor::new(Vec::new());
-    write_structure_set_to(&mut sink, &methane_set(2), options).unwrap();
 }
 
 #[test]

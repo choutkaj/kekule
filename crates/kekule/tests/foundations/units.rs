@@ -126,3 +126,31 @@ fn atomic_unit_symbols_name_their_units() {
     assert_eq!(PropertyUnit::Electronvolt.symbol(), "eV");
     assert_eq!(PropertyUnit::Debye.symbol(), "D");
 }
+
+#[test]
+fn length_units_convert_to_and_from_nm_as_lengths_do() {
+    use kekule::units::{Length, LengthUnit};
+    let close = |left: f64, right: f64| (left / right - 1.0).abs() < 1e-15;
+    assert!(close(LengthUnit::Angstrom.nm_per_unit(), 0.1));
+    assert!(close(LengthUnit::Angstrom.unit_per_nm(), 10.0));
+    assert_eq!(LengthUnit::Nanometer.nm_per_unit(), 1.0);
+    assert!(close(LengthUnit::Meter.unit_per_nm(), 1.0e-9));
+    // The factors are the ones lengths convert by, bit for bit.
+    assert_eq!(
+        LengthUnit::Angstrom.nm_per_unit(),
+        Length::from_angstrom(1.0).as_nm()
+    );
+    assert_eq!(
+        LengthUnit::Angstrom.unit_per_nm(),
+        Length::from_nm(1.0).as_angstrom()
+    );
+    for unit in [
+        LengthUnit::Angstrom,
+        LengthUnit::Nanometer,
+        LengthUnit::Bohr,
+        LengthUnit::Meter,
+    ] {
+        let round_trip = unit.nm_per_unit() * unit.unit_per_nm();
+        assert!((round_trip - 1.0).abs() < 1e-15, "{unit:?}");
+    }
+}

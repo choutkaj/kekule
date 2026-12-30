@@ -10,11 +10,11 @@ use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::structure::Geometry;
 use kekule::topology::Topology;
 use kekule::topology::TopologyEditor;
-use kekule::traj::io::{
+use kekule_traj::io::{
     open_indexed_trajectory, TrajectoryFileFingerprint, TrajectoryFrameIndex, TrajectoryIoLimits,
     TrajectoryOpenOptions,
 };
-use kekule::traj::{SeekableTrajectoryReader, TrajectoryReader};
+use kekule_traj::{SeekableTrajectoryReader, TrajectoryReader};
 use libfuzzer_sys::fuzz_target;
 
 /// One indexed file: its path, topology, canonical index, and every frame,
@@ -50,27 +50,27 @@ fn cases() -> &'static [Case] {
         let fixtures: [(&str, &[u8], Arc<Topology>); 4] = [
             (
                 "xyz",
-                include_bytes!("../../crates/kekule/tests/fixtures/traj/ase-3.26.0-water.xyz"),
+                include_bytes!("../../crates/kekule-traj/tests/fixtures/traj/ase-3.26.0-water.xyz"),
                 topology(&["O", "H", "H"]),
             ),
             (
                 "dcd",
                 include_bytes!(
-                    "../../crates/kekule/tests/fixtures/traj/mdanalysis-2.9.0-three-atoms.dcd"
+                    "../../crates/kekule-traj/tests/fixtures/traj/mdanalysis-2.9.0-three-atoms.dcd"
                 ),
                 topology(&["C", "H", "O"]),
             ),
             (
                 "trr",
                 include_bytes!(
-                    "../../crates/kekule/tests/fixtures/traj/mdanalysis-2.9.0-three-atoms.trr"
+                    "../../crates/kekule-traj/tests/fixtures/traj/mdanalysis-2.9.0-three-atoms.trr"
                 ),
                 topology(&["C", "H", "O"]),
             ),
             (
                 "xtc",
                 include_bytes!(
-                    "../../crates/kekule/tests/fixtures/traj/mdanalysis-2.9.0-twelve-atoms.xtc"
+                    "../../crates/kekule-traj/tests/fixtures/traj/mdanalysis-2.9.0-twelve-atoms.xtc"
                 ),
                 topology(&["C"; 12]),
             ),

@@ -7,7 +7,7 @@ use kekule::structure::{Geometry, Positions, StructureView};
 use kekule::topology::AtomSelection;
 use kekule::units::Length;
 
-use crate::traj_support::{linear_carbon_topology, time_ordered, Frame};
+use crate::frames::{linear_carbon_topology, time_ordered, Frame};
 
 #[test]
 fn reused_streaming_buffers_agree_with_loaded_trajectory_statistics() {

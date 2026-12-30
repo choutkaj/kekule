@@ -25,8 +25,8 @@ pub use error::StructureSetError;
 /// per-geometry scalars such as an energy are fields and owner properties
 /// of each geometry, and [`Self::column`] reads one scalar across the set.
 /// Weights and clusterings are values beside the set, indexed by its
-/// geometries. Out-of-core access is
-/// [`IndexedTrajectory`](crate::traj::IndexedTrajectory).
+/// geometries. Out-of-core access is the
+/// indexed trajectory of the `kekule-traj` crate.
 ///
 /// Geometries are checked against the shared topology on insertion, so they
 /// read as [`StructureView`]s without further checks. Editing them never reorders

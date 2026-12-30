@@ -26,11 +26,12 @@
 //! One frame becomes a [`Structure`](crate::structure::Structure); several frames of
 //! the same atoms become a [`StructureSet`](crate::structure::StructureSet) without
 //! an order, and every frame must infer the same bonds. Interpretation keeps
-//! atom lines in source order as dense atom order, so
-//! [`crate::traj::io::xyz::XyzReader`] can stream the frames of the same file
-//! against the interpreted topology. Both read frames with one engine: an
+//! atom lines in source order as dense atom order, so the XYZ trajectory
+//! reader of `kekule-traj` can stream the frames of the same file against the
+//! interpreted topology. Both read frames with one grammar, [`frame`]: an
 //! element token is a symbol in any letter case or an atomic number, and the
-//! same text fails in both for the same reason.
+//! same text fails in both for the same reason. [`write_frame`] and
+//! [`topology_omissions`] write frames for both.
 //!
 //! [`write()`] writes a structure as one frame or a structure set as one
 //! frame per geometry, in dense atom order, so the file interprets back to
@@ -54,7 +55,10 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub mod frame;
+
 pub use crate::io::xyz::entry_points::{frames, parse_reader, parse_str, write, write_to};
+pub use crate::io::xyz::{topology_omissions, write_frame};
 pub use crate::io::{
     XyzAtom, XyzDocument, XyzFrame, XyzFrameSelection, XyzFrames, XyzInferredBond,
     XyzInterpretOptions, XyzInterpretation, XyzInterpretationReport, XyzParseOptions, XyzSource,
