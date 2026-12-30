@@ -378,8 +378,22 @@ fn a_frame_writer_reports_the_topology_once_and_each_frame_on_its_own() {
         kekule::diagnostics::DiagnosticKind::Inconsistent
     );
     assert!(written.is_empty());
+    // An empty topology is refused when the writer is made, as `write`
+    // refuses it, since a frame of no atoms does not read back.
     let empty = kekule::topology::TopologyEditor::new().finish().unwrap().0;
-    assert!(XyzFrameWriter::new(empty, XyzWriteOptions::default()).is_err());
+    let structure =
+        Structure::new(empty, Positions::from_nm(Vec::<Point3>::new()).unwrap()).unwrap();
+    let refused =
+        XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default()).unwrap_err();
+    let written = xyz::write(&structure, XyzWriteOptions::default()).unwrap_err();
+    assert_eq!(
+        refused.kind(),
+        kekule::diagnostics::DiagnosticKind::Unsupported
+    );
+    assert_eq!(
+        (refused.kind(), refused.to_string()),
+        (written.kind(), written.to_string())
+    );
 }
 
 #[test]
