@@ -1,5 +1,5 @@
 //! Trajectory file codecs, streaming readers and writers, indexed
-//! trajectories, and periodic preprocessing.
+//! trajectories, and unwrapping through time.
 //!
 //! A trajectory has one fixed topology: file atom `i` is topology atom `i`.
 //! A loaded trajectory is a [`crate::structure::StructureSet`]; each frame is
@@ -16,8 +16,9 @@
 //! - [`IndexedTrajectory`] verifies and indexes a file for random access
 //!   from any thread, follows a file that grows by appending, and loads
 //!   chosen frames into a set.
-//! - [`periodic`] makes molecules whole, images them, and unwraps them in
-//!   time, on a set or frame by frame.
+//! - [`periodic`] unwraps molecules in time, on a set or frame by frame;
+//!   making them whole and imaging them is
+//!   [`crate::structure::periodic`].
 //!
 //! Operations on many geometries take a set; out-of-core callers loop over
 //! frames and call the single-geometry operation or feed an accumulator:

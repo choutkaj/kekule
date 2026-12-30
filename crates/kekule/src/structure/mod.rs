@@ -38,9 +38,11 @@
 //!   distance-based selections, and neighbor searches within a cutoff.
 //! - [`validation`]: valences, charges, bond lengths, clashes, and angles a
 //!   structure's atoms hold against what the builder would make.
+//! - [`periodic`]: molecules made whole, imaged around anchors, or imaged
+//!   onto a reference, on a set, a structure, or one geometry at a time.
 //! - Geometry edits: [`DistanceEdit`], [`AngleEdit`] and [`DihedralEdit`] (see
 //!   below), rigid motions with [`GeometryMut::apply_rigid_transform`] and
-//!   [`Structure::transform_atoms`], and [`Structure::make_molecules_whole`].
+//!   [`Structure::transform_atoms`].
 //!
 //! Owners address atoms by [`AtomIndex`](crate::topology::AtomIndex) and
 //! check every array's length. [`StructureError`] and [`DenseArrayError`]
@@ -104,8 +106,8 @@
 //!
 //! Geometry edits are atomic, use stored Cartesian coordinates, and preserve
 //! topology, properties, and cell. Apply periodic preprocessing explicitly:
-//! [`Structure::make_molecules_whole`] rejoins molecules split across the
-//! periodic boundary.
+//! [`periodic`] rejoins molecules split across the periodic boundary, in a set,
+//! a structure, or one geometry.
 //! [`Structure::translate`], [`Structure::rotate`], and [`Structure::transform_atoms`] also
 //! support rigid selection manipulation and keep the cell;
 //! [`GeometryMut::apply_rigid_transform`] moves the whole structure, its cell included.
@@ -121,13 +123,13 @@ mod geometry_validation;
 pub mod measure;
 pub(crate) mod observation;
 mod owned;
+pub mod periodic;
 mod positions;
 mod properties;
 pub(crate) mod scalars;
 mod structure_set;
 pub mod validation;
 mod view;
-mod whole_molecules;
 
 pub use coordinate_error::CoordinateError;
 pub use dynamics::{Forces, Velocities};
@@ -141,4 +143,3 @@ pub use positions::{DenseArrayError, Positions};
 pub use properties::{GeometryProperties, GeometryPropertiesMut, OwnerPropertiesMut};
 pub use structure_set::{GeometryIter, StructureSet, StructureSetError};
 pub use view::{AsStructureView, StructureView};
-pub(crate) use whole_molecules::MoleculePlan;

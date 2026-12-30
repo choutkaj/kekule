@@ -1,25 +1,27 @@
+//! Imaging molecules onto a reference, on a set and one geometry at a time.
+
 use kekule::diagnostics::TopologyMismatch;
 use std::sync::Arc;
 
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::properties::{PropertyKey, PropertyValue};
+use kekule::structure::periodic::{self, MoleculeImager, PeriodicError};
 use kekule::structure::{Forces, Geometry, Positions, StructureSet, Velocities};
-use kekule::traj::periodic::{self, MoleculeImager, PeriodicError};
 use kekule::units::Time;
 
-use crate::support::{self, time_ordered, topology, Frame, FrameExt};
+use super::{time_ordered, topology};
 
 fn cubic() -> PeriodicCell {
     PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3]).unwrap()
 }
 
-fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Frame {
+fn frame(points: &[[f64; 3]], cell: Option<PeriodicCell>, index: usize) -> Geometry {
     let points: Vec<_> = points
         .iter()
         .map(|p| Point3::new(p[0], p[1], p[2]))
         .collect();
     let count = points.len();
-    let mut frame = Frame::new(Positions::from_nm(points).unwrap());
+    let mut frame = Geometry::new(Positions::from_nm(points).unwrap());
     frame.set_cell(cell);
     frame.set_time(Some(Time::from_ps(index as f64))).unwrap();
     frame.set_step(Some(index as u64 * 10));
@@ -124,13 +126,13 @@ fn a_molecule_crossing_the_boundary_is_imaged_onto_references_before_and_after_i
     for index in 0..loaded.len() {
         let streamed = imaged(&set, index, 0).unwrap();
         assert_eq!(
-            Frame::of(&streamed),
-            Frame::of_view(loaded.get(index).unwrap())
+            streamed.clone(),
+            loaded.get(index).unwrap().payload().clone()
         );
     }
     // Imaging is idempotent: a frame imaged onto itself is unchanged.
     let itself = imaged(&set, 1, 1).unwrap();
-    assert_eq!(Frame::of(&itself), Frame::of_view(set.get(1).unwrap()));
+    assert_eq!(itself.clone(), set.get(1).unwrap().payload().clone());
 }
 
 #[test]
@@ -207,7 +209,7 @@ fn imaging_onto_a_reference_requires_the_frame_cell_and_is_transactional() {
 
     // Foreign layouts and unbound frames fail without changing the frame.
     let foreign = time_ordered(
-        support::topology(&["C", "C"], &[(0, 1)]),
+        super::topology(&["C", "C"], &[(0, 1)]),
         [frame(&[[0.0; 3], [0.15, 0.0, 0.0]], Some(cubic()), 0)],
     );
     let mut buffer = set.geometries()[0].clone();

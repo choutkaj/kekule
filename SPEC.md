@@ -39,7 +39,7 @@ owner, the vocabulary, or a rule below.
 | --- | --- | --- |
 | `kekule` | Units, math, properties, `Topology` and its molecules, perception, stereo, hydrogens, queries, the selection language, SMILES, sequences, crystal symmetry, geometries, structures and structure sets, building, charges, and coordinate analyses (alignment, clustering, DSSP, interactions, validation) | — |
 | `kekule-io` | File formats: Molfile and SDF, CIF and mmCIF, PDB, chemical component dictionary files, XYZ, and the native format; structure provenance and assemblies | `kekule` |
-| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, periodic preprocessing | `kekule`, `kekule-io` |
+| `kekule-traj` | Trajectory codecs (DCD, TRR, XTC, XYZ), streaming readers and writers, indexed trajectories, unwrapping | `kekule`, `kekule-io` |
 | `kekule-potentials` | The potential contract and geometry optimization | `kekule` |
 | `kekule-mm` | Molecular-mechanics systems and the force fields that lower to them (OpenFF, UFF) | `kekule`, `kekule-potentials` |
 | `kekule-solvation` | Implicit-solvent potentials (ALPB, GBSA) | `kekule`, `kekule-potentials` |

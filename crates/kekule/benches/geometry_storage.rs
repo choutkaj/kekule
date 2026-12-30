@@ -17,13 +17,13 @@ use std::time::Instant;
 use kekule::alignment::fit;
 use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::mmcif;
+use kekule::structure::periodic::MoleculeImager;
 use kekule::structure::{Geometry, StructureView};
 use kekule::topology::{AtomSelection, Topology};
 use kekule::traj::io::{
     create_trajectory_stream_writer, open_indexed_trajectory, IndexedFileTrajectoryReader,
     TrajectoryWriteOptions,
 };
-use kekule::traj::periodic::MoleculeImager;
 use kekule::traj::{SeekableTrajectoryReader, TrajectoryFormat, TrajectoryWriter};
 use kekule::units::Time;
 

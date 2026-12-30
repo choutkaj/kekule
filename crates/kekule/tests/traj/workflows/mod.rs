@@ -9,7 +9,6 @@ mod indexed_trajectories;
 mod loading;
 mod memory_streams;
 mod readers;
-mod reference_imaging;
 mod saving;
 mod streaming;
 mod streaming_transforms;

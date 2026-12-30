@@ -1,58 +1,23 @@
-//! Periodic coordinate reconstruction, imaging, imaging onto a reference
-//! frame, and temporal unwrapping.
+//! Unwrapping a trajectory through time, on a set or frame by frame.
 //!
-//! These operations change positions only, in place. The shared topology, cells,
+//! Unwrapping changes positions only, in place. The shared topology, cells,
 //! velocities, forces, times, steps, and all properties are retained.
-//! Set functions publish only after every geometry succeeds; clone the set first
-//! to keep the original. Every processed geometry must have a periodic cell.
+//! [`unwrap_trajectory`] publishes only after every geometry succeeds; clone
+//! the set first to keep the original. Every processed geometry must have a
+//! periodic cell. Unwrapping uses continuity in fractional cell coordinates.
 //!
-//! Molecules and bonds come from the authoritative topology. No bonds are guessed
-//! from distances or hierarchy. Orthorhombic, triclinic, rotated, and partially
-//! periodic cells are supported. Molecular reconstruction uses shortest Cartesian
-//! bond images; temporal unwrapping uses continuity in fractional cell coordinates.
-//! Molecular image ties are resolved deterministically. The exact nearest-image
-//! search permits up to one million candidates per displacement and fails explicitly
-//! for cells requiring more; it never substitutes an approximate image silently.
-//!
-//! Set functions operate on a [`StructureSet`], whose geometries they call
-//! frames; [`MoleculeImager`] and [`TrajectoryUnwrapper`] apply the same
-//! operations to streamed [`Geometry`](crate::structure::Geometry) frames.
+//! Making molecules whole and imaging them, which need no frame order, are in
+//! [`crate::structure::periodic`].
 //!
 //! # Examples
-//!
-//! An ethane C–C bond split across a 1 nm periodic boundary is made whole:
-//!
-//! ```
-//! use std::sync::Arc;
-//!
-//! use kekule::math::{PeriodicCell, Point3, Vector3};
-//! use kekule::structure::{Positions, Geometry, StructureSet};
-//! use kekule::smiles;
-//! use kekule::traj::periodic;
-//!
-//! let topology = Arc::new(smiles::to_topology("CC")?);
-//! let lengths = Vector3::new(1.0, 1.0, 1.0);
-//! let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
-//! let points = vec![Point3::new(0.125, 0.0, 0.0), Point3::new(0.875, 0.0, 0.0)];
-//! let positions = Positions::from_nm(points)?;
-//! let frame = Geometry::new(positions).with_cell(cell);
-//! let mut trajectory = StructureSet::from_geometries(topology, [frame])?;
-//!
-//! periodic::make_molecules_whole(&mut trajectory)?;
-//! let frame = trajectory.get(0).unwrap();
-//! let moved = frame.positions().get(1).unwrap();
-//! assert_eq!(moved, Point3::new(-0.125, 0.0, 0.0));
-//! let anchor = frame.positions().get(0).unwrap();
-//! assert_eq!(anchor, Point3::new(0.125, 0.0, 0.0));
-//! # Ok::<(), Box<dyn std::error::Error>>(())
-//! ```
 //!
 //! Reading a file, then reconstructing, unwrapping and imaging:
 //!
 //! ```no_run
 //! use kekule::alignment::superpose;
+//! use kekule::structure::periodic;
+//! use kekule::traj::{io::read_structure_set, periodic::unwrap_trajectory};
 //! use kekule::{mmcif, topology::AtomSelection};
-//! use kekule::traj::{io::read_structure_set, periodic};
 //!
 //! let document = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?;
 //! let topology = document.interpret(Default::default())?.into_topology();
@@ -61,7 +26,7 @@
 //!
 //! // A continuous path through time, retaining the initial molecular images.
 //! let mut continuous = trajectory.clone();
-//! periodic::unwrap_trajectory(&mut continuous)?;
+//! unwrap_trajectory(&mut continuous)?;
 //!
 //! // A separate per-frame view with molecules centered around selected anchors.
 //! let anchors = AtomSelection::all(topology.clone()); // Or select the solute's atoms.
@@ -74,10 +39,8 @@
 //!
 //! ```no_run
 //! use kekule::mmcif;
-//! use kekule::traj::{
-//!     io::open_trajectory, periodic::{MoleculeImager, TrajectoryUnwrapper},
-//!     TrajectoryReader,
-//! };
+//! use kekule::structure::periodic::MoleculeImager;
+//! use kekule::traj::{io::open_trajectory, periodic::TrajectoryUnwrapper, TrajectoryReader};
 //! let topology = mmcif::parse_str(&std::fs::read_to_string("system.cif")?, Default::default())?
 //!     .interpret(Default::default())?.into_topology();
 //! let mut reader = open_trajectory("trajectory.xtc", topology.clone(), Default::default())?;
@@ -94,13 +57,6 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-mod imaging;
-mod stream;
+mod unwrap;
 
-pub use imaging::{
-    image_molecules, image_onto, make_molecules_whole, unwrap_trajectory, PeriodicError,
-};
-pub use stream::{MoleculeImager, TrajectoryUnwrapper};
-
-#[cfg(doc)]
-use crate::structure::StructureSet;
+pub use unwrap::{unwrap_trajectory, TrajectoryUnwrapper, UnwrapError};
