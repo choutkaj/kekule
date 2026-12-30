@@ -7,8 +7,10 @@ use super::atom_types;
 /// with its neighbor's index.
 fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
     let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
-    molecule.perceive().unwrap();
-    molecule.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&molecule).unwrap();
+    molecule
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     let mut heavy = Vec::new();
     let mut hydrogens = Vec::new();
     let types = types(&mut molecule);
@@ -26,10 +28,22 @@ fn typed(smiles: &str) -> (Vec<String>, Vec<(usize, String)>) {
 }
 
 fn types(molecule: &mut Topology) -> Vec<String> {
-    molecule.perceive().unwrap();
+    let mut perception = kekule::perception::Perception::of(molecule).unwrap();
     let options = AromaticityOptions::for_molecule(molecule);
-    perceive_aromaticity(molecule, AromaticityModel::Mdl, options).unwrap();
-    atom_types(molecule).iter().map(|t| t.to_string()).collect()
+    perceive_aromaticity(
+        molecule,
+        &mut perception,
+        AromaticityOptions {
+            model: AromaticityModel::Mdl,
+            ..options
+        },
+    )
+    .unwrap();
+    let perceived = kekule::perception::Perceived::new(molecule, &perception).unwrap();
+    atom_types(perceived)
+        .iter()
+        .map(|t| t.to_string())
+        .collect()
 }
 
 /// Molecules in SMILES with the types of their atoms, which a hydrogen's type

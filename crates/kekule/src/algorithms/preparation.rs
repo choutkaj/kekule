@@ -1,17 +1,18 @@
 //! The private copy of one molecule that atom typing and charging read.
 
+use crate::molecule::Perception;
 use crate::molecule::PerceptionError;
 use std::fmt;
 
 use crate::algorithms::{perceive_valence, ValenceOptions};
-use crate::molecule::{ValenceModel, ValenceValidation};
+use crate::molecule::ValenceValidation;
 use crate::topology::{AtomIndex, Molecule, RepeatedSeparation, Topology, TopologyEditError};
 
 /// How [`prepare`] readies a molecule for atom typing or charging.
 ///
 /// The default separates the charges of pentavalent nitrogen and phosphorus
 /// once ([`RepeatedSeparation::Skip`]), perceives the molecule as
-/// [`Topology::perceive`] does, and accepts radicals.
+/// [`Perception::of`](crate::perception::Perception::of) does, and accepts radicals.
 ///
 /// ```
 /// use kekule::topology::RepeatedSeparation;
@@ -74,7 +75,7 @@ impl PreparationPolicy {
     }
 
     /// Sets whether only valence is perceived, with permissive validation,
-    /// instead of everything [`Topology::perceive`] perceives.
+    /// instead of everything [`Perception::of`](crate::perception::Perception::of) perceives.
     ///
     /// Permissive valence accepts the valences the strict model rejects, as
     /// of metal complexes or ClF3, so it suits models that read only the
@@ -106,7 +107,7 @@ impl PreparationPolicy {
 ///
 /// let topology = kekule::smiles::to_topology("[H]C([H])([H])N(=O)=O")?;
 /// let molecule = topology.molecule(0).unwrap();
-/// let prepared = prepare(molecule, PreparationPolicy::default())?;
+/// let (prepared, _perception) = prepare(molecule, PreparationPolicy::default())?;
 /// let charges: Vec<_> = prepared.atoms().map(|(_, atom)| atom.formal_charge()).collect();
 /// assert_eq!(charges, [0, 0, 0, 0, 1, -1, 0]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -126,21 +127,25 @@ impl PreparationPolicy {
 pub fn prepare(
     molecule: Molecule<'_>,
     policy: PreparationPolicy,
-) -> Result<Topology, PreparationError> {
+) -> Result<(Topology, Perception), PreparationError> {
     let atoms = molecule.atoms();
     let (copy, _) = molecule.to_topology();
-    let mut copy = separated(copy, policy.pnictogens)?;
+    let copy = separated(copy, policy.pnictogens)?;
     let perceived = if policy.permissive_valence {
-        let options = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-        perceive_valence(&mut copy, ValenceModel::RdkitLike, options)
+        let options = ValenceOptions {
+            validation: ValenceValidation::Permissive,
+            ..ValenceOptions::default()
+        };
+        let mut perception = Perception::empty(&copy);
+        perceive_valence(&copy, &mut perception, options).map(|()| perception)
     } else {
-        copy.perceive()
+        Perception::of(&copy)
     };
-    perceived
+    let perception = perceived
         .map_err(|error| PreparationError::Perception(error.mapped(atoms, molecule.bonds())))?;
     let implicit: Vec<AtomIndex> = copy
         .atom_ids()
-        .filter(|&atom| copy.implicit_hydrogens(atom) != Some(0))
+        .filter(|&atom| perception.implicit_hydrogens(&copy, atom) != Some(0))
         .map(|atom| atoms[atom.index()])
         .collect();
     if !implicit.is_empty() {
@@ -161,7 +166,7 @@ pub fn prepare(
             return Err(PreparationError::Radicals(radicals.into()));
         }
     }
-    Ok(copy)
+    Ok((copy, perception))
 }
 
 /// `copy` with its pentavalent nitrogen and phosphorus charge-separated by

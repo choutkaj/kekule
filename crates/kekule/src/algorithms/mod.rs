@@ -40,9 +40,7 @@ pub use cip::{
     CipAssignmentOptions, CipAssignmentReport, CipSkipped, CipSkippedReason,
 };
 pub use conjugation::perceive_conjugation;
-pub use hybridization::{
-    atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
-};
+pub use hybridization::{atom_hybridizations, AtomHybridizations, Hybridization};
 pub(crate) use hydrogens::remove_hydrogens_keeping;
 pub use hydrogens::{
     AddHydrogensOptions, AddHydrogensReport, AddHydrogensScope, AddedHydrogen, AddedHydrogenOrigin,
@@ -54,10 +52,8 @@ pub(crate) use kekulization::{
     MatchOrder, SearchStep,
 };
 pub use open_valence::{open_valences, OpenValence};
-pub(crate) use perception::{
-    default_ring_set, has_default_aromaticity, has_default_valence, perceive_molecule,
-    perceive_molecule_with,
-};
+pub use perception::PerceptionOptions;
+pub(crate) use perception::{complete_ring_set, perceive_molecule, perceive_molecule_with};
 pub use preparation::{prepare, PreparationError, PreparationPolicy};
 pub(crate) use resonance::{canonical_kekule_ranks, perceive_resonance_cancellable};
 pub use resonance::{
@@ -77,8 +73,8 @@ pub(crate) use stereo::{
     tetrahedral_orientation_from_points, AtomPositionSource,
 };
 pub use stereo::{
-    cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport, StereoError,
-    StereoSearchOptions,
+    cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport,
+    StereoDetectionOptions, StereoError, StereoSearchOptions,
 };
 pub(crate) use valence::{
     implied_charges, incomplete_metal_valence, is_metal, is_metal_donor, metal_bond_reading,

@@ -9,7 +9,9 @@ use super::{
     MoleculeCharges,
 };
 use crate::molecule::ConjugationPerception;
-use crate::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
+use crate::molecule::Perceived;
+use crate::molecule::Perception;
+use crate::perception::hybridization::{atom_hybridizations, Hybridization};
 use crate::topology::{AtomIndex, Molecule, Topology};
 use crate::units::Charge;
 
@@ -158,7 +160,7 @@ impl GasteigerCharges {
 ///
 /// It reads installed perception and changes nothing. Like
 /// [`atom_hybridizations`], it needs installed conjugation and a known
-/// implicit hydrogen count at every atom, which [`Topology::perceive`]
+/// implicit hydrogen count at every atom, which [`Perception::of`](crate::perception::Perception::of)
 /// installs. Implicit and explicit hydrogens are both charged; an atom's
 /// implicit hydrogens share one total, which
 /// [`GasteigerCharges::implicit_hydrogen_charges`] gives.
@@ -166,7 +168,7 @@ impl GasteigerCharges {
 /// # Rules
 ///
 /// 1. Each atom reads one row of the parameter table, chosen by its element
-///    and its RDKit-like hybridization ([`HybridizationModel::RdkitLike`]):
+///    and its RDKit-like hybridization ([`atom_hybridizations`]):
 ///    sp3, sp2 or sp; otherwise the hydrogen row for a hydrogen; otherwise,
 ///    for a sulfur, `so2` with exactly two oxygen neighbours, `so` with one,
 ///    and `sp3` with none or more; otherwise no row.
@@ -206,7 +208,7 @@ impl GasteigerCharges {
 ///   hydrogen whose hybridization is not that of one bond, such as a
 ///   bridging hydrogen, has no row here either.
 /// - The molecule is read as drawn, without RDKit's sanitization, and the
-///   caveats of [`HybridizationModel::RdkitLike`] carry over, including the
+///   caveats of [`atom_hybridizations`] carry over, including the
 ///   failure of a dative bond without exactly one metal endpoint.
 /// - Conjugation comes from Kekule's installed perception, so its
 ///   differences from RDKit's carry over into rule 4 and the hybridizations.
@@ -222,9 +224,10 @@ impl GasteigerCharges {
 ///
 /// // One iteration of methane by hand: carbon's 7.98 V against hydrogen's
 /// // 7.17 V, over hydrogen's ionization term of 20.02 V, damped by half.
-/// let mut methane = kekule::smiles::to_topology("C")?;
-/// methane.perceive()?;
-/// let charges = gasteiger_charges(&methane, GasteigerOptions::default().with_iterations(1))?;
+/// let methane = kekule::smiles::to_topology("C")?;
+/// let perception = kekule::perception::Perception::of(&methane)?;
+/// let methane = kekule::perception::Perceived::new(&methane, &perception)?;
+/// let charges = gasteiger_charges(methane, GasteigerOptions::default().with_iterations(1))?;
 /// let carbon = -4.0 * 0.81 / 20.02 * 0.5;
 /// assert!((charges.atom_charges()[0] - carbon).abs() < 1e-12);
 /// assert!((charges.implicit_hydrogen_charges()[0] + carbon).abs() < 1e-12);
@@ -238,11 +241,10 @@ impl GasteigerCharges {
 ///   one metal endpoint.
 /// - [`ChargeModelError::Unparameterized`] for atoms without a row, as above.
 pub fn gasteiger_charges(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     options: GasteigerOptions,
 ) -> Result<GasteigerCharges, ChargeModelError> {
-    let hybridizations = atom_hybridizations(molecule, HybridizationModel::RdkitLike)
-        .map_err(ChargeModelError::from)?;
+    let hybridizations = atom_hybridizations(molecule).map_err(ChargeModelError::from)?;
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -259,8 +261,8 @@ pub fn gasteiger_charges(
             .atom(atom)
             .expect("hybridizations cover every atom");
         let number = data.element().atomic_number();
-        let row = mode(molecule, atom, number, hybridization).and_then(|m| parameters(number, m));
-        if row.is_none() && (count > 0 || bonded(molecule, atom)) {
+        let row = mode(&molecule, atom, number, hybridization).and_then(|m| parameters(number, m));
+        if row.is_none() && (count > 0 || bonded(&molecule, atom)) {
             unparameterized.push(atom);
         }
         hydrogens.push(count);
@@ -280,7 +282,7 @@ pub fn gasteiger_charges(
         });
     }
 
-    let mut charges = initial_charges(molecule, conjugation);
+    let mut charges = initial_charges(&molecule, conjugation);
     let mut hydrogen_charges = vec![0.0; atom_count];
     // An atom without a row has no bonds and no hydrogens, so nothing reads
     // its electronegativity or ionization term, which RDKit's zero row sets.
@@ -418,7 +420,7 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
 /// perceived copy of each molecule, whose hydrogens must all be atoms.
 ///
 /// Each molecule is copied out ([`Molecule::to_topology`]) and perceived
-/// with [`Topology::perceive`], so the input needs no installed perception
+/// with [`Perception::of`](crate::perception::Perception::of), so the input needs no installed perception
 /// and is not changed. A molecule with implicit hydrogens fails, so every
 /// molecule's charges sum over its own atoms. Origins record the
 /// [`GasteigerOptions`] as detail.
@@ -452,9 +454,10 @@ impl Gasteiger {
 
     fn molecule_charges(&self, molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
         let atoms = molecule.atoms();
-        let (mut copy, _) = molecule.to_topology();
-        copy.perceive()
+        let (copy, _) = molecule.to_topology();
+        let perception = Perception::of(&copy)
             .map_err(|error| ChargeModelError::from(error.mapped(atoms, molecule.bonds())))?;
+        let copy = Perceived::unchecked(&copy, &perception);
         let implicit: Vec<_> = copy
             .atom_ids()
             .filter(|&atom| copy.implicit_hydrogens(atom) != Some(0))
@@ -465,7 +468,7 @@ impl Gasteiger {
                 atoms: implicit.into_boxed_slice(),
             });
         }
-        gasteiger_charges(&copy, self.options)
+        gasteiger_charges(copy, self.options)
             .map(|charges| charges.atoms)
             .map_err(|error| error.mapped(atoms, molecule.bonds()))
     }

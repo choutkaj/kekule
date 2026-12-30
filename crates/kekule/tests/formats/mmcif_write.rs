@@ -1,11 +1,14 @@
 //! The mmCIF writer's chemistry policy.
 
-use kekule::diagnostics::{AtomField, FormatError, UnrepresentablePolicy, WriteOmission};
+use kekule::diagnostics::{
+    AtomField, FormatError, TopologyMismatch, UnrepresentablePolicy, WriteOmission,
+};
 use kekule::math::Point3;
 use kekule::mmcif::{
     self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteErrorKind, MmcifWriteOptions,
 };
 use kekule::molecule::{Atom, AtomRadical, BondOrder, Element};
+use kekule::perception::Perception;
 use kekule::provenance::EntityKind;
 use kekule::sdf;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
@@ -322,5 +325,64 @@ fn mmcif_writer_rejects_unsupported_chemistry() {
     assert_eq!(
         topology.bond(molecule.bonds()[0]).unwrap().order(),
         BondOrder::Dative
+    );
+}
+
+/// The `_chem_comp_bond` rows of `text`, each split into its values.
+fn component_bond_rows(text: &str) -> Vec<Vec<String>> {
+    let columns = text
+        .lines()
+        .filter(|line| line.starts_with("_chem_comp_bond."))
+        .count();
+    let mut rows = Vec::new();
+    let rest = text
+        .lines()
+        .skip_while(|line| !line.starts_with("_chem_comp_bond."))
+        .skip(columns);
+    for line in rest {
+        let values = line
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        if values.len() != columns || line.starts_with(['_', '#']) || line == "loop_" {
+            break;
+        }
+        rows.push(values);
+    }
+    rows
+}
+
+#[test]
+fn component_bond_aromatic_flags_come_from_a_supplied_perception() {
+    let structure = glucoside();
+    let options = omit_chemistry();
+    let (unperceived, _) = mmcif::write([&structure], options.clone()).unwrap();
+    let rows = component_bond_rows(&unperceived);
+    assert_eq!(rows.len(), structure.topology().bond_count());
+    // The aromatic flag is the fifth value.
+    assert!(rows.iter().all(|row| row[4] == "?"), "{unperceived}");
+
+    let perception = Perception::of(structure.topology()).unwrap();
+    let source = MmcifBlockSource::structure(&structure)
+        .with_perception(&perception)
+        .unwrap();
+    let (perceived, _) = mmcif::write([source], options).unwrap();
+    let rows = component_bond_rows(&perceived);
+    let aromatic = rows.iter().filter(|row| row[4] == "Y").count();
+    let expected = structure
+        .topology()
+        .bond_ids()
+        .filter(|&bond| perception.bond_is_aromatic(bond) == Some(true))
+        .count();
+    // The triazole's five bonds.
+    assert_eq!((aromatic, expected), (5, 5), "{perceived}");
+    assert!(rows.iter().all(|row| row[4] == "Y" || row[4] == "N"));
+    // A perception of an equal topology built apart is refused.
+    let rebuilt = glucoside();
+    assert_eq!(
+        MmcifBlockSource::structure(&rebuilt)
+            .with_perception(&perception)
+            .unwrap_err(),
+        TopologyMismatch::Perception
     );
 }

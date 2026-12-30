@@ -4,6 +4,7 @@
 use kekule::diagnostics::Severity;
 use kekule::math::Point3;
 use kekule::molecule::{Atom, BondOrder, Element};
+use kekule::perception::{Perceived, Perception};
 use kekule::smiles as smiles_api;
 use kekule::stereo::coordinates::state_coordinate_stereo;
 use kekule::stereo::{self as stereo_api, AlleneStereo, StereoElementKind};
@@ -11,14 +12,24 @@ use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, Topology};
 
 use crate::support::{
-    cip_atom_labels as labels, issue_messages, perceived_smiles as molecule,
-    positions as test_positions, read_smiles, read_smiles_with_report,
+    cip_atom_labels as labels, issue_messages, perceived_smiles, positions as test_positions,
+    read_smiles, read_smiles_with_report,
 };
 
+/// The molecule of one SMILES record, checked to perceive.
+fn molecule(source: &str) -> Topology {
+    perceived_smiles(source).0
+}
+
+/// Canonical SMILES of `molecule` under its default perception.
 fn canonical(molecule: &Topology) -> String {
-    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    let perception = Perception::of(molecule).unwrap();
+    smiles_api::write(
+        Perceived::new(molecule, &perception).unwrap(),
+        smiles_api::SmilesWriteOptions::canonical(),
+    )
+    .map(|(text, _)| text)
+    .unwrap()
 }
 
 fn allenes(molecule: &Topology) -> Vec<AlleneStereo> {

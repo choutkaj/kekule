@@ -6,6 +6,7 @@
 //! This is a scientific development check, not a routine CI or release gate.
 
 use kekule::diagnostics::ErrorChain;
+use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{standardize, StandardizationOptions, StandardizationStep as Step};
 use kekule::tautomers::{
@@ -168,10 +169,13 @@ fn standard_forms(source: &str) -> Observed {
         let standard = standardize(&molecules, &options)?;
         let mut parts = Vec::new();
         for part in standard.topology().molecules() {
-            let (mut molecule, _) = part.to_topology();
-            molecule.perceive()?;
-            let written =
-                smiles::write(&molecule, SmilesWriteOptions::canonical()).map(|(text, _)| text)?;
+            let (molecule, _) = part.to_topology();
+            let perception = Perception::of(&molecule)?;
+            let written = smiles::write(
+                Perceived::new(&molecule, &perception)?,
+                SmilesWriteOptions::canonical(),
+            )
+            .map(|(text, _)| text)?;
             // Radicals follow in an extension that RDKit does not write.
             let plain = written.split(' ').next().unwrap_or_default();
             parts.push(plain.to_owned());

@@ -9,6 +9,7 @@ use crate::{Error, ErrorKind, Result};
 
 use kekule::diagnostics::{LimitExceeded, Resource};
 
+use kekule::perception::{Perceived, Perception};
 use kekule::stereo::{StereoCarrier, StereoElementKind};
 use kekule::topology::{AtomIndex, Topology};
 use std::collections::{BTreeMap, HashMap};
@@ -38,32 +39,38 @@ fn signature(molecule: &Topology) -> Result<Signature> {
     Ok((molecule.formal_charge(), atoms))
 }
 
-/// Prepared lookup entry graphs, indexed for exact selection.
+/// Prepared lookup entry graphs with their perceptions, indexed for exact
+/// selection.
 #[derive(Debug, Default)]
 pub(crate) struct LookupIndex {
-    entries: HashMap<Signature, Vec<(Topology, usize)>>,
+    entries: HashMap<Signature, Vec<(Topology, Perception, usize)>>,
 }
 
 impl LookupIndex {
-    /// Entry graphs with their table positions; the first of identical graphs wins.
-    pub(crate) fn new(entries: impl IntoIterator<Item = (Topology, usize)>) -> Result<Self> {
+    /// Prepared entry graphs and their perceptions with their table
+    /// positions; the first of identical graphs wins.
+    pub(crate) fn new(
+        entries: impl IntoIterator<Item = (Topology, Perception, usize)>,
+    ) -> Result<Self> {
         let mut index = Self::default();
-        for (graph, position) in entries {
+        for (graph, perception, position) in entries {
             index
                 .entries
                 .entry(signature(&graph)?)
                 .or_default()
-                .push((graph, position));
+                .push((graph, perception, position));
         }
         Ok(index)
     }
 
     /// The table position of the entry whose molecule the prepared input is.
-    pub(crate) fn select(&self, molecule: &Topology) -> Result<Option<usize>> {
-        let Some(bucket) = self.entries.get(&signature(molecule)?) else {
+    pub(crate) fn select(&self, molecule: Perceived<'_>) -> Result<Option<usize>> {
+        let Some(bucket) = self.entries.get(&signature(&molecule)?) else {
             return Ok(None);
         };
-        for (graph, position) in bucket {
+        for (graph, perception, position) in bucket {
+            let graph = Perceived::new(graph, perception)
+                .expect("entry perceptions come from preparing their graphs");
             if find(molecule, graph, 0)?.is_some() {
                 return Ok(Some(*position));
             }
@@ -75,7 +82,7 @@ impl LookupIndex {
 /// The input-to-entry atom correspondence for a lookup hit, with upstream's
 /// relaxations: exact, then without charges and bond orders, then also
 /// without stereo.
-pub(crate) fn mapping(query: &Topology, entry: &Topology) -> Result<Vec<AtomIndex>> {
+pub(crate) fn mapping(query: Perceived<'_>, entry: Perceived<'_>) -> Result<Vec<AtomIndex>> {
     if query.atom_count() != entry.atom_count() || query.bond_count() != entry.bond_count() {
         return Err(error(
             "The lookup entry has a different number of atoms or bonds than the molecule.",
@@ -90,7 +97,7 @@ pub(crate) fn mapping(query: &Topology, entry: &Topology) -> Result<Vec<AtomInde
 }
 
 /// The first correspondence for one relaxation mode, in query atom order.
-fn find(query: &Topology, entry: &Topology, mode: u8) -> Result<Option<Vec<AtomIndex>>> {
+fn find(query: Perceived<'_>, entry: Perceived<'_>, mode: u8) -> Result<Option<Vec<AtomIndex>>> {
     if query.atom_count() != entry.atom_count() || query.bond_count() != entry.bond_count() {
         return Ok(None);
     }
@@ -149,8 +156,8 @@ fn find(query: &Topology, entry: &Topology, mode: u8) -> Result<Option<Vec<AtomI
         .then(|| ids.iter().map(|id| assigned[id]).collect()))
 }
 struct Search<'a> {
-    query: &'a Topology,
-    entry: &'a Topology,
+    query: Perceived<'a>,
+    entry: Perceived<'a>,
     ids: &'a [AtomIndex],
     order: &'a [usize],
     candidates: &'a [Vec<AtomIndex>],
@@ -177,7 +184,7 @@ impl Search<'_> {
             ));
         }
         if depth == self.ids.len() {
-            return Ok(self.mode == 2 || stereo_matches(self.query, self.entry, map));
+            return Ok(self.mode == 2 || stereo_matches(&self.query, &self.entry, map));
         }
         let i = self.order[depth];
         let a = self.ids[i];

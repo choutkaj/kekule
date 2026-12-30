@@ -12,18 +12,24 @@ fn lookup_and_inference_paths_charge_any_size() {
     assert_eq!(model.lookup_entry_count(), 13944);
     // Isotope masses do not change the reference toolkit's charge lookup.
     let mut isotope = molecule("[2H]OC");
-    isotope.perceive().unwrap();
-    isotope.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&isotope).unwrap();
+    isotope
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     let mut ordinary = molecule("[H]OC");
-    ordinary.perceive().unwrap();
-    ordinary.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&ordinary).unwrap();
+    ordinary
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     let q = model.assign_charges(isotope.molecule(0).unwrap()).unwrap();
     let expected = model.assign_charges(ordinary.molecule(0).unwrap()).unwrap();
     assert_eq!(q.source, expected.source);
     assert_eq!(q.charges, expected.charges);
     let mut large = molecule(&"C".repeat(350));
-    large.perceive().unwrap();
-    large.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&large).unwrap();
+    large
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     assert!(large.atom_count() > 1024);
     let assignment = model.assign_charges(large.molecule(0).unwrap()).unwrap();
     assert!(matches!(assignment.source, crate::NaglSource::Inference));
@@ -38,8 +44,10 @@ fn lookup_and_inference_paths_charge_any_size() {
     assert!(assignment.charges.iter().sum::<f64>().abs() < 1e-10);
     // Regression: inference had a 4096-atom cap.
     let mut oversized = molecule(&"C".repeat(1500));
-    oversized.perceive().unwrap();
-    oversized.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&oversized).unwrap();
+    oversized
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     assert!(oversized.atom_count() > 4096);
     let assignment = model
         .assign_charges(oversized.molecule(0).unwrap())

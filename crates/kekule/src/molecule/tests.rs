@@ -5,8 +5,7 @@ use crate::molecule::{
     AxisOrientation, AxisStereo, BondOrder, DoubleBondOrientation, DoubleBondStereo, StereoCarrier,
     StereoElement, StereoElementKind, StereoGroup, StereoGroupKind, StereoViolation,
 };
-use crate::stereo as stereo_api;
-use crate::test_fixtures::{carbon, coordinate_axis_graph, element_atom, perceive, read_smiles};
+use crate::test_fixtures::{carbon, coordinate_axis_graph, element_atom, read_smiles};
 use crate::topology::{AtomIndex, PrunedStereo, TopologyEditError, TopologyEditor};
 
 /// The error publishing `editor` fails with.
@@ -21,9 +20,7 @@ fn finish_error(editor: TopologyEditor) -> TopologyEditError {
 
 #[test]
 fn checked_stereo_rejects_duplicate_tetrahedral_carriers_transactionally() {
-    let mut molecule = read_smiles("F[C@](Cl)(Br)I").unwrap();
-    perceive(&mut molecule).unwrap();
-    stereo_api::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
+    let molecule = read_smiles("F[C@](Cl)(Br)I").unwrap();
     let (id, element) = molecule.stereo_elements().next().unwrap();
     let element = element.clone();
     let mut editor = molecule.edit();
@@ -43,7 +40,6 @@ fn checked_stereo_rejects_duplicate_tetrahedral_carriers_transactionally() {
             Err(TopologyEditError::InvalidStereo(_))
         ));
         assert_eq!(editor, before);
-        assert_eq!(editor.perception(), before.perception());
 
         let mut unchecked = before.clone();
         *unchecked.graph_mut().stereo_element_mut(id).unwrap() = invalid;
@@ -90,7 +86,7 @@ fn axis_stereo_rejects_duplicate_and_same_endpoint_references() {
 }
 
 #[test]
-fn stereo_focus_is_unique_and_rejection_preserves_groups_and_perception() {
+fn stereo_focus_is_unique_and_rejection_preserves_groups() {
     let molecule = read_smiles("F[C@H](Cl)[C@H](F)Cl").unwrap();
     let mut editor = molecule.into_editor();
     let ids = editor
@@ -103,10 +99,6 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups_and_perception() {
             members: ids.clone(),
         })
         .unwrap();
-    crate::test_fixtures::on_draft(&mut editor, |molecule| {
-        perceive(molecule).unwrap();
-        stereo_api::cip::assign_cip_descriptors(molecule, Default::default()).unwrap();
-    });
     let first = editor.stereo_element(ids[0]).unwrap().clone();
     for unknown in [false, true] {
         let mut duplicate = first.clone();
@@ -128,7 +120,6 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups_and_perception() {
             Err(TopologyEditError::InvalidStereo(_))
         ));
         assert_eq!(editor, before);
-        assert_eq!(editor.perception(), before.perception());
         assert_eq!(editor.stereo_group(group).unwrap().members, ids);
 
         let mut unchecked = editor.clone();
@@ -160,7 +151,6 @@ fn stereo_focus_is_unique_and_rejection_preserves_groups_and_perception() {
         .stereo_element(ids[0])
         .unwrap()
         .is_explicitly_unknown());
-    assert!(editor.perception().cip().is_none());
 }
 
 #[test]

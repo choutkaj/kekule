@@ -1,4 +1,5 @@
 use super::*;
+use crate::molecule::Perceived;
 
 pub(super) enum CipElementAssignment {
     Assigned(StereoDescriptor),
@@ -8,7 +9,7 @@ pub(super) enum CipElementAssignment {
 }
 
 pub(super) fn assign_cip_element(
-    mol: &Topology,
+    mol: Perceived<'_>,
     id: StereoElementId,
     element: &StereoElement,
     options: CipAssignmentOptions,
@@ -34,15 +35,15 @@ pub(super) fn assign_cip_element(
 }
 
 pub(super) fn set_stereo_descriptor(
-    mol: &mut Topology,
+    perception: &mut Perception,
     id: StereoElementId,
     descriptor: StereoDescriptor,
 ) {
-    mol.install_cip_descriptor(id, descriptor);
+    perception.install_cip_descriptor(id, descriptor);
 }
 
 fn assign_tetrahedral_descriptor(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &TetrahedralStereo,
     options: CipAssignmentOptions,
@@ -56,7 +57,7 @@ fn assign_tetrahedral_descriptor(
 }
 
 fn assign_tetrahedral_descriptor_with_auxiliary(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &TetrahedralStereo,
     options: CipAssignmentOptions,
@@ -104,7 +105,7 @@ pub(super) fn tetrahedral_descriptor_from_ranked(
 }
 
 fn assign_double_bond_descriptor(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &DoubleBondStereo,
     options: CipAssignmentOptions,
@@ -142,7 +143,7 @@ fn assign_double_bond_descriptor(
 }
 
 fn assign_axis_descriptor(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &AxisStereo,
     options: CipAssignmentOptions,
@@ -155,7 +156,7 @@ fn assign_axis_descriptor(
         .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
     let (left, right) = bond.endpoints();
     let (left_reference, right_reference) =
-        axis_reference_carriers(mol, element, stereo, left, right)?;
+        axis_reference_carriers(&mol, element, stereo, left, right)?;
     let left_ranked = ranked_carriers(
         mol,
         element,
@@ -189,7 +190,7 @@ fn assign_axis_descriptor(
 /// to the higher-ranked far one names the helix, M or P (m or p when the
 /// ends' orderings are pseudoasymmetric).
 fn assign_allene_descriptor(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &AlleneStereo,
     options: CipAssignmentOptions,
@@ -228,7 +229,7 @@ fn assign_allene_descriptor(
 /// The two substituents of each end of an allene's chain, outside the
 /// chain.
 pub(super) fn allene_end_carriers(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &AlleneStereo,
 ) -> CipResult<[Vec<StereoCarrier>; 2]> {
@@ -336,7 +337,7 @@ pub(super) fn axis_reference_carriers(
 }
 
 pub(super) fn axis_endpoint_carriers(
-    mol: &Topology,
+    mol: Perceived<'_>,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     axis: BondIndex,
@@ -358,7 +359,7 @@ pub(super) fn axis_endpoint_carriers(
 }
 
 fn ranked_carriers(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     root: AtomIndex,
     carriers: &[StereoCarrier],
@@ -393,7 +394,7 @@ fn ranked_carriers(
 }
 
 fn ranked_tetrahedral_carriers(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     root: AtomIndex,
     carriers: &[StereoCarrier],
@@ -421,7 +422,7 @@ fn ranked_tetrahedral_carriers(
 }
 
 pub(super) fn element_is_finally_nonstereogenic(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo_element: &StereoElement,
     options: CipAssignmentOptions,
@@ -461,7 +462,7 @@ pub(super) fn element_is_finally_nonstereogenic(
 }
 
 fn tetrahedral_final_tie_is_nonstereogenic(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &TetrahedralStereo,
     options: CipAssignmentOptions,
@@ -487,7 +488,7 @@ fn tetrahedral_final_tie_is_nonstereogenic(
 }
 
 fn double_bond_final_tie_is_nonstereogenic(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &DoubleBondStereo,
     options: CipAssignmentOptions,
@@ -512,7 +513,7 @@ fn double_bond_final_tie_is_nonstereogenic(
 }
 
 fn axis_final_tie_is_nonstereogenic(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     stereo: &AxisStereo,
     options: CipAssignmentOptions,
@@ -521,7 +522,7 @@ fn axis_final_tie_is_nonstereogenic(
         .bond(stereo.axis)
         .ok_or(CipAssignmentFailure::UnresolvedPriority { element })?;
     let (left, right) = bond.endpoints();
-    axis_reference_carriers(mol, element, stereo, left, right)?;
+    axis_reference_carriers(&mol, element, stereo, left, right)?;
     let left_carriers = axis_endpoint_carriers(mol, left, right, stereo.axis);
     let right_carriers = axis_endpoint_carriers(mol, right, left, stereo.axis);
     Ok(
@@ -538,7 +539,7 @@ fn axis_final_tie_is_nonstereogenic(
 }
 
 fn endpoint_final_tie_is_nonstereogenic(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     root: AtomIndex,
     carriers: &[StereoCarrier],
@@ -569,7 +570,7 @@ fn endpoint_final_tie_is_nonstereogenic(
 }
 
 fn carrier_signatures(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     root: AtomIndex,
     carriers: &[StereoCarrier],
@@ -629,7 +630,7 @@ fn carrier_signatures(
 /// The digraph rooted at `root`, with the auxiliary descriptors of every
 /// stereo element in it but `element`.
 fn auxiliary_descriptors(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     root: AtomIndex,
     options: CipAssignmentOptions,
@@ -659,7 +660,7 @@ fn auxiliary_descriptors(
 /// out in the digraph of `element`, so one can be known although the element
 /// itself could not be ranked.
 pub(super) fn ranking_rests_on(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     options: CipAssignmentOptions,
     unranked: &HashSet<StereoElementId>,
@@ -683,7 +684,7 @@ pub(super) fn ranking_rests_on(
 /// The atoms whose carriers rank `element`, the carriers of each, and
 /// whether they rank in atropisomer mode.
 fn ranking_ends(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
 ) -> Option<Vec<(AtomIndex, Vec<StereoCarrier>, bool)>> {
     Some(match &mol.stereo_element(element)?.kind {
@@ -715,7 +716,7 @@ fn ranking_ends(
 }
 
 fn end_rests_on(
-    mol: &Topology,
+    mol: Perceived<'_>,
     element: StereoElementId,
     (root, carriers): (AtomIndex, &[StereoCarrier]),
     options: CipAssignmentOptions,
@@ -743,7 +744,7 @@ fn end_rests_on(
         atropisomer_mode,
     )?;
     Ok(
-        collect_auxiliary_occurrences_from_molecule(mol, &descriptors, &graph)
+        collect_auxiliary_occurrences_from_molecule(&mol, &descriptors, &graph)
             .iter()
             .any(|occurrence| {
                 unranked.contains(&occurrence.key.element)

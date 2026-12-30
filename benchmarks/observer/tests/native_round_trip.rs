@@ -4,7 +4,7 @@
 //! Small molecules (Molfile, SDF, SMILES) and macromolecular entries (mmCIF,
 //! as structures and, for several coordinate models, structure sets)
 //! are checked for topology equality, a fresh layout, properties,
-//! classifications, perception (not stored, and derived again equal), and
+//! classifications, perception (derived again equal), and
 //! bitwise-identical coordinates. Inputs Kekule does not interpret are the
 //! benchmark's business, not this test's, and are skipped.
 
@@ -67,13 +67,11 @@ fn round_trip<'a>(source: impl Into<NativeSource<'a>>) -> NativeObject {
     decoded
 }
 
-/// The format stores no perception: the decoded topology has none, and
-/// perceiving it again gives the source's.
+/// Perceiving the decoded topology gives the source's perception.
 fn assert_same_perception(decoded: &Topology, source: &Topology) {
-    assert_eq!(decoded.perception(), &Perception::default());
-    if source.perception() != &Perception::default() {
-        let perceived = decoded.perceived().expect("the source was perceived");
-        assert_eq!(perceived.perception(), source.perception());
+    if let Ok(expected) = Perception::of(source) {
+        let perceived = Perception::of(decoded).expect("the source perceives");
+        assert_eq!(perceived, expected);
     }
 }
 
@@ -129,19 +127,13 @@ fn assert_same_structure_set(decoded: &StructureSet, source: &StructureSet) {
     }
 }
 
-/// Checks a structure with and without perception, so perception is checked
-/// to be left out and derived again wherever Kekule can perceive the input.
-fn check_structure(mut structure: Structure) {
+/// Checks a structure, and that perception is derived again equal wherever
+/// Kekule can perceive the input.
+fn check_structure(structure: Structure) {
     let decoded = round_trip(&structure)
         .into_structure()
         .expect("a structure");
     assert_same_structure(&decoded, &structure);
-    if structure.perceive().is_ok() {
-        let decoded = round_trip(&structure)
-            .into_structure()
-            .expect("a structure");
-        assert_same_structure(&decoded, &structure);
-    }
 }
 
 #[test]
@@ -183,12 +175,11 @@ $$$$
             }
             "smi" => {
                 let line = text.lines().next().unwrap_or_default();
-                let Ok(mut topology) =
+                let Ok(topology) =
                     smiles::to_topology(line.split_whitespace().next().unwrap_or(""))
                 else {
                     continue;
                 };
-                let _ = topology.perceive();
                 let decoded = round_trip(&topology).into_topology().expect("a topology");
                 assert_same_topology(&decoded, &topology);
                 checked += 1;

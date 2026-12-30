@@ -6,6 +6,7 @@
 // 2001-2021 Greg Landrum and other RDKit contributors, under the same license.
 use super::*;
 use crate::algorithms::{breadth_first_sequence, first_matching, MatchOrder, SearchStep};
+use crate::molecule::Perceived;
 use crate::molecule::{
     AxisOrientation, DoubleBondOrientation, StereoCarrier, StereoElementKind,
     TetrahedralOrientation,
@@ -14,7 +15,7 @@ use crate::molecule::{
 /// The canonical atom ranks [`orders`] kekulizes by, indexed by atom, for
 /// callers that choose the atoms of double bonds themselves.
 pub(crate) fn canonical_kekule_ranks(
-    mol: &Topology,
+    mol: Perceived<'_>,
     max_work: usize,
 ) -> Result<Vec<usize>, LimitExceeded> {
     ranks(mol, &mut super::search::Work::new(max_work)).map_err(|error| match error.kind() {
@@ -23,7 +24,10 @@ pub(crate) fn canonical_kekule_ranks(
     })
 }
 
-fn ranks(mol: &Topology, work: &mut super::search::Work) -> Result<Vec<usize>, PerceptionError> {
+fn ranks(
+    mol: Perceived<'_>,
+    work: &mut super::search::Work,
+) -> Result<Vec<usize>, PerceptionError> {
     let atoms: Vec<_> = mol.atom_ids().collect();
     let n = mol.graph.atom_slot_count();
     let mut rank = vec![0; n];
@@ -121,7 +125,7 @@ fn ranks(mol: &Topology, work: &mut super::search::Work) -> Result<Vec<usize>, P
     }
 }
 
-fn bond_stereo(mol: &Topology, bond: BondIndex) -> u8 {
+fn bond_stereo(mol: Perceived<'_>, bond: BondIndex) -> u8 {
     mol.stereo_elements()
         .find_map(|(_, e)| match &e.kind {
             StereoElementKind::Axis(s) if s.axis == bond => Some(match s.orientation {
@@ -139,7 +143,7 @@ fn bond_stereo(mol: &Topology, bond: BondIndex) -> u8 {
         .unwrap_or(0)
 }
 
-fn atom_stereo(mol: &Topology, atom: AtomIndex, rank: &[usize]) -> (bool, u8) {
+fn atom_stereo(mol: Perceived<'_>, atom: AtomIndex, rank: &[usize]) -> (bool, u8) {
     for (_, e) in mol.stereo_elements() {
         if matches!(&e.kind, StereoElementKind::Allene(s) if s.center == atom) {
             return (true, 0);
@@ -183,7 +187,7 @@ fn atom_stereo(mol: &Topology, atom: AtomIndex, rank: &[usize]) -> (bool, u8) {
 }
 
 fn activate(
-    mol: &Topology,
+    mol: Perceived<'_>,
     changed: &[AtomIndex],
     order: &[AtomIndex],
     rank: &[usize],
@@ -203,7 +207,7 @@ fn activate(
 }
 
 pub(super) fn orders(
-    mol: &Topology,
+    mol: Perceived<'_>,
     work: &mut super::search::Work,
 ) -> Result<BTreeMap<BondIndex, BondOrder>, PerceptionError> {
     let aromatic: BTreeSet<_> = mol

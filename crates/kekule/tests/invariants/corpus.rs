@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use kekule::perception::Perception;
 use kekule::structure::Structure;
 use kekule::{molfile, sdf, smiles};
 use kekule::{stereo::StereoElementKind, topology::Topology};
@@ -22,12 +23,9 @@ pub(crate) struct Sample {
 }
 
 impl Sample {
-    pub(crate) fn perceived(&self) -> Topology {
-        let mut molecule = self.molecule.clone();
-        molecule
-            .perceive()
-            .unwrap_or_else(|error| panic!("{}: {error}", self.label));
-        molecule
+    /// The default perception of the molecule.
+    pub(crate) fn perception(&self) -> Perception {
+        Perception::of(&self.molecule).unwrap_or_else(|error| panic!("{}: {error}", self.label))
     }
 
     /// SMILES cannot encode atropisomeric axes yet; writers must reject a

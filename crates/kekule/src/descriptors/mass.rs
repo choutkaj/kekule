@@ -1,9 +1,9 @@
 //! Atomic and molecular masses.
+use crate::molecule::Perceived;
 
 use super::data::{exact_isotope_mass, most_abundant_isotope, standard_atomic_weight};
 use super::{visit_constituents, MolecularDescriptorError};
 use crate::molecule::Element;
-use crate::topology::Topology;
 
 /// Neutral atomic mass in daltons: the standard atomic weight of an unlabeled
 /// element, or the AME 2020 mass of a labeled isotope. Excludes implicit
@@ -23,13 +23,13 @@ pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
 /// # Errors
 ///
 /// [`MolecularDescriptorError::UnknownHydrogenCount`] for an inferred count
-/// without installed valence perception,
+/// whose valence the perception lacks,
 /// [`MolecularDescriptorError::UnknownIsotope`] for an
 /// isotope label without an AME 2020 mass,
 /// [`MolecularDescriptorError::MissingStandardAtomicWeight`] for an
 /// unlabeled element without a standard atomic weight, and
 /// [`MolecularDescriptorError::MassOverflow`] when the mass is not finite.
-pub fn average_mass(molecule: &Topology) -> Result<f64, MolecularDescriptorError> {
+pub fn average_mass(molecule: Perceived<'_>) -> Result<f64, MolecularDescriptorError> {
     molecular_mass(molecule, MassKind::Average)
 }
 
@@ -38,13 +38,13 @@ pub fn average_mass(molecule: &Topology) -> Result<f64, MolecularDescriptorError
 /// # Errors
 ///
 /// [`MolecularDescriptorError::UnknownHydrogenCount`] for an inferred count
-/// without installed valence perception,
+/// whose valence the perception lacks,
 /// [`MolecularDescriptorError::UnknownIsotope`] for an
 /// isotope label without an AME 2020 mass,
 /// [`MolecularDescriptorError::MissingNaturalIsotope`] for an
 /// unlabeled element without a naturally occurring isotope, and
 /// [`MolecularDescriptorError::MassOverflow`] when the mass is not finite.
-pub fn monoisotopic_mass(molecule: &Topology) -> Result<f64, MolecularDescriptorError> {
+pub fn monoisotopic_mass(molecule: Perceived<'_>) -> Result<f64, MolecularDescriptorError> {
     molecular_mass(molecule, MassKind::Monoisotopic)
 }
 
@@ -55,7 +55,7 @@ pub(super) enum MassKind {
 }
 
 pub(super) fn molecular_mass(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     kind: MassKind,
 ) -> Result<f64, MolecularDescriptorError> {
     let mut mass = 0.0;

@@ -14,15 +14,14 @@ fn one_smiles(input: &str) -> Topology {
 #[test]
 fn perception_is_reconstructible_and_not_part_of_represented_equality() {
     let represented = one_smiles("c1ccccc1");
-    let mut perceived = represented.clone();
-    perceived.perceive().expect("benzene perceives");
-    assert_ne!(perceived.perception(), &Perception::default());
+    let perceived = represented.clone();
+    let exported = Perception::of(&perceived).expect("benzene perceives");
+    assert_ne!(exported, Perception::empty(&perceived));
     assert_eq!(perceived, represented);
-    let exported = perceived.perception().clone();
-    perceived.clear_perception();
-    assert_eq!(perceived.perception(), &Perception::default());
-    perceived.perceive().expect("benzene perceives again");
-    assert_eq!(perceived.perception(), &exported);
+    assert_eq!(
+        Perception::of(&perceived).expect("benzene perceives again"),
+        exported
+    );
 }
 
 #[test]

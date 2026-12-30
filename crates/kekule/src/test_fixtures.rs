@@ -10,10 +10,9 @@ use crate::io::{
 };
 use crate::math::Point3;
 use crate::molecule::{
-    AromaticityModel, Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perception,
-    StereoElement, StereoElementId, StereoElementKind, StereoGroup, StereoGroupId, ValenceModel,
+    Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens, Perceived, Perception, StereoElement,
+    StereoElementId, StereoElementKind, StereoGroup, StereoGroupId,
 };
-use crate::perception::{rings as rings_api, rings::RingPerceptionOptions, valence as valence_api};
 use crate::sdf::{SdfParseOptions, SdfRecordInterpretation};
 use crate::smiles::SmilesInterpretationReport;
 use crate::structure::{Positions, Structure};
@@ -120,20 +119,23 @@ pub(crate) fn read_smiles_component(
         })
 }
 
-pub(crate) fn perceive(molecule: &mut Topology) -> Result<(), Box<dyn std::error::Error>> {
-    molecule.perceive()?;
-    Ok(())
+pub(crate) fn perceive(molecule: &Topology) -> Result<Perception, Box<dyn std::error::Error>> {
+    Ok(Perception::of(molecule)?)
 }
 
-pub(crate) fn canonical_smiles_round_trip(molecule: &Topology) -> (String, Topology) {
+/// The canonical SMILES of `molecule`, and that SMILES read back with its
+/// perception.
+pub(crate) fn canonical_smiles_round_trip(
+    molecule: Perceived<'_>,
+) -> (String, Topology, Perception) {
     let written = smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap_or_else(|error| panic!("canonical SMILES should write: {error}"));
-    let mut reparsed = read_smiles(&written)
+    let reparsed = read_smiles(&written)
         .unwrap_or_else(|error| panic!("canonical output should parse: {written}: {error}"));
-    perceive(&mut reparsed)
+    let perception = perceive(&reparsed)
         .unwrap_or_else(|error| panic!("canonical output should perceive: {written}: {error}"));
-    (written, reparsed)
+    (written, reparsed, perception)
 }
 
 pub(crate) fn read_smiles_with_report(
@@ -160,19 +162,6 @@ pub(crate) fn edit<R>(molecule: &mut Topology, edit: impl FnOnce(&mut TopologyEd
     let mut editor = molecule.clone().into_editor();
     let result = edit(&mut editor);
     *molecule = editor.into_unchecked();
-    result
-}
-
-/// Runs `f` on a draft that has deleted nothing, through an unchecked
-/// published copy whose indices equal the draft's, keeping what `f` installs.
-pub(crate) fn on_draft<R>(editor: &mut TopologyEditor, f: impl FnOnce(&mut Topology) -> R) -> R {
-    assert!(
-        !editor.graph().has_deleted(),
-        "draft IDs must survive publication"
-    );
-    let mut topology = std::mem::take(editor).into_unchecked();
-    let result = f(&mut topology);
-    *editor = topology.into_editor();
     result
 }
 
@@ -542,34 +531,6 @@ pub(crate) fn deterministic_text_mutations(seed: &str) -> Vec<String> {
         }
     }
     mutations
-}
-
-pub(crate) fn mark_all_fresh(mol: &mut Topology) {
-    let _ = valence_api::perceive_valence(mol, ValenceModel::RdkitLike, Default::default());
-    rings_api::perceive_rings(mol, RingPerceptionOptions::membership_only())
-        .expect("membership perception cannot fail");
-    let _ = mol
-        .perception()
-        .rings()
-        .map(|rings| rings.membership())
-        .expect("rings installed")
-        .clone();
-    mol.begin_aromaticity(AromaticityModel::RdkitLike);
-}
-
-pub(crate) fn assert_all_stale(mol: &Topology) {
-    assert_perception_stale(mol.perception());
-}
-
-pub(crate) fn assert_draft_stale(editor: &TopologyEditor) {
-    assert_perception_stale(editor.perception());
-}
-
-fn assert_perception_stale(perception: &Perception) {
-    assert!(perception.valence().is_none());
-    assert!(perception.rings().is_none());
-    assert!(perception.aromaticity().is_none());
-    assert!(perception.cip().is_none());
 }
 
 pub(crate) fn tetrahedral_marked_graph() -> (TopologyEditor, AtomIndex, Vec<AtomIndex>, BondIndex) {

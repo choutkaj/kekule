@@ -476,3 +476,64 @@ fn line_numbers_past_the_last_countable_one_are_refused() {
     let error = read_tail(&mut lines, &mut Frame::default(), usize::MAX).unwrap_err();
     assert_eq!(error, FrameError::ContentAfterBlank { line: usize::MAX });
 }
+
+#[test]
+fn a_supplied_perception_makes_inferred_hydrogen_omissions_exact() {
+    use kekule::diagnostics::TopologyMismatch;
+    use kekule::perception::Perception;
+    use kekule::topology::AtomIndex;
+    use kekule::xyz::XyzSource;
+
+    // Acetate labeled with carbon-13.
+    let topology = smiles::to_topology("[13CH3]C(=O)[O-]").unwrap();
+    let points = [Point3::new(0.0, 0.0, 0.0); 4];
+    let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
+    let omissions = |hydrogens| {
+        [
+            WriteOmission::Bonds { bonds: 3 },
+            WriteOmission::ImplicitHydrogens { atoms: hydrogens },
+            WriteOmission::FormalCharges {
+                atoms: 1,
+                first: Some(AtomIndex::new(3)),
+            },
+            WriteOmission::Isotopes { atoms: 1 },
+        ]
+    };
+    // Without a perception the inferred counts of the carbonyl carbon and the
+    // oxygens are unknown, and the methyl carbon has three fixed hydrogens.
+    let (text, report) = xyz::write(&structure, XyzWriteOptions::default()).unwrap();
+    assert_eq!(report.omissions(), omissions(3));
+
+    // Perceived counts are known: only the methyl carbon has hydrogens, and
+    // the text is the same.
+    let perception = Perception::of(structure.topology()).unwrap();
+    let source = XyzSource::structure(&structure)
+        .with_perception(&perception)
+        .unwrap();
+    let (perceived_text, perceived) = xyz::write(source, XyzWriteOptions::default()).unwrap();
+    assert_eq!(perceived.omissions(), omissions(1));
+    assert_eq!(perceived_text, text);
+
+    // A frame writer reads the same counts.
+    let frames = XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default())
+        .unwrap()
+        .with_perception(&perception)
+        .unwrap();
+    assert_eq!(frames.topology_omissions().omissions(), omissions(1));
+
+    // The perception of an equal topology built again does not fit.
+    let rebuilt = smiles::to_topology("[13CH3]C(=O)[O-]").unwrap();
+    let foreign = Perception::of(&rebuilt).unwrap();
+    assert_eq!(
+        XyzSource::structure(&structure)
+            .with_perception(&foreign)
+            .unwrap_err(),
+        TopologyMismatch::Perception
+    );
+    let frames =
+        XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default()).unwrap();
+    assert_eq!(
+        frames.with_perception(&foreign).unwrap_err(),
+        TopologyMismatch::Perception
+    );
+}

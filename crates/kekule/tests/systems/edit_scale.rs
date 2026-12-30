@@ -8,6 +8,7 @@ use std::sync::Arc;
 use kekule::build::placement::{self, AttachmentSite, Placement};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, Bond, BondOrder, Element};
+use kekule::perception::Perception;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     AtomIndex, BondIndex, ChainIndex, EditMap, ResidueIndex, Topology, TopologyEditor,
@@ -301,17 +302,17 @@ fn structure_edits_remap_columns_through_the_edit_map() {
 /// Checks that the perception of `topology` equals perceiving each of its
 /// molecules alone: aromaticity, ring membership, and implicit hydrogens of
 /// every atom, and aromaticity of every bond.
-fn assert_perceived_as_molecules(topology: &Topology, context: &str) {
-    let rings = topology.perception().rings().unwrap().membership();
+fn assert_perceived_as_molecules(topology: &Topology, perception: &Perception, context: &str) {
+    let rings = perception.rings().unwrap().membership();
     for molecule in topology.molecules() {
         let (alone, map) = molecule.to_topology();
-        let alone = alone.perceived().unwrap();
-        let alone_rings = alone.perception().rings().unwrap().membership();
+        let alone_perception = Perception::of(&alone).unwrap();
+        let alone_rings = alone_perception.rings().unwrap().membership();
         for &atom in molecule.atoms() {
             let local = map.atom(atom).unwrap();
             assert_eq!(
-                topology.atom_is_aromatic(atom),
-                alone.atom_is_aromatic(local),
+                perception.atom_is_aromatic(atom),
+                alone_perception.atom_is_aromatic(local),
                 "{context}: aromaticity of {atom}"
             );
             assert_eq!(
@@ -320,16 +321,16 @@ fn assert_perceived_as_molecules(topology: &Topology, context: &str) {
                 "{context}: ring membership of {atom}"
             );
             assert_eq!(
-                topology.implicit_hydrogens(atom),
-                alone.implicit_hydrogens(local),
+                perception.implicit_hydrogens(topology, atom),
+                alone_perception.implicit_hydrogens(&alone, local),
                 "{context}: hydrogens of {atom}"
             );
         }
         for &bond in molecule.bonds() {
             let local = map.bond(bond).unwrap();
             assert_eq!(
-                topology.bond_is_aromatic(bond),
-                alone.bond_is_aromatic(local),
+                perception.bond_is_aromatic(bond),
+                alone_perception.bond_is_aromatic(local),
                 "{context}: aromaticity of {bond}"
             );
         }
@@ -338,25 +339,20 @@ fn assert_perceived_as_molecules(topology: &Topology, context: &str) {
 
 #[test]
 fn perception_after_an_edit_equals_perceiving_each_molecule_alone() {
-    let perceived = Arc::new(system().perceived().unwrap());
-    // Perceiving a perceived snapshot again changes nothing.
-    let again = perceived.perceived().unwrap();
-    assert_eq!(again.perception(), perceived.perception());
-    assert!(again.shares_layout(&perceived));
-    assert_perceived_as_molecules(&perceived, "the system");
+    let system = Arc::new(system());
+    let perception = Perception::of(&system).unwrap();
+    assert_perceived_as_molecules(&system, &perception, "the system");
 
-    let mut editor = perceived.edit();
+    let mut editor = system.edit();
     let added = editor.add_atom(carbon()).unwrap();
     editor
         .add_bond(AtomIndex::new(3), added, BondOrder::Single)
         .unwrap();
     let (edited, _) = editor.finish().unwrap();
-    // The edit drops perception.
-    assert!(edited.perception().aromaticity().is_none());
-    let reperceived = edited.perceived().unwrap();
+    let reperceived = Perception::of(&edited).unwrap();
     // Toluene among the others, as each perceives alone.
-    assert_perceived_as_molecules(&reperceived, "the edited system");
-    let toluene = reperceived.molecule(1).unwrap();
+    assert_perceived_as_molecules(&edited, &reperceived, "the edited system");
+    let toluene = edited.molecule(1).unwrap();
     assert_eq!(toluene.atom_count(), 7);
     assert!(toluene
         .atoms()
@@ -802,10 +798,10 @@ fn split_fragments_equal_hand_built_molecules() {
     }
 }
 
-/// KRas G12C with GDP, Mg2+, its inhibitor and waters (PDB 9UOH),
-/// perceived as a host perceives an import.
+/// KRas G12C with GDP, Mg2+, its inhibitor and waters (PDB 9UOH), which
+/// perceives as a host perceives an import.
 fn perceived_kras() -> Structure {
-    let mut structure = kekule::mmcif::parse_str(
+    let structure = kekule::mmcif::parse_str(
         include_str!("../fixtures/mmcif/9UOH.cif"),
         Default::default(),
     )
@@ -813,7 +809,7 @@ fn perceived_kras() -> Structure {
     .interpret(Default::default())
     .unwrap()
     .into_structure();
-    structure.perceive().unwrap();
+    Perception::of(structure.topology()).unwrap();
     structure
 }
 
@@ -970,8 +966,8 @@ fn publish_checked(source: &Structure, draft: Draft, edit: &str) -> Structure {
         topology.bond_count(),
         "{edit}: bond map"
     );
-    let perceived = topology.perceived().unwrap();
-    assert_perceived_as_molecules(&perceived, edit);
+    let perception = Perception::of(topology).unwrap();
+    assert_perceived_as_molecules(topology, &perception, edit);
     published
 }
 
@@ -1015,6 +1011,7 @@ const N_END_CA: usize = 11;
 /// inhibitor's end, a cysteine's sulfur, a water, atoms inside the chain,
 /// and the first residue's alpha carbon.
 fn kras_atoms(topology: &Topology) -> [AtomIndex; 12] {
+    let perception = Perception::of(topology).unwrap();
     let find =
         |test: &dyn Fn(AtomIndex) -> bool| topology.atom_ids().find(|&atom| test(atom)).unwrap();
     let chain_a = topology
@@ -1049,8 +1046,8 @@ fn kras_atoms(topology: &Topology) -> [AtomIndex; 12] {
         site(chain_a[0], "N"),
         site(*chain_a.last().unwrap(), "CA"),
         inhibitor(&|atom| {
-            topology.atom_is_aromatic(atom) == Some(true)
-                && topology.implicit_hydrogens(atom).unwrap_or(0) > 0
+            perception.atom_is_aromatic(atom) == Some(true)
+                && perception.implicit_hydrogens(topology, atom).unwrap_or(0) > 0
         }),
         named("PHE", "CZ"),
         inhibitor(&|atom| topology.neighbors(atom).unwrap().count() == 1),
@@ -1261,8 +1258,7 @@ fn local_groups(
     })
 }
 
-fn ring_and_resonance_atoms(topology: &Topology) -> [Vec<Vec<AtomIndex>>; 2] {
-    let perception = topology.perception();
+fn ring_and_resonance_atoms(perception: &Perception) -> [Vec<Vec<AtomIndex>>; 2] {
     let rings = perception.rings().unwrap().basis().unwrap().ring_set();
     let resonance = perception.resonance().unwrap();
     [
@@ -1305,12 +1301,12 @@ fn a_member_with_rewired_neighbor_lists_perceives_as_it_does_alone() {
     let published = topology.neighbors(atom(8)).unwrap().collect::<Vec<_>>();
     assert_eq!(published, rewired, "publication keeps adjacency order");
     assert_eq!(topology.unique_molecules().classes().len(), 1);
-    let topology = topology.perceived().unwrap();
-    assert_perceived_as_molecules(&topology, "rewired phenols");
-    let [rings, groups] = ring_and_resonance_atoms(&topology);
+    let perception = Perception::of(&topology).unwrap();
+    assert_perceived_as_molecules(&topology, &perception, "rewired phenols");
+    let [rings, groups] = ring_and_resonance_atoms(&perception);
     for molecule in topology.molecules() {
         let (alone, map) = molecule.to_topology();
-        let alone = alone.perceived().unwrap();
+        let alone = Perception::of(&alone).unwrap();
         let [alone_rings, alone_groups] = ring_and_resonance_atoms(&alone);
         assert_eq!(
             local_groups(&rings, &groups, |atom| map.atom(atom)),

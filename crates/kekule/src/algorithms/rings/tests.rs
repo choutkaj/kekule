@@ -91,11 +91,15 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
                             .add_bond(atoms[a], atoms[b], BondOrder::Single)
                             .unwrap();
                     }
-                    let mut molecule = editor.finish().unwrap().0;
-                    perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
-                        .expect("membership perception cannot fail");
-                    let membership = molecule
-                        .perception()
+                    let molecule = editor.finish().unwrap().0;
+                    let mut perception = Perception::empty(&molecule);
+                    perceive_rings(
+                        &molecule,
+                        &mut perception,
+                        RingPerceptionOptions::membership_only(),
+                    )
+                    .expect("membership perception cannot fail");
+                    let membership = perception
                         .rings()
                         .map(|rings| rings.membership())
                         .expect("rings installed")
@@ -112,18 +116,15 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
                         });
                         assert_eq!(membership.atom_in_ring(atom), expected);
                     }
-                    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-                    let rings = molecule
-                        .perception()
+                    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default())
+                        .unwrap();
+                    let rings = perception
                         .rings()
                         .and_then(|rings| rings.ring_set())
                         .expect("rings installed")
                         .clone();
                     assert_eq!(
-                        molecule
-                            .perception()
-                            .rings()
-                            .map(|rings| rings.membership()),
+                        perception.rings().map(|rings| rings.membership()),
                         Some(&membership)
                     );
                     let mut selected_cycles = BTreeSet::new();
@@ -171,12 +172,13 @@ fn cycles_and_membership_match_an_independent_oracle_under_numbering_changes() {
 fn ring_limits_bound_compact_storage_after_deletions() {
     let mut editor = graph(4, &[(0, 1), (1, 2), (2, 0), (0, 3)]).into_editor();
     editor.delete_atom(AtomIndex::new(3)).unwrap();
-    let mut molecule = editor.finish().unwrap().0;
+    let molecule = editor.finish().unwrap().0;
     // Publication drops the deleted slots, so scratch storage equals live counts.
     assert_eq!(molecule.graph().atom_slot_count(), 3);
     assert_eq!(molecule.graph().bond_slot_count(), 3);
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    let previous = molecule.perception().clone();
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    let previous = perception.clone();
     for (options, resource, observed, limit) in [
         (
             RingPerceptionOptions::default().with_max_atoms(2),
@@ -198,13 +200,13 @@ fn ring_limits_bound_compact_storage_after_deletions() {
         ),
     ] {
         assert_eq!(
-            perceive_rings(&mut molecule, options),
+            perceive_rings(&molecule, &mut perception, options),
             Err(PerceptionError::limit(
                 PerceptionStep::Rings,
                 LimitExceeded::new(resource, limit, observed)
             ))
         );
-        assert_eq!(molecule.perception(), &previous);
+        assert_eq!(perception, previous);
     }
 }
 
@@ -303,11 +305,15 @@ fn excluded_bonds_do_not_close_cycles_or_connect_ring_components() {
             .filter(|cycle| cycle & !allowed == 0)
             .collect::<BTreeSet<_>>();
         let cyclic_edges = cycles.iter().fold(0_u64, |all, cycle| all | cycle);
-        let mut molecule = editor.finish().unwrap().0;
-        perceive_rings(&mut molecule, RingPerceptionOptions::membership_only())
-            .expect("membership perception cannot fail");
-        let membership = molecule
-            .perception()
+        let molecule = editor.finish().unwrap().0;
+        let mut perception = Perception::empty(&molecule);
+        perceive_rings(
+            &molecule,
+            &mut perception,
+            RingPerceptionOptions::membership_only(),
+        )
+        .expect("membership perception cannot fail");
+        let membership = perception
             .rings()
             .map(|rings| rings.membership())
             .expect("rings installed")
@@ -319,9 +325,8 @@ fn excluded_bonds_do_not_close_cycles_or_connect_ring_components() {
                 cyclic_edges & (1 << index) != 0
             );
         }
-        perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-        let rings = molecule
-            .perception()
+        perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+        let rings = perception
             .rings()
             .and_then(|rings| rings.ring_set())
             .expect("rings installed")
@@ -337,10 +342,7 @@ fn excluded_bonds_do_not_close_cycles_or_connect_ring_components() {
         }
         assert_eq!(covered, cyclic_edges);
         assert_eq!(
-            molecule
-                .perception()
-                .rings()
-                .map(|rings| rings.membership()),
+            perception.rings().map(|rings| rings.membership()),
             Some(&membership)
         );
     }
@@ -351,10 +353,10 @@ fn high_degree_graph_uses_rdkit_depth_first_fallback() {
     let edges = (0..5)
         .flat_map(|left| (left + 1..5).map(move |right| (left, right)))
         .collect::<Vec<_>>();
-    let mut molecule = graph(5, &edges);
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    let rings = molecule
-        .perception()
+    let molecule = graph(5, &edges);
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
@@ -371,7 +373,7 @@ fn high_degree_graph_uses_rdkit_depth_first_fallback() {
             vec![2, 3, 4],
         ]
     );
-    let membership = molecule.perception().rings().unwrap().membership();
+    let membership = perception.rings().unwrap().membership();
     assert!(molecule
         .bond_ids()
         .all(|bond| membership.bond_in_ring(bond)));
@@ -399,7 +401,7 @@ fn fallback_preserves_coverage_when_rdkit_selected_rings_omit_a_cyclic_bond() {
         (2, 9),
         (5, 7),
     ];
-    let mut molecule = graph(10, &edges);
+    let molecule = graph(10, &edges);
     let omitted = BondIndex::new(14);
     // RDKit 2026.03.3 GetSymmSSSR omits edge 0--6. The independent
     // alternative path 0--3--4--5--6 proves that this edge is cyclic.
@@ -408,15 +410,14 @@ fn fallback_preserves_coverage_when_rdkit_selected_rings_omit_a_cyclic_bond() {
             .bond_between(AtomIndex::new(left), AtomIndex::new(right))
             .is_some());
     }
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    let rings = molecule
-        .perception()
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
         .clone();
-    assert!(molecule
-        .perception()
+    assert!(perception
         .rings()
         .map(|rings| rings.membership())
         .unwrap()
@@ -425,8 +426,7 @@ fn fallback_preserves_coverage_when_rdkit_selected_rings_omit_a_cyclic_bond() {
         .rings()
         .iter()
         .any(|ring| ring.bonds.contains(&omitted)));
-    for bond in molecule
-        .perception()
+    for bond in perception
         .rings()
         .map(|rings| rings.membership())
         .unwrap()
@@ -438,7 +438,7 @@ fn fallback_preserves_coverage_when_rdkit_selected_rings_omit_a_cyclic_bond() {
 
 #[test]
 fn candidate_count_at_cyclomatic_number_is_not_pruned() {
-    let mut molecule = graph(
+    let molecule = graph(
         7,
         &[
             (0, 1),
@@ -455,9 +455,9 @@ fn candidate_count_at_cyclomatic_number_is_not_pruned() {
             (2, 5),
         ],
     );
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    let rings = molecule
-        .perception()
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
@@ -481,7 +481,7 @@ fn candidate_count_at_cyclomatic_number_is_not_pruned() {
 fn pubchem_125634_ring_scaffold_keeps_the_central_six_membered_ring() {
     // Ring-only topology from externally supplied PubChem CID 125634. Removing
     // acyclic atoms and compacting IDs retains its nine RDKit-selected rings.
-    let mut molecule = graph(
+    let molecule = graph(
         28,
         &[
             (0, 2),
@@ -522,9 +522,9 @@ fn pubchem_125634_ring_scaffold_keeps_the_central_six_membered_ring() {
             (25, 27),
         ],
     );
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    let rings = molecule
-        .perception()
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
@@ -848,25 +848,24 @@ fn default_profile_bounds_grow_linearly_with_the_graph() {
     assert_eq!(large.max_path_expansions, 4_100_000 * 64);
     assert_eq!(large.max_cycle_size, default.max_cycle_size);
     let aromaticity = crate::algorithms::AromaticityOptions::for_graph(2_000_000, 2_100_000);
-    assert_eq!(aromaticity.ring_options(), large);
-    assert_eq!(aromaticity.max_total_work(), 4_100_000_000);
+    assert_eq!(aromaticity.ring_options, large);
+    assert_eq!(aromaticity.max_total_work, 4_100_000_000);
 }
 
 #[test]
 fn ring_rich_polymers_perceive_with_default_bounds() {
     // Polystyrene with 1,000 phenyl rings exceeded the fixed default bounds
     // when every ring search scanned the molecule; searches now stay local.
-    let mut molecule =
-        crate::smiles::to_topology(&format!("C{}", "C(c1ccccc1)".repeat(1000))).unwrap();
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    let rings = molecule
-        .perception()
+    let molecule = crate::smiles::to_topology(&format!("C{}", "C(c1ccccc1)".repeat(1000))).unwrap();
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed")
         .clone();
     assert_eq!(rings.rings().len(), 1000);
-    molecule.perceive().unwrap();
+    Perception::of(&molecule).unwrap();
 }
 
 // Regression: each ring that two degree-two roots find again was recovered
@@ -874,10 +873,10 @@ fn ring_rich_polymers_perceive_with_default_bounds() {
 // molecule size. Every 1,4-cyclohexylene ring here has two such roots.
 #[test]
 fn rings_found_from_two_roots_recover_locally() {
-    let mut molecule = crate::smiles::to_topology(&"C1CCC(CC1)".repeat(1000)).unwrap();
-    perceive_rings(&mut molecule, RingPerceptionOptions::default()).unwrap();
-    let rings = molecule
-        .perception()
+    let molecule = crate::smiles::to_topology(&"C1CCC(CC1)".repeat(1000)).unwrap();
+    let mut perception = Perception::empty(&molecule);
+    perceive_rings(&molecule, &mut perception, RingPerceptionOptions::default()).unwrap();
+    let rings = perception
         .rings()
         .and_then(|rings| rings.ring_set())
         .expect("rings installed");

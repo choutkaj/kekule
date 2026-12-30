@@ -2,13 +2,13 @@
 
 use crate::diagnostics::TopologyMismatch;
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::Perceived;
+use crate::molecule::Perception;
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::algorithms::{
-    default_ring_set, has_default_aromaticity, has_default_valence, is_metal, perceive_molecule,
-};
+use crate::algorithms::{complete_ring_set, is_metal, perceive_molecule};
 use crate::math::{self, Point3, Vector3};
 use crate::molecule::{BondOrder, Element};
 use crate::structure::AsStructureView;
@@ -92,13 +92,11 @@ pub(super) struct HalogenRecord {
 /// structure set, each trajectory frame.
 ///
 /// Classification reads elements, formal charges, bonds, hydrogen counts,
-/// and aromaticity. It uses installed valence, ring-set, and aromaticity
-/// perception when that is the default profile's (RDKit-like valence with
-/// strict validation, the RDKit-like ring set and aromaticity) at this
-/// Kekule version's revisions. Otherwise, as with MDL aromaticity or a ring
-/// set from the depth-first fallback, it perceives a private copy of each
-/// unique molecule ([`Topology::unique_molecules`]) with the default profile
-/// and maps the result onto every member; the topology is unchanged. A
+/// and aromaticity, from the perception [`Self::with_perception`] is given.
+/// Otherwise it perceives a private copy of each unique molecule
+/// ([`Topology::unique_molecules`]) with the default
+/// [`PerceptionOptions`](crate::perception::PerceptionOptions) and maps the
+/// result onto every member; the topology is unchanged. A
 /// molecule whose perception fails is classified as represented, with no
 /// aromatic rings and hydrogen counts inferred from standard valences;
 /// [`Self::unperceived_molecules`] lists it.
@@ -176,7 +174,40 @@ impl InteractionFeatures {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn new(topology: impl Into<Arc<Topology>>) -> Self {
+        Self::build(topology.into(), None)
+    }
+
+    /// Classifies the features of `topology` from `perception`, which a
+    /// caller that already perceived the topology passes to skip perceiving
+    /// it again. It is read as given, so its models decide aromaticity. One
+    /// without valence, aromaticity or a complete ring set is not read: the
+    /// features are perceived as by [`Self::new`].
+    ///
+    /// ```
+    /// use kekule::interactions::InteractionFeatures;
+    /// use kekule::perception::Perception;
+    ///
+    /// let topology = kekule::smiles::to_topology("c1ccccc1O")?;
+    /// let perception = Perception::of(&topology)?;
+    /// let features = InteractionFeatures::with_perception(topology, &perception)?;
+    /// assert_eq!(features.aromatic_rings().len(), 1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyMismatch::Perception`] when `perception` was computed for
+    /// another topology layout.
+    pub fn with_perception(
+        topology: impl Into<Arc<Topology>>,
+        perception: &Perception,
+    ) -> Result<Self, TopologyMismatch> {
         let topology = topology.into();
+        Perceived::new(&topology, perception)?;
+        Ok(Self::build(topology, Some(perception)))
+    }
+
+    fn build(topology: Arc<Topology>, perception: Option<&Perception>) -> Self {
         let mut features = Self {
             topology: Arc::clone(&topology),
             pool: Vec::new(),
@@ -190,22 +221,24 @@ impl InteractionFeatures {
             hydrophobic: Vec::new(),
             unperceived: Vec::new(),
         };
-        let perception = topology.perception();
-        if has_default_valence(perception)
-            && has_default_aromaticity(perception)
-            && default_ring_set(perception).is_some()
-        {
-            // Installed perception is reused only when it is what the
-            // default profile would perceive.
-            features.extend(&Local::classify(&topology, true), |atom| atom);
+        let complete = perception.filter(|perception| {
+            perception.valence().is_some()
+                && perception.aromaticity().is_some()
+                && complete_ring_set(perception).is_some()
+        });
+        if let Some(perception) = complete {
+            let local = Local::classify(Perceived::unchecked(&topology, perception), true);
+            features.extend(&local, |atom| atom);
         } else {
             for class in topology.unique_molecules().classes() {
-                let (mut copy, _) = topology
+                let (copy, _) = topology
                     .molecule(class.representative())
                     .expect("a class names a molecule")
                     .to_topology();
-                let perceived = perceive_molecule(&mut copy).is_ok();
-                let local = Local::classify(&copy, perceived);
+                let perception = perceive_molecule(&copy);
+                let perceived = perception.is_ok();
+                let perception = perception.unwrap_or_else(|_| Perception::empty(&copy));
+                let local = Local::classify(Perceived::unchecked(&copy, &perception), perceived);
                 for member in class.members() {
                     if !perceived {
                         features.unperceived.push(member.molecule());
@@ -544,7 +577,7 @@ impl Site {
 }
 
 impl Local {
-    fn classify(molecule: &Topology, perceived: bool) -> Self {
+    fn classify(molecule: Perceived<'_>, perceived: bool) -> Self {
         let aromaticity = molecule.perception().aromaticity();
         let sites = molecule
             .atom_ids()

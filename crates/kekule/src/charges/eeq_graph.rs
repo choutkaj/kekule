@@ -119,7 +119,7 @@ fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError
     let policy = PreparationPolicy::default()
         .with_pnictogen_separation(None)
         .with_permissive_valence(true);
-    let prepared = prepare(molecule, policy)?;
+    let (prepared, _) = prepare(molecule, policy)?;
     let elements = element_parameters(molecule, &prepared)?;
     let neighbours: Vec<Vec<usize>> = prepared
         .atom_ids()

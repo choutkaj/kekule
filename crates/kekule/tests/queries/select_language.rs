@@ -11,6 +11,7 @@ use kekule::diagnostics::{DiagnosticKind, Format};
 use kekule::math::Point3;
 use kekule::molecule::Element;
 use kekule::parallel::Run;
+use kekule::perception::Perception;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyUnit};
 use kekule::select::{
     self, HostRequest, HostRole, HostTerm, HostTermError, HostTermKind, HostValue, ReferencePoints,
@@ -174,13 +175,16 @@ fn parse_errors_are_typed_and_located() {
 
 fn structure(name: &str) -> Structure {
     let text = std::fs::read_to_string(fixture(name)).unwrap();
-    let mut structure = mmcif::parse_str(&text, Default::default())
+    mmcif::parse_str(&text, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
-        .into_structure();
-    structure.perceive().unwrap();
-    structure
+        .into_structure()
+}
+
+/// The default perception of `structure`'s topology.
+fn perception(structure: &Structure) -> Perception {
+    Perception::of(structure.topology()).unwrap()
 }
 
 #[test]
@@ -252,6 +256,7 @@ fn backbone_and_sidechain_take_force_field_terminal_oxygens() {
 /// What a reference predicate may read about one atom.
 struct Atom<'a> {
     topology: &'a Topology,
+    perception: &'a Perception,
     atom: AtomIndex,
     structure: &'a Structure,
     /// Each molecule's unique-molecule class, by molecule position.
@@ -259,7 +264,7 @@ struct Atom<'a> {
 }
 
 /// The reference atoms of a structure, in atom order.
-fn reference_atoms(structure: &Structure) -> Vec<Atom<'_>> {
+fn reference_atoms<'a>(structure: &'a Structure, perception: &'a Perception) -> Vec<Atom<'a>> {
     let topology = structure.topology();
     let unique = topology.unique_molecules();
     let classes = (0..topology.molecule_count())
@@ -269,6 +274,7 @@ fn reference_atoms(structure: &Structure) -> Vec<Atom<'_>> {
         .atom_ids()
         .map(|atom| Atom {
             topology,
+            perception,
             atom,
             structure,
             classes: Arc::clone(&classes),
@@ -337,7 +343,7 @@ impl Atom<'_> {
     }
 
     fn is_aromatic(&self) -> Option<bool> {
-        self.topology.atom_is_aromatic(self.atom)
+        self.perception.atom_is_aromatic(self.atom)
     }
 
     fn b_factor(&self) -> Option<f64> {
@@ -545,7 +551,7 @@ mod sam {
     }
 }
 
-/// SAM from the dictionary's ideal coordinates, perceived, with atom
+/// SAM from the dictionary's ideal coordinates, with atom
 /// properties of every unit dimension the language names.
 fn sam_structure() -> Structure {
     sam_with("")
@@ -574,7 +580,6 @@ fn sam_with(records: &str) -> Structure {
         .interpret(Default::default())
         .unwrap()
         .into_structure();
-    structure.perceive().unwrap();
     let count = structure.topology().atom_count();
     let charges = structure
         .topology()
@@ -1064,6 +1069,10 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
         ("SAM-labelled", labelled_sam()),
     ]
     .into_iter()
+    .map(|(name, structure)| {
+        let perception = perception(&structure);
+        (name, (structure, perception))
+    })
     .collect::<BTreeMap<_, _>>();
     let mut file = String::from(
         "# Selection-language conformance: structure, expression, and the expected\n\
@@ -1076,15 +1085,18 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
          # goes. Every keyword, operator, unit, and class name has a line.\n",
     );
     for (name, expression, predicate) in cases() {
-        let structure = &structures[name];
-        let atoms = reference_atoms(structure);
+        let (structure, perception) = &structures[name];
+        let atoms = reference_atoms(structure, perception);
         let expected = predicate(&atoms)
             .into_iter()
             .enumerate()
             .filter_map(|(index, member)| member.then_some(index))
             .collect::<Vec<_>>();
         let selected = parse(expression)
-            .evaluate_structure(structure, SelectEvaluateOptions::default())
+            .evaluate_structure(
+                structure,
+                SelectEvaluateOptions::default().with_perception(perception),
+            )
             .unwrap_or_else(|error| panic!("{expression}: {error}"));
         let actual = selected
             .indices()
@@ -1190,10 +1202,14 @@ fn topology_evaluation_reports_terms_that_need_more() {
 #[test]
 fn value_lists_select_what_any_of_their_values_selects() {
     let structure = structure("mmcif/1AKE.cif");
-    let atoms = reference_atoms(&structure);
+    let structure_perception = perception(&structure);
+    let atoms = reference_atoms(&structure, &structure_perception);
     let evaluate = |text: &str| {
         parse(text)
-            .evaluate_structure(&structure, SelectEvaluateOptions::default())
+            .evaluate_structure(
+                &structure,
+                SelectEvaluateOptions::default().with_perception(&structure_perception),
+            )
             .unwrap_or_else(|error| panic!("{text}: {error}"))
             .indices()
             .iter()
@@ -1297,16 +1313,15 @@ fn boolean_terms_skip_nothing_that_could_fail() {
 }
 
 #[test]
-fn chemistry_terms_read_installed_perception() {
-    let topology = Arc::new(
-        smiles::to_topology("c1ccccc1CC(=O)[OH].[Na+]")
-            .unwrap()
-            .perceived()
-            .unwrap(),
-    );
+fn chemistry_terms_read_supplied_perception() {
+    let topology = Arc::new(smiles::to_topology("c1ccccc1CC(=O)[OH].[Na+]").unwrap());
+    let perception = Perception::of(&topology).unwrap();
     let count = |text: &str| {
         parse(text)
-            .evaluate(topology.clone(), SelectEvaluateOptions::default())
+            .evaluate(
+                topology.clone(),
+                SelectEvaluateOptions::default().with_perception(&perception),
+            )
             .unwrap()
             .len()
     };
@@ -1538,13 +1553,25 @@ fn host_terms_resolve_atoms_and_points_across_objects() {
 /// atoms it selects in the others.
 struct Scene<'a> {
     structures: &'a [Structure],
+    /// Perceptions by structure position; a structure past the end, or with
+    /// `None`, is evaluated without one.
+    perceptions: &'a [Option<Perception>],
     /// The evaluated structure.
     current: usize,
 }
 
 impl Scene<'_> {
-    fn select(&self, text: &str) -> Result<Vec<usize>, SelectEvaluateError> {
+    /// Options evaluating on the current structure, resolving through `self`.
+    fn options(&self) -> SelectEvaluateOptions<'_> {
         let options = SelectEvaluateOptions::default().with_resolver(self);
+        match self.perceptions.get(self.current) {
+            Some(Some(perception)) => options.with_perception(perception),
+            _ => options,
+        }
+    }
+
+    fn select(&self, text: &str) -> Result<Vec<usize>, SelectEvaluateError> {
+        let options = self.options();
         let selection = parse(text).evaluate_structure(&self.structures[self.current], options)?;
         Ok(selection
             .indices()
@@ -1577,9 +1604,10 @@ impl SelectionResolver for Scene<'_> {
             }
             let scene = Scene {
                 structures: self.structures,
+                perceptions: self.perceptions,
                 current: index,
             };
-            let options = SelectEvaluateOptions::default().with_resolver(&scene);
+            let options = scene.options();
             let atoms = reference
                 .evaluate_structure(structure, options)
                 .map_err(|error| {
@@ -1628,6 +1656,7 @@ fn within_measures_against_structures_the_resolver_holds() {
     let points = |index: usize| structures[index].positions().values().to_vec();
     let on_receptor = Scene {
         structures: &structures,
+        perceptions: &[],
         current: 0,
     };
     // The subset keeps the protein atoms in dense order.
@@ -1765,6 +1794,7 @@ fn shared_reference_points_select_what_per_structure_points_select() {
         for current in 0..structures.len() {
             let apart = Scene {
                 structures: &structures,
+                perceptions: &[],
                 current,
             }
             .select(expression)
@@ -1838,6 +1868,7 @@ fn shared_host_points_measure_each_cutoff_exactly() {
 #[test]
 fn resolvers_without_reference_points_keep_todays_results() {
     let structure = structure("mmcif/1AKE.cif");
+    let perception = perception(&structure);
     let terms_only = Resolver {
         other: ReferencePoints::default(),
     };
@@ -1851,8 +1882,12 @@ fn resolvers_without_reference_points_keep_todays_results() {
                 .unwrap()
         };
         assert_eq!(
-            evaluate(SelectEvaluateOptions::default().with_resolver(&terms_only)),
-            evaluate(SelectEvaluateOptions::default()),
+            evaluate(
+                SelectEvaluateOptions::default()
+                    .with_perception(&perception)
+                    .with_resolver(&terms_only)
+            ),
+            evaluate(SelectEvaluateOptions::default().with_perception(&perception)),
             "{expression}"
         );
     }
@@ -1919,19 +1954,18 @@ fn host_term_references_still_resolve_through_resolve() {
 #[test]
 fn reference_point_failures_name_the_reference_and_its_span() {
     // The same molecule twice, perceived only in the evaluated structure.
-    let aniline = |perceived: bool| {
-        let mut topology = smiles::to_topology("c1ccccc1N").unwrap();
-        if perceived {
-            topology = topology.perceived().unwrap();
-        }
+    let aniline = || {
+        let topology = smiles::to_topology("c1ccccc1N").unwrap();
         let points = (0..7)
             .map(|index| Point3::new(1.4 * f64::from(index), 0.0, 0.0))
             .collect::<Vec<_>>();
         Structure::new(topology, Positions::from_angstrom(points).unwrap()).unwrap()
     };
-    let structures = [aniline(true), aniline(false)];
+    let structures = [aniline(), aniline()];
+    let perceptions = [Some(perception(&structures[0])), None];
     let scene = Scene {
         structures: &structures,
+        perceptions: &perceptions,
         current: 0,
     };
 
@@ -2099,6 +2133,7 @@ fn within_over_many_structures_grows_with_atoms_plus_points() {
                     .map(|current| {
                         Scene {
                             structures: &structures,
+                            perceptions: &[],
                             current,
                         }
                         .select(expression)
@@ -2309,18 +2344,14 @@ fn within_and_smarts_stop_inside_the_term_once_cancelled() {
     }
 
     // SMARTS matching polls once the target is prepared, and per match.
-    let topology = Arc::new(
-        smiles::to_topology("c1ccccc1CC(=O)[OH].[Na+]")
-            .unwrap()
-            .perceived()
-            .unwrap(),
-    );
+    let topology = Arc::new(smiles::to_topology("c1ccccc1CC(=O)[OH].[Na+]").unwrap());
+    let perception = Perception::of(&topology).unwrap();
     let smarts = parse("smarts \"[#6]\"");
     let cancellation = third_poll();
     let error = smarts
         .evaluate_with(
             topology.clone(),
-            Default::default(),
+            SelectEvaluateOptions::default().with_perception(&perception),
             Run::new().with_cancellation(&cancellation),
         )
         .unwrap_err();
@@ -2330,7 +2361,7 @@ fn within_and_smarts_stop_inside_the_term_once_cancelled() {
         smarts
             .evaluate_with(
                 topology.clone(),
-                Default::default(),
+                SelectEvaluateOptions::default().with_perception(&perception),
                 Run::new().with_cancellation(&never)
             )
             .unwrap()

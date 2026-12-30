@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::failure::{Cancelled, IndexOutOfRange, LimitExceeded};
+use crate::failure::{Cancelled, IndexOutOfRange, LimitExceeded, TopologyMismatch};
 use crate::molecule::valence_model::ValenceViolation;
 use crate::molecule::UnknownHydrogenCount;
 use crate::topology::TopologyEditError;
@@ -79,7 +79,7 @@ impl PerceptionStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PerceptionErrorKind {
     /// The step needs another step's section, which is not installed.
-    /// [`Topology::perceive`](crate::topology::Topology::perceive) installs
+    /// [`Perception::of`](crate::perception::Perception::of) installs
     /// every section.
     Missing(PerceptionStep),
     /// An atom's implicit hydrogen count is inferred and not perceived.
@@ -94,7 +94,7 @@ pub enum PerceptionErrorKind {
     LimitExceeded(LimitExceeded),
     /// The run's [`Cancellation`](crate::diagnostics::Cancellation) stopped
     /// the step. Only a cancellable form, such as
-    /// [`Topology::perceive_with`](crate::topology::Topology::perceive_with),
+    /// [`Perception::of_with`](crate::perception::Perception::of_with),
     /// reports it. The error keeps `Cancelled` as its source.
     Cancelled(Cancelled),
     /// The candidate ring basis did not cover every cyclic bond;
@@ -126,6 +126,9 @@ pub enum PerceptionErrorKind {
     /// Publishing a resonance contributor's molecule failed. The source is
     /// the [`TopologyEditError`].
     ContributorPublication,
+    /// The perception the step reads or completes was computed for a
+    /// topology of another layout.
+    TopologyMismatch(TopologyMismatch),
 }
 
 /// A perception step failed: valence, rings, aromaticity, conjugation,
@@ -133,7 +136,7 @@ pub enum PerceptionErrorKind {
 ///
 /// [`Self::step`] names the step and [`Self::kind`] what went wrong. A
 /// failure of perception over a topology, such as
-/// [`Topology::perceived`](crate::topology::Topology::perceived), also names
+/// [`Perception::of`](crate::perception::Perception::of), also names
 /// the molecule, [`Self::molecule`]. Every failed operation
 /// leaves the installed perception as it was.
 #[derive(Debug, Clone, PartialEq)]
@@ -439,6 +442,10 @@ impl fmt::Display for PerceptionError {
                 formatter,
                 format_args!("The resonance contributor cannot be published."),
             ),
+            Kind::TopologyMismatch(mismatch) => {
+                self.write_lead(formatter)?;
+                write!(formatter, ". {mismatch}")
+            }
         }
     }
 }

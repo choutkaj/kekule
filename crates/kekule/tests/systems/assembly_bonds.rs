@@ -3,6 +3,7 @@
 //! disulfides between copies.
 use kekule::formats::StructureInterpretation;
 use kekule::mmcif;
+use kekule::perception::Perception;
 use kekule::stereo::{
     AxisOrientation, AxisStereo, StereoCarrier, StereoElement, StereoElementKind,
 };
@@ -114,12 +115,11 @@ fn a_disulfide_to_a_symmetry_mate_bonds_the_copies() {
     let built = built.into_structure();
     assert_eq!(disulfides(&built), [["A".to_owned(), "A-2".to_owned()]]);
     // Neither sulfur keeps a hydrogen.
-    let mut perceived = built.clone();
-    perceived.perceive().unwrap();
-    let topology = perceived.topology();
+    let topology = built.topology();
+    let perception = Perception::of(topology).unwrap();
     for (index, atom) in topology.atoms() {
         if atom.element().symbol() == "S" {
-            assert_eq!(topology.total_hydrogens(index), Some(0));
+            assert_eq!(perception.total_hydrogens(topology, index), Some(0));
         }
     }
 }

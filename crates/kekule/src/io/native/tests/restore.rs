@@ -74,7 +74,6 @@ fn restore_keeps_every_stored_index_and_label() {
     let topology = restore::topology(parts(|_| {})).unwrap();
     assert_eq!(topology.atom_count(), 3);
     assert_eq!(topology.bond_count(), 1);
-    assert_eq!(topology.perception(), &Default::default());
     let first = topology.chain(ChainIndex::new(0)).unwrap();
     assert_eq!((first.label_id(), first.author_id()), ("A", Some("Z")));
     let names = topology

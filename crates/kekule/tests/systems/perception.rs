@@ -1,18 +1,16 @@
 use kekule::diagnostics::TopologyMismatch;
 
-use crate::support::hierarchy_record;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
-use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::parallel::Run;
 use kekule::properties::{PropertyColumn, PropertyKey, PropertyValue};
-use kekule::structure::{Geometry, Positions, Structure, StructureSet};
+use kekule::structure::Structure;
 use kekule::topology::{
     AtomIndex, AtomSelection, BondIndex, SelectionError, Topology, TopologyEditor,
 };
 use kekule::{
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
-    perception::Perception,
+    perception::{Perception, PerceptionOptions},
 };
 use kekule::{perception, smiles, stereo};
 
@@ -20,12 +18,9 @@ fn key() -> PropertyKey {
     PropertyKey::new("perception_regression").unwrap()
 }
 
-fn assert_default_perception(topology: &Topology) {
-    let mut expected = topology.clone();
-    expected.clear_perception();
-    expected.perceive().unwrap();
-    let perception = topology.perception();
-    assert_eq!(perception, expected.perception());
+fn assert_default_perception(topology: &Topology, perception: &Perception) {
+    let expected = Perception::of(topology).unwrap();
+    assert_eq!(perception, &expected);
     assert!(perception.valence().is_some());
     assert!(perception.rings().is_some());
     assert!(perception.aromaticity().is_some());
@@ -35,39 +30,27 @@ fn assert_default_perception(topology: &Topology) {
 }
 
 /// A perceivable stereo molecule beside a carbon with five fixed hydrogens,
-/// which publication permits but the default valence model rejects. The
-/// topology has ring membership installed.
+/// which publication permits but the default valence model rejects.
 fn failing_topology() -> Arc<Topology> {
-    let mut good = smiles::to_topology("c1ccccc1[C@H](F)Cl").unwrap();
-    good.perceive().unwrap();
-    stereo::cip::assign_cip_descriptors(&mut good, Default::default()).unwrap();
-    assert!(good
-        .perception()
+    let good = smiles::to_topology("c1ccccc1[C@H](F)Cl").unwrap();
+    let mut good_perception = Perception::of(&good).unwrap();
+    stereo::cip::assign_cip_descriptors(&good, &mut good_perception, Default::default()).unwrap();
+    assert!(good_perception
         .cip()
         .is_some_and(|cip| cip.cip_descriptors().len() != 0));
-    assert!(good.perception().resonance().is_some());
+    assert!(good_perception.resonance().is_some());
 
     let mut editor = TopologyEditor::new();
     editor.append(&good).unwrap();
     let carbon =
         Atom::new(Element::from_symbol("C").unwrap()).with_hydrogens(ImplicitHydrogens::Fixed(5));
     editor.add_atom(carbon).unwrap();
-    let (mut topology, _) = editor.finish().unwrap();
-    perception::rings::perceive_rings(
-        &mut topology,
-        perception::rings::RingPerceptionOptions::membership_only(),
-    )
-    .expect("membership perception cannot fail");
-    assert!(topology.perception().rings().is_some());
+    let (topology, _) = editor.finish().unwrap();
     Arc::new(topology)
 }
 
-fn installed(topology: &Topology) -> Perception {
-    topology.perception().clone()
-}
-
 #[test]
-fn perceived_topology_preserves_edited_indices_hierarchy_and_annotations() {
+fn perception_of_appended_copies_follows_their_edited_indices() {
     let mut editor = TopologyEditor::new();
     let carbon = editor
         .add_atom(Atom::new(Element::from_symbol("C").unwrap()))
@@ -129,30 +112,16 @@ fn perceived_topology_preserves_edited_indices_hierarchy_and_annotations() {
         .atoms_mut()
         .insert(key(), PropertyColumn::Int(vec![Some(5); 4]))
         .unwrap();
-    let source = Arc::new(editor.finish().unwrap().0);
-    let target = Arc::new(source.perceived().unwrap());
+    let source = editor.finish().unwrap().0;
+    let perception = Perception::of(&source).unwrap();
 
-    assert!(source.shares_layout(&target));
-    assert!(target.shares_layout(&source));
-    assert!(!Arc::ptr_eq(&source, &target));
-    assert_eq!(*target, *source);
     assert_eq!(
-        target.atom_ids().collect::<Vec<_>>(),
-        source.atom_ids().collect::<Vec<_>>()
-    );
-    assert_eq!(
-        target.bond_ids().collect::<Vec<_>>(),
-        source.bond_ids().collect::<Vec<_>>()
-    );
-    assert_eq!(hierarchy_record(&target), hierarchy_record(&source));
-    assert_eq!(target.properties(), source.properties());
-    assert_eq!(
-        target.properties().bonds().get(&key()),
+        source.properties().bonds().get(&key()),
         Some(&PropertyColumn::Int(vec![Some(3); 2]))
     );
-    assert_eq!(target.unique_molecules().len(), 1);
-    assert_eq!(target.molecule_count(), 2);
-    for copy in target.molecules() {
+    assert_eq!(source.unique_molecules().len(), 1);
+    assert_eq!(source.molecule_count(), 2);
+    for copy in source.molecules() {
         let (copied, _) = copy.to_topology();
         assert_eq!(
             copied
@@ -176,147 +145,19 @@ fn perceived_topology_preserves_edited_indices_hierarchy_and_annotations() {
         );
         let carbon = copy.atoms()[carbon.index()];
         assert_eq!(
-            target
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(carbon)),
             Some(2)
         );
     }
-    assert_eq!(source.perception(), &Perception::default());
-    assert_default_perception(&target);
+    assert_default_perception(&source, &perception);
 }
 
 #[test]
-fn structure_perception_changes_snapshot_preserving_geometry_and_existing_bindings() {
-    let topology = Arc::new(smiles::to_topology("c1ccccc1").unwrap());
-    let selection = AtomSelection::from_atoms(Arc::clone(&topology), [AtomIndex::new(0)]).unwrap();
-    let positions = Positions::from_nm(
-        (0..6)
-            .map(|i| Point3::new(f64::from(i), 1.0, 2.0))
-            .collect::<Vec<_>>(),
-    )
-    .unwrap();
-    let mut structure = Structure::new(Arc::clone(&topology), positions).unwrap();
-    let mut geometry = structure.geometry_mut();
-    let mut properties = geometry.properties_mut();
-    properties
-        .owner_mut()
-        .insert(key(), PropertyValue::Int(7))
-        .unwrap();
-    properties
-        .atoms_mut()
-        .set_value(key(), AtomIndex::new(0), Some(PropertyValue::Int(8)))
-        .unwrap();
-    structure.geometry_mut().set_cell(Some(
-        PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap(),
-    ));
-    let original = structure.clone();
-    let positions_ptr = structure.positions().values().as_ptr();
-    structure.perceive().unwrap();
-
-    assert_default_perception(structure.topology());
-    assert!(topology.shares_layout(structure.topology()));
-    assert!(!Arc::ptr_eq(&topology, &structure.shared_topology()));
-    assert!(Arc::ptr_eq(&topology, &original.shared_topology()));
-    assert_eq!(structure.positions(), original.positions());
-    assert_eq!(positions_ptr, structure.positions().values().as_ptr());
-    assert_eq!(structure.cell(), original.cell());
-    assert_eq!(structure.properties(), original.properties());
-    // The new snapshot keeps the layout, so bindings made before perception
-    // remain usable with the perceived structure.
-    assert!(structure.topology().shares_layout(&topology));
-    selection
-        .ensure_compatible(&structure.shared_topology())
-        .unwrap();
-    selection
-        .ensure_compatible(&original.shared_topology())
-        .unwrap();
-    let sliced = structure.subset(&selection).unwrap();
-    assert_eq!(sliced.atom_count(), 1);
-    let independent = smiles::to_topology("c1ccccc1").unwrap();
-    assert_eq!(
-        selection.ensure_compatible(&independent),
-        Err(SelectionError::TopologyMismatch(
-            TopologyMismatch::Selection
-        ))
-    );
-    assert_eq!(installed(&topology), Perception::default());
-}
-
-#[test]
-fn reperception_replaces_even_a_uniquely_owned_snapshot_and_clears_cip() {
-    let mut molecule = smiles::to_topology("c1ccccc1[C@H](F)Cl").unwrap();
-    molecule.perceive().unwrap();
-    stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    assert!(molecule.perception().cip().is_some());
-    let mut structure =
-        Structure::new(molecule.clone(), Positions::zeros(molecule.atom_count())).unwrap();
-    let old = Arc::downgrade(&structure.shared_topology());
-    assert_eq!(old.strong_count(), 1);
-    structure.perceive().unwrap();
-    assert!(!Weak::ptr_eq(
-        &old,
-        &Arc::downgrade(&structure.shared_topology())
-    ));
-    assert_default_perception(structure.topology());
-    assert_eq!(structure.topology(), &molecule);
-}
-
-#[test]
-fn structure_set_perception_preserves_geometries_and_set_properties() {
-    let topology = Arc::new(smiles::to_topology("c1ccccc1").unwrap());
-    let mut member = Geometry::new(Positions::zeros(6));
-    member.set_cell(Some(
-        PeriodicCell::orthorhombic(Vector3::new(10.0, 10.0, 10.0), [true; 3]).unwrap(),
-    ));
-    let mut properties = member.properties_mut();
-    properties
-        .owner_mut()
-        .insert(key(), PropertyValue::Int(10))
-        .unwrap();
-    properties
-        .atoms_mut()
-        .set_value(key(), AtomIndex::new(0), Some(PropertyValue::Int(11)))
-        .unwrap();
-    let second = Geometry::new(Positions::zeros(6));
-    let mut set = StructureSet::from_geometries(Arc::clone(&topology), [member, second]).unwrap();
-    set.properties_mut()
-        .insert(key(), PropertyValue::Int(13))
-        .unwrap();
-    let before = set.clone();
-    let pointers = set
-        .iter()
-        .map(|m| m.positions().values().as_ptr())
-        .collect::<Vec<_>>();
-    set.perceive().unwrap();
-
-    assert_default_perception(set.topology());
-    assert!(topology.shares_layout(set.topology()));
-    assert!(!Arc::ptr_eq(&topology, &set.shared_topology()));
-    assert!(Arc::ptr_eq(&topology, &before.shared_topology()));
-    assert_eq!(set.properties(), before.properties());
-    for ((member, original), pointer) in set.iter().zip(before.iter()).zip(pointers) {
-        assert!(Arc::ptr_eq(
-            &member.shared_topology(),
-            &set.shared_topology()
-        ));
-        assert_eq!(member.positions(), original.positions());
-        assert_eq!(member.positions().values().as_ptr(), pointer);
-        assert_eq!(member.cell(), original.cell());
-        assert_eq!(member.properties(), original.properties());
-    }
-    let mut empty = StructureSet::new(topology);
-    empty.perceive().unwrap();
-    assert_default_perception(empty.topology());
-    assert_eq!(empty.iter().len(), 0);
-}
-
-#[test]
-fn topology_structure_and_structure_set_failure_preserve_complete_previous_state() {
+fn failure_names_the_failing_molecule_step_and_violations() {
     let topology = failing_topology();
-    let previous = installed(&topology);
-    let error = topology.perceived().unwrap_err();
+    let error = Perception::of(&topology).unwrap_err();
     assert_eq!(error.molecule(), Some(1));
     assert_eq!(error.step(), perception::PerceptionStep::Valence);
     assert_eq!(
@@ -325,52 +166,14 @@ fn topology_structure_and_structure_set_failure_preserve_complete_previous_state
     );
     assert!(error.to_string().contains("molecule 1"), "{error}");
     assert!(!error.violations().is_empty());
-    assert_eq!(installed(&topology), previous);
-
-    let mut structure = Structure::new(
-        Arc::clone(&topology),
-        Positions::zeros(topology.atom_count()),
-    )
-    .unwrap();
-    structure
-        .geometry_mut()
-        .properties_mut()
-        .owner_mut()
-        .insert(key(), PropertyValue::Int(14))
-        .unwrap();
-    let before = structure.clone();
-    assert_eq!(structure.perceive(), Err(error.clone()));
-    assert_eq!(structure, before);
-    assert_eq!(installed(structure.topology()), previous);
-
-    let mut set = StructureSet::from_geometries(
-        Arc::clone(&topology),
-        [Geometry::new(Positions::zeros(topology.atom_count()))],
-    )
-    .unwrap();
-    set.properties_mut()
-        .insert(key(), PropertyValue::Int(15))
-        .unwrap();
-    let before = set.clone();
-    assert_eq!(set.perceive(), Err(error));
-    assert!(Arc::ptr_eq(&topology, &set.shared_topology()));
-    assert_eq!(set.properties(), before.properties());
-    assert_eq!(
-        set.get(0).unwrap().to_structure(),
-        before.get(0).unwrap().to_structure()
-    );
-    assert_eq!(installed(set.topology()), previous);
 }
 
 #[test]
-fn perceived_snapshots_share_one_layout_and_publications_create_new_ones() {
+fn publications_create_new_layouts_and_selections_bind_to_one() {
     use kekule::substructure::{PreparedTopologyTarget, SubstructureMatchOptions};
 
     let source = Arc::new(smiles::to_topology("c1ccccc1.[Na+]").unwrap());
-    let perceived = Arc::new(source.perceived().unwrap());
-    let again = Arc::new(perceived.perceived().unwrap());
-    assert!(perceived.shares_layout(&source) && again.shares_layout(&source));
-    assert_eq!(perceived.properties(), source.properties());
+    let perception = Perception::of(&source).unwrap();
 
     // Publication always creates a new layout, even with equal contents.
     let rebuilt = Arc::new(smiles::to_topology("c1ccccc1.[Na+]").unwrap());
@@ -380,25 +183,21 @@ fn perceived_snapshots_share_one_layout_and_publications_create_new_ones() {
     let (republished, _) = editor.finish().unwrap();
     assert_eq!(republished, *source);
     assert!(!republished.shares_layout(&source));
-    let (unchanged, _) = perceived.edit().finish().unwrap();
-    assert!(unchanged.shares_layout(&perceived));
-    let mut editor = perceived.edit();
+    let (unchanged, _) = source.edit().finish().unwrap();
+    assert!(unchanged.shares_layout(&source));
+    let mut editor = source.edit();
     let sodium = AtomIndex::new(6);
     editor.delete_atom(sodium).unwrap();
     assert!(!editor.finish().unwrap().0.shares_layout(&source));
 
-    // Selections from either snapshot combine, compare equal, and subset both.
+    // Selections of one layout combine and subset it.
     let ring = AtomSelection::from_atoms(Arc::clone(&source), source.atom_ids().take(6)).unwrap();
-    let ion = AtomSelection::from_atoms(Arc::clone(&perceived), [sodium]).unwrap();
+    let ion = AtomSelection::from_atoms(Arc::clone(&source), [sodium]).unwrap();
     assert_eq!(
         ring.union(&ion).unwrap(),
-        AtomSelection::all(Arc::clone(&perceived))
+        AtomSelection::all(Arc::clone(&source))
     );
-    assert_eq!(
-        AtomSelection::all(Arc::clone(&source)),
-        AtomSelection::all(Arc::clone(&perceived))
-    );
-    let (subset, _) = perceived.subset(&ring).unwrap();
+    let (subset, _) = source.subset(&ring).unwrap();
     assert_eq!(subset.atom_count(), 6);
     assert_eq!(
         ring.union(&AtomSelection::all(Arc::clone(&rebuilt))),
@@ -407,16 +206,17 @@ fn perceived_snapshots_share_one_layout_and_publications_create_new_ones() {
         ))
     );
 
-    // Perception-dependent matches keep their exact snapshot but select atoms
+    // Perception-dependent matches keep their exact topology and select atoms
     // by layout.
     let query = kekule::smarts::parse_str("c", Default::default()).unwrap();
-    let matches = PreparedTopologyTarget::new(&perceived)
+    let matches = PreparedTopologyTarget::new(&source, &perception)
+        .unwrap()
         .all(&query, SubstructureMatchOptions::default())
         .unwrap();
     assert_eq!(matches.len(), 6);
     assert!(matches
         .iter()
-        .all(|m| Arc::ptr_eq(&m.shared_topology(), &perceived)));
+        .all(|m| Arc::ptr_eq(&m.shared_topology(), &source)));
     assert_eq!(
         AtomSelection::from_topology_query_matches(Arc::clone(&source), &matches).unwrap(),
         ring
@@ -445,10 +245,6 @@ fn requested_after(
     (cancellation, polls)
 }
 
-fn assert_unperceived(topology: &Topology) {
-    assert!(topology.perception().rings().is_none());
-}
-
 #[test]
 fn cancellable_perception_stops_once_cancellation_is_requested() {
     use std::sync::atomic::Ordering;
@@ -466,62 +262,58 @@ fn cancellable_perception_stops_once_cancellation_is_requested() {
         .interpret_structure_set(Default::default())
         .unwrap()
         .into_structure_set();
-    assert_unperceived(structure.topology());
-    let mut expected = structure.clone();
-    expected.perceive().unwrap();
+    let expected = Perception::of(structure.topology()).unwrap();
 
     // A check that never turns true changes nothing.
     let (never, polls) = requested_after(usize::MAX);
-    let mut perceived = structure.clone();
-    perceived
-        .perceive_with(Run::new().with_cancellation(&never))
-        .unwrap();
-    assert!(perceived.topology().shares_layout(structure.topology()));
-    assert_eq!(
-        perceived.topology().perception(),
-        expected.topology().perception()
-    );
+    let perceived = Perception::of_with(
+        structure.topology(),
+        &PerceptionOptions::default(),
+        Run::new().with_cancellation(&never),
+    )
+    .unwrap();
+    assert_eq!(perceived, expected);
     let polls = polls.load(Ordering::Relaxed);
     assert!(
         polls > structure.topology().unique_molecules().len(),
         "perception polled only {polls} times"
     );
 
-    // A check that turns true partway stops perception and keeps the owner.
+    // A check that turns true partway stops perception.
     for after in [1, polls / 2, polls] {
         let (cancellation, _) = requested_after(after);
-        let mut cancelled = structure.clone();
-        let error = cancelled
-            .perceive_with(Run::new().with_cancellation(&cancellation))
-            .unwrap_err();
+        let error = Perception::of_with(
+            structure.topology(),
+            &PerceptionOptions::default(),
+            Run::new().with_cancellation(&cancellation),
+        )
+        .unwrap_err();
         assert!(error.is_cancelled(), "poll {after}: {error}");
-        assert!(Arc::ptr_eq(
-            &cancelled.shared_topology(),
-            &structure.shared_topology()
-        ));
-        assert_unperceived(cancelled.topology());
 
         let (cancellation, _) = requested_after(after);
-        let mut cancelled = ensemble.clone();
-        let error = cancelled
-            .perceive_with(Run::new().with_cancellation(&cancellation))
-            .unwrap_err();
+        let error = Perception::of_with(
+            ensemble.topology(),
+            &PerceptionOptions::default(),
+            Run::new().with_cancellation(&cancellation),
+        )
+        .unwrap_err();
         assert!(error.is_cancelled());
-        assert_unperceived(cancelled.topology());
     }
     let (never, _) = requested_after(usize::MAX);
-    let mut perceived = ensemble.clone();
-    perceived
-        .perceive_with(Run::new().with_cancellation(&never))
-        .unwrap();
-    assert_default_perception(perceived.topology());
+    let perceived = Perception::of_with(
+        ensemble.topology(),
+        &PerceptionOptions::default(),
+        Run::new().with_cancellation(&never),
+    )
+    .unwrap();
+    assert_default_perception(ensemble.topology(), &perceived);
 }
 
 /// Adenylate kinase without its glycines: its chains cut into fragments,
 /// each a unique molecule to perceive, beside the shared unique molecules of
-/// its waters and ligands. The edit drops the perception.
+/// its waters and ligands.
 fn glycine_free_adenylate_kinase() -> Structure {
-    let mut structure = kekule::mmcif::parse_str(
+    let structure = kekule::mmcif::parse_str(
         include_str!("../fixtures/mmcif/1AKE.cif"),
         Default::default(),
     )
@@ -529,7 +321,6 @@ fn glycine_free_adenylate_kinase() -> Structure {
     .interpret(Default::default())
     .unwrap()
     .into_structure();
-    structure.perceive().unwrap();
     let topology = structure.topology();
     let glycines = topology
         .atom_ids()
@@ -619,36 +410,38 @@ fn perception_on_several_threads_equals_one_thread() {
     use std::num::NonZeroUsize;
 
     let topology = glycine_free_adenylate_kinase().shared_topology();
-    assert_unperceived(&topology);
     let unique = topology.unique_molecules().len();
     assert!(unique > 20, "{unique} unique molecules to perceive");
     assert!(unique < topology.molecule_count());
-    let serial = topology.perceived().unwrap();
+    let serial = Perception::of(&topology).unwrap();
     for threads in [2, 3, 8] {
         let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
         let counts = Counts::default();
         let record = counts.recorder();
-        let parallel = topology
-            .perceived_with(Run::new().with_executor(&executor).with_progress(&record))
-            .unwrap();
-        assert!(parallel.shares_layout(&topology));
+        let parallel = Perception::of_with(
+            &topology,
+            &PerceptionOptions::default(),
+            Run::new().with_executor(&executor).with_progress(&record),
+        )
+        .unwrap();
         assert_eq!(parallel, serial);
-        assert_eq!(parallel.perception(), serial.perception());
-        assert_eq!(parallel.properties(), serial.properties());
-        assert_default_perception(&parallel);
+        assert_default_perception(&topology, &parallel);
         let counts = counts.checked();
         assert_eq!(counts.first(), Some(&0));
         assert_eq!(counts.last(), Some(&(unique as u64)));
     }
 
     let topology = twelve_ions_two_failing();
-    let serial = topology.perceived().unwrap_err();
+    let serial = Perception::of(&topology).unwrap_err();
     assert_eq!(serial.molecule(), Some(5));
     for threads in 1..=6 {
         let executor = ScopedThreads::new(NonZeroUsize::new(threads).unwrap());
-        let error = topology
-            .perceived_with(Run::new().with_executor(&executor))
-            .unwrap_err();
+        let error = Perception::of_with(
+            &topology,
+            &PerceptionOptions::default(),
+            Run::new().with_executor(&executor),
+        )
+        .unwrap_err();
         assert_eq!(error, serial, "{threads} threads");
     }
 }
@@ -658,15 +451,18 @@ fn perception_on_several_threads_equals_one_thread() {
 #[test]
 fn perception_fails_with_the_first_failing_molecule_in_any_order() {
     let topology = twelve_ions_two_failing();
-    let serial = topology.perceived().unwrap_err();
+    let serial = Perception::of(&topology).unwrap_err();
     assert_eq!(serial.molecule(), Some(5));
     for (reverse, finished) in [(false, 5), (true, 10)] {
         let counts = Counts::default();
         let record = counts.recorder();
         let executor = OneAtATime { reverse };
-        let error = topology
-            .perceived_with(Run::new().with_executor(&executor).with_progress(&record))
-            .unwrap_err();
+        let error = Perception::of_with(
+            &topology,
+            &PerceptionOptions::default(),
+            Run::new().with_executor(&executor).with_progress(&record),
+        )
+        .unwrap_err();
         assert_eq!(error, serial, "reverse {reverse}");
         assert_eq!(
             counts.checked().last(),
@@ -693,25 +489,28 @@ fn a_panic_after_the_first_failing_molecule_is_not_the_outcome() {
         })
     };
     let topology = twelve_ions_two_failing();
-    let serial = topology.perceived().unwrap_err();
+    let serial = Perception::of(&topology).unwrap_err();
 
     // In reverse, the last molecule panics before the 6th fails.
     let check = panics_once();
     let executor = OneAtATime { reverse: true };
-    let error = topology
-        .perceived_with(
-            Run::new()
-                .with_executor(&executor)
-                .with_cancellation(&check),
-        )
-        .unwrap_err();
+    let error = Perception::of_with(
+        &topology,
+        &PerceptionOptions::default(),
+        Run::new()
+            .with_executor(&executor)
+            .with_cancellation(&check),
+    )
+    .unwrap_err();
     assert_eq!(error, serial);
 
     // In order, the first molecule panics, and so does perception.
     let check = panics_once();
     let executor = OneAtATime { reverse: false };
     let panic = catch_unwind(AssertUnwindSafe(|| {
-        topology.perceived_with(
+        Perception::of_with(
+            &topology,
+            &PerceptionOptions::default(),
             Run::new()
                 .with_executor(&executor)
                 .with_cancellation(&check),
@@ -725,8 +524,8 @@ fn a_panic_after_the_first_failing_molecule_is_not_the_outcome() {
     assert_eq!(message.as_deref(), Some("the check panicked"));
 }
 
-/// Cancelled partway on four threads, perception fails as cancelled, leaves
-/// the structure as it was, and counts progress that never falls.
+/// Cancelled partway on four threads, perception fails as cancelled and
+/// counts progress that never falls.
 #[test]
 fn perception_on_several_threads_stops_once_cancellation_is_requested() {
     use kekule::parallel::ScopedThreads;
@@ -736,11 +535,13 @@ fn perception_on_several_threads_stops_once_cancellation_is_requested() {
     let structure = glycine_free_adenylate_kinase();
     let threads = ScopedThreads::new(NonZeroUsize::new(4).unwrap());
     let (never, polls) = requested_after(usize::MAX);
-    let mut perceived = structure.clone();
-    perceived
-        .perceive_with(Run::new().with_executor(&threads).with_cancellation(&never))
-        .unwrap();
-    assert_default_perception(perceived.topology());
+    let perceived = Perception::of_with(
+        structure.topology(),
+        &PerceptionOptions::default(),
+        Run::new().with_executor(&threads).with_cancellation(&never),
+    )
+    .unwrap();
+    assert_default_perception(structure.topology(), &perceived);
     let polls = polls.load(Ordering::Relaxed);
     let unique = structure.topology().unique_molecules().len() as u64;
     assert!(
@@ -751,21 +552,162 @@ fn perception_on_several_threads_stops_once_cancellation_is_requested() {
         let (cancellation, _) = requested_after(after);
         let counts = Counts::default();
         let record = counts.recorder();
-        let mut cancelled = structure.clone();
-        let error = cancelled
-            .perceive_with(
-                Run::new()
-                    .with_executor(&threads)
-                    .with_cancellation(&cancellation)
-                    .with_progress(&record),
-            )
-            .unwrap_err();
+        let error = Perception::of_with(
+            structure.topology(),
+            &PerceptionOptions::default(),
+            Run::new()
+                .with_executor(&threads)
+                .with_cancellation(&cancellation)
+                .with_progress(&record),
+        )
+        .unwrap_err();
         assert!(error.is_cancelled(), "poll {after}: {error}");
-        assert!(Arc::ptr_eq(
-            &cancelled.shared_topology(),
-            &structure.shared_topology()
-        ));
         let counts = counts.checked();
         assert!(counts.last() < Some(&unique), "poll {after}: {counts:?}");
+    }
+}
+
+#[test]
+fn a_perception_rejects_a_same_size_topology_of_another_layout() {
+    use kekule::hydrogens::HydrogenTransformError;
+    use kekule::perception::{Perceived, PerceptionErrorKind, PerceptionStep};
+    use kekule::stereo::StereoError;
+    use kekule::substructure::PreparedTopologyTarget;
+
+    let smiles = "C[C@H](N)C(=O)O";
+    let topology = smiles::to_topology(smiles).unwrap();
+    let perception = Perception::of(&topology).unwrap();
+    // A clone keeps the layout, so the perception still fits it.
+    let clone = topology.clone();
+    assert!(perception.fits(&clone));
+    assert!(Perceived::new(&clone, &perception).is_ok());
+
+    // The same SMILES read again has the same atoms, bonds and content, but
+    // another layout.
+    let foreign = smiles::to_topology(smiles).unwrap();
+    assert_eq!(foreign, topology);
+    assert_eq!(foreign.atom_count(), topology.atom_count());
+    assert_eq!(foreign.bond_count(), topology.bond_count());
+    assert!(!perception.fits(&foreign));
+    assert_eq!(
+        Perceived::new(&foreign, &perception).unwrap_err(),
+        TopologyMismatch::Perception
+    );
+
+    let mut stale = perception.clone();
+    let error = perception::conjugation::perceive_conjugation(&foreign, &mut stale).unwrap_err();
+    assert_eq!(error.step(), PerceptionStep::Conjugation);
+    assert_eq!(
+        error.kind(),
+        PerceptionErrorKind::TopologyMismatch(TopologyMismatch::Perception)
+    );
+    assert_eq!(
+        error.to_string(),
+        "Cannot perceive conjugation. The perception describes a different topology."
+    );
+    assert_eq!(stale, perception);
+
+    let mut edited = foreign.clone();
+    assert!(matches!(
+        edited.add_hydrogens(&perception, Default::default()),
+        Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception
+        ))
+    ));
+    assert!(matches!(
+        edited.remove_hydrogens(&perception),
+        Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception
+        ))
+    ));
+    assert_eq!(edited, foreign);
+
+    assert!(matches!(
+        stereo::cip::assign_cip_descriptors(&foreign, &mut stale, Default::default()),
+        Err(StereoError::TopologyMismatch(TopologyMismatch::Perception))
+    ));
+
+    assert!(matches!(
+        stereo::cleanup::detect_stereo_candidates(
+            &foreign,
+            stereo::cleanup::StereoDetectionOptions {
+                perception: Some(&perception),
+                ..Default::default()
+            }
+        ),
+        Err(StereoError::TopologyMismatch(TopologyMismatch::Perception))
+    ));
+    let rotatable =
+        kekule::descriptors::RotatableBondOptions::default().with_perception(&perception);
+    assert_eq!(
+        kekule::descriptors::rotatable_bonds(&foreign, rotatable)
+            .unwrap_err()
+            .kind(),
+        PerceptionErrorKind::TopologyMismatch(TopologyMismatch::Perception)
+    );
+
+    let foreign = Arc::new(foreign);
+    assert_eq!(
+        PreparedTopologyTarget::new(&foreign, &perception).unwrap_err(),
+        TopologyMismatch::Perception
+    );
+    assert_eq!(
+        kekule::interactions::InteractionFeatures::with_perception(foreign, &perception)
+            .unwrap_err(),
+        TopologyMismatch::Perception
+    );
+}
+
+#[test]
+fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
+    use kekule::descriptors::{rotatable_bonds, RotatableBondOptions};
+    use kekule::interactions::InteractionFeatures;
+    use kekule::stereo::cleanup::{detect_stereo_candidates, StereoDetectionOptions};
+
+    // Stereocenters, a stereogenic double bond, an amide, an ester, aromatic
+    // rings, a charged group and a halogen.
+    for smiles in [
+        "C[C@H](N)C(=O)O",
+        "CC(=O)Nc1ccc(O)cc1",
+        "C/C=C/C(=O)OC[C@@H](Cl)c1ccncc1",
+        "OC(=O)[C@@H]1CCCN1C(=O)c1ccc(Br)cc1.[Na+]",
+    ] {
+        let topology = Arc::new(smiles::to_topology(smiles).unwrap());
+        let perception = Perception::of(&topology).unwrap();
+
+        let given = StereoDetectionOptions {
+            perception: Some(&perception),
+            ..StereoDetectionOptions::default()
+        };
+        assert_eq!(
+            detect_stereo_candidates(&topology, given).unwrap(),
+            detect_stereo_candidates(&topology, Default::default()).unwrap(),
+            "{smiles}"
+        );
+
+        for options in [RotatableBondOptions::STRICT, RotatableBondOptions::GENERAL] {
+            assert_eq!(
+                rotatable_bonds(&topology, options.with_perception(&perception)).unwrap(),
+                rotatable_bonds(&topology, options).unwrap(),
+                "{smiles}"
+            );
+        }
+
+        let given =
+            InteractionFeatures::with_perception(Arc::clone(&topology), &perception).unwrap();
+        let own = InteractionFeatures::new(Arc::clone(&topology));
+        let all = |features: &InteractionFeatures| {
+            format!(
+                "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+                features.donors().collect::<Vec<_>>(),
+                features.acceptors(),
+                features.charged_groups().collect::<Vec<_>>(),
+                features.aromatic_rings().collect::<Vec<_>>(),
+                features.halogen_donors().collect::<Vec<_>>(),
+                features.hydrophobic_atoms(),
+                features.unperceived_molecules(),
+            )
+        };
+        assert_eq!(all(&given), all(&own), "{smiles}");
     }
 }

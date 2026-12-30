@@ -15,6 +15,7 @@ use kekule::formats::{
 use kekule::mmcif::{MmcifWriteErrorKind, MmcifWriteOptions};
 use kekule::molecule::BondOrder;
 use kekule::pdb::{PdbWriteErrorKind, PdbWriteOptions};
+use kekule::perception::{Perceived, Perception};
 use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, ResidueClass};
@@ -250,12 +251,12 @@ fn metal_bonds_of_a_residue_without_hydrogens_are_covalent_and_reported() {
         ]
     );
     // The chlorides bond platinum, so they carry no hydrogen.
-    let mut perceived = structure.clone();
-    perceived.perceive().unwrap();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let hydrogens = perceived
         .topology()
         .atom_ids()
-        .map(|atom| perceived.topology().implicit_hydrogens(atom))
+        .map(|atom| perceived.implicit_hydrogens(atom))
         .collect::<Vec<_>>();
     assert_eq!(hydrogens[3..], [Some(0), Some(0)]);
     // Without hydrogens the file cannot tell dative from covalent bonds.
@@ -380,13 +381,13 @@ fn explicit_hydrogens_tell_dative_metal_bonds_from_covalent_ones() {
         ]
     );
     assert!(charges(structure).iter().all(|&charge| charge == 0));
-    let mut perceived = structure.clone();
-    perceived.perceive().unwrap();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let implicit = perceived
         .topology()
         .atom_ids()
         .take(5)
-        .map(|atom| perceived.topology().implicit_hydrogens(atom))
+        .map(|atom| perceived.implicit_hydrogens(atom))
         .collect::<Vec<_>>();
     assert_eq!(implicit, [Some(0); 5]);
     assert!(unstated_metal_bonds(&read).is_empty());

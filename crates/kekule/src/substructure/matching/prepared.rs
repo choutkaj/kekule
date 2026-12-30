@@ -1,8 +1,9 @@
 use super::*;
+use crate::molecule::Perceived;
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
-/// Reusable facts borrowed from one exact molecule and its installed perception.
+/// Reusable facts borrowed from one exact molecule and its perception.
 /// The borrow prevents chemical edits while this prepared target is live.
 /// A parsed or built `QueryGraph` is already a reusable compiled query.
 #[derive(Debug)]
@@ -11,7 +12,7 @@ pub struct PreparedTarget<'a> {
 }
 impl<'a> PreparedTarget<'a> {
     /// Prepares `target` for repeated queries. No perception is run.
-    pub fn new(target: &'a Topology) -> Self {
+    pub fn new(target: Perceived<'a>) -> Self {
         Self {
             data: engine::TargetData::new(target),
         }
@@ -40,7 +41,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`.
@@ -66,7 +68,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including
@@ -94,7 +97,8 @@ impl<'a> PreparedTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including

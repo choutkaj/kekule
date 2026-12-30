@@ -4,6 +4,7 @@ use kekule::build::placement::{self, AttachmentSite, Placement};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, AtomRadical, Bond, BondOrder, Element, ImplicitHydrogens};
 use kekule::perception::valence::open_valences;
+use kekule::perception::{Perceived, Perception};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
     AtomIndex, AtomSelection, BondIndex, PrunedStereo, Topology, TopologyEditor,
@@ -33,11 +34,12 @@ fn deleting_a_substituent_gives_its_fixed_neighbor_a_hydrogen() {
     let source = topology("[CH3][C]1=[CH][CH]=[CH][CH]=[CH]1");
     let mut editor = source.edit();
     editor.delete_atom(handle(&editor, 0)).unwrap();
-    let edited = editor.finish().unwrap().0.perceived().unwrap();
+    let edited = editor.finish().unwrap().0;
+    let perception = Perception::of(&edited).unwrap();
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Fixed(1));
     for index in 0..6 {
         let atom = AtomIndex::new(index);
-        assert_eq!(edited.total_hydrogens(atom), Some(1));
+        assert_eq!(perception.total_hydrogens(&edited, atom), Some(1));
     }
 }
 
@@ -61,7 +63,10 @@ fn deleting_an_explicit_hydrogen_keeps_the_count_of_a_fixed_parent() {
     let edited = structure.edited(edited, &map, &[]).unwrap();
     let oxygen = AtomIndex::new(0);
     assert_eq!(hydrogens(edited.topology(), 0), ImplicitHydrogens::Fixed(1));
-    assert_eq!(edited.topology().total_hydrogens(oxygen), Some(2));
+    assert_eq!(
+        Perception::empty(edited.topology()).total_hydrogens(edited.topology(), oxygen),
+        Some(2)
+    );
 }
 
 #[test]
@@ -161,6 +166,15 @@ fn canonical(molecule: &Topology) -> String {
         .unwrap()
 }
 
+/// The canonical SMILES of `molecule` with its default perception.
+fn canonical_perceived(molecule: &Topology) -> String {
+    let perception = Perception::of(molecule).unwrap();
+    let perceived = Perceived::new(molecule, &perception).unwrap();
+    kekule::smiles::write(perceived, kekule::smiles::SmilesWriteOptions::canonical())
+        .map(|(text, _)| text)
+        .unwrap()
+}
+
 /// The molecule of `text` with explicit hydrogen `hydrogen` deleted by a
 /// topology edit, and the same molecule with its hydrogens collapsed.
 fn deleted_and_collapsed(text: &str, hydrogen: usize) -> (Topology, Topology) {
@@ -170,8 +184,8 @@ fn deleted_and_collapsed(text: &str, hydrogen: usize) -> (Topology, Topology) {
     let edited = editor.finish().unwrap().0;
     let deleted = edited;
     let mut collapsed = molecule(text);
-    collapsed.perceive().unwrap();
-    collapsed.remove_hydrogens().unwrap();
+    let perception = Perception::of(&collapsed).unwrap();
+    collapsed.remove_hydrogens(&perception).unwrap();
     (deleted, collapsed)
 }
 
@@ -196,12 +210,10 @@ fn closing_a_ring_at_a_center_puts_the_new_neighbor_where_its_hydrogen_was() {
     let (center, end) = (handle(&editor, 1), handle(&editor, 6));
     editor.add_bond(center, end, BondOrder::Single).unwrap();
     let edited = editor.finish().unwrap().0;
-    let mut ring = edited;
+    let ring = edited;
     assert_eq!(ring.stereo_elements().count(), 1);
-    ring.perceive().unwrap();
-    let mut expected = molecule("F[C@@]1(Cl)C(C)CC1");
-    expected.perceive().unwrap();
-    assert_eq!(canonical(&ring), canonical(&expected));
+    let expected = molecule("F[C@@]1(Cl)C(C)CC1");
+    assert_eq!(canonical_perceived(&ring), canonical_perceived(&expected));
 }
 
 fn fixed_counts(topology: &Topology) -> Vec<ImplicitHydrogens> {
@@ -213,7 +225,8 @@ fn fixed_counts(topology: &Topology) -> Vec<ImplicitHydrogens> {
 /// The published draft, which must perceive.
 fn published(editor: TopologyEditor) -> Topology {
     let topology = editor.finish().unwrap().0;
-    topology.perceived().unwrap()
+    Perception::of(&topology).unwrap();
+    topology
 }
 
 /// The bond between atoms `a` and `b` of `editor`.
@@ -263,7 +276,7 @@ fn a_dative_bond_to_a_metal_keeps_hydrogen_counts() {
     });
     let (subset, _) = source.subset(&without_metal).unwrap();
     assert_eq!(fixed_counts(&subset), ligands);
-    subset.perceived().unwrap();
+    Perception::of(&subset).unwrap();
 }
 
 #[test]
@@ -337,7 +350,8 @@ fn attaching_lithium_to_ethane_gives_ethyllithium() {
         .attach_atom(first, lithium, BondOrder::Single, toward(-1.0))
         .unwrap();
     let (ethyllithium, _) = placement::finish(&methane, editor, &points).unwrap();
-    let topology = ethyllithium.topology().perceived().unwrap();
+    let topology = ethyllithium.topology().clone();
+    Perception::of(&topology).unwrap();
     assert_eq!(
         fixed_counts(&topology),
         [2, 3, 0].map(ImplicitHydrogens::Fixed)
@@ -414,7 +428,7 @@ fn deleting_atoms_and_taking_the_rest_as_a_subset_agree() {
             .map(AtomIndex::new);
         let selection = AtomSelection::from_atoms(Arc::clone(&source), kept).unwrap();
         let (subset, _) = source.subset(&selection).unwrap();
-        let subset = subset.perceived().unwrap();
+        Perception::of(&subset).unwrap();
         let counts = |topology: &Topology| {
             let mut counts = topology
                 .atoms()
@@ -523,7 +537,7 @@ fn random_edits_of_molecules_with_metals_publish_only_what_perceives() {
             }
             if let Ok((topology, _)) = editor.finish() {
                 published_count += 1;
-                if let Err(error) = topology.perceived() {
+                if let Err(error) = Perception::of(&topology) {
                     panic!("{text}: {error}");
                 }
             }
@@ -703,7 +717,11 @@ fn a_deleted_hydrogen_carrier_leaves_its_parent_count_as_settled() {
     editor.delete_atom(handle(&editor, 0)).unwrap();
     let edited = published(editor);
     assert_eq!(hydrogens(&edited, 0), ImplicitHydrogens::Inferred);
-    assert_eq!(edited.total_hydrogens(AtomIndex::new(0)), Some(1));
+    let perception = Perception::of(&edited).unwrap();
+    assert_eq!(
+        perception.total_hydrogens(&edited, AtomIndex::new(0)),
+        Some(1)
+    );
     assert_eq!(edited.stereo_elements().count(), 1);
 
     // A fixed radical centre gains no hydrogen, so the stereo the deleted
@@ -739,9 +757,8 @@ fn an_alcohol_made_a_ketone_loses_its_center() {
     let ketone = published(editor);
     assert_eq!(hydrogens(&ketone, 1), ImplicitHydrogens::Fixed(0));
     assert_eq!(ketone.stereo_elements().count(), 0);
-    let mut expected = molecule("CCC(C)=O");
-    expected.perceive().unwrap();
-    assert_eq!(canonical(&ketone), canonical(&expected));
+    let expected = molecule("CCC(C)=O");
+    assert_eq!(canonical_perceived(&ketone), canonical_perceived(&expected));
 }
 
 #[test]
@@ -812,10 +829,9 @@ fn published_step(
 fn collapsed(structure: &Structure) -> String {
     assert_eq!(structure.topology().molecule_count(), 1);
     let mut molecule = structure.topology().clone();
-    molecule.perceive().unwrap();
-    molecule.remove_hydrogens().unwrap();
-    molecule.perceive().unwrap();
-    canonical(&molecule)
+    let perception = Perception::of(&molecule).unwrap();
+    molecule.remove_hydrogens(&perception).unwrap();
+    canonical_perceived(&molecule)
 }
 
 #[test]
@@ -858,10 +874,9 @@ fn a_sulfoxide_made_a_sulfonium_oxide_in_published_steps_keeps_its_stereo() {
         assert_eq!(topology.stereo_elements().count(), 1, "{step}");
     }
     // The sulfonium oxide is the sulfoxide drawn with charges.
-    let mut expected = molecule("C[S@+]([O-])CC");
-    expected.perceive().unwrap();
+    let expected = molecule("C[S@+]([O-])CC");
     assert_eq!(config, collapsed(&source));
-    assert_eq!(collapsed(&zwitterion), canonical(&expected));
+    assert_eq!(collapsed(&zwitterion), canonical_perceived(&expected));
 }
 
 #[test]
@@ -902,10 +917,12 @@ fn a_sulfoxide_with_implicit_hydrogens_made_a_sulfonium_oxide_in_published_steps
     assert_eq!(pruned, 0);
     let (zwitterion, pruned) = step(cation, &charge(2, -1, Some(0)));
     assert_eq!(pruned, 0);
-    let mut expected = molecule("C[S@+]([O-])CC");
-    expected.perceive().unwrap();
+    let expected = molecule("C[S@+]([O-])CC");
     assert_eq!(zwitterion.molecule_count(), 1);
-    assert_eq!(canonical(&zwitterion), canonical(&expected));
+    assert_eq!(
+        canonical_perceived(&zwitterion),
+        canonical_perceived(&expected)
+    );
 }
 
 #[test]
@@ -922,11 +939,12 @@ fn a_quaternary_carbon_made_an_ammonium_in_one_command_keeps_its_stereo() {
     let nitrogen = Atom::new(Element::from_symbol("N").unwrap());
     let (ammonium, pruned) = command(nitrogen.clone().with_formal_charge(1));
     assert_eq!(pruned, []);
-    let mut expected = molecule("C[N@+](CC)(CCC)CCCC");
-    expected.perceive().unwrap();
-    let mut molecule = ammonium;
-    molecule.perceive().unwrap();
-    assert_eq!(canonical(&molecule), canonical(&expected));
+    let expected = molecule("C[N@+](CC)(CCC)CCCC");
+    let molecule = ammonium;
+    assert_eq!(
+        canonical_perceived(&molecule),
+        canonical_perceived(&expected)
+    );
     // A neutral nitrogen with four bonds is in no valence state nitrogen
     // allows, so a command that publishes it drops the stereo.
     let (neutral, pruned) = command(nitrogen);
@@ -989,11 +1007,10 @@ fn an_atom_attached_at_a_lone_pair_takes_its_place() {
                 .unwrap();
             (vec![attached.bond()], Vec::new())
         });
-        let mut expected = molecule(expected);
-        expected.perceive().unwrap();
+        let expected = molecule(expected);
         assert_eq!(
             collapsed(&attached),
-            canonical(&expected),
+            canonical_perceived(&expected),
             "{text} {symbol}"
         );
         assert_eq!(
@@ -1008,8 +1025,7 @@ fn an_atom_attached_at_a_lone_pair_takes_its_place() {
 fn a_deleted_substituent_leaves_its_place_to_the_hydrogen_it_leaves() {
     // The methyl of F[C@](C)(Cl)CC deleted: the hydrogen the center gains,
     // by its fixed count or on perception, stands in its place.
-    let mut expected = molecule("F[C@H](Cl)CC");
-    expected.perceive().unwrap();
+    let expected = molecule("F[C@H](Cl)CC");
     let fixed = topology("F[C@](C)(Cl)CC");
     let inferred = {
         let mut editor = fixed.edit();
@@ -1027,7 +1043,11 @@ fn a_deleted_substituent_leaves_its_place_to_the_hydrogen_it_leaves() {
         editor.delete_atom(handle(&editor, 2)).unwrap();
         assert_eq!(editor.take_pruned_stereo(), [], "{name}");
         let edited = published(editor);
-        assert_eq!(canonical(&edited), canonical(&expected), "{name}");
+        assert_eq!(
+            canonical_perceived(&edited),
+            canonical_perceived(&expected),
+            "{name}"
+        );
     }
 }
 

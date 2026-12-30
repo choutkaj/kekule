@@ -6,7 +6,7 @@ use kekule::charges::PartialCharges;
 use kekule::math::Vector3;
 use kekule::parallel::Run;
 use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel, AromaticityOptions};
-use kekule::perception::{prepare, PreparationError, PreparationPolicy};
+use kekule::perception::{prepare, Perceived, PreparationError, PreparationPolicy};
 use kekule::structure::StructureView;
 use kekule::topology::{AtomIndex, Molecule, Topology};
 use kekule::units::MolarEnergy;
@@ -293,14 +293,24 @@ fn check_charge_model(
 /// The type of every atom of a molecule, in its atom order.
 fn atom_types(molecule: Molecule<'_>) -> Result<Vec<Arc<str>>, SolvationError> {
     let preparation = |error| SolvationError::preparation(molecule.index(), error);
-    let mut prepared = prepare(molecule, PreparationPolicy::default()).map_err(preparation)?;
+    let (prepared, mut perception) =
+        prepare(molecule, PreparationPolicy::default()).map_err(preparation)?;
     let options = AromaticityOptions::for_molecule(&prepared);
     // The copy's atoms and bonds follow the molecule's; failures name the
     // topology's.
-    perceive_aromaticity(&mut prepared, AromaticityModel::Mdl, options).map_err(|error| {
+    perceive_aromaticity(
+        &prepared,
+        &mut perception,
+        AromaticityOptions {
+            model: AromaticityModel::Mdl,
+            ..options
+        },
+    )
+    .map_err(|error| {
         preparation(PreparationError::Perception(
             error.mapped(molecule.atoms(), molecule.bonds()),
         ))
     })?;
-    Ok(typing::atom_types(&prepared))
+    let prepared = Perceived::new(&prepared, &perception).expect("the perception is of this copy");
+    Ok(typing::atom_types(prepared))
 }

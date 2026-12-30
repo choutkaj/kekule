@@ -1,6 +1,7 @@
 //! The selection language: text expressions that evaluate to atom
 //! selections. The grammar is documented in `docs/selection-language.md` and
 //! on [`crate::select`].
+use crate::molecule::Perception;
 
 mod ast;
 mod eval;
@@ -275,6 +276,7 @@ impl SelectParseOptions {
 #[derive(Clone, Copy)]
 pub struct SelectEvaluateOptions<'a> {
     resolver: Option<&'a dyn SelectionResolver>,
+    perception: Option<&'a Perception>,
     smarts: SubstructureMatchOptions,
 }
 
@@ -283,6 +285,7 @@ impl fmt::Debug for SelectEvaluateOptions<'_> {
         formatter
             .debug_struct("SelectEvaluateOptions")
             .field("resolver", &self.resolver.is_some())
+            .field("perception", &self.perception.is_some())
             .field("smarts", &self.smarts)
             .finish()
     }
@@ -292,6 +295,7 @@ impl Default for SelectEvaluateOptions<'_> {
     fn default() -> Self {
         Self {
             resolver: None,
+            perception: None,
             smarts: SubstructureMatchOptions::default()
                 .with_max_matches(DEFAULT_SELECT_MAX_SMARTS_MATCHES)
                 .expect("the default SMARTS match bound is positive"),
@@ -309,6 +313,19 @@ impl<'a> SelectEvaluateOptions<'a> {
     #[must_use]
     pub fn with_resolver(mut self, resolver: &'a dyn SelectionResolver) -> Self {
         self.resolver = Some(resolver);
+        self
+    }
+
+    /// The perception `aromatic`, `ring` and `smarts` terms read, if any.
+    pub fn perception(&self) -> Option<&'a Perception> {
+        self.perception
+    }
+
+    /// Sets [`Self::perception`]. A perception of another topology layout
+    /// ([`Perception::fits`]) counts as none.
+    #[must_use]
+    pub fn with_perception(mut self, perception: &'a Perception) -> Self {
+        self.perception = Some(perception);
         self
     }
 
@@ -617,7 +634,7 @@ pub enum SelectEvaluateError {
         /// Its span.
         span: Range<usize>,
     },
-    /// The term reads perception that is not installed.
+    /// The term reads perception that the options do not supply.
     MissingPerception {
         /// The term.
         term: String,
@@ -741,7 +758,7 @@ impl fmt::Display for SelectEvaluateError {
             ),
             Self::MissingPerception { term, .. } => write!(
                 formatter,
-                "The term {term:?} needs perception. Perceive the topology first."
+                "The term {term:?} needs perception. Supply the topology's perception in the options."
             ),
             Self::UnknownProperty { key, .. } => {
                 write!(formatter, "No atom property {key:?} is defined.")

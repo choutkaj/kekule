@@ -105,16 +105,16 @@ impl Atom {
 /// Specifies how an atom's implicit (non-graph) hydrogen count is determined.
 ///
 /// Explicit hydrogens are separate graph atoms and are never counted here.
-/// Use [`Topology::implicit_hydrogens`] for the resolved implicit count and
-/// [`Topology::total_hydrogens`] to include explicit hydrogen neighbors.
+/// Use [`Perception::implicit_hydrogens`] for the resolved implicit count and
+/// [`Perception::total_hydrogens`] to include explicit hydrogen neighbors.
 ///
 /// An atom's implicit count is either wholly fixed or wholly inferred. Chemical
 /// edits preserve a fixed count and invalidate an inferred one; reperception
 /// never overwrites a fixed count. In particular, SMILES `[C]` fixes the count
 /// at zero, `[CH3]` fixes it at three, and `C` infers it.
 ///
-/// [`Topology::implicit_hydrogens`]: crate::topology::Topology::implicit_hydrogens
-/// [`Topology::total_hydrogens`]: crate::topology::Topology::total_hydrogens
+/// [`Perception::implicit_hydrogens`]: crate::perception::Perception::implicit_hydrogens
+/// [`Perception::total_hydrogens`]: crate::perception::Perception::total_hydrogens
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub enum ImplicitHydrogens {

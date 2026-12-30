@@ -1,4 +1,5 @@
 #![no_main]
+use kekule::perception::{Perceived, Perception};
 use kekule::{smarts, smiles, substructure::*};
 use libfuzzer_sys::fuzz_target;
 use std::ops::ControlFlow;
@@ -28,10 +29,11 @@ fuzz_target!(|data: &[u8]| {
     let Ok(topology) = smiles::to_topology(source) else {
         return;
     };
-    for (mut target, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
-        if target.perceive().is_err() {
+    for (target, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
+        let Ok(perception) = Perception::of(&target) else {
             continue;
-        }
+        };
+        let target = Perceived::new(&target, &perception).expect("its own perception");
         let options = SubstructureMatchOptions::default()
             .with_max_matches(64)
             .expect("positive fuzz bounds")
@@ -40,9 +42,9 @@ fuzz_target!(|data: &[u8]| {
             .with_max_candidate_pairs(8192)
             .expect("positive fuzz bounds")
             .with_uniquify(false);
-        let collected = PreparedTarget::new(&target).all(&query, options);
+        let collected = PreparedTarget::new(target).all(&query, options);
         let mut streamed = Vec::new();
-        let completion = PreparedTarget::new(&target).visit(&query, options, |m| {
+        let completion = PreparedTarget::new(target).visit(&query, options, |m| {
             streamed.push(m.clone());
             ControlFlow::Continue(())
         });

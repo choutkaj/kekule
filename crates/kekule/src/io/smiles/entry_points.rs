@@ -1,6 +1,7 @@
 //! The public SMILES entry points: record parsing and streaming, the
 //! parse-and-interpret shortcut, and record writing.
 
+use crate::molecule::{Perceived, Perception};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -14,7 +15,7 @@ use super::write::{
 use super::{SmilesDocument, SmilesInterpretOptions, SmilesParseOptions, SmilesRecords};
 use crate::diagnostics::{
     read_bounded, DiagnosticKind, Format, FormatError, FormatErrorDetail, SourceLocation,
-    WriteReport,
+    TopologyMismatch, WriteReport,
 };
 use crate::io::write_policy::SMILES_WRITE;
 use crate::molecule::StereoElementId;
@@ -56,7 +57,7 @@ pub enum SmilesWriteMode {
     /// inverting every member of a non-absolute group gives the same output.
     ///
     /// A molecule with a ring needs installed aromaticity perception, such
-    /// as [`Topology::perceive`] installs, and fails with
+    /// as [`Perception::of`](crate::perception::Perception::of) installs, and fails with
     /// [`DiagnosticKind::MissingPerception`] without it. Perceived aromatic
     /// atoms and bonds are written aromatic, so every Kekule form gives one
     /// string under the installed model; a molecule with a stereo center or
@@ -195,6 +196,7 @@ pub fn to_topology(input: &str) -> Result<Topology, FormatError> {
 #[derive(Debug, Clone, Copy)]
 pub struct SmilesSource<'a> {
     content: SmilesContent<'a>,
+    perception: Option<&'a Perception>,
     name: Option<&'a str>,
 }
 
@@ -210,6 +212,7 @@ impl<'a> SmilesSource<'a> {
     pub const fn topology(topology: &'a Topology) -> Self {
         Self {
             content: SmilesContent::Topology(topology),
+            perception: None,
             name: None,
         }
     }
@@ -218,8 +221,27 @@ impl<'a> SmilesSource<'a> {
     pub const fn molecule(molecule: Molecule<'a>) -> Self {
         Self {
             content: SmilesContent::Molecule(molecule),
+            perception: None,
             name: None,
         }
+    }
+
+    /// Reads aromaticity and inferred hydrogens from `perception`, which
+    /// must describe the source's topology. Without one, inferred hydrogens
+    /// and aromaticity are unknown.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyMismatch::Perception`] when `perception` describes another
+    /// topology.
+    pub fn with_perception(mut self, perception: &'a Perception) -> Result<Self, TopologyMismatch> {
+        let topology = match self.content {
+            SmilesContent::Topology(topology) => topology,
+            SmilesContent::Molecule(molecule) => molecule.topology(),
+        };
+        Perceived::new(topology, perception)?;
+        self.perception = Some(perception);
+        Ok(self)
     }
 
     /// Writes `name` after the SMILES, separated by one space. Writing
@@ -244,6 +266,16 @@ impl<'a> From<&'a Arc<Topology>> for SmilesSource<'a> {
     }
 }
 
+impl<'a> From<Perceived<'a>> for SmilesSource<'a> {
+    fn from(perceived: Perceived<'a>) -> Self {
+        Self {
+            content: SmilesContent::Topology(perceived.topology()),
+            perception: Some(perceived.perception()),
+            name: None,
+        }
+    }
+}
+
 impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
     fn from(molecule: Molecule<'a>) -> Self {
         Self::molecule(molecule)
@@ -255,8 +287,8 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 ///
 /// [`SmilesWriteMode`] selects ordinary, isomeric, or canonical output.
 /// Every mode keeps isotopes and total hydrogen counts. A bracket atom whose
-/// hydrogens are inferred needs installed hydrogen perception
-/// ([`Topology::perceive`]). Radical electrons are stated by bracket valence,
+/// hydrogens are inferred needs the source's perception
+/// ([`SmilesSource::with_perception`]). Radical electrons are stated by bracket valence,
 /// with redundant CX `^1`, `^2` or `^5` for one, two or three electrons;
 /// explicit spin multiplicities are not supported.
 ///
@@ -277,8 +309,10 @@ impl<'a> From<Molecule<'a>> for SmilesSource<'a> {
 /// ```
 /// use kekule::smiles::{self, SmilesWriteOptions};
 /// let canonical = |source: &str| -> Result<String, Box<dyn std::error::Error>> {
-///     let topology = smiles::to_topology(source)?.perceived()?;
-///     let (text, report) = smiles::write(&topology, SmilesWriteOptions::canonical())?;
+///     let topology = smiles::to_topology(source)?;
+///     let perception = kekule::perception::Perception::of(&topology)?;
+///     let perceived = kekule::perception::Perceived::new(&topology, &perception)?;
+///     let (text, report) = smiles::write(perceived, SmilesWriteOptions::canonical())?;
 ///     assert!(report.is_empty());
 ///     Ok(text)
 /// };
@@ -301,10 +335,24 @@ pub fn write<'a>(
             .with_detail(FormatErrorDetail::Title));
         }
     }
+    let empty;
+    let perception = match source.perception {
+        Some(perception) => perception,
+        None => {
+            let topology = match source.content {
+                SmilesContent::Topology(topology) => topology,
+                SmilesContent::Molecule(molecule) => molecule.topology(),
+            };
+            empty = Perception::empty(topology);
+            &empty
+        }
+    };
     let mut record = match source.content {
-        SmilesContent::Topology(topology) => write_molecules(topology.molecules(), options.mode)?,
+        SmilesContent::Topology(topology) => {
+            write_molecules(topology.molecules(), perception, options.mode)?
+        }
         SmilesContent::Molecule(molecule) => {
-            write_molecules(std::iter::once(molecule), options.mode)?
+            write_molecules(std::iter::once(molecule), perception, options.mode)?
         }
     };
     if let Some(name) = source.name {
@@ -339,6 +387,7 @@ pub fn write_to<'a>(
 /// sorts the components, other modes keep molecule order.
 fn write_molecules<'a>(
     molecules: impl Iterator<Item = Molecule<'a>>,
+    perception: &'a Perception,
     mode: SmilesWriteMode,
 ) -> Result<String, FormatError> {
     let mut centers = None;
@@ -346,8 +395,8 @@ fn write_molecules<'a>(
         .map(|molecule| {
             let source = molecule.topology();
             let centers = centers.get_or_insert_with(|| stereo_centers(source));
-            let copy = molecule_for_writing(molecule);
-            let copy = copy.as_ref();
+            let (copy, copy_perception) = molecule_for_writing(molecule, perception);
+            let copy = Perceived::unchecked(copy.as_ref(), copy_perception.as_ref());
             let mut part = match mode {
                 SmilesWriteMode::Canonical => write_canonical_emission(copy),
                 SmilesWriteMode::Isomeric => write_source_order_emission(

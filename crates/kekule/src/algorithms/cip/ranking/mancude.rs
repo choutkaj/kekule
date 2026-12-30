@@ -66,7 +66,7 @@ impl MancudeAtomType {
 }
 
 /// The mancude duplicate data of every atom slot; `None` outside mancude parts.
-pub(super) fn cip_mancude_atoms(mol: &Topology) -> Vec<Option<MancudeAtom>> {
+pub(super) fn cip_mancude_atoms(mol: Perceived<'_>) -> Vec<Option<MancudeAtom>> {
     let ring_membership = mol
         .perception()
         .rings()
@@ -74,12 +74,12 @@ pub(super) fn cip_mancude_atoms(mol: &Topology) -> Vec<Option<MancudeAtom>> {
         .cloned()
         .unwrap_or_else(|| compute_ring_membership(mol.graph()));
     let mut types = seed_types(mol, &ring_membership);
-    relax_types(mol, &ring_membership, &mut types);
-    let parts = parts(mol, &types, &ring_membership);
-    mancude_atoms(mol, &types, &parts, &ring_membership)
+    relax_types(&mol, &ring_membership, &mut types);
+    let parts = parts(&mol, &types, &ring_membership);
+    mancude_atoms(&mol, &types, &parts, &ring_membership)
 }
 
-fn seed_types(mol: &Topology, ring_membership: &RingMembership) -> Vec<MancudeAtomType> {
+fn seed_types(mol: Perceived<'_>, ring_membership: &RingMembership) -> Vec<MancudeAtomType> {
     let mut types = vec![MancudeAtomType::Other; mol.graph.atom_slot_count()];
     for (atom_id, atom) in mol.atoms() {
         let mut bond_types = u32::from(atom_hydrogen_count(mol, atom_id));

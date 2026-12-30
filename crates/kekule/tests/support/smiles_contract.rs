@@ -1,7 +1,8 @@
 //! Shared by deterministic regressions and the SMILES fuzz target.
 use std::collections::BTreeMap;
 
-use kekule::{smiles, topology::Topology};
+use kekule::perception::{Perceived, Perception};
+use kekule::smiles;
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct AtomIdentity {
@@ -15,7 +16,7 @@ struct AtomIdentity {
 // Independent of canonical labeling and atom numbering. Graph and non-graph
 // ordinary hydrogens contribute to the same entry; isotope/map/spin information
 // remains distinct. Aromatic syntax and fixed/inferred H storage may change.
-fn composition(molecule: &Topology) -> BTreeMap<AtomIdentity, usize> {
+fn composition(molecule: Perceived<'_>) -> BTreeMap<AtomIdentity, usize> {
     let mut result = BTreeMap::new();
     for (id, atom) in molecule.atoms() {
         *result
@@ -45,10 +46,10 @@ fn composition(molecule: &Topology) -> BTreeMap<AtomIdentity, usize> {
     result
 }
 
-pub(crate) fn assert_output(source: &Topology, written: &str, canonical: Option<&str>) {
+pub(crate) fn assert_output(source: Perceived<'_>, written: &str, canonical: Option<&str>) {
     let document = smiles::parse_str(written, Default::default())
         .expect("successful writer output must parse");
-    let mut restored = document
+    let restored = document
         .interpret(Default::default())
         .expect("writer output must interpret")
         .into_topology();
@@ -56,17 +57,16 @@ pub(crate) fn assert_output(source: &Topology, written: &str, canonical: Option<
         restored.is_connected(),
         "one molecule must remain one component"
     );
-    restored
-        .perceive()
-        .expect("writer output must remain perceivable");
+    let perception = Perception::of(&restored).expect("writer output must remain perceivable");
+    let restored = Perceived::new(&restored, &perception).unwrap();
     assert_eq!(
         composition(source),
-        composition(&restored),
+        composition(restored),
         "composition changed: {written}"
     );
     if let Some(expected) = canonical {
         assert_eq!(
-            smiles::write(&restored, smiles::SmilesWriteOptions::canonical())
+            smiles::write(restored, smiles::SmilesWriteOptions::canonical())
                 .map(|(text, _)| text)
                 .expect("canonical round trip must write"),
             expected,
@@ -75,7 +75,7 @@ pub(crate) fn assert_output(source: &Topology, written: &str, canonical: Option<
     }
 }
 
-pub(crate) fn check_molecule(source: &Topology) -> usize {
+pub(crate) fn check_molecule(source: Perceived<'_>) -> usize {
     let canonical =
         smiles::write(source, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text);
     let mut checked = 0;

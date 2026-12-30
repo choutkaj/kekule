@@ -345,11 +345,6 @@ messages are sentences, and breaking changes run through the workspace.
   fails with a `FormatError` of `Format::Native`, never a panic. It restores
   molecules and topologies with a fixed set of checks, so a file that loads
   keeps loading when publication rules tighten.
-- Each perception section records its model, policy, and revision
-  (`revision()` on the models and installed sections,
-  `CipPerception::REVISION`). Analyses that perceive what is missing reuse
-  an installed section only at the model, policy, and revision they would
-  perceive.
 - Native files keep a structure's provenance (`SourcedStructure`,
   `SourcedStructureSet`, `NativeSource::sourced_structure`,
   `NativeObject::into_sourced_structure`).
@@ -540,8 +535,7 @@ messages are sentences, and breaking changes run through the workspace.
   `representative`, `sizes`, `select`, `geometries_of`). With log weights, it
   gives each cluster's exact population among the clusters
   (`log_populations`).
-- `Perception::warnings` and `Topology::perception_warnings` report
-  perception that succeeded incompletely: `PerceptionWarning::RingBasisFallback`
+- `Perception::warnings` reports perception that succeeded incompletely: `PerceptionWarning::RingBasisFallback`
   when the smallest-ring search stopped and depth-first cycles became the ring
   set, which aromaticity then reads.
 - The bundled components include the ions `LI`, `RB`, `CS`, `SR`, `BA`,
@@ -665,7 +659,7 @@ messages are sentences, and breaking changes run through the workspace.
   failure concerns.
 - `perception::hybridization::atom_hybridizations` assigns every atom its
   `Hybridization` (s through sp3d2, or unspecified) by RDKit's
-  `setHybridization` (`HybridizationModel::RdkitLike`), from installed
+  `setHybridization`, from perceived
   conjugation and implicit or explicit hydrogens, without installing a
   section. `AtomHybridizations` holds the values in dense atom order (`atom`,
   `iter`, `as_slice`, `len`). A dative bond's metal endpoint accepts it.
@@ -858,6 +852,65 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Perception is a value beside the topology, never stored on
+  it. `Perception::of(&topology)` and `Perception::of_with(&topology,
+  &PerceptionOptions, Run)` compute it, and every analysis that reads
+  derived chemistry takes it: `perceive_valence`, `perceive_rings`,
+  `perceive_aromaticity`, `perceive_conjugation` and `perceive_resonance`
+  take `(&Topology, &mut Perception, ...)`; `Topology::add_hydrogens` and
+  `remove_hydrogens`, `assign_cip_descriptors`, `bond_dihedral` and
+  `BondDihedral::new` take `&Perception`; `canonical_atom_ranking`,
+  `average_mass`, `monoisotopic_mass` and `atom_hybridizations` take a
+  `Perceived` (a topology paired with its perception, `Perceived::new`);
+  `PreparedTopologyTarget::new` takes the perception and returns
+  `Result<Self, TopologyMismatch>`; selections read it from
+  `SelectEvaluateOptions::with_perception`. Removed: `Topology::perceive`,
+  `perceive_with`, `perceived`, `perceived_with`, `perception`,
+  `perception_warnings`, `clear_perception`, `implicit_hydrogens`,
+  `total_hydrogens`, `atom_is_aromatic` and `bond_is_aromatic`, which move to
+  `Perception` (or `Perceived`), the same accessors and `clear_perception`
+  on `TopologyEditor`, and `perceive` and `perceive_with` on `Structure` and
+  `StructureSet`. Analyses that read perception but do not require it
+  compute it each call unless the caller passes one:
+  `detect_stereo_candidates` takes `StereoDetectionOptions` (`search`, the
+  `StereoSearchOptions` it took before, and `perception`),
+  `RotatableBondOptions` gains a lifetime and `with_perception` and loses
+  `Hash`, and `InteractionFeatures::with_perception` builds features from
+  one. A passed perception without valence, aromaticity or a complete ring
+  set is not read.
+- **Breaking:** A perception records the layout of its topology and no
+  model or revision. `Perception::fits` compares layouts, so a topology of
+  equal content built again, or one edited and published, does not fit,
+  while a clone does. Steps given a perception that does not fit fail with
+  `PerceptionErrorKind::TopologyMismatch(TopologyMismatch::Perception)`,
+  hydrogen edits with `HydrogenTransformError::TopologyMismatch`, and CIP
+  assignment with `StereoError::TopologyMismatch`. Perception equality
+  ignores the layout.
+- **Breaking:** `perception::PerceptionOptions` (`valence`, `rings`,
+  `aromaticity`) selects the models `Perception::of_with` perceives with,
+  instead of positional arguments. `ResonanceModel`, `ConjugationModel` and
+  `HybridizationModel`, which had one value each, are removed, as are every
+  `revision()`, `CipPerception::REVISION`, the `model()` accessors of the
+  perception sections, `ValencePerception::validation`,
+  `RingBasisState::new` and `with_depth_first_fallback`, and
+  `perceive_aromaticity_with_options_in_place`. `ValenceModel`,
+  `AromaticityModel` and `RingBasisModel` implement `Default` and are no
+  longer `#[non_exhaustive]`. An analysis reuses a ring basis whatever model
+  computed it, and rejects only one from the depth-first fallback.
+- **Breaking:** `ValenceOptions` (`model`, `validation`) and
+  `AromaticityOptions` (`model`, `ring_options`, `max_total_work`) are plain
+  structs with public fields: `ValenceOptions::with_validation` and
+  `validation`, and `AromaticityOptions::with_ring_options`, `ring_options`,
+  `with_max_total_work` and `max_total_work` are removed.
+- **Breaking:** Writers state what their reader cannot derive from a
+  perception the caller supplies. `MmcifBlockSource::with_perception` writes
+  `_chem_comp_bond.pdbx_aromatic_flag` as `Y` or `N`, which is `?` without
+  one; `XyzSource::with_perception` and `XyzFrameWriter::with_perception`
+  count only atoms with hydrogens in `WriteOmission::ImplicitHydrogens`,
+  which counts every atom with an inferred count without one; and
+  `SmilesSource::with_perception` writes from it. Each fails with
+  `TopologyMismatch::Perception` for a perception of another layout.
+
 - **Breaking:** Making molecules whole and imaging them move from
   `kekule_traj::periodic` to `structure::periodic`: `make_molecules_whole`,
   `image_molecules`, `image_onto`, `MoleculeImager`, and `PeriodicError`.
@@ -881,9 +934,6 @@ messages are sentences, and breaking changes run through the workspace.
   `HydrogenCountAdjustment::removed_graph_hydrogens`, and the `for_graph`
   constructors of `RingPerceptionOptions` and `AromaticityOptions` (use
   `for_molecule`).
-- `Topology::perceive` no longer copies a topology of one molecule, and
-  `Structure::perceive` and `StructureSet::perceive` perceive their topology
-  in place when nothing else holds it.
 - **Breaking:** Properties have one table type, `PropertyTable<R>`, and one
   scalar map, `OwnerProperties`. A topology has atom, bond, chain, and
   residue tables; a geometry has an atom table only and fits a topology
@@ -1433,7 +1483,7 @@ messages are sentences, and breaking changes run through the workspace.
   variants that add nothing, such as `DraftError`, display their cause
   transparently.
 - **Breaking:** Default perception installs resonance delocalization
-  (`ResonanceModel::ChargeMoves`, `perceive_resonance`); `PerceptionBuilder`
+  (`perceive_resonance`); `PerceptionBuilder`
   is gone.
 - **Breaking:** `AromaticityModel::RdkitLike` marks fused aromatic systems
   whole, fusion bonds included; `AromaticityModel::Mdl` is unchanged.
@@ -1653,8 +1703,7 @@ messages are sentences, and breaking changes run through the workspace.
   does. GROMACS reads only the lower triangle of the box. All three writers
   take elements above the diagonal within a billionth of the longest
   vector, such as a fit's rounding, as zeros.
-- `Topology::perceived_with`, and `perceive_with` on structures and structure
-  sets, perceive the definitions on the run's executor in parallel. The
+- `Perception::of_with` perceives the definitions on the run's executor in parallel. The
   result, the error and a panic are those of one thread, except that a
   cancellation names one of the definitions being perceived.
 - Edits publish faster, with the same result. The fragments of a split

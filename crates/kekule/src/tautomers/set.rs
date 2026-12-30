@@ -431,7 +431,6 @@ impl<'a> Publisher<'a> {
         let mut editor = self.input.edit();
         // The tautomer states every hydrogen count itself.
         editor.set_settles(false);
-        editor.clear_perception();
         for id in self.cleared_ids().collect::<BTreeSet<_>>() {
             // Removing one of two linked elements never removes the other.
             let _ = editor.remove_stereo_element(id);

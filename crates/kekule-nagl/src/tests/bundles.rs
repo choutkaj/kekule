@@ -64,8 +64,10 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     assert_eq!(loaded.identity(), bundled.identity());
     assert_eq!(loaded.lookup_entry_count(), bundled.lookup_entry_count());
     let mut ethanol = kekule::smiles::to_topology("CCO").unwrap();
-    ethanol.perceive().unwrap();
-    ethanol.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&ethanol).unwrap();
+    ethanol
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     assert_eq!(
         loaded.infer_charges(ethanol.molecule(0).unwrap()).unwrap(),
         bundled.infer_charges(ethanol.molecule(0).unwrap()).unwrap()
@@ -123,8 +125,10 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
         .as_array_mut()
         .unwrap();
     let mut methane = kekule::smiles::to_topology("C").unwrap();
-    methane.perceive().unwrap();
-    methane.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&methane).unwrap();
+    methane
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     let methane = bundled
         .lookup_key(methane.molecule(0).unwrap())
         .unwrap()
@@ -137,8 +141,10 @@ fn exported_ash_layout_loads_like_the_bundled_model_and_rejects_corruption() {
     scratch.write(&changed, &weights);
     let broken = NaglModel::load(&scratch.0).unwrap();
     let mut molecule = kekule::smiles::to_topology("C").unwrap();
-    molecule.perceive().unwrap();
-    molecule.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&molecule).unwrap();
+    molecule
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     let error = broken
         .assign_charges(molecule.molecule(0).unwrap())
         .unwrap_err();

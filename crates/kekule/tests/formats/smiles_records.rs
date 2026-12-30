@@ -59,7 +59,6 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
         assert_eq!(mapping.atom(), AtomIndex::new(index as u32));
         assert_eq!(&source[mapping.source_span()], ["[Na+]", "[Cl-]"][index]);
     }
-    assert!(topology.perception().valence().is_none());
 }
 
 #[test]
@@ -77,7 +76,6 @@ fn smiles_document_keeps_dot_separated_components_before_interpretation() {
     assert!(topology
         .molecules()
         .all(|molecule| molecule.atom_count() == 1));
-    assert!(topology.perception().valence().is_none());
     assert_eq!(interpretation.report().atom_mappings().len(), 2);
     assert!(interpretation.report().bond_mappings().is_empty());
 }

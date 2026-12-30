@@ -21,7 +21,7 @@ struct AnalysisGraph {
 }
 
 impl AnalysisGraph {
-    fn new(mol: &Topology, options: StereoSearchOptions) -> Result<Self, StereoError> {
+    fn new(mol: Perceived<'_>, options: StereoSearchOptions) -> Result<Self, StereoError> {
         let size = mol.atom_count()
             + mol
                 .atom_ids()
@@ -405,14 +405,14 @@ fn end_carriers(
 }
 
 pub(super) fn filter(
-    mol: &Topology,
+    mol: Perceived<'_>,
     candidates: Vec<StereoCandidate>,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
     let graph = AnalysisGraph::new(mol, options)?;
     let mut sites: Vec<_> = candidates
         .iter()
-        .map(|candidate| Site::new(mol, &graph, candidate))
+        .map(|candidate| Site::new(&mol, &graph, candidate))
         .collect();
     // Keep a group fixed when some of its members are outside the classified
     // candidate families. A partial group must never prove a false symmetry.
@@ -480,7 +480,7 @@ pub(super) fn filter(
 /// trans. Such a pair inverts only jointly; the relation is closed
 /// transitively, so all bridgeheads of an adamantane or a cubane form one
 /// cage. `None` for a candidate in no cage.
-fn cage_components(mol: &Topology, candidates: &[StereoCandidate]) -> Vec<Option<usize>> {
+fn cage_components(mol: Perceived<'_>, candidates: &[StereoCandidate]) -> Vec<Option<usize>> {
     let membership = mol
         .perception()
         .rings()
@@ -507,7 +507,7 @@ fn cage_components(mol: &Topology, candidates: &[StereoCandidate]) -> Vec<Option
     let mut caged = vec![false; candidates.len()];
     for (k, &(i, a)) in bridgeheads.iter().enumerate() {
         for &(j, b) in &bridgeheads[k + 1..] {
-            if cage_pair(mol, a, b) {
+            if cage_pair(&mol, a, b) {
                 caged[i] = true;
                 caged[j] = true;
                 cages.union_into(j, i);

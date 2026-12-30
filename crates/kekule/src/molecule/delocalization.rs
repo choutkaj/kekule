@@ -3,44 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{AtomIndex, BondIndex};
 
-/// Rules used to assign conjugation, independently of aromaticity's model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ConjugationModel {
-    /// RDKit 2026.03.3 bond-conjugation rules.
-    RdkitLike,
-}
-
-impl ConjugationModel {
-    /// The revision of this model's output that this Kekule perceives. It
-    /// rises whenever the output changes for any input.
-    pub const fn revision(self) -> u16 {
-        match self {
-            Self::RdkitLike => 1,
-        }
-    }
-}
-
-/// Installed bond conjugation. Aromatic bonds are also conjugated.
+/// Installed bond conjugation, by RDKit 2026.03.3 bond-conjugation rules.
+/// Aromatic bonds are also conjugated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConjugationPerception {
-    pub(crate) model: ConjugationModel,
-    pub(crate) revision: u16,
     pub(crate) atoms: BTreeSet<AtomIndex>,
     pub(crate) bonds: BTreeSet<BondIndex>,
 }
 
 impl ConjugationPerception {
-    /// Returns the conjugation model.
-    pub const fn model(&self) -> ConjugationModel {
-        self.model
-    }
-    /// Returns the revision of the model that perceived this conjugation.
-    /// Perception installs [`ConjugationModel::revision`]; a native file
-    /// keeps the revision it stores.
-    pub const fn revision(&self) -> u16 {
-        self.revision
-    }
     /// Whether one atom is an endpoint of a conjugated bond.
     pub fn atom_is_conjugated(&self, atom: AtomIndex) -> bool {
         self.atoms.contains(&atom)
@@ -56,26 +27,6 @@ impl ConjugationPerception {
     /// Iterates conjugated bonds in stable ID order.
     pub fn bonds(&self) -> impl ExactSizeIterator<Item = BondIndex> + DoubleEndedIterator + '_ {
         self.bonds.iter().copied()
-    }
-}
-
-/// Rules used to perceive resonance delocalization.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ResonanceModel {
-    /// Contributors that move one formal charge along an alternating path of
-    /// non-aromatic bonds, keep every octet as it is, and add no charge; see
-    /// [`perceive_resonance`](crate::perception::resonance::perceive_resonance).
-    ChargeMoves,
-}
-
-impl ResonanceModel {
-    /// The revision of this model's output that this Kekule perceives. It
-    /// rises whenever the output changes for any input.
-    pub const fn revision(self) -> u16 {
-        match self {
-            Self::ChargeMoves => 1,
-        }
     }
 }
 
@@ -108,13 +59,14 @@ impl ResonanceGroup {
 
 /// Installed resonance delocalization: the bonds whose order differs between
 /// the contributors of their group, partitioned into connected groups.
+/// Contributors move one formal charge along an alternating path of
+/// non-aromatic bonds, keep every octet as it is, and add no charge; see
+/// [`perceive_resonance`](crate::perception::resonance::perceive_resonance).
 ///
 /// Contributors are never enumerated or stored. Aromatic bonds are left to
 /// aromaticity and never belong to a group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResonancePerception {
-    pub(crate) model: ResonanceModel,
-    pub(crate) revision: u16,
     pub(crate) groups: Vec<ResonanceGroup>,
     pub(crate) atom_groups: BTreeMap<AtomIndex, usize>,
     pub(crate) bond_groups: BTreeMap<BondIndex, usize>,
@@ -122,7 +74,7 @@ pub struct ResonancePerception {
 
 impl ResonancePerception {
     /// Orders `groups` by smallest bond ID and indexes their members.
-    pub(crate) fn new(model: ResonanceModel, mut groups: Vec<ResonanceGroup>) -> Self {
+    pub(crate) fn new(mut groups: Vec<ResonanceGroup>) -> Self {
         groups.sort_by_key(|group| group.bonds.first().copied());
         let mut atom_groups = BTreeMap::new();
         let mut bond_groups = BTreeMap::new();
@@ -131,22 +83,10 @@ impl ResonancePerception {
             bond_groups.extend(group.bonds.iter().map(|&bond| (bond, index)));
         }
         Self {
-            model,
-            revision: model.revision(),
             groups,
             atom_groups,
             bond_groups,
         }
-    }
-    /// Returns the resonance model.
-    pub const fn model(&self) -> ResonanceModel {
-        self.model
-    }
-    /// Returns the revision of the model that perceived this delocalization.
-    /// Perception installs [`ResonanceModel::revision`]; a native file keeps
-    /// the revision it stores.
-    pub const fn revision(&self) -> u16 {
-        self.revision
     }
     /// Returns the delocalized groups, ordered by their smallest bond ID.
     pub fn groups(&self) -> &[ResonanceGroup] {

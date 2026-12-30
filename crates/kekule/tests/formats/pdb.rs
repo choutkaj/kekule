@@ -6,6 +6,7 @@ use kekule::formats::{
 };
 use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbParseOptions};
+use kekule::perception::{Perceived, Perception};
 use kekule::provenance::EntityKind;
 use kekule::topology::AtomIndex;
 use kekule::units::{Area, Length};
@@ -2193,12 +2194,12 @@ fn residues_with_unstated_bond_orders_keep_onium_centres_neutral() {
         }
         let donors = containing(&["as a donor and takes", "as donors and take"]);
         assert_eq!(donors, uncharged(expected_donors), "{text}");
-        let mut structure = interpretation.into_structure();
-        structure.perceive().unwrap();
-        let total = structure
-            .topology()
+        let structure = interpretation.into_structure();
+        let perception = Perception::of(structure.topology()).unwrap();
+        let perceived = Perceived::new(structure.topology(), &perception).unwrap();
+        let total = perceived
             .atom_ids()
-            .map(|atom| structure.topology().total_hydrogens(atom).unwrap())
+            .map(|atom| perceived.total_hydrogens(atom).unwrap())
             .sum::<usize>();
         assert_eq!(total, total_hydrogens, "{text}");
     }

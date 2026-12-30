@@ -1,11 +1,14 @@
 //! XYZ writing: one frame per structure or per geometry of a structure set.
 
+use crate::molecule::{Perceived, Perception};
+use std::borrow::Cow;
 use std::io::Write;
 use std::sync::Arc;
 
 use crate::diagnostics::{
     unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
-    LimitExceeded, Omissions, Resource, UnrepresentablePolicy, WriteOmission, WriteReport,
+    LimitExceeded, Omissions, Resource, TopologyMismatch, UnrepresentablePolicy, WriteOmission,
+    WriteReport,
 };
 use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, Carries, StatePolicies,
@@ -37,8 +40,14 @@ const GEOMETRY_CARRIES: Carries = Carries {
 };
 
 /// The topology content an XYZ file of `topology` leaves out, as
-/// [`write()`](crate::xyz::write) reports it.
-fn topology_omissions(topology: &Topology) -> WriteReport {
+/// [`write()`](crate::xyz::write) reports it. Without `perception` an
+/// inferred hydrogen count is unknown, so possibly omitted.
+fn topology_omissions(topology: &Topology, perception: Option<&Perception>) -> WriteReport {
+    let perception = match perception {
+        Some(perception) => Cow::Borrowed(perception),
+        None => Cow::Owned(Perception::empty(topology)),
+    };
+    let topology = Perceived::unchecked(topology, &perception);
     let (mut hydrogens, mut charges, mut isotopes, mut radicals, mut maps, mut sites) =
         (0, 0, 0, 0, 0, 0);
     let mut first_charged = None;
@@ -241,9 +250,14 @@ impl XyzWriteOptions {
 }
 
 /// What [`write()`](crate::xyz::write) writes: one structure as one frame, or
-/// a structure set as one frame per geometry, in geometry order.
+/// a structure set as one frame per geometry, in geometry order, and an
+/// optional perception of its topology that the report reads inferred
+/// hydrogen counts from.
 #[derive(Debug, Clone, Copy)]
-pub struct XyzSource<'a>(Content<'a>);
+pub struct XyzSource<'a> {
+    content: Content<'a>,
+    perception: Option<&'a Perception>,
+}
 
 #[derive(Debug, Clone, Copy)]
 enum Content<'a> {
@@ -255,12 +269,56 @@ impl<'a> XyzSource<'a> {
     /// One structure, or any borrowed structure view such as a geometry of a
     /// set, as one frame.
     pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
-        Self(Content::Structure(structure.as_structure_view()))
+        Self::of(Content::Structure(structure.as_structure_view()))
     }
 
     /// A structure set, one frame per geometry.
     pub fn structure_set(set: &'a StructureSet) -> Self {
-        Self(Content::StructureSet(set))
+        Self::of(Content::StructureSet(set))
+    }
+
+    const fn of(content: Content<'a>) -> Self {
+        Self {
+            content,
+            perception: None,
+        }
+    }
+
+    /// Reads inferred hydrogen counts from `perception`, so that
+    /// [`WriteOmission::ImplicitHydrogens`] counts only the atoms that have
+    /// hydrogens. Without one an inferred count is unknown and every atom
+    /// with one is counted. The text written is the same either way.
+    ///
+    /// ```
+    /// use kekule::diagnostics::WriteOmission;
+    /// use kekule::math::Point3;
+    /// use kekule::perception::Perception;
+    /// use kekule::structure::{Positions, Structure};
+    /// use kekule::xyz::{self, XyzSource};
+    ///
+    /// let topology = kekule::smiles::to_topology("C=O")?;
+    /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0); 2])?;
+    /// let structure = Structure::new(topology, positions)?;
+    /// let perception = Perception::of(structure.topology())?;
+    /// let source = XyzSource::structure(&structure).with_perception(&perception)?;
+    /// let (_, report) = xyz::write(source, Default::default())?;
+    /// // Only the carbon has hydrogens.
+    /// assert!(report.omissions().contains(&WriteOmission::ImplicitHydrogens { atoms: 1 }));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyMismatch::Perception`] when `perception` was computed for
+    /// another topology layout.
+    pub fn with_perception(mut self, perception: &'a Perception) -> Result<Self, TopologyMismatch> {
+        let topology = match self.content {
+            Content::Structure(view) => view.topology(),
+            Content::StructureSet(set) => set.topology(),
+        };
+        Perceived::new(topology, perception)?;
+        self.perception = Some(perception);
+        Ok(self)
     }
 }
 
@@ -278,7 +336,7 @@ impl<'a> From<&'a StructureSet> for XyzSource<'a> {
 
 impl<'a> From<StructureView<'a>> for XyzSource<'a> {
     fn from(view: StructureView<'a>) -> Self {
-        Self(Content::Structure(view))
+        Self::of(Content::Structure(view))
     }
 }
 
@@ -343,9 +401,13 @@ pub(crate) fn write_xyz_to<'a>(
     source: impl Into<XyzSource<'a>>,
     options: XyzWriteOptions,
 ) -> Result<WriteReport, FormatError> {
-    let set = match source.into().0 {
+    let source = source.into();
+    let set = match source.content {
         Content::Structure(view) => {
-            let frames = XyzFrameWriter::new(view.shared_topology(), options)?;
+            let mut frames = XyzFrameWriter::new(view.shared_topology(), options)?;
+            if let Some(perception) = source.perception {
+                frames.topology_omissions = topology_omissions(view.topology(), Some(perception));
+            }
             let omitted = frames.write_frame(writer, view)?;
             return Ok(frames
                 .topology_omissions()
@@ -392,7 +454,7 @@ pub(crate) fn write_xyz_to<'a>(
     for view in set.iter() {
         write_frame(writer, view, &options)?;
     }
-    Ok(topology_omissions(set.topology())
+    Ok(topology_omissions(set.topology(), source.perception)
         .omissions()
         .iter()
         .copied()
@@ -499,12 +561,25 @@ impl XyzFrameWriter {
     ) -> Result<Self, FormatError> {
         let topology = topology.into();
         require_atoms(&topology)?;
-        let topology_omissions = topology_omissions(&topology);
+        let topology_omissions = topology_omissions(&topology, None);
         Ok(Self {
             topology,
             options,
             topology_omissions,
         })
+    }
+
+    /// Reads inferred hydrogen counts from `perception` for
+    /// [`Self::topology_omissions`], as [`XyzSource::with_perception`] does.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyMismatch::Perception`] when `perception` was computed for
+    /// another topology layout.
+    pub fn with_perception(mut self, perception: &Perception) -> Result<Self, TopologyMismatch> {
+        Perceived::new(&self.topology, perception)?;
+        self.topology_omissions = topology_omissions(&self.topology, Some(perception));
+        Ok(self)
     }
 
     /// The topology content every frame leaves out, as

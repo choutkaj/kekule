@@ -25,7 +25,8 @@ pub(crate) use perception::prepared as perceived_for_stereo;
 use perception::prepared;
 pub(crate) use perception::stereo_cleanup_plan;
 pub use perception::{
-    cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoSearchOptions,
+    cleanup_stereo, detect_stereo_candidates, StereoCleanupReport, StereoDetectionOptions,
+    StereoSearchOptions,
 };
 
 /// A stereogenic site found by [`detect_stereo_candidates`], with the
@@ -71,7 +72,7 @@ pub enum StereoCandidate {
     },
 }
 
-fn tetrahedral_candidates(mol: &Topology) -> Vec<StereoCandidate> {
+fn tetrahedral_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
     let mut candidates = Vec::new();
     for center in mol.atom_ids() {
         let Some(atom_carriers) = tetrahedral_carriers(mol, center) else {
@@ -93,7 +94,7 @@ fn tetrahedral_candidates(mol: &Topology) -> Vec<StereoCandidate> {
 /// The cumulenes with stereo before symmetry analysis: odd ones as
 /// double-bond candidates in the order of their middle bonds, then
 /// allenes in the order of their chains' lowest bonds. See [`cumulene_candidate`].
-fn cumulene_candidates(mol: &Topology) -> Vec<StereoCandidate> {
+fn cumulene_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
     let mut odd = Vec::new();
     let mut even = Vec::new();
     for (bond_id, bond) in mol.bonds() {
@@ -138,7 +139,7 @@ const ODD_CUMULENE_RING_MARGIN: usize = 10;
 /// cumulene is a double-bond candidate named by its middle bond, an even one
 /// an allene named by its middle atom.
 pub(crate) fn cumulene_candidate(
-    mol: &Topology,
+    mol: Perceived<'_>,
     chain: &CumulatedChain,
 ) -> Option<StereoCandidate> {
     let (atoms, bonds) = (chain.atoms(), chain.bonds());
@@ -204,7 +205,7 @@ pub(crate) fn cumulene_candidate(
     })
 }
 
-fn double_bond_candidates(mol: &Topology) -> Vec<StereoCandidate> {
+fn double_bond_candidates(mol: Perceived<'_>) -> Vec<StereoCandidate> {
     let mut candidates = Vec::new();
     for (bond_id, bond) in mol.bonds() {
         if !double_bond_geometry_is_supported(mol.graph(), bond_id, bond)
@@ -244,10 +245,11 @@ fn double_bond_candidates(mol: &Topology) -> Vec<StereoCandidate> {
 pub(crate) fn locally_eligible_double_bonds(
     mol: &Topology,
 ) -> Result<std::collections::BTreeSet<BondIndex>, StereoError> {
-    let perceived = prepared(mol)?;
-    Ok(double_bond_candidates(&perceived)
+    let perception = prepared(mol)?;
+    let perceived = Perceived::unchecked(mol, &perception);
+    Ok(double_bond_candidates(perceived)
         .into_iter()
-        .chain(cumulene_candidates(&perceived))
+        .chain(cumulene_candidates(perceived))
         .filter_map(|candidate| match candidate {
             StereoCandidate::DoubleBond { bond, .. } => Some(bond),
             StereoCandidate::Tetrahedral { .. } | StereoCandidate::Allene { .. } => None,
@@ -273,7 +275,7 @@ pub(crate) fn double_bond_geometry_is_supported<L: SlotLiveness>(
 }
 
 pub(crate) fn double_bond_endpoint_carriers(
-    mol: &Topology,
+    mol: Perceived<'_>,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -318,7 +320,7 @@ pub(crate) fn atom_axis_carriers<L: SlotLiveness>(
 /// the ortho carbons of an unsubstituted phenyl are, makes no axis: the
 /// symmetry analysis of the other candidates decides it.
 pub(crate) fn stereogenic_axes(
-    mol: &Topology,
+    mol: Perceived<'_>,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
     let axes = mol
@@ -333,7 +335,7 @@ pub(crate) fn stereogenic_axes(
 /// double-bond candidate on the single bond: both ends trigonal
 /// ([`atom_is_atropisomeric_sp2_endpoint`]) with two atom substituents
 /// besides the axis.
-pub(crate) fn axis_candidate(mol: &Topology, axis: BondIndex) -> Option<StereoCandidate> {
+pub(crate) fn axis_candidate(mol: Perceived<'_>, axis: BondIndex) -> Option<StereoCandidate> {
     let bond = mol.bond(axis)?;
     if bond.order != BondOrder::Single {
         return None;
@@ -364,7 +366,7 @@ pub(crate) fn axis_candidate(mol: &Topology, axis: BondIndex) -> Option<StereoCa
 /// The axis candidates `axes` ([`axis_candidate`]) the full symmetry
 /// analysis keeps, analyzed with every other candidate of `mol`.
 pub(crate) fn stereogenic_axis_candidates(
-    mol: &Topology,
+    mol: Perceived<'_>,
     axes: Vec<StereoCandidate>,
     options: StereoSearchOptions,
 ) -> Result<Vec<StereoCandidate>, StereoError> {
@@ -387,9 +389,8 @@ pub(crate) fn stereogenic_axis_candidates(
 /// Whether a nitrogen's lone pair is a tetrahedral stereo carrier under the
 /// shared eligibility model (a three-membered ring or a bridgehead), so source
 /// annotations decode the same nitrogen centers that coordinate inference
-/// finds. Without the default profile's installed perception it is read from
-/// a detached perceived copy; a graph outside the valence model has no such
-/// nitrogen.
+/// finds. It is read from a perceived copy of the graph; a graph outside the
+/// valence model has no such nitrogen.
 pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
     mol: &Graph<L>,
     center: AtomIndex,
@@ -401,8 +402,12 @@ pub(crate) fn nitrogen_lone_pair_is_stereogenic<L: SlotLiveness>(
         return false;
     }
     let (molecule, compaction) = mol.to_topology();
-    prepared(&molecule)
-        .is_ok_and(|mol| nitrogen::lone_pair_is_stereogenic(&mol, compaction.atom(center)))
+    prepared(&molecule).is_ok_and(|perception| {
+        nitrogen::lone_pair_is_stereogenic(
+            Perceived::unchecked(&molecule, &perception),
+            compaction.atom(center),
+        )
+    })
 }
 
 /// Whether a tetrahedral nitrogen center loses its configuration by
@@ -429,8 +434,13 @@ pub(crate) fn nitrogen_exchanges_hydrogen<L: SlotLiveness>(
             other => *other,
         })
         .collect();
-    prepared(&molecule)
-        .is_ok_and(|mol| nitrogen::exchanges_hydrogen(&mol, compaction.atom(center), &carriers))
+    prepared(&molecule).is_ok_and(|perception| {
+        nitrogen::exchanges_hydrogen(
+            Perceived::unchecked(&molecule, &perception),
+            compaction.atom(center),
+            &carriers,
+        )
+    })
 }
 
 /// Each stereo element of `source` that survives an edit with `map` into
@@ -457,7 +467,7 @@ pub(crate) fn mapped_stereo_elements<L: SlotLiveness>(
         .collect()
 }
 
-pub(crate) fn atom_hydrogen_count(mol: &Topology, atom: AtomIndex) -> u8 {
+pub(crate) fn atom_hydrogen_count(mol: Perceived<'_>, atom: AtomIndex) -> u8 {
     let count = mol.implicit_hydrogens(atom).unwrap_or(0);
     // Stereo eligibility only needs small ligand counts. Preserve the existing
     // saturation for oversized expert-supplied perception assignments.

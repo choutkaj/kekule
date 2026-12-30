@@ -71,15 +71,12 @@ fn correspondence_rejects_invalid_and_duplicate_atoms_on_each_side() {
 }
 
 #[test]
-fn correspondence_accepts_perceived_snapshots_but_rejects_independent_layouts() {
-    let mut moving = structure(&points());
-    let mut reference = structure(&points());
+fn correspondence_accepts_its_layouts_but_rejects_independent_layouts() {
+    let moving = structure(&points());
+    let reference = structure(&points());
     let correspondence =
         AtomCorrespondence::from_same_layout(moving.shared_topology(), reference.shared_topology())
             .unwrap();
-    // Perception installs new snapshots that keep each layout.
-    moving.perceive().unwrap();
-    reference.perceive().unwrap();
     assert!(moving
         .topology()
         .shares_layout(correspondence.moving_topology()));

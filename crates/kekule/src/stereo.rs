@@ -11,13 +11,13 @@
 //! use kekule::stereo::{cip, StereoDescriptor};
 //!
 //! // L-alanine.
-//! let mut alanine = smiles::to_topology("C[C@H](N)C(=O)O")?;
+//! let alanine = smiles::to_topology("C[C@H](N)C(=O)O")?;
 //! assert_eq!(alanine.stereo_elements().count(), 1);
 //!
-//! alanine.perceive()?;
-//! cip::assign_cip_descriptors(&mut alanine, Default::default())?;
+//! let mut perception = kekule::perception::Perception::of(&alanine)?;
+//! cip::assign_cip_descriptors(&alanine, &mut perception, Default::default())?;
 //! let (center, _) = alanine.stereo_elements().next().unwrap();
-//! let cip_state = alanine.perception().cip().expect("assigned");
+//! let cip_state = perception.cip().expect("assigned");
 //! assert_eq!(cip_state.cip_descriptor(center), Some(StereoDescriptor::S));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
@@ -54,5 +54,6 @@ pub mod coordinates;
 pub mod cleanup {
     pub use crate::algorithms::{
         cleanup_stereo, detect_stereo_candidates, StereoCandidate, StereoCleanupReport,
+        StereoDetectionOptions,
     };
 }

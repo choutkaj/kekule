@@ -1,5 +1,6 @@
 use kekule::diagnostics::Countable;
 use kekule::diagnostics::LengthMismatch;
+use kekule::perception::{Perceived, Perception};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -193,9 +194,8 @@ fn solvated_systems_export_their_solvent_chains_through_every_writer() {
     assert_eq!(solvent, ["SOL1", "ION1", "ION2"]);
     // Solvent counts no implicit hydrogen, as PDB and mmCIF readers infer:
     // its counts are inferred, so valence perception gives them.
-    let mut perceived = structure.topology().clone();
-    perceived.perceive().unwrap();
-    let topology = &perceived;
+    let perception = Perception::of(structure.topology()).unwrap();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     for molecule in topology.molecules().skip(1) {
         for &atom in molecule.atoms() {
             assert_eq!(topology.implicit_hydrogens(atom), Some(0));

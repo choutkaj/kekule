@@ -99,7 +99,9 @@ pub(crate) fn stereo_standing(mol: &Topology, elements: &[StereoElementId]) -> V
 }
 
 /// [`stereo_standing`] within one molecule.
-fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
+fn molecule_standing(topology: &Topology, elements: &[StereoElementId]) -> Vec<Standing> {
+    let empty = Perception::empty(topology);
+    let mol = Perceived::unchecked(topology, &empty);
     let mut standing = elements
         .iter()
         .map(|&id| match mol.stereo_element(id) {
@@ -108,7 +110,7 @@ fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standi
             None => Standing::Undecided,
         })
         .collect::<Vec<_>>();
-    let Ok(perceived) = prepared(mol) else {
+    let Ok(perception) = prepared(topology) else {
         // Valence that cannot be perceived decides nothing, unless a focus
         // atom is the one outside its allowed valences.
         for (value, &id) in standing.iter_mut().zip(elements) {
@@ -123,7 +125,7 @@ fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standi
         }
         return standing;
     };
-    let perceived = perceived.as_ref();
+    let perceived = Perceived::unchecked(topology, &perception);
     let mut analyzed = Vec::new();
     for (index, &id) in elements.iter().enumerate() {
         if standing[index] != Standing::Stereogenic {
@@ -152,8 +154,8 @@ fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standi
         .filter_map(|(&id, value)| (*value == Standing::Unrepresentable).then_some(id))
         .collect::<Vec<_>>();
     let held;
-    let analyzed_mol = if unrepresentable.is_empty() {
-        perceived
+    let analyzed_mol: &Topology = if unrepresentable.is_empty() {
+        topology
     } else {
         let mut editor = perceived.edit();
         for &id in &unrepresentable {
@@ -165,9 +167,7 @@ fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standi
         held = editor.snapshot().0;
         &held
     };
-    let Ok(candidates) =
-        super::detect_stereo_candidates(analyzed_mol, StereoSearchOptions::default())
-    else {
+    let Ok(candidates) = super::detect_stereo_candidates(analyzed_mol, Default::default()) else {
         return standing;
     };
     // The analysis holds a stored axis's frame fixed, so each axis is
@@ -180,7 +180,10 @@ fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standi
         else {
             continue;
         };
-        let Some(candidate) = axis_candidate(analyzed_mol, stereo.axis) else {
+        // Removing stereo keeps atoms, bonds, and so the perception.
+        let Some(candidate) =
+            axis_candidate(Perceived::unchecked(analyzed_mol, &perception), stereo.axis)
+        else {
             continue;
         };
         let mut editor = analyzed_mol.edit();
@@ -189,8 +192,11 @@ fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standi
             .expect("a live stereo element");
         // Only stereo goes, so atom and bond IDs stay.
         let without = editor.snapshot().0;
-        match stereogenic_axis_candidates(&without, vec![candidate], StereoSearchOptions::default())
-        {
+        match stereogenic_axis_candidates(
+            Perceived::unchecked(&without, &perception),
+            vec![candidate],
+            StereoSearchOptions::default(),
+        ) {
             Ok(kept) if kept.is_empty() => {}
             // Kept, or beyond the analysis's bounds.
             _ => axes.push(stereo.axis),
@@ -231,7 +237,7 @@ fn molecule_standing(mol: &Topology, elements: &[StereoElementId]) -> Vec<Standi
 
 /// Whether the symmetry analysis classifies `element`: a tetrahedral element
 /// inside its model, a double-bond, an allene or an axis element.
-fn symmetry_classifies(mol: &Topology, element: &StereoElement) -> bool {
+fn symmetry_classifies(mol: Perceived<'_>, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             !unclassified_tetrahedral_geometry(mol, stereo.center)
@@ -246,7 +252,7 @@ fn symmetry_classifies(mol: &Topology, element: &StereoElement) -> bool {
 /// Whether a cumulated chain through `bond` is a cumulene candidate whose
 /// ends are `ends` and whose carriers include `carriers`.
 fn cumulene_eligible(
-    mol: &Topology,
+    mol: Perceived<'_>,
     bond: Option<BondIndex>,
     ends: [AtomIndex; 2],
     carriers: [StereoCarrier; 2],
@@ -281,7 +287,7 @@ fn cumulene_eligible(
     left_carriers.contains(&carriers[0]) && right_carriers.contains(&carriers[1])
 }
 
-fn locally_eligible(mol: &Topology, element: &StereoElement) -> bool {
+fn locally_eligible(mol: Perceived<'_>, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => match tetrahedral_carriers(mol, stereo.center) {
             Some(carriers) => {
@@ -289,7 +295,7 @@ fn locally_eligible(mol: &Topology, element: &StereoElement) -> bool {
                     && !has_repeated_terminal_ligands(mol, stereo.center, &carriers)
             }
             None => {
-                outside_tetrahedral_model(mol, stereo.center)
+                outside_tetrahedral_model(&mol, stereo.center)
                     && implicit_carriers_match(mol, element)
             }
         },
@@ -356,7 +362,7 @@ fn locally_eligible(mol: &Topology, element: &StereoElement) -> bool {
 /// Whether the center and both endpoints of `element` are in a valence
 /// state their element and charge allow, hydrogens included, or carry
 /// radical electrons.
-fn foci_within_valence(mol: &Topology, element: &StereoElement) -> bool {
+fn foci_within_valence(mol: Perceived<'_>, element: &StereoElement) -> bool {
     let within = |atom: AtomIndex| {
         let Some(value) = mol.atom(atom) else {
             return false;
@@ -396,7 +402,7 @@ fn outside_tetrahedral_model(mol: &Topology, center: AtomIndex) -> bool {
 /// Whether the implicit-hydrogen carriers of `element` match the implicit
 /// hydrogens of their atoms: as many carriers as hydrogens at a tetrahedral
 /// center, exactly one hydrogen behind a double-bond endpoint's carrier.
-fn implicit_carriers_match(mol: &Topology, element: &StereoElement) -> bool {
+fn implicit_carriers_match(mol: Perceived<'_>, element: &StereoElement) -> bool {
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
             let carried = stereo
@@ -466,7 +472,7 @@ pub(crate) fn traded_carrier(
 
 /// The implicit hydrogens of `atom`: installed, else its fixed count or the
 /// valence model's inference on the graph.
-fn implicit_hydrogens(mol: &Topology, atom: AtomIndex) -> Option<usize> {
+fn implicit_hydrogens(mol: Perceived<'_>, atom: AtomIndex) -> Option<usize> {
     mol.implicit_hydrogens(atom).or_else(|| {
         let value = mol.atom(atom)?;
         Some(match value.hydrogens {

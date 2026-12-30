@@ -1,4 +1,4 @@
-use crate::failure::{Capitalized, LimitExceeded, Resource};
+use crate::failure::{Capitalized, LimitExceeded, Resource, TopologyMismatch};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
@@ -6,7 +6,6 @@ use crate::molecule::{
     AlleneStereo, Atom, BondOrder, DoubleBondStereo, Element, Graph, ImplicitHydrogens, Perception,
     SlotLiveness, StereoCarrier, StereoElementId, StereoElementKind,
 };
-use crate::topology::implicit_hydrogen_count;
 use crate::topology::TopologyProperties;
 use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditError, TopologyEditor};
 
@@ -292,9 +291,11 @@ impl RemoveHydrogensReport {
 #[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum HydrogenTransformError {
-    /// Inferred hydrogen counts are needed but valence perception is not
-    /// current.
+    /// Inferred hydrogen counts are needed but the perception has no
+    /// valence.
     MissingValencePerception,
+    /// The perception was computed for a topology of another layout.
+    TopologyMismatch(TopologyMismatch),
     /// The transform would add more hydrogens than
     /// [`AddHydrogensOptions::max_added_hydrogens`] allows.
     LimitExceeded(LimitExceeded),
@@ -329,6 +330,7 @@ impl fmt::Display for HydrogenTransformError {
             Self::MissingValencePerception => {
                 f.write_str("Hydrogen counts are not perceived. Perceive valence first.")
             }
+            Self::TopologyMismatch(mismatch) => mismatch.fmt(f),
             Self::LimitExceeded(limit) => {
                 write!(f, "Adding hydrogens exceeded its {}.", limit.describe())
             }
@@ -369,31 +371,53 @@ impl From<TopologyEditError> for HydrogenTransformError {
 impl Topology {
     /// Convert resolved implicit hydrogens into explicit graph atoms under the
     /// count and growth policy of `options`. Each added hydrogen joins its
-    /// parent's residue. Fixed counts require no perception; inference-enabled
-    /// counts must be perceived first. Success invalidates perception but
-    /// preserves composition.
+    /// parent's residue. Fixed counts require no perception; inferred counts
+    /// are read from `perception`'s valence. Success preserves composition
+    /// and mints a new layout, so `perception` no longer fits.
+    ///
+    /// # Errors
+    ///
+    /// [`HydrogenTransformError::TopologyMismatch`] when `perception` was
+    /// computed for another topology layout, and the other
+    /// [`HydrogenTransformError`] cases.
     pub fn add_hydrogens(
         &mut self,
+        perception: &Perception,
         options: AddHydrogensOptions,
     ) -> Result<AddHydrogensReport, HydrogenTransformError> {
-        add_hydrogens_to_molecule(self, options)
+        add_hydrogens_to_molecule(self, perception, options)
     }
 
     /// Collapse ordinary graph hydrogens and report retained protected atoms.
-    /// Parents that permit inference require an installed hydrogen count; fixed
-    /// declarations need no perception. A topology with nothing removable is
+    /// Parents that permit inference read their count from `perception`'s
+    /// valence; fixed declarations need no perception. A topology with nothing removable is
     /// unchanged. The result has dense indices, so atoms after a removed
     /// hydrogen are renumbered; [`RemoveHydrogensReport::edit_map`] translates
     /// the input indices.
-    pub fn remove_hydrogens(&mut self) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
-        remove_hydrogens_from_molecule(self)
+    ///
+    /// # Errors
+    ///
+    /// [`HydrogenTransformError::TopologyMismatch`] when `perception` was
+    /// computed for another topology layout, and the other
+    /// [`HydrogenTransformError`] cases.
+    pub fn remove_hydrogens(
+        &mut self,
+        perception: &Perception,
+    ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
+        remove_hydrogens_keeping(self, perception, &BTreeSet::new())
     }
 }
 
 fn add_hydrogens_to_molecule(
     molecule: &mut Topology,
+    perception: &Perception,
     options: AddHydrogensOptions,
 ) -> Result<AddHydrogensReport, HydrogenTransformError> {
+    if !perception.fits(molecule) {
+        return Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception,
+        ));
+    }
     let plan = molecule
         .atoms()
         .map(|(parent, atom)| {
@@ -403,8 +427,8 @@ fn add_hydrogens_to_molecule(
                     (0, AddedHydrogenOrigin::Inferred)
                 }
                 ImplicitHydrogens::Inferred => (
-                    molecule
-                        .implicit_hydrogens(parent)
+                    perception
+                        .implicit_hydrogens(molecule, parent)
                         .ok_or(HydrogenTransformError::MissingValencePerception)?,
                     AddedHydrogenOrigin::Inferred,
                 ),
@@ -457,18 +481,18 @@ fn add_hydrogens_to_molecule(
     Ok(report)
 }
 
-fn remove_hydrogens_from_molecule(
-    molecule: &mut Topology,
-) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
-    remove_hydrogens_keeping(molecule, &BTreeSet::new())
-}
-
-/// Removes hydrogens as [`remove_hydrogens_from_molecule`] does, but retains
+/// Removes hydrogens as [`Topology::remove_hydrogens`] does, but retains
 /// those in `keep` (reported as [`RetainedHydrogenReason::UnsupportedStereoRole`]).
 pub(crate) fn remove_hydrogens_keeping(
     molecule: &mut Topology,
+    perception: &Perception,
     keep: &BTreeSet<AtomIndex>,
 ) -> Result<RemoveHydrogensReport, HydrogenTransformError> {
+    if !perception.fits(molecule) {
+        return Err(HydrogenTransformError::TopologyMismatch(
+            TopologyMismatch::Perception,
+        ));
+    }
     let mut report = RemoveHydrogensReport {
         removed: Vec::new(),
         retained: Vec::new(),
@@ -506,7 +530,7 @@ pub(crate) fn remove_hydrogens_keeping(
     for (hydrogen, parent, _) in &candidates {
         let stereo_is_collapsible = stereo_hydrogen_is_collapsible(
             molecule.graph(),
-            molecule.perception(),
+            &|atom| perception.implicit_hydrogens(molecule, atom),
             *hydrogen,
             *parent,
             &candidate_ids,
@@ -535,8 +559,8 @@ pub(crate) fn remove_hydrogens_keeping(
 
     let mut expected_totals = BTreeMap::<AtomIndex, usize>::new();
     for (parent, hydrogens) in &by_parent {
-        let implicit = molecule
-            .implicit_hydrogens(*parent)
+        let implicit = perception
+            .implicit_hydrogens(molecule, *parent)
             .ok_or(HydrogenTransformError::MissingValencePerception)?;
         expected_totals.insert(*parent, implicit + hydrogens.len());
     }
@@ -546,8 +570,7 @@ pub(crate) fn remove_hydrogens_keeping(
         molecule.atom(*parent).is_some_and(|atom| {
             atom.element.symbol() == "N"
                 && atom.formal_charge == 0
-                && molecule
-                    .perception()
+                && perception
                     .aromaticity()
                     .map(|aromaticity| aromaticity.atom_is_aromatic(*parent))
                     == Some(true)
@@ -784,7 +807,7 @@ pub(crate) fn removable_hydrogen<L: SlotLiveness>(
 
 pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
     molecule: &Graph<L>,
-    perception: &Perception,
+    implicit: &dyn Fn(AtomIndex) -> Option<usize>,
     hydrogen: AtomIndex,
     parent: AtomIndex,
     candidates: &BTreeSet<AtomIndex>,
@@ -839,13 +862,13 @@ pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
                 (true, false) => {
                     *left_end == parent
                         && collapses_to_sole_implicit_hydrogen(
-                            molecule, perception, hydrogen, parent, candidates,
+                            molecule, implicit, hydrogen, parent, candidates,
                         )
                 }
                 (false, true) => {
                     *right_end == parent
                         && collapses_to_sole_implicit_hydrogen(
-                            molecule, perception, hydrogen, parent, candidates,
+                            molecule, implicit, hydrogen, parent, candidates,
                         )
                 }
                 (true, true) => false,
@@ -865,17 +888,15 @@ pub(crate) fn stereo_hydrogen_is_collapsible<L: SlotLiveness>(
 /// unknown count is rejected afterwards as missing valence perception.
 fn collapses_to_sole_implicit_hydrogen<L: SlotLiveness>(
     molecule: &Graph<L>,
-    perception: &Perception,
+    implicit: &dyn Fn(AtomIndex) -> Option<usize>,
     hydrogen: AtomIndex,
     parent: AtomIndex,
     candidates: &BTreeSet<AtomIndex>,
 ) -> bool {
-    matches!(
-        implicit_hydrogen_count(molecule, perception, parent),
-        None | Some(0)
-    ) && molecule.neighbors(parent).is_some_and(|mut neighbors| {
-        neighbors.all(|neighbor| neighbor == hydrogen || !candidates.contains(&neighbor))
-    })
+    matches!(implicit(parent), None | Some(0))
+        && molecule.neighbors(parent).is_some_and(|mut neighbors| {
+            neighbors.all(|neighbor| neighbor == hydrogen || !candidates.contains(&neighbor))
+        })
 }
 
 pub(crate) fn stereo_hydrogen_bindings<L: SlotLiveness>(

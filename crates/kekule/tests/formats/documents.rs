@@ -1,12 +1,11 @@
-use crate::support::hierarchy_record;
 use kekule::diagnostics::{
     DiagnosticKind, Format, FormatStage, SourceLocation, UnsupportedContent,
 };
 use kekule::math::Point3;
+use kekule::molecule::Element;
 use kekule::properties::PropertyKey;
 use kekule::topology::{AtomIndex, Molecule, Topology};
 use kekule::units::Length;
-use kekule::{molecule::Element, perception::Perception};
 use kekule::{molfile, sdf, smiles};
 
 const DISCONNECTED_MOLFILE: &str = "salt-like\nkekule\n\n  2  0  0  0  0  0            999 V2000\n    1.2500    2.5000    3.7500 Na  0  3  0  0  0  0  0  0  0  0  0  0\n   -4.0000    5.5000   -6.2500 Cl  0  5  0  0  0  0  0  0  0  0  0  0\nM  END\n";
@@ -83,39 +82,6 @@ fn empty_molfile_interprets_to_an_empty_topology() {
     assert_empty(record.topology());
 }
 
-#[test]
-fn sdf_structure_can_install_perception_without_losing_source_order_or_geometry() {
-    let text = format!("{INTERLEAVED_COMPONENT_MOLFILE}$$$$\n");
-    let document = sdf::parse_str(&text, Default::default()).unwrap();
-    let mut structure = document.records()[0]
-        .interpret(Default::default())
-        .unwrap()
-        .into_structure();
-    let original = structure.clone();
-    let positions_ptr = structure.positions().values().as_ptr();
-    assert_eq!(structure.topology().perception(), &Perception::default());
-
-    structure.perceive().unwrap();
-
-    assert!(structure.topology().shares_layout(original.topology()));
-    assert_eq!(
-        structure.topology().atom_ids().collect::<Vec<_>>(),
-        original.topology().atom_ids().collect::<Vec<_>>()
-    );
-    assert_eq!(
-        hierarchy_record(structure.topology()),
-        hierarchy_record(original.topology())
-    );
-    assert_eq!(structure.positions(), original.positions());
-    assert_eq!(structure.positions().values().as_ptr(), positions_ptr);
-    let mut expected = original.topology().clone();
-    expected.perceive().unwrap();
-    assert_eq!(structure.topology(), original.topology());
-    assert_eq!(structure.topology().perception(), expected.perception());
-    assert_eq!(original.topology().perception(), &Perception::default());
-}
-
-/// The element of a one-atom molecule.
 fn element(molecule: Molecule<'_>) -> Element {
     let [atom] = molecule.atoms() else {
         panic!("one-atom molecule");
@@ -154,7 +120,6 @@ fn parsed_smiles_document_converts_components_in_source_order() {
     assert!(topology
         .molecules()
         .all(|molecule| molecule.atom_count() == 1));
-    assert_eq!(topology.perception(), &Perception::default());
 }
 
 #[test]
@@ -212,7 +177,6 @@ fn molfile_document_structure_retains_published_component_geometry() {
     );
     assert_eq!(element(molecule(structure.topology(), 0)).symbol(), "Na");
     assert_eq!(element(molecule(structure.topology(), 1)).symbol(), "Cl");
-    assert_eq!(structure.topology().perception(), &Perception::default());
     let chain = structure
         .topology()
         .chains()
@@ -365,14 +329,6 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         second_structure.positions().values(),
         &[Point3::new(0.9, 0.8, 0.7)],
     );
-    assert!([
-        first_topology.as_ref(),
-        second_topology.as_ref(),
-        first_structure.topology(),
-        second_structure.topology()
-    ]
-    .into_iter()
-    .all(|topology| topology.perception() == &Perception::default()));
 
     let interpretations = document
         .records()
@@ -485,10 +441,6 @@ fn smiles_default_options_and_topology_projection_are_consistent() {
         .interpret(Default::default())
         .expect("document interprets");
     assert_eq!(interpretation.topology().molecule_count(), 2);
-    assert_eq!(
-        interpretation.topology().perception(),
-        &kekule::perception::Perception::default()
-    );
 
     let topology = interpretation.into_topology();
     assert_eq!(topology.molecule_count(), 2);

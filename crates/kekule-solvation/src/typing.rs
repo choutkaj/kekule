@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use kekule::molecule::BondOrder;
-use kekule::topology::Topology;
+use kekule::perception::Perceived;
 
 const HYDROGEN: u8 = 1;
 const CARBON: u8 = 6;
@@ -49,7 +49,7 @@ impl Atom {
 
 /// The atom type of every atom of `molecule`, by atom index. `molecule` has its
 /// aromaticity perceived in the MDL model and no implicit hydrogens.
-pub(crate) fn atom_types(molecule: &Topology) -> Vec<Arc<str>> {
+pub(crate) fn atom_types(molecule: Perceived<'_>) -> Vec<Arc<str>> {
     let graph = Graph::new(molecule);
     (0..graph.0.len())
         .map(|i| graph.atom_type(i).into())
@@ -61,7 +61,7 @@ pub(crate) fn atom_types(molecule: &Topology) -> Vec<Arc<str>> {
 struct Graph(Vec<Atom>);
 
 impl Graph {
-    fn new(molecule: &Topology) -> Self {
+    fn new(molecule: Perceived<'_>) -> Self {
         let aromaticity = molecule.perception().aromaticity();
         let mut atoms: Vec<Atom> = molecule
             .atoms()

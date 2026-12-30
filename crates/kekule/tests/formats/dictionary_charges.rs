@@ -3,6 +3,7 @@
 use kekule::components::DictionaryCharges;
 use kekule::diagnostics::Issue;
 use kekule::formats::StructureInterpretation;
+use kekule::perception::{Perceived, Perception};
 use kekule::{mmcif, pdb};
 
 /// The atoms of TRS (tris, the buffer) with the dictionary's ideal
@@ -215,9 +216,9 @@ fn unbundled_charged_components_without_hydrogens_take_their_dictionary_charges(
     for issue in &issues {
         assert!(issue.to_string().ends_with('.'), "{issue}");
     }
-    let mut perceived = result.structure().clone();
-    perceived.perceive().unwrap();
-    let topology = perceived.topology();
+    let structure = result.structure();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     let (nitrogen, atom) = topology
         .atoms()
         .find(|(_, atom)| atom.element().atomic_number() == 7)
@@ -251,9 +252,9 @@ fn hydrogens_decide_the_charges_of_the_atoms_they_bond() {
         applied(&result),
         [("TRS".to_owned(), named(&[("N", 1)]), Vec::new())]
     );
-    let mut perceived = result.structure().clone();
-    perceived.perceive().unwrap();
-    let topology = perceived.topology();
+    let structure = result.structure();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let topology = Perceived::new(structure.topology(), &perception).unwrap();
     let nitrogens = topology
         .atoms()
         .filter(|(_, atom)| atom.element().atomic_number() == 7)
@@ -384,8 +385,7 @@ fn neutral_acid_hydroxyls_of_dictionary_charged_residues_take_their_ph_7_state()
             == "1 residue has no hydrogens on heteroatoms. It takes its assumed protonation: \
             \"BET\" (1). Acid groups take their state at pH 7, and residues of polymer templates \
             their usual one. Other ligands take nothing else."));
-    let mut perceived = stated.structure().clone();
-    perceived.perceive().unwrap();
+    Perception::of(stated.structure().topology()).unwrap();
     let inferred = read(false);
     assert_eq!(charge(&inferred, "BET", "N"), 1);
     assert_eq!(charge(&inferred, "BET", "OXT"), 0);

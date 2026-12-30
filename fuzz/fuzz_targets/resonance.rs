@@ -1,6 +1,7 @@
 #![no_main]
 
-use kekule::{perception::resonance::*, smiles};
+use kekule::perception::{resonance::*, Perceived, Perception};
+use kekule::smiles;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -12,20 +13,24 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let mask = data.iter().fold(0u8, |sum, b| sum.wrapping_add(*b)) & 31;
-    for (mut mol, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
-        if mol.atom_count() > 32 || mol.bond_count() > 48 || mol.perceive().is_err() {
+    for (mol, _) in topology.molecules().map(|molecule| molecule.to_topology()) {
+        if mol.atom_count() > 32 || mol.bond_count() > 48 {
             continue;
         }
+        let Ok(mut perception) = Perception::of(&mol) else {
+            continue;
+        };
         let source = mol.clone();
-        let before = mol.perception().clone();
-        perceive_resonance(&mut mol, ResonanceModel::ChargeMoves)
+        let before = perception.clone();
+        perceive_resonance(&mol, &mut perception)
             .expect("default perception supplies aromaticity and hydrogens");
-        assert_eq!(mol.perception(), &before);
+        assert_eq!(perception, before);
         let options = ResonanceOptions::default()
             .with_flags(ResonanceFlags::from_bits(mask).unwrap())
             .with_max_structures(16)
             .with_max_total_work(10_000);
-        if let Ok(forms) = enumerate_resonance(&mol, options) {
+        let perceived = Perceived::new(&mol, &perception).expect("its own perception");
+        if let Ok(forms) = enumerate_resonance(perceived, options) {
             for i in 0..forms.contributors().len() {
                 let form = forms
                     .to_topology(i)
@@ -38,10 +43,9 @@ fuzz_target!(|data: &[u8]| {
                     form.bond_ids().collect::<Vec<_>>(),
                     source.bond_ids().collect::<Vec<_>>()
                 );
-                assert!(form.perception().conjugation().is_none());
             }
         }
         assert_eq!(mol, source);
-        assert_eq!(mol.perception(), &before);
+        assert_eq!(perception, before);
     }
 });

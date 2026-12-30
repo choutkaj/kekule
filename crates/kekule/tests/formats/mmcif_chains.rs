@@ -7,6 +7,7 @@ use kekule::math::Point3;
 use kekule::mmcif::{self, MmcifBlockSource, MmcifEntityClassifications, MmcifWriteOptions};
 use kekule::molecule::{Atom, BondOrder, Element};
 use kekule::pdb;
+use kekule::perception::Perception;
 use kekule::provenance::EntityKind;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{
@@ -748,9 +749,11 @@ fn polymer_sequences(text: &str) -> Vec<Vec<String>> {
 }
 
 /// The formal charge and hydrogens of each atom of residues 1001 and 1002,
-/// by residue and atom name.
+/// by residue and atom name, without perception: inferred hydrogen counts
+/// are unknown.
 fn dipeptide_chemistry(structure: &Structure) -> Vec<(String, String, i8, Option<usize>)> {
     let topology = structure.topology();
+    let perception = Perception::empty(topology);
     let mut atoms = topology
         .atoms()
         .filter_map(|(index, atom)| {
@@ -760,7 +763,7 @@ fn dipeptide_chemistry(structure: &Structure) -> Vec<(String, String, i8, Option
                     residue.to_owned(),
                     topology.label_atom_name(index).unwrap().to_owned(),
                     atom.formal_charge(),
-                    topology.total_hydrogens(index),
+                    perception.total_hydrogens(topology, index),
                 )
             })
         })

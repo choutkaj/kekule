@@ -184,14 +184,10 @@ impl Landing {
 }
 
 // Focused synthetic regression: three copies of one stereochemical molecule
-// in one residue that crosses molecular boundaries, perceived, with
-// annotations in every supported domain.
+// in one residue that crosses molecular boundaries, with annotations in every
+// supported domain.
 fn annotated(conflict: Option<&str>) -> Structure {
-    let mut molecule = kekule::smiles::to_topology("N[C@@H](C)C(=O)O").unwrap();
-    molecule.perceive().unwrap();
-    kekule::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    assert!(molecule.perception().valence().is_some());
-    assert!(molecule.perception().cip().is_some());
+    let molecule = kekule::smiles::to_topology("N[C@@H](C)C(=O)O").unwrap();
     assert!(molecule.stereo_elements().count() > 0);
     let mut editor = TopologyEditor::new();
     let copies = (0..3)
@@ -217,8 +213,6 @@ fn annotated(conflict: Option<&str>) -> Structure {
         }
     }
     let (mut topology, _) = editor.finish().unwrap();
-    topology.perceive().unwrap();
-    kekule::stereo::cip::assign_cip_descriptors(&mut topology, Default::default()).unwrap();
     assert_eq!(topology.molecule_count(), 3);
     let atom_count = molecule.atom_count() * 3;
     let bond_count = molecule.bond_count() * 3;
@@ -402,9 +396,6 @@ fn complete_import_preserves_every_topology_scope_and_shares_unique_molecules() 
         source.topology().properties().owner()
     );
     assert_eq!(target.properties().owner(), source.properties().owner());
-    // Appending changes chemistry, so perception is dropped and not copied.
-    assert!(target.topology().perception().valence().is_none());
-    assert!(target.topology().perception().cip().is_none());
     assert_import(&source, &target, &landings[0]);
     assert_import(&source, &target, &landings[1]);
     // The destination's own atoms keep their rows in every table.
@@ -761,7 +752,6 @@ fn editing_one_appended_molecule_leaves_the_others() {
         result.topology().atom(source_atom).unwrap().formal_charge(),
         1
     );
-    assert!(result.topology().perception().valence().is_none());
     // No membership change: molecules keep their input order.
     for (before, after) in source
         .topology()

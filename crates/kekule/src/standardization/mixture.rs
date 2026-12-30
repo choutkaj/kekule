@@ -1,4 +1,5 @@
 //! The components of a record while the steps change them, and the result.
+use crate::molecule::{Perceived, Perception};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::charges::{neutralize, reionize};
@@ -15,8 +16,8 @@ use crate::bond_orders::hydrogen_declaration;
 use crate::io::smiles::{self, SmilesWriteOptions};
 use crate::molecule::valence_model::explicit_valence;
 use crate::molecule::{
-    AromaticityModel, Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementId,
-    StereoElementKind, StereoFocus, ValenceModel, ValenceValidation,
+    Atom, BondOrder, Element, ImplicitHydrogens, StereoElement, StereoElementId, StereoElementKind,
+    StereoFocus, ValenceValidation,
 };
 use crate::query::QueryGraph;
 use crate::substructure::{PreparedTarget, SubstructureMatchOptions};
@@ -164,10 +165,8 @@ pub fn standardize(
     let mut editor = TopologyEditor::new();
     let mut source_atoms = Vec::new();
     for part in mixture.parts {
-        let mut molecule = part.molecule;
-        molecule.clear_perception();
         editor
-            .append(&molecule)
+            .append(&part.molecule)
             .map_err(|error| StandardizationError::Publication {
                 molecule: part.source,
                 source: Box::new(error),
@@ -193,6 +192,7 @@ pub(super) struct Part {
     /// The index of the input molecule it was made from.
     pub(super) source: usize,
     pub(super) molecule: Topology,
+    perception: Perception,
     /// The input atom of each atom, by atom index; `None` is an added
     /// hydrogen atom.
     atom_map: Vec<Option<AtomIndex>>,
@@ -212,12 +212,13 @@ impl Mixture {
         let parts = topology
             .molecules()
             .map(|source| {
-                let (mut molecule, _) = source.to_topology();
-                perceive(&mut molecule, source.index())?;
+                let (molecule, _) = source.to_topology();
+                let perception = perceive(&molecule, source.index())?;
                 Ok(Part {
                     source: source.index(),
                     atom_map: source.atoms().iter().copied().map(Some).collect(),
                     molecule,
+                    perception,
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -309,6 +310,11 @@ pub(super) struct Edited {
 }
 
 impl Part {
+    /// The molecule with its perception.
+    pub(super) fn perceived(&self) -> Perceived<'_> {
+        Perceived::unchecked(&self.molecule, &self.perception)
+    }
+
     fn input_atom(&self, atom: AtomIndex) -> AtomIndex {
         self.atom_map[atom.index()].expect("steps name atoms of the input")
     }
@@ -326,7 +332,7 @@ impl Part {
     }
 
     pub(super) fn hydrogens(&self, atom: AtomIndex) -> usize {
-        (self.molecule.total_hydrogens(atom)).expect("valence is perceived")
+        (self.perceived().total_hydrogens(atom)).expect("valence is perceived")
     }
 
     /// Whether an atom is a hydrogen bonded to a heavy atom.
@@ -340,11 +346,14 @@ impl Part {
     /// `None` for a molecule SMILES cannot state.
     pub(super) fn canonical_smiles(&self) -> Option<String> {
         let mut plain = self.molecule.clone();
-        remove_hydrogens_keeping(&mut plain, &BTreeSet::new()).ok()?;
-        perceive(&mut plain, self.source).ok()?;
-        smiles::write(&plain, SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .ok()
+        remove_hydrogens_keeping(&mut plain, &self.perception, &BTreeSet::new()).ok()?;
+        let perception = perceive(&plain, self.source).ok()?;
+        smiles::write(
+            Perceived::unchecked(&plain, &perception),
+            SmilesWriteOptions::canonical(),
+        )
+        .map(|(text, _)| text)
+        .ok()
     }
 
     /// The canonical rank of every atom, by index. A hydrogen atom that
@@ -352,11 +361,11 @@ impl Part {
     fn ranks(&self) -> Vec<u32> {
         let mut plain = self.molecule.clone();
         let mut ranks = vec![0; self.molecule.atom_count()];
-        let removal = remove_hydrogens_keeping(&mut plain, &BTreeSet::new());
-        if perceive(&mut plain, self.source).is_err() {
+        let removal = remove_hydrogens_keeping(&mut plain, &self.perception, &BTreeSet::new());
+        let Ok(perception) = perceive(&plain, self.source) else {
             return ranks;
-        }
-        let ranking = canonical_atom_ranking(&plain);
+        };
+        let ranking = canonical_atom_ranking(Perceived::unchecked(&plain, &perception));
         for (atom, rank) in ranks.iter_mut().enumerate() {
             let id = AtomIndex::new(atom as u32);
             let kept = match &removal {
@@ -375,7 +384,7 @@ impl Part {
         query: &QueryGraph,
         unique: bool,
     ) -> Result<Vec<Vec<AtomIndex>>, StandardizationError> {
-        PreparedTarget::new(&self.molecule)
+        PreparedTarget::new(self.perceived())
             .all(
                 query,
                 SubstructureMatchOptions::default().with_uniquify(unique),
@@ -390,7 +399,7 @@ impl Part {
     /// The part after an edit, or `None` when its aromatic bonds have no
     /// Kekulé form then.
     pub(super) fn edited(&self, edit: &Edit) -> Result<Option<Edited>, StandardizationError> {
-        let molecule = &self.molecule;
+        let molecule = self.perceived();
         let mut hydrogens = molecule
             .atom_ids()
             .map(|atom| {
@@ -410,7 +419,6 @@ impl Part {
         let mut editor = molecule.edit();
         // The edit states every hydrogen count itself.
         editor.set_settles(false);
-        editor.clear_perception();
         for &(atom, charge) in &edit.charges {
             touched.insert(atom);
             (editor.atom_mut(atom).expect("live atom")).set_formal_charge(charge);
@@ -424,7 +432,7 @@ impl Part {
             editor.set_bond_order(bond, order).expect("live bond");
         }
         if edit.kekulize {
-            let aromatic = molecule.perception().aromaticity().expect("perceived");
+            let aromatic = self.perception.aromaticity().expect("perceived");
             let bonds = (aromatic.bonds())
                 .filter(|bond| edit.orders.iter().all(|(set, _)| set != bond))
                 .collect::<BTreeSet<_>>();
@@ -482,7 +490,7 @@ impl Part {
             (editor.atom_mut(atom).expect("live atom")).set_hydrogens(declared);
         }
 
-        let (mut edited, map) =
+        let (edited, map) =
             editor
                 .publish()
                 .map_err(|error| StandardizationError::Publication {
@@ -490,9 +498,9 @@ impl Part {
                     source: Box::new(error),
                 })?;
         let cleared = (molecule.stereo_elements())
-            .filter(|(id, _)| !survives(molecule, &map, &edited, *id))
+            .filter(|(id, _)| !survives(&molecule, &map, &edited, *id))
             .map(|(_, element)| StandardizationChange::StereoCleared {
-                atoms: self.input_atoms(&focus(molecule, element)),
+                atoms: self.input_atoms(&focus(&molecule, element)),
             })
             .collect();
         let mut atom_map = vec![None; edited.atom_count()];
@@ -501,11 +509,12 @@ impl Part {
                 atom_map[published.index()] = *input;
             }
         }
-        perceive(&mut edited, self.source)?;
+        let perception = perceive(&edited, self.source)?;
         Ok(Some(Edited {
             part: Self {
                 source: self.source,
                 molecule: edited,
+                perception,
                 atom_map,
             },
             cleared,
@@ -545,17 +554,21 @@ fn focus(molecule: &Topology, element: &StereoElement) -> Vec<AtomIndex> {
 
 /// Installs what the rules match on. Valence is not judged: some rules repair
 /// atoms outside their valences.
-fn perceive(molecule: &mut Topology, source: usize) -> Result<(), StandardizationError> {
-    let steps = |molecule: &mut Topology| {
-        molecule.clear_perception();
-        let permissive = ValenceOptions::default().with_validation(ValenceValidation::Permissive);
-        perceive_valence(molecule, ValenceModel::RdkitLike, permissive)?;
+fn perceive(molecule: &Topology, source: usize) -> Result<Perception, StandardizationError> {
+    let steps = || {
+        let mut perception = Perception::empty(molecule);
+        let permissive = ValenceOptions {
+            validation: ValenceValidation::Permissive,
+            ..ValenceOptions::default()
+        };
+        perceive_valence(molecule, &mut perception, permissive)?;
         let rings = RingPerceptionOptions::for_molecule(molecule);
-        perceive_rings(molecule, rings)?;
+        perceive_rings(molecule, &mut perception, rings)?;
         let aromaticity = AromaticityOptions::for_molecule(molecule);
-        perceive_aromaticity(molecule, AromaticityModel::RdkitLike, aromaticity)
+        perceive_aromaticity(molecule, &mut perception, aromaticity)?;
+        Ok(perception)
     };
-    steps(molecule).map_err(|error| StandardizationError::Perception {
+    steps().map_err(|error| StandardizationError::Perception {
         molecule: source,
         source: Box::new(error),
     })

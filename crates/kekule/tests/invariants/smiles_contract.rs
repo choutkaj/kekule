@@ -1,15 +1,16 @@
 use crate::contract;
 
+use kekule::perception::{Perceived, Perception};
 use kekule::{smiles, topology::Topology};
 
-fn molecule(input: &str) -> Topology {
-    let mut result = smiles::parse_str(input, Default::default())
+fn molecule(input: &str) -> (Topology, Perception) {
+    let result = smiles::parse_str(input, Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
         .into_topology();
-    result.perceive().unwrap();
-    result
+    let perception = Perception::of(&result).unwrap();
+    (result, perception)
 }
 
 #[test]
@@ -29,7 +30,9 @@ fn fuzz_contract_covers_supported_writers_and_projections() {
         "F[C@H](Cl)[C@@H](Br)I |o1:1,3|",
         "F[C@H](Cl)Br |r|",
     ] {
-        assert!(contract::check_molecule(&molecule(input)) >= 2, "{input}");
+        let (molecule, perception) = molecule(input);
+        let source = Perceived::new(&molecule, &perception).unwrap();
+        assert!(contract::check_molecule(source) >= 2, "{input}");
     }
 }
 
@@ -44,13 +47,14 @@ fn fuzz_contract_detects_invalid_output_composition_connectivity_and_stereo_loss
         ("F/C=C/Cl", "FC=CCl"),
         ("F[C@H](Cl)[C@@H](Br)I |&1:1,3|", "F[C@H](Cl)[C@@H](Br)I"),
     ] {
-        let original = molecule(source);
-        let canonical = smiles::write(&original, smiles::SmilesWriteOptions::canonical())
+        let (original, perception) = molecule(source);
+        let original = Perceived::new(&original, &perception).unwrap();
+        let canonical = smiles::write(original, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap();
         assert!(
             std::panic::catch_unwind(|| contract::assert_output(
-                &original,
+                original,
                 bad_output,
                 Some(&canonical)
             ))

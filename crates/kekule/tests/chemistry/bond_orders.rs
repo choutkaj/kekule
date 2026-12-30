@@ -10,6 +10,7 @@ use kekule::formats::StructureInterpretOptions;
 use kekule::math::Point3;
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
 use kekule::pdb;
+use kekule::perception::Perception;
 use kekule::structure::Structure;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
@@ -202,8 +203,7 @@ fn assignment_is_deterministic_and_every_assigned_atom_has_a_valence() {
             assert_eq!(assignment.unresolved_atoms().count(), 0, "{}", case.name);
             assert!(assignment.penalty().is_finite(), "{}", case.name);
             // The valence model accepts what was assigned.
-            let mut structure = structure;
-            structure.perceive().unwrap_or_else(|error| {
+            Perception::of(structure.topology()).unwrap_or_else(|error| {
                 panic!("{}: {error}", case.name);
             });
         }
@@ -921,11 +921,11 @@ fn hydrogens_of(source: &str) -> usize {
     source
         .split('.')
         .map(|part| {
-            let mut molecule = read_smiles(part).unwrap();
-            molecule.perceive().unwrap();
+            let molecule = read_smiles(part).unwrap();
+            let perception = Perception::of(&molecule).unwrap();
             molecule
                 .atoms()
-                .map(|(id, _)| molecule.implicit_hydrogens(id).unwrap())
+                .map(|(id, _)| perception.implicit_hydrogens(&molecule, id).unwrap())
                 .sum::<usize>()
         })
         .sum()

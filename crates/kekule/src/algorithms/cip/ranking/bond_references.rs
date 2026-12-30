@@ -6,7 +6,7 @@ use crate::molecule::UnknownHydrogenCount;
 /// The caller supplies a live bond. Missing coordinate-bearing neighbors are
 /// normal absence; implicit hydrogens and phantom atoms are never references.
 pub(crate) fn bond_reference_atoms(
-    mol: &Topology,
+    mol: Perceived<'_>,
     bond: BondIndex,
     options: CipAssignmentOptions,
 ) -> RankingResult<Option<[AtomIndex; 4]>> {
@@ -68,7 +68,7 @@ pub(crate) fn bond_reference_atoms(
 }
 
 fn reference(
-    mol: &Topology,
+    mol: Perceived<'_>,
     root: AtomIndex,
     candidates: &[AtomIndex],
     options: CipAssignmentOptions,
@@ -104,7 +104,7 @@ fn reference(
         );
         // Descriptor assignment can deliberately leave an occurrence unlabelled.
         // Such incomplete stereochemical ranking must not become an ID tie.
-        if collect_auxiliary_occurrences_from_molecule(mol, &descriptors, &graph)
+        if collect_auxiliary_occurrences_from_molecule(&mol, &descriptors, &graph)
             .iter()
             .any(|occurrence| {
                 occurrence.distance > 0

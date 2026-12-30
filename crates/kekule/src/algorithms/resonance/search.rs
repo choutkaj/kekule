@@ -3,6 +3,7 @@
 use super::*;
 use crate::failure::{LimitExceeded, Resource};
 use crate::molecule::valence_model::{explicit_valence, rdkit_outer_electrons};
+use crate::molecule::Perceived;
 use std::collections::VecDeque;
 
 pub(super) struct Work {
@@ -525,7 +526,7 @@ fn enumerate_group(
 }
 
 fn prepare(
-    mol: &Topology,
+    mol: Perceived<'_>,
     group: &ResonanceGroup,
     orders: &BTreeMap<BondIndex, BondOrder>,
     charge: i32,
@@ -647,7 +648,7 @@ fn prepare(
 }
 
 pub(super) fn enumerate(
-    mol: &Topology,
+    mol: Perceived<'_>,
     groups: &[ResonanceGroup],
     options: ResonanceOptions,
 ) -> Result<Vec<ResonanceContributor>, PerceptionError> {

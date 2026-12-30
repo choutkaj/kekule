@@ -1,6 +1,7 @@
 //! Canonical SMILES of one connected molecule: hydrogen and aromaticity
 //! projection, canonical labeling, and traversal in label order.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::{HydrogenTransformError, RemoveHydrogensReport};
@@ -29,14 +30,14 @@ const MAX_CANONICAL_GRAPH_SLOTS: usize = 2_000_000;
 
 #[cfg(test)]
 fn write_canonical_smiles_with_limits(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     max_input_complexity: usize,
     max_graph_slots: usize,
 ) -> Result<String, FormatError> {
     write_canonical_emission_with_limits(molecule, max_input_complexity, max_graph_slots)?.render()
 }
 
-pub(super) fn write_canonical_emission(molecule: &Topology) -> Result<Emission, FormatError> {
+pub(super) fn write_canonical_emission(molecule: Perceived<'_>) -> Result<Emission, FormatError> {
     write_canonical_emission_with_limits(
         molecule,
         MAX_CANONICAL_INPUT_COMPLEXITY,
@@ -45,7 +46,7 @@ pub(super) fn write_canonical_emission(molecule: &Topology) -> Result<Emission, 
 }
 
 fn write_canonical_emission_with_limits(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     max_input_complexity: usize,
     max_graph_slots: usize,
 ) -> Result<Emission, FormatError> {
@@ -86,10 +87,16 @@ fn write_canonical_emission_with_limits(
             ),
         ));
     }
-    let molecule = without_unknown_stereo(molecule);
-    let molecule = molecule.as_ref();
+    let unmarked = without_unknown_stereo(&molecule);
+    // Dropping stereo keeps atoms and bonds, and so every section but CIP.
+    let perception = match &unmarked {
+        Cow::Borrowed(_) => Cow::Borrowed(molecule.perception()),
+        Cow::Owned(copy) => Cow::Owned(molecule.perception().rebound_to(copy)),
+    };
+    let molecule = Perceived::unchecked(unmarked.as_ref(), perception.as_ref());
     validate_smiles_writeable(molecule, StereoWriteMode::Encode)?;
-    let (normalized, input_atoms) = canonical_hydrogen_graph(molecule)?;
+    let (normalized, normalized_perception, input_atoms) = canonical_hydrogen_graph(molecule)?;
+    let normalized = Perceived::unchecked(&normalized, &normalized_perception);
     // Aromatic spelling and ranking read installed aromaticity. Without it,
     // each Kekule form of one cyclic molecule would have its own canonical
     // string. A connected graph has a ring exactly when it has as many bonds
@@ -100,11 +107,11 @@ fn write_canonical_emission_with_limits(
         return Err(SMILES_WRITE
             .missing_perception("The molecule has no aromaticity perception. Perceive it first."));
     }
-    let atom_style = canonical_atom_style(&normalized);
-    let projected = canonical_projection_graph(&normalized, atom_style)?;
-    let mol = &projected;
+    let atom_style = canonical_atom_style(normalized);
+    let (projected, projected_perception) = canonical_projection_graph(normalized, atom_style)?;
+    let mol = Perceived::unchecked(&projected, &projected_perception);
     let order = CanonicalOrder::new(mol, atom_style)?;
-    let stereo = SmilesStereoWriteContext::new(mol, |atom| order.rank(atom).1)?;
+    let stereo = SmilesStereoWriteContext::new(&mol, |atom| order.rank(atom).1)?;
     // The molecule is nonempty and connected; topology writing owns component
     // ordering. Like RDKit, start this traversal at the least-ranked atom.
     let root = mol
@@ -116,25 +123,29 @@ fn write_canonical_emission_with_limits(
     Ok(emission)
 }
 
-/// `mol` with its graph hydrogens collapsed, and the atom of `mol` each of
-/// its atoms was.
-fn canonical_hydrogen_graph(mol: &Topology) -> Result<(Topology, Vec<AtomIndex>), FormatError> {
-    let mut normalized = mol.clone();
+/// `mol` with its graph hydrogens collapsed, its perception, and the atom of
+/// `mol` each of its atoms was.
+fn canonical_hydrogen_graph(
+    mol: Perceived<'_>,
+) -> Result<(Topology, Perception, Vec<AtomIndex>), FormatError> {
+    let mut normalized = mol.topology().clone();
     // Metadata does not affect a molecular identifier. Use the common hydrogen
     // transform so carrier remapping and count reconstruction have one owner.
     normalized.properties_mut().owner_mut().clear();
     let removal = crate::algorithms::remove_hydrogens_keeping(
         &mut normalized,
-        &double_bond_reference_hydrogens(mol),
+        mol.perception(),
+        &double_bond_reference_hydrogens(&mol),
     )
     .map_err(hydrogen_normalization_error)?;
-    // Removal publishes dense IDs and clears perception; translate the
-    // original hydrogen counts and aromatic system.
-    restore_projection_valence(&mut normalized, mol.perception(), &removal);
+    // Removal publishes dense IDs; translate the original hydrogen counts
+    // and aromatic system.
+    let mut perception = Perception::empty(&normalized);
+    restore_projection_valence(&mut perception, mol.perception(), &removal);
     let ids = removal.edit_map();
-    restore_projection_aromaticity(
-        &mut normalized,
+    perception.project_aromaticity(
         mol.perception(),
+        &normalized,
         |atom| ids.atom(atom),
         |bond| ids.bond(bond),
     );
@@ -144,7 +155,7 @@ fn canonical_hydrogen_graph(mol: &Topology) -> Result<(Topology, Vec<AtomIndex>)
             input_atoms[kept.index()] = atom;
         }
     }
-    Ok((normalized, input_atoms))
+    Ok((normalized, perception, input_atoms))
 }
 
 /// Graph hydrogens that carry a double bond's configuration at an endpoint
@@ -185,9 +196,8 @@ fn double_bond_reference_hydrogens(mol: &Topology) -> BTreeSet<AtomIndex> {
 fn hydrogen_normalization_error(error: HydrogenTransformError) -> FormatError {
     let message = "Cannot normalize the hydrogens of the molecule.";
     let classified = match &error {
-        HydrogenTransformError::MissingValencePerception => {
-            SMILES_WRITE.missing_perception(message)
-        }
+        HydrogenTransformError::MissingValencePerception
+        | HydrogenTransformError::TopologyMismatch(_) => SMILES_WRITE.missing_perception(message),
         HydrogenTransformError::LimitExceeded(limit) => FormatError::write(
             crate::diagnostics::Format::Smiles,
             crate::diagnostics::DiagnosticKind::Limit,
@@ -205,12 +215,13 @@ fn hydrogen_normalization_error(error: HydrogenTransformError) -> FormatError {
 }
 
 fn canonical_projection_graph(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_style: CanonicalAtomStyle,
-) -> Result<Topology, FormatError> {
+) -> Result<(Topology, Perception), FormatError> {
     // Ranking and labeling must see the same isotope and hydrogen projection
     // as the output; only this private copy adopts the exported representation.
-    let mut projected = mol.clone();
+    let mut projected = mol.topology().clone();
+    let mut perception = mol.perception().clone();
     for (atom_id, atom) in mol.atoms() {
         let (payload, _, inferred_hydrogens) =
             canonical_smiles_atom_representation(mol, atom_id, atom, atom_style)?;
@@ -218,14 +229,17 @@ fn canonical_projection_graph(
             .graph
             .projected_atom_mut(atom_id)
             .expect("projected atom is live") = payload;
-        projected.set_inferred_hydrogens(atom_id, inferred_hydrogens);
+        perception.set_inferred_hydrogens(atom_id, inferred_hydrogens);
     }
-    restore_projection_aromaticity(&mut projected, mol.perception(), Some, Some);
-    Ok(projected)
+    // Moving an unchanged hydrogen count invalidates aromaticity; keep the
+    // original system, since the projection neither changes valence nor
+    // selects another model.
+    perception.project_aromaticity(mol.perception(), &projected, Some, Some);
+    Ok((projected, perception))
 }
 
 fn restore_projection_valence(
-    normalized: &mut Topology,
+    normalized: &mut Perception,
     original: &Perception,
     removal: &RemoveHydrogensReport,
 ) {
@@ -251,35 +265,10 @@ fn restore_projection_valence(
             inferred.insert(parent, count);
         }
     }
-    normalized.install_valence(valence.model(), valence.validation(), inferred);
+    normalized.install_valence(inferred);
 }
 
-fn restore_projection_aromaticity(
-    projected: &mut Topology,
-    original: &Perception,
-    atom_id: impl Fn(AtomIndex) -> Option<AtomIndex>,
-    bond_id: impl Fn(BondIndex) -> Option<BondIndex>,
-) {
-    // Changing the storage location of an unchanged hydrogen count invalidates
-    // aromaticity through the ordinary edit helper. This private export copy
-    // retains the original perceived aromatic system: isotope/H projection
-    // neither changes its valence nor selects another aromaticity model.
-    if let Some(aromaticity) = original.aromaticity() {
-        projected.begin_aromaticity(aromaticity.model());
-        for atom in aromaticity.atoms().filter_map(&atom_id) {
-            if projected.atom(atom).is_some() {
-                projected.set_atom_aromatic(atom, true);
-            }
-        }
-        for bond in aromaticity.bonds().filter_map(&bond_id) {
-            if projected.bond(bond).is_some() {
-                projected.set_bond_aromatic(bond, true);
-            }
-        }
-    }
-}
-
-fn canonical_atom_style(mol: &Topology) -> CanonicalAtomStyle {
+fn canonical_atom_style(mol: Perceived<'_>) -> CanonicalAtomStyle {
     if mol
         .stereo_elements()
         .any(|(_, element)| match &element.kind {
@@ -305,7 +294,7 @@ fn canonical_atom_style(mol: &Topology) -> CanonicalAtomStyle {
 }
 
 fn write_canonical_smiles_component(
-    mol: &Topology,
+    mol: Perceived<'_>,
     root: AtomIndex,
     ranking: &CanonicalOrder,
     atom_style: CanonicalAtomStyle,
@@ -341,7 +330,7 @@ fn sort_canonical_smiles_neighbors(
 }
 
 fn canonical_smiles_atom(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
@@ -358,7 +347,7 @@ fn canonical_smiles_atom(
 }
 
 fn canonical_smiles_atom_representation(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
@@ -396,13 +385,13 @@ fn canonical_smiles_atom_representation(
                 .saturating_add(inferred_hydrogens),
         );
         inferred_hydrogens = 0;
-        validate_smiles_bracket_radical(mol, atom_id, &payload, inferred_hydrogens)?;
+        validate_smiles_bracket_radical(&mol, atom_id, &payload, inferred_hydrogens)?;
     }
     Ok((payload, aromatic, inferred_hydrogens))
 }
 
 fn canonical_smiles_atom_normalized(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
@@ -410,7 +399,7 @@ fn canonical_smiles_atom_normalized(
     stored_kekule: bool,
 ) -> (Atom, u8) {
     if canonical_smiles_should_bracket_metal_bound_hydrogens(
-        mol,
+        &mol,
         atom_id,
         atom,
         aromatic,
@@ -425,7 +414,7 @@ fn canonical_smiles_atom_normalized(
         return (normalized, 0);
     }
     if canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
-        mol,
+        &mol,
         atom_id,
         atom,
         inferred_hydrogens,
@@ -498,7 +487,7 @@ fn canonical_smiles_should_bracket_metal_bound_zero_hydrogens(
 }
 
 fn canonical_smiles_atom_for_sort(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom_style: CanonicalAtomStyle,
 ) -> String {
@@ -512,7 +501,7 @@ fn canonical_smiles_atom_for_sort(
 /// Whether the organic-subset spelling of `atom` reads back with the same
 /// hydrogen count.
 pub(super) fn canonical_smiles_can_use_organic_form(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
     aromatic: bool,
@@ -533,7 +522,7 @@ pub(super) fn canonical_smiles_can_use_organic_form(
         return false;
     }
     if (!atom.hydrogens.is_inferred() || inferred_hydrogens == 0)
-        && atom_has_metal_neighbor(mol, atom_id)
+        && atom_has_metal_neighbor(&mol, atom_id)
     {
         return false;
     }
@@ -656,7 +645,7 @@ fn aromatic_organic_valence(atom: &Atom) -> Option<u8> {
     }
 }
 
-fn smiles_bond_valence_sum(mol: &Topology, atom_id: AtomIndex, stored_kekule: bool) -> u8 {
+fn smiles_bond_valence_sum(mol: Perceived<'_>, atom_id: AtomIndex, stored_kekule: bool) -> u8 {
     mol.incident_bonds(atom_id)
         .expect("the writer visits live atoms")
         .map(|(bond_id, bond)| {

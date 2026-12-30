@@ -3,12 +3,14 @@
 use std::sync::Arc;
 
 use kekule::molecule::BondOrder;
+use kekule::perception::{Perceived, Perception};
 use kekule::topology::Topology;
 use kekule::{molfile, smiles};
 
-fn canonical(mut molecule: Topology) -> String {
-    molecule.perceive().unwrap();
-    smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+fn canonical(molecule: Topology) -> String {
+    let perception = Perception::of(&molecule).unwrap();
+    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    smiles::write(perceived, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }

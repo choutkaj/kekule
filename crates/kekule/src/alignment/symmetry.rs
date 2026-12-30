@@ -2,10 +2,12 @@
 
 use crate::algorithms::{dense_ranks, refine_infallibly};
 use crate::diagnostics::{LimitExceeded, Resource};
+use crate::molecule::Perceived;
+use crate::molecule::Perception;
 use std::collections::VecDeque;
 
 use crate::molecule::Element;
-use crate::topology::{AtomIndex, AtomSelection, Topology};
+use crate::topology::{AtomIndex, AtomSelection};
 
 use super::AlignmentError;
 
@@ -77,13 +79,18 @@ impl SymmetricSelection {
         limits: SymmetryLimits,
     ) -> Result<Self, AlignmentError> {
         let topology = selection.topology();
-        let search = match Search::new(topology, selection.indices()) {
+        let empty = Perception::empty(topology);
+        let search = match Search::new(Perceived::unchecked(topology, &empty), selection.indices())
+        {
             Ok(search) => search,
             // Inferred hydrogen counts are known only after perception.
             Err(_) => {
-                let perceived = topology.perceived().map_err(AlignmentError::Perception)?;
-                Search::new(&perceived, selection.indices())
-                    .map_err(|atom| AlignmentError::UnknownHydrogenCount { atom })?
+                let perception = Perception::of(topology).map_err(AlignmentError::Perception)?;
+                Search::new(
+                    Perceived::unchecked(topology, &perception),
+                    selection.indices(),
+                )
+                .map_err(|atom| AlignmentError::UnknownHydrogenCount { atom })?
             }
         };
         let permutations = search.run(limits)?;
@@ -215,7 +222,7 @@ struct Search {
 
 impl Search {
     /// Fails with the first relevant atom whose hydrogen count is unknown.
-    fn new(topology: &Topology, selection: &[AtomIndex]) -> Result<Self, AtomIndex> {
+    fn new(topology: Perceived<'_>, selection: &[AtomIndex]) -> Result<Self, AtomIndex> {
         let mut molecules = selection
             .iter()
             .map(|index| {

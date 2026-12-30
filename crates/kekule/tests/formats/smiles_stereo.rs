@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
+use kekule::perception::{Perceived, Perception};
 use kekule::{diagnostics::Severity, smiles, stereo};
 use kekule::{
     stereo::{
@@ -14,6 +15,17 @@ use crate::support::issue_messages;
 
 fn molecule(source: &str) -> Topology {
     smiles::to_topology(source).unwrap()
+}
+
+/// Isomeric SMILES of `molecule` with its default perception.
+fn perceived_isomeric(molecule: &Topology) -> String {
+    let perception = Perception::of(molecule).unwrap();
+    smiles::write(
+        Perceived::new(molecule, &perception).unwrap(),
+        smiles::SmilesWriteOptions::isomeric(),
+    )
+    .map(|(text, _)| text)
+    .unwrap()
 }
 
 /// How the issue of a dropped `@` or `@@` at a tetrahedral center begins.
@@ -64,13 +76,14 @@ fn every_conjugated_diene_and_triene_configuration_round_trips() {
             source.push(direction(double_bonds));
             source.push('F');
             for perceive in [false, true] {
-                let mut original = molecule(&source);
-                if perceive {
-                    original.perceive().unwrap();
-                }
-                let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
-                    .map(|(text, _)| text)
-                    .unwrap();
+                let original = molecule(&source);
+                let written = if perceive {
+                    perceived_isomeric(&original)
+                } else {
+                    smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
+                        .map(|(text, _)| text)
+                        .unwrap()
+                };
                 let restored = molecule(&written);
                 assert_eq!(
                     original
@@ -148,9 +161,9 @@ fn mapped_polyene(source: &Topology, reverse: bool) -> Topology {
     editor.finish().unwrap().0
 }
 
-fn mapped_cip(molecule: &mut Topology) -> BTreeMap<(u32, u32), StereoDescriptor> {
-    molecule.perceive().unwrap();
-    stereo::cip::assign_cip_descriptors(molecule, Default::default()).unwrap();
+fn mapped_cip(molecule: &Topology) -> BTreeMap<(u32, u32), StereoDescriptor> {
+    let mut perception = Perception::of(molecule).unwrap();
+    stereo::cip::assign_cip_descriptors(molecule, &mut perception, Default::default()).unwrap();
     molecule
         .stereo_elements()
         .map(|(id, element)| {
@@ -171,8 +184,7 @@ fn mapped_cip(molecule: &mut Topology) -> BTreeMap<(u32, u32), StereoDescriptor>
                 .get();
             (
                 (left.min(right), left.max(right)),
-                molecule
-                    .perception()
+                perception
                     .cip()
                     .and_then(|cip| cip.cip_descriptor(id))
                     .unwrap(),
@@ -184,24 +196,22 @@ fn mapped_cip(molecule: &mut Topology) -> BTreeMap<(u32, u32), StereoDescriptor>
 #[test]
 fn conjugated_stereo_export_is_independent_of_atom_bond_and_endpoint_numbering() {
     let source = molecule("F/C=C\\C=C/C=C\\F");
-    let mut baseline = mapped_polyene(&source, false);
-    let expected = mapped_cip(&mut baseline);
+    let baseline = mapped_polyene(&source, false);
+    let expected = mapped_cip(&baseline);
     assert_eq!(expected.len(), 3);
     for reverse in [false, true] {
-        let mut original = mapped_polyene(&source, reverse);
-        assert_eq!(mapped_cip(&mut original), expected);
-        let written = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .unwrap();
-        let mut restored = molecule(&written);
-        assert_eq!(mapped_cip(&mut restored), expected, "{written}");
+        let original = mapped_polyene(&source, reverse);
+        assert_eq!(mapped_cip(&original), expected);
+        let written = perceived_isomeric(&original);
+        let restored = molecule(&written);
+        assert_eq!(mapped_cip(&restored), expected, "{written}");
     }
 }
 
 #[test]
 fn conjugated_stereo_round_trips_with_implicit_hydrogen_carriers() {
-    let mut original = mapped_polyene(&molecule("F/C=C\\C=C/C=C\\F"), false);
-    let expected = mapped_cip(&mut original);
+    let original = mapped_polyene(&molecule("F/C=C\\C=C/C=C\\F"), false);
+    let expected = mapped_cip(&original);
     for implicit_carriers in 0..64 {
         let mut editor = original.clone().into_editor();
         for (index, (id, element)) in original.stereo_elements().enumerate() {
@@ -227,30 +237,30 @@ fn conjugated_stereo_round_trips_with_implicit_hydrogen_carriers() {
             }
             editor.replace_stereo_element(id, replacement).unwrap();
         }
-        let (mut source, _) = editor.finish().unwrap();
-        assert_eq!(mapped_cip(&mut source), expected);
-        let written = smiles::write(&source, smiles::SmilesWriteOptions::isomeric())
-            .map(|(text, _)| text)
-            .unwrap();
-        let mut restored = molecule(&written);
-        assert_eq!(mapped_cip(&mut restored), expected, "{written}");
+        let (source, _) = editor.finish().unwrap();
+        assert_eq!(mapped_cip(&source), expected);
+        let written = perceived_isomeric(&source);
+        let restored = molecule(&written);
+        assert_eq!(mapped_cip(&restored), expected, "{written}");
     }
 }
 
 #[test]
 fn contradictory_double_bond_assertions_are_rejected_before_export() {
-    let mut original = molecule("F/C=C/F");
-    original.perceive().unwrap();
-    stereo::cip::assign_cip_descriptors(&mut original, Default::default()).unwrap();
+    let original = molecule("F/C=C/F");
+    let mut perception = Perception::of(&original).unwrap();
+    stereo::cip::assign_cip_descriptors(&original, &mut perception, Default::default()).unwrap();
     let (id, element) = original.stereo_elements().next().unwrap();
-    let expected = original
-        .perception()
+    let expected = perception
         .cip()
         .and_then(|cip| cip.cip_descriptor(id))
         .unwrap();
-    let expected_export = smiles::write(&original, smiles::SmilesWriteOptions::isomeric())
-        .map(|(text, _)| text)
-        .unwrap();
+    let expected_export = smiles::write(
+        Perceived::new(&original, &perception).unwrap(),
+        smiles::SmilesWriteOptions::isomeric(),
+    )
+    .map(|(text, _)| text)
+    .unwrap();
     let mut opposite = element.clone();
     let StereoElementKind::DoubleBond(stereo) = &mut opposite.kind else {
         panic!("expected double-bond assertion");
@@ -269,25 +279,28 @@ fn contradictory_double_bond_assertions_are_rejected_before_export() {
 
     let (preserved, _) = editor.finish().unwrap();
     assert_eq!(preserved.stereo_elements().count(), 1);
+    let mut perception = Perception::of(&preserved).unwrap();
+    stereo::cip::assign_cip_descriptors(&preserved, &mut perception, Default::default()).unwrap();
     assert_eq!(
-        preserved
-            .perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(id))
             .unwrap(),
         expected
     );
-    let written = smiles::write(&preserved, smiles::SmilesWriteOptions::isomeric())
-        .map(|(text, _)| text)
-        .unwrap();
+    let written = smiles::write(
+        Perceived::new(&preserved, &perception).unwrap(),
+        smiles::SmilesWriteOptions::isomeric(),
+    )
+    .map(|(text, _)| text)
+    .unwrap();
     assert_eq!(written, expected_export);
-    let mut restored = molecule(&written);
-    restored.perceive().unwrap();
-    stereo::cip::assign_cip_descriptors(&mut restored, Default::default()).unwrap();
+    let restored = molecule(&written);
+    let mut perception = Perception::of(&restored).unwrap();
+    stereo::cip::assign_cip_descriptors(&restored, &mut perception, Default::default()).unwrap();
     let restored_id = restored.stereo_element_ids().next().unwrap();
     assert_eq!(
-        restored
-            .perception()
+        perception
             .cip()
             .and_then(|cip| cip.cip_descriptor(restored_id))
             .unwrap(),
@@ -302,15 +315,17 @@ fn canonical_smiles_keeps_aromaticity_when_explicit_hydrogens_precede_ring_atoms
         ("[H]c1ccccc1", "c1ccccc1"),
         ("[H]c1ccc([H])nc1", "c1cccnc1"),
     ] {
-        let mut explicit = molecule(explicit);
-        explicit.perceive().unwrap();
-        let mut implicit = molecule(implicit);
-        implicit.perceive().unwrap();
+        let explicit = molecule(explicit);
+        let perception = Perception::of(&explicit).unwrap();
+        let explicit = Perceived::new(&explicit, &perception).unwrap();
+        let implicit = molecule(implicit);
+        let perception = Perception::of(&implicit).unwrap();
+        let implicit = Perceived::new(&implicit, &perception).unwrap();
         assert_eq!(
-            smiles::write(&explicit, smiles::SmilesWriteOptions::canonical())
+            smiles::write(explicit, smiles::SmilesWriteOptions::canonical())
                 .map(|(text, _)| text)
                 .unwrap(),
-            smiles::write(&implicit, smiles::SmilesWriteOptions::canonical())
+            smiles::write(implicit, smiles::SmilesWriteOptions::canonical())
                 .map(|(text, _)| text)
                 .unwrap()
         );
@@ -376,13 +391,14 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
 
 /// The canonical SMILES of `source` and its count of double-bond stereo.
 fn canonical_with_double_bonds(source: &str) -> (String, usize) {
-    let mut molecule = molecule(source);
-    molecule.perceive().unwrap();
+    let molecule = molecule(source);
+    let perception = Perception::of(&molecule).unwrap();
+    let molecule = Perceived::new(&molecule, &perception).unwrap();
     let double_bonds = molecule
         .stereo_elements()
         .filter(|(_, element)| matches!(element.kind, StereoElementKind::DoubleBond(_)))
         .count();
-    let canonical = smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+    let canonical = smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap();
     (canonical, double_bonds)
@@ -392,12 +408,12 @@ fn canonical_with_double_bonds(source: &str) -> (String, usize) {
 fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
     // OpenSMILES 3.8.3: the ring bond and the methylene after the double
     // bond both lie above it, so the double bond is Z.
-    let mut z = molecule(r"C/1=C/CCCCCC1");
-    z.perceive().unwrap();
-    stereo::cip::assign_cip_descriptors(&mut z, Default::default()).unwrap();
+    let z = molecule(r"C/1=C/CCCCCC1");
+    let mut perception = Perception::of(&z).unwrap();
+    stereo::cip::assign_cip_descriptors(&z, &mut perception, Default::default()).unwrap();
     let id = z.stereo_element_ids().next().unwrap();
     assert_eq!(
-        z.perception().cip().and_then(|cip| cip.cip_descriptor(id)),
+        perception.cip().and_then(|cip| cip.cip_descriptor(id)),
         Some(StereoDescriptor::Z)
     );
     for (one_mark, sources) in [
@@ -432,13 +448,14 @@ fn ring_bond_marks_state_one_direction_at_either_or_both_ends() {
         assert_eq!(expected.1, 1, "{one_mark}");
         for source in sources {
             assert_eq!(canonical_with_double_bonds(source), expected, "{source}");
-            let mut original = molecule(source);
-            original.perceive().unwrap();
+            let original = molecule(source);
+            let perception = Perception::of(&original).unwrap();
+            let original = Perceived::new(&original, &perception).unwrap();
             for options in [
                 smiles::SmilesWriteOptions::isomeric(),
                 smiles::SmilesWriteOptions::canonical(),
             ] {
-                let written = smiles::write(&original, options)
+                let written = smiles::write(original, options)
                     .map(|(text, _)| text)
                     .unwrap();
                 assert_eq!(
@@ -669,8 +686,9 @@ fn ring_double_bond_eligibility_depends_on_size_not_carbon_endpoints() {
         ("N1=NCCCCCC1", 1),
         ("C1=CCCCCCC1", 1),
     ] {
-        let mut molecule = molecule(input);
-        molecule.perceive().unwrap();
+        let molecule = molecule(input);
+        let perception = Perception::of(&molecule).unwrap();
+        let molecule = Perceived::new(&molecule, &perception).unwrap();
         let doubles = stereo::cleanup::detect_stereo_candidates(&molecule, Default::default())
             .unwrap()
             .into_iter()
@@ -826,9 +844,10 @@ fn one_molecule_has_one_canonical_smiles_whatever_its_phosphate_marks() {
     // ATP as dictionaries write it, with configurations at its phosphates,
     // and without.
     let canonical = |source: &str| {
-        let mut molecule = molecule(source);
-        molecule.perceive().unwrap();
-        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+        let molecule = molecule(source);
+        let perception = Perception::of(&molecule).unwrap();
+        let molecule = Perceived::new(&molecule, &perception).unwrap();
+        smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap()
     };
@@ -847,9 +866,10 @@ fn bridgeheads_two_carbinols_fix_do_not_split_one_diol() {
     // The (S,S) bicyclo[2.2.2]octane-2,6-diol is one molecule however its
     // bridgeheads are marked; its enantiomer is another.
     let canonical = |source: &str| {
-        let mut molecule = molecule(source);
-        molecule.perceive().unwrap();
-        smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+        let molecule = molecule(source);
+        let perception = Perception::of(&molecule).unwrap();
+        let molecule = Perceived::new(&molecule, &perception).unwrap();
+        smiles::write(molecule, smiles::SmilesWriteOptions::canonical())
             .map(|(text, _)| text)
             .unwrap()
     };
@@ -953,8 +973,12 @@ fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
     topology = edit.finish().unwrap().0;
     let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::isomeric()).unwrap();
     assert_eq!(written, "F[CH](Cl)C[C@H](Cl)Br.F[C@H](Cl)I |o1:4,&1:8|");
-    topology.perceive().unwrap();
-    let (written, _) = smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).unwrap();
+    let perception = Perception::of(&topology).unwrap();
+    let (written, _) = smiles::write(
+        Perceived::new(&topology, &perception).unwrap(),
+        smiles::SmilesWriteOptions::canonical(),
+    )
+    .unwrap();
     let again = molecule(&written);
     let kinds = again
         .stereo_groups()
@@ -991,9 +1015,10 @@ fn smiles_writers_keep_each_center_in_its_group_when_another_group_empties() {
 fn canonical_smiles_refuses_inverted_groups_across_molecules() {
     let message = "Cannot write the SMILES output. Canonical SMILES cannot state an AND, OR, or relative stereo group that spans molecules.";
     let canonical = |text: &str| {
-        let mut topology = molecule(text);
-        topology.perceive().unwrap();
-        smiles::write(&topology, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)
+        let topology = molecule(text);
+        let perception = Perception::of(&topology).unwrap();
+        let topology = Perceived::new(&topology, &perception).unwrap();
+        smiles::write(topology, smiles::SmilesWriteOptions::canonical()).map(|(text, _)| text)
     };
     // Three equal molecules, two of them in one AND group: whichever two
     // they are, canonical SMILES cannot say so independently of input order.

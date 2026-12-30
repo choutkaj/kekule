@@ -6,7 +6,7 @@ use crate::molecule::{
     TetrahedralOrientation, TetrahedralStereo,
 };
 use crate::test_fixtures::{
-    carbon, element_atom, insert_unchecked_stereo, mark_all_fresh, oxygen, perceive, read_smiles,
+    carbon, element_atom, insert_unchecked_stereo, oxygen, perceive, read_smiles,
 };
 use crate::topology::AtomIndex;
 use crate::topology::TopologyEditError;
@@ -45,8 +45,7 @@ fn stereo_validation_reports_invalid_local_elements_without_mutating() {
         unreachable!("test element is tetrahedral");
     };
     stereo.carriers[2] = StereoCarrier::Atom(b);
-    let mut mol = mol.into_unchecked();
-    mark_all_fresh(&mut mol);
+    let mol = mol.into_unchecked();
 
     let error = crate::molecule::validate_represented_stereo(mol.graph())
         .expect_err("invalid stored stereo");
@@ -183,59 +182,8 @@ fn stereo_validation_checks_implicit_carrier_form_without_perception_state() {
 }
 
 #[test]
-fn stereo_search_reperceives_installed_perception_of_another_model_or_revision() {
-    use crate::molecule::{AromaticityModel, Perception};
-    use std::borrow::Cow;
-
-    let prepared = super::super::prepared;
-    let mut current = read_smiles("C[C@H](N)c1ccccc1").unwrap();
-    perceive(&mut current).unwrap();
-    assert!(matches!(prepared(&current), Ok(Cow::Borrowed(_))));
-
-    // Each gives one section another revision: valence, rings, aromaticity.
-    let sections: [fn(&mut Perception); 3] = [
-        |stored| stored.valence.as_mut().expect("valence").revision = 0,
-        |stored| {
-            (stored.rings.as_mut())
-                .and_then(|rings| rings.basis.as_mut())
-                .expect("ring basis")
-                .revision = 0;
-        },
-        |stored| stored.aromaticity.as_mut().expect("aromaticity").revision = 0,
-    ];
-    for (section, set_revision) in sections.into_iter().enumerate() {
-        let mut stored = current.clone();
-        set_revision(&mut stored.perception);
-        let Ok(Cow::Owned(perceived)) = prepared(&stored) else {
-            panic!("section {section} of another revision is reused");
-        };
-        assert_eq!(perceived.perception(), current.perception());
-    }
-
-    let mut mdl = read_smiles("C[C@H](N)c1ccccc1").unwrap();
-    crate::perception::valence::perceive_valence(
-        &mut mdl,
-        crate::molecule::ValenceModel::RdkitLike,
-        Default::default(),
-    )
-    .unwrap();
-    crate::perception::aromaticity::perceive_aromaticity(
-        &mut mdl,
-        AromaticityModel::Mdl,
-        Default::default(),
-    )
-    .unwrap();
-    assert!(mdl.perception().valence().is_some());
-    let Ok(Cow::Owned(perceived)) = prepared(&mdl) else {
-        panic!("MDL aromaticity is reused");
-    };
-    assert_eq!(perceived.perception(), current.perception());
-}
-
-#[test]
 fn stereo_candidates_use_normalized_and_perceived_hydrogen_state_without_cip_assignment() {
-    let mut molecule = read_smiles("CC(F)(Cl)Br").expect("smiles should parse");
-    perceive(&mut molecule).expect("molecule should perceive");
+    let molecule = read_smiles("CC(F)(Cl)Br").expect("smiles should parse");
 
     crate::molecule::validate_represented_stereo(molecule.graph())
         .expect("stored stereo should be valid");
@@ -265,8 +213,7 @@ fn stereo_candidates_exclude_repeated_hydrogen_ligands_but_preserve_isotopes() {
         ("[H]C([H])=CF", 0),
         ("[H]C([2H])=CF", 1),
     ] {
-        let mut molecule = read_smiles(input).unwrap();
-        perceive(&mut molecule).unwrap();
+        let molecule = read_smiles(input).unwrap();
         assert_eq!(
             stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default())
                 .unwrap()
@@ -291,8 +238,7 @@ fn stereo_candidates_include_pyramidal_pnictogens_and_tetracoordinate_multiple_b
         ("[Se](C)(CC)CCC", false, false, false),
         ("S(=O)(=O)(C)CC", false, false, false),
     ] {
-        let mut molecule = read_smiles(input).unwrap();
-        perceive(&mut molecule).unwrap();
+        let molecule = read_smiles(input).unwrap();
         let candidates =
             stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default()).unwrap();
         let carriers = candidates.iter().find_map(|candidate| match candidate {
@@ -335,7 +281,6 @@ fn terminal_ligand_equivalence_is_hydrogen_representation_invariant() {
         ("CP(=O)(C)CC", 0),
     ] {
         let mut molecule = read_smiles(input).unwrap();
-        perceive(&mut molecule).unwrap();
         let before = molecule.clone();
         assert_eq!(
             stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default())
@@ -345,8 +290,10 @@ fn terminal_ligand_equivalence_is_hydrogen_representation_invariant() {
             "{input}"
         );
         assert_eq!(molecule, before, "candidate detection must be read-only");
-        molecule.add_hydrogens(Default::default()).unwrap();
-        perceive(&mut molecule).unwrap();
+        let perception = perceive(&molecule).unwrap();
+        molecule
+            .add_hydrogens(&perception, Default::default())
+            .unwrap();
         assert_eq!(
             stereo_api::cleanup::detect_stereo_candidates(&molecule, Default::default())
                 .unwrap()

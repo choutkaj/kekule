@@ -20,10 +20,9 @@
 //! assert_eq!(phenol.atom(AtomIndex::new(0)).unwrap().element(), Element::O);
 //! assert_eq!(phenol.bond(BondIndex::new(0)).unwrap().order(), BondOrder::Single);
 //! // Aromaticity is perceived state, not a represented bond order.
-//! assert_eq!(phenol.atom_is_aromatic(AtomIndex::new(1)), None);
-//! let phenol = phenol.perceived()?;
-//! assert_eq!(phenol.atom_is_aromatic(AtomIndex::new(1)), Some(true));
-//! assert_eq!(phenol.implicit_hydrogens(AtomIndex::new(0)), Some(1));
+//! let perception = kekule::perception::Perception::of(&phenol)?;
+//! assert_eq!(perception.atom_is_aromatic(AtomIndex::new(1)), Some(true));
+//! assert_eq!(perception.implicit_hydrogens(&phenol, AtomIndex::new(0)), Some(1));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -41,19 +40,17 @@ pub(crate) use crate::topology::graph::{DraftGraph, Graph, SlotLiveness};
 pub(crate) use crate::topology::validate_represented_stereo;
 pub(crate) use crate::topology::{AtomIndex, BondIndex};
 pub use atom_bond::{Atom, AtomRadical, Bond, BondOrder, ImplicitHydrogens};
-pub(crate) use delocalization::{
-    ConjugationModel, ConjugationPerception, ResonanceGroup, ResonanceModel, ResonancePerception,
-};
+pub(crate) use delocalization::{ConjugationPerception, ResonanceGroup, ResonancePerception};
 pub use element::{Element, ElementError};
 pub use element_reference::VanDerWaalsRadiusSource;
 pub(crate) use error::UnknownHydrogenCount;
 pub(crate) use ids::{StereoElementId, StereoGroupId};
 pub(crate) use perception::{
     AromaticityModel, AromaticityPerception, Ring, RingBasisModel, RingBasisState, RingMembership,
-    RingPerception, RingSet, ValenceModel, ValencePerception, ValenceValidation,
+    RingPerception, RingSet, ValenceModel, ValenceValidation,
 };
 pub(crate) use perception::{
-    CipPerception, Perception, PerceptionError, PerceptionErrorKind, PerceptionStep,
+    CipPerception, Perceived, Perception, PerceptionError, PerceptionErrorKind, PerceptionStep,
 };
 pub(crate) use stereo::{
     has_allene_stereo, has_axis_stereo, has_double_bond_stereo, has_tetrahedral_stereo,

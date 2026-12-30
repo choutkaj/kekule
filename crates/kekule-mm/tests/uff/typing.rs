@@ -20,8 +20,10 @@ use kekule_mm::uff::{UffError, UffParameters, UnsupportedBond};
 /// The first molecule of a SMILES string, with hydrogens made explicit.
 fn explicit(text: &str) -> Topology {
     let mut molecule = smiles::to_topology(text).unwrap();
-    molecule.perceive().unwrap();
-    molecule.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&molecule).unwrap();
+    molecule
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     molecule
 }
 
@@ -227,8 +229,7 @@ fn every_untyped_atom_is_named_with_its_label() {
 
 #[test]
 fn implicit_hydrogens_are_rejected() {
-    let mut molecule = smiles::to_topology("CO").unwrap();
-    molecule.perceive().unwrap();
+    let molecule = smiles::to_topology("CO").unwrap();
     let error = parameterize(vec![molecule]).unwrap_err();
     assert!(
         matches!(

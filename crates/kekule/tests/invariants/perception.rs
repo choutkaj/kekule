@@ -2,8 +2,9 @@
 
 use std::collections::BTreeMap;
 
+use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
-use kekule::{perception::Perception, topology::AtomIndex};
+use kekule::topology::AtomIndex;
 
 use crate::corpus::{assert_invariant, molecules};
 use crate::support::{cip_labels, try_cip_labels};
@@ -15,23 +16,16 @@ fn perception_is_idempotent_and_never_rewrites_represented_chemistry() {
     let mut failures = Vec::new();
     for sample in molecules() {
         let mut fail = |message: &str| failures.push((sample.label.clone(), message.to_owned()));
-        let mut molecule = sample.perceived();
-        if molecule != sample.molecule {
-            fail("perception changed the molecule");
-        }
-        let first = molecule.perception().clone();
-        if first == Perception::default() {
+        let molecule = &sample.molecule;
+        let mut perception = sample.perception();
+        if perception == Perception::empty(molecule) {
             fail("perception installed nothing");
         }
-        molecule.perceive().unwrap();
-        if molecule.perception() != &first {
+        if Perception::of(molecule).unwrap() != perception {
             fail("reperception differs");
         }
-        let labels = cip_labels(&mut molecule);
-        if molecule != sample.molecule {
-            fail("CIP assignment changed the molecule");
-        }
-        if cip_labels(&mut molecule) != labels {
+        let labels = cip_labels(molecule, &mut perception);
+        if cip_labels(molecule, &mut perception) != labels {
             fail("CIP reassignment differs");
         }
     }
@@ -46,22 +40,26 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
     let mut failures = Vec::new();
     for sample in molecules() {
         let mut fail = |message: String| failures.push((sample.label.clone(), message));
-        let mut original = sample.perceived();
-        let canonical = smiles::write(&original, SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .ok();
-        let labels = cip_labels(&mut original);
+        let original = &sample.molecule;
+        let mut original_perception = sample.perception();
+        let canonical = smiles::write(
+            Perceived::new(original, &original_perception).unwrap(),
+            SmilesWriteOptions::canonical(),
+        )
+        .map(|(text, _)| text)
+        .ok();
+        let labels = cip_labels(original, &mut original_perception);
         // Addition keeps every existing atom ID, so the foci are unchanged.
         let mut explicit = original.clone();
         explicit
-            .add_hydrogens(Default::default())
+            .add_hydrogens(&original_perception, Default::default())
             .unwrap_or_else(|error| panic!("{}: {error}", sample.label));
-        explicit.perceive().unwrap();
+        let mut explicit_perception = Perception::of(&explicit).unwrap();
         let mut collapsed = explicit.clone();
         let removal = collapsed
-            .remove_hydrogens()
+            .remove_hydrogens(&explicit_perception)
             .unwrap_or_else(|error| panic!("{}: {error}", sample.label));
-        collapsed.perceive().unwrap();
+        let mut collapsed_perception = Perception::of(&collapsed).unwrap();
         let collapsed_labels = labels
             .iter()
             .map(|(focus, label)| {
@@ -84,19 +82,27 @@ fn explicit_hydrogen_round_trip_preserves_identity() {
             .into_iter()
             .map(|(image, label)| (image.unwrap(), label))
             .collect::<BTreeMap<_, _>>();
-        for (stage, molecule, expected) in [
-            ("explicit", &mut explicit, &labels),
-            ("collapsed", &mut collapsed, &collapsed_labels),
+        for (stage, molecule, perception, expected) in [
+            ("explicit", &explicit, &mut explicit_perception, &labels),
+            (
+                "collapsed",
+                &collapsed,
+                &mut collapsed_perception,
+                &collapsed_labels,
+            ),
         ] {
-            match try_cip_labels(molecule) {
+            match try_cip_labels(molecule, perception) {
                 Ok(actual) if &actual == expected => {}
                 Ok(actual) => fail(format!("{stage}: CIP {actual:?} != {expected:?}")),
                 Err(error) => fail(format!("{stage}: CIP failed: {error}")),
             }
         }
-        let collapsed_canonical = smiles::write(&collapsed, SmilesWriteOptions::canonical())
-            .map(|(text, _)| text)
-            .ok();
+        let collapsed_canonical = smiles::write(
+            Perceived::new(&collapsed, &collapsed_perception).unwrap(),
+            SmilesWriteOptions::canonical(),
+        )
+        .map(|(text, _)| text)
+        .ok();
         if collapsed_canonical != canonical {
             fail(format!(
                 "collapsed canonical {collapsed_canonical:?} != {canonical:?}"

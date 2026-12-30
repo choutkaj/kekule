@@ -4,6 +4,7 @@ use kekule::molfile::{MolfileWriteOptions, MolfileWriteVersion};
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
 use kekule::pdb::PdbSource;
 use kekule::smiles::SmilesWriteOptions;
+use kekule::perception::{Perceived, Perception};
 use kekule::stereo::{cip, cleanup, StereoSearchOptions};
 use kekule::structure::{Positions, Structure};
 use kekule::topology::Topology;
@@ -46,12 +47,12 @@ fn exercise(molecule: &Topology) {
             MolfileWriteOptions::default().with_version(version),
         );
     }
-    let _ = cleanup::detect_stereo_candidates(molecule, StereoSearchOptions::default());
-    let mut perceived = molecule.clone();
-    if perceived.perceive().is_ok() {
-        let _ = cip::assign_cip_descriptors(&mut perceived, Default::default());
-        let _ = kekule::smiles::write(&perceived, SmilesWriteOptions::isomeric());
-        let _ = kekule::smiles::write(&perceived, SmilesWriteOptions::canonical());
+    let _ = cleanup::detect_stereo_candidates(molecule, Default::default());
+    if let Ok(mut perception) = Perception::of(molecule) {
+        let _ = cip::assign_cip_descriptors(molecule, &mut perception, Default::default());
+        let perceived = Perceived::new(molecule, &perception).expect("its own perception");
+        let _ = kekule::smiles::write(perceived, SmilesWriteOptions::isomeric());
+        let _ = kekule::smiles::write(perceived, SmilesWriteOptions::canonical());
     }
     let mut editor = molecule.clone().into_editor();
     let _ = cleanup::cleanup_stereo(&mut editor, StereoSearchOptions::default());
@@ -60,7 +61,7 @@ fn exercise(molecule: &Topology) {
 
 /// Sends a restored topology through perception and an editor round trip.
 fn exercise_topology(topology: &Topology) {
-    let _ = topology.perceived();
+    let _ = Perception::of(topology);
     let _ = topology.edit().finish();
 }
 

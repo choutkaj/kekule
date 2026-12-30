@@ -19,46 +19,36 @@ const MAX_DIRECTIONAL_COMBINATIONS: usize = 4_096;
 /// Maximum graph visits of isomeric SMILES directional encoding.
 const MAX_DIRECTIONAL_VISITS: usize = 50_000_000;
 
-/// `molecule` as a connected topology of its own for the writers: the
-/// topology itself when it is that one molecule, otherwise a copy carrying
-/// the installed valence and aromaticity perception the writers read. Either
-/// way its atom `i` is `molecule.atoms()[i]`.
-pub(super) fn molecule_for_writing(molecule: Molecule<'_>) -> Cow<'_, Topology> {
+/// `molecule` as a connected topology of its own for the writers, with the
+/// part of `perception` the writers read: the topology and `perception`
+/// themselves when it is that one molecule, otherwise a copy with the
+/// valence and aromaticity carried over. Either way its atom `i` is
+/// `molecule.atoms()[i]`.
+pub(super) fn molecule_for_writing<'a>(
+    molecule: Molecule<'a>,
+    perception: &'a Perception,
+) -> (Cow<'a, Topology>, Cow<'a, Perception>) {
     let topology = molecule.topology();
     if topology.is_connected() {
-        return Cow::Borrowed(topology);
+        return (Cow::Borrowed(topology), Cow::Borrowed(perception));
     }
-    let (mut copy, map) = molecule.to_topology();
-    let perception = topology.perception();
-    if let Some(valence) = perception.valence() {
-        let inferred = valence
-            .inferred_hydrogens()
-            .filter_map(|(atom, count)| Some((map.atom(atom)?, count)))
-            .collect();
-        copy.install_valence(valence.model(), valence.validation(), inferred);
-    }
-    if let Some(aromaticity) = perception.aromaticity() {
-        copy.begin_aromaticity(aromaticity.model());
-        for atom in aromaticity.atoms().filter_map(|atom| map.atom(atom)) {
-            copy.set_atom_aromatic(atom, true);
-        }
-        for bond in aromaticity.bonds().filter_map(|bond| map.bond(bond)) {
-            copy.set_bond_aromatic(bond, true);
-        }
-    }
-    Cow::Owned(copy)
+    let (copy, map) = molecule.to_topology();
+    let projected = perception.projected(&copy, |atom| map.atom(atom), |bond| map.bond(bond));
+    (Cow::Owned(copy), Cow::Owned(projected))
 }
 
 pub(super) fn write_source_order_emission(
-    mol: &Topology,
+    mol: Perceived<'_>,
     mode: StereoWriteMode,
     style: CanonicalAtomStyle,
 ) -> Result<Emission, FormatError> {
+    let perception = mol.perception();
     let mol = match mode {
-        StereoWriteMode::Encode => without_unknown_stereo(mol),
-        StereoWriteMode::Reject => Cow::Borrowed(mol),
+        StereoWriteMode::Encode => without_unknown_stereo(&mol),
+        StereoWriteMode::Reject => Cow::Borrowed(mol.topology()),
     };
-    let mol = mol.as_ref();
+    // Dropping stereo keeps atoms and bonds, and so the perception.
+    let mol = Perceived::unchecked(mol.as_ref(), perception);
     validate_smiles_writeable(mol, mode)?;
     let rings = compute_ring_membership(mol.graph());
     let order_neighbors = |neighbors: &mut [(BondIndex, SmilesBondOrder, AtomIndex)]| {
@@ -67,7 +57,7 @@ pub(super) fn write_source_order_emission(
     let root = mol.atom_ids().next().expect("a molecule is nonempty");
     let plan = plan_smiles_component(mol, root, style, order_neighbors)?;
     let stereo = (mode == StereoWriteMode::Encode)
-        .then(|| SmilesStereoWriteContext::new(mol, AtomIndex::index))
+        .then(|| SmilesStereoWriteContext::new(&mol, AtomIndex::index))
         .transpose()?;
     write_smiles_component(
         mol,
@@ -167,7 +157,7 @@ pub(super) fn without_unknown_stereo(mol: &Topology) -> Cow<'_, Topology> {
 }
 
 pub(super) fn validate_smiles_writeable(
-    mol: &Topology,
+    mol: Perceived<'_>,
     stereo: StereoWriteMode,
 ) -> Result<(), FormatError> {
     match stereo {
@@ -199,8 +189,8 @@ pub(super) fn validate_smiles_writeable(
     Ok(())
 }
 
-fn validate_isomeric_smiles_stereo(mol: &Topology) -> Result<(), FormatError> {
-    super::emit::validate_groups(mol)?;
+fn validate_isomeric_smiles_stereo(mol: Perceived<'_>) -> Result<(), FormatError> {
+    super::emit::validate_groups(&mol)?;
     for (_, element) in mol.stereo_elements() {
         if !element.is_specified() {
             return Err(SMILES_WRITE.unsupported("SMILES cannot state explicitly unknown stereo."));
@@ -275,7 +265,7 @@ fn validate_isomeric_smiles_stereo(mol: &Topology) -> Result<(), FormatError> {
 }
 
 fn validate_isomeric_double_bond_endpoint(
-    mol: &Topology,
+    mol: Perceived<'_>,
     endpoint: AtomIndex,
     other_endpoint: AtomIndex,
     focus_bond: BondIndex,
@@ -303,7 +293,7 @@ fn validate_isomeric_double_bond_endpoint(
                 ));
             }
             if implicit_double_bond_printable_carrier_bond(
-                mol,
+                &mol,
                 endpoint,
                 other_endpoint,
                 focus_bond,
@@ -330,7 +320,7 @@ fn validate_isomeric_double_bond_endpoint(
 }
 
 pub(super) fn plan_smiles_component(
-    mol: &Topology,
+    mol: Perceived<'_>,
     root: AtomIndex,
     atom_style: CanonicalAtomStyle,
     order_neighbors: impl Fn(&mut [(BondIndex, SmilesBondOrder, AtomIndex)]),
@@ -1099,7 +1089,7 @@ fn carrier_permutation_is_odd(from: &[StereoCarrier], to: &[StereoCarrier]) -> O
 }
 
 pub(super) fn write_smiles_component(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     plan: &SmilesWritePlan,
     stereo: Option<&SmilesStereoWriteContext>,
@@ -1138,7 +1128,7 @@ pub(super) fn write_smiles_component(
     };
     let allenes = match stereo {
         Some(context) => {
-            allene_chiralities(mol, atom_id, plan, &context.allenes, ordered_children)?
+            allene_chiralities(&mol, atom_id, plan, &context.allenes, ordered_children)?
         }
         None => BTreeMap::new(),
     };
@@ -1364,11 +1354,11 @@ pub(super) fn write_smiles_component(
             }
         }
     }
-    Ok(Emission::new(mol, out, &atom_order))
+    Ok(Emission::new(&mol, out, &atom_order))
 }
 
 pub(super) fn smiles_incident_bonds_for_style(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom_style: CanonicalAtomStyle,
 ) -> Result<Vec<(BondIndex, SmilesBondOrder, AtomIndex)>, FormatError> {
@@ -1429,7 +1419,7 @@ fn smiles_bond(order: SmilesBondOrder) -> &'static str {
 }
 
 fn smiles_bond_between(
-    mol: &Topology,
+    mol: Perceived<'_>,
     order: SmilesBondOrder,
     left: AtomIndex,
     right: AtomIndex,
@@ -1456,7 +1446,7 @@ fn smiles_bond_between(
 }
 
 fn smiles_bond_between_with_direction(
-    mol: &Topology,
+    mol: Perceived<'_>,
     order: SmilesBondOrder,
     left: AtomIndex,
     right: AtomIndex,
@@ -1554,7 +1544,7 @@ pub(super) fn smiles_atom(
 }
 
 fn smiles_atom_with_style_and_chirality(
-    mol: &Topology,
+    mol: Perceived<'_>,
     atom_id: AtomIndex,
     atom: &Atom,
     atom_style: CanonicalAtomStyle,
@@ -1622,7 +1612,7 @@ fn smiles_atom_with_style_and_chirality(
         )));
     }
     if written.starts_with('[') {
-        validate_smiles_bracket_radical(mol, atom_id, atom, inferred_hydrogens)?;
+        validate_smiles_bracket_radical(&mol, atom_id, atom, inferred_hydrogens)?;
     }
     Ok(written)
 }

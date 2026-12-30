@@ -6,10 +6,9 @@
 //! [`HybridizationModel::RdkitLike`], which reads a dative bond's metal as
 //! its acceptor, as preparation requires.
 use kekule::molecule::BondOrder;
-use kekule::perception::hybridization::{
-    atom_hybridizations, AtomHybridizations, Hybridization, HybridizationModel,
-};
+use kekule::perception::hybridization::{atom_hybridizations, AtomHybridizations, Hybridization};
 use kekule::perception::{prepare, PreparationPolicy};
+use kekule::perception::{Perceived, Perception};
 use kekule::topology::{AtomIndex, Molecule, Topology};
 
 use crate::uff::error::{UffError, UnsupportedBond};
@@ -19,6 +18,7 @@ use crate::uff::error::{UffError, UnsupportedBond};
 #[derive(Debug)]
 pub(crate) struct Prepared {
     pub(crate) molecule: Topology,
+    pub(crate) perception: Perception,
     /// For each copy bond, the acceptor atom when the bond is dative.
     pub(crate) acceptors: Vec<Option<AtomIndex>>,
     /// The source topology's atom for each copy atom, which failures name.
@@ -28,19 +28,26 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
+    /// The copy with its perception.
+    pub(crate) fn perceived(&self) -> Perceived<'_> {
+        Perceived::new(&self.molecule, &self.perception).expect("the perception is of this copy")
+    }
+
     /// The copy of `source` that typing reads, prepared with
     /// [`kekule::perception::prepare`] as RDKit's sanitization normalizes
     /// it, except that a nitrogen is charge-separated once.
     pub(crate) fn new(source: Molecule<'_>) -> Result<Self, UffError> {
         let acceptors = dative_acceptors(source)?;
-        let molecule = prepare(source, PreparationPolicy::default()).map_err(|error| {
-            UffError::Preparation {
-                molecule: source.index(),
-                source: Box::new(error),
-            }
-        })?;
+        let (molecule, perception) =
+            prepare(source, PreparationPolicy::default()).map_err(|error| {
+                UffError::Preparation {
+                    molecule: source.index(),
+                    source: Box::new(error),
+                }
+            })?;
         Ok(Self {
             molecule,
+            perception,
             acceptors,
             atoms: source.atoms().to_vec(),
             index: source.index(),
@@ -158,9 +165,9 @@ pub(crate) struct AtomChemistry {
 
 impl AtomChemistry {
     pub(crate) fn new(prepared: &Prepared) -> Self {
-        let molecule = &prepared.molecule;
+        let molecule = prepared.perceived();
         // Preparation rejects dative bonds without exactly one metal.
-        let hybridization = atom_hybridizations(molecule, HybridizationModel::RdkitLike).expect(
+        let hybridization = atom_hybridizations(molecule).expect(
             "prepared molecules are perceived, with explicit hydrogens and dative bonds to metals",
         );
         let labels = molecule
@@ -188,7 +195,7 @@ fn total_valence(prepared: &Prepared, atom: AtomIndex) -> i32 {
         .expect("an atom's valence fits in i32")
 }
 
-fn has_conjugated_bond(molecule: &Topology, atom: AtomIndex) -> bool {
+fn has_conjugated_bond(molecule: Perceived<'_>, atom: AtomIndex) -> bool {
     let conjugation = molecule
         .perception()
         .conjugation()
@@ -202,8 +209,8 @@ fn has_conjugated_bond(molecule: &Topology, atom: AtomIndex) -> bool {
 /// RDKit's `getAtomLabel`, with `addAtomChargeFlags` tolerating charge
 /// mismatches as `getAtomLabel` asks it to.
 fn label(prepared: &Prepared, atom: AtomIndex, hybridization: Hybridization) -> String {
-    let molecule = &prepared.molecule;
-    let number = atomic_number(molecule, atom);
+    let molecule = prepared.perceived();
+    let number = atomic_number(&molecule, atom);
     let element = molecule
         .atom(atom)
         .expect("atom indices come from this topology")

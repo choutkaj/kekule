@@ -41,8 +41,8 @@ not by the file name.
   every reader's topology passes, and keeps every stored index. See
   [Restoring](#restoring).
 - **Derived state is not stored.** Perception, molecules, and classes are
-  derived from the represented state, so the format stores none of them. A
-  decoded topology has no perception and derives it on demand. An atom's
+  derived from the represented state, so the format stores none of them.
+  `Perception::of` derives perception from a decoded topology. An atom's
   incident-bond traversal order is not stored either; equality ignores it.
 - **Bounded.** Declared counts are checked against `NativeReadOptions`
   limits (reported as `LimitExceeded`) before anything is allocated, and

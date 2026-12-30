@@ -1,11 +1,10 @@
 use super::atom_hydrogen_count;
 use crate::molecule::*;
-use crate::topology::Topology;
 
 /// Local tetrahedral carrier geometry. Bond multiplicity changes electron
 /// counting, not the number of ligand directions (for example a phosphoryl O).
 pub(super) fn tetrahedral_carriers(
-    mol: &Topology,
+    mol: Perceived<'_>,
     center: AtomIndex,
 ) -> Option<Vec<StereoCarrier>> {
     let atom = mol.atom(center)?;
@@ -48,10 +47,10 @@ pub(super) fn tetrahedral_carriers(
     (carriers.len() == 4).then_some(carriers)
 }
 
-pub(super) fn unclassified_tetrahedral_geometry(mol: &Topology, center: AtomIndex) -> bool {
+pub(super) fn unclassified_tetrahedral_geometry(mol: Perceived<'_>, center: AtomIndex) -> bool {
     tetrahedral_carriers(mol, center).is_none()
         && atom_hydrogen_count(mol, center) <= 1
-        && !super::nitrogen::classified(mol, center)
+        && !super::nitrogen::classified(&mol, center)
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -94,7 +93,7 @@ struct TerminalLigand {
 /// terminal hydrogens. General branch and ring equivalence needs a separate
 /// symmetry analysis. Atom maps are annotations, not chemical distinctions.
 pub(super) fn has_repeated_terminal_ligands(
-    mol: &Topology,
+    mol: Perceived<'_>,
     center: AtomIndex,
     carriers: &[StereoCarrier],
 ) -> bool {
@@ -120,7 +119,7 @@ pub(super) fn has_repeated_terminal_ligands(
 }
 
 fn terminal_ligand(
-    mol: &Topology,
+    mol: Perceived<'_>,
     center: AtomIndex,
     carrier: AtomIndex,
 ) -> Option<TerminalLigand> {
@@ -174,7 +173,7 @@ fn terminal_ligand(
 /// the isotope and a radical are kept, so a phosphorothioate's O and S, or
 /// an ¹⁸O label, still differ.
 pub(super) fn interchangeable_chalcogen(
-    mol: &Topology,
+    mol: Perceived<'_>,
     center: AtomIndex,
     ligand: AtomIndex,
 ) -> Option<AtomIdentity> {

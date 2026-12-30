@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use kekule::perception::{Perceived, Perception};
 use kekule::{
     math::Point3,
     molecule::{Atom, BondOrder, Element, ImplicitHydrogens},
@@ -67,12 +68,11 @@ pub(crate) fn read_smiles_with_report(
     Ok(document.interpret(Default::default())?.into_parts())
 }
 
-/// The perceived molecule of one SMILES record.
-pub(crate) fn perceived_smiles(source: &str) -> Topology {
-    let mut molecule =
-        read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"));
-    molecule.perceive().unwrap();
-    molecule
+/// The molecule of one SMILES record and its perception.
+pub(crate) fn perceived_smiles(source: &str) -> (Topology, Perception) {
+    let molecule = read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"));
+    let perception = Perception::of(&molecule).unwrap();
+    (molecule, perception)
 }
 
 /// Positions in angstrom.
@@ -190,9 +190,9 @@ fn copy_bonds_and_stereo(
 /// notation: each at the one-based number of its center, or of both ends of
 /// a double bond, cumulene or allene, in atom order.
 pub(crate) fn cip_atom_labels(source: &str) -> String {
-    let mut molecule = perceived_smiles(source);
-    stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    let cip = molecule.perception().cip().unwrap();
+    let (molecule, mut perception) = perceived_smiles(source);
+    stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
+    let cip = perception.cip().unwrap();
     let mut labels = Vec::new();
     for (id, element) in molecule.stereo_elements() {
         let Some(descriptor) = cip.cip_descriptor(id) else {
@@ -352,16 +352,22 @@ impl StereoFocus {
     }
 }
 
-/// Assigns CIP descriptors to a perceived molecule and keys them by focus.
-pub(crate) fn cip_labels(molecule: &mut Topology) -> BTreeMap<StereoFocus, String> {
-    try_cip_labels(molecule).unwrap_or_else(|error| panic!("CIP assignment failed: {error}"))
+/// Assigns CIP descriptors into a molecule's perception and keys them by
+/// focus.
+pub(crate) fn cip_labels(
+    molecule: &Topology,
+    perception: &mut Perception,
+) -> BTreeMap<StereoFocus, String> {
+    try_cip_labels(molecule, perception)
+        .unwrap_or_else(|error| panic!("CIP assignment failed: {error}"))
 }
 
 /// Like [`cip_labels`], but reports a failed assignment instead of panicking.
 pub(crate) fn try_cip_labels(
-    molecule: &mut Topology,
+    molecule: &Topology,
+    perception: &mut Perception,
 ) -> Result<BTreeMap<StereoFocus, String>, String> {
-    let report = stereo::cip::assign_cip_descriptors(molecule, Default::default())
+    let report = stereo::cip::assign_cip_descriptors(molecule, perception, Default::default())
         .map_err(|error| format!("{error:?}"))?;
     Ok(report
         .assigned()
@@ -706,12 +712,12 @@ pub(crate) fn coordinate_case(name: &str) -> CoordinateCase {
 /// assigned from coordinates compare by their chemistry alone.
 pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
     let mut molecule = molecule.clone();
-    molecule.perceive().unwrap();
-    molecule.remove_hydrogens().unwrap();
-    molecule.perceive().unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    molecule.remove_hydrogens(&perception).unwrap();
+    let perception = Perception::of(&molecule).unwrap();
     let counts = molecule
         .atoms()
-        .map(|(id, _)| (id, molecule.implicit_hydrogens(id).unwrap()))
+        .map(|(id, _)| (id, perception.implicit_hydrogens(&molecule, id).unwrap()))
         .collect::<Vec<_>>();
     let mut editor = molecule.edit();
     for (id, count) in counts {
@@ -720,9 +726,10 @@ pub(crate) fn stated_hydrogen_smiles(molecule: &Topology) -> String {
             .unwrap()
             .set_hydrogens(ImplicitHydrogens::Fixed(u8::try_from(count).unwrap()));
     }
-    let mut molecule = editor.finish().unwrap().0;
-    molecule.perceive().unwrap();
-    smiles::write(&molecule, smiles::SmilesWriteOptions::canonical())
+    let molecule = editor.finish().unwrap().0;
+    let perception = Perception::of(&molecule).unwrap();
+    let perceived = Perceived::new(&molecule, &perception).unwrap();
+    smiles::write(perceived, smiles::SmilesWriteOptions::canonical())
         .map(|(text, _)| text)
         .unwrap()
 }

@@ -7,7 +7,7 @@ use crate::{Error, ErrorKind, Result};
 use kekule::{
     diagnostics::{LimitExceeded, Resource},
     molecule::{Atom, BondOrder, Element},
-    perception::rings::RingBasisModel,
+    perception::{Perceived, Perception},
     query::QueryGraph,
     smarts,
     substructure::{PreparedTarget, TaggedQuery, TupleMode},
@@ -88,8 +88,7 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
         .as_ref()
         .map_err(Clone::clone)?;
     let mut molecule = input.clone();
-    molecule
-        .perceive()
+    let mut perception = Perception::of(&molecule)
         .map_err(|e| Error::chemistry("Cannot perceive the molecule.", e))?;
     for rule in rules {
         let pattern = format!("the normalization rule {:?}", rule.data.query);
@@ -105,7 +104,10 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
         for _ in 0..applications {
             let matches = query
                 .find_matches(
-                    &PreparedTarget::new(&molecule),
+                    &PreparedTarget::new(
+                        Perceived::new(&molecule, &perception)
+                            .expect("the perception is recomputed after every edit"),
+                    ),
                     crate::search::options(molecule.atom_count()),
                     TupleMode::Distinct,
                 )
@@ -201,8 +203,7 @@ pub(crate) fn normalize(input: &Topology) -> Result<Topology> {
                 .finish()
                 .map_err(|e| Error::chemistry(format!("Cannot apply {pattern}."), e))?
                 .0;
-            molecule
-                .perceive()
+            perception = Perception::of(&molecule)
                 .map_err(|e| Error::chemistry("Cannot perceive the normalized molecule.", e))?;
         }
         if !converged {
@@ -620,13 +621,8 @@ pub(super) fn features(
     specifications: &[Feature],
 ) -> Result<ndarray::Array2<f32>> {
     let molecule = &prepared.topology;
-    let basis = molecule
-        .perception()
-        .rings()
-        .and_then(|rings| rings.basis());
-    if !basis.is_some_and(|basis| {
-        basis.model() == RingBasisModel::FiguerasSssrLike && !basis.used_depth_first_fallback()
-    }) {
+    let basis = prepared.perception.rings().and_then(|rings| rings.basis());
+    if !basis.is_some_and(|basis| !basis.used_depth_first_fallback()) {
         return Err(invariant(
             "Ring perception did not select the SSSR ring basis the NAGL model needs.",
         ));
@@ -645,8 +641,8 @@ pub(super) fn features(
         .any(|f| matches!(f, Feature::Ring { .. }))
     {
         let mut sizes = BTreeMap::<AtomIndex, BTreeSet<usize>>::new();
-        let rings = molecule
-            .perception()
+        let rings = prepared
+            .perception
             .rings()
             .and_then(|rings| rings.ring_set())
             .ok_or_else(|| invariant("The molecule has no perceived rings."))?;

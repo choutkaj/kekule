@@ -1,3 +1,4 @@
+use crate::molecule::{Perceived, Perception};
 use std::{fmt, sync::Arc};
 
 use crate::algorithms::{bond_reference_atoms, CipAssignmentOptions, StereoError};
@@ -66,8 +67,8 @@ impl std::error::Error for BondDihedralError {
 /// Implicit hydrogens and phantom atoms have no stored positions and cannot be
 /// references. Explicit hydrogens participate normally. When ranking is needed,
 /// implicit hydrogen counts throughout the molecule must be known (from fixed
-/// declarations or explicit valence perception). Ranking uses represented stereo
-/// and path-dependent auxiliary descriptors without installing perception.
+/// declarations or the valence of the supplied perception). Ranking uses
+/// represented stereo and path-dependent auxiliary descriptors.
 /// Unresolved auxiliary stereo and expansion limits return errors, never ID ties.
 ///
 /// [`Self::atoms`] is `None` if an endpoint lacks an explicit reference or if
@@ -80,8 +81,9 @@ impl std::error::Error for BondDihedralError {
 /// use kekule::structure::{measure::BondDihedral, Structure};
 /// # fn example(structure: &Structure) -> Result<(), Box<dyn std::error::Error>> {
 /// let topology = structure.shared_topology();
+/// let perception = kekule::perception::Perception::of(&topology)?;
 /// let definitions = topology.bond_ids()
-///     .map(|bond| BondDihedral::new(topology.clone(), bond, Default::default()))
+///     .map(|bond| BondDihedral::new(topology.clone(), &perception, bond, Default::default()))
 ///     .collect::<Result<Vec<_>, _>>()?;
 /// for definition in &definitions {
 ///     let angle = definition.measure(structure.as_structure_view())?;
@@ -99,17 +101,25 @@ pub struct BondDihedral {
 
 impl BondDihedral {
     /// Prepares references, ranking ligands within the CIP expansion bounds of
-    /// `options`.
+    /// `options` and reading inferred hydrogens from `perception`.
+    ///
+    /// # Errors
+    ///
+    /// [`BondDihedralError::TopologyMismatch`] when `perception` describes
+    /// another topology, and the other [`BondDihedralError`] cases.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
+        perception: &Perception,
         bond: BondIndex,
         options: CipAssignmentOptions,
     ) -> Result<Self, BondDihedralError> {
         let topology = &topology.into();
+        let perceived =
+            Perceived::new(topology, perception).map_err(BondDihedralError::TopologyMismatch)?;
         topology
             .bond(bond)
             .ok_or(BondDihedralError::InvalidBondId(bond))?;
-        let atoms = bond_reference_atoms(topology, bond, options).map_err(|error| {
+        let atoms = bond_reference_atoms(perceived, bond, options).map_err(|error| {
             BondDihedralError::Ranking {
                 bond,
                 error: error.into(),
@@ -159,10 +169,12 @@ impl BondDihedral {
 /// Reuse a prepared definition to avoid reranking on every trajectory frame.
 pub fn bond_dihedral(
     view: StructureView<'_>,
+    perception: &Perception,
     bond: BondIndex,
 ) -> Result<Option<Angle>, BondDihedralError> {
     BondDihedral::new(
         view.shared_topology(),
+        perception,
         bond,
         CipAssignmentOptions::default(),
     )?
@@ -171,10 +183,11 @@ pub fn bond_dihedral(
 
 /// Lazily measures every bond in topology dense order, retaining bond identities
 /// and individual errors. Bonds without a defined dihedral are not filtered out.
-pub fn bond_dihedrals(
-    view: StructureView<'_>,
-) -> impl ExactSizeIterator<Item = (BondIndex, Result<Option<Angle>, BondDihedralError>)> + '_ {
+pub fn bond_dihedrals<'a>(
+    view: StructureView<'a>,
+    perception: &'a Perception,
+) -> impl ExactSizeIterator<Item = (BondIndex, Result<Option<Angle>, BondDihedralError>)> + 'a {
     view.topology()
         .bond_ids()
-        .map(move |bond| (bond, bond_dihedral(view, bond)))
+        .map(move |bond| (bond, bond_dihedral(view, perception, bond)))
 }

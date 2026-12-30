@@ -1,9 +1,9 @@
 //! Hill-ordered molecular formulas.
+use crate::molecule::Perceived;
 
 use super::MolecularDescriptorError;
 use crate::molecule::{Element, UnknownHydrogenCount};
 use crate::topology::AtomIndex;
-use crate::topology::Topology;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -104,10 +104,10 @@ impl fmt::Display for MolecularFormula {
 /// # Errors
 ///
 /// [`MolecularDescriptorError::UnknownHydrogenCount`] for an inferred count
-/// without installed valence perception, and
+/// whose valence the perception lacks, and
 /// [`MolecularDescriptorError::CountOverflow`] when a count exceeds `u64`.
 pub fn molecular_formula(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
 ) -> Result<MolecularFormula, MolecularDescriptorError> {
     let mut counts = BTreeMap::new();
     visit_constituents(molecule, |_, element, isotope, count| {
@@ -171,7 +171,7 @@ pub(super) fn hill_element_key(element: Element, contains_carbon: bool) -> (u8, 
 }
 
 pub(super) fn visit_constituents(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     mut visit: impl FnMut(AtomIndex, Element, Option<u16>, u64) -> Result<(), MolecularDescriptorError>,
 ) -> Result<(), MolecularDescriptorError> {
     let graph = molecule;

@@ -3,7 +3,6 @@
 
 use kekule::diagnostics::{DiagnosticKind, FormatError};
 use kekule::native::{self, NativeObject, NativeReadOptions, NativeWriteOptions};
-use kekule::perception::Perception;
 use kekule::smiles;
 
 use super::native_versions::resealed;
@@ -44,15 +43,12 @@ fn an_unknown_bond_order_refuses_the_file() {
 }
 
 #[test]
-fn stored_stereo_is_canonicalized_and_perception_is_not_stored() {
-    let mut molecule = smiles::parse_str("F[C@](Cl)(Br)I", Default::default())
+fn stored_stereo_is_canonicalized() {
+    let molecule = smiles::parse_str("F[C@](Cl)(Br)I", Default::default())
         .unwrap()
         .interpret(Default::default())
         .unwrap()
         .into_topology();
-    molecule.perceive().unwrap();
-    kekule::stereo::cip::assign_cip_descriptors(&mut molecule, Default::default()).unwrap();
-    assert!(molecule.perception().cip().is_some());
     let bytes = native::write(&molecule, NativeWriteOptions::default())
         .unwrap()
         .0;
@@ -75,10 +71,6 @@ fn stored_stereo_is_canonicalized_and_perception_is_not_stored() {
         molecule.stereo_elements().collect::<Vec<_>>()
     );
     assert_eq!(decoded, molecule);
-    // No perception is stored: CIP and every other section are derived
-    // again after reading.
-    assert_eq!(decoded.perception(), &Perception::default());
     let decoded = read(&bytes).unwrap().into_topology().unwrap();
     assert_eq!(decoded, molecule);
-    assert_eq!(decoded.perception(), &Perception::default());
 }

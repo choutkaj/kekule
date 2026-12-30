@@ -1,5 +1,6 @@
 use super::*;
 use crate::failure::Resource;
+use crate::molecule::{Perceived, Perception};
 use crate::topology::TopologyEditor;
 use std::num::NonZeroU16;
 
@@ -146,11 +147,12 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
     ] {
         let document = crate::smiles::parse_str(smiles, Default::default())
             .expect("auxiliary ligand regression");
-        let mut molecule = document
+        let molecule = document
             .interpret(Default::default())
             .expect("interpret")
             .into_topology();
-        molecule.perceive().expect("perceive");
+        let perception = Perception::of(&molecule).expect("perceive");
+        let view = Perceived::unchecked(&molecule, &perception);
         let (element, stereo) = molecule
             .stereo_elements()
             .next()
@@ -158,9 +160,9 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
         let StereoElementKind::Tetrahedral(stereo) = &stereo.kind else {
             panic!("tetrahedral");
         };
-        let fractions = cip_mancude_atoms(&molecule);
+        let fractions = cip_mancude_atoms(view);
         let graph = build_auxiliary_graph(
-            &molecule,
+            view,
             molecule.atom_ids().last().expect("original root"),
             CipAssignmentOptions::default(),
             &fractions,
@@ -178,7 +180,7 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
             .expect("reroot at the stereo occurrence");
         let descriptors = DescriptorContext::new(element);
         let mut context = LigandBuildContext {
-            mol: &molecule,
+            mol: view,
             descriptor_context: &descriptors,
             options: CipAssignmentOptions::default(),
             mancude_atoms: &fractions,
@@ -209,14 +211,15 @@ fn auxiliary_ranking_stops_at_a_proven_order_but_never_promotes_a_truncated_tie(
 fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
     let document = crate::smiles::parse_str("CC1=CCC(C)CC1", Default::default())
         .expect("cyclic branched ligand");
-    let mut molecule = document
+    let molecule = document
         .interpret(Default::default())
         .expect("interpret")
         .into_topology();
-    molecule.perceive().expect("perceive");
-    let fractions = cip_mancude_atoms(&molecule);
+    let perception = Perception::of(&molecule).expect("perceive");
+    let view = Perceived::unchecked(&molecule, &perception);
+    let fractions = cip_mancude_atoms(view);
     let graph = build_auxiliary_graph(
-        &molecule,
+        view,
         molecule.atom_ids().next().expect("root atom"),
         CipAssignmentOptions::default(),
         &fractions,
@@ -256,13 +259,14 @@ fn auxiliary_traversal_visits_each_occurrence_once_from_every_root() {
 fn symmetric_stereo_assertions_do_not_create_cip_centers() {
     let smiles = "C1[C@H]2C[C@H]3C[C@@H]1C[C@@H](C2)C3";
     let document = crate::smiles::parse_str(smiles, Default::default()).expect("SMILES");
-    let mut molecule = document
+    let molecule = document
         .interpret(Default::default())
         .expect("interpret")
         .into_topology();
-    molecule.perceive().expect("perceive");
+    let mut perception = Perception::of(&molecule).expect("perceive");
     let report =
-        super::assign_cip_descriptors(&mut molecule, CipAssignmentOptions::default()).expect("CIP");
+        super::assign_cip_descriptors(&molecule, &mut perception, CipAssignmentOptions::default())
+            .expect("CIP");
     assert!(
         report.assigned.is_empty(),
         "{smiles}: {:?}",
@@ -278,11 +282,11 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
         Default::default(),
     )
     .expect("SMILES");
-    let mut molecule = document
+    let molecule = document
         .interpret(Default::default())
         .expect("interpret")
         .into_topology();
-    molecule.perceive().expect("perceive");
+    let mut perception = Perception::of(&molecule).expect("perceive");
     for (element, stereo) in molecule.stereo_elements() {
         let StereoElementKind::Tetrahedral(stereo) = &stereo.kind else {
             panic!("VS132 has only tetrahedral nitrogen configurations");
@@ -302,10 +306,11 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
             [aryl, benzyl, bridge, StereoCarrier::ImplicitLonePair]
         );
         assert_eq!(stereo.orientation, Some(TetrahedralOrientation::Clockwise));
-        let fractions = cip_mancude_atoms(&molecule);
+        let view = Perceived::unchecked(&molecule, &perception);
+        let fractions = cip_mancude_atoms(view);
         let descriptors = DescriptorContext::new(element);
         let context = LigandBuildContext {
-            mol: &molecule,
+            mol: view,
             descriptor_context: &descriptors,
             options: CipAssignmentOptions::default(),
             mancude_atoms: &fractions,
@@ -332,7 +337,8 @@ fn trogers_base_retains_the_published_bridged_nitrogen_configuration() {
         );
     }
     let report =
-        super::assign_cip_descriptors(&mut molecule, CipAssignmentOptions::default()).expect("CIP");
+        super::assign_cip_descriptors(&molecule, &mut perception, CipAssignmentOptions::default())
+            .expect("CIP");
     assert_eq!(
         report
             .assigned
@@ -972,12 +978,14 @@ fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
         mol.add_bond(atoms[left], atoms[right], order)
             .expect("ring bond");
     }
-    let mut mol = mol.into_unchecked();
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
     for (index, atom) in atoms.iter().copied().enumerate() {
-        mol.set_inferred_hydrogens(atom, if index == 3 { 0 } else { 1 });
+        perception.set_inferred_hydrogens(atom, if index == 3 { 0 } else { 1 });
     }
+    let view = Perceived::unchecked(&mol, &perception);
 
-    let fractions = cip_mancude_atoms(&mol);
+    let fractions = cip_mancude_atoms(view);
     let duplicate =
         |index: usize| fractions[atoms[index].index()].map(|atom| atom.duplicate_atomic_number);
 
@@ -994,7 +1002,7 @@ fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
         terminal: false,
     };
     let mut next = Vec::new();
-    node.extend(&mol, &fractions, false, &mut next);
+    node.extend(view, &fractions, false, &mut next);
 
     let normal_nitrogen = next
         .iter()
@@ -1025,7 +1033,7 @@ fn rule1a_uses_mancude_fractional_atomic_numbers_for_bond_duplicates() {
     let element = StereoElementId::new(0);
     let descriptor_context = DescriptorContext::new(element);
     let build_context = LigandBuildContext {
-        mol: &mol,
+        mol: view,
         descriptor_context: &descriptor_context,
         options: CipAssignmentOptions::default(),
         mancude_atoms: &fractions,
@@ -1068,8 +1076,10 @@ fn higher_order_bond_expansion_creates_terminal_duplicate_nodes() {
     };
     let mut next = Vec::new();
     let mol = mol.into_unchecked();
-    let fractions = cip_mancude_atoms(&mol);
-    node.extend(&mol, &fractions, false, &mut next);
+    let perception = Perception::empty(&mol);
+    let view = Perceived::unchecked(&mol, &perception);
+    let fractions = cip_mancude_atoms(view);
+    node.extend(view, &fractions, false, &mut next);
 
     assert_eq!(next.len(), 2);
     assert!(next.contains(&LigandNode::Atom {
@@ -1103,8 +1113,10 @@ fn atropisomer_digraph_retains_multiple_bond_duplicates_at_original_root() {
         .add_bond(root, neighbor, BondOrder::Double)
         .unwrap();
     let molecule = molecule.into_unchecked();
+    let perception = Perception::empty(&molecule);
+    let view = Perceived::unchecked(&molecule, &perception);
     for atropisomer_mode in [false, true] {
-        let fractions = cip_mancude_atoms(&molecule);
+        let fractions = cip_mancude_atoms(view);
         for (atom, previous, path) in [
             (root, None, vec![root]),
             (neighbor, Some(root), vec![root, neighbor]),
@@ -1117,7 +1129,7 @@ fn atropisomer_digraph_retains_multiple_bond_duplicates_at_original_root() {
                 terminal: false,
             };
             let mut children = Vec::new();
-            node.extend(&molecule, &fractions, atropisomer_mode, &mut children);
+            node.extend(view, &fractions, atropisomer_mode, &mut children);
             let duplicates = children
                 .iter()
                 .filter(|child| {
@@ -1166,12 +1178,14 @@ fn axial_auxiliary_labels_are_derived_from_the_local_digraph() {
             .unwrap();
         let primary = StereoElementId::new(element.raw() + 1);
         let molecule = molecule.into_unchecked();
-        let fractions = cip_mancude_atoms(&molecule);
+        let perception = Perception::empty(&molecule);
+        let view = Perceived::unchecked(&molecule, &perception);
+        let fractions = cip_mancude_atoms(view);
         let options = CipAssignmentOptions::default();
-        let graph = build_auxiliary_graph(&molecule, root, options, &fractions, false).unwrap();
+        let graph = build_auxiliary_graph(view, root, options, &fractions, false).unwrap();
         let mut descriptors = DescriptorContext::new(primary);
         precompute_auxiliary_descriptors(
-            &molecule,
+            view,
             &mut descriptors,
             &graph,
             options,
@@ -1185,7 +1199,7 @@ fn axial_auxiliary_labels_are_derived_from_the_local_digraph() {
             }),
             Some(&expected)
         );
-        assert!(molecule.perception().cip().is_none());
+        assert!(perception.cip().is_none());
     }
 }
 
@@ -1214,11 +1228,13 @@ fn charged_mancude_atom_has_one_duplicate() {
         mol.add_bond(atoms[left], atoms[right], order)
             .expect("ring bond");
     }
-    let mut mol = mol.into_unchecked();
+    let mol = mol.into_unchecked();
+    let mut perception = Perception::empty(&mol);
     for atom in &atoms {
-        mol.set_inferred_hydrogens(*atom, 1);
+        perception.set_inferred_hydrogens(*atom, 1);
     }
-    let fractions = cip_mancude_atoms(&mol);
+    let view = Perceived::unchecked(&mol, &perception);
+    let fractions = cip_mancude_atoms(view);
 
     for (atom, entered_from) in [(2, 1), (2, 3), (0, 4), (1, 2)] {
         let node = LigandNode::Atom {
@@ -1229,7 +1245,7 @@ fn charged_mancude_atom_has_one_duplicate() {
             terminal: false,
         };
         let mut next = Vec::new();
-        node.extend(&mol, &fractions, false, &mut next);
+        node.extend(view, &fractions, false, &mut next);
         let duplicates = next
             .iter()
             .filter_map(|child| match child {
@@ -1276,18 +1292,18 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
             )))
             .unwrap();
     }
-    let mut molecule = editor.finish().unwrap().0;
-    molecule.perceive().unwrap();
+    let molecule = editor.finish().unwrap().0;
+    let mut perception = Perception::of(&molecule).unwrap();
     let options = CipAssignmentOptions::default();
-    let report = assign_cip_descriptors(&mut molecule, options).unwrap();
+    let report = assign_cip_descriptors(&molecule, &mut perception, options).unwrap();
+    let view = Perceived::unchecked(&molecule, &perception);
     let [inner, _] = report.skipped() else {
         panic!("two nonstereogenic centers: {report:?}");
     };
     let amine = report.assigned()[0].element();
     let fluorinated = report.assigned()[1].element();
-    let rests = |element, unranked| {
-        ranking_rests_on(&molecule, element, options, &HashSet::from([unranked]))
-    };
+    let rests =
+        |element, unranked| ranking_rests_on(view, element, options, &HashSet::from([unranked]));
 
     assert!(rests(amine, inner.element()));
     // A descriptor worked out in the amine's own digraph is known.
@@ -1303,7 +1319,7 @@ fn a_ranking_rests_on_unranked_elements_without_auxiliary_descriptors() {
     };
     partial.skipped.remove(0);
     partial.unranked.push(failure);
-    withdraw_dependent_results(&molecule, options, &mut partial);
+    withdraw_dependent_results(view, options, &mut partial);
     assert!(partial
         .unranked()
         .contains(&CipAssignmentFailure::UnresolvedPriority { element: amine }));

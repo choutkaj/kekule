@@ -1,4 +1,5 @@
-//! Bindings made before perception keep working with the perceived set.
+//! Bindings made from a topology keep working with a set that shares it.
+//! Perception is a separate value, so it never replaces the set's topology.
 
 use std::fs;
 use std::path::PathBuf;
@@ -33,29 +34,26 @@ fn ring_frame(offset: f64) -> Frame {
 }
 
 #[test]
-fn selections_frames_and_accumulators_survive_set_perception() {
+fn selections_frames_and_accumulators_bind_to_the_set_topology() {
     let topology = Arc::new(smiles::to_topology("c1ccccc1").unwrap());
     let mut set = time_ordered(Arc::clone(&topology), [ring_frame(0.0), ring_frame(0.5)]);
     let selection = AtomSelection::all(Arc::clone(&topology));
     let mut rmsf = RmsfAccumulator::new(&selection).unwrap();
     let mut streamed = RmsfAccumulator::new(&selection).unwrap();
 
-    set.perceive().unwrap();
-    assert!(!Arc::ptr_eq(&set.shared_topology(), &topology));
     assert!(set.topology().shares_layout(&topology));
 
-    // In-memory analysis accepts the selection made before perception.
-    let perceived = set.shared_topology();
+    // In-memory analysis accepts the selection made from the topology.
+    let shared = set.shared_topology();
     superpose(&mut set, 0, &selection, Default::default()).unwrap();
-    assert!(Arc::ptr_eq(&perceived, &set.shared_topology()));
+    assert!(Arc::ptr_eq(&shared, &set.shared_topology()));
     for (index, frame) in set.iter().enumerate() {
         rmsf.observe(index, &frame, 1.0).unwrap();
     }
     assert_eq!(rmsf.finish().unwrap().observation_count(), 2);
 
-    // A reader bound to the perceived snapshot fills a geometry that the
-    // original topology views, and the accumulator made before perception
-    // observes it.
+    // A reader bound to the set's topology fills a geometry that the
+    // original topology views, and the accumulator made from it observes it.
     let path = TemporaryPath(std::env::temp_dir().join(format!(
         "kekule-perception-bindings-{}.xyz",
         std::process::id()

@@ -1,6 +1,5 @@
 use crate::descriptors;
-use crate::molecule::{BondOrder, ValenceModel, ValenceValidation};
-use crate::perception::rings::RingPerceptionOptions;
+use crate::molecule::{BondOrder, Perception};
 use crate::test_fixtures::{carbon, element_atom, read_smiles};
 use crate::topology::{AtomIndex, BondIndex};
 
@@ -91,9 +90,9 @@ fn resonance_restriction_does_not_require_a_neutral_double_bond_partner() {
             .expect("valid atoms");
         for materialize in [false, true] {
             if materialize {
-                molecule.perceive().expect("valid valence");
+                let perception = Perception::of(&molecule).expect("valid valence");
                 molecule
-                    .add_hydrogens(Default::default())
+                    .add_hydrogens(&perception, Default::default())
                     .expect("materialize hydrogens");
             }
             assert!(
@@ -221,9 +220,9 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
     let expected = detected("CCOCC");
     assert_eq!(expected, vec![BondIndex::new(1), BondIndex::new(2)]);
 
-    molecule.perceive().expect("ether should perceive");
+    let perception = Perception::of(&molecule).expect("ether should perceive");
     molecule
-        .add_hydrogens(Default::default())
+        .add_hydrogens(&perception, Default::default())
         .expect("ether hydrogens should materialize");
     assert_eq!(
         descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
@@ -232,11 +231,9 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
         expected
     );
 
+    let perception = Perception::of(&molecule).expect("materialized ether should reperceive");
     molecule
-        .perceive()
-        .expect("materialized ether should reperceive");
-    molecule
-        .remove_hydrogens()
+        .remove_hydrogens(&perception)
         .expect("ether hydrogens should collapse");
     assert_eq!(
         descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT)
@@ -244,74 +241,6 @@ fn detection_is_hydrogen_invariant_and_survives_tombstoned_slots() {
             .bond_ids(),
         expected
     );
-}
-
-#[test]
-fn detection_reuses_or_computes_rings_without_mutating_perception() {
-    let mut molecule = read_smiles("c1ccccc1-CCCC").expect("phenylbutane should interpret");
-    let before = molecule.perception().clone();
-    let detached = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap();
-    assert_eq!(molecule.perception(), &before);
-    assert!(molecule.perception().rings().is_none());
-
-    crate::perception::rings::perceive_rings(
-        &mut molecule,
-        RingPerceptionOptions::membership_only(),
-    )
-    .expect("membership perception cannot fail");
-    assert!(molecule.perception().rings().is_some());
-    let installed = descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap();
-    assert_eq!(installed, detached);
-}
-
-#[test]
-fn resonance_detection_is_independent_of_installed_perception() {
-    for source in ["CCSC1=NC=C[N+]1(C)C", "CC(=O)Nc1ncc[se]1"] {
-        let mut molecule = read_smiles(source).unwrap();
-        let original = molecule.clone();
-        let expected =
-            descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap();
-        assert_eq!(molecule, original);
-        assert_eq!(molecule.perception(), original.perception());
-
-        molecule.perceive().unwrap();
-        let before = molecule.perception().clone();
-        assert_eq!(
-            descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap(),
-            expected
-        );
-        assert_eq!(molecule.perception(), &before);
-
-        // A model-neutral, deliberately different H assignment cannot select
-        // a different aromaticity model or overwrite the caller's state.
-        let assignments = molecule
-            .perception()
-            .valence()
-            .unwrap()
-            .inferred_hydrogens()
-            .map(|(id, count)| (id, if id == AtomIndex::new(0) { 0 } else { count }))
-            .collect();
-        molecule.replace_perception(crate::perception::Perception::default());
-        molecule.install_valence(
-            ValenceModel::RdkitLike,
-            ValenceValidation::Permissive,
-            assignments,
-        );
-        assert_eq!(
-            molecule
-                .perception()
-                .valence()
-                .map(|valence| valence.validation()),
-            Some(ValenceValidation::Permissive)
-        );
-        let before = molecule.perception().clone();
-        assert_eq!(
-            descriptors::rotatable_bonds(&molecule, RotatableBondOptions::STRICT).unwrap(),
-            expected
-        );
-        assert_eq!(molecule.perception(), &before);
-        assert_eq!(molecule, original);
-    }
 }
 
 #[test]

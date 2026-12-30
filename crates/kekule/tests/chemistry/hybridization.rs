@@ -11,24 +11,24 @@ use kekule::topology::Topology;
 use std::error::Error;
 
 use kekule::molecule::{BondOrder, Element, ImplicitHydrogens};
-use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityModel};
-use kekule::perception::conjugation::{perceive_conjugation, ConjugationModel};
-use kekule::perception::hybridization::{atom_hybridizations, Hybridization, HybridizationModel};
-use kekule::perception::{PerceptionErrorKind, PerceptionStep};
+use kekule::perception::aromaticity::{perceive_aromaticity, AromaticityOptions};
+use kekule::perception::conjugation::perceive_conjugation;
+use kekule::perception::hybridization::{atom_hybridizations, Hybridization};
+use kekule::perception::{Perceived, Perception, PerceptionErrorKind, PerceptionStep};
 use kekule::smiles;
 use kekule::topology::AtomIndex;
 
 use Hybridization::{Sp, Sp2, Sp3, Sp3d, Sp3d2, Unspecified, S};
 
-fn perceived(text: &str) -> Topology {
-    let mut molecule = smiles::to_topology(text).unwrap();
-    molecule.perceive().unwrap();
-    molecule
+fn perceived(text: &str) -> (Topology, Perception) {
+    let molecule = smiles::to_topology(text).unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    (molecule, perception)
 }
 
-fn of(molecule: &Topology) -> Vec<Hybridization> {
-    let hybridizations = atom_hybridizations(molecule, HybridizationModel::RdkitLike).unwrap();
-    assert_eq!(hybridizations.model(), HybridizationModel::RdkitLike);
+fn of(molecule: &Topology, perception: &Perception) -> Vec<Hybridization> {
+    let hybridizations =
+        atom_hybridizations(Perceived::new(molecule, perception).unwrap()).unwrap();
     assert_eq!(hybridizations.len(), molecule.atom_count());
     assert!(!hybridizations.is_empty());
     assert_eq!(hybridizations.iter().len(), molecule.atom_count());
@@ -42,16 +42,21 @@ fn of(molecule: &Topology) -> Vec<Hybridization> {
 }
 
 fn hybridizations(text: &str) -> Vec<Hybridization> {
-    of(&perceived(text))
+    let (molecule, perception) = perceived(text);
+    of(&molecule, &perception)
 }
 
 /// `text` with every bond between a metal and a non-metal made `order`,
 /// perceived after the edit.
-fn with_metal_bonds(text: &str, order: BondOrder) -> Topology {
+fn with_metal_bonds(text: &str, order: BondOrder) -> (Topology, Perception) {
     with_bonds(text, order, |a, b| a.is_metal() != b.is_metal())
 }
 
-fn with_bonds(text: &str, order: BondOrder, pick: impl Fn(Element, Element) -> bool) -> Topology {
+fn with_bonds(
+    text: &str,
+    order: BondOrder,
+    pick: impl Fn(Element, Element) -> bool,
+) -> (Topology, Perception) {
     let molecule = smiles::to_topology(text).unwrap();
     let mut editor = molecule.edit();
     for (id, bond) in molecule.bonds() {
@@ -61,17 +66,19 @@ fn with_bonds(text: &str, order: BondOrder, pick: impl Fn(Element, Element) -> b
             editor.set_bond_order(id, order).unwrap();
         }
     }
-    let (mut molecule, _) = editor.finish().unwrap();
-    molecule.perceive().unwrap();
-    molecule
+    let (molecule, _) = editor.finish().unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    (molecule, perception)
 }
 
-/// Installs aromaticity and conjugation of a molecule whose hydrogen counts
+/// Perceives aromaticity and conjugation of a molecule whose hydrogen counts
 /// are all fixed, without valence perception.
-fn without_valence(molecule: &mut Topology) {
-    perceive_aromaticity(molecule, AromaticityModel::RdkitLike, Default::default()).unwrap();
-    perceive_conjugation(molecule, ConjugationModel::RdkitLike).unwrap();
-    assert!(molecule.perception().valence().is_none());
+fn without_valence(molecule: &Topology) -> Perception {
+    let mut perception = Perception::empty(molecule);
+    perceive_aromaticity(molecule, &mut perception, AromaticityOptions::default()).unwrap();
+    perceive_conjugation(molecule, &mut perception).unwrap();
+    assert!(perception.valence().is_none());
+    perception
 }
 
 #[test]
@@ -131,17 +138,19 @@ fn implicit_and_explicit_hydrogens_count_alike() {
         "[BH4-]",
         "CS(=O)(=O)C",
     ] {
-        let mut molecule = perceived(text);
-        let implicit = of(&molecule);
-        molecule.add_hydrogens(Default::default()).unwrap();
-        molecule.perceive().unwrap();
+        let (mut molecule, perception) = perceived(text);
+        let implicit = of(&molecule, &perception);
+        molecule
+            .add_hydrogens(&perception, Default::default())
+            .unwrap();
+        let perception = Perception::of(&molecule).unwrap();
         assert!(
             molecule
                 .atom_ids()
-                .all(|atom| molecule.implicit_hydrogens(atom) == Some(0)),
+                .all(|atom| perception.implicit_hydrogens(&molecule, atom) == Some(0)),
             "{text}"
         );
-        let explicit = of(&molecule);
+        let explicit = of(&molecule, &perception);
         assert_eq!(explicit[..implicit.len()], implicit, "{text}");
         let hydrogens = &explicit[implicit.len()..];
         assert!(hydrogens.iter().all(|&h| h == S), "{text}");
@@ -170,14 +179,14 @@ fn four_orbitals_with_a_conjugated_bond_are_sp2() {
 fn four_orbitals_and_four_neighbors_are_sp3_beside_a_conjugated_bond() {
     // Pyrrole's nitrogen donating to iron keeps its lone pair among four
     // orbitals but has four neighbors.
-    let molecule = with_metal_bonds("[Fe][NH]1C=CC=C1", BondOrder::Dative);
+    let (molecule, perception) = with_metal_bonds("[Fe][NH]1C=CC=C1", BondOrder::Dative);
     let nitrogen = molecule.atom_ids().nth(1).unwrap();
-    let conjugation = molecule.perception().conjugation().unwrap();
+    let conjugation = perception.conjugation().unwrap();
     assert!(molecule
         .incident_bonds(nitrogen)
         .unwrap()
         .any(|(bond, _)| conjugation.bond_is_conjugated(bond)));
-    assert_eq!(of(&molecule), [Sp3, Sp3, Sp2, Sp2, Sp2, Sp2]);
+    assert_eq!(of(&molecule, &perception), [Sp3, Sp3, Sp2, Sp2, Sp2, Sp2]);
 }
 
 #[test]
@@ -210,13 +219,16 @@ fn radical_electrons_below_an_octet_take_orbitals() {
 fn a_dative_bond_to_a_metal_counts_at_the_metal() {
     // Each ammine donates: it leaves the bond out of its degree and keeps
     // its lone pair. Cobalt accepts six bonds of valence one.
-    let molecule = with_metal_bonds(
+    let (molecule, perception) = with_metal_bonds(
         "[NH3][Co+3]([NH3])([NH3])([NH3])([NH3])[NH3]",
         BondOrder::Dative,
     );
-    assert_eq!(of(&molecule), [Sp3, Sp3d2, Sp3, Sp3, Sp3, Sp3, Sp3]);
-    let molecule = with_metal_bonds("CC(=O)[NH2][Cu]", BondOrder::Dative);
-    assert_eq!(of(&molecule), [Sp3, Sp2, Sp2, Sp3, Sp3d2]);
+    assert_eq!(
+        of(&molecule, &perception),
+        [Sp3, Sp3d2, Sp3, Sp3, Sp3, Sp3, Sp3]
+    );
+    let (molecule, perception) = with_metal_bonds("CC(=O)[NH2][Cu]", BondOrder::Dative);
+    assert_eq!(of(&molecule, &perception), [Sp3, Sp2, Sp2, Sp3, Sp3d2]);
 }
 
 #[test]
@@ -232,8 +244,12 @@ fn a_dative_bond_without_exactly_one_metal_fails() {
             "Cannot assign hybridization. The dative bond 1 between atom 1 and atom 2 does not join exactly one metal.",
         ),
     ] {
-        let molecule = with_bonds(text, BondOrder::Dative, |a, b| a.is_metal() == b.is_metal());
-        let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
+        let (molecule, perception) =
+            with_bonds(text, BondOrder::Dative, |a, b| a.is_metal() == b.is_metal());
+        let error = atom_hybridizations(
+            Perceived::new(&molecule, &perception).unwrap(),
+        )
+        .unwrap_err();
         let PerceptionErrorKind::UndirectedDativeBond { bond, atoms } = error.kind() else {
             panic!("{error:?}");
         };
@@ -249,10 +265,10 @@ fn a_dative_bond_without_exactly_one_metal_fails() {
 fn a_zero_order_bond_is_left_out_of_the_orbital_count() {
     // The amine nitrogen keeps four orbitals beside its zero-order bond to
     // sodium, which counts it in neither its degree nor its valence.
-    let molecule = with_bonds("C[NH2][Na]", BondOrder::Zero, |a, b| {
+    let (molecule, perception) = with_bonds("C[NH2][Na]", BondOrder::Zero, |a, b| {
         a.is_metal() != b.is_metal()
     });
-    assert_eq!(of(&molecule), [Sp3, Sp3, S]);
+    assert_eq!(of(&molecule, &perception), [Sp3, Sp3, S]);
 }
 
 #[test]
@@ -265,15 +281,16 @@ fn radicals_are_read_as_represented() {
         .atom_mut(AtomIndex::new(1))
         .unwrap()
         .set_hydrogens(ImplicitHydrogens::Fixed(0));
-    let (mut molecule, _) = editor.finish().unwrap();
-    molecule.perceive().unwrap();
-    assert_eq!(of(&molecule), [Sp3, Sp2, Sp3, Sp3]);
+    let (molecule, _) = editor.finish().unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    assert_eq!(of(&molecule, &perception), [Sp3, Sp2, Sp3, Sp3]);
 }
 
 #[test]
 fn hybridization_needs_conjugation_and_hydrogen_counts() {
     let molecule = smiles::to_topology("CC").unwrap();
-    let error = atom_hybridizations(&molecule, HybridizationModel::RdkitLike).unwrap_err();
+    let empty = Perception::empty(&molecule);
+    let error = atom_hybridizations(Perceived::new(&molecule, &empty).unwrap()).unwrap_err();
     assert_eq!(error.step(), PerceptionStep::Hybridization);
     assert_eq!(
         error.kind(),
@@ -286,7 +303,7 @@ fn hybridization_needs_conjugation_and_hydrogen_counts() {
     assert!(error.source().is_none());
 
     // Fixed counts need no valence perception.
-    let mut molecule = smiles::to_topology("[CH3][CH3]").unwrap();
-    without_valence(&mut molecule);
-    assert_eq!(of(&molecule), [Sp3, Sp3]);
+    let molecule = smiles::to_topology("[CH3][CH3]").unwrap();
+    let perception = without_valence(&molecule);
+    assert_eq!(of(&molecule, &perception), [Sp3, Sp3]);
 }

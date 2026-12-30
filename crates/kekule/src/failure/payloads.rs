@@ -334,6 +334,8 @@ pub enum TopologyMismatch {
     Observation(usize),
     /// Solute radii.
     SoluteRadii,
+    /// A perception, computed for a topology of another layout.
+    Perception,
 }
 
 impl fmt::Display for TopologyMismatch {
@@ -346,6 +348,9 @@ impl fmt::Display for TopologyMismatch {
             Self::Frame(frame) => write!(formatter, "Frame {frame} has"),
             Self::Observation(index) => write!(formatter, "Observation {index} has"),
             Self::SoluteRadii => formatter.write_str("The solute radii have"),
+            Self::Perception => {
+                return formatter.write_str("The perception describes a different topology.")
+            }
         }?;
         formatter.write_str(" a different topology layout.")
     }

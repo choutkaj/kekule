@@ -1,8 +1,10 @@
 //! Entity classification and source-provenance planning before row preparation.
+
 use super::MmcifWriteErrorKind;
 use super::{fail, invalid_structure, MmcifEntityClassifications};
 use crate::diagnostics::{AtomField, FormatError};
 use crate::fixed_u32_id::FixedId;
+use crate::molecule::Perception;
 use crate::provenance::{EntityKind, StructureProvenance};
 use crate::structure::StructureView;
 use crate::topology::polymer::atom_name;
@@ -745,6 +747,9 @@ fn residue_chemistry(residue: ResidueView<'_>) -> ResidueChemistry {
         return (component.to_owned(), Vec::new());
     }
     let topology = residue.topology();
+    // An inferred count follows from the element, charge, and bonds the key
+    // holds, so only fixed counts add to it and no perception is needed.
+    let unperceived = Perception::empty(topology);
     let name = |atom: AtomIndex| atom_name(topology, atom).unwrap_or_default().to_owned();
     let mut atoms = residue
         .atoms()
@@ -779,7 +784,7 @@ fn residue_chemistry(residue: ResidueView<'_>) -> ResidueChemistry {
                 value.element.atomic_number(),
                 value.isotope.map(std::num::NonZero::get),
                 value.formal_charge,
-                topology.total_hydrogens(atom),
+                unperceived.total_hydrogens(topology, atom),
                 bonds,
             )
         })

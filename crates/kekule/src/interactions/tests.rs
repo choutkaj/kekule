@@ -628,38 +628,11 @@ fn shared_across_threads() {
 }
 
 #[test]
-fn reperceives_other_installed_models() {
-    // Furan is aromatic under the default RDKit-like model but not under
-    // MDL's: installed MDL aromaticity is not reused.
-    let mut furan = crate::smiles::to_topology("c1ccoc1").unwrap();
-    crate::algorithms::perceive_molecule(&mut furan).unwrap();
-    crate::algorithms::perceive_aromaticity_in_place(
-        &mut furan,
-        crate::molecule::AromaticityModel::Mdl,
-    )
-    .unwrap();
-    assert!(furan
-        .perception()
-        .aromaticity()
-        .unwrap()
-        .atoms()
-        .next()
-        .is_none());
-    let features = InteractionFeatures::new(furan);
-    assert_eq!(features.aromatic_rings().len(), 1);
-    assert!(features.unperceived_molecules().is_empty());
-}
-
-#[test]
 fn unique_molecules_map_their_features_onto_members() {
-    // Classified once per unique molecule and mapped onto each member, the
-    // features equal those classified from the perceived topology as a
-    // whole, in the same order.
+    // Classified once per unique molecule and mapped onto each member, in
+    // atom order.
     let source = "OC(=O)c1ccccc1.O.OC(=O)c1ccccc1.[NH3+]CC";
-    let unperceived = InteractionFeatures::new(crate::smiles::to_topology(source).unwrap());
-    let mut perceived = crate::smiles::to_topology(source).unwrap();
-    perceived.perceive().unwrap();
-    let perceived = InteractionFeatures::new(perceived);
+    let features = InteractionFeatures::new(crate::smiles::to_topology(source).unwrap());
     let summary = |features: &InteractionFeatures| {
         (
             features
@@ -678,15 +651,14 @@ fn unique_molecules_map_their_features_onto_members() {
             features.hydrophobic_atoms().to_vec(),
         )
     };
-    let (donors, _, groups, rings, _) = summary(&unperceived);
-    assert_eq!(summary(&unperceived), summary(&perceived));
+    let (donors, _, groups, rings, _) = summary(&features);
     // The acids are deprotonated at pH 7, so the water and the ammonium
     // donate; the groups are both carboxylates and the ammonium.
     assert_eq!(donors.len(), 2);
     assert_eq!(groups.len(), 3);
     assert_eq!(rings.len(), 2);
     assert_eq!(rings[1].iter().min(), Some(&AtomIndex::new(13)));
-    assert!(unperceived.unperceived_molecules().is_empty());
+    assert!(features.unperceived_molecules().is_empty());
 }
 
 /// The hydrophobic contacts found, as atom index pairs.

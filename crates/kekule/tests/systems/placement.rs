@@ -10,6 +10,7 @@ use kekule::components::ComponentLibrary;
 use kekule::hydrogens::{AddHydrogensOptions, AddHydrogensScope, RetainedHydrogenReason};
 use kekule::math::{Point3, Vector3};
 use kekule::molecule::{Atom, AtomRadical, BondOrder, Element, ImplicitHydrogens};
+use kekule::perception::Perception;
 use kekule::properties::{PropertyKey, PropertyValue};
 use kekule::smiles;
 use kekule::stereo::coordinates::{infer_coordinate_stereo, CoordinateStereoOptions};
@@ -80,9 +81,8 @@ type Signature = (
 );
 
 fn signature(structure: &Structure) -> Signature {
-    let mut structure = structure.clone();
-    structure.perceive().unwrap();
     let topology = structure.topology();
+    let perception = Perception::of(topology).unwrap();
     let mut rank = BTreeMap::new();
     let mut atoms = Vec::new();
     for (index, atom) in topology.atoms() {
@@ -91,7 +91,7 @@ fn signature(structure: &Structure) -> Signature {
             atoms.push((
                 atom.element().atomic_number(),
                 atom.formal_charge(),
-                topology.total_hydrogens(index).unwrap(),
+                perception.total_hydrogens(topology, index).unwrap(),
             ));
         }
     }
@@ -206,8 +206,7 @@ fn completed_hydrogens_agree_with_valence_and_collapse_back() {
         }
         let completed = editor.clone().finish();
         assert_eq!(signature(&completed), original, "{name}");
-        let mut perceived = completed.clone();
-        perceived.perceive().unwrap();
+        Perception::of(completed.topology()).unwrap();
 
         editor.placement().remove_hydrogens(heavy).unwrap();
         assert_eq!(signature(&editor.finish()), stripped, "{name}");
@@ -927,8 +926,7 @@ fn every_fragment_places_alone_with_its_ideal_geometry() {
             / placed.atoms().len() as f64;
         assert!((centroid - Vector3::new(10.0, 20.0, 30.0)).norm() < 1e-9);
         let structure = editor.finish();
-        let mut perceived = structure.clone();
-        perceived.perceive().unwrap();
+        Perception::of(structure.topology()).unwrap();
         assert_unique_names(&structure);
         assert_eq!(
             structure.topology().residues().next().unwrap().name(),
@@ -1027,10 +1025,7 @@ fn every_fragment_attaches_to_every_other_without_clashes() {
             }
             let structure = editor.finish();
             assert_eq!(structure.topology().molecule_count(), 1, "{label}");
-            let mut perceived = structure.clone();
-            perceived
-                .perceive()
-                .unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            Perception::of(structure.topology()).unwrap_or_else(|e| panic!("{label}: {e:?}"));
             assert_unique_names(&structure);
         }
     }
@@ -1061,8 +1056,8 @@ fn fragments_attach_toward_directions_and_through_other_atoms() {
         .placement()
         .add_hydrogens([carbon], AddHydrogensOptions::default())
         .unwrap();
-    let mut structure = editor.finish();
-    structure.perceive().unwrap();
+    let structure = editor.finish();
+    Perception::of(structure.topology()).unwrap();
     assert_eq!(structure.atom_count(), 15);
 
     // Pyridine through a carbon next to the nitrogen.
@@ -1138,8 +1133,8 @@ fn cyclopentadiene_attaches_through_its_sp3_carbon() {
         .collect::<Vec<_>>();
     assert_eq!(doubles.len(), 2);
     assert!(doubles.iter().all(|pair| !pair.contains(&carbon)));
-    let mut structure = editor.finish();
-    structure.perceive().unwrap();
+    let structure = editor.finish();
+    Perception::of(structure.topology()).unwrap();
     // 5-Phenylcyclopenta-1,3-diene, C11H10.
     assert_eq!(structure.atom_count(), 21);
 }
@@ -1587,8 +1582,7 @@ $$$$
 /// How many stored stereo elements of `structure`'s one molecule its
 /// coordinates contradict.
 pub(crate) fn coordinate_disagreements(structure: &Structure) -> usize {
-    let mut structure = structure.clone();
-    structure.perceive().unwrap();
+    Perception::of(structure.topology()).unwrap();
     let molecule = structure.topology();
     assert_eq!(molecule.molecule_count(), 1);
     assert_eq!(molecule.stereo_elements().count(), 1);

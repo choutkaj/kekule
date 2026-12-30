@@ -578,7 +578,13 @@ impl TopologyEditor {
             for &hydrogen in &entry.removable {
                 if stereo_hydrogen_is_collapsible(
                     &self.graph,
-                    &self.perception,
+                    // The draft has no perception; infer counts as
+                    // materialization does.
+                    &|atom| {
+                        self.materializable_hydrogens(atom)
+                            .ok()
+                            .map(|(count, _)| count)
+                    },
                     hydrogen,
                     entry.parent,
                     &candidates,

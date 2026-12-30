@@ -6,8 +6,9 @@
 use crate::failure::{Cancellation, Countable, IndexOutOfRange, LimitExceeded};
 use crate::molecule::{
     BondOrder, ImplicitHydrogens, PerceptionError, PerceptionErrorKind, PerceptionStep,
-    ResonanceGroup, ResonanceModel, ResonancePerception,
+    ResonanceGroup, ResonancePerception,
 };
+use crate::molecule::{Perceived, Perception};
 use crate::topology::Topology;
 use crate::topology::{AtomIndex, BondIndex};
 use std::collections::{BTreeMap, BTreeSet};
@@ -135,7 +136,7 @@ impl Default for ResonanceOptions {
 /// Installs resonance delocalization: which bonds resonance delocalizes, in
 /// connected groups.
 ///
-/// [`ResonanceModel::ChargeMoves`] moves each mobile formal charge of ±1 along
+/// Perception moves each mobile formal charge of ±1 along
 /// simple paths of alternately raised and lowered bond orders to an atom that
 /// can carry the same kind of charge, and marks every bond of such a path.
 /// Aromatic bonds are left to aromaticity, so groups never contain them.
@@ -149,6 +150,8 @@ impl Default for ResonanceOptions {
 /// # Errors
 ///
 /// A [`PerceptionError`] of step [`Resonance`](PerceptionStep::Resonance):
+/// - [`PerceptionErrorKind::TopologyMismatch`] when `perception` was
+///   computed for another topology layout.
 /// - [`PerceptionErrorKind::Missing`] when aromaticity is not installed.
 /// - [`PerceptionErrorKind::UnknownHydrogenCount`] for the first atom the
 ///   search reads whose implicit hydrogen count is unknown.
@@ -157,37 +160,36 @@ impl Default for ResonanceOptions {
 ///
 /// ```
 /// use kekule::{perception::resonance::perceive_resonance, smiles};
-/// use kekule::perception::resonance::ResonanceModel;
-/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
-/// acetate.perceive()?;
-/// let resonance = acetate.perception().resonance().expect("default perception");
-/// assert_eq!(resonance.model(), ResonanceModel::ChargeMoves);
+/// use kekule::perception::Perception;
+/// let acetate = smiles::to_topology("CC(=O)[O-]")?;
+/// let mut perception = Perception::of(&acetate)?;
+/// let resonance = perception.resonance().expect("default perception");
 /// assert_eq!(resonance.groups().len(), 1);
 /// assert_eq!(resonance.bonds().len(), 2);
-/// perceive_resonance(&mut acetate, ResonanceModel::ChargeMoves)?;
+/// perceive_resonance(&acetate, &mut perception)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn perceive_resonance(
-    mol: &mut Topology,
-    model: ResonanceModel,
+    mol: &Topology,
+    perception: &mut Perception,
 ) -> Result<(), PerceptionError> {
-    perceive_resonance_cancellable(mol, model, None)
+    perception.check_fits(mol, PerceptionStep::Resonance)?;
+    perceive_resonance_cancellable(mol, perception, None)
 }
 
 /// [`perceive_resonance`], polling `cancellation` as the path search works.
 pub(crate) fn perceive_resonance_cancellable(
-    mol: &mut Topology,
-    model: ResonanceModel,
+    mol: &Topology,
+    perception: &mut Perception,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), PerceptionError> {
-    let groups = match model {
-        ResonanceModel::ChargeMoves => delocalization::delocalized_groups(mol, cancellation)?,
-    };
-    mol.perception.resonance = Some(ResonancePerception::new(model, groups));
+    let view = Perceived::unchecked(mol, perception);
+    let groups = delocalization::delocalized_groups(view, cancellation)?;
+    perception.resonance = Some(ResonancePerception::new(groups));
     Ok(())
 }
 
-fn conjugated_groups(mol: &Topology) -> Result<Vec<ResonanceGroup>, PerceptionError> {
+fn conjugated_groups(mol: Perceived<'_>) -> Result<Vec<ResonanceGroup>, PerceptionError> {
     let state = mol
         .perception()
         .conjugation()
@@ -249,7 +251,7 @@ impl ResonanceContributor {
 /// The source's represented chemistry, perception, properties and stereo are untouched.
 #[derive(Debug)]
 pub struct ResonanceStructures<'a> {
-    source: &'a Topology,
+    source: Perceived<'a>,
     groups: Vec<ResonanceGroup>,
     contributors: Vec<ResonanceContributor>,
     options: ResonanceOptions,
@@ -353,16 +355,17 @@ impl ResonanceStructures<'_> {
 ///
 /// ```
 /// use kekule::{smiles, perception::resonance::{enumerate_resonance, ResonanceOptions}};
-/// let mut acetate = smiles::to_topology("CC(=O)[O-]")?;
-/// acetate.perceive()?;
-/// let forms = enumerate_resonance(&acetate, ResonanceOptions::default())?;
+/// let acetate = smiles::to_topology("CC(=O)[O-]")?;
+/// let perception = kekule::perception::Perception::of(&acetate)?;
+/// let acetate = kekule::perception::Perceived::new(&acetate, &perception)?;
+/// let forms = enumerate_resonance(acetate, ResonanceOptions::default())?;
 /// assert_eq!(forms.contributors().len(), 2);
 /// let localized = forms.to_topology(0)?;
-/// assert!(localized.perception().conjugation().is_none());
+/// assert_eq!(localized.atom_count(), acetate.atom_count());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn enumerate_resonance(
-    mol: &Topology,
+    mol: Perceived<'_>,
     mut options: ResonanceOptions,
 ) -> Result<ResonanceStructures<'_>, PerceptionError> {
     options.flags = options.flags.effective();

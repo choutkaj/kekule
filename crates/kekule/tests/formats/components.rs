@@ -1,6 +1,7 @@
 use kekule::components::{Component, ComponentBondOrder, ComponentLibrary, ComponentLinking};
 use kekule::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule::mmcif;
+use kekule::perception::{Perceived, Perception};
 
 /// Template facts of one component: type, linking, atom and bond counts,
 /// leaving atoms, atoms whose charge is not zero (`None` is unknown), and the
@@ -230,9 +231,9 @@ fn common_ions_take_their_bundled_charges_without_a_charge_column() {
             interpretation.report().issues(),
             "is a metal atom with valence"
         ));
-        let mut structure = interpretation.into_structure();
-        structure.perceive().unwrap();
-        let topology = structure.topology();
+        let structure = interpretation.into_structure();
+        let perception = Perception::of(structure.topology()).unwrap();
+        let topology = Perceived::new(structure.topology(), &perception).unwrap();
         let (atom, chemistry) = topology.atoms().next().unwrap();
         assert_eq!(
             (chemistry.formal_charge(), topology.total_hydrogens(atom)),

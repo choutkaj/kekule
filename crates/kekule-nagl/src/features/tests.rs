@@ -3,8 +3,10 @@ use kekule::topology::Topology;
 
 fn explicit_hydrogens(smiles: &str) -> Topology {
     let mut molecule = kekule::smiles::to_topology(smiles).unwrap();
-    molecule.perceive().unwrap();
-    molecule.add_hydrogens(Default::default()).unwrap();
+    let perception = kekule::perception::Perception::of(&molecule).unwrap();
+    molecule
+        .add_hydrogens(&perception, Default::default())
+        .unwrap();
     molecule
 }
 
@@ -12,6 +14,7 @@ fn explicit_hydrogens(smiles: &str) -> Topology {
 fn unprepared(topology: &Topology) -> Prepared {
     Prepared {
         topology: topology.clone(),
+        perception: kekule::perception::Perception::of(topology).unwrap(),
         atoms: topology.atom_ids().collect(),
     }
 }

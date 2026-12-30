@@ -1,6 +1,7 @@
 use kekule::diagnostics::{DiagnosticKind, SourceLocation};
 use kekule::formats;
 use kekule::mmcif;
+use kekule::perception::{Perceived, Perception};
 use kekule::units::Length;
 
 const MINIMAL_MMCIF: &str = r#"
@@ -178,10 +179,6 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert_eq!(interpreted.structure().topology().molecule_count(), 1);
     assert_ne!(interpreted.structure().topology().atom_count(), 0);
     assert_eq!(interpreted.structure().positions().len(), 2);
-    assert_eq!(
-        interpreted.topology().perception(),
-        &kekule::perception::Perception::default()
-    );
     assert!(interpreted
         .topology()
         .shares_layout(interpreted.structure().topology()));
@@ -592,8 +589,8 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
     assert_eq!(coordination_labels(provenance), expected);
 
     // The protein, GDP, the ion, and the inhibitor are separate molecules.
-    let mut structure = interpreted.structure().clone();
-    structure.perceive().unwrap();
+    let structure = interpreted.structure();
+    Perception::of(structure.topology()).unwrap();
     let molecule_of = |component: &str| {
         let molecules = structure
             .topology()
@@ -611,9 +608,11 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         molecule
     };
     let formula = |component: &str| {
-        let (mut copy, _) = molecule_of(component).to_topology();
-        copy.perceive().unwrap();
-        molecular_formula(&copy).unwrap().to_string()
+        let (copy, _) = molecule_of(component).to_topology();
+        let perception = Perception::of(&copy).unwrap();
+        molecular_formula(Perceived::new(&copy, &perception).unwrap())
+            .unwrap()
+            .to_string()
     };
     let protein = molecule_of("SER");
     assert_eq!(protein.class(), MoleculeClass::Protein);
@@ -944,28 +943,28 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
 
     // Default perception runs once per unique molecule and serves every
     // water.
-    let mut perceived = interpreted.structure().clone();
-    perceived.perceive().unwrap();
+    let structure = interpreted.structure();
+    let perception = Perception::of(structure.topology()).unwrap();
+    let perceived = Perceived::new(structure.topology(), &perception).unwrap();
     let oxygen =
         |topology: &Topology, molecule: usize| topology.molecule(molecule).unwrap().atoms()[0];
-    assert!(water_molecules.iter().all(|&water| {
-        let topology = perceived.topology();
-        topology.total_hydrogens(oxygen(topology, water)) == Some(2)
-    }));
+    assert!(water_molecules
+        .iter()
+        .all(|&water| { perceived.total_hydrogens(oxygen(&perceived, water)) == Some(2) }));
 
     // Editing one water leaves the others one unique molecule.
     let [edited, untouched, ..] = water_molecules[..] else {
         panic!("several waters");
     };
     let [edited_oxygen, untouched_oxygen] =
-        [edited, untouched].map(|molecule| oxygen(perceived.topology(), molecule));
-    let mut editor = perceived.topology().edit();
-    let element = perceived.topology().atom(edited_oxygen).unwrap().element();
+        [edited, untouched].map(|molecule| oxygen(structure.topology(), molecule));
+    let mut editor = structure.topology().edit();
+    let element = structure.topology().atom(edited_oxygen).unwrap().element();
     editor
         .replace_atom(edited_oxygen, Atom::new(element).with_formal_charge(-1))
         .unwrap();
     let (topology, map) = editor.finish().unwrap();
-    let edited_structure = perceived.edited(topology, &map, &[]).unwrap();
+    let edited_structure = structure.edited(topology, &map, &[]).unwrap();
     let topology = edited_structure.topology();
     let unique = topology.unique_molecules();
     assert_eq!(unique.len(), 7);

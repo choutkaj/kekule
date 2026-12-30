@@ -703,17 +703,6 @@ fn spatial_selection_is_inclusive_unit_aware_and_specific_to_each_view() {
             Err(CoordinateError::InvalidCutoff)
         );
     }
-    // A perceived snapshot shares the layout, so its selections stay usable.
-    let perceived = AtomSelection::all(top.perceived().unwrap());
-    assert_eq!(
-        measure::within(
-            structure.as_structure_view(),
-            &perceived,
-            &reference,
-            Length::from_nm(1.0)
-        ),
-        Ok(selected.clone())
-    );
     // An independently published equal topology does not.
     let foreign = AtomSelection::all(smiles::to_topology("CCCC").unwrap());
     assert_eq!(

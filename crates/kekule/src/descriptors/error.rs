@@ -12,7 +12,7 @@ use std::fmt;
 #[non_exhaustive]
 pub enum MolecularDescriptorError {
     /// An atom's count is inferred and valence perception is not installed,
-    /// as before [`Topology::perceive`] or after a chemical edit.
+    /// as before [`Perception::of`](crate::perception::Perception::of) or after a chemical edit.
     UnknownHydrogenCount(UnknownHydrogenCount),
     /// No AME 2020 atomic mass is available for an asserted isotope label.
     UnknownIsotope {

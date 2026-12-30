@@ -255,7 +255,7 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// Ligand expansion counts every implicit hydrogen, so every atom's implicit
 /// hydrogen count must be known: fixed, or inferred by valence perception
-/// (`Topology::perceive` or the valence facade). Otherwise assignment reports
+/// (`Perception::of` or the valence facade). Otherwise assignment reports
 /// [`CipAssignmentFailure::UnknownHydrogenCount`] for each such atom, ranks
 /// nothing, and leaves perception unchanged.
 ///
@@ -266,18 +266,20 @@ impl fmt::Display for CipAssignmentFailure {
 ///
 /// # Errors
 ///
-/// [`StereoError::CipAssignment`] listing every failure; nothing is
-/// installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
+/// [`StereoError::TopologyMismatch`] when `perception` was computed for
+/// another topology layout, and [`StereoError::CipAssignment`] listing every
+/// failure; nothing is installed. Its failures are [`CipAssignmentFailure::InvalidStereo`] for every stereo
 /// validation failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for
 /// every atom with an unknown implicit hydrogen count, else
 /// [`CipAssignmentFailure::LimitExceeded`] and
 /// [`CipAssignmentFailure::UnresolvedPriority`] for each element that could not
 /// be ranked.
 pub fn assign_cip_descriptors(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
-    ranking::assign_cip_descriptors(mol, options)
+    ranking::assign_cip_descriptors(mol, perception, options)
 }
 
 /// Assigns the CIP descriptors that can be ranked, and reports the stereo
@@ -300,12 +302,12 @@ pub fn assign_cip_descriptors(
 /// use kekule::stereo::cip::{self, CipAssignmentOptions};
 ///
 /// // The chains of the second center first differ at their third carbons.
-/// let mut molecule = smiles::to_topology("F[C@H](Cl)CC[C@H](O)CCCF")?;
-/// molecule.perceive()?;
+/// let molecule = smiles::to_topology("F[C@H](Cl)CC[C@H](O)CCCF")?;
+/// let mut perception = kekule::perception::Perception::of(&molecule)?;
 /// let shallow = CipAssignmentOptions::default().with_max_depth(1);
-/// assert!(cip::assign_cip_descriptors(&mut molecule, shallow).is_err());
+/// assert!(cip::assign_cip_descriptors(&molecule, &mut perception, shallow).is_err());
 ///
-/// let report = cip::assign_rankable_cip_descriptors(&mut molecule, shallow)?;
+/// let report = cip::assign_rankable_cip_descriptors(&molecule, &mut perception, shallow)?;
 /// assert_eq!(report.assigned().len(), 1);
 /// for failure in report.unranked() {
 ///     println!("{failure}");
@@ -315,16 +317,18 @@ pub fn assign_cip_descriptors(
 ///
 /// # Errors
 ///
-/// [`StereoError::CipAssignment`] for a molecule no element of which can be
-/// ranked soundly; nothing is installed. Its failures are
+/// [`StereoError::TopologyMismatch`] when `perception` was computed for
+/// another topology layout, and [`StereoError::CipAssignment`] for a
+/// molecule no element of which can be ranked soundly; nothing is installed. Its failures are
 /// [`CipAssignmentFailure::InvalidStereo`] for every stereo validation
 /// failure, else [`CipAssignmentFailure::UnknownHydrogenCount`] for every atom
 /// with an unknown implicit hydrogen count.
 pub fn assign_rankable_cip_descriptors(
-    mol: &mut Topology,
+    mol: &Topology,
+    perception: &mut Perception,
     options: CipAssignmentOptions,
 ) -> Result<CipAssignmentReport, StereoError> {
-    ranking::assign_rankable_cip_descriptors(mol, options)
+    ranking::assign_rankable_cip_descriptors(mol, perception, options)
 }
 
 #[cfg(test)]

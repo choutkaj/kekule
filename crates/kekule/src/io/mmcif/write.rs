@@ -1,5 +1,6 @@
 //! Public writer API and orchestration of planning, preparation, and emission.
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
+use crate::diagnostics::TopologyMismatch;
 use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError};
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::diagnostics::{Omissions, UnrepresentablePolicy, WriteOmission, WriteReport};
@@ -9,6 +10,7 @@ use crate::io::write_policy::{
     Carries, StatePolicies,
 };
 use crate::math::{PeriodicCell, PeriodicCellError};
+use crate::molecule::{Perceived, Perception};
 use crate::provenance::{EntityKind, SourcedStructure, SourcedStructureSet, StructureProvenance};
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use std::collections::{BTreeMap, BTreeSet};
@@ -413,6 +415,7 @@ impl MmcifEntityClassifications {
 pub struct MmcifBlockSource<'a> {
     content: BlockContent<'a>,
     entities: EntitySemantics<'a>,
+    perception: Option<&'a Perception>,
     block_name: Option<&'a str>,
 }
 
@@ -436,6 +439,7 @@ impl<'a> MmcifBlockSource<'a> {
         Self {
             content: BlockContent::Structure(structure.as_structure_view()),
             entities: EntitySemantics::Canonical,
+            perception: None,
             block_name: None,
         }
     }
@@ -447,6 +451,7 @@ impl<'a> MmcifBlockSource<'a> {
         Self {
             content: BlockContent::StructureSet(set),
             entities: EntitySemantics::Canonical,
+            perception: None,
             block_name: None,
         }
     }
@@ -484,6 +489,24 @@ impl<'a> MmcifBlockSource<'a> {
     pub fn with_provenance(mut self, provenance: &'a [StructureProvenance]) -> Self {
         self.entities = EntitySemantics::Provenance(provenance);
         self
+    }
+
+    /// Writes the `_chem_comp_bond.pdbx_aromatic_flag` of the component
+    /// tables the block states from `perception`'s aromaticity. Without
+    /// one, or when it has no aromaticity, the flag is `?`.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyMismatch::Perception`] when `perception` was computed for
+    /// another topology layout.
+    pub fn with_perception(mut self, perception: &'a Perception) -> Result<Self, TopologyMismatch> {
+        let topology = match self.content {
+            BlockContent::Structure(view) => view.topology(),
+            BlockContent::StructureSet(set) => set.topology(),
+        };
+        Perceived::new(topology, perception)?;
+        self.perception = Some(perception);
+        Ok(self)
     }
 
     /// The name of this block, after `data_`, or `None` when the write
@@ -530,6 +553,7 @@ impl<'a> From<StructureView<'a>> for MmcifBlockSource<'a> {
         Self {
             content: BlockContent::Structure(view),
             entities: EntitySemantics::Canonical,
+            perception: None,
             block_name: None,
         }
     }
@@ -596,13 +620,19 @@ pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
             ..options.clone()
         };
         match block.content {
-            BlockContent::Structure(view) => {
-                write_model_block_to(writer, view, block.entities, &block_options, &mut omissions)?
-            }
+            BlockContent::Structure(view) => write_model_block_to(
+                writer,
+                view,
+                block.entities,
+                block.perception,
+                &block_options,
+                &mut omissions,
+            )?,
             BlockContent::StructureSet(set) => write_multi_model_block_to(
                 writer,
                 set,
                 block.entities,
+                block.perception,
                 &block_options,
                 &mut omissions,
             )?,
@@ -643,6 +673,7 @@ fn write_model_block_to(
     writer: &mut impl Write,
     view: StructureView<'_>,
     entities: EntitySemantics<'_>,
+    perception: Option<&Perception>,
     options: &MmcifWriteOptions,
     omissions: &mut Omissions,
 ) -> Result<(), FormatError> {
@@ -650,7 +681,7 @@ fn write_model_block_to(
     let (classifications, provenance) = entities.split(1)?;
     let plan = entity_plan(view, classifications, provenance.map(|all| &all[0]))?;
     let cell = block_cell([view.cell()], options.cell)?;
-    let prepared = prepare_model(view, plan, options)?;
+    let prepared = prepare_model(view, plan, perception, options)?;
     render_model_to(writer, &prepared, cell, options)?;
     // Nothing is reported for a block that did not reach the sink.
     omissions.extend(omitted);
@@ -712,6 +743,7 @@ fn write_multi_model_block_to(
     writer: &mut impl Write,
     set: &StructureSet,
     entities: EntitySemantics<'_>,
+    perception: Option<&Perception>,
     options: &MmcifWriteOptions,
     omissions: &mut Omissions,
 ) -> Result<(), FormatError> {
@@ -730,7 +762,7 @@ fn write_multi_model_block_to(
         .next()
         .ok_or_else(|| fail(MmcifWriteErrorKind::EmptyStructureSet))?;
     let first_plan = entity_plan(first_view, classifications, provenance.map(|all| &all[0]))?;
-    let mut first = prepare_model(first_view, first_plan, options)?;
+    let mut first = prepare_model(first_view, first_plan, perception, options)?;
 
     write_block_start(writer, &first, cell, options)?;
     let mut atom_serial = 1u64;
@@ -738,7 +770,7 @@ fn write_multi_model_block_to(
 
     for (index, view) in geometries {
         let plan = entity_plan(view, classifications, provenance.map(|all| &all[index]))?;
-        let candidate = prepare_model(view, plan, options)?;
+        let candidate = prepare_model(view, plan, perception, options)?;
         validate_geometry(&first, &candidate, index + 1)?;
         first.inferred_bonds.extend(&candidate.inferred_bonds);
         // A bond the reader derives in one model but not another is stated.

@@ -2,26 +2,35 @@
 
 use kekule::diagnostics::Severity;
 use kekule::math::Point3;
+use kekule::perception::{Perceived, Perception};
 use kekule::stereo::{AlleneStereo, StereoElementKind, StereoGroupKind};
 use kekule::structure::Structure;
 use kekule::topology::{AtomIndex, Topology};
 use kekule::{molfile, native, smiles as smiles_api};
 
 use crate::support::{
-    cip_descriptors as descriptors, issue_messages, perceived_smiles as molecule,
-    positions as test_positions, read_smiles_with_report,
+    cip_descriptors as descriptors, issue_messages, positions as test_positions, read_smiles,
+    read_smiles_with_report,
 };
 
-fn canonical(molecule: &Topology) -> String {
-    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::canonical())
+fn molecule(source: &str) -> Topology {
+    read_smiles(source).unwrap_or_else(|error| panic!("{source} reads: {error}"))
+}
+
+/// Writes `molecule` with its default perception.
+fn write(molecule: &Topology, options: smiles_api::SmilesWriteOptions) -> String {
+    let perception = Perception::of(molecule).unwrap();
+    smiles_api::write(Perceived::new(molecule, &perception).unwrap(), options)
         .map(|(text, _)| text)
         .unwrap()
 }
 
+fn canonical(molecule: &Topology) -> String {
+    write(molecule, smiles_api::SmilesWriteOptions::canonical())
+}
+
 fn isomeric(molecule: &Topology) -> String {
-    smiles_api::write(molecule, smiles_api::SmilesWriteOptions::isomeric())
-        .map(|(text, _)| text)
-        .unwrap()
+    write(molecule, smiles_api::SmilesWriteOptions::isomeric())
 }
 
 fn allenes(molecule: &Topology) -> Vec<AlleneStereo> {

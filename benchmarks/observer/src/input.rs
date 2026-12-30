@@ -1,5 +1,6 @@
 //! Reads one small-molecule input into connected components keyed by source.
 
+use kekule::perception::Perception;
 use kekule::structure::{Positions, Structure};
 use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::Length;
@@ -11,6 +12,8 @@ use crate::Failure;
 /// of each of its atoms.
 pub(crate) struct Component {
     pub topology: Topology,
+    /// Perception of `topology`; empty until the task prepares it.
+    pub perception: Perception,
     /// Source atom index, by `AtomIndex::index()`.
     pub source: Vec<usize>,
     /// Coordinates in component atom order, when the source has them.
@@ -79,6 +82,7 @@ fn read_smiles(text: &str) -> Result<Vec<Component>, Failure> {
                 })
                 .collect();
             Component {
+                perception: Perception::empty(&topology),
                 topology,
                 source,
                 positions: None,
@@ -112,6 +116,7 @@ fn from_structure(structure: &Structure) -> Result<Vec<Component>, Failure> {
             let positions =
                 Positions::from_angstrom(points).map_err(|e| Failure::new("parse", e))?;
             Ok(Component {
+                perception: Perception::empty(&topology),
                 topology,
                 source: sources.iter().map(|a| a.index()).collect(),
                 positions: Some(positions),
@@ -123,6 +128,8 @@ fn from_structure(structure: &Structure) -> Result<Vec<Component>, Failure> {
 /// atom of each of its atoms.
 pub(crate) struct Combined {
     pub topology: Topology,
+    /// Default perception of `topology`.
+    pub perception: Perception,
     pub origins: Vec<(usize, AtomIndex)>,
 }
 
@@ -143,10 +150,8 @@ pub(crate) fn combine(components: &[Component], kind: &'static str) -> Result<Co
         .map(|component| editor.append(&component.topology))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| Failure::new(kind, e))?;
-    let (mut topology, published) = editor.finish().map_err(|e| Failure::new(kind, e))?;
-    topology
-        .perceive()
-        .map_err(|e| Failure::new("perception", e))?;
+    let (topology, published) = editor.finish().map_err(|e| Failure::new(kind, e))?;
+    let perception = Perception::of(&topology).map_err(|e| Failure::new("perception", e))?;
     let mut origins = vec![(0, AtomIndex::new(0)); topology.atom_count()];
     for (index, (component, map)) in components.iter().zip(&appended).enumerate() {
         for local in component.topology.atom_ids() {
@@ -157,7 +162,11 @@ pub(crate) fn combine(components: &[Component], kind: &'static str) -> Result<Co
             origins[atom.index()] = (index, local);
         }
     }
-    Ok(Combined { topology, origins })
+    Ok(Combined {
+        topology,
+        perception,
+        origins,
+    })
 }
 
 #[cfg(test)]

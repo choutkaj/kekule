@@ -1,4 +1,6 @@
 use super::*;
+use crate::diagnostics::TopologyMismatch;
+use crate::molecule::{Perceived, Perception};
 use crate::topology::{AtomIndex, Topology};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -63,9 +65,18 @@ pub struct PreparedTopologyTarget<'a> {
     classes: Vec<(engine::TargetData<'a>, Vec<Vec<AtomIndex>>)>,
 }
 impl<'a> PreparedTopologyTarget<'a> {
-    /// Prepares every molecule of `topology` for repeated queries. No
-    /// perception is run.
-    pub fn new(topology: &'a Arc<Topology>) -> Self {
+    /// Prepares every molecule of `topology` for repeated queries, reading
+    /// derived chemistry from `perception`. No perception is run.
+    ///
+    /// # Errors
+    ///
+    /// [`TopologyMismatch::Perception`] when `perception` was computed for
+    /// another topology layout.
+    pub fn new(
+        topology: &'a Arc<Topology>,
+        perception: &'a Perception,
+    ) -> Result<Self, TopologyMismatch> {
+        let target = Perceived::new(topology, perception)?;
         let unique = topology.unique_molecules();
         let classes = unique
             .classes()
@@ -76,14 +87,14 @@ impl<'a> PreparedTopologyTarget<'a> {
                     .iter()
                     .map(|member| member.atoms().to_vec())
                     .collect::<Vec<_>>();
-                (engine::TargetData::of_atoms(topology, &members[0]), members)
+                (engine::TargetData::of_atoms(target, &members[0]), members)
             })
             .collect();
-        Self {
+        Ok(Self {
             topology,
-            data: engine::TargetData::new(topology),
+            data: engine::TargetData::new(target),
             classes,
-        }
+        })
     }
     /// The first match in search order, if any.
     ///
@@ -93,7 +104,8 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`.
@@ -119,7 +131,8 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including
@@ -209,7 +222,8 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
-    /// target perception that is not installed or uses another model, and
+    /// target perception that is not installed or whose ring basis is the
+    /// depth-first fallback, and
     /// [`SubstructureMatchError::LimitExceeded`] when the query exceeds
     /// [`SubstructureMatchOptions::max_query_atoms`] or the search exceeds a
     /// bound of `options`, including

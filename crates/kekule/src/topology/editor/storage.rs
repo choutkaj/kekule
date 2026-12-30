@@ -51,14 +51,8 @@ impl TopologyEditor {
         self.snapshot().0
     }
 
-    /// Renumbers the draft densely. Renumbered stereo elements clear CIP
-    /// state; deleted atoms and bonds already dropped perception.
+    /// Renumbers the draft densely.
     pub(crate) fn into_dense(self) -> (Topology, EditMap) {
-        let elements_changed = self.graph.stereo_elements.has_deleted();
-        let mut perception = self.perception;
-        if elements_changed {
-            perception.cip = None;
-        }
         let (graph, compaction) = self.graph.into_dense();
         let atoms = compaction.live_atom_slots();
         let bonds = compaction.live_bond_slots();
@@ -74,7 +68,6 @@ impl TopologyEditor {
         let topology = Topology {
             graph,
             hierarchy,
-            perception,
             properties,
             layout,
             components: std::sync::OnceLock::new(),

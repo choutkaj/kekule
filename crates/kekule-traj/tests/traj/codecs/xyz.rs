@@ -843,8 +843,8 @@ fn xyz_writer_reports_the_charges_isotopes_and_hydrogens_it_leaves_out() {
     let topology = Arc::new(kekule::smiles::to_topology("[13CH3]C(=O)[O-]").unwrap());
     let oxide = AtomIndex::new(3);
     let (text, report) = write_one_frame(Arc::clone(&topology));
-    // Before perception the carbonyl carbon and oxygen have unknown inferred
-    // counts, which XYZ readers would fix at zero, as well as the methyl's
+    // The writer holds no perception, so the carbonyl carbon and oxygen have
+    // unknown inferred counts, which XYZ readers would fix at zero, as well as the methyl's
     // three fixed hydrogens.
     assert_eq!(
         report.omissions(),
@@ -869,22 +869,6 @@ O 0.0 0.0 0.0
 O 0.0 0.0 0.0
 "
     );
-
-    // Perceived counts are known: only the methyl carbon has hydrogens.
-    let (perceived_text, perceived) = write_one_frame(Arc::new(topology.perceived().unwrap()));
-    assert_eq!(
-        perceived.omissions(),
-        [
-            WriteOmission::Bonds { bonds: 3 },
-            WriteOmission::ImplicitHydrogens { atoms: 1 },
-            WriteOmission::FormalCharges {
-                atoms: 1,
-                first: Some(oxide),
-            },
-            WriteOmission::Isotopes { atoms: 1 },
-        ]
-    );
-    assert_eq!(perceived_text, text);
 }
 
 const DIPEPTIDE: &str =
@@ -910,28 +894,14 @@ fn xyz_writer_reports_the_atom_sites_and_hydrogens_of_a_protein() {
     let topology = interpretation.structure().shared_topology();
     let amine = AtomIndex::new(0);
     let (_, report) = write_one_frame(Arc::clone(&topology));
-    // Heavy atoms only: every implicit count is inferred and unperceived,
+    // Heavy atoms only: every implicit count is inferred and unknown to the
+    // writer, which holds no perception,
     // and the termini take their pH 7 charges.
     assert_eq!(
         report.omissions(),
         [
             WriteOmission::Bonds { bonds: 9 },
             WriteOmission::ImplicitHydrogens { atoms: 10 },
-            WriteOmission::FormalCharges {
-                atoms: 2,
-                first: Some(amine),
-            },
-            WriteOmission::AtomSites { atoms: 10 },
-        ]
-    );
-    // Perceived, the hydrogens of N, CA and CB of alanine, and N and CA of
-    // glycine; the carboxylate OXT has none.
-    let (_, perceived) = write_one_frame(Arc::new(topology.perceived().unwrap()));
-    assert_eq!(
-        perceived.omissions(),
-        [
-            WriteOmission::Bonds { bonds: 9 },
-            WriteOmission::ImplicitHydrogens { atoms: 5 },
             WriteOmission::FormalCharges {
                 atoms: 2,
                 first: Some(amine),

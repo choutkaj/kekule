@@ -20,6 +20,7 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 use kekule::mmcif;
+use kekule::perception::Perception;
 
 const ROUNDS: usize = 7;
 
@@ -43,9 +44,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         let start = Instant::now();
         let interpretation = document.interpret(Default::default())?;
         phases[1].push(start.elapsed());
-        let mut structure = interpretation.into_structure();
+        let structure = interpretation.into_structure();
         let start = Instant::now();
-        let perceived = structure.perceive().map(|_| ());
+        let perceived = Perception::of(structure.topology()).map(|perception| {
+            black_box(perception);
+        });
         phases[2].push(start.elapsed());
         outcome = Some((structure, perceived));
         black_box(document);

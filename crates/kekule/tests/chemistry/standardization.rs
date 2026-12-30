@@ -1,5 +1,6 @@
 //! Standard forms of records. The parity with RDKit is measured on external
 //! molecules by `tools/tautomer-reference`.
+use kekule::perception::{Perceived, Perception};
 use kekule::smiles::{self, SmilesWriteOptions};
 use kekule::standardization::{
     standardize, NormalizationRule, Standardization, StandardizationChange, StandardizationOptions,
@@ -9,11 +10,13 @@ use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
 
 fn canonical(molecule: &Topology) -> String {
-    let mut molecule = molecule.clone();
-    molecule.perceive().unwrap();
-    smiles::write(&molecule, SmilesWriteOptions::canonical())
-        .map(|(text, _)| text)
-        .unwrap()
+    let perception = Perception::of(molecule).unwrap();
+    smiles::write(
+        Perceived::new(molecule, &perception).unwrap(),
+        SmilesWriteOptions::canonical(),
+    )
+    .map(|(text, _)| text)
+    .unwrap()
 }
 
 fn text(source: &str) -> String {
@@ -104,8 +107,7 @@ fn a_change_names_the_input_atoms_it_touched() {
 
 #[test]
 fn a_standard_record_comes_back_unchanged() {
-    let mut input = smiles::to_topology("CC(=O)Nc1ccc(O)cc1").unwrap();
-    input.perceive().unwrap();
+    let input = smiles::to_topology("CC(=O)Nc1ccc(O)cc1").unwrap();
     let result = standardize(&input, &StandardizationOptions::default()).unwrap();
     assert!(result.changes().is_empty());
     assert_eq!(result.topology(), &input);

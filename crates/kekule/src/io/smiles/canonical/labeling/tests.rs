@@ -1,10 +1,13 @@
 use super::*;
+use crate::molecule::{Perceived, Perception};
 
 #[test]
 fn incomplete_search_never_publishes_a_candidate() {
     let molecule = crate::test_fixtures::read_smiles("C1CCCCC1").expect("cyclohexane");
+    let perception = Perception::empty(&molecule);
+    let molecule = Perceived::unchecked(&molecule, &perception);
     let error = CanonicalOrder::with_limits(
-        &molecule,
+        molecule,
         CanonicalAtomStyle::Aromatic,
         1,
         MAX_CANONICAL_REFINEMENT_WORK,
@@ -17,7 +20,7 @@ fn incomplete_search_never_publishes_a_candidate() {
         Some(LimitExceeded::new(Resource::SearchStates, 1, 2))
     );
     let error = CanonicalOrder::with_limits(
-        &molecule,
+        molecule,
         CanonicalAtomStyle::Aromatic,
         MAX_CANONICAL_SEARCH_STATES,
         1,

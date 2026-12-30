@@ -4,13 +4,14 @@ use crate::topology::TopologyEditor;
 
 #[test]
 fn canonical_input_complexity_accepts_the_boundary() {
-    let mut molecule = crate::smiles::to_topology("CC").unwrap();
-    molecule.perceive().unwrap();
+    let molecule = crate::smiles::to_topology("CC").unwrap();
+    let perception = Perception::of(&molecule).unwrap();
+    let molecule = Perceived::new(&molecule, &perception).unwrap();
     assert_eq!(
-        write_canonical_smiles_with_limits(&molecule, 16, usize::MAX).unwrap(),
+        write_canonical_smiles_with_limits(molecule, 16, usize::MAX).unwrap(),
         "CC"
     );
-    let error = write_canonical_smiles_with_limits(&molecule, 15, usize::MAX).unwrap_err();
+    let error = write_canonical_smiles_with_limits(molecule, 15, usize::MAX).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(
         error.limit_exceeded(),
@@ -27,17 +28,27 @@ fn canonical_export_bounds_compact_graph_storage_before_scratch_allocation() {
         let deleted = editor.add_atom(carbon.clone()).unwrap();
         editor.delete_atom(deleted).unwrap();
     }
-    let (mut molecule, _) = editor.finish().unwrap();
+    let (molecule, _) = editor.finish().unwrap();
     // Deleted draft slots do not survive publication into scratch sizing.
     assert_eq!(molecule.graph().atom_slot_count(), 1);
-    molecule.perceive().unwrap();
+    let perception = Perception::of(&molecule).unwrap();
     assert_eq!(
-        write_canonical_smiles_with_limits(&molecule, usize::MAX, 1).unwrap(),
+        write_canonical_smiles_with_limits(
+            Perceived::new(&molecule, &perception).unwrap(),
+            usize::MAX,
+            1
+        )
+        .unwrap(),
         "C"
     );
-    let mut chain = crate::smiles::to_topology("CCC").unwrap();
-    chain.perceive().unwrap();
-    let error = write_canonical_smiles_with_limits(&chain, usize::MAX, 4).unwrap_err();
+    let chain = crate::smiles::to_topology("CCC").unwrap();
+    let perception = Perception::of(&chain).unwrap();
+    let error = write_canonical_smiles_with_limits(
+        Perceived::new(&chain, &perception).unwrap(),
+        usize::MAX,
+        4,
+    )
+    .unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
     assert_eq!(
         error.limit_exceeded(),

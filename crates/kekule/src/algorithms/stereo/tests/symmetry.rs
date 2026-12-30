@@ -1,6 +1,6 @@
 use crate::molecule::{
-    DoubleBondOrientation, DoubleBondStereo, StereoCarrier, StereoElement, StereoElementKind,
-    StereoGroupKind,
+    DoubleBondOrientation, DoubleBondStereo, Perception, StereoCarrier, StereoElement,
+    StereoElementKind, StereoGroupKind,
 };
 use crate::test_fixtures::read_smiles;
 use crate::topology::TopologyEditor;
@@ -129,8 +129,8 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
             members,
         })
         .unwrap();
-    let mut molecule = trimmed.finish().unwrap().0;
-    molecule.perceive().unwrap();
+    let molecule = trimmed.finish().unwrap().0;
+    let perception = Perception::of(&molecule).unwrap();
     assert_eq!(
         molecule.stereo_elements().count(),
         2,
@@ -169,15 +169,14 @@ fn stereo_cleanup_is_explicit_transactional_and_preserves_surviving_groups() {
     assert_eq!(kept, &expected);
     assert_eq!(group.kind, StereoGroupKind::And);
     assert_eq!(group.members, vec![survivor]);
-    assert!(cleaned.perception().valence().is_some());
+    let cleaned_perception = Perception::of(&cleaned).unwrap();
+    assert!(cleaned_perception.valence().is_some());
     for id in before.atom_ids() {
         assert_eq!(
-            cleaned
-                .perception()
+            cleaned_perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(id)),
-            before
-                .perception()
+            perception
                 .valence()
                 .and_then(|valence| valence.inferred_hydrogen_count(id))
         );
@@ -201,8 +200,7 @@ fn stereo_cleanup_removes_assertions_on_perceived_aromatic_bonds() {
             },
         )))
         .unwrap();
-    let mut molecule = editor.finish().unwrap().0;
-    molecule.perceive().unwrap();
+    let molecule = editor.finish().unwrap().0;
     assert!(molecule.stereo_element(id).is_some());
     let mut editor = molecule.edit();
     assert_eq!(

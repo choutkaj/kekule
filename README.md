@@ -79,15 +79,16 @@ use std::error::Error;
 
 use kekule::{
     descriptors::{self, RotatableBondOptions},
+    perception::Perception,
     smiles::{self, SmilesWriteOptions},
     stereo,
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
     // A dot-free SMILES produces one connected molecule.
-    let mut molecule = smiles::to_topology("C[C@@H](C(=O)O)N")?;
+    let molecule = smiles::to_topology("C[C@@H](C(=O)O)N")?;
     assert!(molecule.is_connected());
-    molecule.perceive()?;
+    let mut perception = Perception::of(&molecule)?;
 
     println!("atoms: {}", molecule.atom_count());
     println!("bonds: {}", molecule.bond_count());
@@ -100,7 +101,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("isomeric SMILES: {isomeric}");
 
     // Assign and print stereochemistry
-    let stereochemistry = stereo::cip::assign_cip_descriptors(&mut molecule, Default::default())?;
+    let stereochemistry =
+        stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())?;
     for assignment in stereochemistry.assigned() {
         println!("{}: {:?}", assignment.element(), assignment.descriptor());
     }

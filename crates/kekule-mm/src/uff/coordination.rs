@@ -20,6 +20,7 @@
 
 use kekule::molecule::BondOrder;
 use kekule::perception::hybridization::Hybridization;
+use kekule::perception::Perceived;
 use kekule::topology::AtomIndex;
 use kekule::topology::Topology;
 
@@ -47,12 +48,12 @@ const OCTAHEDRON: Geometry = Geometry::Opposite(3);
 
 /// The geometry of `center`, or `None` where RDKit's rules apply.
 pub(crate) fn geometry(
-    molecule: &Topology,
+    molecule: Perceived<'_>,
     center: AtomIndex,
     hybridization: Hybridization,
     row: &AtomicParameters,
 ) -> Option<Geometry> {
-    let number = atomic_number(molecule, center);
+    let number = atomic_number(&molecule, center);
     let neighbors = molecule
         .neighbors(center)
         .expect("atom indices come from this topology")
@@ -64,7 +65,7 @@ pub(crate) fn geometry(
         return match neighbors {
             2 => Some(LINEAR),
             3 => Some(TRIGONAL_PLANAR),
-            4 if is_square_planar(molecule, center, row) => Some(SQUARE),
+            4 if is_square_planar(&molecule, center, row) => Some(SQUARE),
             4 | 5 if is_in_macrocycle(molecule, center) => (!octahedral).then_some(SQUARE),
             4 => Some(TETRAHEDRAL),
             5 if !octahedral && hybridization != Hybridization::Sp3d => Some(SQUARE),
@@ -131,7 +132,7 @@ fn halonium_angle(number: u8) -> f64 {
 /// Whether four neighbors of a metal are donors of one macrocycle around it,
 /// as in a porphyrin: small chelate rings join each to two others. The
 /// macrocycle, not the metal, then keeps them in a plane with it.
-fn is_in_macrocycle(molecule: &Topology, center: AtomIndex) -> bool {
+fn is_in_macrocycle(molecule: Perceived<'_>, center: AtomIndex) -> bool {
     let Some(rings) = molecule
         .perception()
         .rings()
