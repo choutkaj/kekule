@@ -1,9 +1,8 @@
 //! Pairwise distance matrices and agglomerative hierarchical clustering.
 
 use crate::alignment::{
-    best_kabsch, best_measure, check_fit_count, check_measurement_count, sealed,
-    AlignedRmsdOptions, AlignmentError, AlignmentOptions, Coordinates, FitAtoms, NormalizedWeights,
-    Pairs, PeriodicPolicy, RmsdScope,
+    sealed, AlignedRmsdOptions, AlignmentOptions, Coordinates, FitAtoms, Kernel, Measured, Pairs,
+    RmsdScope,
 };
 use crate::diagnostics::{Countable, IndexOutOfRange};
 use crate::math::DisjointSets;
@@ -350,68 +349,13 @@ impl Clustered {
     }
 }
 
-/// What each pair of a pairwise matrix measures, over pair sets that index
-/// the members' loaded coordinates.
-#[derive(Clone, Copy)]
-enum PairKernel<'s, 'w> {
-    Direct {
-        sets: &'s [Pairs],
-        weights: NormalizedWeights<'w>,
-    },
-    Fitted {
-        sets: &'s [Pairs],
-        weights: NormalizedWeights<'w>,
-    },
-    Aligned {
-        fit_sets: &'s [Pairs],
-        fit_weights: NormalizedWeights<'w>,
-        measurement_sets: &'s [Pairs],
-        measurement_weights: NormalizedWeights<'w>,
-    },
-}
-
-/// The RMSDs between members: what each pair measures and the periodic
-/// policy.
+/// The RMSDs between members, over pair sets that index the members'
+/// loaded coordinates.
 struct PairFits<'s, 'w> {
-    kernel: PairKernel<'s, 'w>,
-    policy: PeriodicPolicy,
+    kernel: Kernel<'w, &'s [Pairs]>,
 }
 
 impl PairFits<'_, '_> {
-    /// The RMSD of `moving` to `reference`.
-    fn value(
-        &self,
-        moving: Coordinates<'_>,
-        reference: Coordinates<'_>,
-    ) -> Result<f64, AlignmentError> {
-        match self.kernel {
-            PairKernel::Direct { sets, weights } => {
-                best_measure(moving, reference, sets, weights, self.policy, None)
-            }
-            PairKernel::Fitted { sets, weights } => {
-                Ok(best_kabsch(moving, reference, sets, weights, self.policy)?
-                    .rmsd()
-                    .as_nm())
-            }
-            PairKernel::Aligned {
-                fit_sets,
-                fit_weights,
-                measurement_sets,
-                measurement_weights,
-            } => {
-                let fit = best_kabsch(moving, reference, fit_sets, fit_weights, self.policy)?;
-                best_measure(
-                    moving,
-                    reference,
-                    measurement_sets,
-                    measurement_weights,
-                    self.policy,
-                    Some(fit.transform()),
-                )
-            }
-        }
-    }
-
     /// The RMSD of every unordered pair of `members`, in condensed order,
     /// with failures naming the geometries `geometries` lists.
     fn all_pairs(
@@ -435,16 +379,17 @@ impl PairFits<'_, '_> {
                     if failure.precedes(pair) {
                         return Err(Stop::Superseded);
                     }
-                    let value =
-                        self.value(members[moving], members[reference])
-                            .map_err(|source| {
-                                failure.record(pair);
-                                ClusteringError::PairRmsd {
-                                    first: geometries[moving],
-                                    second: geometries[reference],
-                                    source: Box::new(source),
-                                }
-                            })?;
+                    let value = self
+                        .kernel
+                        .measure(members[moving], members[reference])
+                        .map_err(|source| {
+                            failure.record(pair);
+                            ClusteringError::PairRmsd {
+                                first: geometries[moving],
+                                second: geometries[reference],
+                                source: Box::new(source),
+                            }
+                        })?;
                     values.push(value);
                     fits += 1;
                     if fits == tracker.fits_per_checkpoint() {
@@ -579,7 +524,7 @@ impl<'a> AllPairs<'a> {
     /// The pairwise matrix of what `measured` measures.
     fn matrix(
         self,
-        measured: PairMeasured<'_, '_>,
+        measured: Measured<'_, '_>,
         run: Run<'_>,
     ) -> Result<DistanceMatrix, ClusteringError> {
         let members = self
@@ -592,14 +537,11 @@ impl<'a> AllPairs<'a> {
                 self.set.len(),
             )));
         }
-        let pairings = match measured {
-            PairMeasured::Direct(atoms, _) | PairMeasured::Fitted(atoms, _) => {
-                vec![undirected(atoms)?]
-            }
-            PairMeasured::Aligned(fit, measurement, _) => {
-                vec![undirected(fit)?, undirected(measurement)?]
-            }
-        };
+        let pairings = measured
+            .pairings()
+            .into_iter()
+            .map(undirected)
+            .collect::<Result<Vec<_>, _>>()?;
         let count = members.len();
         let expected = condensed_len(count)?;
         let Some(&first) = members.first() else {
@@ -611,47 +553,11 @@ impl<'a> AllPairs<'a> {
         };
         let fitted = FittedAtoms::new(self.set, first, &pairings)?;
         let pair_count = pairings.iter().map(|atoms| atoms.pair_count()).sum();
-        let (kernel, policy) = match measured {
-            PairMeasured::Direct(atoms, options) => {
-                check_measurement_count(atoms.pair_count())?;
-                let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
-                let sets = &fitted.sets[0];
-                (
-                    PairKernel::Direct { sets, weights },
-                    options.periodic_policy(),
-                )
-            }
-            PairMeasured::Fitted(atoms, options) => {
-                check_fit_count(atoms.pair_count())?;
-                let weights = NormalizedWeights::new(options.weighting(), atoms.pair_count())?;
-                let sets = &fitted.sets[0];
-                (
-                    PairKernel::Fitted { sets, weights },
-                    options.periodic_policy(),
-                )
-            }
-            PairMeasured::Aligned(fit, measurement, options) => {
-                check_fit_count(fit.pair_count())?;
-                check_measurement_count(measurement.pair_count())?;
-                let kernel = PairKernel::Aligned {
-                    fit_sets: &fitted.sets[0],
-                    fit_weights: NormalizedWeights::new(
-                        options.fit().weighting(),
-                        fit.pair_count(),
-                    )?,
-                    measurement_sets: &fitted.sets[1],
-                    measurement_weights: NormalizedWeights::new(
-                        options.measurement_weighting(),
-                        measurement.pair_count(),
-                    )?,
-                };
-                (kernel, options.fit().periodic_policy())
-            }
-        };
+        let kernel = measured.kernel(fitted.sets.iter().map(Vec::as_slice))?;
         let tracker = Tracker::start(run, expected, pair_count)?;
         let loaded = fitted.load(self.set, &members, &tracker)?;
         let coordinates = FittedAtoms::coordinates(&loaded);
-        let fits = PairFits { kernel, policy };
+        let fits = PairFits { kernel };
         let values = fits.all_pairs(&coordinates, &members, &tracker)?;
         Ok(DistanceMatrix {
             members: count,
@@ -669,14 +575,6 @@ impl std::fmt::Debug for AllPairs<'_> {
     }
 }
 
-/// What each pair of an [`AllPairs`] matrix measures.
-#[derive(Clone, Copy)]
-enum PairMeasured<'a, 'w> {
-    Direct(FitAtoms<'a>, AlignmentOptions<'w>),
-    Fitted(FitAtoms<'a>, AlignmentOptions<'w>),
-    Aligned(FitAtoms<'a>, FitAtoms<'a>, AlignedRmsdOptions<'w>),
-}
-
 impl sealed::Sealed for AllPairs<'_> {}
 
 impl<'a> RmsdScope<'a> for AllPairs<'a> {
@@ -690,7 +588,7 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         run: Run<'_>,
         _: sealed::Token,
     ) -> Result<DistanceMatrix, ClusteringError> {
-        self.matrix(PairMeasured::Direct(atoms, options), run)
+        self.matrix(Measured::Direct(atoms, options), run)
     }
 
     fn fitted(
@@ -700,7 +598,7 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         run: Run<'_>,
         _: sealed::Token,
     ) -> Result<DistanceMatrix, ClusteringError> {
-        self.matrix(PairMeasured::Fitted(atoms, options), run)
+        self.matrix(Measured::Fitted(atoms, options), run)
     }
 
     fn aligned(
@@ -711,7 +609,7 @@ impl<'a> RmsdScope<'a> for AllPairs<'a> {
         run: Run<'_>,
         _: sealed::Token,
     ) -> Result<DistanceMatrix, ClusteringError> {
-        self.matrix(PairMeasured::Aligned(fit, measurement, options), run)
+        self.matrix(Measured::Aligned(fit, measurement, options), run)
     }
 }
 

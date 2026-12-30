@@ -199,27 +199,29 @@ pub(crate) fn best_kabsch<'m, 'r>(
     policy: PeriodicPolicy,
 ) -> Result<RigidAlignment, AlignmentError> {
     best_coordinates_kabsch(moving.into(), reference.into(), sets, weights, policy)
+        .map(|(_, alignment)| alignment)
 }
 
-/// [`best_kabsch`] on coordinates, kept out of line: inlined into its
-/// callers, such as the pairwise matrix's loop, the kernel compiles to
-/// slower code and a fit takes about 40 % longer.
+/// [`best_kabsch`] on coordinates, with the index of the winning set; kept
+/// out of line: inlined into its callers, such as the pairwise matrix's
+/// loop, the kernel compiles to slower code and a fit takes about 40 %
+/// longer.
 #[inline(never)]
-fn best_coordinates_kabsch(
+pub(super) fn best_coordinates_kabsch(
     moving: Coordinates<'_>,
     reference: Coordinates<'_>,
     sets: &[Pairs],
     weights: NormalizedWeights<'_>,
     policy: PeriodicPolicy,
-) -> Result<RigidAlignment, AlignmentError> {
-    let mut best: Option<RigidAlignment> = None;
-    for pairs in sets {
+) -> Result<(usize, RigidAlignment), AlignmentError> {
+    let mut best: Option<(usize, RigidAlignment)> = None;
+    for (index, pairs) in sets.iter().enumerate() {
         let alignment = kabsch_pairs(moving, reference, pairs, weights, policy)?;
         if best
             .as_ref()
-            .is_none_or(|best| alignment.rmsd.as_nm() < best.rmsd.as_nm())
+            .is_none_or(|(_, best)| alignment.rmsd.as_nm() < best.rmsd.as_nm())
         {
-            best = Some(alignment);
+            best = Some((index, alignment));
         }
     }
     best.ok_or(AlignmentError::EmptySelection)

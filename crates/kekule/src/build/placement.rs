@@ -149,7 +149,7 @@ mod valences;
 
 pub use domains::{atom_domains, ideal_bond_length, AtomDomains, AtomShape};
 pub(crate) use domains::{
-    implicit_hydrogen_count, models_lone_pairs, perceive_domains, DomainInput,
+    domain_input, implicit_hydrogen_count, models_lone_pairs, perceive_domains, DomainCounts,
 };
 pub use draft::{finish, start, Placement};
 pub use fragments::{Fragment, FragmentKind};

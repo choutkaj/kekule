@@ -5,9 +5,10 @@ use crate::algorithms::{
     RemoveHydrogensReport, RetainedHydrogenReason,
 };
 use crate::build::placement::{
-    builder_max_valence, fragment_names, free_sites, ideal_bond_length, perceive_domains,
-    residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment, AttachmentSite,
-    DomainInput, Fragment, NameAllocator, PlacedFragment, PlacementError, Rotation, SiteQuery,
+    builder_max_valence, domain_input, fragment_names, free_sites, ideal_bond_length,
+    perceive_domains, residue_names, unit, AtomDomains, AtomShape, AttachedAtom, AttachedFragment,
+    AttachmentSite, DomainCounts, Fragment, NameAllocator, PlacedFragment, PlacementError,
+    Rotation, SiteQuery,
 };
 use crate::ccd::{ComponentLibrary, TemplateSources};
 use crate::diagnostics::{Countable, LengthMismatch, LimitExceeded, Resource};
@@ -880,48 +881,33 @@ impl Placement<'_> {
         change: DomainChange<'_>,
     ) -> Result<(usize, usize), PlacementError> {
         let value = self.topology.require_atom(atom)?;
-        let mut substituents = change.substituents;
-        let mut bond_valence = change.valence;
-        let mut coordinate_bonds = change.coordinate;
-        let mut multiple = change.multiple;
-        let mut conjugated = false;
-        for bond in self
-            .topology
-            .require_incident_bonds(atom)?
-            .map(|(bond, _)| bond)
-        {
+        let mut bonds = Vec::new();
+        for (bond, _) in self.topology.require_incident_bonds(atom)? {
             let bond = self.topology.require_bond(bond)?;
             let other = if bond.a() == atom { bond.b() } else { bond.a() };
-            if change.without.contains(&other) {
-                continue;
-            }
-            substituents += 1;
-            bond_valence += usize::from(bond.order.valence());
-            if matches!(bond.order, BondOrder::Zero | BondOrder::Dative) {
-                coordinate_bonds += 1;
-            }
-            multiple |= bond.order.valence() > 1;
-            if !conjugated
-                && value.element.atomic_number() == 7
-                && (5..=8).contains(&self.element(other).atomic_number())
-            {
-                conjugated = self
-                    .topology
-                    .require_incident_bonds(other)?
-                    .any(|(_, bond)| bond.order.valence() > 1);
+            if !change.without.contains(&other) {
+                bonds.push((bond.order, other));
             }
         }
-        Ok(perceive_domains(DomainInput {
-            element: value.element,
-            formal_charge: value.formal_charge,
-            radical_electrons: value
-                .radical
-                .map_or(0, |radical| usize::from(radical.electron_count())),
-            substituents,
-            bond_valence,
-            coordinate_bonds,
-            conjugated_nitrogen: conjugated && !multiple && value.formal_charge == 0,
-        }))
+        let input = domain_input(
+            value,
+            DomainCounts {
+                substituents: change.substituents,
+                bond_valence: change.valence,
+                coordinate_bonds: change.coordinate,
+                multiple: change.multiple,
+            },
+            bonds,
+            |other| Some(self.element(other)),
+            |other| {
+                Ok::<_, PlacementError>(
+                    self.topology
+                        .require_incident_bonds(other)?
+                        .any(|(_, bond)| bond.order.valence() > 1),
+                )
+            },
+        )?;
+        Ok(perceive_domains(input))
     }
 
     fn is_replaceable_hydrogen(
@@ -1127,40 +1113,25 @@ fn main_fragment_substituent(
 /// The shape of a fragment's attachment atom in its capped molecule.
 fn fragment_attachment_shape(molecule: &Topology, atom: AtomIndex) -> Option<AtomShape> {
     let value = molecule.atom(atom)?;
-    let mut neighbors = 0;
-    let mut bond_valence = 0;
-    let mut coordinate_bonds = 0;
-    let mut multiple = false;
-    let mut conjugated = false;
-    for (_, bond) in molecule.incident_bonds(atom).into_iter().flatten() {
-        neighbors += 1;
-        bond_valence += usize::from(bond.order.valence());
-        coordinate_bonds += usize::from(matches!(bond.order, BondOrder::Zero | BondOrder::Dative));
-        multiple |= bond.order.valence() > 1;
-        let other = bond.other_atom(atom);
-        if value.element.atomic_number() == 7
-            && molecule
-                .atom(other)
-                .is_some_and(|a| (5..=8).contains(&a.element.atomic_number()))
-        {
-            conjugated |= molecule
+    let bonds = molecule
+        .incident_bonds(atom)
+        .into_iter()
+        .flatten()
+        .map(|(_, bond)| (bond.order, bond.other_atom(atom)));
+    let Ok(input) = domain_input::<std::convert::Infallible>(
+        value,
+        DomainCounts::default(),
+        bonds,
+        |other| molecule.atom(other).map(|other| other.element),
+        |other| {
+            Ok(molecule
                 .incident_bonds(other)
                 .into_iter()
                 .flatten()
-                .any(|(_, bond)| bond.order.valence() > 1);
-        }
-    }
-    let (domains, _) = perceive_domains(DomainInput {
-        element: value.element,
-        formal_charge: value.formal_charge,
-        radical_electrons: value
-            .radical
-            .map_or(0, |radical| usize::from(radical.electron_count())),
-        substituents: neighbors,
-        bond_valence,
-        coordinate_bonds,
-        conjugated_nitrogen: conjugated && !multiple && value.formal_charge == 0,
-    });
+                .any(|(_, bond)| bond.order.valence() > 1))
+        },
+    );
+    let (domains, _) = perceive_domains(input);
     AtomShape::from_domains(domains)
 }
 
