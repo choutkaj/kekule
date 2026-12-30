@@ -99,7 +99,9 @@ fn molfile_atom(atom: &MolfileAtom) -> Result<Atom, FormatError> {
     })?;
     value.isotope = atom.isotope.and_then(NonZeroU16::new);
     if let Some(difference) = atom.mass_difference {
-        let nominal = crate::descriptors::mass_difference_reference(element).ok_or_else(|| {
+        // A legacy mass difference counts from the most abundant natural
+        // isotope, as RDKit reads it.
+        let nominal = crate::descriptors::most_abundant_isotope(element).ok_or_else(|| {
             interpret_error_at(
                 DiagnosticKind::Unsupported,
                 atom.location,

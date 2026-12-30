@@ -10,7 +10,7 @@ use crate::diagnostics::{
 use crate::structure::Structure;
 use crate::topology::Topology;
 
-use crate::io::lines::read_line;
+use crate::diagnostics::read_line;
 use crate::io::molfile::document::{
     parse_molfile_lines, MolfileDocument, MolfileLines, MolfileParseOptions, MolfileUnsupported,
 };

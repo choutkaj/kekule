@@ -43,7 +43,7 @@ pub use crate::algorithms::{
 pub use error::MolecularDescriptorError;
 use formula::visit_constituents;
 pub use formula::{molecular_formula, MolecularFormula};
-pub(crate) use mass::mass_difference_reference;
+pub(crate) use data::most_abundant_isotope;
 pub use mass::{atomic_mass, average_mass, monoisotopic_mass};
 
 #[cfg(test)]

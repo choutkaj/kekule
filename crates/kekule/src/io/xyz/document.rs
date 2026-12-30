@@ -17,7 +17,7 @@ use std::io::{BufRead, BufReader, Read};
 use crate::diagnostics::{
     read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
-use crate::io::lines::read_line;
+use crate::diagnostics::read_line;
 use crate::math::Point3;
 use crate::molecule::Element;
 

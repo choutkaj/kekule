@@ -9,7 +9,6 @@
 
 mod component_interpretation;
 mod detect;
-mod lines;
 mod macromolecular;
 pub(crate) mod mmcif;
 pub(crate) mod molfile;

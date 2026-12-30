@@ -53,7 +53,7 @@ pub use crate::failure::{
 pub use crate::io::write_policy::{Carries, StatePolicies};
 pub use crate::molecule::error::UnknownHydrogenCount;
 
-pub(crate) use self::input::{normalize_line_endings, read_bounded};
+pub(crate) use self::input::{normalize_line_endings, read_bounded, read_line};
 pub(crate) use self::wording::{bond_order_name, unrepresentable_state, Signed};
 pub(crate) use self::write_report::Omissions;
 pub(crate) use crate::failure::{counted, listed, Capitalized, Count};
