@@ -81,7 +81,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "hidden and index <runs>",
             format!("hidden and index {values}"),
         ),
-        ("instance <runs>", format!("instance {values}")),
+        ("molecule <runs>", format!("molecule {values}")),
     ] {
         let default_limit = select::parse(&text, SelectParseOptions::default()).is_ok();
         let expression = select::parse(&text, options.clone())?;

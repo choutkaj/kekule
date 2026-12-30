@@ -1,5 +1,6 @@
 //! Interprets XYZ frames as structures whose connectivity is inferred from
 //! interatomic distances.
+
 use crate::algorithms::{
     covalent_bonding_radius, FALLBACK_COVALENT_RADIUS_ANGSTROM, MIN_COVALENT_BOND_DISTANCE_ANGSTROM,
 };
@@ -68,20 +69,6 @@ impl Default for Common {
     }
 }
 
-impl Common {
-    fn with_max_atom_contacts(mut self, max_atom_contacts: usize) -> Result<Self, FormatError> {
-        if max_atom_contacts == 0 {
-            return Err(option_error("The contact limit is zero."));
-        }
-        self.max_atom_contacts = max_atom_contacts;
-        Ok(self)
-    }
-}
-
-fn option_error(message: impl Into<String>) -> FormatError {
-    FormatError::interpret(Format::Xyz, DiagnosticKind::InvalidValue, message)
-}
-
 /// The largest coordinate magnitude, in ångström, that distance inference
 /// indexes; larger ones fail rather than collapse into one grid cell.
 const MAX_COORDINATE_ANGSTROM: f64 = 1.0e15;
@@ -139,7 +126,13 @@ macro_rules! common_options {
             mut self,
             max_atom_contacts: usize,
         ) -> Result<Self, FormatError> {
-            self.common = self.common.with_max_atom_contacts(max_atom_contacts)?;
+            if max_atom_contacts == 0 {
+                return Err(interpret_error(
+                    DiagnosticKind::InvalidValue,
+                    "The contact limit is zero.",
+                ));
+            }
+            self.common.max_atom_contacts = max_atom_contacts;
             Ok(self)
         }
     };
@@ -726,15 +719,15 @@ pub(crate) fn interpret_xyz_structure_set(
     let first_index = selected[0];
     let first = Frame::analyse(&frames[first_index], first_index, common, None)
         .map_err(|error| in_frame(error, first_index))?;
-    let structure = first
+    let topology = first
         .build_structure(common.length_unit)
-        .map_err(|error| in_frame(error, first_index))?;
-    let (first_structure, first_report) = (structure, first.report);
-    let mut set = StructureSet::new(first_structure.shared_topology());
-    let shared_bonds = bond_identity(&first_report.bonds);
+        .map_err(|error| in_frame(error, first_index))?
+        .shared_topology();
+    let mut set = StructureSet::new(topology);
+    let shared_bonds = bond_identity(&first.report.bonds);
     let mut reports = Vec::with_capacity(selected.len());
     push_geometry(&mut set, first.points, common.length_unit, first_index)?;
-    reports.push(first_report);
+    reports.push(first.report);
     for &index in &selected[1..] {
         let frame = &frames[index];
         let mut same_atoms = frame.atoms().len() == first.elements.len();
@@ -769,7 +762,6 @@ pub(crate) fn interpret_xyz_structure_set(
         push_geometry(&mut set, analysed.points, common.length_unit, index)?;
         reports.push(analysed.report);
     }
-    drop(first_structure);
     Ok(XyzStructureSetInterpretation { set, reports })
 }
 
@@ -858,7 +850,7 @@ impl Frame {
         let mut omitted_from = None;
         for (row, atom) in frame.atoms().iter().enumerate() {
             let element = resolve_element(atom)?;
-            let atom_index = dense_index(row);
+            let atom_index = AtomIndex::from_index(row);
             if covalent_bonding_radius(element).1 {
                 fallback.push(XyzFinding::FallbackCovalentRadius {
                     atom: atom_index,
@@ -1072,12 +1064,10 @@ fn perceive_bond_orders(
             *state = (assignment.charge(atom), assignment.implicit_hydrogens(atom));
         }
     }
-    let report = assignment.report(&atoms, &sites, dense_index, |bond| bonds[bond].atoms);
+    let report = assignment.report(&atoms, &sites, AtomIndex::from_index, |bond| {
+        bonds[bond].atoms
+    });
     Ok(report)
-}
-
-fn dense_index(row: usize) -> AtomIndex {
-    AtomIndex::from_index(row)
 }
 
 /// Atom lines grouped into connected components, each in line order, ordered
@@ -1233,7 +1223,7 @@ impl ContactSet {
     /// `radii`.
     fn add(&mut self, elements: &[Element], pair: [usize; 2], distance_squared: f64, radii: f64) {
         let [left, right] = pair;
-        let atoms = [dense_index(left), dense_index(right)];
+        let atoms = [AtomIndex::from_index(left), AtomIndex::from_index(right)];
         let distance = distance_squared.sqrt();
         if distance_squared <= MIN_COVALENT_BOND_DISTANCE_ANGSTROM.powi(2) {
             self.close.push((atoms, distance));
@@ -1327,7 +1317,7 @@ fn resolve_contacts(
     issues.extend(elements.iter().enumerate().filter_map(|(atom, &element)| {
         let maximum = maximum[atom]?;
         (single_bonds[atom] > maximum).then(|| XyzFinding::ValenceExceeded {
-            atom: dense_index(atom),
+            atom: AtomIndex::from_index(atom),
             element,
             bonds: single_bonds[atom],
             maximum,

@@ -2,13 +2,9 @@
 use crate::diagnostics::FormatError;
 use crate::io::molfile::v2000::{V2000_MAX_ATOMS, V2000_MAX_BONDS};
 use crate::io::write_policy::MOLFILE_WRITE;
-use crate::io::SourceStereoBondMarkKind;
-use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{Atom, AtomRadical, BondOrder, ImplicitHydrogens};
-use crate::topology::AtomIndex;
-use crate::topology::Topology;
+use crate::io::MolfileVersion;
 
-use super::record::stated_inferred_hydrogens;
+use super::record::{bond_code, bond_stereo_code, radical_code, MolfileAtom};
 use super::MolfileRecord;
 
 /// Coordinates occupy fixed 10-column fields with four decimal places.
@@ -75,8 +71,7 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
                 "A coordinate does not fit the V2000 coordinate field. Write V3000 instead.",
             ));
         }
-        let valence_code =
-            v2000_valence_code(record_atom.topology, record_atom.id, record_atom.atom)?;
+        let valence_code = valence_code(record_atom)?;
         out.push_str(&format!(
             "{:>10.COORDINATE_DECIMALS$}{:>10.COORDINATE_DECIMALS$}{:>10.COORDINATE_DECIMALS$} {:<3}{:>2}{:>3}  0  0  0{:>3}  0  0  0{:>3}  0  0\n",
             point.x,
@@ -91,52 +86,31 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
     }
 
     for bond in &record.bonds {
-        let order_code = v2000_bond_code(bond.order)?;
-        let stereo_code = v2000_bond_stereo_code(bond.order, bond.stereo)?;
+        let order_code = bond_code(bond.order, MolfileVersion::V2000)?;
+        let stereo_code = bond_stereo_code(bond, MolfileVersion::V2000)?.unwrap_or(0);
         out.push_str(&format!(
             "{:>3}{:>3}{:>3}{:>3}  0  0  0\n",
             bond.from, bond.to, order_code, stereo_code
         ));
     }
 
-    push_m_record(
-        &mut out,
-        "CHG",
-        record
-            .atoms
-            .iter()
-            .enumerate()
-            .filter_map(|(index, record_atom)| {
-                (record_atom.atom.formal_charge != 0).then_some((
-                    (index + 1) as u64,
-                    i32::from(record_atom.atom.formal_charge),
-                ))
-            })
-            .collect(),
-    );
-    push_m_record(
-        &mut out,
-        "ISO",
-        record
-            .atoms
-            .iter()
-            .enumerate()
-            .filter_map(|(index, record_atom)| {
-                record_atom
-                    .atom
-                    .isotope
-                    .map(|isotope| ((index + 1) as u64, i32::from(isotope.get())))
-            })
-            .collect(),
-    );
-    let mut radical_records = Vec::new();
-    for (index, record_atom) in record.atoms.iter().enumerate() {
-        let Some(radical) = record_atom.atom.radical else {
-            continue;
-        };
-        radical_records.push(((index + 1) as u64, v2000_radical_code(radical)?));
+    let (mut charges, mut isotopes, mut radicals) = (Vec::new(), Vec::new(), Vec::new());
+    for (serial, record_atom) in (1u64..).zip(&record.atoms) {
+        let atom = record_atom.atom;
+        if atom.formal_charge != 0 {
+            charges.push((serial, i32::from(atom.formal_charge)));
+        }
+        if let Some(isotope) = atom.isotope {
+            isotopes.push((serial, i32::from(isotope.get())));
+        }
+        if let Some(radical) = atom.radical {
+            let code = radical_code(radical, MolfileVersion::V2000)?;
+            radicals.push((serial, i32::from(code)));
+        }
     }
-    push_m_record(&mut out, "RAD", radical_records);
+    push_m_record(&mut out, "CHG", &charges);
+    push_m_record(&mut out, "ISO", &isotopes);
+    push_m_record(&mut out, "RAD", &radicals);
     out.push_str("M  END\n");
     Ok(out)
 }
@@ -153,67 +127,22 @@ fn v2000_charge_code(charge: i8) -> i8 {
     }
 }
 
-fn v2000_valence_code(mol: &Topology, atom_id: AtomIndex, atom: &Atom) -> Result<u8, FormatError> {
-    let fixed_hydrogens = match atom.hydrogens {
-        ImplicitHydrogens::Inferred => match stated_inferred_hydrogens(mol, atom_id, atom) {
-            Some(hydrogens) => hydrogens,
-            None => return Ok(0),
-        },
-        ImplicitHydrogens::Fixed(explicit) => explicit,
-    };
-    let valence = explicit_valence(mol.graph(), atom_id) + usize::from(fixed_hydrogens);
-    match valence {
-        0 => Ok(15),
-        1..=14 => Ok(u8::try_from(valence).expect("range checked")),
-        _ => Err(MOLFILE_WRITE.unsupported(format!(
-            "V2000 cannot state the valence {valence} of {atom_id}."
+/// The valence field: 0 when no valence is stated, 15 for a stated zero.
+fn valence_code(atom: &MolfileAtom<'_>) -> Result<u8, FormatError> {
+    match atom.stated_valence() {
+        None => Ok(0),
+        Some(0) => Ok(15),
+        Some(valence @ 1..=14) => Ok(u8::try_from(valence).expect("range checked")),
+        Some(valence) => Err(MOLFILE_WRITE.unsupported(format!(
+            "V2000 cannot state the valence {valence} of {}.",
+            atom.id
         ))),
     }
 }
 
-fn v2000_bond_code(order: BondOrder) -> Result<u8, FormatError> {
-    match order {
-        BondOrder::Zero => Ok(0),
-        BondOrder::Single => Ok(1),
-        BondOrder::Double => Ok(2),
-        BondOrder::Triple => Ok(3),
-        BondOrder::Dative => Ok(9),
-        BondOrder::Quadruple => {
-            Err(MOLFILE_WRITE.unsupported("V2000 cannot state quadruple bonds."))
-        }
-    }
-}
-
-fn v2000_bond_stereo_code(
-    order: BondOrder,
-    stereo: Option<SourceStereoBondMarkKind>,
-) -> Result<u8, FormatError> {
-    match (order, stereo) {
-        (BondOrder::Double, Some(SourceStereoBondMarkKind::MolfileDoubleBondGeometry)) => Ok(0),
-        (_, None) => Ok(0),
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeUp)) => Ok(1),
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeEither)) => Ok(4),
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeDown)) => Ok(6),
-        (BondOrder::Double, Some(SourceStereoBondMarkKind::DoubleBondEither)) => Ok(3),
-        _ => Err(MOLFILE_WRITE.unsupported("A bond stereo mark does not apply to its bond order.")),
-    }
-}
-
-fn v2000_radical_code(radical: AtomRadical) -> Result<i32, FormatError> {
-    match (radical.electron_count(), radical.spin_multiplicity()) {
-        (2, Some(1)) => Ok(1),
-        (1, Some(2)) => Ok(2),
-        (2, Some(3)) => Ok(3),
-        _ => Err(MOLFILE_WRITE
-            .unsupported("V2000 cannot state a radical other than a singlet, doublet or triplet.")),
-    }
-}
-
-fn push_m_record(out: &mut String, code: &str, pairs: Vec<(u64, i32)>) {
+/// Writes `M  <code>` lines of at most eight atom-value pairs each.
+fn push_m_record(out: &mut String, code: &str, pairs: &[(u64, i32)]) {
     for chunk in pairs.chunks(8) {
-        if chunk.is_empty() {
-            continue;
-        }
         out.push_str(&format!("M  {code} {:>2}", chunk.len()));
         for (atom, value) in chunk {
             out.push_str(&format!("{atom:>4}{value:>4}"));

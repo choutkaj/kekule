@@ -62,8 +62,7 @@ pub(crate) const KEYWORDS: &[&str] = &[
     "resclass",
     "label_chain",
     "molclass",
-    "instance",
-    "definition",
+    "unique_molecule",
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -343,8 +342,8 @@ fn field(word: &str) -> Option<Field> {
         "chain" => Field::Chain,
         "label_chain" => Field::LabelChain,
         "molclass" => Field::MolClass,
-        "instance" => Field::Molecule,
-        "definition" => Field::UniqueMolecule,
+        "molecule" => Field::Molecule,
+        "unique_molecule" => Field::UniqueMolecule,
         _ => return None,
     })
 }

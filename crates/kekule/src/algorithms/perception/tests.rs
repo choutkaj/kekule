@@ -1,5 +1,5 @@
 use crate::io::{
-    NormalizationError, NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
+    NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
     SourceStereoNormalizationError, SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
@@ -185,7 +185,7 @@ fn failed_source_stereo_normalization_is_transactional() {
 
     assert!(matches!(
         error,
-        NormalizationError::SourceStereo(SourceStereoNormalizationError { issues })
+        SourceStereoNormalizationError { issues }
             if issues.contains(&SourceStereoNormalizationIssue::UnsupportedSourceBondMark {
             bond,
             kind: SourceStereoBondMarkKind::DoubleBondEither,

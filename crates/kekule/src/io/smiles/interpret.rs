@@ -11,8 +11,9 @@ use crate::diagnostics::{
 };
 use crate::fixed_u32_id::FixedId;
 use crate::io::{
-    canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo, NormalizationError,
+    canonicalize_molecule_for_publication, remove_nonstereogenic_source_stereo,
     NormalizationWarning, SourceStereoBondMark, SourceStereoBondMarkKind,
+    SourceStereoNormalizationError,
 };
 use crate::molecule::{
     AlleneStereo, Atom, AtomRadical, AxisOrientation, BondOrder, Element, Graph, ImplicitHydrogens,
@@ -23,9 +24,8 @@ use crate::topology::{AtomIndex, BondIndex, Topology, TopologyEditor};
 
 use super::cx::{CxFeatures, CxStereoGroup, SmilesCxField};
 use super::parse::{
-    PendingChirality, PendingStereoCarrier, SmilesAtomSyntax, SmilesBondToken,
-    SmilesChiralityClass, SmilesChiralityToken, SmilesDirectionToken, SmilesDocument,
-    SmilesProgram, SmilesStereoCarrier,
+    PendingChirality, SmilesAtomSyntax, SmilesBondToken, SmilesChiralityClass,
+    SmilesChiralityToken, SmilesDirectionToken, SmilesDocument, SmilesProgram, SmilesStereoCarrier,
 };
 
 /// Policy for SMILES interpretation.
@@ -224,56 +224,35 @@ impl SmilesInterpretation {
     }
 }
 
-/// Interprets one SMILES document as one topology.
-///
-/// Parsing remains record-level: [`SmilesDocument`] preserves the complete
-/// source and fragment separators. Ring closures may join dot-separated
-/// fragments. Atoms keep their source order, and each connected component
-/// becomes one molecule of the topology.
-pub(crate) fn interpret_smiles_document(
-    document: &SmilesDocument,
-    options: SmilesInterpretOptions,
-) -> Result<SmilesInterpretation, FormatError> {
-    interpret_document(document, Some(options)).map_err(|error| error.on_line(document.line()))
-}
-
-pub(super) fn interpret_base_smiles_document(
-    document: &SmilesDocument,
-) -> Result<SmilesInterpretation, FormatError> {
-    interpret_document(document, None).map_err(|error| error.on_line(document.line()))
-}
-
 /// Interprets the document, or only its base SMILES without `options`.
-fn interpret_document(
+pub(super) fn interpret_document(
     document: &SmilesDocument,
     options: Option<SmilesInterpretOptions>,
 ) -> Result<SmilesInterpretation, FormatError> {
-    let base_only = options.is_none();
-    let cx = match options {
-        Some(options) => CxFeatures::interpret(document, options.unsupported)?,
-        None => CxFeatures {
+    match options {
+        Some(options) => CxFeatures::interpret(document, options.unsupported),
+        None => Ok(CxFeatures {
             omitted: document.cx_fields().to_vec(),
             ..CxFeatures::default()
-        },
-    };
-    let (topology, report) = interpret_smiles_program(
-        &document.program,
-        &cx.groups,
-        document.source(),
-        &cx.radicals,
-    )?;
-    Ok(SmilesInterpretation {
-        topology,
-        report,
-        name: document.name().map(str::to_owned),
-        cx_extension: document.cx_extension().map(str::to_owned),
-        omitted_cx_extension_span: if base_only {
-            document.cx_extension_span()
-        } else {
-            None
-        },
-        omitted_cx_fields: cx.omitted,
+        }),
+    }
+    .and_then(|cx| {
+        let (topology, report) = interpret_smiles_program(
+            &document.program,
+            &cx.groups,
+            document.source(),
+            &cx.radicals,
+        )?;
+        Ok(SmilesInterpretation {
+            topology,
+            report,
+            name: document.name().map(str::to_owned),
+            cx_extension: document.cx_extension().map(str::to_owned),
+            omitted_cx_extension_span: document.cx_extension_span().filter(|_| options.is_none()),
+            omitted_cx_fields: cx.omitted,
+        })
     })
+    .map_err(|error| error.on_line(document.line()))
 }
 
 fn interpret_smiles_program(
@@ -285,11 +264,12 @@ fn interpret_smiles_program(
     validate_smiles_source_aromaticity(program, source)?;
     let end_offset = source.len();
 
-    // Added atoms keep their declared hydrogen counts.
+    // Added atoms keep their declared hydrogen counts. `atoms[i]` is the
+    // atom of source atom `i`.
     let mut editor = TopologyEditor::new();
-    let mut source_to_atom = BTreeMap::<usize, AtomIndex>::new();
-    let mut atom_mappings = Vec::new();
-    for (index, record) in program.atoms.iter().enumerate() {
+    let mut atoms = Vec::with_capacity(program.atoms.len());
+    let mut atom_mappings = Vec::with_capacity(program.atoms.len());
+    for record in &program.atoms {
         let atom = interpret_smiles_atom(&record.syntax, record.span.start)?;
         let atom_id = editor.add_atom(atom).map_err(|error| {
             interpret_error(
@@ -299,7 +279,7 @@ fn interpret_smiles_program(
             )
             .with_source(error)
         })?;
-        source_to_atom.insert(index, atom_id);
+        atoms.push(atom_id);
         atom_mappings.push(SmilesAtomMapping {
             atom: atom_id,
             source_span: record.span.clone(),
@@ -310,41 +290,22 @@ fn interpret_smiles_program(
     let mut source_stereo = Vec::new();
     let mut first_aromatic_offset = None;
     for bond in &program.bonds {
-        let left = source_to_atom.get(&bond.left).copied().ok_or_else(|| {
-            interpret_error(
-                DiagnosticKind::Chemistry,
-                bond.offset,
-                "The first atom of the bond is outside the SMILES.".to_owned(),
-            )
-        })?;
-        let right = source_to_atom.get(&bond.right).copied().ok_or_else(|| {
-            interpret_error(
-                DiagnosticKind::Chemistry,
-                bond.offset,
-                "The second atom of the bond is outside the SMILES.".to_owned(),
-            )
-        })?;
         let (order, source_aromatic) = interpret_smiles_bond_token(bond.token);
-        let bond_id = add_smiles_bond(&mut editor, left, right, order, bond.offset)?;
+        let bond_id = editor
+            .add_bond(atoms[bond.left], atoms[bond.right], order)
+            .map_err(|error| {
+                interpret_error(
+                    DiagnosticKind::Chemistry,
+                    bond.offset,
+                    "Cannot add the bond.",
+                )
+                .with_source(error)
+            })?;
         if let Some(direction) = bond.direction {
-            let source_from = bond.direction_from.ok_or_else(|| {
-                interpret_error(
-                    DiagnosticKind::Chemistry,
-                    bond.direction_offset.unwrap_or(bond.offset),
-                    "The directional bond has no atom before it.".to_owned(),
-                )
-            })?;
-            let from = source_to_atom.get(&source_from).copied().ok_or_else(|| {
-                interpret_error(
-                    DiagnosticKind::Chemistry,
-                    bond.direction_offset.unwrap_or(bond.offset),
-                    "The atom before the directional bond is outside the SMILES.".to_owned(),
-                )
-            })?;
             source_stereo.push(SourceStereoBondMark {
                 bond: bond_id,
-                from,
-                kind: interpret_smiles_direction(direction),
+                from: atoms[direction.from],
+                kind: interpret_smiles_direction(direction.token),
             });
         }
         if source_aromatic {
@@ -353,7 +314,9 @@ fn interpret_smiles_program(
         }
         bond_mappings.push(SmilesBondMapping {
             bond: bond_id,
-            source_offset: bond.direction_offset.unwrap_or(bond.offset),
+            source_offset: bond
+                .direction
+                .map_or(bond.offset, |direction| direction.offset),
         });
     }
     localize_source_aromatic_bonds(&mut editor, &source_aromatic_bonds).map_err(|error| {
@@ -365,7 +328,7 @@ fn interpret_smiles_program(
         .with_source(error)
     })?;
 
-    for (&source_index, &atom_id) in &source_to_atom {
+    for (source_index, &atom_id) in atoms.iter().enumerate() {
         if let Some(radical) = radicals.get(&source_index) {
             editor
                 .atom_mut(atom_id)
@@ -392,13 +355,8 @@ fn interpret_smiles_program(
         }
     }
 
-    let (mut omitted_allene_stereo, unsaturated_marks) = add_smiles_chirality_elements(
-        &mut editor,
-        &source_to_atom,
-        &program.chirality,
-        program,
-        end_offset,
-    )?;
+    let (mut omitted_allene_stereo, unsaturated_marks) =
+        add_smiles_chirality_elements(&mut editor, &atoms, program, end_offset)?;
     let mut publication_report = canonicalize_molecule_for_publication(
         &mut editor,
         None,
@@ -425,7 +383,7 @@ fn interpret_smiles_program(
         unpaired_directional_bonds.len(),
         publication_report.warnings.len()
     );
-    super::cx::install_stereo_groups(&mut editor, &source_to_atom, groups)?;
+    super::cx::install_stereo_groups(&mut editor, &atoms, groups)?;
     let (mut omitted_tetrahedral_stereo, mut omitted_double_bond_stereo) =
         (unsaturated_marks, Vec::new());
     for element in remove_nonstereogenic_source_stereo(
@@ -567,7 +525,7 @@ fn omitted_stereo_issues(
 }
 
 fn canonicalization_error_offset(
-    error: &NormalizationError,
+    error: &SourceStereoNormalizationError,
     atom_mappings: &[SmilesAtomMapping],
     bond_mappings: &[SmilesBondMapping],
     fallback: usize,
@@ -594,26 +552,18 @@ fn canonicalization_error_offset(
         .unwrap_or(fallback)
 }
 
-/// Require atom- and bond-level source aromaticity assertions to cover the
-/// same staged subgraph before any canonical molecule is constructed.
+/// Requires aromatic atoms and aromatic bonds to cover the same subgraph
+/// before any molecule is built.
 fn validate_smiles_source_aromaticity(
     program: &SmilesProgram,
     source: &str,
 ) -> Result<(), FormatError> {
-    let mut source_aromatic_atoms = BTreeSet::new();
-    for (index, record) in program.atoms.iter().enumerate() {
-        let imported = program.imported_aromatic_atoms.contains(&index);
-        if record.syntax.aromatic != imported {
-            return Err(interpret_error(
-                DiagnosticKind::Inconsistent,
-                record.span.start,
-                "The aromatic marking of the atom is inconsistent.".to_owned(),
-            ));
-        }
-        if imported {
-            source_aromatic_atoms.insert(index);
-        }
-    }
+    let source_aromatic_atoms = program
+        .atoms
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| record.syntax.aromatic.then_some(index))
+        .collect::<BTreeSet<_>>();
 
     let mut atoms_with_source_aromatic_bonds = BTreeSet::new();
     for bond in program
@@ -627,7 +577,7 @@ fn validate_smiles_source_aromaticity(
             return Err(interpret_error(
                 DiagnosticKind::Inconsistent,
                 explicit_aromatic_bond_offset(source, bond.offset),
-                "The aromatic bond joins an atom that is not aromatic.".to_owned(),
+                "The aromatic bond joins an atom that is not aromatic.",
             ));
         }
         atoms_with_source_aromatic_bonds.insert(bond.left);
@@ -643,7 +593,7 @@ fn validate_smiles_source_aromaticity(
         return Err(interpret_error(
             DiagnosticKind::Inconsistent,
             record.span.start,
-            "The aromatic atom has no aromatic bond.".to_owned(),
+            "The aromatic atom has no aromatic bond.",
         ));
     }
 
@@ -695,19 +645,6 @@ const fn interpret_smiles_direction(direction: SmilesDirectionToken) -> SourceSt
     }
 }
 
-fn add_smiles_bond(
-    editor: &mut TopologyEditor,
-    left: AtomIndex,
-    right: AtomIndex,
-    order: BondOrder,
-    offset: usize,
-) -> Result<BondIndex, FormatError> {
-    editor.add_bond(left, right, order).map_err(|error| {
-        interpret_error(DiagnosticKind::Chemistry, offset, "Cannot add the bond.")
-            .with_source(error)
-    })
-}
-
 /// Adds the tetrahedral and allene elements of the `@` and `@@` marks.
 /// Returns the atoms whose marks no configuration can hold: the middle atoms
 /// of allenes, as one with two hydrogens at an end, and then the atoms a
@@ -720,20 +657,18 @@ fn add_smiles_bond(
 /// center.
 fn add_smiles_chirality_elements(
     editor: &mut TopologyEditor,
-    source_to_atom: &BTreeMap<usize, AtomIndex>,
-    centers: &[PendingChirality],
+    atoms: &[AtomIndex],
     program: &SmilesProgram,
     offset: usize,
 ) -> Result<(Vec<AtomIndex>, Vec<AtomIndex>), FormatError> {
     let (mut omitted_allenes, mut omitted_centers) = (Vec::new(), Vec::new());
-    let marked = centers
+    let marked = program
+        .chirality
         .iter()
-        .filter_map(|pending| source_to_atom.get(&pending.center).copied())
+        .map(|pending| atoms[pending.center])
         .collect::<BTreeSet<_>>();
-    for pending in centers {
-        let Some(&center) = source_to_atom.get(&pending.center) else {
-            continue;
-        };
+    for pending in &program.chirality {
+        let center = atoms[pending.center];
         let atom_offset = program.atoms[pending.center].span.start;
         match (pending.class, editor.graph().allene_chain_ends(center)) {
             (SmilesChiralityClass::Allene, None) => {
@@ -753,7 +688,7 @@ fn add_smiles_chirality_elements(
             (_, Some(ends)) => {
                 if !add_smiles_allene_element(
                     editor,
-                    source_to_atom,
+                    atoms,
                     program,
                     pending,
                     center,
@@ -776,14 +711,9 @@ fn add_smiles_chirality_elements(
         let carriers = resolve_smiles_tetrahedral_carriers(
             editor.graph(),
             center,
-            source_to_atom,
-            program
-                .neighbor_orders
-                .get(&pending.center)
-                .cloned()
-                .unwrap_or_default(),
-            offset,
-        )?;
+            atoms,
+            &program.neighbor_orders[pending.center],
+        );
         if carriers.len() < 4 {
             if let Some(partner) = multiple_bond_partner(editor.graph(), center) {
                 // OpenSMILES 6.3 proposes marks at both ends as cis/trans.
@@ -851,7 +781,7 @@ fn multiple_bond_partner<L: SlotLiveness>(
 /// false when an end has not two distinct substituents to carry it.
 fn add_smiles_allene_element(
     editor: &mut TopologyEditor,
-    source_to_atom: &BTreeMap<usize, AtomIndex>,
+    atoms: &[AtomIndex],
     program: &SmilesProgram,
     pending: &PendingChirality,
     center: AtomIndex,
@@ -860,45 +790,26 @@ fn add_smiles_allene_element(
 ) -> Result<bool, FormatError> {
     let mut lists = Vec::with_capacity(2);
     for (end, inner) in ends {
-        let source = source_to_atom
+        let source = atoms
             .iter()
-            .find_map(|(source, atom)| (*atom == end).then_some(*source))
+            .position(|atom| *atom == end)
             .expect("interpreted atoms have source atoms");
         let mut carriers = Vec::new();
-        for carrier in program
-            .neighbor_orders
-            .get(&source)
-            .cloned()
-            .unwrap_or_default()
-        {
-            match carrier {
-                PendingStereoCarrier::Resolved(SmilesStereoCarrier::Atom(neighbor)) => {
-                    let neighbor = source_to_atom.get(&neighbor).copied().ok_or_else(|| {
-                        interpret_error(
-                            DiagnosticKind::Chemistry,
-                            offset,
-                            "A neighbor of the allene is not an atom of the record.",
-                        )
-                    })?;
-                    carriers.push(StereoCarrier::Atom(neighbor));
+        for carrier in &program.neighbor_orders[source] {
+            match *carrier {
+                SmilesStereoCarrier::Atom(neighbor) => {
+                    carriers.push(StereoCarrier::Atom(atoms[neighbor]));
                 }
-                PendingStereoCarrier::Resolved(SmilesStereoCarrier::ImplicitHydrogen) => {
+                SmilesStereoCarrier::ImplicitHydrogen => {
                     carriers.push(StereoCarrier::ImplicitHydrogen);
                 }
-                PendingStereoCarrier::ImplicitHydrogens => {
+                SmilesStereoCarrier::ImplicitHydrogens => {
                     let graph = editor.graph();
                     let atom = graph.atom(end).expect("allene ends are live");
                     let count = crate::molecule::valence_model::rdkit_inferred_hydrogen_count(
                         graph, end, atom,
                     );
                     carriers.extend((0..count).map(|_| StereoCarrier::ImplicitHydrogen));
-                }
-                PendingStereoCarrier::Ring { .. } => {
-                    return Err(interpret_error(
-                        DiagnosticKind::Chemistry,
-                        offset,
-                        "A ring bond neighbor of the allene is not resolved.",
-                    ));
                 }
             }
         }
@@ -952,37 +863,19 @@ fn add_smiles_allene_element(
 fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
     mol: &Graph<L>,
     center: AtomIndex,
-    source_to_atom: &BTreeMap<usize, AtomIndex>,
-    carriers: Vec<PendingStereoCarrier>,
-    offset: usize,
-) -> Result<Vec<StereoCarrier>, FormatError> {
+    atoms: &[AtomIndex],
+    carriers: &[SmilesStereoCarrier],
+) -> Vec<StereoCarrier> {
     let mut carriers = carriers
-        .into_iter()
-        .map(|carrier| match carrier {
-            PendingStereoCarrier::Resolved(SmilesStereoCarrier::Atom(source)) => source_to_atom
-                .get(&source)
-                .copied()
-                .map(StereoCarrier::Atom)
-                .ok_or_else(|| {
-                    interpret_error(
-                        DiagnosticKind::Chemistry,
-                        offset,
-                        "A neighbor of the stereocenter is not an atom of the record.".to_owned(),
-                    )
-                }),
-            PendingStereoCarrier::Resolved(SmilesStereoCarrier::ImplicitHydrogen) => {
-                Ok(StereoCarrier::ImplicitHydrogen)
-            }
-            PendingStereoCarrier::Ring { .. } => Err(interpret_error(
-                DiagnosticKind::Chemistry,
-                offset,
-                "A ring bond neighbor of the stereocenter is not resolved.".to_owned(),
-            )),
-            PendingStereoCarrier::ImplicitHydrogens => {
+        .iter()
+        .map(|carrier| match *carrier {
+            SmilesStereoCarrier::Atom(source) => StereoCarrier::Atom(atoms[source]),
+            SmilesStereoCarrier::ImplicitHydrogen => StereoCarrier::ImplicitHydrogen,
+            SmilesStereoCarrier::ImplicitHydrogens => {
                 unreachable!("a chiral atom is a bracket atom, whose hydrogens are stated")
             }
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Vec<_>>();
     if carriers.len() == 3 && smiles_tetrahedral_center_can_have_lone_pair(mol, center) {
         // Trigonal-pyramidal SMILES with a bracket H use explicit neighbors,
         // then H, then the phantom lone-pair carrier (RDKit's convention).
@@ -995,7 +888,7 @@ fn resolve_smiles_tetrahedral_carriers<L: SlotLiveness>(
         }
         carriers.push(StereoCarrier::ImplicitLonePair);
     }
-    Ok(carriers)
+    carriers
 }
 
 fn smiles_tetrahedral_center_can_have_lone_pair<L: SlotLiveness>(
@@ -1011,6 +904,3 @@ fn smiles_tetrahedral_center_can_have_lone_pair<L: SlotLiveness>(
         })
         .unwrap_or(false)
 }
-
-#[cfg(test)]
-mod tests;

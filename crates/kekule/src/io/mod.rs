@@ -1,15 +1,11 @@
-//! Format parsing, interpretation, and writing. Items are published through
-//! the format modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`,
-//! `pdb`, `xyz`, `components`, `formats`); this module only
-//! organizes them.
-//!
-//! Each format has one directory holding its parser, document types,
-//! interpretation, writer, and entry points. Plumbing shared by several
-//! formats stays at this level.
+//! Format parsing, interpretation, and writing, published through the format
+//! modules of the crate root (`smiles`, `molfile`, `sdf`, `mmcif`, `pdb`,
+//! `xyz`, `components`, `native`, `formats`). Each format has one directory
+//! for its parser, document, interpretation, writer, and entry points; what
+//! several formats share stays at this level.
 
 mod component_interpretation;
 mod detect;
-mod lines;
 mod macromolecular;
 pub(crate) mod mmcif;
 pub(crate) mod molfile;
@@ -58,12 +54,10 @@ pub use native::{
 };
 pub use normalization::UnrepresentableStereoReason;
 pub(crate) use normalization::{
-    canonicalize_molecule_for_publication, NormalizationError, NormalizationWarning,
+    canonicalize_molecule_for_publication, NormalizationWarning, SourceStereoNormalizationError,
 };
 #[cfg(test)]
-pub(crate) use normalization::{
-    NormalizationReport, SourceStereoNormalizationError, SourceStereoNormalizationIssue,
-};
+pub(crate) use normalization::{NormalizationReport, SourceStereoNormalizationIssue};
 pub(crate) use pdb::{
     parse_pdb_reader, parse_pdb_str, write_pdb, write_pdb_to, PdbAtom, PdbAtomKind, PdbConect,
     PdbPartner,
@@ -84,10 +78,10 @@ pub use smiles::{
     SmilesInterpretation, SmilesInterpretationReport, SmilesParseOptions, SmilesRecords,
 };
 pub(crate) use source_stereo::{
-    has_specified_double_bond_stereo, molfile_double_bond_geometry_marks, normalize_source_stereo,
-    project_molfile_stereo_bond_marks, remove_nonstereogenic_source_stereo,
-    remove_unkept_source_stereo, source_tetrahedral_carriers, SourceStereoBondMark,
-    SourceStereoBondMarkKind,
+    allene_end_substituents, has_specified_double_bond_stereo, keeps_source_stereo,
+    molfile_double_bond_geometry_marks, normalize_source_stereo,
+    remove_nonstereogenic_source_stereo, remove_unkept_source_stereo, source_tetrahedral_carriers,
+    SourceStereoBondMark, SourceStereoBondMarkKind,
 };
 pub(crate) use xyz::{parse_xyz_reader, parse_xyz_str};
 pub use xyz::{

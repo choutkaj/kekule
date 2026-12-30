@@ -1,11 +1,8 @@
 //! V3000 CTAB rendering of a prepared record.
 use crate::diagnostics::FormatError;
-use crate::io::write_policy::MOLFILE_WRITE;
-use crate::io::SourceStereoBondMarkKind;
-use crate::molecule::valence_model::explicit_valence;
-use crate::molecule::{AtomRadical, BondOrder, ImplicitHydrogens, StereoGroupKind};
+use crate::io::MolfileVersion;
 
-use super::record::stated_inferred_hydrogens;
+use super::record::{bond_code, bond_stereo_code, radical_code};
 use super::MolfileRecord;
 
 /// CTfile lines hold at most 80 characters.
@@ -45,20 +42,12 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
             line.push_str(&format!(" MASS={isotope}"));
         }
         if let Some(radical) = atom.radical {
-            line.push_str(&format!(" RAD={}", v3000_radical_code(radical)?));
+            let code = radical_code(radical, MolfileVersion::V3000)?;
+            line.push_str(&format!(" RAD={code}"));
         }
-        let stated = match atom.hydrogens {
-            ImplicitHydrogens::Inferred => {
-                stated_inferred_hydrogens(record_atom.topology, record_atom.id, atom)
-            }
-            ImplicitHydrogens::Fixed(explicit) => Some(explicit),
-        };
-        if let Some(explicit) = stated {
-            // HCOUNT is a query constraint in CTfile, not a molecular
-            // hydrogen declaration. VAL preserves the fixed total valence
-            // without turning the emitted atom into a query atom.
-            let valence = explicit_valence(record_atom.topology.graph(), record_atom.id)
-                + usize::from(explicit);
+        // HCOUNT is a query constraint in CTfile, not a molecular hydrogen
+        // declaration, so VAL states the hydrogens without making a query atom.
+        if let Some(valence) = record_atom.stated_valence() {
             // VAL=0 means unspecified, whereas -1 explicitly means zero.
             if valence == 0 {
                 line.push_str(" VAL=-1");
@@ -71,9 +60,9 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
     push_line(&mut out, "END ATOM");
     push_line(&mut out, "BEGIN BOND");
     for (serial, bond) in (1u64..).zip(record.bonds.iter()) {
-        let order_code = v3000_bond_code(bond.order)?;
+        let order_code = bond_code(bond.order, MolfileVersion::V3000)?;
         let mut line = format!("{serial} {order_code} {} {}", bond.from, bond.to);
-        if let Some(cfg) = v3000_bond_cfg(bond.order, bond.stereo)? {
+        if let Some(cfg) = bond_stereo_code(bond, MolfileVersion::V3000)? {
             line.push_str(&format!(" CFG={cfg}"));
         }
         push_line(&mut out, &line);
@@ -81,33 +70,9 @@ pub(super) fn render(record: &MolfileRecord<'_>, title: &str) -> Result<String, 
     push_line(&mut out, "END BOND");
     if !record.stereo_groups.is_empty() {
         push_line(&mut out, "BEGIN COLLECTION");
-        let mut absolute_written = false;
-        for (index, group) in record.stereo_groups.iter().enumerate() {
-            if group.kind == StereoGroupKind::Absolute && absolute_written {
-                continue;
-            }
-            let atoms = if group.kind == StereoGroupKind::Absolute {
-                absolute_written = true;
-                record
-                    .stereo_groups
-                    .iter()
-                    .filter(|group| group.kind == StereoGroupKind::Absolute)
-                    .flat_map(|group| group.atoms.iter().copied())
-                    .collect::<Vec<_>>()
-            } else {
-                group.atoms.clone()
-            };
-            let kind = match group.kind {
-                StereoGroupKind::Absolute => "MDLV30/STEABS".to_owned(),
-                StereoGroupKind::Or => format!("MDLV30/STEREL{}", index + 1),
-                StereoGroupKind::And => format!("MDLV30/STERAC{}", index + 1),
-                _ => {
-                    return Err(MOLFILE_WRITE
-                        .unsupported("V3000 cannot state racemic or relative stereo groups."))
-                }
-            };
-            let mut line = format!("{kind} ATOMS=({}", atoms.len());
-            for member in atoms {
+        for group in &record.stereo_groups {
+            let mut line = format!("{} ATOMS=({}", group.kind.name(), group.atoms.len());
+            for member in &group.atoms {
                 line.push_str(&format!(" {member}"));
             }
             line.push(')');
@@ -139,42 +104,4 @@ fn push_line(out: &mut String, body: &str) {
     out.push_str(PREFIX);
     out.push_str(rest);
     out.push('\n');
-}
-
-fn v3000_bond_code(order: BondOrder) -> Result<u8, FormatError> {
-    match order {
-        BondOrder::Zero => Ok(0),
-        BondOrder::Single => Ok(1),
-        BondOrder::Double => Ok(2),
-        BondOrder::Triple => Ok(3),
-        BondOrder::Dative => Ok(9),
-        BondOrder::Quadruple => {
-            Err(MOLFILE_WRITE.unsupported("V3000 cannot state quadruple bonds."))
-        }
-    }
-}
-
-fn v3000_bond_cfg(
-    order: BondOrder,
-    stereo: Option<SourceStereoBondMarkKind>,
-) -> Result<Option<u8>, FormatError> {
-    match (order, stereo) {
-        (_, None) => Ok(None),
-        (BondOrder::Double, Some(SourceStereoBondMarkKind::MolfileDoubleBondGeometry)) => Ok(None),
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeUp)) => Ok(Some(1)),
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeEither)) => Ok(Some(2)),
-        (BondOrder::Single, Some(SourceStereoBondMarkKind::WedgeDown)) => Ok(Some(3)),
-        (BondOrder::Double, Some(SourceStereoBondMarkKind::DoubleBondEither)) => Ok(Some(2)),
-        _ => Err(MOLFILE_WRITE.unsupported("A bond stereo mark does not apply to its bond order.")),
-    }
-}
-
-fn v3000_radical_code(radical: AtomRadical) -> Result<u8, FormatError> {
-    match (radical.electron_count(), radical.spin_multiplicity()) {
-        (2, Some(1)) => Ok(1),
-        (1, Some(2)) => Ok(2),
-        (2, Some(3)) => Ok(3),
-        _ => Err(MOLFILE_WRITE
-            .unsupported("V3000 cannot state a radical other than a singlet, doublet or triplet.")),
-    }
 }

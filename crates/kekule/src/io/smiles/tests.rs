@@ -1,5 +1,4 @@
 use super::cx::{SmilesCxFieldKind, SmilesCxStereoGroupKind};
-use super::parse::SmilesDocumentTokenKind;
 use crate::diagnostics::{DiagnosticKind, SourceLocation, UnsupportedContent};
 use crate::fixed_u32_id::FixedId;
 use crate::molecule::{
@@ -227,64 +226,6 @@ fn smiles_parse_options_bound_input_atoms_and_bonds() {
     )
     .expect_err("SMILES bond limit should apply");
     assert!(bond_error.message().contains("bond limit"));
-}
-
-#[test]
-fn smiles_record_preserves_name_extension_and_original_byte_spans() {
-    let source = " \t[Na+].[Cl-]\t|$ion&#124;label;$,unknown:0|  sůl | sample\t ";
-    let document = smiles_api::parse_str(source, Default::default()).unwrap();
-    assert_eq!(document.source(), source);
-    assert_eq!(document.base_smiles(), "[Na+].[Cl-]");
-    assert_eq!(document.base_smiles_span(), 2..13);
-    assert_eq!(
-        document.cx_extension(),
-        Some("|$ion&#124;label;$,unknown:0|")
-    );
-    assert_eq!(document.name(), Some("sůl | sample"));
-    assert_eq!(&source[document.name_span().unwrap()], "sůl | sample");
-    assert_eq!(
-        &source[document.cx_extension_span().unwrap()],
-        document.cx_extension().unwrap()
-    );
-    assert_eq!(
-        document
-            .tokens()
-            .iter()
-            .map(|token| &source[token.span()])
-            .collect::<Vec<_>>(),
-        ["[Na+]", ".", "[Cl-]"]
-    );
-    let error = document.interpret(Default::default()).unwrap_err();
-    assert_eq!(
-        byte_offset(&error),
-        document.cx_extension_span().unwrap().start + 1
-    );
-    assert!(error.message().contains("CXSMILES"));
-    assert!(document
-        .interpret(Default::default())
-        .map(|interpretation| interpretation.into_topology())
-        .is_err());
-
-    let projected = document.interpret_base().unwrap();
-    assert_eq!(projected, document.interpret_base().unwrap());
-    assert_eq!(projected.name(), document.name());
-    assert_eq!(projected.cx_extension(), document.cx_extension());
-    assert_eq!(
-        projected.omitted_cx_extension_span(),
-        document.cx_extension_span()
-    );
-    let topology = projected.topology();
-    assert_eq!(topology.molecule_count(), 2);
-    assert!(topology
-        .molecules()
-        .all(|molecule| molecule.atom_count() == 1));
-    let mappings = projected.report().atom_mappings();
-    assert_eq!(mappings.len(), 2);
-    for (index, mapping) in mappings.iter().enumerate() {
-        assert_eq!(mapping.atom(), AtomIndex::from_index(index));
-        assert_eq!(&source[mapping.source_span()], ["[Na+]", "[Cl-]"][index]);
-    }
-    assert!(topology.perception().valence().is_none());
 }
 
 #[test]
@@ -759,31 +700,6 @@ fn smiles_record_limits_cover_metadata_and_syntax_errors_point_into_base() {
         byte_offset(&smiles_api::parse_str("\tC. title", Default::default()).unwrap_err()),
         3
     );
-}
-
-#[test]
-fn smiles_document_preserves_spans_and_dot_boundaries_before_interpretation() {
-    let input = "[Na+].[Cl-]";
-    let document = smiles_api::parse_str(input, Default::default()).expect("document parses");
-    assert_eq!(document.source(), input);
-    assert_eq!(document.fragment_token_ranges().len(), 2);
-    assert!(document.tokens().iter().all(|token| {
-        let span = token.span();
-        span.start <= span.end && span.end <= input.len()
-    }));
-    let interpretation = document
-        .interpret(Default::default())
-        .expect("document interprets");
-    let topology = interpretation.topology();
-    assert_eq!(topology.atom_count(), 2);
-    assert_eq!(topology.bond_count(), 0);
-    assert_eq!(topology.molecule_count(), 2);
-    assert!(topology
-        .molecules()
-        .all(|molecule| molecule.atom_count() == 1));
-    assert!(topology.perception().valence().is_none());
-    assert_eq!(interpretation.report().atom_mappings().len(), 2);
-    assert!(interpretation.report().bond_mappings().is_empty());
 }
 
 #[test]
@@ -2260,23 +2176,4 @@ fn smiles_keeps_e_z_at_double_bonds_with_e_z() {
         })
         .collect::<Vec<_>>();
     assert_eq!((omitted, elements), (vec![1, 0], vec![0, 1]));
-}
-
-#[test]
-fn smiles_percent_ring_tokens_consume_exactly_two_digits() {
-    let source = "C%123CCCCC%12CCC3";
-    let document = smiles_api::parse_str(source, Default::default()).unwrap();
-    let rings = document
-        .tokens()
-        .iter()
-        .filter(|token| token.kind == SmilesDocumentTokenKind::Ring)
-        .map(|token| &source[token.span()])
-        .collect::<Vec<_>>();
-    assert_eq!(rings, ["%12", "3", "%12", "3"]);
-    let molecule = document
-        .interpret(Default::default())
-        .unwrap()
-        .into_topology();
-    assert_eq!(molecule.atom_count(), 9);
-    assert_eq!(molecule.bond_count(), 10);
 }

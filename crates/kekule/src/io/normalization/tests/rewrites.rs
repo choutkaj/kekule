@@ -1,6 +1,6 @@
 use crate::io::{
-    canonicalize_molecule_for_publication, NormalizationError, SourceStereoBondMark,
-    SourceStereoBondMarkKind, SourceStereoNormalizationError, SourceStereoNormalizationIssue,
+    canonicalize_molecule_for_publication, SourceStereoBondMark, SourceStereoBondMarkKind,
+    SourceStereoNormalizationError, SourceStereoNormalizationIssue,
 };
 use crate::math::Point3;
 use crate::molecule::{AromaticityModel, BondOrder, Perception, ValenceModel};
@@ -254,7 +254,7 @@ fn ambiguous_directional_source_marks_return_a_structured_publication_error() {
 
     assert!(matches!(
         error,
-        NormalizationError::SourceStereo(SourceStereoNormalizationError { issues })
+        SourceStereoNormalizationError { issues }
             if issues.contains(&SourceStereoNormalizationIssue::AmbiguousDirectionalBondMarks {
                 double_bond,
                 endpoint: left,

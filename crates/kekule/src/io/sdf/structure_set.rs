@@ -16,13 +16,8 @@ fn set_error(error: StructureSetError) -> FormatError {
     .with_source(error)
 }
 
-/// Assembles interpreted SDF records, in order, into one structure set on the
-/// first record's topology, record `i` becoming geometry `i`. Every record must
-/// have an equal topology: the same atoms, bonds, stereo, and hierarchy in
-/// the same order.
-///
-/// The data fields become each geometry's own properties
-/// ([`record_columns`]).
+/// See [`crate::sdf::structure_set`]. Every record must have an equal
+/// topology: the same atoms, bonds, stereo, and hierarchy in the same order.
 pub(crate) fn sdf_structure_set<'a>(
     records: impl IntoIterator<Item = &'a SdfRecordInterpretation>,
 ) -> Result<StructureSet, FormatError> {
@@ -56,17 +51,9 @@ pub(crate) fn sdf_structure_set<'a>(
     StructureSet::from_geometries(topology, geometries).map_err(set_error)
 }
 
-/// The columns the records' data fields state, one cell per record.
-///
-/// A data field becomes a column when its name is a property key and no
-/// record has it twice; the records keep every field.
-/// A record without the field, or with an empty value, has a missing cell.
-/// The column holds integers when every value is one, reals when every
-/// value is a finite number, booleans when every value is `true` or
-/// `false`, and the trimmed text otherwise, so a field whose type differs
-/// between records reads as text. A real field `<name>` whose records, and
-/// only those, carry `<name>.unit` with one symbol of a [`PropertyUnit`] holds
-/// reals in that unit, and that unit field is no column of its own.
+/// The columns the records' data fields state, one cell per record, as
+/// [`crate::sdf::structure_set`] describes. A unit field that gives a real
+/// field its unit is no column of its own.
 fn record_columns(records: &[&SdfRecordInterpretation]) -> Vec<(PropertyKey, PropertyColumn)> {
     // A unit field names its real field's unit even when the unit field's
     // own name is too long to be a key.

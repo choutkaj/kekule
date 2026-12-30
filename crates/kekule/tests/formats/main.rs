@@ -47,6 +47,7 @@ mod residue_alternatives;
 mod residue_charges;
 mod residue_links;
 mod sequences;
+mod smiles_records;
 mod smiles_stereo;
 mod structure_sets;
 mod unknown_elements;

@@ -12,19 +12,15 @@ pub(crate) fn unrepresentable_state(
     field: GeometryField,
     geometry: Option<usize>,
 ) -> String {
+    let verb = field.verb();
     match (field, geometry) {
         (GeometryField::SetProperties, _) => {
-            let verb = field.verb();
             format!("The {field} {verb} no {format} representation.")
         }
-        (field, Some(geometry)) => {
-            let verb = field.verb();
+        (_, Some(geometry)) => {
             format!("The {field} of geometry {geometry} {verb} no {format} representation.")
         }
-        (field, None) => {
-            let verb = field.verb();
-            format!("The {field} of the geometry {verb} no {format} representation.")
-        }
+        (_, None) => format!("The {field} of the geometry {verb} no {format} representation."),
     }
 }
 

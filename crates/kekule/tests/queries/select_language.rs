@@ -381,15 +381,15 @@ impl Atom<'_> {
         self.structure.occupancy(self.atom)
     }
 
-    /// The position of the atom's molecule, which `instance` selects.
-    fn instance(&self) -> i64 {
+    /// The position of the atom's molecule, which `molecule` selects.
+    fn molecule(&self) -> i64 {
         let molecule = self.topology.molecule_of(self.atom).unwrap().index();
         i64::try_from(molecule).unwrap()
     }
 
-    /// The unique-molecule class of the atom's molecule, which `definition`
-    /// selects.
-    fn definition(&self) -> i64 {
+    /// The unique-molecule class of the atom's molecule, which
+    /// `unique_molecule` selects.
+    fn unique_molecule(&self) -> i64 {
         let molecule = self.topology.molecule_of(self.atom).unwrap().index();
         i64::try_from(self.classes[molecule]).unwrap()
     }
@@ -790,10 +790,12 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
         each("1AKE", "index >= 3800 or index <= 2", |atom| {
             atom.index() >= 3800 || atom.index() <= 2
         }),
-        each("1AKE", "instance 0 2", |atom| {
-            matches!(atom.instance(), 0 | 2)
+        each("1AKE", "molecule 0 2", |atom| {
+            matches!(atom.molecule(), 0 | 2)
         }),
-        each("1AKE", "definition 1", |atom| atom.definition() == 1),
+        each("1AKE", "unique_molecule 1", |atom| {
+            atom.unique_molecule() == 1
+        }),
         each("1AKE", "molclass protein small_molecule", |atom| {
             matches!(
                 atom.class(),
@@ -801,12 +803,12 @@ fn cases() -> Vec<(&'static str, &'static str, Predicate)> {
             )
         }),
         whole("1AKE", "bymolecule (index 0)", |all| {
-            same(all, |atom| Some(atom.instance()), |atom| atom.index() == 0)
+            same(all, |atom| Some(atom.molecule()), |atom| atom.index() == 0)
         }),
         whole("1AKE", "same molecule as resname AP5", |all| {
             same(
                 all,
-                |atom| Some(atom.instance()),
+                |atom| Some(atom.molecule()),
                 |atom| atom.resname() == Some("AP5"),
             )
         }),
