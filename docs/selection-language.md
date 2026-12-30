@@ -209,11 +209,14 @@ lists expressions with their expected dense atom indices on reference
 structures. Its expectations come from an independent per-atom reference
 implementation in the test, not from the evaluator.
 
-The language is append-only. Existing keywords, operators, and results never
-change meaning. New ones may be added; a keyword is never removed. The corpus
-follows the same rule:
+Before 1.0 ([SPEC](../SPEC.md#stability)) a keyword, operator, or result may
+change or go, and the corpus lines that pin it change with it. From 1.0 the
+language is append-only: existing keywords, operators, and results never
+change meaning, new ones may be added, and a keyword is never removed. The
+corpus follows the language:
 
-- Its lines never change or go. Blessing (`KEKULE_BLESS=1`) only appends.
+- Blessing (`KEKULE_BLESS=1`) rewrites it before 1.0. From 1.0 its lines
+  never change or go, and blessing only appends.
 - Every keyword and alias has a line where it acts as one, every unit a
   line after `property` and, for lengths, after `within`, every class name a
   line after `resclass` or `molclass`, and every comparison a line. Unit

@@ -2,8 +2,8 @@
 //!
 //! An indexed reader's frame offsets are exported as a [`TrajectoryFrameIndex`]
 //! bound to a [`TrajectoryFileFingerprint`] of the bytes it covers, the file
-//! up to the end of its last frame. The fingerprint is frozen; the index is a
-//! cache. Opening from an index checks that the file begins with those
+//! up to the end of its last frame. The fingerprint is stored by hosts and
+//! frozen from 1.0; the index is a cache. Opening from an index checks that the file begins with those
 //! bytes, the format, and the first frame's position, and scans the file
 //! when they disagree; every random read then verifies its frame as usual
 //! and checks that it ends exactly where the index places the next frame, or
@@ -42,8 +42,9 @@ const FINGERPRINT_MAGIC: [u8; 8] = *b"KEKTRFPR";
 /// The frame index is a cache: its version may change whenever its layout
 /// does, and opening from an index of another version scans the file.
 const INDEX_VERSION: u32 = 3;
-/// Frozen, with the sampling and hash above and the encoding below; the
-/// fingerprint fixture test pins them (`docs/trajectory-fingerprint.md`).
+/// Frozen from 1.0, with the sampling and hash above and the encoding below;
+/// before 1.0 a change to any of them raises it. The fingerprint fixture test
+/// pins them (`docs/trajectory-fingerprint.md`).
 const FINGERPRINT_VERSION: u32 = 1;
 const HEADER_BYTES: usize = 72;
 const CHECKSUM_BYTES: usize = 8;
@@ -85,9 +86,9 @@ impl FingerprintSource for SharedFile {
 /// cryptographic digest, and the per-frame checks of an index-backed reader
 /// remain the guard against frames that are not where the index says.
 ///
-/// The fingerprint is frozen at version 1: its sampling, its hash, and its
+/// The fingerprint is at version 1. From 1.0 its sampling, its hash, and its
 /// encoding never change, so a fingerprint a host stored matches the same
-/// file forever. `docs/trajectory-fingerprint.md` specifies all three
+/// file forever; before 1.0 a change raises the version. `docs/trajectory-fingerprint.md` specifies all three
 /// exactly.
 ///
 /// A file that only grew by appending is the same file with more bytes:

@@ -426,7 +426,7 @@ The native format is exact persistence of topologies, structures, structure
 sets, and provenance. It stores represented state and properties; perception
 and other derived state are computed again after reading. Decoding is bounded before
 allocation, trusts no input, and builds owners through the same checked API
-as other readers. Before the first release the format changes freely; the
+as other readers. Before 1.0 the format changes freely; the
 [format document](docs/native-format.md) describes the current version.
 
 ## Trajectories
@@ -489,7 +489,7 @@ defect to fix, not a precedent.
 - No public name carries a unit, except the constructors and readers of typed
   scalars (`Length::from_angstrom`).
 - A data-less enum that applications show or store gets its texts from
-  `named_enum!`; released names never change.
+  `named_enum!`; from 1.0 its names never change.
 
 ### Entry points
 
@@ -568,8 +568,12 @@ public API computes for comparison with pinned reference toolkits; see the
 
 ### Stability
 
-Before 1.0 any release may break the API and the native format. From 1.0 the
-owners, formats, `select`, the native format, and `TrajectoryFileFingerprint`
-(which hosts store) are stable; the analyses,
+Nothing is stable before 1.0, the release that seekdelta's first public
+release ships with. Until then any release may break the API, the formats,
+`select`, the texts of `named_enum!` enums, the native format, and
+`TrajectoryFileFingerprint`, and a break keeps no reader, alias, or shim for
+what it replaced. The compatibility rules of the format documents start at
+1.0. From 1.0 the owners, formats, `select`, the native format, and
+`TrajectoryFileFingerprint` (which hosts store) are stable; the analyses,
 `build`, and its fragment entries may change in a minor release. Every change
 is a CHANGELOG entry, marked **Breaking:** when it breaks callers.

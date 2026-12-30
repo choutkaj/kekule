@@ -4,8 +4,8 @@
 # tests/fixtures/placement/ccd-ideal.sdf with the test's atom properties.
 # SAM-labelled adds 15N, 13C, and 2H at its first, second, and 28th atoms.
 # Expected sets come from per-atom reference predicates, not from the
-# evaluator. The corpus is append-only: a line never changes or goes, and
-# every keyword, operator, unit, and class name has a line.
+# evaluator. From 1.0 the corpus is append-only: a line never changes or
+# goes. Every keyword, operator, unit, and class name has a line.
 1AKE	all	0-3803
 1AKE	none	-
 1AKE	protein	0-3311

@@ -65,8 +65,10 @@ not by the file name.
 
 The header carries one format version, `NATIVE_FORMAT_VERSION`, which is
 **2**. The reader reads every version from `NATIVE_FORMAT_OLDEST`, which is
-**2**, to the newest. Before the first release the format changes freely
-and keeps no readers for older versions: version 2 dropped the molecule
+**2**, to the newest. Before 1.0 ([SPEC](../SPEC.md#stability)) the format
+changes freely and keeps no readers for older versions; the rules below for
+additions, codes, and breaks bind from 1.0, and before it any change may
+instead raise both versions. Version 2 dropped the molecule
 kind, molecule definitions and instances, atom sites, classes, and stored
 perception of version 1, and the structure set's order, columns, column
 periods, and description record (`GEXT`); a geometry's time and MD step are
@@ -143,18 +145,19 @@ fields like any entry, and its existing fields are frozen.
 
 ### Breaks
 
-A change that an addition cannot express is a real break. Before the first
-release, a break raises both versions and drops the old decoder. Once a
-generation is released, a break gets a new chunk tag instead: the reader
+A change that an addition cannot express is a real break. Before 1.0, a
+break raises both versions and drops the old decoder. From 1.0, a break gets
+a new chunk tag instead: the reader
 keeps a decoder for the old tag beside the new one, so files with the old tag
 stay readable, and the main decoder never branches on the version.
 
 ### Freezing
 
 The fixture files are kept in generations: `v2/`, then `v2-2/`, `v2-3/`, and
-so on, named by the format version they hold. A Kekule release freezes the newest generation: a `RELEASED` file in
-its folder marks the freeze (RELEASING.md). Once any generation has been
-released:
+so on, named by the format version they hold. Before 1.0 there is one
+generation, and it changes in place. Release 1.0, and every release after
+it, freezes the newest generation: a `RELEASED` file in its folder marks the
+freeze (RELEASING.md). Once any generation has been released:
 
 - `NATIVE_FORMAT_OLDEST` never rises, and a break gets a new chunk tag, not a
   new version;

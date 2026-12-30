@@ -34,7 +34,7 @@ macro_rules! fixed_u32_id {
 
             /// Returns the raw value, this identifier's encoding for
             /// persistence: `new(id.raw())` restores `id`. The encoding is
-            /// frozen.
+            /// stable from 1.0.
             pub const fn raw(self) -> u32 {
                 self.0
             }
