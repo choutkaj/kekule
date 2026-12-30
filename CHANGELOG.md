@@ -1775,6 +1775,14 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Fixed
 
+- The PDB writer writes each chain's residues in chain order, so a residue an
+  edit inserts reads back in its place, not after the chain's other
+  residues. In a chain with sequence places, residues without one follow the
+  sequence's `TER`.
+- The PDB writer names the atoms of a water outside the hierarchy, such as
+  one built from SMILES, `O`, `H1` and `H2`, as the mmCIF writer does, so it
+  reads back; the generated names `H1`, `O2` and `H3` failed against the
+  `HOH` template.
 - A ring fused onto atoms the same placement draft added takes their fixed
   hydrogen counts down, as it does at the draft's source atoms, so a
   one-draft build no longer leaves them over-valent.
