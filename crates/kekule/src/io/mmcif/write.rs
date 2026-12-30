@@ -24,10 +24,7 @@ pub use error::{MmcifSharedCategory, MmcifWriteErrorKind};
 mod implied;
 mod prepare;
 use emit::{render_model_to, write_atom_rows, write_block_end, write_block_start};
-use entities::{
-    entity_plan_from_provenance, generic_entity_plan, multi_model_entity_plan,
-    normalize_entity_classifications,
-};
+use entities::entity_plan;
 use prepare::{prepare_model, validate_geometry};
 
 /// mmCIF carries occupancies and B factors, and a cell when
@@ -293,12 +290,9 @@ pub(super) fn sink(error: std::io::Error) -> FormatError {
     FormatError::sink(Format::Mmcif, error)
 }
 
-/// Expert mmCIF entity-kind overrides for molecules, by their position in
-/// [`Topology::molecules`](crate::topology::Topology::molecules).
-///
-/// Ordinary writing derives kinds from canonical topology classification.
-/// Entries in this collection take precedence where exact source distinctions
-/// or an expert format-specific choice is required.
+/// mmCIF entity kinds for molecules, by their position in
+/// [`Topology::molecules`](crate::topology::Topology::molecules), that
+/// override the kinds canonical classification gives.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MmcifEntityClassifications {
     kinds: BTreeMap<usize, EntityKind>,
@@ -350,74 +344,69 @@ impl MmcifEntityClassifications {
     }
 }
 
-/// One mmCIF data block to write: a structure or a structure set, plus the
-/// entity semantics used for its `_entity` and asymmetry assignments.
+/// One mmCIF data block to write: a structure or a structure set, with the
+/// entity semantics of its `_entity` and `_struct_asym` rows.
 ///
 /// Convert from `&Structure`, `&StructureSet`, [`StructureView`],
 /// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
 /// or `&StructureSetInterpretation`; all but the first three keep their
-/// source's provenance. [`Self::structure`] accepts any
-/// borrowed structure view, such as a geometry or a trajectory frame; a
-/// geometry's place, and the velocities and forces of a geometry or
-/// structure, fail to write unless the write options omit them.
+/// source's provenance. [`Self::structure`] accepts any borrowed structure
+/// view, such as a geometry or a trajectory frame; a geometry's place, and
+/// the velocities and forces of a geometry or structure, fail to write
+/// unless the write options omit them. A block is named by
+/// [`MmcifWriteOptions::block_name`] unless [`Self::with_block_name`] names
+/// it.
 ///
-/// A block is named by [`MmcifWriteOptions::block_name`] unless
-/// [`Self::with_block_name`] names it.
+/// The writer states only the bonds its reader cannot derive, and a
+/// residue's bonds whole or not at all. A reader applies a residue's
+/// template whatever `_struct_conn` states, keeping stated bonds and orders
+/// the template does not give, so a residue that lacks a template bond
+/// cannot be written as it is
+/// ([`MmcifWriteErrorKind::DictionaryBondMissing`]). Coordination between
+/// residues is no bond: [`Self::with_provenance`] writes the provenance's
+/// records as `metalc` rows, and a block without provenance has none.
 ///
-/// Entity kinds follow canonical classification; hierarchy alone does not
-/// establish polymer status. The writer states only the bonds its reader
-/// cannot derive, and states a residue's bonds whole or not at all. A reader
-/// applies a residue's template whatever `_struct_conn` states, keeping
-/// stated bonds and orders the template does not give, so a residue that
-/// lacks a template bond cannot be written as it is (see
-/// [`MmcifWriteErrorKind::DictionaryBondMissing`]).
+/// Entity kinds follow canonical classification, not the hierarchy alone.
+/// Only the monomers of a chain's sequence are polymer residues, and only
+/// their rows state a place (`label_seq_id`): residues that state their
+/// place, amino acids and nucleotides, and, in a chain where no residue
+/// states a place, residues a monomer's backbone atom bonds. Residues that
+/// state their places and bond each other are polymer residues in a
+/// molecule of any class, as the D-amino acids of a D-peptide are. A ligand
+/// a polymer holds by a bond is a non-polymer; saccharides bonded to each
+/// other are a glycan, branched when it has several residues, with or
+/// without a PDB reader's provenance.
 ///
-/// Every entity instance is a structural instance (asym) of its own: each
-/// polymer of a chain, each glycan, each non-polymer residue, and a chain's
-/// waters together, split where author numbers repeat. Only the monomers of
-/// a chain's sequence are polymer residues: those that state their place
-/// (`label_seq_id`), amino acids and nucleotides, and, in a chain where no
-/// residue states a place, residues a monomer's backbone atom bonds.
-/// Residues that state their places and bond each other are polymer
-/// residues in a molecule of any class, as the D-amino acids of a
-/// D-peptide are; only polymer rows state a place. A ligand a polymer
-/// holds by a bond is a non-polymer instance, and its saccharides bonded to
-/// each other are a glycan, branched when it has several, with or without
-/// a PDB reader's provenance. The residues whose atoms the provenance gives a
-/// `label_asym_id` stay the one asym the source names; a residue an edit
-/// added to its chain is an instance by the same rules, joining that asym
-/// only as part of its molecule, its sequence, or water. A residue of a polymer residue class
-/// that states its place and that a chain break leaves alone stays in its
-/// chain's polymer asym. Asyms of one component are instances of one
-/// non-polymer entity, however much of it they model; for a placeholder
-/// component such as `LIG` or `UNL`, which names no one chemistry, only
-/// asyms of one chemistry (atoms, charges, hydrogens, and bonds) are. All
-/// waters are one water entity; each polymer and branched asym is an entity
-/// of its own. A saccharide of several residues is branched.
-///
-/// Coordination between residues is no bond of the structure: the
-/// source's provenance holds it, and [`Self::with_provenance`] writes it as
-/// `metalc` rows. A structure written without its provenance has none.
+/// Every entity instance is an asym of its own: each polymer of a chain,
+/// each glycan, each non-polymer residue, and a chain's waters together,
+/// split where author numbers repeat. Residues whose atoms the provenance
+/// gives a `label_asym_id` stay the asym the source names; a residue an edit
+/// added is an instance by the same rules, joining that asym only as part of
+/// its molecule, its sequence, or its water. A residue of a polymer residue
+/// class that states its place and that a chain break leaves alone stays in
+/// its chain's polymer asym. Asyms
+/// of one component are one non-polymer entity, however much of it they
+/// model; for a placeholder component such as `LIG` or `UNL`, only asyms of
+/// one chemistry (atoms, charges, hydrogens, and bonds) are. All waters are
+/// one entity; each polymer and branched asym is an entity of its own.
 ///
 /// Every hierarchy chain has asyms of its own, even when chains share a
 /// label, as the copies
 /// [`TopologyEditor::append`](crate::topology::TopologyEditor::append)
-/// appends do. The first chain with a label keeps it as its asym ID; each
-/// later one is written as the label with a copy serial, `A-2`, `A-3`, and so
-/// on. A chain without a label takes the first of `A`, `B`, and so on that no
-/// chain or asym uses. A chain's first asym takes the chain's asym ID, and
-/// each later one the ID with a serial, `A_2`, `A_3`, and so on, skipping IDs
-/// another chain or asym uses.
+/// appends do. The first chain with a label keeps it as its asym ID and each
+/// later one takes it with a copy serial, `A-2`, `A-3`, and so on; a chain
+/// without a label takes the first of `A`, `B`, and so on that no chain or
+/// asym uses. A chain's first asym takes the chain's asym ID, and each later
+/// one the ID with a serial, `A_2`, `A_3`, and so on, skipping IDs in use.
+/// `auth_asym_id` keeps the author chain name; all asyms of a chain without
+/// one take the chain's asym ID, with a serial, `A-2`, `A-3`, where another
+/// chain states that ID, so chains never share a name they did not share.
 ///
-/// `auth_asym_id` keeps the author chain name. All asyms of a chain without
-/// one take the chain's asym ID, or that ID with a serial, `A-2`, `A-3`, and
-/// so on, where another chain states it, so chains never share a name they
-/// did not share. Reading the block back gives one chain per asym, with the
-/// written asym IDs as labels, and the same residues, atoms, and bonds in the
-/// same order. The chains under one author name hold the residues of the
-/// source chains under that name. The hierarchy itself keeps labels as
-/// appended, since a label names a source's instance, not one of the
-/// combined structure's.
+/// Reading the block back gives one chain per asym, labelled with its asym
+/// ID, and the same residues, atoms, and bonds in the same order; the chains
+/// under one author name hold the residues of the source chains under that
+/// name. The source hierarchy keeps its labels as appended; only the
+/// written asym IDs tell its chains apart.
 #[derive(Debug, Clone, Copy)]
 pub struct MmcifBlockSource<'a> {
     content: BlockContent<'a>,
@@ -479,13 +468,12 @@ impl<'a> MmcifBlockSource<'a> {
         self
     }
 
-    /// Preserves interpreted mmCIF entity and asymmetry semantics: one record
-    /// for a structure block, one per geometry for a structure set block.
+    /// Writes the source entities and asyms of `provenance`: one record for
+    /// a structure block, one per geometry for a structure set block.
     ///
-    /// Atom-level provenance keeps one source entity and structural asymmetry
-    /// consistent even when it spans several molecules; conflicting
-    /// source identity is rejected. An auth-only source is normalized by
-    /// copying author identifiers into the required label fields. Atoms
+    /// A source entity or asym may span several molecules; conflicting
+    /// source identity fails. An author-only source takes its author
+    /// identifiers as labels. Atoms
     /// without provenance, such as those an edit added, join their residues;
     /// a residue or molecule of such atoms alone is written as without
     /// provenance, as an instance of the source entity of its component, or of
@@ -572,26 +560,8 @@ impl<'a> From<&'a StructureInterpretation> for MmcifBlockSource<'a> {
     }
 }
 
-/// Writes data blocks to a string. See [`write_mmcif_to`].
-pub(crate) fn write_mmcif<'a, B: Into<MmcifBlockSource<'a>>>(
-    blocks: impl IntoIterator<Item = B>,
-    options: MmcifWriteOptions,
-) -> Result<(String, WriteReport), FormatError> {
-    let mut output = Vec::new();
-    let report = write_mmcif_to(&mut output, blocks, options)?;
-    Ok((
-        String::from_utf8(output).expect("mmCIF writer emits UTF-8"),
-        report,
-    ))
-}
-
-/// Writes one deterministic data block per source in input order.
-///
-/// A block with its own [`MmcifBlockSource::block_name`] takes it. Otherwise a
-/// single block is named [`MmcifWriteOptions::block_name`], and among several
-/// blocks the one at 1-based position `n` is named `{block_name}_n`. Rows
-/// follow atom order, and `_chem_comp_bond` and `_struct_conn` state
-/// the bonds the reader does not derive (see the `implied` module).
+/// Writes one data block per source in input order; see
+/// [`crate::mmcif::write_to`].
 pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
     writer: &mut impl Write,
     blocks: impl IntoIterator<Item = B>,
@@ -627,30 +597,44 @@ pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
             BlockContent::Structure(view) => {
                 write_model_block_to(writer, view, block.entities, &block_options, &mut omissions)?
             }
-            BlockContent::StructureSet(set) => {
-                let views = set.iter().collect::<Vec<_>>();
-                let record_state = |state: &mut Omissions| {
-                    let unrepresentable = |(geometry, field)| {
-                        fail(MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field })
-                    };
-                    record_multi_model_structure_set(set, options.geometry_metadata, state)
-                        .map_err(unrepresentable)?;
-                    record_structure_set_properties(set, options.properties, state)
-                        .map_err(unrepresentable)
-                };
-                write_multi_model_block_to(
-                    writer,
-                    &views,
-                    record_state,
-                    MmcifWriteErrorKind::EmptyStructureSet,
-                    block.entities,
-                    &block_options,
-                    &mut omissions,
-                )?;
-            }
+            BlockContent::StructureSet(set) => write_multi_model_block_to(
+                writer,
+                set,
+                block.entities,
+                &block_options,
+                &mut omissions,
+            )?,
         }
     }
     Ok(omissions.into_report())
+}
+
+impl<'a> EntitySemantics<'a> {
+    /// The classifications, and the provenance records checked to number
+    /// `models`.
+    fn split(
+        self,
+        models: usize,
+    ) -> Result<
+        (
+            Option<&'a MmcifEntityClassifications>,
+            Option<&'a [StructureProvenance]>,
+        ),
+        FormatError,
+    > {
+        Ok(match self {
+            Self::Canonical => (None, None),
+            Self::Classifications(classifications) => (Some(classifications), None),
+            Self::Provenance(provenance) => {
+                if provenance.len() != models {
+                    return Err(fail(MmcifWriteErrorKind::ProvenanceCountMismatch(
+                        LengthMismatch::new(Countable::Provenance, models, provenance.len()),
+                    )));
+                }
+                (None, Some(provenance))
+            }
+        })
+    }
 }
 
 fn write_model_block_to(
@@ -661,29 +645,8 @@ fn write_model_block_to(
     omissions: &mut Omissions,
 ) -> Result<(), FormatError> {
     let omitted = check_geometry_state(Format::Mmcif, view, options.state_policies())?;
-    let plan = match entities {
-        EntitySemantics::Provenance(provenance) => {
-            let [provenance] = provenance else {
-                return Err(fail(MmcifWriteErrorKind::ProvenanceCountMismatch(
-                    LengthMismatch::new(Countable::Provenance, 1, provenance.len()),
-                )));
-            };
-            entity_plan_from_provenance(view, provenance)?
-        }
-        EntitySemantics::Classifications(classifications) => {
-            let normalized = normalize_entity_classifications(
-                view,
-                classifications
-                    .iter()
-                    .map(|(molecule, kind)| (molecule, vec![kind.clone()])),
-            )?;
-            generic_entity_plan(view, &normalized)?
-        }
-        EntitySemantics::Canonical => {
-            let normalized = normalize_entity_classifications(view, std::iter::empty())?;
-            generic_entity_plan(view, &normalized)?
-        }
-    };
+    let (classifications, provenance) = entities.split(1)?;
+    let plan = entity_plan(view, classifications, provenance.map(|all| &all[0]))?;
     let cell = block_cell([view.cell()], options.cell)?;
     let prepared = prepare_model(view, plan, options)?;
     render_model_to(writer, &prepared, cell, options)?;
@@ -739,38 +702,32 @@ fn block_cell<'a>(
     }
 }
 
-/// Writes one block of `views` as models `1..`. It checks the provenance count,
-/// then the multi-model state the block omits, which `record_state` records
-/// or rejects, then the cell, and fails with `empty` without views. The
-/// state's omissions are recorded once the block has reached the sink.
+/// Writes one block of the geometries of `set` as models `1..`. It checks the
+/// provenance count, then the multi-model state the block omits, then the
+/// cell, and fails without geometries. The state's omissions are recorded
+/// once the block has reached the sink.
 fn write_multi_model_block_to(
     writer: &mut impl Write,
-    views: &[StructureView<'_>],
-    record_state: impl FnOnce(&mut Omissions) -> Result<(), FormatError>,
-    empty: MmcifWriteErrorKind,
+    set: &StructureSet,
     entities: EntitySemantics<'_>,
     options: &MmcifWriteOptions,
     omissions: &mut Omissions,
 ) -> Result<(), FormatError> {
-    let (classifications, provenance) = match entities {
-        EntitySemantics::Canonical => (None, None),
-        EntitySemantics::Classifications(classifications) => (Some(classifications), None),
-        EntitySemantics::Provenance(provenance) => {
-            if provenance.len() != views.len() {
-                return Err(fail(MmcifWriteErrorKind::ProvenanceCountMismatch(
-                    LengthMismatch::new(Countable::Provenance, views.len(), provenance.len()),
-                )));
-            }
-            (None, Some(provenance))
-        }
-    };
+    let views = set.iter().collect::<Vec<_>>();
+    let (classifications, provenance) = entities.split(views.len())?;
     let mut state = Omissions::default();
-    record_state(&mut state)?;
+    let unrepresentable =
+        |(geometry, field)| fail(MmcifWriteErrorKind::UnrepresentableGeometry { geometry, field });
+    record_multi_model_structure_set(set, options.geometry_metadata, &mut state)
+        .map_err(unrepresentable)?;
+    record_structure_set_properties(set, options.properties, &mut state)
+        .map_err(unrepresentable)?;
     let cell = block_cell(views.iter().map(|view| view.cell()), options.cell)?;
     let mut geometries = views.iter().copied().enumerate();
-    let (_, first_view) = geometries.next().ok_or_else(|| fail(empty))?;
-    let first_plan =
-        multi_model_entity_plan(first_view, classifications, provenance.map(|all| &all[0]))?;
+    let (_, first_view) = geometries
+        .next()
+        .ok_or_else(|| fail(MmcifWriteErrorKind::EmptyStructureSet))?;
+    let first_plan = entity_plan(first_view, classifications, provenance.map(|all| &all[0]))?;
     let mut first = prepare_model(first_view, first_plan, options)?;
 
     write_block_start(writer, &first, cell, options)?;
@@ -778,8 +735,7 @@ fn write_multi_model_block_to(
     write_atom_rows(writer, &first.atoms, 1, &mut atom_serial, options)?;
 
     for (index, view) in geometries {
-        let plan =
-            multi_model_entity_plan(view, classifications, provenance.map(|all| &all[index]))?;
+        let plan = entity_plan(view, classifications, provenance.map(|all| &all[index]))?;
         let candidate = prepare_model(view, plan, options)?;
         validate_geometry(&first, &candidate, index + 1)?;
         first.inferred_bonds.extend(&candidate.inferred_bonds);

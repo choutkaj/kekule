@@ -7,10 +7,6 @@ use crate::molecule::BondOrder;
 use std::collections::BTreeMap;
 use std::io::Write;
 
-fn mmcif_io(error: std::io::Error) -> FormatError {
-    sink(error)
-}
-
 pub(super) fn render_model_to(
     writer: &mut impl Write,
     model: &PreparedModel,
@@ -31,7 +27,7 @@ pub(super) fn write_block_start(
 ) -> Result<(), FormatError> {
     writer
         .write_all(format!("data_{}\n#\n", options.block_name).as_bytes())
-        .map_err(mmcif_io)?;
+        .map_err(sink)?;
     if let Some(parameters) = cell {
         // Lengths in angstroms and angles in degrees, at coordinate precision.
         let tags = [
@@ -45,23 +41,12 @@ pub(super) fn write_block_start(
         for (tag, value) in tags.into_iter().zip(parameters) {
             let value = format_coordinate(value, options.coordinate_precision);
             writer
-                .write_all(
-                    format!(
-                        "{tag} {value}
-"
-                    )
-                    .as_bytes(),
-                )
-                .map_err(mmcif_io)?;
+                .write_all(format!("{tag} {value}\n").as_bytes())
+                .map_err(sink)?;
         }
         writer
-            .write_all(
-                b"#
-_symmetry.space_group_name_H-M 'P 1'
-#
-",
-            )
-            .map_err(mmcif_io)?;
+            .write_all(b"#\n_symmetry.space_group_name_H-M 'P 1'\n#\n")
+            .map_err(sink)?;
     }
 
     write_loop_header(writer, &["_entity.id", "_entity.type"])?;
@@ -74,7 +59,7 @@ _symmetry.space_group_name_H-M 'P 1'
             ],
         )?;
     }
-    writer.write_all(b"#\n").map_err(mmcif_io)?;
+    writer.write_all(b"#\n").map_err(sink)?;
 
     write_loop_header(writer, &["_struct_asym.id", "_struct_asym.entity_id"])?;
     for asym in &model.asyms {
@@ -86,7 +71,7 @@ _symmetry.space_group_name_H-M 'P 1'
             ],
         )?;
     }
-    writer.write_all(b"#\n").map_err(mmcif_io)?;
+    writer.write_all(b"#\n").map_err(sink)?;
 
     // Readers find the residues a polymer lacks from its sequence.
     if !model.sequences.is_empty() {
@@ -112,7 +97,7 @@ _symmetry.space_group_name_H-M 'P 1'
                 }
             }
         }
-        writer.write_all(b"#\n").map_err(mmcif_io)?;
+        writer.write_all(b"#\n").map_err(sink)?;
     }
 
     const ATOM_TAGS: &[&str] = &[
@@ -156,11 +141,12 @@ pub(super) fn write_atom_rows(
                 serial.to_string(),
                 cif_value(&atom.type_symbol, "_atom_site.type_symbol")?,
                 cif_value(&atom.label_atom_id, "_atom_site.label_atom_id")?,
-                optional_cif_value(atom.label_alt_id.as_deref(), "_atom_site.label_alt_id")?,
+                // The writer selects no alternate locations.
+                ".".to_owned(),
                 cif_value(&atom.label_comp_id, "_atom_site.label_comp_id")?,
                 cif_value(&atom.asym_id, "_atom_site.label_asym_id")?,
                 cif_value(&atom.entity_id, "_atom_site.label_entity_id")?,
-                optional_display(atom.label_seq_id),
+                optional(atom.label_seq_id),
                 optional_cif_value(
                     atom.insertion_code.as_deref(),
                     "_atom_site.pdbx_PDB_ins_code",
@@ -168,8 +154,8 @@ pub(super) fn write_atom_rows(
                 format_coordinate(atom.position.x, options.coordinate_precision),
                 format_coordinate(atom.position.y, options.coordinate_precision),
                 format_coordinate(atom.position.z, options.coordinate_precision),
-                optional_float(atom.occupancy),
-                optional_float(atom.b_factor),
+                optional(atom.occupancy),
+                optional(atom.b_factor),
                 atom.formal_charge.to_string(),
                 optional_cif_value(atom.auth_seq_id.as_deref(), "_atom_site.auth_seq_id")?,
                 cif_value(&atom.auth_comp_id, "_atom_site.auth_comp_id")?,
@@ -187,7 +173,7 @@ pub(super) fn write_block_end(
     writer: &mut impl Write,
     model: &PreparedModel,
 ) -> Result<(), FormatError> {
-    writer.write_all(b"#\n").map_err(mmcif_io)?;
+    writer.write_all(b"#\n").map_err(sink)?;
     write_component_tables(writer, model)?;
     let mut stated = model
         .connections
@@ -229,11 +215,11 @@ pub(super) fn write_block_end(
                     connection_type(connection.order).to_owned(),
                     cif_value(&left.asym_id, "_struct_conn.ptnr1_label_asym_id")?,
                     cif_value(&left.label_comp_id, "_struct_conn.ptnr1_label_comp_id")?,
-                    optional_display(left.label_seq_id),
+                    optional(left.label_seq_id),
                     cif_value(&left.label_atom_id, "_struct_conn.ptnr1_label_atom_id")?,
                     cif_value(&right.asym_id, "_struct_conn.ptnr2_label_asym_id")?,
                     cif_value(&right.label_comp_id, "_struct_conn.ptnr2_label_comp_id")?,
-                    optional_display(right.label_seq_id),
+                    optional(right.label_seq_id),
                     cif_value(&right.label_atom_id, "_struct_conn.ptnr2_label_atom_id")?,
                     optional_cif_value(
                         left.auth_seq_id.as_deref(),
@@ -255,7 +241,7 @@ pub(super) fn write_block_end(
                 ],
             )?;
         }
-        writer.write_all(b"#\n").map_err(mmcif_io)?;
+        writer.write_all(b"#\n").map_err(sink)?;
     }
     Ok(())
 }
@@ -280,7 +266,7 @@ fn write_component_tables(
             ],
         )?;
     }
-    writer.write_all(b"#\n").map_err(mmcif_io)?;
+    writer.write_all(b"#\n").map_err(sink)?;
     write_loop_header(
         writer,
         &[
@@ -318,14 +304,14 @@ fn write_component_tables(
             )?;
         }
     }
-    writer.write_all(b"#\n").map_err(mmcif_io)
+    writer.write_all(b"#\n").map_err(sink)
 }
 
 fn write_loop_header(writer: &mut impl Write, tags: &[&str]) -> Result<(), FormatError> {
-    writer.write_all(b"loop_\n").map_err(mmcif_io)?;
+    writer.write_all(b"loop_\n").map_err(sink)?;
     for tag in tags {
-        writer.write_all(tag.as_bytes()).map_err(mmcif_io)?;
-        writer.write_all(b"\n").map_err(mmcif_io)?;
+        writer.write_all(tag.as_bytes()).map_err(sink)?;
+        writer.write_all(b"\n").map_err(sink)?;
     }
     Ok(())
 }
@@ -333,22 +319,19 @@ fn write_loop_header(writer: &mut impl Write, tags: &[&str]) -> Result<(), Forma
 fn write_row(writer: &mut impl Write, values: Vec<String>) -> Result<(), FormatError> {
     for (index, value) in values.into_iter().enumerate() {
         if index != 0 {
-            writer.write_all(b" ").map_err(mmcif_io)?;
+            writer.write_all(b" ").map_err(sink)?;
         }
-        writer.write_all(value.as_bytes()).map_err(mmcif_io)?;
+        writer.write_all(value.as_bytes()).map_err(sink)?;
     }
-    writer.write_all(b"\n").map_err(mmcif_io)
+    writer.write_all(b"\n").map_err(sink)
 }
 
 fn format_coordinate(value: f64, precision: usize) -> String {
     format!("{value:.precision$}")
 }
 
-fn optional_float(value: Option<f64>) -> String {
-    value.map_or_else(|| ".".to_owned(), |value| value.to_string())
-}
-
-fn optional_display(value: Option<i32>) -> String {
+/// The value, or `.` when there is none.
+fn optional(value: Option<impl std::fmt::Display>) -> String {
     value.map_or_else(|| ".".to_owned(), |value| value.to_string())
 }
 
@@ -369,8 +352,7 @@ fn cif_value(value: &str, field: &'static str) -> Result<String, FormatError> {
         || lower.starts_with("data_")
         || lower.starts_with("save_")
         || value.starts_with('_');
-    let bare = !value.is_empty()
-        && value != "."
+    let bare = value != "."
         && value != "?"
         && !is_control
         && !value

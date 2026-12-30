@@ -37,7 +37,6 @@ pub use macromolecular::{
     StructureInterpretationReport, StructureSetInterpretOptions, StructureSetInterpretation,
     UnknownElementPolicy,
 };
-pub(crate) use mmcif::{write_mmcif, write_mmcif_to};
 pub use mmcif::{
     MmcifBlockSource, MmcifEntityClassifications, MmcifSharedCategory, MmcifWriteErrorKind,
     MmcifWriteOptions,

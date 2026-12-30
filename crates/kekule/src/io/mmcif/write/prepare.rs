@@ -31,7 +31,6 @@ pub(super) struct AtomRow {
     pub(super) group_pdb: String,
     pub(super) type_symbol: String,
     pub(super) label_atom_id: String,
-    pub(super) label_alt_id: Option<String>,
     pub(super) label_comp_id: String,
     pub(super) label_seq_id: Option<i32>,
     pub(super) insertion_code: Option<String>,
@@ -484,7 +483,6 @@ fn collect_macro_rows(
             group_pdb,
             type_symbol: type_symbol(atom).to_owned(),
             label_atom_id: label_atom_id.clone(),
-            label_alt_id: None,
             label_comp_id: label_comp_id.clone(),
             // Only a polymer's residues have places in a sequence.
             label_seq_id: residue
@@ -548,7 +546,6 @@ fn collect_small_rows(
             group_pdb: assignment.kind.default_group_pdb().to_owned(),
             type_symbol: type_symbol(atom).to_owned(),
             label_atom_id: atom_name.clone(),
-            label_alt_id: None,
             label_comp_id: component_id.to_owned(),
             label_seq_id: None,
             insertion_code: None,
@@ -982,7 +979,6 @@ fn same_static_atom_row(left: &AtomRow, right: &AtomRow) -> bool {
         && left.group_pdb == right.group_pdb
         && left.type_symbol == right.type_symbol
         && left.label_atom_id == right.label_atom_id
-        && left.label_alt_id == right.label_alt_id
         && left.label_comp_id == right.label_comp_id
         && left.label_seq_id == right.label_seq_id
         && left.insertion_code == right.insertion_code

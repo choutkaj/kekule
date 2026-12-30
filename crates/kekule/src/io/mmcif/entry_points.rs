@@ -1,5 +1,6 @@
 //! The public mmCIF entry points that `crate::mmcif` re-exports.
 
+use super::write::write_mmcif_to;
 use crate::cif::{MmcifDocument, MmcifParseOptions};
 use crate::diagnostics::FormatError;
 use crate::io::{MmcifBlockSource, MmcifWriteOptions};
@@ -96,7 +97,10 @@ pub fn write<'a, B: Into<MmcifBlockSource<'a>>>(
     blocks: impl IntoIterator<Item = B>,
     options: MmcifWriteOptions,
 ) -> Result<(String, crate::diagnostics::WriteReport), FormatError> {
-    crate::io::write_mmcif(blocks, options)
+    let mut output = Vec::new();
+    let report = write_mmcif_to(&mut output, blocks, options)?;
+    let text = String::from_utf8(output).expect("mmCIF writer emits UTF-8");
+    Ok((text, report))
 }
 
 /// Streams the blocks [`write()`] would return and returns its report.
@@ -115,5 +119,5 @@ pub fn write_to<'a, B: Into<MmcifBlockSource<'a>>>(
     blocks: impl IntoIterator<Item = B>,
     options: MmcifWriteOptions,
 ) -> Result<crate::diagnostics::WriteReport, FormatError> {
-    crate::io::write_mmcif_to(writer, blocks, options)
+    write_mmcif_to(writer, blocks, options)
 }

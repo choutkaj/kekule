@@ -93,33 +93,22 @@ pub(super) struct EntityPlan {
     pub(super) sequences: BTreeMap<String, BTreeMap<i32, String>>,
 }
 
-pub(super) fn multi_model_entity_plan(
+/// The entities and asyms of one model: those of `provenance` when it has
+/// atom records, else those canonical classification gives, overridden by
+/// `classifications`.
+pub(super) fn entity_plan(
     structure: StructureView<'_>,
     classifications: Option<&MmcifEntityClassifications>,
     provenance: Option<&StructureProvenance>,
 ) -> Result<EntityPlan, FormatError> {
-    if let Some(provenance) = provenance {
-        entity_plan_from_provenance(structure, provenance)
-    } else {
-        let normalized = normalize_entity_classifications(
-            structure,
-            classifications
-                .into_iter()
-                .flat_map(|set| set.iter().map(|(id, kind)| (id, vec![kind.clone()]))),
-        )?;
-        generic_entity_plan(structure, &normalized)
-    }
-}
-
-pub(super) fn entity_plan_from_provenance(
-    structure: StructureView<'_>,
-    provenance: &StructureProvenance,
-) -> Result<EntityPlan, FormatError> {
-    if provenance.atoms().iter().all(Option::is_none) {
-        let classifications = normalize_entity_classifications(structure, [])?;
-        generic_entity_plan(structure, &classifications)
-    } else {
-        source_entity_plan(structure, provenance)
+    match provenance {
+        Some(provenance) if provenance.atoms().iter().any(Option::is_some) => {
+            source_entity_plan(structure, provenance)
+        }
+        _ => {
+            let normalized = normalize_entity_classifications(structure, classifications)?;
+            generic_entity_plan(structure, &normalized)
+        }
     }
 }
 
@@ -269,7 +258,7 @@ fn letters(mut number: usize) -> String {
     String::from_utf8(id).expect("ASCII letters")
 }
 
-pub(super) fn generic_entity_plan(
+fn generic_entity_plan(
     structure: StructureView<'_>,
     classifications: &BTreeMap<usize, MoleculeEntityKind>,
 ) -> Result<EntityPlan, FormatError> {
@@ -356,7 +345,14 @@ pub(super) fn generic_entity_plan(
                 id: asym_id.clone(),
                 entity_id: entity_id.clone(),
             });
-            assign_sites(&mut atoms, &segment, &entity_id, &asym_id, &author)?;
+            assign_sites(
+                &mut atoms,
+                &segment.sites,
+                &entity_id,
+                &asym_id,
+                segment.kind,
+                &author,
+            );
         }
     }
 
@@ -373,9 +369,9 @@ pub(super) fn generic_entity_plan(
             id: asym_id.clone(),
             entity_id: entity_id.clone(),
         });
-        assign_atoms(
+        assign_sites(
             &mut atoms,
-            molecule_atoms,
+            &molecule_atoms,
             &entity_id,
             &asym_id,
             kind,
@@ -406,14 +402,13 @@ fn source_entity_plan(
         )));
     }
     let provenance = |atom: AtomIndex| source.atom(atom);
-    let reserved_entity_ids = source
+    let mut reserved_entity_ids = source
         .atoms()
         .iter()
         .flatten()
         .filter_map(|atom| atom.entity_id())
         .map(str::to_owned)
         .collect::<BTreeSet<_>>();
-    let mut reserved_entity_ids = reserved_entity_ids;
     let mut chains = Vec::new();
     for chain in structure.topology().chains() {
         let roles = residue_roles(chain);
@@ -607,7 +602,14 @@ fn source_entity_plan(
                     .entry(entity_id.clone())
                     .or_insert_with(|| sequence.clone());
             }
-            assign_sites(&mut atoms, &segment, &entity_id, &asym_id, &author)?;
+            assign_sites(
+                &mut atoms,
+                &segment.sites,
+                &entity_id,
+                &asym_id,
+                segment.kind,
+                &author,
+            );
         }
     }
 
@@ -640,9 +642,9 @@ fn source_entity_plan(
             id: asym_id.clone(),
             entity_id: entity_id.clone(),
         });
-        assign_atoms(
+        assign_sites(
             &mut atoms,
-            molecule_atoms,
+            &molecule_atoms,
             &entity_id,
             &asym_id,
             kind,
@@ -982,23 +984,17 @@ impl ResidueEntry {
 }
 
 /// Splits a chain into label asyms, one per entity instance, with the asym
-/// the source names first. mmCIF gives every entity instance an asym of its
-/// own, while a hierarchy chain may be a PDB author chain holding a polymer,
-/// ligands, and water together, or an asym an edit added residues to.
+/// the source names first.
 ///
-/// The residues `from_source_asym` names are the source's asym,
-/// which stays one; residues of other kinds or source entities in it are
-/// conflicting classifications, except that a residue of a polymer's
-/// residue class that states its place in the sequence and that canonical
-/// classification makes no polymer, as one a chain break leaves alone, is
-/// a polymer residue. Of the other residues, each non-polymer residue is an
-/// instance of its own; a polymer residue joins the asym of its molecule,
-/// so that the sequence of one molecule does not continue into the next,
-/// or the polymer asym whose residues state their places when it states a
-/// free one, as do the pieces of a chain a PDB reader numbers by its
-/// `SEQRES` sequence and such a fragment; a branched residue joins the asym
-/// of its glycan; and water joins the chain's water asym, or the next one,
-/// so that no two waters of an asym share an author number.
+/// The residues `from_source_asym` names stay one asym; residues of other
+/// kinds or source entities in it conflict, except a
+/// [fragment](ResidueEntry::fragment), which is a polymer residue. Of the
+/// other residues, each non-polymer residue is an instance of its own; a
+/// polymer residue joins the polymer asym of its molecule, or one whose
+/// residues state their places when it states a free one, as a fragment and
+/// the pieces of a chain a PDB reader numbers by its `SEQRES` sequence do; a
+/// branched residue joins the asym of its glycan; and water joins the first
+/// water asym that has no water of its author number.
 fn chain_segments<'h>(
     chain: ChainView<'h>,
     from_source_asym: impl Fn(&[AtomIndex]) -> bool,
@@ -1154,43 +1150,17 @@ fn segment_asym_ids(
         .collect()
 }
 
+/// Assigns `sites`, which no other asym holds, to one asym.
 fn assign_sites(
     atoms: &mut BTreeMap<AtomIndex, AtomEntityAssignment>,
-    segment: &ChainSegment,
-    entity_id: &str,
-    asym_id: &str,
-    author_asym_id: &str,
-) -> Result<(), FormatError> {
-    for &atom in &segment.sites {
-        if atoms
-            .insert(
-                atom,
-                AtomEntityAssignment {
-                    entity_id: entity_id.to_owned(),
-                    asym_id: asym_id.to_owned(),
-                    kind: segment.kind,
-                    author_asym_id: author_asym_id.to_owned(),
-                },
-            )
-            .is_some()
-        {
-            unreachable!("residues hold distinct atoms");
-        }
-    }
-    Ok(())
-}
-
-/// Assigns every atom of a molecule outside the hierarchy.
-fn assign_atoms(
-    atoms: &mut BTreeMap<AtomIndex, AtomEntityAssignment>,
-    molecule_atoms: Vec<AtomIndex>,
+    sites: &[AtomIndex],
     entity_id: &str,
     asym_id: &str,
     kind: AssignedEntityKind,
     author_asym_id: &str,
 ) {
-    for atom in molecule_atoms {
-        atoms.insert(
+    for &atom in sites {
+        let previous = atoms.insert(
             atom,
             AtomEntityAssignment {
                 entity_id: entity_id.to_owned(),
@@ -1199,6 +1169,7 @@ fn assign_atoms(
                 author_asym_id: author_asym_id.to_owned(),
             },
         );
+        assert!(previous.is_none(), "residues hold distinct atoms");
     }
 }
 
@@ -1241,7 +1212,7 @@ fn molecule_asym_id(molecule: usize, reserved: &mut BTreeSet<String>) -> String 
 }
 
 /// The position in [`Topology::molecules`] of the molecule holding `atom`.
-pub(super) fn molecule_of(topology: &Topology, atom: AtomIndex) -> usize {
+fn molecule_of(topology: &Topology, atom: AtomIndex) -> usize {
     topology
         .molecule_of(atom)
         .expect("written atoms are atoms of the topology")
@@ -1339,44 +1310,20 @@ fn entity_kind_from_source(
     }
 }
 
-pub(super) fn normalize_entity_classifications(
+/// The entity kind of every molecule: the one `classifications` states,
+/// else the one canonical classification gives.
+fn normalize_entity_classifications(
     structure: StructureView<'_>,
-    entries: impl IntoIterator<Item = (usize, Vec<EntityKind>)>,
+    classifications: Option<&MmcifEntityClassifications>,
 ) -> Result<BTreeMap<usize, MoleculeEntityKind>, FormatError> {
     let mut explicit = BTreeMap::new();
-    for (molecule, source_kinds) in entries {
+    for (molecule, kind) in classifications.into_iter().flat_map(|set| set.iter()) {
         if structure.topology().molecule(molecule).is_none() {
             return Err(fail(MmcifWriteErrorKind::UnknownClassifiedMolecule(
                 molecule,
             )));
         }
-        if explicit.contains_key(&molecule) {
-            return Err(fail(MmcifWriteErrorKind::DuplicateEntityClassification(
-                molecule,
-            )));
-        }
-        let kinds = source_kinds
-            .into_iter()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
-        let kind = match kinds.as_slice() {
-            [kind] => entity_kind_from_source(molecule, kind)?,
-            [] => {
-                return Err(fail(MmcifWriteErrorKind::MissingEntityClassification(
-                    molecule,
-                )))
-            }
-            _ => {
-                return Err(fail(
-                    MmcifWriteErrorKind::ConflictingEntityClassifications {
-                        molecule,
-                        classifications: kinds,
-                    },
-                ));
-            }
-        };
-        explicit.insert(molecule, kind);
+        explicit.insert(molecule, entity_kind_from_source(molecule, kind)?);
     }
     (0..structure.topology().molecule_count())
         .map(|molecule| {
