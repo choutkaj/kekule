@@ -1,17 +1,9 @@
-//! XYZ files as typed frames.
-//!
-//! An XYZ file is a sequence of frames. Each frame is an atom-count line, a
-//! free-text comment line, and one line per atom: an element token, three
-//! Cartesian coordinates, and optionally further whitespace-separated columns,
-//! as extended XYZ writes them. Parsing types the count, element token, and
-//! coordinates and keeps the comment and any further columns verbatim;
-//! interpretation decides what they mean. [`XyzFrames`] parses one frame at
-//! a time, so a reader of a long file can stop after the frames it needs.
-//!
-//! A host that holds atoms as elements and positions, such as one reading a
-//! format that lists a molecule beside other data, builds the same document
-//! with [`XyzAtom::new`], [`XyzFrame::new`], and [`XyzDocument::new`] and
-//! interprets it as it would a parsed file.
+//! XYZ files as typed frames. Parsing types the count, element token, and
+//! coordinates, and keeps the comment and further columns verbatim for
+//! interpretation. A host that holds elements and positions builds the same
+//! document with [`XyzAtom::new`], [`XyzFrame::new`], and
+//! [`XyzDocument::new`].
+
 use std::io::{BufRead, BufReader, Read};
 
 use crate::diagnostics::read_line;
@@ -324,13 +316,8 @@ pub(crate) fn parse_xyz_str(
     Ok(XyzDocument { frames })
 }
 
-/// Streams the frames of an XYZ input one at a time.
-///
-/// Each frame's atom-count line says where the next frame begins, so memory
-/// is bounded by one frame, and the first malformed frame ends the stream:
-/// no count line follows it to resume from. Blank lines may follow the last
-/// frame; any other content after them is a syntax error. The limits of
-/// [`XyzParseOptions`] apply to the input read so far.
+/// The frames of an XYZ input, parsed one at a time, as
+/// [`frames`](crate::xyz::frames) streams them.
 #[derive(Debug)]
 pub struct XyzFrames<R> {
     lines: ReadLines<R>,
@@ -341,7 +328,7 @@ pub struct XyzFrames<R> {
 
 impl<R: Read> XyzFrames<R> {
     /// Streams the frames of `reader` under the limits of `options`.
-    pub fn new(reader: R, options: XyzParseOptions) -> Self {
+    pub(crate) fn new(reader: R, options: XyzParseOptions) -> Self {
         Self {
             lines: ReadLines {
                 reader: Counted {

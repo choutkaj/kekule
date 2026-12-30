@@ -42,13 +42,7 @@ impl<W: Write> Encoder<'_, W> {
     }
 
     fn opt_usize(&mut self, value: Option<usize>) -> Result {
-        match value {
-            None => self.u8(0),
-            Some(value) => {
-                self.u8(1)?;
-                self.usize(value)
-            }
-        }
+        self.optional(value, Self::usize)
     }
 
     fn str_list(&mut self, values: &[String]) -> Result {
@@ -110,13 +104,9 @@ impl<W: Write> Encoder<'_, W> {
         if provenance.crystal.is_none() && provenance.symmetry_links.is_empty() {
             return Ok(());
         }
-        match &provenance.crystal {
-            None => self.u8(0)?,
-            Some(crystal) => {
-                self.u8(1)?;
-                self.entry(|e| e.crystal(crystal))?;
-            }
-        }
+        self.optional(provenance.crystal.as_ref(), |e, crystal| {
+            e.entry(|e| e.crystal(crystal))
+        })?;
         self.count(provenance.symmetry_links.len())?;
         for link in &provenance.symmetry_links {
             self.entry(|e| e.symmetry_link(link))?;
@@ -210,16 +200,13 @@ impl<W: Write> Encoder<'_, W> {
 
     fn polymer_entity(&mut self, entity: &PolymerEntity) -> Result {
         self.str(&entity.id)?;
-        match &entity.polymer_type {
-            None => self.u8(0)?,
-            Some(polymer_type) => {
-                self.u8(1)?;
-                self.u8(polymer_type_code(polymer_type))?;
-                if let EntityPolymerType::Other(value) = polymer_type {
-                    self.str(value)?;
-                }
+        self.optional(entity.polymer_type.as_ref(), |e, polymer_type| {
+            e.u8(polymer_type_code(polymer_type))?;
+            match polymer_type {
+                EntityPolymerType::Other(value) => e.str(value),
+                _ => Ok(()),
             }
-        }
+        })?;
         self.u8(sequence_source_code(entity.monomers_source))?;
         self.str(&entity.sequence)?;
         self.u8(sequence_source_code(entity.sequence_source))?;
@@ -256,13 +243,7 @@ impl<W: Write> Encoder<'_, W> {
     }
 
     fn opt_u32(&mut self, value: Option<u32>) -> Result {
-        match value {
-            None => self.u8(0),
-            Some(value) => {
-                self.u8(1)?;
-                self.u32(value)
-            }
-        }
+        self.optional(value, Self::u32)
     }
 }
 

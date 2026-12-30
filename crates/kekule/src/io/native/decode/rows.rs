@@ -31,37 +31,14 @@ impl StringColumn {
     }
 }
 
-/// A value stored beside a row's strings and compared with them.
-pub(super) trait Extra: Copy {
-    /// Appends this value's bytes, of a length fixed by its own leading
-    /// bytes.
-    fn pack(self, into: &mut Vec<u8>);
-}
-
-impl Extra for () {
-    fn pack(self, _: &mut Vec<u8>) {}
-}
-
-impl Extra for Option<i32> {
-    fn pack(self, into: &mut Vec<u8>) {
-        match self {
-            None => into.push(0),
-            Some(value) => {
-                into.push(1);
-                into.extend_from_slice(&value.to_le_bytes());
-            }
-        }
-    }
-}
-
 /// The rows of `columns`, of `count` entries each, with `extras` beside
 /// them: each row's key, and the distinct rows in order of first
 /// appearance, each made once by `make`.
-pub(super) fn distinct_rows<'a, const N: usize, E: Extra, T>(
+pub(super) fn distinct_rows<'a, const N: usize, T>(
     columns: &'a [StringColumn; N],
-    extras: impl IntoIterator<Item = E>,
+    extras: impl IntoIterator<Item = Option<i32>>,
     count: usize,
-    mut make: impl FnMut([Option<&'a str>; N], E) -> T,
+    mut make: impl FnMut([Option<&'a str>; N], Option<i32>) -> T,
 ) -> (Vec<u32>, Vec<T>) {
     let mut entries = columns.each_ref().map(StringColumn::entries);
     let mut extras = extras.into_iter();
@@ -92,7 +69,13 @@ pub(super) fn distinct_rows<'a, const N: usize, E: Extra, T>(
             packed.extend_from_slice(&code.to_le_bytes());
             packed.extend_from_slice(text.unwrap_or_default().as_bytes());
         }
-        extra.pack(&mut packed);
+        match extra {
+            None => packed.push(0),
+            Some(value) => {
+                packed.push(1);
+                packed.extend_from_slice(&value.to_le_bytes());
+            }
+        }
         let slot = &mut recent[fingerprint(&packed, bits)];
         let key = match runs.get(*slot as usize) {
             Some(run) if **run == *packed => *slot,

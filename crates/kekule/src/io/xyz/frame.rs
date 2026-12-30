@@ -1,20 +1,12 @@
-//! The frame grammar of XYZ text, which the document parser of `kekule::xyz`
-//! and the trajectory readers of `kekule-traj` both read with.
-//!
-//! A frame is an atom-count line holding a positive whole number, a comment
-//! line, and that many atom lines (see [`super::atom_line`]). Blank lines
-//! may follow the last frame and nothing else may follow them. Each reader
-//! supplies its lines, with its own limits and I/O errors, and a sink that
-//! keeps what it needs of a frame and turns a [`FrameError`] into its own
-//! error.
+//! The XYZ frame grammar that the document parser and the trajectory
+//! readers of `kekule-traj` share; `crate::xyz::frame` documents it.
 
-use super::atom_line::{parse_atom_line, AtomLine, AtomLineError};
+use super::atom_line::{parse_atom_line, AtomLine};
 use std::fmt;
 
-/// An XYZ fault, worded once for both readers. Each reader gives the place
-/// its own way: the document parser in its error's location, which needs no
-/// line in the text, and a trajectory reader by the atom line, counted from
-/// 1 within the frame. [`Self::at`] pairs the fault with that line.
+/// An XYZ fault, worded once for every reader. The document parser places
+/// it by its error's location, a trajectory reader by the atom line within
+/// the frame, which [`Self::at`] adds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum XyzFault {
@@ -31,12 +23,8 @@ pub enum XyzFault {
         /// The atom lines it holds.
         read: usize,
     },
-    /// An atom line lacks an element or one of three coordinates.
-    MissingField,
-    /// A coordinate is not a number.
-    NotNumber(String),
-    /// A coordinate is a number that is not finite.
-    NotFinite(String),
+    /// An atom line is no atom line.
+    AtomLine(AtomLineFault),
     /// A line after a blank line after the last frame is not blank.
     ContentAfterBlank,
     /// A frame has more lines than a line number can count.
@@ -58,11 +46,7 @@ impl XyzFault {
 
 impl From<AtomLineFault> for XyzFault {
     fn from(fault: AtomLineFault) -> Self {
-        match fault {
-            AtomLineFault::MissingField => Self::MissingField,
-            AtomLineFault::NotNumber(value) => Self::NotNumber(value),
-            AtomLineFault::NotFinite(value) => Self::NotFinite(value),
-        }
+        Self::AtomLine(fault)
     }
 }
 
@@ -96,18 +80,18 @@ impl fmt::Display for XyzFaultAt {
                 "The frame declares {} but ends after {read}.",
                 crate::diagnostics::counted(*declared, "atom", "atoms")
             ),
-            XyzFault::MissingField => {
+            XyzFault::AtomLine(AtomLineFault::MissingField) => {
                 line(formatter)?;
                 formatter.write_str(" lacks an element or one of three coordinates.")
             }
-            XyzFault::NotNumber(value) => {
+            XyzFault::AtomLine(AtomLineFault::NotNumber(value)) => {
                 line(formatter)?;
                 write!(
                     formatter,
                     " has the coordinate {value:?}. It is not a number."
                 )
             }
-            XyzFault::NotFinite(value) => {
+            XyzFault::AtomLine(AtomLineFault::NotFinite(value)) => {
                 line(formatter)?;
                 write!(
                     formatter,
@@ -205,7 +189,7 @@ pub enum FrameError {
     TooManyLines,
 }
 
-/// Why a line is no atom line, owning the value it names.
+/// Why a line is no atom line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AtomLineFault {
@@ -234,19 +218,11 @@ impl FrameError {
             &Self::EndsBeforeAtom { declared, read } => {
                 XyzFault::EndsBeforeAtom { declared, read }.at(None)
             }
-            Self::AtomLine { atom, error, .. } => XyzFault::from(error.clone()).at(Some(atom + 1)),
+            Self::AtomLine { atom, error, .. } => {
+                XyzFault::AtomLine(error.clone()).at(Some(atom + 1))
+            }
             Self::ContentAfterBlank { .. } => XyzFault::ContentAfterBlank.at(None),
             Self::TooManyLines => XyzFault::TooManyLines.at(None),
-        }
-    }
-}
-
-impl From<AtomLineError<'_>> for AtomLineFault {
-    fn from(error: AtomLineError<'_>) -> Self {
-        match error {
-            AtomLineError::MissingField => Self::MissingField,
-            AtomLineError::NotNumber(value) => Self::NotNumber(value.to_owned()),
-            AtomLineError::NotFinite(value) => Self::NotFinite(value.to_owned()),
         }
     }
 }
@@ -323,10 +299,7 @@ where
         };
         match parse_atom_line(text) {
             Ok(parsed) => sink.atom(line, atom, parsed)?,
-            Err(error) => {
-                let error = error.into();
-                return Err(sink.reject(FrameError::AtomLine { line, atom, error }));
-            }
+            Err(error) => return Err(sink.reject(FrameError::AtomLine { line, atom, error })),
         }
     }
     Ok(true)

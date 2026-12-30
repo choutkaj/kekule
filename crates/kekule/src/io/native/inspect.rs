@@ -10,10 +10,7 @@ use std::fmt;
 use std::io::{ErrorKind, Read};
 
 use super::chunks::{self, Tag, KEND, KNOWN, MAX_BLOCK_BYTES};
-use super::{
-    NativeKind, NativeReadErrorKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION, NATIVE_MAGIC,
-    PRE_RELEASE_MAGIC,
-};
+use super::{check_magic, NativeKind, NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION};
 use crate::crc32::Crc32;
 use crate::diagnostics::{counted, Count, DiagnosticKind, Format, FormatError};
 
@@ -278,24 +275,7 @@ pub(crate) fn inspect_native(reader: &mut impl Read) -> Result<NativeInspection,
         Stop::Failed(error) => failed(error, offset),
     };
     let magic = walker.array::<8>().map_err(|stop| header_error(stop, 0))?;
-    if magic == PRE_RELEASE_MAGIC {
-        return Err(FormatError::parse(
-            Format::Native,
-            DiagnosticKind::Unsupported,
-            "The input is in an early pre-release Kekule format that is no longer read.",
-        )
-        .at_byte(0)
-        .with_format_detail(NativeReadErrorKind::PreRelease));
-    }
-    if magic != NATIVE_MAGIC {
-        return Err(FormatError::parse(
-            Format::Native,
-            DiagnosticKind::Syntax,
-            "The input does not start with the native format's magic bytes.",
-        )
-        .at_byte(0)
-        .with_format_detail(NativeReadErrorKind::Magic));
-    }
+    check_magic(magic, 0)?;
     let version = u32::from_le_bytes(walker.array().map_err(|stop| header_error(stop, 8))?);
     let [kind_code] = walker.array().map_err(|stop| header_error(stop, 12))?;
     let mut chunks: Vec<NativeChunkSummary> = Vec::new();

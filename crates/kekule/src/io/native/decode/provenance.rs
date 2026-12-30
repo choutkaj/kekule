@@ -48,19 +48,11 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn opt_usize(&mut self) -> Result<Option<usize>> {
-        Ok(if self.tag("optional value")? {
-            Some(self.usize()?)
-        } else {
-            None
-        })
+        self.optional("optional value", Self::usize)
     }
 
     fn opt_u32(&mut self) -> Result<Option<u32>> {
-        Ok(if self.tag("optional value")? {
-            Some(self.u32()?)
-        } else {
-            None
-        })
+        self.optional("optional value", Self::u32)
     }
 
     fn items(&mut self) -> Result<usize> {
@@ -73,21 +65,6 @@ impl<R: Read> Decoder<'_, R> {
         for _ in 0..count {
             values.push(self.str()?);
         }
-        Ok(values)
-    }
-
-    fn i32_array(&mut self, count: usize) -> Result<Vec<i32>> {
-        let mut values = Vec::with_capacity(count.min(super::CHUNK_BYTES));
-        self.chunks(count.saturating_mul(4), |bytes| {
-            values.extend(
-                bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|raw| i32::from_le_bytes(*raw)),
-            );
-            Ok(())
-        })?;
         Ok(values)
     }
 
@@ -157,9 +134,8 @@ impl<R: Read> Decoder<'_, R> {
         };
         // A record without a crystal or links to symmetry mates ends here.
         if self.more()? {
-            if self.tag("crystal")? {
-                provenance.crystal = Some(self.entry(Self::crystal)?);
-            }
+            provenance.crystal =
+                self.optional("crystal", |decoder| decoder.entry(Self::crystal))?;
             provenance.symmetry_links = self.entries(Self::symmetry_link)?;
         }
         provenance.check(topology).map_err(|error| {
@@ -307,7 +283,7 @@ impl<R: Read> Decoder<'_, R> {
             .iter()
             .filter(|&&present| present)
             .count();
-        let mut label_sequences = self.i32_array(present)?.into_iter();
+        let mut label_sequences = self.fixed(present, i32::from_le_bytes)?.into_iter();
         let has_occurrence = self.bits(rows)?;
         let present = has_occurrence.iter().filter(|&&present| present).count();
         let mut occurrences = self.packed(present)?.into_iter();
@@ -366,23 +342,23 @@ impl<R: Read> Decoder<'_, R> {
         let id = self.str()?;
         // An annotation code: an unknown polymer type, of a newer Kekule,
         // reads as none.
-        let polymer_type = if self.tag("polymer type")? {
-            match self.u8()? {
-                0 => Some(EntityPolymerType::PolypeptideL),
-                1 => Some(EntityPolymerType::PolypeptideD),
-                2 => Some(EntityPolymerType::Polydeoxyribonucleotide),
-                3 => Some(EntityPolymerType::Polyribonucleotide),
-                4 => Some(EntityPolymerType::NucleotideHybrid),
-                5 => Some(EntityPolymerType::PeptideNucleicAcid),
-                6 => Some(EntityPolymerType::CyclicPseudoPeptide),
-                7 => Some(EntityPolymerType::PolysaccharideD),
-                8 => Some(EntityPolymerType::PolysaccharideL),
-                9 => Some(EntityPolymerType::Other(self.str()?)),
-                _ => None,
-            }
-        } else {
-            None
-        };
+        let polymer_type = self
+            .optional("polymer type", |decoder| {
+                Ok(match decoder.u8()? {
+                    0 => Some(EntityPolymerType::PolypeptideL),
+                    1 => Some(EntityPolymerType::PolypeptideD),
+                    2 => Some(EntityPolymerType::Polydeoxyribonucleotide),
+                    3 => Some(EntityPolymerType::Polyribonucleotide),
+                    4 => Some(EntityPolymerType::NucleotideHybrid),
+                    5 => Some(EntityPolymerType::PeptideNucleicAcid),
+                    6 => Some(EntityPolymerType::CyclicPseudoPeptide),
+                    7 => Some(EntityPolymerType::PolysaccharideD),
+                    8 => Some(EntityPolymerType::PolysaccharideL),
+                    9 => Some(EntityPolymerType::Other(decoder.str()?)),
+                    _ => None,
+                })
+            })?
+            .flatten();
         let monomers_source = self.sequence_source()?;
         let sequence = self.str()?;
         let sequence_source = self.sequence_source()?;

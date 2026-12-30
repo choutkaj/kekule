@@ -11,7 +11,7 @@ use crate::io::write_policy::{
     check_geometry_state, record_multi_model_structure_set, Carries, StatePolicies,
 };
 use crate::math::Point3;
-use crate::structure::{AsStructureView, Positions, Structure, StructureSet, StructureView};
+use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
 use crate::topology::Topology;
 use crate::units::LengthUnit;
 
@@ -230,18 +230,13 @@ impl XyzWriteOptions {
     }
 
     /// The policies of the shared check for a format that carries `carries`.
-    pub(crate) const fn state_policies(&self, carries: Carries) -> StatePolicies {
+    const fn state_policies(&self, carries: Carries) -> StatePolicies {
         StatePolicies {
             carries,
             geometry_metadata: self.geometry_metadata,
             properties: self.properties,
             cell: self.cell,
         }
-    }
-
-    /// The factor from nm to [`Self::length_unit`].
-    pub(crate) const fn output_factor(&self) -> f64 {
-        self.length_unit.unit_per_nm()
     }
 }
 
@@ -287,39 +282,32 @@ impl<'a> From<StructureView<'a>> for XyzSource<'a> {
     }
 }
 
-/// Whether every coordinate of `positions` stays finite when multiplied by
-/// `factor`.
-pub(crate) fn finite_in_unit(positions: &Positions, factor: f64) -> bool {
-    positions
-        .values()
-        .iter()
-        .all(|point| Point3::new(point.x * factor, point.y * factor, point.z * factor).is_finite())
-}
-
-/// Writes one frame of `positions`, multiplied by `factor`, with the atom
-/// count, the comment of `options`, and one element and three coordinates per
-/// atom of `topology`.
-fn write_scaled_frame(
+/// Writes `view` as one frame: the atom count, the comment of `options`, and
+/// one element and three coordinates in the output unit per atom.
+fn write_frame(
     writer: &mut impl Write,
-    topology: &Topology,
-    positions: &Positions,
-    factor: f64,
+    view: StructureView<'_>,
     options: &XyzWriteOptions,
-) -> std::io::Result<()> {
-    writeln!(writer, "{}", topology.atom_count())?;
-    writeln!(writer, "{}", options.comment)?;
-    for (point, (_, atom)) in positions.values().iter().zip(topology.atoms()) {
-        writeln!(
-            writer,
-            "{} {x:.precision$} {y:.precision$} {z:.precision$}",
-            atom.element().symbol(),
-            x = point.x * factor,
-            y = point.y * factor,
-            z = point.z * factor,
-            precision = options.decimal_places,
-        )?;
-    }
-    Ok(())
+) -> Result<(), FormatError> {
+    let topology = view.topology();
+    let factor = options.length_unit.unit_per_nm();
+    let mut write = || -> std::io::Result<()> {
+        writeln!(writer, "{}", topology.atom_count())?;
+        writeln!(writer, "{}", options.comment)?;
+        for (point, (_, atom)) in view.positions().values().iter().zip(topology.atoms()) {
+            writeln!(
+                writer,
+                "{} {x:.precision$} {y:.precision$} {z:.precision$}",
+                atom.element().symbol(),
+                x = point.x * factor,
+                y = point.y * factor,
+                z = point.z * factor,
+                precision = options.decimal_places,
+            )?;
+        }
+        Ok(())
+    };
+    write().map_err(|error| FormatError::sink(Format::Xyz, error))
 }
 
 /// The error for the `field` of geometry `geometry` (1-based) of a set,
@@ -355,19 +343,7 @@ pub(crate) fn write_xyz_to<'a>(
     source: impl Into<XyzSource<'a>>,
     options: XyzWriteOptions,
 ) -> Result<WriteReport, FormatError> {
-    let source = source.into();
-    let topology = match source.0 {
-        Content::Structure(view) => view.topology(),
-        Content::StructureSet(set) => set.topology(),
-    };
-    if topology.atom_count() == 0 {
-        return Err(fail(
-            DiagnosticKind::Unsupported,
-            "The topology has no atoms.",
-        ));
-    }
-    let factor = options.output_factor();
-    let (views, mut omissions) = match source.0 {
+    let set = match source.into().0 {
         Content::Structure(view) => {
             let frames = XyzFrameWriter::new(view.shared_topology(), options)?;
             let omitted = frames.write_frame(writer, view)?;
@@ -379,67 +355,44 @@ pub(crate) fn write_xyz_to<'a>(
                 .copied()
                 .collect());
         }
-        Content::StructureSet(set) => {
-            if set.is_empty() {
-                return Err(fail(
-                    DiagnosticKind::Inconsistent,
-                    "The structure set has no geometries.",
-                ));
-            }
-            // The set's properties fail or are left out once for the set.
-            let mut omitted = Vec::new();
-            if !set.properties().is_empty() {
-                if options.properties == UnrepresentablePolicy::Fail {
-                    return Err(unrepresentable(GeometryField::SetProperties, 1));
-                }
-                omitted.push(WriteOmission::GeometryState {
-                    field: GeometryField::SetProperties,
-                    geometries: set.len(),
-                });
-            }
-            let views = set.iter().collect::<Vec<_>>();
-            // The set-level check below decides about the rest.
-            for (record, &view) in (1..).zip(&views) {
-                omitted.extend(
-                    check_geometry_state(
-                        Format::Xyz,
-                        view,
-                        options.state_policies(GEOMETRY_CARRIES),
-                    )
-                    .map_err(|error| error.in_record(record))?,
-                );
-                check_finite(view, factor, Some(record))?;
-            }
-            let mut state = Omissions::default();
-            record_multi_model_structure_set(set, options.geometry_metadata, &mut state)
-                .map_err(|(geometry, field)| unrepresentable(field, geometry))?;
-            let mut state = state.into_report().omissions().to_vec();
-            state.extend(omitted);
-            (views, state)
-        }
+        Content::StructureSet(set) => set,
     };
-    let count = |present: fn(StructureView<'_>) -> bool| {
-        views.iter().filter(|view| present(**view)).count()
-    };
-    omissions.extend([
-        WriteOmission::Occupancies {
-            structures: count(|view| {
-                view.occupancies()
-                    .is_some_and(|values| values.iter().any(Option::is_some))
-            }),
-        },
-        WriteOmission::BFactors {
-            structures: count(|view| {
-                view.b_factors()
-                    .is_some_and(|values| values.iter().any(Option::is_some))
-            }),
-        },
-    ]);
-    for view in &views {
-        write_scaled_frame(writer, topology, view.positions(), factor, &options)
-            .map_err(|error| FormatError::sink(Format::Xyz, error))?;
+    require_atoms(set.topology())?;
+    if set.is_empty() {
+        return Err(fail(
+            DiagnosticKind::Inconsistent,
+            "The structure set has no geometries.",
+        ));
     }
-    Ok(topology_omissions(topology)
+    // The set's properties fail or are left out once for the set.
+    let mut omitted = Vec::new();
+    if !set.properties().is_empty() {
+        if options.properties == UnrepresentablePolicy::Fail {
+            return Err(unrepresentable(GeometryField::SetProperties, 1));
+        }
+        omitted.push(WriteOmission::GeometryState {
+            field: GeometryField::SetProperties,
+            geometries: set.len(),
+        });
+    }
+    // The set-level check below decides about the rest.
+    for (record, view) in (1..).zip(set.iter()) {
+        omitted.extend(
+            check_geometry_state(Format::Xyz, view, options.state_policies(GEOMETRY_CARRIES))
+                .map_err(|error| error.in_record(record))?,
+        );
+        check_finite(view, &options).map_err(|error| error.in_record(record))?;
+    }
+    let mut state = Omissions::default();
+    record_multi_model_structure_set(set, options.geometry_metadata, &mut state)
+        .map_err(|(geometry, field)| unrepresentable(field, geometry))?;
+    let mut omissions = state.into_report().omissions().to_vec();
+    omissions.extend(omitted);
+    omissions.extend(site_omissions(set.iter()));
+    for view in set.iter() {
+        write_frame(writer, view, &options)?;
+    }
+    Ok(topology_omissions(set.topology())
         .omissions()
         .iter()
         .copied()
@@ -447,23 +400,52 @@ pub(crate) fn write_xyz_to<'a>(
         .collect())
 }
 
+/// Fails for a topology without atoms, which XYZ cannot write.
+fn require_atoms(topology: &Topology) -> Result<(), FormatError> {
+    if topology.atom_count() == 0 {
+        return Err(fail(
+            DiagnosticKind::Unsupported,
+            "The topology has no atoms.",
+        ));
+    }
+    Ok(())
+}
+
 /// Fails unless every coordinate of `view` stays finite in the output unit.
-fn check_finite(
-    view: StructureView<'_>,
-    factor: f64,
-    record: Option<usize>,
-) -> Result<(), FormatError> {
-    if finite_in_unit(view.positions(), factor) {
+fn check_finite(view: StructureView<'_>, options: &XyzWriteOptions) -> Result<(), FormatError> {
+    let factor = options.length_unit.unit_per_nm();
+    if view
+        .positions()
+        .values()
+        .iter()
+        .all(|point| Point3::new(point.x * factor, point.y * factor, point.z * factor).is_finite())
+    {
         return Ok(());
     }
-    let error = fail(
+    Err(fail(
         DiagnosticKind::Unsupported,
         "A coordinate is not finite in the output unit.",
-    );
-    Err(match record {
-        Some(record) => error.in_record(record),
-        None => error,
-    })
+    ))
+}
+
+/// The occupancies and B factors of `views`, which XYZ always leaves out.
+fn site_omissions<'v>(views: impl Iterator<Item = StructureView<'v>>) -> [WriteOmission; 2] {
+    let stated = |values: Option<&[Option<f64>]>| {
+        values.is_some_and(|values| values.iter().any(Option::is_some))
+    };
+    let (mut occupancies, mut b_factors) = (0, 0);
+    for view in views {
+        occupancies += usize::from(stated(view.occupancies()));
+        b_factors += usize::from(stated(view.b_factors()));
+    }
+    [
+        WriteOmission::Occupancies {
+            structures: occupancies,
+        },
+        WriteOmission::BFactors {
+            structures: b_factors,
+        },
+    ]
 }
 
 /// Writes XYZ frames of one topology one at a time, each checked as
@@ -516,12 +498,7 @@ impl XyzFrameWriter {
         options: XyzWriteOptions,
     ) -> Result<Self, FormatError> {
         let topology = topology.into();
-        if topology.atom_count() == 0 {
-            return Err(fail(
-                DiagnosticKind::Unsupported,
-                "The topology has no atoms.",
-            ));
-        }
+        require_atoms(&topology)?;
         let topology_omissions = topology_omissions(&topology);
         Ok(Self {
             topology,
@@ -557,23 +534,11 @@ impl XyzFrameWriter {
             ));
         }
         let options = &self.options;
-        let factor = options.output_factor();
         let mut omitted =
             check_geometry_state(Format::Xyz, view, options.state_policies(STRUCTURE_CARRIES))?;
-        check_finite(view, factor, None)?;
-        let has = |values: Option<&[Option<f64>]>| {
-            values.is_some_and(|values| values.iter().any(Option::is_some))
-        };
-        omitted.extend([
-            WriteOmission::Occupancies {
-                structures: usize::from(has(view.occupancies())),
-            },
-            WriteOmission::BFactors {
-                structures: usize::from(has(view.b_factors())),
-            },
-        ]);
-        write_scaled_frame(writer, &self.topology, view.positions(), factor, options)
-            .map_err(|error| FormatError::sink(Format::Xyz, error))?;
+        check_finite(view, options)?;
+        omitted.extend(site_omissions(std::iter::once(view)));
+        write_frame(writer, view, options)?;
         Ok(omitted.into_iter().collect())
     }
 }
