@@ -170,10 +170,6 @@ fn element_of(topology: &Topology, atom: AtomIndex) -> Element {
     atom_of(topology, atom).element
 }
 
-const fn length(value: f64) -> Length {
-    Length::from_nm(value)
-}
-
 /// The radii of an element, in nm, that its least
 /// distances take.
 #[derive(Debug, Clone, Copy)]
@@ -295,8 +291,8 @@ impl Scope<'_> {
                     let (low, high) = (target.min(other_index), target.max(other_index));
                     issues.push(ValidationIssue::BondLength {
                         atoms: [index(low), index(high)],
-                        length: length(measured),
-                        ideal: length(ideal),
+                        length: Length::from_nm(measured),
+                        ideal: Length::from_nm(ideal),
                     });
                 }
             }
@@ -356,9 +352,9 @@ impl Scope<'_> {
                 }
                 // A donor and an acceptor may overlap further: their roles
                 // are read only for pairs that would clash.
-                let least = match self.options.hydrogen_bond_allowance_nanometers() {
+                let least = match self.options.hydrogen_bond_allowance() {
                     Some(allowance) if self.hydrogen_bondable(target, other) => {
-                        let least = (least - allowance).max(0.0);
+                        let least = (least - allowance.as_nm()).max(0.0);
                         if distance >= least {
                             return;
                         }
@@ -369,8 +365,8 @@ impl Scope<'_> {
                 let (low, high) = (target.min(other), target.max(other));
                 issues.push(ValidationIssue::Clash {
                     atoms: [index(low), index(high)],
-                    distance: length(distance),
-                    minimum: length(least),
+                    distance: Length::from_nm(distance),
+                    minimum: Length::from_nm(least),
                 });
             });
         }
@@ -379,7 +375,7 @@ impl Scope<'_> {
     /// Angles far from their centre's shape, at centres that are targets or
     /// bonded to one.
     fn angles(&self, issues: &mut Vec<ValidationIssue>) {
-        let tolerance = self.options.angle_tolerance_radians();
+        let tolerance = self.options.angle_tolerance().as_radians();
         let mut centers: Vec<usize> = self
             .targets
             .iter()

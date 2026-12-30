@@ -8,13 +8,8 @@ use super::dictionary::component_from_block;
 use super::{component_error, Component, ComponentBondOrder, ComponentLinking};
 
 /// The entry of `block`, such as `HIS_LL_DHD1`, as a variant of `parent`,
-/// `HIS`, named by the rest of its identifier, `LL_DHD1`.
-///
-/// The companion states the charges of cut-out fragments, not of residues:
-/// a linking atom that lost its leaving group carries -1 for the open
-/// valence, which reads as 0. The one tautomer it states as a charge-separated
-/// form, histidine with its hydrogen on `ND1`, reads as the uncharged form.
-/// It flags no leaving atoms, so those of the parent apply.
+/// `HIS`, named by the rest of its identifier, `LL_DHD1`; see
+/// [`ComponentDictionaryEntry::add_variant_from_mmcif_block`](super::ComponentDictionaryEntry::add_variant_from_mmcif_block).
 pub(super) fn variant_from_block(
     block: &MmcifBlock,
     parent: &Component,

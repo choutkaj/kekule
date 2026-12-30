@@ -49,10 +49,8 @@
 //! Distances are Cartesian; periodic cells are ignored. No perception is
 //! needed or installed.
 //!
-//! Validation reads each validated atom and its neighbors, and bins every
-//! atom once into a grid as wide as the largest least distance, so it is
-//! linear in the atoms and a few atoms of a large structure cost little more
-//! than binning it.
+//! Validation is linear in the atoms: it bins every atom once into a grid
+//! and reads only the validated atoms and their neighbors.
 //!
 //! ```
 //! use kekule::{math::Point3, smiles};

@@ -214,10 +214,6 @@ impl ComponentAtom {
         self.positions[coordinates.index()]
             .map(|point| Point3::new(point.x * nm, point.y * nm, point.z * nm))
     }
-
-    fn is_named(&self, name: &str) -> bool {
-        self.name == name || self.alternate_name.as_deref() == Some(name)
-    }
 }
 
 /// Bond order as the dictionary states it.
@@ -399,18 +395,12 @@ impl Component {
         })
     }
 
-    /// Finds an atom by its name or alternate name.
+    /// Finds an atom by its name, else by its alternate name.
     pub fn atom(&self, name: &str) -> Option<(usize, &ComponentAtom)> {
-        self.atoms
-            .iter()
-            .enumerate()
+        let atoms = || self.atoms.iter().enumerate();
+        atoms()
             .find(|(_, atom)| atom.name == name)
-            .or_else(|| {
-                self.atoms
-                    .iter()
-                    .enumerate()
-                    .find(|(_, atom)| atom.is_named(name))
-            })
+            .or_else(|| atoms().find(|(_, atom)| atom.alternate_name.as_deref() == Some(name)))
     }
 
     /// Reads one dictionary entry from a CIF data block, such as the one of a
