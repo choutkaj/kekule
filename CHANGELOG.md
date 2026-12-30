@@ -396,6 +396,9 @@ through the workspace.
   `FormalCharges` and `AtomSites`, `WriteReport` `is_empty` and `FromIterator`.
 - `MoleculeImager::image_onto` and `structure::periodic::image_onto` image each
   molecule of a frame nearest a reference structure.
+- `structure::periodic::make_structure_whole`, `image_structure`, and
+  `image_structure_onto` make one structure's molecules whole and image them,
+  through the plan and `PeriodicError` of the set operations.
 - `IndexedFileTrajectoryReader::to_frame_index` exports a `TrajectoryFrameIndex`
   (with `times`, `steps`, `to_bytes`), a cache of the scan:
   `open_indexed_trajectory` given the index's bytes by

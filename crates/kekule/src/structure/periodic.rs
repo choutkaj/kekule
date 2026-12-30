@@ -15,8 +15,10 @@
 //! substitutes an approximate image silently.
 //!
 //! Set functions operate on a [`StructureSet`], whose geometries they call
-//! frames; [`MoleculeImager`] applies the same operations to one
-//! [`Geometry`] at a time, such as a streamed frame. Unwrapping through time,
+//! frames. [`make_structure_whole`], [`image_structure`], and
+//! [`image_structure_onto`] apply the same operations to one [`Structure`],
+//! and [`MoleculeImager`] to one [`Geometry`] at a time, such as a streamed
+//! frame. All of them share one plan and fail with [`PeriodicError`]. Unwrapping through time,
 //! which needs frame order, belongs to trajectories (`traj::periodic`).
 //!
 //! # Examples
@@ -51,8 +53,9 @@ mod imaging;
 mod plan;
 
 pub use imaging::{
-    image_molecules, image_onto, make_molecules_whole, MoleculeImager, PeriodicError,
+    image_molecules, image_onto, image_structure, image_structure_onto, make_molecules_whole,
+    make_structure_whole, MoleculeImager, PeriodicError,
 };
 
 #[cfg(doc)]
-use crate::structure::{Geometry, StructureSet};
+use crate::structure::{Geometry, Structure, StructureSet};

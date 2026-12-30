@@ -8,8 +8,8 @@ use crate::math::{Lattice, PeriodicCell, PeriodicCellError, Point3, Vector3};
 use crate::topology::{AtomSelection, BondIndex, Topology};
 
 use crate::structure::{
-    AsStructureView, DenseArrayError, Geometry, Positions, StructureSet, StructureSetError,
-    StructureView,
+    AsStructureView, DenseArrayError, Geometry, Positions, Structure, StructureSet,
+    StructureSetError, StructureView,
 };
 
 use super::plan::MoleculePlan;
@@ -102,7 +102,8 @@ impl std::error::Error for PeriodicError {
 /// are placed using shortest Cartesian bond images. All bonds, including ring
 /// closures, must agree with the reconstruction. Molecules are neither centered
 /// nor joined to other molecules. This does not establish continuity across time.
-/// [`MoleculeImager::make_whole`] does the same to one geometry.
+/// [`make_structure_whole`] does the same to one structure, and
+/// [`MoleculeImager::make_whole`] to one geometry.
 ///
 /// # Errors
 ///
@@ -191,6 +192,85 @@ pub fn image_onto(
         .map(|(index, item)| imager.reference_positions(index, item.as_structure_view(), reference))
         .collect::<Result<Vec<_>, _>>()?;
     publish(trajectory, positions)
+}
+
+/// Makes each bonded molecule of `structure` whole, as
+/// [`make_molecules_whole`] does to every frame of a set.
+///
+/// ```
+/// use kekule::math::{PeriodicCell, Point3, Vector3};
+/// use kekule::smiles;
+/// use kekule::structure::{periodic, Positions, Structure};
+///
+/// // The C-C bond of an ethane crosses the boundary of a 1 nm cell.
+/// let points = [Point3::new(0.125, 0.0, 0.0), Point3::new(0.875, 0.0, 0.0)];
+/// let positions = Positions::from_nm(points)?;
+/// let mut structure = Structure::new(smiles::to_topology("CC")?, positions)?;
+/// let lengths = Vector3::new(1.0, 1.0, 1.0);
+/// let cell = PeriodicCell::orthorhombic(lengths, [true; 3])?;
+/// structure.geometry_mut().set_cell(Some(cell));
+///
+/// periodic::make_structure_whole(&mut structure)?;
+/// let moved = structure.positions().get(1).unwrap();
+/// assert_eq!(moved, Point3::new(-0.125, 0.0, 0.0));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// The errors of [`make_molecules_whole`], naming the structure frame 0. On
+/// error the structure is unchanged.
+pub fn make_structure_whole(structure: &mut Structure) -> Result<(), PeriodicError> {
+    let imager = MoleculeImager::new(structure.shared_topology());
+    let positions = imager.frame_positions(0, structure.as_structure_view(), None)?;
+    publish_structure(structure, &positions)
+}
+
+/// Images the whole molecules of `structure` around the selected anchors, as
+/// [`image_molecules`] does to every frame of a set.
+///
+/// # Errors
+///
+/// The errors of [`image_molecules`], naming the structure frame 0. On error
+/// the structure is unchanged.
+pub fn image_structure(
+    structure: &mut Structure,
+    anchors: &AtomSelection,
+) -> Result<(), PeriodicError> {
+    let imager = MoleculeImager::new(structure.shared_topology());
+    let anchors = imager.anchor_groups(anchors)?;
+    let positions = imager.frame_positions(0, structure.as_structure_view(), Some(&anchors))?;
+    publish_structure(structure, &positions)
+}
+
+/// Moves each molecule of `structure` to its periodic image nearest the same
+/// molecule in `reference`, as [`image_onto`] does to every frame of a set.
+///
+/// # Errors
+///
+/// The errors of [`image_onto`], naming the structure frame 0. On error the
+/// structure is unchanged.
+pub fn image_structure_onto(
+    structure: &mut Structure,
+    reference: &(impl AsStructureView + ?Sized),
+) -> Result<(), PeriodicError> {
+    let imager = MoleculeImager::new(structure.shared_topology());
+    let positions = imager.reference_positions(
+        0,
+        structure.as_structure_view(),
+        reference.as_structure_view(),
+    )?;
+    publish_structure(structure, &positions)
+}
+
+fn publish_structure(
+    structure: &mut Structure,
+    positions: &Positions,
+) -> Result<(), PeriodicError> {
+    structure
+        .geometry_mut()
+        .set_positions(positions.values())
+        .map_err(|error| PeriodicError::Publication(StructureSetError::Geometry(error)))
 }
 
 fn whole_positions(

@@ -1,5 +1,6 @@
-//! Making the molecules of one structure whole through
-//! `MoleculeImager::make_whole`, against the same operation on sets.
+//! Making the molecules of one structure whole and imaging them, through the
+//! structure entry points and `MoleculeImager`, against the same operations on
+//! sets.
 
 use std::sync::Arc;
 
@@ -7,6 +8,7 @@ use kekule::math::{PeriodicCell, Point3, Vector3};
 use kekule::smiles;
 use kekule::structure::periodic::{self, MoleculeImager, PeriodicError};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet};
+use kekule::topology::{AtomIndex, AtomSelection};
 
 fn structure(smiles: &str, points: &[[f64; 3]], cell: Option<PeriodicCell>) -> Structure {
     let points = points.iter().map(|&[x, y, z]| Point3::new(x, y, z));
@@ -60,7 +62,8 @@ fn molecules_are_rejoined_and_everything_else_is_kept() {
         .geometry_mut()
         .set_velocities(Some(velocities))
         .unwrap();
-    let whole = made_whole(&broken).unwrap();
+    let mut whole = broken.clone();
+    periodic::make_structure_whole(&mut whole).unwrap();
 
     let expected = [
         [0.95, 0.5, 0.05],
@@ -80,8 +83,44 @@ fn molecules_are_rejoined_and_everything_else_is_kept() {
     assert_eq!(whole.velocities(), broken.velocities());
 
     // Whole molecules stay as they are.
-    let again = made_whole(&whole).unwrap();
+    let mut again = whole.clone();
+    periodic::make_structure_whole(&mut again).unwrap();
     assert_eq!(points(&again), points(&whole));
+}
+
+#[test]
+fn a_structure_is_imaged_as_a_frame_of_a_set_is() {
+    // A methane and a water, each whole, in opposite corners of the cell.
+    let broken = structure("C.O", &[[0.9, 0.9, 0.9], [0.05, 0.1, 0.05]], Some(cube()));
+    let as_set = || {
+        let geometry = Geometry::new(broken.positions().clone()).with_cell(*broken.cell().unwrap());
+        StructureSet::from_geometries(broken.shared_topology(), [geometry]).unwrap()
+    };
+    let anchors = AtomSelection::from_atoms(broken.shared_topology(), [AtomIndex::new(0)]).unwrap();
+
+    let mut imaged = broken.clone();
+    periodic::image_structure(&mut imaged, &anchors).unwrap();
+    let mut set = as_set();
+    periodic::image_molecules(&mut set, &anchors).unwrap();
+    assert_eq!(points(&imaged), set.get(0).unwrap().positions().values());
+    // The anchor moves to the cell center and the water to its nearest image.
+    assert!((points(&imaged)[0] - Point3::new(0.5, 0.5, 0.5)).norm() < 1e-14);
+    assert!((points(&imaged)[1] - Point3::new(0.65, 0.7, 0.65)).norm() < 1e-14);
+
+    let mut onto = broken.clone();
+    periodic::image_structure_onto(&mut onto, &imaged).unwrap();
+    let mut set = as_set();
+    periodic::image_onto(&mut set, &imaged).unwrap();
+    assert_eq!(points(&onto), set.get(0).unwrap().positions().values());
+    assert_ne!(points(&onto), points(&broken));
+
+    // Failures leave the structure unchanged and name frame 0.
+    let mut without_cell = broken.clone();
+    without_cell.geometry_mut().set_cell(None);
+    let before = without_cell.clone();
+    let error = periodic::image_structure(&mut without_cell, &anchors).unwrap_err();
+    assert_eq!(error, PeriodicError::MissingCell { frame: 0 });
+    assert_eq!(points(&without_cell), points(&before));
 }
 
 #[test]
