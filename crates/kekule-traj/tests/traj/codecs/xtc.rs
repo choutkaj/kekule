@@ -1112,3 +1112,29 @@ fn xtc_writer_refuses_cells_outside_the_gromacs_orientation() {
     );
     assert!(writer.writer().get_ref().is_empty());
 }
+
+#[test]
+fn a_header_without_atoms_is_unsupported_not_a_limit() {
+    let topology = topology(3);
+    let mut writer = XtcWriter::new(
+        Cursor::new(Vec::new()),
+        Arc::clone(&topology),
+        TrajectoryWriteOptions::new(TrajectoryFormat::Xtc).with_source_label("empty.xtc"),
+    )
+    .unwrap();
+    writer
+        .write_frame(source_frame(&topology, 0.0, 0).view(&topology))
+        .unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+    // The frame header's atom count follows its 4-byte magic.
+    bytes[4..8].copy_from_slice(&0_i32.to_be_bytes());
+    let error = XtcReader::new(Cursor::new(bytes), topology, XtcReadOptions::default())
+        .and_then(|mut reader| reader.read_next(&mut Geometry::default()).map(|_| ()))
+        .unwrap_err();
+    assert_eq!(error.kind(), TrajectoryIoErrorKind::Unsupported);
+    assert_eq!(error.operation(), Some(TrajectoryIoOperation::ReadHeader));
+    assert!(
+        error.to_string().contains("The header declares no atoms."),
+        "{error}"
+    );
+}

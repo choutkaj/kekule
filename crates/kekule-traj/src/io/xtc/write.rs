@@ -42,9 +42,10 @@ impl<W: Write> XtcWriter<W> {
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InvalidPrecision`] for a precision that
-    /// is not finite and positive, and [`TrajectoryIoErrorKind::LimitExceeded`]
-    /// when the topology has no atoms or more than the magic's byte count
-    /// allows.
+    /// is not finite and positive, [`TrajectoryIoErrorKind::Unsupported`]
+    /// when the topology has no atoms, and
+    /// [`TrajectoryIoErrorKind::LimitExceeded`] when it has more than the
+    /// magic's byte count allows.
     pub fn new(
         writer: W,
         topology: impl Into<Arc<Topology>>,
@@ -64,14 +65,15 @@ impl<W: Write> XtcWriter<W> {
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
         validate_precision(options.precision, &source_label)?;
-        if topology.atom_count() == 0 || topology.atom_count() > i32::MAX as usize {
+        require_atoms(FORMAT, topology.atom_count(), &source_label)?;
+        if topology.atom_count() > i32::MAX as usize {
             return Err(limit_error(
                 FORMAT,
-                TrajectoryIoOperation::ReadHeader,
+                TrajectoryIoOperation::Open,
                 &source_label,
                 None,
                 Reason::owned(format!(
-                    "The topology has {} atoms. XTC holds 1 to 2,147,483,647.",
+                    "The topology has {} atoms. XTC holds at most 2,147,483,647.",
                     topology.atom_count()
                 )),
             ));
@@ -79,7 +81,7 @@ impl<W: Write> XtcWriter<W> {
         if options.magic == XtcMagic::Xtc1995 && topology.atom_count() > XTC_1995_MAX_ATOMS {
             return Err(limit_error(
                 FORMAT,
-                TrajectoryIoOperation::ReadHeader,
+                TrajectoryIoOperation::Open,
                 &source_label,
                 None,
                 Reason::owned(format!(

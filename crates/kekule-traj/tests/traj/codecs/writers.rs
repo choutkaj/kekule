@@ -383,3 +383,41 @@ fn the_xyz_writer_refuses_or_omits_the_own_values_of_a_frame() {
     let mut sink = Cursor::new(Vec::new());
     write_structure_set_to(&mut sink, &bare, options).unwrap();
 }
+
+#[test]
+fn every_writer_refuses_an_empty_topology_as_unsupported_before_writing() {
+    // No format writes a frame of no atoms; kekule's structure writers give
+    // the same refusal.
+    let empty = Arc::new(kekule::topology::TopologyEditor::new().finish().unwrap().0);
+    for format in CODECS {
+        let mut sink = Cursor::new(Vec::new());
+        let options = TrajectoryWriteOptions::new(format).with_source_label(label(format));
+        let topology = Arc::clone(&empty);
+        let error = match format {
+            TrajectoryFormat::Xyz => XyzWriter::new(&mut sink, topology, options).err(),
+            TrajectoryFormat::Dcd => DcdWriter::new(&mut sink, topology, options).err(),
+            TrajectoryFormat::Trr => TrrWriter::new(&mut sink, topology, options).err(),
+            TrajectoryFormat::Xtc => XtcWriter::new(&mut sink, topology, options).err(),
+            _ => unreachable!("{format}"),
+        };
+        let Some(error) = error else {
+            panic!("{format} writes an empty topology");
+        };
+        assert_eq!(error.kind(), TrajectoryIoErrorKind::Unsupported, "{format}");
+        assert_eq!(
+            error.operation(),
+            Some(TrajectoryIoOperation::Open),
+            "{format}"
+        );
+        assert_eq!(error.format(), Some(format));
+        assert!(
+            error.to_string().contains("The topology has no atoms."),
+            "{error}"
+        );
+        assert!(
+            sink.get_ref().is_empty(),
+            "{format} wrote {:?}",
+            sink.get_ref()
+        );
+    }
+}

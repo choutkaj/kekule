@@ -34,8 +34,9 @@ impl<W: Write> TrrWriter<W> {
     ///
     /// # Errors
     ///
-    /// Returns [`TrajectoryIoErrorKind::LimitExceeded`] when the topology has
-    /// no atoms or more than `i32::MAX / 3`.
+    /// Returns [`TrajectoryIoErrorKind::Unsupported`] when the topology has
+    /// no atoms, and [`TrajectoryIoErrorKind::LimitExceeded`] when it has more
+    /// than `i32::MAX / 3`.
     pub fn new(
         writer: W,
         topology: impl Into<Arc<Topology>>,
@@ -54,14 +55,15 @@ impl<W: Write> TrrWriter<W> {
         options: TrrWriteOptions,
         source_label: String,
     ) -> Result<Self, TrajectoryIoError> {
-        if topology.atom_count() == 0 || topology.atom_count() > i32::MAX as usize / 3 {
+        require_atoms(FORMAT, topology.atom_count(), &source_label)?;
+        if topology.atom_count() > i32::MAX as usize / 3 {
             return Err(codec_context(
                 TrajectoryIoErrorKind::LimitExceeded,
                 TrajectoryIoOperation::Open,
                 Some(FORMAT),
                 &source_label,
                 Reason::owned(format!(
-                    "The topology has {} atoms. TRR holds 1 to 715,827,882.",
+                    "The topology has {} atoms. TRR holds at most 715,827,882.",
                     topology.atom_count()
                 )),
             ));

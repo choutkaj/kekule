@@ -73,6 +73,9 @@ pub enum TrajectoryIoErrorKind {
     /// A configured or format bound was exceeded;
     /// [`TrajectoryIoError::limit_exceeded`] names it when it is counted.
     LimitExceeded,
+    /// Valid content or a request that the trajectory codecs do not support,
+    /// such as a topology or a header without atoms.
+    Unsupported,
     /// The format cannot store a field of the frame;
     /// [`TrajectoryIoError::field`] names it.
     UnsupportedField,
@@ -126,6 +129,7 @@ impl fmt::Display for TrajectoryIoErrorKind {
             Self::InconsistentMetadata => "inconsistent trajectory metadata",
             Self::InvalidPrecision => "invalid trajectory precision",
             Self::LimitExceeded => "trajectory resource limit exceeded",
+            Self::Unsupported => "unsupported trajectory content",
             Self::UnsupportedField => "unsupported trajectory field",
             Self::NegativeOrUnrepresentableStep => "negative or unrepresentable trajectory step",
             Self::CorruptCompressedData => "corrupt compressed trajectory data",
@@ -483,6 +487,7 @@ impl fmt::Display for TrajectoryIoError {
                 }
                 Kind::InvalidPrecision => "The precision is invalid.".to_owned(),
                 Kind::LimitExceeded => "A format limit was exceeded.".to_owned(),
+                Kind::Unsupported => "The trajectory content is not supported.".to_owned(),
                 Kind::UnsupportedField => match (data.format, data.field) {
                     (Some(format), Some(field)) => format!("{format} cannot store the {field}."),
                     (None, Some(field)) => format!("The format cannot store the {field}."),

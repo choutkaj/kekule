@@ -1281,21 +1281,3 @@ fn a_cancelled_xyz_scan_stops_in_the_blank_lines_after_the_last_frame() {
         );
     }
 }
-
-#[test]
-fn xyz_writer_refuses_an_empty_topology_before_writing() {
-    // A frame of no atoms would read back as a zero atom count.
-    let empty = Arc::new(kekule::topology::TopologyEditor::new().finish().unwrap().0);
-    let Err(error) = XyzWriter::new(
-        Vec::new(),
-        empty,
-        TrajectoryWriteOptions::default().with_source_label("empty.xyz"),
-    ) else {
-        panic!("an empty topology is refused");
-    };
-    assert_eq!(error.kind(), TrajectoryIoErrorKind::LimitExceeded);
-    assert!(
-        error.to_string().contains("The topology has no atoms."),
-        "{error}"
-    );
-}
