@@ -5,8 +5,8 @@
 
 use crate::diagnostics::DiagnosticKind;
 use crate::io::{
-    canonicalize_molecule_for_publication, NormalizationError, NormalizationReport,
-    SourceStereoBondMark,
+    canonicalize_molecule_for_publication, NormalizationReport, SourceStereoBondMark,
+    SourceStereoNormalizationError,
 };
 use crate::math::Point3;
 use crate::molecule::{
@@ -144,12 +144,14 @@ pub(crate) fn read_smiles_with_report(
 }
 
 pub(crate) trait CanonicalizeFixture {
-    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, NormalizationError>;
+    fn canonicalize_fixture(
+        &mut self,
+    ) -> Result<NormalizationReport, SourceStereoNormalizationError>;
 
     fn canonicalize_fixture_with_source_stereo(
         &mut self,
         source_stereo: &[SourceStereoBondMark],
-    ) -> Result<NormalizationReport, NormalizationError>;
+    ) -> Result<NormalizationReport, SourceStereoNormalizationError>;
 }
 
 /// Applies a structural edit to a published test topology in place, without
@@ -175,14 +177,16 @@ pub(crate) fn on_draft<R>(editor: &mut TopologyEditor, f: impl FnOnce(&mut Topol
 }
 
 impl CanonicalizeFixture for Topology {
-    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, NormalizationError> {
+    fn canonicalize_fixture(
+        &mut self,
+    ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
         edit(self, |editor| editor.canonicalize_fixture())
     }
 
     fn canonicalize_fixture_with_source_stereo(
         &mut self,
         source_stereo: &[SourceStereoBondMark],
-    ) -> Result<NormalizationReport, NormalizationError> {
+    ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
         edit(self, |editor| {
             editor.canonicalize_fixture_with_source_stereo(source_stereo)
         })
@@ -190,14 +194,16 @@ impl CanonicalizeFixture for Topology {
 }
 
 impl CanonicalizeFixture for TopologyEditor {
-    fn canonicalize_fixture(&mut self) -> Result<NormalizationReport, NormalizationError> {
+    fn canonicalize_fixture(
+        &mut self,
+    ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
         canonicalize_molecule_for_publication(self, None, &[])
     }
 
     fn canonicalize_fixture_with_source_stereo(
         &mut self,
         source_stereo: &[SourceStereoBondMark],
-    ) -> Result<NormalizationReport, NormalizationError> {
+    ) -> Result<NormalizationReport, SourceStereoNormalizationError> {
         canonicalize_molecule_for_publication(self, None, source_stereo)
     }
 }

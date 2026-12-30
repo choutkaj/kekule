@@ -1,11 +1,8 @@
-//! The atom lines of XYZ text, as the document parser and the trajectory
-//! readers of `kekule-traj` both read them.
-//!
-//! An atom line holds an element token, three Cartesian coordinates, and
-//! optionally further whitespace-separated columns, as extended XYZ writes
-//! them. The token is an element symbol in any letter case or an atomic
-//! number.
+//! XYZ atom lines: an element token (a symbol in any letter case, or an
+//! atomic number), three Cartesian coordinates, and optionally further
+//! columns, as extended XYZ writes them.
 
+use super::frame::AtomLineFault;
 use crate::math::Point3;
 use crate::molecule::Element;
 
@@ -46,19 +43,8 @@ impl<'a> AtomLine<'a> {
     }
 }
 
-/// Why a line is not an atom line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AtomLineError<'a> {
-    /// The line lacks an element or one of three coordinates.
-    MissingField,
-    /// The coordinate is not a number.
-    NotNumber(&'a str),
-    /// The coordinate is a number that is not finite.
-    NotFinite(&'a str),
-}
-
 /// Splits `text` into an atom line at Unicode whitespace.
-pub(crate) fn parse_atom_line(text: &str) -> Result<AtomLine<'_>, AtomLineError<'_>> {
+pub(crate) fn parse_atom_line(text: &str) -> Result<AtomLine<'_>, AtomLineFault> {
     let mut rest = text.trim_start();
     let mut field = || {
         let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
@@ -67,7 +53,7 @@ pub(crate) fn parse_atom_line(text: &str) -> Result<AtomLine<'_>, AtomLineError<
         (!value.is_empty()).then_some(value)
     };
     let (Some(element), Some(x), Some(y), Some(z)) = (field(), field(), field(), field()) else {
-        return Err(AtomLineError::MissingField);
+        return Err(AtomLineFault::MissingField);
     };
     let position = Point3::new(coordinate(x)?, coordinate(y)?, coordinate(z)?);
     let extra = rest.trim_end();
@@ -79,14 +65,11 @@ pub(crate) fn parse_atom_line(text: &str) -> Result<AtomLine<'_>, AtomLineError<
 }
 
 /// The finite number `value` holds.
-fn coordinate(value: &str) -> Result<f64, AtomLineError<'_>> {
-    let number = value
-        .parse::<f64>()
-        .map_err(|_| AtomLineError::NotNumber(value))?;
-    if number.is_finite() {
-        Ok(number)
-    } else {
-        Err(AtomLineError::NotFinite(value))
+fn coordinate(value: &str) -> Result<f64, AtomLineFault> {
+    match value.parse::<f64>() {
+        Ok(number) if number.is_finite() => Ok(number),
+        Ok(_) => Err(AtomLineFault::NotFinite(value.to_owned())),
+        Err(_) => Err(AtomLineFault::NotNumber(value.to_owned())),
     }
 }
 

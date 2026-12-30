@@ -9,6 +9,7 @@ use crate::io::write_policy::{check_geometry_state, Carries, StatePolicies, MOLF
 use crate::io::MolfileVersion;
 
 mod record;
+mod stereo;
 mod v2000;
 mod v3000;
 
@@ -84,10 +85,9 @@ impl MolfileWriteOptions {
         self
     }
 
-    /// A structure's per-atom and own properties and the
-    /// properties and columns of a geometry's set, which a Molfile cannot
-    /// carry; by
-    /// default a structure with any fails to write.
+    /// A structure's per-atom and own properties and the properties and
+    /// columns of a geometry's set, which a Molfile cannot carry; by default
+    /// a structure with any fails to write.
     pub const fn properties(&self) -> UnrepresentablePolicy {
         self.properties
     }
@@ -116,10 +116,9 @@ impl MolfileWriteOptions {
 ///
 /// Convert from `&Topology` or `&Structure`, or build one with
 /// [`Self::topology`] or [`Self::structure`], which accepts any borrowed
-/// structure view. Specified stereo
-/// requires coordinates. The writer never invents stereo assertions from an
-/// unasserted drawing and never hides a conflict between coordinates and
-/// assertions.
+/// structure view. Specified stereo requires coordinates. The writer never
+/// invents stereo from an unasserted drawing and never hides a conflict
+/// between coordinates and assertions.
 ///
 /// ```
 /// use kekule::molfile::{self, MolfileSource};
@@ -179,10 +178,7 @@ impl<'a> From<&'a Structure> for MolfileSource<'a> {
     }
 }
 
-/// Writes one CTAB and reports what it leaves out. V2000 rounds
-/// coordinates to four decimal places in angstroms; V3000 keeps round-trip
-/// decimal text. Stereo is projected against the coordinates emitted by the
-/// chosen version.
+/// See [`crate::molfile::write`].
 pub(crate) fn write_molfile<'a>(
     source: impl Into<MolfileSource<'a>>,
     options: MolfileWriteOptions,

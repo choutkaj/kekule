@@ -3826,7 +3826,7 @@ pub(super) fn standard_atomic_weight(element: Element) -> Option<f64> {
     STANDARD_ATOMIC_WEIGHTS[usize::from(element.atomic_number())]
 }
 
-pub(super) fn most_abundant_isotope(element: Element) -> Option<u16> {
+pub(crate) fn most_abundant_isotope(element: Element) -> Option<u16> {
     MOST_ABUNDANT_ISOTOPES[usize::from(element.atomic_number())]
 }
 

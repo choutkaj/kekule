@@ -7,7 +7,7 @@ use crate::math::Point3;
 
 use super::document::{
     MolfileAtom, MolfileBond, MolfileBondOrder, MolfileBondStereo, MolfileCtab, MolfileLines,
-    MolfileRadical, MolfileUnsupported, MolfileUnsupportedContent,
+    MolfileRadical, MolfileUnsupported, MolfileUnsupportedContent, MolfileVersion,
 };
 use crate::diagnostics::FormatError;
 
@@ -88,7 +88,7 @@ pub(super) fn parse_v2000_ctab(
     Ok((ctab, end))
 }
 
-pub(super) fn parse_counts_line(line: &str) -> Option<(usize, usize)> {
+fn parse_counts_line(line: &str) -> Option<(usize, usize)> {
     if !line.is_ascii() {
         return None;
     }
@@ -448,63 +448,11 @@ fn parse_v2000_bond(
             ),
         ));
     }
-    let order = match order_code {
-        0 => MolfileBondOrder::Zero,
-        1 => MolfileBondOrder::Single,
-        2 => MolfileBondOrder::Double,
-        3 => MolfileBondOrder::Triple,
-        4 => MolfileBondOrder::Aromatic,
-        9 => MolfileBondOrder::Dative,
-        5..=8 | 10 => {
-            return Err(lines.error(
-                index,
-                DiagnosticKind::Unsupported,
-                format!(
-                    "The bond order code {order_code} of bond {} is not supported.",
-                    bond_index + 1
-                ),
-            ))
-        }
-        _ => {
-            return Err(lines.error(
-                index,
-                DiagnosticKind::InvalidValue,
-                format!(
-                    "The bond order code {order_code} of bond {} is not valid.",
-                    bond_index + 1
-                ),
-            ))
-        }
-    };
-    let stereo = match (order, stereo_code) {
-        (_, 0) => None,
-        (MolfileBondOrder::Single | MolfileBondOrder::Aromatic, 1) => Some(MolfileBondStereo::Up),
-        (MolfileBondOrder::Single | MolfileBondOrder::Aromatic, 4) => {
-            Some(MolfileBondStereo::Either)
-        }
-        (MolfileBondOrder::Single | MolfileBondOrder::Aromatic, 6) => Some(MolfileBondStereo::Down),
-        (MolfileBondOrder::Aromatic, _) => {
-            return Err(lines.error(
-                index,
-                DiagnosticKind::Unsupported,
-                format!(
-                    "The stereo code {stereo_code} of aromatic bond {} is not supported.",
-                    bond_index + 1
-                ),
-            ))
-        }
-        (MolfileBondOrder::Double, 3) => Some(MolfileBondStereo::Either),
-        _ => {
-            return Err(lines.error(
-                index,
-                DiagnosticKind::InvalidValue,
-                format!(
-                    "The stereo code {stereo_code} of bond {} does not apply to its bond order.",
-                    bond_index + 1
-                ),
-            ))
-        }
-    };
+    let error = |(kind, message)| lines.error(index, kind, message);
+    let order = MolfileBondOrder::from_code(order_code, bond_index + 1).map_err(error)?;
+    let stereo =
+        MolfileBondStereo::from_code(MolfileVersion::V2000, order, stereo_code, bond_index + 1)
+            .map_err(error)?;
     Ok(MolfileBond {
         atoms,
         order,

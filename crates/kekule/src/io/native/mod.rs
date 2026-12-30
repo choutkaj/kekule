@@ -38,6 +38,30 @@ pub(crate) const NATIVE_MAGIC: [u8; 8] = [0x8B, b'K', b'E', b'K', 0x0D, 0x0A, 0x
 /// The magic of the pre-release native format, which is no longer read.
 const PRE_RELEASE_MAGIC: [u8; 8] = [0x89, b'K', b'E', b'K', 0x0D, 0x0A, 0x1A, 0x0A];
 
+/// The parse error for `magic`, the first eight bytes of an input, at
+/// `offset`, unless they are [`NATIVE_MAGIC`].
+fn check_magic(magic: [u8; 8], offset: u64) -> Result<(), FormatError> {
+    if magic == NATIVE_MAGIC {
+        return Ok(());
+    }
+    let (kind, message, detail) = if magic == PRE_RELEASE_MAGIC {
+        (
+            DiagnosticKind::Unsupported,
+            "The input is in an early pre-release Kekule format that is no longer read.",
+            NativeReadErrorKind::PreRelease,
+        )
+    } else {
+        (
+            DiagnosticKind::Syntax,
+            "The input does not start with the native format's magic bytes.",
+            NativeReadErrorKind::Magic,
+        )
+    };
+    Err(FormatError::parse(Format::Native, kind, message)
+        .at_byte(offset)
+        .with_format_detail(detail))
+}
+
 /// The native format version this crate writes, and the newest it reads.
 ///
 /// New data is a new chunk, field, or code and keeps the version; only a
@@ -352,29 +376,8 @@ impl Default for NativeReadOptions {
     }
 }
 
-fn nonzero_option(name: &str, value: usize) -> Result<(), FormatError> {
-    if value == 0 {
-        return Err(FormatError::parse(
-            Format::Native,
-            DiagnosticKind::Limit,
-            format!(
-                "The {} is 0. Set a positive limit.",
-                match name {
-                    "max_input_bytes" => "input size limit",
-                    "max_atoms" => "atom limit",
-                    "max_bonds" => "bond limit",
-                    "max_items" => "item limit",
-                    "max_string_bytes" => "string size limit",
-                    _ => "limit",
-                }
-            ),
-        ));
-    }
-    Ok(())
-}
-
 macro_rules! native_limit {
-    ($(#[$meta:meta])* $field:ident, $setter:ident) => {
+    ($(#[$meta:meta])* $field:ident, $setter:ident, $name:literal) => {
         $(#[$meta])*
         pub const fn $field(&self) -> usize {
             self.$field
@@ -386,7 +389,13 @@ macro_rules! native_limit {
         ///
         /// [`DiagnosticKind::Limit`] when the bound is zero.
         pub fn $setter(mut self, $field: usize) -> Result<Self, FormatError> {
-            nonzero_option(stringify!($field), $field)?;
+            if $field == 0 {
+                return Err(FormatError::parse(
+                    Format::Native,
+                    DiagnosticKind::Limit,
+                    concat!("The ", $name, " is 0. Set a positive limit."),
+                ));
+            }
             self.$field = $field;
             Ok(self)
         }
@@ -397,17 +406,20 @@ impl NativeReadOptions {
     native_limit!(
         /// Maximum bytes read, trailer included; 64 GiB by default.
         max_input_bytes,
-        with_max_input_bytes
+        with_max_input_bytes,
+        "input size limit"
     );
     native_limit!(
         /// Maximum atoms of one topology; 100,000,000 by default.
         max_atoms,
-        with_max_atoms
+        with_max_atoms,
+        "atom limit"
     );
     native_limit!(
         /// Maximum bonds of one topology; 200,000,000 by default.
         max_bonds,
-        with_max_bonds
+        with_max_bonds,
+        "bond limit"
     );
     native_limit!(
         /// Maximum geometries of a structure set, including geometries a
@@ -417,12 +429,14 @@ impl NativeReadOptions {
         /// bound: property columns and owner values, and hierarchy chains
         /// and residues. 100,000,000 by default.
         max_items,
-        with_max_items
+        with_max_items,
+        "item limit"
     );
     native_limit!(
         /// Maximum bytes of one stored string; 1 MiB by default.
         max_string_bytes,
-        with_max_string_bytes
+        with_max_string_bytes,
+        "string size limit"
     );
 }
 

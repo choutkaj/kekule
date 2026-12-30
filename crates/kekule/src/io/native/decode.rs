@@ -18,8 +18,8 @@ use super::chunks::{self, Tag, GEOM, KEND, KNOWN, MAX_BLOCK_BYTES, PROV, SSET, T
 use super::encode::ABSENT_STRING;
 use super::restore::{self, ChainParts, ResidueParts, TopologyParts};
 use super::{
-    NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions, NATIVE_FORMAT_OLDEST,
-    NATIVE_FORMAT_VERSION, NATIVE_MAGIC, PRE_RELEASE_MAGIC,
+    check_magic, NativeKind, NativeObject, NativeReadErrorKind, NativeReadOptions,
+    NATIVE_FORMAT_OLDEST, NATIVE_FORMAT_VERSION,
 };
 use crate::crc32::Crc32;
 use crate::diagnostics::{DiagnosticKind, Format, FormatError, LimitExceeded, Resource};
@@ -414,6 +414,19 @@ impl<R: Read> Decoder<'_, R> {
         }
     }
 
+    /// The value `read` reads after a set `what` tag, or `None`.
+    fn optional<T>(
+        &mut self,
+        what: &str,
+        read: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<Option<T>> {
+        if self.tag(what)? {
+            read(self).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     /// A count checked against `limit` before anything is reserved for it.
     fn count(&mut self, limit: usize, resource: Resource) -> Result<usize> {
         let count = self.u32()? as usize;
@@ -627,22 +640,7 @@ impl<R: Read> Decoder<'_, R> {
 
     fn header(&mut self) -> Result<NativeKind> {
         let magic = self.raw_array::<8>()?;
-        if magic == PRE_RELEASE_MAGIC {
-            return Err(self
-                .error(
-                    DiagnosticKind::Unsupported,
-                    "The input is in an early pre-release Kekule format that is no longer read.",
-                )
-                .with_format_detail(NativeReadErrorKind::PreRelease));
-        }
-        if magic != NATIVE_MAGIC {
-            return Err(self
-                .error(
-                    DiagnosticKind::Syntax,
-                    "The input does not start with the native format's magic bytes.",
-                )
-                .with_format_detail(NativeReadErrorKind::Magic));
-        }
+        check_magic(magic, self.offset)?;
         let version = u32::from_le_bytes(self.raw_array()?);
         if version == 0 {
             return Err(
@@ -1205,9 +1203,10 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn cell(&mut self) -> Result<Option<PeriodicCell>> {
-        if !self.tag("cell")? {
-            return Ok(None);
-        }
+        self.optional("cell", Self::cell_fields)
+    }
+
+    fn cell_fields(&mut self) -> Result<PeriodicCell> {
         let vectors = self.vectors(3)?;
         let axes = self.u8()?;
         if axes & !0b111 != 0 {
@@ -1217,7 +1216,6 @@ impl<R: Read> Decoder<'_, R> {
         let origin = self.points(1)?[0];
         PeriodicCell::new(vectors, [axes & 1 != 0, axes & 2 != 0, axes & 4 != 0])
             .and_then(|cell| cell.with_origin(origin))
-            .map(Some)
             .map_err(|error| {
                 self.invalid("The stored periodic cell is not valid.")
                     .with_source(error)
@@ -1225,11 +1223,10 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn scalars(&mut self, count: usize) -> Result<Option<Vec<Option<f64>>>> {
-        if !self.tag("site values")? {
-            return Ok(None);
-        }
-        let present = self.bits(count)?;
-        self.fixed_cells(&present, f64::from_le_bytes).map(Some)
+        self.optional("site values", |decoder| {
+            let present = decoder.bits(count)?;
+            decoder.fixed_cells(&present, f64::from_le_bytes)
+        })
     }
 
     fn geometry_properties(&mut self, atoms: usize) -> Result<GeometryProperties> {
@@ -1266,28 +1263,16 @@ impl<R: Read> Decoder<'_, R> {
         let occupancies = self.scalars(atoms)?;
         let b_factors = self.scalars(atoms)?;
         let properties = self.geometry_properties(atoms)?;
-        let velocities = if self.tag("velocities")? {
-            let values = self.vectors(atoms)?;
-            Some(Velocities::new(values).map_err(|error| self.structure_error(error))?)
-        } else {
-            None
-        };
-        let forces = if self.tag("forces")? {
-            let values = self.vectors(atoms)?;
-            Some(Forces::new(values).map_err(|error| self.structure_error(error))?)
-        } else {
-            None
-        };
-        let time = if self.tag("time")? {
-            Some(Time::from_ps(self.f64()?))
-        } else {
-            None
-        };
-        let step = if self.tag("step")? {
-            Some(self.u64()?)
-        } else {
-            None
-        };
+        let velocities = self.optional("velocities", |decoder| {
+            let values = decoder.vectors(atoms)?;
+            Velocities::new(values).map_err(|error| decoder.structure_error(error))
+        })?;
+        let forces = self.optional("forces", |decoder| {
+            let values = decoder.vectors(atoms)?;
+            Forces::new(values).map_err(|error| decoder.structure_error(error))
+        })?;
+        let time = self.optional("time", Self::f64)?.map(Time::from_ps);
+        let step = self.optional("step", Self::u64)?;
         let mut geometry = Geometry::new(positions);
         geometry.set_cell(cell);
         geometry

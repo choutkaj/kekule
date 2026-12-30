@@ -56,8 +56,9 @@ pub fn structure_set<'a>(
     crate::io::sdf_structure_set(records)
 }
 
-/// Streams the records of an SDF input from `reader`, each bounded by
-/// `options`.
+/// Streams the records of an SDF input from `reader`, each bounded by the
+/// record limits of `options`; [`SdfParseOptions::max_input_bytes`] does not
+/// apply.
 ///
 /// Each item is one record or the failure of one record; reading resumes at
 /// the next `$$$$` delimiter after a malformed, oversized, or non-UTF-8

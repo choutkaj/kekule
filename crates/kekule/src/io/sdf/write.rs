@@ -59,24 +59,24 @@ const SDF_CARRIES: Carries = Carries {
 
 /// One SDF record: a structure view with an optional title and data fields.
 ///
-/// Convert from `&Structure`, a [`StructureView`] such as a geometry of a
-/// structure set, or `&SdfRecordInterpretation` (which keeps its title and
-/// data fields); `sdf::write(&set, options)` writes a record per geometry.
-/// The geometry's own properties follow its data fields, a field per value
+/// Convert from `&Structure` or `&SdfRecordInterpretation`, which keeps its
+/// title and data fields, or build one with [`Self::structure`] or, for a
+/// view such as a geometry of a structure set, [`Self::view`];
+/// `sdf::write(&set, options)` writes a record per geometry.
+///
+/// The geometry's own properties follow the data fields, a field per value
 /// named by its key: an integer or a boolean (`true`, `false`) as text, a
-/// real in the shortest decimal text that reads back to the same value, with
-/// a `<key>.unit` field naming a unit other than dimensionless, and a string
-/// as it is. A geometry's time and MD step, and the velocities, forces,
-/// occupancies, and B factors of a geometry or structure, fail to write
-/// unless [`MolfileWriteOptions::geometry_metadata`] omits them; per-atom
-/// properties, and a value SDF cannot carry (an empty string, a
-/// string padded with spaces, or one SDF cannot frame, or a real with a unit
-/// whose key leaves no room for `.unit` in a property key), fail unless
-/// [`MolfileWriteOptions::properties`] omits them. A value named like
-/// another field of the record, or like the `<key>.unit` field of a real
-/// value, fails with `Inconsistent`. SDF carries no types: a text value that
-/// reads as a number or a boolean reads back as one, and a text value `NaN`,
-/// `N/A`, or `NA` among numbers reads back as missing.
+/// real in the shortest decimal text that reads back to it, with a
+/// `<key>.unit` field naming any unit but dimensionless, and a string as it
+/// is. A geometry's time and MD step, and the velocities, forces,
+/// occupancies, and B factors of a geometry or structure, fail unless
+/// [`MolfileWriteOptions::geometry_metadata`] omits them. Per-atom
+/// properties and a value SDF cannot carry (an empty or space-padded string,
+/// one SDF cannot frame, or a real with a unit whose key leaves no room for
+/// `.unit`) fail unless [`MolfileWriteOptions::properties`] omits them. A
+/// value named like another field of the record, or like the `<key>.unit`
+/// field of a real value, fails with `Inconsistent`. Text that reads as a
+/// number or a boolean reads back as one.
 #[derive(Debug, Clone, Copy)]
 pub struct SdfRecordSource<'a> {
     structure: StructureView<'a>,
@@ -188,7 +188,7 @@ impl<'a> From<&'a SdfRecordInterpretation> for SdfRecordSource<'a> {
     }
 }
 
-/// Writes records to a string. See [`write_sdf_to`].
+/// See [`crate::sdf::write`].
 pub(crate) fn write_sdf<'a>(
     records: impl SdfWriteInput<'a>,
     options: SdfWriteOptions,
@@ -199,9 +199,7 @@ pub(crate) fn write_sdf<'a>(
     Ok((text, report))
 }
 
-/// Writes independent records in input order and reports what they leave
-/// out. A structure set writes one record per geometry (`sdf::write(&set,
-/// options)`).
+/// See [`crate::sdf::write_to`].
 pub(crate) fn write_sdf_to<'a>(
     writer: &mut impl Write,
     records: impl SdfWriteInput<'a>,

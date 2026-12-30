@@ -1,3 +1,5 @@
+//! Source stereo marks (directional bonds, wedges, crossed and drawn double
+//! bonds) decoded into stereo elements.
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::algorithms::{
@@ -8,16 +10,14 @@ use crate::algorithms::{
 use crate::math::{Point3, Vector3};
 use crate::molecule::*;
 use crate::molecule::{RingMembership, StereoValidationError};
-use crate::topology::{Topology, TopologyEditor};
+use crate::topology::TopologyEditor;
 
 use super::normalization::{
     NormalizationReport, NormalizationWarning, SourceStereoNormalizationError,
     SourceStereoNormalizationIssue, UnrepresentableStereoReason,
 };
-use crate::diagnostics::FormatError;
-use crate::io::write_policy::MOLFILE_WRITE;
 
-/// One detached source-format bond stereo assertion awaiting interpretation.
+/// A stereo mark a source states on a bond, drawn from `from`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SourceStereoBondMark {
     pub(crate) bond: BondIndex,
@@ -25,14 +25,7 @@ pub(crate) struct SourceStereoBondMark {
     pub(crate) kind: SourceStereoBondMarkKind,
 }
 
-/// A format-local Molfile bond mark and the endpoint that must be emitted first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct MolfileStereoBondProjection {
-    pub(crate) from: AtomIndex,
-    pub(crate) kind: SourceStereoBondMarkKind,
-}
-
-/// Source-format bond stereo syntax interpreted before molecule publication.
+/// The kind of a source bond stereo mark.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum SourceStereoBondMarkKind {
     DirectionalUp,
@@ -41,16 +34,13 @@ pub(crate) enum SourceStereoBondMarkKind {
     WedgeDown,
     WedgeEither,
     DoubleBondEither,
-    /// Molfile double-bond configuration is carried by its drawing coordinates.
+    /// A Molfile double bond, whose configuration its coordinates give.
     MolfileDoubleBondGeometry,
 }
 
-/// Canonicalize source-declared stereo using represented state only.
-///
-/// This kernel is deliberately separate from coordinate perception. It reads
-/// coordinates only when a source wedge/hash mark needs its format-local
-/// drawing geometry decoded, including Molfile double bonds whose configuration
-/// is defined by the atom coordinates. It does not run general coordinate perception.
+/// Decodes `source_marks` into stereo elements of `molecule` from its
+/// represented state alone. Coordinates are read only to decode wedges and
+/// Molfile double bonds; no coordinate perception runs.
 pub(crate) fn normalize_source_stereo(
     molecule: &mut TopologyEditor,
     geometry: Option<&dyn AtomPositionSource>,
@@ -145,13 +135,12 @@ pub(crate) fn normalize_source_stereo(
 
 /// Whether interpretation keeps a decoded or asserted source stereo element.
 /// `e_z_double_bonds` names the double bonds and odd cumulenes' middle bonds
-/// that can have E/Z: those
+/// that can have E/Z, as
 /// [`locally_eligible_double_bonds`](crate::algorithms::locally_eligible_double_bonds)
-/// gives, so neither an aromatic bond nor one whose endpoint bears two
-/// identical terminal ligands. No conformation's coordinates specify a
-/// configuration elsewhere, so one decoded or asserted there is no
-/// assertion. An unknown configuration is kept anywhere. `None`, for a graph
-/// those bonds cannot be found in, keeps every element.
+/// gives them: not aromatic, and no endpoint with two identical terminal
+/// ligands. Coordinates specify no configuration elsewhere, so a specified
+/// one there is dropped; an unknown one is kept anywhere. `None`, for a
+/// graph whose such bonds cannot be found, keeps every element.
 pub(crate) fn keeps_source_stereo(
     element: &StereoElement,
     e_z_double_bonds: Option<&BTreeSet<BondIndex>>,
@@ -247,247 +236,6 @@ pub(crate) fn remove_nonstereogenic_source_stereo(
     removed
 }
 
-/// Project canonical stereo elements into format-local Molfile bond marks.
-///
-/// The marks are detached writer state and are never stored back on the
-/// canonical molecule. Candidate projections are verified by decoding them
-/// with the same source-stereo kernel used during interpretation, and keeping
-/// what interpretation keeps (see [`keeps_source_stereo`]).
-pub(crate) fn project_molfile_stereo_bond_marks(
-    molecule: &Topology,
-    geometry: Option<&dyn AtomPositionSource>,
-    coordinate_double_bonds: Option<&BTreeSet<BondIndex>>,
-) -> Result<BTreeMap<BondIndex, MolfileStereoBondProjection>, FormatError> {
-    let keeps = |element: &StereoElement| keeps_source_stereo(element, coordinate_double_bonds);
-    if molecule.stereo_elements().next().is_none() && geometry.is_none() {
-        return Ok(BTreeMap::new());
-    }
-    let mut projected = BTreeMap::new();
-    let mut added_unknown = BTreeSet::new();
-    let mut staged = molecule.edit();
-    // Source decoding only appends stereo elements. Reuse the graph draft,
-    // clearing stereo before each independent projection attempt.
-    let decode_with = |staged: &mut TopologyEditor,
-                       geometry: Option<&dyn AtomPositionSource>,
-                       marks: &[SourceStereoBondMark]| {
-        staged.graph_mut().clear_stereo();
-        normalize_source_stereo(staged, geometry, marks)
-    };
-    let decode = |staged: &mut TopologyEditor, marks: &[SourceStereoBondMark]| {
-        decode_with(staged, geometry, marks)
-    };
-    // A reader that drops z sees a 3D file as a drawing: the xy projection
-    // and its wedges must give the same configuration as the coordinates.
-    let drawing = geometry.map(XyProjection);
-    let drawing = drawing
-        .as_ref()
-        .map(|drawing| drawing as &dyn AtomPositionSource);
-    let decodes_to = |staged: &mut TopologyEditor,
-                      geometry: Option<&dyn AtomPositionSource>,
-                      marks: &[SourceStereoBondMark],
-                      target: &StereoElement| {
-        let Ok(report) = decode_with(staged, geometry, marks) else {
-            return false;
-        };
-        report.warnings.is_empty()
-            && report.created_stereo_elements.len() == 1
-            && staged
-                .stereo_element(report.created_stereo_elements[0])
-                .is_some_and(|decoded| decoded.kind == target.kind)
-    };
-    if geometry.is_some() {
-        let marks = molfile_double_bond_geometry_marks(staged.graph(), &[]);
-        decode(&mut staged, &marks).map_err(|error| {
-            MOLFILE_WRITE
-                .unsupported("The stereo cannot be read back from the written coordinates.")
-                .with_source(error)
-        })?;
-        for (_, element) in staged
-            .stereo_elements()
-            .filter(|(_, element)| keeps(element))
-        {
-            if let StereoElementKind::DoubleBond(stereo) = &element.kind {
-                if !has_double_bond_stereo(molecule.graph(), stereo.bond) {
-                    // Drawing a nondegenerate alkene specifies E/Z in Molfile.
-                    // Preserve an unasserted input as explicitly unknown instead.
-                    projected.insert(
-                        stereo.bond,
-                        MolfileStereoBondProjection {
-                            from: bond_start(molecule, stereo.bond)?,
-                            kind: SourceStereoBondMarkKind::DoubleBondEither,
-                        },
-                    );
-                    added_unknown.insert(stereo.bond);
-                }
-            }
-        }
-    }
-    for (element, target) in molecule.stereo_elements() {
-        if target.is_specified() && geometry.is_none() {
-            return Err(MOLFILE_WRITE.unsupported(
-                "The molecule has specified stereo and no coordinates. Molfile stereo needs coordinates.",
-            ));
-        }
-        if !keeps(target) {
-            let StereoElementKind::DoubleBond(stereo) = &target.kind else {
-                unreachable!("only double-bond stereo is conformation-dependent");
-            };
-            return Err(MOLFILE_WRITE.unsupported(format!(
-                "Cannot encode the specified stereo of {}. The bond is aromatic, or an endpoint has identical terminal ligands.",
-                stereo.bond
-            )));
-        }
-        let candidates = molfile_projection_candidates(molecule.graph(), target)?;
-        // Prefer a mark that also reads right as a drawing; else, when the
-        // projection cannot carry the configuration, one that points the
-        // way its atom lies in z; else any mark the coordinates confirm.
-        let mut selected = None;
-        let mut toward_z = None;
-        let mut confirmed = None;
-        for (bond, projection) in candidates {
-            if projected.contains_key(&bond) {
-                continue;
-            }
-            let source_marks = [SourceStereoBondMark {
-                bond,
-                from: projection.from,
-                kind: projection.kind,
-            }];
-            if !decodes_to(&mut staged, geometry, &source_marks, target) {
-                continue;
-            }
-            if decodes_to(&mut staged, drawing, &source_marks, target) {
-                selected = Some((bond, projection));
-                break;
-            }
-            if toward_z.is_none()
-                && geometry.is_some_and(|geometry| {
-                    wedge_points_along_z(molecule, geometry, bond, &projection)
-                })
-            {
-                toward_z = Some((bond, projection));
-            }
-            confirmed.get_or_insert((bond, projection));
-        }
-        let selected = selected.or(toward_z).or(confirmed);
-        let Some((bond, projection)) = selected else {
-            if geometry.is_some_and(|geometry| {
-                crate::algorithms::coordinates_contradict(molecule, geometry, &target.kind)
-            }) {
-                let focus = match &target.kind {
-                    StereoElementKind::Tetrahedral(stereo) => {
-                        format!("tetrahedral stereo at {}", stereo.center)
-                    }
-                    StereoElementKind::DoubleBond(stereo) => {
-                        format!("double-bond stereo at {}", stereo.bond)
-                    }
-                    StereoElementKind::Axis(stereo) => {
-                        format!("axial stereo at {}", stereo.axis)
-                    }
-                    StereoElementKind::Allene(stereo) => {
-                        format!("allene stereo at {}", stereo.center)
-                    }
-                };
-                return Err(MOLFILE_WRITE.unsupported(format!(
-                    "The specified {focus} contradicts the written coordinates."
-                )));
-            }
-            if matches!(&target.kind, StereoElementKind::DoubleBond(stereo) if stereo.orientation.is_some())
-            {
-                return Err(MOLFILE_WRITE.unsupported("The specified double-bond stereo does not match the written coordinates, or its geometry is degenerate."));
-            }
-            if matches!(&target.kind, StereoElementKind::Allene(stereo) if stereo.orientation.is_some())
-            {
-                return Err(MOLFILE_WRITE.unsupported("No wedge at the ends of the allene sets its specified stereo in the written coordinates, or its geometry is degenerate."));
-            }
-            return Err(MOLFILE_WRITE.unsupported(format!("Molfile cannot encode {element}.")));
-        };
-        projected.insert(bond, projection);
-    }
-    let mut source_marks = projected
-        .iter()
-        .map(|(bond, projection)| SourceStereoBondMark {
-            bond: *bond,
-            from: projection.from,
-            kind: projection.kind,
-        })
-        .collect::<Vec<_>>();
-    source_marks.extend(molfile_double_bond_geometry_marks(
-        staged.graph(),
-        &source_marks,
-    ));
-    let report = decode(&mut staged, &source_marks).map_err(|error| {
-        MOLFILE_WRITE
-            .unsupported("The Molfile stereo marks do not reproduce the stereo.")
-            .with_source(error)
-    })?;
-    let decoded = staged
-        .stereo_elements()
-        .map(|(_, element)| element)
-        .filter(|element| keeps(element))
-        .collect::<Vec<_>>();
-    if !report.warnings.is_empty()
-        || decoded.len() != molecule.stereo_elements().count() + added_unknown.len()
-        || molecule.stereo_elements().any(|(_, expected)|
-            !decoded.iter().any(|actual| actual.kind == expected.kind))
-        || added_unknown.iter().any(|bond| !decoded.iter().any(|actual|
-            matches!(&actual.kind, StereoElementKind::DoubleBond(stereo) if stereo.bond == *bond && stereo.orientation.is_none())))
-    {
-        return Err(MOLFILE_WRITE.unsupported("Molfile bond marks cannot keep all stereo of the molecule together."));
-    }
-    Ok(projected)
-}
-
-/// The first atom of `bond`, from which a mark on the whole bond is written.
-fn bond_start(molecule: &Topology, bond: BondIndex) -> Result<AtomIndex, FormatError> {
-    Ok(molecule
-        .require_bond(bond)
-        .map_err(|error| {
-            MOLFILE_WRITE
-                .invalid_structure("The molecule is inconsistent.")
-                .with_source(error)
-        })?
-        .a())
-}
-
-/// Coordinates seen as a drawing: the xy projection, z dropped.
-struct XyProjection<'a>(&'a dyn AtomPositionSource);
-
-impl AtomPositionSource for XyProjection<'_> {
-    fn position_value(&self, atom: AtomIndex) -> Option<Point3> {
-        self.0
-            .position_value(atom)
-            .map(|point| Point3::new(point.x, point.y, 0.0))
-    }
-}
-
-/// Whether a wedge (toward the viewer) or hash (away) agrees with the z
-/// of the marked bond's far atom relative to the mark's narrow end.
-fn wedge_points_along_z(
-    molecule: &Topology,
-    geometry: &dyn AtomPositionSource,
-    bond: BondIndex,
-    projection: &MolfileStereoBondProjection,
-) -> bool {
-    let Some(far) = molecule
-        .bond(bond)
-        .map(|bond| bond.other_atom(projection.from))
-    else {
-        return false;
-    };
-    let (Some(narrow), Some(far)) = (
-        geometry.position_value(projection.from),
-        geometry.position_value(far),
-    ) else {
-        return false;
-    };
-    match projection.kind {
-        SourceStereoBondMarkKind::WedgeUp => far.z > narrow.z,
-        SourceStereoBondMarkKind::WedgeDown => far.z < narrow.z,
-        _ => false,
-    }
-}
-
 pub(crate) fn molfile_double_bond_geometry_marks<L: SlotLiveness>(
     molecule: &Graph<L>,
     existing: &[SourceStereoBondMark],
@@ -512,115 +260,6 @@ pub(crate) fn molfile_double_bond_geometry_marks<L: SlotLiveness>(
             kind: SourceStereoBondMarkKind::MolfileDoubleBondGeometry,
         })
         .collect()
-}
-
-fn molfile_projection_candidates<L: SlotLiveness>(
-    molecule: &Graph<L>,
-    element: &StereoElement,
-) -> Result<Vec<(BondIndex, MolfileStereoBondProjection)>, FormatError> {
-    match &element.kind {
-        StereoElementKind::Tetrahedral(stereo) => {
-            let kinds = match stereo.orientation {
-                Some(_) => vec![
-                    SourceStereoBondMarkKind::WedgeUp,
-                    SourceStereoBondMarkKind::WedgeDown,
-                ],
-                None => vec![SourceStereoBondMarkKind::WedgeEither],
-            };
-            Ok(molecule
-                .require_incident_bonds(stereo.center)
-                .map_err(|error| {
-                    MOLFILE_WRITE
-                        .invalid_structure("The molecule is inconsistent.")
-                        .with_source(error)
-                })?
-                .filter(|(_, bond)| bond.order == BondOrder::Single)
-                .flat_map(|(bond, _)| {
-                    kinds.iter().copied().map(move |kind| {
-                        (
-                            bond,
-                            MolfileStereoBondProjection {
-                                from: stereo.center,
-                                kind,
-                            },
-                        )
-                    })
-                })
-                .collect())
-        }
-        StereoElementKind::Axis(stereo) => {
-            if stereo.orientation.is_none() {
-                return Err(MOLFILE_WRITE
-                    .unsupported("Molfile cannot encode axis stereo of unknown configuration."));
-            }
-            let kinds = [
-                SourceStereoBondMarkKind::WedgeUp,
-                SourceStereoBondMarkKind::WedgeDown,
-            ];
-            let axis = molecule.require_bond(stereo.axis).map_err(|error| {
-                MOLFILE_WRITE
-                    .invalid_structure("The molecule is inconsistent.")
-                    .with_source(error)
-            })?;
-            Ok([axis.a(), axis.b()]
-                .into_iter()
-                .flat_map(|endpoint| {
-                    molecule
-                        .incident_bonds(endpoint)
-                        .into_iter()
-                        .flatten()
-                        .map(move |(bond, value)| (endpoint, bond, value))
-                })
-                .filter(|(_, bond, value)| *bond != stereo.axis && value.order == BondOrder::Single)
-                .flat_map(|(from, bond, _)| {
-                    kinds
-                        .iter()
-                        .copied()
-                        .map(move |kind| (bond, MolfileStereoBondProjection { from, kind }))
-                })
-                .collect())
-        }
-        StereoElementKind::Allene(stereo) => {
-            let kinds = match stereo.orientation {
-                Some(_) => vec![
-                    SourceStereoBondMarkKind::WedgeUp,
-                    SourceStereoBondMarkKind::WedgeDown,
-                ],
-                None => vec![SourceStereoBondMarkKind::WedgeEither],
-            };
-            let ends = molecule.allene_stereo_ends(stereo).ok_or_else(|| {
-                MOLFILE_WRITE.invalid_structure("The allene stereo names no allene.")
-            })?;
-            Ok(ends
-                .into_iter()
-                .flat_map(|end| {
-                    allene_end_substituents(molecule, end)
-                        .into_iter()
-                        .map(move |(bond, _)| (end.0, bond))
-                })
-                .flat_map(|(from, bond)| {
-                    kinds
-                        .iter()
-                        .copied()
-                        .map(move |kind| (bond, MolfileStereoBondProjection { from, kind }))
-                })
-                .collect())
-        }
-        StereoElementKind::DoubleBond(stereo) => {
-            let from = molecule
-                .bond(stereo.bond)
-                .ok_or_else(|| MOLFILE_WRITE.invalid_structure("The molecule is inconsistent."))?
-                .a();
-            let kind = match stereo.orientation {
-                Some(_) => SourceStereoBondMarkKind::MolfileDoubleBondGeometry,
-                None => SourceStereoBondMarkKind::DoubleBondEither,
-            };
-            Ok(vec![(
-                stereo.bond,
-                MolfileStereoBondProjection { from, kind },
-            )])
-        }
-    }
 }
 
 fn validate_source_stereo_marks<L: SlotLiveness>(
@@ -670,13 +309,7 @@ fn assemble_tetrahedral_wedges<L: SlotLiveness>(
 ) -> Vec<StereoElement> {
     let mut marks = Vec::<TetrahedralWedgeMark<'_>>::new();
     for mark in source_marks_in_bond_order(source_marks) {
-        if !matches!(
-            mark.kind,
-            SourceStereoBondMarkKind::WedgeUp
-                | SourceStereoBondMarkKind::WedgeDown
-                | SourceStereoBondMarkKind::WedgeEither
-        ) || used_marks.contains(&mark.bond)
-        {
+        if !is_wedge(mark.kind) || used_marks.contains(&mark.bond) {
             continue;
         }
         let Some(bond) = molecule.bond(mark.bond) else {
@@ -1015,7 +648,7 @@ fn four_coordinate_drawing_orientation(
 
 /// The single bonds from an allene's or cumulene's end to its substituents,
 /// with the substituents, for an end given with its chain neighbor.
-fn allene_end_substituents<L: SlotLiveness>(
+pub(crate) fn allene_end_substituents<L: SlotLiveness>(
     molecule: &Graph<L>,
     (end, inner): (AtomIndex, AtomIndex),
 ) -> Vec<(BondIndex, AtomIndex)> {
@@ -1050,14 +683,7 @@ fn assemble_allene_wedges<L: SlotLiveness>(
         let substituents = ends.map(|end| allene_end_substituents(molecule, end));
         let marks = source_marks_in_bond_order(source_marks)
             .into_iter()
-            .filter(|mark| {
-                matches!(
-                    mark.kind,
-                    SourceStereoBondMarkKind::WedgeUp
-                        | SourceStereoBondMarkKind::WedgeDown
-                        | SourceStereoBondMarkKind::WedgeEither
-                ) && !used_marks.contains(&mark.bond)
-            })
+            .filter(|mark| is_wedge(mark.kind) && !used_marks.contains(&mark.bond))
             .filter_map(|mark| {
                 ends.iter()
                     .zip(&substituents)
@@ -1212,14 +838,7 @@ fn assemble_atropisomeric_axes<L: SlotLiveness>(
 ) -> Vec<StereoElement> {
     let mut axis_elements = BTreeMap::<BondIndex, Vec<StereoElement>>::new();
     for mark in source_marks_in_bond_order(source_marks) {
-        if used_marks.contains(&mark.bond)
-            || !matches!(
-                mark.kind,
-                SourceStereoBondMarkKind::WedgeUp
-                    | SourceStereoBondMarkKind::WedgeDown
-                    | SourceStereoBondMarkKind::WedgeEither
-            )
-        {
+        if used_marks.contains(&mark.bond) || !is_wedge(mark.kind) {
             continue;
         }
 
@@ -1475,40 +1094,14 @@ fn assemble_directional_double_bonds<L: SlotLiveness>(
         {
             continue;
         }
-        let left_marks = directional_marks_for_endpoint(molecule, source_marks, left, bond_id);
-        let right_marks = directional_marks_for_endpoint(molecule, source_marks, right, bond_id);
-        if has_double_bond_stereo(molecule, bond_id) {
-            used_marks.extend(left_marks.iter().map(|mark| mark.bond));
-            used_marks.extend(right_marks.iter().map(|mark| mark.bond));
-            continue;
-        }
-        let Some(left_mark) =
-            select_directional_mark(molecule, left, right, bond_id, &left_marks, issues)
-        else {
-            continue;
-        };
-        let Some(right_mark) =
-            select_directional_mark(molecule, right, left, bond_id, &right_marks, issues)
-        else {
-            continue;
-        };
-        let orientation = if left_mark.direction == right_mark.direction {
-            DoubleBondOrientation::Together
-        } else {
-            DoubleBondOrientation::Opposite
-        };
-        used_marks.extend(left_marks.iter().map(|mark| mark.bond));
-        used_marks.extend(right_marks.iter().map(|mark| mark.bond));
-        assembled.push(StereoElement::new(StereoElementKind::DoubleBond(
-            DoubleBondStereo {
-                bond: bond_id,
-                left,
-                right,
-                left_carrier: StereoCarrier::Atom(left_mark.carrier),
-                right_carrier: StereoCarrier::Atom(right_mark.carrier),
-                orientation: Some(orientation),
-            },
-        )));
+        assembled.extend(pair_directional_marks(
+            molecule,
+            source_marks,
+            bond_id,
+            [(left, bond_id), (right, bond_id)],
+            issues,
+            used_marks,
+        ));
     }
     // Marks at the ends of an odd cumulene pair as they do across a double
     // bond: the chain is straight, so its ends' substituents lie in one
@@ -1520,42 +1113,59 @@ fn assemble_directional_double_bonds<L: SlotLiveness>(
         ) else {
             continue;
         };
-        let left_marks = directional_marks_for_endpoint(molecule, source_marks, left, left_bond);
-        let right_marks = directional_marks_for_endpoint(molecule, source_marks, right, right_bond);
-        if has_double_bond_stereo(molecule, middle) {
-            used_marks.extend(left_marks.iter().map(|mark| mark.bond));
-            used_marks.extend(right_marks.iter().map(|mark| mark.bond));
-            continue;
-        }
-        let Some(left_mark) =
-            select_directional_mark(molecule, left, right, left_bond, &left_marks, issues)
-        else {
-            continue;
-        };
-        let Some(right_mark) =
-            select_directional_mark(molecule, right, left, right_bond, &right_marks, issues)
-        else {
-            continue;
-        };
-        let orientation = if left_mark.direction == right_mark.direction {
-            DoubleBondOrientation::Together
-        } else {
-            DoubleBondOrientation::Opposite
-        };
-        used_marks.extend(left_marks.iter().map(|mark| mark.bond));
-        used_marks.extend(right_marks.iter().map(|mark| mark.bond));
-        assembled.push(StereoElement::new(StereoElementKind::DoubleBond(
-            DoubleBondStereo {
-                bond: middle,
-                left,
-                right,
-                left_carrier: StereoCarrier::Atom(left_mark.carrier),
-                right_carrier: StereoCarrier::Atom(right_mark.carrier),
-                orientation: Some(orientation),
-            },
-        )));
+        assembled.extend(pair_directional_marks(
+            molecule,
+            source_marks,
+            middle,
+            [(left, left_bond), (right, right_bond)],
+            issues,
+            used_marks,
+        ));
     }
     assembled
+}
+
+/// The configuration of `bond` that the directional marks at its two ends
+/// give, each end with the bond of the chain it belongs to. Marks where
+/// `bond` already has stereo are used up; ambiguous marks are issues.
+fn pair_directional_marks<L: SlotLiveness>(
+    molecule: &Graph<L>,
+    source_marks: &[SourceStereoBondMark],
+    bond: BondIndex,
+    [(left, left_focus), (right, right_focus)]: [(AtomIndex, BondIndex); 2],
+    issues: &mut Vec<SourceStereoNormalizationIssue>,
+    used_marks: &mut Vec<BondIndex>,
+) -> Option<StereoElement> {
+    let left_marks = directional_marks_for_endpoint(molecule, source_marks, left, left_focus);
+    let right_marks = directional_marks_for_endpoint(molecule, source_marks, right, right_focus);
+    let use_marks = |used_marks: &mut Vec<BondIndex>| {
+        used_marks.extend(left_marks.iter().map(|mark| mark.bond));
+        used_marks.extend(right_marks.iter().map(|mark| mark.bond));
+    };
+    if has_double_bond_stereo(molecule, bond) {
+        use_marks(used_marks);
+        return None;
+    }
+    let left_mark =
+        select_directional_mark(molecule, left, right, left_focus, &left_marks, issues)?;
+    let right_mark =
+        select_directional_mark(molecule, right, left, right_focus, &right_marks, issues)?;
+    let orientation = if left_mark.direction == right_mark.direction {
+        DoubleBondOrientation::Together
+    } else {
+        DoubleBondOrientation::Opposite
+    };
+    use_marks(used_marks);
+    Some(StereoElement::new(StereoElementKind::DoubleBond(
+        DoubleBondStereo {
+            bond,
+            left,
+            right,
+            left_carrier: StereoCarrier::Atom(left_mark.carrier),
+            right_carrier: StereoCarrier::Atom(right_mark.carrier),
+            orientation: Some(orientation),
+        },
+    )))
 }
 
 fn assemble_unknown_double_bonds<L: SlotLiveness>(
@@ -1980,24 +1590,28 @@ fn directional_marks_for_endpoint<L: SlotLiveness>(
     marks
 }
 
+/// The direction of a mark drawn from `from` as seen from `endpoint`.
 fn directional_mark_at_endpoint(
     kind: SourceStereoBondMarkKind,
     from: AtomIndex,
     endpoint: AtomIndex,
 ) -> SourceStereoBondMarkKind {
-    if from == endpoint {
-        kind
-    } else {
-        invert_directional_mark(kind)
-    }
-}
-
-fn invert_directional_mark(kind: SourceStereoBondMarkKind) -> SourceStereoBondMarkKind {
     match kind {
+        _ if from == endpoint => kind,
         SourceStereoBondMarkKind::DirectionalUp => SourceStereoBondMarkKind::DirectionalDown,
         SourceStereoBondMarkKind::DirectionalDown => SourceStereoBondMarkKind::DirectionalUp,
         _ => kind,
     }
+}
+
+/// Whether `kind` is a wedge, hash, or wavy mark.
+fn is_wedge(kind: SourceStereoBondMarkKind) -> bool {
+    matches!(
+        kind,
+        SourceStereoBondMarkKind::WedgeUp
+            | SourceStereoBondMarkKind::WedgeDown
+            | SourceStereoBondMarkKind::WedgeEither
+    )
 }
 
 fn source_marks_in_bond_order(source_marks: &[SourceStereoBondMark]) -> Vec<&SourceStereoBondMark> {

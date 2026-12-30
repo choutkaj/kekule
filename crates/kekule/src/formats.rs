@@ -5,8 +5,8 @@
 //!
 //! [`detect_structure_format`] names the [`StructureFormat`] of a file or
 //! of pasted text from its name and its first bytes, so a host picks the
-//! format module that reads it. Trajectory files are told apart by
-//! the `kekule-traj` crate.
+//! format module that reads it. The `kekule-traj` crate tells trajectory
+//! files apart.
 //!
 //! ```
 //! use kekule::formats::{detect_structure_format, StructureFormat};
@@ -20,8 +20,7 @@
 //!
 //! The [`mmcif`](crate::mmcif) and [`pdb`](crate::pdb) readers interpret atom
 //! sites, alternate locations, coordinate models, and connectivity through
-//! one pipeline, so they take the same options and return the same reports,
-//! and those live here, and only here:
+//! one pipeline, so they take the same options and return the same reports:
 //!
 //! - [`StructureInterpretOptions`] and [`StructureSetInterpretOptions`] select
 //!   a coordinate model ([`ModelSelection`]) or a set of them, and say how

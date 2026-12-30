@@ -1,8 +1,8 @@
-//! Borrowed semantic category access for interpretation. The public document
-//! retains scalar items and loops exactly as parsed; no coordinate table is copied.
+//! The items or loop of one category of a data block, borrowed as parsed.
 use super::{structure_error, MmcifBlock, MmcifEntry, MmcifItem, MmcifLoopTable, MmcifValue};
 use crate::diagnostics::{DiagnosticKind, FormatError};
 
+/// A category stated as single items, as one row, or as one loop.
 pub(crate) enum MmcifCategory<'a> {
     Scalars(Vec<MmcifItem<'a>>),
     Loop(MmcifLoopTable<'a>),
@@ -14,8 +14,9 @@ pub(super) fn in_category(tag: &str, category: &str) -> bool {
 }
 
 impl MmcifBlock {
-    /// Presence is independent of a particular required column. Malformed
-    /// structural data must reach validation, not disappear during block selection.
+    /// Whether an item or loop column of the block is in `category`, whatever
+    /// columns it has, so that malformed data reaches validation instead of
+    /// being skipped when blocks are selected.
     pub(crate) fn has_category(&self, category: &str) -> bool {
         self.entries().any(|entry| match entry {
             MmcifEntry::Item(item) => in_category(item.tag(), category),
@@ -23,6 +24,9 @@ impl MmcifBlock {
         })
     }
 
+    /// The category, or `None` when the block does not state it. A category
+    /// that shares a loop, spans several loops, or mixes items and a loop
+    /// fails.
     pub(crate) fn category(
         &self,
         category: &str,

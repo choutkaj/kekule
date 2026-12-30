@@ -9,7 +9,7 @@ use crate::math::Point3;
 use super::document::{
     MolfileAtom, MolfileAtomParity, MolfileBond, MolfileBondOrder, MolfileBondStereo, MolfileCtab,
     MolfileLines, MolfileRadical, MolfileStereoGroup, MolfileStereoGroupKind, MolfileUnsupported,
-    MolfileUnsupportedContent,
+    MolfileUnsupportedContent, MolfileVersion,
 };
 use crate::diagnostics::FormatError;
 
@@ -518,29 +518,9 @@ fn parse_v3000_bond(
             "The bond index is 0. Bond indices start at 1.",
         ));
     }
+    let error = |(kind, message)| lines.error(row.index, kind, message);
     let order_code = order.parse::<u8>().map_err(|_| syntax())?;
-    let order = match order_code {
-        0 => MolfileBondOrder::Zero,
-        1 => MolfileBondOrder::Single,
-        2 => MolfileBondOrder::Double,
-        3 => MolfileBondOrder::Triple,
-        4 => MolfileBondOrder::Aromatic,
-        9 => MolfileBondOrder::Dative,
-        5..=8 | 10 => {
-            return Err(lines.error(
-                row.index,
-                DiagnosticKind::Unsupported,
-                format!("The bond order code {order_code} of bond {serial} is not supported."),
-            ))
-        }
-        _ => {
-            return Err(lines.error(
-                row.index,
-                DiagnosticKind::InvalidValue,
-                format!("The bond order code {order_code} of bond {serial} is not valid."),
-            ))
-        }
-    };
+    let order = MolfileBondOrder::from_code(order_code, serial).map_err(error)?;
     let endpoint = |atom: &str| {
         let atom = atom.parse::<usize>().map_err(|_| syntax())?;
         atom_positions.get(&atom).copied().ok_or_else(|| {
@@ -581,35 +561,8 @@ fn parse_v3000_bond(
             continue;
         }
         let cfg = value.parse::<u8>().map_err(|_| syntax())?;
-        stereo = match (order, cfg) {
-            (_, 0) => None,
-            (MolfileBondOrder::Single | MolfileBondOrder::Aromatic, 1) => {
-                Some(MolfileBondStereo::Up)
-            }
-            (MolfileBondOrder::Single | MolfileBondOrder::Aromatic, 2) => {
-                Some(MolfileBondStereo::Either)
-            }
-            (MolfileBondOrder::Single | MolfileBondOrder::Aromatic, 3) => {
-                Some(MolfileBondStereo::Down)
-            }
-            (MolfileBondOrder::Aromatic, _) => {
-                return Err(lines.error(
-                    row.index,
-                    DiagnosticKind::Unsupported,
-                    format!("The CFG value {cfg} of aromatic bond {serial} is not supported."),
-                ))
-            }
-            (MolfileBondOrder::Double, 2) => Some(MolfileBondStereo::Either),
-            _ => {
-                return Err(lines.error(
-                    row.index,
-                    DiagnosticKind::InvalidValue,
-                    format!(
-                        "The CFG value {cfg} of bond {serial} does not apply to its bond order."
-                    ),
-                ))
-            }
-        };
+        stereo = MolfileBondStereo::from_code(MolfileVersion::V3000, order, cfg, serial)
+            .map_err(error)?;
     }
     Ok((
         serial,

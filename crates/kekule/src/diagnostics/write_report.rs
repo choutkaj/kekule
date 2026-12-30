@@ -54,9 +54,7 @@ impl WriteReport {
 impl FromIterator<WriteOmission> for WriteReport {
     fn from_iter<I: IntoIterator<Item = WriteOmission>>(omissions: I) -> Self {
         let mut collected = Omissions::default();
-        for omission in omissions {
-            collected.record(omission);
-        }
+        collected.extend(omissions);
         collected.into_report()
     }
 }
@@ -188,68 +186,29 @@ pub(crate) struct Omissions(Vec<WriteOmission>);
 impl Omissions {
     /// Records `omission`, adding its count to an earlier one of its kind.
     /// Zero counts record nothing.
-    pub(crate) fn record(&mut self, omission: WriteOmission) {
-        use WriteOmission as O;
-        let count = |omission: &WriteOmission| match *omission {
-            O::ImplicitHydrogens { atoms }
-            | O::FormalCharges { atoms, .. }
-            | O::Isotopes { atoms }
-            | O::Radicals { atoms }
-            | O::AtomMaps { atoms }
-            | O::AtomSites { atoms } => atoms,
-            O::Stereo { molecules } => molecules,
-            O::Bonds { bonds } => bonds,
-            O::Coordination { records } => records,
-            O::CoordinationBonds { bonds } => bonds,
-            O::DictionaryBonds { residues } => residues,
-            O::InferredBonds { bonds } => bonds,
-            O::ChainIds { chains } => chains,
-            O::Cell { structures }
-            | O::Occupancies { structures }
-            | O::BFactors { structures }
-            | O::GeometryState {
-                geometries: structures,
-                ..
-            } => structures,
-        };
-        let added = count(&omission);
+    pub(crate) fn record(&mut self, mut omission: WriteOmission) {
+        let added = *count_mut(&mut omission);
         if added == 0 {
             return;
         }
         let same_kind = |existing: &WriteOmission| match (existing, &omission) {
-            (O::GeometryState { field: a, .. }, O::GeometryState { field: b, .. }) => a == b,
+            (
+                WriteOmission::GeometryState { field: a, .. },
+                WriteOmission::GeometryState { field: b, .. },
+            ) => a == b,
             _ => std::mem::discriminant(existing) == std::mem::discriminant(&omission),
         };
         let Some(existing) = self.0.iter_mut().find(|existing| same_kind(existing)) else {
             self.0.push(omission);
             return;
         };
-        match existing {
-            O::FormalCharges { atoms, first } => {
-                *atoms += added;
-                if let O::FormalCharges { first: other, .. } = omission {
-                    *first = first.or(other);
-                }
-            }
-            O::ImplicitHydrogens { atoms }
-            | O::Isotopes { atoms }
-            | O::Radicals { atoms }
-            | O::AtomMaps { atoms }
-            | O::AtomSites { atoms } => *atoms += added,
-            O::Stereo { molecules } => *molecules += added,
-            O::Bonds { bonds } => *bonds += added,
-            O::Coordination { records } => *records += added,
-            O::CoordinationBonds { bonds } => *bonds += added,
-            O::DictionaryBonds { residues } => *residues += added,
-            O::InferredBonds { bonds } => *bonds += added,
-            O::ChainIds { chains } => *chains += added,
-            O::Cell { structures }
-            | O::Occupancies { structures }
-            | O::BFactors { structures }
-            | O::GeometryState {
-                geometries: structures,
-                ..
-            } => *structures += added,
+        *count_mut(existing) += added;
+        if let (
+            WriteOmission::FormalCharges { first, .. },
+            WriteOmission::FormalCharges { first: other, .. },
+        ) = (existing, omission)
+        {
+            *first = first.or(other);
         }
     }
 
@@ -262,5 +221,30 @@ impl Omissions {
 
     pub(crate) fn into_report(self) -> WriteReport {
         WriteReport { omissions: self.0 }
+    }
+}
+
+/// The count of entities `omission` affects.
+fn count_mut(omission: &mut WriteOmission) -> &mut usize {
+    use WriteOmission as O;
+    match omission {
+        O::ImplicitHydrogens { atoms }
+        | O::FormalCharges { atoms, .. }
+        | O::Isotopes { atoms }
+        | O::Radicals { atoms }
+        | O::AtomMaps { atoms }
+        | O::AtomSites { atoms } => atoms,
+        O::Stereo { molecules } => molecules,
+        O::Bonds { bonds } | O::CoordinationBonds { bonds } | O::InferredBonds { bonds } => bonds,
+        O::Coordination { records } => records,
+        O::DictionaryBonds { residues } => residues,
+        O::ChainIds { chains } => chains,
+        O::Cell { structures }
+        | O::Occupancies { structures }
+        | O::BFactors { structures }
+        | O::GeometryState {
+            geometries: structures,
+            ..
+        } => structures,
     }
 }

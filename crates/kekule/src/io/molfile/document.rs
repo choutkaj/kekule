@@ -207,6 +207,33 @@ pub(crate) enum MolfileBondOrder {
     Dative,
 }
 
+impl MolfileBondOrder {
+    /// Decodes the bond type `code` of bond number `bond`. The query types 5
+    /// to 8 and 10 are unsupported; any other code is invalid.
+    pub(super) fn from_code(code: u8, bond: usize) -> Result<Self, (DiagnosticKind, String)> {
+        Ok(match code {
+            0 => Self::Zero,
+            1 => Self::Single,
+            2 => Self::Double,
+            3 => Self::Triple,
+            4 => Self::Aromatic,
+            9 => Self::Dative,
+            5..=8 | 10 => {
+                return Err((
+                    DiagnosticKind::Unsupported,
+                    format!("The bond order code {code} of bond {bond} is not supported."),
+                ))
+            }
+            _ => {
+                return Err((
+                    DiagnosticKind::InvalidValue,
+                    format!("The bond order code {code} of bond {bond} is not valid."),
+                ))
+            }
+        })
+    }
+}
+
 /// Decoded bond stereo mark, drawn from the bond's first atom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum MolfileBondStereo {
@@ -217,6 +244,56 @@ pub(crate) enum MolfileBondStereo {
     /// Wavy single or aromatic bond, or crossed double bond: the configuration
     /// is unknown.
     Either,
+}
+
+impl MolfileBondStereo {
+    /// The mark's V2000 bond stereo code (up 1, down 6, either 4, or 3 on a
+    /// double bond) or V3000 bond `CFG` value (up 1, down 3, either 2).
+    pub(super) const fn code(self, version: MolfileVersion, double: bool) -> u8 {
+        match (version, self, double) {
+            (_, Self::Up, _) => 1,
+            (MolfileVersion::V2000, Self::Down, _) => 6,
+            (MolfileVersion::V2000, Self::Either, false) => 4,
+            (MolfileVersion::V2000, Self::Either, true) => 3,
+            (MolfileVersion::V3000, Self::Down, _) => 3,
+            (MolfileVersion::V3000, Self::Either, _) => 2,
+        }
+    }
+
+    /// Decodes the stereo `code` of bond number `bond`; 0 is no mark. A mark
+    /// other than a wedge on an aromatic bond is unsupported, and a code that
+    /// does not apply to the bond order is invalid.
+    pub(super) fn from_code(
+        version: MolfileVersion,
+        order: MolfileBondOrder,
+        code: u8,
+        bond: usize,
+    ) -> Result<Option<Self>, (DiagnosticKind, String)> {
+        if code == 0 {
+            return Ok(None);
+        }
+        let wedge = [Self::Up, Self::Down, Self::Either]
+            .into_iter()
+            .find(|mark| mark.code(version, false) == code);
+        let field = match version {
+            MolfileVersion::V2000 => "stereo code",
+            MolfileVersion::V3000 => "CFG value",
+        };
+        match order {
+            MolfileBondOrder::Single | MolfileBondOrder::Aromatic if wedge.is_some() => Ok(wedge),
+            MolfileBondOrder::Aromatic => Err((
+                DiagnosticKind::Unsupported,
+                format!("The {field} {code} of aromatic bond {bond} is not supported."),
+            )),
+            MolfileBondOrder::Double if code == Self::Either.code(version, true) => {
+                Ok(Some(Self::Either))
+            }
+            _ => Err((
+                DiagnosticKind::InvalidValue,
+                format!("The {field} {code} of bond {bond} does not apply to its bond order."),
+            )),
+        }
+    }
 }
 
 /// One bond of the connection table.
@@ -244,6 +321,17 @@ pub(crate) enum MolfileStereoGroupKind {
     Or(usize),
     /// `MDLV30/STERACn`, carrying the positive group number `n`.
     And(usize),
+}
+
+impl MolfileStereoGroupKind {
+    /// The collection name, such as `MDLV30/STERAC2`.
+    pub(super) fn name(self) -> String {
+        match self {
+            Self::Absolute => "MDLV30/STEABS".to_owned(),
+            Self::Or(number) => format!("MDLV30/STEREL{number}"),
+            Self::And(number) => format!("MDLV30/STERAC{number}"),
+        }
+    }
 }
 
 /// One V3000 enhanced stereo group. Collection lines naming the same group

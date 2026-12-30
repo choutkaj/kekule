@@ -6,18 +6,17 @@ use std::io::{BufReader, Read};
 use std::ops::Range;
 
 use crate::diagnostics::{
-    read_bounded, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
+    read_line, DiagnosticKind, Format, FormatError, LimitExceeded, Resource, SourceLocation,
 };
 
-use super::super::lines::read_line;
 use super::cx::{parse_cx_fields, SmilesCxField};
+use super::interpret::{interpret_document, SmilesInterpretOptions, SmilesInterpretation};
 
 /// One source record: base SMILES, an optional CX extension, and an optional name.
 ///
-/// Spaces or tabs separate these fields. The document retains the record text
-/// and original byte spans; its tokens describe only the base SMILES, and its
-/// CX fields are typed while parsing. Newlines belong to the enclosing record
-/// reader.
+/// Spaces or tabs separate these fields. The document keeps the record text
+/// and the byte spans of its fields; CX fields are typed while parsing.
+/// Newlines belong to the enclosing record reader.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SmilesDocument {
     source: String,
@@ -26,8 +25,6 @@ pub struct SmilesDocument {
     cx_extension_span: Option<Range<usize>>,
     cx_fields: Vec<SmilesCxField>,
     name_span: Option<Range<usize>>,
-    tokens: Vec<SmilesDocumentToken>,
-    fragments: Vec<Range<usize>>,
     pub(super) program: SmilesProgram,
 }
 
@@ -44,12 +41,6 @@ impl SmilesDocument {
 
     pub(super) const fn line(&self) -> usize {
         self.line
-    }
-
-    /// Tokens of the base SMILES. Record metadata has separate source spans.
-    #[cfg(test)]
-    pub(crate) fn tokens(&self) -> &[SmilesDocumentToken] {
-        &self.tokens
     }
 
     /// The base SMILES text, without CX extension or name.
@@ -75,11 +66,8 @@ impl SmilesDocument {
         self.cx_extension_span.clone()
     }
 
-    /// The fields of the CXSMILES extension in source order. Fields that
-    /// Kekule does not interpret are [`SmilesCxFieldKind::Unsupported`].
-    ///
-    /// [`SmilesCxFieldKind::Unsupported`]: super::cx::SmilesCxFieldKind::Unsupported
-    pub(crate) fn cx_fields(&self) -> &[SmilesCxField] {
+    /// The fields of the CXSMILES extension in source order.
+    pub(super) fn cx_fields(&self) -> &[SmilesCxField] {
         &self.cx_fields
     }
 
@@ -94,21 +82,13 @@ impl SmilesDocument {
         self.name_span.clone()
     }
 
-    /// Dot-delimited source fragments as index ranges into [`Self::tokens`],
-    /// excluding the separators; ring closures may connect fragments.
-    #[cfg(test)]
-    pub(crate) fn fragment_token_ranges(&self) -> &[Range<usize>] {
-        &self.fragments
-    }
-
-    /// Interprets this document into source-ordered connected components.
+    /// Interprets this document as one topology, one molecule per connected
+    /// component, atoms in source order.
     ///
-    /// This is the authoritative method-form entry point; namespace helpers
-    /// delegate to the same implementation.
-    /// Supports CX radical declarations, tetrahedral enhanced stereo groups,
-    /// and the record-level relative configuration flag. Other fields fail
-    /// with [`DiagnosticKind::Unsupported`] unless `options` omits and reports
-    /// them; no extension is silently discarded.
+    /// Reads CX radicals, tetrahedral and allene enhanced stereo groups, and
+    /// the record-level relative configuration flag. Other fields fail with
+    /// [`DiagnosticKind::Unsupported`] unless `options` omits and reports
+    /// them.
     ///
     /// # Errors
     ///
@@ -119,22 +99,22 @@ impl SmilesDocument {
     /// aromatic syntax that cannot be localized.
     pub fn interpret(
         &self,
-        options: super::interpret::SmilesInterpretOptions,
-    ) -> Result<super::interpret::SmilesInterpretation, FormatError> {
-        super::interpret::interpret_smiles_document(self, options)
+        options: SmilesInterpretOptions,
+    ) -> Result<SmilesInterpretation, FormatError> {
+        interpret_document(self, Some(options))
     }
 
-    /// Explicitly projects the base SMILES, omitting all extension semantics.
+    /// Interprets the base SMILES alone, omitting the whole extension.
     ///
-    /// CXSMILES can change represented chemistry. This is a lossy projection,
-    /// not a fallback for full interpretation. The returned interpretation
-    /// retains the extension text and reports the omitted source span.
+    /// CXSMILES can change represented chemistry, so this is a lossy
+    /// projection, not a fallback for [`Self::interpret`]. The result keeps
+    /// the extension text and reports its omitted span.
     ///
     /// # Errors
     ///
     /// The errors of [`Self::interpret`] that concern the base SMILES.
-    pub fn interpret_base(&self) -> Result<super::interpret::SmilesInterpretation, FormatError> {
-        super::interpret::interpret_base_smiles_document(self)
+    pub fn interpret_base(&self) -> Result<SmilesInterpretation, FormatError> {
+        interpret_document(self, None)
     }
 }
 
@@ -142,19 +122,17 @@ impl SmilesDocument {
 pub(super) struct SmilesProgram {
     pub(super) atoms: Vec<SmilesProgramAtom>,
     pub(super) bonds: Vec<SmilesProgramBond>,
-    pub(super) imported_aromatic_atoms: BTreeSet<usize>,
     pub(super) chirality: Vec<PendingChirality>,
-    /// The neighbors of each chiral atom in written order, and of every atom
-    /// when the record has chirality: an allene's `@` reads the neighbor
-    /// orders of its chain's ends.
-    pub(super) neighbor_orders: BTreeMap<usize, Vec<PendingStereoCarrier>>,
+    /// The neighbors of every atom in written order, empty when the record
+    /// has no `@`: an allene's `@` reads the neighbor orders of its chain's
+    /// ends.
+    pub(super) neighbor_orders: Vec<Vec<SmilesStereoCarrier>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct SmilesProgramAtom {
     pub(super) syntax: SmilesAtomSyntax,
     pub(super) span: Range<usize>,
-    pub(super) component: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,11 +151,17 @@ pub(super) struct SmilesProgramBond {
     pub(super) left: usize,
     pub(super) right: usize,
     pub(super) token: SmilesBondToken,
-    pub(super) direction: Option<SmilesDirectionToken>,
-    pub(super) direction_from: Option<usize>,
-    pub(super) direction_offset: Option<usize>,
+    pub(super) direction: Option<SmilesBondDirection>,
+    /// Offset of the atom or ring-bond label that makes the bond.
     pub(super) offset: usize,
-    pub(super) component: usize,
+}
+
+/// A `/` or `\` on a bond: the mark, the atom it is read from, and its offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SmilesBondDirection {
+    pub(super) token: SmilesDirectionToken,
+    pub(super) from: usize,
+    pub(super) offset: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,38 +194,6 @@ pub(super) enum SmilesChiralityClass {
     Allene,
 }
 
-/// One lexical token of the base SMILES and its byte span in the record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct SmilesDocumentToken {
-    pub(super) kind: SmilesDocumentTokenKind,
-    span: Range<usize>,
-}
-
-impl SmilesDocumentToken {
-    /// Byte range of the token in [`SmilesDocument::source`].
-    #[cfg(test)]
-    pub(crate) fn span(&self) -> Range<usize> {
-        self.span.clone()
-    }
-}
-
-/// Lexical class of a [`SmilesDocumentToken`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SmilesDocumentTokenKind {
-    /// An organic-subset or bracket atom, brackets included.
-    Atom,
-    /// An explicit bond symbol: `-`, `=`, `#`, `$`, `:`, `/`, or `\`.
-    Bond,
-    /// `(`.
-    BranchOpen,
-    /// `)`.
-    BranchClose,
-    /// A ring-closure label: a digit or `%nn`.
-    Ring,
-    /// `.`.
-    ComponentSeparator,
-}
-
 /// Resource limits for parsing one SMILES record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmilesParseOptions {
@@ -251,6 +203,13 @@ pub struct SmilesParseOptions {
 }
 
 impl SmilesParseOptions {
+    /// The [`Default`] bound of [`Self::max_input_bytes`].
+    pub const DEFAULT_MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
+    /// The [`Default`] bound of [`Self::max_atoms`].
+    pub const DEFAULT_MAX_ATOMS: usize = 1_000_000;
+    /// The [`Default`] bound of [`Self::max_bonds`].
+    pub const DEFAULT_MAX_BONDS: usize = 2_000_000;
+
     /// Maximum UTF-8 byte length of the complete SMILES record.
     pub const fn max_input_bytes(&self) -> usize {
         self.max_input_bytes
@@ -274,14 +233,7 @@ impl SmilesParseOptions {
     ///
     /// [`DiagnosticKind::Limit`] when the bound exceeds the identifier range (`u32::MAX`).
     pub fn with_max_atoms(mut self, max_atoms: usize) -> Result<Self, FormatError> {
-        if max_atoms > u32::MAX as usize {
-            return Err(parse_error(
-                DiagnosticKind::Limit,
-                0,
-                "Atom and bond limits cannot exceed 4,294,967,295.",
-            ));
-        }
-        self.max_atoms = max_atoms;
+        self.max_atoms = identifier_bound(max_atoms)?;
         Ok(self)
     }
 
@@ -296,25 +248,9 @@ impl SmilesParseOptions {
     ///
     /// [`DiagnosticKind::Limit`] when the bound exceeds the identifier range (`u32::MAX`).
     pub fn with_max_bonds(mut self, max_bonds: usize) -> Result<Self, FormatError> {
-        if max_bonds > u32::MAX as usize {
-            return Err(parse_error(
-                DiagnosticKind::Limit,
-                0,
-                "Atom and bond limits cannot exceed 4,294,967,295.",
-            ));
-        }
-        self.max_bonds = max_bonds;
+        self.max_bonds = identifier_bound(max_bonds)?;
         Ok(self)
     }
-}
-
-impl SmilesParseOptions {
-    /// The [`Default`] bound of [`Self::max_input_bytes`].
-    pub const DEFAULT_MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
-    /// The [`Default`] bound of [`Self::max_atoms`].
-    pub const DEFAULT_MAX_ATOMS: usize = 1_000_000;
-    /// The [`Default`] bound of [`Self::max_bonds`].
-    pub const DEFAULT_MAX_BONDS: usize = 2_000_000;
 }
 
 impl Default for SmilesParseOptions {
@@ -327,6 +263,17 @@ impl Default for SmilesParseOptions {
     }
 }
 
+fn identifier_bound(bound: usize) -> Result<usize, FormatError> {
+    if bound > u32::MAX as usize {
+        return Err(parse_error(
+            DiagnosticKind::Limit,
+            0,
+            "Atom and bond limits cannot exceed 4,294,967,295.",
+        ));
+    }
+    Ok(bound)
+}
+
 /// A SMILES parse failure at byte `offset` of a record; `on_line` places the
 /// record in its input.
 pub(super) fn parse_error(
@@ -337,24 +284,8 @@ pub(super) fn parse_error(
     FormatError::parse(Format::Smiles, kind, message).at(SourceLocation::at_column(1, offset + 1))
 }
 
-pub(crate) fn parse_smiles_document(
-    input: &str,
-    options: SmilesParseOptions,
-) -> Result<SmilesDocument, FormatError> {
-    parse_smiles_record(input, 1, options)
-}
-
-pub(crate) fn parse_smiles_reader(
-    reader: impl Read,
-    options: SmilesParseOptions,
-) -> Result<SmilesDocument, FormatError> {
-    let input = read_bounded(reader, options.max_input_bytes, Format::Smiles)
-        .map_err(|error| error.at(SourceLocation::at_column(1, 1)))?;
-    parse_smiles_document(&input, options)
-}
-
 /// Parses one record located on `line` of its input.
-fn parse_smiles_record(
+pub(super) fn parse_smiles_record(
     input: &str,
     line: usize,
     options: SmilesParseOptions,
@@ -363,12 +294,12 @@ fn parse_smiles_record(
 }
 
 fn parse_smiles_record_text(
-    input: &str,
+    source: &str,
     line: usize,
     options: SmilesParseOptions,
 ) -> Result<SmilesDocument, FormatError> {
-    if input.len() > options.max_input_bytes {
-        let limit = LimitExceeded::new(Resource::InputBytes, options.max_input_bytes, input.len());
+    if source.len() > options.max_input_bytes {
+        let limit = LimitExceeded::new(Resource::InputBytes, options.max_input_bytes, source.len());
         return Err(parse_error(
             DiagnosticKind::Limit,
             0,
@@ -376,7 +307,6 @@ fn parse_smiles_record_text(
         )
         .exceeding(limit));
     }
-    let source = input;
     let record = split_smiles_record(source)?;
     // Keep original byte offsets while excluding metadata from the grammar.
     let input = &source[..record.smiles.end];
@@ -384,7 +314,7 @@ fn parse_smiles_record_text(
         .char_indices()
         .filter(|(offset, _)| *offset >= record.smiles.start)
         .collect::<Vec<_>>();
-    let (program, tokens, fragments) = parse_smiles_program(input, &chars, options)?;
+    let program = parse_smiles_program(input, &chars, options)?;
     let cx_fields = match record.extension.clone() {
         Some(span) => parse_cx_fields(source, span)?,
         None => Vec::new(),
@@ -396,8 +326,6 @@ fn parse_smiles_record_text(
         cx_extension_span: record.extension,
         cx_fields,
         name_span: record.name,
-        tokens,
-        fragments,
         program,
     })
 }
@@ -466,66 +394,55 @@ fn split_smiles_record(input: &str) -> Result<SmilesRecordSpans, FormatError> {
 /// offset, and the atom it follows.
 type PendingRingBond = (SmilesBondToken, Option<SmilesDirectionToken>, usize, usize);
 
-type ParsedSmiles = (SmilesProgram, Vec<SmilesDocumentToken>, Vec<Range<usize>>);
+/// An open ring bond: its opening atom, the bond symbol there, and the
+/// position of its placeholder in the opening atom's neighbor order.
+type OpenRing = (usize, Option<PendingRingBond>, Option<usize>);
 
-/// Parses the base SMILES once into its token list, dot-delimited fragments,
-/// and the program that interpretation consumes.
+/// Parses the base SMILES into the program that interpretation consumes.
 fn parse_smiles_program(
     input: &str,
     chars: &[(usize, char)],
     options: SmilesParseOptions,
-) -> Result<ParsedSmiles, FormatError> {
+) -> Result<SmilesProgram, FormatError> {
     let token_end = |cursor: usize| {
         chars
             .get(cursor)
             .map(|(offset, _)| *offset)
             .unwrap_or(input.len())
     };
-    let mut tokens = Vec::<SmilesDocumentToken>::new();
-    let mut fragments = Vec::<Range<usize>>::new();
-    let mut fragment_start = 0usize;
     let mut atoms = Vec::<SmilesProgramAtom>::new();
     let mut bonds = Vec::<SmilesProgramBond>::new();
-    let mut imported_aromatic_atoms = BTreeSet::new();
     let mut current: Option<usize> = None;
     let mut stack = Vec::<usize>::new();
     let mut pending_bond = None::<(SmilesBondToken, Option<SmilesDirectionToken>, usize)>;
-    let mut rings = BTreeMap::<usize, (usize, Option<PendingRingBond>, usize)>::new();
-    let mut pending_chirality = Vec::<PendingChirality>::new();
-    let mut tetrahedral_carriers = BTreeMap::<usize, Vec<PendingStereoCarrier>>::new();
+    let mut rings = BTreeMap::<usize, OpenRing>::new();
+    let mut chirality = Vec::<PendingChirality>::new();
+    let mut neighbor_orders = Vec::<Vec<SmilesStereoCarrier>>::new();
     let every_neighbor_order = chars.iter().any(|(_, ch)| *ch == '@');
-    let mut component = 0usize;
     let mut previous = SmilesTokenKind::Start;
     let mut cursor = 0;
     while cursor < chars.len() {
         let (offset, ch) = chars[cursor];
-        match ch {
+        let (syntax, stated_chirality, next_cursor) = match ch {
             '(' => {
-                if !matches!(
-                    previous,
-                    SmilesTokenKind::Atom | SmilesTokenKind::Ring | SmilesTokenKind::BranchClose
-                ) || pending_bond.is_some()
-                {
+                let Some(atom) = current.filter(|_| {
+                    matches!(
+                        previous,
+                        SmilesTokenKind::Atom
+                            | SmilesTokenKind::Ring
+                            | SmilesTokenKind::BranchClose
+                    ) && pending_bond.is_none()
+                }) else {
                     return Err(parse_error(
                         DiagnosticKind::Syntax,
                         offset,
                         "The branch does not follow an atom.",
                     ));
-                }
-                let atom = current.ok_or_else(|| {
-                    parse_error(
-                        DiagnosticKind::Syntax,
-                        offset,
-                        "The branch does not follow an atom.",
-                    )
-                })?;
+                };
                 stack.push(atom);
                 previous = SmilesTokenKind::BranchOpen;
-                tokens.push(SmilesDocumentToken {
-                    kind: SmilesDocumentTokenKind::BranchOpen,
-                    span: offset..token_end(cursor + 1),
-                });
                 cursor += 1;
+                continue;
             }
             ')' => {
                 if matches!(
@@ -549,11 +466,8 @@ fn parse_smiles_program(
                     )
                 })?);
                 previous = SmilesTokenKind::BranchClose;
-                tokens.push(SmilesDocumentToken {
-                    kind: SmilesDocumentTokenKind::BranchClose,
-                    span: offset..token_end(cursor + 1),
-                });
                 cursor += 1;
+                continue;
             }
             '.' => {
                 if current.is_none()
@@ -570,21 +484,9 @@ fn parse_smiles_program(
                     ));
                 }
                 current = None;
-                component = component.checked_add(1).ok_or_else(|| {
-                    parse_error(
-                        DiagnosticKind::Limit,
-                        offset,
-                        "The SMILES has too many components.",
-                    )
-                })?;
                 previous = SmilesTokenKind::Dot;
-                fragments.push(fragment_start..tokens.len());
-                fragment_start = tokens.len() + 1;
-                tokens.push(SmilesDocumentToken {
-                    kind: SmilesDocumentTokenKind::ComponentSeparator,
-                    span: offset..token_end(cursor + 1),
-                });
                 cursor += 1;
+                continue;
             }
             '-' | '=' | '#' | '$' | ':' | '/' | '\\' => {
                 if current.is_none()
@@ -603,27 +505,19 @@ fn parse_smiles_program(
                         "The bond does not follow an atom.",
                     ));
                 }
-                let token = match ch {
-                    '-' => SmilesBondToken::Single,
-                    '=' => SmilesBondToken::Double,
-                    '#' => SmilesBondToken::Triple,
-                    '$' => SmilesBondToken::Quadruple,
-                    ':' => SmilesBondToken::Aromatic,
-                    '/' | '\\' => SmilesBondToken::Single,
-                    _ => unreachable!(),
-                };
-                let direction = match ch {
-                    '/' => Some(SmilesDirectionToken::Up),
-                    '\\' => Some(SmilesDirectionToken::Down),
-                    _ => None,
+                let (token, direction) = match ch {
+                    '-' => (SmilesBondToken::Single, None),
+                    '=' => (SmilesBondToken::Double, None),
+                    '#' => (SmilesBondToken::Triple, None),
+                    '$' => (SmilesBondToken::Quadruple, None),
+                    ':' => (SmilesBondToken::Aromatic, None),
+                    '/' => (SmilesBondToken::Single, Some(SmilesDirectionToken::Up)),
+                    _ => (SmilesBondToken::Single, Some(SmilesDirectionToken::Down)),
                 };
                 pending_bond = Some((token, direction, offset));
                 previous = SmilesTokenKind::Bond;
-                tokens.push(SmilesDocumentToken {
-                    kind: SmilesDocumentTokenKind::Bond,
-                    span: offset..token_end(cursor + 1),
-                });
                 cursor += 1;
+                continue;
             }
             '0'..='9' | '%' => {
                 let atom = current.ok_or_else(|| {
@@ -639,7 +533,7 @@ fn parse_smiles_program(
                     .map(|(token, direction, source_offset)| {
                         (token, direction, source_offset, atom)
                     });
-                if let Some((other, open_bond, open_component)) = rings.remove(&label) {
+                if let Some((other, open_bond, slot)) = rings.remove(&label) {
                     if let (Some((open_order, ..)), Some((close_order, ..))) =
                         (open_bond, close_bond)
                     {
@@ -662,137 +556,50 @@ fn parse_smiles_program(
                     let directed = |bond: &Option<PendingRingBond>| {
                         bond.filter(|(_, direction, _, _)| direction.is_some())
                     };
-                    let (token, direction, direction_from, direction_offset) =
-                        match directed(&open_bond)
-                            .or(directed(&close_bond))
-                            .or(open_bond)
-                            .or(close_bond)
-                        {
-                            Some((token, direction, source_offset, source_from)) => (
-                                token,
-                                direction,
-                                direction.map(|_| source_from),
-                                direction.map(|_| source_offset),
-                            ),
-                            None => (
-                                default_smiles_bond_order(&imported_aromatic_atoms, other, atom),
-                                None,
-                                None,
-                                None,
-                            ),
-                        };
-                    add_smiles_program_bond(
-                        &mut bonds,
-                        (other, atom),
-                        token,
-                        direction,
-                        (offset, direction_from, direction_offset),
-                        component,
-                        options.max_bonds,
-                    )?;
-                    resolve_tetrahedral_ring_carrier(
-                        &mut tetrahedral_carriers,
-                        other,
-                        label,
-                        open_component,
-                        atom,
-                    );
-                    push_tetrahedral_carrier(
-                        &mut tetrahedral_carriers,
-                        atom,
-                        SmilesStereoCarrier::Atom(other),
-                    );
-                } else {
-                    rings.insert(label, (atom, close_bond, component));
-                    push_tetrahedral_ring_carrier(
-                        &mut tetrahedral_carriers,
-                        atom,
-                        label,
-                        component,
-                    );
-                }
-                previous = SmilesTokenKind::Ring;
-                tokens.push(SmilesDocumentToken {
-                    kind: SmilesDocumentTokenKind::Ring,
-                    span: offset..token_end(next_cursor),
-                });
-                cursor = next_cursor;
-            }
-            '[' => {
-                let (atom, aromatic, chirality, next_cursor) = parse_bracket_atom(chars, cursor)?;
-                let specified_hydrogens = atom.specified_hydrogens;
-                let atom_id = next_smiles_atom_index(atoms.len(), offset, options.max_atoms)?;
-                let end = chars
-                    .get(next_cursor)
-                    .map(|(offset, _)| *offset)
-                    .unwrap_or(input.len());
-                atoms.push(SmilesProgramAtom {
-                    syntax: atom,
-                    span: offset..end,
-                    component,
-                });
-                if aromatic {
-                    imported_aromatic_atoms.insert(atom_id);
-                }
-                if let Some((orientation, class)) = chirality {
-                    pending_chirality.push(PendingChirality {
-                        center: atom_id,
-                        orientation,
-                        class,
-                    });
-                }
-                if chirality.is_some() || every_neighbor_order {
-                    tetrahedral_carriers.insert(
-                        atom_id,
-                        initial_tetrahedral_carriers(current, specified_hydrogens),
-                    );
-                }
-                if let Some(previous) = current {
-                    let (token, direction, direction_from, direction_offset) = match pending_bond
-                        .take()
+                    let (token, direction) = match directed(&open_bond)
+                        .or(directed(&close_bond))
+                        .or(open_bond)
+                        .or(close_bond)
                     {
-                        Some((token, direction, source_offset)) => (
+                        Some((token, direction, source_offset, from)) => (
                             token,
-                            direction,
-                            direction.map(|_| previous),
-                            direction.map(|_| source_offset),
+                            direction.map(|token| SmilesBondDirection {
+                                token,
+                                from,
+                                offset: source_offset,
+                            }),
                         ),
-                        None => (
-                            default_smiles_bond_order(&imported_aromatic_atoms, previous, atom_id),
-                            None,
-                            None,
-                            None,
-                        ),
+                        None => (default_bond_token(&atoms, other, atom), None),
                     };
                     add_smiles_program_bond(
                         &mut bonds,
-                        (previous, atom_id),
-                        token,
-                        direction,
-                        (offset, direction_from, direction_offset),
-                        component,
+                        SmilesProgramBond {
+                            left: other,
+                            right: atom,
+                            token,
+                            direction,
+                            offset,
+                        },
                         options.max_bonds,
                     )?;
-                    push_tetrahedral_carrier(
-                        &mut tetrahedral_carriers,
-                        previous,
-                        SmilesStereoCarrier::Atom(atom_id),
-                    );
-                } else if pending_bond.is_some() {
-                    return Err(parse_error(
-                        DiagnosticKind::Syntax,
-                        offset,
-                        "The bond does not follow an atom.",
-                    ));
+                    if let Some(slot) = slot {
+                        neighbor_orders[other][slot] = SmilesStereoCarrier::Atom(atom);
+                    }
+                    push_carrier(&mut neighbor_orders, atom, SmilesStereoCarrier::Atom(other));
+                } else {
+                    // A placeholder until the ring closes; an unclosed ring
+                    // fails parsing.
+                    let slot = neighbor_orders.get_mut(atom).map(|carriers| {
+                        carriers.push(SmilesStereoCarrier::Atom(atom));
+                        carriers.len() - 1
+                    });
+                    rings.insert(label, (atom, close_bond, slot));
                 }
-                current = Some(atom_id);
-                previous = SmilesTokenKind::Atom;
-                tokens.push(SmilesDocumentToken {
-                    kind: SmilesDocumentTokenKind::Atom,
-                    span: offset..end,
-                });
+                previous = SmilesTokenKind::Ring;
                 cursor = next_cursor;
+                continue;
             }
+            '[' => parse_bracket_atom(chars, cursor)?,
             '@' | '*' => {
                 return Err(parse_error(
                     DiagnosticKind::Unsupported,
@@ -804,74 +611,83 @@ fn parse_smiles_program(
                 ));
             }
             _ => {
-                let (atom, aromatic, next_cursor) = parse_organic_atom(chars, cursor)?;
-                let atom_id = next_smiles_atom_index(atoms.len(), offset, options.max_atoms)?;
-                let end = chars
-                    .get(next_cursor)
-                    .map(|(offset, _)| *offset)
-                    .unwrap_or(input.len());
-                atoms.push(SmilesProgramAtom {
-                    syntax: atom,
-                    span: offset..end,
-                    component,
-                });
-                if aromatic {
-                    imported_aromatic_atoms.insert(atom_id);
-                }
-                if every_neighbor_order {
-                    // Implicit hydrogens of an organic-subset atom stand where
-                    // a bracket atom states them, right after the previous atom.
-                    let mut carriers = initial_tetrahedral_carriers(current, 0);
-                    carriers.push(PendingStereoCarrier::ImplicitHydrogens);
-                    tetrahedral_carriers.insert(atom_id, carriers);
-                }
-                if let Some(previous) = current {
-                    let (token, direction, direction_from, direction_offset) = match pending_bond
-                        .take()
-                    {
-                        Some((token, direction, source_offset)) => (
-                            token,
-                            direction,
-                            direction.map(|_| previous),
-                            direction.map(|_| source_offset),
-                        ),
-                        None => (
-                            default_smiles_bond_order(&imported_aromatic_atoms, previous, atom_id),
-                            None,
-                            None,
-                            None,
-                        ),
-                    };
-                    add_smiles_program_bond(
-                        &mut bonds,
-                        (previous, atom_id),
-                        token,
-                        direction,
-                        (offset, direction_from, direction_offset),
-                        component,
-                        options.max_bonds,
-                    )?;
-                    push_tetrahedral_carrier(
-                        &mut tetrahedral_carriers,
-                        previous,
-                        SmilesStereoCarrier::Atom(atom_id),
-                    );
-                } else if pending_bond.is_some() {
-                    return Err(parse_error(
-                        DiagnosticKind::Syntax,
-                        offset,
-                        "The bond does not follow an atom.",
-                    ));
-                }
-                current = Some(atom_id);
-                previous = SmilesTokenKind::Atom;
-                tokens.push(SmilesDocumentToken {
-                    kind: SmilesDocumentTokenKind::Atom,
-                    span: offset..end,
-                });
-                cursor = next_cursor;
+                let (syntax, next_cursor) = parse_organic_atom(chars, cursor)?;
+                (syntax, None, next_cursor)
             }
+        };
+        if atoms.len() >= options.max_atoms {
+            let limit = LimitExceeded::first_beyond(Resource::Atoms, options.max_atoms);
+            return Err(parse_error(
+                DiagnosticKind::Limit,
+                offset,
+                format!("The SMILES exceeds its {}.", limit.describe()),
+            )
+            .exceeding(limit));
         }
+        let atom = atoms.len();
+        if every_neighbor_order {
+            let mut carriers = Vec::new();
+            carriers.extend(current.map(SmilesStereoCarrier::Atom));
+            if syntax.bracketed {
+                carriers.extend(
+                    (0..syntax.specified_hydrogens).map(|_| SmilesStereoCarrier::ImplicitHydrogen),
+                );
+            } else {
+                // Implicit hydrogens of an organic-subset atom stand where
+                // a bracket atom states them, right after the previous atom.
+                carriers.push(SmilesStereoCarrier::ImplicitHydrogens);
+            }
+            neighbor_orders.push(carriers);
+        }
+        if let Some((orientation, class)) = stated_chirality {
+            chirality.push(PendingChirality {
+                center: atom,
+                orientation,
+                class,
+            });
+        }
+        atoms.push(SmilesProgramAtom {
+            syntax,
+            span: offset..token_end(next_cursor),
+        });
+        if let Some(previous) = current {
+            let (token, direction) = match pending_bond.take() {
+                Some((token, direction, source_offset)) => (
+                    token,
+                    direction.map(|token| SmilesBondDirection {
+                        token,
+                        from: previous,
+                        offset: source_offset,
+                    }),
+                ),
+                None => (default_bond_token(&atoms, previous, atom), None),
+            };
+            add_smiles_program_bond(
+                &mut bonds,
+                SmilesProgramBond {
+                    left: previous,
+                    right: atom,
+                    token,
+                    direction,
+                    offset,
+                },
+                options.max_bonds,
+            )?;
+            push_carrier(
+                &mut neighbor_orders,
+                previous,
+                SmilesStereoCarrier::Atom(atom),
+            );
+        } else if pending_bond.is_some() {
+            return Err(parse_error(
+                DiagnosticKind::Syntax,
+                offset,
+                "The bond does not follow an atom.",
+            ));
+        }
+        current = Some(atom);
+        previous = SmilesTokenKind::Atom;
+        cursor = next_cursor;
     }
     if !stack.is_empty() {
         return Err(parse_error(
@@ -880,14 +696,11 @@ fn parse_smiles_program(
             "A branch is not closed.",
         ));
     }
-    if !rings.is_empty() {
+    if let Some(label) = rings.keys().next() {
         return Err(parse_error(
             DiagnosticKind::Syntax,
             input.len(),
-            format!(
-                "Ring bond {} is not closed.",
-                rings.keys().next().copied().unwrap_or_default()
-            ),
+            format!("Ring bond {label} is not closed."),
         ));
     }
     if let Some((_, _, offset)) = pending_bond {
@@ -904,9 +717,6 @@ fn parse_smiles_program(
             "The SMILES ends without an atom.",
         ));
     }
-    // Dots separate written fragments, not necessarily connected components:
-    // ring bonds may join fragments, including fragments inside branches.
-    let mut adjacency = vec![Vec::new(); atoms.len()];
     let mut edges = BTreeSet::new();
     for bond in &bonds {
         if !edges.insert((bond.left.min(bond.right), bond.left.max(bond.right))) {
@@ -916,170 +726,49 @@ fn parse_smiles_program(
                 "The same two atoms are bonded twice.",
             ));
         }
-        adjacency[bond.left].push(bond.right);
-        adjacency[bond.right].push(bond.left);
     }
-    let mut membership = vec![usize::MAX; atoms.len()];
-    let mut next_component = 0;
-    for root in 0..atoms.len() {
-        if membership[root] != usize::MAX {
-            continue;
-        }
-        membership[root] = next_component;
-        let mut pending = vec![root];
-        while let Some(atom) = pending.pop() {
-            for &neighbor in &adjacency[atom] {
-                if membership[neighbor] == usize::MAX {
-                    membership[neighbor] = next_component;
-                    pending.push(neighbor);
-                }
-            }
-        }
-        next_component += 1;
-    }
-    for (index, atom) in atoms.iter_mut().enumerate() {
-        atom.component = membership[index];
-    }
-    for bond in &mut bonds {
-        bond.component = membership[bond.left];
-    }
-    fragments.push(fragment_start..tokens.len());
-    Ok((
-        SmilesProgram {
-            atoms,
-            bonds,
-            imported_aromatic_atoms,
-            chirality: pending_chirality,
-            neighbor_orders: tetrahedral_carriers,
-        },
-        tokens,
-        fragments,
-    ))
-}
-
-fn next_smiles_atom_index(
-    atom_count: usize,
-    offset: usize,
-    max_atoms: usize,
-) -> Result<usize, FormatError> {
-    if atom_count >= max_atoms {
-        let limit = LimitExceeded::first_beyond(Resource::Atoms, max_atoms);
-        return Err(parse_error(
-            DiagnosticKind::Limit,
-            offset,
-            format!("The SMILES exceeds its {}.", limit.describe()),
-        )
-        .exceeding(limit));
-    }
-    if atom_count > u32::MAX as usize {
-        return Err(parse_error(
-            DiagnosticKind::Limit,
-            offset,
-            "The SMILES has more than 4,294,967,295 atoms.",
-        ));
-    }
-    Ok(atom_count)
+    Ok(SmilesProgram {
+        atoms,
+        bonds,
+        chirality,
+        neighbor_orders,
+    })
 }
 
 fn add_smiles_program_bond(
     bonds: &mut Vec<SmilesProgramBond>,
-    endpoints: (usize, usize),
-    token: SmilesBondToken,
-    direction: Option<SmilesDirectionToken>,
-    source_offsets: (usize, Option<usize>, Option<usize>),
-    component: usize,
+    bond: SmilesProgramBond,
     max_bonds: usize,
 ) -> Result<(), FormatError> {
-    let (offset, direction_from, direction_offset) = source_offsets;
-    let (left, right) = endpoints;
     if bonds.len() >= max_bonds {
         let limit = LimitExceeded::first_beyond(Resource::Bonds, max_bonds);
         return Err(parse_error(
             DiagnosticKind::Limit,
-            offset,
+            bond.offset,
             format!("The SMILES exceeds its {}.", limit.describe()),
         )
         .exceeding(limit));
     }
-    if left == right {
+    if bond.left == bond.right {
         return Err(parse_error(
             DiagnosticKind::InvalidValue,
-            offset,
+            bond.offset,
             "An atom is bonded to itself.",
         ));
     }
-    bonds.push(SmilesProgramBond {
-        left,
-        right,
-        token,
-        direction,
-        direction_from,
-        direction_offset,
-        offset,
-        component,
-    });
+    bonds.push(bond);
     Ok(())
 }
 
-fn initial_tetrahedral_carriers(
-    previous: Option<usize>,
-    specified_hydrogens: u8,
-) -> Vec<PendingStereoCarrier> {
-    let mut carriers = Vec::new();
-    if let Some(previous) = previous {
-        carriers.push(PendingStereoCarrier::Resolved(SmilesStereoCarrier::Atom(
-            previous,
-        )));
-    }
-    for _ in 0..specified_hydrogens {
-        carriers.push(PendingStereoCarrier::Resolved(
-            SmilesStereoCarrier::ImplicitHydrogen,
-        ));
-    }
-    carriers
-}
-
-fn push_tetrahedral_carrier(
-    carriers_by_center: &mut BTreeMap<usize, Vec<PendingStereoCarrier>>,
+/// Appends `carrier` to the neighbor order of `center`, if the record keeps
+/// neighbor orders.
+fn push_carrier(
+    neighbor_orders: &mut [Vec<SmilesStereoCarrier>],
     center: usize,
     carrier: SmilesStereoCarrier,
 ) {
-    if let Some(carriers) = carriers_by_center.get_mut(&center) {
-        carriers.push(PendingStereoCarrier::Resolved(carrier));
-    }
-}
-
-fn push_tetrahedral_ring_carrier(
-    carriers_by_center: &mut BTreeMap<usize, Vec<PendingStereoCarrier>>,
-    center: usize,
-    label: usize,
-    component: usize,
-) {
-    if let Some(carriers) = carriers_by_center.get_mut(&center) {
-        carriers.push(PendingStereoCarrier::Ring { label, component });
-    }
-}
-
-fn resolve_tetrahedral_ring_carrier(
-    carriers_by_center: &mut BTreeMap<usize, Vec<PendingStereoCarrier>>,
-    center: usize,
-    label: usize,
-    component: usize,
-    carrier: usize,
-) {
-    let Some(carriers) = carriers_by_center.get_mut(&center) else {
-        return;
-    };
-    if let Some(pending) = carriers.iter_mut().find(|pending| {
-        matches!(
-            pending,
-            PendingStereoCarrier::Ring {
-                label: pending_label,
-                component: pending_component,
-            } if *pending_label == label && *pending_component == component
-        )
-    }) {
-        *pending = PendingStereoCarrier::Resolved(SmilesStereoCarrier::Atom(carrier));
+    if let Some(carriers) = neighbor_orders.get_mut(center) {
+        carriers.push(carrier);
     }
 }
 
@@ -1092,29 +781,19 @@ pub(super) struct PendingChirality {
     pub(super) class: SmilesChiralityClass,
 }
 
+/// One neighbor of an atom in written order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PendingStereoCarrier {
-    Resolved(SmilesStereoCarrier),
-    Ring {
-        label: usize,
-        component: usize,
-    },
+pub(super) enum SmilesStereoCarrier {
+    Atom(usize),
+    /// A hydrogen a bracket atom states.
+    ImplicitHydrogen,
     /// Where the implicit hydrogens of an organic-subset atom stand.
     ImplicitHydrogens,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SmilesStereoCarrier {
-    Atom(usize),
-    ImplicitHydrogen,
-}
-
-fn default_smiles_bond_order(
-    imported_aromatic_atoms: &BTreeSet<usize>,
-    left: usize,
-    right: usize,
-) -> SmilesBondToken {
-    if imported_aromatic_atoms.contains(&left) && imported_aromatic_atoms.contains(&right) {
+/// An unwritten bond is aromatic between aromatic atoms, single otherwise.
+fn default_bond_token(atoms: &[SmilesProgramAtom], left: usize, right: usize) -> SmilesBondToken {
+    if atoms[left].syntax.aromatic && atoms[right].syntax.aromatic {
         SmilesBondToken::Aromatic
     } else {
         SmilesBondToken::Single
@@ -1140,28 +819,19 @@ fn parse_smiles_ring_label(
     if ch != '%' {
         return Ok(((ch as u8 - b'0') as usize, cursor + 1));
     }
-    let first = chars
-        .get(cursor + 1)
-        .filter(|(_, ch)| ch.is_ascii_digit())
-        .ok_or_else(|| {
-            parse_error(
-                DiagnosticKind::Syntax,
-                offset,
-                "A ring bond number after \"%\" needs two digits.",
-            )
-        })?;
-    let second = chars
-        .get(cursor + 2)
-        .filter(|(_, ch)| ch.is_ascii_digit())
-        .ok_or_else(|| {
-            parse_error(
-                DiagnosticKind::Syntax,
-                offset,
-                "A ring bond number after \"%\" needs two digits.",
-            )
-        })?;
-    let label = first.1.to_digit(10).unwrap_or(0) as usize * 10
-        + second.1.to_digit(10).unwrap_or(0) as usize;
+    let digit = |index: usize| {
+        chars
+            .get(index)
+            .and_then(|(_, ch)| ch.to_digit(10))
+            .ok_or_else(|| {
+                parse_error(
+                    DiagnosticKind::Syntax,
+                    offset,
+                    "A ring bond number after \"%\" needs two digits.",
+                )
+            })
+    };
+    let label = digit(cursor + 1)? as usize * 10 + digit(cursor + 2)? as usize;
     if label < 10 {
         return Err(parse_error(
             DiagnosticKind::InvalidValue,
@@ -1175,7 +845,7 @@ fn parse_smiles_ring_label(
 fn parse_organic_atom(
     chars: &[(usize, char)],
     cursor: usize,
-) -> Result<(SmilesAtomSyntax, bool, usize), FormatError> {
+) -> Result<(SmilesAtomSyntax, usize), FormatError> {
     let (offset, ch) = chars[cursor];
     let mut symbol = ch.to_string();
     let mut aromatic = false;
@@ -1213,7 +883,6 @@ fn parse_organic_atom(
             aromatic,
             bracketed: false,
         },
-        aromatic,
         next,
     ))
 }
@@ -1224,7 +893,7 @@ type BracketChirality = Option<(SmilesChiralityToken, SmilesChiralityClass)>;
 fn parse_bracket_atom(
     chars: &[(usize, char)],
     cursor: usize,
-) -> Result<(SmilesAtomSyntax, bool, BracketChirality, usize), FormatError> {
+) -> Result<(SmilesAtomSyntax, BracketChirality, usize), FormatError> {
     let start = chars[cursor].0;
     let mut end = cursor + 1;
     while end < chars.len() && chars[end].1 != ']' {
@@ -1280,7 +949,7 @@ fn parse_bracket_atom(
         )
     })?;
     let aromatic = first.is_ascii_lowercase();
-    let canonical_symbol = if aromatic {
+    let symbol = if aromatic {
         let (symbol, symbol_len) =
             parse_aromatic_bracket_element(bytes, index).ok_or_else(|| {
                 parse_error(
@@ -1307,15 +976,13 @@ fn parse_bracket_atom(
     let mut specified_hydrogens = 0;
     let mut formal_charge = 0;
     let mut atom_map = None;
-    let mut saw_chirality = false;
     let mut chirality = None;
     let mut saw_hydrogen = false;
     let mut saw_charge = false;
     let mut saw_map = false;
     while index < text.len() {
         match bytes[index] {
-            b'@' if !saw_chirality && !saw_hydrogen && !saw_charge && !saw_map => {
-                saw_chirality = true;
+            b'@' if chirality.is_none() && !saw_hydrogen && !saw_charge && !saw_map => {
                 index += 1;
                 let classes = [
                     (
@@ -1375,15 +1042,16 @@ fn parse_bracket_atom(
                 let sign_byte = bytes[index];
                 let sign = if sign_byte == b'+' { 1i16 } else { -1i16 };
                 index += 1;
+                let too_large = |index: usize| {
+                    parse_error(
+                        DiagnosticKind::InvalidValue,
+                        start + 1 + index,
+                        "The charge is too large.",
+                    )
+                };
                 let mut magnitude = 1u16;
                 while bytes.get(index) == Some(&sign_byte) {
-                    magnitude = magnitude.checked_add(1).ok_or_else(|| {
-                        parse_error(
-                            DiagnosticKind::InvalidValue,
-                            start + 1 + index,
-                            "The charge is too large.",
-                        )
-                    })?;
+                    magnitude = magnitude.checked_add(1).ok_or_else(|| too_large(index))?;
                     index += 1;
                 }
                 let digit_end = ascii_digits_end(bytes, index);
@@ -1395,30 +1063,15 @@ fn parse_bracket_atom(
                             "The charge mixes repeated signs and digits.",
                         ));
                     }
-                    magnitude = text[index..digit_end].parse::<u16>().map_err(|_| {
-                        parse_error(
-                            DiagnosticKind::InvalidValue,
-                            start + 1 + index,
-                            "The charge is too large.",
-                        )
-                    })?;
+                    magnitude = text[index..digit_end]
+                        .parse::<u16>()
+                        .map_err(|_| too_large(index))?;
                     index = digit_end;
                 }
-                let charge = sign
-                    .checked_mul(i16::try_from(magnitude).map_err(|_| {
-                        parse_error(
-                            DiagnosticKind::InvalidValue,
-                            start + 1 + index,
-                            "The charge is too large.",
-                        )
-                    })?)
-                    .ok_or_else(|| {
-                        parse_error(
-                            DiagnosticKind::InvalidValue,
-                            start + 1 + index,
-                            "The charge is too large.",
-                        )
-                    })?;
+                let charge = i16::try_from(magnitude)
+                    .ok()
+                    .and_then(|magnitude| sign.checked_mul(magnitude))
+                    .ok_or_else(|| too_large(index))?;
                 formal_charge = i8::try_from(charge).map_err(|_| {
                     parse_error(
                         DiagnosticKind::InvalidValue,
@@ -1448,23 +1101,13 @@ fn parse_bracket_atom(
                 atom_map = Some(map);
                 index = digit_end;
             }
-            b'/' | b'\\' | b'*' => {
+            other => {
                 return Err(parse_error(
                     DiagnosticKind::Unsupported,
                     start + 1 + index,
                     format!(
                         "The character \"{}\" is not supported in a bracket atom.",
-                        (bytes[index] as char).escape_debug()
-                    ),
-                ));
-            }
-            _ => {
-                return Err(parse_error(
-                    DiagnosticKind::Unsupported,
-                    start + 1 + index,
-                    format!(
-                        "The character \"{}\" is not supported in a bracket atom.",
-                        (bytes[index] as char).escape_debug()
+                        (other as char).escape_debug()
                     ),
                 ));
             }
@@ -1472,7 +1115,7 @@ fn parse_bracket_atom(
     }
     Ok((
         SmilesAtomSyntax {
-            symbol: canonical_symbol,
+            symbol,
             isotope,
             specified_hydrogens,
             formal_charge,
@@ -1480,7 +1123,6 @@ fn parse_bracket_atom(
             aromatic,
             bracketed: true,
         },
-        aromatic,
         chirality,
         end + 1,
     ))
@@ -1523,9 +1165,7 @@ pub struct SmilesRecords<R> {
 }
 
 impl<R: Read> SmilesRecords<R> {
-    /// Streams the nonblank lines of `reader` as records, each bounded by
-    /// `options`.
-    pub fn new(reader: R, options: SmilesParseOptions) -> Self {
+    pub(crate) fn new(reader: R, options: SmilesParseOptions) -> Self {
         Self {
             reader: BufReader::new(reader),
             options,

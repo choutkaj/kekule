@@ -315,6 +315,21 @@ impl<W: Write> Encoder<'_, W> {
         self.u8(u8::from(value))
     }
 
+    /// A tag, 1 when `value` is present, then the value as `write` writes it.
+    fn optional<T>(
+        &mut self,
+        value: Option<T>,
+        write: impl FnOnce(&mut Self, T) -> Result,
+    ) -> Result {
+        match value {
+            None => self.u8(0),
+            Some(value) => {
+                self.u8(1)?;
+                write(self, value)
+            }
+        }
+    }
+
     fn count(&mut self, count: usize) -> Result {
         let count = u32::try_from(count).map_err(|_| {
             unrepresentable(format!(
@@ -672,23 +687,19 @@ impl<W: Write> Encoder<'_, W> {
     }
 
     fn cell(&mut self, cell: Option<&PeriodicCell>) -> Result {
-        let Some(cell) = cell else {
-            return self.u8(0);
-        };
-        self.u8(1)?;
-        self.vectors(&cell.vectors())?;
-        let axes = cell.periodic_axes();
-        self.u8(u8::from(axes[0]) | (u8::from(axes[1]) << 1) | (u8::from(axes[2]) << 2))?;
-        self.points(&[cell.origin()])
+        self.optional(cell, |e, cell| {
+            e.vectors(&cell.vectors())?;
+            let axes = cell.periodic_axes();
+            e.u8(u8::from(axes[0]) | (u8::from(axes[1]) << 1) | (u8::from(axes[2]) << 2))?;
+            e.points(&[cell.origin()])
+        })
     }
 
     fn scalars(&mut self, values: Option<&[Option<f64>]>) -> Result {
-        let Some(values) = values else {
-            return self.u8(0);
-        };
-        self.u8(1)?;
-        self.bits(values.iter().map(Option::is_some))?;
-        self.records(values.iter().flatten().map(|value| value.to_le_bytes()))
+        self.optional(values, |e, values| {
+            e.bits(values.iter().map(Option::is_some))?;
+            e.records(values.iter().flatten().map(|value| value.to_le_bytes()))
+        })
     }
 
     fn geometry_properties(&mut self, properties: &GeometryProperties) -> Result {
@@ -701,44 +712,20 @@ impl<W: Write> Encoder<'_, W> {
         self.chunk(GEOM, |e| e.geometry(structure))
     }
 
-    /// One geometry: its positions, cell, site values, properties,
-    /// velocities, forces, time, step, and its cell's origin when that is
-    /// not the coordinate origin.
+    /// One geometry: its positions, cell with its origin, site values,
+    /// properties, velocities, forces, time, and step.
     fn geometry(&mut self, geometry: &Geometry) -> Result {
         self.points(geometry.positions().values())?;
         self.cell(geometry.cell())?;
         self.scalars(geometry.occupancies())?;
         self.scalars(geometry.b_factors())?;
         self.geometry_properties(geometry.properties())?;
-        match geometry.velocities() {
-            None => self.u8(0)?,
-            Some(velocities) => {
-                self.u8(1)?;
-                self.vectors(velocities.values())?;
-            }
-        }
-        match geometry.forces() {
-            None => self.u8(0)?,
-            Some(forces) => {
-                self.u8(1)?;
-                self.vectors(forces.values())?;
-            }
-        }
-        match geometry.time() {
-            None => self.u8(0)?,
-            Some(time) => {
-                self.u8(1)?;
-                self.f64(time.as_ps())?;
-            }
-        }
-        match geometry.step() {
-            None => self.u8(0)?,
-            Some(step) => {
-                self.u8(1)?;
-                self.u64(step)?;
-            }
-        }
-        Ok(())
+        self.optional(geometry.velocities(), |e, velocities| {
+            e.vectors(velocities.values())
+        })?;
+        self.optional(geometry.forces(), |e, forces| e.vectors(forces.values()))?;
+        self.optional(geometry.time(), |e, time| e.f64(time.as_ps()))?;
+        self.optional(geometry.step(), Self::u64)
     }
 
     // Structure sets.

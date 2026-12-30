@@ -481,6 +481,16 @@ fn parse_blocks(
         }
         let mut entries = Vec::new();
         let mut data_names = BTreeSet::new();
+        let mut insert_data_name = |tag: &str, token: Span| {
+            if data_names.insert(tag.to_ascii_lowercase()) {
+                return Ok(());
+            }
+            Err(mmcif_parse_error(
+                DiagnosticKind::Inconsistent,
+                token.line as usize,
+                format!("Data name {tag} appears twice in block {name:?}."),
+            ))
+        };
         while let Some(token) = tokens.peek()? {
             if has_bare_prefix(token, text(token), "data_") {
                 break;
@@ -489,24 +499,12 @@ fn parse_blocks(
             if is_bare_word(token, text(token), "loop_") {
                 let table = parse_loop(source, tokens, token, max_atom_site_rows)?;
                 for tag in &table.tags {
-                    if !data_names.insert(tag.to_ascii_lowercase()) {
-                        return Err(mmcif_parse_error(
-                            DiagnosticKind::Inconsistent,
-                            token.line as usize,
-                            format!("Data name {tag} appears twice in block {name:?}."),
-                        ));
-                    }
+                    insert_data_name(tag, token)?;
                 }
                 entries.push(EntryData::Loop(table));
             } else if token.bare && text(token).starts_with('_') {
                 let tag = text(token).to_owned();
-                if !data_names.insert(tag.to_ascii_lowercase()) {
-                    return Err(mmcif_parse_error(
-                        DiagnosticKind::Inconsistent,
-                        token.line as usize,
-                        format!("Data name {tag} appears twice in block {name:?}."),
-                    ));
-                }
+                insert_data_name(&tag, token)?;
                 let value = tokens
                     .next()?
                     .ok_or_else(|| syntax_error(token, format!("Data name {tag} has no value.")))?;
@@ -789,6 +787,17 @@ impl<'a> Tokenizer<'a> {
     /// the closing semicolon is excluded.
     fn semicolon_text(&mut self, opening_end: usize) -> Result<Span, FormatError> {
         let opening_line = self.line;
+        let max_bytes = self.options.max_token_bytes;
+        let check_length = |length: usize| {
+            if length <= max_bytes {
+                return Ok(());
+            }
+            Err(limit_error(
+                opening_line,
+                "A semicolon text field",
+                LimitExceeded::new(Resource::ValueBytes, max_bytes, length),
+            ))
+        };
         let text_start = self.line_start + 1;
         let mut next = opening_end + 1;
         let mut line = self.line + 1;
@@ -804,32 +813,12 @@ impl<'a> Tokenizer<'a> {
                 break next;
             }
             let end = self.line_end(next);
-            if end - text_start > self.options.max_token_bytes {
-                return Err(limit_error(
-                    opening_line,
-                    "A semicolon text field",
-                    LimitExceeded::new(
-                        Resource::ValueBytes,
-                        self.options.max_token_bytes,
-                        end - text_start,
-                    ),
-                ));
-            }
+            check_length(end - text_start)?;
             next = end + 1;
             line += 1;
         };
         let text_end = closing - 1;
-        if text_end - text_start > self.options.max_token_bytes {
-            return Err(limit_error(
-                opening_line,
-                "A semicolon text field",
-                LimitExceeded::new(
-                    Resource::ValueBytes,
-                    self.options.max_token_bytes,
-                    text_end - text_start,
-                ),
-            ));
-        }
+        check_length(text_end - text_start)?;
         // A closing delimiter can be followed by more tokens on its line.
         if self
             .source
