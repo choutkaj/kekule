@@ -82,33 +82,32 @@ pub fn state_coordinate_stereo(
     positions: &Positions,
     options: CoordinateStereoOptions,
 ) -> Result<(Topology, EditMap, CoordinateStereoStatement), StereoError> {
-    let snapshot = molecule;
     // Validates the molecule and the positions.
-    let inferred = infer_coordinate_stereo(&snapshot, positions, options)?;
-    let source = MoleculePositions::new(&snapshot, positions);
-    let contradicted = |kind: &StereoElementKind| coordinates_contradict(&snapshot, &source, kind);
+    let inferred = infer_coordinate_stereo(molecule, positions, options)?;
+    let source = MoleculePositions::new(molecule, positions);
+    let contradicted = |kind: &StereoElementKind| coordinates_contradict(molecule, &source, kind);
 
     let mut inverted = Vec::new();
     let mut contradicted_groups = Vec::new();
     // Ungrouped and absolute elements follow the coordinates one by one.
     for &id in inferred.disagreements() {
-        let relative = snapshot
+        let relative = molecule
             .stereo_element(id)
             .and_then(|element| element.group)
-            .and_then(|group| snapshot.stereo_group(group))
+            .and_then(|group| molecule.stereo_group(group))
             .is_some_and(|group| group.kind != StereoGroupKind::Absolute);
         if !relative {
             inverted.push(id);
         }
     }
     // A relative group's members follow them together, or not at all.
-    for (group_id, group) in snapshot.stereo_groups() {
+    for (group_id, group) in molecule.stereo_groups() {
         if group.kind == StereoGroupKind::Absolute {
             continue;
         }
         let (mut against, mut along) = (0, 0);
         for &member in &group.members {
-            let Some(element) = snapshot.stereo_element(member) else {
+            let Some(element) = molecule.stereo_element(member) else {
                 continue;
             };
             if contradicted(&element.kind) {
@@ -120,7 +119,7 @@ pub fn state_coordinate_stereo(
         match (against, along) {
             (0, _) => {}
             (_, 0) => inverted.extend(group.members.iter().copied().filter(|member| {
-                snapshot
+                molecule
                     .stereo_element(*member)
                     .is_some_and(|element| inverted_kind(&element.kind).is_some())
             })),
