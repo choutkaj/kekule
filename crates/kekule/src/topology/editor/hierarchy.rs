@@ -5,28 +5,68 @@ use std::sync::Arc;
 use super::{AtomIndex, ChainIndex, EditMap, ResidueIndex, TopologyEditError, TopologyEditor};
 use crate::failure::Countable;
 use crate::fixed_u32_id::{checked_id, FixedId};
+use crate::topology::graph::Marks;
 use crate::topology::hierarchy::{AtomNames, ChainLabels, Hierarchy, ResidueLabels, ResidueRecord};
 
-/// Draft rows whose deleted entries are `None`.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct DraftRows<T>(pub(crate) Vec<Option<T>>);
+/// Draft rows, with the ones the draft deleted marked.
+#[derive(Debug, Clone)]
+pub(crate) struct DraftRows<T> {
+    rows: Vec<T>,
+    removed: Marks,
+}
 
 impl<T> Default for DraftRows<T> {
     fn default() -> Self {
-        Self(Vec::new())
+        Self::new(Vec::new())
+    }
+}
+
+/// Drafts with the same live rows in the same places are equal, whatever
+/// their deleted rows held.
+impl<T: PartialEq> PartialEq for DraftRows<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.rows.len() == other.rows.len()
+            && self.removed == other.removed
+            && self.live().eq(other.live())
     }
 }
 
 impl<T> DraftRows<T> {
+    fn new(rows: Vec<T>) -> Self {
+        Self {
+            rows,
+            removed: Marks::default(),
+        }
+    }
+
+    /// Rows, deleted ones included.
+    fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    fn push(&mut self, row: T) {
+        self.rows.push(row);
+    }
+
     fn get(&self, index: usize) -> Option<&T> {
-        self.0.get(index)?.as_ref()
+        (!self.removed.contains(index))
+            .then(|| self.rows.get(index))
+            .flatten()
+    }
+
+    fn get_mut(&mut self, index: usize) -> Option<&mut T> {
+        (!self.removed.contains(index))
+            .then(|| self.rows.get_mut(index))
+            .flatten()
+    }
+
+    /// Marks a live row deleted.
+    fn remove(&mut self, index: usize) {
+        self.removed.insert(index);
     }
 
     fn live(&self) -> impl Iterator<Item = (usize, &T)> + '_ {
-        self.0
-            .iter()
-            .enumerate()
-            .filter_map(|(index, row)| row.as_ref().map(|row| (index, row)))
+        (self.rows.iter().enumerate()).filter(|(index, _)| !self.removed.contains(*index))
     }
 }
 
@@ -60,20 +100,20 @@ impl DraftHierarchy {
             chain_residues[residue.chain.index()].push(ResidueIndex::from_index(index));
         }
         Self {
-            chains: DraftRows(chains.into_iter().map(Some).collect()),
+            chains: DraftRows::new(chains),
             chain_residues,
-            residues: DraftRows(residues.into_iter().map(Some).collect()),
+            residues: DraftRows::new(residues),
             atom_residues,
             atom_names,
         }
     }
 
     pub(crate) fn chain_slot_count(&self) -> usize {
-        self.chains.0.len()
+        self.chains.len()
     }
 
     pub(crate) fn residue_slot_count(&self) -> usize {
-        self.residues.0.len()
+        self.residues.len()
     }
 
     pub(super) fn push_atom(&mut self) {
@@ -93,8 +133,8 @@ impl DraftHierarchy {
         source: &Hierarchy,
         map: &EditMap,
     ) -> (Vec<Option<ChainIndex>>, Vec<Option<ResidueIndex>>) {
-        let chain_offset = self.chains.0.len();
-        let residue_offset = self.residues.0.len();
+        let chain_offset = self.chains.len();
+        let residue_offset = self.residues.len();
         let chains = (0..source.chain_count())
             .map(|chain| Some(ChainIndex::from_index(chain_offset + chain)))
             .collect::<Vec<_>>();
@@ -106,7 +146,7 @@ impl DraftHierarchy {
                 .chain(ChainIndex::from_index(chain))
                 .expect("a chain of the source")
                 .clone();
-            self.chains.0.push(Some(labels));
+            self.chains.push(labels);
             self.chain_residues.push(
                 source
                     .chain_residues(ChainIndex::from_index(chain))
@@ -118,10 +158,10 @@ impl DraftHierarchy {
             let record = source
                 .residue(ResidueIndex::from_index(residue))
                 .expect("a residue of the source");
-            self.residues.0.push(Some(ResidueRecord {
+            self.residues.push(ResidueRecord {
                 chain: ChainIndex::from_index(chain_offset + record.chain.index()),
                 labels: record.labels.clone(),
-            }));
+            });
         }
         for (old, new) in map.atoms().iter().enumerate() {
             let Some(new) = new else { continue };
@@ -139,13 +179,13 @@ impl DraftHierarchy {
     /// chain in chain order. Residues without atoms, and then chains without
     /// residues, are removed.
     pub(super) fn publish(&self, atoms: &[usize]) -> PublishedHierarchy {
-        let mut chain_map = vec![None; self.chains.0.len()];
-        let mut residue_map = vec![None; self.residues.0.len()];
+        let mut chain_map = vec![None; self.chains.len()];
+        let mut residue_map = vec![None; self.residues.len()];
         let mut chains = Vec::new();
         let mut chain_slots = Vec::new();
         let mut residues = Vec::new();
         let mut residue_slots = Vec::new();
-        let mut occupied = vec![false; self.residues.0.len()];
+        let mut occupied = vec![false; self.residues.len()];
         for &atom in atoms {
             if let Some(residue) = self.atom_residues[atom] {
                 occupied[residue.index()] = true;
@@ -211,9 +251,7 @@ impl DraftHierarchy {
         residue: ResidueIndex,
     ) -> Result<&mut ResidueRecord, TopologyEditError> {
         self.residues
-            .0
             .get_mut(residue.index())
-            .and_then(Option::as_mut)
             .ok_or(TopologyEditError::InvalidResidue(residue))
     }
 }
@@ -332,16 +370,16 @@ impl TopologyEditor {
         label: impl Into<String>,
         author: Option<String>,
     ) -> Result<ChainIndex, TopologyEditError> {
-        let chain = checked_id::<ChainIndex>(self.hierarchy.chains.0.len(), Countable::Chain)
+        let chain = checked_id::<ChainIndex>(self.hierarchy.chains.len(), Countable::Chain)
             .map_err(TopologyEditError::CapacityExceeded)?;
-        self.hierarchy.chains.0.push(Some(ChainLabels {
+        self.hierarchy.chains.push(ChainLabels {
             label_id: Arc::from(label.into()),
             author_id: author.map(Arc::from),
-        }));
+        });
         self.hierarchy.chain_residues.push(Vec::new());
         self.properties
             .chains_mut()
-            .resize_missing(self.hierarchy.chains.0.len());
+            .resize_missing(self.hierarchy.chains.len());
         self.hierarchy_changed();
         Ok(chain)
     }
@@ -440,13 +478,11 @@ impl TopologyEditor {
         labels: ResidueLabels,
     ) -> Result<ResidueIndex, TopologyEditError> {
         self.hierarchy.require_chain(chain)?;
-        let residue =
-            checked_id::<ResidueIndex>(self.hierarchy.residues.0.len(), Countable::Residue)
-                .map_err(TopologyEditError::CapacityExceeded)?;
+        let residue = checked_id::<ResidueIndex>(self.hierarchy.residues.len(), Countable::Residue)
+            .map_err(TopologyEditError::CapacityExceeded)?;
         self.hierarchy
             .residues
-            .0
-            .push(Some(ResidueRecord { chain, labels }));
+            .push(ResidueRecord { chain, labels });
         let order = &mut self.hierarchy.chain_residues[chain.index()];
         match anchor {
             Some((anchor, offset)) => {
@@ -460,7 +496,7 @@ impl TopologyEditor {
         }
         self.properties
             .residues_mut()
-            .resize_missing(self.hierarchy.residues.0.len());
+            .resize_missing(self.hierarchy.residues.len());
         self.hierarchy_changed();
         Ok(residue)
     }
@@ -540,10 +576,14 @@ impl TopologyEditor {
         author: Option<String>,
     ) -> Result<(), TopologyEditError> {
         self.hierarchy.require_chain(chain)?;
-        self.hierarchy.chains.0[chain.index()] = Some(ChainLabels {
+        *self
+            .hierarchy
+            .chains
+            .get_mut(chain.index())
+            .expect("a live chain") = ChainLabels {
             label_id: Arc::from(label.into()),
             author_id: author.map(Arc::from),
-        });
+        };
         self.hierarchy_changed();
         Ok(())
     }
@@ -592,7 +632,7 @@ impl TopologyEditor {
     /// does not exist.
     pub fn delete_residue(&mut self, residue: ResidueIndex) -> Result<(), TopologyEditError> {
         self.hierarchy.require_residue(residue)?;
-        self.hierarchy.residues.0[residue.index()] = None;
+        self.hierarchy.residues.remove(residue.index());
         for held in &mut self.hierarchy.atom_residues {
             if *held == Some(residue) {
                 *held = None;
@@ -616,7 +656,7 @@ impl TopologyEditor {
                 self.delete_residue(residue)?;
             }
         }
-        self.hierarchy.chains.0[chain.index()] = None;
+        self.hierarchy.chains.remove(chain.index());
         self.properties.chains_mut().remove_row(chain.index());
         self.hierarchy_changed();
         Ok(())
