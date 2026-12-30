@@ -6,44 +6,9 @@ use crate::units::{Angle, Length};
 
 use super::InteractionError;
 
-/// Generates a getter and a `with_*` setter for a length or angle criterion.
-macro_rules! quantity_criterion {
-    ($(#[$doc:meta])* $field:ident: $kind:ty, $setter:ident) => {
-        $(#[$doc])*
-        pub const fn $field(&self) -> $kind {
-            self.$field
-        }
-
-        #[doc = concat!("Sets [`Self::", stringify!($field), "`].")]
-        #[must_use]
-        pub const fn $setter(mut self, $field: $kind) -> Self {
-            self.$field = $field;
-            self
-        }
-    };
-}
-
-/// Generates the `enabled` getter and setter of one interaction type.
-macro_rules! enabled_criterion {
-    () => {
-        /// Whether interactions of this type are searched; default `true`.
-        pub const fn enabled(&self) -> bool {
-            self.enabled
-        }
-
-        /// Sets [`Self::enabled`].
-        #[must_use]
-        pub fn with_enabled(mut self, enabled: bool) -> Self {
-            self.enabled = enabled;
-            self
-        }
-    };
-}
-
 /// One adjustable criterion, named by
 /// [`InteractionError::InvalidCriterion`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum InteractionCriterion {
     /// [`HydrogenBondCriteria::distance`].
     HydrogenBondDistance,
@@ -180,12 +145,21 @@ const fn degrees(value: f64) -> Angle {
 /// 777–793, 1994).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HydrogenBondCriteria {
-    enabled: bool,
-    distance: Length,
-    hydrogen_distance: Length,
-    hydrogen_angle: Angle,
-    donor_angle: Angle,
-    acceptor_angle: Angle,
+    /// Whether interactions of this type are searched; default `true`.
+    pub enabled: bool,
+    /// The longest donor–acceptor distance; default 3.5 Å.
+    pub distance: Length,
+    /// The longest hydrogen–acceptor distance, with explicit hydrogens;
+    /// default 2.5 Å.
+    pub hydrogen_distance: Length,
+    /// The smallest D–H…A angle, with explicit hydrogens; default 120°.
+    pub hydrogen_angle: Angle,
+    /// The smallest X–D…A angle at the donor's heavy neighbors, without
+    /// explicit hydrogens; default 90°.
+    pub donor_angle: Angle,
+    /// The smallest D…A–Y angle at the acceptor's heavy neighbors;
+    /// default 90°.
+    pub acceptor_angle: Angle,
 }
 
 impl Default for HydrogenBondCriteria {
@@ -202,36 +176,6 @@ impl Default for HydrogenBondCriteria {
 }
 
 impl HydrogenBondCriteria {
-    enabled_criterion!();
-    quantity_criterion!(
-        /// The longest donor–acceptor distance; default 3.5 Å.
-        distance: Length,
-        with_distance
-    );
-    quantity_criterion!(
-        /// The longest hydrogen–acceptor distance, with explicit hydrogens;
-        /// default 2.5 Å.
-        hydrogen_distance: Length,
-        with_hydrogen_distance
-    );
-    quantity_criterion!(
-        /// The smallest D–H…A angle, with explicit hydrogens; default 120°.
-        hydrogen_angle: Angle,
-        with_hydrogen_angle
-    );
-    quantity_criterion!(
-        /// The smallest X–D…A angle at the donor's heavy neighbors, without
-        /// explicit hydrogens; default 90°.
-        donor_angle: Angle,
-        with_donor_angle
-    );
-    quantity_criterion!(
-        /// The smallest D…A–Y angle at the acceptor's heavy neighbors;
-        /// default 90°.
-        acceptor_angle: Angle,
-        with_acceptor_angle
-    );
-
     pub(super) fn canonical(&self) -> Result<HydrogenBond, InteractionError> {
         use InteractionCriterion as C;
         Ok(HydrogenBond {
@@ -253,8 +197,10 @@ impl HydrogenBondCriteria {
 /// Default 4.0 Å (Kumar & Nussinov, *ChemBioChem* 3, 604–617, 2002).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SaltBridgeCriteria {
-    enabled: bool,
-    distance: Length,
+    /// Whether interactions of this type are searched; default `true`.
+    pub enabled: bool,
+    /// The longest distance between charge centers; default 4.0 Å.
+    pub distance: Length,
 }
 
 impl Default for SaltBridgeCriteria {
@@ -264,15 +210,6 @@ impl Default for SaltBridgeCriteria {
             distance: angstrom(4.0),
         }
     }
-}
-
-impl SaltBridgeCriteria {
-    enabled_criterion!();
-    quantity_criterion!(
-        /// The longest distance between charge centers; default 4.0 Å.
-        distance: Length,
-        with_distance
-    );
 }
 
 /// π-stacking criteria for two aromatic rings whose centers lie within
@@ -286,11 +223,18 @@ impl SaltBridgeCriteria {
 /// *Nucleic Acids Res.* 43, W443–W447, 2015).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PiStackingCriteria {
-    enabled: bool,
-    distance: Length,
-    offset: Length,
-    parallel_angle: Angle,
-    perpendicular_angle: Angle,
+    /// Whether interactions of this type are searched; default `true`.
+    pub enabled: bool,
+    /// The longest distance between ring centers; default 5.5 Å.
+    pub distance: Length,
+    /// The largest offset; default 2.0 Å.
+    pub offset: Length,
+    /// The largest angle between the planes of parallel rings; default
+    /// 30°.
+    pub parallel_angle: Angle,
+    /// The smallest angle between the planes of T-shaped rings; default
+    /// 60°.
+    pub perpendicular_angle: Angle,
 }
 
 impl Default for PiStackingCriteria {
@@ -305,32 +249,6 @@ impl Default for PiStackingCriteria {
     }
 }
 
-impl PiStackingCriteria {
-    enabled_criterion!();
-    quantity_criterion!(
-        /// The longest distance between ring centers; default 5.5 Å.
-        distance: Length,
-        with_distance
-    );
-    quantity_criterion!(
-        /// The largest offset; default 2.0 Å.
-        offset: Length,
-        with_offset
-    );
-    quantity_criterion!(
-        /// The largest angle between the planes of parallel rings; default
-        /// 30°.
-        parallel_angle: Angle,
-        with_parallel_angle
-    );
-    quantity_criterion!(
-        /// The smallest angle between the planes of T-shaped rings; default
-        /// 60°.
-        perpendicular_angle: Angle,
-        with_perpendicular_angle
-    );
-}
-
 /// Cation–π criteria: a positively charged group whose charge center lies
 /// within [`Self::distance`] of an aromatic ring's center and over the ring,
 /// within [`Self::offset`] of the ring's axis.
@@ -339,9 +257,14 @@ impl PiStackingCriteria {
 /// and 2.0 Å (PLIP: Salentin et al. 2015).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CationPiCriteria {
-    enabled: bool,
-    distance: Length,
-    offset: Length,
+    /// Whether interactions of this type are searched; default `true`.
+    pub enabled: bool,
+    /// The longest distance from the ring center to the charge center;
+    /// default 6.0 Å.
+    pub distance: Length,
+    /// The largest distance of the charge center from the ring's axis;
+    /// default 2.0 Å.
+    pub offset: Length,
 }
 
 impl Default for CationPiCriteria {
@@ -352,22 +275,6 @@ impl Default for CationPiCriteria {
             offset: angstrom(2.0),
         }
     }
-}
-
-impl CationPiCriteria {
-    enabled_criterion!();
-    quantity_criterion!(
-        /// The longest distance from the ring center to the charge center;
-        /// default 6.0 Å.
-        distance: Length,
-        with_distance
-    );
-    quantity_criterion!(
-        /// The largest distance of the charge center from the ring's axis;
-        /// default 2.0 Å.
-        offset: Length,
-        with_offset
-    );
 }
 
 /// Halogen-bond criteria: a chlorine, bromine, or iodine bonded to carbon
@@ -381,11 +288,16 @@ impl CationPiCriteria {
 /// 2004).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HalogenBondCriteria {
-    enabled: bool,
-    distance: Length,
-    donor_angle: Angle,
-    min_acceptor_angle: Angle,
-    max_acceptor_angle: Angle,
+    /// Whether interactions of this type are searched; default `true`.
+    pub enabled: bool,
+    /// The longest halogen–acceptor distance; default 4.0 Å.
+    pub distance: Length,
+    /// The smallest C–X…A angle; default 135°.
+    pub donor_angle: Angle,
+    /// The smallest X…A–Y angle; default 90°.
+    pub min_acceptor_angle: Angle,
+    /// The largest X…A–Y angle; default 150°.
+    pub max_acceptor_angle: Angle,
 }
 
 impl Default for HalogenBondCriteria {
@@ -400,30 +312,6 @@ impl Default for HalogenBondCriteria {
     }
 }
 
-impl HalogenBondCriteria {
-    enabled_criterion!();
-    quantity_criterion!(
-        /// The longest halogen–acceptor distance; default 4.0 Å.
-        distance: Length,
-        with_distance
-    );
-    quantity_criterion!(
-        /// The smallest C–X…A angle; default 135°.
-        donor_angle: Angle,
-        with_donor_angle
-    );
-    quantity_criterion!(
-        /// The smallest X…A–Y angle; default 90°.
-        min_acceptor_angle: Angle,
-        with_min_acceptor_angle
-    );
-    quantity_criterion!(
-        /// The largest X…A–Y angle; default 150°.
-        max_acceptor_angle: Angle,
-        with_max_acceptor_angle
-    );
-}
-
 /// Metal-coordination criteria: a metal atom within [`Self::distance`] of a
 /// nitrogen, oxygen, sulfur, or selenium atom, or of a halide ion. Bonds
 /// between them, as mmCIF metal links give, do not exclude the pair.
@@ -432,8 +320,10 @@ impl HalogenBondCriteria {
 /// 678–682, 2006, reports typical distances of 1.9–2.6 Å).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MetalCoordinationCriteria {
-    enabled: bool,
-    distance: Length,
+    /// Whether interactions of this type are searched; default `true`.
+    pub enabled: bool,
+    /// The longest metal–ligand distance; default 3.0 Å.
+    pub distance: Length,
 }
 
 impl Default for MetalCoordinationCriteria {
@@ -445,15 +335,6 @@ impl Default for MetalCoordinationCriteria {
     }
 }
 
-impl MetalCoordinationCriteria {
-    enabled_criterion!();
-    quantity_criterion!(
-        /// The longest metal–ligand distance; default 3.0 Å.
-        distance: Length,
-        with_distance
-    );
-}
-
 /// Hydrophobic-contact criteria: two hydrophobic atoms, carbons bonded only
 /// to carbon and hydrogen, within [`Self::distance`].
 ///
@@ -463,8 +344,10 @@ impl MetalCoordinationCriteria {
 /// [`find_interactions_within`]: super::find_interactions_within
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HydrophobicCriteria {
-    enabled: bool,
-    distance: Length,
+    /// Whether interactions of this type are searched; default `true`.
+    pub enabled: bool,
+    /// The longest distance between the atoms; default 4.0 Å.
+    pub distance: Length,
 }
 
 impl Default for HydrophobicCriteria {
@@ -476,22 +359,12 @@ impl Default for HydrophobicCriteria {
     }
 }
 
-impl HydrophobicCriteria {
-    enabled_criterion!();
-    quantity_criterion!(
-        /// The longest distance between the atoms; default 4.0 Å.
-        distance: Length,
-        with_distance
-    );
-}
-
 /// The criteria of every interaction type, and which types are searched.
 ///
-/// Each criterion is a typed length or angle with a getter and a `with_*`
-/// setter. Values are checked when used: lengths must be finite and
-/// nonnegative and angles between 0 and 180°, or the search fails with
-/// [`InteractionError::InvalidCriterion`]; [`Self::validate`] checks them
-/// beforehand.
+/// Each criterion is a typed length or angle. Values are checked when used:
+/// lengths must be finite and nonnegative and angles between 0 and 180°, or
+/// the search fails with [`InteractionError::InvalidCriterion`];
+/// [`Self::validate`] checks them beforehand.
 ///
 /// Within one structure, two ends in one molecule fewer than
 /// [`Self::min_bond_separation`] bonds apart, such as the atoms of one
@@ -503,24 +376,32 @@ impl HydrophobicCriteria {
 /// use kekule::interactions::InteractionCriteria;
 /// use kekule::units::Length;
 ///
-/// let criteria = InteractionCriteria::default();
-/// let wider = criteria.hydrogen_bond().with_distance(Length::from_angstrom(3.9));
-/// let criteria = criteria
-///     .with_hydrogen_bond(wider)
-///     .with_hydrophobic(criteria.hydrophobic().with_enabled(false));
+/// let mut criteria = InteractionCriteria::default();
+/// criteria.hydrogen_bond.distance = Length::from_angstrom(3.9);
+/// criteria.hydrophobic.enabled = false;
 /// assert!(criteria.validate().is_ok());
-/// assert!(!criteria.hydrophobic().enabled());
+/// assert!(!criteria.hydrophobic.enabled);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InteractionCriteria {
-    hydrogen_bond: HydrogenBondCriteria,
-    salt_bridge: SaltBridgeCriteria,
-    pi_stacking: PiStackingCriteria,
-    cation_pi: CationPiCriteria,
-    halogen_bond: HalogenBondCriteria,
-    metal_coordination: MetalCoordinationCriteria,
-    hydrophobic: HydrophobicCriteria,
-    min_bond_separation: usize,
+    /// The [`HydrogenBondCriteria`].
+    pub hydrogen_bond: HydrogenBondCriteria,
+    /// The [`SaltBridgeCriteria`].
+    pub salt_bridge: SaltBridgeCriteria,
+    /// The [`PiStackingCriteria`].
+    pub pi_stacking: PiStackingCriteria,
+    /// The [`CationPiCriteria`].
+    pub cation_pi: CationPiCriteria,
+    /// The [`HalogenBondCriteria`].
+    pub halogen_bond: HalogenBondCriteria,
+    /// The [`MetalCoordinationCriteria`].
+    pub metal_coordination: MetalCoordinationCriteria,
+    /// The [`HydrophobicCriteria`].
+    pub hydrophobic: HydrophobicCriteria,
+    /// The fewest bonds between two interacting ends in one molecule of one
+    /// structure; default [`Self::DEFAULT_MIN_BOND_SEPARATION`]. Zero and
+    /// one exclude only overlapping ends.
+    pub min_bond_separation: usize,
 }
 
 impl Default for InteractionCriteria {
@@ -538,52 +419,9 @@ impl Default for InteractionCriteria {
     }
 }
 
-/// Generates the getter and setter of one type's criteria.
-macro_rules! type_criteria {
-    ($field:ident, $setter:ident, $type:ty) => {
-        #[doc = concat!("The [`", stringify!($type), "`].")]
-        pub const fn $field(&self) -> $type {
-            self.$field
-        }
-
-        #[doc = concat!("Sets [`Self::", stringify!($field), "`].")]
-        #[must_use]
-        pub fn $setter(mut self, $field: $type) -> Self {
-            self.$field = $field;
-            self
-        }
-    };
-}
-
 impl InteractionCriteria {
     /// The [`Default`] of [`Self::min_bond_separation`].
     pub const DEFAULT_MIN_BOND_SEPARATION: usize = 4;
-
-    type_criteria!(hydrogen_bond, with_hydrogen_bond, HydrogenBondCriteria);
-    type_criteria!(salt_bridge, with_salt_bridge, SaltBridgeCriteria);
-    type_criteria!(pi_stacking, with_pi_stacking, PiStackingCriteria);
-    type_criteria!(cation_pi, with_cation_pi, CationPiCriteria);
-    type_criteria!(halogen_bond, with_halogen_bond, HalogenBondCriteria);
-    type_criteria!(
-        metal_coordination,
-        with_metal_coordination,
-        MetalCoordinationCriteria
-    );
-    type_criteria!(hydrophobic, with_hydrophobic, HydrophobicCriteria);
-
-    /// The fewest bonds between two interacting ends in one molecule of one
-    /// structure; default [`Self::DEFAULT_MIN_BOND_SEPARATION`]. Zero and
-    /// one exclude only overlapping ends.
-    pub const fn min_bond_separation(&self) -> usize {
-        self.min_bond_separation
-    }
-
-    /// Sets [`Self::min_bond_separation`].
-    #[must_use]
-    pub fn with_min_bond_separation(mut self, min_bond_separation: usize) -> Self {
-        self.min_bond_separation = min_bond_separation;
-        self
-    }
 
     /// Checks every criterion, enabled or not.
     ///

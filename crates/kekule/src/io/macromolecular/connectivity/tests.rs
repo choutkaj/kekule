@@ -78,7 +78,7 @@ fn interpret(text: &str) -> StructureInterpretation {
 fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message().to_owned())
         .filter(|message| !message.contains("has no entity type"))
@@ -139,15 +139,15 @@ fn bonds(result: &StructureInterpretation) -> Vec<(String, String, BondOrder, Bo
     let topology = result.topology();
     result
         .report()
-        .bonds()
+        .bonds
         .iter()
         .map(|bond| {
-            let [a, b] = bond.atoms();
+            let [a, b] = bond.atoms;
             let order = topology
                 .bond_between(a, b)
                 .map(|id| topology.bond(id).unwrap().order)
                 .unwrap();
-            (name(a), name(b), order, bond.evidence().clone())
+            (name(a), name(b), order, bond.evidence.clone())
         })
         .collect()
 }
@@ -339,21 +339,25 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     assert_eq!(names(&zinc), ["SG", "ZN"]);
     let molecule = |atom| zinc.topology().molecule_of(atom).unwrap().index();
     assert_ne!(molecule(record[0]), molecule(record[1]));
-    assert_eq!(zinc.report().applied_connections(), 1);
+    assert_eq!(zinc.report().applied_connections, 1);
 
     // Written with its provenance, the coordination is a `metalc` row again;
     // a record naming an atom the structure lacks is left out and reported.
     let written = |provenance: &crate::provenance::StructureProvenance| {
         crate::mmcif::write(
-            [crate::mmcif::MmcifBlockSource::structure(zinc.structure())
-                .with_provenance(std::slice::from_ref(provenance))],
+            [{
+                let mut block = crate::mmcif::MmcifBlockSource::structure(zinc.structure());
+                block.entities =
+                    crate::mmcif::MmcifEntities::Provenance(std::slice::from_ref(provenance));
+                block
+            }],
             Default::default(),
         )
         .unwrap()
     };
     let (text, write_report) = written(zinc.provenance());
     assert_eq!(text.matches(" metalc ").count(), 1);
-    assert!(write_report.omissions().is_empty());
+    assert!(write_report.omissions.is_empty());
     let reread = interpret(&text);
     assert_eq!(reread.topology().molecule_count(), 2);
     assert_eq!(names(&reread), ["SG", "ZN"]);
@@ -362,7 +366,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     let (text, write_report) = written(&dangling);
     assert!(!text.contains("metalc"));
     assert_eq!(
-        write_report.omissions(),
+        write_report.omissions,
         [crate::diagnostics::WriteOmission::Coordination { records: 1 }]
     );
 
@@ -377,7 +381,7 @@ fn templates_supply_bonds_and_metal_coordination_is_dative() {
     let (text, write_report) = crate::mmcif::write([&bonded], Default::default()).unwrap();
     assert_eq!(text.matches(" metalc ").count(), 1);
     assert_eq!(
-        write_report.omissions(),
+        write_report.omissions,
         [crate::diagnostics::WriteOmission::CoordinationBonds { bonds: 1 }]
     );
     let reread = interpret(&text);
@@ -639,8 +643,13 @@ fn residues_without_templates_infer_bonds_unless_disabled() {
         }])
     );
 
-    let strict = StructureInterpretOptions::default()
-        .with_connectivity(ConnectivityOptions::default().with_infer_bonds_from_distance(false));
+    let strict = StructureInterpretOptions {
+        connectivity: ConnectivityOptions {
+            infer_bonds_from_distance: false,
+            ..ConnectivityOptions::default()
+        },
+        ..StructureInterpretOptions::default()
+    };
     let error = crate::mmcif::parse_str(&text, Default::default())
         .unwrap()
         .interpret(strict.clone())
@@ -660,12 +669,8 @@ fn residues_without_templates_infer_bonds_unless_disabled() {
             .unwrap(),
         )
         .unwrap();
-    let with_library = strict.clone().with_connectivity(
-        strict
-            .connectivity()
-            .clone()
-            .with_components(Some(std::sync::Arc::new(library))),
-    );
+    let mut with_library = strict.clone();
+    with_library.connectivity.components = Some(std::sync::Arc::new(library));
     let templated = crate::mmcif::parse_str(&text, Default::default())
         .unwrap()
         .interpret(with_library)
@@ -700,9 +705,13 @@ fn coordination_read_as_a_dative_bond_leaves_a_backbone_atom_free_to_link() {
         "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n_struct_conn.ptnr1_label_asym_id\n_struct_conn.ptnr1_label_atom_id\n_struct_conn.ptnr1_label_seq_id\n_struct_conn.ptnr2_label_asym_id\n_struct_conn.ptnr2_label_atom_id\n_struct_conn.ptnr2_label_seq_id\nmetalc1 metalc A N 2 B ZN .\n",
     )
     .replace("HETATM", "ATOM");
-    let options = StructureInterpretOptions::default().with_connectivity(
-        ConnectivityOptions::default().with_coordination(CoordinationReading::DativeBonds),
-    );
+    let options = StructureInterpretOptions {
+        connectivity: ConnectivityOptions {
+            coordination: CoordinationReading::DativeBonds,
+            ..ConnectivityOptions::default()
+        },
+        ..StructureInterpretOptions::default()
+    };
     let dative = crate::mmcif::parse_str(&text, Default::default())
         .unwrap()
         .interpret(options)

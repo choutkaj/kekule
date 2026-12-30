@@ -16,37 +16,23 @@ use crate::topology::{EditMap, Topology};
 /// by their IDs in the new topology.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoordinateStereoStatement {
-    pub(crate) inverted_elements: Vec<StereoElementId>,
-    pub(crate) created_elements: Vec<StereoElementId>,
-    pub(crate) contradicted_groups: Vec<StereoGroupId>,
-}
-
-impl CoordinateStereoStatement {
     /// The stored elements inverted to follow the coordinates, in element
     /// order: each ungrouped or absolute element the coordinates contradict,
     /// and every member of a relative group whose configured members the
     /// coordinates all contradict.
-    pub fn inverted_elements(&self) -> &[StereoElementId] {
-        &self.inverted_elements
-    }
-
+    pub inverted_elements: Vec<StereoElementId>,
     /// The elements added, ungrouped and so absolute, for the centers,
     /// double bonds, cumulenes and (when enabled) axes the molecule left
     /// unasserted and the coordinates define, in creation order.
     ///
     /// [`materialize_coordinate_stereo`](super::materialize_coordinate_stereo)
     /// documents which of them the new topology keeps.
-    pub fn created_elements(&self) -> &[StereoElementId] {
-        &self.created_elements
-    }
-
+    pub created_elements: Vec<StereoElementId>,
     /// The relative groups (AND, OR, relative, racemic) whose relationship
     /// the coordinates contradict: they contradict some configured members
     /// and agree with others, so they show another diastereomer. Their
     /// members stay as stored.
-    pub fn contradicted_groups(&self) -> &[StereoGroupId] {
-        &self.contradicted_groups
-    }
+    pub contradicted_groups: Vec<StereoGroupId>,
 }
 
 /// Restates the represented stereo of `molecule` as the coordinates show it,
@@ -90,7 +76,7 @@ pub fn state_coordinate_stereo(
     let mut inverted = Vec::new();
     let mut contradicted_groups = Vec::new();
     // Ungrouped and absolute elements follow the coordinates one by one.
-    for &id in inferred.disagreements() {
+    for &id in &inferred.disagreements {
         let relative = molecule
             .stereo_element(id)
             .and_then(|element| element.group)

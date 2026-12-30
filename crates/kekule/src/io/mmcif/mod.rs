@@ -5,6 +5,7 @@ pub(crate) mod entry_points;
 mod interpret;
 pub(super) mod write;
 
+pub use write::MmcifEntities;
 pub use write::{
     MmcifBlockSource, MmcifEntityClassifications, MmcifSharedCategory, MmcifWriteErrorKind,
     MmcifWriteOptions,

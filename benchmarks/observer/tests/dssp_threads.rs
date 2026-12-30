@@ -34,9 +34,10 @@ fn check(path: &Path, text: &str) -> bool {
     let Ok(document) = mmcif::parse_str(text, Default::default()) else {
         return false;
     };
-    let Ok(interpretation) = document.interpret(
-        StructureInterpretOptions::default().with_model_selection(ModelSelection::First),
-    ) else {
+    let Ok(interpretation) = document.interpret(StructureInterpretOptions {
+        model_selection: ModelSelection::First,
+        ..StructureInterpretOptions::default()
+    }) else {
         return false;
     };
     let structure = interpretation.into_structure();

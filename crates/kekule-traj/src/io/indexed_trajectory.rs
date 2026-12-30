@@ -167,7 +167,7 @@ impl IndexedTrajectory {
     /// The frame index: offsets, times, and steps of every frame. A host
     /// keeps it with [`TrajectoryFrameIndex::to_bytes`] and opens the file
     /// again from it without scanning
-    /// ([`TrajectoryOpenOptions::with_frame_index`](super::TrajectoryOpenOptions::with_frame_index)).
+    /// ([`TrajectoryOpenOptions::frame_index`](super::TrajectoryOpenOptions::frame_index)).
     ///
     /// While a host keeps the index, each [`Self::refresh`] that adds
     /// frames copies the offsets, so the host's index stays as it was.
@@ -260,7 +260,10 @@ impl IndexedTrajectory {
     ///
     /// let topology = kekule::smiles::to_topology("CC")?;
     /// // The trajectory of a running simulation.
-    /// let options = TrajectoryOpenOptions::default().with_growing(true);
+    /// let options = TrajectoryOpenOptions {
+    ///     growing: true,
+    ///     ..Default::default()
+    /// };
     /// let mut trajectory =
     ///     open_indexed_trajectory("run.xtc", topology, options)?.into_indexed_trajectory();
     /// loop {
@@ -335,7 +338,10 @@ impl IndexedFileTrajectoryReader {
     /// use kekule_traj::io::{open_indexed_trajectory, TrajectoryOpenOptions};
     ///
     /// let topology = kekule::smiles::to_topology("CC")?;
-    /// let options = TrajectoryOpenOptions::default().with_growing(true);
+    /// let options = TrajectoryOpenOptions {
+    ///     growing: true,
+    ///     ..Default::default()
+    /// };
     /// let reader = open_indexed_trajectory("run.xtc", topology, options)?;
     /// println!("{} bytes still being written", reader.pending_byte_count());
     /// let geometry = reader.into_indexed_trajectory().read(0)?;

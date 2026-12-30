@@ -136,7 +136,7 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
             molecule
                 .add_hydrogens(&p, Default::default())
                 .unwrap()
-                .added()
+                .added
                 .len(),
             original_implicit
         );
@@ -145,11 +145,11 @@ fn conversion_preserves_composition_and_reports_explicit_and_implicit_counts() {
         assert_eq!(p.implicit_hydrogens(&molecule, c), Some(0));
         let report = molecule.remove_hydrogens(&p).unwrap();
         let retained = usize::from(source.contains("2H") || source.contains(":7"));
-        assert_eq!(report.retained().len(), retained);
-        assert_eq!(report.adjustments()[0].explicit_hydrogens(), retained);
-        assert_eq!(report.adjustments()[0].implicit_hydrogens(), 4 - retained);
+        assert_eq!(report.retained.len(), retained);
+        assert_eq!(report.adjustments[0].explicit_hydrogens, retained);
+        assert_eq!(report.adjustments[0].implicit_hydrogens, 4 - retained);
         // Removal renumbers atoms that followed a removed hydrogen.
-        let c = report.edit_map().atom(c).unwrap();
+        let c = report.edit_map.atom(c).unwrap();
         let p = Perception::of(&molecule).unwrap();
         assert_eq!(p.total_hydrogens(&molecule, c), Some(4));
         assert_eq!(molecular_formula(view(&molecule, &p)).unwrap(), formula);
@@ -164,7 +164,7 @@ fn fixed_counts_materialize_without_perception_but_unresolved_counts_fail_atomic
         fixed
             .add_hydrogens(&unperceived, Default::default())
             .unwrap()
-            .added()
+            .added
             .len(),
         4
     );
@@ -193,7 +193,7 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
         let formula = molecular_formula(view(&molecule, &p)).unwrap();
         let cip = stereo::cip::assign_cip_descriptors(&molecule, &mut p, Default::default())
             .unwrap()
-            .assigned()
+            .assigned
             .to_vec();
         molecule.add_hydrogens(&p, Default::default()).unwrap();
         let p = Perception::of(&molecule).unwrap();
@@ -202,7 +202,7 @@ fn stereo_and_smiles_round_trips_use_complete_implicit_counts() {
         assert_eq!(
             stereo::cip::assign_cip_descriptors(&molecule, &mut p, Default::default())
                 .unwrap()
-                .assigned(),
+                .assigned,
             cip
         );
         for options in [
@@ -326,8 +326,8 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
     let removed = molecule
         .remove_hydrogens(&p)
         .expect("collapse graph methane");
-    assert_eq!(removed.removed().len(), 4);
-    let carbon = removed.edit_map().atom(carbon).expect("carbon survives");
+    assert_eq!(removed.removed.len(), 4);
+    let carbon = removed.edit_map.atom(carbon).expect("carbon survives");
     assert_eq!(carbon, AtomIndex::new(0));
     assert_eq!(
         molecule.atom(carbon).expect("carbon").hydrogens(),
@@ -338,7 +338,7 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
     let added = molecule
         .add_hydrogens(&p, Default::default())
         .expect("methane materializes");
-    assert_eq!(added.added().len(), 4);
+    assert_eq!(added.added.len(), 4);
     assert_eq!(added.hydrogens_of(carbon).len(), 4);
     assert_eq!(added.hydrogens_of(AtomIndex::new(1)).len(), 0);
     assert_eq!(molecule.atom_count(), 5);
@@ -353,11 +353,8 @@ fn remove_and_add_hydrogens_round_trip_graph_methane() {
 fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     let mut fixed = unperceived("[H][CH2]C");
     let report = fixed.remove_hydrogens(&Perception::empty(&fixed)).unwrap();
-    assert_eq!(report.removed().len(), 1);
-    let parent = report
-        .edit_map()
-        .atom(report.removed()[0].parent())
-        .unwrap();
+    assert_eq!(report.removed.len(), 1);
+    let parent = report.edit_map.atom(report.removed[0].parent).unwrap();
     assert_eq!(
         fixed.atom(parent).unwrap().hydrogens(),
         ImplicitHydrogens::Fixed(3)
@@ -374,7 +371,7 @@ fn hydrogen_collapse_requires_only_the_affected_parent_counts() {
     assert!(unchanged
         .remove_hydrogens(&Perception::empty(&unchanged))
         .unwrap()
-        .removed()
+        .removed
         .is_empty());
     assert_eq!(unchanged, before);
 }

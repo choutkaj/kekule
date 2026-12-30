@@ -8,7 +8,6 @@ use kekule::topology::AtomIndex;
 /// A parameter of a molecular-mechanics system that must be finite, and for
 /// some parameters non-negative or positive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum MmParameter {
     /// A bond force constant.
     BondK,
@@ -142,7 +141,6 @@ impl MmParameter {
 
 /// A molecular-mechanics term or system that cannot be built.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum MmSystemError {
     /// A parameter is not finite, or is negative or not positive where
     /// [`MmParameter`] requires it.

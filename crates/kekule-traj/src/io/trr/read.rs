@@ -80,7 +80,7 @@ impl<R: Read + Seek> TrrReader<R> {
     ) -> Result<Self, TrajectoryIoError> {
         let options = options.into();
         let source = options.read_source(FORMAT);
-        Self::open(reader, topology.into(), options.trr, source)
+        Self::open(reader, topology.into(), options.trr_options, source)
     }
 
     /// Opens the stream like [`Self::new`] with the format options and
@@ -140,7 +140,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 Reason::new("The vector buffers exceed this platform's address range."),
             )
         })?;
-        if scratch_bytes > limits.max_scratch_bytes() {
+        if scratch_bytes > limits.max_scratch_bytes {
             return Err(limit_error(
                 FORMAT,
                 TrajectoryIoOperation::ReadHeader,
@@ -152,7 +152,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 "The vector buffers exceed",
                 LimitExceeded::new(
                     Resource::BufferBytes,
-                    limits.max_scratch_bytes(),
+                    limits.max_scratch_bytes,
                     scratch_bytes,
                 ),
             ));
@@ -413,7 +413,7 @@ impl<R: Read + Seek> TrrReader<R> {
     /// the reader. Frames without positions count against the limit, so
     /// skipping them stays bounded. A further frame fails the read.
     fn at_frame_limit(&mut self) -> Result<bool, TrajectoryIoError> {
-        let max_frames = self.source.limits.max_frames();
+        let max_frames = self.source.limits.max_frames;
         let frames = self
             .frame_cursor
             .saturating_add(self.skipped_before)
@@ -483,7 +483,7 @@ impl<R: Read + Seek> TrrReader<R> {
                     Reason::new("The frame's size exceeds the 64-bit range."),
                 )
             })?;
-        if frame_bytes > self.source.limits.max_frame_bytes() {
+        if frame_bytes > self.source.limits.max_frame_bytes {
             return Err(limit_error(
                 FORMAT,
                 TrajectoryIoOperation::ReadFrame,
@@ -493,7 +493,7 @@ impl<R: Read + Seek> TrrReader<R> {
             )
             .exceeding(
                 "The frame exceeds",
-                exceeded_bytes(self.source.limits.max_frame_bytes(), frame_bytes),
+                exceeded_bytes(self.source.limits.max_frame_bytes, frame_bytes),
             ));
         }
 
@@ -513,7 +513,7 @@ impl<R: Read + Seek> TrrReader<R> {
             .and_then(|bytes| bytes.checked_add(filled_bytes(&self.velocities, atom_count)?))
             .and_then(|bytes| bytes.checked_add(filled_bytes(&self.forces, atom_count)?))
             .and_then(|bytes| bytes.checked_add(raw_bytes));
-        if scratch_bytes.is_none_or(|bytes| bytes > self.source.limits.max_scratch_bytes()) {
+        if scratch_bytes.is_none_or(|bytes| bytes > self.source.limits.max_scratch_bytes) {
             return Err(limit_error(
                 FORMAT,
                 TrajectoryIoOperation::ReadFrame,
@@ -525,7 +525,7 @@ impl<R: Read + Seek> TrrReader<R> {
                 "The frame's buffers exceed",
                 LimitExceeded::new(
                     Resource::BufferBytes,
-                    self.source.limits.max_scratch_bytes(),
+                    self.source.limits.max_scratch_bytes,
                     scratch_bytes.unwrap_or(usize::MAX),
                 ),
             ));
@@ -728,7 +728,7 @@ pub(super) fn read_header<R: Read>(
                 Reason::new("A block size is negative."),
             )
         })?;
-        if *size as u64 > limits.max_record_bytes() {
+        if *size as u64 > limits.max_record_bytes {
             return Err(limit_error(
                 FORMAT,
                 TrajectoryIoOperation::ReadHeader,
@@ -738,7 +738,7 @@ pub(super) fn read_header<R: Read>(
             )
             .exceeding(
                 "A block exceeds",
-                exceeded_bytes(limits.max_record_bytes(), *size as u64),
+                exceeded_bytes(limits.max_record_bytes, *size as u64),
             ));
         }
     }
@@ -957,8 +957,7 @@ pub(super) fn read_xdr_string<R: Read>(
             Reason::new("The version string's length is negative."),
         )
     })?;
-    if length > 256 || length > limits.max_text_line_bytes() || length > limits.max_scratch_bytes()
-    {
+    if length > 256 || length > limits.max_text_line_bytes || length > limits.max_scratch_bytes {
         return Err(limit_error(
             FORMAT,
             TrajectoryIoOperation::ReadHeader,
@@ -1010,12 +1009,12 @@ pub(super) fn read_raw<R: Read>(
     frame: usize,
     field: &'static str,
 ) -> Result<(), TrajectoryIoError> {
-    let limit = if length as u64 > limits.max_record_bytes() {
-        Some(exceeded_bytes(limits.max_record_bytes(), length as u64))
-    } else if length > limits.max_scratch_bytes() {
+    let limit = if length as u64 > limits.max_record_bytes {
+        Some(exceeded_bytes(limits.max_record_bytes, length as u64))
+    } else if length > limits.max_scratch_bytes {
         Some(LimitExceeded::new(
             Resource::BufferBytes,
-            limits.max_scratch_bytes(),
+            limits.max_scratch_bytes,
             length,
         ))
     } else {

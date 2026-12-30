@@ -12,7 +12,6 @@ use crate::{
 
 /// The kind of object a native input holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum NativeKind {
     /// A [`Topology`].
     Topology,
@@ -44,7 +43,6 @@ impl fmt::Display for NativeKind {
 /// [`format_detail`](FormatError::format_detail) of a native
 /// [`FormatError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum NativeReadErrorKind {
     /// The input does not start with the native format's magic bytes; the
     /// kind is [`DiagnosticKind::Syntax`].

@@ -215,7 +215,6 @@ impl PairException {
 }
 /// SMIRNOFF vdW treatment for one boundary condition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum VdwMethod {
     /// Truncate at the handler cutoff, with its optional switching width.
     Cutoff,
@@ -235,7 +234,6 @@ impl VdwMethod {
 
 /// SMIRNOFF electrostatics treatment for one boundary condition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ElectrostaticsMethod {
     /// Plain Coulomb interactions between every non-excluded pair.
     Coulomb,
@@ -259,73 +257,32 @@ impl ElectrostaticsMethod {
 /// Scales are indexed by graph distance: 1-2, 1-3, 1-4, and 1-5.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NonbondedSettings {
-    pub(crate) vdw_cutoff: Length,
-    pub(crate) vdw_switch_width: Length,
-    pub(crate) electrostatics_cutoff: Length,
-    pub(crate) electrostatics_switch_width: Length,
-    pub(crate) vdw_scales: [f64; 4],
-    pub(crate) electrostatics_scales: [f64; 4],
-    pub(crate) vdw_periodic_method: VdwMethod,
-    pub(crate) vdw_nonperiodic_method: VdwMethod,
-    pub(crate) electrostatics_periodic_method: ElectrostaticsMethod,
-    pub(crate) electrostatics_nonperiodic_method: ElectrostaticsMethod,
-}
-
-impl NonbondedSettings {
     /// Lennard-Jones cutoff distance (OFFXML default 9 Å).
-    pub const fn vdw_cutoff(&self) -> Length {
-        self.vdw_cutoff
-    }
-
+    pub vdw_cutoff: Length,
     /// Width of the Lennard-Jones switching region ending at the cutoff
     /// (OFFXML default 1 Å); zero disables switching.
-    pub const fn vdw_switch_width(&self) -> Length {
-        self.vdw_switch_width
-    }
-
+    pub vdw_switch_width: Length,
     /// Electrostatics cutoff distance (OFFXML default 9 Å).
-    pub const fn electrostatics_cutoff(&self) -> Length {
-        self.electrostatics_cutoff
-    }
-
+    pub electrostatics_cutoff: Length,
     /// Width of the electrostatics switching region (OFFXML default 0 Å).
-    pub const fn electrostatics_switch_width(&self) -> Length {
-        self.electrostatics_switch_width
-    }
-
+    pub electrostatics_switch_width: Length,
     /// Lennard-Jones scale factors for 1-2, 1-3, 1-4 and 1-5 pairs; the 1-5
-    /// factor is always 1.
-    pub const fn vdw_scales(&self) -> [f64; 4] {
-        self.vdw_scales
-    }
-
+    /// factor of a loaded force field is always 1.
+    pub vdw_scales: [f64; 4],
     /// Coulomb scale factors for 1-2, 1-3, 1-4 and 1-5 pairs; the 1-5 factor
-    /// is always 1.
-    pub const fn electrostatics_scales(&self) -> [f64; 4] {
-        self.electrostatics_scales
-    }
-
+    /// of a loaded force field is always 1.
+    pub electrostatics_scales: [f64; 4],
     /// Lennard-Jones treatment for periodic systems.
-    pub const fn vdw_periodic_method(&self) -> VdwMethod {
-        self.vdw_periodic_method
-    }
-
+    pub vdw_periodic_method: VdwMethod,
     /// Lennard-Jones treatment for non-periodic systems.
-    pub const fn vdw_nonperiodic_method(&self) -> VdwMethod {
-        self.vdw_nonperiodic_method
-    }
-
+    pub vdw_nonperiodic_method: VdwMethod,
     /// Electrostatics treatment for periodic systems.
-    pub const fn electrostatics_periodic_method(&self) -> ElectrostaticsMethod {
-        self.electrostatics_periodic_method
-    }
-
+    pub electrostatics_periodic_method: ElectrostaticsMethod,
     /// Electrostatics treatment for non-periodic systems; always
-    /// [`ElectrostaticsMethod::Coulomb`].
-    pub const fn electrostatics_nonperiodic_method(&self) -> ElectrostaticsMethod {
-        self.electrostatics_nonperiodic_method
-    }
+    /// [`ElectrostaticsMethod::Coulomb`] in a loaded force field.
+    pub electrostatics_nonperiodic_method: ElectrostaticsMethod,
 }
+
 /// Complete parameterization tied to one exact topology snapshot.
 ///
 /// Only one from [`ForceField::parameterize_partially`] may lack terms, which
@@ -460,51 +417,21 @@ impl ParameterizedTopology {
 /// Improper keys retain the center in position 1 and sort the three outer atoms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoleculeLabels {
-    pub(crate) bonds: BTreeMap<[AtomIndex; 2], ParameterIdentity>,
-    pub(crate) angles: BTreeMap<[AtomIndex; 3], ParameterIdentity>,
-    pub(crate) proper_torsions: BTreeMap<[AtomIndex; 4], ParameterIdentity>,
-    pub(crate) improper_torsions: BTreeMap<[AtomIndex; 4], ParameterIdentity>,
-    pub(crate) constraints: BTreeMap<[AtomIndex; 2], ParameterIdentity>,
-    pub(crate) vdw: BTreeMap<[AtomIndex; 1], ParameterIdentity>,
-    pub(crate) unassigned: UnassignedInteractions<AtomIndex>,
-}
-
-impl MoleculeLabels {
     /// Bond rule per bonded atom pair.
-    pub fn bonds(&self) -> &BTreeMap<[AtomIndex; 2], ParameterIdentity> {
-        &self.bonds
-    }
-
+    pub bonds: BTreeMap<[AtomIndex; 2], ParameterIdentity>,
     /// Angle rule per angle, keyed with the central atom in position 1.
-    pub fn angles(&self) -> &BTreeMap<[AtomIndex; 3], ParameterIdentity> {
-        &self.angles
-    }
-
+    pub angles: BTreeMap<[AtomIndex; 3], ParameterIdentity>,
     /// Proper torsion rule per bonded atom quadruple.
-    pub fn proper_torsions(&self) -> &BTreeMap<[AtomIndex; 4], ParameterIdentity> {
-        &self.proper_torsions
-    }
-
+    pub proper_torsions: BTreeMap<[AtomIndex; 4], ParameterIdentity>,
     /// Improper torsion rule per center and sorted outer atoms.
-    pub fn improper_torsions(&self) -> &BTreeMap<[AtomIndex; 4], ParameterIdentity> {
-        &self.improper_torsions
-    }
-
+    pub improper_torsions: BTreeMap<[AtomIndex; 4], ParameterIdentity>,
     /// Constraint rule per constrained atom pair; empty without a
     /// Constraints handler.
-    pub fn constraints(&self) -> &BTreeMap<[AtomIndex; 2], ParameterIdentity> {
-        &self.constraints
-    }
-
+    pub constraints: BTreeMap<[AtomIndex; 2], ParameterIdentity>,
     /// Lennard-Jones rule per atom.
-    pub fn vdw(&self) -> &BTreeMap<[AtomIndex; 1], ParameterIdentity> {
-        &self.vdw
-    }
-
+    pub vdw: BTreeMap<[AtomIndex; 1], ParameterIdentity>,
     /// The bonds, angles, proper torsions and atoms that match no rule.
-    pub fn unassigned(&self) -> &UnassignedInteractions<AtomIndex> {
-        &self.unassigned
-    }
+    pub unassigned: UnassignedInteractions<AtomIndex>,
 }
 
 /// The interactions of a molecule or topology that no rule of a force field
@@ -514,10 +441,14 @@ impl MoleculeLabels {
 /// force field need not have a rule for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnassignedInteractions<A> {
-    pub(crate) bonds: Vec<[A; 2]>,
-    pub(crate) angles: Vec<[A; 3]>,
-    pub(crate) proper_torsions: Vec<[A; 4]>,
-    pub(crate) vdw: Vec<[A; 1]>,
+    /// Bonded atom pairs without a bond rule.
+    pub bonds: Vec<[A; 2]>,
+    /// Angles without an angle rule, with the central atom in position 1.
+    pub angles: Vec<[A; 3]>,
+    /// Bonded atom quadruples without a proper torsion rule.
+    pub proper_torsions: Vec<[A; 4]>,
+    /// Atoms without a Lennard-Jones rule.
+    pub vdw: Vec<[A; 1]>,
 }
 
 impl<A> Default for UnassignedInteractions<A> {
@@ -538,26 +469,6 @@ impl<A> UnassignedInteractions<A> {
             && self.angles.is_empty()
             && self.proper_torsions.is_empty()
             && self.vdw.is_empty()
-    }
-
-    /// Bonded atom pairs without a bond rule.
-    pub fn bonds(&self) -> &[[A; 2]] {
-        &self.bonds
-    }
-
-    /// Angles without an angle rule, with the central atom in position 1.
-    pub fn angles(&self) -> &[[A; 3]] {
-        &self.angles
-    }
-
-    /// Bonded atom quadruples without a proper torsion rule.
-    pub fn proper_torsions(&self) -> &[[A; 4]] {
-        &self.proper_torsions
-    }
-
-    /// Atoms without a Lennard-Jones rule.
-    pub fn vdw(&self) -> &[[A; 1]] {
-        &self.vdw
     }
 
     /// Appends the interactions of `other`, with its atoms renamed.

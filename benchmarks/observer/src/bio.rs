@@ -87,7 +87,6 @@ fn syntax(document: &MmcifDocument) -> Result<Facts, Failure> {
                         ]));
                     }
                 }
-                other => unimplemented!("the observer does not report {other:?}"),
             }
         }
     }
@@ -96,7 +95,10 @@ fn syntax(document: &MmcifDocument) -> Result<Facts, Failure> {
 
 fn first_model(document: &MmcifDocument) -> Result<formats::StructureInterpretation, Failure> {
     document
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .map_err(|e| Failure::new("interpret", e))
 }
 
@@ -173,7 +175,6 @@ fn connectivity(document: &MmcifDocument) -> Result<Facts, Failure> {
                 BondOrder::Triple => json!(3),
                 BondOrder::Quadruple => json!(4),
                 BondOrder::Dative => json!("dative"),
-                other => unimplemented!("the observer does not report {other:?}"),
             };
             facts.push(json!(["bond", ends[0], ends[1], "order", order]));
         }
@@ -245,16 +246,16 @@ fn partner(
 ) -> (Value, Value) {
     match bond {
         Some(bond) => {
-            let source = residues[&bond.partner()].source();
+            let source = &residues[&bond.partner].source;
             (
                 json!(format!(
                     "{}:{}",
-                    source.chain_label_id(),
+                    source.chain_label_id,
                     source
-                        .label_sequence_id()
+                        .label_sequence_id
                         .map_or("?".to_owned(), |s| s.to_string())
                 )),
-                json!(bond.energy().as_kcal_per_mol()),
+                json!(bond.energy.as_kcal_per_mol()),
             )
         }
         None => (Value::Null, Value::Null),
@@ -272,29 +273,29 @@ fn secondary_structure(document: &MmcifDocument) -> Result<Facts, Failure> {
     };
     let residues = result
         .residues()
-        .map(|r| (r.key(), r))
+        .map(|r| (r.key, r))
         .collect::<BTreeMap<_, _>>();
     let mut facts = Facts::new();
     for residue in result.residues() {
-        let source = residue.source();
-        let code = residue.secondary_structure().code();
-        let [acceptor_1, acceptor_2] = residue.acceptors().map(|b| partner(b, &residues));
-        let [donor_1, donor_2] = residue.donors().map(|b| partner(b, &residues));
+        let source = &residue.source;
+        let code = residue.secondary_structure.code();
+        let [acceptor_1, acceptor_2] = residue.acceptors.map(|b| partner(b, &residues));
+        let [donor_1, donor_2] = residue.donors.map(|b| partner(b, &residues));
         facts.push(json!([
             "dssp",
-            source.chain_label_id(),
-            source.label_sequence_id(),
+            source.chain_label_id,
+            source.label_sequence_id,
             [
                 if code == ' ' {
                     ".".to_owned()
                 } else {
                     code.to_string()
                 },
-                residue.phi().map(|angle| angle.as_degrees()),
-                residue.psi().map(|angle| angle.as_degrees()),
-                residue.kappa().map(|angle| angle.as_degrees()),
-                residue.alpha().map(|angle| angle.as_degrees()),
-                residue.tco(),
+                residue.phi.map(|angle| angle.as_degrees()),
+                residue.psi.map(|angle| angle.as_degrees()),
+                residue.kappa.map(|angle| angle.as_degrees()),
+                residue.alpha.map(|angle| angle.as_degrees()),
+                residue.tco,
                 acceptor_1.0,
                 acceptor_1.1,
                 acceptor_2.0,

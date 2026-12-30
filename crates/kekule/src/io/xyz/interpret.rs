@@ -39,7 +39,6 @@ const METAL_CARBON_BOND_TOLERANCE_ANGSTROM: f64 = 0.2;
 
 /// Which frame [`XyzDocument::interpret`] interprets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum XyzFrameSelection {
     /// The only frame; a document with several fails with
     /// [`DiagnosticKind::Inconsistent`].
@@ -59,13 +58,17 @@ struct Common {
     max_atom_contacts: usize,
 }
 
-impl Default for Common {
-    fn default() -> Self {
-        Self {
-            length_unit: LengthUnit::Angstrom,
-            extra_columns: UnsupportedContent::Reject,
-            max_atom_contacts: DEFAULT_XYZ_MAX_ATOM_CONTACTS,
+impl Common {
+    /// Fails with [`DiagnosticKind::InvalidValue`] for a contact limit of
+    /// zero.
+    fn check(&self) -> Result<(), FormatError> {
+        if self.max_atom_contacts == 0 {
+            return Err(interpret_error(
+                DiagnosticKind::InvalidValue,
+                "The contact limit is zero.",
+            ));
         }
+        Ok(())
     }
 }
 
@@ -73,93 +76,19 @@ impl Default for Common {
 /// indexes; larger ones fail rather than collapse into one grid cell.
 const MAX_COORDINATE_ANGSTROM: f64 = 1.0e15;
 
-/// The [`Default`] bound of [`XyzInterpretOptions::max_atom_contacts`].
+/// The [`Default`] bound of [`XyzInterpretOptions::max_atom_contacts`] and
+/// [`XyzStructureSetInterpretOptions::max_atom_contacts`].
 ///
 /// No atom of a molecule or crystal has this many atoms within covalent
 /// bonding distance, so reaching it means overlapping or corrupt coordinates.
 pub const DEFAULT_XYZ_MAX_ATOM_CONTACTS: usize = 32;
 
-macro_rules! common_options {
-    () => {
-        /// The length unit of the file's coordinates; ångström by default.
-        pub const fn length_unit(&self) -> LengthUnit {
-            self.common.length_unit
-        }
-
-        /// Sets [`Self::length_unit`].
-        #[must_use]
-        pub const fn with_length_unit(mut self, length_unit: LengthUnit) -> Self {
-            self.common.length_unit = length_unit;
-            self
-        }
-
-        /// What happens to columns after the coordinates, such as extended
-        /// XYZ per-atom properties, which Kekule does not interpret.
-        /// [`UnsupportedContent::Reject`] by default;
-        /// [`UnsupportedContent::Report`] omits them with one
-        /// issue naming the atom lines.
-        pub const fn extra_columns(&self) -> UnsupportedContent {
-            self.common.extra_columns
-        }
-
-        /// Sets [`Self::extra_columns`].
-        #[must_use]
-        pub const fn with_extra_columns(mut self, extra_columns: UnsupportedContent) -> Self {
-            self.common.extra_columns = extra_columns;
-            self
-        }
-
-        /// The most atoms one atom may have within covalent bonding distance,
-        /// bonded or too close to bond; [`DEFAULT_XYZ_MAX_ATOM_CONTACTS`] by
-        /// default. It bounds the work of distance inference on overlapping
-        /// coordinates.
-        pub const fn max_atom_contacts(&self) -> usize {
-            self.common.max_atom_contacts
-        }
-
-        /// Sets [`Self::max_atom_contacts`].
-        ///
-        /// # Errors
-        ///
-        /// A [`FormatError`] of kind [`DiagnosticKind::InvalidValue`] for zero.
-        pub fn with_max_atom_contacts(
-            mut self,
-            max_atom_contacts: usize,
-        ) -> Result<Self, FormatError> {
-            if max_atom_contacts == 0 {
-                return Err(interpret_error(
-                    DiagnosticKind::InvalidValue,
-                    "The contact limit is zero.",
-                ));
-            }
-            self.common.max_atom_contacts = max_atom_contacts;
-            Ok(self)
-        }
-    };
-}
-
 /// Options of [`XyzDocument::interpret`].
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XyzInterpretOptions {
-    frame: XyzFrameSelection,
-    bond_orders: Option<BondOrderOptions>,
-    common: Common,
-}
-
-impl XyzInterpretOptions {
     /// Which frame to interpret; [`XyzFrameSelection::RequireSingle`] by
     /// default.
-    pub const fn frame(&self) -> XyzFrameSelection {
-        self.frame
-    }
-
-    /// Sets [`Self::frame`].
-    #[must_use]
-    pub const fn with_frame(mut self, frame: XyzFrameSelection) -> Self {
-        self.frame = frame;
-        self
-    }
-
+    pub frame: XyzFrameSelection,
     /// Whether, and how, bond orders, formal charges and hydrogen counts are
     /// perceived from the coordinates
     /// ([`bond_orders`](crate::bond_orders)); `None`, the default, leaves
@@ -169,90 +98,103 @@ impl XyzInterpretOptions {
     /// report then says so in place of saying that the file states no bond
     /// orders or charges, and
     /// [`XyzInterpretationReport::bond_orders`] the assignment.
-    pub const fn bond_orders(&self) -> Option<BondOrderOptions> {
-        self.bond_orders
-    }
+    pub bond_orders: Option<BondOrderOptions>,
+    /// The length unit of the file's coordinates; ångström by default.
+    pub length_unit: LengthUnit,
+    /// What happens to columns after the coordinates, such as extended
+    /// XYZ per-atom properties, which Kekule does not interpret.
+    /// [`UnsupportedContent::Reject`] by default;
+    /// [`UnsupportedContent::Report`] omits them with one
+    /// issue naming the atom lines.
+    pub extra_columns: UnsupportedContent,
+    /// The most atoms one atom may have within covalent bonding distance,
+    /// bonded or too close to bond, at least 1;
+    /// [`DEFAULT_XYZ_MAX_ATOM_CONTACTS`] by default. It bounds the work of
+    /// distance inference on overlapping coordinates.
+    pub max_atom_contacts: usize,
+}
 
-    /// Sets [`Self::bond_orders`].
-    #[must_use]
-    pub const fn with_bond_orders(mut self, bond_orders: Option<BondOrderOptions>) -> Self {
-        self.bond_orders = bond_orders;
-        self
+impl Default for XyzInterpretOptions {
+    fn default() -> Self {
+        Self {
+            frame: XyzFrameSelection::default(),
+            bond_orders: None,
+            length_unit: LengthUnit::Angstrom,
+            extra_columns: UnsupportedContent::Reject,
+            max_atom_contacts: DEFAULT_XYZ_MAX_ATOM_CONTACTS,
+        }
     }
+}
 
-    common_options!();
+impl XyzInterpretOptions {
+    const fn common(&self) -> Common {
+        Common {
+            length_unit: self.length_unit,
+            extra_columns: self.extra_columns,
+            max_atom_contacts: self.max_atom_contacts,
+        }
+    }
 }
 
 /// Options of [`XyzDocument::interpret_structure_set`].
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct XyzStructureSetInterpretOptions {
-    frames: Option<Vec<usize>>,
-    common: Common,
+    /// Zero-based indices of the frames to interpret, in geometry order, not
+    /// empty; `None`, the default, selects every frame in source order.
+    pub frames: Option<Vec<usize>>,
+    /// The length unit of the file's coordinates; ångström by default.
+    pub length_unit: LengthUnit,
+    /// What happens to columns after the coordinates, such as extended
+    /// XYZ per-atom properties, which Kekule does not interpret.
+    /// [`UnsupportedContent::Reject`] by default;
+    /// [`UnsupportedContent::Report`] omits them with one
+    /// issue naming the atom lines.
+    pub extra_columns: UnsupportedContent,
+    /// The most atoms one atom may have within covalent bonding distance,
+    /// bonded or too close to bond, at least 1;
+    /// [`DEFAULT_XYZ_MAX_ATOM_CONTACTS`] by default. It bounds the work of
+    /// distance inference on overlapping coordinates.
+    pub max_atom_contacts: usize,
+}
+
+impl Default for XyzStructureSetInterpretOptions {
+    fn default() -> Self {
+        Self {
+            frames: None,
+            length_unit: LengthUnit::Angstrom,
+            extra_columns: UnsupportedContent::Reject,
+            max_atom_contacts: DEFAULT_XYZ_MAX_ATOM_CONTACTS,
+        }
+    }
 }
 
 impl XyzStructureSetInterpretOptions {
-    /// Zero-based indices of the frames to interpret, in geometry order;
-    /// `None`, the default, selects every frame in source order.
-    pub fn frames(&self) -> Option<&[usize]> {
-        self.frames.as_deref()
-    }
-
-    /// Sets [`Self::frames`].
-    ///
-    /// # Errors
-    ///
-    /// A [`FormatError`] with
-    /// [`FormatErrorDetail::EmptyModelSelection`] for `Some` of an empty list.
-    pub fn with_frames(mut self, frames: Option<Vec<usize>>) -> Result<Self, FormatError> {
-        if frames.as_ref().is_some_and(Vec::is_empty) {
-            return Err(interpret_error(
-                DiagnosticKind::Inconsistent,
-                "The frame selection is empty.",
-            )
-            .with_detail(FormatErrorDetail::EmptyModelSelection));
+    const fn common(&self) -> Common {
+        Common {
+            length_unit: self.length_unit,
+            extra_columns: self.extra_columns,
+            max_atom_contacts: self.max_atom_contacts,
         }
-        self.frames = frames;
-        Ok(self)
     }
-
-    common_options!();
 }
 
 /// One bond inferred from an interatomic distance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XyzInferredBond {
-    atoms: [AtomIndex; 2],
-    order: BondOrder,
-    distance: f64,
-    cutoff: f64,
-}
-
-impl XyzInferredBond {
     /// The bonded atoms by dense index, which is their atom-line index in the
     /// frame, lower index first.
-    pub const fn atoms(&self) -> [AtomIndex; 2] {
-        self.atoms
-    }
-
+    pub atoms: [AtomIndex; 2],
     /// [`BondOrder::Dative`] between a metal and a non-metal, otherwise
     /// [`BondOrder::Single`], or the order perceived from the coordinates
     /// under [`XyzInterpretOptions::bond_orders`].
-    pub const fn order(&self) -> BondOrder {
-        self.order
-    }
-
+    pub order: BondOrder,
     /// The interatomic distance.
-    pub fn distance(&self) -> Length {
-        Length::from_angstrom(self.distance)
-    }
-
+    pub distance: Length,
     /// The bonding cutoff for the pair: the sum of both covalent radii and
     /// the pair's tolerance, [`XyzInterpretationReport::long_bond_tolerance`]
     /// or, between a metal and a carbon,
     /// [`XyzInterpretationReport::metal_carbon_bond_tolerance`].
-    pub fn cutoff(&self) -> Length {
-        Length::from_angstrom(self.cutoff)
-    }
+    pub cutoff: Length,
 }
 
 /// What interpretation found in a frame, in its own words until it is an
@@ -478,47 +420,27 @@ impl fmt::Display for Distance<'_> {
 /// methyllithium's tetramer at 2.28 Å. Each such contact is an issue.
 #[derive(Debug, Clone, PartialEq)]
 pub struct XyzInterpretationReport {
-    frame: usize,
-    comment: String,
-    bonds: Vec<XyzInferredBond>,
-    bond_orders: Option<BondOrderAssignment<AtomIndex, [AtomIndex; 2]>>,
-    issues: Vec<Issue>,
-}
-
-impl XyzInterpretationReport {
     /// The zero-based index of the interpreted frame.
-    pub const fn frame(&self) -> usize {
-        self.frame
-    }
-
+    pub frame: usize,
     /// The frame's comment line verbatim. Kekule does not interpret it,
     /// including extended XYZ keys such as `Lattice`.
-    pub fn comment(&self) -> &str {
-        &self.comment
-    }
-
+    pub comment: String,
     /// Every bond of the structure, in dense atom order of its endpoints;
     /// all of them are inferred.
-    pub fn inferred_bonds(&self) -> &[XyzInferredBond] {
-        &self.bonds
-    }
-
+    pub inferred_bonds: Vec<XyzInferredBond>,
     /// The bond orders, charges and hydrogen counts perceived from the
     /// coordinates, with their evidence and the alternatives, when
     /// [`XyzInterpretOptions::bond_orders`] asks for them. Atoms are dense
     /// indices and a bond is its two atoms, lower index first.
-    pub const fn bond_orders(&self) -> Option<&BondOrderAssignment<AtomIndex, [AtomIndex; 2]>> {
-        self.bond_orders.as_ref()
-    }
-
+    pub bond_orders: Option<BondOrderAssignment<AtomIndex, [AtomIndex; 2]>>,
     /// That the file states no bond orders or charges, or that they were
     /// perceived with what perception reports, then fallback radii, close
     /// contacts, long contacts left unbonded, exceeded valences, and
     /// omitted columns, in that order.
-    pub fn issues(&self) -> &[Issue] {
-        &self.issues
-    }
+    pub issues: Vec<Issue>,
+}
 
+impl XyzInterpretationReport {
     /// The distance added to the sum of covalent radii within which two
     /// atoms other than a metal and a carbon always bond: 0.3 Å.
     pub fn bond_tolerance(&self) -> Length {
@@ -643,6 +565,8 @@ pub(crate) fn interpret_xyz(
     document: &XyzDocument,
     options: &XyzInterpretOptions,
 ) -> Result<XyzInterpretation, FormatError> {
+    let common = options.common();
+    common.check()?;
     let frames = document.frames();
     let index = match options.frame {
         _ if frames.is_empty() => return Err(no_frames()),
@@ -660,15 +584,10 @@ pub(crate) fn interpret_xyz(
             index
         }
     };
-    let frame = Frame::analyse(
-        &frames[index],
-        index,
-        &options.common,
-        options.bond_orders.as_ref(),
-    )
-    .map_err(|error| in_frame(error, index))?;
+    let frame = Frame::analyse(&frames[index], index, &common, options.bond_orders.as_ref())
+        .map_err(|error| in_frame(error, index))?;
     let structure = frame
-        .build_structure(options.common.length_unit)
+        .build_structure(common.length_unit)
         .map_err(|error| in_frame(error, index))?;
     Ok(XyzInterpretation {
         structure,
@@ -692,6 +611,15 @@ pub(crate) fn interpret_xyz_structure_set(
     document: &XyzDocument,
     options: &XyzStructureSetInterpretOptions,
 ) -> Result<XyzStructureSetInterpretation, FormatError> {
+    if options.frames.as_ref().is_some_and(Vec::is_empty) {
+        return Err(interpret_error(
+            DiagnosticKind::Inconsistent,
+            "The frame selection is empty.",
+        )
+        .with_detail(FormatErrorDetail::EmptyModelSelection));
+    }
+    let common = &options.common();
+    common.check()?;
     let frames = document.frames();
     if frames.is_empty() {
         return Err(no_frames());
@@ -715,7 +643,6 @@ pub(crate) fn interpret_xyz_structure_set(
             return Err(unknown_frame(index));
         }
     }
-    let common = &options.common;
     let first_index = selected[0];
     let first = Frame::analyse(&frames[first_index], first_index, common, None)
         .map_err(|error| in_frame(error, first_index))?;
@@ -724,7 +651,7 @@ pub(crate) fn interpret_xyz_structure_set(
         .map_err(|error| in_frame(error, first_index))?
         .shared_topology();
     let mut set = StructureSet::new(topology);
-    let shared_bonds = bond_identity(&first.report.bonds);
+    let shared_bonds = bond_identity(&first.report.inferred_bonds);
     let mut reports = Vec::with_capacity(selected.len());
     push_geometry(&mut set, first.points, common.length_unit, first_index)?;
     reports.push(first.report);
@@ -747,7 +674,7 @@ pub(crate) fn interpret_xyz_structure_set(
         }
         let analysed =
             Frame::analyse(frame, index, common, None).map_err(|error| in_frame(error, index))?;
-        if bond_identity(&analysed.report.bonds) != shared_bonds {
+        if bond_identity(&analysed.report.inferred_bonds) != shared_bonds {
             return Err(interpret_error(
                 DiagnosticKind::Inconsistent,
                 format!(
@@ -929,7 +856,7 @@ impl Frame {
                 issues.push(XyzFinding::BondOrdersAndChargesPerceived);
                 issues.extend(
                     assignment
-                        .issues()
+                        .issues
                         .iter()
                         .cloned()
                         .map(XyzFinding::BondOrderPerception),
@@ -937,9 +864,9 @@ impl Frame {
                 // The reading without disputed bonds is listed whatever
                 // its penalty, and is no ambiguity beyond the margin.
                 let alternatives = assignment
-                    .alternatives()
+                    .alternatives
                     .iter()
-                    .filter(|alternative| alternative.penalty() <= options.ambiguity_margin())
+                    .filter(|alternative| alternative.penalty <= options.ambiguity_margin)
                     .count();
                 if alternatives > 0 {
                     issues.push(XyzFinding::BondOrdersAmbiguous { alternatives });
@@ -962,7 +889,7 @@ impl Frame {
             report: XyzInterpretationReport {
                 frame: index,
                 comment: frame.comment().to_owned(),
-                bonds,
+                inferred_bonds: bonds,
                 bond_orders: perceived,
                 issues: issues.iter().map(XyzFinding::to_issue).collect(),
             },
@@ -972,7 +899,7 @@ impl Frame {
     /// Publishes the frame's topology in atom-line order, under a synthetic
     /// hierarchy of one `UNL` residue per molecule in chain `A`.
     fn build_structure(&self, unit: LengthUnit) -> Result<Structure, FormatError> {
-        let components = components(self.elements.len(), &self.report.bonds);
+        let components = components(self.elements.len(), &self.report.inferred_bonds);
         let mut editor = TopologyEditor::new();
         for (&element, &(charge, hydrogens)) in self.elements.iter().zip(&self.states) {
             // XYZ lists every atom, so no hydrogen is implicit unless
@@ -982,7 +909,7 @@ impl Frame {
                 .with_hydrogens(ImplicitHydrogens::Fixed(hydrogens));
             editor.add_atom(atom).map_err(structure_error)?;
         }
-        for bond in &self.report.bonds {
+        for bond in &self.report.inferred_bonds {
             let [a, b] = bond.atoms;
             editor.add_bond(a, b, bond.order).map_err(structure_error)?;
         }
@@ -1213,9 +1140,9 @@ struct ContactSet {
     /// Long bonds that need room in both valences.
     long: Vec<XyzInferredBond>,
     /// Long contacts that never bond.
-    unbonded: Vec<([AtomIndex; 2], f64)>,
+    unbonded: Vec<([AtomIndex; 2], Length)>,
     /// Contacts too close to bond.
-    close: Vec<([AtomIndex; 2], f64)>,
+    close: Vec<([AtomIndex; 2], Length)>,
 }
 
 impl ContactSet {
@@ -1224,7 +1151,7 @@ impl ContactSet {
     fn add(&mut self, elements: &[Element], pair: [usize; 2], distance_squared: f64, radii: f64) {
         let [left, right] = pair;
         let atoms = [AtomIndex::from_index(left), AtomIndex::from_index(right)];
-        let distance = distance_squared.sqrt();
+        let distance = Length::from_angstrom(distance_squared.sqrt());
         if distance_squared <= MIN_COVALENT_BOND_DISTANCE_ANGSTROM.powi(2) {
             self.close.push((atoms, distance));
             return;
@@ -1249,7 +1176,7 @@ impl ContactSet {
             atoms,
             order,
             distance,
-            cutoff: bond_cutoff(radii, tolerance),
+            cutoff: Length::from_angstrom(bond_cutoff(radii, tolerance)),
         };
         if rule == LongContact::NeedsValence {
             self.long.push(bond);
@@ -1301,18 +1228,12 @@ fn resolve_contacts(
     unbonded.sort_by_key(|&(atoms, _)| atoms);
     let mut issues = close
         .into_iter()
-        .map(|(atoms, distance)| XyzFinding::CloseContact {
-            atoms,
-            distance: Length::from_angstrom(distance),
-        })
+        .map(|(atoms, distance)| XyzFinding::CloseContact { atoms, distance })
         .collect::<Vec<_>>();
     issues.extend(
         unbonded
             .into_iter()
-            .map(|(atoms, distance)| XyzFinding::LongContactNotBonded {
-                atoms,
-                distance: Length::from_angstrom(distance),
-            }),
+            .map(|(atoms, distance)| XyzFinding::LongContactNotBonded { atoms, distance }),
     );
     issues.extend(elements.iter().enumerate().filter_map(|(atom, &element)| {
         let maximum = maximum[atom]?;

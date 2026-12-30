@@ -128,7 +128,9 @@ impl Golden {
         let topology = self.topology();
         // The stored charges are the set's own, but only an origin says so.
         let charges = charges(&topology, self.charges.clone(), "test.stored");
-        let options = AlpbOptions::default().with_any_charge_model(true);
+        let options = AlpbOptions {
+            any_charge_model: true,
+        };
         let potential = AlpbPotential::new(&charges, parameters, options).unwrap();
         (potential, structure(&topology, self.points.clone()))
     }

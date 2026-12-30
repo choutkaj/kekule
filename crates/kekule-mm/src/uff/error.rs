@@ -6,7 +6,6 @@ use kekule::topology::AtomIndex;
 
 /// Why a bond cannot be parameterized.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum UnsupportedBond {
     /// A zero-order bond, which UFF has no bond-stretch term for.
     ZeroOrder,
@@ -46,7 +45,6 @@ impl UntypedAtom {
 ///
 /// [`Topology::unique_molecules`]: kekule::topology::Topology::unique_molecules
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum UffError {
     /// The molecule cannot be prepared for typing: its charge-separated
     /// groups cannot be normalized, it cannot be perceived, or atoms have

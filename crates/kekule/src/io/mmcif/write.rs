@@ -1,5 +1,6 @@
 //! Public writer API and orchestration of planning, preparation, and emission.
 use crate::ccd::{ComponentDictionary, ComponentLibrary};
+#[cfg(doc)]
 use crate::diagnostics::TopologyMismatch;
 use crate::diagnostics::{CellReason, DiagnosticKind, Format, FormatError};
 use crate::diagnostics::{Countable, LengthMismatch};
@@ -44,65 +45,18 @@ const MMCIF_CARRIES: Carries = Carries {
 /// implicit-hydrogen counts, or other chemistry mmCIF cannot carry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MmcifWriteOptions {
-    block_name: String,
-    coordinate_precision: usize,
-    geometry_metadata: UnrepresentablePolicy,
-    properties: UnrepresentablePolicy,
-    cell: UnrepresentablePolicy,
-    implicit_hydrogens: UnrepresentablePolicy,
-    chemistry: UnrepresentablePolicy,
-    components: Option<Arc<ComponentLibrary>>,
-    dictionary: Option<Arc<ComponentDictionary>>,
-}
-
-impl MmcifWriteOptions {
     /// The name of the written data block, after `data_`; `model` by default.
     /// Several sources are written as blocks `{name}_1`, `{name}_2`, and so
     /// on, numbered by position; a source with its own
     /// [`MmcifBlockSource::block_name`] takes that name instead.
-    pub fn block_name(&self) -> &str {
-        &self.block_name
-    }
-
-    /// Sets [`Self::block_name`].
     ///
-    /// # Errors
-    ///
-    /// A write [`FormatError`] with [`MmcifWriteErrorKind::InvalidBlockName`]
-    /// unless the name is a nonempty run of ASCII letters, digits, `_`, `-`
-    /// and `.`.
-    pub fn with_block_name(mut self, block_name: impl Into<String>) -> Result<Self, FormatError> {
-        let block_name = block_name.into();
-        validate_block_name(&block_name)?;
-        self.block_name = block_name;
-        Ok(self)
-    }
-
+    /// Writing fails with [`MmcifWriteErrorKind::InvalidBlockName`] unless
+    /// the name is a nonempty run of ASCII letters, digits, `_`, `-` and `.`.
+    pub block_name: String,
     /// Decimal places of written Cartesian coordinates, in Å; 3 by default and
-    /// at most 15.
-    pub const fn coordinate_precision(&self) -> usize {
-        self.coordinate_precision
-    }
-
-    /// Sets [`Self::coordinate_precision`].
-    ///
-    /// # Errors
-    ///
-    /// A write [`FormatError`] with
+    /// at most 15. Writing fails with
     /// [`MmcifWriteErrorKind::CoordinatePrecisionTooLarge`] above 15 digits.
-    pub fn with_coordinate_precision(
-        mut self,
-        coordinate_precision: usize,
-    ) -> Result<Self, FormatError> {
-        if coordinate_precision > MAX_COORDINATE_PRECISION {
-            return Err(fail(MmcifWriteErrorKind::CoordinatePrecisionTooLarge(
-                coordinate_precision,
-            )));
-        }
-        self.coordinate_precision = coordinate_precision;
-        Ok(self)
-    }
-
+    pub coordinate_precision: usize,
     /// The state of geometries that mmCIF cannot carry, whether of a structure,
     /// a structure set, or a trajectory frame. An mmCIF reader gives geometries
     /// without an order, so by default a set fails to write when a geometry has
@@ -112,58 +66,18 @@ impl MmcifWriteOptions {
     /// geometry or structure with velocities or forces.
     /// [`UnrepresentablePolicy::Omit`] writes the models without them and
     /// reports a [`WriteOmission::GeometryState`] for each field.
-    pub const fn geometry_metadata(&self) -> UnrepresentablePolicy {
-        self.geometry_metadata
-    }
-
-    /// Sets [`Self::geometry_metadata`].
-    #[must_use]
-    pub fn with_geometry_metadata(mut self, geometry_metadata: UnrepresentablePolicy) -> Self {
-        self.geometry_metadata = geometry_metadata;
-        self
-    }
-
+    pub geometry_metadata: UnrepresentablePolicy,
     /// A structure's per-atom and own properties and the
     /// properties and columns of a structure set or of a geometry's set,
     /// which mmCIF cannot carry: by default a structure or set with any fails to write, and
     /// under [`UnrepresentablePolicy::Omit`] the report names each
     /// ([`WriteOmission::GeometryState`]).
-    pub const fn properties(&self) -> UnrepresentablePolicy {
-        self.properties
-    }
-
-    /// Sets [`Self::properties`].
-    #[must_use]
-    pub fn with_properties(mut self, properties: UnrepresentablePolicy) -> Self {
-        self.properties = properties;
-        self
-    }
-
-    /// The policies for the state of a structure block.
-    const fn state_policies(&self) -> StatePolicies {
-        StatePolicies {
-            carries: MMCIF_CARRIES,
-            geometry_metadata: self.geometry_metadata,
-            properties: self.properties,
-            cell: self.cell,
-        }
-    }
-
+    pub properties: UnrepresentablePolicy,
     /// A periodic cell mmCIF cannot carry: one not periodic along all three
     /// axes, not in the standard crystallographic orientation, or differing
     /// between geometries. By default such a cell fails to write;
     /// representable cells are always written as `_cell` in space group P 1.
-    pub const fn cell(&self) -> UnrepresentablePolicy {
-        self.cell
-    }
-
-    /// Sets [`Self::cell`].
-    #[must_use]
-    pub fn with_cell(mut self, cell: UnrepresentablePolicy) -> Self {
-        self.cell = cell;
-        self
-    }
-
+    pub cell: UnrepresentablePolicy,
     /// Fixed implicit-hydrogen counts, which mmCIF cannot carry: readers
     /// infer implicit hydrogens from valence. A count readers fix again is
     /// written as it is: that of an atom whose residue lacks a leaving atom
@@ -175,17 +89,7 @@ impl MmcifWriteOptions {
     /// reports [`WriteOmission::ImplicitHydrogens`]. Structures whose files
     /// list every atom, such as XYZ interpretations, fix their counts at
     /// zero.
-    pub const fn implicit_hydrogens(&self) -> UnrepresentablePolicy {
-        self.implicit_hydrogens
-    }
-
-    /// Sets [`Self::implicit_hydrogens`].
-    #[must_use]
-    pub fn with_implicit_hydrogens(mut self, implicit_hydrogens: UnrepresentablePolicy) -> Self {
-        self.implicit_hydrogens = implicit_hydrogens;
-        self
-    }
-
+    pub implicit_hydrogens: UnrepresentablePolicy,
     /// Other represented chemistry mmCIF cannot carry: isotopes other than
     /// deuterium and tritium, radicals, atom maps, represented stereo, and
     /// zero-order bonds, which `_struct_conn` cannot state, bonds a
@@ -204,47 +108,41 @@ impl MmcifWriteOptions {
     /// define it, and [`crate::stereo::coordinates`] infers it from them.
     /// Fixed implicit-hydrogen counts have their own policy,
     /// [`Self::implicit_hydrogens`].
-    pub const fn chemistry(&self) -> UnrepresentablePolicy {
-        self.chemistry
-    }
-
-    /// Sets [`Self::chemistry`].
-    #[must_use]
-    pub fn with_chemistry(mut self, chemistry: UnrepresentablePolicy) -> Self {
-        self.chemistry = chemistry;
-        self
-    }
-
+    pub chemistry: UnrepresentablePolicy,
     /// The templates readers of the block consult before the bundled ones,
     /// as [`ConnectivityOptions::components`](crate::formats::ConnectivityOptions::components)
     /// gives them. The writer leaves out the bonds and fixed hydrogen
     /// counts that reading with them gives back. `None` by default: readers
     /// use the bundled templates.
-    pub fn components(&self) -> Option<&Arc<ComponentLibrary>> {
-        self.components.as_ref()
-    }
-
-    /// Sets [`Self::components`].
-    #[must_use]
-    pub fn with_components(mut self, components: Option<Arc<ComponentLibrary>>) -> Self {
-        self.components = components;
-        self
-    }
-
+    pub components: Option<Arc<ComponentLibrary>>,
     /// The component dictionary readers of the block consult, as
     /// [`ConnectivityOptions::dictionary`](crate::formats::ConnectivityOptions::dictionary)
     /// gives it. Without it, a reader cannot tell the bonds the writer
     /// leaves out, so set it only when readers have the dictionary. `None`
     /// by default.
-    pub fn dictionary(&self) -> Option<&Arc<ComponentDictionary>> {
-        self.dictionary.as_ref()
+    pub dictionary: Option<Arc<ComponentDictionary>>,
+}
+
+impl MmcifWriteOptions {
+    /// The policies for the state of a structure block.
+    const fn state_policies(&self) -> StatePolicies {
+        StatePolicies {
+            carries: MMCIF_CARRIES,
+            geometry_metadata: self.geometry_metadata,
+            properties: self.properties,
+            cell: self.cell,
+        }
     }
 
-    /// Sets [`Self::dictionary`].
-    #[must_use]
-    pub fn with_dictionary(mut self, dictionary: Option<Arc<ComponentDictionary>>) -> Self {
-        self.dictionary = dictionary;
-        self
+    /// Fails unless the block name and coordinate precision can be written.
+    fn check(&self) -> Result<(), FormatError> {
+        validate_block_name(&self.block_name)?;
+        if self.coordinate_precision > MAX_COORDINATE_PRECISION {
+            return Err(fail(MmcifWriteErrorKind::CoordinatePrecisionTooLarge(
+                self.coordinate_precision,
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -355,8 +253,9 @@ impl MmcifEntityClassifications {
 /// source's provenance. [`Self::structure`] accepts any borrowed structure
 /// view, such as a geometry or a trajectory frame; a geometry's place, and
 /// the velocities and forces of a geometry or structure, fail to write
-/// unless the write options omit them. A block is named by
-/// [`MmcifWriteOptions::block_name`] unless [`Self::with_block_name`] names
+/// unless the write options omit them. Set the public fields on the value
+/// a constructor or conversion gives. A block is named by
+/// [`MmcifWriteOptions::block_name`] unless [`Self::block_name`] names
 /// it.
 ///
 /// The writer states only the bonds its reader cannot derive, and a
@@ -365,7 +264,7 @@ impl MmcifEntityClassifications {
 /// the template does not give, so a residue that lacks a template bond
 /// cannot be written as it is
 /// ([`MmcifWriteErrorKind::DictionaryBondMissing`]). Coordination between
-/// residues is no bond: [`Self::with_provenance`] writes the provenance's
+/// residues is no bond: [`MmcifEntities::Provenance`] writes the provenance's
 /// records as `metalc` rows, and a block without provenance has none.
 ///
 /// Entity kinds follow canonical classification, not the hierarchy alone.
@@ -414,9 +313,28 @@ impl MmcifEntityClassifications {
 #[derive(Debug, Clone, Copy)]
 pub struct MmcifBlockSource<'a> {
     content: BlockContent<'a>,
-    entities: EntitySemantics<'a>,
-    perception: Option<&'a Perception>,
-    block_name: Option<&'a str>,
+    /// The entity semantics of the block's `_entity` and `_struct_asym`
+    /// rows; [`MmcifEntities::Canonical`] for a source made by
+    /// [`Self::structure`] or [`Self::structure_set`].
+    pub entities: MmcifEntities<'a>,
+    /// The perception whose aromaticity gives the
+    /// `_chem_comp_bond.pdbx_aromatic_flag` of the component tables the
+    /// block states. Without one, or when it has no aromaticity, the flag is
+    /// `?`. Writing fails, with a [`TopologyMismatch::Perception`] source,
+    /// when it was computed for another topology layout.
+    pub perception: Option<&'a Perception>,
+    /// The name of this block, after `data_`, overriding
+    /// [`MmcifWriteOptions::block_name`] and its numbering; `None` when the
+    /// write options name it. Reading the file back gives the name as
+    /// [`MmcifBlock::name`](crate::mmcif::MmcifBlock::name).
+    ///
+    /// Blocks of one write must have different names, compared
+    /// case-insensitively, including the names the options give unnamed
+    /// blocks; a clash fails the write with
+    /// [`MmcifWriteErrorKind::DuplicateBlockName`] before anything is written.
+    /// A name that is not a nonempty run of ASCII letters, digits, `_`, `-`
+    /// and `.` fails it with [`MmcifWriteErrorKind::InvalidBlockName`].
+    pub block_name: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -425,58 +343,26 @@ enum BlockContent<'a> {
     StructureSet(&'a StructureSet),
 }
 
+/// The entity semantics an [`MmcifBlockSource`] writes.
 #[derive(Debug, Clone, Copy)]
-enum EntitySemantics<'a> {
+pub enum MmcifEntities<'a> {
+    /// Entity kinds derived from canonical topology classification.
     Canonical,
-    Classifications(&'a MmcifEntityClassifications),
-    Provenance(&'a [StructureProvenance]),
-}
-
-impl<'a> MmcifBlockSource<'a> {
-    /// One structure block with entity kinds derived from canonical topology
-    /// classification.
-    pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
-        Self {
-            content: BlockContent::Structure(structure.as_structure_view()),
-            entities: EntitySemantics::Canonical,
-            perception: None,
-            block_name: None,
-        }
-    }
-
-    /// One multi-model block with one model per geometry of a structure set, in
-    /// geometry order. The state mmCIF cannot carry follows
-    /// [`MmcifWriteOptions::geometry_metadata`].
-    pub fn structure_set(set: &'a StructureSet) -> Self {
-        Self {
-            content: BlockContent::StructureSet(set),
-            entities: EntitySemantics::Canonical,
-            perception: None,
-            block_name: None,
-        }
-    }
-
-    /// Overrides the entity kinds of the molecules `classifications` lists,
-    /// by their position in
+    /// The entity kinds of the molecules the classifications list, by their
+    /// position in
     /// [`Topology::molecules`](crate::topology::Topology::molecules); every
     /// other molecule keeps the kind its
-    /// [`MoleculeClass`](crate::topology::MoleculeClass) gives. It replaces
-    /// any provenance the source carried, so the block states no source
-    /// entities.
+    /// [`MoleculeClass`](crate::topology::MoleculeClass) gives. The block
+    /// states no source entities.
     ///
     /// Writing fails with
     /// [`MmcifWriteErrorKind::ConflictingAsymEntityClassifications`] when
     /// molecules written as one asym get different kinds, and with
     /// [`MmcifWriteErrorKind::UnknownClassifiedMolecule`] for a position past
     /// the last molecule.
-    #[must_use]
-    pub fn with_classifications(mut self, classifications: &'a MmcifEntityClassifications) -> Self {
-        self.entities = EntitySemantics::Classifications(classifications);
-        self
-    }
-
-    /// Writes the source entities and asyms of `provenance`: one record for
-    /// a structure block, one per geometry for a structure set block.
+    Classifications(&'a MmcifEntityClassifications),
+    /// The source entities and asyms of the provenance: one record for a
+    /// structure block, one per geometry for a structure set block.
     ///
     /// A source entity or asym may span several molecules; conflicting
     /// source identity fails. An author-only source takes its author
@@ -485,54 +371,45 @@ impl<'a> MmcifBlockSource<'a> {
     /// a residue or molecule of such atoms alone is written as without
     /// provenance, as an instance of the source entity of its component, or of
     /// the source's water entity, where there is one.
-    #[must_use]
-    pub fn with_provenance(mut self, provenance: &'a [StructureProvenance]) -> Self {
-        self.entities = EntitySemantics::Provenance(provenance);
-        self
+    Provenance(&'a [StructureProvenance]),
+}
+
+impl<'a> MmcifBlockSource<'a> {
+    /// One structure block with entity kinds derived from canonical topology
+    /// classification.
+    pub fn structure(structure: &'a (impl AsStructureView + ?Sized)) -> Self {
+        Self::from(structure.as_structure_view())
     }
 
-    /// Writes the `_chem_comp_bond.pdbx_aromatic_flag` of the component
-    /// tables the block states from `perception`'s aromaticity. Without
-    /// one, or when it has no aromaticity, the flag is `?`.
-    ///
-    /// # Errors
-    ///
-    /// [`TopologyMismatch::Perception`] when `perception` was computed for
-    /// another topology layout.
-    pub fn with_perception(mut self, perception: &'a Perception) -> Result<Self, TopologyMismatch> {
-        let topology = match self.content {
-            BlockContent::Structure(view) => view.topology(),
-            BlockContent::StructureSet(set) => set.topology(),
-        };
-        Perceived::new(topology, perception)?;
-        self.perception = Some(perception);
-        Ok(self)
+    /// One multi-model block with one model per geometry of a structure set, in
+    /// geometry order. The state mmCIF cannot carry follows
+    /// [`MmcifWriteOptions::geometry_metadata`].
+    pub fn structure_set(set: &'a StructureSet) -> Self {
+        Self {
+            content: BlockContent::StructureSet(set),
+            entities: MmcifEntities::Canonical,
+            perception: None,
+            block_name: None,
+        }
     }
 
-    /// The name of this block, after `data_`, or `None` when the write
-    /// options name it.
-    pub const fn block_name(&self) -> Option<&'a str> {
-        self.block_name
-    }
-
-    /// Names this block `block_name`, overriding
-    /// [`MmcifWriteOptions::block_name`] and its numbering. Reading the file
-    /// back gives the name as [`MmcifBlock::name`](crate::mmcif::MmcifBlock::name).
-    ///
-    /// Blocks of one write must have different names, compared
-    /// case-insensitively, including the names the options give unnamed
-    /// blocks; a clash fails the write with
-    /// [`MmcifWriteErrorKind::DuplicateBlockName`] before anything is written.
-    ///
-    /// # Errors
-    ///
-    /// A write [`FormatError`] with [`MmcifWriteErrorKind::InvalidBlockName`]
-    /// unless the name is a nonempty run of ASCII letters, digits, `_`, `-`
-    /// and `.`.
-    pub fn with_block_name(mut self, block_name: &'a str) -> Result<Self, FormatError> {
-        validate_block_name(block_name)?;
-        self.block_name = Some(block_name);
-        Ok(self)
+    /// Fails unless the block's name can be written and its perception
+    /// describes its topology.
+    fn check(&self) -> Result<(), FormatError> {
+        if let Some(block_name) = self.block_name {
+            validate_block_name(block_name)?;
+        }
+        if let Some(perception) = self.perception {
+            let topology = match self.content {
+                BlockContent::Structure(view) => view.topology(),
+                BlockContent::StructureSet(set) => set.topology(),
+            };
+            Perceived::new(topology, perception).map_err(|mismatch| {
+                FormatError::write(Format::Mmcif, DiagnosticKind::Inconsistent, "")
+                    .with_source(mismatch)
+            })?;
+        }
+        Ok(())
     }
 }
 
@@ -552,7 +429,7 @@ impl<'a> From<StructureView<'a>> for MmcifBlockSource<'a> {
     fn from(view: StructureView<'a>) -> Self {
         Self {
             content: BlockContent::Structure(view),
-            entities: EntitySemantics::Canonical,
+            entities: MmcifEntities::Canonical,
             perception: None,
             block_name: None,
         }
@@ -561,28 +438,37 @@ impl<'a> From<StructureView<'a>> for MmcifBlockSource<'a> {
 
 impl<'a> From<&'a SourcedStructureSet> for MmcifBlockSource<'a> {
     fn from(sourced: &'a SourcedStructureSet) -> Self {
-        Self::structure_set(sourced.structure_set()).with_provenance(sourced.provenance())
+        Self {
+            entities: MmcifEntities::Provenance(sourced.provenance()),
+            ..Self::structure_set(sourced.structure_set())
+        }
     }
 }
 
 impl<'a> From<&'a SourcedStructure> for MmcifBlockSource<'a> {
     fn from(sourced: &'a SourcedStructure) -> Self {
-        Self::structure(sourced.structure())
-            .with_provenance(std::slice::from_ref(sourced.provenance()))
+        Self {
+            entities: MmcifEntities::Provenance(std::slice::from_ref(sourced.provenance())),
+            ..Self::structure(sourced.structure())
+        }
     }
 }
 
 impl<'a> From<&'a StructureSetInterpretation> for MmcifBlockSource<'a> {
     fn from(interpretation: &'a StructureSetInterpretation) -> Self {
-        Self::structure_set(interpretation.structure_set())
-            .with_provenance(interpretation.provenance())
+        Self {
+            entities: MmcifEntities::Provenance(interpretation.provenance()),
+            ..Self::structure_set(interpretation.structure_set())
+        }
     }
 }
 
 impl<'a> From<&'a StructureInterpretation> for MmcifBlockSource<'a> {
     fn from(interpretation: &'a StructureInterpretation) -> Self {
-        Self::structure(interpretation.structure())
-            .with_provenance(std::slice::from_ref(interpretation.provenance()))
+        Self {
+            entities: MmcifEntities::Provenance(std::slice::from_ref(interpretation.provenance())),
+            ..Self::structure(interpretation.structure())
+        }
     }
 }
 
@@ -593,8 +479,12 @@ pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
     blocks: impl IntoIterator<Item = B>,
     options: MmcifWriteOptions,
 ) -> Result<WriteReport, FormatError> {
+    options.check()?;
     let mut omissions = Omissions::default();
     let blocks = blocks.into_iter().map(Into::into).collect::<Vec<_>>();
+    for block in &blocks {
+        block.check()?;
+    }
     let numbered = blocks.len() > 1;
     let names = blocks
         .iter()
@@ -641,7 +531,7 @@ pub(crate) fn write_mmcif_to<'a, B: Into<MmcifBlockSource<'a>>>(
     Ok(omissions.into_report())
 }
 
-impl<'a> EntitySemantics<'a> {
+impl<'a> MmcifEntities<'a> {
     /// The classifications, and the provenance records checked to number
     /// `models`.
     fn split(
@@ -672,7 +562,7 @@ impl<'a> EntitySemantics<'a> {
 fn write_model_block_to(
     writer: &mut impl Write,
     view: StructureView<'_>,
-    entities: EntitySemantics<'_>,
+    entities: MmcifEntities<'_>,
     perception: Option<&Perception>,
     options: &MmcifWriteOptions,
     omissions: &mut Omissions,
@@ -742,7 +632,7 @@ fn block_cell<'a>(
 fn write_multi_model_block_to(
     writer: &mut impl Write,
     set: &StructureSet,
-    entities: EntitySemantics<'_>,
+    entities: MmcifEntities<'_>,
     perception: Option<&Perception>,
     options: &MmcifWriteOptions,
     omissions: &mut Omissions,
@@ -788,7 +678,7 @@ fn write_multi_model_block_to(
         )?;
     }
     write_block_end(writer, &first)?;
-    for omission in state.into_report().omissions() {
+    for omission in &state.into_report().omissions {
         omissions.record(*omission);
     }
     if cell.is_none() {

@@ -28,13 +28,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     editor.add_bond(atoms[0], atoms[2], BondOrder::Single)?;
     let (topology, _) = editor.finish()?;
     let topology = Arc::new(topology);
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
-        .with_overwrite_policy(OverwritePolicy::Replace)
-        .with_xyz_options(
-            XyzWriteOptions::default()
-                .with_decimal_places(8)?
-                .with_comment("Kekule XYZ interoperability fixture")?,
-        );
+    let options = TrajectoryWriteOptions {
+        overwrite_policy: OverwritePolicy::Replace,
+        xyz_options: XyzWriteOptions {
+            decimal_places: 8,
+            comment: "Kekule XYZ interoperability fixture".into(),
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Xyz)
+    };
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     for shift in [0.0, 0.1] {
         let frame = Geometry::new(Positions::from_angstrom([

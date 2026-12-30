@@ -9,7 +9,6 @@ use crate::kernels::{CoulombRange, VdwRange};
 /// How a pair's Lennard-Jones sigma combines the two atoms' values; epsilon
 /// always combines geometrically.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum SigmaMixing {
     /// The arithmetic mean (Lorentz-Berthelot), as SMIRNOFF force fields
     /// combine sigma.
@@ -24,7 +23,6 @@ pub enum SigmaMixing {
 /// some distance is evaluated with a neighbor list, in time that grows with
 /// the number of atoms; see [`MmPotential`](crate::MmPotential#cost).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[non_exhaustive]
 pub enum VdwCutoff {
     /// Every pair that is not excluded.
     #[default]
@@ -53,7 +51,6 @@ pub enum VdwCutoff {
 /// energies of different structures. [`Dielectric`] applies within the
 /// cutoff.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-#[non_exhaustive]
 pub enum CoulombCutoff {
     /// Every pair that is not excluded.
     #[default]
@@ -82,7 +79,6 @@ pub enum CoulombCutoff {
 
 /// The relative permittivity that divides every Coulomb energy.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum Dielectric {
     /// The same positive number at every distance; 1, the default, is
     /// vacuum.

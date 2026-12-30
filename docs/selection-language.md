@@ -158,7 +158,7 @@ Applications extend the language without forking it:
 - `#...` (a reference such as `#3`, `#2-5`, or `#1.2`) and `$name` (a named
   selection) always parse, and evaluate through the
   `select::SelectionResolver` the caller supplies.
-- Bare keywords listed in `SelectParseOptions::with_host_keywords`, such as
+- Bare keywords listed in `SelectParseOptions::host_keywords`, such as
   `displayed` or `selected`, parse as host terms too. They are lower-case
   words of `a` to `z` and `_`, which canonical text quotes as values.
 

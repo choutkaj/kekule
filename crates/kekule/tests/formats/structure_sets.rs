@@ -32,7 +32,10 @@ fn pdb_waters() -> String {
         .into_structure_set();
     pdb::write(
         &set,
-        PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit),
+        PdbWriteOptions {
+            implicit_hydrogens: UnrepresentablePolicy::Omit,
+            ..PdbWriteOptions::default()
+        },
     )
     .unwrap()
     .0
@@ -490,7 +493,7 @@ fn xyz_structure_sets_carry_no_times_or_steps() {
     assert_eq!(
         reports
             .iter()
-            .map(|report| (report.frame(), report.comment()))
+            .map(|report| (report.frame, report.comment.as_str()))
             .collect::<Vec<_>>(),
         [(0, "first"), (1, "second")]
     );
@@ -585,10 +588,16 @@ fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
         assert!(ensemble
             .iter()
             .all(|geometry| geometry.time().is_none() && geometry.step().is_none()));
-        let pdb_options = PdbWriteOptions::default().with_implicit_hydrogens(omit);
-        let mmcif_options = MmcifWriteOptions::default().with_implicit_hydrogens(omit);
+        let pdb_options = PdbWriteOptions {
+            implicit_hydrogens: omit,
+            ..PdbWriteOptions::default()
+        };
+        let mmcif_options = MmcifWriteOptions {
+            implicit_hydrogens: omit,
+            ..MmcifWriteOptions::default()
+        };
         let (text, report) = pdb::write(&ensemble, pdb_options).unwrap();
-        assert_eq!(report.omissions(), omissions);
+        assert_eq!(report.omissions, omissions);
         assert!(text.starts_with(
             "CRYST1   20.000   21.000   22.000  90.00  90.00  90.00 P 1           1\n"
         ));
@@ -617,7 +626,7 @@ fn ensembles_of_trajectory_frames_write_one_model_per_sampled_frame() {
             .collect::<Vec<_>>();
         assert_eq!(atom_rows, expected);
         let (text, report) = mmcif::write([&ensemble], mmcif_options).unwrap();
-        assert_eq!(report.omissions(), omissions);
+        assert_eq!(report.omissions, omissions);
         let rows = text
             .lines()
             .filter(|line| line.starts_with("HETATM"))

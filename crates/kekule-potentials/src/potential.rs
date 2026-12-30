@@ -290,8 +290,10 @@ forward_potential!(Box);
 /// One component of an [`Energy`]: a key and its energy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnergyComponent {
-    key: ComponentKey,
-    energy: MolarEnergy,
+    /// Which contribution this is.
+    pub key: ComponentKey,
+    /// The contribution's energy, finite when part of an [`Energy`].
+    pub energy: MolarEnergy,
 }
 
 impl EnergyComponent {
@@ -299,16 +301,6 @@ impl EnergyComponent {
     /// which checks it.
     pub fn new(key: ComponentKey, energy: MolarEnergy) -> Self {
         Self { key, energy }
-    }
-
-    /// Which contribution this is.
-    pub fn key(&self) -> &ComponentKey {
-        &self.key
-    }
-
-    /// The contribution's energy, finite when part of an [`Energy`].
-    pub const fn energy(&self) -> MolarEnergy {
-        self.energy
     }
 }
 
@@ -476,7 +468,6 @@ pub(crate) fn max_norm(vectors: &[Vector3]) -> f64 {
 
 /// Coordinates at which a required interaction is mathematically undefined.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SingularGeometry {
     /// Two interacting atoms share a position.
     CoincidentAtoms,
@@ -506,7 +497,6 @@ impl fmt::Display for SingularGeometry {
 
 /// A failed energy or gradient evaluation.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum EvaluationError {
     /// The evaluated view ([`TopologyMismatch::Structure`]) does not share the
     /// potential's topology layout.

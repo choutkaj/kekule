@@ -12,20 +12,10 @@ use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 /// of hydrogens. Valence perception accepts it as stated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpenValence {
-    atom: AtomIndex,
-    missing: u8,
-}
-
-impl OpenValence {
     /// The atom.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
-
+    pub atom: AtomIndex,
     /// How many hydrogens the atom lacks for its default valence.
-    pub const fn missing(&self) -> u8 {
-        self.missing
-    }
+    pub missing: u8,
 }
 
 /// The atoms of `molecule` with fixed counts that leave open valence, in atom

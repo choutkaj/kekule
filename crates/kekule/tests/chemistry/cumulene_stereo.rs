@@ -149,7 +149,7 @@ fn an_end_with_two_equal_substituents_has_no_axis() {
         let (molecule, report) = read_smiles_with_report(source).unwrap();
         assert_eq!(molecule.stereo_elements().count(), 0, "{source}");
         assert_eq!(
-            issue_messages(report.issues()),
+            issue_messages(&report.issues),
             [format!(
                 "The chirality mark on allene atom {} is not read. The allene cannot have a \
                  configuration.",
@@ -157,9 +157,9 @@ fn an_end_with_two_equal_substituents_has_no_axis() {
             )],
             "{source}"
         );
-        assert_eq!(report.issues()[0].severity(), Severity::Note, "{source}");
+        assert_eq!(report.issues[0].severity(), Severity::Note, "{source}");
         assert_eq!(
-            report.issues()[0].atoms(),
+            report.issues[0].atoms(),
             [AtomIndex::new(omitted)],
             "{source}"
         );
@@ -208,7 +208,7 @@ fn ring_butatrienes_have_e_z_only_in_large_rings() {
             usize::from(stereo),
             "{marked}"
         );
-        let omitted = (report.issues().iter())
+        let omitted = (report.issues.iter())
             .filter(|issue| {
                 issue
                     .message()
@@ -219,7 +219,7 @@ fn ring_butatrienes_have_e_z_only_in_large_rings() {
             omitted,
             usize::from(!stereo),
             "{marked}: {:#?}",
-            issue_messages(report.issues())
+            issue_messages(&report.issues)
         );
         let plain = self::molecule(&format!("C1=C=C=C{bridge}1"));
         assert_eq!(
@@ -276,7 +276,7 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         .unwrap();
         match expected {
             Some(expected) => {
-                assert_eq!(statement.created_elements().len(), 1, "{c5:?}");
+                assert_eq!(statement.created_elements.len(), 1, "{c5:?}");
                 assert_eq!(canonical(&stated), canonical(&molecule(expected)), "{c5:?}");
             }
             None => assert_eq!(stated.stereo_elements().count(), 0, "{c5:?}"),
@@ -289,7 +289,7 @@ fn coordinates_give_each_enantiomer_and_nothing_when_flat() {
         Default::default(),
     )
     .unwrap();
-    assert_eq!(statement.inverted_elements().len(), 1);
+    assert_eq!(statement.inverted_elements.len(), 1);
     assert_eq!(canonical(&stated), canonical(&molecule("CC=[C@@]=CC")));
 }
 

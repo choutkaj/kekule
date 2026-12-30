@@ -27,7 +27,7 @@
 //! // The environment atoms within 6 Å: source atom, copy and position.
 //! let mates = symmetry_mates(structure, crystal, Length::from_angstrom(6.0))?;
 //! for mate in mates.mates() {
-//!     println!("{} of copy {} at {:?}", mate.atom(), mate.copy(), mate.position());
+//!     println!("{} of copy {} at {:?}", mate.atom, mate.copy, mate.position);
 //! }
 //! assert!(mates.copies().iter().any(|copy| copy.to_string() == "2_545"));
 //!

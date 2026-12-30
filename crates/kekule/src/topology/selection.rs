@@ -667,7 +667,6 @@ impl AtomSelection {
 
 /// An atom or bond selection references something outside its topology.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SelectionError {
     /// The selection belongs to a different topology layout
     /// ([`TopologyMismatch::Selection`]).

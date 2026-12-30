@@ -82,7 +82,7 @@ pub fn parse_reader(
 /// record of its provenance
 /// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)),
 /// written as `LINK` records when the source has provenance
-/// ([`PdbSource::with_provenance`]). Records the entry cannot state are
+/// ([`PdbSource::provenance`]). Records the entry cannot state are
 /// counted as
 /// [`WriteOmission::Coordination`](crate::diagnostics::WriteOmission::Coordination).
 ///
@@ -123,12 +123,12 @@ pub fn parse_reader(
 ///     .into_structure();
 /// let (written, report) = pdb::write(&structure, Default::default())?;
 /// assert_eq!(written, text);
-/// assert!(report.omissions().is_empty());
+/// assert!(report.omissions.is_empty());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// An interpretation keeps its provenance, and so its coordination; a
-/// structure or a structure set takes provenance from [`PdbSource::with_provenance`]:
+/// structure or a structure set takes provenance from [`PdbSource::provenance`]:
 ///
 /// ```no_run
 /// use kekule::pdb::{self, PdbSource};
@@ -136,10 +136,9 @@ pub fn parse_reader(
 /// #     set: &kekule::formats::StructureSetInterpretation)
 /// #     -> Result<(), kekule::diagnostics::FormatError> {
 /// let (entry, _) = pdb::write(interpretation, Default::default())?;
-/// let (set_entry, _) = pdb::write(
-///     PdbSource::structure_set(set.structure_set()).with_provenance(set.provenance()),
-///     Default::default(),
-/// )?;
+/// let mut source = PdbSource::structure_set(set.structure_set());
+/// source.provenance = Some(set.provenance());
+/// let (set_entry, _) = pdb::write(source, Default::default())?;
 /// # let _ = (entry, set_entry);
 /// # Ok(())
 /// # }

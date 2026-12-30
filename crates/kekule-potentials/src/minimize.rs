@@ -46,127 +46,27 @@ const CURVATURE: f64 = 0.9;
 
 /// Controls [`minimize`]: the atoms it moves, the restraints it adds, and
 /// when it stops.
+///
+/// [`minimize`] checks the options when it runs.
 #[derive(Debug, Clone)]
 pub struct MinimizeOptions {
-    scope: Option<MinimizationScope>,
-    max_iterations: usize,
-    gradient_tolerance: f64,
-    max_step: Length,
-    memory: usize,
-    max_line_search_evaluations: usize,
-}
-
-impl MinimizeOptions {
     /// The atoms that move and the position restraints, or `None` when
-    /// every atom moves without restraints, the default.
-    pub fn scope(&self) -> Option<&MinimizationScope> {
-        self.scope.as_ref()
-    }
-
-    /// Sets [`Self::scope`]. The scope must share the layout of the
-    /// minimized structure.
-    #[must_use]
-    pub fn with_scope(mut self, scope: MinimizationScope) -> Self {
-        self.scope = Some(scope);
-        self
-    }
-
-    /// Maximum number of accepted coordinate updates.
-    pub const fn max_iterations(&self) -> usize {
-        self.max_iterations
-    }
-
-    /// Sets [`Self::max_iterations`].
-    #[must_use]
-    pub const fn with_max_iterations(mut self, max_iterations: usize) -> Self {
-        self.max_iterations = max_iterations;
-        self
-    }
-
+    /// every atom moves without restraints, the default. The scope must share
+    /// the layout of the minimized structure.
+    pub scope: Option<MinimizationScope>,
+    /// Maximum number of accepted coordinate updates; 1000 by default.
+    pub max_iterations: usize,
     /// Convergence threshold for the largest per-atom gradient norm, in
-    /// kJ/(mol nm).
-    pub const fn gradient_tolerance(&self) -> f64 {
-        self.gradient_tolerance
-    }
-
-    /// Sets [`Self::gradient_tolerance`], in kJ/(mol nm).
-    ///
-    /// # Errors
-    ///
-    /// [`MinimizationError::InvalidOptions`] unless the value is finite and
-    /// positive.
-    pub fn with_gradient_tolerance(
-        mut self,
-        gradient_tolerance: f64,
-    ) -> Result<Self, MinimizationError> {
-        if !(gradient_tolerance.is_finite() && gradient_tolerance > 0.0) {
-            return Err(MinimizationError::InvalidOptions(
-                MinimizeOption::GradientTolerance,
-            ));
-        }
-        self.gradient_tolerance = gradient_tolerance;
-        Ok(self)
-    }
-
-    /// Largest displacement of any atom in one line search.
-    pub const fn max_step(&self) -> Length {
-        self.max_step
-    }
-
-    /// Sets [`Self::max_step`].
-    ///
-    /// # Errors
-    ///
-    /// [`MinimizationError::InvalidOptions`] unless the value is finite and
-    /// positive.
-    pub fn with_max_step(mut self, max_step: Length) -> Result<Self, MinimizationError> {
-        if !(max_step.is_finite() && max_step > Length::ZERO) {
-            return Err(MinimizationError::InvalidOptions(MinimizeOption::MaxStep));
-        }
-        self.max_step = max_step;
-        Ok(self)
-    }
-
-    /// Number of curvature pairs retained by L-BFGS.
-    pub const fn memory(&self) -> usize {
-        self.memory
-    }
-
-    /// Sets [`Self::memory`].
-    ///
-    /// # Errors
-    ///
-    /// [`MinimizationError::InvalidOptions`] when the value is zero.
-    pub fn with_memory(mut self, memory: usize) -> Result<Self, MinimizationError> {
-        if memory == 0 {
-            return Err(MinimizationError::InvalidOptions(MinimizeOption::Memory));
-        }
-        self.memory = memory;
-        Ok(self)
-    }
-
-    /// Potential evaluations allowed in one line search.
-    pub const fn max_line_search_evaluations(&self) -> usize {
-        self.max_line_search_evaluations
-    }
-
-    /// Sets [`Self::max_line_search_evaluations`].
-    ///
-    /// # Errors
-    ///
-    /// [`MinimizationError::InvalidOptions`] when the value is zero.
-    pub fn with_max_line_search_evaluations(
-        mut self,
-        max_line_search_evaluations: usize,
-    ) -> Result<Self, MinimizationError> {
-        if max_line_search_evaluations == 0 {
-            return Err(MinimizationError::InvalidOptions(
-                MinimizeOption::MaxLineSearchEvaluations,
-            ));
-        }
-        self.max_line_search_evaluations = max_line_search_evaluations;
-        Ok(self)
-    }
+    /// kJ/(mol nm); finite and positive, 1 by default.
+    pub gradient_tolerance: f64,
+    /// Largest displacement of any atom in one line search; finite and
+    /// positive, 0.03 nm by default.
+    pub max_step: Length,
+    /// Number of curvature pairs retained by L-BFGS; nonzero, 10 by default.
+    pub memory: usize,
+    /// Potential evaluations allowed in one line search; nonzero, 20 by
+    /// default.
+    pub max_line_search_evaluations: usize,
 }
 
 impl Default for MinimizeOptions {
@@ -183,35 +83,42 @@ impl Default for MinimizeOptions {
 }
 
 /// The atoms a minimization moves and the position restraints it adds, set
-/// with [`MinimizeOptions::with_scope`].
+/// in [`MinimizeOptions::scope`].
 ///
-/// Atoms outside [`Self::moving_atoms`] are fixed: they keep their input
+/// Atoms outside [`Self::moving`] are fixed: they keep their input
 /// coordinates exactly and still contribute to the energy and to the forces on
 /// the moving atoms. A scope binds the topology snapshot of its selection and
-/// applies to any view sharing that layout.
+/// applies to any view sharing that layout. [`minimize`] checks the
+/// restraints when it runs.
 ///
 /// ```
 /// use kekule::math::Point3;
 /// use kekule::smiles;
 /// use kekule::topology::{AtomIndex, AtomSelection};
-/// use kekule_potentials::MinimizationScope;
+/// use kekule_potentials::{MinimizationScope, PositionRestraint};
 ///
 /// let topology = smiles::to_topology("CCO")?;
 /// let oxygen = AtomIndex::new(2);
-/// let scope = MinimizationScope::moving(AtomSelection::from_atoms(topology, [oxygen])?)
-///     .with_position_restraint(
-///         oxygen,
-///         Point3::new(0.1, 0.0, 0.0),
-///         1_000.0,
-///     )?;
-/// assert_eq!(scope.moving_atoms().len(), 1);
-/// assert_eq!(scope.position_restraints().len(), 1);
+/// let scope = MinimizationScope {
+///     moving: AtomSelection::from_atoms(topology, [oxygen])?,
+///     restraints: vec![PositionRestraint {
+///         atom: oxygen,
+///         reference: Point3::new(0.1, 0.0, 0.0),
+///         force_constant: 1_000.0,
+///     }],
+/// };
+/// assert_eq!(scope.moving.len(), 1);
+/// assert_eq!(scope.restraints.len(), 1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]
 pub struct MinimizationScope {
-    moving: AtomSelection,
-    restraints: Vec<PositionRestraint>,
+    /// The atoms that move; every other atom is fixed. An empty selection
+    /// fixes every atom, so the minimization converges without a step.
+    pub moving: AtomSelection,
+    /// The position restraints. Restraints on the same atom add up; a
+    /// restraint on a fixed atom adds a constant energy and no force.
+    pub restraints: Vec<PositionRestraint>,
 }
 
 impl MinimizationScope {
@@ -221,10 +128,8 @@ impl MinimizationScope {
         Self::moving(AtomSelection::all(topology))
     }
 
-    /// Moves the selected atoms and fixes every other atom.
-    ///
-    /// An empty selection fixes every atom, so the minimization converges
-    /// without a step.
+    /// Moves the selected atoms, without restraints, and fixes every other
+    /// atom.
     pub fn moving(selection: AtomSelection) -> Self {
         Self {
             moving: selection,
@@ -232,83 +137,45 @@ impl MinimizationScope {
         }
     }
 
-    /// Adds a harmonic restraint `k/2 |r - reference|^2` on `atom`, with
-    /// `reference` in nm and `force_constant` in kJ/(mol nm²).
-    ///
-    /// Restraints on the same atom add up. A restraint on a fixed atom adds a
-    /// constant energy and no force.
-    ///
-    /// # Errors
-    ///
-    /// [`MinimizationError::InvalidRestraint`] if `atom` is not in the scope's
-    /// topology, `reference` is not finite, or `force_constant` is not finite
-    /// and non-negative.
-    pub fn with_position_restraint(
-        mut self,
-        atom: AtomIndex,
-        reference: Point3,
-        force_constant: f64,
-    ) -> Result<Self, MinimizationError> {
-        let invalid = |problem| MinimizationError::InvalidRestraint { atom, problem };
-        if atom.index() >= self.moving.topology().atom_count() {
-            return Err(invalid(RestraintProblem::UnknownAtom));
-        }
-        if ![reference.x, reference.y, reference.z]
-            .iter()
-            .all(|v| v.is_finite())
-        {
-            return Err(invalid(RestraintProblem::NonFiniteReference));
-        }
-        if !(force_constant.is_finite() && force_constant >= 0.0) {
-            return Err(invalid(RestraintProblem::ForceConstant));
-        }
-        self.restraints.push(PositionRestraint {
+    /// Checks each restraint against the scope's topology.
+    fn check(&self) -> Result<(), MinimizationError> {
+        for &PositionRestraint {
             atom,
             reference,
             force_constant,
-        });
-        Ok(self)
-    }
-
-    /// The atoms that move; every other atom is fixed.
-    pub fn moving_atoms(&self) -> &AtomSelection {
-        &self.moving
-    }
-
-    /// The position restraints in the order added.
-    pub fn position_restraints(&self) -> &[PositionRestraint] {
-        &self.restraints
+        } in &self.restraints
+        {
+            let invalid = |problem| MinimizationError::InvalidRestraint { atom, problem };
+            if atom.index() >= self.moving.topology().atom_count() {
+                return Err(invalid(RestraintProblem::UnknownAtom));
+            }
+            if ![reference.x, reference.y, reference.z]
+                .iter()
+                .all(|v| v.is_finite())
+            {
+                return Err(invalid(RestraintProblem::NonFiniteReference));
+            }
+            if !(force_constant.is_finite() && force_constant >= 0.0) {
+                return Err(invalid(RestraintProblem::ForceConstant));
+            }
+        }
+        Ok(())
     }
 }
 
 /// A harmonic restraint `k/2 |r - reference|^2` holding one atom near a point.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PositionRestraint {
-    atom: AtomIndex,
-    reference: Point3,
-    force_constant: f64,
-}
-
-impl PositionRestraint {
-    /// The restrained atom.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
-
-    /// The point the atom is held near, in nm.
-    pub const fn reference(&self) -> Point3 {
-        self.reference
-    }
-
-    /// The force constant `k`, in kJ/(mol nm^2).
-    pub const fn force_constant(&self) -> f64 {
-        self.force_constant
-    }
+    /// The restrained atom, which must be in the scope's topology.
+    pub atom: AtomIndex,
+    /// The point the atom is held near, in nm; finite.
+    pub reference: Point3,
+    /// The force constant `k`, in kJ/(mol nm^2); finite and non-negative.
+    pub force_constant: f64,
 }
 
 /// Terminal state of a minimization that did not fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MinimizationStatus {
     /// The largest per-atom gradient norm over the moving atoms reached the
     /// tolerance.
@@ -325,106 +192,47 @@ pub enum MinimizationStatus {
 /// State after one accepted step, passed to the observer of [`minimize_with`].
 #[derive(Debug, Clone, Copy)]
 pub struct MinimizationStep<'a> {
-    pub(crate) iteration: usize,
-    pub(crate) energy: &'a Energy,
-    pub(crate) restraint_energy: f64,
-    pub(crate) max_gradient: f64,
-    pub(crate) positions: &'a Positions,
-}
-
-impl<'a> MinimizationStep<'a> {
     /// Number of accepted steps so far, starting at one.
-    pub const fn iteration(&self) -> usize {
-        self.iteration
-    }
-
+    pub iteration: usize,
     /// Potential energy at the accepted coordinates, without restraints.
-    pub const fn energy(&self) -> &'a Energy {
-        self.energy
-    }
-
+    pub energy: &'a Energy,
     /// Position-restraint energy at the accepted coordinates; zero without
     /// restraints. The minimized energy is the potential energy plus this.
-    pub const fn restraint_energy(&self) -> MolarEnergy {
-        MolarEnergy::from_kj_per_mol(self.restraint_energy)
-    }
-
+    pub restraint_energy: MolarEnergy,
     /// Largest per-atom norm, over the moving atoms, of the minimized energy's
     /// gradient at the accepted coordinates, in kJ/(mol nm).
-    pub const fn max_gradient(&self) -> f64 {
-        self.max_gradient
-    }
-
+    pub max_gradient: f64,
     /// The accepted coordinates in dense topology atom order.
-    pub const fn positions(&self) -> &'a Positions {
-        self.positions
-    }
+    pub positions: &'a Positions,
 }
 
 /// Minimized coordinates and convergence diagnostics.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Minimization {
-    positions: Positions,
-    initial_energy: Energy,
-    evaluation: Evaluation,
-    restraint_energy: f64,
-    max_gradient: f64,
-    iterations: usize,
-    evaluations: usize,
-    status: MinimizationStatus,
-}
-
-impl Minimization {
     /// Final coordinates in dense topology atom order.
-    pub fn positions(&self) -> &Positions {
-        &self.positions
-    }
-
-    /// Takes the final coordinates.
-    pub fn into_positions(self) -> Positions {
-        self.positions
-    }
-
+    pub positions: Positions,
     /// Potential energy at the input coordinates.
-    pub fn initial_energy(&self) -> &Energy {
-        &self.initial_energy
-    }
-
+    pub initial_energy: Energy,
     /// Potential energy and gradient at the final coordinates, for every atom
     /// and without restraints.
-    pub fn final_evaluation(&self) -> &Evaluation {
-        &self.evaluation
-    }
-
+    pub final_evaluation: Evaluation,
     /// Position-restraint energy at the final coordinates; zero without
     /// restraints.
-    pub fn restraint_energy(&self) -> MolarEnergy {
-        MolarEnergy::from_kj_per_mol(self.restraint_energy)
-    }
-
+    pub restraint_energy: MolarEnergy,
     /// Largest per-atom norm, over the moving atoms, of the minimized energy's
     /// gradient at the final coordinates, in kJ/(mol nm): the convergence
     /// measure. Without fixed atoms or restraints it equals
     /// [`Evaluation::max_gradient_norm`] of [`Self::final_evaluation`].
-    pub fn max_gradient(&self) -> f64 {
-        self.max_gradient
-    }
-
+    pub max_gradient: f64,
     /// Number of accepted steps.
-    pub fn iterations(&self) -> usize {
-        self.iterations
-    }
-
+    pub iterations: usize,
     /// Potential evaluations performed, including rejected line-search trials.
-    pub fn evaluations(&self) -> usize {
-        self.evaluations
-    }
-
+    pub evaluations: usize,
     /// Why the minimization stopped.
-    pub fn status(&self) -> MinimizationStatus {
-        self.status
-    }
+    pub status: MinimizationStatus,
+}
 
+impl Minimization {
     /// Copies `source` with the minimized coordinates.
     ///
     /// `source` must share the minimized topology snapshot. Its cell, site
@@ -437,7 +245,11 @@ impl Minimization {
     /// the minimized topology layout, and [`MinimizationError::Position`] if
     /// the coordinates cannot be stored.
     pub fn to_structure(&self, source: StructureView<'_>) -> Result<Structure, MinimizationError> {
-        if !self.evaluation.topology().shares_layout(source.topology()) {
+        if !self
+            .final_evaluation
+            .topology()
+            .shares_layout(source.topology())
+        {
             return Err(MinimizationError::TopologyMismatch(
                 TopologyMismatch::Structure,
             ));
@@ -460,8 +272,14 @@ impl Minimization {
 ///
 /// # Errors
 ///
-/// - [`MinimizationError::InvalidOptions`] if `options` are unusable, and [`MinimizationError::TopologyMismatch`] if
-///   their scope does not share the layout of `structure`.
+/// - [`MinimizationError::InvalidOptions`] if `options` are unusable: a
+///   gradient tolerance or maximum step that is not finite and positive, or a
+///   zero memory or line-search evaluation limit.
+/// - [`MinimizationError::TopologyMismatch`] if their scope does not share
+///   the layout of `structure`.
+/// - [`MinimizationError::InvalidRestraint`] if a restraint of the scope
+///   names an atom outside its topology, has a reference that is not finite,
+///   or a force constant that is not finite and non-negative.
 /// - [`MinimizationError::Evaluation`] if the initial evaluation fails, or a
 ///   trial fails for a reason other than singular geometry.
 /// - [`MinimizationError::NumericalFailure`] if finite evaluations cannot
@@ -521,6 +339,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
             TopologyMismatch::Selection,
         ));
     }
+    scope.check()?;
     let objective = Objective::new(scope, structure.positions().values());
     run.report(Progress::new(0, steps(options.max_iterations)));
     run.check()?;
@@ -623,7 +442,7 @@ pub fn minimize_with<P: Potential + ?Sized>(
         let step = MinimizationStep {
             iteration: iterations,
             energy: &current.energy,
-            restraint_energy: current.restraint_energy,
+            restraint_energy: MolarEnergy::from_kj_per_mol(current.restraint_energy),
             max_gradient: max_atom_norm(&current.gradient),
             positions: &current.positions,
         };
@@ -635,10 +454,10 @@ pub fn minimize_with<P: Potential + ?Sized>(
     let evaluation = Evaluation::new(structure, current.energy, current.full_gradient)?;
     Ok(Minimization {
         max_gradient: max_atom_norm(&current.gradient),
-        restraint_energy: current.restraint_energy,
+        restraint_energy: MolarEnergy::from_kj_per_mol(current.restraint_energy),
         positions: current.positions,
         initial_energy,
-        evaluation,
+        final_evaluation: evaluation,
         iterations,
         evaluations: search.evaluations,
         status,
@@ -1014,7 +833,6 @@ fn axpy(y: &mut [f64], a: f64, x: &[f64]) {
 
 /// A [`MinimizeOptions`] field with an unusable value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum MinimizeOption {
     /// [`MinimizeOptions::gradient_tolerance`] is not finite and positive.
     GradientTolerance,
@@ -1037,9 +855,8 @@ impl fmt::Display for MinimizeOption {
     }
 }
 
-/// Why [`MinimizationScope::with_position_restraint`] rejected a restraint.
+/// Why [`minimize`] rejected a [`PositionRestraint`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum RestraintProblem {
     /// The atom is not in the scope's topology.
     UnknownAtom,
@@ -1061,7 +878,6 @@ impl fmt::Display for RestraintProblem {
 
 /// The quantity that stopped being representable during a minimization.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum NumericalFailure {
     /// The maximum per-atom gradient norm is not finite.
     MaxGradientNorm,
@@ -1083,7 +899,6 @@ impl fmt::Display for NumericalFailure {
 
 /// A minimization that could not run or could not continue.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum MinimizationError {
     /// An option has an unusable value.
     InvalidOptions(MinimizeOption),

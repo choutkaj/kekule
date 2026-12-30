@@ -31,7 +31,10 @@ fn caps() -> Arc<ComponentDictionary> {
 }
 
 fn with_caps() -> ConnectivityOptions {
-    ConnectivityOptions::default().with_dictionary(Some(caps()))
+    ConnectivityOptions {
+        dictionary: Some(caps()),
+        ..ConnectivityOptions::default()
+    }
 }
 
 /// The charge and the hydrogens, atoms and implicit ones together, of each

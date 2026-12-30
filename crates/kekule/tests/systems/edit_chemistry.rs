@@ -151,8 +151,8 @@ fn open_valences_name_fixed_atoms_short_of_their_valence() {
     let radical = editor.finish().unwrap().0;
     let open = open_valences(&radical);
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0].atom(), AtomIndex::new(1));
-    assert_eq!(open[0].missing(), 1);
+    assert_eq!(open[0].atom, AtomIndex::new(1));
+    assert_eq!(open[0].missing, 1);
     // A declared radical accounts for the missing valence.
     let declared = molecule("[CH3][CH2]");
     assert_eq!(open_valences(&declared), Vec::new());
@@ -1005,7 +1005,7 @@ fn an_atom_attached_at_a_lone_pair_takes_its_place() {
                     AttachmentSite::Toward(lone_pair),
                 )
                 .unwrap();
-            (vec![attached.bond()], Vec::new())
+            (vec![attached.bond], Vec::new())
         });
         let expected = molecule(expected);
         assert_eq!(

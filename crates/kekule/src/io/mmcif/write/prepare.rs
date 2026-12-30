@@ -128,8 +128,8 @@ pub(super) fn prepare_model(
     let templates = writer_templates(
         Format::Mmcif,
         structure.topology(),
-        options.components(),
-        options.dictionary(),
+        options.components.as_ref(),
+        options.dictionary.as_ref(),
     )?;
     let templates = templates.sources();
     let topology = structure.topology();

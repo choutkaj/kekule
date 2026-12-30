@@ -33,9 +33,10 @@ fn parse(text: &str) -> SelectionExpr {
 }
 
 fn host_options() -> SelectParseOptions {
-    SelectParseOptions::default()
-        .with_host_keywords(["displayed", "selected"])
-        .unwrap()
+    SelectParseOptions {
+        host_keywords: ["displayed", "selected"].map(String::from).into(),
+        ..SelectParseOptions::default()
+    }
 }
 
 #[test]
@@ -157,20 +158,40 @@ fn parse_errors_are_typed_and_located() {
     let deep = format!("{}all", "not ".repeat(300));
     let error = select::parse(&deep, SelectParseOptions::default()).unwrap_err();
     assert_eq!(error.kind(), DiagnosticKind::Limit);
-    assert!(SelectParseOptions::default()
-        .with_host_keywords(["and"])
-        .is_err());
-    assert!(SelectParseOptions::default()
-        .with_host_keywords(["two words"])
-        .is_err());
+    assert!(select::parse(
+        "all",
+        SelectParseOptions {
+            host_keywords: ["and"].map(String::from).into(),
+            ..SelectParseOptions::default()
+        }
+    )
+    .is_err());
+    assert!(select::parse(
+        "all",
+        SelectParseOptions {
+            host_keywords: ["two words"].map(String::from).into(),
+            ..SelectParseOptions::default()
+        }
+    )
+    .is_err());
     // Values print bare unless they are lower-case words, so a host keyword
     // with an upper-case letter or a digit could read back as a value.
-    assert!(SelectParseOptions::default()
-        .with_host_keywords(["Shown"])
-        .is_err());
-    assert!(SelectParseOptions::default()
-        .with_host_keywords(["set2"])
-        .is_err());
+    assert!(select::parse(
+        "all",
+        SelectParseOptions {
+            host_keywords: ["Shown"].map(String::from).into(),
+            ..SelectParseOptions::default()
+        }
+    )
+    .is_err());
+    assert!(select::parse(
+        "all",
+        SelectParseOptions {
+            host_keywords: ["set2"].map(String::from).into(),
+            ..SelectParseOptions::default()
+        }
+    )
+    .is_err());
 }
 
 fn structure(name: &str) -> Structure {
@@ -1095,7 +1116,10 @@ fn conformance_suite_matches_reference_predicates_and_the_committed_file() {
         let selected = parse(expression)
             .evaluate_structure(
                 structure,
-                SelectEvaluateOptions::default().with_perception(perception),
+                SelectEvaluateOptions {
+                    perception: Some(perception),
+                    ..SelectEvaluateOptions::default()
+                },
             )
             .unwrap_or_else(|error| panic!("{expression}: {error}"));
         let actual = selected
@@ -1208,7 +1232,10 @@ fn value_lists_select_what_any_of_their_values_selects() {
         parse(text)
             .evaluate_structure(
                 &structure,
-                SelectEvaluateOptions::default().with_perception(&structure_perception),
+                SelectEvaluateOptions {
+                    perception: Some(&structure_perception),
+                    ..SelectEvaluateOptions::default()
+                },
             )
             .unwrap_or_else(|error| panic!("{text}: {error}"))
             .indices()
@@ -1320,7 +1347,10 @@ fn chemistry_terms_read_supplied_perception() {
         parse(text)
             .evaluate(
                 topology.clone(),
-                SelectEvaluateOptions::default().with_perception(&perception),
+                SelectEvaluateOptions {
+                    perception: Some(&perception),
+                    ..SelectEvaluateOptions::default()
+                },
             )
             .unwrap()
             .len()
@@ -1508,7 +1538,10 @@ fn host_terms_resolve_atoms_and_points_across_objects() {
             .unwrap()
             .into(),
     };
-    let options = SelectEvaluateOptions::default().with_resolver(&resolver);
+    let options = SelectEvaluateOptions {
+        resolver: Some(&resolver),
+        ..SelectEvaluateOptions::default()
+    };
     let indices = |text: &str| {
         select::parse(text, host_options())
             .unwrap()
@@ -1563,9 +1596,15 @@ struct Scene<'a> {
 impl Scene<'_> {
     /// Options evaluating on the current structure, resolving through `self`.
     fn options(&self) -> SelectEvaluateOptions<'_> {
-        let options = SelectEvaluateOptions::default().with_resolver(self);
+        let options = SelectEvaluateOptions {
+            resolver: Some(self),
+            ..SelectEvaluateOptions::default()
+        };
         match self.perceptions.get(self.current) {
-            Some(Some(perception)) => options.with_perception(perception),
+            Some(Some(perception)) => SelectEvaluateOptions {
+                perception: Some(perception),
+                ..options
+            },
             _ => options,
         }
     }
@@ -1703,7 +1742,11 @@ fn within_measures_against_structures_the_resolver_holds() {
     let terms_only = Resolver {
         other: ReferencePoints::default(),
     };
-    assert!(evaluate(SelectEvaluateOptions::default().with_resolver(&terms_only)).is_empty());
+    assert!(evaluate(SelectEvaluateOptions {
+        resolver: Some(&terms_only),
+        ..SelectEvaluateOptions::default()
+    })
+    .is_empty());
 }
 
 /// Structures in one frame answered as a host evaluating one selection over
@@ -1718,7 +1761,10 @@ struct SharedScene<'a> {
 
 impl SharedScene<'_> {
     fn select(&self, text: &str) -> Vec<usize> {
-        let options = SelectEvaluateOptions::default().with_resolver(self);
+        let options = SelectEvaluateOptions {
+            resolver: Some(self),
+            ..SelectEvaluateOptions::default()
+        };
         parse(text)
             .evaluate_structure(&self.structures[self.current], options)
             .unwrap_or_else(|error| panic!("{text}: {error}"))
@@ -1750,7 +1796,10 @@ impl SelectionResolver for SharedScene<'_> {
                 current: index,
                 ..*self
             };
-            let options = SelectEvaluateOptions::default().with_resolver(&scene);
+            let options = SelectEvaluateOptions {
+                resolver: Some(&scene),
+                ..SelectEvaluateOptions::default()
+            };
             let atoms = reference.evaluate_structure(structure, options).unwrap();
             let positions: &[Point3] = structure.positions().values();
             points.extend(atoms.indices().iter().map(|atom| positions[atom.index()]));
@@ -1848,7 +1897,10 @@ fn shared_host_points_measure_each_cutoff_exactly() {
             .unwrap()
             .evaluate_structure(
                 &structure,
-                SelectEvaluateOptions::default().with_resolver(&resolver),
+                SelectEvaluateOptions {
+                    resolver: Some(&resolver),
+                    ..SelectEvaluateOptions::default()
+                },
             )
             .unwrap()
             .indices()
@@ -1882,12 +1934,15 @@ fn resolvers_without_reference_points_keep_todays_results() {
                 .unwrap()
         };
         assert_eq!(
-            evaluate(
-                SelectEvaluateOptions::default()
-                    .with_perception(&perception)
-                    .with_resolver(&terms_only)
-            ),
-            evaluate(SelectEvaluateOptions::default().with_perception(&perception)),
+            evaluate(SelectEvaluateOptions {
+                perception: Some(&perception),
+                resolver: Some(&terms_only),
+                ..SelectEvaluateOptions::default()
+            }),
+            evaluate(SelectEvaluateOptions {
+                perception: Some(&perception),
+                ..SelectEvaluateOptions::default()
+            }),
             "{expression}"
         );
     }
@@ -1936,7 +1991,10 @@ fn host_term_references_still_resolve_through_resolve() {
     let selected = parse("within 2 of #2 or within 3 of (#2) or within 4 of (not $site)")
         .evaluate_structure(
             &structure,
-            SelectEvaluateOptions::default().with_resolver(&recorder),
+            SelectEvaluateOptions {
+                resolver: Some(&recorder),
+                ..SelectEvaluateOptions::default()
+            },
         )
         .unwrap();
     assert_eq!(selected.len(), 3);
@@ -2351,7 +2409,10 @@ fn within_and_smarts_stop_inside_the_term_once_cancelled() {
     let error = smarts
         .evaluate_with(
             topology.clone(),
-            SelectEvaluateOptions::default().with_perception(&perception),
+            SelectEvaluateOptions {
+                perception: Some(&perception),
+                ..SelectEvaluateOptions::default()
+            },
             Run::new().with_cancellation(&cancellation),
         )
         .unwrap_err();
@@ -2361,7 +2422,10 @@ fn within_and_smarts_stop_inside_the_term_once_cancelled() {
         smarts
             .evaluate_with(
                 topology.clone(),
-                SelectEvaluateOptions::default().with_perception(&perception),
+                SelectEvaluateOptions {
+                    perception: Some(&perception),
+                    ..SelectEvaluateOptions::default()
+                },
                 Run::new().with_cancellation(&never)
             )
             .unwrap()
@@ -2392,7 +2456,10 @@ fn within_selects_the_same_atoms_on_any_executor() {
         "byres (within 4 of name CA and chain B)",
     ] {
         let expression = select::parse(text, host_options()).unwrap();
-        let options = SelectEvaluateOptions::default().with_resolver(&resolver);
+        let options = SelectEvaluateOptions {
+            resolver: Some(&resolver),
+            ..SelectEvaluateOptions::default()
+        };
         let serial = expression.evaluate_structure(&structure, options).unwrap();
         assert!(!serial.is_empty(), "{text}");
         for executor in executors {
@@ -2471,7 +2538,10 @@ fn shared_references_over_stacked_copies_run_within_a_frame() {
                     structures: &structures,
                     built: RefCell::default(),
                 };
-                let options = SelectEvaluateOptions::default().with_resolver(&host);
+                let options = SelectEvaluateOptions {
+                    resolver: Some(&host),
+                    ..SelectEvaluateOptions::default()
+                };
                 let start = std::time::Instant::now();
                 let selected = structures
                     .iter()
@@ -2502,14 +2572,18 @@ fn selection_terms_on_a_million_atoms_run_within_a_frame() {
     // one place as a host merges duplicated objects.
     let base = structure("mmcif/1AKE.cif");
     let copies = 1_000_000usize.div_ceil(base.atom_count());
-    let parse_options = SelectParseOptions::default()
-        .with_host_keywords(["everything"])
-        .unwrap();
+    let parse_options = SelectParseOptions {
+        host_keywords: ["everything"].map(String::from).into(),
+        ..SelectParseOptions::default()
+    };
     let available = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let pool = threads(available);
     for apart in [true, false] {
         let structure = copies_in_one_structure(&base, copies, apart);
-        let serial = SelectEvaluateOptions::default().with_resolver(&Everything);
+        let serial = SelectEvaluateOptions {
+            resolver: Some(&Everything),
+            ..SelectEvaluateOptions::default()
+        };
         let mut report = format!(
             "{} ({} atoms), best and median of 7, one thread and {available}:",
             if apart { "apart" } else { "stacked" },
@@ -2552,10 +2626,10 @@ fn selection_terms_on_a_million_atoms_run_within_a_frame() {
 #[test]
 fn the_default_bounds_are_the_documented_ones() {
     let parse = SelectParseOptions::default();
-    assert_eq!(parse.max_input_bytes(), 64 * 1024);
-    assert_eq!(parse.max_depth(), 256);
+    assert_eq!(parse.max_input_bytes, 64 * 1024);
+    assert_eq!(parse.max_depth, 256);
     assert_eq!(
-        SelectEvaluateOptions::default().smarts().max_matches(),
+        SelectEvaluateOptions::default().smarts.max_matches,
         1_000_000
     );
 }

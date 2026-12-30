@@ -6,7 +6,6 @@ use std::fmt;
 
 /// A property key, column or value is invalid for its table.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum PropertyError {
     /// The text is not a 1 to `MAX_PROPERTY_KEY_LEN` character ASCII identifier.
     InvalidKey(String),

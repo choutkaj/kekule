@@ -44,15 +44,18 @@ fn selected(
     document: &MmcifDocument,
     policy: AltLocPolicy,
 ) -> Result<StructureInterpretation, FormatError> {
-    document.interpret(StructureInterpretOptions::default().with_altloc_policy(policy))
+    document.interpret(StructureInterpretOptions {
+        altloc_policy: policy,
+        ..StructureInterpretOptions::default()
+    })
 }
 
 fn choices(result: &StructureInterpretation) -> Vec<Vec<String>> {
     result
         .report()
-        .alternate_locations()
+        .alternate_locations
         .iter()
-        .map(|choice| choice.selected_labels().to_vec())
+        .map(|choice| choice.selected_labels.to_vec())
         .collect()
 }
 
@@ -85,9 +88,9 @@ fn mmcif_altloc_default_keeps_residue_coherent_and_shared_atoms() {
     );
     let points = result.structure().positions().values();
     assert!((points[1].x - 0.12).abs() < 1e-12);
-    let report = &result.report().alternate_locations()[0];
-    assert_eq!(report.selected_source_lines().len(), 3);
-    assert_eq!(report.omitted_source_lines().len(), 2);
+    let report = &result.report().alternate_locations[0];
+    assert_eq!(report.selected_source_lines.len(), 3);
+    assert_eq!(report.omitted_source_lines.len(), 2);
 }
 
 #[test]
@@ -96,21 +99,21 @@ fn mmcif_altloc_exact_and_preferred_selection_are_distinct() {
     let exact = selected(&source, AltLocPolicy::SelectLabel("B".into())).unwrap();
     assert_eq!(choices(&exact), [vec!["B"]]);
     assert_eq!(
-        exact.report().alternate_locations()[0].reason(),
-        &AltLocSelectionReason::ExactSelection
+        exact.report().alternate_locations[0].reason,
+        AltLocSelectionReason::ExactSelection
     );
     assert!(selected(&source, AltLocPolicy::SelectLabel("Z".into())).is_err());
     let preferred = selected(&source, AltLocPolicy::PreferLabel("B".into())).unwrap();
     assert_eq!(choices(&preferred), [vec!["B"]]);
     assert_eq!(
-        preferred.report().alternate_locations()[0].reason(),
-        &AltLocSelectionReason::PreferredLabel
+        preferred.report().alternate_locations[0].reason,
+        AltLocSelectionReason::PreferredLabel
     );
     let fallback = selected(&source, AltLocPolicy::PreferLabel("Z".into())).unwrap();
     assert_eq!(choices(&fallback), [vec!["A"]]);
     assert_eq!(
-        fallback.report().alternate_locations()[0].reason(),
-        &AltLocSelectionReason::PreferredLabelUnavailable
+        fallback.report().alternate_locations[0].reason,
+        AltLocSelectionReason::PreferredLabelUnavailable
     );
 }
 
@@ -120,7 +123,7 @@ fn mmcif_altloc_ties_and_unknown_occupancies_are_reported() {
     let result = source.interpret(Default::default()).unwrap();
     assert_eq!(choices(&result), [vec!["A"]]);
     // The tie keeps the first label by label order, which no issue reports.
-    let issues = result.report().issues();
+    let issues = &result.report().issues;
     assert!(!has_issue(issues, "equal occupancy"));
     let missing = issue_containing(issues, " without occupancy");
     assert!(
@@ -144,7 +147,7 @@ fn mmcif_altloc_incomplete_alternatives_are_never_patched() {
     let result = source.interpret(Default::default()).unwrap();
     assert_eq!(choices(&result), [vec!["B"]]);
     assert_eq!(result.structure().atom_count(), 2);
-    assert!(result.report().issues().iter().any(|issue| {
+    assert!(result.report().issues.iter().any(|issue| {
         issue.message().starts_with("Alternate location \"A\" of ")
             && issue
                 .message()
@@ -154,10 +157,7 @@ fn mmcif_altloc_incomplete_alternatives_are_never_patched() {
     let exact = selected(&source, AltLocPolicy::SelectLabel("A".into())).unwrap();
     assert_eq!(choices(&exact), [vec!["A"]]);
     assert_eq!(exact.structure().atom_count(), 1);
-    assert_eq!(
-        exact.report().alternate_locations()[0].missing_atoms(),
-        ["O1"]
-    );
+    assert_eq!(exact.report().alternate_locations[0].missing_atoms, ["O1"]);
 }
 
 /// Residues without a complete alternative take the one that lacks the fewest
@@ -167,12 +167,12 @@ fn incomplete_alternatives_are_read_where_none_is_complete() {
     let disjoint = document("1 C C1 LIG X 1 1 . A 0.9 0 0 0 1\n2 O O1 LIG X 1 1 . B 0.1 5 0 0 1");
     let read = |policy| {
         let result = selected(&disjoint, policy).unwrap();
-        let [decision] = result.report().alternate_locations() else {
+        let [decision] = result.report().alternate_locations.as_slice() else {
             panic!("one residue has alternatives");
         };
         (
-            decision.selected_labels().join(""),
-            decision.missing_atoms().join(" "),
+            decision.selected_labels.join(""),
+            decision.missing_atoms.join(" "),
         )
     };
     let text = |labels: &str, missing: &str| (labels.to_owned(), missing.to_owned());
@@ -216,18 +216,18 @@ END
     .unwrap();
     let result = document.interpret(Default::default()).unwrap();
     assert_eq!(result.structure().atom_count(), 10);
-    let [decision] = result.report().alternate_locations() else {
+    let [decision] = result.report().alternate_locations.as_slice() else {
         panic!("one residue has alternatives");
     };
-    assert_eq!(decision.selected_labels(), ["A"]);
-    assert_eq!(decision.missing_atoms(), ["H1"]);
+    assert_eq!(decision.selected_labels, ["A"]);
+    assert_eq!(decision.missing_atoms, ["H1"]);
     assert_eq!(
-        decision.selected_source_lines(),
+        decision.selected_source_lines,
         [8, 10, 13, 1, 2, 3, 4, 5, 6, 7]
     );
     let issues = result
         .report()
-        .issues()
+        .issues
         .iter()
         .map(ToString::to_string)
         .filter(|message| {
@@ -246,7 +246,7 @@ END
             "3 atom sites of other alternate locations in 1 residue are not read.".to_owned(),
         ]
     );
-    let omitted = issue_containing(result.report().issues(), " of other alternate locations ");
+    let omitted = issue_containing(&result.report().issues, " of other alternate locations ");
     assert_eq!(omitted.location().map(|location| location.line()), Some(9));
     assert_eq!(omitted.residues().len(), 1);
 }
@@ -262,7 +262,7 @@ fn mmcif_altloc_local_overrides_and_linked_groups() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue().clone())
+        .map(|residue| residue.residue.clone())
         .collect::<Vec<_>>();
     assert_eq!(
         choices(&source.interpret(Default::default()).unwrap()),
@@ -270,30 +270,34 @@ fn mmcif_altloc_local_overrides_and_linked_groups() {
     );
     let result = selected(
         &source,
-        AltLocPolicy::Configured(
-            AltLocSelection::default()
-                .with_default_preference(AltLocPreference::SelectLabel("A".into()))
-                .with_overrides(BTreeMap::from([(ids[1].clone(), "B".into())])),
-        ),
+        AltLocPolicy::Configured(AltLocSelection {
+            default_preference: AltLocPreference::SelectLabel("A".into()),
+            overrides: BTreeMap::from([(ids[1].clone(), "B".into())]),
+            ..AltLocSelection::default()
+        }),
     )
     .unwrap();
     assert_eq!(choices(&result), [vec!["A"], vec!["B"]]);
-    let group = AltLocSelection::default().with_groups(vec![ids.clone()]);
+    let group = AltLocSelection {
+        groups: vec![ids.clone()],
+        ..AltLocSelection::default()
+    };
     assert_eq!(
         choices(&selected(&source, AltLocPolicy::Configured(group.clone())).unwrap()),
         [vec!["A"], vec!["A"]]
     );
-    let forced = group
-        .clone()
-        .with_overrides(BTreeMap::from([(ids[1].clone(), "B".into())]));
+    let forced = AltLocSelection {
+        overrides: BTreeMap::from([(ids[1].clone(), "B".into())]),
+        ..group.clone()
+    };
     assert_eq!(
         choices(&selected(&source, AltLocPolicy::Configured(forced)).unwrap()),
         [vec!["B"], vec!["B"]]
     );
-    let conflicting = group.with_overrides(BTreeMap::from([
-        (ids[0].clone(), "A".into()),
-        (ids[1].clone(), "B".into()),
-    ]));
+    let conflicting = AltLocSelection {
+        overrides: BTreeMap::from([(ids[0].clone(), "A".into()), (ids[1].clone(), "B".into())]),
+        ..group
+    };
     assert!(selected(&source, AltLocPolicy::Configured(conflicting)).is_err());
 }
 
@@ -304,7 +308,7 @@ fn mmcif_altloc_invalid_selectors_and_groups_fail() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue().clone())
+        .map(|residue| residue.residue.clone())
         .collect::<Vec<_>>();
     let unknown = SourceResidueId::from_parts(
         ids[0].model_id(),
@@ -313,11 +317,26 @@ fn mmcif_altloc_invalid_selectors_and_groups_fail() {
         Some("A".into()),
     );
     for selection in [
-        AltLocSelection::default().with_overrides(BTreeMap::from([(unknown.clone(), "A".into())])),
-        AltLocSelection::default().with_groups(vec![vec![]]),
-        AltLocSelection::default().with_groups(vec![vec![ids[0].clone()]]),
-        AltLocSelection::default().with_groups(vec![vec![ids[0].clone(), ids[0].clone()]]),
-        AltLocSelection::default().with_groups(vec![vec![ids[0].clone(), unknown]]),
+        AltLocSelection {
+            overrides: BTreeMap::from([(unknown.clone(), "A".into())]),
+            ..AltLocSelection::default()
+        },
+        AltLocSelection {
+            groups: vec![vec![]],
+            ..AltLocSelection::default()
+        },
+        AltLocSelection {
+            groups: vec![vec![ids[0].clone()]],
+            ..AltLocSelection::default()
+        },
+        AltLocSelection {
+            groups: vec![vec![ids[0].clone(), ids[0].clone()]],
+            ..AltLocSelection::default()
+        },
+        AltLocSelection {
+            groups: vec![vec![ids[0].clone(), unknown]],
+            ..AltLocSelection::default()
+        },
     ] {
         assert!(selected(&source, AltLocPolicy::Configured(selection)).is_err());
     }
@@ -329,23 +348,23 @@ fn mmcif_altloc_residue_identity_preserves_namespaces_and_insertion_codes() {
     let inventory = source.blocks()[0].alternate_locations().unwrap();
     assert_eq!(inventory.len(), 5);
     assert_eq!(
-        inventory[0].residue().position(),
+        inventory[0].residue.position(),
         &SourceResiduePosition::Label(7)
     );
-    assert_eq!(inventory[1].residue().insertion_code(), Some("I"));
+    assert_eq!(inventory[1].residue.insertion_code(), Some("I"));
     assert_eq!(
-        inventory[2].residue().position(),
+        inventory[2].residue.position(),
         &SourceResiduePosition::Author("17".into())
     );
     assert_eq!(
-        inventory[3].residue().position(),
+        inventory[3].residue.position(),
         &SourceResiduePosition::Occurrence {
             component_id: "LIG".into(),
             index: 0
         }
     );
     assert_eq!(
-        inventory[4].residue().position(),
+        inventory[4].residue.position(),
         &SourceResiduePosition::Occurrence {
             component_id: "LIG".into(),
             index: 1
@@ -367,8 +386,8 @@ fn mmcif_altloc_microheterogeneity_selects_one_component() {
         .all(|atom| atom.component_id() == "ALA"));
     // The decision names the selected component.
     let component = |result: &StructureInterpretation| {
-        result.report().alternate_locations()[0]
-            .component_id()
+        result.report().alternate_locations[0]
+            .component_id
             .to_owned()
     };
     assert_eq!(component(&result), "ALA");
@@ -419,23 +438,27 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
     let result = source.interpret(Default::default()).unwrap();
     assert_eq!(choices(&result), [vec!["A"], vec!["C"]]);
     assert_eq!(
-        result.report().alternate_locations()[0].reason(),
-        &AltLocSelectionReason::SourceConformation { id: "first".into() }
+        result.report().alternate_locations[0].reason,
+        AltLocSelectionReason::SourceConformation { id: "first".into() }
     );
     let second = selected(
         &source,
-        AltLocPolicy::Configured(
-            AltLocSelection::default().with_source_conformation(Some("second".into())),
-        ),
+        AltLocPolicy::Configured(AltLocSelection {
+            source_conformation: Some("second".into()),
+            ..AltLocSelection::default()
+        }),
     )
     .unwrap();
     assert_eq!(choices(&second), [vec!["B"], vec!["D"]]);
     assert_eq!(source, original);
     let ids = source.blocks()[0].alternate_locations().unwrap();
-    let conflict = AltLocSelection::default().with_overrides(BTreeMap::from([
-        (ids[0].residue().clone(), "A".into()),
-        (ids[1].residue().clone(), "D".into()),
-    ]));
+    let conflict = AltLocSelection {
+        overrides: BTreeMap::from([
+            (ids[0].residue.clone(), "A".into()),
+            (ids[1].residue.clone(), "D".into()),
+        ]),
+        ..AltLocSelection::default()
+    };
     assert!(selected(&source, AltLocPolicy::Configured(conflict)).is_err());
     let interpreted = source.interpret_structure_set(Default::default()).unwrap();
     assert_eq!(interpreted.structure_set().len(), 1);
@@ -447,17 +470,17 @@ fn mmcif_altloc_source_combinations_constrain_default_and_exact_selection() {
     let report = &interpreted.reports()[0];
     assert_eq!(
         report
-            .alternate_locations()
+            .alternate_locations
             .iter()
-            .map(|choice| choice.selected_labels().to_vec())
+            .map(|choice| choice.selected_labels.to_vec())
             .collect::<Vec<_>>(),
         [vec!["A"], vec!["C"]]
     );
     assert!(report
-        .alternate_locations()
+        .alternate_locations
         .iter()
-        .all(|choice| choice.reason()
-            == &AltLocSelectionReason::SourceConformation { id: "first".into() }));
+        .all(|choice| choice.reason
+            == AltLocSelectionReason::SourceConformation { id: "first".into() }));
 }
 
 #[test]
@@ -486,9 +509,10 @@ fn mmcif_altloc_invalid_source_combinations_fail() {
     }
     assert!(selected(
         &document(CROSSED),
-        AltLocPolicy::Configured(
-            AltLocSelection::default().with_source_conformation(Some("absent".into()))
-        )
+        AltLocPolicy::Configured(AltLocSelection {
+            source_conformation: Some("absent".into()),
+            ..AltLocSelection::default()
+        })
     )
     .is_err());
 }
@@ -521,21 +545,21 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         ]
     );
     assert_eq!(
-        result.reports()[0].alternate_locations()[0].selected_labels(),
+        result.reports()[0].alternate_locations[0].selected_labels,
         ["A"]
     );
     assert_eq!(
-        result.reports()[1].alternate_locations()[0].selected_labels(),
+        result.reports()[1].alternate_locations[0].selected_labels,
         ["B"]
     );
     for (index, report) in result.reports().iter().enumerate() {
-        assert_eq!(report.alternate_locations().len(), 1);
+        assert_eq!(report.alternate_locations.len(), 1);
         assert_eq!(
-            report.alternate_locations()[0].residue().model_id(),
+            report.alternate_locations[0].residue.model_id(),
             (index + 1).to_string()
         );
         // The rows each model leaves out are of its own residue.
-        let omitted = issue_containing(report.issues(), " of other alternate locations ");
+        let omitted = issue_containing(&report.issues, " of other alternate locations ");
         assert_eq!(
             omitted.message(),
             "2 atom sites of other alternate locations in 1 residue are not read."
@@ -546,18 +570,19 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue().clone())
+        .map(|residue| residue.residue.clone())
         .collect::<Vec<_>>();
     let result = source
-        .interpret_structure_set(
-            StructureSetInterpretOptions::default().with_altloc_policy(AltLocPolicy::Configured(
-                AltLocSelection::default()
-                    .with_overrides(BTreeMap::from([(ids[1].clone(), "A".into())])),
-            )),
-        )
+        .interpret_structure_set(StructureSetInterpretOptions {
+            altloc_policy: AltLocPolicy::Configured(AltLocSelection {
+                overrides: BTreeMap::from([(ids[1].clone(), "A".into())]),
+                ..AltLocSelection::default()
+            }),
+            ..StructureSetInterpretOptions::default()
+        })
         .unwrap();
     assert_eq!(
-        result.reports()[1].alternate_locations()[0].selected_labels(),
+        result.reports()[1].alternate_locations[0].selected_labels,
         ["A"]
     );
     // The override selects model 2's A sites, at 10 and 11.2 Å.
@@ -573,9 +598,13 @@ fn mmcif_altloc_structure_set_uses_source_models_and_stable_site_order() {
         Some([Some(0.1), Some(0.1)].as_slice())
     );
     assert!(source
-        .interpret_structure_set(StructureSetInterpretOptions::default().with_altloc_policy(
-            AltLocPolicy::Configured(AltLocSelection::default().with_groups(vec![ids]))
-        ))
+        .interpret_structure_set(StructureSetInterpretOptions {
+            altloc_policy: AltLocPolicy::Configured(AltLocSelection {
+                groups: vec![ids],
+                ..AltLocSelection::default()
+            }),
+            ..StructureSetInterpretOptions::default()
+        })
         .is_err());
 }
 
@@ -599,7 +628,7 @@ fn mmcif_altloc_structure_set_rejects_changed_chemistry_and_keeps_single_plain_m
         Some([Some(1.0)].as_slice())
     );
     assert_eq!(interpreted.reports().len(), 1);
-    assert!(interpreted.reports()[0].alternate_locations().is_empty());
+    assert!(interpreted.reports()[0].alternate_locations.is_empty());
     assert_eq!(interpreted.provenance()[0].selected_model(), Some("1"));
 }
 
@@ -609,9 +638,10 @@ fn conformations(labels: &[&str]) -> StructureSetInterpretOptions {
         .iter()
         .map(|&label| AltLocPolicy::SelectLabel(label.into()))
         .collect();
-    StructureSetInterpretOptions::default()
-        .with_conformations(Some(policies))
-        .unwrap()
+    StructureSetInterpretOptions {
+        conformations: Some(policies),
+        ..StructureSetInterpretOptions::default()
+    }
 }
 
 #[test]
@@ -650,7 +680,7 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         result
             .reports()
             .iter()
-            .map(|report| report.alternate_locations()[0].selected_labels()[0].as_str())
+            .map(|report| report.alternate_locations[0].selected_labels[0].as_str())
             .collect::<Vec<_>>(),
         ["B", "A", "B"]
     );
@@ -676,7 +706,12 @@ fn mmcif_altloc_explicit_conformer_structure_set_preserves_order() {
         result.structure_set().topology()
     );
     assert!(matches!(
-        error_detail(StructureSetInterpretOptions::default().with_conformations(Some(Vec::new()))),
+        error_detail(
+            source.interpret_structure_set(StructureSetInterpretOptions {
+                conformations: Some(Vec::new()),
+                ..StructureSetInterpretOptions::default()
+            })
+        ),
         Some(FormatErrorDetail::EmptyConformationSelection)
     ));
     assert!(matches!(
@@ -698,10 +733,10 @@ fn mmcif_altloc_explicit_conformer_structure_set_rejects_microheterogeneity() {
 fn mmcif_altloc_unselected_models_still_validate_alternate_sites() {
     let source = document("1 C C1 LIG X 1 1 . . 1 0 0 0 1\n2 C C1 LIG X 1 1 . A 1 0 0 0 2\n3 C C1 LIG X 1 1 . A 1 1 0 0 2");
     let error = source
-        .interpret(
-            StructureInterpretOptions::default()
-                .with_model_selection(ModelSelection::Select("1".into())),
-        )
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::Select("1".into()),
+            ..StructureInterpretOptions::default()
+        })
         .unwrap_err();
     assert!(error.message().contains("has two"));
 }
@@ -723,11 +758,14 @@ fn mmcif_altloc_source_combinations_respect_user_group_constraints() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue().clone())
+        .map(|residue| residue.residue.clone())
         .collect();
     assert!(selected(
         &source,
-        AltLocPolicy::Configured(AltLocSelection::default().with_groups(vec![ids]))
+        AltLocPolicy::Configured(AltLocSelection {
+            groups: vec![ids],
+            ..AltLocSelection::default()
+        })
     )
     .is_err());
 }
@@ -739,13 +777,14 @@ fn mmcif_altloc_overlapping_groups_are_transitive() {
         .alternate_locations()
         .unwrap()
         .into_iter()
-        .map(|residue| residue.residue().clone())
+        .map(|residue| residue.residue.clone())
         .collect::<Vec<_>>();
     let result = selected(
         &source,
-        AltLocPolicy::Configured(
-            AltLocSelection::default().with_groups(vec![ids[..2].to_vec(), ids[1..].to_vec()]),
-        ),
+        AltLocPolicy::Configured(AltLocSelection {
+            groups: vec![ids[..2].to_vec(), ids[1..].to_vec()],
+            ..AltLocSelection::default()
+        }),
     )
     .unwrap();
     assert_eq!(choices(&result), [vec!["B"], vec!["B"], vec!["B"]]);
@@ -763,7 +802,7 @@ fn mmcif_altloc_rejected_source_combinations_are_reported() {
     };
     assert!(result
         .report()
-        .issues()
+        .issues
         .iter()
         .any(|issue| rejected(issue) && issue.message().contains("two selected sites")));
     let source = with_conformations(DECLARED, "bad A\ngood A\ngood C\n");
@@ -771,7 +810,7 @@ fn mmcif_altloc_rejected_source_combinations_are_reported() {
         .interpret(Default::default())
         .unwrap()
         .report()
-        .issues()
+        .issues
         .iter()
         .any(rejected));
 }
@@ -780,18 +819,21 @@ fn mmcif_altloc_rejected_source_combinations_are_reported() {
 fn mmcif_altloc_selection_does_not_change_first_source_model() {
     let source = document("1 C CA GLY X 1 1 . A 0.1 0 0 0 7\n2 C CA GLY X 1 1 . . 1 0 0 0 2\n3 C CA ALA X 1 1 . B 0.9 0 0 0 7");
     let result = source
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap();
     assert_eq!(result.provenance().selected_model(), Some("7"));
     let other = source
-        .interpret(
-            StructureInterpretOptions::default()
-                .with_model_selection(ModelSelection::Select("2".into())),
-        )
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::Select("2".into()),
+            ..StructureInterpretOptions::default()
+        })
         .unwrap();
     assert!(other
         .report()
-        .issues()
+        .issues
         .iter()
         .any(|issue| issue.message() == "Coordinate model \"7\" with 2 atom sites is not read."));
 }

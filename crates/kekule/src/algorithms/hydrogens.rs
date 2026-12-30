@@ -13,7 +13,6 @@ use crate::molecule::valence_model::rdkit_inferred_hydrogen_count;
 
 /// Which implicit hydrogen counts [`Topology::add_hydrogens`] materializes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AddHydrogensScope {
     /// Fixed and inferred counts; inferred counts need installed valence.
     #[default]
@@ -26,40 +25,18 @@ pub enum AddHydrogensScope {
 /// Controls which encoded hydrogens are materialized and bounds graph growth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddHydrogensOptions {
-    scope: AddHydrogensScope,
-    max_added_hydrogens: usize,
+    /// Which implicit counts are materialized.
+    pub scope: AddHydrogensScope,
+    /// Bound topology growth before any mutation is committed.
+    pub max_added_hydrogens: usize,
 }
 
 impl AddHydrogensOptions {
-    /// Which implicit counts are materialized.
-    pub const fn scope(&self) -> AddHydrogensScope {
-        self.scope
-    }
-
-    /// Sets [`Self::scope`].
-    #[must_use]
-    pub const fn with_scope(mut self, scope: AddHydrogensScope) -> Self {
-        self.scope = scope;
-        self
-    }
-
     const fn fixed_only(&self) -> bool {
         match self.scope {
             AddHydrogensScope::All => false,
             AddHydrogensScope::FixedOnly => true,
         }
-    }
-
-    /// Bound topology growth before any mutation is committed.
-    pub const fn max_added_hydrogens(&self) -> usize {
-        self.max_added_hydrogens
-    }
-
-    /// Sets [`Self::max_added_hydrogens`].
-    #[must_use]
-    pub const fn with_max_added_hydrogens(mut self, max_added_hydrogens: usize) -> Self {
-        self.max_added_hydrogens = max_added_hydrogens;
-        self
     }
 }
 
@@ -79,7 +56,6 @@ impl Default for AddHydrogensOptions {
 
 /// Identifies the count representation consumed for an added hydrogen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AddedHydrogenOrigin {
     /// The implicit hydrogen came from a fixed count.
     Fixed,
@@ -90,27 +66,13 @@ pub enum AddedHydrogenOrigin {
 /// One materialized hydrogen and its parent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddedHydrogen {
-    pub(crate) hydrogen: AtomIndex,
-    pub(crate) parent: AtomIndex,
-    pub(crate) origin: AddedHydrogenOrigin,
-}
-
-impl AddedHydrogen {
     /// The new hydrogen atom.
-    pub const fn hydrogen(&self) -> AtomIndex {
-        self.hydrogen
-    }
-
+    pub hydrogen: AtomIndex,
     /// The atom whose implicit hydrogen it materializes; its index is the
     /// same before and after addition.
-    pub const fn parent(&self) -> AtomIndex {
-        self.parent
-    }
-
+    pub parent: AtomIndex,
     /// Whether the materialized hydrogen came from a fixed or inferred count.
-    pub const fn origin(&self) -> AddedHydrogenOrigin {
-        self.origin
-    }
+    pub origin: AddedHydrogenOrigin,
 }
 
 /// What a hydrogen addition did.
@@ -120,15 +82,11 @@ impl AddedHydrogen {
 /// parent by parent, so each parent's hydrogens are adjacent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddHydrogensReport {
-    pub(crate) added: Vec<AddedHydrogen>,
+    /// Every added hydrogen.
+    pub added: Vec<AddedHydrogen>,
 }
 
 impl AddHydrogensReport {
-    /// Every added hydrogen.
-    pub fn added(&self) -> &[AddedHydrogen] {
-        &self.added
-    }
-
     /// The hydrogens added to `parent`, in the order they were created.
     pub fn hydrogens_of(&self, parent: AtomIndex) -> impl ExactSizeIterator<Item = AtomIndex> + '_ {
         // Each parent's hydrogens are added together, so they are one run.
@@ -150,25 +108,14 @@ impl AddHydrogensReport {
 /// One collapsed hydrogen and its parent, both named as before the removal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemovedHydrogen {
-    pub(crate) hydrogen: AtomIndex,
-    pub(crate) parent: AtomIndex,
-}
-
-impl RemovedHydrogen {
     /// The removed hydrogen atom, which no longer exists.
-    pub const fn hydrogen(&self) -> AtomIndex {
-        self.hydrogen
-    }
-
+    pub hydrogen: AtomIndex,
     /// The atom whose implicit count absorbed it.
-    pub const fn parent(&self) -> AtomIndex {
-        self.parent
-    }
+    pub parent: AtomIndex,
 }
 
 /// Explains why a graph hydrogen could not be collapsed losslessly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum RetainedHydrogenReason {
     /// The hydrogen carries an isotope label.
     Isotopic,
@@ -200,52 +147,24 @@ pub enum RetainedHydrogenReason {
 /// A hydrogen deliberately retained by conservative removal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetainedHydrogen {
-    pub(crate) hydrogen: AtomIndex,
-    pub(crate) reason: RetainedHydrogenReason,
-}
-
-impl RetainedHydrogen {
     /// The retained hydrogen atom, named as before the removal.
-    pub const fn hydrogen(&self) -> AtomIndex {
-        self.hydrogen
-    }
-
+    pub hydrogen: AtomIndex,
     /// Why it could not be removed losslessly.
-    pub const fn reason(&self) -> RetainedHydrogenReason {
-        self.reason
-    }
+    pub reason: RetainedHydrogenReason,
 }
 
 /// Implicit hydrogens chosen for a parent after graph-hydrogen collapse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HydrogenCountAdjustment {
-    pub(crate) parent: AtomIndex,
-    pub(crate) explicit_hydrogens: usize,
-    pub(crate) implicit_hydrogens: usize,
-    pub(crate) hydrogens: ImplicitHydrogens,
-}
-
-impl HydrogenCountAdjustment {
     /// The parent atom, named as before the removal.
-    pub const fn parent(&self) -> AtomIndex {
-        self.parent
-    }
-
+    pub parent: AtomIndex,
     /// Explicit graph hydrogen neighbors retained on the parent.
-    pub const fn explicit_hydrogens(&self) -> usize {
-        self.explicit_hydrogens
-    }
-
+    pub explicit_hydrogens: usize,
     /// Complete implicit count after suppression.
-    pub const fn implicit_hydrogens(&self) -> usize {
-        self.implicit_hydrogens
-    }
-
+    pub implicit_hydrogens: usize,
     /// The parent's resulting declaration. Inference is kept only when it
     /// reproduces the complete implicit count; otherwise the count is fixed.
-    pub const fn hydrogens(&self) -> ImplicitHydrogens {
-        self.hydrogens
-    }
+    pub hydrogens: ImplicitHydrogens,
 }
 
 /// What a hydrogen removal did.
@@ -256,39 +175,20 @@ impl HydrogenCountAdjustment {
 /// surviving input atom to its index in the transformed topology.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoveHydrogensReport {
-    pub(crate) removed: Vec<RemovedHydrogen>,
-    pub(crate) retained: Vec<RetainedHydrogen>,
-    pub(crate) adjustments: Vec<HydrogenCountAdjustment>,
-    pub(crate) edit_map: EditMap,
-}
-
-impl RemoveHydrogensReport {
     /// Every removed hydrogen.
-    pub fn removed(&self) -> &[RemovedHydrogen] {
-        &self.removed
-    }
-
+    pub removed: Vec<RemovedHydrogen>,
     /// Every graph hydrogen that was kept, with its reason.
-    pub fn retained(&self) -> &[RetainedHydrogen] {
-        &self.retained
-    }
-
+    pub retained: Vec<RetainedHydrogen>,
     /// The new implicit hydrogen declaration of every parent that lost a
     /// graph hydrogen.
-    pub fn adjustments(&self) -> &[HydrogenCountAdjustment] {
-        &self.adjustments
-    }
-
+    pub adjustments: Vec<HydrogenCountAdjustment>,
     /// Maps every input atom, bond, residue, and chain to its index in the
     /// transformed topology; removed hydrogens and their bonds map to
     /// `None`.
-    pub fn edit_map(&self) -> &EditMap {
-        &self.edit_map
-    }
+    pub edit_map: EditMap,
 }
 
 /// Failure from planning or committing a transactional hydrogen transform.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq)]
 pub enum HydrogenTransformError {
     /// Inferred hydrogen counts are needed but the perception has no

@@ -29,29 +29,21 @@ const NAME: ChargeModelName = ChargeModelName::from_static("openff.nagl");
 /// assert_eq!(origin.model().as_str(), "openff.nagl");
 /// assert_eq!(origin.model_id(), Some("model"));
 /// let detail = origin.detail::<NaglOrigin>().unwrap();
-/// assert_eq!(detail.model(), &model);
-/// assert_eq!(detail.source(), &NaglSource::Inference);
+/// assert_eq!(detail.model, model);
+/// assert_eq!(detail.source, NaglSource::Inference);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NaglOrigin {
-    model: ModelIdentity,
-    source: NaglSource,
+    /// The model that supplied the charges.
+    pub model: ModelIdentity,
+    /// Which path of the model supplied the charges.
+    pub source: NaglSource,
 }
 
 impl NaglOrigin {
     /// Charges that `model` supplied by the path `source`.
     pub fn new(model: ModelIdentity, source: NaglSource) -> Self {
         Self { model, source }
-    }
-
-    /// The model that supplied the charges.
-    pub fn model(&self) -> &ModelIdentity {
-        &self.model
-    }
-
-    /// Which path of the model supplied the charges.
-    pub fn source(&self) -> &NaglSource {
-        &self.source
     }
 }
 

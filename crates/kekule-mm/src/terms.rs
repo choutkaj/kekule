@@ -94,7 +94,6 @@ impl HarmonicAngle {
 /// The functional form of a [`CosineAngle`], in the angle `theta` at the
 /// central atom.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum CosineAngleForm {
     /// `C0 + C1 cos(theta) + C2 cos(2 theta)`.
     General {

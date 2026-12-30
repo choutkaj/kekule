@@ -279,12 +279,10 @@ fn two_caps_at_a_one_residue_gap_write_and_read_back_in_both_formats() {
     let provenance = std::slice::from_ref(&provenance);
     let bonds = edited.topology().bonds().len();
 
-    let (text, report) = mmcif::write(
-        [MmcifBlockSource::structure(&edited).with_provenance(provenance)],
-        MmcifWriteOptions::default(),
-    )
-    .unwrap();
-    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+    let mut block = MmcifBlockSource::structure(&edited);
+    block.entities = mmcif::MmcifEntities::Provenance(provenance);
+    let (text, report) = mmcif::write([block], MmcifWriteOptions::default()).unwrap();
+    assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     let read = read_mmcif(&text);
     assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
     let mut read = names(read.structure());
@@ -301,11 +299,9 @@ fn two_caps_at_a_one_residue_gap_write_and_read_back_in_both_formats() {
         ]
     );
 
-    let (text, _) = pdb::write(
-        PdbSource::structure(&edited).with_provenance(provenance),
-        PdbWriteOptions::default(),
-    )
-    .unwrap();
+    let mut pdb_source = PdbSource::structure(&edited);
+    pdb_source.provenance = Some(provenance);
+    let (text, _) = pdb::write(pdb_source, PdbWriteOptions::default()).unwrap();
     let read = read_pdb(&text);
     assert_eq!(read.structure().topology().bonds().len(), bonds, "{text}");
     // The entry lists atoms in topology order, the caps' added atoms last.
@@ -376,11 +372,9 @@ fn a_residue_inserted_into_a_gap_reads_back_in_chain_order_in_hierarchy_order() 
     assert_eq!(runs, ["719", "720", "752", "753"]);
     assert_eq!(topology.bonds().len(), edited.topology().bonds().len());
 
-    let (text, _) = pdb::write(
-        PdbSource::structure(&ordered).with_provenance(std::slice::from_ref(&provenance)),
-        PdbWriteOptions::default(),
-    )
-    .unwrap();
+    let mut pdb_source = PdbSource::structure(&ordered);
+    pdb_source.provenance = Some(std::slice::from_ref(&provenance));
+    let (text, _) = pdb::write(pdb_source, PdbWriteOptions::default()).unwrap();
     let read = read_pdb(&text);
     // The sequence leaves no residue out, so the entry states no places.
     assert_eq!(authors(read.structure()), in_chain_order, "{text}");
@@ -405,11 +399,9 @@ fn a_residue_whose_atoms_another_residue_interleaves_fails_in_pdb_until_ordered(
             .follow_edit(source.topology(), edited.topology(), &correspondence);
     let added = edited.topology().atom_ids().last().unwrap();
 
-    let error = pdb::write(
-        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&provenance)),
-        PdbWriteOptions::default(),
-    )
-    .unwrap_err();
+    let mut pdb_source = PdbSource::structure(&edited);
+    pdb_source.provenance = Some(std::slice::from_ref(&provenance));
+    let error = pdb::write(pdb_source, PdbWriteOptions::default()).unwrap_err();
     assert_eq!(
         error.format_detail::<pdb::PdbWriteErrorKind>(),
         Some(&pdb::PdbWriteErrorKind::NonContiguousResidue { atom: added }),
@@ -425,9 +417,14 @@ fn a_residue_whose_atoms_another_residue_interleaves_fails_in_pdb_until_ordered(
     let (ordered, provenance) = in_hierarchy_order(&edited, &provenance);
     // `CG` is no atom of the alanine template, so readers do not fix the
     // count of its carbonyl carbon.
+    let mut pdb_source2 = PdbSource::structure(&ordered);
+    pdb_source2.provenance = Some(std::slice::from_ref(&provenance));
     let (text, _) = pdb::write(
-        PdbSource::structure(&ordered).with_provenance(std::slice::from_ref(&provenance)),
-        PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit),
+        pdb_source2,
+        PdbWriteOptions {
+            implicit_hydrogens: UnrepresentablePolicy::Omit,
+            ..PdbWriteOptions::default()
+        },
     )
     .unwrap();
     let read = read_pdb(&text);
@@ -534,11 +531,15 @@ fn a_renamed_residue_changes_its_labels_and_its_monomer() {
         Some(renamed.index())
     );
 
+    let mut block = MmcifBlockSource::structure(&edited);
+    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
     let (text, _) = mmcif::write(
-        [MmcifBlockSource::structure(&edited).with_provenance(std::slice::from_ref(&provenance))],
-        MmcifWriteOptions::default()
-            .with_implicit_hydrogens(UnrepresentablePolicy::Omit)
-            .with_chemistry(UnrepresentablePolicy::Omit),
+        [block],
+        MmcifWriteOptions {
+            implicit_hydrogens: UnrepresentablePolicy::Omit,
+            chemistry: UnrepresentablePolicy::Omit,
+            ..MmcifWriteOptions::default()
+        },
     )
     .unwrap();
     let read = read_mmcif(&text);
@@ -554,11 +555,15 @@ fn a_monomer_renamed_in_one_of_two_chains_keeps_the_other_as_an_alternative() {
     assert_eq!(monomer.component_id(), "MET");
     assert_eq!(monomer.alternatives(), ["MSE"]);
 
+    let mut block = MmcifBlockSource::structure(&edited);
+    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
     let (written, _) = mmcif::write(
-        [MmcifBlockSource::structure(&edited).with_provenance(std::slice::from_ref(&followed))],
-        MmcifWriteOptions::default()
-            .with_implicit_hydrogens(UnrepresentablePolicy::Omit)
-            .with_chemistry(UnrepresentablePolicy::Omit),
+        [block],
+        MmcifWriteOptions {
+            implicit_hydrogens: UnrepresentablePolicy::Omit,
+            chemistry: UnrepresentablePolicy::Omit,
+            ..MmcifWriteOptions::default()
+        },
     )
     .unwrap();
     let read = read_mmcif(&written);

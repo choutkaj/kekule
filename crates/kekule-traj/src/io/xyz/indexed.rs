@@ -29,7 +29,7 @@ impl<R: BufRead + Seek> IndexedXyzReader<R> {
         Self::build(
             reader,
             topology.into(),
-            options.xyz,
+            options.xyz_options,
             source,
             false,
             &IndexBuildControl::default(),
@@ -251,7 +251,7 @@ impl<R: BufRead + Seek> IndexedCodec for XyzReader<R> {
         read?;
         Ok(DecodedGeometry {
             positions,
-            length_unit: self.options.length_unit(),
+            length_unit: self.options.length_unit,
             cell: None,
             velocities: None,
             forces: None,

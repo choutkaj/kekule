@@ -102,6 +102,8 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// # Errors
     ///
+    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// zero or above its ceiling,
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
     /// target perception that is not installed or whose ring basis is the
@@ -129,6 +131,8 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// # Errors
     ///
+    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// zero or above its ceiling,
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
     /// target perception that is not installed or whose ring basis is the
@@ -143,6 +147,7 @@ impl<'a> PreparedTopologyTarget<'a> {
         options: SubstructureMatchOptions,
         mut visitor: impl FnMut(&TopologyQueryMatch) -> ControlFlow<()>,
     ) -> Result<MatchCompletion, SubstructureMatchError> {
+        options.check()?;
         if query.is_component_local() {
             return self.visit_per_molecule(query, options, &mut visitor);
         }
@@ -171,9 +176,10 @@ impl<'a> PreparedTopologyTarget<'a> {
             let completion = engine::visit_with_work(
                 data,
                 query,
-                options
-                    .with_max_matches(usize::MAX)
-                    .expect("usize::MAX is a positive match bound"),
+                SubstructureMatchOptions {
+                    max_matches: usize::MAX,
+                    ..options
+                },
                 true,
                 &mut |indices| {
                     for member in members {
@@ -220,6 +226,8 @@ impl<'a> PreparedTopologyTarget<'a> {
     ///
     /// # Errors
     ///
+    /// [`SubstructureMatchError::InvalidLimit`] when a bound of `options` is
+    /// zero or above its ceiling,
     /// [`SubstructureMatchError::MissingPerception`] or
     /// [`SubstructureMatchError::IncompatiblePerception`] when the query needs
     /// target perception that is not installed or whose ring basis is the

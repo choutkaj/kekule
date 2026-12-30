@@ -25,7 +25,6 @@ use crate::topology::{AtomIndex, BondIndex, EditMap, Topology, TopologyEditor};
 /// Something [`standardize`] did, in terms of the atoms and molecules of the
 /// topology it was given.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum StandardizationChange {
     /// A functional group was rewritten.
     Normalized {
@@ -88,35 +87,16 @@ pub enum StandardizationChange {
 /// The result of [`standardize`].
 #[derive(Debug, Clone)]
 pub struct Standardization {
-    topology: Topology,
-    source_atoms: Vec<Option<AtomIndex>>,
-    changes: Vec<StandardizationChange>,
-}
-
-impl Standardization {
     /// The standard form: the kept molecules, in input order, without
     /// perception. A topology that was standard already comes back as it
     /// was given.
-    pub fn topology(&self) -> &Topology {
-        &self.topology
-    }
-
-    /// Takes the standard form out of the report.
-    pub fn into_topology(self) -> Topology {
-        self.topology
-    }
-
+    pub topology: Topology,
     /// The input atom of each atom of [`Self::topology`], by atom index.
     /// `None` is an added hydrogen atom.
-    pub fn source_atoms(&self) -> &[Option<AtomIndex>] {
-        &self.source_atoms
-    }
-
+    pub source_atoms: Vec<Option<AtomIndex>>,
     /// Everything that was changed, in order. Empty when the input was
     /// standard already.
-    pub fn changes(&self) -> &[StandardizationChange] {
-        &self.changes
-    }
+    pub changes: Vec<StandardizationChange>,
 }
 
 /// Standardizes the molecules of one topology, such as the components of a
@@ -141,7 +121,7 @@ pub fn standardize(
     options: &StandardizationOptions,
 ) -> Result<Standardization, StandardizationError> {
     let mut mixture = Mixture::new(topology)?;
-    for step in options.steps() {
+    for step in &options.steps {
         match step {
             StandardizationStep::Normalize => normalize(&mut mixture)?,
             StandardizationStep::Reionize => reionize(&mut mixture)?,
@@ -149,7 +129,7 @@ pub fn standardize(
                 remove_salts_and_solvents(&mut mixture)?;
             }
             StandardizationStep::KeepLargestFragment => {
-                keep_largest_fragment(&mut mixture, options.prefer_organic());
+                keep_largest_fragment(&mut mixture, options.prefer_organic);
             }
             StandardizationStep::Neutralize => neutralize(&mut mixture, options)?,
         }
@@ -368,7 +348,7 @@ impl Part {
         for (atom, rank) in ranks.iter_mut().enumerate() {
             let id = AtomIndex::new(atom as u32);
             let kept = match &removal {
-                Ok(report) => report.edit_map().atom(id),
+                Ok(report) => report.edit_map.atom(id),
                 Err(_) => Some(id),
             };
             *rank = kept.and_then(|kept| ranking.rank_of(kept)).unwrap_or(0);
@@ -386,7 +366,10 @@ impl Part {
         PreparedTarget::new(self.perceived())
             .all(
                 query,
-                SubstructureMatchOptions::default().with_uniquify(unique),
+                SubstructureMatchOptions {
+                    uniquify: unique,
+                    ..SubstructureMatchOptions::default()
+                },
             )
             .map(|matches| matches.iter().map(|found| found.atoms().to_vec()).collect())
             .map_err(|error| StandardizationError::Match {

@@ -58,18 +58,20 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
     let path = temporary_xyz();
     fs::write(&path, b"1\npublic API\nC 1.0 2.0 3.0\n").unwrap();
     let topology = topology();
-    let options = TrajectoryOpenOptions::default()
-        .with_format_hint(TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz));
+    let options = TrajectoryOpenOptions {
+        format_hint: TrajectoryFormatHint::Explicit(TrajectoryFormat::Xyz),
+        ..Default::default()
+    };
 
     let mut sequential = open_trajectory(&path, Arc::clone(&topology), options.clone()).unwrap();
     let report = sequential.open_report();
-    assert_eq!(report.selected_format(), TrajectoryFormat::Xyz);
+    assert_eq!(report.selected_format, TrajectoryFormat::Xyz);
     assert_eq!(
-        sequential.metadata().fields().positions(),
+        sequential.metadata().fields.positions,
         FieldAvailability::Required
     );
     assert_eq!(
-        sequential.metadata().random_access(),
+        sequential.metadata().random_access,
         RandomAccessCapability::SequentialOnly
     );
     let mut destination = Geometry::default();
@@ -79,7 +81,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
     let mut indexed = open_indexed_trajectory(&path, Arc::clone(&topology), options).unwrap();
     assert_eq!(indexed.frame_count(), Some(1));
     assert_eq!(
-        indexed.metadata().random_access(),
+        indexed.metadata().random_access,
         RandomAccessCapability::Indexed
     );
     indexed.read_frame(0, &mut destination).unwrap();
@@ -89,7 +91,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
     let mut default_sequential =
         open_trajectory(&path, owned_topology, Default::default()).unwrap();
     assert_eq!(
-        default_sequential.open_report().selected_format(),
+        default_sequential.open_report().selected_format,
         TrajectoryFormat::Xyz
     );
     // A geometry filled by a reader of a separately owned topology takes
@@ -103,7 +105,7 @@ fn format_agnostic_public_api_opens_sequential_and_indexed_readers() {
         open_indexed_trajectory(&path, Arc::clone(&topology), Default::default()).unwrap();
     assert_eq!(default_indexed.frame_count(), Some(1));
     assert_eq!(
-        default_indexed.open_report().selected_format(),
+        default_indexed.open_report().selected_format,
         TrajectoryFormat::Xyz
     );
     default_indexed.read_frame(0, &mut destination).unwrap();
@@ -116,9 +118,17 @@ fn path_readers_apply_the_limits_and_name_the_path_unless_labelled() {
     let path = temporary_xyz();
     fs::write(&path, b"1\nlimits\nC 1 2 3\n").unwrap();
     let topology = topology();
-    let options = TrajectoryOpenOptions::default()
-        .with_limits(TrajectoryIoLimits::default().with_max_atoms(0));
-    let labelled = options.clone().with_source_label("custom stream");
+    let options = TrajectoryOpenOptions {
+        limits: TrajectoryIoLimits {
+            max_atoms: 0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let labelled = TrajectoryOpenOptions {
+        source_label: Some("custom stream".into()),
+        ..options.clone()
+    };
     for (options, label) in [
         (options, path.to_str().unwrap()),
         (labelled, "custom stream"),

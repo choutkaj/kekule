@@ -243,8 +243,10 @@ fn curated_biomolecules_round_trip_through_pdb() {
         let Ok(document) = mmcif::parse_str(&read_gzip(&path), Default::default()) else {
             continue;
         };
-        let first =
-            StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
+        let first = StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        };
         let Ok(interpretation) = document.interpret(first) else {
             continue;
         };

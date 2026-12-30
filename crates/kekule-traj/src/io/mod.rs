@@ -85,7 +85,7 @@
 //! [`Run`](kekule::parallel::Run) that follows and cancels it. Its offsets
 //! export as a [`TrajectoryFrameIndex`] bound to a
 //! [`TrajectoryFileFingerprint`] of the bytes it covers, and
-//! [`TrajectoryOpenOptions::with_frame_index`] reopens the file from it
+//! [`TrajectoryOpenOptions::frame_index`] reopens the file from it
 //! without scanning those bytes again. Such a reader still verifies every frame it
 //! decodes and checks that each random read ends where the index places the
 //! next frame. The index is a cache: one that does not fit the file is
@@ -104,7 +104,7 @@
 //! the reader opened, verifying each, without scanning the indexed frames
 //! again, and an index exported earlier opens the grown file the same way.
 //! A refresh reads the file the path names when it runs.
-//! Opened with [`TrajectoryOpenOptions::with_growing`], an indexed reader
+//! Opened with [`TrajectoryOpenOptions::growing`], an indexed reader
 //! takes a final frame the writer has not finished as pending
 //! ([`IndexedFileTrajectoryReader::pending_byte_count`]) rather than as
 //! corruption, and still rejects corrupt data wherever it lies; a file that does

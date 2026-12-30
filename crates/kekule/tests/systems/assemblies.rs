@@ -49,7 +49,7 @@ fn chain_labels(structure: &kekule::structure::Structure) -> Vec<(String, Option
 fn assembly_issues(interpretation: &StructureInterpretation) -> Vec<&Issue> {
     interpretation
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| {
             let message = issue.message();
@@ -100,7 +100,7 @@ fn assert_copies_are_placed(
                 .atom(copies[index * source.len() + offset])
                 .unwrap();
             assert_eq!(from, *atom);
-            assert_eq!(copied.operation(), operation);
+            assert_eq!(&copied.operation, operation);
             for (got, want) in [
                 (copy.x, turned.x + shift.x),
                 (copy.y, turned.y + shift.y),
@@ -204,7 +204,10 @@ fn written_assemblies_name_every_copy() {
         .to_structure(interpretation.structure())
         .unwrap()
         .into_structure();
-    let options = pdb::PdbWriteOptions::default().with_chain_ids(pdb::PdbChainIdPolicy::SegmentId);
+    let options = pdb::PdbWriteOptions {
+        chain_ids: pdb::PdbChainIdPolicy::SegmentId,
+        ..pdb::PdbWriteOptions::default()
+    };
     let (text, _) = pdb::write(&built, options).unwrap();
     let read = from_pdb(&text);
     let mut labels = chain_labels(read.structure())
@@ -528,7 +531,7 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
             target.author_atom_name(atom),
             source_topology.author_atom_name(from)
         );
-        let operation = copy.operation();
+        let operation = &copy.operation;
         let label = source_topology
             .chain_of(from)
             .unwrap()
@@ -540,7 +543,7 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
             format!("{label}-{}", operation.name())
         };
         assert_eq!(target.chain_of(atom).unwrap().label_id(), named);
-        assert!(assembly.generators()[copy.generator()]
+        assert!(assembly.generators()[copy.generator]
             .chains()
             .contains(&label));
 
@@ -556,7 +559,7 @@ fn assert_correspondence_explains(assembly: &Assembly, source: &kekule::structur
     }
     for (copy, mut atoms) in correspondence.copies().iter().zip(held) {
         atoms.sort_unstable();
-        let chains = assembly.generators()[copy.generator()].chains();
+        let chains = assembly.generators()[copy.generator].chains();
         let topology = source.topology();
         let expected = topology
             .atom_ids()
@@ -585,7 +588,7 @@ fn every_assembly_atom_names_its_source_atom_and_copy() {
         let [copy] = built.correspondence().copies() else {
             panic!("one copy");
         };
-        assert!(copy.operation().is_identity());
+        assert!(copy.operation.is_identity());
     }
     // An atom the assembly lacks has no source.
     let assembly = &interpretation.provenance().assemblies()[0];

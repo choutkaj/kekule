@@ -39,7 +39,11 @@
 //! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
 //! frame.set_positions(&[Point3::new(0.15, 0.0, 0.0)])?;
 //!
-//! let options = XyzWriteOptions::default().with_decimal_places(3)?.with_comment("helium")?;
+//! let options = XyzWriteOptions {
+//!     decimal_places: 3,
+//!     comment: "helium".into(),
+//!     ..XyzWriteOptions::default()
+//! };
 //! let mut writer = XyzWriter::new(Vec::new(), Arc::clone(&topology), options)?;
 //! writer.write_frame(StructureView::new(&topology, &frame)?)?;
 //! let bytes = writer.finish()?;

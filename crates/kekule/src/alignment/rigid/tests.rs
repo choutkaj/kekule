@@ -130,9 +130,9 @@ fn identity_fit_reports_canonical_units_and_preserves_inputs() {
     )
     .unwrap();
 
-    assert_transform_close(result.transform(), RigidTransform::identity(), 1.0e-12);
-    assert_close(result.rmsd().as_nm(), 0.0, 1.0e-14);
-    assert_eq!(result.selected_atom_count(), points.len());
+    assert_transform_close(result.transform, RigidTransform::identity(), 1.0e-12);
+    assert_close(result.rmsd.as_nm(), 0.0, 1.0e-14);
+    assert_eq!(result.selected_atom_count, points.len());
     assert_eq!(moving.positions().values(), moving_before.as_slice());
     assert_eq!(reference.positions().values(), reference_before.as_slice());
     assert_eq!(selection, selection_before);
@@ -153,14 +153,10 @@ fn translation_fit_maps_moving_to_reference_not_the_inverse() {
     )
     .unwrap();
 
-    assert_transform_close(result.transform(), expected, 1.0e-12);
+    assert_transform_close(result.transform, expected, 1.0e-12);
     for (moving, reference) in moving.into_iter().zip(reference) {
-        assert_point_close(
-            result.transform().transform_point(moving),
-            reference,
-            1.0e-11,
-        );
-        assert!((result.transform().transform_point(reference).x - moving.x).abs() > 1.0);
+        assert_point_close(result.transform.transform_point(moving), reference, 1.0e-11);
+        assert!((result.transform.transform_point(reference).x - moving.x).abs() > 1.0);
     }
 }
 
@@ -179,8 +175,8 @@ fn asymmetric_non_axis_rotation_and_translation_are_recovered() {
     )
     .unwrap();
 
-    assert_transform_close(result.transform(), expected, 2.0e-12);
-    assert!(result.rmsd().as_nm() < 2.0e-12);
+    assert_transform_close(result.transform, expected, 2.0e-12);
+    assert!(result.rmsd.as_nm() < 2.0e-12);
 }
 
 #[test]
@@ -202,10 +198,10 @@ fn subset_fit_ignores_unselected_atoms() {
     )
     .unwrap();
 
-    assert_eq!(result.selected_atom_count(), 3);
+    assert_eq!(result.selected_atom_count, 3);
     for index in 0..3 {
         assert_point_close(
-            result.transform().transform_point(moving[index]),
+            result.transform.transform_point(moving[index]),
             reference[index],
             3.0e-11,
         );
@@ -237,9 +233,9 @@ fn noisy_fit_has_expected_nonzero_improved_rmsd() {
         / moving.len() as f64;
     let unaligned = unaligned.sqrt();
 
-    assert!(result.rmsd().as_nm() > 0.01);
-    assert!(result.rmsd().as_nm() < 0.08);
-    assert!(result.rmsd().as_nm() < unaligned);
+    assert!(result.rmsd.as_nm() > 0.01);
+    assert!(result.rmsd.as_nm() < 0.08);
+    assert!(result.rmsd.as_nm() < unaligned);
 }
 
 #[test]
@@ -281,11 +277,11 @@ fn explicit_weights_change_fit_and_common_scale_does_not() {
     )
     .unwrap();
 
-    let uniform_error = (uniform.transform().transform_point(moving[0]) - reference[0]).norm();
-    let weighted_error = (weighted.transform().transform_point(moving[0]) - reference[0]).norm();
+    let uniform_error = (uniform.transform.transform_point(moving[0]) - reference[0]).norm();
+    let weighted_error = (weighted.transform.transform_point(moving[0]) - reference[0]).norm();
     assert!(weighted_error < uniform_error);
-    assert_transform_close(weighted.transform(), scaled.transform(), 2.0e-12);
-    assert_close(weighted.rmsd().as_nm(), scaled.rmsd().as_nm(), 2.0e-12);
+    assert_transform_close(weighted.transform, scaled.transform, 2.0e-12);
+    assert_close(weighted.rmsd.as_nm(), scaled.rmsd.as_nm(), 2.0e-12);
 }
 
 #[test]
@@ -339,13 +335,13 @@ fn explicit_weights_follow_selection_indices_order_not_semantic_id_insertion_ord
     .unwrap();
 
     let selected_dense_zero_error =
-        (selection_order_fit.transform().transform_point(moving[0]) - reference[0]).norm();
+        (selection_order_fit.transform.transform_point(moving[0]) - reference[0]).norm();
     let insertion_dense_zero_error =
-        (insertion_order_fit.transform().transform_point(moving[0]) - reference[0]).norm();
+        (insertion_order_fit.transform.transform_point(moving[0]) - reference[0]).norm();
     let selected_dense_four_error =
-        (selection_order_fit.transform().transform_point(moving[4]) - reference[4]).norm();
+        (selection_order_fit.transform.transform_point(moving[4]) - reference[4]).norm();
     let insertion_dense_four_error =
-        (insertion_order_fit.transform().transform_point(moving[4]) - reference[4]).norm();
+        (insertion_order_fit.transform.transform_point(moving[4]) - reference[4]).norm();
     assert!(selected_dense_zero_error < insertion_dense_zero_error * 0.1);
     assert!(insertion_dense_four_error < selected_dense_four_error * 0.1);
 }
@@ -405,9 +401,9 @@ fn weighted_noisy_fit_matches_high_precision_svd_golden() {
     )
     .unwrap();
 
-    assert_transform_close(result.transform(), expected, 3.0e-12);
-    assert_close(result.rmsd().as_nm(), expected_rmsd, 5.0e-14);
-    assert_close(result.transform().rotation().determinant(), 1.0, 1.0e-12);
+    assert_transform_close(result.transform, expected, 3.0e-12);
+    assert_close(result.rmsd.as_nm(), expected_rmsd, 5.0e-14);
+    assert_close(result.transform.rotation().determinant(), 1.0, 1.0e-12);
 }
 
 #[test]
@@ -424,13 +420,9 @@ fn mirrored_coordinates_keep_a_proper_nonzero_residual() {
     )
     .unwrap();
 
-    assert_close(result.transform().rotation().determinant(), 1.0, 1.0e-12);
-    assert!(result.rmsd().as_nm() > 0.1);
-    RigidTransform::new(
-        result.transform().rotation(),
-        result.transform().translation(),
-    )
-    .unwrap();
+    assert_close(result.transform.rotation().determinant(), 1.0, 1.0e-12);
+    assert!(result.rmsd.as_nm() > 0.1);
+    RigidTransform::new(result.transform.rotation(), result.transform.translation()).unwrap();
 }
 
 #[test]
@@ -453,8 +445,8 @@ fn planar_non_collinear_selection_succeeds() {
     )
     .unwrap();
 
-    assert_transform_close(result.transform(), expected, 3.0e-12);
-    assert!(result.rmsd().as_nm() < 2.0e-12);
+    assert_transform_close(result.transform, expected, 3.0e-12);
+    assert!(result.rmsd.as_nm() < 2.0e-12);
 }
 
 #[test]
@@ -702,7 +694,7 @@ fn periodic_policy_fits_stored_coordinates_by_default_and_can_reject() {
         Default::default(),
     )
     .unwrap();
-    assert_transform_close(result.transform(), expected, 3.0e-12);
+    assert_transform_close(result.transform, expected, 3.0e-12);
     assert_eq!(moving.cell(), Some(&cell));
     assert_eq!(reference.cell(), Some(&cell));
     assert_eq!(moving.positions().values(), moving_before.as_slice());
@@ -725,13 +717,9 @@ fn large_coordinate_offsets_retain_small_internal_geometry() {
     )
     .unwrap();
 
-    assert_close(result.transform().rotation().determinant(), 1.0, 1.0e-12);
+    assert_close(result.transform.rotation().determinant(), 1.0, 1.0e-12);
     for (moving, reference) in moving.positions().values().iter().zip(reference) {
-        assert_point_close(
-            result.transform().transform_point(*moving),
-            reference,
-            2.0e-3,
-        );
+        assert_point_close(result.transform.transform_point(*moving), reference, 2.0e-3);
     }
-    assert!(result.rmsd().as_nm() < 1.0e-3);
+    assert!(result.rmsd.as_nm() < 1.0e-3);
 }

@@ -49,7 +49,7 @@ fn find_with(
     criteria: &InteractionCriteria,
 ) -> Interactions {
     let (topology, structure) = structure(smiles, points);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let first = select(&topology, first);
     let second = select(&topology, second);
     find_interactions_within(&features, &structure, &first, &second, criteria).expect("search")
@@ -96,8 +96,8 @@ fn contacts(found: &Interactions) -> Vec<(usize, usize)> {
         .of_kind(InteractionKind::HydrophobicContact)
         .map(|contact| {
             (
-                contact.first().atoms()[0].index(),
-                contact.second().atoms()[0].index(),
+                contact.first.atoms[0].index(),
+                contact.second.atoms[0].index(),
             )
         })
         .collect()
@@ -106,8 +106,13 @@ fn contacts(found: &Interactions) -> Vec<(usize, usize)> {
 #[test]
 fn disabled_types_and_invalid_criteria() {
     let points = [p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)];
-    let criteria = InteractionCriteria::default()
-        .with_hydrogen_bond(HydrogenBondCriteria::default().with_enabled(false));
+    let criteria = InteractionCriteria {
+        hydrogen_bond: HydrogenBondCriteria {
+            enabled: false,
+            ..HydrogenBondCriteria::default()
+        },
+        ..InteractionCriteria::default()
+    };
     assert_eq!(
         find_with("O.O", &points, [0], [1], &criteria)
             .interactions()
@@ -117,32 +122,48 @@ fn disabled_types_and_invalid_criteria() {
 
     let invalid = [
         (
-            InteractionCriteria::default().with_salt_bridge(
-                SaltBridgeCriteria::default().with_distance(Length::from_angstrom(-1.0)),
-            ),
+            InteractionCriteria {
+                salt_bridge: SaltBridgeCriteria {
+                    distance: Length::from_angstrom(-1.0),
+                    ..SaltBridgeCriteria::default()
+                },
+                ..InteractionCriteria::default()
+            },
             InteractionCriterion::SaltBridgeDistance,
         ),
         (
-            InteractionCriteria::default().with_pi_stacking(
-                PiStackingCriteria::default().with_parallel_angle(Angle::from_degrees(200.0)),
-            ),
+            InteractionCriteria {
+                pi_stacking: PiStackingCriteria {
+                    parallel_angle: Angle::from_degrees(200.0),
+                    ..PiStackingCriteria::default()
+                },
+                ..InteractionCriteria::default()
+            },
             InteractionCriterion::PiStackingParallelAngle,
         ),
         (
-            InteractionCriteria::default().with_hydrophobic(
-                HydrophobicCriteria::default().with_distance(Length::from_angstrom(-4.0)),
-            ),
+            InteractionCriteria {
+                hydrophobic: HydrophobicCriteria {
+                    distance: Length::from_angstrom(-4.0),
+                    ..HydrophobicCriteria::default()
+                },
+                ..InteractionCriteria::default()
+            },
             InteractionCriterion::HydrophobicDistance,
         ),
         (
-            InteractionCriteria::default().with_metal_coordination(
-                MetalCoordinationCriteria::default().with_distance(Length::from_angstrom(f64::NAN)),
-            ),
+            InteractionCriteria {
+                metal_coordination: MetalCoordinationCriteria {
+                    distance: Length::from_angstrom(f64::NAN),
+                    ..MetalCoordinationCriteria::default()
+                },
+                ..InteractionCriteria::default()
+            },
             InteractionCriterion::MetalCoordinationDistance,
         ),
     ];
     let (topology, structure) = structure("O.O", &points);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let all = AtomSelection::all(topology);
     for (criteria, criterion) in invalid {
         assert_eq!(
@@ -172,7 +193,7 @@ fn disabled_types_and_invalid_criteria() {
 #[test]
 fn hydrogen_bond_occupancy_accumulates_and_merges() {
     let (topology, _) = structure("O.O", &[Point3::origin(); 2]);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let all = AtomSelection::all(Arc::clone(&topology));
     let observe = |x: f64| {
         let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(x, 0.0, 0.0)]).unwrap();
@@ -204,8 +225,8 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
     assert_eq!(merged.observation_count(), 4);
     let bonds = merged.bonds().collect::<Vec<_>>();
     assert_eq!(bonds.len(), 1);
-    assert_eq!(bonds[0].0.donor().atom(), AtomIndex::new(0));
-    assert!(bonds[0].0.donor().is_first() && bonds[0].0.acceptor().is_first());
+    assert_eq!(bonds[0].0.donor.atom(), AtomIndex::new(0));
+    assert!(bonds[0].0.donor.is_first() && bonds[0].0.acceptor.is_first());
     assert_eq!(bonds[0].1, 0.25);
 
     // Errors change nothing.
@@ -231,9 +252,13 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
         ))
     );
     assert_eq!(accumulator.observation_count(), 1);
-    let other_criteria = InteractionCriteria::default().with_hydrogen_bond(
-        HydrogenBondCriteria::default().with_distance(Length::from_angstrom(3.6)),
-    );
+    let other_criteria = InteractionCriteria {
+        hydrogen_bond: HydrogenBondCriteria {
+            distance: Length::from_angstrom(3.6),
+            ..HydrogenBondCriteria::default()
+        },
+        ..InteractionCriteria::default()
+    };
     let positions = Positions::from_angstrom(vec![p(0.0, 0.0, 0.0), p(2.9, 0.0, 0.0)]).unwrap();
     let structure = Structure::new(Arc::clone(&topology), positions).unwrap();
     let other =
@@ -250,7 +275,10 @@ fn hydrogen_bond_occupancy_accumulates_and_merges() {
         &structure,
         &all,
         &all,
-        &InteractionCriteria::default().with_min_bond_separation(6),
+        &InteractionCriteria {
+            min_bond_separation: 6,
+            ..InteractionCriteria::default()
+        },
     )
     .unwrap();
     assert_eq!(
@@ -289,16 +317,24 @@ fn stacked_rings_have_no_hydrophobic_contacts_between_them() {
     );
     assert!(contacts(&found).is_empty());
     // Rings that stack drop their contacts when stacking is not reported.
-    let unreported = InteractionCriteria::default()
-        .with_pi_stacking(PiStackingCriteria::default().with_enabled(false));
+    let unreported = InteractionCriteria {
+        pi_stacking: PiStackingCriteria {
+            enabled: false,
+            ..PiStackingCriteria::default()
+        },
+        ..InteractionCriteria::default()
+    };
     let found = find_with(benzenes, &points, 0..6, 6..12, &unreported);
     assert_eq!(found.interactions().len(), 0);
     // Rings too far apart to stack keep one contact per carbon.
-    let tight = unreported.with_pi_stacking(
-        PiStackingCriteria::default()
-            .with_enabled(false)
-            .with_distance(Length::from_angstrom(3.0)),
-    );
+    let tight = InteractionCriteria {
+        pi_stacking: PiStackingCriteria {
+            enabled: false,
+            distance: Length::from_angstrom(3.0),
+            ..PiStackingCriteria::default()
+        },
+        ..unreported
+    };
     let found = find_with(benzenes, &points, 0..6, 6..12, &tight);
     assert_eq!(
         contacts(&found),
@@ -323,7 +359,7 @@ fn ring_center_and_normal() {
         Vector3::new(0.0, 1.0, 0.0),
     );
     let (topology, structure) = structure("c1ccccc1", &ring);
-    let features = InteractionFeatures::new(topology);
+    let features = InteractionFeatures::new(topology, None).unwrap();
     let (center, normal) = features
         .aromatic_rings()
         .next()
@@ -360,11 +396,11 @@ fn salt_bridge_distance() {
             .collect::<Vec<_>>();
         assert_eq!(bridges.len(), expected);
         if let Some(bridge) = bridges.first() {
-            assert_eq!(bridge.first().role(), InteractionRole::Anion);
-            assert_eq!(bridge.first().atoms().len(), 3);
+            assert_eq!(bridge.first.role, InteractionRole::Anion);
+            assert_eq!(bridge.first.atoms.len(), 3);
             let center = bridge
-                .first()
-                .center()
+                .first
+                .center
                 .scaled(Length::from_nm(1.0).as_angstrom());
             assert!((center - p(0.6, 0.0, 0.0)).norm() < 1e-9);
         }

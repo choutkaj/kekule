@@ -1461,12 +1461,12 @@ fn stereo_restated_from_coordinates_keeps_groups_and_identity() {
     assert_eq!(*kind, StereoGroupKind::And);
     assert_eq!(members.len(), 2);
     // Only a reported group's members may disagree with the coordinates.
-    for &id in infer_coordinate_stereo(&stated, &positions, Default::default())
+    for id in infer_coordinate_stereo(&stated, &positions, Default::default())
         .unwrap()
-        .disagreements()
+        .disagreements
     {
         assert!(stated.stereo_element(id).unwrap().group().is_some());
-        assert!(!statement.contradicted_groups().is_empty());
+        assert!(!statement.contradicted_groups.is_empty());
     }
 
     // Two copies at the same coordinates, restated in place.

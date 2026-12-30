@@ -15,7 +15,6 @@ use crate::topology::Topology;
 /// An atom's hybridization: the set of orbitals its bonds and lone pairs
 /// occupy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Hybridization {
     /// No hybridization: the atom's count of bonds and lone pairs is
     /// negative or above six.

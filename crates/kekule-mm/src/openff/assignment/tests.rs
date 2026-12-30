@@ -10,9 +10,10 @@ fn exceeded_match_limits_are_resource_limits_with_the_wrapped_cause() {
         .unwrap()
         .find_matches(
             &PreparedTarget::new(Perceived::new(&molecule, &Perception::empty(&molecule)).unwrap()),
-            SubstructureMatchOptions::default()
-                .with_max_search_states(1)
-                .unwrap(),
+            SubstructureMatchOptions {
+                max_search_states: 1,
+                ..SubstructureMatchOptions::default()
+            },
             TupleMode::All,
         )
         .unwrap_err();

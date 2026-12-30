@@ -39,7 +39,11 @@
 //! let topology = Arc::new(smiles::to_topology("[He]")?);
 //!
 //! // Frame steps must follow the writer's step sequence exactly.
-//! let options = DcdWriteOptions::default().with_step_sequence(10, 10)?;
+//! let options = DcdWriteOptions {
+//!     start_step: 10,
+//!     step_interval: 10,
+//!     ..DcdWriteOptions::default()
+//! };
 //! let stream = Cursor::new(Vec::new());
 //! let mut writer = DcdWriter::new(stream, Arc::clone(&topology), options)?;
 //! let mut frame = Geometry::new(Positions::zeros(topology.atom_count()));
@@ -117,7 +121,7 @@ use header::{
     HEADER_BYTES,
 };
 pub use indexed::IndexedDcdReader;
-use options::header_delta_unit;
+use options::{header_delta_unit, validate_time_policy};
 pub use options::{DcdEndian, DcdReadOptions, DcdTimePolicy, DcdWriteOptions};
 pub use read::DcdReader;
 use read::*;

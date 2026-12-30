@@ -260,7 +260,7 @@ fn cip_assigns_axis_descriptor_after_coordinate_stereo_materialization() {
     let (mol, _, materialization_report) = stereo_api::coordinates::materialize_coordinate_stereo(
         &molecule,
         &positions,
-        CoordinateStereoOptions::default().with_infer_axes(true),
+        CoordinateStereoOptions { infer_axes: true },
     )
     .expect("coordinate axis materialization");
     assert_eq!(materialization_report.created_elements.len(), 1);
@@ -343,7 +343,10 @@ fn cip_default_depth_resolves_a_remote_constitutional_difference() {
     let error = stereo_api::cip::assign_cip_descriptors(
         &molecule,
         &mut perception,
-        CipAssignmentOptions::default().with_max_depth(32),
+        CipAssignmentOptions {
+            max_depth: 32,
+            ..CipAssignmentOptions::default()
+        },
     )
     .expect_err("the distinguishing atom is beyond depth 32");
     assert!(matches!(
@@ -375,9 +378,10 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
         let actual = stereo_api::cip::assign_cip_descriptors(
             &molecule,
             &mut perception,
-            CipAssignmentOptions::default()
-                .with_max_depth(32)
-                .with_max_nodes(10),
+            CipAssignmentOptions {
+                max_depth: 32,
+                max_nodes: 10,
+            },
         )
         .expect("ten ligand nodes suffice to reach the distinguishing oxygen");
         assert_eq!(actual, expected);
@@ -385,9 +389,10 @@ fn cip_stops_at_the_first_distinguishing_shell_within_the_node_budget() {
         let error = stereo_api::cip::assign_cip_descriptors(
             &molecule,
             &mut perception,
-            CipAssignmentOptions::default()
-                .with_max_depth(32)
-                .with_max_nodes(9),
+            CipAssignmentOptions {
+                max_depth: 32,
+                max_nodes: 9,
+            },
         )
         .expect_err("the first distinguishing shell must fit in its entirety");
         assert!(matches!(
@@ -419,7 +424,10 @@ fn cip_depth_limit_cannot_promote_isotope_rule_or_claim_nonstereogenicity() {
         let error = stereo_api::cip::assign_cip_descriptors(
             &molecule,
             &mut perception,
-            CipAssignmentOptions::default().with_max_depth(0),
+            CipAssignmentOptions {
+                max_depth: 0,
+                ..CipAssignmentOptions::default()
+            },
         )
         .expect_err("a truncated constitutional tie cannot be resolved");
         assert!(matches!(
@@ -1702,7 +1710,7 @@ fn cip_skips_equivalent_ligands_as_nonstereogenic() {
 
 #[test]
 fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
-    let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
+    let chain_length = CipAssignmentOptions::default().max_depth / 2 + 2;
     let mut mol = crate::topology::TopologyEditor::new();
     let center = mol.add_atom(carbon()).expect("atom identifier capacity");
     let fluorine = mol
@@ -1726,7 +1734,7 @@ fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
             previous = next;
         }
     }
-    assert!(mol.atom_count() > CipAssignmentOptions::default().max_depth());
+    assert!(mol.atom_count() > CipAssignmentOptions::default().max_depth);
 
     let stereo = mol
         .add_stereo_element(StereoElement::new(StereoElementKind::Tetrahedral(
@@ -1750,7 +1758,7 @@ fn cip_skips_large_complete_equivalent_ligands_as_nonstereogenic() {
 
 #[test]
 fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() {
-    let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
+    let chain_length = CipAssignmentOptions::default().max_depth / 2 + 2;
     let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -1776,7 +1784,7 @@ fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() 
     for chain in [chain_a, chain_b] {
         add_carbon_chain(&mut mol, chain, chain_length);
     }
-    assert!(mol.atom_count() > CipAssignmentOptions::default().max_depth());
+    assert!(mol.atom_count() > CipAssignmentOptions::default().max_depth);
 
     let stereo = mol
         .add_stereo_element(StereoElement::new(StereoElementKind::DoubleBond(
@@ -1798,7 +1806,7 @@ fn cip_skips_large_complete_equivalent_double_bond_endpoint_as_nonstereogenic() 
 
 #[test]
 fn cip_skips_large_complete_equivalent_axis_endpoint_as_nonstereogenic() {
-    let chain_length = CipAssignmentOptions::default().max_depth() / 2 + 2;
+    let chain_length = CipAssignmentOptions::default().max_depth / 2 + 2;
     let mut mol = crate::topology::TopologyEditor::new();
     let left = mol.add_atom(carbon()).expect("atom identifier capacity");
     let right = mol.add_atom(carbon()).expect("atom identifier capacity");
@@ -1822,7 +1830,7 @@ fn cip_skips_large_complete_equivalent_axis_endpoint_as_nonstereogenic() {
     for chain in [chain_a, chain_b] {
         add_carbon_chain(&mut mol, chain, chain_length);
     }
-    assert!(mol.atom_count() > CipAssignmentOptions::default().max_depth());
+    assert!(mol.atom_count() > CipAssignmentOptions::default().max_depth);
 
     let stereo = mol
         .add_stereo_element(StereoElement::new(StereoElementKind::Axis(AxisStereo {
@@ -1952,7 +1960,10 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
     let error = stereo_api::cip::assign_cip_descriptors(
         &molecule,
         &mut perception,
-        CipAssignmentOptions::default().with_max_nodes(1),
+        CipAssignmentOptions {
+            max_nodes: 1,
+            ..CipAssignmentOptions::default()
+        },
     )
     .expect_err("the constrained reassignment should fail");
 
@@ -1980,7 +1991,10 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
     stereo_api::cip::assign_cip_descriptors(
         &molecule,
         &mut perception,
-        CipAssignmentOptions::default().with_max_nodes(1),
+        CipAssignmentOptions {
+            max_nodes: 1,
+            ..CipAssignmentOptions::default()
+        },
     )
     .expect_err("the constrained reassignment should still fail");
     assert_eq!(perception, present_empty);
@@ -1989,7 +2003,10 @@ fn failed_cip_resource_limit_restores_previous_stereo_section() {
 #[test]
 fn failed_mixed_cip_attempt_publishes_no_partial_assignments() {
     const FIXTURE: &str = "F[C@](Cl)(Br)C[C@@H](N)C(=O)O";
-    let options = CipAssignmentOptions::default().with_max_nodes(1);
+    let options = CipAssignmentOptions {
+        max_nodes: 1,
+        ..CipAssignmentOptions::default()
+    };
 
     let mut first_only = read_smiles(FIXTURE).expect("fixture parses");
     crate::test_fixtures::edit(&mut first_only, |editor| {

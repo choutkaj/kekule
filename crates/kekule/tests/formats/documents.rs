@@ -38,12 +38,12 @@ fn molfile_projections_retain_the_interpreted_structure_and_report() {
     ));
     assert_eq!(structure.positions().values().as_ptr(), positions);
     assert_eq!(moved_report, report);
-    let lines = |atom: AtomIndex| moved_report.atom_mappings()[atom.index()].location().line();
+    let lines = |atom: AtomIndex| moved_report.atom_mappings[atom.index()].location.line();
     assert_eq!(
         moved_report
-            .atom_mappings()
+            .atom_mappings
             .iter()
-            .map(|mapping| mapping.location().line())
+            .map(|mapping| mapping.location.line())
             .collect::<Vec<_>>(),
         [5, 6, 7, 8]
     );
@@ -70,15 +70,15 @@ fn empty_molfile_interprets_to_an_empty_topology() {
     };
     let interpretation = document.interpret(Default::default()).unwrap();
     assert_empty(interpretation.topology());
-    assert!(interpretation.report().atom_mappings().is_empty());
-    assert!(interpretation.report().issues().is_empty());
+    assert!(interpretation.report().atom_mappings.is_empty());
+    assert!(interpretation.report().issues.is_empty());
     let structure = interpretation.into_structure();
     assert_eq!(structure.atom_count(), 0);
     let sdf_document = sdf::parse_str(&format!("{source}$$$$\n"), Default::default()).unwrap();
     let record = sdf_document.records()[0]
         .interpret(Default::default())
         .unwrap();
-    assert_eq!(record.report().record(), 1);
+    assert_eq!(record.report().record, 1);
     assert_empty(record.topology());
 }
 
@@ -144,13 +144,13 @@ fn molfile_document_structure_retains_published_component_geometry() {
     let report = interpretation.report();
     for (molecule, expected) in interpretation.topology().molecules().zip(expected) {
         let atom = molecule.atoms()[0];
-        let mapping = &report.atom_mappings()[atom.index()];
-        assert_eq!(mapping.atom(), atom);
+        let mapping = &report.atom_mappings[atom.index()];
+        assert_eq!(mapping.atom, atom);
         assert_point_close(
             interpretation
                 .structure()
                 .positions()
-                .get(mapping.atom().index())
+                .get(mapping.atom.index())
                 .expect("mapped source coordinate"),
             expected,
         );
@@ -267,13 +267,14 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         .expect("rich record interpretation");
     assert_eq!(first_interpretation.title(), "salt-like");
     assert_eq!(first_interpretation.data_fields()[0].value(), "ions");
-    assert_eq!(first_interpretation.report().record(), 1);
+    assert_eq!(first_interpretation.report().record, 1);
     assert_eq!(
         first_interpretation
             .report()
-            .molfile()
+            .molfile
+            .as_ref()
             .expect("a parsed record has a Molfile report")
-            .atom_mappings()
+            .atom_mappings
             .len(),
         2
     );
@@ -336,19 +337,19 @@ fn sdf_parsed_records_remain_independent_conversion_boundaries() {
         .map(|record| record.interpret(Default::default()))
         .collect::<Result<Vec<_>, _>>()
         .expect("every record interprets on its own");
-    assert_eq!(interpretations[0].report().record(), 1);
-    assert_eq!(interpretations[1].report().record(), 2);
+    assert_eq!(interpretations[0].report().record, 1);
+    assert_eq!(interpretations[1].report().record, 2);
     assert_eq!(
-        interpretations[1].report().location(),
+        interpretations[1].report().location,
         Some(SourceLocation::at_line(12))
     );
 
     let written = sdf::write(
         &[interpretations[1].clone()],
-        sdf::SdfWriteOptions::from(
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
-        ),
+        sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }),
     )
     .expect("single-component rich record writes")
     .0;
@@ -387,7 +388,7 @@ fn record_interpretation_types_are_nameable_through_format_facades() {
         .interpret(Default::default())
         .expect("SMILES interprets");
     let smiles_report: &smiles::SmilesInterpretationReport = smiles_interpretation.report();
-    assert_eq!(smiles_report.atom_mappings().len(), 3);
+    assert_eq!(smiles_report.atom_mappings.len(), 3);
     assert_eq!(smiles_interpretation.topology().molecule_count(), 2);
 
     let molfile_source = "two components\nkekule\n\n  2  0  0  0  0  0            999 V2000\n    0.0000    0.0000    0.0000 C   0  0  0  0  0  0\n    1.0000    0.0000    0.0000 O   0  0  0  0  0  0\nM  END\n";
@@ -397,7 +398,7 @@ fn record_interpretation_types_are_nameable_through_format_facades() {
         .interpret(Default::default())
         .expect("Molfile interprets");
     let report: &kekule::molfile::MolfileInterpretationReport = molfile_interpretation.report();
-    assert_eq!(report.atom_mappings().len(), 2);
+    assert_eq!(report.atom_mappings.len(), 2);
     assert_eq!(molfile_interpretation.structure().atom_count(), 2);
     assert_eq!(molfile_interpretation.topology().molecule_count(), 2);
 }
@@ -490,36 +491,30 @@ fn many_smiles_components_preserve_source_mappings_and_stereo() {
         expected_topology.atom_count(),
         expected_topology.bond_count(),
     );
-    assert_eq!(report.atom_mappings().len(), 256 * atoms);
-    assert_eq!(report.bond_mappings().len(), 256 * bonds);
+    assert_eq!(report.atom_mappings.len(), 256 * atoms);
+    assert_eq!(report.bond_mappings.len(), 256 * bonds);
     assert_eq!(
-        report.created_stereo_elements().len(),
-        256 * expected_report.created_stereo_elements().len()
+        report.created_stereo_elements.len(),
+        256 * expected_report.created_stereo_elements.len()
     );
     for copy in 0..256 {
         let offset = copy * (block.len() + 1);
-        for (mapping, expected) in report.atom_mappings()[copy * atoms..]
+        for (mapping, expected) in report.atom_mappings[copy * atoms..]
             .iter()
-            .zip(expected_report.atom_mappings())
+            .zip(&expected_report.atom_mappings)
         {
+            assert_eq!(mapping.atom.index(), expected.atom.index() + copy * atoms);
             assert_eq!(
-                mapping.atom().index(),
-                expected.atom().index() + copy * atoms
-            );
-            assert_eq!(
-                mapping.source_span(),
-                expected.source_span().start + offset..expected.source_span().end + offset
+                mapping.source_span,
+                expected.source_span.start + offset..expected.source_span.end + offset
             );
         }
-        for (mapping, expected) in report.bond_mappings()[copy * bonds..]
+        for (mapping, expected) in report.bond_mappings[copy * bonds..]
             .iter()
-            .zip(expected_report.bond_mappings())
+            .zip(&expected_report.bond_mappings)
         {
-            assert_eq!(
-                mapping.bond().index(),
-                expected.bond().index() + copy * bonds
-            );
-            assert_eq!(mapping.source_offset(), expected.source_offset() + offset);
+            assert_eq!(mapping.bond.index(), expected.bond.index() + copy * bonds);
+            assert_eq!(mapping.source_offset, expected.source_offset + offset);
         }
     }
 }
@@ -621,13 +616,14 @@ fn molfile_unsupported_content_is_rejected_by_default_and_reported_on_request() 
             14,
         ),
     ];
-    let report =
-        molfile::MolfileInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
+    let report = molfile::MolfileInterpretOptions {
+        unsupported: UnsupportedContent::Report,
+    };
     for (input, content, line) in cases {
-        let expected = [molfile::MolfileUnsupported::new(
-            content.clone(),
-            SourceLocation::at_line(line),
-        )];
+        let expected = [molfile::MolfileUnsupported {
+            content: content.clone(),
+            location: SourceLocation::at_line(line),
+        }];
         let document =
             molfile::parse_str(&input, Default::default()).expect("unsupported content parses");
         assert_eq!(document.unsupported(), expected, "{content}");
@@ -721,10 +717,10 @@ fn molfile_rejects_content_after_m_end_that_is_not_a_data_item() {
         assert_eq!(document.data_fields().len(), fields, "{tail:?}");
         assert_eq!(
             document.unsupported()[0],
-            molfile::MolfileUnsupported::new(
-                molfile::MolfileUnsupportedContent::TrailingContent,
-                SourceLocation::at_line(line),
-            ),
+            molfile::MolfileUnsupported {
+                content: molfile::MolfileUnsupportedContent::TrailingContent,
+                location: SourceLocation::at_line(line)
+            },
             "{tail:?}"
         );
         let error = document
@@ -795,7 +791,10 @@ fn sdf_record_stream_isolates_malformed_records_and_resumes() {
         carbon_record(&long_title),
         carbon_record("third")
     );
-    let options = sdf::SdfParseOptions::default().with_max_record_bytes(150);
+    let options = sdf::SdfParseOptions {
+        max_record_bytes: 150,
+        ..sdf::SdfParseOptions::default()
+    };
     assert_eq!(
         stream(sdf::records(input.as_bytes(), options)),
         [
@@ -806,7 +805,10 @@ fn sdf_record_stream_isolates_malformed_records_and_resumes() {
     );
 
     // Exceeding the record count ends the stream.
-    let options = sdf::SdfParseOptions::default().with_max_records(1);
+    let options = sdf::SdfParseOptions {
+        max_records: 1,
+        ..sdf::SdfParseOptions::default()
+    };
     assert_eq!(
         stream(sdf::records(input.as_bytes(), options)),
         [
@@ -858,7 +860,7 @@ fn sdf_and_molfile_locations_count_lines_of_the_original_input() {
         .interpret(Default::default())
         .unwrap();
     assert_eq!(
-        interpretation.report().atom_mappings()[0].location(),
+        interpretation.report().atom_mappings[0].location,
         SourceLocation::at_line(5)
     );
 }
@@ -870,7 +872,10 @@ fn format_readers_match_string_parsing_and_enforce_limits() {
         smiles::parse_reader(smiles_text.as_bytes(), Default::default()).unwrap(),
         smiles::parse_str(smiles_text, Default::default()).unwrap()
     );
-    let limited = smiles::SmilesParseOptions::default().with_max_input_bytes(smiles_text.len() - 1);
+    let limited = smiles::SmilesParseOptions {
+        max_input_bytes: smiles_text.len() - 1,
+        ..smiles::SmilesParseOptions::default()
+    };
     let error = smiles::parse_reader(smiles_text.as_bytes(), limited).unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),
@@ -884,7 +889,10 @@ fn format_readers_match_string_parsing_and_enforce_limits() {
         molfile::parse_reader(molfile.as_bytes(), Default::default()).unwrap(),
         molfile::parse_str(molfile, Default::default()).unwrap()
     );
-    let limited = molfile::MolfileParseOptions::default().with_max_input_bytes(molfile.len() - 1);
+    let limited = molfile::MolfileParseOptions {
+        max_input_bytes: molfile.len() - 1,
+        ..molfile::MolfileParseOptions::default()
+    };
     let error = molfile::parse_reader(molfile.as_bytes(), limited).unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),
@@ -898,7 +906,10 @@ fn format_readers_match_string_parsing_and_enforce_limits() {
         sdf::parse_reader(sdf_text.as_bytes(), Default::default()).unwrap(),
         sdf::parse_str(&sdf_text, Default::default()).unwrap()
     );
-    let limited = sdf::SdfParseOptions::default().with_max_input_bytes(sdf_text.len() - 1);
+    let limited = sdf::SdfParseOptions {
+        max_input_bytes: sdf_text.len() - 1,
+        ..sdf::SdfParseOptions::default()
+    };
     let error = sdf::parse_reader(sdf_text.as_bytes(), limited).unwrap_err();
     assert_eq!(
         (error.record(), error.kind(), error.location()),
@@ -937,13 +948,14 @@ fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
     let document =
         molfile::parse_str(molfile_text, Default::default()).expect("Molfile document parses");
     assert_eq!(document.title(), "Header title");
-    let unsupported = [molfile::MolfileUnsupported::new(
-        molfile::MolfileUnsupportedContent::Record("X".to_owned()),
-        SourceLocation::at_line(6),
-    )];
+    let unsupported = [molfile::MolfileUnsupported {
+        content: molfile::MolfileUnsupportedContent::Record("X".to_owned()),
+        location: SourceLocation::at_line(6),
+    }];
     assert_eq!(document.unsupported(), unsupported);
-    let report =
-        molfile::MolfileInterpretOptions::default().with_unsupported(UnsupportedContent::Report);
+    let report = molfile::MolfileInterpretOptions {
+        unsupported: UnsupportedContent::Report,
+    };
     let interpretation = document.interpret(report).expect("Molfile interprets");
     assert_eq!(interpretation.topology().molecule_count(), 1);
     assert!(interpretation
@@ -952,7 +964,7 @@ fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
         .owner()
         .get(&PropertyKey::new("sdf.title").unwrap())
         .is_none());
-    assert_eq!(interpretation.report().atom_mappings().len(), 1);
+    assert_eq!(interpretation.report().atom_mappings.len(), 1);
     assert_eq!(interpretation.omitted(), unsupported);
 
     let sdf_text = format!("{molfile_text}>  <FIELD>\nvalue\n\n$$$$\n");
@@ -972,7 +984,7 @@ fn molfile_and_sdf_documents_preserve_record_metadata_before_interpretation() {
         .owner()
         .get(&PropertyKey::new("sdf.field.FIELD").unwrap())
         .is_none());
-    assert_eq!(record.report().omitted(), unsupported);
+    assert_eq!(record.report().omitted, unsupported);
 }
 
 #[test]
@@ -1004,12 +1016,18 @@ fn v3000_structure_writers_preserve_free_format_coordinate_precision() {
     // The map exceeds the V2000 limit, so Auto must use fresh V3000 geometry.
     assert!(molfile::write(
         structure,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V2000)
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V2000,
+            ..molfile::MolfileWriteOptions::default()
+        }
     )
     .is_err());
     let direct = molfile::write(
         structure,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1019,7 +1037,10 @@ fn v3000_structure_writers_preserve_free_format_coordinate_precision() {
         molfile::MolfileWriteVersion::V3000,
         molfile::MolfileWriteVersion::Auto,
     ] {
-        let options = molfile::MolfileWriteOptions::default().with_version(version);
+        let options = molfile::MolfileWriteOptions {
+            version,
+            ..molfile::MolfileWriteOptions::default()
+        };
         let text = molfile::write(structure, options).unwrap().0;
         assert!(text.lines().nth(3).unwrap().ends_with("V3000"));
         let mut sink = Vec::new();
@@ -1029,9 +1050,10 @@ fn v3000_structure_writers_preserve_free_format_coordinate_precision() {
         check(parsed.interpret(Default::default()).unwrap().structure());
         let text = sdf::write(
             [structure],
-            sdf::SdfWriteOptions::from(
-                molfile::MolfileWriteOptions::default().with_version(version),
-            ),
+            sdf::SdfWriteOptions::from(molfile::MolfileWriteOptions {
+                version,
+                ..molfile::MolfileWriteOptions::default()
+            }),
         )
         .unwrap()
         .0;
@@ -1071,9 +1093,10 @@ $$$$
     assert_eq!(
         interpretation
             .report()
-            .molfile()
+            .molfile
+            .as_ref()
             .expect("a parsed record has a Molfile report")
-            .atom_mappings()
+            .atom_mappings
             .len(),
         1
     );

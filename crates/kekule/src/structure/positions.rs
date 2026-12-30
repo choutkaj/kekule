@@ -215,7 +215,6 @@ impl Positions {
 /// scalars. Every `index` is a dense row, the atom's position in the
 /// topology's dense atom order.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum DenseArrayError {
     /// The dense row index is outside an array of `len` rows.
     IndexOutOfRange(IndexOutOfRange),

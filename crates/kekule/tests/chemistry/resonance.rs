@@ -65,7 +65,10 @@ fn default_contributors_and_all_kekule_forms() {
     let (m, p) = molecule("c1ccccc1");
     let all = enumerate_resonance(
         view(&m, &p),
-        ResonanceOptions::default().with_flags(ResonanceFlags::KEKULE_ALL),
+        ResonanceOptions {
+            flags: ResonanceFlags::KEKULE_ALL,
+            ..ResonanceOptions::default()
+        },
     )
     .unwrap();
     assert_eq!(all.contributors().len(), 2);
@@ -84,7 +87,10 @@ fn resonance_perception_is_default_and_follows_aromaticity() {
     assert!(matches!(
         enumerate_resonance(
             view(&m, &p),
-            ResonanceOptions::default().with_max_total_work(0)
+            ResonanceOptions {
+                max_total_work: 0,
+                ..ResonanceOptions::default()
+            }
         )
         .map_err(|error| (error.step(), error.kind())),
         Err((
@@ -181,8 +187,10 @@ fn all_flag_combinations_match_pinned_reference_counts() {
         for (mask, count) in counts.into_iter().enumerate() {
             let forms = enumerate_resonance(
                 view(&m, &p),
-                ResonanceOptions::default()
-                    .with_flags(ResonanceFlags::from_bits(mask as u8).unwrap()),
+                ResonanceOptions {
+                    flags: ResonanceFlags::from_bits(mask as u8).unwrap(),
+                    ..ResonanceOptions::default()
+                },
             )
             .unwrap();
             assert_eq!(forms.contributors().len(), count, "{smi}, flags {mask}");
@@ -435,9 +443,11 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     let (m, p) = molecule("CC(=O)[O-]");
     assert!(enumerate_resonance(
         view(&m, &p),
-        ResonanceOptions::default()
-            .with_max_structures(0)
-            .with_max_total_work(0)
+        ResonanceOptions {
+            max_structures: 0,
+            max_total_work: 0,
+            ..ResonanceOptions::default()
+        }
     )
     .unwrap()
     .contributors()
@@ -445,7 +455,10 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     for (cap, count, reached) in [(0, 0, true), (2, 2, true), (3, 2, false)] {
         let forms = enumerate_resonance(
             view(&m, &p),
-            ResonanceOptions::default().with_max_structures(cap),
+            ResonanceOptions {
+                max_structures: cap,
+                ..ResonanceOptions::default()
+            },
         )
         .unwrap();
         assert_eq!(forms.contributors().len(), count);
@@ -454,7 +467,10 @@ fn structure_caps_and_unknown_hydrogens_are_explicit() {
     assert!(matches!(
         enumerate_resonance(
             view(&m, &p),
-            ResonanceOptions::default().with_max_structures(1)
+            ResonanceOptions {
+                max_structures: 1,
+                ..ResonanceOptions::default()
+            }
         )
         .map_err(|error| (error.step(), error.kind())),
         Err((

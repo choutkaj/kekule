@@ -13,7 +13,6 @@ use super::codec_context;
 /// treat a frame whose timing does not fit the format, such as a frame read
 /// from XYZ or a stride of another trajectory.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum FrameTimingPolicy {
     /// A frame without the step and time its format needs fails to write,
     /// and so does a DCD frame off the header's step sequence.
@@ -109,10 +108,5 @@ pub(crate) fn writer_field_error(
 
 /// Adds `omissions` to `report`, summing counts of a kind it already has.
 pub(crate) fn record(report: &mut WriteReport, omissions: impl IntoIterator<Item = WriteOmission>) {
-    *report = report
-        .omissions()
-        .iter()
-        .copied()
-        .chain(omissions)
-        .collect();
+    *report = report.omissions.iter().copied().chain(omissions).collect();
 }

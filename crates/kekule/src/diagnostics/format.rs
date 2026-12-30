@@ -52,7 +52,6 @@ impl fmt::Display for SourceLocation {
 
 /// What kind of problem a parse or interpretation diagnostic reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum DiagnosticKind {
     /// Reading the input failed, or it is not valid UTF-8.
     Io,
@@ -101,7 +100,6 @@ impl fmt::Display for DiagnosticKind {
 
 /// The format a [`FormatError`] concerns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Format {
     /// SMILES and CXSMILES.
     Smiles,
@@ -144,7 +142,6 @@ impl fmt::Display for Format {
 
 /// The stage of format processing at which a [`FormatError`] occurred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum FormatStage {
     /// Reading text into a typed document, without assigning chemical meaning.
     Parse,
@@ -172,7 +169,6 @@ impl fmt::Display for FormatStage {
 /// that format's own detail instead, which [`FormatError::format_detail`]
 /// returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum FormatErrorDetail {
     /// A single-molecule accessor of a SMILES interpretation found `actual`
     /// connected components instead of one.
@@ -249,7 +245,6 @@ pub enum FormatErrorDetail {
 
 /// Geometry, structure set, or trajectory frame state named by
 /// [`FormatErrorDetail::UnrepresentableState`].
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GeometryField {
     /// A geometry's or frame's periodic cell.
@@ -313,7 +308,6 @@ impl fmt::Display for GeometryField {
 }
 
 /// Atom state named by a PDB or mmCIF writer error.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AtomField {
     /// The atom's isotope; PDB writes deuterium (`D`) and tritium (`T`)
@@ -361,7 +355,6 @@ impl fmt::Display for AtomField {
 
 /// Why a PDB or mmCIF writer cannot write a periodic cell as the structure's
 /// cell.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CellReason {
     /// The geometries have different cells; an entry or block has one cell.
@@ -684,7 +677,6 @@ impl std::error::Error for FormatError {
 
 /// How interpretation treats source content it does not support.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum UnsupportedContent {
     /// Fail with a [`DiagnosticKind::Unsupported`] error.
     #[default]

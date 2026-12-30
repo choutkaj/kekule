@@ -10,7 +10,7 @@
 //! inferred bond is single, except that a bond between a metal and a
 //! non-metal is dative, as for PDB `CONECT` records; bond orders, formal
 //! charges, radicals, and stereo are not assigned unless
-//! [`XyzInterpretOptions::with_bond_orders`] asks to perceive them. XYZ
+//! [`XyzInterpretOptions::bond_orders`] asks to perceive them. XYZ
 //! lists every atom, so every atom has a fixed implicit hydrogen count of
 //! zero and perception never adds hydrogens. Each connected component is one molecule, under a synthetic
 //! hierarchy of one `UNL` residue per molecule in chain `A`. The report
@@ -18,7 +18,7 @@
 //! the fallback radius, atoms too close to bond, and omitted content. The
 //! comment line is kept verbatim and not interpreted, and columns after the
 //! coordinates, such as extended XYZ properties, are rejected unless
-//! [`XyzInterpretOptions::with_extra_columns`] reports them as omitted.
+//! [`XyzInterpretOptions::extra_columns`] reports them as omitted.
 //!
 //! One frame becomes a [`Structure`](crate::structure::Structure); several
 //! frames of the same atoms become a
@@ -44,12 +44,12 @@
 //! let interpretation = document.interpret(Default::default())?;
 //! assert_eq!(interpretation.topology().molecule_count(), 1);
 //! let report = interpretation.report();
-//! assert_eq!(report.comment(), "water");
-//! assert_eq!(report.inferred_bonds().len(), 2);
+//! assert_eq!(report.comment, "water");
+//! assert_eq!(report.inferred_bonds.len(), 2);
 //! assert!(report
-//!     .inferred_bonds()
+//!     .inferred_bonds
 //!     .iter()
-//!     .all(|bond| bond.order() == BondOrder::Single));
+//!     .all(|bond| bond.order == BondOrder::Single));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

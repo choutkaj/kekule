@@ -228,7 +228,7 @@ fn common_ions_take_their_bundled_charges_without_a_charge_column() {
             .interpret(Default::default())
             .unwrap();
         assert!(!crate::support::has_issue(
-            interpretation.report().issues(),
+            &interpretation.report().issues,
             "is a metal atom with valence"
         ));
         let structure = interpretation.into_structure();

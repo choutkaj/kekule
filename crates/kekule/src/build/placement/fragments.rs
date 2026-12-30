@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 
 /// What a [`Fragment`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum FragmentKind {
     /// A ring or ring system.
     Ring,

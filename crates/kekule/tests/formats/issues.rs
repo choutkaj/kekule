@@ -41,9 +41,12 @@ _atom_site.pdbx_PDB_model_num
 fn rows_left_out_are_one_issue_each_naming_their_residues() {
     let result = mmcif::parse_str(ALTERNATES, Default::default())
         .unwrap()
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap();
-    let issues = result.report().issues();
+    let issues = &result.report().issues;
     let [residue] = result
         .topology()
         .residues()
@@ -77,8 +80,8 @@ fn smiles_issues_name_atoms_of_the_whole_record() {
         .interpret(Default::default())
         .unwrap();
     assert_eq!(interpretation.topology().molecule_count(), 2);
-    let [issue] = interpretation.report().issues() else {
-        panic!("one issue: {:?}", interpretation.report().issues());
+    let [issue] = interpretation.report().issues.as_slice() else {
+        panic!("one issue: {:?}", interpretation.report().issues);
     };
     assert_eq!(
         issue.message(),

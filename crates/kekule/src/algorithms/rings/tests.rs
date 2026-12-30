@@ -181,19 +181,28 @@ fn ring_limits_bound_compact_storage_after_deletions() {
     let previous = perception.clone();
     for (options, resource, observed, limit) in [
         (
-            RingPerceptionOptions::default().with_max_atoms(2),
+            RingPerceptionOptions {
+                max_atoms: 2,
+                ..RingPerceptionOptions::default()
+            },
             Resource::Atoms,
             3,
             2,
         ),
         (
-            RingPerceptionOptions::default().with_max_bonds(2),
+            RingPerceptionOptions {
+                max_bonds: 2,
+                ..RingPerceptionOptions::default()
+            },
             Resource::Bonds,
             3,
             2,
         ),
         (
-            RingPerceptionOptions::default().with_max_total_work(5),
+            RingPerceptionOptions {
+                max_total_work: 5,
+                ..RingPerceptionOptions::default()
+            },
             Resource::Work,
             6,
             5,
@@ -619,7 +628,10 @@ fn pruning_and_symmetrization_charge_comparison_work() {
             bonds: (index * 3..index * 3 + 3).map(BondIndex::new).collect(),
         })
         .collect::<Vec<_>>();
-    let options = RingPerceptionOptions::default().with_max_total_work(100);
+    let options = RingPerceptionOptions {
+        max_total_work: 100,
+        ..RingPerceptionOptions::default()
+    };
     let mut tracker = RingWorkTracker::new(options, 0, 0, None).unwrap();
     assert!(matches!(
         remove_extra_rings(rings.clone(), 60, &mut tracker).map_err(|error| error.kind()),
@@ -646,7 +658,10 @@ fn work_polls_cancellation_once_per_stride() {
     // Requested from the second poll on.
     let cancellation = Cancellation::new(move || counter.fetch_add(1, Ordering::Relaxed) + 1 >= 2);
     let mut tracker = RingWorkTracker::new(
-        RingPerceptionOptions::default().with_max_total_work(usize::MAX),
+        RingPerceptionOptions {
+            max_total_work: usize::MAX,
+            ..RingPerceptionOptions::default()
+        },
         0,
         0,
         Some(cancellation),
@@ -672,7 +687,10 @@ fn search_and_recovery_charge_setup_before_visiting_paths() {
     let mut active = ActiveRingGraph::new(&molecule);
     let tracker_with_budget = |max_total_work| {
         RingWorkTracker::new(
-            RingPerceptionOptions::default().with_max_total_work(max_total_work),
+            RingPerceptionOptions {
+                max_total_work,
+                ..RingPerceptionOptions::default()
+            },
             0,
             0,
             None,

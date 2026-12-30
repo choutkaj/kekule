@@ -16,8 +16,8 @@ let perception = kekule::perception::Perception::of(&topology)?;
 topology.add_hydrogens(&perception, Default::default())?;
 let model = NaglModel::ash()?;
 let assigned = model.assign_charges(topology.molecule(0).unwrap())?;
-assert!(matches!(assigned.source(), NaglSource::Lookup { .. }));
-assert_eq!(assigned.model(), model.identity());
+assert!(matches!(assigned.source, NaglSource::Lookup { .. }));
+assert_eq!(&assigned.model, model.identity());
 
 // Through Kekule's charge contract, each unique molecule is charged once.
 let checked = charges::assign(&model, topology)?;

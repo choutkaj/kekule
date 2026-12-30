@@ -15,7 +15,6 @@ const BOHR_TO_ANGSTROM: f64 = 0.529_177_210_903;
 /// caller that wants one scale completed by another composes the lookups
 /// explicitly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[non_exhaustive]
 pub enum VanDerWaalsRadiusSource {
     /// Free-atom radii reported by Charry and Tkatchenko, J. Chem. Theory
     /// Comput. 2024, DOI 10.1021/acs.jctc.4c00784, tabulated in bohr.

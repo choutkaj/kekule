@@ -17,7 +17,6 @@ use super::codec_context;
 /// frame it writes. A TRR frame may also hold no box at all, which reads as
 /// a frame without a cell under either policy.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum ZeroBoxPolicy {
     /// A box of zeros fails to read with
     /// [`TrajectoryIoErrorKind::UnsupportedVariant`], and the XTC writer

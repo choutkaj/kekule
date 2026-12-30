@@ -27,9 +27,13 @@ fn haemoglobin() -> mmcif::MmcifDocument {
 }
 
 fn dative_coordination() -> StructureInterpretOptions {
-    StructureInterpretOptions::default().with_connectivity(
-        ConnectivityOptions::default().with_coordination(CoordinationReading::DativeBonds),
-    )
+    StructureInterpretOptions {
+        connectivity: ConnectivityOptions {
+            coordination: CoordinationReading::DativeBonds,
+            ..ConnectivityOptions::default()
+        },
+        ..StructureInterpretOptions::default()
+    }
 }
 
 /// An atom by its asym, author residue number, component, and name, which
@@ -115,9 +119,9 @@ fn heme_coordination_reads_as_records_or_as_dative_bonds() {
     // The globins keep their backbone links and their sequences: a heme
     // is no monomer of the chain it joins.
     let links = |result: &StructureInterpretation| {
-        let mut links = (result.report().bonds().iter())
-            .filter(|bond| *bond.evidence() == BondEvidence::PolymerLink)
-            .map(|bond| bond.atoms().map(|atom| site_id(result, atom)))
+        let mut links = (result.report().bonds.iter())
+            .filter(|bond| bond.evidence == BondEvidence::PolymerLink)
+            .map(|bond| bond.atoms.map(|atom| site_id(result, atom)))
             .collect::<Vec<_>>();
         links.sort();
         links
@@ -138,7 +142,7 @@ fn heme_coordination_reads_as_records_or_as_dative_bonds() {
             .expect("written entry");
     assert_eq!(written.matches(" metalc ").count(), 4);
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::CoordinationBonds { bonds: 4 }]
     );
     let reread = mmcif::parse_str(&written, Default::default())

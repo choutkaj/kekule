@@ -12,149 +12,24 @@ use super::{dcd, trr, xtc, xyz, TrajectoryFormatHint, TrajectoryIoLimits};
 /// their format's options alone through [`From`], and use their format's
 /// options, the limits, and the source label; they ignore the format hint,
 /// [`Self::growing`], and [`Self::frame_index`].
-#[derive(Debug, Clone)]
-pub struct TrajectoryOpenOptions {
-    pub(super) format_hint: TrajectoryFormatHint,
-    pub(super) limits: TrajectoryIoLimits,
-    pub(super) source_label: Option<String>,
-    pub(super) xyz: xyz::XyzReadOptions,
-    pub(super) dcd: dcd::DcdReadOptions,
-    pub(super) trr: trr::TrrReadOptions,
-    pub(super) xtc: xtc::XtcReadOptions,
-    pub(super) growing: bool,
-    pub(super) frame_index: Option<CachedFrameIndex>,
-}
-
-/// The bytes of a frame index the host cached, shown by their length.
 #[derive(Clone)]
-pub(super) struct CachedFrameIndex(pub(super) Arc<[u8]>);
-
-impl fmt::Debug for CachedFrameIndex {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "CachedFrameIndex({} bytes)", self.0.len())
-    }
-}
-
-impl Default for TrajectoryOpenOptions {
-    fn default() -> Self {
-        Self {
-            format_hint: TrajectoryFormatHint::Auto,
-            limits: TrajectoryIoLimits::default(),
-            source_label: None,
-            xyz: xyz::XyzReadOptions::default(),
-            dcd: dcd::DcdReadOptions::default(),
-            trr: trr::TrrReadOptions::default(),
-            xtc: xtc::XtcReadOptions::default(),
-            growing: false,
-            frame_index: None,
-        }
-    }
-}
-
-impl From<xyz::XyzReadOptions> for TrajectoryOpenOptions {
-    fn from(options: xyz::XyzReadOptions) -> Self {
-        Self::default().with_xyz_options(options)
-    }
-}
-
-impl From<dcd::DcdReadOptions> for TrajectoryOpenOptions {
-    fn from(options: dcd::DcdReadOptions) -> Self {
-        Self::default().with_dcd_options(options)
-    }
-}
-
-impl From<trr::TrrReadOptions> for TrajectoryOpenOptions {
-    fn from(options: trr::TrrReadOptions) -> Self {
-        Self::default().with_trr_options(options)
-    }
-}
-
-impl From<xtc::XtcReadOptions> for TrajectoryOpenOptions {
-    fn from(options: xtc::XtcReadOptions) -> Self {
-        Self::default().with_xtc_options(options)
-    }
-}
-
-impl TrajectoryOpenOptions {
-    /// Sets [`Self::format_hint`].
-    #[must_use]
-    pub fn with_format_hint(mut self, format_hint: TrajectoryFormatHint) -> Self {
-        self.format_hint = format_hint;
-        self
-    }
-
-    /// Sets [`Self::limits`].
-    #[must_use]
-    pub fn with_limits(mut self, limits: TrajectoryIoLimits) -> Self {
-        self.limits = limits;
-        self
-    }
-
-    /// Sets [`Self::source_label`].
-    #[must_use]
-    pub fn with_source_label(mut self, source_label: impl Into<String>) -> Self {
-        self.source_label = Some(source_label.into());
-        self
-    }
-
-    /// Sets [`Self::xyz_options`].
-    #[must_use]
-    pub fn with_xyz_options(mut self, options: xyz::XyzReadOptions) -> Self {
-        self.xyz = options;
-        self
-    }
-
-    /// Sets [`Self::dcd_options`].
-    #[must_use]
-    pub fn with_dcd_options(mut self, options: dcd::DcdReadOptions) -> Self {
-        self.dcd = options;
-        self
-    }
-
-    /// Sets [`Self::trr_options`].
-    #[must_use]
-    pub fn with_trr_options(mut self, options: trr::TrrReadOptions) -> Self {
-        self.trr = options;
-        self
-    }
-
-    /// Sets [`Self::xtc_options`].
-    #[must_use]
-    pub fn with_xtc_options(mut self, options: xtc::XtcReadOptions) -> Self {
-        self.xtc = options;
-        self
-    }
-
-    /// Sets [`Self::growing`].
-    #[must_use]
-    pub const fn with_growing(mut self, growing: bool) -> Self {
-        self.growing = growing;
-        self
-    }
-
-    /// Sets [`Self::frame_index`] to the bytes of
-    /// [`TrajectoryFrameIndex::to_bytes`](super::TrajectoryFrameIndex::to_bytes).
-    #[must_use]
-    pub fn with_frame_index(mut self, index: impl Into<Arc<[u8]>>) -> Self {
-        self.frame_index = Some(CachedFrameIndex(index.into()));
-        self
-    }
-
-    /// The bytes of a frame index the host cached, from which
-    /// [`open_indexed_trajectory`](super::open_indexed_trajectory) opens the
-    /// file without scanning the frames it indexes. Unset by default: the
-    /// file is scanned.
-    ///
-    /// A frame index is a cache: bytes of another version, damaged bytes,
-    /// an index of another file or of bytes that changed since, and an
-    /// index that disagrees with these options, such as a DCD index built
-    /// under another time policy, are ignored, and the file is scanned.
-    /// Sequential readers and
-    /// [`read_structure_set`](super::read_structure_set) ignore it.
-    pub fn frame_index(&self) -> Option<&[u8]> {
-        self.frame_index.as_ref().map(|index| &*index.0)
-    }
-
+pub struct TrajectoryOpenOptions {
+    /// How the format is selected; [`TrajectoryFormatHint::Auto`] by default.
+    pub format_hint: TrajectoryFormatHint,
+    /// Limits applied before allocation, scanning, and seeking.
+    pub limits: TrajectoryIoLimits,
+    /// The name of the source in errors. Unset by default: path readers then
+    /// name the path, and codec readers the format's stream, such as
+    /// `xyz stream`.
+    pub source_label: Option<String>,
+    /// Options for the XYZ reader.
+    pub xyz_options: xyz::XyzReadOptions,
+    /// Options for the DCD reader.
+    pub dcd_options: dcd::DcdReadOptions,
+    /// Options for the TRR reader.
+    pub trr_options: trr::TrrReadOptions,
+    /// Options for the XTC reader.
+    pub xtc_options: xtc::XtcReadOptions,
     /// Whether the file may still be growing: a writer, such as a running
     /// simulation in another process, is appending frames to it. False by
     /// default.
@@ -175,47 +50,100 @@ impl TrajectoryOpenOptions {
     /// ignore it.
     ///
     /// [`TrajectoryIoErrorKind::Incomplete`]: crate::TrajectoryIoErrorKind::Incomplete
-    pub const fn growing(&self) -> bool {
-        self.growing
-    }
+    pub growing: bool,
+    /// The bytes of a frame index the host cached, as
+    /// [`TrajectoryFrameIndex::to_bytes`](super::TrajectoryFrameIndex::to_bytes)
+    /// gives them, from which
+    /// [`open_indexed_trajectory`](super::open_indexed_trajectory) opens the
+    /// file without scanning the frames it indexes. Unset by default: the
+    /// file is scanned.
+    ///
+    /// A frame index is a cache: bytes of another version, damaged bytes,
+    /// an index of another file or of bytes that changed since, and an
+    /// index that disagrees with these options, such as a DCD index built
+    /// under another time policy, are ignored, and the file is scanned.
+    /// Sequential readers and
+    /// [`read_structure_set`](super::read_structure_set) ignore it.
+    pub frame_index: Option<Arc<[u8]>>,
+}
 
-    /// How the format is selected; [`TrajectoryFormatHint::Auto`] by default.
-    pub const fn format_hint(&self) -> TrajectoryFormatHint {
-        self.format_hint
+/// Shows a cached frame index by its length.
+impl fmt::Debug for TrajectoryOpenOptions {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TrajectoryOpenOptions")
+            .field("format_hint", &self.format_hint)
+            .field("limits", &self.limits)
+            .field("source_label", &self.source_label)
+            .field("xyz_options", &self.xyz_options)
+            .field("dcd_options", &self.dcd_options)
+            .field("trr_options", &self.trr_options)
+            .field("xtc_options", &self.xtc_options)
+            .field("growing", &self.growing)
+            .field(
+                "frame_index",
+                &self
+                    .frame_index
+                    .as_ref()
+                    .map(|index| format!("{} bytes", index.len())),
+            )
+            .finish()
     }
+}
 
-    /// Limits applied before allocation, scanning, and seeking.
-    pub const fn limits(&self) -> &TrajectoryIoLimits {
-        &self.limits
+impl Default for TrajectoryOpenOptions {
+    fn default() -> Self {
+        Self {
+            format_hint: TrajectoryFormatHint::Auto,
+            limits: TrajectoryIoLimits::default(),
+            source_label: None,
+            xyz_options: xyz::XyzReadOptions::default(),
+            dcd_options: dcd::DcdReadOptions::default(),
+            trr_options: trr::TrrReadOptions::default(),
+            xtc_options: xtc::XtcReadOptions::default(),
+            growing: false,
+            frame_index: None,
+        }
     }
+}
 
-    /// The name of the source in errors. Unset by default: path readers then
-    /// name the path, and codec readers the format's stream, such as
-    /// `xyz stream`.
-    pub fn source_label(&self) -> Option<&str> {
-        self.source_label.as_deref()
+impl From<xyz::XyzReadOptions> for TrajectoryOpenOptions {
+    fn from(xyz_options: xyz::XyzReadOptions) -> Self {
+        Self {
+            xyz_options,
+            ..Self::default()
+        }
     }
+}
 
-    /// Options for the XYZ reader.
-    pub const fn xyz_options(&self) -> &xyz::XyzReadOptions {
-        &self.xyz
+impl From<dcd::DcdReadOptions> for TrajectoryOpenOptions {
+    fn from(dcd_options: dcd::DcdReadOptions) -> Self {
+        Self {
+            dcd_options,
+            ..Self::default()
+        }
     }
+}
 
-    /// Options for the DCD reader.
-    pub const fn dcd_options(&self) -> &dcd::DcdReadOptions {
-        &self.dcd
+impl From<trr::TrrReadOptions> for TrajectoryOpenOptions {
+    fn from(trr_options: trr::TrrReadOptions) -> Self {
+        Self {
+            trr_options,
+            ..Self::default()
+        }
     }
+}
 
-    /// Options for the TRR reader.
-    pub const fn trr_options(&self) -> &trr::TrrReadOptions {
-        &self.trr
+impl From<xtc::XtcReadOptions> for TrajectoryOpenOptions {
+    fn from(xtc_options: xtc::XtcReadOptions) -> Self {
+        Self {
+            xtc_options,
+            ..Self::default()
+        }
     }
+}
 
-    /// Options for the XTC reader.
-    pub const fn xtc_options(&self) -> &xtc::XtcReadOptions {
-        &self.xtc
-    }
-
+impl TrajectoryOpenOptions {
     /// The label of a path reader's errors about `path`.
     pub(super) fn path_label(&self, path: &Path) -> String {
         self.source_label

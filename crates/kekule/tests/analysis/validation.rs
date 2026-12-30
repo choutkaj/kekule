@@ -31,7 +31,10 @@ fn fixture(path: &str) -> Structure {
 }
 
 fn read(text: &str, pdb: bool) -> Structure {
-    let options = StructureInterpretOptions::default().with_model_selection(ModelSelection::First);
+    let options = StructureInterpretOptions {
+        model_selection: ModelSelection::First,
+        ..StructureInterpretOptions::default()
+    };
     let interpretation = if pdb {
         kekule::pdb::parse_str(text, Default::default())
             .unwrap()
@@ -51,7 +54,7 @@ fn issues(structure: &Structure, atoms: Option<&AtomSelection>) -> Vec<Validatio
         &ValidationOptions::default(),
     )
     .unwrap()
-    .issues()
+    .issues
     .to_vec()
 }
 
@@ -87,8 +90,8 @@ fn ideal_molecules_have_no_issues() {
         &ValidationOptions::default(),
     )
     .unwrap();
-    assert_eq!(report.atom_count(), 5);
-    assert!(report.issues().is_empty());
+    assert_eq!(report.atom_count, 5);
+    assert!(report.issues.is_empty());
 
     // Cyclopropane's 60° angles are its ring's, not a problem.
     let side = 1.51;
@@ -269,7 +272,7 @@ fn issues_touching_validated_atoms_are_reported() {
         &ValidationOptions::default(),
     )
     .unwrap();
-    assert_eq!(report.atom_count(), 6);
+    assert_eq!(report.atom_count, 6);
     assert_eq!(report.issues_of(ValidationIssueKind::Clash).len(), 4);
     assert_eq!(report.issues_of(ValidationIssueKind::BondLength).len(), 1);
     assert!(report.issues_of(ValidationIssueKind::Valence).is_empty());
@@ -354,8 +357,11 @@ fn chain_breaks_leave_polymers_quiet_and_collapsed_hydrogens_are_reported() {
 /// the atom's element and charge take. Asserts that no other issue is found
 /// that the default options do not find.
 fn open_valences(structure: &Structure) -> Vec<(String, String, usize, Vec<u8>)> {
-    let options = ValidationOptions::default().with_open_polymer_valences_reported(true);
-    assert!(options.open_polymer_valences_reported());
+    let options = ValidationOptions {
+        open_polymer_valences_reported: true,
+        ..ValidationOptions::default()
+    };
+    assert!(options.open_polymer_valences_reported);
     let report = validate(structure.as_structure_view(), None, &options).unwrap();
     let rest = |issues: &[ValidationIssue]| {
         issues
@@ -364,7 +370,7 @@ fn open_valences(structure: &Structure) -> Vec<(String, String, usize, Vec<u8>)>
             .cloned()
             .collect::<Vec<_>>()
     };
-    assert_eq!(rest(report.issues()), rest(&issues(structure, None)));
+    assert_eq!(rest(&report.issues), rest(&issues(structure, None)));
     report
         .issues_of(ValidationIssueKind::Valence)
         .iter()
@@ -433,42 +439,50 @@ fn open_polymer_valences_are_reported_on_request() {
 
 #[test]
 fn options_and_selections_are_checked() {
+    let methane = structure("C", &[[0.0, 0.0, 0.0]]);
+    let rejected = |options: ValidationOptions| {
+        validate(methane.as_structure_view(), None, &options).unwrap_err()
+    };
     assert_eq!(
-        ValidationOptions::default()
-            .with_clash_fraction(-0.1)
-            .unwrap_err(),
+        rejected(ValidationOptions {
+            clash_fraction: -0.1,
+            ..ValidationOptions::default()
+        }),
         ValidationError::InvalidOption(ValidationOption::ClashFraction)
     );
     assert_eq!(
-        ValidationOptions::default()
-            .with_bond_tolerance(f64::NAN)
-            .unwrap_err()
-            .to_string(),
+        rejected(ValidationOptions {
+            bond_tolerance: f64::NAN,
+            ..ValidationOptions::default()
+        })
+        .to_string(),
         "The bond length tolerance is negative or not finite."
     );
     assert_eq!(
-        ValidationOptions::default()
-            .with_angle_tolerance(Angle::from_degrees(200.0))
-            .unwrap_err()
-            .to_string(),
+        rejected(ValidationOptions {
+            angle_tolerance: Angle::from_degrees(200.0),
+            ..ValidationOptions::default()
+        })
+        .to_string(),
         "The angle tolerance is not an angle from 0 to 180 degrees."
     );
-    let options = ValidationOptions::default()
-        .with_metal_clash_fraction(0.5)
-        .unwrap()
-        .with_angle_tolerance(Angle::from_degrees(30.0))
-        .unwrap();
-    assert_eq!(options.metal_clash_fraction(), 0.5);
-    assert!((options.angle_tolerance().as_degrees() - 30.0).abs() < 1e-12);
+    let options = ValidationOptions {
+        metal_clash_fraction: 0.5,
+        angle_tolerance: Angle::from_degrees(30.0),
+        ..ValidationOptions::default()
+    };
+    assert_eq!(options.metal_clash_fraction, 0.5);
+    assert!((options.angle_tolerance.as_degrees() - 30.0).abs() < 1e-12);
 
     // A tighter bond tolerance reports a bond the default allows.
     let long = structure("CC", &[[0.0, 0.0, 0.0], [1.7, 0.0, 0.0]]);
     assert_eq!(issues(&long, None), []);
-    let strict = ValidationOptions::default()
-        .with_bond_tolerance(0.05)
-        .unwrap();
+    let strict = ValidationOptions {
+        bond_tolerance: 0.05,
+        ..ValidationOptions::default()
+    };
     let report = validate(long.as_structure_view(), None, &strict).unwrap();
-    assert_eq!(kinds(report.issues()), [ValidationIssueKind::BondLength]);
+    assert_eq!(kinds(&report.issues), [ValidationIssueKind::BondLength]);
 
     let other = structure("C", &[[0.0, 0.0, 0.0]]);
     let foreign = AtomSelection::all(other.shared_topology());
@@ -528,15 +542,16 @@ fn water_on_acetate(water: &str, at: f64) -> Structure {
 }
 
 fn with_allowance(angstroms: f64) -> ValidationOptions {
-    ValidationOptions::default()
-        .with_hydrogen_bond_allowance(Some(Length::from_angstrom(angstroms)))
-        .unwrap()
+    ValidationOptions {
+        hydrogen_bond_allowance: Some(Length::from_angstrom(angstroms)),
+        ..ValidationOptions::default()
+    }
 }
 
 fn clashes(structure: &Structure, options: &ValidationOptions) -> Vec<(Vec<usize>, f64, f64)> {
     validate(structure.as_structure_view(), None, options)
         .unwrap()
-        .issues()
+        .issues
         .iter()
         .map(|issue| match issue {
             ValidationIssue::Clash {
@@ -628,9 +643,10 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
     // each a polar hydrogen, nitrogen, or oxygen against a nitrogen or
     // oxygen, and keeps the other 96.
     let zinc_finger = fixture("pdb/1ZNF-model1.pdb");
-    let strict = ValidationOptions::default()
-        .with_clash_fraction(0.9)
-        .unwrap();
+    let strict = ValidationOptions {
+        clash_fraction: 0.9,
+        ..ValidationOptions::default()
+    };
     let pairs = |options: &ValidationOptions| {
         validate(zinc_finger.as_structure_view(), None, options)
             .unwrap()
@@ -640,12 +656,10 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
             .collect::<Vec<_>>()
     };
     let all = pairs(&strict);
-    let kept = pairs(
-        &strict
-            .clone()
-            .with_hydrogen_bond_allowance(Some(Length::from_angstrom(0.6)))
-            .unwrap(),
-    );
+    let kept = pairs(&ValidationOptions {
+        hydrogen_bond_allowance: Some(Length::from_angstrom(0.6)),
+        ..strict.clone()
+    });
     assert!(kept.iter().all(|pair| all.contains(pair)));
     let spared = all
         .iter()
@@ -683,24 +697,26 @@ fn the_hydrogen_bond_allowance_spares_only_donor_acceptor_pairs() {
 
 #[test]
 fn the_hydrogen_bond_allowance_is_checked() {
+    let methane = structure("C", &[[0.0, 0.0, 0.0]]);
+    let checked = |angstroms: f64| {
+        validate(
+            methane.as_structure_view(),
+            None,
+            &with_allowance(angstroms),
+        )
+    };
     assert_eq!(
-        ValidationOptions::default()
-            .with_hydrogen_bond_allowance(Some(Length::from_angstrom(-0.1)))
-            .unwrap_err(),
+        checked(-0.1).unwrap_err(),
         ValidationError::InvalidOption(ValidationOption::HydrogenBondAllowance)
     );
     assert_eq!(
-        ValidationOptions::default()
-            .with_hydrogen_bond_allowance(Some(Length::from_angstrom(f64::NAN)))
-            .unwrap_err()
-            .to_string(),
+        checked(f64::NAN).unwrap_err().to_string(),
         "The hydrogen-bond allowance is not a length of zero or more."
     );
-    assert!(ValidationOptions::default()
-        .with_hydrogen_bond_allowance(Some(Length::from_angstrom(f64::INFINITY)))
-        .is_err());
-    let options = with_allowance(0.6)
-        .with_hydrogen_bond_allowance(None)
-        .unwrap();
+    assert!(checked(f64::INFINITY).is_err());
+    let options = ValidationOptions {
+        hydrogen_bond_allowance: None,
+        ..with_allowance(0.6)
+    };
     assert_eq!(options, ValidationOptions::default());
 }

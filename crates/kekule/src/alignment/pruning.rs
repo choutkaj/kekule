@@ -13,8 +13,12 @@ use super::{
 /// pairs are left out.
 #[derive(Debug, Clone, Copy)]
 pub struct PruningOptions<'a> {
-    fit: AlignmentOptions<'a>,
-    cutoff: Length,
+    /// The weights, in the order of all pairs, and the periodic policy of
+    /// every fit and of the measurement over all pairs.
+    pub fit: AlignmentOptions<'a>,
+    /// The distance beyond which a fitted pair is left out; 2 Å by default.
+    /// It must be positive and finite.
+    pub cutoff: Length,
 }
 
 impl Default for PruningOptions<'_> {
@@ -27,70 +31,18 @@ impl Default for PruningOptions<'_> {
     }
 }
 
-impl<'a> PruningOptions<'a> {
-    /// The weights, in the order of all pairs, and the periodic policy of
-    /// every fit and of the measurement over all pairs.
-    pub const fn fit(&self) -> AlignmentOptions<'a> {
-        self.fit
-    }
-
-    /// Sets [`Self::fit`].
-    #[must_use]
-    pub const fn with_fit(mut self, fit: AlignmentOptions<'a>) -> Self {
-        self.fit = fit;
-        self
-    }
-
-    /// The distance beyond which a fitted pair is left out; 2 Å by default.
-    pub const fn cutoff(&self) -> Length {
-        self.cutoff
-    }
-
-    /// Sets [`Self::cutoff`].
-    ///
-    /// # Errors
-    ///
-    /// [`AlignmentError::InvalidPruningCutoff`] when `cutoff` is not
-    /// positive and finite.
-    pub fn with_cutoff(mut self, cutoff: Length) -> Result<Self, AlignmentError> {
-        if !(cutoff.is_finite() && cutoff > Length::ZERO) {
-            return Err(AlignmentError::InvalidPruningCutoff);
-        }
-        self.cutoff = cutoff;
-        Ok(self)
-    }
-}
-
 /// The result of [`fit_pruned`]: the fit over the kept pairs, which pairs it
 /// kept, and the RMSD over all pairs under it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrunedAlignment {
-    alignment: RigidAlignment,
-    kept: Vec<usize>,
-    pair_count: usize,
-    all_pairs_rmsd: Length,
-}
-
-impl PrunedAlignment {
     /// The final fit over the kept pairs.
-    pub const fn alignment(&self) -> &RigidAlignment {
-        &self.alignment
-    }
-
+    pub alignment: RigidAlignment,
     /// The positions of the kept pairs in pair order, ascending.
-    pub fn kept_pairs(&self) -> &[usize] {
-        &self.kept
-    }
-
+    pub kept_pairs: Vec<usize>,
     /// Number of pairs, kept or not.
-    pub const fn pair_count(&self) -> usize {
-        self.pair_count
-    }
-
+    pub pair_count: usize,
     /// The RMSD over all pairs under the final fit's transform.
-    pub const fn all_pairs_rmsd(&self) -> Length {
-        self.all_pairs_rmsd
-    }
+    pub all_pairs_rmsd: Length,
 }
 
 /// Fits `moving` onto `reference`, then leaves out the pairs that lie beyond
@@ -107,7 +59,9 @@ impl PrunedAlignment {
 ///
 /// # Errors
 ///
-/// Any error of [`fit`](super::fit), for all pairs or for the kept ones.
+/// [`AlignmentError::InvalidPruningCutoff`] when [`PruningOptions::cutoff`]
+/// is not positive and finite, and any error of [`fit`](super::fit), for all
+/// pairs or for the kept ones.
 ///
 /// # Examples
 ///
@@ -140,9 +94,9 @@ impl PrunedAlignment {
 ///     &pairs,
 ///     PruningOptions::default(),
 /// )?;
-/// assert_eq!(pruned.kept_pairs(), [0, 1, 2, 3]);
-/// assert!(pruned.alignment().rmsd().as_angstrom() < 1.0e-9);
-/// assert!((pruned.all_pairs_rmsd().as_angstrom() - 5.0 / 5.0_f64.sqrt()).abs() < 1.0e-9);
+/// assert_eq!(pruned.kept_pairs, [0, 1, 2, 3]);
+/// assert!(pruned.alignment.rmsd.as_angstrom() < 1.0e-9);
+/// assert!((pruned.all_pairs_rmsd.as_angstrom() - 5.0 / 5.0_f64.sqrt()).abs() < 1.0e-9);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn fit_pruned<'a>(
@@ -151,11 +105,14 @@ pub fn fit_pruned<'a>(
     atoms: impl Into<FitAtoms<'a>>,
     options: PruningOptions<'_>,
 ) -> Result<PrunedAlignment, AlignmentError> {
+    if !(options.cutoff.is_finite() && options.cutoff > Length::ZERO) {
+        return Err(AlignmentError::InvalidPruningCutoff);
+    }
     let atoms = atoms.into();
     let sets = atoms.pair_sets(moving, reference)?;
     let pair_count = atoms.pair_count();
-    let weights = NormalizedWeights::new(options.fit.weighting(), pair_count)?;
-    let policy = options.fit.periodic_policy();
+    let weights = NormalizedWeights::new(options.fit.weighting, pair_count)?;
+    let policy = options.fit.periodic_policy;
     let (moving, reference) = (Coordinates::from(moving), Coordinates::from(reference));
 
     // The first fit over all pairs, under the best permutation.
@@ -164,7 +121,7 @@ pub fn fit_pruned<'a>(
 
     let mut kept: Vec<usize> = (0..pairs.len()).collect();
     loop {
-        let transform = alignment.transform();
+        let transform = alignment.transform;
         // The kept pairs beyond the cutoff: distance and position in `kept`.
         let mut beyond: Vec<(f64, usize)> = kept
             .iter()
@@ -208,11 +165,11 @@ pub fn fit_pruned<'a>(
         pairs,
         weights,
         policy,
-        Some(alignment.transform()),
+        Some(alignment.transform),
     )?;
     Ok(PrunedAlignment {
         alignment,
-        kept,
+        kept_pairs: kept,
         pair_count,
         all_pairs_rmsd: Length::from_nm(all_pairs_rmsd),
     })

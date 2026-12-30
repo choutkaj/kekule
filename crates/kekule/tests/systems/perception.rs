@@ -637,8 +637,10 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
         ),
         Err(StereoError::TopologyMismatch(TopologyMismatch::Perception))
     ));
-    let rotatable =
-        kekule::descriptors::RotatableBondOptions::default().with_perception(&perception);
+    let rotatable = kekule::descriptors::RotatableBondOptions {
+        perception: Some(&perception),
+        ..Default::default()
+    };
     assert_eq!(
         kekule::descriptors::rotatable_bonds(&foreign, rotatable)
             .unwrap_err()
@@ -652,8 +654,7 @@ fn a_perception_rejects_a_same_size_topology_of_another_layout() {
         TopologyMismatch::Perception
     );
     assert_eq!(
-        kekule::interactions::InteractionFeatures::with_perception(foreign, &perception)
-            .unwrap_err(),
+        kekule::interactions::InteractionFeatures::new(foreign, Some(&perception)).unwrap_err(),
         TopologyMismatch::Perception
     );
 }
@@ -687,15 +688,21 @@ fn analyses_given_a_perception_equal_those_that_perceive_their_own() {
 
         for options in [RotatableBondOptions::STRICT, RotatableBondOptions::GENERAL] {
             assert_eq!(
-                rotatable_bonds(&topology, options.with_perception(&perception)).unwrap(),
+                rotatable_bonds(
+                    &topology,
+                    RotatableBondOptions {
+                        perception: Some(&perception),
+                        ..options
+                    }
+                )
+                .unwrap(),
                 rotatable_bonds(&topology, options).unwrap(),
                 "{smiles}"
             );
         }
 
-        let given =
-            InteractionFeatures::with_perception(Arc::clone(&topology), &perception).unwrap();
-        let own = InteractionFeatures::new(Arc::clone(&topology));
+        let given = InteractionFeatures::new(Arc::clone(&topology), Some(&perception)).unwrap();
+        let own = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
         let all = |features: &InteractionFeatures| {
             format!(
                 "{:?} {:?} {:?} {:?} {:?} {:?} {:?}",

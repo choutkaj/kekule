@@ -7,7 +7,6 @@ use super::{dcd, trr, xtc, xyz, FormatDetectionEvidence, ZeroBoxPolicy};
 
 /// Per-frame availability of one trajectory field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum FieldAvailability {
     /// Every frame carries the field.
     Required,
@@ -20,70 +19,43 @@ pub enum FieldAvailability {
 /// Field-presence contract reported by a selected codec.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrajectoryFieldAvailability {
-    pub(crate) positions: FieldAvailability,
-    pub(crate) cell: FieldAvailability,
-    pub(crate) velocities: FieldAvailability,
-    pub(crate) forces: FieldAvailability,
-    pub(crate) time: FieldAvailability,
-    pub(crate) step: FieldAvailability,
-    pub(crate) properties: FieldAvailability,
+    /// Availability of atom positions.
+    pub positions: FieldAvailability,
+    /// Availability of the periodic cell.
+    pub cell: FieldAvailability,
+    /// Availability of atom velocities.
+    pub velocities: FieldAvailability,
+    /// Availability of atom forces.
+    pub forces: FieldAvailability,
+    /// Availability of the frame time.
+    pub time: FieldAvailability,
+    /// Availability of the integration step.
+    pub step: FieldAvailability,
+    /// Availability of frame-level properties, such as the TRR lambda.
+    pub properties: FieldAvailability,
 }
 
 impl TrajectoryFieldAvailability {
-    /// Availability of atom positions.
-    pub const fn positions(&self) -> FieldAvailability {
-        self.positions
-    }
-
-    /// Availability of the periodic cell.
-    pub const fn cell(&self) -> FieldAvailability {
-        self.cell
-    }
-
-    /// Availability of atom velocities.
-    pub const fn velocities(&self) -> FieldAvailability {
-        self.velocities
-    }
-
-    /// Availability of atom forces.
-    pub const fn forces(&self) -> FieldAvailability {
-        self.forces
-    }
-
-    /// Availability of the frame time.
-    pub const fn time(&self) -> FieldAvailability {
-        self.time
-    }
-
-    /// Availability of the integration step.
-    pub const fn step(&self) -> FieldAvailability {
-        self.step
-    }
-
-    /// Availability of frame-level properties, such as the TRR lambda.
-    pub const fn properties(&self) -> FieldAvailability {
-        self.properties
-    }
-
     /// The frame state a writer of a format with these fields carries: every
     /// field some frame may carry.
     pub(crate) const fn carries(self) -> Carries {
         const fn carried(field: FieldAvailability) -> bool {
             !matches!(field, FieldAvailability::Absent)
         }
-        Carries::POSITIONS
-            .with_cell(carried(self.cell))
-            .with_time(carried(self.time))
-            .with_step(carried(self.step))
-            .with_velocities(carried(self.velocities))
-            .with_forces(carried(self.forces))
-            .with_properties(carried(self.properties))
+        Carries {
+            cell: carried(self.cell),
+            time: carried(self.time),
+            step: carried(self.step),
+            velocities: carried(self.velocities),
+            forces: carried(self.forces),
+            properties: carried(self.properties),
+            ..Carries::POSITIONS
+        }
     }
 }
 
 /// Scalar representation used by native coordinate payloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ScalarPrecision {
     /// Decimal text numbers.
     DecimalText,
@@ -97,7 +69,6 @@ pub enum ScalarPrecision {
 
 /// Scientific coordinate encoding reported by a codec.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum CoordinateEncoding {
     /// Coordinates are stored as plain scalars.
     Lossless {
@@ -115,7 +86,6 @@ pub enum CoordinateEncoding {
 
 /// Random-access behavior available from an opened reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum RandomAccessCapability {
     /// Frames are read in stream order only.
     SequentialOnly,
@@ -131,60 +101,28 @@ pub enum RandomAccessCapability {
 /// successfully read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FileTrajectoryMetadata {
-    format: TrajectoryFormat,
-    atom_count: usize,
-    declared_frame_count: Option<usize>,
-    indexed_frame_count: Option<usize>,
-    fields: TrajectoryFieldAvailability,
-    coordinate_encoding: CoordinateEncoding,
-    random_access: RandomAccessCapability,
-    variant: Option<String>,
+    /// The opened file's format.
+    pub format: TrajectoryFormat,
+    /// The atom count of every frame, equal to the topology's.
+    pub atom_count: usize,
+    /// The frame count the header declares, for formats with one (DCD);
+    /// `None` otherwise.
+    pub declared_frame_count: Option<usize>,
+    /// The verified frame count of an indexed reader; `None` for a
+    /// sequential reader.
+    pub indexed_frame_count: Option<usize>,
+    /// Which frame fields the file carries.
+    pub fields: TrajectoryFieldAvailability,
+    /// How coordinates are stored.
+    pub coordinate_encoding: CoordinateEncoding,
+    /// Whether the reader supports random frame access.
+    pub random_access: RandomAccessCapability,
+    /// A human-readable description of the format variant, such as DCD byte
+    /// order or XTC magic; diagnostic text, not a stable identifier.
+    pub variant: Option<String>,
 }
 
 impl FileTrajectoryMetadata {
-    /// The opened file's format.
-    pub const fn format(&self) -> TrajectoryFormat {
-        self.format
-    }
-
-    /// The atom count of every frame, equal to the topology's.
-    pub const fn atom_count(&self) -> usize {
-        self.atom_count
-    }
-
-    /// The frame count the header declares, for formats with one (DCD);
-    /// `None` otherwise.
-    pub const fn declared_frame_count(&self) -> Option<usize> {
-        self.declared_frame_count
-    }
-
-    /// The verified frame count of an indexed reader; `None` for a
-    /// sequential reader.
-    pub const fn indexed_frame_count(&self) -> Option<usize> {
-        self.indexed_frame_count
-    }
-
-    /// Which frame fields the file carries.
-    pub const fn fields(&self) -> TrajectoryFieldAvailability {
-        self.fields
-    }
-
-    /// How coordinates are stored.
-    pub const fn coordinate_encoding(&self) -> CoordinateEncoding {
-        self.coordinate_encoding
-    }
-
-    /// Whether the reader supports random frame access.
-    pub const fn random_access(&self) -> RandomAccessCapability {
-        self.random_access
-    }
-
-    /// A human-readable description of the format variant, such as DCD byte
-    /// order or XTC magic; diagnostic text, not a stable identifier.
-    pub fn variant(&self) -> Option<&str> {
-        self.variant.as_deref()
-    }
-
     pub(super) fn xyz(atom_count: usize, indexed_frame_count: Option<usize>) -> Self {
         Self {
             format: TrajectoryFormat::Xyz,
@@ -342,32 +280,17 @@ impl FileTrajectoryMetadata {
 /// Non-fatal facts recorded while opening a trajectory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrajectoryOpenReport {
-    pub(super) selected_format: TrajectoryFormat,
-    pub(super) detection_evidence: Vec<FormatDetectionEvidence>,
-    pub(super) notes: Vec<TrajectoryOpenNote>,
-}
-
-impl TrajectoryOpenReport {
     /// The format the reader was opened with.
-    pub const fn selected_format(&self) -> TrajectoryFormat {
-        self.selected_format
-    }
-
+    pub selected_format: TrajectoryFormat,
     /// Why the format was selected; see
     /// [`TrajectoryFormatDetection::evidence`](super::TrajectoryFormatDetection::evidence).
-    pub fn detection_evidence(&self) -> &[FormatDetectionEvidence] {
-        &self.detection_evidence
-    }
-
+    pub detection_evidence: Vec<FormatDetectionEvidence>,
     /// The format conventions applied and checks made while opening.
-    pub fn notes(&self) -> &[TrajectoryOpenNote] {
-        &self.notes
-    }
+    pub notes: Vec<TrajectoryOpenNote>,
 }
 
 /// A format convention applied or a check made while opening a trajectory.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum TrajectoryOpenNote {
     /// XYZ coordinates are read in the configured length unit.
     XyzLengthUnit,

@@ -11,7 +11,6 @@ use crate::topology::{AtomIndex, ChainIndex, ResidueIndex, Topology};
 ///
 /// Matching of source values is case-insensitive.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-#[non_exhaustive]
 pub enum EntityKind {
     /// `polymer`: a polypeptide or polynucleotide chain.
     Polymer,
@@ -49,7 +48,6 @@ impl fmt::Display for EntityKind {
 ///
 /// Matching of source values is case-insensitive.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum EntityPolymerType {
     /// `polypeptide(L)`.
     PolypeptideL,
@@ -85,7 +83,6 @@ impl EntityPolymerType {
 
 /// Whether the file states a part of a polymer entity or Kekule derives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum SequenceSource {
     /// The file states it.
     Stated,

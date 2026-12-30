@@ -9,7 +9,6 @@ use super::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
 /// Why a topology edit or its publication was rejected. A rejected edit
 /// changes nothing, and a rejected publication publishes nothing.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum TopologyEditError {
     /// The atom is deleted or does not exist.
     InvalidAtom(AtomIndex),

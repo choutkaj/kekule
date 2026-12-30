@@ -4,7 +4,6 @@ use std::fmt;
 
 /// The entities one table of a topology's properties has a row for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum PropertyDomain {
     /// Atoms.
     Atoms,

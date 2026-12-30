@@ -7,7 +7,6 @@ use super::{counted, Capitalized};
 
 /// A kind of numbered item that a shared error payload counts or indexes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum Countable {
     /// Atoms.
     Atom,
@@ -318,7 +317,6 @@ impl std::error::Error for CapacityExceeded {}
 ///
 /// Writes `The atom selection has a different topology layout.`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum TopologyMismatch {
     /// An atom selection.
     Selection,

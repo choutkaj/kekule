@@ -137,14 +137,14 @@ fn smiles_round_trips_keep_the_axis() {
     let (molecule, report) = read_smiles_with_report("C1=[C@]=CCCC1").unwrap();
     assert_eq!(molecule.stereo_elements().count(), 0);
     assert_eq!(
-        issue_messages(report.issues()),
+        issue_messages(&report.issues),
         [
             "The chirality mark on allene atom 2 is not read. The allene cannot have a \
           configuration."
         ]
     );
-    assert_eq!(report.issues()[0].severity(), Severity::Note);
-    assert_eq!(report.issues()[0].atoms(), [AtomIndex::new(1)]);
+    assert_eq!(report.issues[0].severity(), Severity::Note);
+    assert_eq!(report.issues[0].atoms(), [AtomIndex::new(1)]);
 }
 
 #[test]
@@ -200,7 +200,10 @@ fn molfiles(structure: &Structure) -> [String; 2] {
     .map(|version| {
         molfile::write(
             structure,
-            molfile::MolfileWriteOptions::default().with_version(version),
+            molfile::MolfileWriteOptions {
+                version,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .unwrap_or_else(|error| panic!("{version:?}: {error}"))
         .0

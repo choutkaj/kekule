@@ -401,9 +401,9 @@ fn kekule_models_record_their_names_and_options() {
         .all(|origin| origin.model().as_str() == "kekule.formal"));
     assert_eq!(FormalCharges.name().as_str(), "kekule.formal");
 
-    let options = GasteigerOptions::default().with_iterations(3);
+    let options = GasteigerOptions { iterations: 3 };
     let model = Gasteiger::new(options);
-    assert_eq!(model.options(), options);
+    assert_eq!(model.options, options);
     let gasteiger = charges::assign(&model, topology).unwrap();
     assert_eq!(gasteiger.origins().len(), 2);
     for origin in gasteiger.origins() {

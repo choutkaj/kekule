@@ -98,12 +98,12 @@ fn a_displaced_loop_is_left_out_and_nothing_else() {
     }
     let result = pruned(&moving, &reference, PruningOptions::default()).unwrap();
     let expected: Vec<usize> = (0..20).chain(26..40).collect();
-    assert_eq!(result.kept_pairs(), expected);
-    assert_eq!(result.pair_count(), 40);
-    assert_eq!(result.alignment().selected_atom_count(), 34);
-    assert!(angstroms(result.alignment().rmsd()) < 1.0e-9);
+    assert_eq!(result.kept_pairs, expected);
+    assert_eq!(result.pair_count, 40);
+    assert_eq!(result.alignment.selected_atom_count, 34);
+    assert!(angstroms(result.alignment.rmsd) < 1.0e-9);
     let expected_all = (6.0 * 36.0 / 40.0_f64).sqrt();
-    assert!((angstroms(result.all_pairs_rmsd()) - expected_all).abs() < 1.0e-9);
+    assert!((angstroms(result.all_pairs_rmsd) - expected_all).abs() < 1.0e-9);
 }
 
 #[test]
@@ -116,15 +116,15 @@ fn each_round_leaves_out_at_most_a_tenth() {
     reference[3].y += 100.0;
     let options = PruningOptions::default();
     let result = pruned(&moving, &reference, options).unwrap();
-    assert_eq!(result.kept_pairs(), [0, 1, 2, 4, 5, 6, 7, 8, 9]);
-    assert!(angstroms(result.alignment().rmsd()) < 1.0e-9);
+    assert_eq!(result.kept_pairs, [0, 1, 2, 4, 5, 6, 7, 8, 9]);
+    assert!(angstroms(result.alignment.rmsd) < 1.0e-9);
 
     // Fewer than ten pairs still leave out one per round.
     let moving = helix(5);
     let mut reference = moved(&moving);
     reference[0].z -= 4.0;
     let result = pruned(&moving, &reference, options).unwrap();
-    assert_eq!(result.kept_pairs(), [1, 2, 3, 4]);
+    assert_eq!(result.kept_pairs, [1, 2, 3, 4]);
 }
 
 #[test]
@@ -134,16 +134,16 @@ fn pruning_stops_before_fewer_than_three_pairs() {
     reference[1].x += 5.0;
     // Four pairs: the displaced one goes, three stay.
     let result = pruned(&moving, &reference, PruningOptions::default()).unwrap();
-    assert_eq!(result.kept_pairs(), [0, 2, 3]);
+    assert_eq!(result.kept_pairs, [0, 2, 3]);
 
     // Three pairs, one far off: leaving it out would keep two, so all three
     // stay although the fit leaves pairs beyond the cutoff.
     let mut reference = moved(&moving[..3]);
     reference[1].x += 20.0;
     let result = pruned(&moving[..3], &reference, PruningOptions::default()).unwrap();
-    assert_eq!(result.kept_pairs(), [0, 1, 2]);
-    assert!(angstroms(result.alignment().rmsd()) > 2.0);
-    let difference = angstroms(result.alignment().rmsd()) - angstroms(result.all_pairs_rmsd());
+    assert_eq!(result.kept_pairs, [0, 1, 2]);
+    assert!(angstroms(result.alignment.rmsd) > 2.0);
+    let difference = angstroms(result.alignment.rmsd) - angstroms(result.all_pairs_rmsd);
     assert!(difference.abs() < 1.0e-12, "{difference}");
 }
 
@@ -157,10 +157,15 @@ fn kept_pairs_are_fitted_with_their_weights() {
         point.z += 0.05 * (index % 3) as f64;
     }
     let weights: Vec<f64> = (0..12).map(|index| 1.0 + index as f64).collect();
-    let options = PruningOptions::default()
-        .with_fit(AlignmentOptions::default().with_weighting(Weighting::Explicit(&weights)));
+    let options = PruningOptions {
+        fit: AlignmentOptions {
+            weighting: Weighting::Explicit(&weights),
+            ..AlignmentOptions::default()
+        },
+        ..PruningOptions::default()
+    };
     let result = pruned(&moving, &reference, options).unwrap();
-    let kept = result.kept_pairs().to_vec();
+    let kept = result.kept_pairs.to_vec();
     assert!(!kept.contains(&5));
     assert_eq!(kept.len(), 11);
 
@@ -184,14 +189,17 @@ fn kept_pairs_are_fitted_with_their_weights() {
         structure(&topology, &moving).as_structure_view(),
         structure(&topology, &reference).as_structure_view(),
         &pairs,
-        AlignmentOptions::default().with_weighting(Weighting::Explicit(&kept_weights)),
+        AlignmentOptions {
+            weighting: Weighting::Explicit(&kept_weights),
+            ..AlignmentOptions::default()
+        },
     )
     .unwrap();
-    let difference = (angstroms(direct.rmsd()) - angstroms(result.alignment().rmsd())).abs();
+    let difference = (angstroms(direct.rmsd) - angstroms(result.alignment.rmsd)).abs();
     assert!(difference < 1.0e-12, "{difference}");
     let probe = Point3::new(1.0, 2.0, 3.0);
-    let distance = (direct.transform().transform_point(probe)
-        - result.alignment().transform().transform_point(probe))
+    let distance = (direct.transform.transform_point(probe)
+        - result.alignment.transform.transform_point(probe))
     .norm();
     assert!(distance < 1.0e-12, "{distance}");
 
@@ -199,9 +207,13 @@ fn kept_pairs_are_fitted_with_their_weights() {
     let error = pruned(
         &moving,
         &reference,
-        PruningOptions::default().with_fit(
-            AlignmentOptions::default().with_weighting(Weighting::Explicit(&weights[..11])),
-        ),
+        PruningOptions {
+            fit: AlignmentOptions {
+                weighting: Weighting::Explicit(&weights[..11]),
+                ..AlignmentOptions::default()
+            },
+            ..PruningOptions::default()
+        },
     )
     .unwrap_err();
     assert!(matches!(error, AlignmentError::WeightCountMismatch(_)));
@@ -210,15 +222,24 @@ fn kept_pairs_are_fitted_with_their_weights() {
 #[test]
 fn the_cutoff_is_a_positive_length() {
     let options = PruningOptions::default();
-    assert!((angstroms(options.cutoff()) - 2.0).abs() < 1.0e-12);
-    let options = options.with_cutoff(Length::from_angstrom(3.5)).unwrap();
-    assert!((angstroms(options.cutoff()) - 3.5).abs() < 1.0e-12);
+    assert!((angstroms(options.cutoff) - 2.0).abs() < 1.0e-12);
+    let options = PruningOptions {
+        cutoff: Length::from_angstrom(3.5),
+        ..options
+    };
+    assert!((angstroms(options.cutoff) - 3.5).abs() < 1.0e-12);
+    let points = helix(4);
+    assert!(pruned(&points, &moved(&points), options).is_ok());
     for cutoff in [
         Length::from_angstrom(0.0),
         Length::from_angstrom(-1.0),
         Length::from_angstrom(f64::NAN),
     ] {
-        let error = PruningOptions::default().with_cutoff(cutoff).unwrap_err();
+        let options = PruningOptions {
+            cutoff,
+            ..PruningOptions::default()
+        };
+        let error = pruned(&points, &moved(&points), options).unwrap_err();
         assert_eq!(error, AlignmentError::InvalidPruningCutoff);
         assert_eq!(
             error.to_string(),

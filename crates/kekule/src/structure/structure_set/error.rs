@@ -9,7 +9,6 @@ use crate::topology::TopologyEditError;
 
 /// Failure of a [`super::StructureSet`] operation.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum StructureSetError {
     /// A constructor received no structures.
     EmptySource,

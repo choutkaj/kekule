@@ -17,7 +17,6 @@ use record::MolfileRecord;
 
 /// Connection-table version a Molfile or SDF writer emits.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MolfileWriteVersion {
     /// V2000 when it can represent the content, otherwise V3000. Only a
     /// [`DiagnosticKind::Unsupported`] failure promotes; any other failure is
@@ -35,70 +34,23 @@ pub enum MolfileWriteVersion {
 /// carry.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MolfileWriteOptions {
-    version: MolfileWriteVersion,
-    cell: UnrepresentablePolicy,
-    geometry_metadata: UnrepresentablePolicy,
-    properties: UnrepresentablePolicy,
-}
-
-impl MolfileWriteOptions {
     /// Connection-table version to emit.
-    pub const fn version(&self) -> MolfileWriteVersion {
-        self.version
-    }
-
-    /// Sets [`Self::version`].
-    #[must_use]
-    pub const fn with_version(mut self, version: MolfileWriteVersion) -> Self {
-        self.version = version;
-        self
-    }
-
+    pub version: MolfileWriteVersion,
     /// A structure's periodic cell, which a Molfile cannot carry; by default a
     /// structure with a cell fails to write.
-    pub const fn cell(&self) -> UnrepresentablePolicy {
-        self.cell
-    }
-
-    /// Sets [`Self::cell`].
-    #[must_use]
-    pub const fn with_cell(mut self, cell: UnrepresentablePolicy) -> Self {
-        self.cell = cell;
-        self
-    }
-
+    pub cell: UnrepresentablePolicy,
     /// The state that a Molfile cannot carry: a geometry's place in its set's
     /// order (a frame's time and MD step among them), and the velocities,
     /// forces, occupancies, and B factors of a geometry or structure. By
     /// default writing a structure with any of them fails.
-    pub const fn geometry_metadata(&self) -> UnrepresentablePolicy {
-        self.geometry_metadata
-    }
-
-    /// Sets [`Self::geometry_metadata`].
-    #[must_use]
-    pub const fn with_geometry_metadata(
-        mut self,
-        geometry_metadata: UnrepresentablePolicy,
-    ) -> Self {
-        self.geometry_metadata = geometry_metadata;
-        self
-    }
-
+    pub geometry_metadata: UnrepresentablePolicy,
     /// A structure's per-atom and own properties and the properties and
     /// columns of a geometry's set, which a Molfile cannot carry; by default
     /// a structure with any fails to write.
-    pub const fn properties(&self) -> UnrepresentablePolicy {
-        self.properties
-    }
+    pub properties: UnrepresentablePolicy,
+}
 
-    /// Sets [`Self::properties`].
-    #[must_use]
-    pub const fn with_properties(mut self, properties: UnrepresentablePolicy) -> Self {
-        self.properties = properties;
-        self
-    }
-
+impl MolfileWriteOptions {
     /// The policies of a record whose format carries `carries`.
     pub(in crate::io) const fn state_policies(&self, carries: Carries) -> StatePolicies {
         StatePolicies {
@@ -123,14 +75,18 @@ impl MolfileWriteOptions {
 /// ```
 /// use kekule::molfile::{self, MolfileSource};
 /// let ethanol = kekule::smiles::to_topology("CCO")?;
-/// let (text, _) = molfile::write(MolfileSource::topology(&ethanol).with_title("ethanol"), Default::default())?;
+/// let mut source = MolfileSource::topology(&ethanol);
+/// source.title = "ethanol";
+/// let (text, _) = molfile::write(source, Default::default())?;
 /// assert_eq!(molfile::parse_str(&text, Default::default())?.title(), "ethanol");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone, Copy)]
 pub struct MolfileSource<'a> {
     content: MolfileContent<'a>,
-    title: &'a str,
+    /// The text written on the first header line; empty by default. Writing
+    /// fails for a title spanning lines.
+    pub title: &'a str,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -155,14 +111,6 @@ impl<'a> MolfileSource<'a> {
             content: MolfileContent::Structure(structure.as_structure_view()),
             title: "",
         }
-    }
-
-    /// Writes `title` on the first header line; empty by default. Writing
-    /// fails for a title spanning lines.
-    #[must_use]
-    pub const fn with_title(mut self, title: &'a str) -> Self {
-        self.title = title;
-        self
     }
 }
 

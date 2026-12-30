@@ -1,6 +1,5 @@
 /// Stable identity for a trajectory file format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum TrajectoryFormat {
     /// Multi-frame extended XYZ text.
     Xyz,

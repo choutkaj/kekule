@@ -8,7 +8,6 @@ use crate::failure::Capitalized;
 
 /// One atom's invalid valence state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ValenceViolation {
     /// In strict mode, an unbonded hydrogen with inferred hydrogens has a
     /// formal charge other than -1, 0 or +1.

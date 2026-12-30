@@ -32,7 +32,7 @@ fn run(source: &str, options: &StandardizationOptions) -> Standardization {
 }
 
 fn written(result: &Standardization) -> String {
-    let mut parts = (result.topology().molecules())
+    let mut parts = (result.topology.molecules())
         .map(|part| canonical(&part.to_topology().0))
         .collect::<Vec<_>>();
     parts.sort();
@@ -40,7 +40,10 @@ fn written(result: &Standardization) -> String {
 }
 
 fn only(step: StandardizationStep) -> StandardizationOptions {
-    StandardizationOptions::default().with_steps([step])
+    StandardizationOptions {
+        steps: vec![step],
+        ..StandardizationOptions::default()
+    }
 }
 
 fn expect(source: &str, options: &StandardizationOptions, expected: &str) {
@@ -79,7 +82,7 @@ fn functional_groups_are_written_one_way() {
     ] {
         let result = run(source, &normalize);
         assert_eq!(written(&result), text(expected), "{source}");
-        let rules = (result.changes().iter())
+        let rules = (result.changes.iter())
             .map(|change| match change {
                 StandardizationChange::Normalized { rule, .. } => *rule,
                 other => panic!("{source}: {other:?}"),
@@ -96,7 +99,7 @@ fn functional_groups_are_written_one_way() {
 #[test]
 fn a_change_names_the_input_atoms_it_touched() {
     let result = run("O.CC(C)CN(=O)=O", &only(StandardizationStep::Normalize));
-    let [StandardizationChange::Normalized { atoms, .. }] = result.changes() else {
+    let [StandardizationChange::Normalized { atoms, .. }] = result.changes.as_slice() else {
         panic!("one rule applies");
     };
     // The water is atom 0, so the nitro group's atoms are 5, 6 and 7.
@@ -109,16 +112,16 @@ fn a_change_names_the_input_atoms_it_touched() {
 fn a_standard_record_comes_back_unchanged() {
     let input = smiles::to_topology("CC(=O)Nc1ccc(O)cc1").unwrap();
     let result = standardize(&input, &StandardizationOptions::default()).unwrap();
-    assert!(result.changes().is_empty());
-    assert_eq!(result.topology(), &input);
-    assert!(result.topology().shares_layout(&input));
+    assert!(result.changes.is_empty());
+    assert_eq!(&result.topology, &input);
+    assert!(result.topology.shares_layout(&input));
 }
 
 #[test]
 fn sulfoxide_stereo_survives_normalization() {
     let result = run("CC[S@](C)=O", &only(StandardizationStep::Normalize));
-    assert_eq!(result.changes().len(), 1);
-    assert_eq!(result.topology().stereo_elements().count(), 1);
+    assert_eq!(result.changes.len(), 1);
+    assert_eq!(result.topology.stereo_elements().count(), 1);
 }
 
 #[test]
@@ -139,7 +142,7 @@ fn protons_leave_the_strongest_acids() {
         from_group,
         to,
         to_group,
-    }] = result.changes()
+    }] = result.changes.as_slice()
     else {
         panic!("one proton moves");
     };
@@ -189,7 +192,10 @@ fn charges_that_hydrogens_can_remove_are_removed() {
     // So does one carboxylate beside two such cations.
     let excess = "C[N+](C)(C)CC[N+](C)(C)CC(=O)[O-]";
     expect(excess, &neutralize, excess);
-    let all = neutralize.clone().with_neutralize_all(true);
+    let all = StandardizationOptions {
+        neutralize_all: true,
+        ..neutralize.clone()
+    };
     expect("C[N+](C)(C)CC(=O)[O-]", &all, "C[N+](C)(C)CC(=O)O");
     // Hydrides move unless only protons may.
     expect("[BH4-]", &neutralize, "B");
@@ -197,7 +203,10 @@ fn charges_that_hydrogens_can_remove_are_removed() {
     // A cation without a hydrogen, such as a triarylmethyl dye, stays.
     expect("C[C+](C)C", &neutralize, "C[C+](C)C");
     expect("C[C+](C)C", &all, "C[C+](C)C");
-    let protons = neutralize.with_protonation_only(true);
+    let protons = StandardizationOptions {
+        protonation_only: true,
+        ..neutralize
+    };
     expect("[BH4-]", &protons, "[BH4-]");
     expect("C[CH+]C", &protons, "C[CH+]C");
 }
@@ -209,12 +218,12 @@ fn salts_solvents_and_smaller_components_are_removed() {
     assert_eq!(written(&result), text("CCCCCCN"));
     // The kept molecule's atoms are the first input molecule's.
     let input = smiles::to_topology("CCCCCCN.Cl.O.c1ccncc1").unwrap();
-    assert!(result.source_atoms().iter().all(|atom| input
+    assert!(result.source_atoms.iter().all(|atom| input
         .molecule_of(atom.unwrap())
         .unwrap()
         .index()
         == 0));
-    let names = (result.changes().iter())
+    let names = (result.changes.iter())
         .map(|change| match change {
             StandardizationChange::Removed { molecule, name } => (*molecule, name.unwrap()),
             other => panic!("{other:?}"),
@@ -231,7 +240,7 @@ fn salts_solvents_and_smaller_components_are_removed() {
     expect("CCO.CCCN", &largest, "CCCN");
     let result = run("CCO.CCCN", &largest);
     assert!(matches!(
-        result.changes(),
+        result.changes.as_slice(),
         [StandardizationChange::Removed {
             molecule: 0,
             name: None
@@ -239,7 +248,10 @@ fn salts_solvents_and_smaller_components_are_removed() {
     ));
     expect("CC.O=[Pb]=O", &largest, "CC");
     expect("OS(=O)(=O)O.CC", &largest, "CC");
-    let organic = largest.with_prefer_organic(true);
+    let organic = StandardizationOptions {
+        prefer_organic: true,
+        ..largest
+    };
     expect("[Na+].F[P-](F)(F)(F)(F)F.C", &organic, "C");
 }
 
@@ -272,18 +284,18 @@ fn dimethyl_sulfoxide_is_a_solvent_in_either_form() {
 fn hydrogen_atoms_are_added_and_removed_as_atoms() {
     let neutralize = only(StandardizationStep::Neutralize);
     let result = run("[H]C([H])([H])[N+]([H])([H])[H]", &neutralize);
-    assert_eq!(result.topology().molecule_count(), 1);
-    assert_eq!(result.topology().atom_count(), 7);
-    assert_eq!(result.source_atoms().iter().flatten().count(), 7);
+    assert_eq!(result.topology.molecule_count(), 1);
+    assert_eq!(result.topology.atom_count(), 7);
+    assert_eq!(result.source_atoms.iter().flatten().count(), 7);
     // The highest numbered hydrogen went.
-    assert!(!result.source_atoms().contains(&Some(AtomIndex::new(7))));
+    assert!(!result.source_atoms.contains(&Some(AtomIndex::new(7))));
 
     let result = run("[H]C([H])([H])[O-]", &neutralize);
-    assert_eq!(result.topology().molecule_count(), 1);
-    assert_eq!(result.topology().atom_count(), 6);
+    assert_eq!(result.topology.molecule_count(), 1);
+    assert_eq!(result.topology.atom_count(), 6);
     assert_eq!(
         result
-            .source_atoms()
+            .source_atoms
             .iter()
             .filter(|atom| atom.is_none())
             .count(),

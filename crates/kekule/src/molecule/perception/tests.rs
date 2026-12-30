@@ -482,7 +482,7 @@ fn interpretation_canonicalizes_source_stereo_before_perception() {
         .expect("SMILES interprets");
     let (molecule, report) = interpretation.into_parts();
 
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     assert!(molecule
         .bonds()
         .all(|(_, bond)| matches!(bond.order, BondOrder::Single | BondOrder::Double)));

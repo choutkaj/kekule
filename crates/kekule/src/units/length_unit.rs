@@ -7,7 +7,6 @@ use super::scalar::{Length, ANGSTROM, BOHR, METER, NANOMETER};
 /// The length unit a coordinate file writes its coordinates in, such as the
 /// ångström of XYZ files. Kekule converts them to and from nm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum LengthUnit {
     /// The ångström, `1e-10 m`.
     Angstrom,

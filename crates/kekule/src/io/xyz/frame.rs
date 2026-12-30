@@ -8,7 +8,6 @@ use std::fmt;
 /// it by its error's location, a trajectory reader by the atom line within
 /// the frame, which [`Self::at`] adds.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum XyzFault {
     /// The atom-count line does not hold one whole number.
     CountLine,
@@ -155,7 +154,6 @@ pub type FrameLine = usize;
 /// Why lines are not an XYZ frame. A reader that keeps no position of its
 /// own words it with [`Self::fault`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum FrameError {
     /// The atom-count line does not hold one whole number.
     CountLine,
@@ -191,7 +189,6 @@ pub enum FrameError {
 
 /// Why a line is no atom line.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AtomLineFault {
     /// The line lacks an element or one of three coordinates.
     MissingField,

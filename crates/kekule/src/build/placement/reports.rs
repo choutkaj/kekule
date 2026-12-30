@@ -13,7 +13,6 @@ use super::Placement;
 
 /// Where [`Placement::attach_atom`] puts the new atom.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum AttachmentSite {
     /// In place of this explicit hydrogen of the parent, which is deleted;
     /// the new atom lies along the parent–hydrogen direction.
@@ -26,143 +25,74 @@ pub enum AttachmentSite {
 /// The atom [`Placement::attach_atom`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedAtom {
-    pub(crate) atom: AtomIndex,
-    pub(crate) bond: BondIndex,
-    pub(crate) replaced: Vec<AtomIndex>,
-}
-
-impl AttachedAtom {
     /// The new atom.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
+    pub atom: AtomIndex,
     /// The new bond to the parent.
-    pub const fn bond(&self) -> BondIndex {
-        self.bond
-    }
+    pub bond: BondIndex,
     /// The explicit hydrogens of the parent deleted for it, which no longer
     /// name draft atoms: under [`AttachmentSite::Hydrogen`] that hydrogen
     /// first, then those a multiple bond takes.
-    pub fn replaced_hydrogens(&self) -> &[AtomIndex] {
-        &self.replaced
-    }
+    pub replaced_hydrogens: Vec<AtomIndex>,
 }
 
 /// The atoms [`Placement::attach_fragment`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachedFragment {
-    pub(crate) atoms: Vec<(AtomIndex, AtomIndex)>,
-    pub(crate) attachment: AtomIndex,
-    pub(crate) bond: BondIndex,
-    pub(crate) replaced: Vec<AtomIndex>,
-}
-
-impl AttachedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order; the leaving atom and its branch are absent.
-    pub fn atoms(&self) -> &[(AtomIndex, AtomIndex)] {
-        &self.atoms
-    }
+    pub atoms: Vec<(AtomIndex, AtomIndex)>,
     /// The new atom bonded to the parent.
-    pub const fn attachment(&self) -> AtomIndex {
-        self.attachment
-    }
+    pub attachment: AtomIndex,
     /// The new bond to the parent.
-    pub const fn bond(&self) -> BondIndex {
-        self.bond
-    }
+    pub bond: BondIndex,
     /// The explicit hydrogens of the parent deleted for it, which no longer
     /// name draft atoms: under [`AttachmentSite::Hydrogen`] that hydrogen
     /// first, then those a multiple bond takes.
-    pub fn replaced_hydrogens(&self) -> &[AtomIndex] {
-        &self.replaced
-    }
+    pub replaced_hydrogens: Vec<AtomIndex>,
 }
 
 /// The atoms [`Placement::fuse_fragment`] added and removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FusedFragment {
-    pub(crate) atoms: Vec<(AtomIndex, AtomIndex)>,
-    pub(crate) fused: [(AtomIndex, AtomIndex); 2],
-    pub(crate) bond: BondIndex,
-    pub(crate) removed: Vec<AtomIndex>,
-}
-
-impl FusedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order; the fragment's two fused atoms and their hydrogens
     /// are absent.
-    pub fn atoms(&self) -> &[(AtomIndex, AtomIndex)] {
-        &self.atoms
-    }
+    pub atoms: Vec<(AtomIndex, AtomIndex)>,
     /// The fragment's fusion-bond atoms with the target atoms they merged
     /// into.
-    pub const fn fused_atoms(&self) -> [(AtomIndex, AtomIndex); 2] {
-        self.fused
-    }
+    pub fused_atoms: [(AtomIndex, AtomIndex); 2],
     /// The target bond, now shared by the two rings.
-    pub const fn bond(&self) -> BondIndex {
-        self.bond
-    }
+    pub bond: BondIndex,
     /// The explicit hydrogens of the target atoms that were deleted, which
     /// no longer name draft atoms.
-    pub fn removed_hydrogens(&self) -> &[AtomIndex] {
-        &self.removed
-    }
+    pub removed_hydrogens: Vec<AtomIndex>,
 }
 
 /// The atoms [`Placement::place_fragment`] added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlacedFragment {
-    pub(crate) atoms: Vec<(AtomIndex, AtomIndex)>,
-}
-
-impl PlacedFragment {
     /// The new atoms with the fragment molecule's atoms they copy, in
     /// molecule order.
-    pub fn atoms(&self) -> &[(AtomIndex, AtomIndex)] {
-        &self.atoms
-    }
+    pub atoms: Vec<(AtomIndex, AtomIndex)>,
 }
 
 /// What [`Placement::settle_atoms`] did to one atom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettledAtom {
-    pub(crate) atom: AtomIndex,
-    pub(crate) added: Vec<AtomIndex>,
-    pub(crate) removed: Vec<AtomIndex>,
-    pub(crate) moved: Vec<AtomIndex>,
-    pub(crate) turned: Vec<AtomIndex>,
-    pub(crate) angle_in_ring: bool,
-}
-
-impl SettledAtom {
     /// The settled atom.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
+    pub atom: AtomIndex,
     /// Its new hydrogens.
-    pub fn added_hydrogens(&self) -> &[AtomIndex] {
-        &self.added
-    }
+    pub added_hydrogens: Vec<AtomIndex>,
     /// Its deleted hydrogens, which no longer name draft atoms.
-    pub fn removed_hydrogens(&self) -> &[AtomIndex] {
-        &self.removed
-    }
+    pub removed_hydrogens: Vec<AtomIndex>,
     /// Its kept hydrogens that moved to ideal positions.
-    pub fn moved_hydrogens(&self) -> &[AtomIndex] {
-        &self.moved
-    }
+    pub moved_hydrogens: Vec<AtomIndex>,
     /// The atoms of the sides that turned about the atom to give its
     /// neighbors the angles of its shape; empty when none turned.
-    pub fn turned_atoms(&self) -> &[AtomIndex] {
-        &self.turned
-    }
+    pub turned_atoms: Vec<AtomIndex>,
     /// Whether an angle between the atom's neighbors is off its shape's but
     /// they lie in a ring with the atom, so they did not turn.
-    pub const fn angle_in_ring(&self) -> bool {
-        self.angle_in_ring
-    }
+    pub angle_in_ring: bool,
 }
 
 /// What [`Placement::settle_atoms`] did: one entry per distinct atom
@@ -170,66 +100,50 @@ impl SettledAtom {
 /// atom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettledAtomsReport {
-    pub(crate) atoms: Vec<SettledAtom>,
+    /// Per-atom outcomes.
+    pub atoms: Vec<SettledAtom>,
 }
 
 impl SettledAtomsReport {
-    /// Per-atom outcomes.
-    pub fn atoms(&self) -> &[SettledAtom] {
-        &self.atoms
-    }
     /// The number of hydrogens added.
     pub fn added_count(&self) -> usize {
-        self.atoms.iter().map(|atom| atom.added.len()).sum()
+        self.atoms
+            .iter()
+            .map(|atom| atom.added_hydrogens.len())
+            .sum()
     }
     /// The number of hydrogens deleted.
     pub fn removed_count(&self) -> usize {
-        self.atoms.iter().map(|atom| atom.removed.len()).sum()
+        self.atoms
+            .iter()
+            .map(|atom| atom.removed_hydrogens.len())
+            .sum()
     }
 }
 
 /// What [`Placement::settle_bonds`] did to one bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettledBond {
-    pub(crate) bond: BondIndex,
-    pub(crate) moved: Vec<AtomIndex>,
-    pub(crate) in_ring: bool,
-}
-
-impl SettledBond {
     /// The settled bond.
-    pub const fn bond(&self) -> BondIndex {
-        self.bond
-    }
+    pub bond: BondIndex,
     /// The atoms of the side that moved along the bond to give it its ideal
     /// length; empty when none moved.
-    pub fn moved_atoms(&self) -> &[AtomIndex] {
-        &self.moved
-    }
+    pub moved_atoms: Vec<AtomIndex>,
     /// Whether the bond's length is off its ideal one but the bond lies in a
     /// ring, so no side moved.
-    pub const fn in_ring(&self) -> bool {
-        self.in_ring
-    }
+    pub in_ring: bool,
 }
 
 /// What [`Placement::settle_bonds`] did: one entry per distinct bond
 /// asked for, in request order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettledBondsReport {
-    pub(crate) bonds: Vec<SettledBond>,
-}
-
-impl SettledBondsReport {
     /// Per-bond outcomes.
-    pub fn bonds(&self) -> &[SettledBond] {
-        &self.bonds
-    }
+    pub bonds: Vec<SettledBond>,
 }
 
 /// A placement was rejected; the draft is unchanged.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum PlacementError {
     /// Editing the draft failed, for example on a deleted handle.
     Edit(StructureError),

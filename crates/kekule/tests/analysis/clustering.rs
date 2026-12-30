@@ -125,7 +125,7 @@ fn shape_distance(set: &StructureSet, atoms: &AtomSelection) -> f64 {
         Default::default(),
     )
     .unwrap()
-    .rmsd()
+    .rmsd
     .as_nm()
 }
 
@@ -620,7 +620,7 @@ fn pairwise_rmsd_fits_every_unordered_pair_of_samples_once() {
             Default::default(),
         )
         .unwrap()
-        .rmsd()
+        .rmsd
     };
     for first in 0..4 {
         for second in first + 1..4 {

@@ -223,7 +223,10 @@ fn write(
     let mut writer = XtcWriter::new(
         file,
         Arc::clone(topology),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Xtc).with_source_label("bench.xtc"),
+        TrajectoryWriteOptions {
+            source_label: Some("bench.xtc".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
+        },
     )?;
     let cell = PeriodicCell::orthorhombic(Vector3::new(edge, edge, edge), [true; 3])?;
     let mut state = 0x2545_f491_4f6c_dd1d_u64;

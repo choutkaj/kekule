@@ -70,7 +70,7 @@ with a place of its own is read whatever its label, as before.
 
 An override or a group of an `AltLocSelection` that names the residue reads
 it as the selection says, and the residues of another label at its place give
-way to it. `with_overlapping_residues_kept(true)` reads every such residue. The label each kept atom had is in the provenance
+way to it. Setting `overlapping_residues_kept` reads every such residue. The label each kept atom had is in the provenance
 (`AtomProvenance::selected_alternate_location`); atoms without a label have
 none.
 
@@ -81,7 +81,7 @@ retaining shared atoms. `PreferLabel("A".into())` falls back to occupancy rankin
 where A cannot be used. `ErrorOnAlternateLocations` rejects even a single labelled
 site. For more control, use `Configured(AltLocSelection { ... })`:
 
-- `default` applies to residues without an override.
+- `default_preference` applies to residues without an override.
 - `overrides` maps source residue identities to exact labels.
 - `groups` links residues that must use one common label. Overlapping groups are
   united; contradictory exact choices fail.
@@ -101,9 +101,9 @@ every disordered residue in the model to be usable. Its labels may cover several
 non-overlapping parts of a residue. Without such metadata or explicit groups,
 selection uses residue-sized groups and makes no claim about unknown correlations.
 
-`report.alternate_locations()` records the selected labels, available labels,
+`report.alternate_locations` records the selected labels, available labels,
 selection reason and selected/omitted source lines for the selected coordinate
-model. `report.issues()` records missing occupancies and incomplete
+model. `report.issues` records missing occupancies and incomplete
 alternatives, and one issue counts the rows of other alternate locations that
 are not read. `AltLocDecision::missing_atoms` lists what a chosen alternative
 lacks. All source rows remain validated, even in unselected models.
@@ -114,8 +114,8 @@ lacks. All source rows remain validated, even in unselected models.
 the altloc policy within each. A file with one coordinate model produces one
 geometry, whether or not it has alternate locations. No A/B expansion occurs.
 
-`StructureSetInterpretOptions::with_conformations(Some(vec![policy_a, policy_b]))`
-makes `interpret_structure_set` read every selected coordinate model once per
+`StructureSetInterpretOptions::conformations`, set to
+`Some(vec![policy_a, policy_b])`, makes `interpret_structure_set` read every selected coordinate model once per
 alternate-location policy, one geometry per model and policy, models first and
 policies in the order given. It permits repeated policies and selecting several
 alternatives of the same source model. Each geometry must produce the same atom identities, chemistry, connectivity and

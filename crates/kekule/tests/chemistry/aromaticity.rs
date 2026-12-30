@@ -191,7 +191,10 @@ fn installed_rings_skip_enumeration_limits_but_not_aromaticity_limits() {
     let actual = molecule("c1ccccc1");
     let mut perception = Perception::of(&actual).unwrap();
     let options = AromaticityOptions {
-        ring_options: RingPerceptionOptions::default().with_max_atoms(0),
+        ring_options: RingPerceptionOptions {
+            max_atoms: 0,
+            ..RingPerceptionOptions::default()
+        },
         ..AromaticityOptions::default()
     };
     perceive_aromaticity(&actual, &mut perception, options).unwrap();

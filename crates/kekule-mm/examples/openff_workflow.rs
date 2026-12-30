@@ -45,8 +45,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for component in energy.components() {
         println!(
             "  {:<18} {:>12.4}",
-            component.key(),
-            component.energy().as_kj_per_mol()
+            component.key,
+            component.energy.as_kj_per_mol()
         );
     }
 
@@ -55,11 +55,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         structure.as_structure_view(),
         &MinimizeOptions::default(),
     )?;
-    let final_energy = result.final_evaluation().energy().total().as_kj_per_mol();
+    let final_energy = result.final_evaluation.energy().total().as_kj_per_mol();
     println!(
         "minimized energy: {final_energy:.4} kJ/mol after {} iterations ({:?})",
-        result.iterations(),
-        result.status()
+        result.iterations, result.status
     );
     let minimized = result.to_structure(structure.as_structure_view())?;
     println!("minimized structure has {} atoms", minimized.atom_count());

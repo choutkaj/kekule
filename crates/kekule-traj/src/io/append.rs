@@ -27,7 +27,6 @@ use super::{
 /// Which frames of a trajectory file [`append_trajectory`] keeps; it removes
 /// every frame after them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum KeepFrames {
     /// The first this many frames. The file must hold at least as many
     /// complete frames.
@@ -44,36 +43,18 @@ pub enum KeepFrames {
 /// removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrajectoryAppendReport {
-    kept_frames: usize,
-    last_kept_step: Option<u64>,
-    dropped_frames: usize,
-    dropped_bytes: u64,
-}
-
-impl TrajectoryAppendReport {
     /// The frames the file still holds, which the writer appends after.
-    pub const fn kept_frames(&self) -> usize {
-        self.kept_frames
-    }
-
+    pub kept_frames: usize,
     /// The step of the last kept frame, when a frame was kept and the format
     /// records steps; a run compares it with its checkpoint to see that no
     /// frame it counts is missing.
-    pub const fn last_kept_step(&self) -> Option<u64> {
-        self.last_kept_step
-    }
-
+    pub last_kept_step: Option<u64>,
     /// The complete frames removed after the kept ones.
-    pub const fn dropped_frames(&self) -> usize {
-        self.dropped_frames
-    }
-
+    pub dropped_frames: usize,
     /// The bytes removed: those of the dropped frames and of a frame the
     /// file's writer had not finished, or the whole file when it did not yet
     /// hold a complete frame, or for DCD a complete header.
-    pub const fn dropped_bytes(&self) -> u64 {
-        self.dropped_bytes
-    }
+    pub dropped_bytes: u64,
 }
 
 /// The frames a file holds and where the kept ones end.
@@ -102,7 +83,7 @@ struct Kept {
 /// holds reads the whole file.
 ///
 /// The frames are verified as [`open_indexed_trajectory`] verifies those of a
-/// file still being written ([`TrajectoryOpenOptions::with_growing`]): a
+/// file still being written ([`TrajectoryOpenOptions::growing`]): a
 /// final frame its writer did not finish is no error and goes with the
 /// frames removed, a file without a complete frame, or for DCD a complete
 /// header, is started again, and corrupt data anywhere is an error. XTC
@@ -129,7 +110,7 @@ struct Kept {
 /// count, which another call takes as this one took the first file. Flush
 /// the writer after each frame ([`TrajectoryWriter::flush`]) to let a reader
 /// follow the file. A reader following it under
-/// [`TrajectoryOpenOptions::with_growing`] whose index covers removed frames
+/// [`TrajectoryOpenOptions::growing`] whose index covers removed frames
 /// gets [`TrajectoryIoErrorKind::IndexMismatch`] from its next refresh; it
 /// opens the file again and refreshes to pick up the appended frames. No
 /// other process may write the file meanwhile. For the frames a checkpoint
@@ -168,9 +149,7 @@ struct Kept {
 ///     append_trajectory("run.xtc", topology, KeepFrames::ThroughStep(5000), options)?;
 /// eprintln!(
 ///     "kept {} frames, dropped {} frames and {} bytes",
-///     report.kept_frames(),
-///     report.dropped_frames(),
-///     report.dropped_bytes()
+///     report.kept_frames, report.dropped_frames, report.dropped_bytes
 /// );
 /// # let frames = kekule::structure::StructureSet::new(writer.shared_topology());
 /// for geometry in &frames {
@@ -238,14 +217,19 @@ pub fn append_trajectory_with(
     // cell exactly when the writer writes one for a frame without a cell,
     // and a TRR lambda must be zero when the writer writes zero. The other
     // readers accept every frame their writers write.
-    let xtc = XtcReadOptions::default().with_zero_box(options.xtc_options().zero_box());
-    let trr = TrrReadOptions::default().with_lambda_policy(options.trr_options().lambda_policy());
-    let scan = TrajectoryOpenOptions::default()
-        .with_format_hint(TrajectoryFormatHint::Explicit(format))
-        .with_xtc_options(xtc)
-        .with_trr_options(trr)
-        .with_source_label(label.clone())
-        .with_growing(true);
+    let scan = TrajectoryOpenOptions {
+        format_hint: TrajectoryFormatHint::Explicit(format),
+        source_label: Some(label.clone()),
+        xtc_options: XtcReadOptions {
+            zero_box: options.xtc_options.zero_box,
+        },
+        trr_options: TrrReadOptions {
+            lambda_policy: options.trr_options.lambda_policy,
+            ..TrrReadOptions::default()
+        },
+        growing: true,
+        ..TrajectoryOpenOptions::default()
+    };
     let kept = kept_frames(
         path,
         Arc::clone(&topology),

@@ -506,13 +506,17 @@ impl AlignmentCase {
     }
 
     fn options(&self) -> AlignmentOptions<'static> {
-        AlignmentOptions::default().with_weighting(Weighting::Explicit(&PAIR_WEIGHTS))
+        AlignmentOptions {
+            weighting: Weighting::Explicit(&PAIR_WEIGHTS),
+            ..AlignmentOptions::default()
+        }
     }
 
     fn aligned(&self) -> AlignedRmsdOptions<'static> {
-        AlignedRmsdOptions::default()
-            .with_fit(self.options())
-            .with_measurement_weighting(Weighting::Explicit(&PAIR_WEIGHTS))
+        AlignedRmsdOptions {
+            fit: self.options(),
+            measurement_weighting: Weighting::Explicit(&PAIR_WEIGHTS),
+        }
     }
 }
 
@@ -568,7 +572,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
     assert_eq!(rmsd.len(), fixture.len());
     assert_eq!(aligned.len(), fixture.len());
     assert_eq!(report.len(), fixture.len());
-    assert_eq!(report.reference_index(), index);
+    assert_eq!(report.reference_index, index);
     for geometry in 0..fixture.len() {
         let before = nanometers(fixture, geometry);
         let moving = fixture.get(geometry).unwrap();
@@ -598,7 +602,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         let applied = report.alignment(geometry).unwrap();
         let fit = alignment::fit(moving, view, &case.fit, case.options()).unwrap();
         assert_eq!(applied, &fit);
-        let transform = applied.transform();
+        let transform = applied.transform;
         let after = nanometers(&set, geometry);
         let moved = before
             .iter()
@@ -608,7 +612,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
         // A fit cannot be farther than the stored coordinates, and once
         // applied its RMSD is measured as stored; so is the aligned RMSD
         // over the measured atoms.
-        let fitted = applied.rmsd().as_nm();
+        let fitted = applied.rmsd.as_nm();
         assert!(fitted <= direct + 1.0e-12, "{fitted} > {direct}");
         assert_close(
             direct_rmsd(&after, &reference_points, &[0, 1, 2, 3]),
@@ -634,11 +638,7 @@ fn check_alignments(fixture: &StructureSet, index: Option<usize>, reference: &St
     if let Some(index) = index {
         assert_eq!(rmsd[index], 0.0);
         assert_close(aligned[index], 0.0, 1.0e-12);
-        assert_close(
-            report.alignment(index).unwrap().rmsd().as_nm(),
-            0.0,
-            1.0e-12,
-        );
+        assert_close(report.alignment(index).unwrap().rmsd.as_nm(), 0.0, 1.0e-12);
     }
     // The times, steps, and own properties are kept.
     assert_eq!(annotations(&set), annotations(fixture));
@@ -969,7 +969,7 @@ fn fitted(set: &StructureSet, moving: usize, reference: usize, atoms: &AtomSelec
         Default::default(),
     )
     .unwrap()
-    .rmsd()
+    .rmsd
     .as_nm()
 }
 
@@ -1092,8 +1092,8 @@ fn clusterings(
                 Default::default(),
             )
             .unwrap();
-            assert_eq!(matrix.get(first, second), Some(fit.rmsd()));
-            assert_eq!(matrix.get(second, first), Some(fit.rmsd()));
+            assert_eq!(matrix.get(first, second), Some(fit.rmsd));
+            assert_eq!(matrix.get(second, first), Some(fit.rmsd));
         }
     }
     let mut radii = Vec::new();
@@ -1282,7 +1282,7 @@ fn clustering_part_of_a_time_ordered_set_groups_its_samples() {
     )
     .unwrap();
     let distance = matrix.get(0, 1).unwrap().as_nm();
-    assert!((distance - fit.rmsd().as_nm()).abs() < 1.0e-12);
+    assert!((distance - fit.rmsd.as_nm()).abs() < 1.0e-12);
 
     // Even and odd geometries have different shapes: two medoids group the
     // samples by shape; the other geometries are in no cluster.

@@ -19,63 +19,14 @@ use super::v3000::parse_v3000_ctab;
 /// Resource limits shared by version-autodetected Molfile parsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MolfileParseOptions {
-    max_input_bytes: usize,
-    max_v3000_atoms: usize,
-    max_v3000_bonds: usize,
-    max_v3000_logical_line_bytes: usize,
-}
-
-impl MolfileParseOptions {
     /// Maximum UTF-8 byte length of the complete Molfile document.
-    pub const fn max_input_bytes(&self) -> usize {
-        self.max_input_bytes
-    }
-
-    /// Sets [`Self::max_input_bytes`].
-    #[must_use]
-    pub const fn with_max_input_bytes(mut self, max_input_bytes: usize) -> Self {
-        self.max_input_bytes = max_input_bytes;
-        self
-    }
-
+    pub max_input_bytes: usize,
     /// Maximum declared V3000 atom count.
-    pub const fn max_v3000_atoms(&self) -> usize {
-        self.max_v3000_atoms
-    }
-
-    /// Sets [`Self::max_v3000_atoms`].
-    #[must_use]
-    pub const fn with_max_v3000_atoms(mut self, max_v3000_atoms: usize) -> Self {
-        self.max_v3000_atoms = max_v3000_atoms;
-        self
-    }
-
+    pub max_v3000_atoms: usize,
     /// Maximum declared V3000 bond count.
-    pub const fn max_v3000_bonds(&self) -> usize {
-        self.max_v3000_bonds
-    }
-
-    /// Sets [`Self::max_v3000_bonds`].
-    #[must_use]
-    pub const fn with_max_v3000_bonds(mut self, max_v3000_bonds: usize) -> Self {
-        self.max_v3000_bonds = max_v3000_bonds;
-        self
-    }
-
+    pub max_v3000_bonds: usize,
     /// Maximum byte length after joining one continued `M  V30` logical line.
-    pub const fn max_v3000_logical_line_bytes(&self) -> usize {
-        self.max_v3000_logical_line_bytes
-    }
-
-    /// Sets [`Self::max_v3000_logical_line_bytes`].
-    #[must_use]
-    pub const fn with_max_v3000_logical_line_bytes(
-        mut self,
-        max_v3000_logical_line_bytes: usize,
-    ) -> Self {
-        self.max_v3000_logical_line_bytes = max_v3000_logical_line_bytes;
-        self
-    }
+    pub max_v3000_logical_line_bytes: usize,
 }
 
 impl MolfileParseOptions {
@@ -102,7 +53,6 @@ impl Default for MolfileParseOptions {
 
 /// Connection-table version declared on the counts line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MolfileVersion {
     /// Fixed-width V2000 connection table.
     V2000,
@@ -345,7 +295,6 @@ pub(crate) struct MolfileStereoGroup {
 
 /// Valid source content that Molfile interpretation does not support.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum MolfileUnsupportedContent {
     /// A V2000 property record other than `M  CHG`, `M  ISO`, and `M  RAD`,
     /// identified by its code, such as `STY`.
@@ -427,25 +376,10 @@ impl fmt::Display for MolfileUnsupportedContent {
 /// Unsupported content and where it occurs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct MolfileUnsupported {
-    pub(super) content: MolfileUnsupportedContent,
-    pub(super) location: SourceLocation,
-}
-
-impl MolfileUnsupported {
-    /// Pairs unsupported content with the source location it occurs at.
-    pub const fn new(content: MolfileUnsupportedContent, location: SourceLocation) -> Self {
-        Self { content, location }
-    }
-
     /// What is unsupported.
-    pub fn content(&self) -> &MolfileUnsupportedContent {
-        &self.content
-    }
-
+    pub content: MolfileUnsupportedContent,
     /// The line where the content occurs.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
-    }
+    pub location: SourceLocation,
 }
 
 /// Writes a sentence, such as `The V3000 option "HCOUNT" of atom 3 at line

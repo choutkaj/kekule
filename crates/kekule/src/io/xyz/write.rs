@@ -7,11 +7,11 @@ use std::sync::Arc;
 
 use crate::diagnostics::{
     unrepresentable_state, DiagnosticKind, Format, FormatError, FormatErrorDetail, GeometryField,
-    LimitExceeded, Omissions, Resource, TopologyMismatch, UnrepresentablePolicy, WriteOmission,
-    WriteReport,
+    LimitExceeded, Omissions, Resource, UnrepresentablePolicy, WriteOmission, WriteReport,
 };
 use crate::io::write_policy::{
-    check_geometry_state, record_multi_model_structure_set, Carries, StatePolicies,
+    check_geometry_state, check_perception, record_multi_model_structure_set, Carries,
+    StatePolicies,
 };
 use crate::math::Point3;
 use crate::structure::{AsStructureView, Structure, StructureSet, StructureView};
@@ -95,12 +95,28 @@ fn topology_omissions(topology: &Topology, perception: Option<&Perception>) -> W
 /// cannot carry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct XyzWriteOptions {
-    length_unit: LengthUnit,
-    decimal_places: usize,
-    comment: String,
-    cell: UnrepresentablePolicy,
-    geometry_metadata: UnrepresentablePolicy,
-    properties: UnrepresentablePolicy,
+    /// The length unit coordinates are written in; angstrom by default.
+    pub length_unit: LengthUnit,
+    /// Fixed decimal places per coordinate, at most 17; 8 by default.
+    pub decimal_places: usize,
+    /// The comment line written in every frame, without line breaks and at
+    /// most 1 MiB; `"written by kekule"` by default.
+    pub comment: String,
+    /// The periodic cell of a structure, geometry, or frame, which XYZ cannot
+    /// carry; by default one with a cell fails to write.
+    pub cell: UnrepresentablePolicy,
+    /// The state of a geometry or frame beyond positions, cells, and
+    /// properties, which XYZ cannot carry: its time, step, velocities, and
+    /// forces, and a frame's occupancies and B factors. By default one with
+    /// any of them fails to write. [`write()`](crate::xyz::write)
+    /// leaves the occupancies and B factors of structures and geometries out
+    /// under every policy.
+    pub geometry_metadata: UnrepresentablePolicy,
+    /// The atom, bond, and own properties of a structure, geometry, or frame,
+    /// which XYZ cannot carry; by default one with any of them fails to
+    /// write. So do a structure set's own properties, which an omission
+    /// counts once per geometry.
+    pub properties: UnrepresentablePolicy,
 }
 
 impl Default for XyzWriteOptions {
@@ -122,39 +138,17 @@ fn fail(kind: DiagnosticKind, message: impl Into<String>) -> FormatError {
 }
 
 impl XyzWriteOptions {
-    /// Sets [`Self::length_unit`].
-    #[must_use]
-    pub const fn with_length_unit(mut self, length_unit: LengthUnit) -> Self {
-        self.length_unit = length_unit;
-        self
-    }
-
-    /// Sets [`Self::decimal_places`].
-    ///
-    /// # Errors
-    ///
-    /// A write [`FormatError`] of kind [`DiagnosticKind::InvalidValue`] for
-    /// more than 17 places.
-    pub fn with_decimal_places(mut self, decimal_places: usize) -> Result<Self, FormatError> {
+    /// Fails for more than 17 decimal places, or a comment that contains a
+    /// line break or exceeds 1 MiB.
+    fn check(&self) -> Result<(), FormatError> {
+        let decimal_places = self.decimal_places;
         if decimal_places > 17 {
             return Err(fail(
                 DiagnosticKind::InvalidValue,
                 format!("The decimal precision is {decimal_places} places, more than 17."),
             ));
         }
-        self.decimal_places = decimal_places;
-        Ok(self)
-    }
-
-    /// Sets [`Self::comment`].
-    ///
-    /// # Errors
-    ///
-    /// A write [`FormatError`] of kind [`DiagnosticKind::InvalidValue`] when
-    /// `comment` contains a line break, and of kind [`DiagnosticKind::Limit`]
-    /// when it exceeds 1 MiB.
-    pub fn with_comment(mut self, comment: impl Into<String>) -> Result<Self, FormatError> {
-        let comment = comment.into();
+        let comment = &self.comment;
         if comment.contains(['\r', '\n']) {
             return Err(fail(
                 DiagnosticKind::InvalidValue,
@@ -173,69 +167,7 @@ impl XyzWriteOptions {
             )
             .exceeding(limit));
         }
-        self.comment = comment;
-        Ok(self)
-    }
-
-    /// Sets [`Self::cell`].
-    #[must_use]
-    pub const fn with_cell(mut self, cell: UnrepresentablePolicy) -> Self {
-        self.cell = cell;
-        self
-    }
-
-    /// Sets [`Self::geometry_metadata`].
-    #[must_use]
-    pub const fn with_geometry_metadata(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.geometry_metadata = policy;
-        self
-    }
-
-    /// Sets [`Self::properties`].
-    #[must_use]
-    pub const fn with_properties(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.properties = policy;
-        self
-    }
-
-    /// The length unit coordinates are written in; angstrom by default.
-    pub const fn length_unit(&self) -> LengthUnit {
-        self.length_unit
-    }
-
-    /// Fixed decimal places per coordinate, at most 17; 8 by default.
-    pub const fn decimal_places(&self) -> usize {
-        self.decimal_places
-    }
-
-    /// The comment line written in every frame, without line breaks and at
-    /// most 1 MiB; `"written by kekule"` by default.
-    pub fn comment(&self) -> &str {
-        &self.comment
-    }
-
-    /// The periodic cell of a structure, geometry, or frame, which XYZ cannot
-    /// carry; by default one with a cell fails to write.
-    pub const fn cell(&self) -> UnrepresentablePolicy {
-        self.cell
-    }
-
-    /// The state of a geometry or frame beyond positions, cells, and
-    /// properties, which XYZ cannot carry: its time, step, velocities, and
-    /// forces, and a frame's occupancies and B factors. By default one with
-    /// any of them fails to write. [`write()`](crate::xyz::write)
-    /// leaves the occupancies and B factors of structures and geometries out
-    /// under every policy.
-    pub const fn geometry_metadata(&self) -> UnrepresentablePolicy {
-        self.geometry_metadata
-    }
-
-    /// The atom, bond, and own properties of a structure, geometry, or frame,
-    /// which XYZ cannot carry; by default one with any of them fails to
-    /// write. So do a structure set's own properties, which an omission
-    /// counts once per geometry.
-    pub const fn properties(&self) -> UnrepresentablePolicy {
-        self.properties
+        Ok(())
     }
 
     /// The policies of the shared check for a format that carries `carries`.
@@ -256,7 +188,32 @@ impl XyzWriteOptions {
 #[derive(Debug, Clone, Copy)]
 pub struct XyzSource<'a> {
     content: Content<'a>,
-    perception: Option<&'a Perception>,
+    /// A perception of the source's topology that inferred hydrogen counts
+    /// are read from, so that [`WriteOmission::ImplicitHydrogens`] counts
+    /// only the atoms that have hydrogens; `None` by default. Without one an
+    /// inferred count is unknown and every atom with one is counted. The
+    /// text written is the same either way. Writing fails when it was
+    /// computed for another topology layout.
+    ///
+    /// ```
+    /// use kekule::diagnostics::WriteOmission;
+    /// use kekule::math::Point3;
+    /// use kekule::perception::Perception;
+    /// use kekule::structure::{Positions, Structure};
+    /// use kekule::xyz::{self, XyzSource};
+    ///
+    /// let topology = kekule::smiles::to_topology("C=O")?;
+    /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0); 2])?;
+    /// let structure = Structure::new(topology, positions)?;
+    /// let perception = Perception::of(structure.topology())?;
+    /// let mut source = XyzSource::structure(&structure);
+    /// source.perception = Some(&perception);
+    /// let (_, report) = xyz::write(source, Default::default())?;
+    /// // Only the carbon has hydrogens.
+    /// assert!(report.omissions.contains(&WriteOmission::ImplicitHydrogens { atoms: 1 }));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub perception: Option<&'a Perception>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -282,43 +239,6 @@ impl<'a> XyzSource<'a> {
             content,
             perception: None,
         }
-    }
-
-    /// Reads inferred hydrogen counts from `perception`, so that
-    /// [`WriteOmission::ImplicitHydrogens`] counts only the atoms that have
-    /// hydrogens. Without one an inferred count is unknown and every atom
-    /// with one is counted. The text written is the same either way.
-    ///
-    /// ```
-    /// use kekule::diagnostics::WriteOmission;
-    /// use kekule::math::Point3;
-    /// use kekule::perception::Perception;
-    /// use kekule::structure::{Positions, Structure};
-    /// use kekule::xyz::{self, XyzSource};
-    ///
-    /// let topology = kekule::smiles::to_topology("C=O")?;
-    /// let positions = Positions::from_nm([Point3::new(0.0, 0.0, 0.0); 2])?;
-    /// let structure = Structure::new(topology, positions)?;
-    /// let perception = Perception::of(structure.topology())?;
-    /// let source = XyzSource::structure(&structure).with_perception(&perception)?;
-    /// let (_, report) = xyz::write(source, Default::default())?;
-    /// // Only the carbon has hydrogens.
-    /// assert!(report.omissions().contains(&WriteOmission::ImplicitHydrogens { atoms: 1 }));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    ///
-    /// # Errors
-    ///
-    /// [`TopologyMismatch::Perception`] when `perception` was computed for
-    /// another topology layout.
-    pub fn with_perception(mut self, perception: &'a Perception) -> Result<Self, TopologyMismatch> {
-        let topology = match self.content {
-            Content::Structure(view) => view.topology(),
-            Content::StructureSet(set) => set.topology(),
-        };
-        Perceived::new(topology, perception)?;
-        self.perception = Some(perception);
-        Ok(self)
     }
 }
 
@@ -404,22 +324,21 @@ pub(crate) fn write_xyz_to<'a>(
     let source = source.into();
     let set = match source.content {
         Content::Structure(view) => {
-            let mut frames = XyzFrameWriter::new(view.shared_topology(), options)?;
-            if let Some(perception) = source.perception {
-                frames.topology_omissions = topology_omissions(view.topology(), Some(perception));
-            }
+            let frames = XyzFrameWriter::new(view.shared_topology(), options, source.perception)?;
             let omitted = frames.write_frame(writer, view)?;
             return Ok(frames
                 .topology_omissions()
-                .omissions()
+                .omissions
                 .iter()
-                .chain(omitted.omissions())
+                .chain(&omitted.omissions)
                 .copied()
                 .collect());
         }
         Content::StructureSet(set) => set,
     };
+    options.check()?;
     require_atoms(set.topology())?;
+    check_perception(Format::Xyz, set.topology(), source.perception)?;
     if set.is_empty() {
         return Err(fail(
             DiagnosticKind::Inconsistent,
@@ -448,16 +367,15 @@ pub(crate) fn write_xyz_to<'a>(
     let mut state = Omissions::default();
     record_multi_model_structure_set(set, options.geometry_metadata, &mut state)
         .map_err(|(geometry, field)| unrepresentable(field, geometry))?;
-    let mut omissions = state.into_report().omissions().to_vec();
+    let mut omissions = state.into_report().omissions;
     omissions.extend(omitted);
     omissions.extend(site_omissions(set.iter()));
     for view in set.iter() {
         write_frame(writer, view, &options)?;
     }
     Ok(topology_omissions(set.topology(), source.perception)
-        .omissions()
-        .iter()
-        .copied()
+        .omissions
+        .into_iter()
         .chain(omissions)
         .collect())
 }
@@ -525,7 +443,7 @@ fn site_omissions<'v>(views: impl Iterator<Item = StructureView<'v>>) -> [WriteO
 ///
 /// let positions = Positions::from_nm([Point3::new(0.1, 0.0, 0.0)])?;
 /// let mut structure = Structure::new(smiles::to_topology("[He]")?, positions)?;
-/// let frames = XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default())?;
+/// let frames = XyzFrameWriter::new(structure.shared_topology(), XyzWriteOptions::default(), None)?;
 /// let mut text = Vec::new();
 /// for _ in 0..2 {
 ///     assert!(frames.write_frame(&mut text, structure.as_structure_view())?.is_empty());
@@ -536,10 +454,13 @@ fn site_omissions<'v>(views: impl Iterator<Item = StructureView<'v>>) -> [WriteO
 /// let cell = PeriodicCell::orthorhombic(Vector3::new(1.0, 1.0, 1.0), [true; 3])?;
 /// structure.geometry_mut().set_cell(Some(cell));
 /// assert!(frames.write_frame(&mut Vec::new(), structure.as_structure_view()).is_err());
-/// let omit = XyzWriteOptions::default().with_cell(UnrepresentablePolicy::Omit);
-/// let frames = XyzFrameWriter::new(structure.shared_topology(), omit)?;
+/// let omit = XyzWriteOptions {
+///     cell: UnrepresentablePolicy::Omit,
+///     ..XyzWriteOptions::default()
+/// };
+/// let frames = XyzFrameWriter::new(structure.shared_topology(), omit, None)?;
 /// let report = frames.write_frame(&mut Vec::new(), structure.as_structure_view())?;
-/// assert_eq!(report.omissions(), [WriteOmission::Cell { structures: 1 }]);
+/// assert_eq!(report.omissions, [WriteOmission::Cell { structures: 1 }]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, Clone)]
@@ -550,36 +471,36 @@ pub struct XyzFrameWriter {
 }
 
 impl XyzFrameWriter {
-    /// A writer of frames of `topology` under `options`.
+    /// A writer of frames of `topology` under `options`, reading inferred
+    /// hydrogen counts for [`Self::topology_omissions`] from `perception`
+    /// when given, as [`XyzSource::perception`] does.
     ///
     /// # Errors
     ///
-    /// [`DiagnosticKind::Unsupported`] for a topology without atoms.
+    /// [`DiagnosticKind::InvalidValue`] for more than 17
+    /// [`XyzWriteOptions::decimal_places`] or a
+    /// [`XyzWriteOptions::comment`] that contains a line break, and
+    /// [`DiagnosticKind::Limit`] for a comment of more than 1 MiB;
+    /// [`DiagnosticKind::Unsupported`] for a topology without atoms; and
+    /// [`DiagnosticKind::Inconsistent`], with
+    /// [`TopologyMismatch::Perception`](crate::diagnostics::TopologyMismatch::Perception)
+    /// as its source, when `perception` was
+    /// computed for another topology layout.
     pub fn new(
         topology: impl Into<Arc<Topology>>,
         options: XyzWriteOptions,
+        perception: Option<&Perception>,
     ) -> Result<Self, FormatError> {
+        options.check()?;
         let topology = topology.into();
         require_atoms(&topology)?;
-        let topology_omissions = topology_omissions(&topology, None);
+        check_perception(Format::Xyz, &topology, perception)?;
+        let topology_omissions = topology_omissions(&topology, perception);
         Ok(Self {
             topology,
             options,
             topology_omissions,
         })
-    }
-
-    /// Reads inferred hydrogen counts from `perception` for
-    /// [`Self::topology_omissions`], as [`XyzSource::with_perception`] does.
-    ///
-    /// # Errors
-    ///
-    /// [`TopologyMismatch::Perception`] when `perception` was computed for
-    /// another topology layout.
-    pub fn with_perception(mut self, perception: &Perception) -> Result<Self, TopologyMismatch> {
-        Perceived::new(&self.topology, perception)?;
-        self.topology_omissions = topology_omissions(&self.topology, Some(perception));
-        Ok(self)
     }
 
     /// The topology content every frame leaves out, as

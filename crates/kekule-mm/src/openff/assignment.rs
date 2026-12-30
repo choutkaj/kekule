@@ -26,7 +26,6 @@ use std::{
 /// `&model` converts into [`ChargeMethod::Model`] for any
 /// [`ChargeModel`], such as a `kekule_nagl::NaglModel`.
 #[derive(Clone, Copy)]
-#[non_exhaustive]
 pub enum ChargeMethod<'a> {
     /// Complete LibraryCharges coverage of a molecule, otherwise the model's
     /// charges for it.
@@ -66,9 +65,11 @@ impl std::fmt::Debug for ChargeMethod<'_> {
 /// reads a molecule that RDKit sanitized. Its atom `k` is the molecule's
 /// atom `k`, and failures name the molecule's topology indices.
 fn prepared(molecule: Molecule<'_>) -> Result<(Topology, Perception)> {
-    let policy = PreparationPolicy::default()
-        .with_pnictogen_separation(Some(RepeatedSeparation::LikeRdkit))
-        .with_radicals_rejected(true);
+    let policy = PreparationPolicy {
+        pnictogen_separation: Some(RepeatedSeparation::LikeRdkit),
+        radicals_rejected: true,
+        ..PreparationPolicy::default()
+    };
     prepare(molecule, policy).map_err(|error| match error {
         PreparationError::ImplicitHydrogens(_) | PreparationError::Radicals(_) => {
             let atoms = error.atoms().to_vec();
@@ -107,14 +108,13 @@ pub(crate) fn matching(pattern: &str, error: TaggedMatchError) -> OpenffError {
 /// to parameterize; the floors and per-atom factors only stop a pathological
 /// pattern whose matches grow faster than the molecule.
 pub(crate) fn options(atoms: usize) -> SubstructureMatchOptions {
-    SubstructureMatchOptions::default()
-        .with_max_matches(1_000_000_usize.max(atoms.saturating_mul(64)))
-        .expect("parameterization bounds are positive")
-        .with_max_search_states(10_000_000_usize.max(atoms.saturating_mul(1_000)))
-        .expect("parameterization bounds are positive")
-        .with_max_candidate_pairs(16_000_000_usize.max(atoms.saturating_mul(64)))
-        .expect("parameterization bounds are positive")
-        .with_uniquify(false)
+    SubstructureMatchOptions {
+        max_matches: 1_000_000_usize.max(atoms.saturating_mul(64)),
+        max_search_states: 10_000_000_usize.max(atoms.saturating_mul(1_000)),
+        max_candidate_pairs: 16_000_000_usize.max(atoms.saturating_mul(64)),
+        uniquify: false,
+        ..SubstructureMatchOptions::default()
+    }
 }
 fn ordered<const N: usize>(mut a: [AtomIndex; N]) -> [AtomIndex; N] {
     let mut reverse = a;
@@ -300,9 +300,9 @@ impl ForceField {
     /// let borane = smiles::to_topology("[H]C([H])([H])B([H])[H]")?;
     /// let molecule = borane.molecule(0).unwrap();
     /// let labels = ForceField::rosemary()?.label_molecule(molecule)?;
-    /// assert_eq!(labels.bonds().len(), 3);
-    /// assert_eq!(labels.unassigned().bonds().len(), 3);
-    /// assert_eq!(labels.unassigned().vdw().len(), 1);
+    /// assert_eq!(labels.bonds.len(), 3);
+    /// assert_eq!(labels.unassigned.bonds.len(), 3);
+    /// assert_eq!(labels.unassigned.vdw.len(), 1);
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
@@ -450,7 +450,7 @@ impl ForceField {
     /// assert!(rosemary.parameterize(topology.clone(), &model).is_err());
     /// let (parameters, unassigned) = rosemary.parameterize_partially(topology, &model)?;
     /// assert!(!parameters.bonds().is_empty());
-    /// assert!(!unassigned.is_empty() && unassigned.vdw().is_empty());
+    /// assert!(!unassigned.is_empty() && unassigned.vdw.is_empty());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///

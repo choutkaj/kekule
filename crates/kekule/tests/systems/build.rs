@@ -25,7 +25,10 @@ fn boxed(smiles: &str) -> Structure {
     m
 }
 fn options() -> SolventOptions {
-    SolventOptions::default().with_neutralize(false)
+    SolventOptions {
+        neutralize: false,
+        ..SolventOptions::default()
+    }
 }
 fn points(m: &Structure) -> Vec<Point3> {
     m.positions().values().to_vec()
@@ -147,9 +150,9 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
         .unwrap();
         let old = m.clone();
         let report = build::solvate(&mut m, &options()).unwrap();
-        assert!(report.waters_added() > 100);
-        assert_eq!(m.atom_count(), 1 + 3 * report.waters_added());
-        assert_eq!(m.topology().bond_count(), 2 * report.waters_added());
+        assert!(report.waters_added > 100);
+        assert_eq!(m.atom_count(), 1 + 3 * report.waters_added);
+        assert_eq!(m.topology().bond_count(), 2 * report.waters_added);
         assert_eq!(m.topology().unique_molecules().len(), 2);
         assert_eq!(m.cell(), old.cell());
         assert_eq!(points(&m)[0], points(&old)[0]);
@@ -195,7 +198,7 @@ fn waters_are_whole_shared_classified_and_periodically_nonclashing() {
             .residues()
             .map(|residue| residue.atoms().len())
             .sum::<usize>();
-        assert_eq!(in_residues, 3 * report.waters_added());
+        assert_eq!(in_residues, 3 * report.waters_added);
     }
 }
 
@@ -206,8 +209,11 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
         let mut water_only = initial.clone();
         let nw = build::solvate(&mut water_only, &options())
             .unwrap()
-            .waters_added();
-        let opts = SolventOptions::default().with_ionic_strength(0.2);
+            .waters_added;
+        let opts = SolventOptions {
+            ionic_strength: 0.2,
+            ..SolventOptions::default()
+        };
         let mut a = initial.clone();
         let mut b = initial.clone();
         let report = build::solvate(&mut a, &opts).unwrap();
@@ -216,12 +222,12 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
         let pairs =
             (((nw - charge.unsigned_abs() as usize) as f64 * 0.2 / 55.4) + 0.5).floor() as usize;
         assert_eq!(
-            report.positive_ions_added(),
+            report.positive_ions_added,
             pairs + (-charge).max(0) as usize
         );
-        assert_eq!(report.negative_ions_added(), pairs + charge.max(0) as usize);
+        assert_eq!(report.negative_ions_added, pairs + charge.max(0) as usize);
         assert_eq!(
-            report.waters_added() + report.positive_ions_added() + report.negative_ions_added(),
+            report.waters_added + report.positive_ions_added + report.negative_ions_added,
             nw
         );
         assert_eq!(
@@ -244,7 +250,7 @@ fn charge_salt_rounding_and_seeded_ion_placement() {
             }
         }
         let mut changed = initial;
-        build::solvate(&mut changed, &opts.with_seed(42)).unwrap();
+        build::solvate(&mut changed, &SolventOptions { seed: 42, ..opts }).unwrap();
         assert_ne!(changed.positions(), a.positions());
     }
 }
@@ -259,7 +265,10 @@ fn overrides_validate_topology_charge_and_ion_species() {
     assert!(matches!(
         build::solvate(
             &mut m,
-            &SolventOptions::default().with_solute_radii(Some(wrong))
+            &SolventOptions {
+                solute_radii: Some(wrong),
+                ..SolventOptions::default()
+            }
         ),
         Err(SystemBuildError::TopologyMismatch(
             TopologyMismatch::SoluteRadii
@@ -279,19 +288,18 @@ fn overrides_validate_topology_charge_and_ion_species() {
         let mut m = before.clone();
         let report = build::solvate(
             &mut m,
-            &SolventOptions::default()
-                .with_solute_radii(Some(radii.clone()))
-                .with_net_charge(Some(-2))
-                .with_positive_ion(pos)
-                .with_negative_ion(neg)
-                .with_ionic_strength(0.1),
+            &SolventOptions {
+                solute_radii: Some(radii.clone()),
+                net_charge: Some(-2),
+                positive_ion: pos,
+                negative_ion: neg,
+                ionic_strength: 0.1,
+                ..SolventOptions::default()
+            },
         )
         .unwrap();
-        assert_eq!(
-            report.positive_ions_added(),
-            report.negative_ions_added() + 2
-        );
-        assert_eq!(report.charge_basis(), SoluteChargeBasis::Override);
+        assert_eq!(report.positive_ions_added, report.negative_ions_added + 2);
+        assert_eq!(report.charge_basis, SoluteChargeBasis::Override);
         assert_eq!(m.topology().atoms().next().unwrap().1.formal_charge(), 0);
     }
 }
@@ -308,15 +316,35 @@ fn errors_leave_every_part_of_structure_unchanged() {
     let mut m = boxed("C");
     let before = m.clone();
     let bad = [
-        options().with_ionic_strength(-1.0),
-        options().with_ionic_strength(f64::NAN),
-        options().with_ion_separation(Length::from_nm(0.0)),
-        options().with_max_candidates(1),
-        SolventOptions::default().with_net_charge(Some(i64::MAX)),
-        SolventOptions::default()
-            .with_net_charge(Some(1))
-            .with_ion_separation(Length::from_nm(100.0)),
-        options().with_ionic_strength(1000.0),
+        SolventOptions {
+            ionic_strength: -1.0,
+            ..options()
+        },
+        SolventOptions {
+            ionic_strength: f64::NAN,
+            ..options()
+        },
+        SolventOptions {
+            ion_separation: Length::from_nm(0.0),
+            ..options()
+        },
+        SolventOptions {
+            max_candidates: 1,
+            ..options()
+        },
+        SolventOptions {
+            net_charge: Some(i64::MAX),
+            ..SolventOptions::default()
+        },
+        SolventOptions {
+            net_charge: Some(1),
+            ion_separation: Length::from_nm(100.0),
+            ..SolventOptions::default()
+        },
+        SolventOptions {
+            ionic_strength: 1000.0,
+            ..options()
+        },
     ];
     for opts in bad {
         assert!(build::solvate(&mut m, &opts).is_err());
@@ -393,13 +421,10 @@ fn original_entities_properties_and_existing_water_survive() {
     assert_eq!(atom_note(ids[0]), Some(PropertyValue::Int(3)));
     assert_eq!(atom_note(m.topology().atom_ids().nth(3).unwrap()), None);
     assert_eq!(
-        report.cleared_topology_properties(),
+        report.cleared_topology_properties,
         vec![key("topology_note")]
     );
-    assert_eq!(
-        report.cleared_geometry_properties(),
-        vec![key("model_note")]
-    );
+    assert_eq!(report.cleared_geometry_properties, vec![key("model_note")]);
     assert_eq!(
         chain_record(m.topology().chain(chain).unwrap()),
         chain_record(before.topology().chain(chain).unwrap())
@@ -433,11 +458,11 @@ fn externally_supplied_solute_and_increasing_boxes() {
         )
         .unwrap();
         let report = build::solvate(&mut m, &options()).unwrap();
-        assert!(report.waters_added() > previous);
-        let density = report.waters_added() as f64 / size.powi(3);
+        assert!(report.waters_added > previous);
+        let density = report.waters_added as f64 / size.powi(3);
         assert!((25.0..35.0).contains(&density), "density={density}");
         assert_eq!(&points(&m)[..solute.atom_count()], points(&solute));
-        previous = report.waters_added();
+        previous = report.waters_added;
     }
 }
 
@@ -462,7 +487,7 @@ fn rotated_skewed_and_left_handed_cells_fill_without_moving_solute() {
         let cell = PeriodicCell::new(vectors, [true; 3]).unwrap();
         build::add_periodic_box(&mut m, &BoxSizing::Cell(cell)).unwrap();
         let report = build::solvate(&mut m, &options()).unwrap();
-        assert!(report.waters_added() > 100);
+        assert!(report.waters_added > 100);
         assert_eq!(m.position(atom).unwrap(), position);
         let geometry = Lattice::new(cell).unwrap();
         for water in m.topology().molecules().skip(1) {
@@ -520,10 +545,23 @@ fn absent_elemental_radius_requires_an_explicit_override() {
     ));
     assert_eq!(m, before);
     let radii = SoluteRadii::new(m.shared_topology(), vec![0.2]).unwrap();
-    build::solvate(&mut m, &options().with_solute_radii(Some(radii.clone()))).unwrap();
+    build::solvate(
+        &mut m,
+        &SolventOptions {
+            solute_radii: Some(radii.clone()),
+            ..options()
+        },
+    )
+    .unwrap();
     let after = m.clone();
     assert!(matches!(
-        build::solvate(&mut m, &options().with_solute_radii(Some(radii))),
+        build::solvate(
+            &mut m,
+            &SolventOptions {
+                solute_radii: Some(radii),
+                ..options()
+            }
+        ),
         Err(SystemBuildError::TopologyMismatch(
             TopologyMismatch::SoluteRadii
         ))
@@ -537,17 +575,19 @@ fn all_candidate_waters_can_be_replaced_without_unused_definitions() {
     let mut water_only = initial.clone();
     let count = build::solvate(&mut water_only, &options())
         .unwrap()
-        .waters_added();
+        .waters_added;
     let mut m = initial;
     let report = build::solvate(
         &mut m,
-        &SolventOptions::default()
-            .with_net_charge(Some(count as i64))
-            .with_ion_separation(Length::from_nm(0.01)),
+        &SolventOptions {
+            net_charge: Some(count as i64),
+            ion_separation: Length::from_nm(0.01),
+            ..SolventOptions::default()
+        },
     )
     .unwrap();
-    assert_eq!(report.waters_added(), 0);
-    assert_eq!(report.negative_ions_added(), count);
+    assert_eq!(report.waters_added, 0);
+    assert_eq!(report.negative_ions_added, count);
     assert_eq!(m.topology().unique_molecules().len(), 2);
     assert_eq!(m.atom_count(), 1 + count);
     assert_eq!(m.topology().bond_count(), 0);
@@ -573,13 +613,20 @@ fn salt_rounds_half_up() {
     let mut water_only = initial.clone();
     let count = build::solvate(&mut water_only, &options())
         .unwrap()
-        .waters_added();
+        .waters_added;
     for (fraction, expected) in [(0.49, 0), (0.5, 1), (1.49, 1), (1.5, 2)] {
         let concentration = fraction * 55.4 / count as f64;
         let mut m = initial.clone();
-        let report = build::solvate(&mut m, &options().with_ionic_strength(concentration)).unwrap();
-        assert_eq!(report.positive_ions_added(), expected);
-        assert_eq!(report.negative_ions_added(), expected);
+        let report = build::solvate(
+            &mut m,
+            &SolventOptions {
+                ionic_strength: concentration,
+                ..options()
+            },
+        )
+        .unwrap();
+        assert_eq!(report.positive_ions_added, expected);
+        assert_eq!(report.negative_ions_added, expected);
     }
 }
 

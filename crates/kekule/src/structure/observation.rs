@@ -18,7 +18,6 @@ use super::{StructureSet, StructureView};
 
 /// Invalid inputs of a weighted accumulator, or a failed observation.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ObservationError {
     /// The atom selection is invalid; see the source.
     Selection(SelectionError),
@@ -89,7 +88,6 @@ pub enum ObservationError {
 
 /// What differs between two accumulators that cannot be merged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum MergeMismatch {
     /// They observe structures of different topology layouts.
     Topology,
@@ -201,7 +199,6 @@ pub(crate) fn merged_total(total: f64, other: f64) -> Result<f64, ObservationErr
 
 /// Per-geometry log weights that do not fit a structure set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum LogWeightError {
     /// There is not one entry per geometry.
     CountMismatch {

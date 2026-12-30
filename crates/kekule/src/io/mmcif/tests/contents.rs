@@ -55,8 +55,12 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
         }));
 
     let written = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_provenance(std::slice::from_ref(interpreted.provenance()))],
+        [{
+            let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure());
+            block.entities =
+                mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
+            block
+        }],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -96,8 +100,11 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
         generic.insert(molecule, EntityKind::Polymer).unwrap();
     }
     let generic_written = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_classifications(&generic)],
+        [{
+            let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure());
+            block.entities = mmcif::MmcifEntities::Classifications(&generic);
+            block
+        }],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -114,8 +121,11 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     // Without provenance nothing says the two residues were read as one asym,
     // so molecules stated as different kinds become asyms of their own.
     let split_written = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_classifications(&conflicting)],
+        [{
+            let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure());
+            block.entities = mmcif::MmcifEntities::Classifications(&conflicting);
+            block
+        }],
         MmcifWriteOptions::default(),
     )
     .map(|(text, _)| text)
@@ -137,7 +147,7 @@ fn mmcif_writer_keeps_one_source_asym_entity_across_disconnected_molecules() {
     // The atom of the second molecule.
     contradictory.atoms[1].as_mut().unwrap().entity_id = Some("8".to_owned());
     assert!(matches!(
-        mmcif_issue(mmcif::write([mmcif::MmcifBlockSource::structure(interpreted.structure()).with_provenance(std::slice::from_ref(&contradictory))], MmcifWriteOptions::default()).map(|(text, _)| text)),
+        mmcif_issue(mmcif::write([{ let mut block = mmcif::MmcifBlockSource::structure(interpreted.structure()); block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&contradictory)); block }], MmcifWriteOptions::default()).map(|(text, _)| text)),
         Some(MmcifWriteErrorKind::ConflictingAsymEntityIds { asym_id, .. })
             if asym_id == "A"
     ));
@@ -165,8 +175,12 @@ fn mmcif_writer_rejects_ambiguous_atom_identity() {
     assert!(matches!(
         mmcif_issue(
             mmcif::write(
-                [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_provenance(std::slice::from_ref(&provenance))],
+                [{
+                    let mut block = mmcif::MmcifBlockSource::structure(&structure);
+                    block.entities =
+                        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+                    block
+                }],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
@@ -270,8 +284,12 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
             Source::Provenance(kind) => {
                 let provenance = provenance_with_entity_kinds(structure, &[kind]);
                 mmcif::write(
-                    [mmcif::MmcifBlockSource::structure(structure)
-                        .with_provenance(std::slice::from_ref(&provenance))],
+                    [{
+                        let mut block = mmcif::MmcifBlockSource::structure(structure);
+                        block.entities =
+                            mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+                        block
+                    }],
                     MmcifWriteOptions::default(),
                 )
                 .map(|(text, _)| text)
@@ -279,8 +297,11 @@ fn mmcif_writer_entity_types_follow_inference_reports_and_explicit_classes() {
             Source::Explicit(kind) => {
                 let classifications = classifications_for(structure, kind);
                 mmcif::write(
-                    [mmcif::MmcifBlockSource::structure(structure)
-                        .with_classifications(&classifications)],
+                    [{
+                        let mut block = mmcif::MmcifBlockSource::structure(structure);
+                        block.entities = mmcif::MmcifEntities::Classifications(&classifications);
+                        block
+                    }],
                     MmcifWriteOptions::default(),
                 )
                 .map(|(text, _)| text)
@@ -300,8 +321,12 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
     assert!(matches!(
         mmcif_issue(
             mmcif::write(
-                [mmcif::MmcifBlockSource::structure(&pair)
-                    .with_provenance(std::slice::from_ref(&provenance))],
+                [{
+                    let mut block = mmcif::MmcifBlockSource::structure(&pair);
+                    block.entities =
+                        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+                    block
+                }],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
@@ -318,8 +343,12 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
     assert_eq!(
         mmcif_issue(
             mmcif::write(
-                [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_provenance(std::slice::from_ref(&provenance))],
+                [{
+                    let mut block = mmcif::MmcifBlockSource::structure(&structure);
+                    block.entities =
+                        mmcif::MmcifEntities::Provenance(std::slice::from_ref(&provenance));
+                    block
+                }],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)
@@ -345,8 +374,11 @@ fn mmcif_writer_rejects_conflicting_missing_duplicate_and_unknown_classification
     assert_eq!(
         mmcif_issue(
             mmcif::write(
-                [mmcif::MmcifBlockSource::structure(&structure)
-                    .with_classifications(&classifications)],
+                [{
+                    let mut block = mmcif::MmcifBlockSource::structure(&structure);
+                    block.entities = mmcif::MmcifEntities::Classifications(&classifications);
+                    block
+                }],
                 MmcifWriteOptions::default()
             )
             .map(|(text, _)| text)

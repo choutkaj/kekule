@@ -6,7 +6,6 @@ use crate::topology::TopologyEditError;
 
 /// The molecules of a record could not be standardized.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum StandardizationError {
     /// A molecule could not be perceived; see the source.
     Perception {

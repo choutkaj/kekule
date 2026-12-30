@@ -9,9 +9,8 @@ use std::sync::{
     Arc,
 };
 
-use kekule::diagnostics::{GeometryField, UnrepresentablePolicy, WriteReport};
+use kekule::diagnostics::{GeometryField, WriteReport};
 use kekule::topology::Topology;
-use kekule::units::Time;
 
 use crate::{
     TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation,
@@ -20,13 +19,12 @@ use crate::{
 use kekule::structure::StructureSet;
 
 use super::options::stream_label;
-use super::{codec_context, dcd, detect, io_context, trr, xtc, xyz, FrameTimingPolicy};
+use super::{codec_context, dcd, detect, io_context, trr, xtc, xyz};
 
 static TEMPORARY_FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Existing-destination policy for a path writer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum OverwritePolicy {
     /// Never replace a file. Publication hard-links the completed temporary
     /// file to the destination, which fails atomically if the destination
@@ -53,50 +51,72 @@ pub enum OverwritePolicy {
 /// overwrite policy.
 #[derive(Debug, Clone)]
 pub struct TrajectoryWriteOptions {
-    format: Option<TrajectoryFormat>,
-    overwrite: OverwritePolicy,
-    source_label: Option<String>,
-    pub(super) xyz: xyz::XyzWriteOptions,
-    pub(super) dcd: dcd::DcdWriteOptions,
-    pub(super) trr: trr::TrrWriteOptions,
-    pub(super) xtc: xtc::XtcWriteOptions,
+    /// The explicit format, or `None` to take it from the destination extension.
+    pub format: Option<TrajectoryFormat>,
+    /// What to do when the destination exists; [`OverwritePolicy::Forbid`] by
+    /// default. Writers over a host's stream ignore it.
+    pub overwrite_policy: OverwritePolicy,
+    /// The name of the destination in errors. Unset by default: path
+    /// writers then name the path, and writers over a stream the format's
+    /// stream, such as `xyz stream`.
+    pub source_label: Option<String>,
+    /// Options for the XYZ writer, used when that format is selected.
+    pub xyz_options: xyz::XyzWriteOptions,
+    /// Options for the DCD writer, used when that format is selected.
+    pub dcd_options: dcd::DcdWriteOptions,
+    /// Options for the TRR writer, used when that format is selected.
+    pub trr_options: trr::TrrWriteOptions,
+    /// Options for the XTC writer, used when that format is selected.
+    pub xtc_options: xtc::XtcWriteOptions,
 }
 
 impl Default for TrajectoryWriteOptions {
     fn default() -> Self {
         Self {
             format: None,
-            overwrite: OverwritePolicy::Forbid,
+            overwrite_policy: OverwritePolicy::Forbid,
             source_label: None,
-            xyz: xyz::XyzWriteOptions::default(),
-            dcd: dcd::DcdWriteOptions::default(),
-            trr: trr::TrrWriteOptions::default(),
-            xtc: xtc::XtcWriteOptions::default(),
+            xyz_options: xyz::XyzWriteOptions::default(),
+            dcd_options: dcd::DcdWriteOptions::default(),
+            trr_options: trr::TrrWriteOptions::default(),
+            xtc_options: xtc::XtcWriteOptions::default(),
         }
     }
 }
 
 impl From<xyz::XyzWriteOptions> for TrajectoryWriteOptions {
-    fn from(options: xyz::XyzWriteOptions) -> Self {
-        Self::new(TrajectoryFormat::Xyz).with_xyz_options(options)
+    fn from(xyz_options: xyz::XyzWriteOptions) -> Self {
+        Self {
+            xyz_options,
+            ..Self::new(TrajectoryFormat::Xyz)
+        }
     }
 }
 
 impl From<dcd::DcdWriteOptions> for TrajectoryWriteOptions {
-    fn from(options: dcd::DcdWriteOptions) -> Self {
-        Self::new(TrajectoryFormat::Dcd).with_dcd_options(options)
+    fn from(dcd_options: dcd::DcdWriteOptions) -> Self {
+        Self {
+            dcd_options,
+            ..Self::new(TrajectoryFormat::Dcd)
+        }
     }
 }
 
 impl From<trr::TrrWriteOptions> for TrajectoryWriteOptions {
-    fn from(options: trr::TrrWriteOptions) -> Self {
-        Self::new(TrajectoryFormat::Trr).with_trr_options(options)
+    fn from(trr_options: trr::TrrWriteOptions) -> Self {
+        Self {
+            trr_options,
+            ..Self::new(TrajectoryFormat::Trr)
+        }
     }
 }
 
 impl From<xtc::XtcWriteOptions> for TrajectoryWriteOptions {
-    fn from(options: xtc::XtcWriteOptions) -> Self {
-        Self::new(TrajectoryFormat::Xtc).with_xtc_options(options)
+    fn from(xtc_options: xtc::XtcWriteOptions) -> Self {
+        Self {
+            xtc_options,
+            ..Self::new(TrajectoryFormat::Xtc)
+        }
     }
 }
 
@@ -106,153 +126,8 @@ impl TrajectoryWriteOptions {
     pub fn new(format: TrajectoryFormat) -> Self {
         Self {
             format: Some(format),
-            overwrite: OverwritePolicy::Forbid,
-            source_label: None,
-            xyz: xyz::XyzWriteOptions::default(),
-            dcd: dcd::DcdWriteOptions::default(),
-            trr: trr::TrrWriteOptions::default(),
-            xtc: xtc::XtcWriteOptions::default(),
+            ..Self::default()
         }
-    }
-
-    /// Sets [`Self::overwrite_policy`].
-    #[must_use]
-    pub fn with_overwrite_policy(mut self, overwrite: OverwritePolicy) -> Self {
-        self.overwrite = overwrite;
-        self
-    }
-
-    /// Sets [`Self::source_label`].
-    #[must_use]
-    pub fn with_source_label(mut self, source_label: impl Into<String>) -> Self {
-        self.source_label = Some(source_label.into());
-        self
-    }
-
-    /// Sets [`Self::xyz_options`].
-    #[must_use]
-    pub fn with_xyz_options(mut self, options: xyz::XyzWriteOptions) -> Self {
-        self.xyz = options;
-        self
-    }
-
-    /// Sets [`Self::dcd_options`].
-    #[must_use]
-    pub fn with_dcd_options(mut self, options: dcd::DcdWriteOptions) -> Self {
-        self.dcd = options;
-        self
-    }
-
-    /// Sets [`Self::trr_options`].
-    #[must_use]
-    pub fn with_trr_options(mut self, options: trr::TrrWriteOptions) -> Self {
-        self.trr = options;
-        self
-    }
-
-    /// Sets [`Self::xtc_options`].
-    #[must_use]
-    pub fn with_xtc_options(mut self, options: xtc::XtcWriteOptions) -> Self {
-        self.xtc = options;
-        self
-    }
-
-    /// Sets the `geometry_metadata` policy of every codec's options, for the
-    /// frame state its format cannot carry: occupancies and B-factors, which
-    /// no format carries, and the velocities, forces, times, or steps some
-    /// formats do not. The writer's report names what was left out. Like the
-    /// other setters for every codec, a later `with_*_options` call replaces
-    /// the policy this sets for its codec.
-    #[must_use]
-    pub fn with_geometry_metadata(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.xyz = self.xyz.with_geometry_metadata(policy);
-        self.dcd = self.dcd.with_geometry_metadata(policy);
-        self.trr = self.trr.with_geometry_metadata(policy);
-        self.xtc = self.xtc.with_geometry_metadata(policy);
-        self
-    }
-
-    /// Sets the `properties` policy of every codec's options, for the atom,
-    /// bond, and frame properties its format cannot carry.
-    #[must_use]
-    pub fn with_properties(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.xyz = self.xyz.with_properties(policy);
-        self.dcd = self.dcd.with_properties(policy);
-        self.trr = self.trr.with_properties(policy);
-        self.xtc = self.xtc.with_properties(policy);
-        self
-    }
-
-    /// Sets the `cell` policy of the XYZ and DCD options, for the cells XYZ,
-    /// and DCD without unit cells, cannot carry. TRR carries cells, and XTC
-    /// follows its [`xtc::XtcWriteOptions::zero_box`].
-    #[must_use]
-    pub fn with_cell(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.xyz = self.xyz.with_cell(policy);
-        self.dcd = self.dcd.with_cell(policy);
-        self
-    }
-
-    /// Sets the `frame_timing` policy of the DCD, TRR, and XTC options, the
-    /// formats that record a step for every frame.
-    #[must_use]
-    pub fn with_frame_timing(mut self, frame_timing: FrameTimingPolicy) -> Self {
-        self.dcd = self.dcd.with_frame_timing(frame_timing);
-        self.trr = self.trr.with_frame_timing(frame_timing);
-        self.xtc = self.xtc.with_frame_timing(frame_timing);
-        self
-    }
-
-    /// Sets the `frame_interval` of the TRR and XTC options, the time
-    /// between the frames [`FrameTimingPolicy::Number`] numbers. DCD numbers
-    /// frames on its header's step sequence and `DELTA` instead.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
-    /// `interval` is not a finite, nonnegative time.
-    pub fn with_frame_interval(mut self, interval: Time) -> Result<Self, TrajectoryIoError> {
-        self.trr = self.trr.with_frame_interval(interval)?;
-        self.xtc = self.xtc.with_frame_interval(interval)?;
-        Ok(self)
-    }
-
-    /// The explicit format, or `None` to take it from the destination extension.
-    pub const fn format(&self) -> Option<TrajectoryFormat> {
-        self.format
-    }
-
-    /// What to do when the destination exists; [`OverwritePolicy::Forbid`] by
-    /// default. Writers over a host's stream ignore it.
-    pub const fn overwrite_policy(&self) -> OverwritePolicy {
-        self.overwrite
-    }
-
-    /// The name of the destination in errors. Unset by default: path
-    /// writers then name the path, and writers over a stream the format's
-    /// stream, such as `xyz stream`.
-    pub fn source_label(&self) -> Option<&str> {
-        self.source_label.as_deref()
-    }
-
-    /// Options for the XYZ writer, used when that format is selected.
-    pub const fn xyz_options(&self) -> &xyz::XyzWriteOptions {
-        &self.xyz
-    }
-
-    /// Options for the DCD writer, used when that format is selected.
-    pub const fn dcd_options(&self) -> &dcd::DcdWriteOptions {
-        &self.dcd
-    }
-
-    /// Options for the TRR writer, used when that format is selected.
-    pub const fn trr_options(&self) -> &trr::TrrWriteOptions {
-        &self.trr
-    }
-
-    /// Options for the XTC writer, used when that format is selected.
-    pub const fn xtc_options(&self) -> &xtc::XtcWriteOptions {
-        &self.xtc
     }
 
     /// The label of a path writer's errors about `path`.
@@ -288,16 +163,16 @@ impl<W: Write + Seek> CodecWriter<W> {
     ) -> Result<Self, TrajectoryIoError> {
         match format {
             TrajectoryFormat::Xyz => {
-                xyz::XyzWriter::open(writer, topology, options.xyz, label).map(Self::Xyz)
+                xyz::XyzWriter::open(writer, topology, options.xyz_options, label).map(Self::Xyz)
             }
             TrajectoryFormat::Dcd => {
-                dcd::DcdWriter::open(writer, topology, options.dcd, label).map(Self::Dcd)
+                dcd::DcdWriter::open(writer, topology, options.dcd_options, label).map(Self::Dcd)
             }
             TrajectoryFormat::Trr => {
-                trr::TrrWriter::open(writer, topology, options.trr, label).map(Self::Trr)
+                trr::TrrWriter::open(writer, topology, options.trr_options, label).map(Self::Trr)
             }
             TrajectoryFormat::Xtc => {
-                xtc::XtcWriter::open(writer, topology, options.xtc, label).map(Self::Xtc)
+                xtc::XtcWriter::open(writer, topology, options.xtc_options, label).map(Self::Xtc)
             }
         }
     }
@@ -615,7 +490,7 @@ impl Drop for FileTrajectoryWriter {
 /// set without an order is written too; reading the file back gives a time
 /// order. Occupancies and B-factors, which no trajectory format stores,
 /// follow the codec's `geometry_metadata` policy like the other frame state
-/// it cannot store ([`TrajectoryWriteOptions::with_geometry_metadata`]). Each
+/// it cannot store, such as [`dcd::DcdWriteOptions::geometry_metadata`]. Each
 /// frame borrows its geometry; nothing is copied.
 ///
 /// The codec is the format of `options` or, by default, the one its
@@ -635,7 +510,7 @@ impl Drop for FileTrajectoryWriter {
 /// # use kekule::structure::StructureSet;
 /// # fn save(set: &StructureSet) -> Result<(), kekule_traj::TrajectoryIoError> {
 /// let report = kekule_traj::io::write_structure_set("aligned.xyz", set, Default::default())?;
-/// for omission in report.omissions() {
+/// for omission in &report.omissions {
 ///     eprintln!("left out {omission:?}");
 /// }
 /// # Ok(()) }
@@ -697,11 +572,11 @@ pub fn write_structure_set(
 ///
 /// // A frame with a time, as read from XTC, written as DCD without it.
 /// let mut stream = Cursor::new(Vec::new());
-/// let options = TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
-///     .with_geometry_metadata(UnrepresentablePolicy::Omit);
+/// let mut options = TrajectoryWriteOptions::new(TrajectoryFormat::Dcd);
+/// options.dcd_options.geometry_metadata = UnrepresentablePolicy::Omit;
 /// let report = write_structure_set_to(&mut stream, &set, options)?;
 /// let omitted = WriteOmission::GeometryState { field: GeometryField::Time, geometries: 1 };
-/// assert!(report.omissions().contains(&omitted));
+/// assert!(report.omissions.contains(&omitted));
 /// assert!(!stream.into_inner().is_empty());
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -763,7 +638,10 @@ pub fn create_trajectory_stream_writer<W: Write + Seek>(
             TrajectoryIoErrorKind::UnknownFormat,
             TrajectoryIoOperation::Open,
             None,
-            options.source_label().unwrap_or("trajectory stream"),
+            options
+                .source_label
+                .as_deref()
+                .unwrap_or("trajectory stream"),
             Reason::new("A stream has no extension. Choose the format explicitly."),
         )
     })?;
@@ -787,24 +665,30 @@ pub(super) fn resumed_stream_writer<W: Write + Seek>(
     let label = source_label.clone();
     let inner = match format {
         TrajectoryFormat::Xyz => CodecWriter::Xyz(
-            xyz::XyzWriter::open(writer, topology, options.xyz, label)?.resumed(frame_count),
+            xyz::XyzWriter::open(writer, topology, options.xyz_options, label)?
+                .resumed(frame_count),
         ),
         TrajectoryFormat::Dcd if header => CodecWriter::Dcd(dcd::DcdWriter::resume(
             writer,
             topology,
-            options.dcd,
+            options.dcd_options,
             label,
             0,
             frame_count,
         )?),
-        TrajectoryFormat::Dcd => {
-            CodecWriter::Dcd(dcd::DcdWriter::open(writer, topology, options.dcd, label)?)
-        }
+        TrajectoryFormat::Dcd => CodecWriter::Dcd(dcd::DcdWriter::open(
+            writer,
+            topology,
+            options.dcd_options,
+            label,
+        )?),
         TrajectoryFormat::Trr => CodecWriter::Trr(
-            trr::TrrWriter::open(writer, topology, options.trr, label)?.resumed(frame_count),
+            trr::TrrWriter::open(writer, topology, options.trr_options, label)?
+                .resumed(frame_count),
         ),
         TrajectoryFormat::Xtc => CodecWriter::Xtc(
-            xtc::XtcWriter::open(writer, topology, options.xtc, label)?.resumed(frame_count),
+            xtc::XtcWriter::open(writer, topology, options.xtc_options, label)?
+                .resumed(frame_count),
         ),
     };
     Ok(TrajectoryStreamWriter {
@@ -875,7 +759,7 @@ pub fn create_trajectory_writer(
     let destination = path.as_ref().to_path_buf();
     let format = resolve_format(&destination, &options)?;
     let label = options.path_label(&destination);
-    if options.overwrite == OverwritePolicy::Forbid && destination.exists() {
+    if options.overwrite_policy == OverwritePolicy::Forbid && destination.exists() {
         return Err(io_context(
             TrajectoryIoOperation::Open,
             Some(format),
@@ -892,7 +776,7 @@ pub fn create_trajectory_writer(
         .create_new(true)
         .open(&temporary)
         .map_err(|error| io_context(TrajectoryIoOperation::Open, Some(format), &label, error))?;
-    if options.overwrite == OverwritePolicy::Forbid {
+    if options.overwrite_policy == OverwritePolicy::Forbid {
         if let Err(error) = require_hard_links(&temporary, |from, to| std::fs::hard_link(from, to))
         {
             let _ = std::fs::remove_file(&temporary);
@@ -909,7 +793,7 @@ pub fn create_trajectory_writer(
             .with_source(error));
         }
     }
-    let overwrite = options.overwrite;
+    let overwrite = options.overwrite_policy;
     let inner = match stream_writer(
         format,
         BufWriter::new(file),

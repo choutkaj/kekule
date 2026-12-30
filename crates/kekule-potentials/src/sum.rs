@@ -173,7 +173,7 @@ impl Sum {
             || reported
                 .iter()
                 .zip(part.declared.iter())
-                .any(|(component, key)| component.key() != key)
+                .any(|(component, key)| component.key != *key)
         {
             return Err(undeclared());
         }
@@ -182,7 +182,7 @@ impl Sum {
             reported
                 .iter()
                 .zip(keys)
-                .map(|(component, key)| EnergyComponent::new(key.clone(), component.energy())),
+                .map(|(component, key)| EnergyComponent::new(key.clone(), component.energy)),
         );
         Ok(())
     }
@@ -354,7 +354,6 @@ impl SumBuilder {
 
 /// A [`Sum`] that cannot be built from its parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum SumError {
     /// The builder has no parts.
     Empty,

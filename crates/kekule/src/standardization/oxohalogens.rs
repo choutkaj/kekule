@@ -6,7 +6,6 @@ use crate::topology::{AtomIndex, BondIndex, Topology};
 /// one per oxo double bond, and each of those bonds becomes a single bond to
 /// an `[O-]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub struct OxohalogenRewrite {
     /// The neutral Cl, Br or I.
     pub halogen: AtomIndex,

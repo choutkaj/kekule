@@ -865,6 +865,33 @@ messages are sentences, and breaking changes run through the workspace.
 
 ### Changed
 
+- **Breaking:** Options and reports are plain data, and no type is
+  `#[non_exhaustive]`. Every options struct of every workspace crate has
+  public fields, and its `Default` is the documented behaviour: the `with_*`
+  setters and the getters that returned a field are removed, and callers
+  write struct literals with `..Default::default()` or assign fields. An
+  operation checks its options when it runs and fails with the error and
+  text the setter gave, for example `smarts::parse_str` with a zero limit,
+  `native::read` with `max_items: 0`, `fit_pruned` with a cutoff that is
+  not a positive length, DSSP with a polyproline stretch other than 2 or 3,
+  or `minimize` with an invalid restraint. Reports and plain results (interpretation reports,
+  `WriteReport`, `AddHydrogensReport`, `ValidationReport`,
+  `SuperpositionReport`, `DsspReport`, trajectory open and append reports,
+  `Minimization`, and their records) have public fields in place of
+  accessors, and some fields are typed scalars where an accessor converted
+  (`DsspResidue::phi`, `Interaction::distance`,
+  `Minimization::restraint_energy`). Perceptions that writers and
+  analyses read are fields or arguments: `SmilesSource::perception`,
+  `XyzSource::perception`, `MmcifBlockSource::perception`,
+  `RotatableBondOptions::perception`,
+  `InteractionFeatures::new(topology, Option<&Perception>)` and
+  `XyzFrameWriter::new(topology, options, Option<&Perception>)`. A
+  perception of another layout fails the write as a `FormatError` whose
+  source is the `TopologyMismatch`. `MmcifBlockSource::entities` replaces
+  `with_classifications` and `with_provenance`. Values with an invariant of
+  their own (owners, selections, perceptions, `PartialCharges`,
+  `MmSystem`, prepared potentials, documents, readers and writers) keep
+  private fields and checked constructors.
 - **Breaking:** Perception is a value beside the topology, never stored on
   it. `Perception::of(&topology)` and `Perception::of_with(&topology,
   &PerceptionOptions, Run)` compute it, and every analysis that reads

@@ -13,11 +13,11 @@
 //!
 //! let mut ethanol = smiles::to_topology("CCO")?;
 //! let added = ethanol.add_hydrogens(&Perception::of(&ethanol)?, Default::default())?;
-//! assert_eq!(added.added().len(), 6);
+//! assert_eq!(added.added.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 9);
 //!
 //! let removed = ethanol.remove_hydrogens(&Perception::of(&ethanol)?)?;
-//! assert_eq!(removed.removed().len(), 6);
+//! assert_eq!(removed.removed.len(), 6);
 //! assert_eq!(ethanol.atom_count(), 3);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```

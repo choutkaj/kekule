@@ -20,7 +20,6 @@ pub(crate) const MAX_ATOM_SERIAL: i64 = 87_440_031;
 /// A failure specific to the PDB writer: the typed
 /// [`format_detail`](crate::diagnostics::FormatError::format_detail) of a
 /// write-stage [`FormatError`].
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PdbWriteErrorKind {
     /// The chain identifier is not one printable ASCII character, and under

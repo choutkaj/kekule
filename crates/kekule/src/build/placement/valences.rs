@@ -150,7 +150,6 @@ pub(crate) fn builder_max_valence(element: Element, formal_charge: i8) -> Option
 /// An atom's element, charge, or valence is outside the builder's states
 /// ([`builder_hydrogen_count`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum BuilderValenceError {
     /// The element is not in the builder's table ([`builder_charges`]).
     UnknownElement {

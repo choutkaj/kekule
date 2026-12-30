@@ -6,7 +6,6 @@ use crate::units::{Angle, Length};
 /// What a [`ValidationIssue`] is about, in the order a [`ValidationReport`]
 /// lists the kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum ValidationIssueKind {
     /// [`ValidationIssue::Valence`].
     Valence,
@@ -24,7 +23,6 @@ pub enum ValidationIssueKind {
 /// of the validated structure's topology, in the order the value is
 /// measured along; lengths and angles are in nm and rad.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ValidationIssue {
     /// The atom's bond orders, implicit hydrogens, and radical electrons add
     /// up to a valence that its element and formal charge do not take in
@@ -51,7 +49,8 @@ pub enum ValidationIssue {
     },
     /// The bond's length differs from its ideal length
     /// ([`ideal_bond_length`](crate::build::placement::ideal_bond_length))
-    /// by more than [`ValidationOptions::bond_tolerance`](super::ValidationOptions::bond_tolerance).
+    /// by more than
+    /// [`ValidationOptions::bond_tolerance`](super::ValidationOptions::bond_tolerance).
     BondLength {
         /// The bonded atoms.
         atoms: [AtomIndex; 2],
@@ -143,25 +142,17 @@ impl ValidationIssue {
 /// the worst first by [`ValidationIssue::severity`], then by atoms.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidationReport {
-    pub(super) atom_count: usize,
-    pub(super) issues: Vec<ValidationIssue>,
+    /// The number of atoms validated.
+    pub atom_count: usize,
+    /// The issues, in report order.
+    pub issues: Vec<ValidationIssue>,
 }
 
 impl ValidationReport {
-    /// The number of atoms validated.
-    pub const fn atom_count(&self) -> usize {
-        self.atom_count
-    }
-
-    /// The issues, in report order.
-    pub fn issues(&self) -> &[ValidationIssue] {
-        &self.issues
-    }
-
     /// The issues of one kind, worst first.
     pub fn issues_of(&self, kind: ValidationIssueKind) -> &[ValidationIssue] {
         let start = self.issues.partition_point(|issue| issue.kind() < kind);
-        let end = self.issues.partition_point(|issue| issue.kind() <= kind);
-        &self.issues[start..end]
+        let rest = &self.issues[start..];
+        &rest[..rest.partition_point(|issue| issue.kind() <= kind)]
     }
 }

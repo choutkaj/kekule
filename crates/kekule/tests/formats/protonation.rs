@@ -178,7 +178,7 @@ pub(super) fn read(sites: &[Site], extra: &str) -> StructureInterpretation {
 fn issues(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message().to_owned())
         .filter(|message| !message.contains(" has no entity type."))
@@ -366,11 +366,11 @@ fn bond(
     let (left, right) = (find(a), find(b));
     let evidence = result
         .report()
-        .bonds()
+        .bonds
         .iter()
-        .find(|bond| bond.atoms() == [left, right] || bond.atoms() == [right, left])
+        .find(|bond| bond.atoms == [left, right] || bond.atoms == [right, left])
         .unwrap_or_else(|| panic!("{a} and {b} are bonded"))
-        .evidence()
+        .evidence
         .clone();
     let topology = result.structure().topology();
     let order = topology
@@ -455,7 +455,7 @@ fn terminal_hydrogen_names_keep_the_fixed_counts_a_reader_gives() {
     };
     assert_eq!(carbon(&result), 0);
     let (text, report) = mmcif::write([&result], Default::default()).unwrap();
-    assert!(report.omissions().is_empty(), "{report:?}");
+    assert!(report.omissions.is_empty(), "{report:?}");
     let reread = read_mmcif(&text);
     assert_eq!(carbon(&reread), 0);
     assert_eq!(charges(&reread), charges(&result));
@@ -1045,7 +1045,7 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
     assert_eq!(state_at(&reread, "A", 3, "C"), (0, 0));
     let links = reread
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| is_unmodelled(issue.message()))
         .count();
@@ -1061,7 +1061,7 @@ fn a_sequence_that_continues_past_the_model_opens_its_ends() {
         .unwrap();
     let links = reread
         .report()
-        .issues()
+        .issues
         .iter()
         .filter(|issue| is_unmodelled(issue.message()))
         .count();
@@ -1352,7 +1352,7 @@ fn is_alternate_omitted(message: &str) -> bool {
 
 /// The line of the first row of the one issue of rows left out.
 fn omitted_line(result: &StructureInterpretation) -> Option<usize> {
-    let omitted = (result.report().issues().iter())
+    let omitted = (result.report().issues.iter())
         .filter(|issue| is_alternate_omitted(issue.message()))
         .collect::<Vec<_>>();
     assert_eq!(omitted.len(), 1, "{omitted:?}");
@@ -1442,9 +1442,13 @@ fn writers_take_the_component_library_readers_use() {
     for row in &mut rows {
         row.component = "XAL".to_owned();
     }
-    let options = kekule::formats::StructureInterpretOptions::default().with_connectivity(
-        kekule::formats::ConnectivityOptions::default().with_components(Some(library.clone())),
-    );
+    let options = kekule::formats::StructureInterpretOptions {
+        connectivity: kekule::formats::ConnectivityOptions {
+            components: Some(library.clone()),
+            ..kekule::formats::ConnectivityOptions::default()
+        },
+        ..kekule::formats::StructureInterpretOptions::default()
+    };
     let result = mmcif::parse_str(&block(&rows, ""), Default::default())
         .unwrap()
         .interpret(options)
@@ -1454,12 +1458,18 @@ fn writers_take_the_component_library_readers_use() {
     assert!(kekule::pdb::write(&result, Default::default()).is_err());
     mmcif::write(
         [&result],
-        mmcif::MmcifWriteOptions::default().with_components(Some(library.clone())),
+        mmcif::MmcifWriteOptions {
+            components: Some(library.clone()),
+            ..mmcif::MmcifWriteOptions::default()
+        },
     )
     .unwrap();
     kekule::pdb::write(
         &result,
-        kekule::pdb::PdbWriteOptions::default().with_components(Some(library)),
+        kekule::pdb::PdbWriteOptions {
+            components: Some(library),
+            ..kekule::pdb::PdbWriteOptions::default()
+        },
     )
     .unwrap();
 }
@@ -1548,7 +1558,7 @@ fn modelled_residues_elsewhere_make_no_gap() {
                 .unwrap()
                 .interpret(Default::default())
                 .unwrap();
-            let found = crate::support::issue_messages(result.report().issues());
+            let found = crate::support::issue_messages(&result.report().issues);
             assert!(
                 !found.iter().any(|message| open_link(message)),
                 "{with_hydrogens} {ter_after:?}: {found:?}"
@@ -1576,7 +1586,7 @@ fn modelled_residues_elsewhere_make_no_gap() {
             assert!(
                 !reread
                     .report()
-                    .issues()
+                    .issues
                     .iter()
                     .any(|issue| open_link(issue.message())),
                 "{written}"
@@ -1724,9 +1734,13 @@ fn a_base_whose_neutral_form_has_no_hydrogen_there_is_neutral_without_it() {
     for row in &mut rows {
         row.component = "XHS".to_owned();
     }
-    let options = kekule::formats::StructureInterpretOptions::default().with_connectivity(
-        kekule::formats::ConnectivityOptions::default().with_components(Some(library)),
-    );
+    let options = kekule::formats::StructureInterpretOptions {
+        connectivity: kekule::formats::ConnectivityOptions {
+            components: Some(library),
+            ..kekule::formats::ConnectivityOptions::default()
+        },
+        ..kekule::formats::StructureInterpretOptions::default()
+    };
     let result = mmcif::parse_str(&block(&rows, ""), Default::default())
         .unwrap()
         .interpret(options)
@@ -2093,18 +2107,20 @@ fn chains_sharing_a_letter_get_no_merged_sequence() {
     assert_eq!(state_at(&result, "A", 2, "N"), (0, 1));
     assert!(kekule::pdb::write(&result, Default::default()).is_err());
     let omit = kekule::diagnostics::UnrepresentablePolicy::Omit;
-    let options = kekule::pdb::PdbWriteOptions::default()
-        .with_implicit_hydrogens(omit)
-        .with_chemistry(omit);
+    let options = kekule::pdb::PdbWriteOptions {
+        implicit_hydrogens: omit,
+        chemistry: omit,
+        ..kekule::pdb::PdbWriteOptions::default()
+    };
     let (written, report) = kekule::pdb::write(&result, options).unwrap();
     assert!(!written.contains("SEQRES"), "{written}");
     assert!(
         report
-            .omissions()
+            .omissions
             .iter()
             .any(|omission| matches!(omission, kekule::diagnostics::WriteOmission::ImplicitHydrogens { atoms } if *atoms > 0)),
         "{:?}",
-        report.omissions()
+        report.omissions
     );
 }
 
@@ -2130,7 +2146,7 @@ pub(super) fn read_mmcif(text: &str) -> StructureInterpretation {
 fn links_missing(result: &StructureInterpretation) -> Vec<String> {
     result
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message())
         .filter(|message| open_link(message))
@@ -2246,7 +2262,7 @@ fn a_sequenced_heterogen_a_reader_cannot_place_follows_the_ter() {
 
 /// Whether a write report lists charges readers do not give back.
 fn omits_charges(report: &kekule::diagnostics::WriteReport) -> bool {
-    report.omissions().iter().any(|omission| {
+    report.omissions.iter().any(|omission| {
         matches!(
             omission,
             kekule::diagnostics::WriteOmission::FormalCharges { .. }
@@ -2300,7 +2316,7 @@ fn a_metal_bound_amine_keeps_its_hydrogens() {
     let source = read_mmcif(TRNA);
     assert_eq!(state_at(&source, "A", 38, "N6"), (0, 2));
     let at = format!(" of {} (component ", residue("A", 38));
-    assert!(!source.report().issues().iter().any(|issue| {
+    assert!(!source.report().issues.iter().any(|issue| {
         let message = label_named(issue.message());
         message.contains("\"N6\"")
             && message.contains(&at)
@@ -2666,10 +2682,13 @@ fn an_amidine_with_one_hydrogen_more_is_the_cation() {
     for row in &mut rows {
         row.component = "XRG".to_owned();
     }
-    let options = kekule::formats::StructureInterpretOptions::default().with_connectivity(
-        kekule::formats::ConnectivityOptions::default()
-            .with_components(Some(std::sync::Arc::new(library))),
-    );
+    let options = kekule::formats::StructureInterpretOptions {
+        connectivity: kekule::formats::ConnectivityOptions {
+            components: Some(std::sync::Arc::new(library)),
+            ..kekule::formats::ConnectivityOptions::default()
+        },
+        ..kekule::formats::StructureInterpretOptions::default()
+    };
     let result = mmcif::parse_str(&block(&rows, ""), Default::default())
         .unwrap()
         .interpret(options)

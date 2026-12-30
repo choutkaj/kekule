@@ -37,23 +37,10 @@ use crate::io::staged_coordinates::StagedCoordinates;
 /// Policy for Molfile and SDF record interpretation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MolfileInterpretOptions {
-    unsupported: UnsupportedContent,
-}
-
-impl MolfileInterpretOptions {
     /// What to do with [`MolfileDocument::unsupported`] content. It fails
     /// interpretation by default; [`UnsupportedContent::Report`] omits it and
     /// lists it in [`MolfileInterpretation::omitted`].
-    pub const fn unsupported(&self) -> UnsupportedContent {
-        self.unsupported
-    }
-
-    /// Sets [`Self::unsupported`].
-    #[must_use]
-    pub const fn with_unsupported(mut self, unsupported: UnsupportedContent) -> Self {
-        self.unsupported = unsupported;
-        self
-    }
+    pub unsupported: UnsupportedContent,
 }
 
 /// A Molfile interpretation failure, located at the source line it concerns
@@ -425,72 +412,34 @@ fn stage_molfile(document: &MolfileDocument) -> Result<StagedMolfile, FormatErro
 /// The source atom line of one interpreted atom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MolfileAtomMapping {
-    atom: AtomIndex,
-    location: SourceLocation,
-}
-
-impl MolfileAtomMapping {
     /// The interpreted atom, which is also its position in the atom block.
-    pub const fn atom(&self) -> AtomIndex {
-        self.atom
-    }
-
+    pub atom: AtomIndex,
     /// The source atom line.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
-    }
+    pub location: SourceLocation,
 }
 
 /// The source bond line of one interpreted bond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MolfileBondMapping {
-    bond: BondIndex,
-    location: SourceLocation,
-}
-
-impl MolfileBondMapping {
     /// The interpreted bond, which is also its position in the bond block.
-    pub const fn bond(&self) -> BondIndex {
-        self.bond
-    }
-
+    pub bond: BondIndex,
     /// The source bond line.
-    pub const fn location(&self) -> SourceLocation {
-        self.location
-    }
+    pub location: SourceLocation,
 }
 
 /// Source correspondence and diagnostics of one interpreted record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MolfileInterpretationReport {
-    atom_mappings: Vec<MolfileAtomMapping>,
-    bond_mappings: Vec<MolfileBondMapping>,
-    created_stereo_elements: Vec<StereoElementId>,
-    issues: Vec<Issue>,
-}
-
-impl MolfileInterpretationReport {
     /// The source line of every atom, in atom order.
-    pub fn atom_mappings(&self) -> &[MolfileAtomMapping] {
-        &self.atom_mappings
-    }
-
+    pub atom_mappings: Vec<MolfileAtomMapping>,
     /// The source line of every bond, in bond order.
-    pub fn bond_mappings(&self) -> &[MolfileBondMapping] {
-        &self.bond_mappings
-    }
-
+    pub bond_mappings: Vec<MolfileBondMapping>,
     /// Canonical stereo elements decoded from source bond marks.
-    pub fn created_stereo_elements(&self) -> &[StereoElementId] {
-        &self.created_stereo_elements
-    }
-
+    pub created_stereo_elements: Vec<StereoElementId>,
     /// What interpretation left out, guessed, or decided that changes the
     /// meaning of the molecule. Atoms are named by their dense index in the
     /// interpretation's structure, which is their source order.
-    pub fn issues(&self) -> &[Issue] {
-        &self.issues
-    }
+    pub issues: Vec<Issue>,
 }
 
 /// What interpretation found in a record, in its own words until it is an
@@ -918,8 +867,8 @@ pub(crate) fn interpret_molfile_document(
             if let Some(unsupported) = document.unsupported().first() {
                 return Err(interpret_error_at(
                     DiagnosticKind::Unsupported,
-                    unsupported.location(),
-                    format!("The {} is not supported.", unsupported.content()),
+                    unsupported.location,
+                    format!("The {} is not supported.", unsupported.content),
                 ));
             }
             Vec::new()

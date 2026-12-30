@@ -272,10 +272,10 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
 pub(super) fn parts() -> (Structure, StructureSet) {
     let document = crate::mmcif::parse_str(MODELS, Default::default()).unwrap();
     let structure = document
-        .interpret(
-            crate::formats::StructureInterpretOptions::default()
-                .with_model_selection(crate::formats::ModelSelection::First),
-        )
+        .interpret(crate::formats::StructureInterpretOptions {
+            model_selection: crate::formats::ModelSelection::First,
+            ..Default::default()
+        })
         .unwrap()
         .into_structure();
     let set = document

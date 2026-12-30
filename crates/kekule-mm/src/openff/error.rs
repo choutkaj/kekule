@@ -10,7 +10,6 @@ use kekule::topology::AtomIndex;
 /// substitutes a fallback model, truncates a search, or publishes a partial
 /// result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum OpenffErrorKind {
     /// Reading an input file failed; see [`OpenffError::path`].
     Io,

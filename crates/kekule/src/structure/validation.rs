@@ -12,7 +12,7 @@
 //!   nucleic acids, carbohydrates) are reported only above every valence:
 //!   chain ends and breaks leave atoms short where a residue or atom is
 //!   missing from the file.
-//!   [`ValidationOptions::with_open_polymer_valences_reported`] reports
+//!   [`ValidationOptions::open_polymer_valences_reported`] reports
 //!   them at any valence outside the table, for a structure meant to be
 //!   complete.
 //!   Implicit hydrogens are an atom's fixed count, or those the valence
@@ -62,8 +62,8 @@
 //! let positions = Positions::from_angstrom([Point3::new(0.96, 0.0, 0.0), Point3::origin(), Point3::new(-0.5, 1.9, 0.0)])?;
 //! let structure = Structure::new(topology, positions)?;
 //! let report = validate(structure.as_structure_view(), None, &ValidationOptions::default())?;
-//! assert_eq!(report.issues().len(), 1);
-//! let ValidationIssue::BondLength { atoms, length, ideal, .. } = &report.issues()[0] else {
+//! assert_eq!(report.issues.len(), 1);
+//! let ValidationIssue::BondLength { atoms, length, ideal, .. } = &report.issues[0] else {
 //!     panic!("a bond length issue");
 //! };
 //! assert_eq!(atoms.map(|atom| atom.index()), [1, 2]);

@@ -8,7 +8,6 @@ use super::TrajectoryFormat;
 
 /// File or stream operation active when trajectory I/O failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum TrajectoryIoOperation {
     /// Detecting the format from a path or content.
     Detect,
@@ -43,7 +42,6 @@ impl fmt::Display for TrajectoryIoOperation {
 
 /// What kind of trajectory failure a [`TrajectoryIoError`] reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum TrajectoryIoErrorKind {
     /// Reading or writing the file or stream failed; the [`std::io::Error`]
     /// is the source.
@@ -102,7 +100,7 @@ pub enum TrajectoryIoErrorKind {
     IndexMismatch,
     /// A growing file does not yet hold what opening it needs: it is empty
     /// or ends inside its header or, except for DCD, its first frame (see
-    /// [`crate::io::TrajectoryOpenOptions::with_growing`]). Open it again
+    /// [`crate::io::TrajectoryOpenOptions::growing`]). Open it again
     /// once its writer has written more.
     Incomplete,
     /// An indexed trajectory released its file

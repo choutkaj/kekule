@@ -63,12 +63,14 @@ fn dcd_acute_cell_angles_round_trip_without_degree_cosine_ambiguity() {
         let mut writer = DcdWriter::new(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions::from(
-                DcdWriteOptions::default()
-                    .with_endian(endian)
-                    .with_unit_cells(true),
-            )
-            .with_source_label("acute.dcd"),
+            TrajectoryWriteOptions {
+                source_label: Some("acute.dcd".into()),
+                ..TrajectoryWriteOptions::from(DcdWriteOptions {
+                    endian,
+                    unit_cells: true,
+                    ..Default::default()
+                })
+            },
         )
         .unwrap();
         let mut cells = Vec::new();
@@ -157,7 +159,10 @@ fn dcd_scratch_limit_includes_records_fixed_atoms_and_indexed_reuse() {
             let mut writer = DcdWriter::new(
                 Cursor::new(Vec::new()),
                 Arc::clone(&topology),
-                TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("scratch.dcd"),
+                TrajectoryWriteOptions {
+                    source_label: Some("scratch.dcd".into()),
+                    ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+                },
             )
             .unwrap();
             let mut frame = super::blank(&topology);
@@ -181,16 +186,26 @@ fn dcd_scratch_limit_includes_records_fixed_atoms_and_indexed_reuse() {
             DcdReader::new(
                 Cursor::new(bytes.clone()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions::default()
-                    .with_limits(TrajectoryIoLimits::default().with_max_scratch_bytes(limit)),
+                TrajectoryOpenOptions {
+                    limits: TrajectoryIoLimits {
+                        max_scratch_bytes: limit,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
             )
         };
         let open_indexed = |limit| {
             IndexedDcdReader::new(
                 Cursor::new(bytes.clone()),
                 Arc::clone(&topology),
-                TrajectoryOpenOptions::default()
-                    .with_limits(TrajectoryIoLimits::default().with_max_scratch_bytes(limit)),
+                TrajectoryOpenOptions {
+                    limits: TrajectoryIoLimits {
+                        max_scratch_bytes: limit,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
             )
         };
         assert_eq!(
@@ -221,7 +236,10 @@ fn dcd_record_growth_is_bounded_before_reading_or_publishing_coordinates() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("growth.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("growth.dcd".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+        },
     )
     .unwrap();
     let mut frame = super::blank(&topology);
@@ -234,8 +252,13 @@ fn dcd_record_growth_is_bounded_before_reading_or_publishing_coordinates() {
     let mut reader = DcdReader::new(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default().with_max_scratch_bytes(required - 1)),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits {
+                max_scratch_bytes: required - 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut destination = Geometry::default();
@@ -253,8 +276,13 @@ fn dcd_record_growth_is_bounded_before_reading_or_publishing_coordinates() {
     let mut reader = IndexedDcdReader::new(
         Cursor::new(bytes),
         topology,
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default().with_max_scratch_bytes(required)),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits {
+                max_scratch_bytes: required,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
     )
     .unwrap();
     reader.read_frame(0, &mut destination).unwrap();
@@ -295,8 +323,13 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::from(DcdWriteOptions::default().with_unit_cells(true))
-            .with_source_label("oriented.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("oriented.dcd".into()),
+            ..TrajectoryWriteOptions::from(DcdWriteOptions {
+                unit_cells: true,
+                ..Default::default()
+            })
+        },
     )
     .unwrap();
     let canonical = PeriodicCell::new(
@@ -397,22 +430,24 @@ fn dcd_rejects_oriented_cells_before_appending_bytes_and_can_retry() {
 fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
     for endian in [DcdEndian::Little, DcdEndian::Big] {
         let topology = topology();
-        let options = DcdWriteOptions::default()
-            .with_endian(endian)
-            .with_unit_cells(true)
-            .with_step_sequence(10, 2)
-            .unwrap()
-            .with_header_delta(
-                Time::from_ps(0.5),
-                DcdTimePolicy::HeaderDelta {
-                    unit: Time::from_ps(1.0),
-                },
-            )
-            .unwrap();
+        let options = DcdWriteOptions {
+            endian,
+            unit_cells: true,
+            start_step: 10,
+            step_interval: 2,
+            delta: Time::from_ps(0.5),
+            time_policy: DcdTimePolicy::HeaderDelta {
+                unit: Time::from_ps(1.0),
+            },
+            ..Default::default()
+        };
         let mut writer = DcdWriter::new(
             Cursor::new(Vec::new()),
             Arc::clone(&topology),
-            TrajectoryWriteOptions::from(options).with_source_label("memory.dcd"),
+            TrajectoryWriteOptions {
+                source_label: Some("memory.dcd".into()),
+                ..TrajectoryWriteOptions::from(options)
+            },
         )
         .unwrap();
         let cell = PeriodicCell::new(
@@ -444,17 +479,19 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         writer.write_frame(source.view(&topology)).unwrap();
         let bytes = writer.finish().unwrap().into_inner();
 
-        let options = DcdReadOptions::default()
-            .with_time_policy(DcdTimePolicy::HeaderDelta {
+        let options = DcdReadOptions {
+            time_policy: DcdTimePolicy::HeaderDelta {
                 unit: Time::from_ps(1.0),
-            })
-            .unwrap();
+            },
+        };
         let mut reader = DcdReader::new(
             Cursor::new(bytes.clone()),
             Arc::clone(&topology),
-            TrajectoryOpenOptions::from(options.clone())
-                .with_limits(TrajectoryIoLimits::default())
-                .with_source_label("memory.dcd"),
+            TrajectoryOpenOptions {
+                limits: TrajectoryIoLimits::default(),
+                source_label: Some("memory.dcd".into()),
+                ..TrajectoryOpenOptions::from(options.clone())
+            },
         )
         .unwrap();
         let mut destination = Geometry::default();
@@ -471,9 +508,11 @@ fn canonical_dcd_round_trips_both_endians_cells_steps_and_explicit_time() {
         let mut indexed = IndexedDcdReader::new(
             Cursor::new(bytes),
             Arc::clone(&topology),
-            TrajectoryOpenOptions::from(options)
-                .with_limits(TrajectoryIoLimits::default())
-                .with_source_label("memory.dcd"),
+            TrajectoryOpenOptions {
+                limits: TrajectoryIoLimits::default(),
+                source_label: Some("memory.dcd".into()),
+                ..TrajectoryOpenOptions::from(options)
+            },
         )
         .unwrap();
         assert_eq!(indexed.frame_count(), Some(2));
@@ -491,9 +530,11 @@ fn fixed_atom_dcd_reconstructs_complete_frames_and_random_access() {
     let mut reader = IndexedDcdReader::new(
         Cursor::new(bytes),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default())
-            .with_source_label("fixed.dcd"),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits::default(),
+            source_label: Some("fixed.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut buffer = super::blank(&topology);
@@ -521,7 +562,10 @@ fn fixed_atom_dcd_reopened_from_its_index_reconstructs_later_frames_first() {
     let mut reader = open_indexed_trajectory(
         &path,
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default().with_frame_index(index.as_slice()),
+        TrajectoryOpenOptions {
+            frame_index: Some(index.as_slice().into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     // The fixed atoms' reference coordinates come from frame 0, which
@@ -540,7 +584,10 @@ fn indexed_dcd_addresses_frames_from_the_stream_position_it_was_opened_at() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("memory.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("memory.dcd".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+        },
     )
     .unwrap();
     let mut source = super::blank(&topology);
@@ -584,16 +631,20 @@ fn indexed_dcd_addresses_frames_from_the_stream_position_it_was_opened_at() {
 fn dcd_exact_frame_and_index_limits_still_allow_clean_eof() {
     let topology = topology();
     let bytes = fixed_atom_fixture(DcdEndian::Little);
-    let limits = TrajectoryIoLimits::default()
-        .with_max_frames(2)
-        .with_max_index_entries(2)
-        .with_max_index_bytes(2 * std::mem::size_of::<u64>());
+    let limits = TrajectoryIoLimits {
+        max_frames: 2,
+        max_index_entries: 2,
+        max_index_bytes: 2 * std::mem::size_of::<u64>(),
+        ..Default::default()
+    };
     let mut reader = DcdReader::new(
         Cursor::new(bytes.clone()),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(limits.clone())
-            .with_source_label("exact-limit.dcd"),
+        TrajectoryOpenOptions {
+            limits: limits.clone(),
+            source_label: Some("exact-limit.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut buffer = super::blank(&topology);
@@ -604,9 +655,11 @@ fn dcd_exact_frame_and_index_limits_still_allow_clean_eof() {
     let indexed = IndexedDcdReader::new(
         Cursor::new(bytes),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(limits)
-            .with_source_label("exact-index-limit.dcd"),
+        TrajectoryOpenOptions {
+            limits,
+            source_label: Some("exact-index-limit.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     assert_eq!(indexed.frame_count(), Some(2));
@@ -625,9 +678,11 @@ fn dcd_frames_are_counted_in_the_file_whatever_nset_declares() {
         let mut sequential = DcdReader::new(
             Cursor::new(bytes.clone()),
             Arc::clone(&topology),
-            TrajectoryOpenOptions::default()
-                .with_limits(TrajectoryIoLimits::default())
-                .with_source_label("declared-sequential.dcd"),
+            TrajectoryOpenOptions {
+                limits: TrajectoryIoLimits::default(),
+                source_label: Some("declared-sequential.dcd".into()),
+                ..Default::default()
+            },
         )
         .unwrap();
         let mut destination = Geometry::default();
@@ -647,9 +702,11 @@ fn dcd_frames_are_counted_in_the_file_whatever_nset_declares() {
         let mut indexed = IndexedDcdReader::new(
             Cursor::new(bytes),
             Arc::clone(&topology),
-            TrajectoryOpenOptions::default()
-                .with_limits(TrajectoryIoLimits::default())
-                .with_source_label("declared-indexed.dcd"),
+            TrajectoryOpenOptions {
+                limits: TrajectoryIoLimits::default(),
+                source_label: Some("declared-indexed.dcd".into()),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(indexed.frame_count(), Some(2), "NSET {declared}");
@@ -662,9 +719,11 @@ fn dcd_frames_are_counted_in_the_file_whatever_nset_declares() {
     let error = IndexedDcdReader::new(
         Cursor::new(partial),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default())
-            .with_source_label("partial.dcd"),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits::default(),
+            source_label: Some("partial.dcd".into()),
+            ..Default::default()
+        },
     )
     .err()
     .unwrap();
@@ -681,9 +740,11 @@ fn indexed_dcd_restoration_failure_does_not_publish_or_change_destination() {
     let mut indexed = IndexedDcdReader::new(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default())
-            .with_source_label("restore-failure.dcd"),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits::default(),
+            source_label: Some("restore-failure.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut destination = super::blank(&topology);
@@ -712,11 +773,18 @@ fn indexed_dcd_restoration_failure_does_not_publish_or_change_destination() {
 #[test]
 fn dcd_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     let topology = topology();
-    let options = DcdWriteOptions::default().with_step_sequence(0, 1).unwrap();
+    let options = DcdWriteOptions {
+        start_step: 0,
+        step_interval: 1,
+        ..Default::default()
+    };
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::from(options).with_source_label("guarded.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("guarded.dcd".into()),
+            ..TrajectoryWriteOptions::from(options)
+        },
     )
     .unwrap();
     let mut frame = super::blank(&topology);
@@ -739,14 +807,19 @@ fn dcd_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     writer.write_frame(frame.view(&topology)).unwrap();
     let bytes = writer.finish().unwrap().into_inner();
 
-    let sequential_limits = TrajectoryIoLimits::default().with_max_frames(1);
+    let sequential_limits = TrajectoryIoLimits {
+        max_frames: 1,
+        ..Default::default()
+    };
     let (stream, control) = GuardedCursor::new(bytes.clone(), second_offset);
     let mut reader = DcdReader::new(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(sequential_limits)
-            .with_source_label("guarded-sequential.dcd"),
+        TrajectoryOpenOptions {
+            limits: sequential_limits,
+            source_label: Some("guarded-sequential.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut destination = Geometry::default();
@@ -759,17 +832,28 @@ fn dcd_limits_probe_but_do_not_decode_or_consume_frame_n_plus_one() {
     assert_eq!(control.probed_bytes(), 1);
 
     for limits in [
-        TrajectoryIoLimits::default().with_max_frames(1),
-        TrajectoryIoLimits::default().with_max_index_entries(1),
-        TrajectoryIoLimits::default().with_max_index_bytes(std::mem::size_of::<u64>()),
+        TrajectoryIoLimits {
+            max_frames: 1,
+            ..Default::default()
+        },
+        TrajectoryIoLimits {
+            max_index_entries: 1,
+            ..Default::default()
+        },
+        TrajectoryIoLimits {
+            max_index_bytes: std::mem::size_of::<u64>(),
+            ..Default::default()
+        },
     ] {
         let (stream, control) = GuardedCursor::new(bytes.clone(), second_offset);
         let error = IndexedDcdReader::new(
             stream,
             Arc::clone(&topology),
-            TrajectoryOpenOptions::default()
-                .with_limits(limits)
-                .with_source_label("guarded-index.dcd"),
+            TrajectoryOpenOptions {
+                limits,
+                source_label: Some("guarded-index.dcd".into()),
+                ..Default::default()
+            },
         )
         .err()
         .unwrap();
@@ -788,7 +872,10 @@ fn dcd_ordinary_frames_do_not_require_backward_eof_probe_seeks() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::new(TrajectoryFormat::Dcd).with_source_label("no-probe.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("no-probe.dcd".into()),
+            ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+        },
     )
     .unwrap();
     let mut frame = super::blank(&topology);
@@ -802,9 +889,11 @@ fn dcd_ordinary_frames_do_not_require_backward_eof_probe_seeks() {
     let mut reader = DcdReader::new(
         stream,
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default())
-            .with_source_label("no-probe.dcd"),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits::default(),
+            source_label: Some("no-probe.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     control.arm();
@@ -823,9 +912,11 @@ fn dcd_truncation_marker_counts_limits_and_publication_are_strict() {
     let mut reader = DcdReader::new(
         Cursor::new(bad_marker),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default())
-            .with_source_label("marker.dcd"),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits::default(),
+            source_label: Some("marker.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut buffer = super::blank(&topology);
@@ -846,9 +937,11 @@ fn dcd_truncation_marker_counts_limits_and_publication_are_strict() {
     let error = IndexedDcdReader::new(
         Cursor::new(truncated),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default())
-            .with_source_label("truncated.dcd"),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits::default(),
+            source_label: Some("truncated.dcd".into()),
+            ..Default::default()
+        },
     )
     .err()
     .unwrap();
@@ -857,13 +950,18 @@ fn dcd_truncation_marker_counts_limits_and_publication_are_strict() {
         Some(TrajectoryIoErrorKind::TruncatedRecord)
     );
 
-    let limits = TrajectoryIoLimits::default().with_max_frame_bytes(8);
+    let limits = TrajectoryIoLimits {
+        max_frame_bytes: 8,
+        ..Default::default()
+    };
     let mut reader = DcdReader::new(
         Cursor::new(valid),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(limits)
-            .with_source_label("limited.dcd"),
+        TrajectoryOpenOptions {
+            limits,
+            source_label: Some("limited.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     let error = reader.read_next(&mut buffer).unwrap_err();
@@ -876,14 +974,19 @@ fn dcd_truncation_marker_counts_limits_and_publication_are_strict() {
 #[test]
 fn dcd_writer_validates_the_complete_frame_before_writing_any_record() {
     let topology = topology();
-    let options = DcdWriteOptions::default()
-        .with_unit_cells(true)
-        .with_step_sequence(0, 1)
-        .unwrap();
+    let options = DcdWriteOptions {
+        unit_cells: true,
+        start_step: 0,
+        step_interval: 1,
+        ..Default::default()
+    };
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::from(options).with_source_label("late-invalid.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("late-invalid.dcd".into()),
+            ..TrajectoryWriteOptions::from(options)
+        },
     )
     .unwrap();
     let header_bytes = writer.writer().get_ref().len();
@@ -930,9 +1033,11 @@ fn independently_generated_mdanalysis_fixture_is_interoperable() {
     let mut reader = DcdReader::new(
         Cursor::new(fixture),
         Arc::clone(&topology),
-        TrajectoryOpenOptions::default()
-            .with_limits(TrajectoryIoLimits::default())
-            .with_source_label("mdanalysis-2.9.0-three-atoms.dcd"),
+        TrajectoryOpenOptions {
+            limits: TrajectoryIoLimits::default(),
+            source_label: Some("mdanalysis-2.9.0-three-atoms.dcd".into()),
+            ..Default::default()
+        },
     )
     .unwrap();
     let mut buffer = super::blank(&topology);
@@ -957,14 +1062,16 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
     let mut writer = DcdWriter::new(
         Cursor::new(Vec::new()),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::from(
-            DcdWriteOptions::default()
-                .with_step_sequence(0, 1000)
-                .unwrap()
-                .with_header_delta(Time::from_ps(TIMESTEP), time_policy)
-                .unwrap(),
-        )
-        .with_source_label("timestep.dcd"),
+        TrajectoryWriteOptions {
+            source_label: Some("timestep.dcd".into()),
+            ..TrajectoryWriteOptions::from(DcdWriteOptions {
+                start_step: 0,
+                step_interval: 1000,
+                delta: Time::from_ps(TIMESTEP),
+                time_policy,
+                ..Default::default()
+            })
+        },
     )
     .unwrap();
     let coordinates = [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]];
@@ -1003,9 +1110,7 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
     let mut reader = DcdReader::new(
         Cursor::new(bytes),
         Arc::clone(&topology),
-        DcdReadOptions::default()
-            .with_time_policy(time_policy)
-            .unwrap(),
+        DcdReadOptions { time_policy },
     )
     .unwrap();
     let mut destination = Geometry::default();
@@ -1026,7 +1131,8 @@ fn dcd_header_delta_accepts_frame_times_that_agree_at_f32_precision() {
 }
 
 #[test]
-fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
+fn dcd_options_refuse_values_the_header_cannot_hold_when_opened() {
+    let topology = topology();
     let writer_error = |detail: &str| {
         codec_error(
             TrajectoryIoErrorKind::InconsistentMetadata,
@@ -1037,51 +1143,54 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
             detail,
         )
     };
-    let options = DcdWriteOptions::default();
+    let open = |options: DcdWriteOptions| {
+        DcdWriter::new(Cursor::new(Vec::new()), Arc::clone(&topology), options).map(|_| ())
+    };
+    let steps = |start_step, step_interval| DcdWriteOptions {
+        start_step,
+        step_interval,
+        ..DcdWriteOptions::default()
+    };
     assert_eq!(
-        options.with_step_sequence(0, 0).map(|_| ()).map_err(seen),
+        open(steps(0, 0)).map_err(seen),
         Err(writer_error("The step interval is zero."))
     );
     let beyond = i32::MAX as u64 + 1;
     for (start, interval) in [(beyond, 1), (0, beyond)] {
         assert_eq!(
-            options
-                .with_step_sequence(start, interval)
-                .map(|_| ())
-                .map_err(seen),
+            open(steps(start, interval)).map_err(seen),
             Err(writer_error(
                 "The first step or the step interval exceeds the 32-bit header field."
             ))
         );
     }
     let largest = i32::MAX as u64;
-    assert!(options.with_step_sequence(largest, largest).is_ok());
+    assert!(open(steps(largest, largest)).is_ok());
 
     let policy = DcdTimePolicy::HeaderDelta {
         unit: Time::from_ps(1.0),
     };
+    let header_delta = |delta, time_policy| DcdWriteOptions {
+        delta,
+        time_policy,
+        ..DcdWriteOptions::default()
+    };
     for (delta, shown) in [(-1.0, "-1"), (f64::NAN, "NaN"), (1e300, "inf")] {
         assert_eq!(
-            options
-                .with_header_delta(Time::from_ps(delta), policy)
-                .map(|_| ())
-                .map_err(seen),
+            open(header_delta(Time::from_ps(delta), policy)).map_err(seen),
             Err(writer_error(&format!(
                 "The time step DELTA is {shown}. It is not a finite, nonnegative number."
             )))
         );
     }
-    assert!(options
-        .with_header_delta(Time::from_ps(0.0), policy)
-        .is_ok());
+    assert!(open(header_delta(Time::from_ps(0.0), policy)).is_ok());
 
     // A policy unit must be a finite, positive time.
-    let error = options
-        .with_header_delta(
-            Time::from_ps(1.0),
-            DcdTimePolicy::HeaderDelta { unit: Time::ZERO },
-        )
-        .unwrap_err();
+    let error = open(header_delta(
+        Time::from_ps(1.0),
+        DcdTimePolicy::HeaderDelta { unit: Time::ZERO },
+    ))
+    .unwrap_err();
     assert_eq!(
         (error.kind(), error.source_label(), error.to_string()),
         (
@@ -1092,11 +1201,17 @@ fn dcd_options_refuse_values_the_header_cannot_hold_when_set() {
         )
     );
 
-    let error = DcdReadOptions::default()
-        .with_time_policy(DcdTimePolicy::HeaderDelta {
-            unit: Time::from_ps(f64::NAN),
-        })
-        .unwrap_err();
+    let error = DcdReader::new(
+        Cursor::new(Vec::new()),
+        Arc::clone(&topology),
+        DcdReadOptions {
+            time_policy: DcdTimePolicy::HeaderDelta {
+                unit: Time::from_ps(f64::NAN),
+            },
+        },
+    )
+    .err()
+    .unwrap();
     assert_eq!(
         (error.kind(), error.source_label(), error.to_string()),
         (

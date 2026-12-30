@@ -20,7 +20,7 @@ let crystal = interpretation.provenance().crystal().expect("a crystal");
 let mates = symmetry_mates(structure, crystal, Length::from_angstrom(6.0))?;
 for mate in mates.mates() {
     // The model atom it is a copy of, the copy such as 2_655, where it is.
-    let (_source, _copy, _position) = (mate.atom(), mate.copy(), mate.position());
+    let (_source, _copy, _position) = (mate.atom, mate.copy, mate.position);
 }
 
 // The model and the residues of its mates as one structure.

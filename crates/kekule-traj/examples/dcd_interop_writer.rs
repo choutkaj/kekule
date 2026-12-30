@@ -29,13 +29,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     editor.add_bond(atoms[0], atoms[2], BondOrder::Single)?;
     let (topology, _) = editor.finish()?;
     let topology = Arc::new(topology);
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
-        .with_overwrite_policy(OverwritePolicy::Replace)
-        .with_dcd_options(
-            DcdWriteOptions::default()
-                .with_unit_cells(true)
-                .with_step_sequence(0, 1)?,
-        );
+    let options = TrajectoryWriteOptions {
+        overwrite_policy: OverwritePolicy::Replace,
+        dcd_options: DcdWriteOptions {
+            unit_cells: true,
+            start_step: 0,
+            step_interval: 1,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Dcd)
+    };
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     let cell = PeriodicCell::new(
         ([

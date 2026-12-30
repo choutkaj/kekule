@@ -106,7 +106,10 @@ fn amino_acids_have_a_backbone_of_n_ca_c_o_and_a_ca_guide() {
         names(
             topology,
             last,
-            BackboneOptions::default().with_terminal(true)
+            BackboneOptions {
+                terminal: true,
+                ..BackboneOptions::default()
+            }
         ),
         ["N", "CA", "C", "O", "OXT"]
     );
@@ -114,7 +117,10 @@ fn amino_acids_have_a_backbone_of_n_ca_c_o_and_a_ca_guide() {
         names(
             topology,
             residues[0],
-            BackboneOptions::default().with_terminal(true)
+            BackboneOptions {
+                terminal: true,
+                ..BackboneOptions::default()
+            }
         ),
         ["N", "CA", "C", "O"]
     );
@@ -131,7 +137,10 @@ fn backbone_hydrogens_are_those_bonded_to_backbone_atoms() {
         .filter(|residue| residue.polymer_kind() == Some(PolymerKind::Peptide))
     {
         let heavy = residue.backbone_atoms(BackboneOptions::default());
-        for atom in residue.backbone_atoms(BackboneOptions::default().with_hydrogens(true)) {
+        for atom in residue.backbone_atoms(BackboneOptions {
+            hydrogens: true,
+            ..BackboneOptions::default()
+        }) {
             if heavy.contains(&atom) {
                 continue;
             }

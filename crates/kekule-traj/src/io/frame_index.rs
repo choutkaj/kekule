@@ -864,7 +864,7 @@ pub(crate) fn index_mismatch(
 /// verified reader with [`IndexedFileTrajectoryReader::to_frame_index`],
 /// store it with [`Self::to_bytes`], and later open the same file without
 /// scanning it again through
-/// [`TrajectoryOpenOptions::with_frame_index`].
+/// [`TrajectoryOpenOptions::frame_index`].
 ///
 /// A frame index is a cache, never data a host must keep. Opening from one
 /// scans the file instead when the index does not fit: another version,
@@ -924,7 +924,7 @@ pub(crate) fn index_mismatch(
 ///
 /// [`IndexedFileTrajectoryReader::to_frame_index`]:
 ///     super::IndexedFileTrajectoryReader::to_frame_index
-/// [`TrajectoryOpenOptions::with_frame_index`]: super::TrajectoryOpenOptions::with_frame_index
+/// [`TrajectoryOpenOptions::frame_index`]: super::TrajectoryOpenOptions::frame_index
 /// [`open_indexed_trajectory`]: super::open_indexed_trajectory
 /// [`DcdTimePolicy::HeaderDelta`]: super::dcd::DcdTimePolicy::HeaderDelta
 ///
@@ -943,11 +943,14 @@ pub(crate) fn index_mismatch(
 ///
 /// // Later: reopen without scanning the file again, if the index still fits.
 /// let cached = std::fs::read("ethane.xtc.index").unwrap_or_default();
-/// let options = TrajectoryOpenOptions::default().with_frame_index(cached);
+/// let options = TrajectoryOpenOptions {
+///     frame_index: Some(cached.into()),
+///     ..Default::default()
+/// };
 /// let mut reader = open_indexed_trajectory("ethane.xtc", topology, options)?;
 /// let scanned = reader
 ///     .open_report()
-///     .notes()
+///     .notes
 ///     .iter()
 ///     .any(|note| matches!(note, TrajectoryOpenNote::IndexVerified(_)));
 /// if scanned {

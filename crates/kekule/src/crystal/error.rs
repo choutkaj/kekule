@@ -10,7 +10,6 @@ use crate::topology::SelectionError;
 /// Failure to name a space group, to read a symmetry operation, to describe
 /// a crystal, or to find or build its symmetry mates.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum CrystalError {
     /// No tabulated setting has this name; see
     /// [the names](crate::crystal#space-group-names) that are read.

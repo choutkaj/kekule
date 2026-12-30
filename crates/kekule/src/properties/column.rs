@@ -8,7 +8,6 @@ use crate::failure::{Countable, IndexOutOfRange};
 /// Element `i` is the cell of row `i`; `None` is a missing cell. Storing a
 /// column requires every real value to be finite.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum PropertyColumn {
     /// Boolean cells.
     Bool(Vec<Option<bool>>),

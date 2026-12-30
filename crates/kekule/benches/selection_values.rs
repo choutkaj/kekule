@@ -64,11 +64,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         })
         .collect::<Vec<_>>()
         .join(" ");
-    let options = SelectParseOptions::default()
-        .with_max_input_bytes(1 << 20)?
-        .with_host_keywords(["shown", "hidden"])?;
+    let options = SelectParseOptions {
+        max_input_bytes: 1 << 20,
+        host_keywords: vec!["shown".to_owned(), "hidden".to_owned()],
+        ..SelectParseOptions::default()
+    };
     let resolver = Objects;
-    let evaluate = SelectEvaluateOptions::default().with_resolver(&resolver);
+    let evaluate = SelectEvaluateOptions {
+        resolver: Some(&resolver),
+        ..SelectEvaluateOptions::default()
+    };
     println!("| expression | bytes | parses under the default limit | selected | ms |");
     println!("|---|---:|---|---:|---:|");
     for (name, text) in [

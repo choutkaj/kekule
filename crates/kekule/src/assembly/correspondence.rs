@@ -29,7 +29,7 @@ use super::AssemblyOperation;
 ///     .collect::<Vec<_>>();
 /// for atom in built.structure().topology().atom_ids() {
 ///     let (source, copy) = correspondence.atom(atom).expect("an assembly atom");
-///     println!("{atom} is {source} moved by {}", copy.operation().name());
+///     println!("{atom} is {source} moved by {}", copy.operation.name());
 /// }
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -84,18 +84,8 @@ impl AssemblyCorrespondence {
 /// One copy of a generator's chains an assembly placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssemblyCopy {
-    pub(super) generator: usize,
-    pub(super) operation: AssemblyOperation,
-}
-
-impl AssemblyCopy {
     /// The position of its generator in [`Assembly::generators`](super::Assembly::generators).
-    pub const fn generator(&self) -> usize {
-        self.generator
-    }
-
+    pub generator: usize,
     /// The operation that placed it.
-    pub const fn operation(&self) -> &AssemblyOperation {
-        &self.operation
-    }
+    pub operation: AssemblyOperation,
 }

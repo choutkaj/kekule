@@ -15,7 +15,6 @@ use super::DenseArrayError;
 /// [`Structure`](super::Structure) and [`Geometry`](super::Geometry) fail
 /// with it.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum StructureError {
     /// The atom is not part of the structure's topology.
     InvalidAtomId(AtomIndex),

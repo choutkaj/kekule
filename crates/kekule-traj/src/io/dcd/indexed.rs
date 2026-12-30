@@ -29,7 +29,7 @@ impl<R: Read + Seek> IndexedDcdReader<R> {
         Self::build(
             reader,
             topology.into(),
-            options.dcd,
+            options.dcd_options,
             source,
             false,
             &IndexBuildControl::default(),

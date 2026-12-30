@@ -29,10 +29,10 @@ use crate::{molfile, stereo as stereo_api};
 fn interpretation_assembles_paired_directional_marks_into_double_bond_element() {
     let (molecule, report) =
         read_smiles_with_report("C/C=C\\F").expect("directional smiles should interpret");
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     assert!(molecule.stereo_elements().next().is_some());
     let element = molecule
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("created stereo element");
     match &element.kind {
         StereoElementKind::DoubleBond(stereo) => {
@@ -218,9 +218,9 @@ M  END
 ";
     let (molecule, report) =
         read_molfile_with_report(input).expect("wedge molfile should interpret");
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     let element = molecule
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("created stereo element");
     assert!(element.is_specified());
     match &element.kind {
@@ -258,15 +258,19 @@ fn canonical_tetrahedral_stereo_is_identical_across_smiles_molfile_and_manual_so
     for written in [
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .expect("canonical stereo should project to V2000")
         .0,
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         )
         .expect("canonical stereo should project to V3000")
         .0,
@@ -320,9 +324,9 @@ fn canonical_tetrahedral_stereo_is_identical_across_smiles_molfile_and_manual_so
 fn interpretation_uses_source_declared_h_for_molfile_wedge_geometry() {
     let (molecule, report) = read_molfile_with_report(implicit_h_wedge_geometry_molblock())
         .expect("implicit-H wedge molfile should interpret");
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     let element = molecule
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("created stereo element");
     match &element.kind {
         StereoElementKind::Tetrahedral(stereo) => {
@@ -637,9 +641,9 @@ fn source_stereo_canonicalization_drops_and_reports_the_unpaired_mark() {
 fn interpretation_assembles_molfile_atropisomeric_axis() {
     let (molecule, report) = read_molfile_with_report(rdkit_rp6306_atrop_molblock())
         .expect("RDKit atropisomer fixture interprets");
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     let element = molecule
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("created axis element");
     match &element.kind {
         StereoElementKind::Axis(stereo) => {
@@ -674,24 +678,28 @@ fn molfile_writers_project_tetrahedral_stereo_independent_of_bond_endpoint_stora
         for written in [
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .expect("V2000 projects tetrahedral stereo")
             .0,
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .expect("V3000 projects tetrahedral stereo")
             .0,
         ] {
             let (reparsed, report) =
                 read_molfile_with_report(&written).expect("projected tetrahedral stereo reparses");
-            assert_eq!(report.created_stereo_elements().len(), 1);
+            assert_eq!(report.created_stereo_elements.len(), 1);
             let actual = reparsed
-                .stereo_element(report.created_stereo_elements()[0])
+                .stereo_element(report.created_stereo_elements[0])
                 .expect("reparsed tetrahedral element");
             assert_eq!(actual.kind, expected.kind);
         }
@@ -704,7 +712,7 @@ fn geometry_free_molfile_writers_reject_axis_stereo_without_mutating_the_molecul
     let (molecule, report) = read_molfile_with_report(rdkit_rp6306_atrop_molblock())
         .expect("RDKit atropisomer fixture interprets");
     let expected = molecule
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("canonical axis element");
     let axis = match &expected.kind {
         StereoElementKind::Axis(stereo) => stereo.axis,
@@ -716,14 +724,18 @@ fn geometry_free_molfile_writers_reject_axis_stereo_without_mutating_the_molecul
         let before = molecule.clone();
         assert!(molfile::write(
             molecule,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000)
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            }
         )
         .is_err());
         assert!(molfile::write(
             molecule,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000)
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            }
         )
         .is_err());
         assert_eq!(*molecule, before);
@@ -734,9 +746,9 @@ fn geometry_free_molfile_writers_reject_axis_stereo_without_mutating_the_molecul
 fn interpretation_prefers_exocyclic_molfile_atropisomeric_axis() {
     let (molecule, report) = read_molfile_with_report(rdkit_rp6306_atrop3_molblock())
         .expect("RDKit alternate atropisomer fixture interprets");
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     let element = molecule
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("created axis element");
     match &element.kind {
         StereoElementKind::Axis(stereo) => {
@@ -758,7 +770,7 @@ fn interpretation_prefers_exocyclic_molfile_atropisomeric_axis() {
 fn interpretation_materializes_omitted_hydrogen_alongside_atrop_stereo() {
     let (molecule, report) = read_molfile_with_report(rdkit_bms986142_atrop5_molblock())
         .expect("source valence defines the omitted hydrogen");
-    assert_eq!(report.created_stereo_elements().len(), 2);
+    assert_eq!(report.created_stereo_elements.len(), 2);
     assert_eq!(
         molecule.atom(AtomIndex::new(10)).unwrap().hydrogens,
         ImplicitHydrogens::Fixed(1)
@@ -786,7 +798,7 @@ fn interpretation_preserves_one_ring_endpoint_atrop_and_omitted_hydrogen() {
     ] {
         let (molecule, report) =
             read_molfile_with_report(fixture).expect("omitted source hydrogen interprets");
-        assert_eq!(report.created_stereo_elements().len(), 2);
+        assert_eq!(report.created_stereo_elements.len(), 2);
         assert_eq!(
             molecule.atom(AtomIndex::new(3)).unwrap().hydrogens,
             ImplicitHydrogens::Fixed(1)
@@ -815,7 +827,7 @@ fn interpretation_assembles_ring_internal_molfile_atrop_axis() {
     ] {
         let (molecule, report) = read_molfile_with_report(fixture)
             .expect("RDKit macrocyclic atropisomer fixture interprets");
-        assert_eq!(report.created_stereo_elements().len(), 1);
+        assert_eq!(report.created_stereo_elements.len(), 1);
         assert!(molecule.stereo_elements().any(|(_, element)| {
             matches!(&element.kind, StereoElementKind::Axis(stereo) if stereo.axis == BondIndex::new(15))
         }));
@@ -934,8 +946,8 @@ fn molfile_unmarked_3d_tetrahedra_use_shared_geometry_without_installing_percept
                 ];
                 let source = coordinate_tetrahedron(v3000, &points[..=explicit_count], 0);
                 let (molecule, report) = read_molfile_with_report(&source).unwrap();
-                assert_eq!(report.created_stereo_elements().len(), 1);
-                assert!(report.issues().is_empty());
+                assert_eq!(report.created_stereo_elements.len(), 1);
+                assert!(report.issues.is_empty());
                 if explicit_count == 3 {
                     assert_eq!(
                         molecule.atom(AtomIndex::new(0)).unwrap().hydrogens,
@@ -1054,15 +1066,19 @@ fn molfile_writers_preserve_unasserted_3d_tetrahedra_as_unknown() {
         for source in [
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V2000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V2000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0,
             molfile::write(
                 &structure,
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0,
@@ -1156,8 +1172,8 @@ fn molfile_ambiguous_wedge_geometry_never_invents_a_configuration() {
                     let source = wedge_drawing(&points, scale, mirror, v3000);
                     let (molecule, report) = read_molfile_with_report(&source).unwrap();
                     assert!(molecule.stereo_elements().next().is_none(), "{source}");
-                    assert_eq!(report.issues().len(), 1, "{source}");
-                    assert!(report.created_stereo_elements().is_empty());
+                    assert_eq!(report.issues.len(), 1, "{source}");
+                    assert!(report.created_stereo_elements.is_empty());
                 }
             }
         }
@@ -1170,13 +1186,17 @@ fn molfile_specified_tetrahedral_export_requires_a_drawing() {
     for result in [
         molfile::write(
             &molecule,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         ),
         molfile::write(
             &molecule,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         ),
     ] {
         assert!(
@@ -1188,13 +1208,17 @@ fn molfile_specified_tetrahedral_export_requires_a_drawing() {
     for result in [
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         ),
         molfile::write(
             &structure,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000),
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            },
         ),
     ] {
         assert!(
@@ -1327,7 +1351,10 @@ fn molfile_wedges_decode_and_write_stereogenic_nitrogen_lone_pairs() {
         ] {
             let written = molfile::write(
                 interpretation.structure(),
-                molfile::MolfileWriteOptions::default().with_version(version),
+                molfile::MolfileWriteOptions {
+                    version,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .expect("nitrogen wedge writes")
             .0;
@@ -1360,15 +1387,19 @@ fn molfile_structure_writing_preserves_tetrahedral_drawing_orientation() {
             for written in [
                 molfile::write(
                     interpreted.structure(),
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V2000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V2000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 )
                 .expect("V2000 structure writes")
                 .0,
                 molfile::write(
                     interpreted.structure(),
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V3000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V3000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 )
                 .expect("V3000 structure writes")
                 .0,
@@ -1397,7 +1428,10 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
     let interpreted = document.interpret(Default::default()).unwrap();
     let source = molfile::write(
         interpreted.structure(),
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1451,8 +1485,10 @@ fn v3000_round_trips_absolute_or_and_stereo_groups_and_promotes_auto_output() {
         assert_eq!(reparsed.topology().stereo_groups().next().unwrap().1, group);
         assert!(molfile::write(
             interpreted.structure(),
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V2000)
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V2000,
+                ..molfile::MolfileWriteOptions::default()
+            }
         )
         .unwrap_err()
         .message()
@@ -1466,7 +1502,10 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
     let interpreted = document.interpret(Default::default()).unwrap();
     let source = molfile::write(
         interpreted.structure(),
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1492,8 +1531,10 @@ fn v3000_round_trips_atropisomeric_bond_group_members() {
             );
             let output = molfile::write(
                 interpretation.structure(),
-                molfile::MolfileWriteOptions::default()
-                    .with_version(molfile::MolfileWriteVersion::V3000),
+                molfile::MolfileWriteOptions {
+                    version: molfile::MolfileWriteVersion::V3000,
+                    ..molfile::MolfileWriteOptions::default()
+                },
             )
             .unwrap()
             .0;
@@ -1549,15 +1590,19 @@ M  V30 7 1 7 8\nM  V30 8 2 8 9\nM  V30 9 1 9 4\nM  V30 END BOND\nM  V30 END CTAB
             for output in [
                 molfile::write(
                     interpretation.structure(),
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V2000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V2000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 )
                 .unwrap()
                 .0,
                 molfile::write(
                     interpretation.structure(),
-                    molfile::MolfileWriteOptions::default()
-                        .with_version(molfile::MolfileWriteVersion::V3000),
+                    molfile::MolfileWriteOptions {
+                        version: molfile::MolfileWriteVersion::V3000,
+                        ..molfile::MolfileWriteOptions::default()
+                    },
                 )
                 .unwrap()
                 .0,
@@ -1606,12 +1651,12 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         let (molecule, report) = read_molfile_with_report(&source).unwrap();
         assert_eq!(molecule, unmarked);
         assert!(molecule.stereo_elements().next().is_none());
-        assert!(report.created_stereo_elements().is_empty());
-        let [issue] = report.issues() else {
+        assert!(report.created_stereo_elements.is_empty());
+        let [issue] = report.issues.as_slice() else {
             panic!("missing conflict diagnostic")
         };
         assert!(issue.message().contains("has 2 conflicting"), "{issue}");
-        assert_conflict_names_axis(issue, &molecule, BondIndex::new(3), report.bond_mappings());
+        assert_conflict_names_axis(issue, &molecule, BondIndex::new(3), &report.bond_mappings);
     }
     let interpreted = molfile::parse_str(&source, Default::default())
         .unwrap()
@@ -1619,7 +1664,10 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         .unwrap();
     let v3000 = molfile::write(
         interpreted.structure(),
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1641,7 +1689,7 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         let interpretation = document.interpret(Default::default()).unwrap();
         assert_eq!(interpretation.topology(), &unmarked_v3000);
         let report = &interpretation.report();
-        let [issue] = report.issues() else {
+        let [issue] = report.issues.as_slice() else {
             panic!("missing V3000 conflict diagnostic")
         };
         assert!(issue.message().contains("has 2 conflicting"), "{issue}");
@@ -1652,7 +1700,7 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         let axis = molecule
             .bond_between(AtomIndex::new(a.raw()), AtomIndex::new(b.raw()))
             .expect("the axis atoms are bonded");
-        assert_conflict_names_axis(issue, molecule, axis, report.bond_mappings());
+        assert_conflict_names_axis(issue, molecule, axis, &report.bond_mappings);
     }
     for (left, right) in [(4, 0), (4, 1), (4, 6), (1, 4), (6, 4), (4, 4)] {
         let molecule = read_molfile(&marked(left, right)).unwrap();
@@ -1674,8 +1722,10 @@ fn molfile_atropisomeric_wedges_validate_all_marks_and_preserve_unknown_stereo()
         .is_empty());
         assert!(molfile::write(
             &molecule,
-            molfile::MolfileWriteOptions::default()
-                .with_version(molfile::MolfileWriteVersion::V3000)
+            molfile::MolfileWriteOptions {
+                version: molfile::MolfileWriteVersion::V3000,
+                ..molfile::MolfileWriteOptions::default()
+            }
         )
         .unwrap_err()
         .message()
@@ -1690,7 +1740,10 @@ fn v3000_stereo_groups_validate_members_and_preserve_source_ids_and_continuation
     let interpreted = document.interpret(Default::default()).unwrap();
     let source = molfile::write(
         interpreted.structure(),
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0
@@ -1748,7 +1801,10 @@ fn v3000_repeated_group_ids_preserve_one_relation() {
     .unwrap();
     let source = molfile::write(
         &structure,
-        molfile::MolfileWriteOptions::default().with_version(molfile::MolfileWriteVersion::V3000),
+        molfile::MolfileWriteOptions {
+            version: molfile::MolfileWriteVersion::V3000,
+            ..molfile::MolfileWriteOptions::default()
+        },
     )
     .unwrap()
     .0;
@@ -1857,7 +1913,7 @@ fn assert_conflict_names_axis(
     );
     let line = mappings
         .iter()
-        .find(|mapping| mapping.bond() == axis)
-        .map(|mapping| mapping.location());
+        .find(|mapping| mapping.bond == axis)
+        .map(|mapping| mapping.location);
     assert_eq!(issue.location(), line);
 }

@@ -66,7 +66,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             let mut writer = create_trajectory_stream_writer(
                 file,
                 Arc::clone(&topology),
-                TrajectoryWriteOptions::new(TrajectoryFormat::Xtc).with_source_label("bench.xtc"),
+                TrajectoryWriteOptions {
+                    source_label: Some("bench.xtc".into()),
+                    ..TrajectoryWriteOptions::new(TrajectoryFormat::Xtc)
+                },
             )?;
             for index in 0..FRAMES {
                 frame.set_step(Some(index as u64));
@@ -141,7 +144,7 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
                 &atoms,
                 Default::default(),
             )?;
-            buffer.apply_rigid_transform(&alignment.transform())?;
+            buffer.apply_rigid_transform(&alignment.transform)?;
             black_box(buffer.positions().len());
         }
     }
@@ -159,7 +162,7 @@ fn benchmark(path: &Path, topology: &Arc<Topology>) -> Result<(), Box<dyn Error>
                 &atoms,
                 Default::default(),
             )?;
-            geometry.apply_rigid_transform(&alignment.transform())?;
+            geometry.apply_rigid_transform(&alignment.transform)?;
             black_box(geometry.positions().len());
         }
     }

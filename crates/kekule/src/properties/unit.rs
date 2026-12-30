@@ -6,7 +6,6 @@ use std::fmt;
 /// What a [`PropertyUnit`] measures. Values convert only between units of
 /// one kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum PropertyUnitKind {
     /// A pure number.
     Dimensionless,
@@ -71,7 +70,6 @@ macro_rules! property_units {
         /// assert_eq!(unit.conversion_factor_to(PropertyUnit::Hartree), None);
         /// ```
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-        #[non_exhaustive]
         pub enum PropertyUnit {
             $(
                 $(#[$meta])*

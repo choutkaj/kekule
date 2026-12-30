@@ -22,83 +22,25 @@ const BROMINE: u8 = 35;
 /// perception resonance exclusions read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RotatableBondOptions<'a> {
-    include_terminal_bonds: bool,
-    include_resonance_restricted_bonds: bool,
-    include_symmetric_bonds: bool,
-    include_ring_bonds: bool,
-    perception: Option<&'a Perception>,
-}
-
-impl<'a> RotatableBondOptions<'a> {
     /// Includes bonds whose endpoint has no other covalently connected
     /// non-hydrogen neighbor.
-    pub const fn include_terminal_bonds(&self) -> bool {
-        self.include_terminal_bonds
-    }
-
-    /// Sets [`Self::include_terminal_bonds`].
-    #[must_use]
-    pub const fn with_include_terminal_bonds(mut self, include_terminal_bonds: bool) -> Self {
-        self.include_terminal_bonds = include_terminal_bonds;
-        self
-    }
-
+    pub include_terminal_bonds: bool,
     /// Includes resonance-restricted linkages such as amides and esters.
-    pub const fn include_resonance_restricted_bonds(&self) -> bool {
-        self.include_resonance_restricted_bonds
-    }
-
-    /// Sets [`Self::include_resonance_restricted_bonds`].
-    #[must_use]
-    pub const fn with_include_resonance_restricted_bonds(
-        mut self,
-        include_resonance_restricted_bonds: bool,
-    ) -> Self {
-        self.include_resonance_restricted_bonds = include_resonance_restricted_bonds;
-        self
-    }
-
+    pub include_resonance_restricted_bonds: bool,
     /// Includes axes involving symmetric groups such as trihalomethyl and
     /// tert-butyl-like centers.
-    pub const fn include_symmetric_bonds(&self) -> bool {
-        self.include_symmetric_bonds
-    }
-
-    /// Sets [`Self::include_symmetric_bonds`].
-    #[must_use]
-    pub const fn with_include_symmetric_bonds(mut self, include_symmetric_bonds: bool) -> Self {
-        self.include_symmetric_bonds = include_symmetric_bonds;
-        self
-    }
-
+    pub include_symmetric_bonds: bool,
     /// Includes represented single bonds that are members of graph cycles.
-    pub const fn include_ring_bonds(&self) -> bool {
-        self.include_ring_bonds
-    }
+    pub include_ring_bonds: bool,
+    /// The perception resonance exclusions read, which a caller that already
+    /// perceived the topology passes to skip perceiving it again. It is read
+    /// as given, so its models and valence validation decide the exclusions.
+    /// One without valence, aromaticity or a complete ring set is not read:
+    /// the topology is perceived as without one.
+    pub perception: Option<&'a Perception>,
+}
 
-    /// Sets [`Self::include_ring_bonds`].
-    #[must_use]
-    pub const fn with_include_ring_bonds(mut self, include_ring_bonds: bool) -> Self {
-        self.include_ring_bonds = include_ring_bonds;
-        self
-    }
-
-    /// The perception resonance exclusions read, if any.
-    pub const fn perception(&self) -> Option<&'a Perception> {
-        self.perception
-    }
-
-    /// Sets [`Self::perception`], which a caller that already perceived the
-    /// topology passes to skip perceiving it again. It is read as given, so
-    /// its models and valence validation decide the exclusions. One without
-    /// valence, aromaticity or a complete ring set is not read: the topology
-    /// is perceived as without one.
-    #[must_use]
-    pub const fn with_perception(mut self, perception: &'a Perception) -> Self {
-        self.perception = Some(perception);
-        self
-    }
-
+impl RotatableBondOptions<'_> {
     const fn without_perception(self) -> RotatableBondOptions<'static> {
         RotatableBondOptions {
             include_terminal_bonds: self.include_terminal_bonds,
@@ -196,7 +138,10 @@ impl RotatableBondSet {
 /// // Ethyl acetate: the ester C-O bond is resonance restricted.
 /// let topology = kekule::smiles::to_topology("CC(=O)OCC")?;
 /// let perception = Perception::of(&topology)?;
-/// let options = RotatableBondOptions::default().with_perception(&perception);
+/// let options = RotatableBondOptions {
+///     perception: Some(&perception),
+///     ..RotatableBondOptions::default()
+/// };
 /// assert_eq!(
 ///     rotatable_bonds(&topology, options)?,
 ///     rotatable_bonds(&topology, RotatableBondOptions::default())?,

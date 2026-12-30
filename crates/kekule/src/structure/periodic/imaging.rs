@@ -16,7 +16,6 @@ use super::plan::MoleculePlan;
 
 /// Failure to reconstruct or publish periodic coordinates.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum PeriodicError {
     /// A frame has no periodic cell.
     MissingCell {

@@ -40,7 +40,7 @@ fn orthorhombic_cell(text: &str) -> (Option<[f64; 3]>, Vec<String>) {
         .unwrap();
     let omissions = interpreted
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message().to_owned())
         .filter(|message| message.contains("unit cell"))
@@ -282,26 +282,32 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     assert_eq!(first.occurrence(), None);
     assert_eq!(first.selected_alternate_location(), None);
     assert_eq!(first.source_order(), 0);
-    let written = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_provenance(std::slice::from_ref(interpreted.provenance()))],
-        MmcifWriteOptions::default(),
-    )
-    .map(|(text, _)| text)?;
+    let mut block2 = mmcif::MmcifBlockSource::structure(interpreted.structure());
+    block2.entities =
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
+    let written = mmcif::write([block2], MmcifWriteOptions::default()).map(|(text, _)| text)?;
     assert!(written.starts_with("data_model\n"));
     assert!(mmcif::parse_str(&written, Default::default()).is_ok());
+    let mut block3 = mmcif::MmcifBlockSource::structure(interpreted.structure());
+    block3.entities =
+        mmcif::MmcifEntities::Provenance(std::slice::from_ref(interpreted.provenance()));
     let custom_written = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_provenance(std::slice::from_ref(interpreted.provenance()))],
-        MmcifWriteOptions::default()
-            .with_block_name("custom".to_owned())
-            .unwrap(),
+        [block3],
+        MmcifWriteOptions {
+            block_name: "custom".to_owned(),
+            ..MmcifWriteOptions::default()
+        },
     )
     .map(|(text, _)| text)?;
     assert!(custom_written.starts_with("data_custom\n"));
-    let unnamed = MmcifWriteOptions::default()
-        .with_block_name(String::new())
-        .unwrap_err();
+    let unnamed = mmcif::write(
+        [interpreted.structure()],
+        MmcifWriteOptions {
+            block_name: String::new(),
+            ..MmcifWriteOptions::default()
+        },
+    )
+    .unwrap_err();
     assert_eq!(
         unnamed.format_detail::<kekule::mmcif::MmcifWriteErrorKind>(),
         Some(&MmcifWriteErrorKind::InvalidBlockName(String::new()))
@@ -312,12 +318,9 @@ fn mmcif_public_facade_requires_parse_then_interpret() -> Result<(), Box<dyn std
     let mut classifications = MmcifEntityClassifications::new();
     let molecule = interpreted.topology().molecules().next().unwrap();
     classifications.insert(molecule.index(), EntityKind::Polymer)?;
-    let written = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(interpreted.structure())
-            .with_classifications(&classifications)],
-        MmcifWriteOptions::default(),
-    )
-    .map(|(text, _)| text)?;
+    let mut block4 = mmcif::MmcifBlockSource::structure(interpreted.structure());
+    block4.entities = mmcif::MmcifEntities::Classifications(&classifications);
+    let written = mmcif::write([block4], MmcifWriteOptions::default()).map(|(text, _)| text)?;
     assert!(written.contains("1 polymer"));
     let structure = interpreted.into_structure();
     assert_eq!(structure.topology().molecule_count(), 1);
@@ -495,8 +498,8 @@ fn mmcif_connectivity_matches_an_independent_reference() {
             );
             assert_eq!(signs.0 + signs.1, charges.len(), "{case}");
             let mut bonds = std::collections::BTreeMap::<_, usize>::new();
-            for bond in interpreted.report().bonds() {
-                let molecule = topology.molecule_of(bond.atoms()[0]).unwrap();
+            for bond in &interpreted.report().bonds {
+                let molecule = topology.molecule_of(bond.atoms[0]).unwrap();
                 *bonds.entry(molecule.index()).or_default() += 1;
             }
             assert!(topology.molecules().all(|molecule| {
@@ -508,7 +511,7 @@ fn mmcif_connectivity_matches_an_independent_reference() {
             // Each message up to its onium centres, which are not compared.
             let inferred = interpreted
                 .report()
-                .issues()
+                .issues
                 .iter()
                 .map(|issue| issue.message())
                 .filter(|message| message.contains(") has no template or bond table."))
@@ -638,7 +641,7 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
         Default::default(),
     )
     .unwrap();
-    assert!(write_report.omissions().is_empty());
+    assert!(write_report.omissions.is_empty());
     assert_eq!(written.matches(" metalc ").count(), 2);
     let reread = mmcif::parse_str(&written, Default::default())
         .unwrap()
@@ -665,10 +668,13 @@ fn metal_coordination_between_residues_is_recorded_not_bonded() {
 
 /// Interpretation options that read stated coordination as dative bonds.
 fn dative_coordination() -> formats::StructureInterpretOptions {
-    formats::StructureInterpretOptions::default().with_connectivity(
-        formats::ConnectivityOptions::default()
-            .with_coordination(formats::CoordinationReading::DativeBonds),
-    )
+    formats::StructureInterpretOptions {
+        connectivity: formats::ConnectivityOptions {
+            coordination: formats::CoordinationReading::DativeBonds,
+            ..formats::ConnectivityOptions::default()
+        },
+        ..formats::StructureInterpretOptions::default()
+    }
 }
 
 /// The atom-site IDs of each pair of atoms of different residues that a
@@ -704,10 +710,10 @@ fn polymer_links(result: &formats::StructureInterpretation) -> Vec<[String; 2]> 
     };
     let mut links = result
         .report()
-        .bonds()
+        .bonds
         .iter()
-        .filter(|bond| *bond.evidence() == formats::BondEvidence::PolymerLink)
-        .map(|bond| bond.atoms().map(id))
+        .filter(|bond| bond.evidence == formats::BondEvidence::PolymerLink)
+        .map(|bond| bond.atoms.map(id))
         .collect::<Vec<_>>();
     links.sort();
     links
@@ -792,7 +798,7 @@ fn stated_coordination_reads_as_records_or_as_dative_bonds() {
         mmcif::write([mmcif::MmcifBlockSource::from(&dative)], Default::default()).unwrap();
     assert_eq!(written.matches(" metalc ").count(), records.len());
     assert_eq!(
-        write_report.omissions(),
+        write_report.omissions,
         [kekule::diagnostics::WriteOmission::CoordinationBonds {
             bonds: records.len()
         }]
@@ -860,7 +866,7 @@ fn repeated_and_covalent_records_of_a_coordinated_pair_read_alike_both_ways() {
     assert_eq!(read.topology().bond_count(), dative.topology().bond_count());
     let messages = read
         .report()
-        .issues()
+        .issues
         .iter()
         .map(|issue| issue.message())
         .filter(|message| message.contains("not read as a dative bond"))
@@ -1037,7 +1043,7 @@ fn polymer_link_messages(text: &str) -> Vec<String> {
         .interpret(Default::default())
         .unwrap()
         .report()
-        .issues()
+        .issues
         .iter()
         .map(ToString::to_string)
         .filter(|message| is_polymer_link_missing(message) || is_neighbour_unmodelled(message))
@@ -1070,7 +1076,7 @@ fn a_pdb_residue_that_seqres_places_is_named_by_its_number() {
         .unwrap();
     let messages = reread
         .report()
-        .issues()
+        .issues
         .iter()
         .map(ToString::to_string)
         .filter(|message| is_neighbour_unmodelled(message))
@@ -1117,7 +1123,10 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
             "{input:?}: {error}"
         );
     }
-    let limited = mmcif::MmcifParseOptions::default().with_max_tokens(2);
+    let limited = mmcif::MmcifParseOptions {
+        max_tokens: 2,
+        ..mmcif::MmcifParseOptions::default()
+    };
     let error = mmcif::parse_str("data_x\n_a.b 1\n_a.c 2\n", limited).unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),
@@ -1146,11 +1155,10 @@ fn mmcif_failures_carry_structured_kinds_and_original_lines() {
     );
     let error = mmcif::parse_str(ONE_WATER_SITE, Default::default())
         .unwrap()
-        .interpret_structure_set(
-            formats::StructureSetInterpretOptions::default()
-                .with_model_ids(Some(vec!["9".into()]))
-                .unwrap(),
-        )
+        .interpret_structure_set(formats::StructureSetInterpretOptions {
+            model_ids: Some(vec!["9".into()]),
+            ..formats::StructureSetInterpretOptions::default()
+        })
         .unwrap_err();
     assert_eq!(
         (error.kind(), error.location()),

@@ -8,36 +8,12 @@ use crate::topology::{AtomIndex, ResidueClass, ResidueView};
 /// heavy atoms of every monomer of its kind. The default adds neither.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BackboneOptions {
-    terminal: bool,
-    hydrogens: bool,
-}
-
-impl BackboneOptions {
     /// Whether the roles only a terminal residue has, a C terminus's `OXT`,
     /// count as backbone: the main chain of an amino acid.
-    pub const fn terminal(&self) -> bool {
-        self.terminal
-    }
-
-    /// Sets [`Self::terminal`].
-    #[must_use]
-    pub const fn with_terminal(mut self, terminal: bool) -> Self {
-        self.terminal = terminal;
-        self
-    }
-
+    pub terminal: bool,
     /// Whether the residue's hydrogens bonded to its backbone atoms count
     /// as backbone.
-    pub const fn hydrogens(&self) -> bool {
-        self.hydrogens
-    }
-
-    /// Sets [`Self::hydrogens`].
-    #[must_use]
-    pub const fn with_hydrogens(mut self, hydrogens: bool) -> Self {
-        self.hydrogens = hydrogens;
-        self
-    }
+    pub hydrogens: bool,
 }
 
 impl<'a> ResidueView<'a> {

@@ -82,7 +82,7 @@ fn every_measure_gives_the_values_of_its_pairs_over_every_scope() {
         assert_eq!(direct[index], rmsd(pair, &all, options).unwrap().as_nm());
         // The fitted RMSD is the post-fit RMSD of the fit, bit for bit.
         let expected = fit(moving, reference, &backbone, options).unwrap();
-        assert_eq!(fitted[index], expected.rmsd().as_nm());
+        assert_eq!(fitted[index], expected.rmsd.as_nm());
         assert_eq!(
             fitted[index],
             fitted_rmsd(pair, &backbone, options).unwrap().as_nm()

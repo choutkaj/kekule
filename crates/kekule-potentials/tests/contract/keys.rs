@@ -284,8 +284,8 @@ fn energies_decompose_under_open_keys() {
     assert_eq!(energy.total().as_kj_per_mol(), 1.0 + polar.as_kj_per_mol());
     assert_eq!(energy.component(&ComponentKey::ANGLES), None);
     let first = &energy.components()[0];
-    assert!(*first.key() == ComponentKey::BONDS);
-    assert_eq!(first.energy().as_kj_per_mol(), 1.0);
+    assert!(first.key == ComponentKey::BONDS);
+    assert_eq!(first.energy.as_kj_per_mol(), 1.0);
 }
 
 #[test]

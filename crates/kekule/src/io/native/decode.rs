@@ -56,6 +56,7 @@ pub(crate) fn read_native(
     reader: &mut impl Read,
     options: NativeReadOptions,
 ) -> Result<NativeObject> {
+    options.check()?;
     let mut decoder = Decoder::new(reader, options);
     let kind = decoder.header()?;
     let object = match kind {
@@ -148,7 +149,7 @@ impl<R: Read> Decoder<'_, R> {
         let end = usize::try_from(self.offset)
             .ok()
             .and_then(|offset| offset.checked_add(buffer.len()));
-        let max = self.options.max_input_bytes();
+        let max = self.options.max_input_bytes;
         if end.is_none_or(|end| end > max) {
             return Err(self.limit(Resource::InputBytes, max, end.unwrap_or(usize::MAX)));
         }
@@ -437,7 +438,7 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn string_bytes(&mut self, len: usize) -> Result<String> {
-        let max = self.options.max_string_bytes();
+        let max = self.options.max_string_bytes;
         if len > max {
             return Err(self.limit(Resource::ValueBytes, max, len));
         }
@@ -555,7 +556,7 @@ impl<R: Read> Decoder<'_, R> {
     /// rejected when `required`.
     fn string_column(&mut self, count: usize, required: bool) -> Result<StringColumn> {
         let lengths = self.u32_array(count)?;
-        let max = self.options.max_string_bytes();
+        let max = self.options.max_string_bytes;
         let mut total = 0usize;
         for &length in &lengths {
             if length == ABSENT_STRING {
@@ -763,7 +764,7 @@ impl<R: Read> Decoder<'_, R> {
 
     /// The atom columns.
     fn atom_columns(&mut self) -> Result<Vec<Atom>> {
-        let atom_count = self.count(self.options.max_atoms(), Resource::Atoms)?;
+        let atom_count = self.count(self.options.max_atoms, Resource::Atoms)?;
         let elements = self.u8_array(atom_count)?;
         let isotopes = self.fixed(atom_count, u16::from_le_bytes)?;
         let charges = self.fixed(atom_count, i8::from_le_bytes)?;
@@ -789,7 +790,7 @@ impl<R: Read> Decoder<'_, R> {
 
     /// The bond columns. Restore rejects endpoints past the atoms.
     fn bond_columns(&mut self) -> Result<Vec<Bond>> {
-        let bond_count = self.count(self.options.max_bonds(), Resource::Bonds)?;
+        let bond_count = self.count(self.options.max_bonds, Resource::Bonds)?;
         let first = self.u32_array(bond_count)?;
         let second = self.u32_array(bond_count)?;
         let orders = self.u8_array(bond_count)?;
@@ -837,7 +838,7 @@ impl<R: Read> Decoder<'_, R> {
 
     /// The chains: their label and author identifiers.
     fn chains(&mut self) -> Result<Vec<ChainParts>> {
-        let count = self.count(self.options.max_items(), Resource::Residues)?;
+        let count = self.count(self.options.max_items, Resource::Residues)?;
         let labels = self.strings(count, true)?;
         let authors = self.strings(count, false)?;
         Ok(labels
@@ -852,7 +853,7 @@ impl<R: Read> Decoder<'_, R> {
 
     /// The residues: each one's chain and labels.
     fn residues(&mut self) -> Result<Vec<ResidueParts>> {
-        let count = self.count(self.options.max_items(), Resource::Residues)?;
+        let count = self.count(self.options.max_items, Resource::Residues)?;
         let chains = self.u32_array(count)?;
         let names = self.string_column(count, true)?;
         let label_comp_ids = self.string_column(count, false)?;
@@ -1056,7 +1057,7 @@ impl<R: Read> Decoder<'_, R> {
     }
 
     fn owner(&mut self) -> Result<OwnerProperties> {
-        let count = self.count(self.options.max_items(), Resource::Values)?;
+        let count = self.count(self.options.max_items, Resource::Values)?;
         let mut owner = OwnerProperties::new();
         let mut previous = None;
         for _ in 0..count {
@@ -1127,7 +1128,7 @@ impl<R: Read> Decoder<'_, R> {
                 ),
             ));
         }
-        let count = self.count(self.options.max_items(), Resource::Fields)?;
+        let count = self.count(self.options.max_items, Resource::Fields)?;
         let mut table = PropertyTable::new(rows);
         let mut previous = None;
         for _ in 0..count {
@@ -1324,7 +1325,7 @@ impl<R: Read> Decoder<'_, R> {
     /// The fields of an `SSET` chunk.
     fn set_record(&mut self) -> Result<SetRecord> {
         let owner = self.owner()?;
-        let count = self.count(self.options.max_items(), Resource::Records)?;
+        let count = self.count(self.options.max_items, Resource::Records)?;
         let provenance = self.bool()?;
         Ok(SetRecord {
             owner,

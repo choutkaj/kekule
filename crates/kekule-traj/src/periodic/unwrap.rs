@@ -13,7 +13,6 @@ use kekule::units::Time;
 
 /// Failure to unwrap a trajectory or publish its coordinates.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum UnwrapError {
     /// A frame has no periodic cell.
     MissingCell {

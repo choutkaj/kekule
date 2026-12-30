@@ -59,7 +59,7 @@ fn hydrogens_added(
         .unwrap()
         .add_hydrogens(atoms.iter().copied(), AddHydrogensOptions::default())
         .unwrap();
-    assert!(!added.added().is_empty());
+    assert!(!added.added.is_empty());
     placement::finish(structure, editor, &positions).unwrap()
 }
 
@@ -75,7 +75,10 @@ fn edited(
 }
 
 fn omit_hydrogens() -> PdbWriteOptions {
-    PdbWriteOptions::default().with_implicit_hydrogens(UnrepresentablePolicy::Omit)
+    PdbWriteOptions {
+        implicit_hydrogens: UnrepresentablePolicy::Omit,
+        ..PdbWriteOptions::default()
+    }
 }
 
 #[test]
@@ -172,11 +175,9 @@ fn coordination_follows_its_atoms_through_edits() {
     let followed = source
         .provenance()
         .follow_edit(source.topology(), edited.topology(), &map);
-    let (written, _) = pdb::write(
-        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
-        omit_hydrogens(),
-    )
-    .unwrap();
+    let mut pdb_source = PdbSource::structure(&edited);
+    pdb_source.provenance = Some(std::slice::from_ref(&followed));
+    let (written, _) = pdb::write(pdb_source, omit_hydrogens()).unwrap();
     let links = records(&written, "LINK");
     assert_eq!(links.len(), 1, "{written}");
     assert_eq!(&links[0][22..26], "   3");
@@ -290,11 +291,9 @@ fn a_followed_report_keeps_coordination_through_a_chain_rename() {
         source
             .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
-    let (written, _) = pdb::write(
-        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
-        omit_hydrogens(),
-    )
-    .unwrap();
+    let mut pdb_source = PdbSource::structure(&edited);
+    pdb_source.provenance = Some(std::slice::from_ref(&followed));
+    let (written, _) = pdb::write(pdb_source, omit_hydrogens()).unwrap();
     let links = records(&written, "LINK");
     assert_eq!(links.len(), 2, "{written}");
     assert!(links.iter().all(|link| &link[21..22] == "B"), "{written}");
@@ -327,7 +326,7 @@ fn coordination_in_segments_that_share_residue_numbers_is_written() {
     ]));
     assert_eq!(source.provenance().coordination().len(), 2);
     let (written, report) = mmcif::write([&source], Default::default()).unwrap();
-    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+    assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
 }
 
@@ -342,11 +341,9 @@ fn a_report_follows_its_structure_through_an_append() {
     let followed =
         zinc.provenance()
             .follow_append(zinc.topology(), edited.topology(), &appended, &published);
-    let (written, _) = pdb::write(
-        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
-        omit_hydrogens(),
-    )
-    .unwrap();
+    let mut pdb_source = PdbSource::structure(&edited);
+    pdb_source.provenance = Some(std::slice::from_ref(&followed));
+    let (written, _) = pdb::write(pdb_source, omit_hydrogens()).unwrap();
     assert_eq!(records(&written, "LINK").len(), 2, "{written}");
 }
 
@@ -446,13 +443,10 @@ fn followed_provenance_writes_mmcif_with_added_hydrogens() {
     // Rubredoxin's iron is coordinated by four cysteines; its waters have
     // no hydrogens.
     let (edited, followed) = with_hydrogens(&pdb_fixture(include_str!("../fixtures/pdb/1IRO.pdb")));
-    let (written, report) = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(&edited)
-            .with_provenance(std::slice::from_ref(&followed))],
-        Default::default(),
-    )
-    .unwrap();
-    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+    let mut block = mmcif::MmcifBlockSource::structure(&edited);
+    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
+    let (written, report) = mmcif::write([block], Default::default()).unwrap();
+    assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     assert_eq!(written.matches(" metalc ").count(), 4, "{written}");
     let reread = reread(&written);
     assert_eq!(reread.provenance().coordination().len(), 4);
@@ -501,12 +495,9 @@ fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy(
         source
             .provenance()
             .follow_edit(source.topology(), edited.topology(), &correspondence);
-    let (written, _) = mmcif::write(
-        [mmcif::MmcifBlockSource::structure(&edited)
-            .with_provenance(std::slice::from_ref(&followed))],
-        Default::default(),
-    )
-    .unwrap();
+    let mut block = mmcif::MmcifBlockSource::structure(&edited);
+    block.entities = mmcif::MmcifEntities::Provenance(std::slice::from_ref(&followed));
+    let (written, _) = mmcif::write([block], Default::default()).unwrap();
     // The zincs keep their coordination; the sodium is an asym of its own.
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
     let reread = mmcif::parse_str(&written, Default::default())
@@ -605,7 +596,7 @@ fn reread_ha_as_h2(between: bool) -> (Vec<String>, bool) {
     let reread = reread(&written);
     let issues = reread
         .report()
-        .issues()
+        .issues
         .iter()
         .filter_map(|issue| {
             let message = issue.message();
@@ -650,7 +641,7 @@ fn added_hydrogens_on_a_residue_after_a_gap_write_without_a_report() {
     .unwrap();
     let (edited, _) = with_hydrogens(&source);
     let (written, report) = mmcif::write([&edited], Default::default()).unwrap();
-    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+    assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     let changes = chemistry_changes(&edited, reread(&written).structure());
     assert!(
         changes.is_empty(),
@@ -724,7 +715,7 @@ fn a_hydrogen_far_from_the_atom_its_name_places_it_on_keeps_its_place() {
     );
     let far = reread
         .report()
-        .issues()
+        .issues
         .iter()
         .filter_map(|issue| hydrogen_beyond_template_bond(issue.message()))
         .collect::<Vec<_>>();
@@ -815,28 +806,34 @@ fn atoms_left_unbonded_that_readers_bond_are_reported() {
     expected.sort();
     let (written, report) = pdb::write(
         &edited,
-        PdbWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit),
+        PdbWriteOptions {
+            chemistry: UnrepresentablePolicy::Omit,
+            ..PdbWriteOptions::default()
+        },
     )
     .unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::InferredBonds { bonds: 2 }]
     );
     assert_eq!(changed(pdb_fixture(&written).structure()), expected);
     let (written, report) = mmcif::write(
         [&edited],
-        MmcifWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit),
+        MmcifWriteOptions {
+            chemistry: UnrepresentablePolicy::Omit,
+            ..MmcifWriteOptions::default()
+        },
     )
     .unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [WriteOmission::InferredBonds { bonds: 2 }]
     );
     assert_eq!(changed(reread(&written).structure()), expected);
     // Crambin as read keeps both bonds, so nothing is left out.
     let source = pdb_fixture(include_str!("../fixtures/pdb/1CRN.pdb"));
     let (_, report) = pdb::write(source.structure(), PdbWriteOptions::default()).unwrap();
-    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+    assert!(report.omissions.is_empty(), "{:?}", report.omissions);
     let (_, report) = mmcif::write([source.structure()], MmcifWriteOptions::default()).unwrap();
-    assert!(report.omissions().is_empty(), "{:?}", report.omissions());
+    assert!(report.omissions.is_empty(), "{:?}", report.omissions);
 }

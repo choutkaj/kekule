@@ -48,15 +48,18 @@ fn waters() -> StructureSet {
 const BONDS: WriteOmission = WriteOmission::Bonds { bonds: 2 };
 
 fn options() -> XyzWriteOptions {
-    XyzWriteOptions::default()
-        .with_decimal_places(3)
-        .unwrap()
-        .with_comment("sample")
-        .unwrap()
+    XyzWriteOptions {
+        decimal_places: 3,
+        comment: "sample".into(),
+        ..Default::default()
+    }
 }
 
 fn omit() -> XyzWriteOptions {
-    options().with_geometry_metadata(UnrepresentablePolicy::Omit)
+    XyzWriteOptions {
+        geometry_metadata: UnrepresentablePolicy::Omit,
+        ..options()
+    }
 }
 
 /// Writes `set` and returns the text and report.
@@ -96,7 +99,7 @@ fn plain() -> String {
 fn a_set_writes_one_frame_per_geometry_and_reads_back() {
     let set = waters();
     let (text, report) = write(&set, options()).unwrap();
-    assert_eq!(report.omissions(), [BONDS]);
+    assert_eq!(report.omissions, [BONDS]);
     assert_eq!(
         text,
         "3\nsample\nO 0.000 0.000 0.000\nH 0.957 0.000 0.000\nH -0.240 0.927 0.000\n\
@@ -136,10 +139,17 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     assert_rejects(&set, options(), GeometryField::Cell, Some(2));
     // A cell is not geometry metadata.
     assert_rejects(&set, omit(), GeometryField::Cell, Some(2));
-    let (text, report) = write(&set, options().with_cell(UnrepresentablePolicy::Omit)).unwrap();
+    let (text, report) = write(
+        &set,
+        XyzWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            ..options()
+        },
+    )
+    .unwrap();
     assert_eq!(text, plain());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [BONDS, WriteOmission::Cell { structures: 2 }]
     );
 
@@ -150,7 +160,10 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     let mut writer = XyzWriter::new(
         Vec::new(),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::from(options()).with_source_label("f.xyz"),
+        TrajectoryWriteOptions {
+            source_label: Some("f.xyz".into()),
+            ..TrajectoryWriteOptions::from(options())
+        },
     )
     .unwrap();
     let error = writer.write_frame(frame.view(&topology)).unwrap_err();
@@ -158,13 +171,18 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     let mut writer = XyzWriter::new(
         Vec::new(),
         Arc::clone(&topology),
-        TrajectoryWriteOptions::from(options().with_cell(UnrepresentablePolicy::Omit))
-            .with_source_label("f.xyz"),
+        TrajectoryWriteOptions {
+            source_label: Some("f.xyz".into()),
+            ..TrajectoryWriteOptions::from(XyzWriteOptions {
+                cell: UnrepresentablePolicy::Omit,
+                ..options()
+            })
+        },
     )
     .unwrap();
     writer.write_frame(frame.view(&topology)).unwrap();
     assert_eq!(
-        writer.report().omissions(),
+        writer.report().omissions,
         [BONDS, WriteOmission::Cell { structures: 1 }]
     );
     // A set written after the frames continues their stream.
@@ -172,11 +190,14 @@ fn cells_are_rejected_or_omitted_with_a_report_as_for_frames() {
     let report = kekule::xyz::write_to(
         &mut written,
         &set,
-        options().with_cell(UnrepresentablePolicy::Omit),
+        XyzWriteOptions {
+            cell: UnrepresentablePolicy::Omit,
+            ..options()
+        },
     )
     .unwrap();
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [BONDS, WriteOmission::Cell { structures: 2 }]
     );
     assert_eq!(written.iter().filter(|&&b| b == b'\n').count(), 20);
@@ -204,7 +225,7 @@ fn occupancies_and_b_factors_are_always_omitted_with_a_report() {
     let (text, report) = write(&set, options()).unwrap();
     assert_eq!(text, plain());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [
             BONDS,
             WriteOmission::Occupancies { structures: 2 },
@@ -217,7 +238,10 @@ fn occupancies_and_b_factors_are_always_omitted_with_a_report() {
 fn properties_are_rejected_or_omitted_at_every_level() {
     let key = || PropertyKey::new("label").unwrap();
     let value = || PropertyValue::Bool(true);
-    let omit_properties = || options().with_properties(UnrepresentablePolicy::Omit);
+    let omit_properties = || XyzWriteOptions {
+        properties: UnrepresentablePolicy::Omit,
+        ..options()
+    };
 
     // The set's own properties fail once for the set, or are omitted from
     // every geometry.
@@ -228,7 +252,7 @@ fn properties_are_rejected_or_omitted_at_every_level() {
     let (text, report) = write(&set, omit_properties()).unwrap();
     assert_eq!(text, plain());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [BONDS, state_omission(GeometryField::SetProperties, 3)]
     );
 
@@ -244,7 +268,7 @@ fn properties_are_rejected_or_omitted_at_every_level() {
     let (text, report) = write(&set, omit_properties()).unwrap();
     assert_eq!(text, plain());
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [BONDS, state_omission(GeometryField::Properties, 1)]
     );
 }
@@ -280,16 +304,18 @@ fn geometry_state_rules_match_the_pdb_writer() {
     let set = with_velocities(waters(), 1);
     let pdb = kekule::pdb::write(
         &set,
-        kekule::pdb::PdbWriteOptions::default()
-            .with_geometry_metadata(UnrepresentablePolicy::Omit)
-            .with_implicit_hydrogens(UnrepresentablePolicy::Omit),
+        kekule::pdb::PdbWriteOptions {
+            geometry_metadata: UnrepresentablePolicy::Omit,
+            implicit_hydrogens: UnrepresentablePolicy::Omit,
+            ..Default::default()
+        },
     )
     .unwrap()
     .1;
     let (_, xyz) = write(&set, omit()).unwrap();
     let state = |report: &WriteReport| {
         report
-            .omissions()
+            .omissions
             .iter()
             .copied()
             .filter(|omission| matches!(omission, WriteOmission::GeometryState { .. }))
@@ -339,18 +365,22 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
         .unwrap();
     let plain = plain();
     for policy in [UnrepresentablePolicy::Fail, UnrepresentablePolicy::Omit] {
-        let options = || options().with_geometry_metadata(policy).with_cell(policy);
+        let options = || XyzWriteOptions {
+            geometry_metadata: policy,
+            cell: policy,
+            ..options()
+        };
 
         // Positions and elements are all XYZ stores, under either policy.
         let (text, report) = write(&waters(), options()).unwrap();
         assert_eq!(text, plain);
-        assert_eq!(report.omissions(), [BONDS]);
+        assert_eq!(report.omissions, [BONDS]);
 
         // Occupancies are always dropped and reported, never refused.
         let (text, report) = write(&occupied, options()).unwrap();
         assert_eq!(text, plain);
         assert_eq!(
-            report.omissions(),
+            report.omissions,
             [BONDS, WriteOmission::Occupancies { structures: 1 }]
         );
 
@@ -372,7 +402,7 @@ fn a_policy_changes_only_whether_what_xyz_cannot_store_is_dropped() {
                 let (text, report) = written.unwrap();
                 assert_eq!(text, plain);
                 assert_eq!(
-                    report.omissions(),
+                    report.omissions,
                     [BONDS, WriteOmission::Cell { structures: 1 }]
                 );
             }
@@ -397,7 +427,7 @@ fn geometry_state_xyz_cannot_hold_is_rejected_or_omitted_with_a_report() {
     let (text, report) = write(&timed, omit()).unwrap();
     assert_eq!(text, plain);
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [BONDS, state_omission(GeometryField::Time, 3)]
     );
 
@@ -407,7 +437,7 @@ fn geometry_state_xyz_cannot_hold_is_rejected_or_omitted_with_a_report() {
     let (text, report) = write(&moving, omit()).unwrap();
     assert_eq!(text, plain);
     assert_eq!(
-        report.omissions(),
+        report.omissions,
         [BONDS, state_omission(GeometryField::Velocities, 1)]
     );
 }
@@ -423,12 +453,17 @@ fn path_writers_report_the_cells_their_frames_omit() {
     let saved = kekule_traj::io::write_structure_set(
         &path,
         &frames,
-        kekule_traj::io::TrajectoryWriteOptions::default()
-            .with_xyz_options(options().with_cell(UnrepresentablePolicy::Omit)),
+        kekule_traj::io::TrajectoryWriteOptions {
+            xyz_options: XyzWriteOptions {
+                cell: UnrepresentablePolicy::Omit,
+                ..options()
+            },
+            ..Default::default()
+        },
     );
     let _ = std::fs::remove_file(&path);
     assert_eq!(
-        saved.unwrap().omissions(),
+        saved.unwrap().omissions,
         [BONDS, WriteOmission::Cell { structures: 3 }]
     );
 }

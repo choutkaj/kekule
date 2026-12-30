@@ -144,15 +144,15 @@ mod ash {
         let topology = combined(&[&water, &explicit("CCO"), &water]);
         let assigned = charges::assign(&ash, topology).unwrap();
         let direct = assign(&ash, &explicit("O")).unwrap();
-        assert_eq!(&assigned.charges()[..3], direct.charges());
-        assert_eq!(&assigned.charges()[12..], direct.charges());
+        assert_eq!(&assigned.charges()[..3], direct.charges);
+        assert_eq!(&assigned.charges()[12..], direct.charges);
         assert_eq!(assigned.origins().len(), 3);
         for origin in assigned.origins() {
             assert_eq!(origin.model().as_str(), "openff.nagl");
             assert_eq!(origin.model_id(), Some("openff-gnn-am1bcc-1.0.0"));
             let detail = origin.detail::<NaglOrigin>().unwrap();
-            assert!(matches!(detail.source(), NaglSource::Lookup { .. }));
-            assert_eq!(detail.model(), ash.identity());
+            assert!(matches!(detail.source, NaglSource::Lookup { .. }));
+            assert_eq!(&detail.model, ash.identity());
         }
         // Both water molecules carry the origin of water charged alone.
         for water in [0, 2] {

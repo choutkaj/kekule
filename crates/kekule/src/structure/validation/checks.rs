@@ -22,13 +22,15 @@ use super::{ValidationError, ValidationIssue, ValidationOptions, ValidationRepor
 ///
 /// # Errors
 ///
-/// [`ValidationError::TopologyMismatch`] when `atoms` belongs to another
-/// topology layout.
+/// [`ValidationError::InvalidOption`] when a threshold of `options` is
+/// outside its range, and [`ValidationError::TopologyMismatch`] when `atoms`
+/// belongs to another topology layout.
 pub fn validate(
     view: StructureView<'_>,
     atoms: Option<&AtomSelection>,
     options: &ValidationOptions,
 ) -> Result<ValidationReport, ValidationError> {
+    options.check()?;
     let topology = view.topology();
     let count = topology.atom_count();
     let targets: Vec<usize> = match atoms {
@@ -196,9 +198,9 @@ impl Radii {
     fn least(self, other: Self, options: &ValidationOptions) -> Option<f64> {
         match (self.van_der_waals, other.van_der_waals) {
             (Some(a), Some(b)) if !(self.metal || other.metal) => {
-                Some(options.clash_fraction() * (a + b))
+                Some(options.clash_fraction * (a + b))
             }
-            _ => Some(options.metal_clash_fraction() * (self.covalent? + other.covalent?)),
+            _ => Some(options.metal_clash_fraction * (self.covalent? + other.covalent?)),
         }
     }
 
@@ -206,10 +208,10 @@ impl Radii {
     fn reach(self, options: &ValidationOptions) -> f64 {
         let van_der_waals = self
             .van_der_waals
-            .map_or(0.0, |radius| options.clash_fraction() * radius);
+            .map_or(0.0, |radius| options.clash_fraction * radius);
         let covalent = self
             .covalent
-            .map_or(0.0, |radius| options.metal_clash_fraction() * radius);
+            .map_or(0.0, |radius| options.metal_clash_fraction * radius);
         van_der_waals.max(covalent)
     }
 }
@@ -247,7 +249,7 @@ impl Scope<'_> {
                 State::Valence(valence, allowed) => {
                     let over = allowed.iter().all(|value| usize::from(*value) < valence);
                     if over
-                        || self.options.open_polymer_valences_reported()
+                        || self.options.open_polymer_valences_reported
                         || !in_polymer(self.topology, atom)
                     {
                         issues.push(ValidationIssue::Valence {
@@ -263,7 +265,7 @@ impl Scope<'_> {
 
     /// Bonds far from their ideal length.
     fn bonds(&self, issues: &mut Vec<ValidationIssue>) {
-        let tolerance = self.options.bond_tolerance();
+        let tolerance = self.options.bond_tolerance;
         for &target in self.targets {
             let atom = index(target);
             for (_, bond) in bonds_of(self.topology, atom) {
@@ -352,7 +354,7 @@ impl Scope<'_> {
                 }
                 // A donor and an acceptor may overlap further: their roles
                 // are read only for pairs that would clash.
-                let least = match self.options.hydrogen_bond_allowance() {
+                let least = match self.options.hydrogen_bond_allowance {
                     Some(allowance) if self.hydrogen_bondable(target, other) => {
                         let least = (least - allowance.as_nm()).max(0.0);
                         if distance >= least {
@@ -375,7 +377,7 @@ impl Scope<'_> {
     /// Angles far from their centre's shape, at centres that are targets or
     /// bonded to one.
     fn angles(&self, issues: &mut Vec<ValidationIssue>) {
-        let tolerance = self.options.angle_tolerance().as_radians();
+        let tolerance = self.options.angle_tolerance.as_radians();
         let mut centers: Vec<usize> = self
             .targets
             .iter()
@@ -406,7 +408,7 @@ impl Scope<'_> {
             {
                 continue;
             }
-            let ideals = match atom_domains(self.topology, atom).and_then(|d| d.shape()) {
+            let ideals = match atom_domains(self.topology, atom).and_then(|d| d.shape) {
                 Some(AtomShape::Linear) => &[180.0][..],
                 Some(AtomShape::TrigonalPlanar) => &[120.0],
                 Some(AtomShape::Tetrahedral) => &[TETRAHEDRAL],
@@ -488,7 +490,7 @@ fn donates(topology: &Topology, atom: AtomIndex) -> bool {
 fn accepts(topology: &Topology, atom: AtomIndex) -> bool {
     let lone_pair = || {
         atom_of(topology, atom).formal_charge <= 0
-            && atom_domains(topology, atom).is_some_and(|domains| domains.lone_pairs() > 0)
+            && atom_domains(topology, atom).is_some_and(|domains| domains.lone_pairs > 0)
     };
     match element_of(topology, atom) {
         Element::O => lone_pair(),

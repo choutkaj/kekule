@@ -22,25 +22,21 @@ const SKIP_BYTES: usize = 64 * 1024;
 /// and size, and how the input ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeInspection {
-    version: u32,
-    kind_code: u8,
-    chunks: Vec<NativeChunkSummary>,
-    end: NativeInspectionEnd,
-    bytes: u64,
+    /// The format version the header states, which may be one this Kekule
+    /// does not read.
+    pub version: u32,
+    /// The object kind code the header states.
+    pub kind_code: u8,
+    /// One summary per chunk tag, in the order the tags first appear.
+    pub chunks: Vec<NativeChunkSummary>,
+    /// How the input ends.
+    pub end: NativeInspectionEnd,
+    /// The bytes walked: the whole object when its end was found, else the
+    /// bytes before the damaged or cut item.
+    pub bytes: u64,
 }
 
 impl NativeInspection {
-    /// The format version the header states, which may be one this Kekule
-    /// does not read.
-    pub const fn version(&self) -> u32 {
-        self.version
-    }
-
-    /// The object kind code the header states.
-    pub const fn kind_code(&self) -> u8 {
-        self.kind_code
-    }
-
     /// The kind the header states, or `None` for a kind code this Kekule
     /// does not know or a version it does not read, whose codes may name
     /// other kinds. A structure or structure set with provenance shares the
@@ -54,22 +50,6 @@ impl NativeInspection {
             return None;
         }
         NativeKind::from_code(self.kind_code)
-    }
-
-    /// One summary per chunk tag, in the order the tags first appear.
-    pub fn chunks(&self) -> &[NativeChunkSummary] {
-        &self.chunks
-    }
-
-    /// How the input ends.
-    pub const fn end(&self) -> &NativeInspectionEnd {
-        &self.end
-    }
-
-    /// The bytes walked: the whole object when its end was found, else the
-    /// bytes before the damaged or cut item.
-    pub const fn bytes(&self) -> u64 {
-        self.bytes
     }
 
     /// Whether the input ends with its end marker and a matching checksum.
@@ -136,18 +116,17 @@ impl fmt::Display for NativeInspection {
 /// Every chunk of one tag in a native input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NativeChunkSummary {
-    tag: Tag,
-    count: u64,
-    payload_bytes: u64,
-    first_offset: u64,
+    /// The four-letter tag.
+    pub tag: [u8; 4],
+    /// The number of chunks of this tag.
+    pub count: u64,
+    /// The payload bytes of all chunks of this tag, without their framing.
+    pub payload_bytes: u64,
+    /// The byte offset of the first chunk of this tag.
+    pub first_offset: u64,
 }
 
 impl NativeChunkSummary {
-    /// The four-letter tag.
-    pub const fn tag(&self) -> [u8; 4] {
-        self.tag
-    }
-
     /// The tag as text.
     pub fn name(&self) -> String {
         chunks::name(self.tag)
@@ -162,26 +141,10 @@ impl NativeChunkSummary {
     pub fn is_known(&self) -> bool {
         KNOWN.contains(&self.tag)
     }
-
-    /// The number of chunks of this tag.
-    pub const fn count(&self) -> u64 {
-        self.count
-    }
-
-    /// The payload bytes of all chunks of this tag, without their framing.
-    pub const fn payload_bytes(&self) -> u64 {
-        self.payload_bytes
-    }
-
-    /// The byte offset of the first chunk of this tag.
-    pub const fn first_offset(&self) -> u64 {
-        self.first_offset
-    }
 }
 
 /// How an inspected native input ends.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum NativeInspectionEnd {
     /// The end marker, with a checksum that matches the content.
     Intact {

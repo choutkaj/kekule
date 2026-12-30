@@ -14,7 +14,6 @@ use crate::topology::TopologyEditError;
 /// or assignment ([`crate::stereo::cip`]), or coordinate stereo
 /// ([`crate::stereo::coordinates`]).
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum StereoError {
     /// A configured bound of
     /// [`StereoSearchOptions`](crate::stereo::StereoSearchOptions) is zero.

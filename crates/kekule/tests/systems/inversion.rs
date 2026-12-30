@@ -49,8 +49,8 @@ fn molecule(structure: &Structure) -> (Topology, Perception) {
 fn descriptor(structure: &Structure) -> StereoDescriptor {
     let (molecule, mut perception) = molecule(structure);
     let report = assign_cip_descriptors(&molecule, &mut perception, Default::default()).unwrap();
-    assert_eq!(report.assigned().len(), 1);
-    report.assigned()[0].descriptor()
+    assert_eq!(report.assigned.len(), 1);
+    report.assigned[0].descriptor
 }
 
 fn atom(editor: &Draft, index: usize) -> AtomIndex {

@@ -49,7 +49,9 @@ fn canonical_smiles_matches_rdkit_charge_closures_stereo_and_cx_radicals() {
             let topology = Perceived::new(&topology, &perception).unwrap();
             smiles::write(
                 topology,
-                smiles::SmilesWriteOptions::default().with_mode(smiles::SmilesWriteMode::Canonical),
+                smiles::SmilesWriteOptions {
+                    mode: smiles::SmilesWriteMode::Canonical,
+                },
             )
             .map(|(text, _)| text)
             .unwrap()
@@ -532,8 +534,9 @@ fn canonical_stereo_is_invariant_under_atom_and_bond_permutations() {
 
 #[test]
 fn canonical_topology_sorts_components_without_collapsing_instances() {
-    let options =
-        smiles::SmilesWriteOptions::default().with_mode(smiles::SmilesWriteMode::Canonical);
+    let options = smiles::SmilesWriteOptions {
+        mode: smiles::SmilesWriteMode::Canonical,
+    };
     let canonical = |source: &str| {
         let topology = smiles::to_topology(source).unwrap();
         let perception = Perception::of(&topology).unwrap();

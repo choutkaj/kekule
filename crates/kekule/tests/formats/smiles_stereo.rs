@@ -38,7 +38,7 @@ const UNPAIRED: &str = "The directional mark on the bond between ";
 /// The issues of `report` whose message begins with `kind`, each as the
 /// dense indices of its atoms. Every dropped mark is a note.
 fn dropped(report: &smiles::SmilesInterpretationReport, kind: &str) -> Vec<Vec<usize>> {
-    (report.issues().iter())
+    (report.issues.iter())
         .filter(|issue| issue.message().starts_with(kind))
         .map(|issue| {
             assert_eq!(issue.severity(), Severity::Note, "{issue}");
@@ -352,13 +352,13 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
             0,
             "{source}"
         );
-        let mappings = interpretation.report().bond_mappings();
+        let mappings = &interpretation.report().bond_mappings;
         let ends = unpaired
             .iter()
             .map(|&index| {
                 let bond = interpretation
                     .topology()
-                    .bond(mappings[index].bond())
+                    .bond(mappings[index].bond)
                     .unwrap();
                 [bond.a().index(), bond.b().index()]
             })
@@ -374,7 +374,7 @@ fn directional_marks_without_a_partner_are_dropped_and_reported() {
             })
             .collect::<Vec<_>>();
         assert_eq!(
-            issue_messages(interpretation.report().issues()),
+            issue_messages(&interpretation.report().issues),
             messages,
             "{source}"
         );
@@ -596,7 +596,7 @@ fn chirality_at_one_atom_of_a_multiple_bond_is_dropped_and_reported() {
             omitted.iter().map(|&atom| vec![atom]).collect::<Vec<_>>(),
             "{source}"
         );
-        let messages = issue_messages(interpretation.report().issues());
+        let messages = issue_messages(&interpretation.report().issues);
         for &atom in &omitted {
             assert!(
                 messages.contains(&center_message(atom)),
@@ -717,9 +717,9 @@ fn small_ring_directional_marks_have_no_partner() {
         .interpret(Default::default())
         .unwrap()
         .into_parts();
-    assert_eq!(report.created_stereo_elements().len(), 1);
+    assert_eq!(report.created_stereo_elements.len(), 1);
     let element = cyclooctene
-        .stereo_element(report.created_stereo_elements()[0])
+        .stereo_element(report.created_stereo_elements[0])
         .expect("created stereo element");
     assert!(matches!(element.kind, StereoElementKind::DoubleBond(_)));
 }
@@ -767,7 +767,7 @@ fn nitrogen_configurations_that_invert_or_exchange_are_dropped_and_reported() {
                     .collect::<Vec<_>>(),
                 "{source}"
             );
-            let messages = issue_messages(interpretation.report().issues());
+            let messages = issue_messages(&interpretation.report().issues);
             for atom in &nitrogens {
                 assert!(
                     messages.contains(&center_message(atom.index())),

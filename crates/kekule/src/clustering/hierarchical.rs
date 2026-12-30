@@ -147,7 +147,6 @@ impl<'a> ObjectiveDistances<'a> {
 
 /// How the distance between two clusters follows from member distances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum Linkage {
     /// The closest pair of members; clusters chain through close neighbors.
     Single,
@@ -161,7 +160,6 @@ pub enum Linkage {
 
 /// Where to cut a [`Dendrogram`] into flat clusters.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum Cut {
     /// Apply every merge at most this finite, nonnegative height.
     Height(Length),

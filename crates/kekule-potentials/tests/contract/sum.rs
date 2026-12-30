@@ -20,7 +20,7 @@ use crate::support::{
 fn energies(components: &[EnergyComponent]) -> Vec<(ComponentKey, f64)> {
     components
         .iter()
-        .map(|c| (c.key().clone(), c.energy().as_kj_per_mol()))
+        .map(|c| (c.key.clone(), c.energy.as_kj_per_mol()))
         .collect()
 }
 
@@ -68,7 +68,7 @@ fn decomposed_parts_pass_their_components_through() {
     let total: f64 = energy
         .components()
         .iter()
-        .map(|c| c.energy().as_kj_per_mol())
+        .map(|c| c.energy.as_kj_per_mol())
         .sum();
     assert_eq!(energy.total().as_kj_per_mol(), total);
     assert_eq!(sum.evaluate(view).unwrap().energy(), &energy);
@@ -108,11 +108,8 @@ fn prefixing_keys_decomposed_parts_by_label() {
         ]
     );
     let energy = sum.energy(structure.as_structure_view()).unwrap();
-    assert_eq!(energy.components()[2].key(), &key("test.right.test.a"));
-    assert_eq!(
-        energy.components()[0].energy(),
-        energy.components()[2].energy()
-    );
+    assert_eq!(energy.components()[2].key, key("test.right.test.a"));
+    assert_eq!(energy.components()[0].energy, energy.components()[2].energy);
     // Well-known labels and keys prefix the same way.
     let sum = Sum::builder(structure.shared_topology())
         .with_part(ComponentKey::SOLVATION, Split::new(&structure))
@@ -339,7 +336,7 @@ fn gradients_add_and_evaluate_into_reaches_each_part() {
         energy
             .components()
             .iter()
-            .map(|c| c.energy().as_kj_per_mol())
+            .map(|c| c.energy.as_kj_per_mol())
             .sum::<f64>()
     );
     // Its parts are given the sum's run.
@@ -427,14 +424,14 @@ fn sums_nest_and_minimize() {
     let view = structure.as_structure_view();
     assert_into_matches(&outer, view, &mut Workspace::new());
     let result = minimize(&outer, view, &MinimizeOptions::default()).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
-    let final_energy = result.final_evaluation().energy();
+    assert_eq!(result.status, MinimizationStatus::Converged);
+    let final_energy = result.final_evaluation.energy();
     assert_eq!(final_energy.components().len(), 4);
     assert!(
         final_energy.total().as_kj_per_mol() < outer.energy(view).unwrap().total().as_kj_per_mol()
     );
     assert_eq!(
-        result.initial_energy().component(&key("test.cached")),
+        result.initial_energy.component(&key("test.cached")),
         Some(
             Cached(Quadratic::new(&structure, 3.0))
                 .energy(view)

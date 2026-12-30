@@ -53,11 +53,14 @@ fn smiles_record_preserves_name_extension_and_original_byte_spans() {
     assert!(topology
         .molecules()
         .all(|molecule| molecule.atom_count() == 1));
-    let mappings = projected.report().atom_mappings();
+    let mappings = &projected.report().atom_mappings;
     assert_eq!(mappings.len(), 2);
     for (index, mapping) in mappings.iter().enumerate() {
-        assert_eq!(mapping.atom(), AtomIndex::new(index as u32));
-        assert_eq!(&source[mapping.source_span()], ["[Na+]", "[Cl-]"][index]);
+        assert_eq!(mapping.atom, AtomIndex::new(index as u32));
+        assert_eq!(
+            &source[mapping.source_span.clone()],
+            ["[Na+]", "[Cl-]"][index]
+        );
     }
 }
 
@@ -76,8 +79,8 @@ fn smiles_document_keeps_dot_separated_components_before_interpretation() {
     assert!(topology
         .molecules()
         .all(|molecule| molecule.atom_count() == 1));
-    assert_eq!(interpretation.report().atom_mappings().len(), 2);
-    assert!(interpretation.report().bond_mappings().is_empty());
+    assert_eq!(interpretation.report().atom_mappings.len(), 2);
+    assert!(interpretation.report().bond_mappings.is_empty());
 }
 
 #[test]
@@ -115,9 +118,9 @@ fn dot_smiles_interprets_as_connected_molecules() {
             vec![AtomIndex::new(4)],
         ]
     );
-    let mappings = interpretation.report().atom_mappings();
-    assert_eq!(mappings[0].source_span(), 0..1);
-    assert_eq!(mappings[4].source_span(), 11..16);
+    let mappings = &interpretation.report().atom_mappings;
+    assert_eq!(mappings[0].source_span, 0..1);
+    assert_eq!(mappings[4].source_span, 11..16);
 }
 
 #[test]
@@ -126,9 +129,9 @@ fn atom_mappings_retain_document_offsets() {
     let interpretation = document
         .interpret(Default::default())
         .expect("interpret components");
-    let mapping = &interpretation.report().atom_mappings()[1];
-    assert_eq!(mapping.atom(), AtomIndex::new(1));
-    assert_eq!(mapping.source_span(), 2..7);
+    let mapping = &interpretation.report().atom_mappings[1];
+    assert_eq!(mapping.atom, AtomIndex::new(1));
+    assert_eq!(mapping.source_span, 2..7);
 }
 
 #[test]

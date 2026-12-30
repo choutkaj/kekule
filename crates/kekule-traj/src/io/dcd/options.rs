@@ -4,8 +4,8 @@ use super::super::{codec_context, FrameTimingPolicy};
 use super::{FIELDS, FORMAT};
 use crate::trajectory::reason::Reason;
 use crate::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
-use kekule::diagnostics::StatePolicies;
 use kekule::diagnostics::UnrepresentablePolicy;
+use kekule::diagnostics::{Carries, StatePolicies};
 use kekule::units::Time;
 
 /// Byte order used by DCD record markers and numeric payloads.
@@ -73,7 +73,6 @@ impl DcdEndian {
 
 /// Explicit interpretation of the DCD header's unitless `DELTA` value.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum DcdTimePolicy {
     /// Preserve steps but do not synthesize per-frame time.
     Absent,
@@ -89,7 +88,10 @@ pub enum DcdTimePolicy {
 /// DCD reader policy.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DcdReadOptions {
-    pub(super) time_policy: DcdTimePolicy,
+    /// How frame times are derived; [`DcdTimePolicy::Absent`] by default.
+    /// The unit of [`DcdTimePolicy::HeaderDelta`] must be a finite, positive
+    /// time, which the reader checks when it opens.
+    pub time_policy: DcdTimePolicy,
 }
 
 impl Default for DcdReadOptions {
@@ -100,41 +102,55 @@ impl Default for DcdReadOptions {
     }
 }
 
-impl DcdReadOptions {
-    /// Sets [`Self::time_policy`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the
-    /// policy's unit is not a finite, positive time.
-    pub fn with_time_policy(
-        mut self,
-        time_policy: DcdTimePolicy,
-    ) -> Result<Self, TrajectoryIoError> {
-        validate_time_policy(time_policy, "DCD reader options")?;
-        self.time_policy = time_policy;
-        Ok(self)
-    }
-
-    /// How frame times are derived; [`DcdTimePolicy::Absent`] by default.
-    pub const fn time_policy(&self) -> DcdTimePolicy {
-        self.time_policy
-    }
-}
-
 /// Canonical DCD writer policy.
+///
+/// The writer checks these options when it opens: the step interval must
+/// be positive, the first step and the step interval must fit the header's
+/// `i32`, the unit of [`DcdTimePolicy::HeaderDelta`] must be a finite,
+/// positive time, and `DELTA` must be finite and nonnegative as an `f32`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DcdWriteOptions {
-    pub(super) endian: DcdEndian,
-    pub(super) unit_cells: bool,
-    pub(super) start_step: u64,
-    pub(super) step_interval: u64,
-    pub(super) delta: f32,
-    pub(super) time_policy: DcdTimePolicy,
-    pub(super) frame_timing: FrameTimingPolicy,
-    pub(super) geometry_metadata: UnrepresentablePolicy,
-    pub(super) properties: UnrepresentablePolicy,
-    pub(super) cell: UnrepresentablePolicy,
+    /// The byte order written; [`DcdEndian::Little`] by default.
+    pub endian: DcdEndian,
+    /// Whether the header's unit-cell flag is set, so that every frame
+    /// carries a cell; `false` by default. Cells are written in the
+    /// canonical DCD orientation: `a` along positive x, `b` in the xy plane
+    /// with positive y, and `c` with positive z. Other orientations are
+    /// rejected because DCD lengths and angles cannot preserve their
+    /// relation to the stored Cartesian coordinates. Angles are written
+    /// using the unambiguous supported cosine convention.
+    pub unit_cells: bool,
+    /// The step of the first frame (`ISTART`); 0 by default. Frame `n` must
+    /// carry step `start_step + n * step_interval`, or is numbered with it
+    /// under [`FrameTimingPolicy::Number`].
+    pub start_step: u64,
+    /// The step increment between frames (`NSAVC`); 1 by default.
+    pub step_interval: u64,
+    /// The duration of one step that `DELTA` stores; 1 ps by default.
+    /// `DELTA` is stored as an `f32` counted in the unit of
+    /// [`DcdTimePolicy::HeaderDelta`], or in ps for
+    /// [`DcdTimePolicy::Absent`]. With `HeaderDelta`, every frame time
+    /// must equal its step times `DELTA` to f32 precision, the precision
+    /// `DELTA` has in the file.
+    pub delta: Time,
+    /// How frame times relate to `DELTA`; [`DcdTimePolicy::Absent`] by
+    /// default, under which a frame's time follows
+    /// [`Self::geometry_metadata`].
+    pub time_policy: DcdTimePolicy,
+    /// How a frame whose step or time is missing or off the header's
+    /// sequence is written; [`FrameTimingPolicy::Require`], under which
+    /// such a frame fails, by default.
+    pub frame_timing: FrameTimingPolicy,
+    /// A frame's velocities, forces, occupancies, and B-factors, and its
+    /// time under [`DcdTimePolicy::Absent`], which DCD cannot carry; by
+    /// default a frame with any of them fails to write.
+    pub geometry_metadata: UnrepresentablePolicy,
+    /// A frame's atom, bond, and own properties, which DCD cannot carry; by
+    /// default a frame with any of them fails to write.
+    pub properties: UnrepresentablePolicy,
+    /// The periodic cell of a frame written without [`Self::unit_cells`];
+    /// by default such a frame fails to write.
+    pub cell: UnrepresentablePolicy,
 }
 
 impl Default for DcdWriteOptions {
@@ -144,7 +160,7 @@ impl Default for DcdWriteOptions {
             unit_cells: false,
             start_step: 0,
             step_interval: 1,
-            delta: 1.0,
+            delta: Time::from_ps(1.0),
             time_policy: DcdTimePolicy::Absent,
             frame_timing: FrameTimingPolicy::Require,
             geometry_metadata: UnrepresentablePolicy::Fail,
@@ -155,183 +171,49 @@ impl Default for DcdWriteOptions {
 }
 
 impl DcdWriteOptions {
-    /// Sets [`Self::endian`].
-    #[must_use]
-    pub const fn with_endian(mut self, endian: DcdEndian) -> Self {
-        self.endian = endian;
-        self
-    }
-
-    /// Sets [`Self::unit_cells`].
-    #[must_use]
-    pub const fn with_unit_cells(mut self, unit_cells: bool) -> Self {
-        self.unit_cells = unit_cells;
-        self
-    }
-
-    /// Sets [`Self::cell`].
-    #[must_use]
-    pub const fn with_cell(mut self, cell: UnrepresentablePolicy) -> Self {
-        self.cell = cell;
-        self
-    }
-
-    /// Sets the header step sequence: frame `n` must carry step
-    /// `start_step + n * step_interval`, or is numbered with it under
-    /// [`FrameTimingPolicy::Number`].
+    /// The header's `DELTA` once the options are checked.
     ///
     /// # Errors
     ///
     /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when the
-    /// interval is zero or either exceeds the header's `i32`.
-    pub fn with_step_sequence(
-        mut self,
-        start_step: u64,
-        step_interval: u64,
-    ) -> Result<Self, TrajectoryIoError> {
-        if step_interval == 0 {
+    /// step interval is zero, the first step or the step interval exceeds
+    /// the header's `i32`, the time-policy unit is not a finite, positive
+    /// time, or `DELTA` is not finite and nonnegative as an `f32`.
+    pub(super) fn header_delta(&self) -> Result<f32, TrajectoryIoError> {
+        if self.step_interval == 0 {
             return Err(writer_option_error(Reason::new(
                 "The step interval is zero.",
             )));
         }
-        if start_step > i32::MAX as u64 || step_interval > i32::MAX as u64 {
+        if self.start_step > i32::MAX as u64 || self.step_interval > i32::MAX as u64 {
             return Err(writer_option_error(Reason::new(
                 "The first step or the step interval exceeds the 32-bit header field.",
             )));
         }
-        self.start_step = start_step;
-        self.step_interval = step_interval;
-        Ok(self)
-    }
-
-    /// Stores `DELTA`, the duration of one step, as an `f32` counted in the
-    /// unit of [`DcdTimePolicy::HeaderDelta`], or in ps for
-    /// [`DcdTimePolicy::Absent`]. With `HeaderDelta`, every frame time
-    /// must equal its step times `DELTA` to f32 precision, the precision
-    /// `DELTA` has in the file.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when `delta`
-    /// is not finite and nonnegative as an `f32`, or the policy's unit is not
-    /// a finite, positive time.
-    pub fn with_header_delta(
-        mut self,
-        delta: Time,
-        time_policy: DcdTimePolicy,
-    ) -> Result<Self, TrajectoryIoError> {
-        validate_time_policy(time_policy, "DCD writer options")?;
-        let unit = header_delta_unit(time_policy);
-        let delta = (delta / unit) as f32;
+        validate_time_policy(self.time_policy, "DCD writer options")?;
+        let delta = (self.delta / header_delta_unit(self.time_policy)) as f32;
         if !delta.is_finite() || delta < 0.0 {
             return Err(writer_option_error(Reason::owned(format!(
                 "The time step DELTA is {delta}. It is not a finite, nonnegative number."
             ))));
         }
-        self.delta = delta;
-        self.time_policy = time_policy;
-        Ok(self)
-    }
-
-    /// Sets [`Self::frame_timing`].
-    #[must_use]
-    pub const fn with_frame_timing(mut self, frame_timing: FrameTimingPolicy) -> Self {
-        self.frame_timing = frame_timing;
-        self
-    }
-
-    /// Sets [`Self::geometry_metadata`].
-    #[must_use]
-    pub const fn with_geometry_metadata(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.geometry_metadata = policy;
-        self
-    }
-
-    /// Sets [`Self::properties`].
-    #[must_use]
-    pub const fn with_properties(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.properties = policy;
-        self
-    }
-
-    /// A frame's velocities, forces, occupancies, and B-factors, and its
-    /// time under [`DcdTimePolicy::Absent`], which DCD cannot carry; by
-    /// default a frame with any of them fails to write.
-    pub const fn geometry_metadata(&self) -> UnrepresentablePolicy {
-        self.geometry_metadata
-    }
-
-    /// A frame's atom, bond, and own properties, which DCD cannot carry; by
-    /// default a frame with any of them fails to write.
-    pub const fn properties(&self) -> UnrepresentablePolicy {
-        self.properties
-    }
-
-    /// The periodic cell of a frame written without [`Self::unit_cells`];
-    /// by default such a frame fails to write.
-    pub const fn cell(&self) -> UnrepresentablePolicy {
-        self.cell
-    }
-
-    /// How a frame whose step or time is missing or off the header's
-    /// sequence is written; [`FrameTimingPolicy::Require`], under which
-    /// such a frame fails, by default.
-    pub const fn frame_timing(&self) -> FrameTimingPolicy {
-        self.frame_timing
-    }
-
-    /// The byte order written; [`DcdEndian::Little`] by default.
-    pub const fn endian(&self) -> DcdEndian {
-        self.endian
-    }
-
-    /// Whether the header's unit-cell flag is set, so that every frame
-    /// carries a cell; `false` by default. Cells are written in the
-    /// canonical DCD orientation: `a` along positive x, `b` in the xy plane
-    /// with positive y, and `c` with positive z. Other orientations are
-    /// rejected because DCD lengths and angles cannot preserve their
-    /// relation to the stored Cartesian coordinates. Angles are written
-    /// using the unambiguous supported cosine convention.
-    pub const fn unit_cells(&self) -> bool {
-        self.unit_cells
-    }
-
-    /// The step of the first frame (`ISTART`); 0 by default.
-    pub const fn start_step(&self) -> u64 {
-        self.start_step
-    }
-
-    /// The step increment between frames (`NSAVC`); 1 by default.
-    pub const fn step_interval(&self) -> u64 {
-        self.step_interval
-    }
-
-    /// The duration of one step that `DELTA` stores.
-    pub fn delta(&self) -> Time {
-        f64::from(self.delta) * header_delta_unit(self.time_policy)
-    }
-
-    /// How frame times relate to `DELTA`; [`DcdTimePolicy::Absent`] by
-    /// default, under which a frame's time follows
-    /// [`Self::geometry_metadata`].
-    pub const fn time_policy(&self) -> DcdTimePolicy {
-        self.time_policy
+        Ok(delta)
     }
 
     /// The policies of the shared check: a frame's cell is carried with
     /// unit cells, and its time under [`DcdTimePolicy::HeaderDelta`].
     pub(super) const fn state_policies(&self) -> StatePolicies {
-        let carries = FIELDS
-            .carries()
-            .with_cell(self.unit_cells)
-            .with_time(matches!(
-                self.time_policy,
-                DcdTimePolicy::HeaderDelta { .. }
-            ));
-        StatePolicies::new(carries)
-            .with_geometry_metadata(self.geometry_metadata)
-            .with_properties(self.properties)
-            .with_cell(self.cell)
+        let carries = Carries {
+            cell: self.unit_cells,
+            time: matches!(self.time_policy, DcdTimePolicy::HeaderDelta { .. }),
+            ..FIELDS.carries()
+        };
+        StatePolicies {
+            carries,
+            geometry_metadata: self.geometry_metadata,
+            properties: self.properties,
+            cell: self.cell,
+        }
     }
 }
 

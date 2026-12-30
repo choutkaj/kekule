@@ -102,13 +102,6 @@ fn dative_acceptors(source: Molecule<'_>) -> Result<Vec<Option<AtomIndex>>, UffE
                 };
             }
             BondOrder::Single | BondOrder::Double | BondOrder::Triple | BondOrder::Quadruple => {}
-            _ => {
-                return Err(UffError::UnsupportedBond {
-                    molecule,
-                    atoms: [a, b],
-                    reason: UnsupportedBond::UnknownOrder,
-                })
-            }
         }
     }
     Ok(acceptors)
@@ -150,9 +143,6 @@ pub(crate) const fn digit(hybridization: Hybridization) -> i32 {
         Hybridization::Sp3d => 5,
         Hybridization::Sp3d2 => 6,
         Hybridization::Unspecified => 7,
-        // Only a variant added to the core after this crate: no digit to
-        // read, as for unspecified.
-        _ => 7,
     }
 }
 
@@ -247,9 +237,6 @@ fn label(prepared: &Prepared, atom: AtomIndex, hybridization: Hybridization) -> 
                 Hybridization::Sp3d => key.push('5'),
                 Hybridization::Sp3d2 => key.push('6'),
                 Hybridization::S | Hybridization::Unspecified => {}
-                // Only a variant added to the core after this crate: no
-                // digit, as for unspecified.
-                _ => {}
             },
         }
     }

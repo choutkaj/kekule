@@ -28,7 +28,7 @@ const DEFAULT_SELECT_MAX_INPUT_BYTES: usize = 64 * 1024;
 /// Default [`SelectParseOptions::max_depth`].
 const DEFAULT_SELECT_MAX_DEPTH: usize = 256;
 /// Default maximum SMARTS matches a `smarts` term visits; see
-/// [`SelectEvaluateOptions::with_smarts`].
+/// [`SelectEvaluateOptions::smarts`].
 const DEFAULT_SELECT_MAX_SMARTS_MATCHES: usize = 1_000_000;
 
 /// A parsed selection expression.
@@ -70,12 +70,16 @@ impl fmt::Display for NodeDisplay<'_> {
 /// for a value a keyword cannot take, and
 /// [`DiagnosticKind::Limit`](crate::diagnostics::DiagnosticKind::Limit)
 /// when `options` is exceeded.
+/// [`DiagnosticKind::InvalidValue`](crate::diagnostics::DiagnosticKind::InvalidValue)
+/// also when a bound of `options` is zero or a host keyword is not a
+/// lower-case word or is a selection keyword.
 pub fn parse(text: &str, options: SelectParseOptions) -> Result<SelectionExpr, FormatError> {
     SelectionExpr::parse(text, &options)
 }
 
 impl SelectionExpr {
     pub(crate) fn parse(text: &str, options: &SelectParseOptions) -> Result<Self, FormatError> {
+        options.check()?;
         syntax::parse(text, options).map(|root| Self { root })
     }
 
@@ -173,11 +177,21 @@ impl SelectionExpr {
 }
 
 /// Parse options and resource limits of the selection language.
+///
+/// [`parse`] checks the options when it runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelectParseOptions {
-    max_input_bytes: usize,
-    max_depth: usize,
-    host_keywords: Vec<String>,
+    /// Maximum UTF-8 byte length of the text; 64 KiB (65,536) by default.
+    /// Must be positive.
+    pub max_input_bytes: usize,
+    /// Maximum nesting of parentheses and prefix operators; 256 by default.
+    /// Must be positive.
+    pub max_depth: usize,
+    /// Bare keywords that parse as [`HostTermKind::Keyword`] host terms, such
+    /// as `displayed` and `selected`. Each must be a lower-case word (ASCII
+    /// `a` to `z` and `_`) and not a built-in keyword. Canonical text quotes
+    /// values of that form, so they never read as keywords.
+    pub host_keywords: Vec<String>,
 }
 
 impl Default for SelectParseOptions {
@@ -195,64 +209,20 @@ fn option_error(message: impl Into<String>) -> FormatError {
 }
 
 impl SelectParseOptions {
-    /// Maximum UTF-8 byte length of the text; 64 KiB (65,536) by default.
-    pub const fn max_input_bytes(&self) -> usize {
-        self.max_input_bytes
-    }
-
-    /// Sets [`Self::max_input_bytes`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::InvalidValue`] when the bound is zero.
-    pub fn with_max_input_bytes(mut self, max_input_bytes: usize) -> Result<Self, FormatError> {
-        if max_input_bytes == 0 {
+    /// Fails on a zero bound or a host keyword that could read as another
+    /// term.
+    fn check(&self) -> Result<(), FormatError> {
+        if self.max_input_bytes == 0 {
             return Err(option_error(
                 "The input size limit is 0. Set a positive limit.",
             ));
         }
-        self.max_input_bytes = max_input_bytes;
-        Ok(self)
-    }
-
-    /// Maximum nesting of parentheses and prefix operators; 256 by default.
-    pub const fn max_depth(&self) -> usize {
-        self.max_depth
-    }
-
-    /// Sets [`Self::max_depth`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::InvalidValue`] when the bound is zero.
-    pub fn with_max_depth(mut self, max_depth: usize) -> Result<Self, FormatError> {
-        if max_depth == 0 {
+        if self.max_depth == 0 {
             return Err(option_error(
                 "The nesting depth limit is 0. Set a positive limit.",
             ));
         }
-        self.max_depth = max_depth;
-        Ok(self)
-    }
-
-    /// Bare keywords that parse as [`HostTermKind::Keyword`] host terms.
-    pub fn host_keywords(&self) -> &[String] {
-        &self.host_keywords
-    }
-
-    /// Sets [`Self::host_keywords`], such as `displayed` and `selected`.
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::InvalidValue`] when a keyword is not a lower-case
-    /// word (ASCII `a` to `z` and `_`) or is a built-in keyword. Canonical
-    /// text quotes values of that form, so they never read as keywords.
-    pub fn with_host_keywords(
-        mut self,
-        keywords: impl IntoIterator<Item = impl Into<String>>,
-    ) -> Result<Self, FormatError> {
-        let keywords = keywords.into_iter().map(Into::into).collect::<Vec<_>>();
-        for keyword in &keywords {
+        for keyword in &self.host_keywords {
             let word = !keyword.is_empty()
                 && keyword
                     .chars()
@@ -263,8 +233,7 @@ impl SelectParseOptions {
                 )));
             }
         }
-        self.host_keywords = keywords;
-        Ok(self)
+        Ok(())
     }
 
     fn is_host_keyword(&self, word: &str) -> bool {
@@ -275,9 +244,15 @@ impl SelectParseOptions {
 /// Evaluation options: the host resolver and SMARTS matching bounds.
 #[derive(Clone, Copy)]
 pub struct SelectEvaluateOptions<'a> {
-    resolver: Option<&'a dyn SelectionResolver>,
-    perception: Option<&'a Perception>,
-    smarts: SubstructureMatchOptions,
+    /// The resolver of host terms, if any.
+    pub resolver: Option<&'a dyn SelectionResolver>,
+    /// The perception `aromatic`, `ring` and `smarts` terms read, if any. A
+    /// perception of another topology layout ([`Perception::fits`]) counts as
+    /// none.
+    pub perception: Option<&'a Perception>,
+    /// Bounds of `smarts` terms. The default allows 1,000,000 matches;
+    /// exceeding a bound is an error, never a partial selection.
+    pub smarts: SubstructureMatchOptions,
 }
 
 impl fmt::Debug for SelectEvaluateOptions<'_> {
@@ -296,50 +271,11 @@ impl Default for SelectEvaluateOptions<'_> {
         Self {
             resolver: None,
             perception: None,
-            smarts: SubstructureMatchOptions::default()
-                .with_max_matches(DEFAULT_SELECT_MAX_SMARTS_MATCHES)
-                .expect("the default SMARTS match bound is positive"),
+            smarts: SubstructureMatchOptions {
+                max_matches: DEFAULT_SELECT_MAX_SMARTS_MATCHES,
+                ..SubstructureMatchOptions::default()
+            },
         }
-    }
-}
-
-impl<'a> SelectEvaluateOptions<'a> {
-    /// The resolver of host terms, if any.
-    pub fn resolver(&self) -> Option<&'a dyn SelectionResolver> {
-        self.resolver
-    }
-
-    /// Sets [`Self::resolver`].
-    #[must_use]
-    pub fn with_resolver(mut self, resolver: &'a dyn SelectionResolver) -> Self {
-        self.resolver = Some(resolver);
-        self
-    }
-
-    /// The perception `aromatic`, `ring` and `smarts` terms read, if any.
-    pub fn perception(&self) -> Option<&'a Perception> {
-        self.perception
-    }
-
-    /// Sets [`Self::perception`]. A perception of another topology layout
-    /// ([`Perception::fits`]) counts as none.
-    #[must_use]
-    pub fn with_perception(mut self, perception: &'a Perception) -> Self {
-        self.perception = Some(perception);
-        self
-    }
-
-    /// Bounds of `smarts` terms. The default allows 1,000,000 matches;
-    /// exceeding a bound is an error, never a partial selection.
-    pub const fn smarts(&self) -> SubstructureMatchOptions {
-        self.smarts
-    }
-
-    /// Sets [`Self::smarts`].
-    #[must_use]
-    pub const fn with_smarts(mut self, smarts: SubstructureMatchOptions) -> Self {
-        self.smarts = smarts;
-        self
     }
 }
 
@@ -365,7 +301,6 @@ impl<'a> HostTerm<'a> {
 
 /// Where a host term appears, and so what it may resolve to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum HostRole {
     /// A term selecting atoms of the evaluated topology.
     Atoms,
@@ -406,7 +341,6 @@ impl<'a> HostRequest<'a> {
 
 /// A resolved host term.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum HostValue {
     /// Atoms of the evaluated topology.
     Atoms(AtomSelection),
@@ -624,7 +558,6 @@ pub trait SelectionResolver {
 /// Every case names the failing term in canonical form and its byte span in
 /// the parsed text.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum SelectEvaluateError {
     /// The term reads coordinates or site values, and evaluation has only a
     /// topology.

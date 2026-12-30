@@ -21,12 +21,13 @@ pub(super) fn interpret_models(
     options: StructureSetInterpretOptions,
     source: impl Fn(&StructureSetInterpretOptions) -> Result<SourceContent, FormatError>,
 ) -> Result<StructureSetInterpretation, FormatError> {
+    check_options(&options)?;
     if available.is_empty() {
         return Err(no_coordinate_models());
     }
     let selected = options
-        .model_ids()
-        .map(<[String]>::to_vec)
+        .model_ids
+        .clone()
         .unwrap_or_else(|| available.clone());
     let mut seen = BTreeSet::new();
     for model in &selected {
@@ -52,7 +53,7 @@ pub(super) fn interpret_models(
 
     // One prepared source per conformation, each choosing alternate
     // locations by its own policy; without conformations, one by the set's.
-    let policies = match options.conformations() {
+    let policies = match &options.conformations {
         Some(policies) => policies.iter().map(Some).collect::<Vec<_>>(),
         None => vec![None],
     };
@@ -63,12 +64,12 @@ pub(super) fn interpret_models(
             None => in_model(error, selected[0].clone()),
         };
         let source = source(&options).map_err(failed)?;
-        let policy = policy.unwrap_or(options.altloc_policy());
+        let policy = policy.unwrap_or(&options.altloc_policy);
         prepared.push(
-            PreparedSource::new(source, policy, options.cancellation().cloned()).map_err(failed)?,
+            PreparedSource::new(source, policy, options.cancellation.clone()).map_err(failed)?,
         );
     }
-    let conformations = options.conformations().is_some();
+    let conformations = options.conformations.is_some();
     let count = prepared.len();
     let mut geometries = selected
         .into_iter()
@@ -89,13 +90,24 @@ pub(super) fn interpret_models(
     assemble(first, geometries.map(interpret))
 }
 
+/// Fails when `options` selects an empty list of models or conformations.
+pub(super) fn check_options(options: &StructureSetInterpretOptions) -> Result<(), FormatError> {
+    if options.model_ids.as_ref().is_some_and(Vec::is_empty) {
+        return Err(empty_model_selection());
+    }
+    if options.conformations.as_ref().is_some_and(Vec::is_empty) {
+        return Err(empty_conformation_selection());
+    }
+    Ok(())
+}
+
 /// Interpreting the zero-based conformation `selection` failed with `error`.
 fn in_conformation(error: FormatError, selection: usize) -> FormatError {
     error.with_detail(FormatErrorDetail::Conformation { selection })
 }
 
 /// An explicit conformation selection is empty.
-pub(super) fn empty_conformation_selection() -> FormatError {
+fn empty_conformation_selection() -> FormatError {
     structure_set_error(
         DiagnosticKind::Inconsistent,
         "The conformation selection is empty.",
@@ -104,7 +116,7 @@ pub(super) fn empty_conformation_selection() -> FormatError {
 }
 
 /// An explicit coordinate-model selection is empty.
-pub(super) fn empty_model_selection() -> FormatError {
+fn empty_model_selection() -> FormatError {
     structure_set_error(
         DiagnosticKind::Inconsistent,
         "The coordinate model selection is empty.",

@@ -39,7 +39,7 @@ pub(super) use select::{inventory, select_alt_locations};
 /// A residue that an [`AltLocSelection`] names by an override or a group is
 /// read as the selection says, the residues of another label at its place
 /// give way to it, and
-/// [`AltLocSelection::with_overlapping_residues_kept`] reads them all. Residues without labels are never left out,
+/// [`AltLocSelection::overlapping_residues_kept`] reads them all. Residues without labels are never left out,
 /// however near they lie: two partly occupied waters that the source does not
 /// label as alternatives are both read.
 ///
@@ -48,7 +48,6 @@ pub(super) use select::{inventory, select_alt_locations};
 /// occupancy-derived ensemble weights. In their absence, residues are independent
 /// unless grouped explicitly. Source coordinate models are always separate scopes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AltLocPolicy {
     /// Rank alternatives by occupancy as described above; the default.
     HighestOccupancy,
@@ -66,7 +65,6 @@ pub enum AltLocPolicy {
 
 /// Default choice for residues not covered by an exact override.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AltLocPreference {
     #[default]
     /// Rank alternatives by occupancy, as [`AltLocPolicy::HighestOccupancy`].
@@ -93,100 +91,38 @@ pub enum AltLocPreference {
 ///     StructureInterpretOptions, StructureInterpretation};
 /// use kekule::mmcif::MmcifBlock;
 /// # fn choose(block: &MmcifBlock) -> Result<StructureInterpretation, FormatError> {
-/// let mut selection =
-///     AltLocSelection::default().with_default_preference(AltLocPreference::PreferLabel("A".into()));
+/// let mut selection = AltLocSelection {
+///     default_preference: AltLocPreference::PreferLabel("A".into()),
+///     ..AltLocSelection::default()
+/// };
 /// // Override one source residue, using its exact block-scoped identity.
 /// if let Some(residue) = block.alternate_locations()?.into_iter()
-///     .find(|residue| residue.labels().iter().any(|label| label == "B"))
+///     .find(|residue| residue.labels.iter().any(|label| label == "B"))
 /// {
-///     selection = selection.with_override(residue.residue().clone(), "B");
+///     selection.overrides.insert(residue.residue, "B".into());
 /// }
-/// block.interpret(
-///     StructureInterpretOptions::default()
-///         .with_altloc_policy(AltLocPolicy::Configured(selection)),
-/// )
+/// block.interpret(StructureInterpretOptions {
+///     altloc_policy: AltLocPolicy::Configured(selection),
+///     ..StructureInterpretOptions::default()
+/// })
 /// # }
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AltLocSelection {
-    pub(crate) default: AltLocPreference,
-    pub(crate) overrides: BTreeMap<SourceResidueId, String>,
-    pub(crate) groups: Vec<Vec<SourceResidueId>>,
-    pub(crate) source_conformation: Option<String>,
-    pub(crate) overlapping_residues_kept: bool,
-}
-
-impl AltLocSelection {
     /// The preference for residues without an override.
-    pub fn default_preference(&self) -> &AltLocPreference {
-        &self.default
-    }
-
-    /// Sets [`Self::default_preference`].
-    #[must_use]
-    pub fn with_default_preference(mut self, default: AltLocPreference) -> Self {
-        self.default = default;
-        self
-    }
-
+    pub default_preference: AltLocPreference,
     /// Exact label choices that take precedence over the default preference.
-    pub fn overrides(&self) -> &BTreeMap<SourceResidueId, String> {
-        &self.overrides
-    }
-
-    /// Chooses `label` for one source residue, replacing an earlier override.
-    #[must_use]
-    pub fn with_override(mut self, residue: SourceResidueId, label: impl Into<String>) -> Self {
-        self.overrides.insert(residue, label.into());
-        self
-    }
-
-    /// Replaces every override.
-    #[must_use]
-    pub fn with_overrides(mut self, overrides: BTreeMap<SourceResidueId, String>) -> Self {
-        self.overrides = overrides;
-        self
-    }
-
+    pub overrides: BTreeMap<SourceResidueId, String>,
     /// Residues constrained to use the same label. Groups must contain at least
     /// two distinct residues in one source model; overlapping groups are united.
-    pub fn groups(&self) -> &[Vec<SourceResidueId>] {
-        &self.groups
-    }
-
-    /// Sets [`Self::groups`].
-    #[must_use]
-    pub fn with_groups(mut self, groups: Vec<Vec<SourceResidueId>>) -> Self {
-        self.groups = groups;
-        self
-    }
-
+    pub groups: Vec<Vec<SourceResidueId>>,
     /// Select one `_atom_sites_alt_gen.ens_id` combination explicitly.
     /// This identifier does not create or select a geometry of a structure set.
-    pub fn source_conformation(&self) -> Option<&str> {
-        self.source_conformation.as_deref()
-    }
-
-    /// Sets [`Self::source_conformation`].
-    #[must_use]
-    pub fn with_source_conformation(mut self, source_conformation: Option<String>) -> Self {
-        self.source_conformation = source_conformation;
-        self
-    }
-
+    pub source_conformation: Option<String>,
     /// Whether a ligand, ion, or water that carries one label on every atom
     /// is read even where kept atoms of another label lie at its place;
     /// `false` by default, which leaves it out as [`AltLocPolicy`] describes.
-    pub fn overlapping_residues_kept(&self) -> bool {
-        self.overlapping_residues_kept
-    }
-
-    /// Sets [`Self::overlapping_residues_kept`].
-    #[must_use]
-    pub fn with_overlapping_residues_kept(mut self, kept: bool) -> Self {
-        self.overlapping_residues_kept = kept;
-        self
-    }
+    pub overlapping_residues_kept: bool,
 }
 
 /// A source-scoped residue identity, independent of selected chemistry and rows.
@@ -351,7 +287,6 @@ impl SourceResidueId {
 /// The position part of a [`SourceResidueId`], in the first namespace the
 /// source provides.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-#[non_exhaustive]
 pub enum SourceResiduePosition {
     /// The label sequence number, `_atom_site.label_seq_id`.
     Label(i32),
@@ -479,25 +414,14 @@ impl SourceResidueId {
 /// Source alternatives available at a residue before any coordinate selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AltLocResidue {
-    pub(crate) residue: SourceResidueId,
-    pub(crate) labels: Vec<String>,
-}
-
-impl AltLocResidue {
     /// The residue.
-    pub fn residue(&self) -> &SourceResidueId {
-        &self.residue
-    }
-
+    pub residue: SourceResidueId,
     /// Labels in lexical order. Shared unlabelled atoms are not a separate choice.
-    pub fn labels(&self) -> &[String] {
-        &self.labels
-    }
+    pub labels: Vec<String>,
 }
 
 /// Why an alternate configuration was selected for a residue.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AltLocSelectionReason {
     /// Occupancy ranking chose the alternative.
     HighestOccupancy,
@@ -540,59 +464,25 @@ pub(crate) struct KeptAlternative {
 /// Source correspondence for one residue's alternate-location decision.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AltLocDecision {
-    pub(crate) residue: SourceResidueId,
-    pub(crate) component_id: String,
-    pub(crate) available_labels: Vec<String>,
-    pub(crate) selected_labels: Vec<String>,
-    pub(crate) reason: AltLocSelectionReason,
-    pub(crate) missing_atoms: Vec<String>,
-    pub(crate) selected_source_lines: Vec<usize>,
-    pub(crate) omitted_source_lines: Vec<usize>,
-}
-
-impl AltLocDecision {
     /// The residue.
-    pub fn residue(&self) -> &SourceResidueId {
-        &self.residue
-    }
-
+    pub residue: SourceResidueId,
     /// The residue's component: that of its selected rows, or of its rows
     /// for a residue left out as a whole. A residue with alternative
     /// components names the selected one.
-    pub fn component_id(&self) -> &str {
-        &self.component_id
-    }
-
+    pub component_id: String,
     /// Every label the residue has, in lexical order.
-    pub fn available_labels(&self) -> &[String] {
-        &self.available_labels
-    }
-
+    pub available_labels: Vec<String>,
     /// Usually one label; source-declared combinations may include several
     /// non-overlapping labelled subsets of one residue. Empty for a residue
     /// that was left out as a whole ([`AltLocSelectionReason::ResidueOmitted`]).
-    pub fn selected_labels(&self) -> &[String] {
-        &self.selected_labels
-    }
-
+    pub selected_labels: Vec<String>,
     /// How the selected labels were chosen.
-    pub fn reason(&self) -> &AltLocSelectionReason {
-        &self.reason
-    }
-
+    pub reason: AltLocSelectionReason,
     /// Names of the atoms that other alternatives of the same component have
     /// and the selected one lacks; empty for a complete alternative.
-    pub fn missing_atoms(&self) -> &[String] {
-        &self.missing_atoms
-    }
-
+    pub missing_atoms: Vec<String>,
     /// One-based source lines, including retained unlabelled shared atoms.
-    pub fn selected_source_lines(&self) -> &[usize] {
-        &self.selected_source_lines
-    }
-
+    pub selected_source_lines: Vec<usize>,
     /// One-based source lines of the rows not kept.
-    pub fn omitted_source_lines(&self) -> &[usize] {
-        &self.omitted_source_lines
-    }
+    pub omitted_source_lines: Vec<usize>,
 }

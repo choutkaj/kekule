@@ -87,7 +87,7 @@ impl Closure {
         let labels = Label::all_of(frame.molecule());
         let transforms = compiled()
             .iter()
-            .filter(|transform| !options.excluded_transforms().contains(&transform.transform))
+            .filter(|transform| !options.excluded_transforms.contains(&transform.transform))
             .collect::<Vec<_>>();
 
         let mut search = Search {
@@ -110,7 +110,7 @@ impl Closure {
             let from = if !reversed {
                 forward += 1;
                 forward - 1
-            } else if options.reversible() && backward < search.members.len() {
+            } else if options.reversible && backward < search.members.len() {
                 backward += 1;
                 backward - 1
             } else {
@@ -145,10 +145,10 @@ impl Closure {
                     if !path.iter().all(|&atom| mobile[atom]) {
                         continue;
                     }
-                    if search.applications >= options.max_transforms() {
+                    if search.applications >= options.max_transforms {
                         break 'closure TautomerCompletion::MaxTransforms;
                     }
-                    if search.members.len() >= options.max_tautomers() {
+                    if search.members.len() >= options.max_tautomers {
                         break 'closure TautomerCompletion::MaxTautomers;
                     }
                     let state = &search.members[from].state;
@@ -413,21 +413,21 @@ fn mobile_atoms(
             return Err(TautomerError::InvalidAtom(atom));
         }
         let heavy = removal
-            .removed()
+            .removed
             .iter()
-            .find(|removed| removed.hydrogen() == atom)
-            .map_or(atom, |removed| removed.parent());
+            .find(|removed| removed.hydrogen == atom)
+            .map_or(atom, |removed| removed.parent);
         let id = removal
-            .edit_map()
+            .edit_map
             .atom(heavy)
             .expect("a kept atom has a frame atom");
         Ok(id.index())
     };
-    let mut mobile = vec![options.mobile_atoms().is_none(); frame.atom_count()];
-    for &atom in options.mobile_atoms().into_iter().flatten() {
+    let mut mobile = vec![options.mobile_atoms.is_none(); frame.atom_count()];
+    for &atom in options.mobile_atoms.iter().flatten() {
         mobile[resolve(atom)?] = true;
     }
-    for &atom in options.fixed_atoms() {
+    for &atom in &options.fixed_atoms {
         mobile[resolve(atom)?] = false;
     }
     Ok(mobile)

@@ -29,7 +29,7 @@ impl<R: Read + Seek> IndexedTrrReader<R> {
         Self::build(
             reader,
             topology.into(),
-            options.trr,
+            options.trr_options,
             source,
             false,
             &IndexBuildControl::default(),

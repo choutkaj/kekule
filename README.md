@@ -103,8 +103,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Assign and print stereochemistry
     let stereochemistry =
         stereo::cip::assign_cip_descriptors(&molecule, &mut perception, Default::default())?;
-    for assignment in stereochemistry.assigned() {
-        println!("{}: {:?}", assignment.element(), assignment.descriptor());
+    for assignment in &stereochemistry.assigned {
+        println!("{}: {:?}", assignment.element, assignment.descriptor);
     }
 
     // Assign and print rotatable bonds

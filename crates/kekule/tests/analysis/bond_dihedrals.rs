@@ -258,8 +258,14 @@ fn losing_reference_ties_do_not_exhaust_ranking_bounds() {
         let (structure, perception) = make_structure(smiles, true);
         let ids = structure.topology().atom_ids().collect::<Vec<_>>();
         for options in [
-            CipAssignmentOptions::default().with_max_depth(1),
-            CipAssignmentOptions::default().with_max_nodes(4),
+            CipAssignmentOptions {
+                max_depth: 1,
+                ..CipAssignmentOptions::default()
+            },
+            CipAssignmentOptions {
+                max_nodes: 4,
+                ..CipAssignmentOptions::default()
+            },
         ] {
             let selected = BondDihedral::new(
                 structure.shared_topology(),
@@ -293,9 +299,10 @@ fn only_possible_maxima_consume_further_ranking_budget() {
         structure.shared_topology(),
         &perception,
         axis,
-        CipAssignmentOptions::default()
-            .with_max_depth(2)
-            .with_max_nodes(7),
+        CipAssignmentOptions {
+            max_depth: 2,
+            max_nodes: 7,
+        },
     )
     .unwrap();
     assert_eq!(selected.atoms(), Some([ids[5], ids[0], ids[11], ids[12]]));
@@ -303,15 +310,17 @@ fn only_possible_maxima_consume_further_ranking_budget() {
     // an atom-ID tie, for either kind of resource bound.
     for (options, expected) in [
         (
-            CipAssignmentOptions::default()
-                .with_max_depth(1)
-                .with_max_nodes(7),
+            CipAssignmentOptions {
+                max_depth: 1,
+                max_nodes: 7,
+            },
             StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 1)),
         ),
         (
-            CipAssignmentOptions::default()
-                .with_max_depth(2)
-                .with_max_nodes(4),
+            CipAssignmentOptions {
+                max_depth: 2,
+                max_nodes: 4,
+            },
             StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 4)),
         ),
     ] {
@@ -328,15 +337,17 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
     let axis = bond(&structure, 1, 4);
     for (options, expected) in [
         (
-            CipAssignmentOptions::default()
-                .with_max_depth(0)
-                .with_max_nodes(100_000),
+            CipAssignmentOptions {
+                max_depth: 0,
+                max_nodes: 100_000,
+            },
             StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphDepth, 0)),
         ),
         (
-            CipAssignmentOptions::default()
-                .with_max_depth(64)
-                .with_max_nodes(1),
+            CipAssignmentOptions {
+                max_depth: 64,
+                max_nodes: 1,
+            },
             StereoError::LimitExceeded(LimitExceeded::first_beyond(Resource::DigraphNodes, 1)),
         ),
     ] {
@@ -363,9 +374,10 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
         structure.shared_topology(),
         &perception,
         bond(&structure, 1, 3),
-        CipAssignmentOptions::default()
-            .with_max_depth(0)
-            .with_max_nodes(1),
+        CipAssignmentOptions {
+            max_depth: 0,
+            max_nodes: 1,
+        },
     )
     .unwrap();
     assert_eq!(
@@ -386,19 +398,17 @@ fn incomplete_ranking_is_an_error_not_an_atom_id_tie() {
     );
     let (tied, tied_perception) = make_structure("CC(C)C(C)C", true);
     assert!(matches!(
-            BondDihedral::new(
-                tied.shared_topology(),
-                &tied_perception,
-                bond(&tied, 1, 3),
-                CipAssignmentOptions::default()
-    .with_max_depth(0)
-    .with_max_nodes(100_000)
-            ),
-            Err(BondDihedralError::Ranking {
-                error: StereoError::LimitExceeded(limit),
-                ..
-            }) if limit.resource() == Resource::DigraphDepth
-        ));
+        BondDihedral::new(
+            tied.shared_topology(),
+            &tied_perception,
+            bond(&tied, 1, 3),
+            CipAssignmentOptions { max_depth: 0, max_nodes: 100_000 }
+        ),
+        Err(BondDihedralError::Ranking {
+            error: StereoError::LimitExceeded(limit),
+            ..
+        }) if limit.resource() == Resource::DigraphDepth
+    ));
     assert!(
         measure::bond_dihedrals(unperceived.as_structure_view(), &unperceived_perception)
             .any(|(_, result)| matches!(result, Err(BondDihedralError::Ranking { .. })))

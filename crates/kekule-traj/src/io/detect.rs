@@ -10,7 +10,6 @@ use kekule::xyz::frame::looks_like_xyz;
 
 /// Explicit selection or bounded automatic trajectory format detection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum TrajectoryFormatHint {
     /// Detect the format from a conclusive content signature, checked against
     /// the file extension when it names a known format.
@@ -21,7 +20,6 @@ pub enum TrajectoryFormatHint {
 
 /// Evidence used to select a trajectory format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum FormatDetectionEvidence {
     /// The caller named the format with [`TrajectoryFormatHint::Explicit`].
     ExplicitHint,
@@ -39,20 +37,10 @@ pub enum FormatDetectionEvidence {
 /// Bounded result of format detection without opening a codec.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrajectoryFormatDetection {
-    format: TrajectoryFormat,
-    evidence: Vec<FormatDetectionEvidence>,
-}
-
-impl TrajectoryFormatDetection {
     /// The selected format.
-    pub const fn format(&self) -> TrajectoryFormat {
-        self.format
-    }
-
+    pub format: TrajectoryFormat,
     /// Why the format was selected, in the order the checks ran.
-    pub fn evidence(&self) -> &[FormatDetectionEvidence] {
-        &self.evidence
-    }
+    pub evidence: Vec<FormatDetectionEvidence>,
 }
 
 /// Detects a trajectory format from a bounded prefix and an optional filename.
@@ -100,9 +88,9 @@ impl TrajectoryFormatDetection {
 ///     TrajectoryFormatHint::Auto,
 ///     &TrajectoryIoLimits::default(),
 /// )?;
-/// assert_eq!(detection.format(), TrajectoryFormat::Xyz);
+/// assert_eq!(detection.format, TrajectoryFormat::Xyz);
 /// assert_eq!(
-///     detection.evidence(),
+///     detection.evidence,
 ///     [
 ///         FormatDetectionEvidence::Signature,
 ///         FormatDetectionEvidence::Extension,
@@ -146,7 +134,7 @@ pub(crate) fn select_format<R: Read + Seek>(
     let start = reader
         .stream_position()
         .map_err(|error| io_context(TrajectoryIoOperation::Detect, None, source_label, error))?;
-    let max = limits.max_detection_bytes();
+    let max = limits.max_detection_bytes;
     if max == 0 {
         return Err(codec_context(
             TrajectoryIoErrorKind::LimitExceeded,
@@ -156,7 +144,7 @@ pub(crate) fn select_format<R: Read + Seek>(
             Reason::new("The detection limit is 0 bytes. Detection reads at least 1 byte."),
         ));
     }
-    if max > limits.max_scratch_bytes() {
+    if max > limits.max_scratch_bytes {
         return Err(codec_context(
             TrajectoryIoErrorKind::LimitExceeded,
             TrajectoryIoOperation::Detect,
@@ -166,7 +154,7 @@ pub(crate) fn select_format<R: Read + Seek>(
         )
         .exceeding(
             "The detection limit exceeds",
-            LimitExceeded::new(Resource::BufferBytes, limits.max_scratch_bytes(), max),
+            LimitExceeded::new(Resource::BufferBytes, limits.max_scratch_bytes, max),
         ));
     }
     let mut prefix = Vec::new();

@@ -21,7 +21,6 @@ use crate::topology::{AtomIndex, Topology};
 /// Model IDs are mmCIF `_atom_site.pdbx_PDB_model_num` values or PDB `MODEL`
 /// serial numbers as text; a source without them has the one model `"1"`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum ModelSelection {
     /// The only coordinate model; a source with several fails with
     /// [`DiagnosticKind::Inconsistent`].
@@ -81,27 +80,9 @@ pub enum ModelSelection {
 /// inter-residue coordination, so their dative bonds are bonds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectivityOptions {
-    components: Option<Arc<ComponentLibrary>>,
-    dictionary: Option<Arc<ComponentDictionary>>,
-    infer_bonds_from_distance: bool,
-    perceive_bond_orders: bool,
-    coordination: CoordinationReading,
-}
-
-impl ConnectivityOptions {
     /// Templates consulted before the bundled ones, such as
     /// [`ComponentLibrary::amber`] for structures with AMBER residue names.
-    pub fn components(&self) -> Option<&Arc<ComponentLibrary>> {
-        self.components.as_ref()
-    }
-
-    /// Sets [`Self::components`].
-    #[must_use]
-    pub fn with_components(mut self, components: Option<Arc<ComponentLibrary>>) -> Self {
-        self.components = components;
-        self
-    }
-
+    pub components: Option<Arc<ComponentLibrary>>,
     /// The component dictionary that gives templates to components the
     /// [caller's library](Self::components) and the bundled one lack, such
     /// as ligands, sugars, and modified residues. `None` by default.
@@ -111,32 +92,12 @@ impl ConnectivityOptions {
     /// to a residue whose atoms it names with their elements and whose
     /// hydrogens it has room for; a molecule of one's own named `LIG` reads as
     /// it does without a dictionary, and the report names it.
-    pub fn dictionary(&self) -> Option<&Arc<ComponentDictionary>> {
-        self.dictionary.as_ref()
-    }
-
-    /// Sets [`Self::dictionary`].
-    #[must_use]
-    pub fn with_dictionary(mut self, dictionary: Option<Arc<ComponentDictionary>>) -> Self {
-        self.dictionary = dictionary;
-        self
-    }
-
+    pub dictionary: Option<Arc<ComponentDictionary>>,
     /// Infer the bonds of residues without a template or bond table from
     /// covalent radii, and disulfides between cysteine `SG` atoms within
     /// bonding distance that carry no hydrogen and no stated link. Inferred
     /// bonds are single and reported. On by default.
-    pub const fn infer_bonds_from_distance(&self) -> bool {
-        self.infer_bonds_from_distance
-    }
-
-    /// Sets [`Self::infer_bonds_from_distance`].
-    #[must_use]
-    pub fn with_infer_bonds_from_distance(mut self, infer_bonds_from_distance: bool) -> Self {
-        self.infer_bonds_from_distance = infer_bonds_from_distance;
-        self
-    }
-
+    pub infer_bonds_from_distance: bool,
     /// Perceive the bond orders, formal charges and hydrogen counts of a
     /// residue from its coordinates ([`bond_orders`](crate::bond_orders))
     /// when no template, bond table or record states its bond orders: a
@@ -146,31 +107,12 @@ impl ConnectivityOptions {
     /// the residue whose order a record gives; charges the source states
     /// are kept, and the report names each such residue. Off by
     /// default, so those residues keep single bonds.
-    pub const fn perceive_bond_orders(&self) -> bool {
-        self.perceive_bond_orders
-    }
-
-    /// Sets [`Self::perceive_bond_orders`].
-    #[must_use]
-    pub fn with_perceive_bond_orders(mut self, perceive_bond_orders: bool) -> Self {
-        self.perceive_bond_orders = perceive_bond_orders;
-        self
-    }
-
+    pub perceive_bond_orders: bool,
     /// How metal coordination that a record states between atoms of
     /// different residues is read: an mmCIF `metalc` row, or a PDB `LINK` or
     /// `CONECT` between a metal and a non-metal.
     /// [`CoordinationReading::Record`] by default.
-    pub const fn coordination(&self) -> CoordinationReading {
-        self.coordination
-    }
-
-    /// Sets [`Self::coordination`].
-    #[must_use]
-    pub fn with_coordination(mut self, coordination: CoordinationReading) -> Self {
-        self.coordination = coordination;
-        self
-    }
+    pub coordination: CoordinationReading,
 }
 
 /// How macromolecular readers take metal coordination that a record states
@@ -178,7 +120,6 @@ impl ConnectivityOptions {
 /// ([`ConnectivityOptions::coordination`]). Coordination within one residue,
 /// such as heme's Fe-N bonds, is a dative bond either way.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum CoordinationReading {
     /// A record of the provenance
     /// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)),
@@ -207,7 +148,6 @@ impl Default for ConnectivityOptions {
 
 /// How interpretation treats structural instances without a declared entity type.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum EntityMetadataPolicy {
     /// Infer the entity kind from the residues and report the inference.
     #[default]
@@ -256,9 +196,12 @@ impl EntityMetadataPolicy {
 /// let options = StructureInterpretOptions::default();
 /// assert!(document.interpret(options.clone()).is_err());
 ///
-/// let read = document.interpret(options.with_unknown_elements(UnknownElementPolicy::Omit))?;
+/// let read = document.interpret(StructureInterpretOptions {
+///     unknown_elements: UnknownElementPolicy::Omit,
+///     ..options
+/// })?;
 /// assert_eq!(read.structure().atom_count(), 1);
-/// let mut issues = read.report().issues().iter().map(ToString::to_string);
+/// let mut issues = read.report().issues.iter().map(ToString::to_string);
 /// assert!(issues.any(|issue| {
 ///     issue
 ///         == "Atom \"UNK\" at line 13 has an unknown element and is not read. \
@@ -267,7 +210,6 @@ impl EntityMetadataPolicy {
 /// # Ok::<(), kekule::diagnostics::FormatError>(())
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum UnknownElementPolicy {
     /// Fail interpretation.
     #[default]
@@ -286,96 +228,30 @@ pub enum UnknownElementPolicy {
 /// cannot be cancelled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretOptions {
-    entity_metadata: EntityMetadataPolicy,
-    unknown_elements: UnknownElementPolicy,
-    altloc_policy: AltLocPolicy,
-    model_selection: ModelSelection,
-    connectivity: ConnectivityOptions,
-    cancellation: Option<Cancellation>,
-}
-
-impl StructureInterpretOptions {
     /// Whether missing entity types are inferred or rejected.
-    pub const fn entity_metadata(&self) -> EntityMetadataPolicy {
-        self.entity_metadata
-    }
-
-    /// Sets [`Self::entity_metadata`].
-    #[must_use]
-    pub fn with_entity_metadata(mut self, entity_metadata: EntityMetadataPolicy) -> Self {
-        self.entity_metadata = entity_metadata;
-        self
-    }
-
-    pub(crate) const fn requires_entity_metadata(&self) -> bool {
-        self.entity_metadata.requires_declared()
-    }
-
+    pub entity_metadata: EntityMetadataPolicy,
     /// Whether atoms of the element symbol `X` are rejected or left out.
-    pub const fn unknown_elements(&self) -> UnknownElementPolicy {
-        self.unknown_elements
-    }
-
-    /// Sets [`Self::unknown_elements`].
-    #[must_use]
-    pub fn with_unknown_elements(mut self, unknown_elements: UnknownElementPolicy) -> Self {
-        self.unknown_elements = unknown_elements;
-        self
-    }
-
+    pub unknown_elements: UnknownElementPolicy,
     /// Which alternate locations the selected model keeps;
     /// [`AltLocPolicy::HighestOccupancy`] by default.
-    pub fn altloc_policy(&self) -> &AltLocPolicy {
-        &self.altloc_policy
-    }
-
-    /// Sets [`Self::altloc_policy`].
-    #[must_use]
-    pub fn with_altloc_policy(mut self, altloc_policy: AltLocPolicy) -> Self {
-        self.altloc_policy = altloc_policy;
-        self
-    }
-
+    pub altloc_policy: AltLocPolicy,
     /// Which coordinate model is interpreted; [`ModelSelection::RequireSingle`]
     /// by default.
-    pub fn model_selection(&self) -> &ModelSelection {
-        &self.model_selection
-    }
-
-    /// Sets [`Self::model_selection`].
-    #[must_use]
-    pub fn with_model_selection(mut self, model_selection: ModelSelection) -> Self {
-        self.model_selection = model_selection;
-        self
-    }
-
+    pub model_selection: ModelSelection,
     /// How bonds the source does not state are resolved.
-    pub fn connectivity(&self) -> &ConnectivityOptions {
-        &self.connectivity
-    }
-
-    /// Sets [`Self::connectivity`].
-    #[must_use]
-    pub fn with_connectivity(mut self, connectivity: ConnectivityOptions) -> Self {
-        self.connectivity = connectivity;
-        self
-    }
-
+    pub connectivity: ConnectivityOptions,
     /// The cancellation interpretation polls, if any; `None` by default.
     ///
     /// Interpretation polls it between its stages and periodically inside
     /// them, and once it is requested fails with a [`FormatError`] of kind
     /// [`DiagnosticKind::Cancelled`] instead of returning a partial result.
     /// It does not change what a completed interpretation returns.
-    pub fn cancellation(&self) -> Option<&Cancellation> {
-        self.cancellation.as_ref()
-    }
+    pub cancellation: Option<Cancellation>,
+}
 
-    /// Sets [`Self::cancellation`].
-    #[must_use]
-    pub fn with_cancellation(mut self, cancellation: Option<Cancellation>) -> Self {
-        self.cancellation = cancellation;
-        self
+impl StructureInterpretOptions {
+    pub(crate) const fn requires_entity_metadata(&self) -> bool {
+        self.entity_metadata.requires_declared()
     }
 }
 
@@ -2052,7 +1928,6 @@ impl fmt::Display for AssemblyOmissionReason {
 }
 
 /// The evidence a bond was resolved from.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BondEvidence {
     /// A `_chem_comp_bond` row of the interpreted block.
@@ -2100,24 +1975,13 @@ pub enum BondEvidence {
 /// The evidence for one interpreted bond.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BondProvenance {
-    pub(crate) atoms: [AtomIndex; 2],
-    pub(crate) evidence: BondEvidence,
-}
-
-impl BondProvenance {
     /// The bonded atoms.
-    pub const fn atoms(&self) -> [AtomIndex; 2] {
-        self.atoms
-    }
-
+    pub atoms: [AtomIndex; 2],
     /// The evidence the bond was resolved from.
-    pub fn evidence(&self) -> &BondEvidence {
-        &self.evidence
-    }
+    pub evidence: BondEvidence,
 }
 
 /// A connection-partner selector whose alias fields disagree.
-#[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConflictingSelector {
     /// The label alternate-location aliases.
@@ -2201,14 +2065,27 @@ impl fmt::Display for ConnectionResolutionReason {
 /// change it. What the source states is the [`StructureProvenance`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureInterpretationReport {
-    pub(crate) applied_connections: usize,
-    pub(crate) connectivity_candidates: usize,
-    pub(crate) bonds: Vec<BondProvenance>,
-    pub(crate) alternate_locations: Vec<AltLocDecision>,
+    /// The number of uniquely resolved covalent and metal-coordination
+    /// connection records.
+    pub applied_connections: usize,
+    /// The number of close atom pairs within covalent bonding distance that
+    /// no evidence bonds, such as contacts between residues, summed over
+    /// molecules. They are counted, not bonded.
+    pub connectivity_candidates: usize,
+    /// The evidence for every bond, in bond order.
+    pub bonds: Vec<BondProvenance>,
+    /// Decisions for the selected source coordinate model only. The source
+    /// document retains every alternative, including omitted rows and metadata.
+    pub alternate_locations: Vec<AltLocDecision>,
     /// What reading found, in the wording of the source, until the
     /// structure exists and [`Self::finish`] makes them issues.
     pub(crate) findings: Vec<Finding>,
-    pub(crate) issues: Vec<Issue>,
+    /// What the reading left out, guessed, or decided that changes the
+    /// meaning of the structure, in source order of discovery.
+    ///
+    /// Unresolved and ambiguous connection partners are reported here and
+    /// never create molecule merges or topology bonds.
+    pub issues: Vec<Issue>,
 }
 
 impl StructureInterpretationReport {
@@ -2228,39 +2105,6 @@ impl StructureInterpretationReport {
     pub(crate) fn finish(&mut self, structure: &Structure, provenance: &StructureProvenance) {
         let findings = std::mem::take(&mut self.findings);
         self.issues = super::issues::issues(findings, structure, provenance);
-    }
-
-    /// Returns the number of uniquely resolved covalent and
-    /// metal-coordination connection records.
-    pub const fn applied_connections(&self) -> usize {
-        self.applied_connections
-    }
-
-    /// The number of close atom pairs within covalent bonding distance that
-    /// no evidence bonds, such as contacts between residues, summed over
-    /// molecules. They are counted, not bonded.
-    pub const fn connectivity_candidates(&self) -> usize {
-        self.connectivity_candidates
-    }
-
-    /// The evidence for every bond, in bond order.
-    pub fn bonds(&self) -> &[BondProvenance] {
-        &self.bonds
-    }
-
-    /// Decisions for the selected source coordinate model only. The source
-    /// document retains every alternative, including omitted rows and metadata.
-    pub fn alternate_locations(&self) -> &[AltLocDecision] {
-        &self.alternate_locations
-    }
-
-    /// What the reading left out, guessed, or decided that changes the
-    /// meaning of the structure, in source order of discovery.
-    ///
-    /// Unresolved and ambiguous connection partners are reported here and
-    /// never create molecule merges or topology bonds.
-    pub fn issues(&self) -> &[Issue] {
-        &self.issues
     }
 }
 
@@ -2360,88 +2204,20 @@ pub(super) fn structure_set_error(
 /// coordinate model without conformations yields a single geometry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StructureSetInterpretOptions {
-    entity_metadata: EntityMetadataPolicy,
-    unknown_elements: UnknownElementPolicy,
-    altloc_policy: AltLocPolicy,
-    connectivity: ConnectivityOptions,
-    model_ids: Option<Vec<String>>,
-    conformations: Option<Vec<AltLocPolicy>>,
-    cancellation: Option<Cancellation>,
-}
-
-impl StructureSetInterpretOptions {
     /// Whether missing entity types are inferred or rejected.
-    pub const fn entity_metadata(&self) -> EntityMetadataPolicy {
-        self.entity_metadata
-    }
-
-    /// Sets [`Self::entity_metadata`].
-    #[must_use]
-    pub fn with_entity_metadata(mut self, entity_metadata: EntityMetadataPolicy) -> Self {
-        self.entity_metadata = entity_metadata;
-        self
-    }
-
-    pub(crate) const fn requires_entity_metadata(&self) -> bool {
-        self.entity_metadata.requires_declared()
-    }
-
+    pub entity_metadata: EntityMetadataPolicy,
     /// Whether atoms of the element symbol `X` are rejected or left out.
-    pub const fn unknown_elements(&self) -> UnknownElementPolicy {
-        self.unknown_elements
-    }
-
-    /// Sets [`Self::unknown_elements`].
-    #[must_use]
-    pub fn with_unknown_elements(mut self, unknown_elements: UnknownElementPolicy) -> Self {
-        self.unknown_elements = unknown_elements;
-        self
-    }
-
+    pub unknown_elements: UnknownElementPolicy,
     /// Which alternate locations each member keeps;
     /// [`AltLocPolicy::HighestOccupancy`] by default.
-    pub fn altloc_policy(&self) -> &AltLocPolicy {
-        &self.altloc_policy
-    }
-
-    /// Sets [`Self::altloc_policy`].
-    #[must_use]
-    pub fn with_altloc_policy(mut self, altloc_policy: AltLocPolicy) -> Self {
-        self.altloc_policy = altloc_policy;
-        self
-    }
-
+    pub altloc_policy: AltLocPolicy,
     /// How bonds the source does not state are resolved.
-    pub fn connectivity(&self) -> &ConnectivityOptions {
-        &self.connectivity
-    }
-
-    /// Sets [`Self::connectivity`].
-    #[must_use]
-    pub fn with_connectivity(mut self, connectivity: ConnectivityOptions) -> Self {
-        self.connectivity = connectivity;
-        self
-    }
-
+    pub connectivity: ConnectivityOptions,
     /// `None` selects all coordinate models in source order. `Some` must
-    /// contain at least one model ID.
-    pub fn model_ids(&self) -> Option<&[String]> {
-        self.model_ids.as_deref()
-    }
-
-    /// Sets [`Self::model_ids`].
-    ///
-    /// # Errors
-    ///
-    /// An interpretation [`FormatError`] with [`FormatErrorDetail::EmptyModelSelection`](crate::diagnostics::FormatErrorDetail::EmptyModelSelection) for `Some` of an empty list.
-    pub fn with_model_ids(mut self, model_ids: Option<Vec<String>>) -> Result<Self, FormatError> {
-        if model_ids.as_ref().is_some_and(Vec::is_empty) {
-            return Err(super::structure_set::empty_model_selection());
-        }
-        self.model_ids = model_ids;
-        Ok(self)
-    }
-
+    /// contain at least one model ID; interpretation fails with
+    /// [`FormatErrorDetail::EmptyModelSelection`](crate::diagnostics::FormatErrorDetail::EmptyModelSelection)
+    /// for `Some` of an empty list.
+    pub model_ids: Option<Vec<String>>,
     /// Explicit alternate-location selections, each one geometry of every
     /// selected coordinate model, in place of [`Self::altloc_policy`].
     /// `None` by default: each model is one geometry. Geometries follow the
@@ -2452,27 +2228,10 @@ impl StructureSetInterpretOptions {
     ///
     /// A failing geometry's error names its zero-based conformation with
     /// [`FormatErrorDetail::Conformation`](crate::diagnostics::FormatErrorDetail::Conformation)
-    /// instead of its model.
-    pub fn conformations(&self) -> Option<&[AltLocPolicy]> {
-        self.conformations.as_deref()
-    }
-
-    /// Sets [`Self::conformations`].
-    ///
-    /// # Errors
-    ///
-    /// An interpretation [`FormatError`] with [`FormatErrorDetail::EmptyConformationSelection`](crate::diagnostics::FormatErrorDetail::EmptyConformationSelection) for `Some` of an empty list.
-    pub fn with_conformations(
-        mut self,
-        conformations: Option<Vec<AltLocPolicy>>,
-    ) -> Result<Self, FormatError> {
-        if conformations.as_ref().is_some_and(Vec::is_empty) {
-            return Err(super::structure_set::empty_conformation_selection());
-        }
-        self.conformations = conformations;
-        Ok(self)
-    }
-
+    /// instead of its model. Interpretation fails with
+    /// [`FormatErrorDetail::EmptyConformationSelection`](crate::diagnostics::FormatErrorDetail::EmptyConformationSelection)
+    /// for `Some` of an empty list.
+    pub conformations: Option<Vec<AltLocPolicy>>,
     /// The cancellation interpretation polls, if any; `None` by default.
     ///
     /// Interpretation polls it between its stages and periodically inside
@@ -2480,15 +2239,12 @@ impl StructureSetInterpretOptions {
     /// [`FormatError`] of kind [`DiagnosticKind::Cancelled`] instead of
     /// returning a partial structure set. It does not change what a completed
     /// interpretation returns.
-    pub fn cancellation(&self) -> Option<&Cancellation> {
-        self.cancellation.as_ref()
-    }
+    pub cancellation: Option<Cancellation>,
+}
 
-    /// Sets [`Self::cancellation`].
-    #[must_use]
-    pub fn with_cancellation(mut self, cancellation: Option<Cancellation>) -> Self {
-        self.cancellation = cancellation;
-        self
+impl StructureSetInterpretOptions {
+    pub(crate) const fn requires_entity_metadata(&self) -> bool {
+        self.entity_metadata.requires_declared()
     }
 }
 

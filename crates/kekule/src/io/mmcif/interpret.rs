@@ -55,6 +55,10 @@ impl MmcifDocument {
     /// [`detail`](FormatError::detail) is
     /// [`NoCoordinateModels`](crate::diagnostics::FormatErrorDetail::NoCoordinateModels),
     /// [`MultipleAtomSiteBlocks`](crate::diagnostics::FormatErrorDetail::MultipleAtomSiteBlocks),
+    /// [`EmptyModelSelection`](crate::diagnostics::FormatErrorDetail::EmptyModelSelection)
+    /// or
+    /// [`EmptyConformationSelection`](crate::diagnostics::FormatErrorDetail::EmptyConformationSelection)
+    /// when `options` selects an empty list,
     /// [`UnknownRequestedModel`](crate::diagnostics::FormatErrorDetail::UnknownRequestedModel),
     /// [`DuplicateRequestedModel`](crate::diagnostics::FormatErrorDetail::DuplicateRequestedModel),
     /// or, when geometries disagree,

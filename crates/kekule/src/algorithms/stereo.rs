@@ -32,7 +32,6 @@ pub use perception::{
 /// A stereogenic site found by [`detect_stereo_candidates`], with the
 /// carriers a stereo element at that site would use.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum StereoCandidate {
     /// A tetrahedral stereocenter.
     Tetrahedral {

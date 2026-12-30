@@ -6,7 +6,6 @@ use crate::topology::{AtomIndex, ResidueIndex};
 
 /// How much an [`Issue`] changes the meaning of what a reader returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[non_exhaustive]
 pub enum Severity {
     /// The reader made a decision the source leaves open, the usual one for
     /// such sources, such as a protonation for a residue without hydrogens.

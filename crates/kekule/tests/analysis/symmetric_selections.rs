@@ -114,17 +114,26 @@ fn identical_molecules_are_never_exchanged() {
 fn searches_beyond_their_limits_fail_instead_of_truncating() {
     let neopentane = topology("CC(C)(C)C");
     let selection = AtomSelection::all(Arc::clone(&neopentane));
-    let limits = SymmetryLimits::default().with_max_permutations(23);
+    let limits = SymmetryLimits {
+        max_permutations: 23,
+        ..SymmetryLimits::default()
+    };
     assert_eq!(
         SymmetricSelection::with_limits(&selection, limits).unwrap_err(),
         AlignmentError::SymmetryLimitExceeded(LimitExceeded::new(Resource::Permutations, 23, 24))
     );
-    let limits = SymmetryLimits::default().with_max_search_steps(10);
+    let limits = SymmetryLimits {
+        max_search_steps: 10,
+        ..SymmetryLimits::default()
+    };
     assert_eq!(
         SymmetricSelection::with_limits(&selection, limits).unwrap_err(),
         AlignmentError::SymmetryLimitExceeded(LimitExceeded::new(Resource::SearchStates, 10, 11))
     );
-    let exact = SymmetryLimits::default().with_max_permutations(24);
+    let exact = SymmetryLimits {
+        max_permutations: 24,
+        ..SymmetryLimits::default()
+    };
     assert_eq!(
         SymmetricSelection::with_limits(&selection, exact)
             .unwrap()

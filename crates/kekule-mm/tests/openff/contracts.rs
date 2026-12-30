@@ -13,18 +13,18 @@ fn rosemary_compiles_and_last_rule_wins() {
     let labels = ff
         .label_molecule(molecule("[H]C([H])([H])O[H]").molecule(0).unwrap())
         .unwrap();
-    assert_eq!(labels.bonds().len(), 5);
-    assert_eq!(labels.angles().len(), 7);
-    assert_eq!(labels.constraints().len(), 4);
-    assert_eq!(labels.vdw().len(), 6);
+    assert_eq!(labels.bonds.len(), 5);
+    assert_eq!(labels.angles.len(), 7);
+    assert_eq!(labels.constraints.len(), 4);
+    assert_eq!(labels.vdw.len(), 6);
     let xml = include_str!("../../data/rosemary.offxml").replace("</Bonds>",
         "<Bond id=\"override\" smirks=\"[*:1]~[*:2]\" length=\"1 * angstrom\" k=\"1 * kilocalorie_per_mole * angstrom ** -2\"/></Bonds>");
     let overridden = ForceField::from_offxml(&xml)
         .unwrap()
         .label_molecule(molecule("[H]C([H])([H])O[H]").molecule(0).unwrap())
         .unwrap();
-    assert_eq!(overridden.bonds().len(), 5);
-    assert!(overridden.bonds().values().all(|p| p.id() == "override"));
+    assert_eq!(overridden.bonds.len(), 5);
+    assert!(overridden.bonds.values().all(|p| p.id() == "override"));
     let error = ff
         .label_molecule(molecule("CO").molecule(0).unwrap())
         .unwrap_err();
@@ -68,7 +68,7 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
         let m = molecule(r["mapped_smiles"].as_str().unwrap());
         let before = m.clone();
         let labels = ff.label_molecule(m.molecule(0).unwrap()).unwrap();
-        assert!(labels.unassigned().is_empty());
+        assert!(labels.unassigned.is_empty());
         assert_eq!(m, before);
         let check = |handler: &str, observed: Vec<(Vec<u32>, String, String)>| {
             let canonical = |mut atoms: Vec<u32>| {
@@ -117,7 +117,7 @@ fn all_reference_rule_labels_match_in_atom_map_space() {
                 check(
                     $handler,
                     labels
-                        .$field()
+                        .$field
                         .iter()
                         .map(|(a, p)| {
                             (
@@ -146,8 +146,8 @@ fn unassigned_chemistry_fails() {
     let rosemary = ForceField::rosemary().unwrap();
     let zinc = molecule("[Zn+2]");
     let labels = rosemary.label_molecule(zinc.molecule(0).unwrap()).unwrap();
-    assert!(labels.vdw().is_empty());
-    assert_eq!(labels.unassigned().vdw().len(), 1);
+    assert!(labels.vdw.is_empty());
+    assert_eq!(labels.unassigned.vdw.len(), 1);
     let error = rosemary
         .parameterize(zinc, ChargeMethod::LibraryOnly)
         .unwrap_err();
@@ -179,10 +179,10 @@ fn absent_optional_sections_leave_the_other_rules_unchanged() {
         let input = molecule(record["mapped_smiles"].as_str().unwrap());
         let actual = ff.label_molecule(input.molecule(0).unwrap()).unwrap();
         let original = rosemary.label_molecule(input.molecule(0).unwrap()).unwrap();
-        assert!(actual.constraints().is_empty() && actual.improper_torsions().is_empty());
-        assert_eq!(actual.bonds(), original.bonds());
-        assert_eq!(actual.angles(), original.angles());
-        assert_eq!(actual.proper_torsions(), original.proper_torsions());
-        assert_eq!(actual.vdw(), original.vdw());
+        assert!(actual.constraints.is_empty() && actual.improper_torsions.is_empty());
+        assert_eq!(actual.bonds, original.bonds);
+        assert_eq!(actual.angles, original.angles);
+        assert_eq!(actual.proper_torsions, original.proper_torsions);
+        assert_eq!(actual.vdw, original.vdw);
     }
 }

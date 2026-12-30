@@ -1,17 +1,15 @@
 //! XTC magic numbers and read and write options.
 
-use super::super::frame_state::frame_interval;
 use super::super::{codec_context, FrameTimingPolicy, ZeroBoxPolicy};
 use super::{FIELDS, FORMAT};
 use crate::trajectory::reason::Reason;
-use crate::{TrajectoryFormat, TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
+use crate::{TrajectoryIoError, TrajectoryIoErrorKind, TrajectoryIoOperation};
 use kekule::diagnostics::StatePolicies;
 use kekule::diagnostics::UnrepresentablePolicy;
 use kekule::units::Time;
 
 /// Supported XTC magic and compressed-byte-count profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum XtcMagic {
     /// Magic 1995 with a 32-bit compressed byte count, readable by every
     /// GROMACS version.
@@ -40,22 +38,9 @@ impl XtcMagic {
 /// XTC reader policy.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct XtcReadOptions {
-    pub(super) zero_box: ZeroBoxPolicy,
-}
-
-impl XtcReadOptions {
-    /// Sets [`Self::zero_box`].
-    #[must_use]
-    pub const fn with_zero_box(mut self, zero_box: ZeroBoxPolicy) -> Self {
-        self.zero_box = zero_box;
-        self
-    }
-
     /// How a box of zeros reads; [`ZeroBoxPolicy::Reject`] by default. Every
     /// other box must be a finite, nondegenerate cell.
-    pub const fn zero_box(&self) -> ZeroBoxPolicy {
-        self.zero_box
-    }
+    pub zero_box: ZeroBoxPolicy,
 }
 
 /// XTC writer policy with explicit lossy coordinate precision.
@@ -64,13 +49,34 @@ impl XtcReadOptions {
 /// are rejected before writing the frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XtcWriteOptions {
-    pub(super) magic: XtcMagic,
-    pub(super) precision: f32,
-    pub(super) zero_box: ZeroBoxPolicy,
-    pub(super) geometry_metadata: UnrepresentablePolicy,
-    pub(super) properties: UnrepresentablePolicy,
-    pub(super) frame_timing: FrameTimingPolicy,
-    pub(super) frame_interval: Time,
+    /// The magic written; [`XtcMagic::Xtc1995`] by default.
+    pub magic: XtcMagic,
+    /// The coordinate scale in inverse nanometres; 1000 by default.
+    ///
+    /// Compressed coordinates have nominal resolution `1 / precision` nm. The
+    /// scale is an `f32`, as XTC records it, and the writer checks that it
+    /// is finite and positive when it opens.
+    pub precision: f32,
+    /// How a frame without a cell is written, mirroring the reader's
+    /// [`XtcReadOptions::zero_box`]: [`ZeroBoxPolicy::NoCell`] writes the box
+    /// of zeros GROMACS writes for systems without periodic boundaries, and
+    /// the default, [`ZeroBoxPolicy::Reject`], refuses the frame. A cell
+    /// must be in the orientation GROMACS assumes: vector a along +x, b in
+    /// the xy plane with positive y, c with positive z.
+    pub zero_box: ZeroBoxPolicy,
+    /// A frame's velocities, forces, occupancies, and B-factors, which XTC
+    /// cannot carry; by default a frame with any of them fails to write.
+    pub geometry_metadata: UnrepresentablePolicy,
+    /// A frame's atom, bond, and own properties, which XTC cannot carry; by
+    /// default a frame with any of them fails to write.
+    pub properties: UnrepresentablePolicy,
+    /// The time and step of a frame without them, which XTC records for
+    /// every frame; [`FrameTimingPolicy::Require`] by default.
+    pub frame_timing: FrameTimingPolicy,
+    /// The time between frames [`FrameTimingPolicy::Number`] gives; 1 ps by
+    /// default. The writer checks that it is a finite, nonnegative time when
+    /// it opens.
+    pub frame_interval: Time,
 }
 
 impl Default for XtcWriteOptions {
@@ -88,117 +94,13 @@ impl Default for XtcWriteOptions {
 }
 
 impl XtcWriteOptions {
-    /// Sets [`Self::magic`].
-    #[must_use]
-    pub const fn with_magic(mut self, magic: XtcMagic) -> Self {
-        self.magic = magic;
-        self
-    }
-
-    /// Sets the coordinate scale in inverse nanometres, such as 1000.
-    ///
-    /// Compressed coordinates have nominal resolution `1 / precision` nm. The
-    /// scale is stored as an `f32`, as XTC records it.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TrajectoryIoErrorKind::InvalidPrecision`] when `precision` is
-    /// not finite and positive as an `f32`.
-    pub fn with_precision(mut self, precision: f64) -> Result<Self, TrajectoryIoError> {
-        let precision = precision as f32;
-        validate_precision(precision, "XTC writer options")?;
-        self.precision = precision;
-        Ok(self)
-    }
-
-    /// Sets [`Self::zero_box`].
-    #[must_use]
-    pub const fn with_zero_box(mut self, zero_box: ZeroBoxPolicy) -> Self {
-        self.zero_box = zero_box;
-        self
-    }
-
-    /// Sets [`Self::geometry_metadata`].
-    #[must_use]
-    pub const fn with_geometry_metadata(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.geometry_metadata = policy;
-        self
-    }
-
-    /// Sets [`Self::properties`].
-    #[must_use]
-    pub const fn with_properties(mut self, policy: UnrepresentablePolicy) -> Self {
-        self.properties = policy;
-        self
-    }
-
-    /// Sets [`Self::frame_timing`].
-    #[must_use]
-    pub const fn with_frame_timing(mut self, frame_timing: FrameTimingPolicy) -> Self {
-        self.frame_timing = frame_timing;
-        self
-    }
-
-    /// Sets [`Self::frame_interval`].
-    ///
-    /// # Errors
-    ///
-    /// Returns [`TrajectoryIoErrorKind::InconsistentMetadata`] when
-    /// `interval` is not a finite, nonnegative time.
-    pub fn with_frame_interval(mut self, interval: Time) -> Result<Self, TrajectoryIoError> {
-        self.frame_interval = frame_interval(TrajectoryFormat::Xtc, interval)?;
-        Ok(self)
-    }
-
-    /// The magic written; [`XtcMagic::Xtc1995`] by default.
-    pub const fn magic(self) -> XtcMagic {
-        self.magic
-    }
-
-    /// The coordinate scale, in inverse nanometres; 1000 by default.
-    pub fn precision(self) -> f64 {
-        f64::from(self.precision)
-    }
-
-    /// How a frame without a cell is written, mirroring the reader's
-    /// [`XtcReadOptions::zero_box`]: [`ZeroBoxPolicy::NoCell`] writes the box
-    /// of zeros GROMACS writes for systems without periodic boundaries, and
-    /// the default, [`ZeroBoxPolicy::Reject`], refuses the frame. A cell
-    /// must be in the orientation GROMACS assumes: vector a along +x, b in
-    /// the xy plane with positive y, c with positive z.
-    pub const fn zero_box(self) -> ZeroBoxPolicy {
-        self.zero_box
-    }
-
-    /// A frame's velocities, forces, occupancies, and B-factors, which XTC
-    /// cannot carry; by default a frame with any of them fails to write.
-    pub const fn geometry_metadata(self) -> UnrepresentablePolicy {
-        self.geometry_metadata
-    }
-
-    /// A frame's atom, bond, and own properties, which XTC cannot carry; by
-    /// default a frame with any of them fails to write.
-    pub const fn properties(self) -> UnrepresentablePolicy {
-        self.properties
-    }
-
-    /// The time and step of a frame without them, which XTC records for
-    /// every frame; [`FrameTimingPolicy::Require`] by default.
-    pub const fn frame_timing(self) -> FrameTimingPolicy {
-        self.frame_timing
-    }
-
-    /// The time between frames [`FrameTimingPolicy::Number`] gives; 1 ps by
-    /// default.
-    pub const fn frame_interval(self) -> Time {
-        self.frame_interval
-    }
-
     pub(super) const fn state_policies(self) -> StatePolicies {
-        StatePolicies::new(FIELDS.carries())
-            .with_geometry_metadata(self.geometry_metadata)
-            .with_properties(self.properties)
-            .with_cell(UnrepresentablePolicy::Fail)
+        StatePolicies {
+            carries: FIELDS.carries(),
+            geometry_metadata: self.geometry_metadata,
+            properties: self.properties,
+            cell: UnrepresentablePolicy::Fail,
+        }
     }
 }
 

@@ -160,21 +160,25 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
     let omit = UnrepresentablePolicy::Omit;
     let (pdb, report) = pdb::write(
         &double,
-        pdb::PdbWriteOptions::default()
-            .with_chemistry(omit)
-            .with_implicit_hydrogens(omit),
+        pdb::PdbWriteOptions {
+            chemistry: omit,
+            implicit_hydrogens: omit,
+            ..pdb::PdbWriteOptions::default()
+        },
     )
     .unwrap();
     let bond = WriteOmission::Bonds { bonds: 1 };
-    assert!(report.omissions().contains(&bond), "{report:?}");
+    assert!(report.omissions.contains(&bond), "{report:?}");
     let (mmcif, report) = mmcif::write(
         [&double],
-        mmcif::MmcifWriteOptions::default()
-            .with_chemistry(omit)
-            .with_implicit_hydrogens(omit),
+        mmcif::MmcifWriteOptions {
+            chemistry: omit,
+            implicit_hydrogens: omit,
+            ..mmcif::MmcifWriteOptions::default()
+        },
     )
     .unwrap();
-    assert!(report.omissions().contains(&bond), "{report:?}");
+    assert!(report.omissions.contains(&bond), "{report:?}");
     let single = bonds(read(&rows, "").structure());
     assert_eq!(bonds(read_pdb(&pdb).structure()), single);
     assert_eq!(bonds(read_mmcif(&mmcif).structure()), single);
@@ -213,7 +217,7 @@ fn a_dative_bond_between_residues_counts_as_coordination() {
     }
     let (_, report) = pdb::write(&thiolate, Default::default()).unwrap();
     assert!(report
-        .omissions()
+        .omissions
         .contains(&WriteOmission::CoordinationBonds { bonds: 1 }));
 }
 

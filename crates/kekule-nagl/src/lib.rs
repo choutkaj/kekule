@@ -20,8 +20,8 @@ let perception = Perception::of(&topology)?;
 topology.add_hydrogens(&perception, Default::default())?;
 let model = NaglModel::ash()?;
 let assigned = model.assign_charges(topology.molecule(0).unwrap())?;
-assert_eq!(assigned.charges().len(), topology.atom_count());
-assert!(matches!(assigned.source(), NaglSource::Lookup { .. }));
+assert_eq!(assigned.charges.len(), topology.atom_count());
+assert!(matches!(assigned.source, NaglSource::Lookup { .. }));
 
 // The same model through Kekule's charge-model contract.
 let checked = charges::assign(&model, topology)?;

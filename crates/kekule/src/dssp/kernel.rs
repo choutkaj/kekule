@@ -7,7 +7,7 @@ use crate::math::{bounding_box, DisjointSets, Point3, PointGrid};
 use crate::structure::StructureView;
 use crate::topology::polymer::{self, BackboneRole, PolymerKind};
 use crate::topology::{AtomIndex, ChainIndex, ResidueClass, ResidueIndex, ResidueView, Topology};
-use crate::units::ANGSTROM_PER_NM;
+use crate::units::{Angle, MolarEnergy, ANGSTROM_PER_NM};
 
 use super::*;
 use crate::parallel::{map_ranges, map_weighted_ranges, Executor, Progress, Run};
@@ -1796,7 +1796,7 @@ fn public_residue(
     let convert_bond = |bond: BondSlot| {
         bond.partner.map(|partner| DsspHydrogenBond {
             partner: residues[partner].key,
-            energy_kcal_per_mol: bond.energy,
+            energy: MolarEnergy::from_kcal_per_mol(bond.energy),
         })
     };
     let convert_beta = |partner: Option<BetaSlot>| {
@@ -1816,11 +1816,11 @@ fn public_residue(
         source: source(topology, residue.key),
         secondary_structure,
         chain_break: residue.chain_break,
-        phi: residue.geometry.phi,
-        psi: residue.geometry.psi,
-        omega: residue.geometry.omega,
-        alpha: residue.geometry.alpha,
-        kappa: residue.geometry.kappa,
+        phi: residue.geometry.phi.map(Angle::from_degrees),
+        psi: residue.geometry.psi.map(Angle::from_degrees),
+        omega: residue.geometry.omega.map(Angle::from_degrees),
+        alpha: residue.geometry.alpha.map(Angle::from_degrees),
+        kappa: residue.geometry.kappa.map(Angle::from_degrees),
         tco: residue.geometry.tco,
         acceptors: residue.acceptors.map(convert_bond),
         donors: residue.donors.map(convert_bond),

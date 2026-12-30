@@ -12,7 +12,6 @@ use crate::units::Charge;
 
 /// Why partial charges cannot be assigned or built.
 #[derive(Debug, Clone)]
-#[non_exhaustive]
 pub enum ChargeError {
     /// There is not one charge per topology atom, or not one
     /// [`ChargeOrigin`](super::ChargeOrigin) per molecule.
@@ -116,7 +115,6 @@ impl std::error::Error for ChargeError {
 /// [`Gasteiger`](super::Gasteiger) or [`EeqGraph`](super::EeqGraph) model
 /// fails, and [`gasteiger_charges`](super::gasteiger_charges) returns it.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum ChargeModelError {
     /// Atoms, by topology index, have no row in the model's parameter
     /// table. Gasteiger rows are per element and hybridization, so the

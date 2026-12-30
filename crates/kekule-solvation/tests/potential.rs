@@ -49,8 +49,8 @@ fn components_have_their_keys_and_sum_to_the_total() {
     let components = potential.evaluate_components(view).unwrap();
     let mut sum = vec![Vector3::zero(); structure.atom_count()];
     for (component, expected) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.key(), expected.key());
-        assert_eq!(component.energy(), expected.energy());
+        assert_eq!(component.key(), &expected.key);
+        assert_eq!(component.energy(), expected.energy);
         for (sum, &g) in sum.iter_mut().zip(component.gradient()) {
             *sum += g;
         }
@@ -129,7 +129,9 @@ fn copies_form_one_solute() {
     let topology = Arc::new(combined([&golden.molecule, &golden.molecule]));
     let values = [golden.charges.clone(), golden.charges.clone()].concat();
     let charges = charges(&topology, values, "test.stored");
-    let options = AlpbOptions::default().with_any_charge_model(true);
+    let options = AlpbOptions {
+        any_charge_model: true,
+    };
     let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
     let mut points = golden.points.clone();
     points.extend(
@@ -141,14 +143,14 @@ fn copies_form_one_solute() {
     let structure = structure(&topology, points);
     let energy = potential.energy(structure.as_structure_view()).unwrap();
     for (component, &single) in energy.components().iter().zip(&golden.energies) {
-        let copies = if component.key() == &AlpbPotential::SHIFT {
+        let copies = if component.key == AlpbPotential::SHIFT {
             1.0
         } else {
             2.0
         };
-        let what = component.key().to_string();
+        let what = component.key.to_string();
         assert_close(
-            component.energy().as_kj_per_mol(),
+            component.energy.as_kj_per_mol(),
             copies * single,
             1e-8,
             &what,
@@ -171,7 +173,9 @@ fn large_solutes_agree_with_their_parts() {
     };
     let points = (0..copies).flat_map(|copy| golden.points.iter().map(move |&p| p + offset(copy)));
     let charges = charges(&topology, golden.charges.repeat(copies), "test.stored");
-    let options = AlpbOptions::default().with_any_charge_model(true);
+    let options = AlpbOptions {
+        any_charge_model: true,
+    };
     let potential = AlpbPotential::new(&charges, &AlpbParameters::ash(), options).unwrap();
     let structure = structure(&topology, points.collect());
     let evaluation = potential.evaluate(structure.as_structure_view()).unwrap();

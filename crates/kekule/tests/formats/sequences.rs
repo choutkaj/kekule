@@ -411,8 +411,9 @@ END
 
 #[test]
 fn caller_libraries_name_force_field_residues() {
-    let amber =
-        SequenceOptions::default().with_components(Some(Arc::new(ComponentLibrary::amber())));
+    let amber = SequenceOptions {
+        components: Some(Arc::new(ComponentLibrary::amber())),
+    };
     for (residue, code) in [
         ("HID", "H"),
         ("CYX", "C"),

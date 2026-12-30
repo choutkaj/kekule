@@ -174,7 +174,7 @@ fn energy_components_match_an_independent_uff_reference() {
         energy
             .components()
             .iter()
-            .map(|c| c.key().clone())
+            .map(|c| c.key.clone())
             .collect::<Vec<_>>(),
         keys
     );
@@ -238,8 +238,8 @@ fn gradient_differentiates_energy_and_components_add_up() {
         assert!((sum - *total).norm() < 1e-9);
     }
     for (component, reported) in components.iter().zip(evaluation.energy().components()) {
-        assert_eq!(component.key(), reported.key());
-        assert_eq!(component.energy(), reported.energy());
+        assert_eq!(component.key(), &reported.key);
+        assert_eq!(component.energy(), reported.energy);
     }
 }
 
@@ -358,15 +358,16 @@ fn minimization_relaxes_bonds_toward_their_rest_lengths() {
     let structure = structure(&topology);
     let parameters = parameterize(&structure);
     let potential = MmPotential::new(parameters.to_mm_system().unwrap());
-    let options = MinimizeOptions::default()
-        .with_gradient_tolerance(1e-3)
-        .unwrap()
-        .with_max_iterations(5_000);
+    let options = MinimizeOptions {
+        gradient_tolerance: 1e-3,
+        max_iterations: 5_000,
+        ..MinimizeOptions::default()
+    };
     let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(
-        result.final_evaluation().energy().total().as_kj_per_mol()
-            < result.initial_energy().total().as_kj_per_mol()
+        result.final_evaluation.energy().total().as_kj_per_mol()
+            < result.initial_energy.total().as_kj_per_mol()
     );
     let minimized = result.to_structure(structure.as_structure_view()).unwrap();
     for b in parameters.bonds() {
@@ -444,7 +445,7 @@ fn potentials_are_shareable_trait_objects() {
     ));
     let view: StructureView<'_> = structure.as_structure_view();
     let result = minimize(potential.as_ref(), view, &MinimizeOptions::default()).unwrap();
-    assert!(result.iterations() > 0);
+    assert!(result.iterations > 0);
 }
 
 /// Zinc, which UFF types and Gasteiger has no parameters for.
@@ -633,15 +634,16 @@ fn minimized(molecules: &[(&str, &[[f64; 3]])]) -> (UffParameters, Structure) {
     let structure = Structure::new(topology, Positions::from_nm(points).unwrap()).unwrap();
     let parameters = parameterize(&structure);
     let potential = MmPotential::new(parameters.to_mm_system().unwrap());
-    let options = MinimizeOptions::default()
-        .with_gradient_tolerance(1e-3)
-        .unwrap()
-        .with_max_iterations(5_000);
+    let options = MinimizeOptions {
+        gradient_tolerance: 1e-3,
+        max_iterations: 5_000,
+        ..MinimizeOptions::default()
+    };
     let result = minimize(&potential, structure.as_structure_view(), &options).unwrap();
-    assert_eq!(result.status(), MinimizationStatus::Converged);
+    assert_eq!(result.status, MinimizationStatus::Converged);
     assert!(
-        result.final_evaluation().energy().total().as_kj_per_mol()
-            < result.initial_energy().total().as_kj_per_mol()
+        result.final_evaluation.energy().total().as_kj_per_mol()
+            < result.initial_energy.total().as_kj_per_mol()
     );
     let minimized = result.to_structure(structure.as_structure_view()).unwrap();
     (parameters, minimized)

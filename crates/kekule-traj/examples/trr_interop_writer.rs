@@ -30,9 +30,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     editor.add_bond(atoms[0], atoms[2], BondOrder::Single)?;
     let (topology, _) = editor.finish()?;
     let topology = Arc::new(topology);
-    let options = TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
-        .with_overwrite_policy(OverwritePolicy::Replace)
-        .with_trr_options(TrrWriteOptions::default().with_precision(TrrScalarPrecision::Float32));
+    let options = TrajectoryWriteOptions {
+        overwrite_policy: OverwritePolicy::Replace,
+        trr_options: TrrWriteOptions {
+            precision: TrrScalarPrecision::Float32,
+            ..Default::default()
+        },
+        ..TrajectoryWriteOptions::new(TrajectoryFormat::Trr)
+    };
     let mut writer = create_trajectory_writer(&output, Arc::clone(&topology), options)?;
     let cell = PeriodicCell::new(
         [

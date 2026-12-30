@@ -13,25 +13,30 @@ fuzz_target!(|data: &[u8]| {
     };
     let Ok(document) = parse_str(
         input,
-        XyzParseOptions::default()
-            .with_max_input_bytes(64 * 1024)
-            .with_max_atom_records(4 * 1024),
+        XyzParseOptions {
+            max_input_bytes: 64 * 1024,
+            max_atom_records: 4 * 1024,
+        },
     ) else {
         return;
     };
-    let options = XyzInterpretOptions::default()
-        .with_frame(XyzFrameSelection::First)
-        .with_extra_columns(UnsupportedContent::Report);
+    let options = XyzInterpretOptions {
+        frame: XyzFrameSelection::First,
+        extra_columns: UnsupportedContent::Report,
+        ..XyzInterpretOptions::default()
+    };
     if let Ok(interpreted) = document.interpret(options) {
         let topology = interpreted.topology();
         assert_eq!(topology.atom_count(), document.frames()[0].atoms().len());
         assert_eq!(
             topology.bond_count(),
-            interpreted.report().inferred_bonds().len()
+            interpreted.report().inferred_bonds.len()
         );
     }
-    let options =
-        XyzStructureSetInterpretOptions::default().with_extra_columns(UnsupportedContent::Report);
+    let options = XyzStructureSetInterpretOptions {
+        extra_columns: UnsupportedContent::Report,
+        ..XyzStructureSetInterpretOptions::default()
+    };
     if let Ok(interpreted) = document.interpret_structure_set(options) {
         assert_eq!(interpreted.structure_set().len(), document.frames().len());
         assert_eq!(interpreted.reports().len(), document.frames().len());

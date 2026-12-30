@@ -126,7 +126,6 @@ impl Workspace {
 
 /// Disjoint borrows of a [`Workspace`], from [`Workspace::begin_split`].
 #[derive(Debug)]
-#[non_exhaustive]
 pub struct WorkspaceParts<'a, T> {
     /// The gradient buffer, zeroed, in kJ/(mol nm), as [`Workspace::begin`] returns it.
     pub gradient: &'a mut [Vector3],

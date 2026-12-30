@@ -169,7 +169,10 @@ fn added_hydrogens_use_ordinary_atom_defaults_and_do_not_expand_again() {
                 .atoms()
                 .map(|(id, atom)| (id, atom.hydrogens))
                 .collect::<Vec<_>>();
-            let options = AddHydrogensOptions::default().with_scope(scope);
+            let options = AddHydrogensOptions {
+                scope,
+                ..AddHydrogensOptions::default()
+            };
             let added = molecule.add_hydrogens(&perception, options).unwrap();
             for entry in &added.added {
                 let atom = molecule.atom(entry.hydrogen).unwrap();
@@ -216,7 +219,10 @@ fn add_hydrogens_is_transactional_for_missing_perception_and_resource_limits() {
 
     let (mut perceived, perceived_perception) = perceived_smiles("C");
     let original = perceived.clone();
-    let options = AddHydrogensOptions::default().with_max_added_hydrogens(3);
+    let options = AddHydrogensOptions {
+        max_added_hydrogens: 3,
+        ..AddHydrogensOptions::default()
+    };
     assert_eq!(
         perceived.add_hydrogens(&perceived_perception, options),
         Err(HydrogenTransformError::LimitExceeded(
@@ -233,8 +239,10 @@ fn fixed_only_materializes_bracket_counts_without_inferred_hydrogens() {
     let report = molecule
         .add_hydrogens(
             &perception,
-            AddHydrogensOptions::default()
-                .with_scope(crate::algorithms::AddHydrogensScope::FixedOnly),
+            AddHydrogensOptions {
+                scope: crate::algorithms::AddHydrogensScope::FixedOnly,
+                ..AddHydrogensOptions::default()
+            },
         )
         .expect("materialize fixed count");
 
@@ -267,8 +275,10 @@ fn fixed_only_leaves_inferred_counts_implicit_without_perception() {
     let report = molecule
         .add_hydrogens(
             &perception,
-            AddHydrogensOptions::default()
-                .with_scope(crate::algorithms::AddHydrogensScope::FixedOnly),
+            AddHydrogensOptions {
+                scope: crate::algorithms::AddHydrogensScope::FixedOnly,
+                ..AddHydrogensOptions::default()
+            },
         )
         .expect("fixed count materializes without perception");
 
@@ -345,8 +355,10 @@ fn remove_hydrogens_preserves_aromatic_bracket_hydrogen_counts() {
     let added = molecule
         .add_hydrogens(
             &perception,
-            AddHydrogensOptions::default()
-                .with_scope(crate::algorithms::AddHydrogensScope::FixedOnly),
+            AddHydrogensOptions {
+                scope: crate::algorithms::AddHydrogensScope::FixedOnly,
+                ..AddHydrogensOptions::default()
+            },
         )
         .expect("materialize bracket hydrogen");
     assert_eq!(added.added.len(), 1);
@@ -634,7 +646,7 @@ fn remove_hydrogens_preserves_double_bond_stereo_carriers() {
     assert_eq!(report.adjustments[0].implicit_hydrogens, 1);
     assert_eq!(report.adjustments[0].hydrogens, ImplicitHydrogens::Inferred);
     // Atoms after the removed hydrogen are renumbered densely.
-    let ids = report.edit_map();
+    let ids = &report.edit_map;
     assert_eq!(ids.atom(hydrogen), None);
     assert_eq!(ids.atom(fluorine), Some(hydrogen));
     match &molecule
@@ -727,7 +739,7 @@ fn hydrogen_collapse_retains_a_double_bond_reference_beside_another_hydrogen() {
             vec![(reference, RetainedHydrogenReason::UnsupportedStereoRole)],
             "sibling_is_explicit: {sibling_is_explicit}"
         );
-        let ids = report.edit_map();
+        let ids = &report.edit_map;
         let StereoElementKind::DoubleBond(stereo) = &molecule
             .stereo_elements()
             .next()

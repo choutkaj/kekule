@@ -262,17 +262,17 @@ impl Placement<'_> {
                 .collect();
             report.push(SettledAtom {
                 atom,
-                added,
-                removed: hydrogen_plan.removed.clone(),
-                moved,
-                turned: settlement.turned,
+                added_hydrogens: added,
+                removed_hydrogens: hydrogen_plan.removed.clone(),
+                moved_hydrogens: moved,
+                turned_atoms: settlement.turned,
                 angle_in_ring: settlement.in_ring,
             });
         }
         // A side may hold hydrogens that a later atom deleted.
         for entry in &mut report {
             entry
-                .turned
+                .turned_atoms
                 .retain(|turned| self.topology.atom(*turned).is_some());
         }
         self.apply_moves(moves);
@@ -315,7 +315,7 @@ impl Placement<'_> {
             let shift = ideal - along.norm();
             let mut settled = SettledBond {
                 bond,
-                moved: Vec::new(),
+                moved_atoms: Vec::new(),
                 in_ring: false,
             };
             if shift.abs() > LENGTH_TOLERANCE {
@@ -327,7 +327,7 @@ impl Placement<'_> {
                             let point = at(self, &moves, *atom) + shift;
                             moves.insert(*atom, point);
                         }
-                        settled.moved = atoms;
+                        settled.moved_atoms = atoms;
                     }
                 }
             }

@@ -15,7 +15,10 @@ fn crambin_structure() -> kekule::structure::Structure {
     let document = mmcif::parse_str(CRAMBIN_MMCIF, Default::default())
         .expect("checked-in RCSB 1CRN fixture parses");
     document
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .expect("checked-in RCSB 1CRN fixture interprets")
         .into_structure()
 }
@@ -28,42 +31,42 @@ fn dssp_matches_biopython_mkdssp_4_6_1_for_crambin() {
     let residues = result.residues().collect::<Vec<_>>();
     let codes = residues
         .iter()
-        .map(|residue| residue.secondary_structure().code())
+        .map(|residue| residue.secondary_structure.code())
         .collect::<String>();
 
     assert_eq!(residues.len(), 46);
-    let first_key: ResidueIndex = residues[0].key();
+    let first_key: ResidueIndex = residues[0].key;
     assert!(result.get(first_key).is_some());
     assert_eq!(codes, " EE SSHHHHHHHHHHHTTT  HHHHHHHHS EE SSS   GGG  ");
-    assert_eq!(residues[0].chain_break(), DsspChainBreak::NewChain);
+    assert_eq!(residues[0].chain_break, DsspChainBreak::NewChain);
     assert_eq!(
-        residues[1].secondary_structure(),
+        residues[1].secondary_structure,
         DsspSecondaryStructure::ExtendedStrand
     );
-    assert!((residues[1].phi().expect("defined phi").as_degrees() - -107.8).abs() < 0.15);
-    assert!((residues[1].psi().expect("defined psi").as_degrees() - 144.3).abs() < 0.15);
+    assert!((residues[1].phi.expect("defined phi").as_degrees() - -107.8).abs() < 0.15);
+    assert!((residues[1].psi.expect("defined psi").as_degrees() - 144.3).abs() < 0.15);
 
     let residue_three = residues[2];
-    let strongest_acceptor = residue_three.acceptors()[0].expect("reference acceptor");
-    let strongest_donor = residue_three.donors()[0].expect("reference donor");
+    let strongest_acceptor = residue_three.acceptors[0].expect("reference acceptor");
+    let strongest_donor = residue_three.donors[0].expect("reference donor");
     assert_eq!(
         result
-            .get(strongest_acceptor.partner())
+            .get(strongest_acceptor.partner)
             .expect("acceptor partner is in the result")
-            .source()
-            .label_sequence_id(),
+            .source
+            .label_sequence_id,
         Some(33)
     );
-    assert!((strongest_acceptor.energy().as_kcal_per_mol() - -2.4).abs() < 0.05);
+    assert!((strongest_acceptor.energy.as_kcal_per_mol() - -2.4).abs() < 0.05);
     assert_eq!(
         result
-            .get(strongest_donor.partner())
+            .get(strongest_donor.partner)
             .expect("donor partner is in the result")
-            .source()
-            .label_sequence_id(),
+            .source
+            .label_sequence_id,
         Some(33)
     );
-    assert!((strongest_donor.energy().as_kcal_per_mol() - -2.8).abs() < 0.05);
+    assert!((strongest_donor.energy.as_kcal_per_mol() - -2.8).abs() < 0.05);
 }
 
 #[test]
@@ -88,11 +91,23 @@ fn dssp_is_a_coordinate_snapshot_and_does_not_mutate_the_structure() {
 fn dssp_rejects_invalid_options_and_residue_limits() {
     let structure = crambin_structure();
     assert_eq!(
-        DsspOptions::default().with_min_polyproline_stretch(4),
+        dssp::assign(
+            &structure,
+            DsspOptions {
+                min_polyproline_stretch: 4,
+                ..DsspOptions::default()
+            }
+        ),
         Err(DsspError::InvalidPolyprolineStretch { value: 4 })
     );
 
-    let options = DsspOptions::default().with_limits(DsspLimits::default().with_max_residues(2));
+    let options = DsspOptions {
+        limits: DsspLimits {
+            max_residues: 2,
+            ..DsspLimits::default()
+        },
+        ..DsspOptions::default()
+    };
     assert_eq!(
         dssp::assign(&structure, options),
         Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
@@ -101,8 +116,13 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
         )))
     );
 
-    let options =
-        DsspOptions::default().with_limits(DsspLimits::default().with_max_candidate_pairs(0));
+    let options = DsspOptions {
+        limits: DsspLimits {
+            max_candidate_pairs: 0,
+            ..DsspLimits::default()
+        },
+        ..DsspOptions::default()
+    };
     assert_eq!(
         dssp::assign(&structure, options),
         Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
@@ -111,7 +131,13 @@ fn dssp_rejects_invalid_options_and_residue_limits() {
         )))
     );
 
-    let options = DsspOptions::default().with_limits(DsspLimits::default().with_max_ladders(0));
+    let options = DsspOptions {
+        limits: DsspLimits {
+            max_ladders: 0,
+            ..DsspLimits::default()
+        },
+        ..DsspOptions::default()
+    };
     assert_eq!(
         dssp::assign(&structure, options),
         Err(DsspError::LimitExceeded(LimitExceeded::first_beyond(
@@ -160,7 +186,10 @@ fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
     let source = CRAMBIN_MMCIF.replace("_atom_site.label_seq_id", "_atom_site.audit_sequence");
     let document = mmcif::parse_str(&source, Default::default()).unwrap();
     let structure = document
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .unwrap()
         .into_structure();
     assert!(structure
@@ -171,13 +200,13 @@ fn dssp_analyzes_canonical_amino_acids_without_label_sequence_numbers() {
     assert_eq!(assigned.statistics(), reference.statistics());
     for (actual, expected) in assigned.residues().zip(reference.residues()) {
         assert_eq!(
-            actual.source().author_sequence_id(),
-            expected.source().author_sequence_id()
+            actual.source.author_sequence_id,
+            expected.source.author_sequence_id
         );
-        assert_eq!(actual.secondary_structure(), expected.secondary_structure());
-        assert_eq!(actual.phi(), expected.phi());
-        assert_eq!(actual.psi(), expected.psi());
-        assert_eq!(actual.kappa(), expected.kappa());
+        assert_eq!(actual.secondary_structure, expected.secondary_structure);
+        assert_eq!(actual.phi, expected.phi);
+        assert_eq!(actual.psi, expected.psi);
+        assert_eq!(actual.kappa, expected.kappa);
     }
 }
 
@@ -215,12 +244,9 @@ fn dssp_molecule_membership_handles_many_solvent_molecules() {
         .edited(topology, &map, &vec![Point3::new(10., 10., 10.); count])
         .unwrap();
     let result = dssp::assign(&structure, DsspOptions::default()).unwrap();
-    assert_eq!(result.report().molecules_without_residues(), ignored);
-    assert_eq!(result.statistics().analyzed_residues(), 46);
-    assert_eq!(
-        result.report().non_peptide_residues(),
-        count - ignored.len()
-    );
+    assert_eq!(result.report().molecules_without_residues, ignored);
+    assert_eq!(result.statistics().analyzed_residues, 46);
+    assert_eq!(result.report().non_peptide_residues, count - ignored.len());
 }
 
 #[test]
@@ -282,11 +308,11 @@ fn dssp_numbering_fallback_is_independent_of_unlabeled_solvent_in_the_chain() {
         assert_eq!(
             result
                 .residues()
-                .map(|residue| residue.key())
+                .map(|residue| residue.key)
                 .collect::<Vec<_>>(),
             keys
         );
-        assert_eq!(result.report().non_peptide_residues(), 1);
+        assert_eq!(result.report().non_peptide_residues, 1);
     }
 }
 
@@ -295,7 +321,10 @@ const ADENYLATE_KINASE_MMCIF: &str = include_str!("../fixtures/mmcif/1AKE.cif");
 fn adenylate_kinase_structure() -> kekule::structure::Structure {
     mmcif::parse_str(ADENYLATE_KINASE_MMCIF, Default::default())
         .expect("checked-in RCSB 1AKE fixture parses")
-        .interpret(StructureInterpretOptions::default().with_model_selection(ModelSelection::First))
+        .interpret(StructureInterpretOptions {
+            model_selection: ModelSelection::First,
+            ..StructureInterpretOptions::default()
+        })
         .expect("checked-in RCSB 1AKE fixture interprets")
         .into_structure()
 }
@@ -369,7 +398,7 @@ fn backbone_atom(
         .residues()
         .nth(index)
         .expect("residue index within the result")
-        .key();
+        .key;
     structure
         .topology()
         .residue(residue)
@@ -400,22 +429,41 @@ fn dssp_threads_return_the_serial_result() {
 fn dssp_threads_report_the_serial_error() {
     let structure = tiled(&adenylate_kinase_structure(), 8);
     let serial = dssp::assign(&structure, DsspOptions::default()).unwrap();
-    let pairs = serial.report().candidate_hydrogen_bond_pairs();
-    let ladders = serial.report().generated_ladders();
-    let residues = serial.statistics().analyzed_residues();
+    let pairs = serial.report().candidate_hydrogen_bond_pairs;
+    let ladders = serial.report().generated_ladders;
+    let residues = serial.statistics().analyzed_residues;
     for limits in [
-        DsspLimits::default().with_max_residues(residues - 1),
-        DsspLimits::default().with_max_candidate_pairs(0),
-        DsspLimits::default().with_max_candidate_pairs(pairs / 2),
-        DsspLimits::default().with_max_candidate_pairs(pairs - 1),
-        DsspLimits::default().with_max_ladders(ladders / 2),
+        DsspLimits {
+            max_residues: residues - 1,
+            ..DsspLimits::default()
+        },
+        DsspLimits {
+            max_candidate_pairs: 0,
+            ..DsspLimits::default()
+        },
+        DsspLimits {
+            max_candidate_pairs: pairs / 2,
+            ..DsspLimits::default()
+        },
+        DsspLimits {
+            max_candidate_pairs: pairs - 1,
+            ..DsspLimits::default()
+        },
+        DsspLimits {
+            max_ladders: ladders / 2,
+            ..DsspLimits::default()
+        },
         // Bounds that are met exactly succeed.
-        DsspLimits::default()
-            .with_max_residues(residues)
-            .with_max_candidate_pairs(pairs)
-            .with_max_ladders(ladders),
+        DsspLimits {
+            max_residues: residues,
+            max_candidate_pairs: pairs,
+            max_ladders: ladders,
+        },
     ] {
-        let options = DsspOptions::default().with_limits(limits);
+        let options = DsspOptions {
+            limits,
+            ..DsspOptions::default()
+        };
         let expected = dssp::assign(&structure, options);
         for threads in [2, 7] {
             assert_eq!(assign_on_threads(&structure, options, threads), expected);
@@ -495,16 +543,24 @@ fn dssp_plan_assigns_every_structure_of_its_layout_as_assign_does() {
     ];
     let options = [
         DsspOptions::default(),
-        DsspOptions::default()
-            .with_min_polyproline_stretch(2)
-            .unwrap(),
-        DsspOptions::default().with_limits(
-            DsspLimits::default()
-                .with_max_candidate_pairs(serial.report().candidate_hydrogen_bond_pairs() / 2),
-        ),
-        DsspOptions::default().with_limits(
-            DsspLimits::default().with_max_residues(serial.statistics().analyzed_residues() / 2),
-        ),
+        DsspOptions {
+            min_polyproline_stretch: 2,
+            ..DsspOptions::default()
+        },
+        DsspOptions {
+            limits: DsspLimits {
+                max_candidate_pairs: serial.report().candidate_hydrogen_bond_pairs / 2,
+                ..DsspLimits::default()
+            },
+            ..DsspOptions::default()
+        },
+        DsspOptions {
+            limits: DsspLimits {
+                max_residues: serial.statistics().analyzed_residues / 2,
+                ..DsspLimits::default()
+            },
+            ..DsspOptions::default()
+        },
     ];
     let threads = kekule::parallel::ScopedThreads::new(std::num::NonZeroUsize::new(3).unwrap());
     for options in options {
@@ -733,10 +789,13 @@ fn dssp_threads_timing_on_a_hundred_thousand_and_a_million_atoms() {
 fn dssp_executors_return_the_serial_result_in_any_work_order() {
     let structure = tiled(&adenylate_kinase_structure(), 8);
     let serial = dssp::assign(&structure, DsspOptions::default()).unwrap();
-    let limited = DsspOptions::default().with_limits(
-        DsspLimits::default()
-            .with_max_candidate_pairs(serial.report().candidate_hydrogen_bond_pairs() / 2),
-    );
+    let limited = DsspOptions {
+        limits: DsspLimits {
+            max_candidate_pairs: serial.report().candidate_hydrogen_bond_pairs / 2,
+            ..DsspLimits::default()
+        },
+        ..DsspOptions::default()
+    };
     let executors: [&dyn kekule::parallel::Executor; 3] =
         [&Reversed(3), &Reversed(16), &Interleaved];
     for executor in executors {

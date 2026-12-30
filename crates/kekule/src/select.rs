@@ -30,7 +30,10 @@
 //! let perception = kekule::perception::Perception::of(&topology)?;
 //! let expression = select::parse("aromatic or (element O and not water)", SelectParseOptions::default())?;
 //! assert_eq!(expression.to_string(), "aromatic or element O and not water");
-//! let options = SelectEvaluateOptions::default().with_perception(&perception);
+//! let options = SelectEvaluateOptions {
+//!     perception: Some(&perception),
+//!     ..SelectEvaluateOptions::default()
+//! };
 //! let atoms = expression.evaluate(topology, options)?;
 //! assert_eq!(atoms.len(), 7);
 //! # Ok::<(), Box<dyn std::error::Error>>(())

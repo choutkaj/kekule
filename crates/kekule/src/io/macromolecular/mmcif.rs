@@ -23,7 +23,7 @@ use super::crystal::{
     block_crystal, block_space_groups, cell_number, stated_copy, CopyNames, CELL_TAGS,
 };
 use super::sequences::read_polymer_entities;
-use super::structure_set::{interpret_models, no_coordinate_models};
+use super::structure_set::{check_options, interpret_models, no_coordinate_models};
 use super::types::{
     structure_set_error, ConflictingSelector, ConnectionResolutionReason, ConnectivityOptions,
     StructureInterpretOptions, StructureInterpretation, StructureInterpretationReport,
@@ -64,9 +64,9 @@ pub(crate) fn interpret_mmcif_block(
     let source = mmcif_source(
         block,
         options.requires_entity_metadata(),
-        options.unknown_elements(),
-        options.connectivity(),
-        options.cancellation(),
+        options.unknown_elements,
+        &options.connectivity,
+        options.cancellation.as_ref(),
     )?;
     interpret_source(source, &options)
 }
@@ -77,6 +77,7 @@ pub(crate) fn interpret_mmcif_structure_set(
     document: &MmcifDocument,
     options: StructureSetInterpretOptions,
 ) -> Result<StructureSetInterpretation, FormatError> {
+    check_options(&options)?;
     interpret_mmcif_structure_set_block(atom_site_block(document)?, options)
 }
 
@@ -86,6 +87,7 @@ pub(crate) fn interpret_mmcif_structure_set_block(
     block: &MmcifBlock,
     options: StructureSetInterpretOptions,
 ) -> Result<StructureSetInterpretation, FormatError> {
+    check_options(&options)?;
     if !block.has_category("_atom_site") {
         return Err(no_coordinate_models());
     }
@@ -94,9 +96,9 @@ pub(crate) fn interpret_mmcif_structure_set_block(
         mmcif_source(
             block,
             options.requires_entity_metadata(),
-            options.unknown_elements(),
-            options.connectivity(),
-            options.cancellation(),
+            options.unknown_elements,
+            &options.connectivity,
+            options.cancellation.as_ref(),
         )
     })
 }

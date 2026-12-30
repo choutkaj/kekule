@@ -206,20 +206,20 @@ fn lex(input: &str) -> Result<Vec<Token>, FormatError> {
 }
 
 pub(crate) fn parse(input: &str, options: &SelectParseOptions) -> Result<Node, FormatError> {
-    if input.len() > options.max_input_bytes() {
+    if input.len() > options.max_input_bytes {
         return Err(error(
             input,
             DiagnosticKind::Limit,
             0..0,
             format!(
                 "The selection exceeds its {}.",
-                LimitExceeded::new(Resource::InputBytes, options.max_input_bytes(), input.len())
+                LimitExceeded::new(Resource::InputBytes, options.max_input_bytes, input.len())
                     .describe()
             ),
         )
         .exceeding(LimitExceeded::new(
             Resource::InputBytes,
-            options.max_input_bytes(),
+            options.max_input_bytes,
             input.len(),
         )));
     }
@@ -433,7 +433,7 @@ impl Parser<'_> {
 
     fn enter(&mut self, span: Range<usize>) -> Result<(), FormatError> {
         self.depth += 1;
-        if self.depth > self.options.max_depth() {
+        if self.depth > self.options.max_depth {
             return Err(error(
                 self.input,
                 DiagnosticKind::Limit,
@@ -442,7 +442,7 @@ impl Parser<'_> {
                     "The selection exceeds its {}.",
                     LimitExceeded::new(
                         Resource::ExpressionDepth,
-                        self.options.max_depth(),
+                        self.options.max_depth,
                         self.depth
                     )
                     .describe()
@@ -450,7 +450,7 @@ impl Parser<'_> {
             )
             .exceeding(LimitExceeded::new(
                 Resource::ExpressionDepth,
-                self.options.max_depth(),
+                self.options.max_depth,
                 self.depth,
             )));
         }

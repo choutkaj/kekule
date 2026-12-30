@@ -37,7 +37,7 @@ fn assert_close(left: Option<Point3>, right: Option<Point3>) {
 }
 
 fn options(coordinates: ComponentCoordinatePreference) -> ComponentInterpretOptions {
-    ComponentInterpretOptions::default().with_coordinates(coordinates)
+    ComponentInterpretOptions { coordinates }
 }
 
 /// The CIP descriptor of each configuration of the structure, by the
@@ -82,7 +82,7 @@ fn seen(component: &Component, interpretation: &ComponentInterpretation) -> Vec<
             .collect();
         (issue.severity(), issue.message().to_owned(), names)
     };
-    interpretation.report().issues().iter().map(seen).collect()
+    interpretation.report().issues.iter().map(seen).collect()
 }
 
 /// `names` in the entry's atom order, as an issue names its atoms.
@@ -216,7 +216,7 @@ fn ideal_coordinates_give_the_stated_stereo() {
         let component = component(&entry_text(id));
         let interpretation = component.interpret(Default::default()).unwrap();
         assert_eq!(
-            interpretation.report().coordinates(),
+            interpretation.report().coordinates,
             ComponentCoordinates::Ideal,
             "{id}"
         );
@@ -259,10 +259,10 @@ fn bundled_entries_differ_from_their_stated_stereo_only_where_known() {
     for component in ComponentLibrary::bundled().components() {
         let interpretation = component.interpret(Default::default()).unwrap();
         assert_eq!(
-            interpretation.report().coordinates(),
+            interpretation.report().coordinates,
             ComponentCoordinates::Ideal
         );
-        for issue in interpretation.report().issues() {
+        for issue in &interpretation.report().issues {
             if issue.message().contains(" in the coordinates but ") {
                 assert_eq!(issue.severity(), Severity::Warning, "{issue}");
                 mismatches.push((component.id(), issue.message().to_owned()));
@@ -370,7 +370,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
     let model = atp
         .interpret(options(ComponentCoordinatePreference::Model))
         .unwrap();
-    assert_eq!(model.report().coordinates(), ComponentCoordinates::Model);
+    assert_eq!(model.report().coordinates, ComponentCoordinates::Model);
     let (stated_elsewhere, phosphorus) = stated_without_phosphorus(&atp);
     let issues = seen(&atp, &model);
     assert_eq!(issues.len(), phosphorus.len());
@@ -393,7 +393,7 @@ fn model_coordinates_are_chosen_or_used_when_ideal_ones_are_missing() {
         .is_none());
     let interpretation = flagged.interpret(Default::default()).unwrap();
     assert_eq!(
-        interpretation.report().coordinates(),
+        interpretation.report().coordinates,
         ComponentCoordinates::Model
     );
     let names = atp

@@ -326,7 +326,6 @@ fn any_predicate<P>(node: &ExpressionNode<P>, predicate: &mut impl FnMut(&P) -> 
 /// be installed on the target; matching reports missing perception instead of
 /// perceiving it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
 pub enum AtomPredicate {
     /// The element (`#n` or a symbol).
     Element(Element),
@@ -370,7 +369,6 @@ pub enum AtomPredicate {
 
 /// A primitive test on one target bond.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
 pub enum BondPredicate {
     /// Relative SMARTS direction in a query bond carrier frame: `true` for `/`,
     /// `false` for `\`.
@@ -390,7 +388,6 @@ pub type AtomExpression = QueryExpression<AtomPredicate>;
 pub type BondExpression = QueryExpression<BondPredicate>;
 
 /// Why a query expression cannot be constructed.
-#[non_exhaustive]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueryExpressionError {
     /// The expression exceeds 4,096 nodes or a nesting depth of 64.

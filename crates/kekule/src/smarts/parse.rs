@@ -21,174 +21,44 @@ use stereo::{AtomStereo, BondSyntax, StereoSyntax};
 ///
 /// The defaults accept ordinary small-molecule queries while bounding input,
 /// graph, branch, ring-closure, and expression complexity before allocation.
+/// Every bound must be positive; [`parse_str`] checks them when it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SmartsParseOptions {
-    max_input_bytes: usize,
-    max_atoms: usize,
-    max_bonds: usize,
-    max_branch_depth: usize,
-    max_ring_closures: usize,
-    max_expression_nodes: usize,
-    max_expression_depth: usize,
-    max_recursive_depth: usize,
-    max_total_expression_nodes: usize,
+    /// Maximum UTF-8 byte length; the bounded grammar itself is ASCII.
+    pub max_input_bytes: usize,
+    /// Maximum query atoms.
+    pub max_atoms: usize,
+    /// Maximum query bonds, including ring closures.
+    pub max_bonds: usize,
+    /// Maximum nested branch depth.
+    pub max_branch_depth: usize,
+    /// Maximum simultaneously open and total completed ring closures.
+    pub max_ring_closures: usize,
+    /// Maximum nodes in each atom expression after normalization.
+    pub max_expression_nodes: usize,
+    /// Maximum depth of each atom expression after normalization.
+    pub max_expression_depth: usize,
+    /// Maximum nested recursive SMARTS depth (hard ceiling 32).
+    pub max_recursive_depth: usize,
+    /// Aggregate atom and bond expression nodes, including recursive queries.
+    pub max_total_expression_nodes: usize,
 }
 
 impl SmartsParseOptions {
-    /// Maximum UTF-8 byte length; the bounded grammar itself is ASCII.
-    pub const fn max_input_bytes(&self) -> usize {
-        self.max_input_bytes
-    }
-
-    /// Sets [`Self::max_input_bytes`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_input_bytes(mut self, max_input_bytes: usize) -> Result<Self, FormatError> {
-        nonzero_option("input size limit", max_input_bytes)?;
-        self.max_input_bytes = max_input_bytes;
-        Ok(self)
-    }
-
-    /// Maximum query atoms.
-    pub const fn max_atoms(&self) -> usize {
-        self.max_atoms
-    }
-
-    /// Sets [`Self::max_atoms`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_atoms(mut self, max_atoms: usize) -> Result<Self, FormatError> {
-        nonzero_option("atom limit", max_atoms)?;
-        self.max_atoms = max_atoms;
-        Ok(self)
-    }
-
-    /// Maximum query bonds, including ring closures.
-    pub const fn max_bonds(&self) -> usize {
-        self.max_bonds
-    }
-
-    /// Sets [`Self::max_bonds`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_bonds(mut self, max_bonds: usize) -> Result<Self, FormatError> {
-        nonzero_option("bond limit", max_bonds)?;
-        self.max_bonds = max_bonds;
-        Ok(self)
-    }
-
-    /// Maximum nested branch depth.
-    pub const fn max_branch_depth(&self) -> usize {
-        self.max_branch_depth
-    }
-
-    /// Sets [`Self::max_branch_depth`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_branch_depth(mut self, max_branch_depth: usize) -> Result<Self, FormatError> {
-        nonzero_option("branch depth limit", max_branch_depth)?;
-        self.max_branch_depth = max_branch_depth;
-        Ok(self)
-    }
-
-    /// Maximum simultaneously open and total completed ring closures.
-    pub const fn max_ring_closures(&self) -> usize {
-        self.max_ring_closures
-    }
-
-    /// Sets [`Self::max_ring_closures`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_ring_closures(mut self, max_ring_closures: usize) -> Result<Self, FormatError> {
-        nonzero_option("ring closure limit", max_ring_closures)?;
-        self.max_ring_closures = max_ring_closures;
-        Ok(self)
-    }
-
-    /// Maximum nodes in each atom expression after normalization.
-    pub const fn max_expression_nodes(&self) -> usize {
-        self.max_expression_nodes
-    }
-
-    /// Sets [`Self::max_expression_nodes`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_expression_nodes(
-        mut self,
-        max_expression_nodes: usize,
-    ) -> Result<Self, FormatError> {
-        nonzero_option("expression node limit", max_expression_nodes)?;
-        self.max_expression_nodes = max_expression_nodes;
-        Ok(self)
-    }
-
-    /// Maximum depth of each atom expression after normalization.
-    pub const fn max_expression_depth(&self) -> usize {
-        self.max_expression_depth
-    }
-
-    /// Sets [`Self::max_expression_depth`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_expression_depth(
-        mut self,
-        max_expression_depth: usize,
-    ) -> Result<Self, FormatError> {
-        nonzero_option("expression depth limit", max_expression_depth)?;
-        self.max_expression_depth = max_expression_depth;
-        Ok(self)
-    }
-
-    /// Maximum nested recursive SMARTS depth (hard ceiling 32).
-    pub const fn max_recursive_depth(&self) -> usize {
-        self.max_recursive_depth
-    }
-
-    /// Sets [`Self::max_recursive_depth`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_recursive_depth(
-        mut self,
-        max_recursive_depth: usize,
-    ) -> Result<Self, FormatError> {
-        nonzero_option("recursion depth limit", max_recursive_depth)?;
-        self.max_recursive_depth = max_recursive_depth;
-        Ok(self)
-    }
-
-    /// Aggregate atom and bond expression nodes, including recursive queries.
-    pub const fn max_total_expression_nodes(&self) -> usize {
-        self.max_total_expression_nodes
-    }
-
-    /// Sets [`Self::max_total_expression_nodes`].
-    ///
-    /// # Errors
-    ///
-    /// [`DiagnosticKind::Limit`] when the bound is zero.
-    pub fn with_max_total_expression_nodes(
-        mut self,
-        max_total_expression_nodes: usize,
-    ) -> Result<Self, FormatError> {
-        nonzero_option("total expression node limit", max_total_expression_nodes)?;
-        self.max_total_expression_nodes = max_total_expression_nodes;
-        Ok(self)
+    /// Fails on the first bound that is zero.
+    fn check(&self) -> Result<(), FormatError> {
+        nonzero_option("input size limit", self.max_input_bytes)?;
+        nonzero_option("atom limit", self.max_atoms)?;
+        nonzero_option("bond limit", self.max_bonds)?;
+        nonzero_option("branch depth limit", self.max_branch_depth)?;
+        nonzero_option("ring closure limit", self.max_ring_closures)?;
+        nonzero_option("expression node limit", self.max_expression_nodes)?;
+        nonzero_option("expression depth limit", self.max_expression_depth)?;
+        nonzero_option("recursion depth limit", self.max_recursive_depth)?;
+        nonzero_option(
+            "total expression node limit",
+            self.max_total_expression_nodes,
+        )
     }
 }
 
@@ -287,7 +157,14 @@ fn limit_error(
 /// groups and the `r` flag, with zero-based query atom indices. Other CX fields
 /// are rejected. Enhanced groups compare correlated configurations during matching.
 /// See the crate's SMARTS capability matrix for the complete dialect contract.
+///
+/// # Errors
+///
+/// [`DiagnosticKind::Limit`] when a bound of `options` is zero or the pattern
+/// exceeds one; [`DiagnosticKind::Syntax`] or [`DiagnosticKind::Unsupported`]
+/// when the pattern is malformed or outside the dialect.
 pub fn parse_str(input: &str, options: SmartsParseOptions) -> Result<QueryGraph, FormatError> {
+    options.check()?;
     if input.is_empty() {
         return Err(smarts_error(
             DiagnosticKind::Syntax,

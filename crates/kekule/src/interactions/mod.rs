@@ -56,7 +56,7 @@
 //! let positions = Positions::from_angstrom(points)?;
 //! let structure = Structure::new(topology.clone(), positions)?;
 //!
-//! let features = InteractionFeatures::new(topology.clone());
+//! let features = InteractionFeatures::new(topology.clone(), None)?;
 //! let first = AtomSelection::from_atoms(topology.clone(), [AtomIndex::new(0)])?;
 //! let second = AtomSelection::from_atoms(topology.clone(), [AtomIndex::new(1)])?;
 //! let found = find_interactions_within(
@@ -67,8 +67,8 @@
 //!     &InteractionCriteria::default(),
 //! )?;
 //! let bond = &found.interactions()[0];
-//! assert_eq!(bond.kind(), InteractionKind::HydrogenBond);
-//! assert!((bond.distance().as_angstrom() - 2.9).abs() < 1e-9);
+//! assert_eq!(bond.kind, InteractionKind::HydrogenBond);
+//! assert!((bond.distance.as_angstrom() - 2.9).abs() < 1e-9);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 

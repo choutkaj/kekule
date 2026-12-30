@@ -8,7 +8,6 @@ use super::PropertyUnit;
 /// Stored real values are finite; [`Self::real`] validates one, and storing
 /// a value validates it.
 #[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
 pub enum PropertyValue {
     /// A boolean.
     Bool(bool),
@@ -67,7 +66,6 @@ impl PropertyValue {
 /// Numerical values and units are copied; strings remain borrowed. Use
 /// [`Self::to_value`] when an independently owned value is needed.
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub enum PropertyValueRef<'a> {
     /// A boolean.
     Bool(bool),

@@ -26,11 +26,7 @@ fn inspected(bytes: &[u8]) -> NativeInspection {
 }
 
 fn tags(inspection: &NativeInspection) -> Vec<String> {
-    inspection
-        .chunks()
-        .iter()
-        .map(|chunk| chunk.name())
-        .collect()
+    inspection.chunks.iter().map(|chunk| chunk.name()).collect()
 }
 
 #[test]
@@ -55,17 +51,17 @@ fn every_fixture_the_reader_reads_inspects_intact_as_its_kind() {
         let inspection = inspected(&bytes);
         let label = path.display();
         assert!(inspection.is_intact(), "{label}: {inspection}");
-        assert_eq!(inspection.version(), generation.0, "{label}");
+        assert_eq!(inspection.version, generation.0, "{label}");
         let stated = match object.kind() {
             NativeKind::SourcedStructure => NativeKind::Structure,
             NativeKind::SourcedStructureSet => NativeKind::StructureSet,
             kind => kind,
         };
         assert_eq!(inspection.kind(), Some(stated), "{label}");
-        assert_eq!(inspection.bytes(), bytes.len() as u64, "{label}");
+        assert_eq!(inspection.bytes, bytes.len() as u64, "{label}");
         let unknown_expected = label.to_string().contains("unknown_ancillary");
         assert_eq!(
-            inspection.chunks().iter().any(|chunk| !chunk.is_known()),
+            inspection.chunks.iter().any(|chunk| !chunk.is_known()),
             unknown_expected,
             "{label}"
         );
@@ -101,22 +97,22 @@ fn chunk_summaries_count_every_chunk_of_a_tag() {
         .into_structure_set()
         .unwrap();
     let geometries = inspection
-        .chunks()
+        .chunks
         .iter()
-        .find(|chunk| chunk.tag() == *b"GEOM")
+        .find(|chunk| chunk.tag == *b"GEOM")
         .unwrap();
-    assert_eq!(geometries.count(), set.len() as u64);
+    assert_eq!(geometries.count, set.len() as u64);
     assert!(geometries.is_critical());
-    assert!(geometries.payload_bytes() > 0);
+    assert!(geometries.payload_bytes > 0);
     let tags = tags(&inspection);
     assert_eq!(tags.iter().filter(|tag| *tag == "GEOM").count(), 1);
     let first = |tag: &str| {
         inspection
-            .chunks()
+            .chunks
             .iter()
             .find(|chunk| chunk.name() == tag)
             .unwrap()
-            .first_offset()
+            .first_offset
     };
     assert_eq!(first("TOPO"), 13, "the first chunk follows the header");
     assert!(first("TOPO") < first("SSET"));
@@ -127,7 +123,7 @@ fn unknown_chunks_are_listed_with_their_class() {
     let inspection = inspected(&bytes("unknown_critical_chunk"));
     assert!(inspection.is_intact());
     let unknown = inspection
-        .chunks()
+        .chunks
         .iter()
         .find(|chunk| !chunk.is_known())
         .unwrap();
@@ -140,7 +136,7 @@ fn unknown_chunks_are_listed_with_their_class() {
     let inspection = inspected(&bytes("unknown_ancillary_chunks"));
     assert!(inspection.is_intact());
     assert!(inspection
-        .chunks()
+        .chunks
         .iter()
         .any(|chunk| !chunk.is_known() && !chunk.is_critical()));
 }
@@ -154,8 +150,8 @@ fn a_newer_version_and_an_unknown_kind_are_inspected() {
     assert!(native::read(newer.as_slice(), NativeReadOptions::default()).is_err());
     let inspection = inspected(&newer);
     assert!(inspection.is_intact());
-    assert_eq!(inspection.version(), NATIVE_FORMAT_VERSION + 1);
-    assert_eq!(inspection.kind_code(), 200);
+    assert_eq!(inspection.version, NATIVE_FORMAT_VERSION + 1);
+    assert_eq!(inspection.kind_code, 200);
     assert_eq!(inspection.kind(), None);
     assert!(
         inspection.to_string().contains("an unknown kind 200"),
@@ -171,7 +167,7 @@ fn a_changed_byte_is_a_checksum_mismatch() {
     let inspection = inspected(&damaged);
     assert!(!inspection.is_intact());
     assert!(matches!(
-        inspection.end(),
+        inspection.end,
         NativeInspectionEnd::ChecksumMismatch { stored, computed } if stored != computed
     ));
     assert!(
@@ -185,11 +181,11 @@ fn truncated_input_lists_the_chunks_before_the_damage() {
     let whole = bytes("structure");
     let cut = &whole[..whole.len() - 10];
     let inspection = inspected(cut);
-    let NativeInspectionEnd::Damaged { offset, message } = inspection.end() else {
+    let NativeInspectionEnd::Damaged { offset, message } = &inspection.end else {
         panic!("{inspection}");
     };
     assert!(*offset < cut.len() as u64);
-    assert_eq!(*offset, inspection.bytes());
+    assert_eq!(*offset, inspection.bytes);
     assert_eq!(message, "The input ends before its end marker.");
     assert_eq!(inspection.kind(), Some(NativeKind::Structure));
     assert!(tags(&inspection).contains(&"TOPO".to_owned()));
@@ -201,13 +197,13 @@ fn a_tag_that_is_not_letters_is_damage_at_its_offset() {
     damaged[13] = b'1';
     let inspection = inspected(&damaged);
     assert_eq!(
-        inspection.end(),
-        &NativeInspectionEnd::Damaged {
+        inspection.end,
+        NativeInspectionEnd::Damaged {
             offset: 13,
             message: "A chunk tag is not four ASCII letters.".into(),
         }
     );
-    assert!(inspection.chunks().is_empty());
+    assert!(inspection.chunks.is_empty());
 }
 
 #[test]
@@ -264,7 +260,7 @@ fn inspection_reads_exactly_one_object() {
     two.extend_from_slice(&bytes("structure"));
     let mut reader = two.as_slice();
     let first = native::inspect(&mut reader).unwrap();
-    assert_eq!(first.bytes(), one.len() as u64);
+    assert_eq!(first.bytes, one.len() as u64);
     let second = native::inspect(&mut reader).unwrap();
     assert_eq!(second.kind(), Some(NativeKind::Structure));
     assert!(reader.is_empty());

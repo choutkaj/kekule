@@ -43,7 +43,7 @@ fn find_with(
     criteria: &InteractionCriteria,
 ) -> Interactions {
     let (topology, structure) = structure(smiles, points);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let first = select(&topology, first);
     let second = select(&topology, second);
     find_interactions_within(&features, &structure, &first, &second, criteria).expect("search")
@@ -93,8 +93,9 @@ fn angstrom(value: Length) -> f64 {
 
 #[test]
 fn classifies_features() {
-    let features =
-        |smiles: &str| InteractionFeatures::new(crate::smiles::to_topology(smiles).unwrap());
+    let features = |smiles: &str| {
+        InteractionFeatures::new(crate::smiles::to_topology(smiles).unwrap(), None).unwrap()
+    };
     let groups = |smiles: &str| {
         features(smiles)
             .charged_groups()
@@ -213,10 +214,10 @@ fn hydrogen_bond_distance_without_hydrogens() {
         .of_kind(InteractionKind::HydrogenBond)
         .collect::<Vec<_>>();
     assert_eq!(bonds.len(), 1);
-    assert_eq!(bonds[0].first().role(), InteractionRole::Donor);
-    assert_eq!(bonds[0].first().atoms(), [AtomIndex::new(0)]);
-    assert!((angstrom(bonds[0].distance()) - 2.9).abs() < 1e-12);
-    assert!(bonds[0].hydrogen_distance().is_none());
+    assert_eq!(bonds[0].first.role, InteractionRole::Donor);
+    assert_eq!(bonds[0].first.atoms, [AtomIndex::new(0)]);
+    assert!((angstrom(bonds[0].distance) - 2.9).abs() < 1e-12);
+    assert!(bonds[0].hydrogen_distance.is_none());
 }
 
 #[test]
@@ -252,7 +253,7 @@ fn hydrogen_bond_donor_and_acceptor_angles() {
             .collect::<Vec<_>>();
         assert_eq!(bonds.len(), expected);
         if let Some(bond) = bonds.first() {
-            let angles = bond.angles().collect::<Vec<_>>();
+            let angles = bond.angles.clone();
             assert_eq!(angles[0].0, InteractionAngle::NeighborDonorAcceptor);
             assert!((degrees(angles[0].1) - 180.0).abs() < 1e-9);
             assert_eq!(angles[1].0, InteractionAngle::DonorAcceptorNeighbor);
@@ -301,9 +302,9 @@ fn hydrogen_bond_with_explicit_hydrogens() {
             .collect::<Vec<_>>();
         assert_eq!(bonds.len(), expected);
         if let Some(bond) = bonds.first() {
-            assert_eq!(bond.first().hydrogen(), Some(AtomIndex::new(0)));
-            assert!((angstrom(bond.hydrogen_distance().unwrap()) - 1.8).abs() < 1e-9);
-            let (kind, value) = bond.angles().next().unwrap();
+            assert_eq!(bond.first.hydrogen, Some(AtomIndex::new(0)));
+            assert!((angstrom(bond.hydrogen_distance.unwrap()) - 1.8).abs() < 1e-9);
+            let (kind, value) = bond.angles[0];
             assert_eq!(kind, InteractionAngle::DonorHydrogenAcceptor);
             assert!((degrees(value) - angle).abs() < 1e-6);
         }
@@ -346,11 +347,11 @@ fn pi_stacking_edges() {
             .iter()
             .filter(|interaction| {
                 matches!(
-                    interaction.kind(),
+                    interaction.kind,
                     InteractionKind::PiStackingParallel | InteractionKind::PiStackingTShaped
                 )
             })
-            .map(|interaction| (interaction.kind(), interaction.clone()))
+            .map(|interaction| (interaction.kind, interaction.clone()))
             .collect::<Vec<_>>()
     };
     use InteractionKind::{PiStackingParallel as Parallel, PiStackingTShaped as TShaped};
@@ -366,8 +367,8 @@ fn pi_stacking_edges() {
         assert_eq!(found.len(), expected);
         if let Some((kind, interaction)) = found.first() {
             assert_eq!(*kind, Parallel);
-            assert!((angstrom(interaction.offset().unwrap()) - 2.0 * scale).abs() < 1e-9);
-            assert!(interaction.first().normal().is_some());
+            assert!((angstrom(interaction.offset.unwrap()) - 2.0 * scale).abs() < 1e-9);
+            assert!(interaction.first.normal.is_some());
         }
     }
     // Angles: parallel up to 30°, T-shaped from 60°, nothing between.
@@ -381,7 +382,7 @@ fn pi_stacking_edges() {
     assert_eq!(at(60.0 + NUDGE).first().map(|found| found.0), Some(TShaped));
     let edge = at(90.0);
     assert_eq!(edge[0].0, TShaped);
-    let (kind, value) = edge[0].1.angles().next().unwrap();
+    let (kind, value) = edge[0].1.angles[0];
     assert_eq!(kind, InteractionAngle::RingPlanes);
     assert!((degrees(value) - 90.0).abs() < 1e-9);
 }
@@ -416,8 +417,8 @@ fn cation_pi_edges() {
     let interaction = result.of_kind(InteractionKind::CationPi).next().unwrap();
     // The cation comes before the ring when either could be first; here
     // the ring is in the first set.
-    assert_eq!(interaction.first().role(), InteractionRole::Ring);
-    let (kind, value) = interaction.angles().next().unwrap();
+    assert_eq!(interaction.first.role, InteractionRole::Ring);
+    let (kind, value) = interaction.angles[0];
     assert_eq!(kind, InteractionAngle::RingNormalCation);
     assert!((degrees(value) - (1.0f64 / 3.0).atan().to_degrees()).abs() < 1e-9);
 }
@@ -456,8 +457,9 @@ fn halogen_bond_edges() {
     );
     let bond = result.of_kind(InteractionKind::HalogenBond).next().unwrap();
     let angles = bond
-        .angles()
-        .map(|(kind, value)| (kind, degrees(value)))
+        .angles
+        .iter()
+        .map(|&(kind, value)| (kind, degrees(value)))
         .collect::<Vec<_>>();
     assert_eq!(angles[0].0, InteractionAngle::CarbonHalogenAcceptor);
     assert!((angles[0].1 - 170.0).abs() < 1e-6);
@@ -510,7 +512,10 @@ fn bond_separation_within_one_molecule() {
         p(2.8, 0.0, 0.0),
     ];
     let bonds = |separation: usize| {
-        let criteria = InteractionCriteria::default().with_min_bond_separation(separation);
+        let criteria = InteractionCriteria {
+            min_bond_separation: separation,
+            ..InteractionCriteria::default()
+        };
         find_with("OCCCCO", &points, [0], [5], &criteria)
             .of_kind(InteractionKind::HydrogenBond)
             .count()
@@ -520,10 +525,13 @@ fn bond_separation_within_one_molecule() {
     assert_eq!(bonds(6), 0);
     // Across two structures, no bond joins the ends.
     let (topology, structure) = structure("OCCCCO", &points);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let first = select(&topology, [0]);
     let second = select(&topology, [5]);
-    let criteria = InteractionCriteria::default().with_min_bond_separation(6);
+    let criteria = InteractionCriteria {
+        min_bond_separation: 6,
+        ..InteractionCriteria::default()
+    };
     let found = find_interactions_between(
         &InteractionSide::new(&features, &structure, &first).unwrap(),
         &InteractionSide::new(&features, &structure, &second).unwrap(),
@@ -554,8 +562,8 @@ fn overlapping_sets_report_each_interaction_once() {
         .of_kind(InteractionKind::HydrophobicContact)
         .map(|contact| {
             (
-                contact.first().atoms()[0].index(),
-                contact.second().atoms()[0].index(),
+                contact.first.atoms[0].index(),
+                contact.second.atoms[0].index(),
             )
         })
         .collect::<Vec<_>>();
@@ -586,8 +594,8 @@ fn within_and_between_agree() {
     let (left, left_structure) = structure("CC(=O)[O-]", &acetate);
     let (right, right_structure) = structure("C[NH3+]", &amine);
     let (left_features, right_features) = (
-        InteractionFeatures::new(Arc::clone(&left)),
-        InteractionFeatures::new(Arc::clone(&right)),
+        InteractionFeatures::new(Arc::clone(&left), None).unwrap(),
+        InteractionFeatures::new(Arc::clone(&right), None).unwrap(),
     );
     let (left_atoms, right_atoms) = (AtomSelection::all(left), AtomSelection::all(right));
     let between = find_interactions_between(
@@ -599,20 +607,17 @@ fn within_and_between_agree() {
     assert!(!within.interactions().is_empty());
     assert_eq!(within.interactions().len(), between.interactions().len());
     for (a, b) in within.interactions().iter().zip(between.interactions()) {
-        assert_eq!(a.kind(), b.kind());
-        assert_eq!(a.first().atoms(), b.first().atoms());
+        assert_eq!(a.kind, b.kind);
+        assert_eq!(a.first.atoms, b.first.atoms);
         let shifted = b
-            .second()
-            .atoms()
+            .second
+            .atoms
             .iter()
             .map(|atom| AtomIndex::new(atom.raw() + 4))
             .collect::<Vec<_>>();
-        assert_eq!(a.second().atoms(), shifted);
-        assert_eq!(a.distance(), b.distance());
-        assert_eq!(
-            a.angles().collect::<Vec<_>>(),
-            b.angles().collect::<Vec<_>>()
-        );
+        assert_eq!(a.second.atoms, shifted);
+        assert_eq!(a.distance, b.distance);
+        assert_eq!(a.angles, b.angles);
     }
     assert!(!between.is_within());
 }
@@ -632,7 +637,8 @@ fn unique_molecules_map_their_features_onto_members() {
     // Classified once per unique molecule and mapped onto each member, in
     // atom order.
     let source = "OC(=O)c1ccccc1.O.OC(=O)c1ccccc1.[NH3+]CC";
-    let features = InteractionFeatures::new(crate::smiles::to_topology(source).unwrap());
+    let features =
+        InteractionFeatures::new(crate::smiles::to_topology(source).unwrap(), None).unwrap();
     let summary = |features: &InteractionFeatures| {
         (
             features
@@ -667,8 +673,8 @@ fn contacts(found: &Interactions) -> Vec<(usize, usize)> {
         .of_kind(InteractionKind::HydrophobicContact)
         .map(|contact| {
             (
-                contact.first().atoms()[0].index(),
-                contact.second().atoms()[0].index(),
+                contact.first.atoms[0].index(),
+                contact.second.atoms[0].index(),
             )
         })
         .collect()
@@ -698,7 +704,7 @@ fn hydrophobic_contacts_keep_the_closest_per_atom_and_residue() {
     assert_eq!(contacts(&found), [(1, 0), (5, 0)]);
     // Across two structures, the same.
     let (topology, structure) = structure(smiles, &points);
-    let features = InteractionFeatures::new(Arc::clone(&topology));
+    let features = InteractionFeatures::new(Arc::clone(&topology), None).unwrap();
     let (methane, rest) = (select(&topology, [0]), select(&topology, 1..6));
     let found = find_interactions_between(
         &InteractionSide::new(&features, &structure, &methane).unwrap(),
