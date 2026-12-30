@@ -18,15 +18,14 @@ fn image_limit(images: Option<u64>) -> PeriodicCellError {
     ))
 }
 
-/// Prepared reciprocal basis and exact bounded nearest-image search.
+/// A cell's prepared reciprocal basis, with an exact, bounded nearest-image
+/// search.
 ///
-/// Displacements need no origin. A point's fractional coordinates
-/// ([`Self::fractional_point`]) are taken from the cell's origin.
-///
-/// Supports rotated, skewed, left-handed, and partially periodic cells. Ties
-/// are deterministic. Cartesian inputs and outputs are in nm; fractional
-/// coordinates and image indices are dimensionless. No approximate image fallback
-/// is used when the one-million-candidate bound is exceeded.
+/// Cartesian values are in nm; fractional coordinates and image indices are
+/// dimensionless. [`Self::fractional_point`] measures from the cell's origin;
+/// displacements need none. Rotated, skewed, left-handed and partially
+/// periodic cells are supported, and ties are deterministic. A search past
+/// [`MAX_LATTICE_IMAGES`] candidates fails rather than approximating.
 #[derive(Debug, Clone)]
 pub struct Lattice {
     basis: [Vector3; 3],
@@ -103,10 +102,8 @@ impl Lattice {
     }
 
     /// The shortest lattice image, in nm, of a displacement in nm, and the
-    /// lattice translation, in cell vectors, subtracted to reach it.
-    ///
-    /// Only periodic axes are translated; the index of a non-periodic axis is
-    /// zero.
+    /// lattice translation, in cell vectors, subtracted to reach it. Only
+    /// periodic axes are translated; a non-periodic axis has index zero.
     ///
     /// # Errors
     ///
@@ -128,18 +125,17 @@ impl Lattice {
         if !best_squared.is_finite() {
             return Err(PeriodicCellError::NumericalFailure);
         }
-        // In an exactly orthogonal basis the three image choices are independent.
-        // Besides avoiding enumeration, this handles very elongated rectangular
-        // cells without an unnecessarily large Cartesian search radius.
+        // In an exactly orthogonal basis the three image choices are
+        // independent, so rounding each one already gives the nearest image,
+        // and elongated cells need no large search radius.
         if self.basis[0].dot(self.basis[1]) == 0.0
             && self.basis[0].dot(self.basis[2]) == 0.0
             && self.basis[1].dot(self.basis[2]) == 0.0
         {
             return Ok((best, best_images));
         }
-        // If r bounds the best Cartesian residual, reciprocal-vector norms bound
-        // every fractional residual. Enumerating this finite box therefore includes
-        // the true closest lattice image, even for skewed or partially periodic cells.
+        // With r bounding the best Cartesian residual, reciprocal-vector norms
+        // bound every fractional residual, so this box holds the closest image.
         let radius = best_squared.sqrt();
         let mut bounds = [(0_i64, 0_i64); 3];
         let mut candidates = 1_u64;

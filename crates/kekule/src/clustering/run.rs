@@ -1,5 +1,4 @@
-//! The bookkeeping of a clustering run's cancellation and progress across
-//! work items.
+//! Cancellation and progress of a clustering run across work items.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -10,8 +9,8 @@ use super::ClusteringError;
 /// Atom pairs fitted between two checkpoints: under a millisecond of work.
 const CHECKPOINT_WORK: usize = 1 << 14;
 
-/// Atom pairs fitted by one work item at least, a few checkpoints' worth, so
-/// splitting pays for starting threads.
+/// Minimum atom pairs fitted per work item, so splitting pays for starting
+/// threads.
 const WORK_ITEM_WORK: usize = 1 << 16;
 
 /// Progress and cancellation shared by the work items of one run.

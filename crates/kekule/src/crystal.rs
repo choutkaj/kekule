@@ -1,11 +1,10 @@
 //! Crystal symmetry: space groups, their operations, and the symmetry mates
 //! around a model.
 //!
-//! A crystal structure states one asymmetric unit. The crystal is that unit
-//! under every operation of the space group and every translation of whole
-//! cells. A model's neighbours across a crystal contact, which decide
-//! hydroxyl orientations, amide flips and surface waters, are atoms of those
-//! other copies: its symmetry mates.
+//! A crystal structure states one asymmetric unit; the crystal is that unit
+//! under every space-group operation and whole-cell translation. A model's
+//! neighbours across a crystal contact are atoms of those other copies: its
+//! symmetry mates.
 //!
 //! ```
 //! use kekule::crystal::{symmetry_mates, MateScope};
@@ -42,21 +41,19 @@
 //!
 //! A [`SymmetryOperation`] acts on fractional coordinates, the coordinates
 //! of a point in units of the cell's vectors from its origin: `x` goes to
-//! `R·x + t`. It is written as the International Tables write it,
-//! `-x+1/2,y,-z`. A [`Crystal`] is a [`PeriodicCell`](crate::math::PeriodicCell)
-//! with a [`SpaceGroup`]; the cell's vectors and origin are the
-//! fractionalization, so a file that states another orientation or origin
-//! than the standard one (`SCALEn`, `_atom_sites.fract_transf_matrix`)
-//! gives a cell so placed. A
+//! `R·x + t`, written as the International Tables write it, `-x+1/2,y,-z`.
+//! A [`Crystal`] is a [`PeriodicCell`](crate::math::PeriodicCell) with a
+//! [`SpaceGroup`]; the cell's vectors and origin are the fractionalization,
+//! so a file that states a non-standard orientation or origin (`SCALEn`,
+//! `_atom_sites.fract_transf_matrix`) gives a cell so placed. A
 //! [`SymmetryCopy`] is an operation followed by whole cells, written
 //! `n_klm` as `_struct_conn.ptnr2_symmetry` writes it: operation `n`,
 //! counted from one, and five plus the cells along a, b and c, so `1_555`
 //! is the model and `2_655` operation 2 moved one cell along a.
 //!
 //! Operations are numbered in the order the wwPDB archive lists them in
-//! `REMARK 290` for every setting the archive uses, which is the order
-//! symmetry fields of `LINK` records and `_struct_conn` rows refer to. A
-//! list a file states itself (`_space_group_symop.operation_xyz`,
+//! `REMARK 290`, the order `LINK` records and `_struct_conn` rows refer to.
+//! A list a file states itself (`_space_group_symop.operation_xyz`,
 //! `_symmetry_equiv.pos_as_xyz`) keeps the file's order.
 //!
 //! # Space group names
@@ -85,17 +82,15 @@
 //! [`symmetry_mates`] finds every atom of another copy within a distance of
 //! an atom of the structure, with a cell grid over the structure's atoms: a
 //! copy is searched only when the box of its atoms reaches the structure's.
-//! The result does not depend on the threads that ran the search. An atom
-//! on a special position, whose copy lies within 0.5 Å of the atom itself,
-//! is one atom and not its own neighbour; [`SymmetryMates::special_positions`]
-//! lists these. [`SymmetryMates::to_structure`] builds the structure and
-//! its mates' residues as one structure, on which interaction perception
-//! runs across the contact.
+//! The result does not depend on thread count. An atom on a special
+//! position, whose copy lies within 0.5 Å of itself, is one atom and not its
+//! own neighbour; [`SymmetryMates::special_positions`] lists these.
+//! [`SymmetryMates::to_structure`] builds the structure and its mates'
+//! residues as one structure, for perception across the contact.
 //!
-//! Copies that a file leaves to non-crystallographic operators it does not
-//! apply (`MTRIXn` records without the given flag, `_struct_ncs_oper` rows
-//! with code `generate`) are not made: the mates are then those of the
-//! atoms the file holds, and interpretation reports the operators.
+//! Copies left to non-crystallographic operators a file does not apply
+//! (`MTRIXn` without the given flag, `_struct_ncs_oper` with code
+//! `generate`) are not made; interpretation reports those operators.
 
 mod environment;
 mod error;

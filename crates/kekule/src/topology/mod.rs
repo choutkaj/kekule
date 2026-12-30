@@ -63,6 +63,7 @@ pub(crate) use hierarchy::{Hierarchy, ResidueLabels};
 pub use hierarchy::{HierarchyError, HierarchyIdKind};
 pub use hierarchy_views::{ChainView, ResidueView};
 pub use ids::{AtomIndex, BondIndex, ChainIndex, ResidueIndex};
+pub(crate) use molecules::ExactKey;
 pub use molecules::{Molecule, UniqueMember, UniqueMolecule, UniqueMolecules};
 pub use properties::{TopologyProperties, TopologyPropertiesMut};
 pub(crate) use selection::{expand_mask, Expansion};

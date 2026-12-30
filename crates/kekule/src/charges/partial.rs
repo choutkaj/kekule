@@ -11,22 +11,22 @@ use crate::units::Charge;
 
 /// How far a molecule's charges may sum from its formal charge: 1e-6 e.
 ///
-/// One tolerance holds for every model, so a [`PartialCharges`] means the
-/// same whatever charged it.
+/// It holds for every model, so a [`PartialCharges`] means the same
+/// whatever charged it.
 pub const CHARGE_SUM_TOLERANCE: Charge = Charge::from_e(1e-6);
 
 /// One partial charge per atom of one shared topology, with where each
 /// molecule's charges came from.
 ///
-/// Every value is checked when it is made, by [`assign`],
-/// [`Self::from_values`] or [`Self::from_molecules`]: one finite charge per
+/// [`assign`], [`Self::from_values`] and [`Self::from_molecules`] check
+/// every value: one finite charge per
 /// atom, in elementary charges and atom order, one [`ChargeOrigin`] per
 /// molecule ([`Topology::molecules`]), and each molecule's charges summing
 /// to its formal charge within [`CHARGE_SUM_TOLERANCE`]. Charges are never
 /// rescaled.
 ///
-/// The value owns no geometry and no force-field parameters; it keeps the
-/// exact topology snapshot it was made for.
+/// It holds no geometry or force-field parameters, and keeps the topology
+/// snapshot it was made for.
 #[derive(Debug, Clone)]
 pub struct PartialCharges {
     topology: Arc<Topology>,
@@ -54,10 +54,8 @@ impl PartialCharges {
     }
 
     /// Checks charges in atom order with one origin per molecule, in
-    /// molecule order, as charges assigned molecule by molecule from several
-    /// sources come.
-    ///
-    /// These are the checks [`assign`] runs on a model's result.
+    /// molecule order, for charges assigned molecule by molecule from
+    /// several sources. [`assign`] runs these checks on a model's result.
     ///
     /// ```
     /// use kekule::charges::{ChargeModelName, ChargeOrigin, PartialCharges};
@@ -165,9 +163,9 @@ impl PartialCharges {
 
 /// Charges one molecule with `model` and checks the charges as
 /// [`PartialCharges`] does: one finite charge per atom, summing to the
-/// molecule's formal charge within [`CHARGE_SUM_TOLERANCE`]. For a caller
-/// that charges some molecules of a topology itself and leaves others to a
-/// model; [`assign`] charges a whole topology.
+/// molecule's formal charge within [`CHARGE_SUM_TOLERANCE`]. For callers
+/// that charge some molecules themselves; [`assign`] charges a whole
+/// topology.
 ///
 /// ```
 /// use kekule::charges::{self, FormalCharges};
@@ -243,7 +241,8 @@ pub fn assign_molecule(
 /// - [`ChargeError::Model`] naming the representative molecule when the
 ///   model fails on it, or with a [`LengthMismatch`] as the source when it
 ///   does not return one charge per atom of the molecule.
-/// - Any error of [`PartialCharges::from_molecules`] for the charges.
+/// - [`ChargeError::NonFinite`] and [`ChargeError::Sum`] as
+///   [`assign_molecule`] returns them for a representative.
 pub fn assign(
     model: &dyn ChargeModel,
     topology: impl Into<Arc<Topology>>,
@@ -270,5 +269,10 @@ pub fn assign(
             class_origins[class].clone()
         })
         .collect();
-    PartialCharges::from_molecules(topology, charges, origins)
+    // Members hold their representative's checked charges atom for atom.
+    Ok(PartialCharges {
+        topology,
+        charges,
+        origins,
+    })
 }

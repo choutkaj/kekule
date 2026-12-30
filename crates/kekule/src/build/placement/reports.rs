@@ -18,8 +18,8 @@ pub enum AttachmentSite {
     /// In place of this explicit hydrogen of the parent, which is deleted;
     /// the new atom lies along the parent–hydrogen direction.
     Hydrogen(AtomIndex),
-    /// At the parent's free position nearest this direction, such as a drag
-    /// in a viewport; the direction need not be normalized.
+    /// At the parent's free position nearest this direction, which need not
+    /// be normalized.
     Toward(crate::math::Vector3),
 }
 
@@ -159,8 +159,7 @@ impl SettledAtom {
         &self.turned
     }
     /// Whether an angle between the atom's neighbors is off its shape's but
-    /// they lie in a ring with the atom, so they did not turn; cleaning up
-    /// the geometry fixes it.
+    /// they lie in a ring with the atom, so they did not turn.
     pub const fn angle_in_ring(&self) -> bool {
         self.angle_in_ring
     }
@@ -208,7 +207,7 @@ impl SettledBond {
         &self.moved
     }
     /// Whether the bond's length is off its ideal one but the bond lies in a
-    /// ring, so no side moved; cleaning up the geometry fixes it.
+    /// ring, so no side moved.
     pub const fn in_ring(&self) -> bool {
         self.in_ring
     }
@@ -232,8 +231,7 @@ impl SettledBondsReport {
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum PlacementError {
-    /// Editing the draft failed, for example on a deleted handle; see the
-    /// source.
+    /// Editing the draft failed, for example on a deleted handle.
     Edit(StructureError),
     /// The atom's element, charge, or valence is outside the builder's
     /// states, so [`Placement::settle_atoms`] cannot give it hydrogens;

@@ -14,9 +14,9 @@ const PLANE_RELATIVE_TOLERANCE: f64 = 1.0e-12;
 /// stays accurate near 0 and π.
 ///
 /// `None` when an arm has zero or non-finite length: `a` or `b` coincides
-/// with `vertex`, or a coordinate is not finite. This is the degeneracy rule
-/// of [`dihedral`] too: a value is missing only where a vector it needs has
-/// no direction, and an angle close to a degenerate one is still returned.
+/// with `vertex`, or a coordinate is not finite. [`dihedral`] shares this
+/// degeneracy rule: a value is missing only where a vector it needs has no
+/// direction, and a nearly degenerate angle is still returned.
 ///
 /// ```
 /// use kekule::math::{angle, Point3};

@@ -41,14 +41,12 @@ impl LengthUnit {
         }
     }
 
-    /// nm in one unit: the factor that converts a coordinate read in this
-    /// unit to nm, as [`Length`](super::Length) converts it.
+    /// nm in one unit, the factor [`Length`](super::Length) converts with.
     pub(crate) const fn nm_per_unit(self) -> f64 {
         self.scale() / NANOMETER
     }
 
-    /// Units in one nm: the factor that converts a coordinate in nm to this
-    /// unit for writing, as [`Length`](super::Length) converts it.
+    /// Units in one nm, the factor [`Length`](super::Length) converts with.
     pub(crate) const fn unit_per_nm(self) -> f64 {
         NANOMETER / self.scale()
     }

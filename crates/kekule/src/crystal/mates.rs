@@ -59,7 +59,7 @@ impl SymmetryMates {
         &self.copies
     }
 
-    /// The number of mates.
+    /// Number of mates.
     pub fn atom_count(&self) -> usize {
         self.atoms.len()
     }
@@ -150,13 +150,12 @@ impl SpecialPosition {
 }
 
 /// The symmetry mates of `structure` in `crystal`: every atom of another
-/// copy of the structure, under an operation of the space group and a
-/// translation of whole cells, that lies within `distance` of an atom of
-/// the structure.
+/// copy, under a space-group operation and whole-cell translation, within
+/// `distance` of an atom of the structure.
 ///
-/// The structure's own cell, if it has one, plays no part: the crystal's
-/// cell places the copies. An atom on a special position does not come back
-/// as its own neighbour; see [`SymmetryMates::special_positions`].
+/// The crystal's cell places the copies; the structure's own cell is
+/// ignored. An atom on a special position is not its own neighbour
+/// ([`SymmetryMates::special_positions`]).
 ///
 /// # Errors
 ///

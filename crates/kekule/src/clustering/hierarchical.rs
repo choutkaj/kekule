@@ -23,9 +23,8 @@ use super::{Clustering, ClusteringError};
 /// `(0, 1), (0, 2), ..., (0, n - 1), (1, 2), ...`, the order SciPy's
 /// `squareform` uses. Build one from RMSDs over [`AllPairs`] with
 /// [`fitted_rmsd`](crate::alignment::fitted_rmsd) or its siblings, or from
-/// any other distances with
-/// [`Self::from_condensed`]. It stores `n (n - 1) / 2` values, so memory
-/// grows quadratically with the member count.
+/// any other distances with [`Self::from_condensed`]. It stores
+/// `n (n - 1) / 2` values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DistanceMatrix {
     members: usize,
@@ -61,7 +60,7 @@ impl DistanceMatrix {
         Ok(Self { members, values })
     }
 
-    /// The number of members.
+    /// Number of members.
     pub fn member_count(&self) -> usize {
         self.members
     }
@@ -87,11 +86,10 @@ impl DistanceMatrix {
 
     /// Agglomerative clustering of the members under `linkage`.
     ///
-    /// Repeatedly merges the two closest clusters until one remains, using
-    /// the nearest-neighbor chain algorithm in `O(n^2)` time on a copy of
-    /// the distances. Every supported linkage is monotone, so merges come
-    /// out in nondecreasing height. Equal distances are resolved
-    /// deterministically: a nearest-neighbor search keeps the previous chain
+    /// Merges the two closest clusters until one remains, with the
+    /// nearest-neighbor chain algorithm in `O(n^2)` time. Every supported
+    /// linkage is monotone, so merges come out in nondecreasing height. Ties
+    /// are deterministic: a nearest-neighbor search keeps the previous chain
     /// member, then the lowest index, and equal heights keep merge order.
     pub fn dendrogram(&self, linkage: Linkage) -> Dendrogram {
         let joins = nearest_neighbor_chain(self, linkage);
@@ -118,8 +116,8 @@ impl DistanceMatrix {
 /// weighted by at most one, so they stay finite with room for rounding.
 /// Scaling by a power of two is exact barring underflow, and rounding
 /// commutes with it, so scaled objectives compare and tie exactly as
-/// unscaled ones would without overflow. Scaled values are not lengths in
-/// any unit and only ever compare with one another.
+/// unscaled ones would without overflow. Scaled values only compare with one
+/// another.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ObjectiveDistances<'a> {
     matrix: &'a DistanceMatrix,
@@ -137,7 +135,7 @@ impl<'a> ObjectiveDistances<'a> {
         Self { matrix, scale }
     }
 
-    /// The number of members.
+    /// Number of members.
     pub(super) fn len(&self) -> usize {
         self.matrix.members
     }
@@ -205,14 +203,14 @@ impl DendrogramMerge {
         Length::from_nm(self.height)
     }
 
-    /// The number of members in the merged cluster.
+    /// Number of members in the merged cluster.
     pub const fn size(&self) -> usize {
         self.size
     }
 }
 
 impl Dendrogram {
-    /// The number of clustered members, the leaves of the tree.
+    /// Number of clustered members, the leaves of the tree.
     pub fn member_count(&self) -> usize {
         self.members
     }
@@ -277,12 +275,11 @@ impl Dendrogram {
     }
 
     /// The clustering of a set after `cut`, each cluster represented by its
-    /// heaviest member, the lowest of equal weights. The members are the
-    /// geometries with a log weight in `log_weights` by increasing index, and
-    /// the clustering covers every geometry of `log_weights`; without log
-    /// weights, the members are the
-    /// geometries `0..member_count`. It needs no distances, so a dendrogram
-    /// kept from [`DistanceMatrix::dendrogram`] cuts again cheaply.
+    /// heaviest member, the lowest of equal weights. Members are the
+    /// geometries with a log weight in `log_weights`, by increasing index,
+    /// and the clustering covers every geometry of `log_weights`; without
+    /// log weights, members are geometries `0..member_count`. It needs no
+    /// distances, so a kept dendrogram cuts again cheaply.
     ///
     /// # Errors
     ///
@@ -416,8 +413,7 @@ impl PairFits<'_, '_> {
     }
 
     /// The RMSD of every unordered pair of `members`, in condensed order,
-    /// with failures naming the geometries `geometries` lists; the one loop
-    /// behind every pairwise matrix.
+    /// with failures naming the geometries `geometries` lists.
     fn all_pairs(
         &self,
         members: &[Coordinates<'_>],
@@ -489,18 +485,16 @@ impl PairFits<'_, '_> {
 /// [`SymmetricSelection`](crate::alignment::SymmetricSelection) of the set's
 /// layout, so each distance is the same whichever member moves; an
 /// [`AtomCorrespondence`](crate::alignment::AtomCorrespondence) is rejected.
-/// Each unordered pair is measured once, lower member moving, so the cost is
+/// Each unordered pair is measured once, lower member moving:
 /// `n (n - 1) / 2` measurements (times symmetry permutations). Only each
-/// member's paired atoms are kept, so the kernel's memory grows with the
-/// members times the paired atoms.
+/// member's paired atoms are kept in memory.
 ///
 /// Under a [`Run`] (the `_with` functions), members load in ranges on its
 /// executor, and the pairs split, in condensed order, into contiguous ranges
-/// whose distances join in order. Each distance is one measurement whatever
-/// thread makes it, and a failure reports the first failing pair in
-/// condensed order, so the matrix and any error do not depend on the
-/// executor. Progress counts pairs measured, of `n (n - 1) / 2`; cancellation
-/// is also polled before each member is loaded.
+/// joined in order. A failure reports the first failing pair in condensed
+/// order, so the matrix and any error do not depend on the executor.
+/// Progress counts pairs measured; cancellation is also polled before each
+/// member is loaded.
 ///
 /// ```
 /// use std::num::NonZeroUsize;
@@ -753,18 +747,16 @@ fn weighted_medoids(
 }
 
 impl StructureSet {
-    /// Hierarchical clustering of the members, on `distances` indexed by
-    /// member position ([`AllPairs`] over the geometries with a log
-    /// weight), cut into flat clusters, each represented by its weighted
-    /// medoid: the geometries with a log weight in `log_weights`, or every
-    /// geometry, each weighing the same, without log weights.
+    /// Hierarchical clustering of the members on `distances` indexed by
+    /// member position ([`AllPairs`] over the same members), cut into flat
+    /// clusters. Members are the geometries with a log weight in
+    /// `log_weights`, or every geometry with equal weight without log weights.
     ///
-    /// The dendrogram depends on distances only; see
-    /// [`DistanceMatrix::dendrogram`]. The representative of a cluster is
-    /// the member minimizing the weight-summed distance to the cluster's
-    /// members, `sum_j w_j d(i, j)`, with exact weights, ties to the lowest
-    /// index. Clusters are numbered in order of their lowest member.
-    /// Geometries without a log weight are in no cluster.
+    /// The dendrogram depends on distances only
+    /// ([`DistanceMatrix::dendrogram`]). Each cluster is represented by its
+    /// weighted medoid, the member minimizing `sum_j w_j d(i, j)` over the
+    /// cluster, ties to the lowest index. Clusters are numbered in order of
+    /// their lowest member.
     ///
     /// # Errors
     ///
@@ -871,10 +863,9 @@ fn nearest_neighbor_chain(
                 Linkage::Single => to_low.min(to_high),
                 Linkage::Complete => to_low.max(to_high),
                 Linkage::Average => {
-                    // The size-weighted mean, stepped from one input towards
-                    // the other so no intermediate exceeds the larger input;
-                    // summing scaled inputs first overflows near `f64::MAX`.
-                    // Clamping keeps rounding from leaving the inputs' range.
+                    // Stepping from one input towards the other cannot
+                    // overflow near `f64::MAX`, as summing scaled inputs
+                    // would; clamping keeps rounding inside the inputs' range.
                     let (low_size, high_size) = (size[low] as f64, size[high] as f64);
                     let fraction = high_size / (low_size + high_size);
                     (to_low + (to_high - to_low) * fraction)

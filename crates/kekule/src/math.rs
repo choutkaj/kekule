@@ -1,19 +1,17 @@
-//! Dependency-light three-dimensional vector and lattice mathematics, shared
-//! by structure, analysis, trajectory, and modelling code.
+//! Three-dimensional vector and lattice mathematics.
 //!
 //! [`Point3`], [`Vector3`] and [`Matrix3`] are bare Cartesian values, in the
-//! fixed unit their owner documents. [`RigidTransform`] is a validated
-//! proper rotation plus translation, [`PeriodicCell`] a validated simulation
-//! cell, and [`Lattice`] its prepared basis for fractional coordinates and
-//! exact nearest-image searches. Cell and lattice outputs use
-//! nm.
+//! unit their owner documents. [`RigidTransform`] is a validated proper
+//! rotation plus translation, [`PeriodicCell`] a validated simulation cell,
+//! and [`Lattice`] its prepared basis for fractional coordinates and exact
+//! nearest-image searches. Cells and lattices are in nm.
 //!
 //! The point kernels work in whatever length unit the points share:
 //! [`angle`] and [`dihedral`] measure angles in radians, [`centroid`] and
 //! [`weighted_centroid`] average points, [`principal_axes`] and [`fit_plane`]
 //! describe their spread, and [`Matrix3::symmetric_eigen`] diagonalizes a
-//! symmetric matrix. Kekule measures with these same kernels. An angle or
-//! dihedral is missing only where a vector it needs has no direction.
+//! symmetric matrix. An angle or dihedral is missing only where a vector it
+//! needs has no direction.
 //!
 //! # Example
 //!

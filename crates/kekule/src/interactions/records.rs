@@ -29,10 +29,10 @@ pub enum InteractionError {
     InvalidCriterion(InteractionCriterion),
     /// An aromatic ring's atoms have no plane.
     DegenerateRing,
-    /// Occupancy failed as a weighted accumulator fails: an invalid weight
+    /// An occupancy observation failed: an invalid weight
     /// ([`ObservationError::InvalidWeight`]), a total weight that overflows
     /// ([`ObservationError::WeightOverflow`],
-    /// [`ObservationError::MergeWeightOverflow`]), no observations
+    /// [`ObservationError::MergeWeightOverflow`]), or no observations
     /// ([`ObservationError::NoObservations`]). It displays as the
     /// observation error.
     Observation(ObservationError),
@@ -215,9 +215,8 @@ impl InteractionEnd {
         self.hydrogen
     }
 
-    /// The point to draw the interaction to: the atom's position, a ring's
-    /// center, or a charged group's charge center, in the canonical length
-    /// unit (nm).
+    /// The point to draw the interaction to, in nm: the atom's position, a
+    /// ring's center, or a charged group's charge center.
     pub fn center(&self) -> Point3 {
         self.center
     }
@@ -257,9 +256,9 @@ impl Interaction {
         &self.second
     }
 
-    /// The distance between the ends' centers in nm
-    /// (nm): donor to acceptor, halogen to acceptor, metal to ligand, atom to
-    /// atom, or between charge and ring centers.
+    /// The distance between the ends' centers in nm: donor to acceptor,
+    /// halogen to acceptor, metal to ligand, atom to atom, or between charge
+    /// and ring centers.
     pub const fn distance(&self) -> Length {
         Length::from_nm(self.distance)
     }

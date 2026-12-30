@@ -37,13 +37,12 @@ impl Clustered {
 impl StructureSet {
     /// Partitions the members into `clusters` clusters around medoid
     /// members, on `distances` indexed by member position
-    /// ([`AllPairs`](super::AllPairs) over the geometries with a log weight): the
-    /// geometries with a log weight in `log_weights`, or every geometry, each
-    /// weighing the same, without log weights. Geometries without a log
-    /// weight are in no cluster.
+    /// ([`AllPairs`](super::AllPairs) over the same members). Members are the
+    /// geometries with a log weight in `log_weights`, or every geometry with
+    /// equal weight without log weights.
     ///
     /// It minimizes the weighted total distance `sum_i w_i d(i, m(i))` from
-    /// each member to its nearest medoid, with exact weights.
+    /// each member to its nearest medoid.
     ///
     /// This is Partitioning Around Medoids (Kaufman and Rousseeuw): a greedy
     /// BUILD adds, one at a time, the member that most lowers the total
@@ -53,14 +52,11 @@ impl StructureSet {
     /// `O(n^2)` time per swap instead of `O(k n^2)`; BUILD costs `O(k n^2)`.
     /// The result is a local optimum, not necessarily the global one.
     ///
-    /// Weights are relative, so heavier members pull medoids toward
-    /// themselves. Each member joins its nearest medoid, a medoid always
-    /// joins itself, and equal distances favor the medoid with the lowest
-    /// member position. Every choice breaks ties by lowest member position,
-    /// so the result is deterministic. Clusters are numbered in order of
-    /// their lowest member, and each is represented by its medoid.
-    /// `clusters` ranges from one to the member count (zero only for no
-    /// members).
+    /// Weights are relative. Each member joins its nearest medoid, a medoid
+    /// joins itself, and every tie goes to the lowest member position, so
+    /// the result is deterministic. Clusters are numbered in order of their
+    /// lowest member, and each is represented by its medoid. `clusters`
+    /// ranges from one to the member count (zero only for no members).
     ///
     /// # Errors
     ///

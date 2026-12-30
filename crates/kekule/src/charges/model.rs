@@ -12,9 +12,9 @@ use crate::topology::Molecule;
 
 /// A model that assigns partial charges to the atoms of one molecule.
 ///
-/// This is an extension trait: crates outside Kekule implement it for their
-/// models, and [`assign`](super::assign) runs any of them over a topology,
-/// once per unique molecule.
+/// Crates outside Kekule implement it for their models;
+/// [`assign`](super::assign) runs one over a topology, once per unique
+/// molecule.
 ///
 /// # Contract
 ///
@@ -28,10 +28,9 @@ use crate::topology::Molecule;
 ///   [`ChargeOrigin`] of them. It reads the molecule's graph and never
 ///   changes it; a model that needs a perceived or prepared copy makes one,
 ///   as [`perception::prepare`](crate::perception::prepare) does.
-/// - The model does not need to check its result: Kekule checks the count,
-///   finiteness, and the molecule's charge sum against its formal charge,
-///   and fails rather than correct anything. A model that wants another sum
-///   must correct it itself, before returning.
+/// - Kekule checks the count, finiteness, and the molecule's charge sum
+///   against its formal charge, and fails rather than correcting anything.
+///   A model whose raw sum differs corrects it before returning.
 /// - The model reports its own failures as [`ChargeError::Model`], keeping
 ///   its error as the source, and does not panic. [`ChargeError::model`]
 ///   builds one; [`assign`](super::assign) adds the molecule.
@@ -144,11 +143,6 @@ impl ChargeModelName {
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
-
-    /// The name as a [`NamespacedName`].
-    pub fn as_namespaced(&self) -> &NamespacedName {
-        &self.0
-    }
 }
 
 impl fmt::Debug for ChargeModelName {
@@ -184,19 +178,15 @@ impl FromStr for ChargeModelName {
 /// Detail a charge model records with a [`ChargeOrigin`], such as the
 /// options it ran with or the lookup entry it used.
 ///
-/// This is an extension trait: a model implements it for its own detail type,
-/// which a caller reads back with [`ChargeOrigin::detail`]. The type should be
-/// cheap to clone into many origins, or is shared: an origin holds its detail
-/// behind an `Arc`.
+/// A model implements it for its own detail type, which a caller reads back
+/// with [`ChargeOrigin::detail`]. Origins share their detail behind an `Arc`.
 pub trait ChargeDetail: Any + fmt::Debug + Send + Sync {}
 
-/// Where one molecule's charges came from: the model's name, the ID
-/// of the specific model when the name covers several, and optionally detail
-/// the model records.
+/// Where one molecule's charges came from: the model's name, the ID of the
+/// specific model when the name covers several, and optional detail.
 ///
-/// Code that needs charges of one particular model compares the ID, or the
-/// name of an origin without one, and needs no detail type of the crate that
-/// computed them.
+/// To require one particular model, compare the ID, or the name of an origin
+/// without one; no detail type is needed.
 ///
 /// ```
 /// use kekule::charges::{ChargeModelName, ChargeOrigin};
@@ -228,10 +218,10 @@ impl ChargeOrigin {
     /// Says which of the models that share the name assigned the charges,
     /// replacing any earlier ID.
     ///
-    /// The ID identifies the model without its name, so it is a published
-    /// release name such as `openff-gnn-am1bcc-1.0.0`, not a bare version
-    /// such as `1.0.0`. Models that give different charges have different
-    /// IDs. Kekule does not check it.
+    /// The ID identifies the model on its own: a published release name such
+    /// as `openff-gnn-am1bcc-1.0.0`, not a bare version such as `1.0.0`.
+    /// Models that give different charges have different IDs. Kekule does
+    /// not check it.
     #[must_use]
     pub fn with_model_id(mut self, model_id: impl Into<Arc<str>>) -> Self {
         self.model_id = Some(model_id.into());

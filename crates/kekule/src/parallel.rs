@@ -13,11 +13,10 @@
 //! - **Executor.** An operation that can spread over threads splits its work
 //!   into indexed items, runs them on the executor, and combines their
 //!   results in a fixed order, so its result, including which error it
-//!   reports, never depends on the executor, on how many threads it has, or
-//!   on where, when, or in which order the items run. Work too small to
-//!   split runs on the calling thread, and an operation that does not split
-//!   its work ignores the executor. [`ScopedThreads`], scoped
-//!   standard-library threads, is ready to use; a host with its own thread
+//!   reports, never depends on the executor, its thread count, or where,
+//!   when, or in which order the items run. Work too small to split runs on
+//!   the calling thread; an operation that does not split ignores the
+//!   executor. [`ScopedThreads`] is ready to use; a host with its own thread
 //!   pool implements [`Executor`]. A panicking work item, or an executor
 //!   that breaks the [contract](Executor#contract), makes the operation
 //!   panic.

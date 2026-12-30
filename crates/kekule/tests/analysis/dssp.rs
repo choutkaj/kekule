@@ -215,7 +215,7 @@ fn dssp_molecule_membership_handles_many_solvent_molecules() {
         .edited(topology, &map, &vec![Point3::new(10., 10., 10.); count])
         .unwrap();
     let result = dssp::assign(&structure, DsspOptions::default()).unwrap();
-    assert_eq!(result.report().ignored_molecules(), ignored);
+    assert_eq!(result.report().molecules_without_residues(), ignored);
     assert_eq!(result.statistics().analyzed_residues(), 46);
     assert_eq!(
         result.report().non_peptide_residues(),

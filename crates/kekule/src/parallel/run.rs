@@ -76,8 +76,7 @@ impl<'a> Run<'a> {
         self
     }
 
-    /// Sets the callback that receives the operation's [`Progress`]. None by
-    /// default.
+    /// Sets the callback that receives the operation's [`Progress`].
     #[must_use]
     pub const fn with_progress(mut self, progress: &'a (dyn Fn(Progress) + Sync)) -> Self {
         self.progress = Some(progress);
@@ -117,8 +116,7 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Whether a progress callback is set, so counting progress is worth
-    /// its cost.
+    /// Whether a progress callback is set.
     pub(crate) const fn reports_progress(&self) -> bool {
         self.progress.is_some()
     }

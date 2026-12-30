@@ -31,11 +31,11 @@ pub enum FragmentKind {
 /// other heavy atoms. Each hydrogen follows, in the order of the atoms that
 /// carry them.
 ///
-/// A fragment placed alone names its ring atoms by locant (pyridine N1, C2,
-/// …, C6; naphthalene C1, …, C4, C4A, C5, …, C8, C8A), so a host reading
-/// "C4" finds ring position 4; other heavy atoms take their element and a
-/// number, and hydrogens are named after the atom carrying them (H2 on C2;
-/// H21 and H22 for two on one atom).
+/// A fragment placed alone names its ring atoms by element and locant
+/// (pyridine N1, C2, …, C6; naphthalene C4A, C8A), so "C4" is ring position
+/// 4; other heavy atoms take their element and a number, and hydrogens are
+/// named after the atom carrying them (H2 on C2; H21 and H22 for two on one
+/// atom).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fragment {
     pub(crate) name: &'static str,
@@ -53,12 +53,11 @@ pub struct Fragment {
 }
 
 impl Fragment {
-    /// The fragment's name, as a palette shows it (`"pyridine"`,
-    /// `"tert-butyl"`).
+    /// The fragment's name (`"pyridine"`, `"tert-butyl"`).
     pub const fn name(&self) -> &'static str {
         self.name
     }
-    /// Whether it is a ring or a group.
+    /// Ring or group.
     pub const fn kind(&self) -> FragmentKind {
         self.kind
     }
@@ -77,8 +76,7 @@ impl Fragment {
         self.positions.get(atom.index()).copied()
     }
     /// The IUPAC locant of a ring atom of a ring fragment (`"1"`, `"4a"`), or
-    /// `None` for an atom outside the ring, a group's atom, or an atom the
-    /// molecule does not have.
+    /// `None` for any other atom.
     pub fn locant(&self, atom: AtomIndex) -> Option<&str> {
         self.topology.atom(atom)?;
         self.locants.get(atom.index())?.as_deref()
@@ -107,9 +105,9 @@ impl Fragment {
     ///
     /// It is the first bond, in atom order, between two ring carbons that
     /// each carry a hydrogen and one other heavy neighbor, and without which
-    /// the ring's other double bonds still pair its π atoms, so the fused
-    /// ring keeps them whatever the target bond's order. Heteroatoms stay off
-    /// the shared bond. On a benzene bond, pyridine gives quinoline,
+    /// the ring's other double bonds still pair its π atoms, whatever the
+    /// target bond's order. Heteroatoms stay off the shared bond. On a
+    /// benzene bond, pyridine gives quinoline,
     /// pyrimidine quinazoline, pyrazine quinoxaline, pyrrole indole, furan
     /// benzofuran, thiophene benzothiophene, imidazole benzimidazole,
     /// pyrazole 1H-indazole, oxazole benzoxazole, thiazole benzothiazole,

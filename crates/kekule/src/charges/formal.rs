@@ -6,9 +6,8 @@ use crate::topology::Molecule;
 /// The charge model `kekule.formal`: every atom's partial charge is its
 /// formal charge.
 ///
-/// Its charges sum to every molecule's formal charge exactly, and its
-/// origins carry no detail. It is a baseline, and the charges of a system
-/// whose only charges are ions.
+/// Its charges sum to each molecule's formal charge exactly, and its origins
+/// carry no detail.
 ///
 /// ```
 /// use kekule::charges::{self, FormalCharges};

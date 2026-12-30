@@ -28,12 +28,10 @@ named_enum! {
 /// left out, guessed, or decided, which changes the meaning of what it
 /// returns.
 ///
-/// Every format reports with this one shape. Its
-/// [`message`](Self::message), which `Display` writes, says what happened in
-/// one or two sentences, and the issue names what it concerns: the
-/// [`residues`](Self::residues) and [`atoms`](Self::atoms) of the returned
-/// structure or topology, where they are in it, and the
-/// [`location`](Self::location) in the source.
+/// Every format reports with this one shape: a [`message`](Self::message),
+/// which `Display` writes, and the [`residues`](Self::residues) and
+/// [`atoms`](Self::atoms) of the returned value and the source
+/// [`location`](Self::location) it concerns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
     severity: Severity,

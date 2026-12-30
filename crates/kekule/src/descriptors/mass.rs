@@ -5,12 +5,12 @@ use super::{visit_constituents, MolecularDescriptorError};
 use crate::molecule::Element;
 use crate::topology::Topology;
 
-/// Neutral atomic mass in daltons, used for inertia and vibrational analysis. Unlabeled
-/// elements use standard atomic weights; labeled atoms use exact isotope masses.
-/// No implicit hydrogens or formal-charge electron corrections are included.
+/// Neutral atomic mass in daltons: the standard atomic weight of an unlabeled
+/// element, or the AME 2020 mass of a labeled isotope. Excludes implicit
+/// hydrogens and electron corrections for formal charge.
 ///
-/// Returns `None` when the element has no standard atomic weight (unlabeled)
-/// or the isotope has no AME 2020 mass (labeled).
+/// `None` when the element has no standard atomic weight (unlabeled) or the
+/// isotope has no AME 2020 mass (labeled).
 pub fn atomic_mass(element: Element, isotope: Option<u16>) -> Option<f64> {
     match isotope {
         Some(number) => super::data::exact_isotope_mass(element, number),

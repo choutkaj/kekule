@@ -89,10 +89,9 @@ pub(super) fn parameters(element: u8, mode: Mode) -> Option<[f64; 3]> {
 
 /// Options of the Gasteiger model.
 ///
-/// The default runs RDKit's 12 iterations. Each iteration halves the
-/// charge transferred, so later iterations change the charges less and
-/// less; RDKit's `computeGasteigerCharges` and its default `nIter` are the
-/// reference.
+/// The default runs RDKit's 12 iterations (its default `nIter`). Each
+/// iteration halves the charge transferred, so later ones change the charges
+/// less and less.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GasteigerOptions {
     iterations: u32,
@@ -157,11 +156,11 @@ impl GasteigerCharges {
 /// hydrogens of every molecule of `topology`, as RDKit's
 /// `computeGasteigerCharges` of Release_2026_03_3 does.
 ///
-/// The function reads installed perception and changes nothing: it needs
-/// installed conjugation and a known implicit hydrogen count at every atom,
-/// which [`Topology::perceive`] installs, as
-/// [`atom_hybridizations`] does. Implicit and explicit hydrogens are both
-/// charged; an atom's implicit hydrogens share one total, which
+/// It reads installed perception and changes nothing. Like
+/// [`atom_hybridizations`], it needs installed conjugation and a known
+/// implicit hydrogen count at every atom, which [`Topology::perceive`]
+/// installs. Implicit and explicit hydrogens are both charged; an atom's
+/// implicit hydrogens share one total, which
 /// [`GasteigerCharges::implicit_hydrogen_charges`] gives.
 ///
 /// # Rules
@@ -201,22 +200,20 @@ impl GasteigerCharges {
 ///
 /// - RDKit gives an atom without a row the zero parameters of its row
 ///   `X *`, which make the charges of every bonded atom infinite or NaN.
-///   Here such an atom fails with [`ChargeModelError::Unparameterized`], which
-///   names every one, unless it has no bonds and no implicit hydrogens, as a
-///   sodium cation, when it keeps its initial charge as in RDKit. A hydrogen
-///   whose hybridization is not that of one bond, as a bridging hydrogen,
-///   counts as without a row here too.
+///   Here such atoms fail with [`ChargeModelError::Unparameterized`], which
+///   names them all, unless they have no bonds and no implicit hydrogens,
+///   like a sodium cation, which keeps its initial charge as in RDKit. A
+///   hydrogen whose hybridization is not that of one bond, such as a
+///   bridging hydrogen, has no row here either.
 /// - The molecule is read as drawn, without RDKit's sanitization, and the
 ///   caveats of [`HybridizationModel::RdkitLike`] carry over, including the
 ///   failure of a dative bond without exactly one metal endpoint.
-/// - Conjugation comes from Kekule's installed perception, so the
-///   differences of its model from RDKit's carry over into rule 4 and the
-///   hybridizations.
-/// - When rule 4 collects an atom twice, as two atoms of a four-membered
-///   conjugated ring opposite each other, the initial charges, and so the
-///   final ones, need not sum to the formal charge. This function returns
-///   RDKit's charges unchanged; the [`Gasteiger`] model then fails with
-///   [`ChargeError::Sum`].
+/// - Conjugation comes from Kekule's installed perception, so its
+///   differences from RDKit's carry over into rule 4 and the hybridizations.
+/// - When rule 4 collects an atom twice, as for two opposite atoms of a
+///   four-membered conjugated ring, the charges need not sum to the formal
+///   charge. This function returns RDKit's charges unchanged; the
+///   [`Gasteiger`] model then fails with [`ChargeError::Sum`].
 /// - Neighbours are summed in Kekule's bond order rather than RDKit's, which
 ///   can change a charge in its last bits.
 ///
@@ -421,22 +418,20 @@ fn initial_charges(molecule: &Topology, conjugation: &ConjugationPerception) -> 
 /// perceived copy of each molecule, whose hydrogens must all be atoms.
 ///
 /// Each molecule is copied out ([`Molecule::to_topology`]) and perceived
-/// with [`Topology::perceive`] before its charges are computed, so a
-/// topology needs no installed perception; the input is not changed. A
-/// molecule with implicit hydrogens fails, so the charges of every molecule
-/// sum over its own atoms. Origins record the [`GasteigerOptions`] as
-/// detail.
+/// with [`Topology::perceive`], so the input needs no installed perception
+/// and is not changed. A molecule with implicit hydrogens fails, so every
+/// molecule's charges sum over its own atoms. Origins record the
+/// [`GasteigerOptions`] as detail.
 ///
-/// The charges are RDKit's Gasteiger charges with the departures that
-/// [`gasteiger_charges`] lists; one of them fails here with
-/// [`ChargeError::Sum`].
+/// The charges are RDKit's, with the departures [`gasteiger_charges`] lists;
+/// one of them fails here with [`ChargeError::Sum`].
 ///
 /// # Errors
 ///
 /// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// molecule, with a [`ChargeModelError`] as the source: perception failed,
-/// atoms have implicit hydrogens, or an error of [`gasteiger_charges`].
-/// Its atoms are named by their topology indices.
+/// molecule, with a [`ChargeModelError`] source naming atoms by topology
+/// index: perception failed, atoms have implicit hydrogens, or an error of
+/// [`gasteiger_charges`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Gasteiger {
     options: GasteigerOptions,

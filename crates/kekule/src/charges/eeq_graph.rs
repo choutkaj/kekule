@@ -25,35 +25,33 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 ///
 /// `E(q) = Σ (χ_i - κ_i √n_i) q_i + ½ Σ (η_i + √(2/π) / a_i) q_i² + Σ_{i<j} erf(γ_ij d_ij) / d_ij q_i q_j`
 ///
-/// with `γ_ij = 1 / √(a_i² + a_j²)`, under the constraint that they sum to
-/// the molecule's formal charge. An element's electronegativity `χ`,
+/// with `γ_ij = 1 / √(a_i² + a_j²)`, subject to their sum being the
+/// molecule's formal charge. Each element's electronegativity `χ`,
 /// coordination factor `κ`, hardness `η` and charge radius `a` are the
-/// published ones of the EEQ model that the D4 dispersion correction uses
-/// (Caldeweyher et al., J. Chem. Phys. 2019, 150, 154122). Nothing is fitted
-/// here.
+/// published, unrefitted parameters of the EEQ model of the D4 dispersion
+/// correction (Caldeweyher et al., J. Chem. Phys. 2019, 150, 154122).
 ///
 /// # Differences from the published model
 ///
-/// EEQ reads coordinates. This model replaces what it reads from them:
+/// EEQ reads coordinates; this model replaces them:
 ///
 /// - The distance `d_ij` is the length of the shortest path of bonds between
 ///   the atoms, where a bond is as long as the sum of its atoms' covalent
 ///   radii (Pyykkö and Atsumi 2009, metals decreased by 10 %).
 /// - The coordination number `n_i` is the number of bonded neighbours.
 ///
-/// The force field GFN-FF (Spicher and Grimme, Angew. Chem. Int. Ed. 2020,
-/// 59, 15665) derives its topology charges in the same way, but with its own
-/// parameters and corrections, which this model does not use. On 5,744
-/// organic molecules and ions the charges differ from those of the published
-/// model by 0.02 to 0.03 e (root mean square).
+/// GFN-FF (Spicher and Grimme, Angew. Chem. Int. Ed. 2020, 59, 15665)
+/// derives its topology charges the same way, with its own parameters and
+/// corrections, which this model does not use. On 5,744 organic molecules and
+/// ions the charges differ from the published model's by 0.02 to 0.03 e
+/// (root mean square).
 ///
 /// # Rules
 ///
 /// - Every hydrogen must be an atom of the topology.
 /// - Every bond counts alike, whatever its order, dative and zero-order bonds
-///   included. Resonance forms, and which atom a formal charge is drawn on,
-///   therefore do not matter. In a metal complex it does matter which bonds
-///   are drawn.
+///   included, so resonance forms and where a formal charge is drawn do not
+///   matter. In a metal complex, which bonds are drawn does matter.
 /// - All conformers and stereoisomers of a molecule have the same charges.
 ///
 /// # Limits
@@ -65,12 +63,12 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 /// The lanthanides from cerium on share one electronegativity. No reference
 /// was available for the charges of metal complexes.
 ///
-/// Path lengths are not distances in space, so the energy of a crowded graph
-/// can lack a minimum, as that of a large metal oxide cluster does. Such a
-/// molecule fails with [`ChargeModelError::NoMinimum`]. Smaller clusters can come
-/// near that and get charges without an error that are far too large, such as
-/// 7.6 e on each zirconium of a Zr6O8 cluster with formate ligands. Check the
-/// charges of metal oxide clusters before using them.
+/// Path lengths are not distances in space, so the energy of a crowded graph,
+/// such as a large metal oxide cluster, can lack a minimum; such a molecule
+/// fails with [`ChargeModelError::NoMinimum`]. Smaller clusters can get far
+/// too large charges without an error, such as 7.6 e on each zirconium of a
+/// Zr6O8 cluster with formate ligands. Check the charges of metal oxide
+/// clusters before using them.
 ///
 /// # Cost
 ///
@@ -94,8 +92,8 @@ const BOHR_PER_PICOMETER: f64 = 1.0 / 52.917_721_090_3;
 /// # Errors
 ///
 /// [`assign`](super::assign) fails with [`ChargeError::Model`] naming the
-/// molecule, with an [`ChargeModelError`] as the source that names atoms by
-/// their topology indices.
+/// molecule, with a [`ChargeModelError`] source that names atoms by topology
+/// index.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct EeqGraph;
 
@@ -116,8 +114,8 @@ impl ChargeModel for EeqGraph {
 
 /// The charges of `molecule`'s atoms, in its atom order.
 fn molecule_charges(molecule: Molecule<'_>) -> Result<Vec<f64>, ChargeModelError> {
-    // The model reads the graph alone, so valences the strict model has no
-    // opinion on, such as those of ClF3, pass.
+    // The model reads only the graph, so valences the strict policy rejects,
+    // such as those of ClF3, pass.
     let policy = PreparationPolicy::default()
         .with_pnictogen_separation(None)
         .with_permissive_valence(true);

@@ -345,10 +345,9 @@ fn pack(
     Ok(waters)
 }
 
-/// A water with its hydrogens, or a monatomic ion. Valence gives none of
-/// its atoms an implicit hydrogen, as PDB and mmCIF readers infer the
-/// counts, so the counts are inferred rather than fixed and a solvated
-/// structure writes to those formats as they read it back.
+/// A water with its hydrogens, or a monatomic ion. Its implicit-hydrogen
+/// counts (zero) stay inferred, as PDB and mmCIF readers infer them, so a
+/// solvated structure reads back as written.
 fn definition(symbol: &str, charge: i8, water: bool) -> Topology {
     let mut editor = TopologyEditor::new();
     let mut atom = Atom::new(Element::from_symbol(symbol).expect("built-in element"));
