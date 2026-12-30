@@ -10,7 +10,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use kekule::formats::{ModelSelection, StructureInterpretOptions, StructureInterpretation};
-use kekule::molecule::BondOrder;
 use kekule::topology::{AtomIndex, ResidueView, Topology};
 use kekule::{mmcif, pdb};
 
@@ -259,18 +258,11 @@ fn residue_atoms(
                 .or(topology.author_atom_name(atom))
                 .unwrap_or_default()
                 .to_owned();
-            // A covalent bond to another residue; a dative one is coordination.
-            let linked = topology
-                .incident_bonds(atom)
-                .into_iter()
-                .flatten()
-                .filter(|(_, bond)| bond.order() != BondOrder::Dative)
-                .any(|(_, bond)| {
-                    let other = if bond.a() == atom { bond.b() } else { bond.a() };
-                    topology
-                        .residue_of(other)
-                        .is_some_and(|other| other.index() != residue.index())
-                });
+            let linked = topology.neighbors(atom).into_iter().flatten().any(|other| {
+                topology
+                    .residue_of(other)
+                    .is_some_and(|other| other.index() != residue.index())
+            });
             (
                 name,
                 ResidueAtom {
@@ -329,15 +321,12 @@ fn expected_charge(residue: ResidueView<'_>, atoms: &BTreeMap<String, ResidueAto
 /// `chain residue name: charge (expected)`.
 fn charge_mismatches(result: &StructureInterpretation) -> Vec<String> {
     let topology: &Topology = result.structure().topology();
-    // Atoms with a dative bond to another residue: metal coordination.
-    let coordinated = topology
-        .bonds()
-        .filter(|(_, bond)| bond.order() == BondOrder::Dative)
-        .filter(|(_, bond)| {
-            topology.residue_of(bond.a()).map(|residue| residue.index())
-                != topology.residue_of(bond.b()).map(|residue| residue.index())
-        })
-        .flat_map(|(_, bond)| [bond.a(), bond.b()])
+    let coordinated = result
+        .provenance()
+        .coordination()
+        .iter()
+        .flatten()
+        .copied()
         .collect::<BTreeSet<_>>();
     let stated = stated_charges(result);
     let mut mismatches = Vec::new();

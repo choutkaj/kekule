@@ -38,13 +38,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let provenance = interpretation.provenance();
     println!(
         "informational only; target={}-{}; atoms={}; molecules={}; provenance: {} atoms, \
-         {} symmetry links, {} polymer entities; minimum and median of {ROUNDS} rounds",
+         {} coordination records, {} polymer entities; minimum and median of {ROUNDS} rounds",
         std::env::consts::OS,
         std::env::consts::ARCH,
         interpretation.structure().atom_count(),
         interpretation.topology().molecule_count(),
         provenance.atoms().iter().flatten().count(),
-        provenance.symmetry_links().len(),
+        provenance.coordination().len(),
         provenance.polymer_entities().len(),
     );
     println!("| object | bytes | write min ms | write median ms | read min ms | read median ms |");

@@ -1,6 +1,6 @@
 //! One-letter codes of residues and the sources that state them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -135,9 +135,7 @@ pub fn residue_code(residue: ResidueView<'_>, options: &SequenceOptions) -> Opti
     let code = candidate_code(&sources, residue)?;
     let in_polymer = residue.label_seq_id().is_some()
         || is_trace(residue)
-        || other_residues(residue)
-            .into_iter()
-            .any(|other| candidate_code(&sources, other).is_some());
+        || links_to_monomer(&sources, residue);
     in_polymer.then_some(code)
 }
 
@@ -150,38 +148,33 @@ pub(super) fn candidate_code(
     sources.code(residue_component(residue), residue_unknown(residue))
 }
 
-/// The other residues a residue's atoms reach through bonds other than
-/// dative ones, in order. A coordinated metal joins residues into one
-/// molecule, but no polymer chains through it.
-fn other_residues(residue: ResidueView<'_>) -> Vec<ResidueView<'_>> {
+/// Whether a residue's atoms reach, through bonds other than dative ones,
+/// a residue whose component is a monomer's. A coordinated metal joins
+/// residues into one molecule, but no polymer chains through it.
+fn links_to_monomer(sources: &CodeSources<'_>, residue: ResidueView<'_>) -> bool {
     let topology = residue.topology();
-    let mut seen = residue.atoms().to_vec();
-    let mut pending = seen.clone();
+    let mut seen = residue.atoms().iter().copied().collect::<HashSet<_>>();
+    let mut checked = HashSet::from([residue.index()]);
+    let mut pending = residue.atoms().to_vec();
     while let Some(atom) = pending.pop() {
         for neighbour in covalent_neighbours(topology, atom) {
-            if !seen.contains(&neighbour) {
-                seen.push(neighbour);
-                pending.push(neighbour);
+            if !seen.insert(neighbour) {
+                continue;
             }
+            if let Some(other) = topology.residue_of(neighbour) {
+                if checked.insert(other.index()) && candidate_code(sources, other).is_some() {
+                    return true;
+                }
+            }
+            pending.push(neighbour);
         }
     }
-    let mut others = seen
-        .into_iter()
-        .filter_map(|atom| topology.residue_of(atom))
-        .filter(|other| other.index() != residue.index())
-        .map(|other| other.index())
-        .collect::<Vec<_>>();
-    others.sort_unstable();
-    others.dedup();
-    others
-        .into_iter()
-        .map(|other| topology.residue(other).expect("residues of the topology"))
-        .collect()
+    false
 }
 
 /// The component of each atom, by atom index, in the graph without its
-/// dative bonds ([`other_residues`]).
-pub(super) fn covalent_components(topology: &Topology) -> Vec<usize> {
+/// dative bonds ([`links_to_monomer`]), and the number of components.
+pub(super) fn covalent_components(topology: &Topology) -> (Vec<usize>, usize) {
     let mut components = vec![usize::MAX; topology.atom_count()];
     let mut count = 0;
     for start in topology.atom_ids() {
@@ -200,7 +193,7 @@ pub(super) fn covalent_components(topology: &Topology) -> Vec<usize> {
         }
         count += 1;
     }
-    components
+    (components, count)
 }
 
 /// The positions of the components ([`covalent_components`]) a residue's

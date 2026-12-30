@@ -182,7 +182,7 @@ fn a_link_of_another_order_than_a_reader_makes_is_refused() {
 
 #[test]
 fn a_dative_bond_between_residues_counts_as_coordination() {
-    // A reader reads the bond back as coordination, which deprotonates the
+    // A reader records the bond as coordination, which deprotonates the
     // thiol.
     let mut rows = heavy(sites("CYS"));
     rows.push(zinc("Z", point(&rows, "SG")));
@@ -210,10 +210,11 @@ fn a_dative_bond_between_residues_counts_as_coordination() {
     let thiolate = thiol.edited(topology, &map, &[]).unwrap();
     for reread in round_trips(&thiolate) {
         assert_eq!(charges(&reread), charges(&thiolate));
-        assert_eq!(bonds(&reread), bonds(&thiolate));
     }
     let (_, report) = pdb::write(&thiolate, Default::default()).unwrap();
-    assert!(report.omissions().is_empty(), "{report:?}");
+    assert!(report
+        .omissions()
+        .contains(&WriteOmission::CoordinationBonds { bonds: 1 }));
 }
 
 #[test]

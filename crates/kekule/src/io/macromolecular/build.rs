@@ -169,6 +169,7 @@ impl BuiltMolecule {
     pub(super) fn complete_connectivity(
         &mut self,
         catalog: &super::connectivity::ConnectivityCatalog,
+        coordinated: &HashMap<usize, usize>,
         report: &mut StructureInterpretationReport,
         cancellation: Option<&Cancellation>,
     ) -> Result<(), FormatError> {
@@ -179,6 +180,21 @@ impl BuiltMolecule {
             listed,
             ..
         } = self;
+        // Metal coordination records between residues, by the source order of
+        // the atoms they name.
+        let coordination = if coordinated.is_empty() {
+            BTreeMap::new()
+        } else {
+            provenance
+                .atoms
+                .iter()
+                .filter_map(|atom| {
+                    coordinated
+                        .get(&atom.source_order)
+                        .map(|&records| (atom.atom, records))
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
         let atoms = provenance
             .atoms
             .iter()
@@ -210,6 +226,7 @@ impl BuiltMolecule {
             editor,
             atoms,
             listed,
+            &coordination,
             &provenance.coordinate_model_id,
             evidence,
             &mut report.findings,

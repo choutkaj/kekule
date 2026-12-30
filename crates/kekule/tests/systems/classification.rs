@@ -142,44 +142,6 @@ fn dna_rna_and_modified_backbones_classify_from_phosphodiester_links() {
 }
 
 #[test]
-fn a_metal_ion_with_the_waters_it_coordinates_is_an_ion() {
-    // Hexaaquamagnesium: each water's oxygen donates to the magnesium.
-    let mut editor = TopologyEditor::new();
-    let chain = editor.add_chain("A", None).unwrap();
-    let magnesium = editor.add_atom(atom("Mg").with_formal_charge(2)).unwrap();
-    let residue = editor
-        .add_residue(chain, "MG", Some(1), None, None)
-        .unwrap();
-    editor.set_atom_residue(magnesium, Some(residue)).unwrap();
-    for number in 2..8 {
-        let oxygen = editor
-            .add_atom(atom("O").with_hydrogens(ImplicitHydrogens::Fixed(2)))
-            .unwrap();
-        let water = editor
-            .add_residue(chain, "HOH", Some(number), None, None)
-            .unwrap();
-        editor.set_atom_residue(oxygen, Some(water)).unwrap();
-        editor
-            .add_bond(oxygen, magnesium, BondOrder::Dative)
-            .unwrap();
-    }
-    let (topology, _) = editor.finish().unwrap();
-    assert_eq!(topology.molecule_count(), 1);
-    assert_eq!(first_class(&topology), MoleculeClass::Ion);
-
-    // A methyl group on the magnesium, in no ion or water, makes it a small
-    // molecule.
-    let mut editor = topology.edit();
-    let carbon = editor.add_atom(atom("C")).unwrap();
-    let magnesium = editor.atom_ids().next().unwrap();
-    editor
-        .add_bond(carbon, magnesium, BondOrder::Single)
-        .unwrap();
-    let (topology, _) = editor.finish().unwrap();
-    assert_eq!(first_class(&topology), MoleculeClass::SmallMolecule);
-}
-
-#[test]
 fn recognized_carbohydrate_component_classifies_its_molecule() {
     let (topology, residue) = one_residue_topology(&single_atom(atom("C")), "GLC");
     assert_eq!(

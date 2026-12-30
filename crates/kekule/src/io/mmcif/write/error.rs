@@ -7,7 +7,7 @@ use crate::diagnostics::{
     GeometryField, LengthMismatch, Signed,
 };
 use crate::molecule::BondOrder;
-use crate::topology::{AtomIndex, BondIndex};
+use crate::topology::{AtomIndex, BondIndex, MoleculeClass};
 #[cfg(doc)]
 use crate::{
     diagnostics::{FormatError, UnrepresentablePolicy},
@@ -53,6 +53,14 @@ pub enum MmcifWriteErrorKind {
         molecule: usize,
         /// The source entity type.
         classification: String,
+    },
+    /// Canonical topology classification does not determine one mmCIF entity
+    /// kind for this molecule.
+    UnresolvedCanonicalEntityClassification {
+        /// The molecule.
+        molecule: usize,
+        /// Its canonical class.
+        classification: MoleculeClass,
     },
     /// A structural instance has several source entity IDs.
     ConflictingAsymEntityIds {
@@ -199,6 +207,7 @@ impl MmcifWriteErrorKind {
                 DiagnosticKind::InvalidReference
             }
             Self::UnsupportedEntityClassification { .. }
+            | Self::UnresolvedCanonicalEntityClassification { .. }
             | Self::UnsupportedAtomField { .. }
             | Self::FormalChargeOutOfRange { .. }
             | Self::UnsupportedStereo(_)
@@ -260,6 +269,14 @@ impl fmt::Display for MmcifWriteErrorKind {
             } => write!(
                 f,
                 "Molecule {molecule} has unsupported entity type {classification:?}."
+            ),
+            Self::UnresolvedCanonicalEntityClassification {
+                molecule,
+                classification,
+            } => write!(
+                f,
+                "The {} class of molecule {molecule} does not determine one entity type.",
+                class_name(*classification)
             ),
             Self::ConflictingAsymEntityIds {
                 asym_id,
@@ -398,6 +415,20 @@ fn and_list(items: &[String]) -> String {
         [] => String::new(),
         [only] => only.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The name of a molecule class in a sentence.
+fn class_name(class: MoleculeClass) -> &'static str {
+    match class {
+        MoleculeClass::Protein => "protein",
+        MoleculeClass::Dna => "DNA",
+        MoleculeClass::Rna => "RNA",
+        MoleculeClass::Carbohydrate => "carbohydrate",
+        MoleculeClass::Water => "water",
+        MoleculeClass::Ion => "ion",
+        MoleculeClass::SmallMolecule => "small-molecule",
+        MoleculeClass::Other => "other",
     }
 }
 

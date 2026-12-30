@@ -92,7 +92,9 @@ messages are sentences, and breaking changes run through the workspace.
   replaces it.
 - `SourcedStructure::from_parts` joins a structure with its provenance, as
   `into_parts` gives them. A provenance that names an atom, a chain or a
-  residue the structure lacks fails with the new `SourcedStructureError`.
+  residue the structure lacks, or a symmetry operation its crystal lacks,
+  fails with the new `SourcedStructureError`. Native reading makes the same
+  check of stored provenance and rejects a mismatch as `Inconsistent`.
 - `kekule-mm` evaluates proteins. `VdwCutoff::Switched` and the new
   `CoulombCutoff` (`ShiftedForce`, `Switched`) end the nonbonded interactions
   at a distance with a continuous energy and gradient, and a new `Dielectric`
@@ -383,6 +385,8 @@ messages are sentences, and breaking changes run through the workspace.
   stereo.
 - `PdbWriteOptions::with_chain_ids(PdbChainIdPolicy::SegmentId)` writes chain
   identifiers of up to four characters as segment identifiers.
+- The PDB writer states metal coordination as `LINK` records
+  (`PdbSource::with_provenance`, `WriteOmission::Coordination`).
 - `diagnostics::Cancellation` (`from_flag`, `check`) cancels mmCIF and PDB
   interpretation (`with_cancellation`, `DiagnosticKind::Cancelled`) and
   perception (`perceive_with`, `PerceptionError::Cancelled`).
@@ -911,24 +915,6 @@ messages are sentences, and breaking changes run through the workspace.
     `AtomMut` has setters only.
   - The hierarchy holds label and author atom names. Residues and chains are
     never empty: an edit that empties one removes it.
-  - Metal coordination a connection record states between residues (mmCIF
-    `metalc`, PDB `LINK` and `CONECT` from a metal to a non-metal) is a
-    `Dative` bond of the topology, so a metal and the residues that
-    coordinate it are one molecule. The mmCIF writer states such bonds as
-    `metalc` rows and the PDB writer as `CONECT` records, and both read
-    back as the same bonds. `CoordinationProvenance`,
-    `StructureProvenance::coordination`, the PDB writer's `LINK` records,
-    and `WriteOmission::Coordination` and `CoordinationBonds` are removed.
-    A molecule of ions and the waters they coordinate is an ion. A molecule
-    of class other, such as a protein and an RNA a metal bridges, writes its
-    monomers as polymer residues, and its sequences leave out residues only
-    coordination joins to a chain. Assemblies form disulfides from sulfurs
-    with only dative bonds outside their residue. The mmCIF writer's
-    `UnresolvedCanonicalEntityClassification` is removed.
-  - `SourcedStructure::from_parts` and native decoding check every atom,
-    chain, residue, and symmetry operation stored provenance names
-    (`SourcedStructureError::UnknownOperation`); decoding fails as
-    `Inconsistent` rather than keeping provenance of another structure.
   - `MoleculeClass` and `ResidueClass` are derived on request; class
     overrides and `ClassAssignment` are removed.
   - `PartialEq` on `Topology` compares content, and `shares_layout` is the
@@ -1447,9 +1433,16 @@ messages are sentences, and breaking changes run through the workspace.
   is gone.
 - **Breaking:** `AromaticityModel::RdkitLike` marks fused aromatic systems
   whole, fusion bonds included; `AromaticityModel::Mdl` is unchanged.
-- **Breaking:** Metal coordination between residues no longer joins molecules;
-  it is kept as `CoordinationProvenance` in
-  `StructureProvenance::coordination`.
+- **Breaking:** Metal coordination between residues no longer joins molecules
+  by default; `StructureProvenance::coordination` keeps each record's two
+  partners. `ConnectivityOptions::with_coordination` with
+  `CoordinationReading::DativeBonds` reads it as dative bonds instead, which
+  join the metal and its ligands into one molecule and leave no records.
+  Along that reading, chain sequences count monomers only through bonds
+  other than dative ones, a dative bond leaves a backbone atom free to link
+  and a cysteine free for an assembly's disulfide, structure validation
+  checks no dative bond's length, and a metal ion with only the waters it
+  coordinates is still an ion.
 - The mmCIF writer states provenance's coordination as `metalc` rows, leaving
   out stale records (`WriteOmission::Coordination`, `CoordinationBonds`).
 - mmCIF interpretation treats an unstated `pdbx_metal_coordination_flag` as

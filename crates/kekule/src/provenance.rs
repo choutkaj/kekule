@@ -2,7 +2,8 @@
 //!
 //! Reading an mmCIF block or a PDB entry gives a structure and its
 //! [`StructureProvenance`]: the block and coordinate model it was read from,
-//! each atom's source identity, the crystal and links to its symmetry mates, polymer entities with their
+//! each atom's source identity, metal coordination between residues, the
+//! crystal and links to its symmetry mates, polymer entities with their
 //! sequences, and [biological assemblies](crate::assembly). Writers state it
 //! again, the [native format](crate::native) stores it with the structure as
 //! a [`SourcedStructure`], and [`StructureProvenance::follow_edit`] keeps it

@@ -51,9 +51,9 @@ impl SourcedStructure {
     /// [`SourcedStructureError`] when the provenance names an atom, a chain,
     /// or a residue that the structure's topology does not have, or a
     /// symmetry operation its crystal does not have: the first such atom of
-    /// its atom records and links to symmetry mates, in that order, else the
-    /// first such operation of its links, else the first such chain or
-    /// residue of its polymer entities.
+    /// its atom records, coordination records, and links to symmetry mates,
+    /// in that order, else the first such operation of its links, else the
+    /// first such chain or residue of its polymer entities.
     pub fn from_parts(
         structure: Structure,
         provenance: StructureProvenance,
@@ -74,8 +74,10 @@ impl StructureProvenance {
         let recorded = (self.atoms.iter().enumerate())
             .filter(|(_, atom)| atom.is_some())
             .map(|(index, _)| AtomIndex::from_index(index));
+        let coordinated = self.coordination.iter().flatten().copied();
         let linked = self.symmetry_links.iter().flat_map(|link| link.atoms);
         if let Some(atom) = recorded
+            .chain(coordinated)
             .chain(linked)
             .find(|&atom| topology.atom(atom).is_none())
         {
@@ -119,8 +121,8 @@ impl StructureProvenance {
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourcedStructureError {
-    /// The provenance names this atom: one with source identity, or a
-    /// partner of a link to a symmetry mate.
+    /// The provenance names this atom: one with source identity, a partner
+    /// of a coordination record, or a partner of a link to a symmetry mate.
     UnknownAtom(AtomIndex),
     /// A link to a symmetry mate names this operation, which the
     /// provenance's crystal does not have.

@@ -8,16 +8,16 @@ impl StructureProvenance {
     /// This provenance re-keyed to `edited`, which an edit of `source`
     /// published with `map`, as
     /// [`TopologyEditor::finish`](crate::topology::TopologyEditor::finish)
-    /// returns them. Writers given the result state the source's entities for
-    /// the edited structure.
+    /// returns them. Writers given the result state the source's coordination
+    /// and entities for the edited structure.
     ///
     /// Each surviving atom's provenance moves to its published atom and
     /// takes the residue and atom name of its edited atom. Its source line and
     /// order, atom-site ID, label and author chain IDs, type symbol, residue
     /// key, occurrence, entity, and alternate location stay source facts.
-    /// Deleted atoms lose their provenance, and added atoms have none. A link
-    /// to a symmetry mate stays while both partners survive, and the crystal
-    /// stays. The chains and residues of
+    /// Deleted atoms lose their provenance, and added atoms have none. A
+    /// coordination record or a link to a symmetry mate stays while both
+    /// partners survive, and the crystal stays. The chains and residues of
     /// each polymer entity's instances are the published ones, and a residue
     /// the edit [renamed](crate::topology::TopologyEditor::set_residue_name)
     /// renames its monomer in the sequence. Where the instances of an entity
@@ -53,8 +53,9 @@ impl StructureProvenance {
     /// This provenance of `source` re-keyed to `edited`, which an editor
     /// published with `published` after appending `source` with `appended`
     /// ([`TopologyEditor::append`](crate::topology::TopologyEditor::append)).
-    /// Only the appended atoms have provenance; the mmCIF writer writes the
-    /// other atoms as it does without provenance. Otherwise as [`Self::follow_edit`]: appended
+    /// Only the appended atoms have provenance, and the writers state their
+    /// coordination; the mmCIF writer writes the other atoms as it does
+    /// without provenance. Otherwise as [`Self::follow_edit`]: appended
     /// chains stay chains of their own, so a position of the appended
     /// structure's sequence takes only a residue that the edit added to its
     /// instance's appended chain, and an instance none of whose appended
@@ -97,6 +98,11 @@ impl StructureProvenance {
                 *slot = Some(followed_atom(atom, new, edited));
             }
         }
+        let coordination = self
+            .coordination
+            .iter()
+            .filter_map(|&[a, b]| Some([published(a)?, published(b)?]))
+            .collect();
         let symmetry_links = self
             .symmetry_links
             .iter()
@@ -110,6 +116,7 @@ impl StructureProvenance {
             .collect();
         Self {
             atoms,
+            coordination,
             symmetry_links,
             crystal: self.crystal.clone(),
             block_name: self.block_name.clone(),

@@ -4,6 +4,8 @@
 //! - `SEQRES` for chains whose sequence has residues the structure lacks
 //!   or that a chain break opens inside, with the residues' names where the source's entity gives them and
 //!   `UNK` elsewhere;
+//! - `LINK` for the metal coordination the source's provenance states, when the
+//!   source has them ([`PdbSource::with_provenance`]);
 //! - `CRYST1` for a representable cell;
 //! - `MODEL` and `ENDMDL` around each geometry of a structure set, none
 //!   for a single structure;
@@ -21,7 +23,7 @@ use crate::algorithms::within_bonding_distance;
 use crate::diagnostics::{Countable, LengthMismatch};
 use crate::fixed_u32_id::FixedId;
 use crate::provenance::{SourcedStructure, SourcedStructureSet, StructureProvenance};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::convert::Infallible;
 use std::io::Write;
 use std::sync::Arc;
@@ -40,8 +42,8 @@ use crate::io::macromolecular::pdb::{
 use crate::io::macromolecular::{StructureInterpretation, StructureSetInterpretation};
 use crate::io::mmcif::write::cell_values;
 use crate::io::residue_bonds::inference::{
-    adjacent_residues, atom_evidence, leaves_out_hydrogen, polymer_sides, template_bond,
-    undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
+    adjacent_residues, atom_evidence, is_coordination, leaves_out_hydrogen, polymer_sides,
+    template_bond, undeclared_link, unobserved_hydrogens, BondedAtom, DonorBonds, PolymerPlace,
 };
 use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
 use crate::io::residue_bonds::{
@@ -275,7 +277,7 @@ fn fail(issue: PdbWriteErrorKind) -> FormatError {
 }
 
 /// One PDB entry to write: a structure or a structure set, and the
-/// provenance whose sequences it states.
+/// provenance whose metal coordination it states.
 ///
 /// Convert from `&Structure`, `&StructureSet`, [`StructureView`],
 /// `&SourcedStructure`, `&SourcedStructureSet`, `&StructureInterpretation`,
@@ -315,9 +317,30 @@ impl<'a> PdbSource<'a> {
         }
     }
 
-    /// States the polymer sequences of the source's provenance as `SEQRES`
-    /// records: one provenance for a structure, one per geometry for a
-    /// structure set.
+    /// States the metal coordination of the source's provenance as `LINK`
+    /// records: one record of it for a structure, one per geometry for a structure
+    /// set. Coordination between residues is no bond of the
+    /// structure, so without provenance the entry has no `LINK` records.
+    ///
+    /// Each record names both partners as their atom records do, with blank
+    /// alternate locations, the identity symmetry operator `1555`, and the
+    /// partners' distance in the first structure. `LINK` records belong to
+    /// the entry rather than to a model, so a structure set states the
+    /// coordination every provenance states. Each pair of atoms is stated once.
+    /// A record is left out and counted as [`WriteOmission::Coordination`]
+    /// when:
+    /// - the structure no longer matches the provenance: a partner is missing,
+    ///   or it has other names or another component than the
+    ///   provenance recorded;
+    /// - another provenance of the structure set does not state it;
+    /// - a partner's chain is written as a segment identifier, which the
+    ///   `LINK` chain column cannot hold;
+    /// - the partners are not one metal and one non-metal, such as two metal
+    ///   ions an mmCIF `metalc` row joins: readers take such a `LINK` for a
+    ///   bond;
+    /// - a partner's identifiers also name another atom: readers take a blank
+    ///   chain or insertion code in a `LINK` for any, so residue `10` also
+    ///   names residue `10A`.
     #[must_use]
     pub fn with_provenance(mut self, provenance: &'a [StructureProvenance]) -> Self {
         self.provenance = Some(provenance);
@@ -443,14 +466,19 @@ pub(crate) fn write_pdb_to<'a>(
         &mut omissions,
     )?;
 
-    if let Some(provenance) = source.provenance.filter(|p| p.len() != views.len()) {
-        return Err(fail(PdbWriteErrorKind::ProvenanceCountMismatch(
-            LengthMismatch::new(Countable::Provenance, views.len(), provenance.len()),
-        )));
-    }
+    let links = match source.provenance {
+        Some(provenance) if provenance.len() != views.len() => {
+            return Err(fail(PdbWriteErrorKind::ProvenanceCountMismatch(
+                LengthMismatch::new(Countable::Provenance, views.len(), provenance.len()),
+            )));
+        }
+        Some(provenance) => plan.links(&views, provenance, &mut omissions),
+        None => Vec::new(),
+    };
     plan.check_reader(
         views[0],
         &positions,
+        &links,
         source.provenance.and_then(<[_]>::first),
         templates,
         &options,
@@ -463,6 +491,9 @@ pub(crate) fn write_pdb_to<'a>(
         .collect::<Result<Vec<_>, _>>()?;
     let io = |error: std::io::Error| FormatError::sink(Format::Pdb, error);
     plan.write_seqres(writer).map_err(io)?;
+    for link in &links {
+        plan.write_link(writer, *link, &rows[0]).map_err(io)?;
+    }
     if let Some([a, b, c, alpha, beta, gamma]) = cell {
         writeln!(
             writer,
@@ -662,6 +693,10 @@ struct Identity {
     sequence: Option<String>,
     insertion_code: Option<String>,
 }
+
+/// Atom records by dense index, grouped by atom name, residue name, and
+/// residue number.
+type RecordIdentities<'a> = HashMap<(&'a str, &'a str, &'a str), Vec<usize>>;
 
 /// Everything about the entry that every structure shares: atom records and
 /// `CONECT` listings.
@@ -941,6 +976,7 @@ impl<'o> Plan<'o> {
             polymer_links,
             left_out,
             unstated,
+            coordination_bonds,
         } = Self::conect(topology, positions, &records, &residues, &templates, strict)?;
         omissions.record(WriteOmission::ChainIds {
             chains: segments.len(),
@@ -952,6 +988,9 @@ impl<'o> Plan<'o> {
             molecules: stereo.len(),
         });
         omissions.record(WriteOmission::Bonds { bonds: unstated });
+        omissions.record(WriteOmission::CoordinationBonds {
+            bonds: coordination_bonds,
+        });
         drop(templates);
         Ok(Self {
             records,
@@ -983,11 +1022,9 @@ impl<'o> Plan<'o> {
             .molecule_of(atom_id)
             .expect("every atom is in a molecule");
         let class = molecule.class();
-        // A molecule of another class joins polymers of different kinds,
-        // such as a protein and an RNA a metal bridges.
         let polymer = matches!(
             class,
-            MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna | MoleculeClass::Other
+            MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna
         );
         let generated_name = || {
             let local = molecule
@@ -1086,6 +1123,7 @@ impl<'o> Plan<'o> {
         let mut left_out = BTreeSet::new();
         let mut conect = BTreeMap::<usize, Vec<usize>>::new();
         let mut unstated = 0;
+        let mut coordination_bonds = 0;
         let hydrogens = topology
             .atoms()
             .filter(|(_, atom)| atom.element.atomic_number() == 1)
@@ -1105,7 +1143,7 @@ impl<'o> Plan<'o> {
                 continue;
             }
             // Readers take a listing between a metal and a non-metal of
-            // different residues for a dative bond, and any other listing for
+            // different residues for coordination, and any other listing for
             // a covalent bond.
             let elements = [left, right].map(|index| element_of(topology, index));
             let metal_bond = is_metal(elements[0]) != is_metal(elements[1]);
@@ -1118,6 +1156,10 @@ impl<'o> Plan<'o> {
             {
                 polymer_links.push([left, right]);
                 continue;
+            }
+            if bond.order == BondOrder::Dative && coordination {
+                // Readers record this listing as coordination, not a bond.
+                coordination_bonds += 1;
             }
             // Within one residue, a listing between a metal and a non-metal
             // states the bond only when a reader gives it this order.
@@ -1176,6 +1218,7 @@ impl<'o> Plan<'o> {
             polymer_links,
             left_out,
             unstated,
+            coordination_bonds,
         })
     }
 
@@ -1218,6 +1261,150 @@ impl<'o> Plan<'o> {
             }
         }
         Ok(())
+    }
+
+    /// The coordination of the provenance that the entry states, as pairs of
+    /// dense indices in the first one's record order; see
+    /// [`PdbSource::with_provenance`] for what is left out.
+    fn links(
+        &self,
+        views: &[StructureView<'_>],
+        provenance: &[StructureProvenance],
+        omissions: &mut Omissions,
+    ) -> Vec<[usize; 2]> {
+        let pair = |[left, right]: [AtomIndex; 2]| {
+            if left <= right {
+                [left, right]
+            } else {
+                [right, left]
+            }
+        };
+        let stated = provenance
+            .iter()
+            .flat_map(StructureProvenance::coordination)
+            .map(|&record| pair(record))
+            .collect::<BTreeSet<_>>();
+        let mut matched = views
+            .iter()
+            .zip(provenance)
+            .map(|(view, provenance)| provenance.coordination_in(view.topology()).records);
+        let first = matched.next().unwrap_or_default();
+        let others = matched
+            .map(|records| records.into_iter().map(pair).collect::<BTreeSet<_>>())
+            .collect::<Vec<_>>();
+        let topology = views[0].topology();
+        let mut identities = None;
+        let mut written = BTreeSet::new();
+        let mut links = Vec::new();
+        for atoms in first {
+            let key = pair(atoms);
+            if written.contains(&key) || !others.iter().all(|records| records.contains(&key)) {
+                continue;
+            }
+            let indices = atoms.map(|atom| atom.index());
+            // The `LINK` chain column cannot hold a segment identifier.
+            if indices
+                .iter()
+                .any(|&index| !self.records[index].segment.is_empty())
+            {
+                continue;
+            }
+            // Readers take a `LINK` for coordination only between a metal and
+            // a non-metal; between other pairs it would read back as a bond.
+            let metals = atoms.map(|atom| {
+                topology
+                    .atom(atom)
+                    .is_some_and(|atom| is_metal(atom.element))
+            });
+            if metals[0] == metals[1] {
+                continue;
+            }
+            if !indices
+                .iter()
+                .all(|&index| self.selects_one(index, &mut identities))
+            {
+                continue;
+            }
+            written.insert(key);
+            links.push(indices);
+        }
+        omissions.record(WriteOmission::Coordination {
+            records: stated.len() - written.len(),
+        });
+        links
+    }
+
+    /// Whether a `LINK` partner naming the atom record at `index` selects it
+    /// alone. Readers take a blank chain or insertion code in a `LINK` for
+    /// any, so a residue `10` also matches residue `10A`. `identities` groups
+    /// the records by atom name, residue name, and number, built on first
+    /// use.
+    fn selects_one<'a>(
+        &'a self,
+        index: usize,
+        identities: &mut Option<RecordIdentities<'a>>,
+    ) -> bool {
+        let identity = |record: &'a AtomRecord| {
+            (
+                record.name.trim(),
+                record.residue_name.as_str(),
+                record.sequence.as_str(),
+            )
+        };
+        let identities = identities.get_or_insert_with(|| {
+            let mut groups = HashMap::<_, Vec<usize>>::new();
+            for (index, record) in self.records.iter().enumerate() {
+                groups.entry(identity(record)).or_default().push(index);
+            }
+            groups
+        });
+        let partner = &self.records[index];
+        identities[&identity(partner)]
+            .iter()
+            .filter(|&&other| {
+                let candidate = &self.records[other];
+                (partner.chain == ' ' || candidate.chain == partner.chain)
+                    && (partner.insertion_code == ' '
+                        || candidate.insertion_code == partner.insertion_code)
+            })
+            .count()
+            == 1
+    }
+
+    /// One `LINK` record in the columns of PDB format version 3.3, with the
+    /// partners' distance in `values`.
+    fn write_link(
+        &self,
+        writer: &mut impl Write,
+        [left, right]: [usize; 2],
+        values: &[SiteValues],
+    ) -> std::io::Result<()> {
+        let partner = |index: usize| {
+            let record = &self.records[index];
+            format!(
+                "{} {:>3} {}{:>4}{}",
+                record.name,
+                record.residue_name,
+                record.chain,
+                record.sequence,
+                record.insertion_code
+            )
+        };
+        let distance = (values[left].position - values[right].position).norm();
+        // Columns 74-78 hold distances up to 99.99 Å.
+        let distance = if rounded(distance, 2) <= 99.99 {
+            format!("{distance:>5.2}")
+        } else {
+            String::new()
+        };
+        let line = format!(
+            "LINK        {}               {}  {:>6} {:>6} {distance}",
+            partner(left),
+            partner(right),
+            "1555",
+            "1555",
+        );
+        writeln!(writer, "{}", line.trim_end())
     }
 
     /// `CONECT` records in serial order, each atom's partners in serial order.
@@ -1337,6 +1524,9 @@ struct ConectPlan {
     left_out: BTreeSet<[usize; 2]>,
     /// Bonds `CONECT` cannot state, left out.
     unstated: usize,
+    /// Dative bonds between residues, listed as coordination that readers
+    /// record rather than bond.
+    coordination_bonds: usize,
 }
 
 /// What a reader makes of a `CONECT` listing between a metal and a
@@ -1652,7 +1842,8 @@ impl<'o> Plan<'o> {
     }
 
     /// Asks the reader's rules for the protonation states of the templated
-    /// residues, given the first structure's occupancies, and checks
+    /// residues, given the coordination the entry states as `LINK` records (`links`,
+    /// as dense indices) and the first structure's occupancies, and checks
     /// that readers give the structure back:
     /// - fixed implicit hydrogen counts readers do not fix again fail, or
     ///   are counted as [`WriteOmission::ImplicitHydrogens`] under
@@ -1684,12 +1875,17 @@ impl<'o> Plan<'o> {
         &mut self,
         view: StructureView<'_>,
         structures: &[Vec<Option<Point3>>],
+        links: &[[usize; 2]],
         provenance: Option<&StructureProvenance>,
         templates: TemplateSources<'_>,
         options: &PdbWriteOptions,
         omissions: &mut Omissions,
     ) -> Result<(), FormatError> {
         let topology = view.topology();
+        let mut coordinated = BTreeMap::<usize, usize>::new();
+        for &index in links.iter().flatten() {
+            *coordinated.entry(index).or_default() += 1;
+        }
         let atom = |index: usize| {
             topology
                 .atom(AtomIndex::from_index(index))
@@ -1775,9 +1971,13 @@ impl<'o> Plan<'o> {
                         let same_residue = self.residues[other].key == self.residues[index].key;
                         BondedAtom::new(same_residue, order, site)
                     });
+                    let coordination = coordinated.get(&index).copied().unwrap_or(0);
                     // Every record states its charge.
                     let stated = Some(atom(index).formal_charge);
-                    heavy.insert(template_atom.name(), atom_evidence(bonded, stated));
+                    heavy.insert(
+                        template_atom.name(),
+                        atom_evidence(bonded, coordination, stated),
+                    );
                 }
                 let has_hydrogens = templated
                     .atoms
@@ -2109,7 +2309,13 @@ impl<'o> Plan<'o> {
             .into_iter()
             .filter(|&[a, b]| !bonded(topology, a, b))
             .collect::<BTreeSet<_>>();
-        inferred.extend(self.reader_disulfides(topology, structures, &unobserved, &conect));
+        inferred.extend(self.reader_disulfides(
+            topology,
+            structures,
+            &unobserved,
+            &conect,
+            &coordinated,
+        ));
         if let Some(&[left, right]) = inferred.first() {
             if strict {
                 return Err(fail(PdbWriteErrorKind::InferredBond {
@@ -2183,7 +2389,7 @@ impl<'o> Plan<'o> {
                 named(later),
                 |atom: usize, partner: usize| {
                     Ok::<_, Infallible>(self.stated_bonds(topology, atom).any(|(other, order)| {
-                        other != partner && key(other) != key(atom) && order != BondOrder::Dative
+                        other != partner && key(other) != key(atom) && !is_coordination(order)
                     }))
                 },
                 |_, _| true,
@@ -2212,8 +2418,8 @@ impl<'o> Plan<'o> {
 
     /// The disulfides, as pairs in dense order, that readers infer in the
     /// written coordinates of any of `structures` although the structure
-    /// leaves the atoms unbonded: no `CONECT` record (`conect`) joins them to
-    /// another residue. Readers drop
+    /// leaves the atoms unbonded: no `CONECT` (`conect`) or `LINK`
+    /// (`coordinated`) record joins them to another residue. Readers drop
     /// the `unobserved` hydrogens.
     fn reader_disulfides(
         &self,
@@ -2221,12 +2427,14 @@ impl<'o> Plan<'o> {
         structures: &[Vec<Option<Point3>>],
         unobserved: &[bool],
         conect: &BTreeMap<usize, Vec<usize>>,
+        coordinated: &BTreeMap<usize, usize>,
     ) -> BTreeSet<[usize; 2]> {
         let key = |index: usize| &self.residues[index].key;
         let joined = |index: usize| {
-            conect
-                .get(&index)
-                .is_some_and(|partners| partners.iter().any(|&partner| key(partner) != key(index)))
+            coordinated.contains_key(&index)
+                || conect.get(&index).is_some_and(|partners| {
+                    partners.iter().any(|&partner| key(partner) != key(index))
+                })
         };
         let mut inferred = BTreeSet::new();
         for positions in structures {

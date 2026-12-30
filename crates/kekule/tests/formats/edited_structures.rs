@@ -6,11 +6,10 @@ use kekule::formats::StructureInterpretation;
 use kekule::hydrogens::AddHydrogensOptions;
 use kekule::math::Point3;
 use kekule::mmcif;
-use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbSource, PdbWriteOptions};
 use kekule::properties::{PropertyColumn, PropertyKey};
 use kekule::structure::Structure;
-use kekule::topology::{polymer, AtomIndex, Topology, TopologyEditor};
+use kekule::topology::{polymer, AtomIndex, TopologyEditor};
 use kekule::units::Length;
 
 /// A `HETATM` record of atom `name` of residue `residue` `sequence` of chain
@@ -72,14 +71,6 @@ fn edited(
     edit(&mut editor);
     let (topology, map) = editor.finish().unwrap();
     (structure.edited(topology, &map, &[]).unwrap(), map)
-}
-
-/// The dative bonds of `topology`.
-fn dative_bonds(topology: &Topology) -> usize {
-    topology
-        .bonds()
-        .filter(|(_, bond)| bond.order() == BondOrder::Dative)
-        .count()
 }
 
 fn omit_hydrogens() -> PdbWriteOptions {
@@ -160,24 +151,24 @@ fn zinc_entry() -> String {
 
 #[test]
 fn coordination_follows_its_atoms_through_edits() {
-    // Each `LINK` between a zinc and a water is a dative bond.
     let source = read(&zinc_entry());
-    assert_eq!(dative_bonds(source.topology()), 2);
-    assert_eq!(source.topology().molecule_count(), 3);
-    let (edited, _) = edited(source.structure(), |editor| {
+    assert_eq!(source.provenance().coordination().len(), 2);
+    let (edited, map) = edited(source.structure(), |editor| {
         let first = [atom(editor, 0), atom(editor, 1)];
         editor.delete_atoms(first).unwrap();
     });
-    assert_eq!(dative_bonds(edited.topology()), 1);
-    let (written, _) = pdb::write(&edited, omit_hydrogens()).unwrap();
-    assert_eq!(
-        records(&written, "CONECT"),
-        ["CONECT    1    3", "CONECT    3    1"],
-        "{written}"
-    );
-    let reread = read(&written);
-    assert_eq!(dative_bonds(reread.topology()), 1);
-    assert_eq!(reread.topology().molecule_count(), 2);
+    let followed = source
+        .provenance()
+        .follow_edit(source.topology(), edited.topology(), &map);
+    let (written, _) = pdb::write(
+        PdbSource::structure(&edited).with_provenance(std::slice::from_ref(&followed)),
+        omit_hydrogens(),
+    )
+    .unwrap();
+    let links = records(&written, "LINK");
+    assert_eq!(links.len(), 1, "{written}");
+    assert_eq!(&links[0][22..26], "   3");
+    assert_eq!(&links[0][52..56], "   5");
 }
 
 #[test]
@@ -275,7 +266,7 @@ fn positions_keep_handle_order_when_an_added_atom_joins_a_residue() {
 }
 
 #[test]
-fn coordination_survives_a_chain_rename_and_its_followed_report() {
+fn a_followed_report_keeps_coordination_through_a_chain_rename() {
     let source = read(&zinc_entry());
     let chain = source.topology().chains().next().unwrap().index();
     let (edited, correspondence) = edited(source.structure(), |editor| {
@@ -292,16 +283,9 @@ fn coordination_survives_a_chain_rename_and_its_followed_report() {
         omit_hydrogens(),
     )
     .unwrap();
-    assert_eq!(records(&written, "CONECT").len(), 4, "{written}");
-    let reread = read(&written);
-    assert_eq!(dative_bonds(reread.topology()), 2, "{written}");
-    assert!(
-        reread
-            .topology()
-            .chains()
-            .all(|chain| chain.author_id() == Some("B")),
-        "{written}"
-    );
+    let links = records(&written, "LINK");
+    assert_eq!(links.len(), 2, "{written}");
+    assert!(links.iter().all(|link| &link[21..22] == "B"), "{written}");
 }
 
 /// A `HETATM` record of residue `sequence` with a blank chain and segment
@@ -329,7 +313,7 @@ fn coordination_in_segments_that_share_residue_numbers_is_written() {
         "CONECT    1    2".to_owned(),
         "CONECT    3    4".to_owned(),
     ]));
-    assert_eq!(dative_bonds(source.topology()), 2);
+    assert_eq!(source.provenance().coordination().len(), 2);
     let (written, report) = mmcif::write([&source], Default::default()).unwrap();
     assert!(report.omissions().is_empty(), "{:?}", report.omissions());
     assert_eq!(written.matches(" metalc ").count(), 2, "{written}");
@@ -351,8 +335,7 @@ fn a_report_follows_its_structure_through_an_append() {
         omit_hydrogens(),
     )
     .unwrap();
-    assert_eq!(records(&written, "CONECT").len(), 4, "{written}");
-    assert_eq!(dative_bonds(read(&written).topology()), 2, "{written}");
+    assert_eq!(records(&written, "LINK").len(), 2, "{written}");
 }
 
 /// An atom by author chain, component, author sequence number, and name.
@@ -458,7 +441,7 @@ fn followed_provenance_writes_mmcif_with_added_hydrogens() {
     assert!(report.omissions().is_empty(), "{:?}", report.omissions());
     assert_eq!(written.matches(" metalc ").count(), 4, "{written}");
     let reread = reread(&written);
-    assert_eq!(dative_bonds(reread.topology()), 4);
+    assert_eq!(reread.provenance().coordination().len(), 4);
     let changes = chemistry_changes(&edited, reread.structure());
     assert!(
         changes.is_empty(),
@@ -516,7 +499,7 @@ fn followed_provenance_writes_mmcif_with_a_molecule_added_outside_the_hierarchy(
         .unwrap()
         .interpret(Default::default())
         .unwrap();
-    assert_eq!(dative_bonds(reread.topology()), 2);
+    assert_eq!(reread.provenance().coordination().len(), 2);
     assert_eq!(reread.structure().atom_count(), edited.atom_count());
     let chains = reread
         .structure()

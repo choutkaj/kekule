@@ -56,11 +56,20 @@ pub fn parse_reader(
 /// from XYZ, are `_chem_comp_bond` rows, with aromatic and
 /// metal-coordination flags, when all its residues bond alike. Every other
 /// bond is a `_struct_conn` row: links between residues, dative bonds
-/// between residues or without a metal (`metalc`), and the bonds of
-/// components whose residues differ. Reading the block back
+/// between residues or without a metal, and the bonds of components whose
+/// residues differ. Reading the block back
 /// gives every bond with its order, though bonds may come back in another
 /// order within a molecule. Each partner is selected by label and author
 /// sequence numbers, so that waters of one asym are told apart.
+///
+/// Metal coordination between residues is no bond of the structure: the
+/// source's provenance keeps it
+/// ([`StructureProvenance::coordination`](crate::provenance::StructureProvenance::coordination)).
+/// A block written with its provenance states it as `metalc` rows; a block
+/// written from a structure alone has none. A record whose partners the
+/// structure no longer has as the provenance recorded them is left out and
+/// counted as
+/// [`WriteOmission::Coordination`](crate::diagnostics::WriteOmission::Coordination).
 ///
 /// # Errors
 ///

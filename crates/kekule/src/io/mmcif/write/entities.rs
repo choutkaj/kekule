@@ -82,6 +82,12 @@ pub(super) struct EntityPlan {
     pub(super) entities: Vec<EntityRow>,
     pub(super) asyms: Vec<AsymRow>,
     pub(super) atoms: BTreeMap<AtomIndex, AtomEntityAssignment>,
+    /// The provenance's metal coordination between residues, written as
+    /// `metalc` rows: the records that still match the structure.
+    pub(super) coordination: Vec<[AtomIndex; 2]>,
+    /// The provenance's coordination records left out because they no longer
+    /// match the structure.
+    pub(super) omitted_coordination: usize,
     /// The provenance's polymer sequences by entity ID: each monomer's
     /// component by its number.
     pub(super) sequences: BTreeMap<String, BTreeMap<i32, String>>,
@@ -381,6 +387,8 @@ pub(super) fn generic_entity_plan(
         entities,
         asyms,
         atoms,
+        coordination: Vec::new(),
+        omitted_coordination: 0,
         sequences: BTreeMap::new(),
     })
 }
@@ -641,10 +649,14 @@ fn source_entity_plan(
             &author,
         );
     }
+    let coordination = source.coordination_in(topology);
+
     Ok(EntityPlan {
         entities,
         asyms,
         atoms,
+        coordination: coordination.records,
+        omitted_coordination: coordination.unmatched,
         sequences,
     })
 }
@@ -1391,16 +1403,19 @@ fn canonical_entity_kind(
         .molecule(molecule)
         .ok_or_else(|| invalid_molecule(molecule))?
         .class();
-    // A molecule of another class joins polymers of different kinds, such as
-    // a protein and an RNA a metal bridges; its residues' classes name their
-    // polymers.
     match class {
-        MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna | MoleculeClass::Other => {
+        MoleculeClass::Protein | MoleculeClass::Dna | MoleculeClass::Rna => {
             Ok(AssignedEntityKind::Polymer)
         }
         MoleculeClass::Water => Ok(AssignedEntityKind::Water),
         MoleculeClass::Ion | MoleculeClass::SmallMolecule => Ok(AssignedEntityKind::NonPolymer),
         MoleculeClass::Carbohydrate => carbohydrate_entity_kind(topology, molecule),
+        MoleculeClass::Other => Err(fail(
+            MmcifWriteErrorKind::UnresolvedCanonicalEntityClassification {
+                molecule,
+                classification: class,
+            },
+        )),
     }
 }
 

@@ -124,8 +124,7 @@ fn state(topology: &Topology, atom: AtomIndex) -> State {
 }
 
 /// Whether `atom` belongs to a polymer, whose chain ends and breaks leave
-/// atoms short of valence where a residue or atom is missing. A molecule of
-/// another class joins polymers of different kinds.
+/// atoms short of valence where a residue or atom is missing.
 fn in_polymer(topology: &Topology, atom: AtomIndex) -> bool {
     matches!(
         topology.molecule_of(atom).map(|molecule| molecule.class()),
@@ -134,7 +133,6 @@ fn in_polymer(topology: &Topology, atom: AtomIndex) -> bool {
                 | MoleculeClass::Dna
                 | MoleculeClass::Rna
                 | MoleculeClass::Carbohydrate
-                | MoleculeClass::Other
         )
     )
 }

@@ -1,5 +1,5 @@
-//! Links to symmetry mates: connection records a source states that are no
-//! bonds of the structure.
+//! Connection records a source states that are no bonds of the structure:
+//! metal coordination between residues, and links to symmetry mates.
 use crate::crystal::SymmetryCopy;
 use crate::topology::AtomIndex;
 

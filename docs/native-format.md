@@ -25,8 +25,8 @@ not by the file name.
   its positions, cell, occupancies, B factors, velocities, forces, time, MD
   step, and own properties, and a set's owner properties.
   Provenance round-trips field by field and compares equal. It is what the
-  source states about the structure: identifiers, sequences, assemblies, the
-  crystal, and links to symmetry mates. How an interpretation went, with its issues, choices, and bond
+  source states about the structure: identifiers, coordination, sequences, and
+  assemblies. How an interpretation went, with its issues, choices, and bond
   evidence, belongs to that interpretation's report and is not stored.
   Floating-point values are stored as their IEEE-754 bits, so coordinates come
   back bitwise identical (`-0.0` stays `-0.0`).
@@ -295,7 +295,7 @@ A record repeated within a chunk is stored in one of two ways:
 
 Stereo elements, property values and columns, units, polymer entities, and
 assemblies are entries. Atoms, bonds, stereo groups, chains, residues,
-and provenance atoms are columns. A component that
+provenance atoms, and coordination records are columns. A component that
 repeats at object level and can be large is a chunk of its own: each
 geometry and each provenance.
 
@@ -431,6 +431,7 @@ PROV        := block_name:str selected_model:opt str
                ignored_coordinate_models:list(str)
                space_group:opt str
                atoms
+               coordination
                polymer_entities:list(entry(entity))
                assemblies:list(entry(assembly))
                [crystal:opt entry(crystal)
@@ -455,6 +456,7 @@ rows(m)     := source_line:packed(m) source_order:packed(m)
                entity_kind:kinds(m)
                has_label_sequence:bits(m) label_sequence:i32[present]
                has_occurrence:bits(m) occurrence:packed(present)
+coordination := n:count a:u32[n] b:u32[n]
 ```
 
 `atoms` holds at most one entry per atom of the structure, in atom order:
@@ -464,7 +466,8 @@ rejected as `Inconsistent`.
 `space_group` is the source's space group when its symmetry made the reader
 omit the cell. `crystal` and `symmetry_links` are trailing fields: they
 stand only when the provenance has a crystal or a link to a symmetry mate,
-and a record that ends before them has neither. Entity kinds: `0` polymer, `1` branched, `2` non-polymer, `3`
+and a record that ends before them has neither. Coordination atoms are atom
+indices. Entity kinds: `0` polymer, `1` branched, `2` non-polymer, `3`
 water, `4` another value, stored in `other`.
 
 ```text

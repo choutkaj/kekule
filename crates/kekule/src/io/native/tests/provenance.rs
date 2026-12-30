@@ -223,6 +223,7 @@ pub(super) fn provenance(foreign: bool) -> StructureProvenance {
             },
         ],
         atoms,
+        coordination: vec![[atom(0), atom(1)], [atom(1), atom(0)]],
         polymer_entities,
         assemblies: vec![
             Assembly {
@@ -501,7 +502,11 @@ fn stored_indices_outside_the_structure_fail() {
         change(&mut provenance);
         provenance
     };
-    let cases: [(StructureProvenance, &str); 5] = [
+    let cases: [(StructureProvenance, &str); 6] = [
+        (
+            bad(|p| p.coordination[1][0] = atom(2)),
+            "The provenance names atom 2.",
+        ),
         (
             bad(|p| p.symmetry_links[0].atoms[1] = atom(2)),
             "The provenance names atom 2.",

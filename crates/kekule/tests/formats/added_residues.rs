@@ -282,13 +282,10 @@ fn residues_built_into_a_gap_take_their_positions_in_the_sequence() {
     let provenance = source.provenance();
     assert!(followed.crystal().is_some());
     assert_eq!(followed.crystal(), provenance.crystal());
-    let dative = |topology: &Topology| {
-        topology
-            .bonds()
-            .filter(|(_, bond)| bond.order() == BondOrder::Dative)
-            .count()
-    };
-    assert_eq!(dative(edited.topology()), dative(source.topology()));
+    assert_eq!(
+        followed.coordination().len(),
+        provenance.coordination().len()
+    );
     assert_eq!(
         followed.symmetry_links().len(),
         provenance.symmetry_links().len()

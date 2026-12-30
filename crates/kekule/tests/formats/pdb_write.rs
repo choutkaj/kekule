@@ -14,7 +14,7 @@ use kekule::molecule::BondOrder;
 use kekule::pdb::{self, PdbChainIdPolicy, PdbSource, PdbWriteErrorKind, PdbWriteOptions};
 use kekule::provenance::{AtomProvenance, StructureProvenance};
 use kekule::structure::{Geometry, Positions, Structure, StructureSet, Velocities};
-use kekule::topology::{AtomIndex, Topology};
+use kekule::topology::{AtomIndex, Topology, TopologyEditor};
 use kekule::units::{Length, Time};
 use kekule::{mmcif, smiles};
 
@@ -817,8 +817,8 @@ fn sink_failures_are_io_errors_after_validation() {
 /// component, and atom name.
 type Partner = (String, String, String, String);
 
-/// The dative bonds of a structure between atoms of different residues, by
-/// their partners' source identities, each pair sorted.
+/// The coordination a source states, each pair of partners once and in
+/// sorted order.
 fn coordination(topology: &Topology, provenance: &StructureProvenance) -> BTreeSet<[Partner; 2]> {
     let partner = |atom| {
         let source = provenance.atom(atom).unwrap();
@@ -835,22 +835,18 @@ fn coordination(topology: &Topology, provenance: &StructureProvenance) -> BTreeS
                 .to_owned(),
         )
     };
-    topology
-        .bonds()
-        .filter(|(_, bond)| bond.order() == BondOrder::Dative)
-        .filter(|(_, bond)| {
-            topology.residue_of(bond.a()).map(|residue| residue.index())
-                != topology.residue_of(bond.b()).map(|residue| residue.index())
-        })
-        .map(|(_, bond)| {
-            let mut pair = [bond.a(), bond.b()].map(partner);
+    provenance
+        .coordination()
+        .iter()
+        .map(|record| {
+            let mut pair = record.map(partner);
             pair.sort();
             pair
         })
         .collect()
 }
 
-/// The coordination of an interpretation; see [`coordination`].
+/// The coordination an interpretation's source states; see [`coordination`].
 fn coordination_of(result: &StructureInterpretation) -> BTreeSet<[Partner; 2]> {
     coordination(result.topology(), result.provenance())
 }
@@ -881,22 +877,27 @@ fn records<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
 }
 
 #[test]
-fn metal_coordination_round_trips_through_conect_records() {
-    // Rubredoxin's iron is bound to four cysteines by LINK records, which
-    // CONECT records list again.
+fn metal_coordination_round_trips_as_link_records() {
+    // Rubredoxin's iron is bound to four cysteines by LINK records.
     let source = interpretation(RUBREDOXIN);
     let iron = coordination_of(&source);
     assert_eq!(iron.len(), 4);
+    // The reader records each pair once, though LINK and CONECT both list it.
+    assert_eq!(source.provenance().coordination().len(), 4);
     assert!(iron.iter().all(|pair| {
         pair.iter().any(|partner| partner.3 == "SG") && pair.iter().any(|partner| partner.2 == "FE")
     }));
-    assert_eq!(source.topology().molecule_count(), 1 + water_count(&source));
 
     let (written, report) = pdb::write(&source, Default::default()).unwrap();
     assert!(report.omissions().is_empty());
-    // CONECT states the dative bonds; the `SEQRES` records state the residue
-    // 54 the model lacks.
-    assert!(records(&written, "LINK").is_empty());
+    // The written records are the deposited ones, in the format's columns.
+    let deposited = records(RUBREDOXIN, "LINK")
+        .into_iter()
+        .map(str::trim_end)
+        .collect::<Vec<_>>();
+    assert_eq!(records(&written, "LINK"), deposited);
+    // They follow the `SEQRES` records, which state the residue 54 the
+    // model lacks, and come before the coordinates.
     assert_eq!(
         records(&written, "SEQRES"),
         records(RUBREDOXIN, "SEQRES")
@@ -904,31 +905,25 @@ fn metal_coordination_round_trips_through_conect_records() {
             .map(str::trim_end)
             .collect::<Vec<_>>()
     );
+    assert!(written.find("LINK") < written.find("ATOM"));
+    assert!(written.find("SEQRES") < written.find("LINK"));
     let reread = interpretation(&written);
     assert_eq!(coordination_of(&reread), iron);
     // PDB -> interpretation -> PDB is a fixed point.
     assert_eq!(pdb::write(&reread, Default::default()).unwrap().0, written);
 
-    // Without provenance the entry states the same bonds and no sequence.
+    // Without provenance the entry states no coordination and no sequence.
     let (bare, report) = pdb::write(source.structure(), Default::default()).unwrap();
     assert!(report.omissions().is_empty());
-    assert_eq!(coordination_of(&interpretation(&bare)), iron);
+    assert!(records(&bare, "LINK").is_empty());
+    assert!(coordination_of(&interpretation(&bare)).is_empty());
     assert_eq!(
         written
             .lines()
-            .filter(|line| !line.starts_with("SEQRES"))
+            .filter(|line| !line.starts_with("LINK") && !line.starts_with("SEQRES"))
             .collect::<Vec<_>>(),
         bare.lines().collect::<Vec<_>>()
     );
-}
-
-/// The waters of an interpretation.
-fn water_count(result: &StructureInterpretation) -> usize {
-    result
-        .topology()
-        .residues()
-        .filter(|residue| residue.name() == "HOH")
-        .count()
 }
 
 #[test]
@@ -956,14 +951,80 @@ fn mmcif_metal_coordination_round_trips_through_pdb() {
         PdbSource::structure(&structure).with_provenance(std::slice::from_ref(source.provenance()));
     let (written, report) = pdb::write(source, Default::default()).unwrap();
     assert!(report.omissions().is_empty(), "{:?}", report.omissions());
-    assert!(records(&written, "LINK").is_empty());
+    assert_eq!(records(&written, "LINK").len(), 2);
     assert_eq!(coordination_of(&interpretation(&written)), stated);
 }
 
 #[test]
-fn coordination_conect_cannot_state_is_reported() {
-    // A dative bond between two metal ions, which a CONECT listing would
-    // make covalent.
+fn coordination_the_entry_cannot_state_is_reported() {
+    let source = interpretation(RUBREDOXIN);
+    let provenance = std::slice::from_ref(source.provenance());
+    let iron = source_atom(&source, |atom| atom.atom_name() == "FE");
+    let cysteine_6 = source_atom(&source, |atom| {
+        atom.atom_name() == "SG" && atom.author_sequence_id() == Some("6")
+    });
+    let edited = |edit: &dyn Fn(&mut TopologyEditor)| {
+        let mut editor = source.topology().edit();
+        edit(&mut editor);
+        let (topology, map) = editor.finish().unwrap();
+        source.structure().edited(topology, &map, &[]).unwrap()
+    };
+
+    // A partner the structure no longer has.
+    let without_iron = edited(&|editor| {
+        editor.delete_atom(iron).unwrap();
+    });
+    let (written, report) = pdb::write(
+        PdbSource::structure(&without_iron).with_provenance(provenance),
+        Default::default(),
+    )
+    .unwrap();
+    assert!(records(&written, "LINK").is_empty());
+    assert_eq!(
+        report.omissions(),
+        [WriteOmission::Coordination { records: 4 }]
+    );
+
+    // A partner whose atom site the report does not name so.
+    let renamed = edited(&|editor| {
+        editor.set_author_atom_name(cysteine_6, Some("SX")).unwrap();
+    });
+    let (written, report) = pdb::write(
+        PdbSource::structure(&renamed).with_provenance(provenance),
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(records(&written, "LINK").len(), 3);
+    assert!(!written.contains("LINK         SG  CYS A   6"));
+    assert_eq!(
+        report.omissions(),
+        [WriteOmission::Coordination { records: 1 }]
+    );
+
+    // A chain written as a segment identifier, which LINK cannot name.
+    let segmented = edited(&|editor| {
+        for chain in source.topology().chains() {
+            editor
+                .set_chain_identifiers(chain.index(), chain.label_id(), Some("RUBR".to_owned()))
+                .unwrap();
+        }
+    });
+    let options = PdbWriteOptions::default().with_chain_ids(PdbChainIdPolicy::SegmentId);
+    let (written, report) = pdb::write(
+        PdbSource::structure(&segmented).with_provenance(provenance),
+        options,
+    )
+    .unwrap();
+    assert!(records(&written, "LINK").is_empty());
+    assert_eq!(
+        report.omissions(),
+        [
+            WriteOmission::ChainIds { chains: 1 },
+            WriteOmission::Coordination { records: 4 }
+        ]
+    );
+
+    // Coordination between two metal ions, which a LINK would make a bond.
     let ions = mmcif::parse_str(
         "data_ions
 loop_
@@ -999,23 +1060,16 @@ metalc1 metalc A ZN ZN B ZN ZN
     .unwrap()
     .interpret(Default::default())
     .unwrap();
-    assert_eq!(ions.topology().molecule_count(), 1);
-    let error = pdb::write(&ions, Default::default()).unwrap_err();
+    assert_eq!(ions.provenance().coordination().len(), 1);
+    let (written, report) = pdb::write(&ions, Default::default()).unwrap();
+    assert!(records(&written, "LINK").is_empty());
     assert_eq!(
-        issue(&error),
-        &PdbWriteErrorKind::UnsupportedBondOrder {
-            bond: kekule::topology::BondIndex::new(0),
-            order: BondOrder::Dative,
-        }
+        report.omissions(),
+        [WriteOmission::Coordination { records: 1 }]
     );
-    let options = PdbWriteOptions::default().with_chemistry(UnrepresentablePolicy::Omit);
-    let (written, report) = pdb::write(&ions, options).unwrap();
-    assert!(records(&written, "CONECT").is_empty());
-    assert_eq!(report.omissions(), [WriteOmission::Bonds { bonds: 1 }]);
     assert_eq!(interpretation(&written).topology().molecule_count(), 2);
 
-    // One provenance per structure.
-    let source = interpretation(RUBREDOXIN);
+    // One report per structure.
     let error = pdb::write(
         PdbSource::structure(source.structure()).with_provenance(&[]),
         Default::default(),
@@ -1037,9 +1091,10 @@ metalc1 metalc A ZN ZN B ZN ZN
 }
 
 #[test]
-fn conect_states_coordination_to_atoms_with_shared_names() {
-    // CONECT names atoms by serial number, so it states coordination to
-    // water 10 beside water 10A.
+fn coordination_link_records_would_not_select_is_reported() {
+    // CONECT names atoms by serial number, so it can state coordination to
+    // water 10 beside water 10A. A LINK with a blank insertion code names
+    // both, so readers would resolve neither.
     let record = |serial: u32, name: &str, residue: &str, sequence: &str, x: f64, element: &str| {
         format!(
             "HETATM{serial:>5} {name:<4} {residue:>3} A{sequence:>5}   {x:>8.3}{:>8.3}{:>8.3}  1.00  0.00          {element:>2}\n",
@@ -1054,12 +1109,133 @@ fn conect_states_coordination_to_atoms_with_shared_names() {
     ]
     .concat();
     let source = interpretation(&text);
-    assert_eq!(coordination_of(&source).len(), 1);
+    assert_eq!(source.provenance().coordination().len(), 1);
     let (written, report) = pdb::write(&source, Default::default()).unwrap();
+    assert!(records(&written, "LINK").is_empty());
+    assert_eq!(
+        report.omissions(),
+        [WriteOmission::Coordination { records: 1 }]
+    );
+
+    // Without water 10A the record selects its water alone.
+    let text = text
+        .lines()
+        .filter(|line| !line.contains("10A"))
+        .map(|line| format!("{line}\n"))
+        .collect::<String>();
+    let source = interpretation(&text);
+    let (written, report) = pdb::write(&source, Default::default()).unwrap();
+    assert_eq!(records(&written, "LINK").len(), 1);
     assert!(report.omissions().is_empty());
     assert_eq!(
         coordination_of(&interpretation(&written)),
         coordination_of(&source)
+    );
+}
+
+#[test]
+fn structure_sets_state_the_coordination_every_geometry_states() {
+    // The same entry without its first LINK record and its CONECT records,
+    // which list the coordination again, states three of the four
+    // iron-sulfur records.
+    let full = interpretation(RUBREDOXIN);
+    let first_link = RUBREDOXIN
+        .lines()
+        .position(|line| line.starts_with("LINK"))
+        .unwrap();
+    let partial = interpretation(
+        &RUBREDOXIN
+            .lines()
+            .enumerate()
+            .filter(|&(index, line)| index != first_link && !line.starts_with("CONECT"))
+            .map(|(_, line)| format!("{line}\n"))
+            .collect::<String>(),
+    );
+    assert_eq!(coordination_of(&partial).len(), 3);
+    assert_eq!(
+        partial.structure().atom_count(),
+        full.structure().atom_count()
+    );
+
+    let set = geometries(
+        full.structure().shared_topology(),
+        [full.structure(), partial.structure()]
+            .map(|structure| structure.as_structure_view().positions().clone()),
+    );
+    let options = PdbWriteOptions::default();
+
+    // LINK records belong to the entry, so geometries that agree keep them all.
+    let agreeing = [full.provenance().clone(), full.provenance().clone()];
+    let (written, report) = pdb::write(
+        PdbSource::structure_set(&set).with_provenance(&agreeing),
+        options.clone(),
+    )
+    .unwrap();
+    assert_eq!(records(&written, "LINK").len(), 4);
+    // They are the entry's own four records.
+    let source_links = RUBREDOXIN
+        .lines()
+        .filter(|line| line.starts_with("LINK"))
+        .map(str::trim_end)
+        .collect::<Vec<_>>();
+    assert_eq!(records(&written, "LINK"), source_links);
+    assert_eq!(records(&written, "MODEL").len(), 2);
+    assert!(written.find("LINK") < written.find("MODEL"));
+    assert!(!report
+        .omissions()
+        .iter()
+        .any(|omission| matches!(omission, WriteOmission::Coordination { .. })));
+
+    // A record one geometry does not state is left out of the entry.
+    let differing = [full.provenance().clone(), partial.provenance().clone()];
+    let (written, report) = pdb::write(
+        PdbSource::structure_set(&set).with_provenance(&differing),
+        options.clone(),
+    )
+    .unwrap();
+    assert_eq!(records(&written, "LINK").len(), 3);
+    assert_eq!(records(&written, "LINK"), source_links[1..]);
+    let differing_written = written.clone();
+    assert!(report
+        .omissions()
+        .contains(&WriteOmission::Coordination { records: 1 }));
+    let reread = pdb::parse_str(&written, Default::default())
+        .unwrap()
+        .interpret_structure_set(Default::default())
+        .unwrap();
+    assert_eq!(reread.structure_set().len(), 2);
+    for (geometry, source) in reread.structure_set().iter().zip(&set) {
+        assert_eq!(geometry.positions(), source.positions());
+    }
+    for provenance in reread.provenance() {
+        assert_eq!(
+            coordination(reread.structure_set().topology(), provenance),
+            coordination_of(&partial)
+        );
+    }
+    // The order of the provenance does not matter.
+    let reversed = [partial.provenance().clone(), full.provenance().clone()];
+    let written = pdb::write(
+        PdbSource::structure_set(&set).with_provenance(&reversed),
+        options.clone(),
+    )
+    .unwrap()
+    .0;
+    assert_eq!(records(&written, "LINK").len(), 3);
+    assert_eq!(written, differing_written);
+
+    let error = pdb::write(
+        PdbSource::structure_set(&set).with_provenance(std::slice::from_ref(full.provenance())),
+        options,
+    )
+    .unwrap_err();
+    assert_eq!(
+        issue(&error),
+        &PdbWriteErrorKind::ProvenanceCountMismatch(LengthMismatch::new(
+            Countable::Provenance,
+            2,
+            1
+        ))
     );
 }
 

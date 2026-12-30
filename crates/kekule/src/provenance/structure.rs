@@ -1,14 +1,17 @@
 //! What a source states beyond the structure it was read into.
+use std::collections::{HashMap, HashSet};
+
 use crate::assembly::Assembly;
 use crate::crystal::Crystal;
-use crate::topology::{AtomIndex, Molecule, Topology};
+use crate::fixed_u32_id::FixedId;
+use crate::topology::{AtomIndex, Molecule, ResidueIndex, Topology};
 
 use super::{AtomProvenance, EntityKind, PolymerEntity, SymmetryLink};
 
 /// What the source of one structure states beyond the structure itself: the
 /// block and coordinate model it was read from, each atom's source identity,
-/// the crystal and links to its symmetry mates, polymer entities, and
-/// biological assemblies.
+/// metal coordination, the crystal and links to its symmetry mates, polymer
+/// entities, and biological assemblies.
 ///
 /// It holds facts of the source, not how well reading went; the
 /// [`StructureInterpretationReport`](crate::formats::StructureInterpretationReport)
@@ -25,6 +28,7 @@ pub struct StructureProvenance {
     pub(crate) space_group: Option<String>,
     pub(crate) crystal: Option<Crystal>,
     pub(crate) atoms: Vec<Option<AtomProvenance>>,
+    pub(crate) coordination: Vec<[AtomIndex; 2]>,
     pub(crate) symmetry_links: Vec<SymmetryLink>,
     pub(crate) polymer_entities: Vec<PolymerEntity>,
     pub(crate) assemblies: Vec<Assembly>,
@@ -151,6 +155,83 @@ impl StructureProvenance {
         ids
     }
 
+    /// The partners of each metal coordination record the source states
+    /// between residues, such as an mmCIF `metalc` row or a PDB `LINK` from a
+    /// metal to a non-metal, in record order and each pair as its record
+    /// names it.
+    ///
+    /// By default readers keep these records here rather than as bonds, so a
+    /// metal ion, its ligands, and the protein that coordinates it stay
+    /// separate molecules, and the mmCIF and PDB writers state them again.
+    /// [`CoordinationReading::DativeBonds`](crate::formats::CoordinationReading::DativeBonds)
+    /// reads them as dative bonds instead, which leaves none here.
+    /// Coordination within one residue, such as heme's Fe-N bonds, is always a
+    /// dative bond.
+    pub fn coordination(&self) -> &[[AtomIndex; 2]] {
+        &self.coordination
+    }
+
+    /// The coordination records that still match `topology`, bound to its
+    /// atoms, as writers state them again. Each partner is found by the
+    /// identity recorded for it: chain, residue numbers, insertion
+    /// code, component, and occurrence among the chain's residues with those
+    /// identifiers, then the atom name. The atom with the
+    /// recorded index is the partner while it carries that identity;
+    /// otherwise the one atom that carries it is. A structure edited
+    /// since it was read numbers its atoms anew, so provenance should follow
+    /// the edit first; see [`Self::follow_edit`]. A record whose partner no
+    /// atom carries, or several without the recorded index, does not
+    /// match.
+    pub(crate) fn coordination_in(&self, topology: &Topology) -> CoordinationMatch {
+        let partners = self
+            .coordination
+            .iter()
+            .flatten()
+            .copied()
+            .collect::<HashSet<_>>();
+        let source_atoms = || {
+            self.atoms
+                .iter()
+                .enumerate()
+                .filter_map(|(index, atom)| Some((AtomIndex::from_index(index), atom.as_ref()?)))
+        };
+        let occurrences = source_occurrences(source_atoms().map(|(_, atom)| atom));
+        // The atoms carrying each partner's identity.
+        let mut found = HashMap::<SiteIdentity<'_>, Vec<AtomIndex>>::new();
+        let identities = source_atoms()
+            .filter(|(index, _)| partners.contains(index))
+            .map(|(index, atom)| {
+                let identity = SiteIdentity::of_source(atom, occurrences[&source_residue(atom)]);
+                found.insert(identity, Vec::new());
+                (index, identity)
+            })
+            .collect::<HashMap<_, _>>();
+        let residues = residue_occurrences(topology);
+        for residue in topology.residues() {
+            for &atom in residue.atoms() {
+                let identity =
+                    SiteIdentity::of_atom(topology, atom, residue, residues[&residue.index()]);
+                if let Some(atoms) = found.get_mut(&identity) {
+                    atoms.push(atom);
+                }
+            }
+        }
+        let bound = |atom: AtomIndex| match found[identities.get(&atom)?].as_slice() {
+            carriers if carriers.contains(&atom) => Some(atom),
+            [only] => Some(*only),
+            _ => None,
+        };
+        let mut records = Vec::new();
+        let mut unmatched = 0;
+        for record in &self.coordination {
+            match record.map(bound) {
+                [Some(a), Some(b)] => records.push([a, b]),
+                _ => unmatched += 1,
+            }
+        }
+        CoordinationMatch { records, unmatched }
+    }
+
     /// The polymer entities the block states, in the block's order, with
     /// their canonical sequences and the structure's residues at each position.
     /// A PDB entry has one for each chain whose `SEQRES` sequence places its
@@ -169,4 +250,136 @@ impl StructureProvenance {
     pub fn assemblies(&self) -> &[Assembly] {
         &self.assemblies
     }
+}
+
+/// The identifiers of one residue, which several residues of a chain may
+/// share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ResidueIdentity<'a> {
+    chain: &'a str,
+    label_seq_id: Option<i32>,
+    author_seq_id: Option<&'a str>,
+    insertion_code: Option<&'a str>,
+    component: &'a str,
+}
+
+impl<'a> ResidueIdentity<'a> {
+    fn of_source(atom: &'a AtomProvenance) -> Self {
+        Self {
+            chain: &atom.asym_id,
+            label_seq_id: atom.label_sequence_id,
+            author_seq_id: atom.author_sequence_id.as_deref(),
+            insertion_code: atom.insertion_code.as_deref(),
+            component: &atom.component_id,
+        }
+    }
+
+    fn of_residue(residue: crate::topology::ResidueView<'a>) -> Self {
+        Self {
+            chain: residue.chain().label_id(),
+            label_seq_id: residue.label_seq_id(),
+            author_seq_id: residue.author_seq_id(),
+            insertion_code: residue.insertion_code(),
+            component: residue.name(),
+        }
+    }
+}
+
+/// The identity of one atom, by which coordination records find their atoms
+/// in a structure: its residue's identifiers and occurrence among the
+/// residues that share them, and its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct SiteIdentity<'a> {
+    residue: ResidueIdentity<'a>,
+    occurrence: usize,
+    atom_name: Option<&'a str>,
+}
+
+impl<'a> SiteIdentity<'a> {
+    fn of_source(atom: &'a AtomProvenance, occurrence: usize) -> Self {
+        Self {
+            residue: ResidueIdentity::of_source(atom),
+            occurrence,
+            atom_name: Some(&atom.atom_name),
+        }
+    }
+
+    fn of_atom(
+        topology: &'a Topology,
+        atom: AtomIndex,
+        residue: crate::topology::ResidueView<'a>,
+        occurrence: usize,
+    ) -> Self {
+        Self {
+            residue: ResidueIdentity::of_residue(residue),
+            occurrence,
+            atom_name: crate::topology::polymer::atom_name(topology, atom),
+        }
+    }
+}
+
+/// A source residue: its identifiers, residue key, and source occurrence.
+type SourceResidue<'a> = (ResidueIdentity<'a>, &'a str, Option<usize>);
+
+fn source_residue(atom: &AtomProvenance) -> SourceResidue<'_> {
+    (
+        ResidueIdentity::of_source(atom),
+        &atom.residue_key,
+        atom.occurrence,
+    )
+}
+
+/// The occurrence of each source residue among the residues with its
+/// identifiers, by source order.
+fn source_occurrences<'a>(
+    atoms: impl Iterator<Item = &'a AtomProvenance>,
+) -> HashMap<SourceResidue<'a>, usize> {
+    let mut first = HashMap::<SourceResidue<'_>, usize>::new();
+    for atom in atoms {
+        let order = first
+            .entry(source_residue(atom))
+            .or_insert(atom.source_order);
+        *order = (*order).min(atom.source_order);
+    }
+    let mut shared = HashMap::<ResidueIdentity<'_>, Vec<(usize, SourceResidue<'_>)>>::new();
+    for (&residue, &order) in &first {
+        shared.entry(residue.0).or_default().push((order, residue));
+    }
+    shared
+        .into_values()
+        .flat_map(|mut residues| {
+            residues.sort_unstable_by_key(|&(order, _)| order);
+            residues
+                .into_iter()
+                .enumerate()
+                .map(|(occurrence, (_, residue))| (residue, occurrence))
+        })
+        .collect()
+}
+
+/// The occurrence of each residue of `topology` among the residues of its
+/// chain with its identifiers, in chain order.
+fn residue_occurrences(topology: &Topology) -> HashMap<ResidueIndex, usize> {
+    let mut seen = HashMap::<ResidueIdentity<'_>, usize>::new();
+    let mut occurrences = HashMap::new();
+    for chain in topology.chains() {
+        for residue in chain.residues() {
+            let count = seen
+                .entry(ResidueIdentity::of_residue(residue))
+                .or_default();
+            occurrences.insert(residue.index(), *count);
+            *count += 1;
+        }
+    }
+    occurrences
+}
+
+/// The coordination records that match a topology; see
+/// [`StructureProvenance::coordination_in`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CoordinationMatch {
+    /// The partners of each matching record, in record order.
+    pub(crate) records: Vec<[AtomIndex; 2]>,
+    /// The records that do not match.
+    pub(crate) unmatched: usize,
 }

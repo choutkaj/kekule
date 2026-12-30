@@ -395,6 +395,10 @@ impl MmcifEntityClassifications {
 /// waters are one water entity; each polymer and branched asym is an entity
 /// of its own. A saccharide of several residues is branched.
 ///
+/// Coordination between residues is no bond of the structure: the
+/// source's provenance holds it, and [`Self::with_provenance`] writes it as
+/// `metalc` rows. A structure written without its provenance has none.
+///
 /// Every hierarchy chain has asyms of its own, even when chains share a
 /// label, as the copies
 /// [`TopologyEditor::append`](crate::topology::TopologyEditor::append)

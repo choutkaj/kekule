@@ -714,8 +714,8 @@ metalc1 metalc W HOH O 1_555 Z ZN ZN 2_654
     assert_eq!(links.len(), 1);
     assert_eq!(links[0].connection_id(), Some("metalc1"));
     assert_eq!(links[0].connection_type(), "metalc");
-    // It is no bond within the model.
-    assert_eq!(dative_bonds(&interpretation), 0);
+    // It is not recorded as coordination within the model.
+    assert!(interpretation.provenance().coordination().is_empty());
 }
 
 /// `_struct_conn` rows between the water and the zinc, each with the copy
@@ -875,17 +875,9 @@ _space_group_symop.operation_xyz
         assert_eq!(copies, &["2_555", copy]);
         assert!((distance - (zinc - water).norm()).abs() < 1e-9, "{id}");
     }
-    // Both partners of the third record are the model: it is a dative bond.
+    // Both partners of the third record are the model: it is coordination.
     assert_eq!(interpretation.provenance().symmetry_links().len(), 2);
-    assert_eq!(dative_bonds(&interpretation), 1);
-}
-
-fn dative_bonds(interpretation: &StructureInterpretation) -> usize {
-    interpretation
-        .topology()
-        .bonds()
-        .filter(|(_, bond)| bond.order() == kekule::molecule::BondOrder::Dative)
-        .count()
+    assert_eq!(interpretation.provenance().coordination().len(), 1);
 }
 
 #[test]

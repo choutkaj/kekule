@@ -93,6 +93,10 @@ impl<W: Write> Encoder<'_, W> {
         self.str_list(&provenance.ignored_coordinate_models)?;
         self.opt_str(provenance.space_group.as_deref())?;
         self.atom_provenance(&provenance.atoms)?;
+        let coordination = &provenance.coordination;
+        self.count(coordination.len())?;
+        self.records(coordination.iter().map(|[a, _]| a.raw().to_le_bytes()))?;
+        self.records(coordination.iter().map(|[_, b]| b.raw().to_le_bytes()))?;
         self.count(provenance.polymer_entities.len())?;
         for entity in &provenance.polymer_entities {
             self.entry(|e| e.polymer_entity(entity))?;

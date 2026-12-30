@@ -149,6 +149,7 @@ impl<R: Read> Decoder<'_, R> {
             ignored_coordinate_models: self.str_list()?,
             space_group: self.opt_str()?,
             atoms: self.atom_provenance(atoms)?,
+            coordination: self.coordination()?,
             polymer_entities: self.entries(Self::polymer_entity)?,
             assemblies: self.entries(Self::assembly)?,
             crystal: None,
@@ -218,6 +219,18 @@ impl<R: Read> Decoder<'_, R> {
             entries.push(self.entry(&read)?);
         }
         Ok(entries)
+    }
+
+    /// The coordination records' partners, column by column.
+    fn coordination(&mut self) -> Result<Vec<[AtomIndex; 2]>> {
+        let count = self.items()?;
+        let first = self.u32_array(count)?;
+        let second = self.u32_array(count)?;
+        Ok(first
+            .into_iter()
+            .zip(second)
+            .map(|(a, b)| [AtomIndex::new(a), AtomIndex::new(b)])
+            .collect())
     }
 
     fn assembly(&mut self) -> Result<Assembly> {

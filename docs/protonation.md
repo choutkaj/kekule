@@ -84,8 +84,9 @@ their amino acid.
 Writers make the same choice for each residue they leave to its template,
 with the component library readers use (`components` of the write
 options). The mmCIF writer states the bonds of a residue that readers would
-protonate otherwise. Both state metal coordination as the dative bonds it
-is, as `metalc` rows and `CONECT` records.
+protonate otherwise. PDB states coordination only as `LINK` records from the
+source's provenance, so a residue whose variant depends on unstated
+coordination fails to write (`DictionaryBondConflict`) unless omitted.
 
 ## Residues with hydrogens
 

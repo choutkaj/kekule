@@ -14,10 +14,11 @@ use super::atom_site::AtomRow;
 use super::connectivity::OrderSource;
 use super::crystal::{resolve_symmetry_link, DeclaredSymmetryLink};
 use super::types::{
-    poll, poll_every, BondEvidence, ConnectionResolutionReason, Finding,
+    poll, poll_every, BondEvidence, ConnectionResolutionReason, CoordinationReading, Finding,
     StructureInterpretationReport,
 };
 use super::SourceResidueId;
+use crate::io::residue_bonds::inference::is_coordination;
 use crate::io::residue_bonds::{find_disulfides, DisulfideAtom};
 
 /// A covalent connection record of a source, before a coordinate model is
@@ -81,6 +82,11 @@ pub(super) struct DeclaredConnection {
 #[derive(Debug, Default)]
 pub(super) struct ResolvedConnections {
     pub(super) bonds: Vec<DeclaredConnection>,
+    /// The partners of metal coordination records between residues, as
+    /// source rows ([`AtomRow::row_index`]) in record order, when they are
+    /// read as records ([`CoordinationReading::Record`]): connection
+    /// metadata, never bonds, so they do not join molecules.
+    pub(super) coordination: Vec<[usize; 2]>,
     /// Records between atoms of two symmetry copies, which are no bonds.
     pub(super) symmetry_links: Vec<DeclaredSymmetryLink>,
 }
@@ -95,6 +101,7 @@ pub(super) fn resolve_connections(
     all_rows: &[AtomRow],
     selected_model: &str,
     crystal: Option<&Crystal>,
+    coordination: CoordinationReading,
     union: &mut InstanceUnion,
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
@@ -168,6 +175,12 @@ pub(super) fn resolve_connections(
             }
         };
         report.applied_connections += 1;
+        // Coordination between residues is recorded rather than bonded
+        // unless the caller reads it as dative bonds.
+        if is_coordination(order) && !same_residue && coordination == CoordinationReading::Record {
+            resolved.coordination.push(rows);
+            continue;
+        }
         let unstated_metal_bond = same_residue
             && matches!(bond.order, DeclaredOrder::ByElements(_))
             && order == BondOrder::Single
@@ -673,11 +686,13 @@ impl InstanceUnion {
 pub(super) fn infer_disulfides(
     rows: &[&AtomRow],
     bonds: &mut Vec<DeclaredConnection>,
+    coordination: &[[usize; 2]],
     union: &mut InstanceUnion,
     report: &mut StructureInterpretationReport,
     cancellation: Option<&Cancellation>,
 ) -> Result<(), FormatError> {
-    // An SG that a record bonds outside its residue already has its partner.
+    // An SG that a record links or coordinates outside its residue already
+    // has its partner.
     let residue_of = rows
         .iter()
         .map(|&row| (row.row_index, (&row.asym_id, &row.residue_key)))
@@ -690,6 +705,7 @@ pub(super) fn infer_disulfides(
         })
         .flat_map(|bond| bond.rows)
         .collect::<BTreeSet<_>>();
+    let coordinated = coordination.iter().flatten().collect::<BTreeSet<_>>();
     let atoms = rows.iter().filter_map(|&row| {
         Some(DisulfideAtom {
             residue: (row.asym_id.as_str(), row.residue_key.as_str()),
@@ -703,7 +719,7 @@ pub(super) fn infer_disulfides(
     let mut step = 0;
     let pairs = find_disulfides(
         atoms,
-        |row| linked.contains(&row),
+        |row| linked.contains(&row) || coordinated.contains(&row),
         || {
             step += 1;
             poll_every(cancellation, step)

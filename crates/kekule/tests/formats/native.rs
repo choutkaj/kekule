@@ -504,6 +504,8 @@ fn interpreted_structures_keep_their_provenance() {
         let provenance = interpretation.provenance();
         assert!(provenance.atoms().iter().any(Option::is_some), "{name}");
         assert!(!provenance.polymer_entities().is_empty(), "{name}");
+        let coordinated = !name.contains("1AKE");
+        assert_eq!(!provenance.coordination().is_empty(), coordinated, "{name}");
         unobserved += provenance
             .polymer_entities()
             .iter()
@@ -517,15 +519,8 @@ fn interpreted_structures_keep_their_provenance() {
             .unwrap();
         assert_eq!(decoded.provenance(), provenance, "{name}");
         assert_same_structure(decoded.structure(), interpretation.structure());
-        // 9UOH and 1IRO state metal coordination, which is dative bonds.
-        let dative = decoded
-            .structure()
-            .topology()
-            .bonds()
-            .any(|(_, bond)| bond.order() == kekule::molecule::BondOrder::Dative);
-        assert_eq!(dative, !name.contains("1AKE"), "{name}");
-        // The mmCIF and PDB writers state the same records, entities
-        // included, from the decoded provenance.
+        // The mmCIF and PDB writers state the same records, metal
+        // coordination and entities included, from the decoded provenance.
         let written = |source: mmcif::MmcifBlockSource<'_>| {
             mmcif::write([source], MmcifWriteOptions::default())
                 .unwrap()
@@ -544,6 +539,11 @@ fn interpreted_structures_keep_their_provenance() {
             assert_eq!(
                 written((&decoded).into()),
                 written((&interpretation).into()),
+                "{name}"
+            );
+            assert_eq!(
+                written((&decoded).into()).contains("\nLINK  "),
+                coordinated,
                 "{name}"
             );
         }

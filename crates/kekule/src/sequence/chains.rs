@@ -82,9 +82,9 @@ pub fn chain_sequences(topology: &Topology, options: &SequenceOptions) -> Vec<Ch
     // The code, kind, and covalent components of each residue whose
     // component is a monomer's, and how many such residues each component
     // holds.
-    let components = covalent_components(topology);
+    let (components, count) = covalent_components(topology);
     let mut candidates = Vec::with_capacity(topology.residues().len());
-    let mut per_component = vec![0usize; components.len()];
+    let mut per_component = vec![0usize; count];
     for residue in topology.residues() {
         let unknown = residue_unknown(residue);
         let residue_kind = residue.polymer_kind();

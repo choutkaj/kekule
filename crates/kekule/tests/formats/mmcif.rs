@@ -553,28 +553,22 @@ fn atom_label(
     )
 }
 
-/// The dative bonds of an interpretation as their partners' components and
-/// atom names, each pair sorted.
-fn dative_labels(
-    interpretation: &kekule::formats::StructureInterpretation,
+/// The coordination records of a source as their partners' components and
+/// atom names.
+fn coordination_labels(
+    provenance: &kekule::provenance::StructureProvenance,
 ) -> Vec<[(String, String); 2]> {
-    let provenance = interpretation.provenance();
-    interpretation
-        .topology()
-        .bonds()
-        .filter(|(_, bond)| bond.order() == kekule::molecule::BondOrder::Dative)
-        .map(|(_, bond)| {
-            let mut pair = [bond.a(), bond.b()].map(|atom| atom_label(provenance, atom));
-            pair.sort();
-            pair
-        })
+    provenance
+        .coordination()
+        .iter()
+        .map(|record| record.map(|atom| atom_label(provenance, atom)))
         .collect()
 }
 
 #[test]
-fn metal_coordination_between_residues_is_a_dative_bond() {
+fn metal_coordination_between_residues_is_recorded_not_bonded() {
     use kekule::descriptors::molecular_formula;
-    use kekule::topology::{AtomSelection, MoleculeClass};
+    use kekule::topology::MoleculeClass;
 
     // KRas G12C with GDP, Mg2+, and the non-covalent inhibitor ASP2453
     // (A1L9E): the file lists Ser17 OG-Mg and GDP O2B-Mg as `metalc`.
@@ -585,23 +579,24 @@ fn metal_coordination_between_residues_is_a_dative_bond() {
         .interpret(Default::default())
         .unwrap();
     let provenance = interpreted.provenance();
-    let label = |component: &str, atom: &str| (component.to_owned(), atom.to_owned());
-    let mut expected = [
-        [label("MG", "MG"), label("SER", "OG")],
-        [label("GDP", "O2B"), label("MG", "MG")],
+    let expected = [
+        [
+            ("SER".to_owned(), "OG".to_owned()),
+            ("MG".to_owned(), "MG".to_owned()),
+        ],
+        [
+            ("GDP".to_owned(), "O2B".to_owned()),
+            ("MG".to_owned(), "MG".to_owned()),
+        ],
     ];
-    expected.sort();
-    let mut labels = dative_labels(&interpreted);
-    labels.sort();
-    assert_eq!(labels, expected);
+    assert_eq!(coordination_labels(provenance), expected);
 
-    // The protein, GDP, and the ion they coordinate are one molecule; the
-    // inhibitor is another.
+    // The protein, GDP, the ion, and the inhibitor are separate molecules.
     let mut structure = interpreted.structure().clone();
     structure.perceive().unwrap();
-    let topology = structure.shared_topology();
     let molecule_of = |component: &str| {
-        let molecules = topology
+        let molecules = structure
+            .topology()
             .molecules()
             .filter(|molecule| {
                 molecule
@@ -615,52 +610,207 @@ fn metal_coordination_between_residues_is_a_dative_bond() {
         };
         molecule
     };
-    // The formula of the atoms of `component`'s residues alone.
     let formula = |component: &str| {
-        let atoms =
-            AtomSelection::from_predicate(std::sync::Arc::clone(&topology), |_, atom, _| {
-                provenance.atom(atom).unwrap().component_id() == component
-            });
-        let (mut copy, _) = topology.subset(&atoms).unwrap();
+        let (mut copy, _) = molecule_of(component).to_topology();
         copy.perceive().unwrap();
         molecular_formula(&copy).unwrap().to_string()
     };
     let protein = molecule_of("SER");
     assert_eq!(protein.class(), MoleculeClass::Protein);
-    assert_eq!(protein.index(), molecule_of("GDP").index());
-    assert_eq!(protein.index(), molecule_of("MG").index());
+    assert_ne!(protein.index(), molecule_of("GDP").index());
+    assert_ne!(protein.index(), molecule_of("MG").index());
+    assert_eq!(molecule_of("GDP").class(), MoleculeClass::SmallMolecule);
     // GDP is a nucleotide without model hydrogens: its three phosphate
     // hydroxyls take their pH 7 state, and O2B binds the magnesium.
     assert_eq!(formula("GDP"), "C10H12N5O11P2-3");
+    assert_eq!(molecule_of("MG").class(), MoleculeClass::Ion);
     assert_eq!(formula("MG"), "Mg+2");
     assert_eq!(molecule_of("A1L9E").class(), MoleculeClass::SmallMolecule);
     assert_eq!(formula("A1L9E"), "C40H48F3N7O4");
+    assert!(protein
+        .atoms()
+        .iter()
+        .all(|&atom| { structure.topology().atom(atom).unwrap().element().symbol() != "Mg" }));
 
-    // The block states the dative bonds as `metalc` rows, with or without
-    // the provenance, and reading it back gives the same bonds.
-    for source in [
-        mmcif::MmcifBlockSource::from(&interpreted),
-        mmcif::MmcifBlockSource::structure(interpreted.structure()),
-    ] {
-        let (written, write_report) = mmcif::write([source], Default::default()).unwrap();
-        assert!(write_report.omissions().is_empty());
-        assert_eq!(written.matches(" metalc ").count(), 2);
-        let reread = mmcif::parse_str(&written, Default::default())
-            .unwrap()
-            .interpret(Default::default())
-            .unwrap();
-        let mut labels = dative_labels(&reread);
-        labels.sort();
-        assert_eq!(labels, expected);
-        assert_eq!(
-            reread.topology().molecule_count(),
-            interpreted.topology().molecule_count()
-        );
-        assert_eq!(
-            reread.topology().bond_count(),
-            interpreted.topology().bond_count()
-        );
-    }
+    // Written with its report, the block states the coordination as
+    // `metalc` again, and reading it back records the same partners.
+    let (written, write_report) = mmcif::write(
+        [mmcif::MmcifBlockSource::from(&interpreted)],
+        Default::default(),
+    )
+    .unwrap();
+    assert!(write_report.omissions().is_empty());
+    assert_eq!(written.matches(" metalc ").count(), 2);
+    let reread = mmcif::parse_str(&written, Default::default())
+        .unwrap()
+        .interpret(Default::default())
+        .unwrap();
+    assert_eq!(coordination_labels(reread.provenance()), expected);
+    assert_eq!(
+        reread.topology().molecule_count(),
+        interpreted.topology().molecule_count()
+    );
+    assert_eq!(
+        reread.topology().bond_count(),
+        interpreted.topology().bond_count()
+    );
+
+    // The structure alone carries no coordination.
+    let (structure_only, _) = mmcif::write(
+        [mmcif::MmcifBlockSource::structure(interpreted.structure())],
+        Default::default(),
+    )
+    .unwrap();
+    assert!(!structure_only.contains("metalc"));
+}
+
+/// Interpretation options that read stated coordination as dative bonds.
+fn dative_coordination() -> formats::StructureInterpretOptions {
+    formats::StructureInterpretOptions::default().with_connectivity(
+        formats::ConnectivityOptions::default()
+            .with_coordination(formats::CoordinationReading::DativeBonds),
+    )
+}
+
+/// The atom-site IDs of each pair of atoms of different residues that a
+/// dative bond joins, each pair sorted, in sorted order.
+fn dative_pairs(result: &formats::StructureInterpretation) -> Vec<[String; 2]> {
+    let topology = result.topology();
+    let id = |atom| {
+        let atom = result.provenance().atom(atom).unwrap();
+        atom.atom_site_id().unwrap().to_owned()
+    };
+    let mut pairs = topology
+        .bonds()
+        .filter(|(_, bond)| bond.order() == kekule::molecule::BondOrder::Dative)
+        .map(|(_, bond)| [bond.a(), bond.b()])
+        .filter(|&[a, b]| {
+            topology.residue_of(a).unwrap().index() != topology.residue_of(b).unwrap().index()
+        })
+        .map(|atoms| {
+            let mut pair = atoms.map(id);
+            pair.sort();
+            pair
+        })
+        .collect::<Vec<_>>();
+    pairs.sort();
+    pairs
+}
+
+/// The bonds the report says are polymer links, by atom-site IDs.
+fn polymer_links(result: &formats::StructureInterpretation) -> Vec<[String; 2]> {
+    let id = |atom| {
+        let atom = result.provenance().atom(atom).unwrap();
+        atom.atom_site_id().unwrap().to_owned()
+    };
+    let mut links = result
+        .report()
+        .bonds()
+        .iter()
+        .filter(|bond| *bond.evidence() == formats::BondEvidence::PolymerLink)
+        .map(|bond| bond.atoms().map(id))
+        .collect::<Vec<_>>();
+    links.sort();
+    links
+}
+
+#[test]
+fn stated_coordination_reads_as_records_or_as_dative_bonds() {
+    use kekule::sequence::{chain_sequences, SequenceOptions};
+    use kekule::topology::MoleculeClass;
+
+    // 1EHZ, yeast tRNA-Phe: `metalc` rows bind Mg2+ and Mn2+ ions to the
+    // RNA, to its O2' and phosphate oxygens among other atoms, and to
+    // waters.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/1EHZ.cif");
+    let document =
+        mmcif::parse_str(&std::fs::read_to_string(path).unwrap(), Default::default()).unwrap();
+    let recorded = document.interpret(Default::default()).unwrap();
+    let dative = document.interpret(dative_coordination()).unwrap();
+    let metal_molecules = |result: &formats::StructureInterpretation| {
+        let topology = result.topology();
+        topology
+            .molecules()
+            .filter(|molecule| {
+                molecule.atoms().iter().any(|&atom| {
+                    matches!(topology.atom(atom).unwrap().element().symbol(), "Mg" | "Mn")
+                })
+            })
+            .map(|molecule| (molecule.class(), molecule.atoms().len()))
+            .collect::<Vec<_>>()
+    };
+
+    // By default the records stay records: each metal is an ion of its
+    // own, and no bond joins residues dative.
+    let records = recorded.provenance().coordination();
+    assert_eq!(records.len(), 47);
+    assert!(dative_pairs(&recorded).is_empty());
+    let free = metal_molecules(&recorded);
+    assert_eq!(free.len(), 9);
+    assert!(free
+        .iter()
+        .all(|&molecule| molecule == (MoleculeClass::Ion, 1)));
+
+    // Read as dative bonds, each record is a bond and none stays a record.
+    assert!(dative.provenance().coordination().is_empty());
+    let site_id = |atom| {
+        let atom = recorded.provenance().atom(atom).unwrap();
+        atom.atom_site_id().unwrap().to_owned()
+    };
+    let mut stated = records
+        .iter()
+        .map(|record| {
+            let mut pair = record.map(site_id);
+            pair.sort();
+            pair
+        })
+        .collect::<Vec<_>>();
+    stated.sort();
+    assert_eq!(dative_pairs(&dative), stated);
+    assert!(dative.topology().molecule_count() < recorded.topology().molecule_count());
+    // A metal that holds only waters is still an ion; one the RNA holds is
+    // part of the RNA.
+    let joined = metal_molecules(&dative);
+    assert!(joined
+        .iter()
+        .any(|&(class, atoms)| class == MoleculeClass::Ion && atoms > 1));
+    assert!(joined
+        .iter()
+        .all(|&(class, _)| matches!(class, MoleculeClass::Ion | MoleculeClass::Rna)));
+    // The RNA keeps its backbone links and its sequence.
+    assert_eq!(polymer_links(&dative), polymer_links(&recorded));
+    let sequences = |result: &formats::StructureInterpretation| {
+        chain_sequences(result.topology(), &SequenceOptions::default())
+            .into_iter()
+            .map(|chain| chain.sequence().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sequences(&dative), sequences(&recorded));
+
+    // Written, the dative bonds are `metalc` rows again, and a reader that
+    // takes them as dative bonds gives the same bonds back.
+    let (written, write_report) =
+        mmcif::write([mmcif::MmcifBlockSource::from(&dative)], Default::default()).unwrap();
+    assert_eq!(written.matches(" metalc ").count(), records.len());
+    assert_eq!(
+        write_report.omissions(),
+        [kekule::diagnostics::WriteOmission::CoordinationBonds {
+            bonds: records.len()
+        }]
+    );
+    let reread = mmcif::parse_str(&written, Default::default())
+        .unwrap()
+        .interpret(dative_coordination())
+        .unwrap();
+    assert_eq!(dative_pairs(&reread), dative_pairs(&dative));
+    assert_eq!(
+        reread.topology().bond_count(),
+        dative.topology().bond_count()
+    );
+    assert_eq!(
+        reread.topology().molecule_count(),
+        dative.topology().molecule_count()
+    );
 }
 
 #[test]
@@ -669,8 +819,7 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     use kekule::topology::Topology;
     use std::collections::BTreeMap;
 
-    // 9UOH: one protein, which coordinates Mg2+ and through it GDP and some
-    // waters, the inhibitor, a sulfate, and the other waters.
+    // 9UOH: one protein, GDP, Mg2+, the inhibitor, a sulfate, and waters.
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/mmcif/9UOH.cif");
     let text = std::fs::read_to_string(path).unwrap();
     let interpreted = mmcif::parse_str(&text, Default::default())
@@ -700,11 +849,18 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     listed.sort();
     assert_eq!(
         listed,
-        [("A1L9E", 1), ("HOH", waters), ("MET", 1), ("SO4", 1),]
-            .map(|(component, count)| (component.to_owned(), count))
+        [
+            ("A1L9E", 1),
+            ("GDP", 1),
+            ("HOH", waters),
+            ("MET", 1),
+            ("MG", 1),
+            ("SO4", 1),
+        ]
+        .map(|(component, count)| (component.to_owned(), count))
     );
-    assert_eq!(unique.len(), 4);
-    assert_eq!(topology.molecule_count(), waters + 3);
+    assert_eq!(unique.len(), 6);
+    assert_eq!(topology.molecule_count(), waters + 5);
 
     // Members of one unique molecule map atom for atom: each water's
     // molecule atom 0 is its oxygen, named in its own source row.
@@ -750,7 +906,7 @@ fn identical_molecules_share_one_unique_molecule_and_edit_alone() {
     let edited_structure = perceived.edited(topology, &map, &[]).unwrap();
     let topology = edited_structure.topology();
     let unique = topology.unique_molecules();
-    assert_eq!(unique.len(), 5);
+    assert_eq!(unique.len(), 7);
     let published = |atom| map.atom(atom).unwrap();
     let charge = |atom| topology.atom(published(atom)).unwrap().formal_charge();
     assert_eq!(charge(edited_oxygen), -1);

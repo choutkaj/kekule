@@ -1187,7 +1187,7 @@ fn connection_records(
         });
     }
     // LINK records state no bond type; a link between a metal and a
-    // non-metal of different residues is a dative bond.
+    // non-metal of different residues is coordination.
     for record in document.link_records() {
         let [left, right] = record.partners();
         records.push(DeclaredBond {
